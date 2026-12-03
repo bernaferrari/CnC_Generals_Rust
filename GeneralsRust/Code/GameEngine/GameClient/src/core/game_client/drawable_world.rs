@@ -623,7 +623,7 @@ impl GameClient {
     ) -> std::sync::Arc<std::sync::Mutex<crate::map_util::MapCache>> {
         self.map_cache_manager
             .get_or_insert_with(|| {
-                std::sync::Arc::new(std::sync::Mutex::new(crate::map_util::MapCache::new()))
+                std::sync::Arc::new(std::sync::Mutex::new(crate::map_util::MapCache::new_owned()))
             })
             .clone()
     }

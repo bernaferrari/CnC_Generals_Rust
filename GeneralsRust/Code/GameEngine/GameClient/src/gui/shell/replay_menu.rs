@@ -6,6 +6,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use crate::game_text::GameText;
@@ -476,6 +477,9 @@ pub struct ReplayMenuInputs {
     pub current_exe_crc: u32,
     pub current_ini_crc: u32,
     pub metadata: ReplayMenuMetadataPolicy,
+    /// Map metadata owner supplied by the receiving application. Population
+    /// refreshes and reads this cache; it does not select a process cache.
+    pub map_cache: Arc<Mutex<crate::map_util::MapCache>>,
 }
 
 pub struct ReplayMenu {
@@ -507,6 +511,7 @@ pub struct ReplayMenu {
     current_exe_crc: u32,
     current_ini_crc: u32,
     metadata: ReplayMenuMetadataPolicy,
+    map_cache: Arc<Mutex<crate::map_util::MapCache>>,
 }
 
 impl ReplayMenu {
@@ -531,6 +536,7 @@ impl ReplayMenu {
             current_exe_crc,
             current_ini_crc,
             metadata: ReplayMenuMetadataPolicy::capture_application(),
+            map_cache: get_map_cache_manager(),
         })
     }
 
@@ -546,6 +552,7 @@ impl ReplayMenu {
             current_exe_crc,
             current_ini_crc,
             metadata,
+            map_cache,
         } = inputs;
         ReplayMenu {
             parent_id: 0,
@@ -569,6 +576,7 @@ impl ReplayMenu {
             current_exe_crc,
             current_ini_crc,
             metadata,
+            map_cache,
         }
     }
 
@@ -581,6 +589,7 @@ impl ReplayMenu {
             && self.current_exe_crc == inputs.current_exe_crc
             && self.current_ini_crc == inputs.current_ini_crc
             && self.metadata == inputs.metadata
+            && Arc::ptr_eq(&self.map_cache, &inputs.map_cache)
     }
 
     /// Admit final application version/CRC observations without rebuilding an
@@ -595,6 +604,7 @@ impl ReplayMenu {
         if self.replay_directory != inputs.replay_directory
             || self.replay_extension != inputs.replay_extension
             || self.last_replay_filename != inputs.last_replay_filename
+            || !Arc::ptr_eq(&self.map_cache, &inputs.map_cache)
         {
             return Err("Replay namespace cannot change while its authored menu owner is retained");
         }
@@ -740,8 +750,7 @@ impl ReplayMenu {
         self.replay_list.clear();
 
         // C++ ReplayMenu.cpp:87-88 / :116 — TheMapCache->updateCache() once before the scan.
-        let cache = get_map_cache_manager();
-        let mut cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache_guard = self.map_cache.lock().unwrap_or_else(|e| e.into_inner());
         cache_guard.update_cache();
 
         // Scan replay directory for files
@@ -1478,6 +1487,29 @@ mod tests {
             "Tournament Desert"
         );
         assert_eq!(ReplayMenu::replay_map_display_name("", &cache), "");
+    }
+
+    #[test]
+    fn owned_replay_map_caches_keep_same_path_metadata_independent() {
+        crate::test_support::ensure_ambient_host();
+        use game_engine::common::ini::ini_map_cache::UnicodeString;
+        let mut owner_cache = crate::map_util::MapCache::new_owned();
+        let mut peer_cache = crate::map_util::MapCache::new_owned();
+        let path = "maps/owned_peak/owned_peak.map".to_string();
+        for (cache, display) in [(&mut owner_cache, "Owner Peak"), (&mut peer_cache, "Peer Peak")] {
+            let mut metadata = game_engine::common::ini::ini_map_cache::MapMetaData::default();
+            metadata.file_name = path.clone();
+            metadata.display_name = UnicodeString::from_string(display.to_string());
+            cache.insert_map_metadata_for_tests(path.clone(), metadata);
+        }
+        assert_eq!(
+            ReplayMenu::replay_map_display_name(&path, &owner_cache),
+            "Owner Peak"
+        );
+        assert_eq!(
+            ReplayMenu::replay_map_display_name(&path, &peer_cache),
+            "Peer Peak"
+        );
     }
 }
 

@@ -242,6 +242,7 @@ fn wnd_load_without_selection_preserves_visible_receiving_menu() {
         current_exe_crc: 2,
         current_ini_crc: 3,
         metadata: crate::gui::shell::replay_menu::fixture_replay_metadata_policy(1, 1),
+    map_cache: std::sync::Arc::new(std::sync::Mutex::new(crate::map_util::MapCache::new_owned())),
     });
     let key = NameKeyGenerator::name_to_key;
     let parent = manager

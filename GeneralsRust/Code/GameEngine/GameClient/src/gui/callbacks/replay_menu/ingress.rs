@@ -406,6 +406,7 @@ mod tests {
             current_exe_crc: 2,
             current_ini_crc: 3,
             metadata: crate::gui::shell::replay_menu::fixture_replay_metadata_policy(1, 1),
+        map_cache: std::sync::Arc::new(std::sync::Mutex::new(crate::map_util::MapCache::new_owned())),
         };
         let mut manager = WindowManager::new();
         manager.configure_replay_menu_owned(inputs.clone());

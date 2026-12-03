@@ -4,7 +4,7 @@ use game_client::gui::callbacks::replay_menu::ingress::ReplayMenuReceiver;
 
 impl CnCGameEngine {
     pub(super) fn receiving_replay_menu_inputs(
-        &self,
+        &mut self,
     ) -> game_client::gui::shell::replay_menu::ReplayMenuInputs {
         let recorder = self.game_logic.replay_pending.recorder_owned();
         let inputs = recorder.owner_inputs().expect("receiving Recorder inputs");
@@ -18,6 +18,7 @@ impl CnCGameEngine {
             current_exe_crc: inputs.exe_crc,
             current_ini_crc: inputs.ini_crc,
             metadata: self.replay_menu_metadata.clone(),
+            map_cache: self.game_client.ensure_map_cache_manager(),
         }
     }
 
@@ -30,7 +31,7 @@ impl CnCGameEngine {
         self.configure_receiving_replay_menu();
     }
 
-    pub(super) fn configure_receiving_replay_menu(&self) {
+    pub(super) fn configure_receiving_replay_menu(&mut self) {
         let inputs = self.receiving_replay_menu_inputs();
         self.game_client
             .window_manager_owner()

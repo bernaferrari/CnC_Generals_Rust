@@ -74,6 +74,7 @@ fn actual_recorded_file_listing_does_not_publish_over_peer_local_slot_cache() {
         current_exe_crc: 2,
         current_ini_crc: 3,
         metadata: fixture_replay_metadata_policy(1, 1),
+    map_cache: std::sync::Arc::new(std::sync::Mutex::new(crate::map_util::MapCache::new_owned())),
     });
     menu.populate_replay_listbox();
     assert_eq!(

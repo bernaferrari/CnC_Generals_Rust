@@ -15,8 +15,9 @@ use game_engine::common::crc::Crc;
 use game_engine::common::global_data::global_data_arc;
 use game_engine::common::ini::ini::{INI, INILoadType};
 use game_engine::common::ini::ini_map_cache::{
-    Coord3D, MapMetaData, Region3D, UnicodeString, WinTimeStamp, get_map_cache, get_map_cache_mut,
-    init_global_map_cache, set_game_text_provider,
+    Coord3D, MapMetaData, Region3D, UnicodeString, WinTimeStamp,
+    MapCache as CommonMapCache, get_map_cache, get_map_cache_mut, init_global_map_cache,
+    set_game_text_provider,
 };
 use game_engine::common::skirmish_battle_honors::SkirmishBattleHonors;
 use game_engine::common::system::file::FileAccess;
@@ -62,11 +63,20 @@ pub fn get_supply_and_tech_image_locations() -> Arc<Mutex<TechAndSupplyImages>> 
 }
 
 #[derive(Debug)]
+enum MapCacheBacking {
+    /// Compatibility facade for legacy callers that still expect C++ TheMapCache.
+    Shared,
+    /// Metadata owned by one receiving application/session.
+    Owned(CommonMapCache),
+}
+
+#[derive(Debug)]
 pub struct MapCache {
     map_dir: String,
     user_map_dir: String,
     seen: HashMap<String, bool>,
     allowed_maps: HashSet<String>,
+    backing: MapCacheBacking,
 }
 
 impl Default for MapCache {
@@ -79,12 +89,48 @@ impl MapCache {
     pub fn new() -> Self {
         init_global_map_cache();
         let _ = set_game_text_provider(Arc::new(|tag| Some(GameText::fetch(tag))));
+        Self::with_backing(MapCacheBacking::Shared)
+    }
+
+    /// Construct metadata storage owned by this manager. Unlike `new`, this
+    /// constructor does not initialize or publish the process-wide cache.
+    pub fn new_owned() -> Self {
+        Self::with_backing(MapCacheBacking::Owned(CommonMapCache::new()))
+    }
+
+    fn with_backing(backing: MapCacheBacking) -> Self {
         Self {
             map_dir: "Maps".to_string(),
             user_map_dir: build_user_map_dir(),
             seen: HashMap::new(),
             allowed_maps: HashSet::new(),
+            backing,
         }
+    }
+
+    fn with_cache<R>(&self, f: impl FnOnce(&CommonMapCache) -> R) -> R {
+        match &self.backing {
+            MapCacheBacking::Owned(cache) => f(cache),
+            MapCacheBacking::Shared => {
+                let cache = get_map_cache().expect("process map cache initialized");
+                f(&cache)
+            }
+        }
+    }
+
+    fn with_cache_mut<R>(&mut self, f: impl FnOnce(&mut CommonMapCache) -> R) -> R {
+        match &mut self.backing {
+            MapCacheBacking::Owned(cache) => f(cache),
+            MapCacheBacking::Shared => {
+                let mut cache = get_map_cache_mut().expect("process map cache initialized");
+                f(&mut cache)
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn insert_map_metadata_for_tests(&mut self, filename: String, metadata: MapMetaData) {
+        self.with_cache_mut(|cache| cache.insert(filename, metadata));
     }
 
     pub fn update_cache(&mut self) {
@@ -128,39 +174,52 @@ impl MapCache {
         // inserts forward-slash), so queries must normalize too. C++ Win32
         // lookups accept both separators case-insensitively.
         let map_name = normalize_path(map_name);
-        get_map_cache()
-            .as_ref()
-            .and_then(|cache| cache.get(&map_name))
-            .cloned()
+        self.with_cache(|cache| cache.get(&map_name).cloned())
     }
 
     pub fn iter_maps(&self) -> Vec<(String, MapMetaData)> {
-        get_map_cache()
-            .as_ref()
-            .map(|cache| {
-                cache
-                    .iter()
-                    .map(|(name, meta)| (name.clone(), meta.clone()))
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.with_cache(|cache| {
+            cache
+                .iter()
+                .map(|(name, meta)| (name.clone(), meta.clone()))
+                .collect()
+        })
     }
 
-    fn load_cache_ini(&self, path: &str) {
+    fn load_cache_ini(&mut self, path: &str) {
         let mut ini = INI::new();
-        let mut insert_map_metadata = |filename: String, mut metadata: MapMetaData| {
-            if let Some(mut map_cache) = get_map_cache_mut() {
-                if !metadata.display_name.is_empty() {
-                    metadata.file_name = filename.clone();
-                    map_cache.insert(filename, metadata);
-                }
+        match &mut self.backing {
+            MapCacheBacking::Owned(cache) => {
+                let mut insert_map_metadata = |filename: String, mut metadata: MapMetaData| {
+                    if !metadata.display_name.is_empty() {
+                        metadata.file_name = filename.clone();
+                        cache.insert(filename, metadata);
+                    }
+                };
+                let _ = ini.load_with_map_cache_sink(
+                    path,
+                    INILoadType::Overwrite,
+                    &mut insert_map_metadata,
+                );
             }
-        };
-        let _ =
-            ini.load_with_map_cache_sink(path, INILoadType::Overwrite, &mut insert_map_metadata);
+            MapCacheBacking::Shared => {
+                let mut cache = get_map_cache_mut().expect("process map cache initialized");
+                let mut insert_map_metadata = |filename: String, mut metadata: MapMetaData| {
+                    if !metadata.display_name.is_empty() {
+                        metadata.file_name = filename.clone();
+                        cache.insert(filename, metadata);
+                    }
+                };
+                let _ = ini.load_with_map_cache_sink(
+                    path,
+                    INILoadType::Overwrite,
+                    &mut insert_map_metadata,
+                );
+            }
+        }
     }
 
-    fn load_standard_maps(&self) {
+    fn load_standard_maps(&mut self) {
         let map_cache_path = PathBuf::from(&self.map_dir).join(MAP_CACHE_NAME);
         let map_cache_path = map_cache_path.to_string_lossy().into_owned();
         let map_cache_exists = {
@@ -234,33 +293,50 @@ impl MapCache {
 
     fn mark_all_unseen(&mut self) {
         self.seen.clear();
-        if let Some(cache) = get_map_cache() {
-            for name in cache.get_map_names() {
-                self.seen.insert(name.clone(), false);
-            }
+        let names = self.with_cache(|cache| {
+            cache
+                .get_map_names()
+                .into_iter()
+                .cloned()
+                .collect::<Vec<String>>()
+        });
+        for name in names {
+            self.seen.insert(name, false);
         }
     }
 
     fn clear_unseen_maps(&mut self, map_dir: &str) -> bool {
         let mut removed = false;
         let map_dir_norm = normalize_path(map_dir);
-        if let Some(mut cache) = get_map_cache_mut() {
-            let names: Vec<String> = cache.get_map_names().into_iter().cloned().collect();
-            for name in names {
-                let lower = normalize_path(&name);
-                if !self.seen.get(&lower).copied().unwrap_or(false)
-                    && lower.starts_with(&map_dir_norm)
-                {
-                    cache.remove(&lower);
-                    removed = true;
-                }
+        let names = self.with_cache(|cache| {
+            cache
+                .get_map_names()
+                .into_iter()
+                .cloned()
+                .collect::<Vec<String>>()
+        });
+        let mut remove_names = Vec::new();
+        for name in names {
+            let lower = normalize_path(&name);
+            if !self.seen.get(&lower).copied().unwrap_or(false)
+                && lower.starts_with(&map_dir_norm)
+            {
+                remove_names.push(lower);
             }
+        }
+        if !remove_names.is_empty() {
+            self.with_cache_mut(|cache| {
+                for name in &remove_names {
+                    cache.remove(name);
+                }
+            });
+            removed = true;
         }
         removed
     }
 
     fn add_map(
-        &self,
+        &mut self,
         _dir_name: &str,
         map_path: &str,
         file_info: &FileInfo,
@@ -268,12 +344,12 @@ impl MapCache {
     ) -> bool {
         let lower_path = normalize_path(map_path);
 
-        if let Some(cache) = get_map_cache() {
-            if let Some(existing) = cache.get(&lower_path) {
-                if existing.filesize == file_info.size_low as u32 && existing.crc != 0 {
-                    return false;
-                }
-            }
+        if self.with_cache(|cache| {
+            cache.get(&lower_path).is_some_and(|existing| {
+                existing.filesize == file_info.size_low as u32 && existing.crc != 0
+            })
+        }) {
+            return false;
         }
 
         let file_bytes = match read_file_bytes(map_path) {
@@ -307,9 +383,7 @@ impl MapCache {
         let display_name = compute_display_name(&metadata, map_path);
         metadata.display_name = display_name;
 
-        if let Some(mut cache) = get_map_cache_mut() {
-            cache.insert(lower_path, metadata);
-        }
+        self.with_cache_mut(|cache| cache.insert(lower_path, metadata));
 
         true
     }
@@ -347,7 +421,7 @@ impl MapCache {
         );
 
         let map_dir_norm = normalize_path(&map_dir);
-        if let Some(cache) = get_map_cache() {
+        self.with_cache(|cache| {
             for (name, meta) in cache.iter() {
                 let lower = normalize_path(name);
                 if !lower.starts_with(&map_dir_norm) {
@@ -404,14 +478,12 @@ impl MapCache {
                 }
                 let _ = file.print("END\n\n");
             }
-        }
+        });
     }
 
     pub fn has_map(&self, map_name: &str) -> bool {
         let map_name = normalize_path(map_name);
-        get_map_cache()
-            .as_ref()
-            .is_some_and(|cache| cache.get(&map_name).is_some())
+        self.with_cache(|cache| cache.get(&map_name).is_some())
     }
 
     pub fn has_map_cpp_key(&self, map_name: &str) -> bool {
