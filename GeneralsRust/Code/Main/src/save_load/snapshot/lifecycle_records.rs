@@ -34,7 +34,7 @@
 //! part of the typed wire value.
 
 use super::ability_hijack_persist::AbilityHijackRecordSnapshot;
-use super::angry_mob_persist::AngryMobRecordSnapshot;
+use generals_sim::angry_mob::AngryMobRecordSnapshot;
 use super::auto_deposit_persist::AutoDepositRecordSnapshot;
 use super::battle_plan_persist::BattlePlanRecordSnapshot;
 use super::booby_trap_persist::BoobyTrapRecordSnapshot;
@@ -875,15 +875,8 @@ impl LifecycleRecordSnapshot {
             LifecycleRecordPayload::GpsScramblers(_) => {
                 return Err(corrupted(*b"GPSG", "fixture must supply typed records"));
             }
-            LifecycleRecordPayload::AngryMobs(record) => {
-                let payload = super::angry_mob_persist::encode_typed_payload(record)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::AngryMobs(_) => {
+                return Err(corrupted(*b"AMOB", "fixture must supply typed records"));
             }
             LifecycleRecordPayload::FireWalls(_) => {
                 return Err(corrupted(*b"FWAL", "fixture must supply typed records"));
@@ -2551,7 +2544,6 @@ fn is_tagged_record(tag: &[u8]) -> bool {
             | b"JTAI"
             | b"CHNK"
             | b"HKIN"
-            | b"AMOB"
             | b"PDLS"
             | b"PJST"
             | b"BRBH"
