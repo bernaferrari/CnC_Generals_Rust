@@ -558,10 +558,6 @@ fn compute_material_layers(
             layers.emissive = layers.emissive + texel.rgb * texel.a;
             continue;
         }
-            layers.env_stage_mask = layers.env_stage_mask | (1u << stage);
-            layers.specular_weight = max(layers.specular_weight, luminance(texel.rgb) * texel.a);
-            continue;
-        }
         if hint == 3u {
             let mask_strength = max(max(texel.r, texel.g), texel.b) * texel.a;
             layers.specular_weight = clamp(layers.specular_weight + mask_strength, 0.0, 1.0);
