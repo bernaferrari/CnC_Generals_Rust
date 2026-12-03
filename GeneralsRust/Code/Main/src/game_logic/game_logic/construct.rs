@@ -234,7 +234,7 @@ impl GameLogic {
             artillery_barrage_flight_reg:
                 crate::game_logic::host_artillery_barrage_flight::HostArtilleryBarrageFlightRegistry::new(),
             a10_strike_flight_reg:
-                crate::game_logic::host_a10_strike_flight::HostA10StrikeFlightRegistry::new(),
+                generals_sim::a10_delivery::A10DeliveryRegistry::new(),
             daisy_cutter_flight_reg:
                 crate::game_logic::host_daisy_cutter_flight::HostDaisyCutterFlightRegistry::new(),
             anthrax_bomb_flight_reg:

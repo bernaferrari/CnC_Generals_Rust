@@ -1,14 +1,12 @@
 //! Versioned Main-owned A10 delivery registry continuation.
 //! Actor and projectile bincode layouts remain unchanged; durable ObjectId
 //! bindings are stored in the typed flight record.
-use crate::game_logic::host_a10_strike_flight::{
-    A10DeliveryId, HostA10StrikeDelivery, HostA10StrikeFlightRegistry,
-};
 use crate::game_logic::special_power_strikes::{
     HostSpecialPowerStrike, HostStrikePhase, HostSuperweaponKind,
 };
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
+use generals_sim::a10_delivery::{A10Delivery, A10DeliveryId, A10DeliveryRegistry};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -54,7 +52,7 @@ pub(crate) struct A10FlightDeliverySnapshot {
 }
 
 impl A10FlightRegistrySnapshot {
-    fn from_registry(registry: &HostA10StrikeFlightRegistry, world: &GameLogic) -> Self {
+    fn from_registry(registry: &A10DeliveryRegistry, world: &GameLogic) -> Self {
         Self {
             transports_spawned: registry.transports_spawned,
             missiles_scheduled: registry.missiles_scheduled,
@@ -114,7 +112,7 @@ impl A10FlightRegistrySnapshot {
     fn into_registry(
         self,
     ) -> SaveLoadResult<(
-        HostA10StrikeFlightRegistry,
+        A10DeliveryRegistry,
         std::collections::BTreeSet<ObjectId>,
     )> {
         let mut deliveries = std::collections::BTreeMap::new();
@@ -127,7 +125,7 @@ impl A10FlightRegistrySnapshot {
             if deliveries
                 .insert(
                     id,
-                    HostA10StrikeDelivery {
+                    A10Delivery {
                         source_object: row.source_object,
                         strike_id: row.strike_id,
                         tier: row.tier,
@@ -161,7 +159,7 @@ impl A10FlightRegistrySnapshot {
             ));
         }
         let missile_bindings = unique_map(self.missile_bindings, "duplicate A10 missile binding")?;
-        let registry = HostA10StrikeFlightRegistry {
+        let registry = A10DeliveryRegistry {
             transports_spawned: self.transports_spawned,
             missiles_scheduled: self.missiles_scheduled,
             missiles_dropped: self.missiles_dropped,
@@ -202,7 +200,7 @@ fn unique_map<K: Ord, V>(
 }
 
 pub(super) struct Decoded {
-    pub registry: HostA10StrikeFlightRegistry,
+    pub registry: A10DeliveryRegistry,
     pub live_transport_bindings: std::collections::BTreeSet<ObjectId>,
     pub live_strike_ids: HashSet<u32>,
     pub lighting: Option<crate::game_logic::lighting_rules::LightingContentRules>,
@@ -277,7 +275,7 @@ pub(super) fn decode_and_validate(
             ));
         }
         return Ok(Decoded {
-            registry: HostA10StrikeFlightRegistry::new(),
+            registry: A10DeliveryRegistry::new(),
             live_transport_bindings: std::collections::BTreeSet::new(),
             live_strike_ids: HashSet::new(),
             lighting: None,
@@ -348,7 +346,7 @@ pub(super) fn validate_typed_capsule(
 }
 
 fn validate_registry(
-    registry: &HostA10StrikeFlightRegistry,
+    registry: &A10DeliveryRegistry,
     live_transport_bindings: &std::collections::BTreeSet<ObjectId>,
     objects: &BTreeMap<ObjectId, super::ObjectSnapshot>,
     strikes: &[HostSpecialPowerStrike],
@@ -597,7 +595,6 @@ fn corrupted(message: impl Into<String>) -> SaveLoadError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_logic::host_a10_strike_flight::A10DeliveryId;
     use crate::game_logic::{Player, Team};
     use crate::save_load::snapshot::SnapshotBuilder;
 

@@ -393,7 +393,7 @@ pub struct GameLogic {
         crate::game_logic::host_artillery_barrage_flight::HostArtilleryBarrageFlightRegistry,
     /// C++ A10Thunderbolt DeliverPayload residual counters.
     pub(crate) a10_strike_flight_reg:
-        crate::game_logic::host_a10_strike_flight::HostA10StrikeFlightRegistry,
+        generals_sim::a10_delivery::A10DeliveryRegistry,
     /// C++ DaisyCutter DeliverPayload residual counters.
     pub(crate) daisy_cutter_flight_reg:
         crate::game_logic::host_daisy_cutter_flight::HostDaisyCutterFlightRegistry,
