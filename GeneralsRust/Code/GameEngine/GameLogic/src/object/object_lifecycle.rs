@@ -2012,7 +2012,7 @@ impl Object {
 
 impl Drop for Object {
     fn drop(&mut self) {
-        if !self.ambient_lifecycle_admitted {
+        if !self.modules_ready {
             return;
         }
         // The destructor tail reads the bound WorldServices; with none bound
