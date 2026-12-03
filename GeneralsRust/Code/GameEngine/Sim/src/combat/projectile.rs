@@ -222,6 +222,23 @@ impl Projectile {
             )
     }
 
+    /// MissileAIUpdate::projectileNowJammed drops the object goal, retargets
+    /// the MoveTo machine at the scattered ground coordinate, and restarts
+    /// that move while preserving the missile's current flight phase.
+    pub fn jam_missile(&mut self, scattered_target: Vec3) -> bool {
+        if !matches!(self.flight, Some(ProjectileFlight::Missile(_))) {
+            return false;
+        }
+        self.target_id = None;
+        self.target_position = scattered_target;
+        self.flight_runtime.original_target_pos = scattered_target;
+        self.flight_runtime.path_end = scattered_target;
+        if let Some(motion) = &mut self.missile_motion {
+            motion.restart_move();
+        }
+        true
+    }
+
     /// DumbProjectileBehavior.cpp:611–643 uses the first tangent on the
     /// zeroeth sample and the previous curve sample on subsequent updates.
     pub fn dumb_flight_transform(&self, position: Vec3) -> Option<glam::Mat4> {

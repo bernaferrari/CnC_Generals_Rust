@@ -2209,74 +2209,84 @@ fn disable_vehicle_hack_rejects_non_lotus() {
 
 #[test]
 fn ecm_missile_jam_scatters_in_flight_projectile() {
+    use crate::game_logic::game_logic::accepted_projectile_owner_tests::patriot_flight_regression_tests::world_for_with;
     use crate::game_logic::host_ecm_jam::HOST_ECM_JAM_RADIUS;
 
-    let mut logic = GameLogic::new();
-    let mut ecm_tpl = ThingTemplate::new("ChinaTankECM");
-    ecm_tpl
-        .add_kind_of(KindOf::Vehicle)
-        .add_kind_of(KindOf::Selectable)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(300.0);
-    logic.templates.insert("ChinaTankECM".to_string(), ecm_tpl);
-
-    let mut tom_tpl = ThingTemplate::new("AmericaVehicleTomahawk");
-    tom_tpl
-        .add_kind_of(KindOf::Vehicle)
-        .add_kind_of(KindOf::Selectable)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(180.0);
-    logic
-        .templates
-        .insert("AmericaVehicleTomahawk".to_string(), tom_tpl);
+    // Weapon.cpp:1077-1127 constructs the retail Tomahawk projectile;
+    // ActiveBody.cpp:471-487 and 1280-1286 route SUBDUAL_MISSILE accumulation to
+    // ProjectileUpdateInterface::projectileNowJammed. MissileAIUpdate.cpp:777-809
+    // then scatters the machine goal and clears the object lock. There is no
+    // Tomahawk-named ECM spawn or aim array in the C++ oracle.
+    let (mut logic, source, target) = world_for_with(
+        "TomahawkMissileWeapon",
+        "TomahawkMissile",
+        "TomahawkMissileLocomotor",
+        |_, _, objects_ini| {
+            objects_ini.push_str(
+                "Object ChinaTankECM\nKindOf = VEHICLE SELECTABLE\nBody = ActiveBody Body\nMaxHealth = 300\nInitialHealth = 300\nEnd\nBehavior = AIUpdateInterface AI\nEnd\nEnd\n",
+            );
+        },
+    );
+    logic.objects.get_mut(&source).unwrap().set_max_shots_to_fire(1);
+    assert_eq!(
+        logic.attack_fire_weapon_update(source, target, 10.0),
+        crate::game_logic::AttackFireResult::Continue,
+        "retail PreAttackDelay = 250ms"
+    );
+    logic.frame += 8;
+    assert_eq!(
+        logic.attack_fire_weapon_update(source, target, 10.3),
+        crate::game_logic::AttackFireResult::Success
+    );
+    logic.drain_pending_projectiles_into_combat();
+    let (missile, target_before, victim_before, launch_pos) = {
+        let shot = logic
+            .combat_system
+            .projectiles_snapshot()
+            .into_iter()
+            .find(|shot| shot.projectile_object_name == "TomahawkMissile")
+            .expect("authored tomahawk projectile");
+        (shot.id, shot.target_position, shot.target_id, shot.position)
+    };
+    assert_eq!(victim_before, Some(target));
 
     let ecm = logic
-        .create_object("ChinaTankECM", Team::China, Vec3::new(0.0, 0.0, 0.0))
-        .expect("ecm");
-    let tom = logic
         .create_object(
-            "AmericaVehicleTomahawk",
-            Team::USA,
-            Vec3::new(50.0, 0.0, 0.0),
+            "ChinaTankECM",
+            Team::China,
+            Vec3::new(launch_pos.x, 0.0, launch_pos.z),
         )
-        .expect("tom");
-    let aim = Vec3::new(200.0, 0.0, 0.0);
-    let from = Vec3::new(50.0, 5.0, 0.0);
-    let missile = logic
-        .spawn_tomahawk_missile_projectile(tom, from, aim, None)
-        .expect("missile");
-    if let Some((o, fixture_partition_o)) = logic.host_object_and_partition_mut(missile) {
-        o.set_position_with_partition_owner(
-            Vec3::new(10.0, 5.0, 0.0),
-            0,
-            &mut Default::default(),
-            fixture_partition_o,
-        );
-    }
-    let aim_before = logic
-        .objects
-        .get(&missile)
-        .and_then(|o| o.tomahawk_missile_aim)
-        .expect("aim");
-    let hp_before = logic.objects.get(&missile).unwrap().health.current;
-
-    logic.frame = 30;
+        .expect("ecm");
+    assert!(
+        glam::Vec2::new(launch_pos.x, launch_pos.z).length() <= HOST_ECM_JAM_RADIUS + 0.01,
+        "fixture places the jammer on the missile"
+    );
+    let hp_before = logic.objects[&missile].health.current;
+    logic.logic_random.script_raw([0x8000_0000; 8]);
     logic.update_ecm_missile_jam();
+
     assert!(logic.ecm_missiles_jammed > 0);
-    let o = logic.objects.get(&missile).expect("missile still exists");
-    assert!(o.is_alive(), "jam must not explode the missile");
+    let object = logic.objects.get(&missile).expect("missile still exists");
+    assert!(object.is_alive(), "jam must not explode the missile");
     assert!(
-        (o.health.current - hp_before).abs() < 1e-3,
+        (object.health.current - hp_before).abs() < 1e-3,
         "SUBDUAL_MISSILE must not deal HP, before={hp_before} after={}",
-        o.health.current
+        object.health.current
     );
-    assert!(o.ecm_missile_jammed, "missile should be marked jammed");
-    let aim_after = o.tomahawk_missile_aim.expect("aim after");
+    assert!(object.ecm_missile_jammed, "missile should be marked jammed");
+    let shot = logic
+        .combat_system
+        .projectiles_snapshot()
+        .into_iter()
+        .find(|shot| shot.id == missile)
+        .expect("jammed missile remains in combat flight");
+    assert_eq!(shot.target_id, None, "jam clears the object lock");
+    let offset = shot.target_position - target_before;
     assert!(
-        (aim_after[0] - aim_before[0]).abs() > 0.1 || (aim_after[2] - aim_before[2]).abs() > 0.1,
-        "jam should scatter aim"
+        glam::Vec2::new(offset.x, offset.z).length() > 0.1,
+        "jam scatters the missile machine goal"
     );
-    let _ = (ecm, HOST_ECM_JAM_RADIUS);
+    let _ = ecm;
 }
 
 

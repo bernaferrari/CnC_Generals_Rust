@@ -303,7 +303,16 @@ impl GameLogic {
             let random = &self.logic_random;
             let (sx, sz) =
                 ecm_missile_scatter_offset_with(|lo, hi| random.next_int(lo, hi));
-            let new_aim = [mx + sx, 0.0, mz + sz];
+            let scattered_x = mx + sx;
+            let scattered_z = mz + sz;
+            let scattered_y = self
+                .terrain_height_at(glam::Vec3::new(scattered_x, 0.0, scattered_z))
+                .unwrap_or(0.0);
+            let scattered_target = glam::Vec3::new(scattered_x, scattered_y, scattered_z);
+            let new_aim = [scattered_x, scattered_y, scattered_z];
+            if let Some(projectile) = self.combat_system.projectile_mut(mid) {
+                projectile.jam_missile(scattered_target);
+            }
             if let Some(o) = self.objects.get_mut(&mid) {
                 o.ecm_missile_jammed = true;
                 // C++ projectileNowJammed: scatter + lose lock. No Unresistable HP.
