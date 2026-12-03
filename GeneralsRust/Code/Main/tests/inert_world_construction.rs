@@ -2,6 +2,7 @@ use gamelogic::system::engine_stores::{
     active_services, install_services, new_world_services, uninstall_services,
 };
 use generals_main::game_logic::GameLogic;
+use generals_main::presentation_frame::PresentationWorldEnv;
 use std::sync::Arc;
 
 #[test]
@@ -173,8 +174,8 @@ fn same_named_landmark_bridges_use_the_receiving_objects_geometry() {
     assert_eq!(first_id, peer_id);
     assert!((find(&first, "FirstTower").get_position().z - 45.0).abs() < 0.01);
     assert!((find(&peer, "PeerTower").get_position().z - 51.0).abs() < 0.01);
-    let first_road = first.terrain_road_segments_snapshot();
-    let peer_road = peer.terrain_road_segments_snapshot();
+    let first_road = PresentationWorldEnv::from_logic(&first).road_segments;
+    let peer_road = PresentationWorldEnv::from_logic(&peer).road_segments;
     assert_eq!(first_road.len(), 1);
     assert_eq!(peer_road.len(), 1);
     assert_eq!((first_road[0].width, peer_road[0].width), (16.0, 32.0));
@@ -205,9 +206,9 @@ fn same_named_landmark_bridges_use_the_receiving_objects_geometry() {
     assert!(peer_height > first_height + 9.0);
     first.reset();
     assert_eq!(peer.terrain_height_at(query), Some(peer_height));
-    assert_eq!(peer.terrain_road_segments_snapshot()[0].width, 32.0);
+    assert_eq!(PresentationWorldEnv::from_logic(&peer).road_segments[0].width, 32.0);
     assert!(first.load_map(first_map.to_str().unwrap()));
-    assert_eq!(first.terrain_road_segments_snapshot()[0].width, 16.0);
+    assert_eq!(PresentationWorldEnv::from_logic(&first).road_segments[0].width, 16.0);
     assert_eq!(peer.terrain_height_at(query), Some(peer_height));
     drop(peer);
     assert_eq!(first.terrain_height_at(query), Some(first_height));

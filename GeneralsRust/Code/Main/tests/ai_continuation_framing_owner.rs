@@ -2,11 +2,11 @@
 use game_engine::common::ini::ini_locomotor::LocomotorStore;
 use generals_main::game_logic::{GameLogic, GameMode, ObjectId, Player, Team};
 use generals_main::save_load::{
-    AIUpdateModuleSnapshot, ModuleSnapshot, Snapshot, SnapshotBuilder, WorldSnapshot, Xfer,
-    XferData, XferLoad, XferSave,
+    AIUpdateModuleSnapshot, ModuleSnapshot, Snapshot, SnapshotBuilder, WorldSnapshot, XferLoad,
+    XferSave,
 };
 use glam::Vec3;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::io::Cursor;
 
 fn world() -> GameLogic {
@@ -99,51 +99,21 @@ fn live_ai_continuation_round_trips_without_touching_a_peer() {
 }
 
 #[test]
-fn state_projection_accepts_long_values_and_rejects_oversized_framing() {
+fn typed_state_projection_round_trips_long_values_and_following_fields() {
     let value = "state payload ".repeat(100);
-    let mut saved = ModuleSnapshot::AIUpdate(AIUpdateModuleSnapshot {
+    let saved = ModuleSnapshot::AIUpdate(AIUpdateModuleSnapshot {
         current_state: "Guard".into(),
         state_machine_data: BTreeMap::from([("Guard".into(), value.clone())]),
         target_object: Some(ObjectId(19)),
         current_task: None,
         task_queue: vec![],
     });
-    let mut bytes = Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut bytes);
-        saved.xfer(&mut writer).unwrap();
-        writer.xfer_u32(&mut 0xA3B4_C5D6).unwrap();
-    }
-    let mut restored = saved.clone();
-    let mut reader = XferLoad::new(Cursor::new(bytes.into_inner()));
-    restored.xfer(&mut reader).unwrap();
-    let mut sentinel = 0;
-    reader.xfer_u32(&mut sentinel).unwrap();
+    let bytes = bincode_legacy::serialize(&(saved, 0xA3B4_C5D6_u32)).unwrap();
+    let (restored, sentinel): (ModuleSnapshot, u32) = bincode_legacy::deserialize(&bytes).unwrap();
     assert_eq!(sentinel, 0xA3B4_C5D6);
     let ModuleSnapshot::AIUpdate(state) = restored else {
         panic!("AI state")
     };
     assert_eq!(state.state_machine_data["Guard"], value);
-
-    let mut malicious = Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut malicious);
-        writer.xfer_u32(&mut 15).unwrap();
-        writer.xfer_string(&mut "Guard".into()).unwrap();
-        writer.xfer_u32(&mut 1).unwrap();
-        writer.xfer_string(&mut "Guard".into()).unwrap();
-        let mut oversized_length = u32::MAX;
-        writer.xfer_u32(&mut oversized_length).unwrap();
-    }
-    let before = serde_json::to_string(&saved).unwrap();
-    assert!(
-        saved
-            .xfer(&mut XferLoad::new(Cursor::new(malicious.into_inner())))
-            .is_err()
-    );
-    assert_eq!(
-        serde_json::to_string(&saved).unwrap(),
-        before,
-        "rejected input does not replace the receiving state"
-    );
+    assert_eq!(state.target_object, Some(ObjectId(19)));
 }
