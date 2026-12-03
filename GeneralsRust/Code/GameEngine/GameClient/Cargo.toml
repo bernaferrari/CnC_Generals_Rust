@@ -34,7 +34,7 @@ gamelogic = { path = "../GameLogic" }
 generals_game_domain = { path = "../GameDomain" }
 generals_presentation = { path = "../Presentation" }
 generals-sim = { path = "../Sim" }
-game_engine = { path = "../Common" }
+game_engine = { path = "../Common", features = ["async", "graphics", "audio"] }
 
 # Logging
 log = {workspace = true}

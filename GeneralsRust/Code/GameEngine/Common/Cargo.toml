@@ -87,7 +87,7 @@ winit = {workspace = true, optional = true}
 count_script_usage = []
 # Test-only: per-thread owned CommonServices for tests that never publish a world.
 test-ambient-services = []
-default = ["async", "graphics", "audio"]
+default = []
 async = ["tokio", "async-trait", "futures"]
 audio = ["cpal", "symphonia", "realfft"]
 browser-audio = ["audio", "dep:rodio", "dep:rodio_compat", "rodio/wasm-bindgen"]
