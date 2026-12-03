@@ -1315,6 +1315,10 @@ impl AssetManager {
 
     /// Load C&C model (with caching)
     pub async fn load_cnc_model(&mut self, unit_name: &str) -> Result<&W3DModel> {
+        self.load_cnc_model_sync(unit_name)
+    }
+
+    fn load_cnc_model_sync(&mut self, unit_name: &str) -> Result<&W3DModel> {
         if let Some(model) = self.w3d_render_object_prototypes.builtin_null_model(unit_name) {
             return Ok(model);
         }
@@ -1333,8 +1337,7 @@ impl AssetManager {
         // Load model using W3D loader
         let model = self
             .model_loader
-            .load_cnc_model(&mut self.archive_system, unit_name)
-            .await
+            .load_model_sync(&mut self.archive_system, unit_name)
             .map_err(|e| anyhow!("Failed to load model {}: {}", unit_name, e))?;
 
         self.model_cache.insert(unit_key.clone(), model);
@@ -2903,13 +2906,16 @@ pub async fn load_cnc_unit_model(unit_name: &str) -> Result<()> {
         let unit_name = unit_name.to_owned();
         blocking::unblock(move || -> Result<()> {
             let mut manager = manager.lock().unwrap_or_else(|e| e.into_inner());
-            futures::executor::block_on(manager.load_cnc_model(&unit_name))?;
+            manager.load_cnc_model_sync(&unit_name)?;
             Ok(())
         })
         .await?;
     }
     #[cfg(target_arch = "wasm32")]
-    manager.lock().unwrap_or_else(|e| e.into_inner()).load_cnc_model(unit_name).await?;
+    manager
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .load_cnc_model_sync(unit_name)?;
 
     info!("Loaded C&C unit model: {}", unit_name);
     Ok(())
