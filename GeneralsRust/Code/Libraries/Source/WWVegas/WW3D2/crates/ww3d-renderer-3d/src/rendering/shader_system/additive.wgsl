@@ -64,7 +64,8 @@ struct MaterialLayers {
     environment: vec3<f32>,
     specular_weight: f32,
     env_stage_mask: u32,
-    shiny_stage_mask: u32,
+    specular_texture_sum: f32,
+    specular_texture_count: u32,
     texture_modulation: vec3<f32>,
 };
 
@@ -529,6 +530,7 @@ fn compute_material_layers(
         vec3<f32>(0.0, 0.0, 0.0),
         0.0,
         0u,
+        0.0,
         0u,
         vec3<f32>(1.0),
     );
@@ -559,7 +561,9 @@ fn compute_material_layers(
         if hint == 3u {
             let mask_strength = max(max(texel.r, texel.g), texel.b) * texel.a;
             layers.specular_weight = clamp(layers.specular_weight + mask_strength, 0.0, 1.0);
-            layers.shiny_stage_mask = layers.shiny_stage_mask | (1u << stage);
+            // Reuse the sample taken before fragment-dependent branches.
+            layers.specular_texture_sum += texel.r;
+            layers.specular_texture_count += 1u;
             continue;
         }
 
@@ -632,27 +636,12 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let shininess = max(model.material_specular.w, 1.0);
 
     var shiny_factor = 1.0;
-    if layers.shiny_stage_mask != 0u {
-        var accum = 0.0;
-        var count = 0.0;
-        for (var stage: u32 = 0u; stage < 8u; stage = stage + 1u) {
-            if (layers.shiny_stage_mask & (1u << stage)) != 0u {
-                let texel = sample_stage_with_alpha(
-                    model.texture_stage_mask.x,
-                    model.texture_stage_mask.z,
-                    model.texture_stage_mask.w,
-                    stage,
-                    in,
-                    normal,
-                    view_dir,
-                );
-                accum = accum + texel.r;
-                count = count + 1.0;
-            }
-        }
-        if count > 0.0 {
-            shiny_factor = clamp(accum / count, 0.0, 1.0);
-        }
+    if layers.specular_texture_count > 0u {
+        shiny_factor = clamp(
+            layers.specular_texture_sum / f32(layers.specular_texture_count),
+            0.0,
+            1.0,
+        );
     }
 
     let cos_theta = clamp(dot(normal, view_dir), 0.0, 1.0);
