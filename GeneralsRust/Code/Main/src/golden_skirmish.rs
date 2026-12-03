@@ -657,8 +657,15 @@ fn mid_match_save_load_ok(
     // the snapshot then admits into that saved-map foundation.
     let map_loaded_target = || {
         let mut dest = booted_target()?;
-        dest.begin_saved_snapshot_admission().ok()?;
-        dest.load_map(map_identity).then_some(dest)
+        if let Err(error) = dest.begin_saved_snapshot_admission() {
+            log::warn!("golden snapshot admission could not begin: {error}");
+            return None;
+        }
+        if !dest.load_map(map_identity) {
+            log::warn!("golden snapshot admission could not load {map_identity}");
+            return None;
+        }
+        Some(dest)
     };
     let save_dir = std::env::temp_dir().join(format!(
         "golden_skirmish_{}_{}",
@@ -708,10 +715,15 @@ fn mid_match_save_load_ok(
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         match builder.create_world_snapshot(logic) {
             Ok(snap) => map_loaded_target().is_some_and(|mut logic2| {
-                let restored = builder.restore_from_snapshot(&snap, &mut logic2).is_ok();
-                restored
-                    && logic2.finish_saved_snapshot_admission().is_ok()
-                    && logic2.get_player(0).is_some()
+                if let Err(error) = builder.restore_from_snapshot(&snap, &mut logic2) {
+                    log::warn!("golden snapshot restore failed: {error}");
+                    return false;
+                }
+                if let Err(error) = logic2.finish_saved_snapshot_admission() {
+                    log::warn!("golden snapshot admission could not finish: {error}");
+                    return false;
+                }
+                logic2.get_player(0).is_some()
             }),
             Err(e) => {
                 log::warn!("golden snapshot save failed: {e}");
