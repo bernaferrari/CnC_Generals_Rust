@@ -9,7 +9,7 @@
 //!
 //! Restore writes the latch only; it never re-runs pre-fire / fire.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecordSnapshot, LifecycleRecords};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
@@ -55,18 +55,15 @@ struct WeaponLeechPersistV1 {
     leech_range_active_secondary: bool,
 }
 
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
+pub(super) fn capture_record(game_logic: &GameLogic) -> Option<LifecycleRecordSnapshot> {
     let records = capture(game_logic);
     if records.is_empty() {
-        return;
+        return None;
     }
-    let Ok(encoded) = encode_typed_payload(&records) else {
-        return;
-    };
-    bytes.extend_from_slice(WLCH_MAGIC);
-    append_u32(bytes, WLCH_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    Some(LifecycleRecordSnapshot::weapon_leeches(
+        WLCH_VERSION,
+        records,
+    ))
 }
 
 pub(super) fn apply(
@@ -124,6 +121,7 @@ fn capture(game_logic: &GameLogic) -> Vec<WeaponLeechRecordSnapshot> {
 
 /// Re-encode typed rows in the exact legacy bincode body used by the
 /// positional migration boundary and the direct-Xfer mirror.
+#[cfg(test)]
 pub(super) fn encode_typed_payload(
     records: &[WeaponLeechRecordSnapshot],
 ) -> SaveLoadResult<Vec<u8>> {
@@ -169,6 +167,7 @@ pub(super) fn encode_typed_payload_version(
 
 /// Decode the exact legacy bincode payload. Trailing bytes are corruption
 /// because they cannot be part of the one counted row vector.
+#[cfg(test)]
 pub(super) fn decode_legacy_payload(
     payload: &[u8],
 ) -> SaveLoadResult<Vec<WeaponLeechRecordSnapshot>> {
@@ -256,10 +255,6 @@ fn apply_payload(game_logic: &mut GameLogic, payload: Vec<WeaponLeechRecordSnaps
 
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("weapon-leech continuation: {error}"))
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
 }
 
 #[cfg(test)]

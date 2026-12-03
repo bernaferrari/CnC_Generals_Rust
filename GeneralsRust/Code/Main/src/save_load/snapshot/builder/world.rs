@@ -251,7 +251,6 @@ impl SnapshotBuilder {
             );
             super::super::turret_aim_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::stealth_grant_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::weapon_leech_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::score_keeper_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::garrison_firepoint_persist::append_to_lifecycle_tail(
                 &mut bytes, game_logic,
@@ -275,6 +274,7 @@ impl SnapshotBuilder {
             Some(snapshot::repair_dock_persist::capture_record(game_logic));
         lifecycle_records.object_order = Some(snapshot::object_order_persist::capture_record(game_logic));
         lifecycle_records.object_layers = Some(snapshot::object_layer_persist::capture_record(game_logic)?);
+        lifecycle_records.weapon_leech = snapshot::weapon_leech_persist::capture_record(game_logic);
         lifecycle_records.combat_projectile = Some(combat_projectile);
         lifecycle_records.object_module_xfer = Some(snapshot::object_module_xfer_persist::capture_record(game_logic)?);
         let lifecycle_footers = snapshot::LifecycleFooterSnapshots {
