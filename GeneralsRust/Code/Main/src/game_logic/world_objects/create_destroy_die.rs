@@ -2290,9 +2290,6 @@ impl GameLogic {
                 self.tensile_formation_reg.record_install();
             }
             object.install_fire_spread_if_needed();
-            if object.has_fire_spread() {
-                self.fire_spread_reg.record_install();
-            }
             object.install_base_regenerate_if_needed();
             if object.base_regenerate.is_some() {
                 self.base_regenerate_reg.record_install();

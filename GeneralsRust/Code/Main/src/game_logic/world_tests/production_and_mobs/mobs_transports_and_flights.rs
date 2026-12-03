@@ -2397,7 +2397,6 @@ fn fire_spread_tree_ignites_neighbor() {
         .expect("b");
     assert!(logic.host_object(a).unwrap().has_fire_spread());
     assert!(logic.host_object(b).unwrap().has_fire_spread());
-    assert!(logic.fire_spread_reg.installed >= 2);
 
     assert!(logic.ignite_object_fire_spread(a, &mut crate::game_logic::ScriptPresentationEffects::default()));
     // Populate partition cells before the spread pass (C++ update phase).
@@ -2416,15 +2415,15 @@ fn fire_spread_tree_ignites_neighbor() {
     logic.set_current_frame(30);
     logic.update_fire_spread().unwrap();
     assert!(
-        logic.fire_spread_reg.spreads > 0,
+        logic.host_object(a).unwrap().fire_spread.as_ref().unwrap().next_spread_frame
+            > logic.get_current_frame() as u32,
         "aflame tree must attempt spread"
     );
     assert!(
         logic
             .host_object(b)
             .and_then(|o| o.fire_spread.as_ref().map(|f| f.is_aflame()))
-            .unwrap_or(false)
-            || logic.fire_spread_reg.ignitions >= 2,
+            .unwrap_or(false),
         "neighbor within range must ignite"
     );
 }
@@ -2770,7 +2769,6 @@ fn fire_spread_spawns_burning_embers_and_uses_3d_range() {
         .unwrap();
     logic.set_current_frame(30);
     logic.update_fire_spread().unwrap();
-    assert!(logic.fire_spread_reg.embers > 0);
     assert!(
         logic
             .objects

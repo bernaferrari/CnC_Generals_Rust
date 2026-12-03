@@ -208,7 +208,6 @@ impl GameLogic {
             deploy_style_reg: crate::game_logic::host_deploy_style::HostDeployStyleRegistry::new(),
             tensile_formation_reg: crate::game_logic::host_tensile_formation::HostTensileFormationRegistry::new(),
             status_bits_upgrade_reg: crate::game_logic::host_status_bits_upgrade::HostStatusBitsUpgradeRegistry::new(),
-            fire_spread_reg: crate::game_logic::host_fire_spread::HostFireSpreadRegistry::new(),
             base_regenerate_reg: crate::game_logic::host_base_regenerate::HostBaseRegenerateRegistry::new(),
             enemy_near_reg: crate::game_logic::host_enemy_near::HostEnemyNearRegistry::new(),
             passengers_fire_upgrade_reg: crate::game_logic::host_passengers_fire_upgrade::HostPassengersFireUpgradeRegistry::new(),
@@ -1101,7 +1100,6 @@ impl GameLogic {
         self.deploy_style_reg.clear();
         self.tensile_formation_reg.clear();
         self.status_bits_upgrade_reg.clear();
-        self.fire_spread_reg.clear();
         self.base_regenerate_reg.clear();
         self.enemy_near_reg.clear();
         self.passengers_fire_upgrade_reg.clear();

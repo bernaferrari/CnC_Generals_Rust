@@ -336,8 +336,6 @@ pub struct GameLogic {
     /// C++ StatusBitsUpgrade residual counters.
     pub(super) status_bits_upgrade_reg:
         crate::game_logic::host_status_bits_upgrade::HostStatusBitsUpgradeRegistry,
-    /// C++ FireSpreadUpdate residual counters.
-    pub(super) fire_spread_reg: crate::game_logic::host_fire_spread::HostFireSpreadRegistry,
     /// C++ BaseRegenerateUpdate residual counters.
     pub(super) base_regenerate_reg:
         crate::game_logic::host_base_regenerate::HostBaseRegenerateRegistry,

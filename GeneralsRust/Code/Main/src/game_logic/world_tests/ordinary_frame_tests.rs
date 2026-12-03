@@ -121,15 +121,15 @@ fn fire_spreads_to_a_neighbor_during_logic_updates() {
         owned_frame(&mut logic);
     }
     assert!(
-        logic.fire_spread_reg.spreads > 0,
+        logic.host_object(a).unwrap().fire_spread.as_ref().unwrap().next_spread_frame
+            > logic.get_current_frame() as u32,
         "aflame tree must attempt spread during the logic update"
     );
     assert!(
         logic
             .host_object(b)
             .and_then(|o| o.fire_spread.as_ref().map(|f| f.is_aflame()))
-            .unwrap_or(false)
-            || logic.fire_spread_reg.ignitions >= 2,
+            .unwrap_or(false),
         "neighbor within range must ignite during the logic update"
     );
 }

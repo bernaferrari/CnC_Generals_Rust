@@ -488,40 +488,6 @@ pub struct SpreadTickResult {
     pub spawn_embers: bool,
 }
 
-/// Host residual registry.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct HostFireSpreadRegistry {
-    pub installed: u32,
-    pub ignitions: u32,
-    pub spreads: u32,
-    pub embers: u32,
-    pub burned: u32,
-}
-
-impl HostFireSpreadRegistry {
-    pub fn new() -> Self {
-        Self::default()
-    }
-    pub fn clear(&mut self) {
-        *self = Self::default();
-    }
-    pub fn record_install(&mut self) {
-        self.installed = self.installed.saturating_add(1);
-    }
-    pub fn record_ignition(&mut self) {
-        self.ignitions = self.ignitions.saturating_add(1);
-    }
-    pub fn record_spread(&mut self) {
-        self.spreads = self.spreads.saturating_add(1);
-    }
-    pub fn record_embers(&mut self) {
-        self.embers = self.embers.saturating_add(1);
-    }
-    pub fn record_burned(&mut self) {
-        self.burned = self.burned.saturating_add(1);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -147,16 +147,10 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
         let frame = self.frame as u32;
-        let ignited = self
-            .with_receiving_flammable_body_fx(id, effects, |object, body_fx| {
+        self.with_receiving_flammable_body_fx(id, effects, |object, body_fx| {
                 object.try_ignite_fire_spread_with_body_fx(frame, body_fx)
             })
-            .unwrap_or(false);
-        if !ignited {
-            return false;
-        }
-        self.fire_spread_reg.record_ignition();
-        true
+            .unwrap_or(false)
     }
 
     #[cfg(test)]
@@ -280,9 +274,6 @@ impl GameLogic {
             if let Some(sound) = stop_sound {
                 self.stop_fire_spread_burning_sound(id, position, &sound);
             }
-            if tail.became_burned {
-                self.fire_spread_reg.record_burned();
-            }
             if tail.became_burned || tail.returned_to_normal {
                 self.with_receiving_flammable_body_fx(id, presentation_effects, |object, body_fx| {
                     object.apply_flammable_extinguish_visuals_with_body_fx(body_fx);
@@ -329,7 +320,6 @@ impl GameLogic {
             // the authored OCLEmbers list births at the source pose carrying
             // the source's live team, veterancy, orientation and velocity.
             if !ember_ocl.is_empty() {
-                self.fire_spread_reg.record_embers();
                 let outcome = self.execute_parsed_weapon_ocl_with_births(
                     &ember_ocl,
                     Some(id),
@@ -345,7 +335,6 @@ impl GameLogic {
                     log::error!("{error}");
                 }
             }
-            self.fire_spread_reg.record_spread();
             // C++ FireSpreadUpdate.cpp:118 getClosestObject +
             // PartitionFilterFlammable::allow (FireSpreadUpdate.cpp:36-48):
             // admit only objects whose FlammableUpdate wouldIgnite();
