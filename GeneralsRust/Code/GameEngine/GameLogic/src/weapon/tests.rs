@@ -498,8 +498,9 @@ fn test_projectileless_weapon_queues_delayed_damage() {
     );
 
     assert_eq!(count, 1);
-    // Weapon.cpp applies REAL_TO_INT_CEIL to the exact 100 / 10 travel time.
-    assert_eq!(delay_frame, current_frame + 11);
+    // Weapon.cpp:1006,1060 applies REAL_TO_INT_CEIL to the exact 100 / 10
+    // travel time; ceil(10.0) is 10, not an extra frame.
+    assert_eq!(delay_frame, current_frame + 10);
     assert_eq!(queued_source, source_id);
     assert_eq!(queued_victim, target_id);
     assert_eq!(queued_pos, target_pos);
