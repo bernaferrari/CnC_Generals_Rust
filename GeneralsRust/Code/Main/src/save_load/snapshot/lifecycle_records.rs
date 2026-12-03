@@ -911,15 +911,8 @@ impl LifecycleRecordSnapshot {
             LifecycleRecordPayload::DockQueues(_) => {
                 return Err(corrupted(*b"DCKQ", "fixture must supply typed records"));
             }
-            LifecycleRecordPayload::GarrisonFirepoints(records) => {
-                let payload = super::garrison_firepoint_persist::encode_typed_payload(records)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::GarrisonFirepoints(_) => {
+                return Err(corrupted(*b"GFPT", "garrison firepoints require typed snapshots"));
             }
             LifecycleRecordPayload::ProjectileStreams(_) => {
                 return Err(corrupted(*b"PJST", "projectile streams require typed snapshots"));

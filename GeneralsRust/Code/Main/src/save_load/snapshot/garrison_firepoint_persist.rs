@@ -31,24 +31,6 @@ pub struct GarrisonFirepointRecordSnapshot {
     pub gun_last_effect_frames: Vec<u32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct GarrisonFirepointPersistPayload {
-    objects: Vec<GarrisonFirepointPersist>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct GarrisonFirepointPersist {
-    object_id: u32,
-    garrison_points_initialized: bool,
-    garrison_points_condition: u8,
-    occupants: Vec<Option<u32>>,
-    fire_points: Vec<[f32; 3]>,
-    fire_points_damaged: Vec<[f32; 3]>,
-    fire_points_really_damaged: Vec<[f32; 3]>,
-    station_points: Vec<[f32; 3]>,
-    gun_last_effect_frames: Vec<u32>,
-}
-
 pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
@@ -61,24 +43,6 @@ pub(super) fn capture_record(
         GFPT_VERSION,
         payload,
     )))
-}
-
-pub fn encode_typed_payload(rows: &[GarrisonFirepointRecordSnapshot]) -> SaveLoadResult<Vec<u8>> {
-    validate_typed_payload(rows)?;
-    bincode_legacy::serialize(&typed_to_legacy(rows))
-        .map_err(|error| corrupted(format!("serialize typed payload: {error}")))
-}
-
-pub fn decode_legacy_payload(bytes: &[u8]) -> SaveLoadResult<Vec<GarrisonFirepointRecordSnapshot>> {
-    let (legacy, consumed): (GarrisonFirepointPersistPayload, usize) =
-        bincode::serde::decode_from_slice(bytes, bincode::config::legacy())
-            .map_err(|error| corrupted(format!("decode legacy payload: {error}")))?;
-    if consumed != bytes.len() {
-        return Err(corrupted("trailing bytes"));
-    }
-    let rows = legacy_to_typed(legacy);
-    validate_typed_payload(&rows)?;
-    Ok(rows)
 }
 
 pub fn validate_typed_payload(rows: &[GarrisonFirepointRecordSnapshot]) -> SaveLoadResult<()> {
@@ -124,22 +88,17 @@ pub(super) fn apply(
         return Ok(());
     };
     if record.version() != GFPT_VERSION {
-        return Err(corrupted(format!("unsupported version {}", record.version())));
+        return Err(corrupted(format!(
+            "unsupported version {}",
+            record.version()
+        )));
     }
-    let typed = match record.typed_payload() {
-        Some(LifecycleRecordPayload::GarrisonFirepoints(typed)) => typed.clone(),
-        Some(_) => return Err(corrupted("invalid typed garrison-firepoint representation")),
-        None => decode_legacy_payload(record.payload())?,
+    let Some(LifecycleRecordPayload::GarrisonFirepoints(rows)) = record.typed_payload() else {
+        return Err(corrupted("invalid typed garrison-firepoint representation"));
     };
-    let encoded = encode_typed_payload(&typed)?;
-    let (payload, consumed): (GarrisonFirepointPersistPayload, usize) =
-        bincode::serde::decode_from_slice(&encoded, bincode::config::legacy())
-            .map_err(|error| corrupted(format!("decode live payload: {error}")))?;
-    if consumed != encoded.len() {
-        return Err(corrupted("trailing live payload bytes"));
-    }
+    validate_typed_payload(rows)?;
     clear_firepoint_state(game_logic);
-    apply_payload(game_logic, payload);
+    apply_payload(game_logic, rows);
     Ok(())
 }
 
@@ -180,51 +139,6 @@ fn capture(game_logic: &GameLogic) -> Vec<GarrisonFirepointRecordSnapshot> {
     objects
 }
 
-fn legacy_to_typed(payload: GarrisonFirepointPersistPayload) -> Vec<GarrisonFirepointRecordSnapshot> {
-    payload
-        .objects
-        .into_iter()
-        .map(|row| GarrisonFirepointRecordSnapshot {
-            object_id: ObjectId(row.object_id),
-            garrison_points_initialized: row.garrison_points_initialized,
-            garrison_points_condition: row.garrison_points_condition,
-            occupants: row
-                .occupants
-                .into_iter()
-                .map(|slot| slot.map(ObjectId))
-                .collect(),
-            fire_points_bits: arr_to_bits(&row.fire_points),
-            fire_points_damaged_bits: arr_to_bits(&row.fire_points_damaged),
-            fire_points_really_damaged_bits: arr_to_bits(&row.fire_points_really_damaged),
-            station_points_bits: arr_to_bits(&row.station_points),
-            gun_last_effect_frames: row.gun_last_effect_frames,
-        })
-        .collect()
-}
-
-fn typed_to_legacy(rows: &[GarrisonFirepointRecordSnapshot]) -> GarrisonFirepointPersistPayload {
-    GarrisonFirepointPersistPayload {
-        objects: rows
-            .iter()
-            .map(|row| GarrisonFirepointPersist {
-                object_id: row.object_id.0,
-                garrison_points_initialized: row.garrison_points_initialized,
-                garrison_points_condition: row.garrison_points_condition,
-                occupants: row
-                    .occupants
-                    .iter()
-                    .map(|slot| slot.map(|id| id.0))
-                    .collect(),
-                fire_points: bits_to_arr(&row.fire_points_bits),
-                fire_points_damaged: bits_to_arr(&row.fire_points_damaged_bits),
-                fire_points_really_damaged: bits_to_arr(&row.fire_points_really_damaged_bits),
-                station_points: bits_to_arr(&row.station_points_bits),
-                gun_last_effect_frames: row.gun_last_effect_frames.clone(),
-            })
-            .collect(),
-    }
-}
-
 fn clear_firepoint_state(game_logic: &mut GameLogic) {
     for object in game_logic.objects.registered_values_mut() {
         let Some(bd) = object.building_data.as_mut() else {
@@ -243,9 +157,9 @@ fn clear_firepoint_state(game_logic: &mut GameLogic) {
     }
 }
 
-fn apply_payload(game_logic: &mut GameLogic, payload: GarrisonFirepointPersistPayload) {
-    for entry in payload.objects {
-        let Some(object) = game_logic.host_object_mut(ObjectId(entry.object_id)) else {
+fn apply_payload(game_logic: &mut GameLogic, rows: &[GarrisonFirepointRecordSnapshot]) {
+    for entry in rows {
+        let Some(object) = game_logic.host_object_mut(entry.object_id) else {
             continue;
         };
         if object.building_data.is_none() {
@@ -256,15 +170,12 @@ fn apply_payload(game_logic: &mut GameLogic, payload: GarrisonFirepointPersistPa
         };
         bd.garrison_points_initialized = entry.garrison_points_initialized;
         bd.garrison_points_condition = entry.garrison_points_condition;
-        bd.garrison_point_occupant = entry
-            .occupants
-            .into_iter()
-            .map(|slot| slot.map(ObjectId))
-            .collect();
-        bd.garrison_fire_points = arr_to_vec3s(&entry.fire_points);
-        bd.garrison_fire_points_damaged = arr_to_vec3s(&entry.fire_points_damaged);
-        bd.garrison_fire_points_really_damaged = arr_to_vec3s(&entry.fire_points_really_damaged);
-        bd.garrison_station_points = arr_to_vec3s(&entry.station_points);
+        bd.garrison_point_occupant = entry.occupants.clone();
+        bd.garrison_fire_points = bits_to_vec3s(&entry.fire_points_bits);
+        bd.garrison_fire_points_damaged = bits_to_vec3s(&entry.fire_points_damaged_bits);
+        bd.garrison_fire_points_really_damaged =
+            bits_to_vec3s(&entry.fire_points_really_damaged_bits);
+        bd.garrison_station_points = bits_to_vec3s(&entry.station_points_bits);
         if bd.garrison_guns.len() < entry.gun_last_effect_frames.len() {
             bd.garrison_guns
                 .resize(entry.gun_last_effect_frames.len(), Default::default());
@@ -299,22 +210,11 @@ fn vec3s_to_bits(points: &[Vec3]) -> Vec<[u32; 3]> {
         .collect()
 }
 
-fn arr_to_bits(points: &[[f32; 3]]) -> Vec<[u32; 3]> {
+fn bits_to_vec3s(points: &[[u32; 3]]) -> Vec<Vec3> {
     points
         .iter()
-        .map(|p| [p[0].to_bits(), p[1].to_bits(), p[2].to_bits()])
+        .map(|point| Vec3::from_array(point.map(f32::from_bits)))
         .collect()
-}
-
-fn bits_to_arr(points: &[[u32; 3]]) -> Vec<[f32; 3]> {
-    points
-        .iter()
-        .map(|p| [f32::from_bits(p[0]), f32::from_bits(p[1]), f32::from_bits(p[2])])
-        .collect()
-}
-
-fn arr_to_vec3s(points: &[[f32; 3]]) -> Vec<Vec3> {
-    points.iter().map(|p| Vec3::new(p[0], p[1], p[2])).collect()
 }
 
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
@@ -422,14 +322,17 @@ mod tests {
                 bd.garrison_point_occupant = vec![Some(ObjectId(99))];
             }
         }
-        apply(&LifecycleRecords::parse(&[]).unwrap(), &mut logic).expect("apply");
+        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
         let bunker = logic.host_object(bunker_id).expect("bunker");
         let slots = bunker
             .building_data
             .as_ref()
             .map(|bd| bd.garrison_point_occupant.clone())
             .unwrap_or_default();
-        assert!(slots.is_empty(), "absent GFPT must fail closed by clearing stale slots");
+        assert!(
+            slots.is_empty(),
+            "absent GFPT must fail closed by clearing stale slots"
+        );
     }
 
     fn sample_rows() -> Vec<GarrisonFirepointRecordSnapshot> {
@@ -438,57 +341,16 @@ mod tests {
             garrison_points_initialized: true,
             garrison_points_condition: 2,
             occupants: vec![None, Some(ObjectId(7))],
-            fire_points_bits: vec![[
-                1.5f32.to_bits(),
-                (-2.25f32).to_bits(),
-                4.0f32.to_bits(),
-            ]],
-            fire_points_damaged_bits: vec![[
-                5.5f32.to_bits(),
-                6.0f32.to_bits(),
-                7.0f32.to_bits(),
-            ]],
+            fire_points_bits: vec![[1.5f32.to_bits(), (-2.25f32).to_bits(), 4.0f32.to_bits()]],
+            fire_points_damaged_bits: vec![[5.5f32.to_bits(), 6.0f32.to_bits(), 7.0f32.to_bits()]],
             fire_points_really_damaged_bits: vec![[
                 8.0f32.to_bits(),
                 9.0f32.to_bits(),
                 10.0f32.to_bits(),
             ]],
-            station_points_bits: vec![[
-                11.0f32.to_bits(),
-                12.0f32.to_bits(),
-                13.0f32.to_bits(),
-            ]],
+            station_points_bits: vec![[11.0f32.to_bits(), 12.0f32.to_bits(), 13.0f32.to_bits()]],
             gun_last_effect_frames: vec![0, 77],
         }]
-    }
-
-    #[test]
-    fn typed_gfpt_payload_round_trips_exact_legacy_bits() {
-        let rows = sample_rows();
-        let bytes = encode_typed_payload(&rows).unwrap();
-        for value in [1.5f32, -2.25f32, 13.0f32] {
-            assert!(bytes
-                .windows(4)
-                .any(|window| window == value.to_bits().to_le_bytes()));
-        }
-        let decoded = decode_legacy_payload(&bytes).unwrap();
-        assert_eq!(decoded, rows);
-        assert_eq!(encode_typed_payload(&decoded).unwrap(), bytes);
-        let snapshot = crate::save_load::snapshot::LifecycleRecordSnapshot::garrison_firepoints(
-            GFPT_VERSION,
-            rows,
-        );
-        let mut legacy_body = GFPT_VERSION.to_le_bytes().to_vec();
-        legacy_body.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
-        legacy_body.extend_from_slice(&bytes);
-        assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
-    }
-
-    #[test]
-    fn legacy_gfpt_payload_rejects_trailing_bytes() {
-        let mut bytes = encode_typed_payload(&sample_rows()).unwrap();
-        bytes.push(0);
-        assert!(decode_legacy_payload(&bytes).is_err());
     }
 
     #[test]
@@ -520,7 +382,10 @@ mod tests {
         let error = super::super::SnapshotBuilder::new()
             .restore_from_snapshot(&snapshot, &mut receiving)
             .unwrap_err();
-        assert!(error.to_string().contains("duplicate object row"), "{error}");
+        assert!(
+            error.to_string().contains("duplicate object row"),
+            "{error}"
+        );
         assert_eq!(receiving.frame, 913);
         assert!(receiving.objects.registered_is_empty());
     }
@@ -529,14 +394,21 @@ mod tests {
     fn gfpt_payload_on_wrong_record_is_rejected() {
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.lifecycle_records.combat_projectile = Some(Default::default());
-        snapshot.lifecycle_records.combat_projectile.as_mut().unwrap().payload =
-            LifecycleRecordPayload::GarrisonFirepoints(sample_rows());
+        snapshot
+            .lifecycle_records
+            .combat_projectile
+            .as_mut()
+            .unwrap()
+            .payload = LifecycleRecordPayload::GarrisonFirepoints(sample_rows());
         let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
             Err(error) => error,
             Ok(_) => panic!("wrong-tag GFPT payload must be rejected"),
         };
-        assert!(error.to_string().contains("semantic payload on the wrong record"), "{error}");
+        assert!(
+            error
+                .to_string()
+                .contains("semantic payload on the wrong record"),
+            "{error}"
+        );
     }
-
-
 }
