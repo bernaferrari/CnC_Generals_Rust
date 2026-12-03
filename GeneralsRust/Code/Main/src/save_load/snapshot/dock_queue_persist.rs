@@ -6,7 +6,9 @@
 //! representation details. Waiting bone positions retain exact IEEE bits.
 
 use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
-use crate::game_logic::host_supply_gather::HostDockApproachQueue;
+use crate::game_logic::host_supply_gather::{
+    DYNAMIC_APPROACH_VECTOR_FLAG, HostDockApproachQueue,
+};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use glam::Vec3;
@@ -121,7 +123,10 @@ pub fn validate_typed_payload(snapshot: &DockQueueRecordSnapshot) -> SaveLoadRes
         if !queue_docks.insert(queue.dock_id) {
             return Err(corrupted("duplicate queue dock"));
         }
-        if queue.number_approach_positions < 0 || queue.number_approach_position_bones < 0 {
+        // DockUpdate::xfer writes -1 for dynamic approach vectors.
+        if queue.number_approach_positions < DYNAMIC_APPROACH_VECTOR_FLAG
+            || queue.number_approach_position_bones < 0
+        {
             return Err(corrupted("negative approach counts"));
         }
         if queue.owners.len() != queue.reached.len() {
@@ -375,6 +380,28 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dynamic_approach_slot_survives_typed_world_capture() {
+        let dock = ObjectId(1);
+        let truck = ObjectId(2);
+        let mut queue = HostDockApproachQueue::new(DYNAMIC_APPROACH_VECTOR_FLAG);
+        assert_eq!(queue.reserve_approach_position(truck), Some(0));
+        let mut source = GameLogic::new();
+        source.restore_host_dock_approach_queues(vec![(dock, queue)]);
+
+        let owner = super::super::LifecycleRecordSnapshots {
+            dock_queues: capture_record(&source).unwrap(),
+            ..Default::default()
+        };
+        let records = LifecycleRecords::from_typed(&owner).unwrap();
+        let mut receiver = GameLogic::new();
+        apply(&records, &mut receiver).unwrap();
+
+        let restored = receiver.host_dock_approach_queue_snapshot();
+        assert_eq!(restored[0].1.number_approach_positions, DYNAMIC_APPROACH_VECTOR_FLAG);
+        assert_eq!(restored[0].1.owners[0], Some(truck));
+    }
 
     #[test]
     fn applying_one_worlds_dock_queue_tail_does_not_clear_another_world() {
