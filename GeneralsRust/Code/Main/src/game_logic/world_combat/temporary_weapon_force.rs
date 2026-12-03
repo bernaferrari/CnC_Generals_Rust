@@ -63,6 +63,16 @@ impl GameLogic {
         let Some(mut fields) = self.temporary_weapon_fields(&template_name) else {
             return Ok(0);
         };
+        // Weapon.cpp:2480-2490 latches Leech Range inside privateFireWeapon
+        // before template effects and damage can reenter the attacking object.
+        if fields.defaults.leech_range_weapon {
+            if let Some(weapon) = self.objects.get_mut(&source)
+                .and_then(|object| object.temporary_weapon_runtime.damaged.iter_mut()
+                    .find_map(|runtime| runtime.weapon_mut(key)))
+            {
+                weapon.leech_weapon_range_active = true;
+            }
+        }
         if let Some(rule) = self.weapon_definitions.as_ref()
             .and_then(|definitions| definitions.get(&template_name.to_ascii_lowercase()))
             .cloned()

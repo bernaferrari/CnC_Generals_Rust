@@ -1299,3 +1299,69 @@ fn authored_death_weapon_fires_at_death_start_before_physical_retirement() {
     logic.process_destroy_list();
     assert_eq!(logic.objects[&victim].health.current, 300.0);
 }
+
+#[test]
+fn damaged_leech_range_weapon_latches_during_private_fire() {
+    let mut logic = GameLogic::new();
+    logic.frame = 10;
+    let weapon_name = "OwnedLeechTemporaryWeapon";
+    let mut rule = generals_sim::weapon::WeaponDefinition::new(weapon_name.into());
+    rule.primary_damage = 1.0;
+    rule.projectile_name = "NONE".into();
+    rule.leech_range_weapon = true;
+    logic.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
+        (weapon_name.to_ascii_lowercase(), std::sync::Arc::new(rule)),
+    ]).unwrap());
+    let weapon = ready_weapon(weapon_name, FireWeaponWhenDamagedWeaponRole::ReactionPristine);
+    let source = ObjectId(98611);
+    logic.objects.insert(source, damaged_object(98611, weapon));
+    logic.execute_temporary_weapon_on_damage(source, 10.0, 0).unwrap();
+    let object = logic.host_object(source).expect("source");
+    let state = object.temporary_weapon_runtime.damaged[0]
+        .weapon(TemporaryWeaponRuntimeKey {
+            module_source_index: 0,
+            role: FireWeaponWhenDamagedWeaponRole::ReactionPristine,
+        })
+        .expect("role");
+    assert!(state.leech_weapon_range_active);
+}
+
+#[test]
+fn fire_weapon_update_leech_range_weapon_latches_during_private_fire() {
+    use crate::game_logic::native_lifecycle_definition::{
+        FireWeaponUpdateDefinition, NativeLifecycleDefinition, NativeLifecycleKind,
+    };
+    use crate::game_logic::native_lifecycle::NativeLifecycleState;
+
+    let mut logic = GameLogic::new();
+    let weapon_name = "OwnedLeechFireWeaponUpdate";
+    let mut rule = generals_sim::weapon::WeaponDefinition::new(weapon_name.into());
+    rule.primary_damage = 1.0;
+    rule.projectile_name = "NONE".into();
+    rule.leech_range_weapon = true;
+    logic.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
+        (weapon_name.to_ascii_lowercase(), std::sync::Arc::new(rule)),
+    ]).unwrap());
+    let mut field = ThingTemplate::new("LeechFireWeaponUpdateHost");
+    field.native_lifecycle_definitions = Some(vec![NativeLifecycleDefinition {
+        module_tag: Some("Pulse".into()),
+        kind: NativeLifecycleKind::FireWeapon(FireWeaponUpdateDefinition {
+            weapon_name: weapon_name.into(),
+            initial_delay: 0,
+            exclusive_delay: 0,
+        }),
+    }].into_boxed_slice());
+    logic.templates.insert(field.name.clone(), field);
+    let source = logic.create_object("LeechFireWeaponUpdateHost", Team::GLA, glam::Vec3::ZERO).unwrap();
+    logic.frame = 15;
+    logic.tick_native_lifecycle(source).unwrap();
+    let object = logic.objects.get(&source).expect("source");
+    let latched = object.native_lifecycle.as_ref().is_some_and(|runtime| {
+        runtime.states.iter().any(|state| matches!(
+            state,
+            NativeLifecycleState::FireWeapon { weapon: Some(weapon), .. }
+                if weapon.leech_weapon_range_active
+        ))
+    });
+    assert!(latched);
+}

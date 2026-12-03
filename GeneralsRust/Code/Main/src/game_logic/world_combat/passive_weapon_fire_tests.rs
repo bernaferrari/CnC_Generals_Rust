@@ -19,6 +19,9 @@ fn admitted_game(delay: f32, slot: u8) -> GameLogic {
     secondary.attack_range = 500.0;
     secondary.clip_size = 2;
     secondary.weapon_speed = 9.0; // C++ WeaponSpeed is distance per logic frame.
+    secondary.min_weapon_speed = 3.0;
+    secondary.is_scale_weapon_speed = true;
+    secondary.minimum_attack_range = 50.0;
     secondary.pre_attack_delay = (delay * 30.0) as i32;
     secondary.projectile_name = "NONE".into();
     game.admit_receiving_weapon_snapshot(vec![
@@ -393,7 +396,7 @@ fn deferred_ammo_commit_matches_cpp_private_fire_order() {
     let solo = WeaponBonusSet::new();
     let random = SessionRandom::default();
     let rates = [1.0f32; 3];
-    let (slot, _shot) = source
+    let (slot, shot) = source
         .prepare_passive_weapon_shot_with_operation_and_solo_set(
             1,
             TARGET,
@@ -418,6 +421,10 @@ fn deferred_ammo_commit_matches_cpp_private_fire_order() {
         )
         .expect("prepared deferred shot");
     assert_eq!(slot, 1);
+    assert_eq!(shot.attack_range, 500.0, "unmodified authored maximum is stamped");
+    assert_eq!(shot.min_attack_range, 50.0, "authored minimum is stamped raw for later rationalization");
+    assert!(shot.scale_weapon_speed);
+    assert_eq!(shot.min_weapon_speed, 3.0);
     assert!(
         source.pending_weapon_fire_commit.is_some(),
         "solo-set prepare must defer C++ post-fire ammo commit"

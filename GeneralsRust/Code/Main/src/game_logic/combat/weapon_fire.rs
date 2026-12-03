@@ -745,18 +745,20 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
     // projectileless shot's Weapon.cpp speed path.
     let mut flight_speed = p.speed;
     if p.scale_weapon_speed && !projectileless {
-        let dx = scale_target.x - launch_pos.x;
-        let dz = scale_target.z - launch_pos.z;
-        let range_2d = (dx * dx + dz * dz).sqrt();
-        let peel = crate::game_logic::weapon_bootstrap::HostWeaponSpeedPeel {
-            weapon_speed: p.speed,
-            min_weapon_speed: p.min_weapon_speed,
-            scale_weapon_speed: true,
-            attack_range: p.attack_range,
-            min_attack_range: p.min_attack_range,
-        };
-        flight_speed =
-            crate::game_logic::weapon_bootstrap::host_scaled_weapon_speed(&peel, range_2d).max(0.0);
+        let range_2d = generals_sim::weapon::center_distance_2d(
+            (launch_pos.x, launch_pos.z),
+            (scale_target.x, scale_target.z),
+        );
+        flight_speed = generals_sim::weapon::scaled_weapon_speed(
+            generals_sim::weapon::WeaponSpeedScalingFacts {
+                weapon_speed: p.speed,
+                min_weapon_speed: p.min_weapon_speed,
+                scale_weapon_speed: true,
+                unmodified_attack_range: p.attack_range,
+                authored_minimum_attack_range: p.min_attack_range,
+                center_range: range_2d,
+            },
+        );
     }
 
     // C++ Weapon.cpp:998-1075: generals-sim admits projectile creation,

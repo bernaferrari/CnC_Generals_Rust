@@ -131,11 +131,12 @@ impl GeometryInfo {
         that: &GeometryInfo,
         that_pos: &Coord3D,
     ) -> (Real, Real) {
-        let center = self.get_center_position(this_pos);
-        let dxy = ((that_pos.x - center.x).powi(2) + (that_pos.y - center.y).powi(2)).sqrt();
-        (
-            (that_pos.z - that.get_max_height_below_position() - center.z).atan2(dxy),
-            (that_pos.z + that.get_max_height_above_position() - center.z).atan2(dxy),
+        generals_sim::weapon::calc_target_pitches(
+            generals_sim::weapon::WeaponPitchPoint::new(this_pos.x, this_pos.y, this_pos.z),
+            self.shape.get_z_delta_to_center_position(),
+            generals_sim::weapon::WeaponPitchPoint::new(that_pos.x, that_pos.y, that_pos.z),
+            that.get_max_height_above_position(),
+            that.get_max_height_below_position(),
         )
     }
     pub fn tweak_extents(&mut self, kind: GeometryExtentModType, amount: Real) {

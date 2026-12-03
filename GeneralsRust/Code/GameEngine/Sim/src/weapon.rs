@@ -14,6 +14,7 @@ mod pitch;
 mod range;
 mod selection;
 mod set_flags;
+mod speed;
 mod sets;
 mod slot;
 mod targeting;
@@ -63,6 +64,7 @@ pub use range::{
     within_attack_range_exact,
     within_goal_destination_attack_range_squared,
 };
+pub use speed::{WeaponSpeedScalingFacts, center_distance_2d, scaled_weapon_speed};
 pub use selection::{
     WeaponCandidate, WeaponChoiceCriteria, WeaponSelection, WeaponSelectionDecision,
     WeaponSelectionHost, WeaponSelectionQuery, WeaponSelectionVictimFacts,

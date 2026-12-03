@@ -1249,14 +1249,14 @@ fn scale_weapon_speed_lob_residual() {
         attack_range: 375.0,
         min_attack_range: 50.0,
     };
-    // At min range → min speed.
-    let s_min = host_scaled_weapon_speed(&peel, 50.0);
+    // C++ getMinimumAttackRange rationalizes authored 50 to 47.5.
+    let s_min = host_scaled_weapon_speed(&peel, 47.5);
     assert!((s_min - 75.0).abs() < 1e-3, "min {s_min}");
-    // At max range → max speed.
+    // At unmodified max range → max speed.
     let s_max = host_scaled_weapon_speed(&peel, 375.0);
     assert!((s_max - 300.0).abs() < 1e-3, "max {s_max}");
-    // Midpoint.
-    let s_mid = host_scaled_weapon_speed(&peel, 212.5);
+    // Midpoint of the exact C++ 47.5..375 interval.
+    let s_mid = host_scaled_weapon_speed(&peel, 211.25);
     assert!((s_mid - 187.5).abs() < 1e-2, "mid {s_mid}");
     // No scale → constant.
     let flat = HostWeaponSpeedPeel {

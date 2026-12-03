@@ -260,6 +260,18 @@ impl GameLogic {
         };
         let fire_state = (weapon.current_barrel, weapon.suspend_fx_frame, weapon.ammo_in_clip);
         let Some(mut fields) = self.temporary_weapon_fields(&spec.weapon_template_name) else { return Ok(()); };
+        // Weapon.cpp:2480-2490 latches Leech Range before fireWeaponTemplate;
+        // the private FireWeaponUpdate Weapon retains that bit just like a
+        // damaged-behavior Weapon does.
+        if fields.defaults.leech_range_weapon {
+            if let Some(NativeLifecycleState::FireWeapon { weapon: Some(weapon), .. }) = self
+                .objects.get_mut(&source)
+                .and_then(|object| object.native_lifecycle.as_mut())
+                .and_then(|runtime| runtime.states.get_mut(index))
+            {
+                weapon.leech_weapon_range_active = true;
+            }
+        }
         let rule = self.weapon_definitions.as_ref()
             .and_then(|catalog| catalog.get(&spec.weapon_template_name.to_ascii_lowercase()))
             .cloned();

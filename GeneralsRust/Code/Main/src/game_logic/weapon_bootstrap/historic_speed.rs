@@ -213,19 +213,16 @@ pub(super) fn seed_weapon_speed_peel_for(name: &str) -> HostWeaponSpeedPeel {
     HostWeaponSpeedPeel::default()
 }
 
-/// C++ DumbProjectileBehavior ScaleWeaponSpeed residual:
-/// `speed = min + ratio * (max - min)` where
-/// `ratio = (range2d - minRange) / (maxRange - minRange)`.
+/// C++ DumbProjectileBehavior ScaleWeaponSpeed residual. The peel carries
+/// authored template values; generals-sim rationalizes only the minimum and
+/// deliberately uses the unmodified maximum (DumbProjectileBehavior.cpp:348-355).
 pub fn host_scaled_weapon_speed(peel: &HostWeaponSpeedPeel, range_2d: f32) -> f32 {
-    if !peel.scale_weapon_speed {
-        return peel.weapon_speed;
-    }
-    let max_r = peel.attack_range;
-    let min_r = peel.min_attack_range;
-    let span = max_r - min_r;
-    if span <= 1e-6 {
-        return peel.weapon_speed;
-    }
-    let ratio = (range_2d - min_r) / span;
-    peel.min_weapon_speed + ratio * (peel.weapon_speed - peel.min_weapon_speed)
+    generals_sim::weapon::scaled_weapon_speed(generals_sim::weapon::WeaponSpeedScalingFacts {
+        weapon_speed: peel.weapon_speed,
+        min_weapon_speed: peel.min_weapon_speed,
+        scale_weapon_speed: peel.scale_weapon_speed,
+        unmodified_attack_range: peel.attack_range,
+        authored_minimum_attack_range: peel.min_attack_range,
+        center_range: range_2d,
+    })
 }

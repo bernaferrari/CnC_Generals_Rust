@@ -135,9 +135,11 @@ pub struct PendingProjectile {
     pub min_weapon_speed: f32,
     /// C++ ScaleWeaponSpeed residual flag.
     pub scale_weapon_speed: bool,
-    /// C++ AttackRange residual for ScaleWeaponSpeed ratio.
+    /// Raw authored C++ AttackRange. ScaleWeaponSpeed uses this unmodified
+    /// maximum (DumbProjectileBehavior.cpp:350).
     pub attack_range: f32,
-    /// C++ MinimumAttackRange residual for ScaleWeaponSpeed ratio.
+    /// Raw authored C++ MinimumAttackRange. ScaleWeaponSpeed rationalizes it
+    /// through `getMinimumAttackRange` at launch (DumbProjectileBehavior.cpp:349).
     pub min_attack_range: f32,
     /// C++ HistoricBonus residual peels (stamped at fire).
     pub historic_weapon_key: String,

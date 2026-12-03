@@ -881,10 +881,10 @@ impl Object {
         // borrow below so the launched projectile carries the exact names
         // selected for this shot.
         let veterancy = self.experience.level;
-        let (fallback_damage, fallback_range, fallback_min_range) = self
+        let fallback_damage = self
             .weapon_slot(slot)
-            .map(|weapon| (weapon.damage, weapon.range, weapon.min_range))
-            .unwrap_or((0.0, 0.0, 0.0));
+            .map(|weapon| weapon.damage)
+            .unwrap_or(0.0);
         // Prefer store PrimaryDamage so baked promotion scalars on PRIMARY
         // are not stacked again with weapon_bonus_fields veterancy.
         let native_rule = self.selected_native_weapon_rule(slot);
@@ -1218,16 +1218,11 @@ impl Object {
             scatter_table_offset,
             min_weapon_speed: speed_peel.min_weapon_speed,
             scale_weapon_speed: speed_peel.scale_weapon_speed,
-            attack_range: if speed_peel.attack_range > 0.0 {
-                speed_peel.attack_range
-            } else {
-                fallback_range
-            },
-            min_attack_range: if speed_peel.min_attack_range > 0.0 {
-                speed_peel.min_attack_range
-            } else {
-                fallback_min_range
-            },
+            // C++ DumbProjectileBehavior reads the fired WeaponTemplate itself:
+            // authored minimum here, unmodified maximum here. Never substitute
+            // the mutable slot's effective range for missing/zero authored data.
+            attack_range: speed_peel.attack_range,
+            min_attack_range: speed_peel.min_attack_range,
             historic_weapon_key: fire_weapon_name.clone().unwrap_or_default(),
             damage_status_type: native_rule
                 .as_ref()

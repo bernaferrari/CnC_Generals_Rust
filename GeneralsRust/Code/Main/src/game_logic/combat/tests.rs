@@ -2476,8 +2476,8 @@ pub(in crate::game_logic) mod tests {
         let snaps: Vec<_> = combat.projectiles_snapshot();
         assert_eq!(snaps.len(), 1);
         assert!(
-            (snaps[0].speed - 75.0).abs() < 1e-2,
-            "close lob speed {}, want ~75",
+            (snaps[0].speed - 76.71756).abs() < 1e-3,
+            "close lob speed {}, want rationalized-min ~76.71756",
             snaps[0].speed
         );
 
@@ -2599,7 +2599,7 @@ pub(in crate::game_logic) mod tests {
             assert_eq!(shots.len(), 1);
             let shot = shots[0];
             assert_eq!(shot.position, Vec3::new(225.0, 0.0, 0.0));
-            assert!((shot.speed - 75.0).abs() < 0.01);
+            assert!((shot.speed - 76.71756).abs() < 0.001);
             assert!(matches!(&shot.flight, Some(crate::game_logic::weapon_bootstrap::HostProjectileFlight::Dumb(_))));
             assert_eq!(shot.flight_runtime.path_start, Vec3::new(225.0, 0.0, 0.0));
             assert_eq!(shot.flight_runtime.path_end, Vec3::new(275.0, 10.0, 0.0));
