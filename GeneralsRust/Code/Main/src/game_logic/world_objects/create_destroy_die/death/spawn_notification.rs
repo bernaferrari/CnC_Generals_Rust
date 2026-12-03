@@ -42,10 +42,8 @@ impl ObjectDeathSpawnNotificationHost for OwnedObjectDeathSpawnNotificationHost<
             ),
             replacement_delay: spec.as_ref().map_or(0, |spec| spec.replacement_delay),
             current_frame: self.world.frame,
-            aggregate_health: spec.as_ref().is_some_and(|spec| spec.aggregate_health),
-            // Main currently projects C++ m_spawnCount through the exact live
-            // roster cardinality; roster membership is birth-exact.
-            spawn_count: producer.spawn_behavior_children().len() as u32,
+            aggregate_health: producer.spawn_behavior_aggregate_health,
+            spawn_count: producer.spawn_behavior_spawn_count as u32,
         })
     }
 
@@ -58,6 +56,9 @@ impl ObjectDeathSpawnNotificationHost for OwnedObjectDeathSpawnNotificationHost<
         if let Some(producer) = self.world.objects.get_mut(&ObjectId(producer_id)) {
             producer.enqueue_spawn_behavior_replacement(replacement_due_frame);
             let _ = producer.forget_spawn_behavior_child(ObjectId(dead_spawn), &self.birth);
+            // SpawnBehavior.cpp:745-747 erases the roster member and then
+            // decrements the independent count without a floor.
+            producer.spawn_behavior_spawn_count = producer.spawn_behavior_spawn_count.wrapping_sub(1);
         }
     }
 
@@ -152,7 +153,11 @@ End
             .create_object("SpawnDeathChild", Team::GLA, Vec3::ZERO)
             .unwrap();
         let birth = world.host_object(child).unwrap().visual_object_generation;
-        world.host_object_mut(parent).unwrap().remember_spawn_behavior_child(child, birth, None);
+        {
+            let parent_object = world.host_object_mut(parent).unwrap();
+            parent_object.remember_spawn_behavior_child(child, birth, None);
+            parent_object.spawn_behavior_spawn_count = 1;
+        }
         world.host_object_mut(child).unwrap().producer_id = Some(parent);
         world.set_current_frame(7);
         (world, parent, child)
@@ -206,6 +211,7 @@ End
 
         kill(&mut world, child);
 
+        assert_eq!(world.host_object(parent).unwrap().spawn_behavior_spawn_count, 0);
         assert!(world.host_object(parent).unwrap().status.destroyed);
         assert!(
             world

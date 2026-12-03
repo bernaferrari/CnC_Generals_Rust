@@ -416,7 +416,25 @@ impl GameLogic {
             // last door after reservation.
             let _ = self.exit_spawn_via_door(parent_id, child_id, exit, effects)?;
         }
-        Ok(self.spawn_identity_matches(parent_id, parent_birth, epoch) && self.spawn_identity_matches(child_id, child_birth, epoch))
+        let parent_survived = self.spawn_identity_matches(parent_id, parent_birth, epoch);
+        if parent_survived
+            && let Some(parent) = self.host_object_mut(parent_id)
+        {
+            // SpawnBehavior.cpp:712-723 reaches this bookkeeping after the
+            // exit call without testing whether the child survived that call.
+            if spec.one_shot {
+                parent.spawn_behavior_oneshot_remaining -= 1;
+            }
+            parent.spawn_behavior_spawn_count = if parent.spawn_behavior_spawn_count == -1 {
+                1
+            } else {
+                parent.spawn_behavior_spawn_count.wrapping_add(1)
+            };
+        }
+        // createSpawn returns TRUE after that bookkeeping; exitObjectViaDoor
+        // is void and child survival is not part of the deadline-consuming
+        // result (SpawnBehavior.cpp:705-726).
+        Ok(parent_survived)
     }
 
     /// C++ SpawnBehavior::update: one ordered deadline drain every 15 frames.
@@ -448,11 +466,7 @@ impl GameLogic {
                     "Object '{}': SpawnBehavior exit unsupported: {reason}", parent.template_name
                 )));
             }
-            let burst = if parent.spawn_behavior_initial_times_inited {
-                parent.spawn_behavior_initial_burst_remaining
-            } else {
-                spec.initial_burst.max(0) as u32
-            };
+            let burst = parent.spawn_behavior_initial_burst_remaining;
             if spec.exit_by_budding && burst > 0
                 && let Some(producer) = parent.producer_id.and_then(|id| self.host_object(id))
                 && producer.is_kind_of(KindOf::Structure)
@@ -466,15 +480,13 @@ impl GameLogic {
         for (id, birth) in actors {
             if !self.spawn_identity_matches(id, birth, epoch) { continue; }
             let Some(spec) = self.host_object(id).and_then(Self::authored_spawn_behavior_spec) else { continue };
-            if spec.aggregate_health {
+            if self.host_object(id).is_some_and(|object| object.spawn_behavior_aggregate_health) {
                 self.compute_spawn_behavior_aggregate(id);
                 if !self.spawn_identity_matches(id, birth, epoch) { continue; }
             }
             let Some(object) = self.host_object_mut(id) else { continue };
             if !object.spawn_behavior_initial_times_inited {
                 object.spawn_behavior_initial_times_inited = true;
-                object.spawn_behavior_oneshot_remaining = if spec.one_shot { spec.spawn_number } else { 0 };
-                object.spawn_behavior_initial_burst_remaining = spec.initial_burst.max(0) as u32;
                 let produced = object.producer_id.is_some();
                 for due in gamelogic::object::behavior::spawn_behavior::initial_burst_replacement_times(
                     0, spec.spawn_number as i32, spec.initial_burst, produced,
@@ -483,8 +495,10 @@ impl GameLogic {
                 }
             }
             let Some(object) = self.host_object_mut(id) else { continue };
-            object.spawn_behavior_frames_to_wait = object.spawn_behavior_frames_to_wait.saturating_sub(1);
-            if object.spawn_behavior_frames_to_wait != 0 { continue; }
+            // SpawnBehavior.cpp:214-219 pre-decrements the signed cadence and
+            // skips only while it remains positive.
+            object.spawn_behavior_frames_to_wait -= 1;
+            if object.spawn_behavior_frames_to_wait > 0 { continue; }
             object.spawn_behavior_frames_to_wait = 15;
             if spec.one_shot && object.status.reconstructing { object.spawn_behavior_active = false; }
             if !object.spawn_behavior_active || !Self::spawn_behavior_should_try(object, spec.one_shot) { continue; }
@@ -497,7 +511,6 @@ impl GameLogic {
                     if !self.spawn_identity_matches(id, birth, epoch) { break; }
                     let Some(object) = self.host_object_mut(id) else { break };
                     object.consume_spawn_behavior_replacement_time(due);
-                    if spec.one_shot { object.spawn_behavior_oneshot_remaining = object.spawn_behavior_oneshot_remaining.saturating_sub(1); }
                 } else {
                     at += 1;
                 }
@@ -505,7 +518,7 @@ impl GameLogic {
             }
             if !self.spawn_identity_matches(id, birth, epoch) { continue; }
             if let Some(object) = self.host_object_mut(id) {
-                if spec.one_shot && object.spawn_behavior_oneshot_remaining == 0 { object.spawn_behavior_active = false; }
+                if spec.one_shot && object.spawn_behavior_oneshot_remaining <= 0 { object.spawn_behavior_active = false; }
             }
         }
         Ok(())
@@ -591,6 +604,8 @@ End
             let children = parent_object.spawn_behavior_children();
             assert_eq!(children.len(), 1);
             assert_eq!(parent_object.spawn_behavior_initial_burst_remaining, 0);
+            assert_eq!(parent_object.spawn_behavior_spawn_count, 1);
+            assert_eq!(parent_object.spawn_behavior_template_name, "BuddingChild");
             assert!(parent_object.spawn_behavior_replacement_times().is_empty());
             let child = world.host_object(children[0].0).unwrap();
             assert_eq!(child.visual_object_generation, children[0].1);
@@ -678,6 +693,7 @@ End
 
         let children = world.host_object(parent).unwrap().spawn_behavior_children();
         assert_eq!(children.len(), 1);
+        assert_eq!(world.host_object(parent).unwrap().spawn_behavior_spawn_count, 1);
         assert_ne!(children[0].0, orphan, "written C++ strcmp/continue scan must not reach duplicate nonempty names");
         assert!(world.host_object(orphan).unwrap().producer_id.is_none());
         assert!(world.host_object(children[0].0).unwrap().producer_id == Some(parent));

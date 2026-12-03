@@ -63,7 +63,7 @@ pub(crate) struct HostSpawnBehaviorSpec {
     one_shot: bool,
     spawned_require_spawner: bool,
     slaves_have_free_will: bool,
-    initial_burst: i32,
+    pub(crate) initial_burst: i32,
     die_mux: gamelogic::object::die::DieMuxData,
 }
 
@@ -621,6 +621,10 @@ impl GameLogic {
         }
         if let Some(parent) = self.host_object_mut(parent_id) {
             if let Some(spec) = Self::resolve_host_spawn_behavior_spec(parent) {
+                // SpawnBehavior.cpp:610-628 uses the current template for this
+                // birth, then advances the iterator. Only the resolved template
+                // is xfered; the iterator itself is constructor state.
+                parent.spawn_behavior_template_name = spawn_template.to_owned();
                 parent.spawn_behavior_template_index =
                     (parent.spawn_behavior_template_index + 1) % spec.spawn_templates.len() as u32;
             }

@@ -251,6 +251,7 @@ impl Object {
         }
 
         let special_power_cooldown = template.special_power_cooldown;
+        let spawn_behavior_constructor = spawn_behavior_constructor_state(&template);
         let subdual_damage_cap = template.subdual_damage_cap.max(0.0);
         let subdual_heal_rate_frames = template.subdual_heal_rate_frames;
         let subdual_heal_amount = template.subdual_heal_amount.max(0.0);
@@ -899,10 +900,14 @@ impl Object {
             spawn_behavior_replacement_times: Vec::new(),
             spawn_behavior_initial_times_inited: false,
             spawn_behavior_active: true,
-            spawn_behavior_oneshot_remaining: 0,
+            spawn_behavior_oneshot_remaining: spawn_behavior_constructor.one_shot_countdown,
             spawn_behavior_template_index: 0,
-            spawn_behavior_initial_burst_remaining: 0,
+            spawn_behavior_initial_burst_remaining: spawn_behavior_constructor.initial_burst_countdown,
+            spawn_behavior_template_name: spawn_behavior_constructor.template_name,
+            spawn_behavior_first_batch_count: 0,
+            spawn_behavior_aggregate_health: spawn_behavior_constructor.aggregate_health,
             spawn_behavior_self_tasking_count: 0,
+            spawn_behavior_spawn_count: -1,
             partition_namespace: Default::default(),
             visual_draw_state_revision: 1,
             native_pose_revision: 1,
@@ -1129,6 +1134,7 @@ impl Object {
         let locomotor_name = template.locomotor_name.clone();
         let temporary_weapon_runtime = crate::game_logic::host_temporary_weapon_behavior::
             TemporaryWeaponRuntimeBundle::from_thing_template(&template, 0);
+        let spawn_behavior_constructor = spawn_behavior_constructor_state(&template);
         let selection_radius = template.geometry_info.bounding_circle_radius();
         let turret = turret_spawn_for_thing_template(&template);
         let alt_turret = super::turret_spawn::turret_spawn_alt_for_thing_template(&template);
@@ -1735,10 +1741,14 @@ impl Object {
             spawn_behavior_replacement_times: Vec::new(),
             spawn_behavior_initial_times_inited: false,
             spawn_behavior_active: true,
-            spawn_behavior_oneshot_remaining: 0,
+            spawn_behavior_oneshot_remaining: spawn_behavior_constructor.one_shot_countdown,
             spawn_behavior_template_index: 0,
-            spawn_behavior_initial_burst_remaining: 0,
+            spawn_behavior_initial_burst_remaining: spawn_behavior_constructor.initial_burst_countdown,
+            spawn_behavior_template_name: spawn_behavior_constructor.template_name,
+            spawn_behavior_first_batch_count: 0,
+            spawn_behavior_aggregate_health: spawn_behavior_constructor.aggregate_health,
             spawn_behavior_self_tasking_count: 0,
+            spawn_behavior_spawn_count: -1,
             partition_namespace: Default::default(),
             visual_draw_state_revision: 1,
             native_pose_revision: 1,

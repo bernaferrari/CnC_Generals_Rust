@@ -125,7 +125,7 @@ End
     let tail = crate::save_load::snapshot::capture_lifecycle_tail(&world).unwrap();
     let roster = tail.spawn_behavior_rosters.unwrap().into_iter()
         .find(|roster| roster.producer_id == parent.0).unwrap();
-    assert_eq!(roster.door_state.unwrap().1, vec![None]);
+    assert_eq!(roster.door_state.unwrap(), vec![None]);
 }
 
 #[test]

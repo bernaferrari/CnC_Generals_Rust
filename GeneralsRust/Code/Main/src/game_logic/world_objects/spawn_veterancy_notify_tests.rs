@@ -29,6 +29,9 @@ fn session() -> (GameLogic, ObjectId, Vec<ObjectId>) {
         .map(|(id, _)| id)
         .collect();
     assert_eq!(children.len(), 2);
+    assert_eq!(world.host_object(parent).unwrap().spawn_behavior_spawn_count, 2);
+    assert_eq!(world.host_object(parent).unwrap().spawn_behavior_oneshot_remaining, 0);
+    assert_eq!(world.host_object(parent).unwrap().spawn_behavior_template_name, "Child");
     (world, parent, children)
 }
 

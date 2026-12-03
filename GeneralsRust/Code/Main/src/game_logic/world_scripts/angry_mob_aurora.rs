@@ -1094,7 +1094,7 @@ impl GameLogic {
         let Some((birth, children, parent_level, spawn_number)) = self.objects.lookup(&parent_id)
             .and_then(|parent| {
                 let spec = Self::resolve_host_spawn_behavior_spec(parent)?;
-                spec.aggregate_health.then(|| (
+                parent.spawn_behavior_aggregate_health.then(|| (
                     parent.visual_object_generation,
                     parent.spawn_behavior_children(),
                     parent.experience.level,

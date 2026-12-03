@@ -429,7 +429,7 @@ pub struct Object {
     #[serde(skip, default)]
     pub(crate) spawn_point_occupants: Vec<Option<(ObjectId, u64)>>,
     /// C++ SpawnBehavior::m_framesToWait, counted down once per logic update.
-    pub(crate) spawn_behavior_frames_to_wait: u32,
+    pub(crate) spawn_behavior_frames_to_wait: i32,
     /// C++ SpawnBehavior::m_replacementTimes in insertion order. Main drains
     /// only entries whose due frame is strictly before the current frame.
     pub(crate) spawn_behavior_replacement_times: Vec<u32>,
@@ -437,16 +437,36 @@ pub struct Object {
     pub(crate) spawn_behavior_initial_times_inited: bool,
     #[serde(default = "spawn_behavior_active_default")]
     pub(crate) spawn_behavior_active: bool,
-    #[serde(default)]
-    pub(crate) spawn_behavior_oneshot_remaining: u32,
+    /// C++ SpawnBehavior::m_oneShotCountdown. Non-one-shot modules construct
+    /// this as -1; a one-shot drain may overshoot below zero before the update
+    /// stops the module.
+    #[serde(default = "spawn_behavior_oneshot_countdown_default")]
+    pub(crate) spawn_behavior_oneshot_remaining: i32,
     #[serde(default)]
     pub(crate) spawn_behavior_template_index: u32,
     #[serde(default)]
     pub(crate) spawn_behavior_initial_burst_remaining: u32,
-    /// C++ SpawnBehavior::m_selfTaskingSpawnCount runtime value. Save/load
-    /// admission remains a separate owned lane, so this is not serialized here.
+    /// C++ SpawnBehavior::m_spawnTemplate identified by template name. Unlike
+    /// the template iterator, this value is explicitly transferred by Xfer.
+    #[serde(skip, default)]
+    pub(crate) spawn_behavior_template_name: String,
+    /// C++ SpawnBehavior::m_firstBatchCount. Retail never mutates it after
+    /// construction, but Xfer still owns the signed value.
+    #[serde(skip, default)]
+    pub(crate) spawn_behavior_first_batch_count: i32,
+    /// C++ SpawnBehavior::m_aggregateHealth runtime copy. It starts from INI
+    /// but is independently transferred by Xfer.
+    #[serde(skip, default)]
+    pub(crate) spawn_behavior_aggregate_health: bool,
+    /// C++ SpawnBehavior::m_selfTaskingSpawnCount runtime value. It is not
+    /// part of the Object body serde projection; SpawnBehaviorRoster Xfer owns it.
     #[serde(skip, default)]
     pub(crate) spawn_behavior_self_tasking_count: u32,
+    /// C++ SpawnBehavior::m_spawnCount runtime value. The pre-first-spawn
+    /// NONE_SPAWNED_YET sentinel is the signed -1 bit pattern 0xffffffff,
+    /// not live roster cardinality.
+    #[serde(skip, default = "spawn_behavior_spawn_count_default")]
+    pub(crate) spawn_behavior_spawn_count: i32,
 
     /// Controlling player.  `team` is faction/template identity and is not a
     /// unique owner in same-faction skirmishes.
@@ -2962,6 +2982,42 @@ pub(crate) struct SpawnBehaviorChildIdentity {
 }
 
 fn spawn_behavior_active_default() -> bool { true }
+fn spawn_behavior_oneshot_countdown_default() -> i32 { -1 }
+fn spawn_behavior_spawn_count_default() -> i32 { -1 }
+
+/// Constructor-owned SpawnBehavior state copied from the authored module
+/// before the first update or Xfer continuation can run.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SpawnBehaviorConstructorState {
+    pub(crate) template_name: String,
+    pub(crate) one_shot_countdown: i32,
+    pub(crate) initial_burst_countdown: u32,
+    pub(crate) aggregate_health: bool,
+}
+
+pub(crate) fn spawn_behavior_constructor_state(template: &ThingTemplate) -> SpawnBehaviorConstructorState {
+    let no_module = || SpawnBehaviorConstructorState {
+        one_shot_countdown: -1,
+        ..Default::default()
+    };
+    let Some(receiving) = template.receiving_client_template.as_ref() else {
+        return no_module();
+    };
+    let Some(module) = receiving.behavior_modules().iter().find(|entry| {
+        entry.name.as_str().eq_ignore_ascii_case("SpawnBehavior")
+    }) else {
+        return no_module();
+    };
+    let Some(data) = module.data.read().into_downcast::<gamelogic::object::behavior::spawn_behavior::SpawnBehaviorModuleData>() else {
+        return no_module();
+    };
+    SpawnBehaviorConstructorState {
+        template_name: data.spawn_template_name_data.first().map(|name| name.as_str().to_owned()).unwrap_or_default(),
+        one_shot_countdown: if data.is_one_shot_data { data.spawn_number_data } else { -1 },
+        initial_burst_countdown: data.initial_burst as u32,
+        aggregate_health: data.aggregate_health,
+    }
+}
 
 impl Object {
     pub fn queue_exit_available(&mut self, metadata: &ProductionExitMetadata) -> bool {

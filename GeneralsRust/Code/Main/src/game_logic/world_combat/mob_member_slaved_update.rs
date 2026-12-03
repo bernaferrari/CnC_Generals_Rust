@@ -273,14 +273,7 @@ impl GameLogic {
                 goal_position(master),
                 locomotor_distance_to_goal(master),
                 master.last_command_source,
-                master.spawn_behavior_children().iter().filter(|(child_id, birth)| {
-                    self.objects.get(child_id).is_some_and(|child| {
-                        *birth != 0
-                            && *birth == child.visual_object_generation
-                            && child.is_alive()
-                            && !child.status.destroyed
-                    })
-                }).count() as u32,
+                master.spawn_behavior_spawn_count,
                 master.spawn_behavior_self_tasking_count,
             )
         };
