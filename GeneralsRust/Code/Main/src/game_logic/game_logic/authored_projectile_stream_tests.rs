@@ -983,6 +983,9 @@ fn authored_neutron_shell_restores_its_body_and_bursts_at_the_saved_pose() {
             Vec3::new(impact_pos.x, 0.0, impact_pos.z + 9.0),
         )
         .unwrap();
+    world
+        .update_owned_partition_with_effects(&mut Default::default())
+        .unwrap();
 
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&world).unwrap();
