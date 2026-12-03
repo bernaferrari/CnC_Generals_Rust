@@ -55,7 +55,7 @@ use super::helix_napalm_persist::HelixNapalmRecordSnapshot;
 use super::hotkey_squad_persist::HotkeySquadRecordSnapshot;
 use super::inferno_fire_persist::InfernoFireRecordSnapshot;
 use super::jet_ai_persist::JetAiRecordSnapshot;
-use super::money_crate_persist::MoneyCrateRegistrySnapshot;
+use generals_sim::money_crate::MoneyCrateRegistrySnapshot;
 use super::module_runtime_persist::ModuleRuntimeRecordSnapshot;
 use super::score_keeper_persist::ScoreKeeperRecordSnapshot;
 use super::object_module_xfer_persist::ObjectModuleXferRecordSnapshot;
@@ -987,15 +987,8 @@ impl LifecycleRecordSnapshot {
                 body.extend_from_slice(&len.to_le_bytes());
                 body.extend_from_slice(&payload);
             }
-            LifecycleRecordPayload::MoneyCrates(record) => {
-                let payload = super::money_crate_persist::encode_typed_payload(record)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::MoneyCrates(_) => {
+                return Err(corrupted(*b"MCRT", "fixture must supply typed records"));
             }
             LifecycleRecordPayload::DynamicShroud(record) => {
                 let payload = super::dynamic_shroud_persist::encode_typed_payload(record)?;
@@ -2611,7 +2604,6 @@ fn is_tagged_record(tag: &[u8]) -> bool {
             | b"JTAI"
             | b"CHNK"
             | b"HKIN"
-            | b"MCRT"
             | b"DSCR"
             | b"AMOB"
             | b"PDLS"

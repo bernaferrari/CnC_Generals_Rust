@@ -45,6 +45,7 @@ pub mod gps_scrambler;
 pub mod inferno_fire;
 pub mod firewall;
 pub mod helix_napalm;
+pub mod money_crate;
 pub mod stealth;
 pub mod stealth_conditions;
 pub mod stealth_errors;
