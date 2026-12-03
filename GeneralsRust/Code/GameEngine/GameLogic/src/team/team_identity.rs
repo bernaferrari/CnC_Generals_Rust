@@ -47,11 +47,6 @@ impl Team {
         &self.name
     }
 
-    /// Set team name  
-    pub fn set_name(&mut self, name: AsciiString) {
-        self.name = name;
-    }
-
     /// Get controlling player ID
     pub fn get_controlling_player_id(&self) -> Option<UnsignedInt> {
         self.controlling_player_id

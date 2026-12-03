@@ -19,6 +19,7 @@ enum TeamCreationPhase {
 pub struct Team {
     // Core identity
     id: TeamID,
+    // Set at admission, mirroring the C++ team's prototype identity.
     name: AsciiString,
 
     // Team members (using ObjectID for now)

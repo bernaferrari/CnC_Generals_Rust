@@ -521,8 +521,7 @@ mod detached_definition_tests {
         {
             let factory = &mut handle.inner.inner.lock().unwrap().factory;
             let team = Arc::new(RwLock::new(Team::new("OwnedTeam".into(), team_id)));
-            factory.teams.insert(team_id, Arc::clone(&team));
-            factory.instance_order.push(team_id);
+            factory.admit_team_instance(team_id, Arc::clone(&team));
             factory
                 .pending_create_action_scripts
                 .push("pending create callback".into());

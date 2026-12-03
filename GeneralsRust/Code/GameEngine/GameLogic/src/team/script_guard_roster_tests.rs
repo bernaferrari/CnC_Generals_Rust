@@ -232,3 +232,19 @@ fn init_and_reset_clear_admitted_instance_order() {
     assert!(factory.instance_order.is_empty());
     assert!(factory.teams.is_empty());
 }
+
+#[test]
+fn condition_cursor_uses_live_prototype_order_after_admission_and_deletion() {
+    let mut factory = factory("Guard", false);
+    insert_team(&mut factory, "Guard", 9, true, &[]);
+    insert_team(&mut factory, "Unrelated", 6, true, &[]);
+    insert_team(&mut factory, "Guard", 7, true, &[]);
+    let cursor = factory.condition_team_after("Guard", None).unwrap();
+    assert_eq!(cursor, 7);
+    insert_team(&mut factory, "Guard", 4, true, &[]);
+    assert_eq!(factory.condition_team_after("Guard", Some(cursor)), Some(9));
+    let deletion = factory.prepare_host_team_deletion(cursor).unwrap();
+    assert!(factory.finalize_host_team_deletion(deletion));
+    assert_eq!(factory.condition_team_after("Guard", Some(cursor)), None);
+    assert_eq!(factory.condition_team_after("Guard", Some(4)), Some(9));
+}
