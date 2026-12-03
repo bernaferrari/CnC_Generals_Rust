@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::SystemTime;
+use web_time::Instant as StartupInstant;
 use ww3d_engine::FrameTiming;
 
 /// Subsystem interface trait - matches C++ SubsystemInterface
@@ -1900,7 +1900,7 @@ pub struct SubsystemManager {
     /// Subsystems not listed here are updated after all ordered subsystems.
     update_order: Vec<&'static str>,
     initialized: bool,
-    start_time: Option<SystemTime>,
+    start_time: Option<StartupInstant>,
 }
 
 impl Default for SubsystemManager {
@@ -2007,14 +2007,14 @@ impl SubsystemManager {
         mut application_services: Option<&mut ApplicationServices>,
     ) -> Result<()> {
         info!("Starting subsystem initialization sequence");
-        self.start_time = Some(SystemTime::now());
+        self.start_time = Some(StartupInstant::now());
         self.initialized = false;
 
         let mut initialized = HashSet::new();
 
         // Initialize in the predefined order
         for &target_name in &self.initialization_order {
-            let start_time = SystemTime::now();
+            let start_time = StartupInstant::now();
             match self.indices_by_name.get(target_name).copied() {
                 Some(index) => {
                     if target_name == "MessageStream" {
@@ -2038,7 +2038,7 @@ impl SubsystemManager {
                         ));
                     }
 
-                    let duration = start_time.elapsed().unwrap_or_default();
+                    let duration = start_time.elapsed();
                     info!(
                         "✅ {} initialized in {:.2}ms",
                         target_name,
@@ -2096,7 +2096,7 @@ impl SubsystemManager {
         self.initialized = true;
         let total_time = self
             .start_time
-            .and_then(|start| start.elapsed().ok())
+            .map(|start| start.elapsed())
             .unwrap_or_default();
         info!(
             "✅ All subsystems initialized successfully in {:.2}ms",
@@ -2394,7 +2394,7 @@ impl SubsystemManager {
         SubsystemStats {
             total_subsystems: self.subsystems.len(),
             initialized: self.initialized,
-            initialization_time: self.start_time.and_then(|t| t.elapsed().ok()),
+            initialization_time: self.start_time.map(|start| start.elapsed()),
         }
     }
 

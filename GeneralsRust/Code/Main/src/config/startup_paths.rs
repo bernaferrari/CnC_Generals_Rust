@@ -26,7 +26,7 @@ impl StartupUserData {
         };
         let (root, _) = GlobalData::startup_options_from_texts(texts, explicit)?;
         ensure!(
-            root.is_absolute(),
+            root.is_absolute() || (cfg!(target_arch = "wasm32") && root.has_root()),
             "application user data root must be absolute"
         );
         Ok(Self { root })

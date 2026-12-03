@@ -315,10 +315,14 @@ impl GlobalData {
         let tivo = draft.tivo_fast_mode;
         let path = draft.user_data_path;
         Ok((
-            if path.is_absolute() {
+            if path.is_absolute() || (cfg!(target_arch = "wasm32") && path.has_root()) {
                 path
             } else {
-                std::env::current_dir()?.join(path)
+                #[cfg(target_arch = "wasm32")]
+                let base = PathBuf::from("/");
+                #[cfg(not(target_arch = "wasm32"))]
+                let base = std::env::current_dir()?;
+                base.join(path)
             },
             tivo,
         ))

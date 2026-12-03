@@ -1,5 +1,9 @@
 use log::info;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::SystemTime;
+#[cfg(target_arch = "wasm32")]
+use web_time::SystemTime;
 
 /// RAII helper for logging initialization durations that mirrors the C++ profiling prints.
 pub struct InitTimer {

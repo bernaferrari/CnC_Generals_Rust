@@ -2,7 +2,9 @@
 
 use crate::common::ini::ini_game_data::get_global_data;
 use std::collections::BTreeMap;
+#[cfg(not(target_arch = "wasm32"))]
 use std::fs::{self, File};
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 
@@ -43,8 +45,9 @@ impl UserPreferences {
     }
 
     fn resolve_path(filename: &str) -> PathBuf {
-        if Path::new(filename).is_absolute() {
-            return PathBuf::from(filename);
+        let path = Path::new(filename);
+        if path.is_absolute() || (cfg!(target_arch = "wasm32") && path.has_root()) {
+            return path.to_owned();
         }
         let base = get_global_data()
             .map(|data| data.read().get_path_user_data().to_string())
@@ -60,32 +63,35 @@ impl UserPreferences {
         Path::new(&base).join(filename)
     }
 
+    fn load_entry(&mut self, line: &str) {
+        let Some((key, value)) = line.split_once('=') else {
+            return;
+        };
+        let (key, value) = (key.trim(), value.trim());
+        if !key.is_empty() && !value.is_empty() {
+            self.preferences.insert(key.to_string(), value.to_string());
+        }
+    }
+
     pub fn load(&mut self, filename: &str) -> bool {
         let path = Self::resolve_path(filename);
         self.filename = Some(path.clone());
         self.preferences.clear();
 
-        let file = match File::open(&path) {
-            Ok(file) => file,
-            Err(_) => return false,
-        };
-
-        for line in BufReader::new(file).lines().flatten() {
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-            if let Some((key, value)) = line.split_once('=') {
-                let key = key.trim();
-                let value = value.trim();
-                if key.is_empty() || value.is_empty() {
-                    continue;
-                }
-                self.preferences.insert(key.to_string(), value.to_string());
-            }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.load_from_browser(&path).unwrap_or(false)
         }
-
-        true
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Ok(file) = File::open(path) else {
+                return false;
+            };
+            for line in BufReader::new(file).lines().flatten() {
+                self.load_entry(&line);
+            }
+            true
+        }
     }
 
     pub fn write(&self) -> bool {
@@ -93,20 +99,23 @@ impl UserPreferences {
             return false;
         };
 
-        if let Some(parent) = path.parent() {
-            let _ = fs::create_dir_all(parent);
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.save_to_browser(path).is_ok()
         }
-
-        let mut file = match File::create(path) {
-            Ok(file) => file,
-            Err(_) => return false,
-        };
-
-        for (key, value) in &self.preferences {
-            let _ = writeln!(file, "{} = {}", key, value);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if let Some(parent) = path.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let Ok(mut file) = File::create(path) else {
+                return false;
+            };
+            for (key, value) in &self.preferences {
+                let _ = writeln!(file, "{} = {}", key, value);
+            }
+            true
         }
-
-        true
     }
 
     pub fn load_from_file(&mut self, file_path: &str) -> Result<(), std::io::Error> {
@@ -114,25 +123,17 @@ impl UserPreferences {
         self.filename = Some(path.clone());
         self.preferences.clear();
 
-        let file = match File::open(&path) {
-            Ok(file) => file,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(err) => return Err(err),
-        };
-
-        for line in BufReader::new(file).lines() {
-            let line = line?;
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-            if let Some((key, value)) = line.split_once('=') {
-                let key = key.trim();
-                let value = value.trim();
-                if key.is_empty() || value.is_empty() {
-                    continue;
-                }
-                self.preferences.insert(key.to_string(), value.to_string());
+        #[cfg(target_arch = "wasm32")]
+        self.load_from_browser(&path)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let file = match File::open(path) {
+                Ok(file) => file,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                Err(err) => return Err(err),
+            };
+            for line in BufReader::new(file).lines() {
+                self.load_entry(&line?);
             }
         }
         Ok(())
@@ -140,19 +141,50 @@ impl UserPreferences {
 
     pub fn save_to_file(&self) -> Result<(), std::io::Error> {
         let Some(path) = self.filename.as_ref() else {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                "No filename configured",
-            ));
+            return Err(std::io::Error::other("No filename configured"));
         };
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let mut file = File::create(path)?;
-        for (key, value) in &self.preferences {
-            writeln!(file, "{} = {}", key, value)?;
+
+        #[cfg(target_arch = "wasm32")]
+        self.save_to_browser(path)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let mut file = File::create(path)?;
+            for (key, value) in &self.preferences {
+                writeln!(file, "{} = {}", key, value)?;
+            }
         }
         Ok(())
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn load_from_browser(&mut self, path: &Path) -> std::io::Result<bool> {
+        let text = browser_storage()?
+            .get_item(&browser_preference_key(path))
+            .map_err(|_| std::io::Error::other("Browser preference read failed"))?;
+        let Some(text) = text else {
+            return Ok(false);
+        };
+        for line in text.lines() {
+            self.load_entry(line);
+        }
+        Ok(true)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn save_to_browser(&self, path: &Path) -> std::io::Result<()> {
+        use std::fmt::Write as _;
+
+        let mut text = String::new();
+        for (key, value) in &self.preferences {
+            writeln!(text, "{} = {}", key, value)
+                .map_err(|_| std::io::Error::other("Browser preference encoding failed"))?;
+        }
+        browser_storage()?
+            .set_item(&browser_preference_key(path), &text)
+            .map_err(|_| std::io::Error::other("Browser preference write failed"))
     }
 
     pub fn set_bool(&mut self, key: &str, value: bool) {
@@ -228,6 +260,21 @@ pub fn scroll_anchor_pref_enabled(value: Option<&str>, fallback: bool) -> bool {
         None | Some("") => fallback,
         Some(v) => v == "Yes",
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn browser_storage() -> std::io::Result<web_sys::Storage> {
+    let unavailable = || std::io::Error::other("Browser preference storage unavailable");
+    web_sys::window()
+        .ok_or_else(unavailable)?
+        .local_storage()
+        .map_err(|_| unavailable())?
+        .ok_or_else(unavailable)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn browser_preference_key(path: &Path) -> String {
+    format!("generals.preferences:{}", path.display())
 }
 
 /// Options.ini Draw/MoveScrollAnchor with InGameUI.ini fallback (ctor FALSE).
