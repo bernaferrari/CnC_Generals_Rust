@@ -1989,8 +1989,12 @@ impl GameLogic {
             return 0;
         }
 
-        let (team, origin, picker_player) = match self.objects.get(&picker_id) {
-            Some(p) if p.is_alive() => (p.team, p.get_position(), p.owner_player_id),
+        let (origin, picker_player, picker_off_map) = match self.objects.get(&picker_id) {
+            Some(p) if p.is_alive() => (
+                p.get_position(),
+                self.player_owner_for_host_object(p),
+                p.status.off_map,
+            ),
             _ => return 0,
         };
         // C++ getLevelsToGain: Regular + AddsOwnerVeterancy is 0 → crate invalid.
@@ -2004,25 +2008,20 @@ impl GameLogic {
             self.objects
                 .registered()
                 .filter(|(_, o)| {
-                    o.team == team
-                        && o.is_alive()
-                        && !o.status.destroyed
-                        && !o.status.under_construction
-                        && !o.is_kind_of(KindOf::Structure)
-                        && o.is_trainable()
-                        && !matches!(
-                            o.experience.level,
-                            crate::game_logic::VeterancyLevel::Heroic
-                        )
+                    // C++ VeterancyCrateCollide.cpp:125-135 composes exactly
+                    // PartitionFilterSamePlayer + PartitionFilterSameMapStatus.
+                    // Controlling-player identity is not faction/team equality,
+                    // and the scan has no structure/under-construction/rank
+                    // prefilter: gainExpForLevel itself rejects untrainable or
+                    // max-rank objects.
+                    self.player_owner_for_host_object(o) == picker_player
+                        && o.status.off_map == picker_off_map
                         && {
                             let p = o.get_position();
                             let dx = p.x - origin.x;
                             let dz = p.z - origin.z;
                             dx * dx + dz * dz <= range_sq
                         }
-                        && picker_player
-                            .map(|pid| o.owner_player_id == Some(pid))
-                            .unwrap_or(true)
                 })
                 .map(|(id, _)| *id)
                 .collect()

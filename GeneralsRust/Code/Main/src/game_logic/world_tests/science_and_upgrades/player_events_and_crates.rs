@@ -2254,6 +2254,105 @@ fn veterancy_crate_levels_picker_and_ally_in_range() {
 }
 
 #[test]
+fn veterancy_crate_range_uses_controller_not_team_and_has_no_kind_prefilter() {
+    use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate, VeterancyLevel};
+    let mut logic = GameLogic::new();
+    logic.add_player(Player::new(0, Team::USA, "U", true));
+    logic.add_player(Player::new(1, Team::USA, "Other", true));
+
+    fn trainable_template(name: &str, kind: KindOf) -> ThingTemplate {
+        let mut template = ThingTemplate::new(name);
+        template.add_kind_of(kind);
+        template.is_trainable = true;
+        template
+    }
+
+    let picker = ObjectId(5101);
+    logic.objects.insert(picker, {
+        let mut o = Object::new(trainable_template("CratePicker", KindOf::Infantry), picker, Team::USA);
+        o.owner_player_id = Some(0);
+        o.set_position(glam::Vec3::ZERO);
+        o
+    });
+    let cross_team_same_player = ObjectId(5102);
+    logic.objects.insert(cross_team_same_player, {
+        // Team affiliation is not the C++ PartitionFilterSamePlayer test:
+        // this object shares the picker's controlling Player despite another faction team.
+        let mut o = Object::new(trainable_template("CrossTeamOwned", KindOf::Infantry), cross_team_same_player, Team::China);
+        o.owner_player_id = Some(0);
+        o.set_position(glam::Vec3::new(20.0, 0.0, 0.0));
+        o
+    });
+    let trainable_structure = ObjectId(5103);
+    logic.objects.insert(trainable_structure, {
+        // C++ does not prefilter structures or UNDER_CONSTRUCTION out of the
+        // range scan. gainExpForLevel itself is the only admission gate.
+        let mut o = Object::new(trainable_template("TrainableStructure", KindOf::Structure), trainable_structure, Team::USA);
+        o.owner_player_id = Some(0);
+        o.status.under_construction = true;
+        o.set_position(glam::Vec3::new(30.0, 0.0, 0.0));
+        o
+    });
+    let other_controller = ObjectId(5104);
+    logic.objects.insert(other_controller, {
+        let mut o = Object::new(trainable_template("OtherController", KindOf::Infantry), other_controller, Team::USA);
+        o.owner_player_id = Some(1);
+        o.set_position(glam::Vec3::new(40.0, 0.0, 0.0));
+        o
+    });
+    let crate_id = ObjectId(5100);
+    logic.objects.insert(crate_id, {
+        let mut o = Object::new(ThingTemplate::new("LevelCrate"), crate_id, Team::Neutral);
+        o.target = Some(picker);
+        o
+    });
+
+    let n = logic.execute_veterancy_crate_behavior(crate_id, picker, 100.0, 1);
+    assert_eq!(n, 3);
+    assert_eq!(logic.objects[&picker].experience.level, VeterancyLevel::Veteran);
+    assert_eq!(logic.objects[&cross_team_same_player].experience.level, VeterancyLevel::Veteran);
+    assert_eq!(logic.objects[&trainable_structure].experience.level, VeterancyLevel::Veteran);
+    assert_eq!(logic.objects[&other_controller].experience.level, VeterancyLevel::Rookie);
+}
+
+#[test]
+fn veterancy_crate_range_requires_same_off_map_status() {
+    use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate, VeterancyLevel};
+    let mut logic = GameLogic::new();
+    logic.add_player(Player::new(0, Team::USA, "U", true));
+
+    let mut template = ThingTemplate::new("MapStatusInfantry");
+    template.add_kind_of(KindOf::Infantry);
+    template.is_trainable = true;
+    let picker = ObjectId(5111);
+    logic.objects.insert(picker, {
+        let mut o = Object::new(template.clone(), picker, Team::USA);
+        o.owner_player_id = Some(0);
+        o.set_position(glam::Vec3::ZERO);
+        o
+    });
+    let off_map_peer = ObjectId(5112);
+    logic.objects.insert(off_map_peer, {
+        let mut o = Object::new(template, off_map_peer, Team::USA);
+        o.owner_player_id = Some(0);
+        o.status.off_map = true;
+        o.set_position(glam::Vec3::new(20.0, 0.0, 0.0));
+        o
+    });
+    let crate_id = ObjectId(5110);
+    logic.objects.insert(crate_id, {
+        let mut o = Object::new(ThingTemplate::new("LevelCrate"), crate_id, Team::Neutral);
+        o.target = Some(picker);
+        o
+    });
+
+    let n = logic.execute_veterancy_crate_behavior(crate_id, picker, 100.0, 1);
+    assert_eq!(n, 1);
+    assert_eq!(logic.objects[&picker].experience.level, VeterancyLevel::Veteran);
+    assert_eq!(logic.objects[&off_map_peer].experience.level, VeterancyLevel::Rookie);
+}
+
+#[test]
 fn level_up_crate_collide_path() {
     use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate, VeterancyLevel};
     let mut logic = GameLogic::new();
