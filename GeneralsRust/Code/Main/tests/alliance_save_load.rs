@@ -1,10 +1,9 @@
 //! Real-file hostility continuation and instance-owned player/team save capsules.
 use game_engine::common::game_common::Relationship;
-use gamelogic::weapon::{with_weapon_store, with_weapon_store_mut};
+use generals_sim::{damage::DamageType, weapon::WeaponDefinition};
 use generals_main::command_system::{CommandType, GameCommand, ModifierKeys};
 use generals_main::game_logic::{
-    AbleToAttackType, CanAttackResult, GameLogic, KindOf, ObjectId, Player, Team, ThingTemplate,
-    Weapon,
+    AbleToAttackType, CanAttackResult, GameLogic, ObjectId, Player, Team,
 };
 use generals_main::save_load::{GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo};
 use glam::Vec3;
@@ -15,62 +14,46 @@ use tempfile::TempDir;
 const ATTACKER: &str = "AllianceSaveAttacker";
 const TARGET: &str = "AllianceSaveTarget";
 
-fn admit_catalogs() {
-    assert!(generals_main::assets::get_asset_manager().is_none());
-    assert!(
-        game_engine::common::thing::thing_factory::get_thing_factory()
-            .unwrap()
-            .is_none()
-    );
-    gamelogic::initialize_weapon_store().unwrap();
-    with_weapon_store_mut(|store| {
-        assert_eq!(store.get_template_count(), 0);
-        // Fixture weapons are inline, so finish the receiving world's empty catalog.
-        store.mark_host_bootstrap_complete();
-    })
-    .unwrap();
-    with_weapon_store(|store| {
-        assert!(store.host_bootstrap_is_complete());
-        assert_eq!(store.get_template_count(), 0);
-    })
-    .unwrap();
-
-}
+const FIREARM: &str = "AllianceSaveWeapon";
 
 fn world() -> GameLogic {
+    let objects = format!(
+        r"Object {ATTACKER}
+  KindOf = SELECTABLE CAN_ATTACK ATTACK_NEEDS_LINE_OF_SIGHT VEHICLE
+  Body = ActiveBody ModuleTag_Body
+    MaxHealth = 360
+    InitialHealth = 360
+  End
+  Behavior = AIUpdateInterface ModuleTag_AI
+  End
+  WeaponSet
+    Conditions = NONE
+    Weapon = PRIMARY {FIREARM}
+  End
+End
+Object {TARGET}
+  KindOf = SELECTABLE VEHICLE
+  Body = ActiveBody ModuleTag_Body
+    MaxHealth = 240
+    InitialHealth = 240
+  End
+End"
+    );
+    let mut weapon = WeaponDefinition::new(FIREARM.into());
+    weapon.primary_damage = 25.0;
+    weapon.attack_range = 100.0;
+    weapon.weapon_speed = 0.0;
+    weapon.min_weapon_speed = 0.0;
+    weapon.damage_type = DamageType::SmallArms;
+    let content = generals_main::assets::ReceivingStartupContent::from_sources(
+        [("AllianceSaveObjects.ini".into(), objects)],
+        Default::default(),
+        Default::default(),
+        vec![(FIREARM.into(), weapon)],
+    )
+    .unwrap();
     let mut world = GameLogic::new();
-    world.with_own_services(admit_catalogs);
-    let mut attacker = ThingTemplate::new(ATTACKER);
-    attacker
-        .set_health(360.0)
-        .add_kind_of(KindOf::Selectable)
-        .add_kind_of(KindOf::Attackable)
-        .add_kind_of(KindOf::Vehicle);
-    attacker.set_primary_weapon(Weapon {
-        damage: 25.0,
-        range: 100.0,
-        reload_time: 0.0,
-        projectile_speed: 0.0,
-        splash_radius: 0.0,
-        ..Weapon::default()
-    });
-    let mut target = ThingTemplate::new(TARGET);
-    target
-        .set_health(240.0)
-        .add_kind_of(KindOf::Selectable)
-        .add_kind_of(KindOf::Attackable)
-        .add_kind_of(KindOf::Vehicle)
-        .set_primary_weapon_none();
-    world.templates.insert(ATTACKER.into(), attacker);
-    world.templates.insert(TARGET.into(), target);
-    for template in world.templates.values() {
-        assert!(template.primary_weapon_name.is_none());
-        assert!(
-            template.secondary_weapon_name.is_none() && template.tertiary_weapon_name.is_none()
-        );
-        assert!(template.locomotor_name.is_none() && template.locomotor_set_names.is_empty());
-        assert!(template.authored_locomotor_sets.is_none() && template.armor_sets.is_empty());
-    }
+    world.admit_startup_content(content).unwrap();
     world
 }
 
@@ -265,7 +248,7 @@ fn round_trip(explicit: bool) {
         }
     );
     assert_eq!(before["weapon"], json!([25.0, 100.0, 0.0, 0.0, 0.0, 0.0]));
-    assert_eq!(before["weapon_name"], Value::Null);
+    assert_eq!(before["weapon_name"], json!(FIREARM));
     assert_eq!(before["health"], json!([360.0, 240.0]));
     assert_eq!(before["target_has_weapon"], json!(false));
     assert_eq!(before["intents"], json!(0));
@@ -712,7 +695,7 @@ fn file_open_or_container_failure_preserves_retained_owned_pair() {
         let mut host = world();
         host.add_player(Player::new(0, Team::USA, "Fresh", true));
         assert_eq!(host.get_player(0).unwrap().alliance_team, -1);
-        assert_eq!(captured_team_next_id(&host), 1);
+        assert_eq!(captured_team_next_id(&host), 2);
         generals_main::save_load::apply_pending_player_team_chunks(&mut host, &retained).unwrap();
         assert_eq!(host.get_player(0).unwrap().alliance_team, 71);
         assert_eq!(captured_team_next_id(&host), 77);
@@ -753,8 +736,8 @@ fn retained_player_team_capsules_are_independent_of_decode_capture_and_other_wor
     for reverse in [false, true] {
         let mut first = capsule_host();
         let mut second = capsule_host();
-        assert_capsule_host(&first, [-1, -1], 1);
-        assert_capsule_host(&second, [-1, -1], 1);
+        assert_capsule_host(&first, [-1, -1], 3);
+        assert_capsule_host(&second, [-1, -1], 3);
         // Capturing another live world and writing B cannot replace A.
         let _other_capture = generals_main::save_load::stamp_player_team_chunks(&second).unwrap();
         assert_eq!(b, saved_b);
