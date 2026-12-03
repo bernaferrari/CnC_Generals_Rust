@@ -2079,32 +2079,18 @@ fn garrison_owner_switch_uses_each_receiving_default_team_and_restores_exact_tea
         "direct Xfer keeps the same exact original Team rows"
     );
 
-    // Earlier schema-119 direct transfers repeated the typed footer rows.
-    // A matching companion is accepted, and a conflicting one fails admission.
+    // The current direct transfer carries exactly one typed world body.
+    // A duplicate companion must fail before replacing the receiving snapshot.
     let typed_rows = gots_rows(&snapshot);
-    let mut bad_rows = typed_rows.to_vec();
-    bad_rows[0].team_instance_id = u32::MAX;
-    for (rows, expected_ok) in [(typed_rows, true), (bad_rows.as_slice(), false)] {
-        let companions = (
-            rows,
-            snapshot.pending_combat.projectile_team_ids(),
-            snapshot.pending_combat.projectileless_weapon_details(),
-        );
-        let payload = bincode_legacy::serialize(&(&snapshot, companions)).unwrap();
-        let mut bytes = snapshot.version.to_le_bytes().to_vec();
-        bytes.extend_from_slice(b"WSNP");
-        bytes.extend_from_slice(&u32::try_from(payload.len()).unwrap().to_le_bytes());
-        bytes.extend_from_slice(&payload);
-        let mut receiving = WorldSnapshot::default();
-        let result = receiving.xfer(&mut XferLoad::new(std::io::Cursor::new(bytes)));
-        if expected_ok {
-            result.expect("matching companion");
-            assert_eq!(gots_rows(&receiving), typed_rows);
-        } else {
-            assert!(matches!(result, Err(SaveLoadError::Corrupted(_))));
-            assert!(gots_rows(&receiving).is_empty());
-        }
-    }
+    let payload = bincode_legacy::serialize(&(&snapshot, typed_rows)).unwrap();
+    let mut bytes = snapshot.version.to_le_bytes().to_vec();
+    bytes.extend_from_slice(b"WSNP");
+    bytes.extend_from_slice(&u32::try_from(payload.len()).unwrap().to_le_bytes());
+    bytes.extend_from_slice(&payload);
+    let mut receiving = WorldSnapshot::default();
+    let result = receiving.xfer(&mut XferLoad::new(std::io::Cursor::new(bytes)));
+    assert!(matches!(result, Err(SaveLoadError::Serialization(_))));
+    assert!(gots_rows(&receiving).is_empty());
 
     let (mut restored, _, _) = world(&map_a, false);
     builder
