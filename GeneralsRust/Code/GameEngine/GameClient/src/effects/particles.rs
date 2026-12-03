@@ -6,7 +6,8 @@
 use rand::prelude::*;
 use rand::{rng, RngExt};
 use std::collections::VecDeque;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::ClientInstant as Instant;
 
 use super::{EffectsConfig, EffectsError, EffectsLOD, utils};
 use glam::{Vec3};

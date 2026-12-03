@@ -944,7 +944,7 @@ impl RenderBridge {
     }
 
     fn flush_with_drawable_pipeline(&mut self, mut pipeline: Option<&mut DrawableDrawPipeline>) {
-        let start = std::time::Instant::now();
+        let start = crate::ClientInstant::now();
 
         self.last_flushed_capture_submissions.clear();
 

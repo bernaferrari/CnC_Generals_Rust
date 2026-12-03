@@ -144,7 +144,7 @@ impl TerrainVisualImpl {
     }
 
     fn update_chunk_meshes(&mut self) -> TerrainResult<()> {
-        let started = std::time::Instant::now();
+        let started = crate::ClientInstant::now();
         let device = match &self.device {
             Some(device) => Arc::clone(device),
             None => return Ok(()),
@@ -156,7 +156,7 @@ impl TerrainVisualImpl {
         };
 
         let visible_chunk_ids = self.chunk_ids_for_gpu_draw();
-        let select_slots_started = std::time::Instant::now();
+        let select_slots_started = crate::ClientInstant::now();
         // Recompute every pass so late-loaded source_tile_classes (map BlendTileData)
         // remesh instead of keeping the first cobble-only slot set.
         let stable_texture_ids = self.select_stable_chunk_texture_ids(&visible_chunk_ids);
@@ -209,7 +209,7 @@ impl TerrainVisualImpl {
                 .map(|binding| binding.texture_ids == stable_texture_ids)
                 .unwrap_or(false);
             if !binding_up_to_date {
-                let binding_started = std::time::Instant::now();
+                let binding_started = crate::ClientInstant::now();
                 let binding = self.prepare_chunk_texture_binding(
                     chunk_id,
                     &stable_texture_ids,
@@ -246,7 +246,7 @@ impl TerrainVisualImpl {
                 if !has_chunk_geometry {
                     continue;
                 }
-                let upload_started = std::time::Instant::now();
+                let upload_started = crate::ClientInstant::now();
 
                 let (chunk_vertices, chunk_indices, chunk_base_colors) =
                     match self.chunk_manager.get_chunk(chunk_id) {

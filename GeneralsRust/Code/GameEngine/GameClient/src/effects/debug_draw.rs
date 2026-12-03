@@ -4,7 +4,8 @@
 //! collision boxes, pathfinding, and other development tools.
 
 use std::collections::VecDeque;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::ClientInstant as Instant;
 use glam::{Vec3, Mat4};
 
 /// Debug shape types

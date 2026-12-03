@@ -56,7 +56,8 @@ pub mod mouse;
 
 use bitflags::bitflags;
 use std::collections::{HashMap, VecDeque};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::ClientInstant as Instant;
 use thiserror::Error;
 
 use crate::system::SubsystemInterface;

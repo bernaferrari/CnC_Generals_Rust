@@ -4,7 +4,8 @@
 
 use super::*;
 use crate::gui::Color;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::ClientInstant as Instant;
 
 /// List box item
 #[derive(Debug, Clone)]

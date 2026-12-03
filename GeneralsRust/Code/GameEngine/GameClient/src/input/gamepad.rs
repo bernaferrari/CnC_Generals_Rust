@@ -7,7 +7,7 @@ use gilrs::{
     Axis as GilrsAxis, Button as GilrsButton, Event, EventType, Gamepad as GilrsGamepad, Gilrs,
 };
 use std::collections::HashMap;
-use std::time::Instant;
+use crate::ClientInstant as Instant;
 
 use super::{InputError, InputStats};
 use crate::system::SubsystemInterface;

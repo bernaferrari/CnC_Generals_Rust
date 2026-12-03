@@ -10,10 +10,7 @@ use crate::gui::{GameWindow, WindowManager, WindowMessage, WindowMsgData, Window
 use game_network::get_network;
 use std::collections::HashMap;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
+use crate::ClientInstant as Instant;
 
 /// Player names text control names (matching C++ array)
 const PLAYER_NAME_TEXT_CONTROLS: &[&str] = &[

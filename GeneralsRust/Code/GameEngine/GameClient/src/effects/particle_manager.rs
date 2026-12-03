@@ -7,7 +7,7 @@ use glam::{Mat3, Mat4 as GlamMat4, Vec3};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
-use std::time::Instant;
+use crate::ClientInstant as Instant;
 use thiserror::Error;
 
 use crate::core::DrawableId;

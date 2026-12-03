@@ -33,7 +33,8 @@
 use super::*;
 use std::cell::Cell;
 use std::cell::RefCell;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::ClientInstant as Instant;
 
 /// Callback function type for button events
 pub type ButtonCallback = Box<dyn Fn(GadgetId) + Send + Sync>;

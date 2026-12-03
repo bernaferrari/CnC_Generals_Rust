@@ -108,7 +108,8 @@ pub(crate) fn clear_live_effects_after_drawables(fx: &mut crate::fx_list::FxClie
     let _ = fx.drain_display_light_pulses();
 }
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::ClientInstant as Instant;
 use thiserror::Error;
 
 use crate::display::image::GameImageError;

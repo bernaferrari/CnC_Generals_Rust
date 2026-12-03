@@ -1417,7 +1417,7 @@ impl ParticleRenderer {
         render_pass: &mut wgpu::RenderPass<'_>,
         prepared: &ParticleRenderFrame,
     ) {
-        let start_time = std::time::Instant::now();
+        let start_time = crate::ClientInstant::now();
         self.stats.reset_frame_counters();
         self.stats.particles_rendered = prepared.particles_rendered;
         self.stats.source_particle_count = prepared.source_particle_count;
@@ -1558,7 +1558,7 @@ impl ParticleRenderer {
 
         let vertex_buffer = self.geometry_ring.alloc(&self.device, &self.queue, bytemuck::cast_slice(&vertices));
 
-        let start_time = std::time::Instant::now();
+        let start_time = crate::ClientInstant::now();
         {
             let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Weather Particle Render Pass"),
@@ -1829,7 +1829,7 @@ impl ParticleRenderer {
             return;
         }
 
-        let start_time = std::time::Instant::now();
+        let start_time = crate::ClientInstant::now();
         for (texture_name, shadow_type, vertices) in groups {
             let vertex_buffer = self.geometry_ring.alloc(&self.device, &self.queue, bytemuck::cast_slice(&vertices));
             {

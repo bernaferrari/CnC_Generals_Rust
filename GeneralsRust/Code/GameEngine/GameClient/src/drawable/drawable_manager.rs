@@ -353,7 +353,7 @@ impl DrawableManager {
     /// Update all drawables using Logic time for expiry and the manager
     /// Client counter for flash/icons.
     pub fn update(&mut self, delta_time: f32, logic_frame: u32) {
-        let start_time = std::time::Instant::now();
+        let start_time = crate::ClientInstant::now();
 
         self.current_frame = self.current_frame.wrapping_add(1);
 
@@ -517,7 +517,7 @@ impl DrawableManager {
 
     /// Render all visible drawables
     pub fn render(&mut self) {
-        let start_time = std::time::Instant::now();
+        let start_time = crate::ClientInstant::now();
 
         let opaque = self.opaque_render_list.clone();
         let transparent = self.transparent_render_list.clone();

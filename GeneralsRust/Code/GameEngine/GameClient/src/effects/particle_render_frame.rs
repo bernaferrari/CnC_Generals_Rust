@@ -31,7 +31,7 @@ impl ParticleRenderFrame {
         use_heat: bool,
         random: &mut dyn FnMut(f32, f32) -> f32,
     ) -> Self {
-        let started = std::time::Instant::now();
+        let started = crate::ClientInstant::now();
         let mut frame = Self {
             preloaded_texture_assets: Arc::default(),
             uniforms: *uniforms,
@@ -91,7 +91,7 @@ impl ParticleRenderFrame {
         client_random: &mut game_engine::common::random_value::RandomState,
         smudge_manager: &Arc<std::sync::Mutex<crate::system::smudge::SmudgeManager>>,
     ) -> Self {
-        let preparation_started = std::time::Instant::now();
+        let preparation_started = crate::ClientInstant::now();
         begin_particle_heat_smudge_frame_on(smudge_manager);
         let mut frame = Self {
             preloaded_texture_assets: Arc::default(),

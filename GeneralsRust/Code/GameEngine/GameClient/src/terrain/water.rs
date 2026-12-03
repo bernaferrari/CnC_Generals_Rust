@@ -1391,7 +1391,7 @@ impl WaterManager {
             return Ok(());
         }
 
-        let start_time = std::time::Instant::now();
+        let start_time = crate::ClientInstant::now();
 
         self.simulation_time += delta_time;
 

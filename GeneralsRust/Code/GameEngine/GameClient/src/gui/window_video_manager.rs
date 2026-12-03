@@ -661,7 +661,8 @@ mod tests {
     fn real_binki_window_loop_wraps_while_show_last_frame_holds() {
         use crate::bink::bink_fixture;
         use crate::video_player::{Video, VideoPlayer, VideoSearchPaths};
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
+        use crate::ClientInstant as Instant;
 
         crate::test_support::ensure_ambient_host();
         let root = std::env::temp_dir().join(format!("bink_window_wrap_{}", std::process::id()));

@@ -4,7 +4,7 @@
 //! Generals Zero Hour including explosion marks, tire tracks, and scorch marks.
 
 use std::collections::HashMap;
-use std::time::Instant;
+use crate::ClientInstant as Instant;
 
 use super::{EffectsConfig, EffectsError};
 use glam::{Vec3};

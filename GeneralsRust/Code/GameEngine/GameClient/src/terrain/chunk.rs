@@ -11,7 +11,7 @@ use crate::terrain::{
 };
 use glam::{Mat4, Vec2, Vec3};
 use std::collections::HashMap;
-use std::time::Instant;
+use crate::ClientInstant as Instant;
 use wgpu::RenderPass;
 
 fn bgra_u32_to_rgba_f32(packed: u32) -> [f32; 4] {
@@ -247,7 +247,7 @@ pub struct ChunkStats {
     pub vertex_count: u32,
     pub triangle_count: u32,
     pub texture_memory: u64,
-    pub last_render_time: std::time::Instant,
+    pub last_render_time: crate::ClientInstant,
     pub render_count: u64,
 }
 
@@ -257,7 +257,7 @@ impl Default for ChunkStats {
             vertex_count: 0,
             triangle_count: 0,
             texture_memory: 0,
-            last_render_time: std::time::Instant::now(),
+            last_render_time: crate::ClientInstant::now(),
             render_count: 0,
         }
     }

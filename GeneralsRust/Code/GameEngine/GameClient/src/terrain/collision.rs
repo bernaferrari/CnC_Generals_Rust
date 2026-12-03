@@ -661,7 +661,7 @@ impl TerrainCollision {
     /// Perform ray-terrain intersection test
     pub fn ray_cast(&mut self, ray: Ray) -> CollisionResult {
         self.stats.ray_tests += 1;
-        let start_time = std::time::Instant::now();
+        let start_time = crate::ClientInstant::now();
 
         let mut closest_result = CollisionResult {
             hit: false,

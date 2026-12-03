@@ -4,7 +4,8 @@
 //! and event processing for the Command & Conquer Generals Zero Hour game.
 
 use std::collections::{HashMap, VecDeque};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::ClientInstant as Instant;
 use winit::event::{ElementState, KeyEvent};
 use winit::keyboard::{KeyCode as WinitKeyCode, KeyLocation, PhysicalKey};
 
@@ -975,7 +976,7 @@ impl Keyboard {
         self.stats.keyboard_events = self.stats.keyboard_events.saturating_add(1);
         self.stats.events_processed = self.stats.events_processed.saturating_add(1);
         self.state
-            .update_key(key, pressed, std::time::Instant::now());
+            .update_key(key, pressed, crate::ClientInstant::now());
         true
     }
 

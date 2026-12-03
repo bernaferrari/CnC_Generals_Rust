@@ -534,17 +534,17 @@ impl TerrainVisualImpl {
             return Ok(());
         }
 
-        let update_started = std::time::Instant::now();
+        let update_started = crate::ClientInstant::now();
 
         // Update seismic simulations
         self.update_seismic_simulations();
 
         // Update subsystems
-        let texture_started = std::time::Instant::now();
+        let texture_started = crate::ClientInstant::now();
         self.texture_system.update()?;
         let texture_elapsed = texture_started.elapsed();
 
-        let water_started = std::time::Instant::now();
+        let water_started = crate::ClientInstant::now();
         self.water_system.update()?;
         // C++ runs W3DTerrainVisual::update once per GameClient::update (one
         // client frame, which keeps running while the game is paused). The
@@ -597,13 +597,13 @@ impl TerrainVisualImpl {
         self.sync_shroud_dest_texture();
         let water_elapsed = water_started.elapsed();
 
-        let road_started = std::time::Instant::now();
+        let road_started = crate::ClientInstant::now();
         self.road_system.update()?;
         self.overlay_gpu_meshes_dirty |=
             self.height_map.is_some() && self.road_system.take_terrain_lighting_invalidation();
         let road_elapsed = road_started.elapsed();
 
-        let road_meshes_started = std::time::Instant::now();
+        let road_meshes_started = crate::ClientInstant::now();
         self.update_road_meshes()
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
         self.update_projected_unit_shadow_meshes();
@@ -626,12 +626,12 @@ impl TerrainVisualImpl {
         }
         let road_meshes_elapsed = road_meshes_started.elapsed();
 
-        let chunk_manager_started = std::time::Instant::now();
+        let chunk_manager_started = crate::ClientInstant::now();
         self.chunk_manager
             .update_with_dynamic_lights(&self.dynamic_lights)?;
         let chunk_manager_elapsed = chunk_manager_started.elapsed();
 
-        let chunk_meshes_started = std::time::Instant::now();
+        let chunk_meshes_started = crate::ClientInstant::now();
         self.update_chunk_meshes()
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
         let chunk_meshes_elapsed = chunk_meshes_started.elapsed();

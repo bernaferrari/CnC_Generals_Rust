@@ -4,7 +4,7 @@
 //! Zero Hour, managing particle systems, weather, decals, and performance.
 
 use std::collections::HashMap;
-use std::time::Instant;
+use crate::ClientInstant as Instant;
 
 use super::{
     DecalId, DecalManager, DecalSettings, EffectsConfig, EffectsError, EffectsLOD, EffectsStats,

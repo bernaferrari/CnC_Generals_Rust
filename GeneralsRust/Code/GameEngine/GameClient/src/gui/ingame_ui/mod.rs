@@ -15,10 +15,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
+use crate::ClientInstant as Instant;
 
 use game_engine::common::recorder::with_recorder;
 use game_engine::common::system::{Snapshotable, Xfer, XferVersion};

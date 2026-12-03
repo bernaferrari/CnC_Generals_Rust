@@ -25,7 +25,8 @@ use gamelogic::player::player_list;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::ClientInstant as Instant;
 
 mod upgrade_observer;
 pub use upgrade_observer::{UpgradeTooltipObservation, UpgradeTooltipSource};

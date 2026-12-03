@@ -11,7 +11,7 @@ use log::{debug, warn};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::time::Instant;
+use crate::ClientInstant as Instant;
 
 use super::game_message::*;
 use super::message_stream::{GameMessageDisposition, GameMessageTranslator};

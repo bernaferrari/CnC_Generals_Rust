@@ -4,7 +4,7 @@
 //! matching C++ behavior while adding modern GPU optimizations.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::time::Instant;
+use crate::ClientInstant as Instant;
 
 use super::particle_manager::*;
 use super::particle_system::*;

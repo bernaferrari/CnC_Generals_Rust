@@ -10,7 +10,7 @@ use crate::video_buffer::{VideoBuffer, VideoBufferType};
 use game_engine::common::ini::ini_game_data::get_global_data;
 use glam::Vec2;
 use std::path::PathBuf;
-use std::time::Instant;
+use crate::ClientInstant as Instant;
 
 const SHADOW_COLOR_ARGB: u32 = 0x7f_a0_a0_a0;
 const MIN_DISPLAY_RESOLUTION_X: u32 = 800;

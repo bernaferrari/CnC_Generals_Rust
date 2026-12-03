@@ -15,10 +15,7 @@ use std::error::Error;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
+use crate::ClientInstant as Instant;
 
 use super::{
     BuildQueueEntry, CommandAvailability, CommandButton, CommandOption, CommandSourceType,

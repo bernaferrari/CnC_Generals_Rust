@@ -4,7 +4,8 @@
 //! Used for weapon effects like particle cannons, lasers, and energy beams.
 
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::ClientInstant as Instant;
 
 use super::{EffectsError, EffectsLOD};
 use glam::Vec3;

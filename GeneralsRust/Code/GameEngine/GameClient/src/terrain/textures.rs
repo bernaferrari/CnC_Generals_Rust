@@ -1363,7 +1363,7 @@ impl TextureManager {
 
     /// Update texture system.
     pub fn update(&mut self) -> TerrainResult<()> {
-        let start_time = std::time::Instant::now();
+        let start_time = crate::ClientInstant::now();
 
         self.stats.last_update_time = start_time.elapsed();
         Ok(())

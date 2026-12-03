@@ -1752,7 +1752,7 @@ impl UIRenderer {
         // Batch and render commands
         let mut stats = RenderStats::default();
         #[cfg(not(target_arch = "wasm32"))]
-        let start_time = std::time::Instant::now();
+        let start_time = crate::ClientInstant::now();
         #[cfg(target_arch = "wasm32")]
         let start_time = web_time::Instant::now();
 

@@ -10,7 +10,8 @@
 //! C++ Reference: GeneralsMD/Code/GameEngine/Include/GameClient/Mouse.h
 //! C++ Impl:      GeneralsMD/Code/GameEngine/Source/GameClient/Input/Mouse.cpp
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::ClientInstant as Instant;
 use winit::event::{ElementState, MouseButton as WinitMouseButton, MouseScrollDelta};
 
 use game_engine::common::ini::ini_mouse::{MouseSettings, RGBAColorInt, get_mouse_settings};

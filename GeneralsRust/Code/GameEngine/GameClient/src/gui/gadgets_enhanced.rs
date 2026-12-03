@@ -6,7 +6,8 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, RwLock, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::ClientInstant as Instant;
 use thiserror::Error;
 
 use super::game_window_enhanced::{EnhancedGameWindow, WindowCallbacks, WindowMessage, WindowMsgHandled, WindowStatus};

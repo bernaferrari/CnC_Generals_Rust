@@ -38,7 +38,7 @@ use log::{error, warn};
 use std::any::Any;
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use crate::ClientInstant as Instant;
 use wgpu::SurfaceTexture;
 
 pub type DebugDisplayCallback = fn(&mut DebugDisplay, Option<&mut dyn Any>);

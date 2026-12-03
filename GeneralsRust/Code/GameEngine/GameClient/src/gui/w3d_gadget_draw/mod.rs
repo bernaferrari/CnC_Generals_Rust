@@ -39,7 +39,7 @@ pub(in crate::gui::w3d_gadget_draw) use game_engine::common::system::radar::{
 pub(in crate::gui::w3d_gadget_draw) use gamelogic::player::{RankProgressInfo, ThePlayerList};
 pub(in crate::gui::w3d_gadget_draw) use std::sync::atomic::{AtomicU8, Ordering};
 pub(in crate::gui::w3d_gadget_draw) use std::sync::{Arc, LazyLock, Mutex, OnceLock};
-pub(in crate::gui::w3d_gadget_draw) use std::time::Instant;
+pub(in crate::gui::w3d_gadget_draw) use crate::ClientInstant as Instant;
 
 mod common;
 pub use common::*;

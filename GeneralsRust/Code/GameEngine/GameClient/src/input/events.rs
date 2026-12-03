@@ -6,7 +6,7 @@
 use super::{
     GamepadAxis, GamepadButton, GamepadId, KeyCode, KeyModifiers, MouseButton, TouchInput,
 };
-use std::time::Instant;
+use crate::ClientInstant as Instant;
 
 /// Input event types for unified input handling
 #[derive(Debug, Clone)]

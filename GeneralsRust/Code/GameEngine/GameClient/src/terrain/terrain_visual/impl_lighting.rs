@@ -805,7 +805,7 @@ impl TerrainVisualImpl {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
     ) -> TerrainResult<ChunkTextureBinding> {
-        let started = std::time::Instant::now();
+        let started = crate::ClientInstant::now();
         let layout = self.terrain_texture_bind_group_layout.clone().ok_or_else(|| {
             TerrainError::GPUError("terrain texture layout is not initialized".into())
         })?;

@@ -7,7 +7,8 @@ use crate::gui::campaign_manager::CampaignManager;
 use crate::gui::challenge_generals::{
     ChallengeGenerals, GameDifficulty, GeneralPersona, NUM_GENERALS,
 };
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::ClientInstant as Instant;
 
 // Constants from C++ (ChallengeMenu.cpp lines 43-44)
 const DEFAULT_GENERAL: usize = 0;

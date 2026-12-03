@@ -11,7 +11,7 @@ use std::collections::{HashMap, VecDeque};
 use std::convert::TryFrom;
 use std::io;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use crate::ClientInstant as Instant;
 
 use crate::{
     display::view::{Point3, with_tactical_view, with_tactical_view_ref},

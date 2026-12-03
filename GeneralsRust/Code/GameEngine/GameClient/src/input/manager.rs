@@ -4,7 +4,8 @@
 //! gamepad, and other input types into a unified system.
 
 use std::collections::{HashMap, VecDeque};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::ClientInstant as Instant;
 use winit::event::{DeviceEvent, ElementState, WindowEvent};
 use winit::keyboard::PhysicalKey;
 

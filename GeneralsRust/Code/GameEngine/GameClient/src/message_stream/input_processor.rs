@@ -10,7 +10,7 @@
 
 use log::{debug, info, warn};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::time::Instant;
+use crate::ClientInstant as Instant;
 
 use super::game_message::*;
 use super::message_stream::{GameMessageDisposition, GameMessageTranslator};

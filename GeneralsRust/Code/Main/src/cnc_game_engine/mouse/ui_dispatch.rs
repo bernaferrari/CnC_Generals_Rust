@@ -710,7 +710,10 @@ impl CnCGameEngine {
     ) {
         // Wave 606: host OS mouse button inject residual.
         use game_client::input::mouse::MouseButton as GcMouseButton;
+        #[cfg(not(target_arch = "wasm32"))]
         use std::time::Instant;
+        #[cfg(target_arch = "wasm32")]
+        use web_time::Instant;
         let gc_btn = match button {
             MouseButton::Left => GcMouseButton::Left,
             MouseButton::Right => GcMouseButton::Right,

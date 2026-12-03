@@ -6,7 +6,8 @@ use crate::gui::display_string::{DisplayStringHandle, get_display_string_manager
 use crate::gui::font::{FontDesc, get_font_library};
 use crate::video_buffer::{SoftwareVideoBuffer, VideoBuffer, VideoBufferType};
 use crate::video_stream::VideoStreamInterface;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::ClientInstant as Instant;
 
 /// Codec-neutral fullscreen playback shared by standalone Display and the native receiver.
 pub(crate) struct FullscreenMovie {

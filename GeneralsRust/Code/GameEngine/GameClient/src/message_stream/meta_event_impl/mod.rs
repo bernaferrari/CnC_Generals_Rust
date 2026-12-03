@@ -5,7 +5,7 @@ use std::fs;
 use std::hint::black_box;
 use std::path::PathBuf;
 use std::sync::RwLock;
-use std::time::Instant;
+use crate::ClientInstant as Instant;
 
 use game_engine::common::audio::game_audio::{
     AudioAffect, get_global_audio_manager, initialize_global_audio_manager,

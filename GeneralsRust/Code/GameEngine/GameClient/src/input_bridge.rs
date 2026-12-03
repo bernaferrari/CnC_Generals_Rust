@@ -40,7 +40,7 @@
 //! ```
 
 use std::collections::HashMap;
-use std::time::Instant;
+use crate::ClientInstant as Instant;
 
 use crate::input::{InputEvent, KeyCode, KeyModifiers, MouseButton};
 use game_engine::common::message_stream::CommandType;

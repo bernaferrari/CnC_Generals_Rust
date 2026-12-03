@@ -1741,7 +1741,7 @@ impl RoadManager {
 
     /// Update road system geometry and stats.
     pub fn update(&mut self) -> TerrainResult<()> {
-        let start_time = std::time::Instant::now();
+        let start_time = crate::ClientInstant::now();
         let mut total_vertices = 0u32;
         let mut total_triangles = 0u32;
         let mut total_memory = 0u64;
@@ -2029,7 +2029,7 @@ impl RoadManager {
 
     /// Generate geometry for all dirty segments
     pub fn update_geometry(&mut self) -> TerrainResult<()> {
-        let start_time = std::time::Instant::now();
+        let start_time = crate::ClientInstant::now();
 
         let dirty_segments: Vec<RoadSegmentId> = self
             .segments

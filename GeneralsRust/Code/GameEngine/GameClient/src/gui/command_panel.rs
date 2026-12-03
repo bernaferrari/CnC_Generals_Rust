@@ -9,7 +9,8 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::ClientInstant as Instant;
 
 use glam::{Vec2, Vec4};
 use thiserror::Error;
