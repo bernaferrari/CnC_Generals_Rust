@@ -249,7 +249,7 @@ fn execute_named_view_command_center(
         command_type,
         player_id,
         command_id: 0,
-        timestamp: std::time::SystemTime::now(),
+        timestamp: crate::platform::wall_time_now(),
         selected_units: Vec::new(),
         modifier_keys: crate::command_system::ModifierKeys::default(),
     };
@@ -490,7 +490,7 @@ impl CnCGameEngine {
             command_type,
             player_id,
             command_id: 0,
-            timestamp: std::time::SystemTime::now(),
+            timestamp: crate::platform::wall_time_now(),
             selected_units: selected,
             modifier_keys: crate::command_system::ModifierKeys::default(),
         });
@@ -2367,7 +2367,7 @@ impl CnCGameEngine {
                     },
                     player_id,
                     command_id: 0,
-                    timestamp: std::time::SystemTime::now(),
+                    timestamp: crate::platform::wall_time_now(),
                     selected_units: selected.clone(),
                     modifier_keys: crate::command_system::ModifierKeys::default(),
                 });
@@ -2398,7 +2398,7 @@ impl CnCGameEngine {
             },
             player_id,
             command_id: 0,
-            timestamp: std::time::SystemTime::now(),
+            timestamp: crate::platform::wall_time_now(),
             selected_units: selected,
             modifier_keys: crate::command_system::ModifierKeys::default(),
         });
@@ -2444,7 +2444,7 @@ impl CnCGameEngine {
             },
             player_id,
             command_id: 0,
-            timestamp: std::time::SystemTime::now(),
+            timestamp: crate::platform::wall_time_now(),
             selected_units: units,
             modifier_keys: crate::command_system::ModifierKeys::default(),
         });
@@ -2584,7 +2584,7 @@ impl CnCGameEngine {
                 },
                 player_id,
                 command_id: 0,
-                timestamp: std::time::SystemTime::now(),
+                timestamp: crate::platform::wall_time_now(),
                 selected_units: vec![id],
                 modifier_keys: crate::command_system::ModifierKeys::default(),
             });
@@ -2628,7 +2628,7 @@ impl CnCGameEngine {
             },
             player_id,
             command_id: 0,
-            timestamp: std::time::SystemTime::now(),
+            timestamp: crate::platform::wall_time_now(),
             selected_units: units,
             modifier_keys: crate::command_system::ModifierKeys::default(),
         });
@@ -2768,7 +2768,7 @@ impl CnCGameEngine {
                             },
                             player_id,
                             command_id: 0,
-                            timestamp: std::time::SystemTime::now(),
+                            timestamp: crate::platform::wall_time_now(),
                             selected_units: selected,
                             modifier_keys: crate::command_system::ModifierKeys::default(),
                         },
@@ -2871,7 +2871,7 @@ impl CnCGameEngine {
                         },
                         player_id,
                         command_id: 0,
-                        timestamp: std::time::SystemTime::now(),
+                        timestamp: crate::platform::wall_time_now(),
                         selected_units: Vec::new(),
                         modifier_keys: crate::command_system::ModifierKeys::default(),
                     });
@@ -2953,7 +2953,7 @@ impl CnCGameEngine {
             command_type,
             player_id,
             command_id: 0,
-            timestamp: std::time::SystemTime::now(),
+            timestamp: crate::platform::wall_time_now(),
             selected_units: selected,
             modifier_keys: crate::command_system::ModifierKeys::default(),
         });
@@ -3076,7 +3076,7 @@ mod tests {
             command_type: crate::command_system::command_type_from_button_name("Command_ViewCommandCenter").unwrap(),
             player_id: 0,
             command_id: 0,
-            timestamp: std::time::SystemTime::now(),
+            timestamp: crate::platform::wall_time_now(),
             selected_units: vec![foreign],
             modifier_keys: Default::default(),
         };

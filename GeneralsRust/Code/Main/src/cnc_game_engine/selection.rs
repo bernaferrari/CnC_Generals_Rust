@@ -827,7 +827,7 @@ impl CnCGameEngine {
             command_type: crate::command_system::CommandType::ResumeConstruction { target_id },
             player_id,
             command_id: 0,
-            timestamp: std::time::SystemTime::now(),
+            timestamp: crate::platform::wall_time_now(),
             selected_units: builders,
             modifier_keys: crate::command_system::ModifierKeys::default(),
         });
@@ -1242,7 +1242,7 @@ impl CnCGameEngine {
             command_type: crate::command_system::CommandType::Stop,
             player_id: self.current_player_id,
             command_id: 0,
-            timestamp: std::time::SystemTime::now(),
+            timestamp: crate::platform::wall_time_now(),
             selected_units: ids.clone(),
             modifier_keys: crate::command_system::ModifierKeys {
                 ctrl: true,

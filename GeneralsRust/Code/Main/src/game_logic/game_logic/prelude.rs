@@ -61,7 +61,11 @@ pub(super) use std::collections::{HashMap, HashSet, VecDeque};
 pub(super) use std::path::{Path, PathBuf};
 pub(super) use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 pub(super) use std::sync::{Arc, Mutex, OnceLock, RwLock};
-pub(super) use std::time::{Duration, Instant, SystemTime};
+pub(super) use std::time::{Duration, SystemTime};
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+pub(super) use web_time::Instant;
 pub(super) use ww3d_engine::FrameTiming;
 
 pub(super) const SCRIPT_BROADCAST_DURATION: f32 = 6.0;

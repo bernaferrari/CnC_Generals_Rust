@@ -68,7 +68,7 @@ impl CnCGameEngine {
                     },
                     player_id: self.current_player_id,
                     command_id: 0,
-                    timestamp: std::time::SystemTime::now(),
+                    timestamp: crate::platform::wall_time_now(),
                     selected_units: selected.clone(),
                     modifier_keys: crate::command_system::ModifierKeys {
                         ctrl: true,
@@ -109,7 +109,7 @@ impl CnCGameEngine {
                             },
                             player_id: self.current_player_id,
                             command_id: 0,
-                            timestamp: std::time::SystemTime::now(),
+                            timestamp: crate::platform::wall_time_now(),
                             selected_units: selected.clone(),
                             modifier_keys: crate::command_system::ModifierKeys {
                                 ctrl: true,
@@ -260,7 +260,7 @@ impl CnCGameEngine {
                     },
                     player_id: self.current_player_id,
                     command_id: 0,
-                    timestamp: std::time::SystemTime::now(),
+                    timestamp: crate::platform::wall_time_now(),
                     selected_units: selected.clone(),
                     modifier_keys: crate::command_system::ModifierKeys {
                         ctrl: false,

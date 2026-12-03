@@ -4,6 +4,22 @@ use std::sync::Arc;
 use winit;
 use winit::event::{Event, WindowEvent};
 
+/// Preserve the timestamp type used by saved commands on every platform.
+pub(crate) fn wall_time_now() -> std::time::SystemTime {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::time::SystemTime::now()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let elapsed = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH);
+        match elapsed {
+            Ok(duration) => std::time::UNIX_EPOCH + duration,
+            Err(_) => std::time::UNIX_EPOCH,
+        }
+    }
+}
+
 /// Application focus state for coordinating subsystems
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ApplicationFocusState {
