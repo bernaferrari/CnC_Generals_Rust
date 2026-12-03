@@ -1378,11 +1378,13 @@ mod tests {
     fn schema104_106_typed_btry_wsfl_sabl_round_trips() {
         use crate::save_load::snapshot::{
             ability_hijack_persist::AbilityHijackRecordSnapshot,
-            booby_trap_persist::{BoobyTrapPlanterFrameSnapshot, BoobyTrapPlantSnapshot, BoobyTrapRecordSnapshot},
             weapon_set_persist::{WeaponSetObjectSnapshot, WeaponSetRecordSnapshot},
             LifecycleRecordPayload, LifecycleRecordSnapshot,
         };
         use crate::game_logic::{ObjectId, Team};
+        use generals_sim::combat::booby_trap::{
+            BoobyTrapPlanterFrameSnapshot, BoobyTrapPlantSnapshot, BoobyTrapRecordSnapshot,
+        };
         let btry = BoobyTrapRecordSnapshot {
             plants: vec![BoobyTrapPlantSnapshot {
                 structure_id: ObjectId(7), planter_id: ObjectId(8), planter_team: Team::GLA,

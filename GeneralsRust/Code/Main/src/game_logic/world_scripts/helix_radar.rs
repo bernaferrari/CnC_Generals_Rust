@@ -386,7 +386,7 @@ impl GameLogic {
     /// Host BoobyTrap residual registry.
     pub fn booby_trap_residual(
         &self,
-    ) -> &crate::game_logic::host_booby_trap::HostBoobyTrapRegistry {
+    ) -> &generals_sim::combat::booby_trap::BoobyTrapRegistry {
         &self.booby_trap
     }
 
@@ -395,15 +395,13 @@ impl GameLogic {
     /// and SpecialObject spawn counter after objects exist.
     pub fn restore_booby_traps(
         &mut self,
-        registry: crate::game_logic::host_booby_trap::HostBoobyTrapRegistry,
-        objects_spawned: u32,
+        registry: generals_sim::combat::booby_trap::BoobyTrapRegistry,
     ) {
         self.booby_trap = registry;
-        self.booby_trap_objects_spawned = objects_spawned;
     }
 
     pub fn booby_trap_objects_spawned(&self) -> u32 {
-        self.booby_trap_objects_spawned
+        self.booby_trap.spawned_count()
     }
 
     /// C++ SpecialObject BoobyTrap ThingFactory residual.
@@ -891,7 +889,7 @@ impl GameLogic {
             None,
             155,
         );
-        self.booby_trap_objects_spawned = self.booby_trap_objects_spawned.saturating_add(1);
+        self.booby_trap.record_spawned_object();
         Some(bid)
     }
 

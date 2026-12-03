@@ -1230,7 +1230,7 @@ Object rider\nKindOf = INFANTRY SELECTABLE\nTransportSlotCount = 1\nBody = Activ
         let mut plants = world.booby_trap_residual().clone();
         plants.install(ferry, planter, Team::GLA, world.frame, 8.0, None);
         plants.set_charge_object(ferry, charge);
-        world.restore_booby_traps(plants, world.booby_trap_objects_spawned());
+        world.restore_booby_traps(plants);
         // ThingFactory attaches PartitionData immediately; its dirty cells
         // become visible to Object::checkAndDetonateBoobyTrap only at the
         // original PartitionManager update phase, before a later dock tick.

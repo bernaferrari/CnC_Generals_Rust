@@ -350,8 +350,7 @@ impl GameLogic {
             bomb_truck_disguise:
                 crate::game_logic::host_bomb_truck_disguise::HostBombTruckDisguiseRegistry::new(),
             nuclear_tanks: crate::game_logic::host_nuclear_tanks::HostNuclearTanksRegistry::new(),
-            booby_trap: crate::game_logic::host_booby_trap::HostBoobyTrapRegistry::new(),
-            booby_trap_objects_spawned: 0,
+            booby_trap: generals_sim::combat::booby_trap::BoobyTrapRegistry::new(),
             sticky_bomb_detonations_in_progress: Default::default(),
             helix_napalm: crate::game_logic::host_helix_napalm::HostHelixNapalmRegistry::new(),
             fire_walls: crate::game_logic::host_firewall::HostFireWallRegistry::new(),
@@ -1221,7 +1220,6 @@ impl GameLogic {
         self.bomb_truck_disguise.clear();
         self.nuclear_tanks.clear();
         self.booby_trap.clear();
-        self.booby_trap_objects_spawned = 0;
         self.sticky_bomb_detonations_in_progress.clear();
         self.helix_napalm.clear();
         self.fire_walls.clear();

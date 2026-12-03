@@ -1559,7 +1559,7 @@ fn btry_archive_round_trip_uses_typed_record_without_legacy_frame() {
         plant.plant_z = f32::MIN_POSITIVE;
         plant.next_ping_frame = Some(41);
     }
-    source.restore_booby_traps(registry, 3);
+    source.restore_booby_traps(registry.with_spawned_count(3));
     source
         .host_object_mut(structure_id)
         .expect("structure")

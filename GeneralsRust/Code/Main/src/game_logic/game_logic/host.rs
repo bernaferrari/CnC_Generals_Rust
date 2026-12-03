@@ -690,9 +690,7 @@ pub struct GameLogic {
     pub(super) nuclear_tanks: crate::game_logic::host_nuclear_tanks::HostNuclearTanksRegistry,
     /// Host GLA Rebel BoobyTrap residual (plant + capture/death detonate).
     /// Fail-closed: not full StickyBombUpdate SpecialObject / MaxSpecialObjects matrix.
-    pub(super) booby_trap: crate::game_logic::host_booby_trap::HostBoobyTrapRegistry,
-    /// Honesty: BoobyTrap SpecialObject Things spawned.
-    pub(super) booby_trap_objects_spawned: u32,
+    pub(super) booby_trap: generals_sim::combat::booby_trap::BoobyTrapRegistry,
     /// Synchronous per-target sticky bomb guard; never serialized as gameplay state.
     pub(super) sticky_bomb_detonations_in_progress: std::collections::HashSet<u32>,
 

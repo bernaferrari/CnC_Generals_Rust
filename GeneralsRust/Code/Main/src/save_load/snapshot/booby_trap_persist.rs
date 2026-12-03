@@ -11,60 +11,11 @@ use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_booby_trap::HostBoobyTrapRegistry;
 use crate::game_logic::{GameLogic, ObjectId, Team};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use serde::{Deserialize, Serialize};
+pub use generals_sim::combat::booby_trap::BoobyTrapRecordSnapshot;
 use std::collections::HashSet;
 
 const BTRY_MAGIC: &[u8; 4] = b"BTRY";
 const BTRY_VERSION: u32 = 2;
-
-/// Schema-104 typed BTRY continuation. Hash-map iteration order in the legacy
-/// serde representation was never semantic; typed rows are canonicalized by
-/// object id. Finite f32 values retain exact IEEE bits, including -0.0 and
-/// subnormals.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct BoobyTrapRecordSnapshot {
-    pub plants: Vec<BoobyTrapPlantSnapshot>,
-    pub last_plant_frames: Vec<BoobyTrapPlanterFrameSnapshot>,
-    pub plants_total: u32,
-    pub detonations_total: u32,
-    pub units_hit_total: u32,
-    pub capture_triggers: u32,
-    pub death_triggers: u32,
-    pub upgrades_applied: u32,
-    pub objects_spawned: u32,
-    pub trapped_ids: Vec<u32>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BoobyTrapPlantSnapshot {
-    pub structure_id: ObjectId,
-    pub planter_id: ObjectId,
-    pub planter_team: Team,
-    pub plant_frame: u32,
-    pub geometry_radius_bits: u32,
-    pub charge_object_id: Option<ObjectId>,
-    pub plant_x_bits: u32,
-    pub plant_z_bits: u32,
-    pub next_ping_frame: Option<u32>,
-}
-
-impl BoobyTrapPlantSnapshot {
-    fn geometry_radius(&self) -> f32 {
-        f32::from_bits(self.geometry_radius_bits)
-    }
-    fn plant_x(&self) -> f32 {
-        f32::from_bits(self.plant_x_bits)
-    }
-    fn plant_z(&self) -> f32 {
-        f32::from_bits(self.plant_z_bits)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BoobyTrapPlanterFrameSnapshot {
-    pub planter_id: ObjectId,
-    pub plant_frame: u32,
-}
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
@@ -118,7 +69,7 @@ fn clear_absent(game_logic: &mut GameLogic) {
             object.set_status_booby_trapped(false);
         }
     }
-    game_logic.restore_booby_traps(HostBoobyTrapRegistry::new(), 0);
+    game_logic.restore_booby_traps(HostBoobyTrapRegistry::new());
 }
 
 fn capture(game_logic: &GameLogic) -> BoobyTrapRecordSnapshot {
@@ -139,7 +90,7 @@ fn capture(game_logic: &GameLogic) -> BoobyTrapRecordSnapshot {
     }
     game_logic
         .booby_trap_residual()
-        .capture_snapshot(game_logic.booby_trap_objects_spawned(), trapped_ids)
+        .capture_snapshot(trapped_ids)
 }
 
 pub(crate) fn validate_typed_payload(
@@ -210,10 +161,7 @@ fn apply_payload(
             }
         }
     }
-    game_logic.restore_booby_traps(
-        HostBoobyTrapRegistry::from_snapshot(payload),
-        payload.objects_spawned,
-    );
+    game_logic.restore_booby_traps(HostBoobyTrapRegistry::from_snapshot(payload));
     for id in trapped_ids {
         let Some(object) = game_logic.host_object_mut(ObjectId(id)) else {
             continue;
@@ -256,7 +204,7 @@ mod tests {
             8.0,
             Some(ObjectId(99)),
         );
-        source.restore_booby_traps(registry, 1);
+        source.restore_booby_traps(registry.with_spawned_count(1));
         source
             .host_object_mut(structure_id)
             .expect("structure")
@@ -394,13 +342,13 @@ mod tests {
             8.0,
             Some(ObjectId(99)),
         );
-        receiving.restore_booby_traps(registry, 1);
+        receiving.restore_booby_traps(registry.with_spawned_count(1));
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.lifecycle_records.booby_traps = capture_record(&receiving).unwrap();
         let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
         // Start from a fresh registry while retaining the target object; this
         // executes the actual BTRY serialization and restore route.
-        receiving.restore_booby_traps(HostBoobyTrapRegistry::new(), 0);
+        receiving.restore_booby_traps(HostBoobyTrapRegistry::new());
         apply(&records, &mut receiving).expect("BTRY restore");
 
         assert!(receiving.booby_trap_residual().is_booby_trapped(structure));
@@ -425,7 +373,7 @@ mod tests {
             .expect("source barracks");
         let mut registry = HostBoobyTrapRegistry::new();
         registry.install(source_id, ObjectId(7), Team::GLA, 30, 8.0, None);
-        source.restore_booby_traps(registry, 1);
+        source.restore_booby_traps(registry.with_spawned_count(1));
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.lifecycle_records.booby_traps = capture_record(&source).unwrap();
         let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
@@ -477,7 +425,7 @@ mod tests {
         snapshot.lifecycle_records.booby_traps =
             Some(super::super::LifecycleRecordSnapshot::booby_traps(
                 1,
-                registry.capture_snapshot(1, Vec::new()),
+                registry.with_spawned_count(1).capture_snapshot(Vec::new()),
             ));
         let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
         apply(&records, &mut game).expect("typed v1 restore");
@@ -492,6 +440,7 @@ mod tests {
 #[cfg(test)]
 mod typed_contract_tests {
     use super::*;
+    use generals_sim::combat::booby_trap::{BoobyTrapPlantSnapshot, BoobyTrapPlanterFrameSnapshot};
 
     fn payload() -> BoobyTrapRecordSnapshot {
         BoobyTrapRecordSnapshot {
@@ -525,7 +474,7 @@ mod typed_contract_tests {
     fn typed_payload_round_trips_exact_ieee_bits_and_rejects_edges() {
         let typed = payload();
         let reg = HostBoobyTrapRegistry::from_snapshot(&typed);
-        assert_eq!(reg.capture_snapshot(1, vec![7]), typed);
+        assert_eq!(reg.capture_snapshot(vec![7]), typed);
         let mut duplicate = typed.clone();
         duplicate.plants.push(duplicate.plants[0].clone());
         assert!(validate_typed_payload(BTRY_VERSION, &duplicate).is_err());
