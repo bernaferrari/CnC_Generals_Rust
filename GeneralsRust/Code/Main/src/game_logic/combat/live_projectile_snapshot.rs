@@ -27,6 +27,23 @@ impl CombatSystem {
     pub(crate) fn restore_live_projectile_arena(&mut self, arena: ValidatedLiveProjectileArena) {
         self.projectiles.restore(arena);
     }
+
+    /// Apply the state boundary implied by DumbProjectileBehavior::xfer after
+    /// a world load. Retail xfers the launcher/victim ids, segment count,
+    /// speed, start/end, weapon template, and lifespan frame, but not the
+    /// generated point vector, current step, captured launcher bonus flags, or
+    /// detonated latch (DumbProjectileBehavior.cpp:709-764). The wire arena is
+    /// still decoded unchanged; this is the receiving-module reconstruction.
+    pub(crate) fn apply_dumb_projectile_xfer_load_state(&mut self) {
+        for projectile in self.projectiles_mut() {
+            if projectile.is_dumb_flight() {
+                projectile.flight_runtime.path.clear();
+                projectile.flight_runtime.step = 0;
+                projectile.launcher_bonus_mask = 0;
+                projectile.computed_bonus_mask = None;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
