@@ -30,6 +30,23 @@ enum RetiredProjectileActor {
     KeepAfterDeath,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReceivingProjectileResolution {
+    /// Empty/NONE or a name absent from the receiving ThingFactory catalog:
+    /// Weapon.cpp:397-405 leaves m_projectileTmpl null and the ordinary
+    /// projectileless branch runs.
+    Projectileless,
+    /// The first ProjectileUpdateInterface family is one this host materializes.
+    Flight,
+    /// The object template exists, but no behavior module supplies a
+    /// ProjectileUpdateInterface; Weapon.cpp:1137-1142 places it at the target.
+    PlaceAtDestination,
+    /// The first C++ ProjectileUpdateInterface family has no receiving flight
+    /// implementation here. This must fail closed instead of becoming a
+    /// projectileless shot.
+    Unsupported(crate::game_logic::projectile_definitions::ProjectileUpdateFamily),
+}
+
 impl GameLogic {
     /// Actual Body::setMaxHealth: no attemptHealing or damage callback walk.
     pub(in crate::game_logic) fn set_owned_body_max_health_with_effects(
@@ -1834,23 +1851,44 @@ impl GameLogic {
         Ok(())
     }
 
-    /// The receiving content currently supports at-destination flight for a
-    /// HeightDie emitter. MissileAIUpdate and DumbProjectileBehavior keep
-    /// their own flight profiles.
-    pub(in crate::game_logic) fn receives_stationary_projectile(&self, name: &str) -> bool {
+    /// Resolve the projectile object name exactly as the receiving ThingFactory
+    /// template would be inspected by Weapon.cpp:397-405 and 1118-1142. The
+    /// supported flight profile is only payload data after that resolution; it
+    /// is not evidence that the object template exists.
+    fn receiving_projectile_resolution(
+        &self,
+        name: &str,
+        has_flight_profile: bool,
+    ) -> ReceivingProjectileResolution {
+        use crate::game_logic::projectile_definitions::{
+            ProjectileUpdateFamily, projectile_update_family,
+        };
+
         let name = name.trim();
-        !name.is_empty()
-            && !name.eq_ignore_ascii_case("none")
-            && self.projectile_definitions.get(name).is_none()
-            && self.receiving_object_definitions.as_ref()
-                .and_then(|definitions| definitions.get(name))
-                .is_some_and(|definition| {
-                    let declares = |class: &str| {
-                        definition.behavior_modules.iter()
-                            .any(|module| module.class_name.eq_ignore_ascii_case(class))
-                    };
-                    declares("HeightDieUpdate") && declares("NeutronBlastBehavior")
-                })
+        if name.is_empty() || name.eq_ignore_ascii_case("none") {
+            return ReceivingProjectileResolution::Projectileless;
+        }
+        let Some(definition) = self
+            .receiving_object_definitions
+            .as_ref()
+            .and_then(|definitions| definitions.get(name))
+        else {
+            return ReceivingProjectileResolution::Projectileless;
+        };
+        for module in &definition.behavior_modules {
+            let Some(family) = projectile_update_family(&module.class_name) else {
+                continue;
+            };
+            return match family {
+                ProjectileUpdateFamily::MissileAI | ProjectileUpdateFamily::DumbProjectile
+                    if has_flight_profile =>
+                {
+                    ReceivingProjectileResolution::Flight
+                }
+                family => ReceivingProjectileResolution::Unsupported(family),
+            };
+        }
+        ReceivingProjectileResolution::PlaceAtDestination
     }
 
     fn create_accepted_projectile_actor(
@@ -1925,8 +1963,15 @@ impl GameLogic {
 
         let projectile_name = pending.projectile_object_name.clone();
         let profile = self.projectile_definitions.get(&projectile_name);
+        let resolution = self.receiving_projectile_resolution(&projectile_name, profile.is_some());
+        if let ReceivingProjectileResolution::Unsupported(family) = resolution {
+            return Err(generals_sim::GameLogicError::Configuration(format!(
+                "Projectile template '{projectile_name}' uses unsupported ProjectileUpdateInterface '{}' (C++ Weapon.cpp:1118-1135); receiving port boundary",
+                family.class_name(),
+            )));
+        }
         let missile = profile.is_some_and(|profile| matches!(profile.flight, HostProjectileFlight::Missile(_)));
-        let at_destination = profile.is_none() && self.receives_stationary_projectile(&projectile_name);
+        let at_destination = matches!(resolution, ReceivingProjectileResolution::PlaceAtDestination);
         let profile_lifecycle = profile.map(|profile| profile.lifecycle);
         if !missile && matches!(
             pending.projectile_lifecycle,

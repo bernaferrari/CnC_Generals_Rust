@@ -456,3 +456,119 @@ fn receiving_map_solo_and_reset_rebuild_only_the_effective_projectile_catalog() 
     assert_eq!(fuel(&owner), 30);
     assert_eq!(fuel(&peer), 300);
 }
+
+#[test]
+fn projectile_template_without_update_interface_places_object_at_destination() {
+    use crate::fixture_content::{FixtureObject, FixtureWeapon, admit_fixture_content};
+
+    let mut world = GameLogic::new();
+    admit_fixture_content(
+        &mut world,
+        &[
+            FixtureObject::new("StationaryPayload")
+                .kind_of("PROJECTILE")
+                .health(10.0)
+                .module("Behavior = LifetimeUpdate Lifetime\nMinLifetime = 1000\nMaxLifetime = 1000\nEnd"),
+            FixtureObject::new("PayloadSource")
+                .kind_of("VEHICLE SELECTABLE")
+                .health(100.0)
+                .walker()
+                .armed("StationaryPayloadWeapon"),
+            FixtureObject::new("PayloadTarget")
+                .kind_of("VEHICLE SELECTABLE")
+                .health(200.0),
+        ],
+        &[FixtureWeapon::new("StationaryPayloadWeapon")
+            .damage(50.0)
+            .radius(5.0)
+            .range(200.0)
+            .field("ProjectileObject = StationaryPayload")
+            .field("WeaponSpeed = 999999")],
+    );
+    let mut owner = Player::new(0, Team::USA, "source", false);
+    owner.alliance_team = 1;
+    world.add_player(owner);
+    let mut enemy = Player::new(1, Team::GLA, "target", false);
+    enemy.alliance_team = 2;
+    world.add_player(enemy);
+    let source = world
+        .create_object_for_player("PayloadSource", 0, glam::Vec3::ZERO)
+        .unwrap();
+    let target_pos = glam::Vec3::new(40.0, 0.0, 0.0);
+    let target = world
+        .create_object_for_player("PayloadTarget", 1, target_pos)
+        .unwrap();
+
+    assert!(world.fire_owned_passive_weapon(source, target, 0, glam::Vec3::ZERO));
+    let payloads: Vec<_> = world
+        .host_objects()
+        .registered_values()
+        .filter(|object| object.template_name == "StationaryPayload")
+        .map(|object| (object.get_position(), object.producer_id))
+        .collect();
+    assert_eq!(payloads, vec![(target_pos, Some(source))]);
+    assert!(world.combat_system.projectiles_snapshot().is_empty());
+    assert_eq!(world.host_object(target).unwrap().health.current, 200.0);
+}
+
+#[test]
+fn first_unsupported_projectile_update_family_fails_closed() {
+    use crate::fixture_content::{FixtureObject, FixtureWeapon, admit_fixture_content};
+
+    let mut world = GameLogic::new();
+    admit_fixture_content(
+        &mut world,
+        &[
+            FixtureObject::new("NeutronFirstPayload")
+                .kind_of("PROJECTILE")
+                .health(10.0)
+                .module("Behavior = NeutronMissileUpdate FirstInterface\nEnd")
+                .module("Behavior = DumbProjectileBehavior LaterSupported\nFirstHeight = 5\nEnd"),
+            FixtureObject::new("NeutronSource")
+                .kind_of("VEHICLE SELECTABLE")
+                .health(100.0)
+                .walker()
+                .armed("NeutronPayloadWeapon"),
+            FixtureObject::new("NeutronTarget")
+                .kind_of("VEHICLE SELECTABLE")
+                .health(200.0),
+        ],
+        &[FixtureWeapon::new("NeutronPayloadWeapon")
+            .damage(50.0)
+            .radius(5.0)
+            .range(200.0)
+            .field("ProjectileObject = NeutronFirstPayload")
+            .field("WeaponSpeed = 999999")],
+    );
+    assert!(
+        world.projectile_definitions.get("NeutronFirstPayload").is_none(),
+        "Weapon.cpp:1118-1123 selects the first interface; the later supported module is not a substitute"
+    );
+    let mut owner = Player::new(0, Team::USA, "source", false);
+    owner.alliance_team = 1;
+    world.add_player(owner);
+    let mut enemy = Player::new(1, Team::GLA, "target", false);
+    enemy.alliance_team = 2;
+    world.add_player(enemy);
+    let source = world
+        .create_object_for_player("NeutronSource", 0, glam::Vec3::ZERO)
+        .unwrap();
+    let target = world
+        .create_object_for_player("NeutronTarget", 1, glam::Vec3::new(40.0, 0.0, 0.0))
+        .unwrap();
+
+    let error = world
+        .fire_owned_passive_weapon_with_effects(
+            source,
+            target,
+            0,
+            glam::Vec3::ZERO,
+            &mut Default::default(),
+        )
+        .unwrap_err();
+    let text = error.to_string();
+    assert!(text.contains("unsupported ProjectileUpdateInterface 'NeutronMissileUpdate'"), "{text}");
+    assert!(world.combat_system.projectiles_snapshot().is_empty());
+    assert!(!world.host_objects().registered_values().any(|object| object.template_name == "NeutronFirstPayload"));
+    assert_eq!(world.host_object(target).unwrap().health.current, 200.0);
+}

@@ -4,6 +4,43 @@ use super::weapon_bootstrap::{HostProjectileFlight, HostProjectileLifecycle};
 use crate::assets::ini_parser::{BehaviorModuleDefinition, ObjectDefinition};
 use gamelogic::object::behavior::physics_update::PhysicsBehaviorModuleData;
 use std::collections::HashMap;
+
+/// C++ module families whose behavior module returns a ProjectileUpdateInterface.
+/// MissileAIUpdate.h:50/70, DumbProjectileBehavior.h:53/66, and
+/// NeutronMissileUpdate.h:49-51/67 are the only such leaves in the C++ tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::game_logic) enum ProjectileUpdateFamily {
+    MissileAI,
+    DumbProjectile,
+    NeutronMissile,
+}
+
+impl ProjectileUpdateFamily {
+    pub(in crate::game_logic) fn class_name(self) -> &'static str {
+        match self {
+            Self::MissileAI => "MissileAIUpdate",
+            Self::DumbProjectile => "DumbProjectileBehavior",
+            Self::NeutronMissile => "NeutronMissileUpdate",
+        }
+    }
+
+    fn supported_by_receiving_flight(self) -> bool {
+        matches!(self, Self::MissileAI | Self::DumbProjectile)
+    }
+}
+
+pub(in crate::game_logic) fn projectile_update_family(class: &str) -> Option<ProjectileUpdateFamily> {
+    if class.eq_ignore_ascii_case("MissileAIUpdate") {
+        Some(ProjectileUpdateFamily::MissileAI)
+    } else if class.eq_ignore_ascii_case("DumbProjectileBehavior") {
+        Some(ProjectileUpdateFamily::DumbProjectile)
+    } else if class.eq_ignore_ascii_case("NeutronMissileUpdate") {
+        Some(ProjectileUpdateFamily::NeutronMissile)
+    } else {
+        None
+    }
+}
+
 /// One authored obligation, including modules not yet executed by the host.
 /// Declaration order and tags identify modules; class names alone do not.
 #[derive(Debug, Clone)]
@@ -151,11 +188,21 @@ impl ProjectileDefinitions {
         let mut text = format!("Object {name}\n");
         let mut behaviors = Vec::new();
         let mut missile_launch = None;
-        if !definition
+        // Weapon.cpp:1118-1123 selects the first behavior module whose
+        // getProjectileUpdateInterface is non-null. A template with no such
+        // module is still a valid object template (it is placed at the
+        // destination), while a NeutronMissileUpdate first interface is an
+        // explicit unsupported-flight boundary for this host. Neither case may
+        // become a supported flight profile merely because a later module or
+        // the bare object name exists.
+        let Some(first_update) = definition
             .behavior_modules
             .iter()
-            .any(|module| is_flight(&module.class_name))
-        {
+            .find_map(|module| projectile_update_family(&module.class_name))
+        else {
+            return Ok(false);
+        };
+        if !first_update.supported_by_receiving_flight() {
             return Ok(false);
         }
         if !gravity.is_finite() {
