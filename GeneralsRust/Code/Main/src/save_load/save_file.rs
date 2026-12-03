@@ -1142,11 +1142,13 @@ impl SaveFileManager {
             None
         };
 
-        // Keep the existing scratch maps until the incoming archive and its
-        // map admission records have passed validation.
-        let scratch = CommonGameStateMap::new(self.save_directory.clone());
-        if let Err(err) = scratch.clear_scratch_pad_maps() {
-            log::warn!("Error clearing scratch-pad maps before load: {err}");
+        // Validate the archive before clearing scratch maps. This owner also
+        // clears on drop, so release it before publishing the replacement.
+        {
+            let scratch = CommonGameStateMap::new(self.save_directory.clone());
+            if let Err(err) = scratch.clear_scratch_pad_maps() {
+                log::warn!("Error clearing scratch-pad maps before load: {err}");
+            }
         }
         if let Some((map, user_data)) = map_to_extract
             && let Some((extracted, pristine)) =
