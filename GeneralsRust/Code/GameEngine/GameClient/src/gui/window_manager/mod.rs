@@ -330,29 +330,20 @@ impl WindowManager {
         }
     }
 
-    fn materialize_window_transitions_ini() -> Option<PathBuf> {
-        let output = PathBuf::from("Data/INI/WindowTransitions.ini");
-        if output.exists() {
-            return Some(output);
-        }
-
+    fn read_mounted_window_transitions() -> Option<String> {
         let file_system = get_file_system();
-        let mut fs_guard = file_system.lock().ok()?;
+        let mut file_system = file_system.lock().ok()?;
 
         for candidate in ["Data/INI/WindowTransitions.ini", "WindowTransitions.ini"] {
             let Some(mut file) =
-                fs_guard.open_file(candidate, FileAccess::READ.combine(FileAccess::BINARY))
+                file_system.open_file(candidate, FileAccess::READ.combine(FileAccess::BINARY))
             else {
                 continue;
             };
-            let Ok(bytes) = file.read_entire_and_close() else {
-                continue;
-            };
-            if let Some(parent) = output.parent() {
-                let _ = fs::create_dir_all(parent);
-            }
-            if fs::write(&output, &bytes).is_ok() {
-                return Some(output);
+            if let Ok(contents) = file.read_entire_and_close().and_then(|bytes| {
+                String::from_utf8(bytes).map_err(std::io::Error::other)
+            }) {
+                return Some(contents);
             }
         }
 
@@ -421,14 +412,9 @@ impl WindowManager {
             }
         }
 
-        if let Some(materialized) = Self::materialize_window_transitions_ini() {
-            log::info!(
-                "WindowTransitions.ini not found at {}; materialized from mounted archives to {}",
-                default_path,
-                materialized.display()
-            );
-            self.transitions
-                .load(materialized.to_string_lossy().as_ref());
+        if let Some(contents) = Self::read_mounted_window_transitions() {
+            log::info!("Loading WindowTransitions.ini from the mounted filesystem");
+            self.transitions.load_contents(&contents);
             return;
         }
 
