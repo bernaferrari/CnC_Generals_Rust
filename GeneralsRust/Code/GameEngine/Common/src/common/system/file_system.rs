@@ -244,7 +244,21 @@ impl FileSystem {
     /// Walks `TheCDManager` drive roots for `genseczh.big`, plus any discovered
     /// install directory that contains that archive.
     pub fn are_music_files_on_cd(&self) -> bool {
-        are_music_files_on_cd()
+        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+        {
+            use crate::common::system::big_file_system::BigArchiveBackend;
+            use crate::common::system::install_layout::GENSECZH_BIG;
+            self.backends.iter().any(|backend| {
+                backend
+                    .as_any()
+                    .downcast_ref::<BigArchiveBackend>()
+                    .is_some_and(|big| big.archive_contains(GENSECZH_BIG, "generalsbzh.sec"))
+            })
+        }
+        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+        {
+            are_music_files_on_cd()
+        }
     }
 
     /// Check if a file exists in any backend
@@ -424,7 +438,17 @@ pub fn get_file_system() -> Arc<Mutex<FileSystem>> {
     Arc::clone(&crate::common::common_services::common_services().application.file_system)
 }
 
+/// Search the retail archive in this browser application's receiving mounts.
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+pub fn are_music_files_on_cd() -> bool {
+    get_file_system()
+        .lock()
+        .ok()
+        .is_some_and(|files| files.are_music_files_on_cd())
+}
+
 /// C++ `FileSystem::areMusicFilesOnCD` (does not require a live `FileSystem` instance).
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 pub fn are_music_files_on_cd() -> bool {
     use crate::common::system::cd_manager::get_cd_manager;
     use crate::common::system::install_layout::{

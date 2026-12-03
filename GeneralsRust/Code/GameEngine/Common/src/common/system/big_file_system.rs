@@ -1662,6 +1662,18 @@ impl BigArchiveBackend {
         self.big_system.mount_archive_bytes(name, bytes)
     }
 
+    /// Check that a named mount itself provides the requested member.
+    #[cfg(any(test, all(target_arch = "wasm32", target_os = "unknown")))]
+    pub(crate) fn archive_contains(&self, archive_name: &str, member: &str) -> bool {
+        self.big_system.archives.iter().any(|archive| {
+            archive.path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.eq_ignore_ascii_case(archive_name))
+                && archive.big_file.find_entry(member).is_some()
+        })
+    }
+
     pub fn virtual_paths(&self) -> Vec<String> {
         self.big_system.virtual_paths()
     }
@@ -1801,6 +1813,23 @@ mod tests {
     use super::*;
     use std::fs;
     use std::io::Write;
+
+    #[test]
+    fn archive_member_belongs_to_the_named_receiving_mount() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("retail.big");
+        create_test_big_file(path.to_str().unwrap()).unwrap();
+        let bytes: Arc<[u8]> = std::fs::read(&path).unwrap().into();
+        let mut receiving = BigArchiveBackend::new();
+        let peer = BigArchiveBackend::new();
+        receiving
+            .mount_archive_bytes("archives/Retail.big", bytes)
+            .unwrap();
+        assert!(receiving.archive_contains("retail.big", "TEST.TXT"));
+        assert!(!receiving.archive_contains("other.big", "test.txt"));
+        assert!(!receiving.archive_contains("retail.big", "absent.txt"));
+        assert!(!peer.archive_contains("retail.big", "test.txt"));
+    }
 
     #[test]
     fn memory_big_mount_supports_streams_and_rejects_invalid_replacement() {
