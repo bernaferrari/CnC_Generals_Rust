@@ -419,7 +419,7 @@ impl CnCGameEngine {
         let Some(kind) = self.active_load_screen else {
             return Ok(true);
         };
-        let now = std::time::Instant::now();
+        let now = Instant::now();
         if now < pending.prelude_retry_at {
             return Ok(false);
         }

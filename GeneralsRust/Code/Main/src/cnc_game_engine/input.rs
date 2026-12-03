@@ -1460,7 +1460,7 @@ impl CnCGameEngine {
             }
             GameState::InGame => {
                 info!("Entering InGame state");
-                self.ingame_entered_at = Some(std::time::Instant::now());
+                self.ingame_entered_at = Some(Instant::now());
                 self.host_set_paused(false);
                 #[cfg(feature = "game_client")]
                 {

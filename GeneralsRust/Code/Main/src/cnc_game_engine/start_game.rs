@@ -703,7 +703,7 @@ impl CnCGameEngine {
             },
             interactive_start_from_menu,
             source_command,
-            prelude_retry_at: std::time::Instant::now(),
+            prelude_retry_at: Instant::now(),
         });
         info!("host_start_game_from_ui: parked match start for next Loading tick");
         Ok(true)

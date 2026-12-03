@@ -485,7 +485,7 @@ pub(super) struct PendingMatchStart {
     /// Source MSG_NEW_GAME follows its own ordered ClearGameData, if any.
     pub(super) source_command: bool,
     /// Earliest next decoder/min-spec step; winit keeps servicing events while waiting.
-    pub(super) prelude_retry_at: std::time::Instant,
+    pub(super) prelude_retry_at: Instant,
 }
 
 /// Main extraction of the generation-matched GameClient campaign descriptor.

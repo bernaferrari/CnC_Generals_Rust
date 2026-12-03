@@ -8,7 +8,8 @@ use crate::presentation_frame::camera::SessionCamera;
 use crate::save_load::camera_codec::CameraCodec;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use std::time::{Duration, Instant};
+use super::Instant;
+use std::time::Duration;
 
 const MAX_BYTES: usize = 1_048_576;
 

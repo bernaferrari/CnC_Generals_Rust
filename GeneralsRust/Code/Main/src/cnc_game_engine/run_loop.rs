@@ -200,11 +200,11 @@ pub async fn run_cnc_game(
     // Winit's callback cannot return the application's error. Keep only the
     // terminal outcome here, stop dispatch immediately on failure, then return
     // it to GameMain after native teardown. No frame can consume a pending error.
-    let mut native_outcome: std::result::Result<(), String> = Ok(());
-    #[allow(deprecated)]
-    let loop_result = event_loop.run(|event, elwt| {
+    let failure = std::rc::Rc::new(std::cell::OnceCell::<String>::new());
+    let callback_failure = failure.clone();
+    let handler = move |event, elwt: &winit::event_loop::ActiveEventLoop| {
         let exiting = matches!(&event, Event::LoopExiting);
-        if native_outcome.is_err() && !exiting {
+        if callback_failure.get().is_some() && !exiting {
             return;
         }
         let callback_result = {
@@ -876,17 +876,32 @@ pub async fn run_cnc_game(
             application.shutdown();
         }
         if let Err(error) = callback_result {
-            if native_outcome.is_ok() {
-                error!("Native event operation failed: {error}");
-                native_outcome = Err(error);
+            if callback_failure.get().is_none() {
+                error!("Event operation failed: {error}");
+                let _ = callback_failure.set(error);
             }
             elwt.exit();
         }
-    });
-    application.shutdown();
-    loop_result?;
-    native_outcome.map_err(anyhow::Error::msg)?;
-    info!("C&C Game ended successfully");
+    };
+    #[cfg(target_arch = "wasm32")]
+    {
+        use winit::platform::web::EventLoopExtWebSys;
+        let services = _main_services_scope.services().clone();
+        let mut handler = handler;
+        #[allow(deprecated)]
+        event_loop.spawn(move |event, target| {
+            crate::main_services::with_main_services(&services, || handler(event, target));
+        });
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        #[allow(deprecated)]
+        event_loop.run(handler)?;
+        if let Some(error) = failure.get() {
+            return Err(anyhow::Error::msg(error.clone()));
+        }
+        info!("C&C Game ended successfully");
+    }
     Ok(())
 }
 
@@ -1044,15 +1059,7 @@ impl CnCGameEngine {
 }
 
 fn control_flow_wait_until(deadline: Instant) -> ControlFlow {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        ControlFlow::WaitUntil(deadline)
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let delay = deadline.saturating_duration_since(Instant::now());
-        ControlFlow::WaitUntil(web_time::Instant::now() + delay)
-    }
+    ControlFlow::WaitUntil(deadline)
 }
 
 /// Effective period is `max(work, limit)`, not `work+limit`.

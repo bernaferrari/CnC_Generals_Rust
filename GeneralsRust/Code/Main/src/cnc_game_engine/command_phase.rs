@@ -13,7 +13,7 @@ struct SourcePreparationBefore {
     session_difficulty: Option<crate::ai::AIDifficulty>,
     script_difficulty: generals_game_domain::AIDifficulty,
     fps_limiter: super::fps_limiter::FpsLimiterState,
-    fps_limiter_last_tick: Option<std::time::Instant>,
+    fps_limiter_last_tick: Option<Instant>,
     pending_file: String,
     map_name: String,
     identity: Option<LastNewGameIdentity>,

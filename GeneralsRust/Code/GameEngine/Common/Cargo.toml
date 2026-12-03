@@ -129,6 +129,7 @@ rodio = { workspace = true, features = ["symphonia", "wav"] }
 symphonia = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+web-time = "1.1"
 getrandom_03 = { package = "getrandom", version = "0.3.4", features = ["wasm_js"] }
 getrandom_04 = { package = "getrandom", version = "0.4.2", features = ["wasm_js"] }
 

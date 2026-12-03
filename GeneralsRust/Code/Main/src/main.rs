@@ -182,9 +182,14 @@ async fn main() {
     run_application().await;
 }
 
-#[cfg(not(feature = "network"))]
+#[cfg(all(not(feature = "network"), not(target_arch = "wasm32")))]
 fn main() {
     pollster::block_on(run_application());
+}
+
+#[cfg(all(not(feature = "network"), target_arch = "wasm32"))]
+fn main() {
+    wasm_bindgen_futures::spawn_local(run_application());
 }
 
 async fn run_application() {
@@ -328,6 +333,12 @@ async fn run_application() {
         )
     };
 
+    #[cfg(target_arch = "wasm32")]
+    let window_attributes = {
+        use winit::platform::web::WindowAttributesExtWebSys;
+        window_attributes.with_append(true)
+    };
+
     // =========================================================================
     // PHASE 11: GAME MAIN LOOP (matches GameMain call, WinMain.cpp:1043)
     // Subsystem initialization is owned by CnCGameEngine::new(), matching C++ ordering.
@@ -346,8 +357,11 @@ async fn run_application() {
     // =========================================================================
     // PHASE 12: CLEAN SHUTDOWN
     // =========================================================================
-    info!("Game exited successfully");
-    cleanup_and_exit();
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        info!("Game exited successfully");
+        cleanup_and_exit();
+    }
 }
 
 /// GameMain - equivalent to GameMain() in C++ GameMain.cpp

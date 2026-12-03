@@ -17,7 +17,11 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use log::{error, info, warn};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 use crate::command_line::CommandLineArgs;
 use crate::debug_system::{DebugConfig, get_debug_system, initialize_debug_system};
