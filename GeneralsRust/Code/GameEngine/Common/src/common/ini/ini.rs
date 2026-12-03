@@ -8,6 +8,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::{Arc, LazyLock, OnceLock, RwLock};
+#[cfg(test)]
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::common::ascii_string::AsciiString;
@@ -165,18 +166,18 @@ fn get_extra_block_parser(token: &str) -> Option<INIBlockParse> {
         })
 }
 
-/// Prepared bytes belong to this INI operation. Only external files use the
-/// existing loose/archive authority; selected inline text reads from memory.
+/// Prepared input belongs to this INI operation. Archive and inline bytes
+/// are read in memory while loose files retain their buffered reader.
 enum IniInput {
     File(BufReader<File>),
-    Inline(Cursor<Vec<u8>>),
+    Bytes(Cursor<Vec<u8>>),
 }
 
 impl Read for IniInput {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         match self {
             Self::File(reader) => reader.read(buffer),
-            Self::Inline(reader) => reader.read(buffer),
+            Self::Bytes(reader) => reader.read(buffer),
         }
     }
 }
@@ -193,7 +194,6 @@ pub struct INI {
     /// fills nothing: such blocks fail closed.
     receiving_common: Option<Arc<crate::common::common_services::CommonServices>>,
     file: Option<IniInput>,
-    staged_temp_file: Option<PathBuf>,
     read_buffer: [u8; INI_READ_BUFFER],
     read_buffer_next: usize,
     read_buffer_used: usize,
@@ -1326,7 +1326,6 @@ impl INI {
             receiving_science_names: None,
             receiving_common: None,
             file: None,
-            staged_temp_file: None,
             read_buffer: [0; INI_READ_BUFFER],
             read_buffer_next: 0,
             read_buffer_used: 0,
@@ -1573,14 +1572,7 @@ impl INI {
         let path = filename.as_ref();
         let bytes = match fs::read(path) {
             Ok(bytes) => bytes,
-            Err(_) => {
-                let staged = self
-                    .stage_virtual_file_to_temp(path)
-                    .ok_or(INIError::CantOpenFile)?;
-                let read = fs::read(&staged);
-                let _ = fs::remove_file(&staged);
-                read.map_err(|_| INIError::CantOpenFile)?
-            }
+            Err(_) => Self::read_virtual_file(path).ok_or(INIError::CantOpenFile)?,
         };
         let text = String::from_utf8_lossy(&bytes);
         let mut cut: Option<usize> = None;
@@ -1687,8 +1679,7 @@ impl INI {
             return Err(INIError::FileAlreadyOpen);
         }
 
-        self.staged_temp_file = None;
-        self.file = Some(IniInput::Inline(Cursor::new(contents.as_bytes().to_vec())));
+        self.file = Some(IniInput::Bytes(Cursor::new(contents.as_bytes().to_vec())));
         self.filename = "<inline>".to_string();
         self.load_type = load_type;
         self.read_buffer_next = 0;
@@ -1885,24 +1876,19 @@ impl INI {
             return Err(INIError::FileAlreadyOpen);
         }
 
-        self.staged_temp_file = None;
         let filename_ref = filename.as_ref();
         let loose_authoritative =
             crate::common::system::install_layout::ini_loose_override_is_authoritative(
                 filename_ref,
             );
-        let file = match File::open(filename_ref) {
-            Ok(file) if loose_authoritative => file,
+        let input = match File::open(filename_ref) {
+            Ok(file) if loose_authoritative => IniInput::File(BufReader::new(file)),
             _ => {
-                let staged = self
-                    .stage_virtual_file_to_temp(Path::new(&archive_virtual_ini_name(filename_ref)))
-                    .ok_or(INIError::CantOpenFile)?;
-                let file = File::open(&staged).map_err(|_| INIError::CantOpenFile)?;
-                self.staged_temp_file = Some(staged);
-                file
+                let bytes = Self::read_virtual_file(filename_ref).ok_or(INIError::CantOpenFile)?;
+                IniInput::Bytes(Cursor::new(bytes))
             }
         };
-        self.file = Some(IniInput::File(BufReader::new(file)));
+        self.file = Some(input);
         self.filename = filename.as_ref().to_string_lossy().to_string();
         self.load_type = load_type;
         self.read_buffer_next = 0;
@@ -1914,9 +1900,6 @@ impl INI {
     /// Clean up after file reading
     fn un_prep_file(&mut self) {
         self.file = None;
-        if let Some(path) = self.staged_temp_file.take() {
-            let _ = fs::remove_file(path);
-        }
         self.read_buffer_used = 0;
         self.read_buffer_next = 0;
         self.filename = "None".to_string();
@@ -1926,26 +1909,13 @@ impl INI {
         self.eof_pending = false;
     }
 
-    fn stage_virtual_file_to_temp(&self, filename: &Path) -> Option<PathBuf> {
+    fn read_virtual_file(filename: &Path) -> Option<Vec<u8>> {
         let virtual_name = archive_virtual_ini_name(filename);
         let file_system = get_file_system();
         let mut fs_guard = file_system.lock().ok()?;
         let mut file =
             fs_guard.open_file(&virtual_name, FileAccess::READ.combine(FileAccess::BINARY))?;
-        let bytes = file.read_entire_and_close().ok()?;
-
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let staged = std::env::temp_dir().join(format!(
-            "generals_ini_stage_{}_{}.ini",
-            std::process::id(),
-            nanos
-        ));
-
-        fs::write(&staged, bytes).ok()?;
-        Some(staged)
+        file.read_entire_and_close().ok()
     }
 
     /// Parse the entire file
