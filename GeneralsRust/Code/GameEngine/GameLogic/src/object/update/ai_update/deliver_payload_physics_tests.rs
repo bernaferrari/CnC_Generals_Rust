@@ -452,7 +452,9 @@ fn held_weapon_damage_preserves_fire_ocl_before_owned_self_damage() {
         template.primary_damage = 25.0;
         template.primary_damage_radius = 10.0;
         template.affects_mask = crate::weapon::WeaponAffectsMask::new(
-            crate::weapon::WeaponAffectsMask::SELF | crate::weapon::WeaponAffectsMask::ALLIES,
+            crate::weapon::WeaponAffectsMask::SELF
+                | crate::weapon::WeaponAffectsMask::ALLIES
+                | crate::weapon::WeaponAffectsMask::NEUTRALS,
         );
         template.fire_ocl[0] = Some(Arc::new(fire_ocl));
         let mut object = aircraft.owner.write().unwrap();

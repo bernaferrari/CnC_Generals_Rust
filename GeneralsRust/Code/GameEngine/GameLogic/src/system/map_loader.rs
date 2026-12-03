@@ -971,10 +971,37 @@ mod tests {
 
     #[test]
     fn test_map_loader_loads_retail_lone_eagle_map() {
-        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
-            "../../../../windows_game/extracted_big_files/MapsZH/Maps/Lone Eagle/Lone Eagle.map",
-        );
-        let bytes = std::fs::read(&path).unwrap_or_else(|err| {
+        let relative = "extracted_big_files/MapsZH/Maps/Lone Eagle/Lone Eagle.map";
+        let mut candidates = vec![std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../windows_game")
+            .join(relative)];
+        if let Some(root) = std::env::var_os("GENERALS_RETAIL_CONTENT_ROOT") {
+            candidates.push(std::path::PathBuf::from(root).join(relative));
+        }
+        candidates.extend([
+            std::path::PathBuf::from(
+                "/Users/bernardoferrari/Downloads/cnc-zero-hour-work-preserved-20261010/windows_game",
+            )
+            .join(relative),
+            std::path::PathBuf::from(
+                "/Users/bernardoferrari/Downloads/CnC_Generals_Zero_Hour-main/windows_game",
+            )
+            .join(relative),
+        ]);
+        let path = candidates
+            .iter()
+            .find(|path| path.is_file())
+            .unwrap_or_else(|| {
+                panic!(
+                    "retail Lone Eagle.map not found (searched: {})",
+                    candidates
+                        .iter()
+                        .map(|path| path.display().to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            });
+        let bytes = std::fs::read(path).unwrap_or_else(|err| {
             panic!("read {}: {err}", path.display());
         });
         assert!(bytes.starts_with(b"EAR\0"), "retail map must carry the EAR header");

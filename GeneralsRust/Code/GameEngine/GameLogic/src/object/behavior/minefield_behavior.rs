@@ -1558,6 +1558,7 @@ mod tests {
                 })
                 .unwrap();
             assert_eq!(logic.get_frame(), 717);
+            drop(logic);
         });
     }
 
