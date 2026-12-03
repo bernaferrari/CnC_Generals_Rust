@@ -15,6 +15,7 @@ const ATTACKER: &str = "AllianceSaveAttacker";
 const TARGET: &str = "AllianceSaveTarget";
 
 const FIREARM: &str = "AllianceSaveWeapon";
+const WEAPON_SPEED: f32 = 1_000.0;
 
 fn world() -> GameLogic {
     let objects = format!(
@@ -42,8 +43,8 @@ End"
     let mut weapon = WeaponDefinition::new(FIREARM.into());
     weapon.primary_damage = 25.0;
     weapon.attack_range = 100.0;
-    weapon.weapon_speed = 0.0;
-    weapon.min_weapon_speed = 0.0;
+    weapon.weapon_speed = WEAPON_SPEED;
+    weapon.min_weapon_speed = WEAPON_SPEED;
     weapon.damage_type = DamageType::SmallArms;
     let content = generals_main::assets::ReceivingStartupContent::from_sources(
         [("AllianceSaveObjects.ini".into(), objects)],
@@ -247,7 +248,7 @@ fn round_trip(explicit: bool) {
             json!([{"id":0,"alliance":0,"relations":[]}, {"id":1,"alliance":1,"relations":[]}])
         }
     );
-    assert_eq!(before["weapon"], json!([25.0, 100.0, 0.0, 0.0, 0.0, 0.0]));
+    assert_eq!(before["weapon"], json!([25.0, 100.0, 0.0, WEAPON_SPEED, 0.0, 0.0]));
     assert_eq!(before["weapon_name"], json!(FIREARM));
     assert_eq!(before["health"], json!([360.0, 240.0]));
     assert_eq!(before["target_has_weapon"], json!(false));
@@ -477,7 +478,6 @@ fn run_authority_cases(continue_same_faction: bool, selected: Option<&str>) {
             };
             let mut p = Player::new(id, team, label, id == 0);
             p.alliance_team = alliances[id as usize];
-            p.is_alive = !(id == 1 && inactive);
             if let Some(r) = if id == 0 { forward } else { reverse } {
                 p.set_map_relationship(1 - id, r);
             }
@@ -489,6 +489,9 @@ fn run_authority_cases(continue_same_faction: bool, selected: Option<&str>) {
         let target = source
             .create_object_for_player(TARGET, 1, Vec3::new(10.0, 0.0, 0.0))
             .unwrap();
+        if inactive {
+            source.get_player_mut(1).unwrap().is_alive = false;
+        }
         let before = checkpoint(&source, attacker, target);
         if same_faction {
             println!(
