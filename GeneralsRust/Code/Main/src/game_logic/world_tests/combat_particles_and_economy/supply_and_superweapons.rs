@@ -836,6 +836,83 @@ fn supply_deposit_fixture_ini(
 }
 
 
+#[test]
+fn chinook_collects_and_deposits_while_hovering_at_supply_docks() {
+    use crate::game_logic::{ObjectAudio, SupplyTruckState};
+
+    let fixture = supply_deposit_fixture_ini(
+        "AmericaVehicleChinook",
+        "AirSupplyCenter",
+        100,
+        Some("AirSupplyWarehouse"),
+    )
+    .replacen("KindOf = HARVESTER", "KindOf = HARVESTER VEHICLE AIRCRAFT", 1)
+    .replacen("SupplyTruckAIUpdate", "ChinookAIUpdate", 1)
+    .replacen("MaxBoxes = 4", "MaxBoxes = 1", 1);
+    let mut world = GameLogic::new();
+    world
+        .admit_object_ini_sources([("chinook-docking.ini".into(), fixture)])
+        .expect("supply templates");
+    world.add_player(Player::new(0, Team::USA, "Collector", true));
+    let depot_position = Vec3::new(300.0, 0.0, 0.0);
+    let hover = Vec3::Y * 100.0;
+    let center = world
+        .create_object_for_player("AirSupplyCenter", 0, depot_position)
+        .expect("supply center");
+    let warehouse = world
+        .create_object("AirSupplyWarehouse", Team::Neutral, Vec3::ZERO)
+        .expect("warehouse");
+    world
+        .host_object_mut(warehouse)
+        .expect("warehouse object")
+        .set_warehouse_boxes(10);
+    let chinook = world
+        .create_object_for_player("AmericaVehicleChinook", 0, hover)
+        .expect("Chinook");
+    {
+        let collector = world.host_object_mut(chinook).expect("collector");
+        collector.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+        collector.close_enough_dist_3d = true;
+        collector.target = Some(warehouse);
+        collector.set_ai_state(AIState::Gathering, 0, &mut ObjectAudio::record(&mut Vec::new()));
+    }
+
+    for _ in 0..2 {
+        world.update_support_states(&[chinook, warehouse, center], 1.0 / 30.0);
+    }
+    assert_eq!(world.host_object(warehouse).expect("warehouse object").warehouse_boxes(), 10);
+
+    world.host_object_mut(chinook).expect("collector").close_enough_dist_3d = false;
+    for _ in 0..2 {
+        world.update_support_states(&[chinook, warehouse, center], 1.0 / 30.0);
+    }
+    assert_eq!(world.host_object(warehouse).expect("warehouse object").warehouse_boxes(), 9);
+    let cash_before = world.get_player(0).expect("collector owner").resources.supplies;
+    {
+        let collector = world.host_object(chinook).expect("collector");
+        assert_eq!(collector.carried_supply_boxes(), 1);
+        assert_eq!(collector.ai_state(), AIState::ReturningResources);
+        assert_ne!(collector.supply_truck_state, SupplyTruckState::DockingCenter);
+    }
+    world.set_owned_object_position_with_effects(
+        chinook,
+        depot_position + hover,
+        world.frame,
+        &mut Default::default(),
+    );
+
+    for _ in 0..2 {
+        world.update_support_states(&[chinook, warehouse, center], 1.0 / 30.0);
+    }
+    let collector = world.host_object(chinook).expect("collector");
+    assert_eq!(collector.get_position().y, hover.y);
+    assert_eq!(collector.carried_supply_boxes(), 0);
+    assert_eq!(
+        world.get_player(0).expect("collector owner").resources.supplies,
+        cash_before + world.supply_box_value() as u32,
+    );
+}
+
 #[cfg(feature = "game_client")]
 #[test]
 fn supply_center_pays_each_removed_box_and_skips_empty_drawable_callbacks() {

@@ -1,5 +1,6 @@
 //! C++ SupplyCenter/RepairDock/DockUpdate support behavior.
 use super::super::super::*;
+use crate::game_logic::host_supply_gather::DockApproachArrival;
 
 impl GameLogic {
     /// Warehouse stock/status/relationship portion of C++
@@ -400,15 +401,21 @@ impl GameLogic {
                         &object.ai_state(),
                     )
             });
-        let docker_alive = self
-            .objects
-            .get(&docker_id)
-            .is_some_and(|object| object.is_alive());
-        let docker_pos = self
-            .objects
-            .get(&docker_id)
-            .map(|o| o.get_position())
-            .unwrap_or(dock_pos);
+        let docker = self.objects.get(&docker_id);
+        let docker_alive = docker.is_some_and(|object| object.is_alive());
+        let docker_pos = docker.map_or(dock_pos, |object| object.get_position());
+        let arrival = match dock_kind {
+            DockKind::RailedTransport => DockApproachArrival::Railed,
+            DockKind::SupplyWarehouse | DockKind::SupplyCenter
+                if docker.is_some_and(|object| {
+                    object.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0
+                        && !object.host_uses_close_enough_dist_3d()
+                }) =>
+            {
+                DockApproachArrival::AtCruiseHeight
+            }
+            _ => DockApproachArrival::AtPosition,
+        };
         let n = if dock_kind == crate::game_logic::DockKind::RailedTransport {
             self.railed_dock_approach_settings(dock_id)
                 .ok_or_else(|| generals_sim::GameLogicError::Configuration(
@@ -447,7 +454,7 @@ impl GameLogic {
                 &waiting_bones,
                 self.frame,
                 dock_crippled,
-                dock_kind == crate::game_logic::DockKind::RailedTransport,
+                arrival,
                 |id| {
                     objects.get(&id).is_some_and(|object| {
                         object.is_alive()
@@ -469,7 +476,7 @@ impl GameLogic {
                 if let Some(dock) = self.objects.get_mut(&dock_id) {
                     dock.dock_active_docker = Some(docker_id);
                 }
-                if current != Some(docker_id) && dock_kind != crate::game_logic::DockKind::RailedTransport {
+                if current != Some(docker_id) && arrival != DockApproachArrival::Railed {
                     self.apply_docking_model_conditions(dock_id, docker_id, true);
                 }
                 self.clear_worker_moving_while_docking(dock_id, docker_id);

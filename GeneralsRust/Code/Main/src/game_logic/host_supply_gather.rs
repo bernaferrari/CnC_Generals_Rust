@@ -3,7 +3,7 @@
 //! C++: `SupplyTruckAIUpdate`, `SupplyWarehouseDockUpdate`, `SupplyCenterDockUpdate`.
 
 use crate::game_logic::{DockKind, ObjectId};
-use glam::Vec3;
+use glam::{Vec3, Vec3Swizzles};
 
 use std::collections::{HashMap, HashSet};
 
@@ -36,7 +36,7 @@ impl HostDockApproachQueues {
         waiting_bones: &[Vec3],
         current_frame: u32,
         crippled: bool,
-        defer_enter_reached: bool,
+        arrival: DockApproachArrival,
         is_alive: impl FnMut(ObjectId) -> bool,
         mut has_active_owner: impl FnMut(ObjectId) -> bool,
     ) -> DockApproachTick {
@@ -58,7 +58,7 @@ impl HostDockApproachQueues {
             waiting_bones,
             current_frame,
             crippled,
-            defer_enter_reached,
+            arrival,
             is_alive,
         );
         let current_owners: Vec<_> = self
@@ -307,6 +307,13 @@ impl HostDockApproachQueues {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DockApproachArrival {
+    AtPosition,
+    AtCruiseHeight,
+    Railed,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn tick_dock_approach(
     queue: &mut HostDockApproachQueue,
@@ -321,7 +328,7 @@ fn tick_dock_approach(
     waiting_bones: &[Vec3],
     current_frame: u32,
     crippled: bool,
-    defer_enter_reached: bool,
+    arrival: DockApproachArrival,
     is_alive: impl FnMut(ObjectId) -> bool,
 ) -> DockApproachTick {
     queue.evict_dead(is_alive);
@@ -333,7 +340,9 @@ fn tick_dock_approach(
         return DockApproachTick::Blocked;
     }
     if current_active == Some(docker_id) && current_active_alive && !crippled {
-        if !defer_enter_reached { queue.on_enter_reached(docker_id); }
+        if arrival != DockApproachArrival::Railed {
+            queue.on_enter_reached(docker_id);
+        }
         queue.clear_wait_started(docker_id);
         return DockApproachTick::ClearToAct;
     }
@@ -345,10 +354,18 @@ fn tick_dock_approach(
     };
     let goal =
         queue.approach_world_position(slot as usize, docker_pos, dock_pos, dock_major_radius);
-    let reached = if defer_enter_reached {
-        queue.index_of(docker_id).and_then(|index| queue.reached.get(index as usize)).copied().unwrap_or(false)
-    } else {
-        docker_pos.distance(goal) <= DOCK_APPROACH_ARRIVAL_SLOP
+    let reached = match arrival {
+        DockApproachArrival::Railed => queue
+            .index_of(docker_id)
+            .and_then(|index| queue.reached.get(index as usize))
+            .copied()
+            .unwrap_or(false),
+        DockApproachArrival::AtPosition => docker_pos.distance(goal) <= DOCK_APPROACH_ARRIVAL_SLOP,
+        // AIUpdateInterface::getLocomotorDistanceToGoal uses a planar
+        // flight distance unless the locomotor requires CloseEnoughDist3D.
+        DockApproachArrival::AtCruiseHeight => {
+            docker_pos.xz().distance(goal.xz()) <= DOCK_APPROACH_ARRIVAL_SLOP
+        }
     };
     if !reached {
         queue.clear_wait_started(docker_id);
@@ -356,7 +373,9 @@ fn tick_dock_approach(
     }
     queue.on_approach_reached(docker_id);
     if queue.promote_active(current_active, current_active_alive, crippled) == Some(docker_id) {
-        if !defer_enter_reached { queue.on_enter_reached(docker_id); }
+        if arrival != DockApproachArrival::Railed {
+            queue.on_enter_reached(docker_id);
+        }
         queue.clear_wait_started(docker_id);
         DockApproachTick::ClearToAct
     } else if let Some(index) = queue.index_of(docker_id) {
@@ -1570,7 +1589,7 @@ mod tests {
             &[bone],
             0,
             true,
-            false,
+            DockApproachArrival::AtPosition,
             |_| true,
             |_| false,
         );
@@ -1615,7 +1634,7 @@ mod tests {
             &[bone],
             0,
             false,
-            false,
+            DockApproachArrival::AtPosition,
             |_| true,
             |_| false,
         );
@@ -1634,7 +1653,7 @@ mod tests {
             &[bone],
             1,
             false,
-            false,
+            DockApproachArrival::AtPosition,
             |_| true,
             |_| false,
         );
@@ -1665,7 +1684,7 @@ mod tests {
                 &[point],
                 0,
                 false,
-                false,
+                DockApproachArrival::AtPosition,
                 |_| true,
                 |_| false,
             ),
@@ -1689,7 +1708,7 @@ mod tests {
             &[point],
             1,
             false,
-            false,
+            DockApproachArrival::AtPosition,
             |id| id == new_waiter,
             |id| id == former_waiter,
         );
@@ -1724,7 +1743,7 @@ mod tests {
                 &[point],
                 10,
                 false,
-                false,
+                DockApproachArrival::AtPosition,
                 |_| true,
                 |_| false,
             ),
@@ -1772,7 +1791,7 @@ mod tests {
                 &[bone_a, bone_b],
                 0,
                 false,
-                false,
+                DockApproachArrival::AtPosition,
                 |_| true,
                 |_| false,
             ),
@@ -1793,7 +1812,7 @@ mod tests {
                 &[bone_a, bone_b],
                 10,
                 false,
-                false,
+                DockApproachArrival::AtPosition,
                 |_| true,
                 |_| false,
             ),
@@ -1814,7 +1833,7 @@ mod tests {
                 &[bone_a, bone_b],
                 10 + WAIT_FOR_CLEARANCE_FRAMES,
                 false,
-                false,
+                DockApproachArrival::AtPosition,
                 |_| true,
                 |_| false,
             ),
@@ -1842,7 +1861,7 @@ mod tests {
             &[],
             0,
             false,
-            false,
+            DockApproachArrival::AtPosition,
             |_| true,
             |_| false,
         );
