@@ -309,6 +309,9 @@ fn fire_base_object_hit_residual_keys_on_authored_weapon_not_template_name() {
             FixtureObject::new("A17xVictim")
                 .kind_of("INFANTRY SELECTABLE")
                 .health(1000.0),
+            FixtureObject::new("A17xBystander")
+                .kind_of("INFANTRY SELECTABLE")
+                .health(1000.0),
         ],
         &[FixtureWeapon::new("RangerFlashBangGrenadeWeapon")
             .damage(20.0)
@@ -321,6 +324,9 @@ fn fire_base_object_hit_residual_keys_on_authored_weapon_not_template_name() {
     let enemy = game_logic
         .create_object("A17xVictim", Team::USA, Vec3::new(40.0, 0.0, 0.0))
         .expect("victim");
+    let bystander = game_logic
+        .create_object("A17xBystander", Team::USA, Vec3::new(47.0, 0.0, 0.0))
+        .expect("bystander inside howitzer radius");
     {
         let (t, attack_events) = game_logic.host_object_and_attack_events_mut(id).unwrap();
         t.attack_target(
@@ -336,12 +342,15 @@ fn fire_base_object_hit_residual_keys_on_authored_weapon_not_template_name() {
     }
     for f in 40..70 {
         game_logic.set_current_frame(f);
-        game_logic.update_combat(&[id, enemy], LOGIC_FRAME_TIMESTEP);
+        game_logic.update_combat(&[id, enemy, bystander], LOGIC_FRAME_TIMESTEP);
     }
+    let bystander_hp = game_logic
+        .host_object(bystander)
+        .map(|e| e.health.current)
+        .unwrap_or(0.0);
     assert_eq!(
-        game_logic.fire_base_shells_spawned + game_logic.fire_base_residual_fires,
-        0,
-        "FireBase template-name residual fired for a foreign authored weapon"
+        bystander_hp, 1000.0,
+        "FireBase template-name residual splashed the bystander for a foreign authored weapon"
     );
     let hp = game_logic
         .host_object(enemy)
@@ -851,6 +860,10 @@ fn fire_base_named_non_howitzer_weapon_skips_fire_base_object_hit_residual() {
     let enemy = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(40.0, 0.0, 0.0))
         .expect("enemy");
+    let bystander = game_logic
+        .create_object("TestTank", Team::GLA, Vec3::new(47.0, 0.0, 0.0))
+        .expect("bystander inside howitzer radius");
+    let bystander_hp_before = game_logic.objects[&bystander].health.current;
     {
         let (t, attack_events) = game_logic.host_object_and_attack_events_mut(fb_id).unwrap();
         t.attack_target(
@@ -866,12 +879,12 @@ fn fire_base_named_non_howitzer_weapon_skips_fire_base_object_hit_residual() {
     }
     for f in 50..60 {
         game_logic.set_current_frame(f);
-        game_logic.update_combat(&[fb_id, enemy], LOGIC_FRAME_TIMESTEP);
+        game_logic.update_combat(&[fb_id, enemy, bystander], LOGIC_FRAME_TIMESTEP);
     }
     assert_eq!(
-        game_logic.fire_base_residual_fires(),
-        0,
-        "Fire Base residual chosen by template-name peel instead of authored weapon"
+        game_logic.objects[&bystander].health.current,
+        bystander_hp_before,
+        "Fire Base template-name peel splashed the bystander instead of firing authored HumveeGun"
     );
 }
 
@@ -899,6 +912,10 @@ fn fire_base_named_structure_non_howitzer_weapon_skips_base_defense_howitzer() {
     let _enemy = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(40.0, 0.0, 0.0))
         .expect("enemy");
+    let bystander = game_logic
+        .create_object("TestTank", Team::GLA, Vec3::new(47.0, 0.0, 0.0))
+        .expect("bystander inside howitzer radius");
+    let bystander_hp_before = game_logic.objects[&bystander].health.current;
     if let Some(w) = game_logic
         .objects
         .get_mut(&fb_id)
@@ -912,9 +929,9 @@ fn fire_base_named_structure_non_howitzer_weapon_skips_base_defense_howitzer() {
         game_logic.try_base_defense_residual_fire(fb_id);
     }
     assert_eq!(
-        game_logic.fire_base_residual_fires(),
-        0,
-        "base-defense Fire Base howitzer chosen by template-name peel instead of authored weapon"
+        game_logic.objects[&bystander].health.current,
+        bystander_hp_before,
+        "base-defense Fire Base template-name peel splashed the bystander instead of firing authored HumveeGun"
     );
 }
 
