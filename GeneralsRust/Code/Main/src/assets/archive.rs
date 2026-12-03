@@ -7,17 +7,17 @@
 //! High-level archive facade built on top of the modernized core BIG loader.
 
 use super::resolver::LiveAssetResolver;
-use anyhow::{Result, anyhow};
-use std::collections::HashMap;
+use anyhow::{Context as _, Result, anyhow};
+use futures::io::AsyncRead;
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::system::archive_file_system as core;
 use log::warn;
+use std::collections::HashMap;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll};
-use futures::io::AsyncRead;
 use ww3d_renderer_3d::rendering::texture_system::ArchiveFileReader;
 
 /// Paths used by the loose-INI bootstrap when no receiving catalog is installed.
@@ -47,6 +47,12 @@ pub(crate) fn loose_bootstrap_ini_paths(file: &str, loose_dirs: &[&str]) -> Vec<
     let mut seen = std::collections::HashSet::new();
     paths.retain(|path| seen.insert(path.clone()));
     paths
+}
+
+/// An archive supplied by the application instead of a native install path.
+pub struct ArchiveImage {
+    pub name: String,
+    pub bytes: Arc<[u8]>,
 }
 
 /// Unity wrapper around the core archive system.
@@ -229,11 +235,25 @@ impl ArchiveFileSystem {
 
     /// Initialize the archive system (async for compatibility with existing call sites).
     pub async fn init(&mut self) -> Result<()> {
+        self.init_with_images(&[]).await
+    }
+
+    pub(crate) async fn init_with_images(&mut self, images: &[ArchiveImage]) -> Result<()> {
         self.add_default_search_paths();
         self.core.init().map_err(anyhow::Error::from)?;
         let local_roots = self.core.search_paths().to_vec();
         self.add_local_search_roots(local_roots);
+        self.mount_images(images)?;
         self.warn_if_base_archives_missing();
+        Ok(())
+    }
+
+    pub(crate) fn mount_images(&mut self, images: &[ArchiveImage]) -> Result<()> {
+        for image in images {
+            self.core
+                .mount_archive_bytes(&image.name, Arc::clone(&image.bytes))
+                .with_context(|| format!("Could not mount {}", image.name))?;
+        }
         Ok(())
     }
 
@@ -948,11 +968,15 @@ pub struct ArchiveStatistics {
 
 /// Initialize the global archive file system
 pub async fn init_archive_file_system() -> Result<()> {
+    init_archive_file_system_with_images(&[]).await
+}
+
+pub(crate) async fn init_archive_file_system_with_images(images: &[ArchiveImage]) -> Result<()> {
     let archive_system = Arc::new(Mutex::new(ArchiveFileSystem::new()));
 
     {
         let mut system = archive_system.lock().unwrap_or_else(|e| e.into_inner());
-        system.init().await?;
+        system.init_with_images(images).await?;
     }
 
     let services = crate::main_services::main_services();

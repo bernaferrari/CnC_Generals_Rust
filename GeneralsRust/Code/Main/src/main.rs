@@ -195,20 +195,28 @@ fn parse_level(level: &str) -> LevelFilter {
 #[cfg_attr(target_arch = "wasm32", tokio::main(flavor = "current_thread"))]
 #[cfg_attr(not(target_arch = "wasm32"), tokio::main)]
 async fn main() {
-    run_application().await;
+    run_application(Vec::new()).await;
 }
 
 #[cfg(all(not(feature = "network"), not(target_arch = "wasm32")))]
 fn main() {
-    pollster::block_on(run_application());
+    pollster::block_on(run_application(Vec::new()));
 }
 
 #[cfg(all(not(feature = "network"), target_arch = "wasm32"))]
 fn main() {
-    wasm_bindgen_futures::spawn_local(run_application());
+    wasm_bindgen_futures::spawn_local(async {
+        match browser_assets::load_archives().await {
+            Ok(archives) => run_application(archives).await,
+            Err(error) => web_sys::console::error_1(&error.into()),
+        }
+    });
 }
 
-async fn run_application() {
+#[cfg(all(not(feature = "network"), target_arch = "wasm32"))]
+mod browser_assets;
+
+async fn run_application(archive_images: Vec<generals_main::assets::archive::ArchiveImage>) {
     let _main_services_scope = generals_main::main_services::MainServicesScope::new();
     #[cfg(not(target_arch = "wasm32"))]
     if let Err(err) = set_working_directory_to_executable() {
@@ -368,7 +376,7 @@ async fn run_application() {
 
     // Call GameMain (matching C++ pattern: WinMain -> GameMain)
     let cmd_args = Arc::new(cmd_args);
-    if let Err(e) = game_main(cmd_args, event_loop, window_attributes).await {
+    if let Err(e) = game_main(cmd_args, event_loop, window_attributes, archive_images).await {
         error!("Game failed: {}", e);
         cleanup_and_exit();
         std::process::exit(1);
@@ -401,6 +409,7 @@ async fn game_main(
     cmd_args: Arc<CommandLineArgs>,
     event_loop: EventLoop<()>,
     window_attributes: WindowAttributes,
+    archive_images: Vec<generals_main::assets::archive::ArchiveImage>,
 ) -> anyhow::Result<()> {
     info!("Entering game main loop...");
 
@@ -414,7 +423,8 @@ async fn game_main(
     // - UI rendering
     // - Network synchronization
     // - Save/Load system
-    generals_main::cnc_game_engine::run_cnc_game(event_loop, window_attributes, cmd_args).await?;
+    generals_main::cnc_game_engine::run_cnc_game(event_loop, window_attributes, cmd_args, archive_images)
+        .await?;
 
     // Cleanup happens automatically with Rust RAII
     info!("Game main loop completed");

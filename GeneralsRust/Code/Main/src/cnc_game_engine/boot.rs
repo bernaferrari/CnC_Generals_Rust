@@ -86,10 +86,17 @@ impl CnCGameEngine {
     pub(crate) async fn load_startup_game_data_texts(
         assets: Option<&StartupAssets>,
     ) -> Result<Vec<(&'static str, String)>, String> {
+        Self::load_startup_game_data_with_images(assets, &[]).await
+    }
+
+    pub(super) async fn load_startup_game_data_with_images(
+        assets: Option<&StartupAssets>,
+        archive_images: &[crate::assets::archive::ArchiveImage],
+    ) -> Result<Vec<(&'static str, String)>, String> {
         let mut paths = vec!["Data/INI/Default/GameData.ini", "Data/INI/GameData.ini"];
         #[cfg(any(debug_assertions, feature = "internal"))]
         paths.push("Data/INI/GameDataDebug.ini");
-        Self::load_startup_ini_texts(&paths, assets).await
+        Self::load_startup_ini_texts_with_images(&paths, assets, archive_images).await
     }
     pub(super) async fn load_production_energy_baseline(
         assets: &StartupAssets,
@@ -290,6 +297,7 @@ impl CnCGameEngine {
             startup_sources,
             application_paths,
             application_services,
+            &[],
             None,
         )
         .await
@@ -311,6 +319,7 @@ impl CnCGameEngine {
             startup_sources,
             application_paths,
             application_services,
+            &[],
             Some(host_gpu),
         )
         .await
@@ -322,6 +331,7 @@ impl CnCGameEngine {
         startup_sources: Vec<(&'static str, String)>,
         application_paths: crate::config::startup_paths::StartupUserData,
         application_services: &mut crate::subsystem_manager::ApplicationServices,
+        archive_images: &[crate::assets::archive::ArchiveImage],
     ) -> Result<Self> {
         Self::new_with_startup(
             window,
@@ -329,6 +339,7 @@ impl CnCGameEngine {
             startup_sources,
             application_paths,
             application_services,
+            archive_images,
             None,
         )
         .await
@@ -340,6 +351,7 @@ impl CnCGameEngine {
         startup_sources: Vec<(&'static str, String)>,
         application_paths: crate::config::startup_paths::StartupUserData,
         application_services: &mut crate::subsystem_manager::ApplicationServices,
+        archive_images: &[crate::assets::archive::ArchiveImage],
         host_gpu: Option<ww3d_engine::HostGpu>,
     ) -> Result<Self> {
         let total_timer = InitTimer::new("🎮 Engine initialization");
@@ -524,7 +536,7 @@ impl CnCGameEngine {
 
         // C++ parity: BIG archives MUST be initialized BEFORE asset manager so textures/INI can be read
         info!("📦 Initializing BIG archive file system...");
-        if let Err(err) = crate::assets::archive::init_archive_file_system().await {
+        if let Err(err) = crate::assets::archive::init_archive_file_system_with_images(archive_images).await {
             warn!(
                 "BIG archive file system init failed: {err}. Continuing without archive support."
             );
@@ -553,6 +565,7 @@ impl CnCGameEngine {
             crate::assets::manager::init_asset_manager_with_sources(
                 graphics_system.device_arc().as_ref(),
                 graphics_system.queue_arc().as_ref(),
+                archive_images,
                 |manager| {
                     super::object_ini_boot::capture_receiving_object_sources(
                         manager,

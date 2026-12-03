@@ -153,6 +153,7 @@ pub async fn run_cnc_game(
     event_loop: EventLoop<()>,
     window_attributes: WindowAttributes,
     cmd_args: Arc<CommandLineArgs>,
+    mut startup_archive_images: Vec<crate::assets::archive::ArchiveImage>,
 ) -> Result<()> {
     let _main_services_scope = crate::main_services::MainServicesScope::new();
     info!("🎮 Starting Command & Conquer Generals Zero Hour - Real Game");
@@ -488,8 +489,9 @@ pub async fn run_cnc_game(
                                 .set_title("Command & Conquer Generals Zero Hour - Initializing");
                             let startup_window = created_window.clone();
                             let startup_args = cmd_args.clone();
+                            let archive_images = std::mem::take(&mut startup_archive_images);
                             *engine_init_future = Some(Box::pin(async move {
-                                let startup_sources = CnCGameEngine::load_startup_game_data_texts(None)
+                                let startup_sources = CnCGameEngine::load_startup_game_data_with_images(None, &archive_images)
                                     .await.map_err(anyhow::Error::msg)?;
                                 let paths = crate::config::startup_paths::StartupUserData::admit(
                                     &startup_sources.iter().map(|(_, text)| text.clone()).collect::<Vec<_>>(),
@@ -497,7 +499,7 @@ pub async fn run_cnc_game(
                                 )?;
                                 let mut services = crate::subsystem_manager::ApplicationServices::new();
                                 let engine = CnCGameEngine::new_for_application(
-                                    startup_window, startup_args, startup_sources, paths, &mut services,
+                                    startup_window, startup_args, startup_sources, paths, &mut services, &archive_images,
                                 ).await?;
                                 Ok((engine, services))
                             }));

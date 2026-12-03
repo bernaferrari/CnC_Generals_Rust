@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::SystemTime;
+use web_time::Instant;
 
 /// Complete asset management system for C&C Generals
 pub struct AssetManager {
@@ -851,14 +852,14 @@ impl AssetManager {
         // Initialize WW3D Asset Manager - Load object definitions from INIZH.big
         // This matches C++ WW3DAssetManager initialization
         info!("🎮 Initializing WW3D Asset Manager for object definitions and texture lookup");
-        let init_start = SystemTime::now();
+        let init_start = Instant::now();
         if let Err(e) = self.ww3d_manager.initialize(&mut self.archive_system).await {
             warn!(
                 "Failed to initialize WW3D asset manager: {}. Continuing without object definitions.",
                 e
             );
         }
-        let init_elapsed = init_start.elapsed().unwrap_or_default();
+        let init_elapsed = init_start.elapsed();
         info!(
             "✅ WW3D Asset Manager initialized in {:.2}s with {} object definitions",
             init_elapsed.as_secs_f64(),
@@ -874,7 +875,7 @@ impl AssetManager {
         // Load weapon, upgrade, and science templates from BIG archives.
         // Matches C++ INI loading order: weapons, upgrades, sciences.
         info!("📋 Loading INI templates (weapons, upgrades, sciences) from BIG archives");
-        let template_load_start = SystemTime::now();
+        let template_load_start = Instant::now();
         match crate::assets::ini_template_loader::load_all_ini_templates(&mut self.archive_system)
             .await
         {
@@ -882,7 +883,7 @@ impl AssetManager {
                 self.weapon_definitions = stats.weapon_definitions;
                 self.upgrade_definitions = stats.upgrade_definitions;
                 self.science_definitions = stats.science_definitions;
-                let elapsed = template_load_start.elapsed().unwrap_or_default();
+                let elapsed = template_load_start.elapsed();
                 info!(
                     "✅ INI templates loaded in {:.2}s: {} weapons, {} upgrades, {} sciences",
                     elapsed.as_secs_f64(),
@@ -2688,7 +2689,7 @@ impl AssetSearchResults {
 
 /// Initialize the global asset manager
 pub async fn init_asset_manager(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<()> {
-    init_asset_manager_with_sources(device, queue, |_| Ok(()))
+    init_asset_manager_with_sources(device, queue, &[], |_| Ok(()))
         .await
         .map(|_| ())
 }
@@ -2698,22 +2699,24 @@ pub async fn init_asset_manager(device: &wgpu::Device, queue: &wgpu::Queue) -> R
 pub(crate) async fn init_asset_manager_with_sources<T>(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
+    archive_images: &[super::archive::ArchiveImage],
     capture: impl FnOnce(&mut AssetManager) -> Result<T>,
 ) -> Result<(T, Arc<Mutex<AssetManager>>)> {
-    let manager_create_start = SystemTime::now();
+    let manager_create_start = Instant::now();
     info!("📂 Creating asset manager and loading BIG archives...");
 
     let mut manager = AssetManager::new()?;
-    let manager_create_duration = manager_create_start.elapsed().unwrap_or_default();
+    manager.archive_system.mount_images(archive_images)?;
+    let manager_create_duration = manager_create_start.elapsed();
     info!(
         "📂 BIG archives loaded in {:.2}s",
         manager_create_duration.as_secs_f32()
     );
 
-    let wgpu_init_start = SystemTime::now();
+    let wgpu_init_start = Instant::now();
     info!("🖥️ Initializing WGPU asset resources...");
     manager.init(device, queue).await?;
-    let wgpu_init_duration = wgpu_init_start.elapsed().unwrap_or_default();
+    let wgpu_init_duration = wgpu_init_start.elapsed();
     info!(
         "🖥️ WGPU asset resources initialized in {:.2}s",
         wgpu_init_duration.as_secs_f32()

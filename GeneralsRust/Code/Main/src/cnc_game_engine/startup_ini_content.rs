@@ -11,6 +11,14 @@ impl CnCGameEngine {
         paths: &[&'static str],
         application_assets: Option<&Mutex<crate::assets::manager::AssetManager>>,
     ) -> Result<Vec<(&'static str, String)>, String> {
+        Self::load_startup_ini_texts_with_images(paths, application_assets, &[]).await
+    }
+
+    pub(super) async fn load_startup_ini_texts_with_images(
+        paths: &[&'static str],
+        application_assets: Option<&Mutex<crate::assets::manager::AssetManager>>,
+        archive_images: &[crate::assets::archive::ArchiveImage],
+    ) -> Result<Vec<(&'static str, String)>, String> {
         if let Some(assets) = application_assets {
             let mut assets = assets
                 .lock()
@@ -29,7 +37,7 @@ impl CnCGameEngine {
                 if startup_archive.is_none() {
                     let mut archive = crate::assets::archive::ArchiveFileSystem::new();
                     archive
-                        .init()
+                        .init_with_images(archive_images)
                         .await
                         .map_err(|error| format!("startup archive admission: {error}"))?;
                     startup_archive = Some(archive);
