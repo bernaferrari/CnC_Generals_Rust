@@ -1111,12 +1111,19 @@ impl GameLogic {
         };
         let mut bits = 0u32;
         let mut forbid = false;
+        let mut mood_attack_check_rate = crate::game_logic::object::default_mood_attack_check_rate();
         let mut found = false;
         for module in &definition.behavior_modules {
             if !is_ai_update(&module.class_name) {
                 continue;
             }
             found = true;
+            mood_attack_check_rate = module
+                .attribute("MoodAttackCheckRate")
+                .and_then(|value| {
+                    game_engine::common::ini::ini::INI::parse_duration_unsigned_int(value).ok()
+                })
+                .unwrap_or(crate::game_logic::object::default_mood_attack_check_rate());
             if let Some(text) = module.attribute("AutoAcquireEnemiesWhenIdle") {
                 bits |= parse_auto_acquire_idle_bits_from_ini(text);
             }
@@ -1129,6 +1136,7 @@ impl GameLogic {
         if found {
             template.auto_acquire_enemies_when_idle = bits;
             template.forbid_player_commands = forbid;
+            template.mood_attack_check_rate = mood_attack_check_rate;
         }
     }
 

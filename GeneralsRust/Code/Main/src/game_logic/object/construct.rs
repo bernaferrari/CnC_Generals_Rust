@@ -182,6 +182,15 @@ impl Object {
         let auto_acquire_when_idle = (auto_acquire_idle_bits
             & game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE)
             != 0;
+        let mood_attack_check_rate = template
+            .receiving_client_template
+            .as_ref()
+            .and_then(|definition| {
+                definition
+                    .receiving_ai_base_data()
+                    .map(|data| data.mood_attack_check_rate())
+            })
+            .unwrap_or(template.mood_attack_check_rate);
 
         let locomotor_set_names = template.locomotor_set_names.clone();
         let cur_locomotor_name = template.locomotor_name.clone();
@@ -1060,7 +1069,7 @@ impl Object {
             next_mood_check_time: 0,
             randomly_offset_mood_check: false,
             idle_mood_reset_pending: true,
-            mood_attack_check_rate: default_mood_attack_check_rate(),
+            mood_attack_check_rate,
             vision_range,
             shroud_clearing_range,
             shroud_range: 0.0,
@@ -1126,6 +1135,15 @@ impl Object {
         let auto_acquire_when_idle = (auto_acquire_idle_bits
             & game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE)
             != 0;
+        let mood_attack_check_rate = template
+            .receiving_client_template
+            .as_ref()
+            .and_then(|definition| {
+                definition
+                    .receiving_ai_base_data()
+                    .map(|data| data.mood_attack_check_rate())
+            })
+            .unwrap_or(template.mood_attack_check_rate);
 
         let locomotor_set_names = template.locomotor_set_names.clone();
         let locomotor_name = template.locomotor_name.clone();
@@ -1898,7 +1916,7 @@ impl Object {
             next_mood_check_time: 0,
             randomly_offset_mood_check: false,
             idle_mood_reset_pending: true,
-            mood_attack_check_rate: default_mood_attack_check_rate(),
+            mood_attack_check_rate,
             vision_range: default_vision_range(),
             shroud_clearing_range: default_vision_range(),
             shroud_range: 0.0,

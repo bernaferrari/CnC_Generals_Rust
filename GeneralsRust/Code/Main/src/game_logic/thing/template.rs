@@ -1474,6 +1474,9 @@ pub struct ThingTemplate {
     /// C++ `AIUpdateModuleData::m_forbidPlayerCommands` (Spectre gunship).
     #[serde(default)]
     pub forbid_player_commands: bool,
+    /// C++ `AIUpdateModuleData::m_moodAttackCheckRate`, already converted to logic frames.
+    #[serde(skip, default = "crate::game_logic::object::default_mood_attack_check_rate")]
+    pub mood_attack_check_rate: u32,
     /// Leftover `ThingTemplate::m_prereqInfo` from Object INI `Prerequisites`.
     /// Template data, not instance state — re-parsed from leftover factory / INI.
     #[serde(skip)]
@@ -1862,6 +1865,7 @@ impl ThingTemplate {
             auto_acquire_enemies_when_idle: 0,
             authored_ai_update_interface: None,
             forbid_player_commands: false,
+            mood_attack_check_rate: crate::game_logic::object::default_mood_attack_check_rate(),
             production_prerequisites: Vec::new(),
             prerequisite_definitions: Default::default(),
             reskinned_from: None,

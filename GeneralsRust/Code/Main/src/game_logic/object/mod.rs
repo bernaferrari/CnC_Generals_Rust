@@ -167,8 +167,8 @@ pub(crate) fn default_turret_recenter_frames() -> u32 {
 }
 
 pub(crate) fn default_mood_attack_check_rate() -> u32 {
-    // C++ typical mood check rate residual (~1s @ 30fps).
-    30
+    // C++ AIUpdateModuleData ctor: LOGICFRAMES_PER_SECOND * 2.
+    60
 }
 
 pub(crate) fn default_vision_range() -> f32 {
