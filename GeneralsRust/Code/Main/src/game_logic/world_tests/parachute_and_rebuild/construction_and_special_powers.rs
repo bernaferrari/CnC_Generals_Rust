@@ -763,6 +763,9 @@ fn structure_placement_checks_fine_samples_inside_the_rotated_footprint() {
 
 #[test]
 fn structure_placement_rejects_restricted_base_terrain_on_flat_walkable_ground() {
+    use crate::command_executor::CommandExecutor;
+    use crate::command_system::{CommandResult, CommandType, GameCommand, ModifierKeys};
+    use crate::fixture_content::{FixtureObject, admit_fixture_content_with_actions};
     use crate::game_logic::host_production_buildable_command_residual::{
         LBC_OK, LBC_RESTRICTED_TERRAIN,
     };
