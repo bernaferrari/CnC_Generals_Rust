@@ -1,9 +1,5 @@
 use super::*;
 
-fn decode_bytes(bytes: &[u8]) -> SaveLoadResult<Decoded> {
-    let records = super::super::lifecycle_records::LifecycleRecords::parse(bytes)?;
-    decode(&records)
-}
 use crate::assets::ini_parser::BehaviorModuleDefinition;
 use crate::game_logic::{Team, ThingTemplate};
 use crate::save_load::snapshot::SnapshotBuilder;
@@ -234,24 +230,11 @@ fn native_die_capsule_rejects_pending_create_and_invalid_completed_slot() {
     );
 }
 #[test]
-fn native_die_capsule_rejects_unknown_version_and_truncated_payload() {
+fn native_die_record_rejects_unknown_version() {
     let (source, _) = owner("KeepA");
-    let mut bytes = Vec::new();
-    let boundary = bytes.len();
-    let record = capture_record(&source).unwrap();
-    let LifecycleRecordPayload::NativeDies(payload) = record.payload else {
-        panic!("capture must produce a native Die record");
-    };
-    let encoded = encode_typed_payload(record.version, &payload).unwrap();
-    bytes.extend_from_slice(TAG);
-    bytes.extend_from_slice(&record.version.to_le_bytes());
-    bytes.extend_from_slice(&(encoded.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(&encoded);
-    let mut wrong = bytes.clone();
-    wrong[boundary + 4..boundary + 8].copy_from_slice(&9u32.to_le_bytes());
-    assert!(decode_bytes(&wrong).is_err());
-    bytes.pop();
-    assert!(decode_bytes(&bytes).is_err());
+    let mut snapshot = SnapshotBuilder::new().create_world_snapshot(&source).unwrap();
+    snapshot.lifecycle_records.native_die.as_mut().unwrap().version = VERSION + 1;
+    assert!(LifecycleRecords::from_typed(&snapshot.lifecycle_records).is_err());
 }
 
 #[test]
@@ -297,18 +280,12 @@ fn native_die_capsule_completed_live_slot_rejects_capture_and_detached_restore()
         .unwrap();
     let mut runtime = NativeDieRuntime::default();
     runtime.completed.insert(0); // structurally valid receiving slot, temporally forged
-    let record = Record {
-        id: id.0,
-        declarations: identity(&source.templates["NativeReceiptOwner"]),
-        runtime: runtime.clone(),
-        score_completed: false,
-    };
-    let payload = bincode_legacy::serialize(&PayloadV2 {
-        records: vec![record],
-        removals: Vec::new(),
-    })
-    .unwrap();
-    replace_ndie(&mut snapshot, 2, payload);
+    let row = capture_die_row(id, identity(&source.templates["NativeReceiptOwner"]), &runtime, Some(false));
+    replace_ndie_typed(&mut snapshot, 2, NativeDieRecordSnapshot {
+        records: vec![row],
+        removals: Some(Vec::new()),
+        slow_deaths: None,
+    });
     let (mut receiving, _) = owner("KeepA");
     receiving.set_current_frame(555);
     let error = SnapshotBuilder::new()
@@ -529,25 +506,22 @@ fn replace_ndie_typed(
         crate::save_load::snapshot::LifecycleRecordSnapshot::native_dies(version, payload),
     );
 }
-fn replace_ndie(
-    snapshot: &mut crate::save_load::snapshot::WorldSnapshot,
-    version: u32,
-    payload: Vec<u8>,
-) {
-    let typed = decode_legacy_payload(version, &payload).unwrap();
-    replace_ndie_typed(snapshot, version, typed);
-}
 fn v1(snapshot: &mut crate::save_load::snapshot::WorldSnapshot, source: &GameLogic) {
-    let records: Vec<_> = source
+    let records = source
         .host_objects()
         .registered()
-        .map(|(id, object)| RecordV1 {
-            id: id.0,
-            declarations: identity(&object.thing().template),
-            runtime: object.native_die_runtime.clone(),
-        })
+        .map(|(id, object)| capture_die_row(
+            *id,
+            identity(&object.thing().template),
+            &object.native_die_runtime,
+            None,
+        ))
         .collect();
-    replace_ndie(snapshot, 1, bincode_legacy::serialize(&records).unwrap());
+    replace_ndie_typed(snapshot, 1, NativeDieRecordSnapshot {
+        records,
+        removals: None,
+        slow_deaths: None,
+    });
 }
 #[test]
 fn v1_unscored_live_owner_imports_without_fabricating_full_score() {

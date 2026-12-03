@@ -26,14 +26,14 @@ fn inactive() -> (GameLogic, ObjectId, ThingTemplate) {
 }
 fn replace_receipt(snapshot: &mut WorldSnapshot, record: Option<Record>) {
     snapshot.lifecycle_records.native_die = record.map(|record| {
-        let payload = bincode_legacy::serialize(&PayloadV2 {
-            records: vec![record],
-            removals: Vec::new(),
-        })
-        .unwrap();
+        let row = capture_die_row(ObjectId(record.id), record.declarations, &record.runtime, Some(record.score_completed));
         crate::save_load::snapshot::LifecycleRecordSnapshot::native_dies(
             2,
-            decode_legacy_payload(2, &payload).unwrap(),
+            NativeDieRecordSnapshot {
+                records: vec![row],
+                removals: Some(Vec::new()),
+                slow_deaths: None,
+            },
         )
     });
 }

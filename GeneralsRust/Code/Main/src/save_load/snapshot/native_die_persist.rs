@@ -1,5 +1,5 @@
 //! NDIE v5: Die receipts and authored SlowDeath flight continuations.
-//! Historical positional Object/World records remain unchanged.
+//! Typed records retain older receipt versions.
 use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use super::{ObjectSnapshot, WorldSnapshot};
 use crate::game_logic::native_die_definition::{
@@ -13,50 +13,11 @@ use std::collections::{BTreeMap, HashMap};
 const TAG: &[u8; 4] = b"NDIE";
 const VERSION: u32 = 5;
 const MAX_BYTES: usize = 16 * 1024 * 1024;
-#[derive(Serialize, Deserialize)]
 struct Record {
     id: u32,
     declarations: Option<Vec<String>>,
     runtime: NativeDieRuntime,
     score_completed: bool,
-}
-/// Exact positional predecessor; XP-only history does not prove full scoring.
-#[derive(Serialize, Deserialize)]
-struct RecordV1 {
-    id: u32,
-    declarations: Option<Vec<String>>,
-    runtime: NativeDieRuntime,
-}
-#[derive(Serialize, Deserialize)]
-struct PayloadV2 {
-    records: Vec<Record>,
-    removals: Vec<crate::game_logic::kill_credit::PendingObjectRemoval>,
-}
-#[derive(Serialize, Deserialize)]
-struct PayloadV3 {
-    deaths: PayloadV2,
-    slow_deaths: Vec<(u32, OldSlowDeath)>,
-}
-#[derive(Serialize, Deserialize)]
-struct OldSlowDeath {
-    source_index: u32,
-    midpoint_frame: u32,
-}
-#[derive(Serialize, Deserialize)]
-struct PayloadV4 {
-    deaths: PayloadV2,
-    slow_deaths: Vec<(u32, SlowDeathV4)>,
-}
-#[derive(Serialize, Deserialize)]
-struct SlowDeathV4 {
-    source_index: u32,
-    midpoint_frame: u32,
-    flight: SlowDeathFlight,
-}
-#[derive(Serialize, Deserialize)]
-struct PayloadV5 {
-    deaths: PayloadV2,
-    slow_deaths: Vec<(u32, NativeSlowDeath)>,
 }
 /// Schema-101 typed NDIE continuation. Positional bincode framing is not wire
 /// state; helicopter flight floats retain exact IEEE bits. Optional sections
@@ -109,25 +70,19 @@ pub struct NativeHelicopterFlightSnapshot {
     pub retired: bool,
 }
 
-fn runtime_to_typed(record: &Record) -> NativeDieObjectSnapshot {
+fn capture_die_row(
+    id: ObjectId,
+    declarations: Option<Vec<String>>,
+    runtime: &NativeDieRuntime,
+    score_completed: Option<bool>,
+) -> NativeDieObjectSnapshot {
     NativeDieObjectSnapshot {
-        object_id: record.id,
-        declarations: record.declarations.clone(),
-        completed: record.runtime.completed.clone(),
-        ai_dead: record.runtime.ai_dead,
-        pending_create: record.runtime.pending_create,
-        score_completed: Some(record.score_completed),
-    }
-}
-
-fn runtime_v1_to_typed(record: RecordV1) -> NativeDieObjectSnapshot {
-    NativeDieObjectSnapshot {
-        object_id: record.id,
-        declarations: record.declarations,
-        completed: record.runtime.completed,
-        ai_dead: record.runtime.ai_dead,
-        pending_create: record.runtime.pending_create,
-        score_completed: None,
+        object_id: id.0,
+        declarations,
+        completed: runtime.completed.clone(),
+        ai_dead: runtime.ai_dead,
+        pending_create: runtime.pending_create,
+        score_completed,
     }
 }
 
@@ -244,213 +199,6 @@ pub(crate) fn validate_typed_payload(
         }
     }
     Ok(())
-}
-
-pub(crate) fn encode_typed_payload(
-    version: u32,
-    row: &NativeDieRecordSnapshot,
-) -> SaveLoadResult<Vec<u8>> {
-    validate_typed_payload(version, row)?;
-    let records: Vec<Record> = row
-        .records
-        .iter()
-        .map(|record| Record {
-            id: record.object_id,
-            declarations: record.declarations.clone(),
-            runtime: runtime_from_typed(record),
-            score_completed: record.score_completed.unwrap_or(false),
-        })
-        .collect();
-    let removals = row
-        .removals
-        .as_deref()
-        .unwrap_or(&[])
-        .iter()
-        .map(removal_from_typed)
-        .collect::<Vec<_>>();
-    match version {
-        1 => bincode_legacy::serialize(
-            &row.records
-                .iter()
-                .map(|record| RecordV1 {
-                    id: record.object_id,
-                    declarations: record.declarations.clone(),
-                    runtime: runtime_from_typed(record),
-                })
-                .collect::<Vec<_>>(),
-        )
-        .map_err(corrupted),
-        2 => bincode_legacy::serialize(&PayloadV2 { records, removals }).map_err(corrupted),
-        3 => bincode_legacy::serialize(&PayloadV3 {
-            deaths: PayloadV2 { records, removals },
-            slow_deaths: row
-                .slow_deaths
-                .as_deref()
-                .expect("validated")
-                .iter()
-                .map(|slow| {
-                    (
-                        slow.object_id,
-                        OldSlowDeath {
-                            source_index: slow.source_index,
-                            midpoint_frame: slow.midpoint_frame,
-                        },
-                    )
-                })
-                .collect(),
-        })
-        .map_err(corrupted),
-        4 => bincode_legacy::serialize(&PayloadV4 {
-            deaths: PayloadV2 { records, removals },
-            slow_deaths: row
-                .slow_deaths
-                .as_deref()
-                .expect("validated")
-                .iter()
-                .map(|slow| {
-                    (
-                        slow.object_id,
-                        SlowDeathV4 {
-                            source_index: slow.source_index,
-                            midpoint_frame: slow.midpoint_frame,
-                            flight: slow.flight.expect("validated"),
-                        },
-                    )
-                })
-                .collect(),
-        })
-        .map_err(corrupted),
-        VERSION => bincode_legacy::serialize(&PayloadV5 {
-            deaths: PayloadV2 { records, removals },
-            slow_deaths: row
-                .slow_deaths
-                .as_deref()
-                .expect("validated")
-                .iter()
-                .map(|slow| {
-                    (
-                        slow.object_id,
-                        NativeSlowDeath {
-                            source_index: slow.source_index,
-                            midpoint_frame: slow.midpoint_frame,
-                            flight: slow.flight.expect("validated"),
-                            helicopter: slow
-                                .helicopter
-                                .expect("validated")
-                                .as_ref()
-                                .map(helicopter_from_typed),
-                        },
-                    )
-                })
-                .collect(),
-        })
-        .map_err(corrupted),
-        _ => unreachable!("validated above"),
-    }
-}
-
-pub(crate) fn decode_legacy_payload(
-    version: u32,
-    bytes: &[u8],
-) -> SaveLoadResult<NativeDieRecordSnapshot> {
-    if !(1..=VERSION).contains(&version) {
-        return Err(corrupted("unknown version"));
-    }
-    let config = bincode::config::legacy().with_limit::<MAX_BYTES>();
-    let row = match version {
-        1 => {
-            let (records, used): (Vec<RecordV1>, usize) =
-                bincode::serde::decode_from_slice(bytes, config).map_err(corrupted)?;
-            if used != bytes.len() {
-                return Err(corrupted("trailing or duplicate records"));
-            }
-            NativeDieRecordSnapshot {
-                records: records.into_iter().map(runtime_v1_to_typed).collect(),
-                removals: None,
-                slow_deaths: None,
-            }
-        }
-        2 => {
-            let (payload, used): (PayloadV2, usize) =
-                bincode::serde::decode_from_slice(bytes, config).map_err(corrupted)?;
-            if used != bytes.len() {
-                return Err(corrupted("trailing or duplicate records"));
-            }
-            NativeDieRecordSnapshot {
-                records: payload.records.iter().map(runtime_to_typed).collect(),
-                removals: Some(payload.removals.iter().map(removal_to_typed).collect()),
-                slow_deaths: None,
-            }
-        }
-        3 | 4 | VERSION => {
-            let (deaths, slow_deaths, used) = if version == 3 {
-                let (payload, used): (PayloadV3, usize) =
-                    bincode::serde::decode_from_slice(bytes, config).map_err(corrupted)?;
-                (
-                    payload.deaths,
-                    payload
-                        .slow_deaths
-                        .into_iter()
-                        .map(|(object_id, slow)| NativeDieSlowDeathSnapshot {
-                            object_id,
-                            source_index: slow.source_index,
-                            midpoint_frame: slow.midpoint_frame,
-                            flight: None,
-                            helicopter: None,
-                        })
-                        .collect(),
-                    used,
-                )
-            } else if version == 4 {
-                let (payload, used): (PayloadV4, usize) =
-                    bincode::serde::decode_from_slice(bytes, config).map_err(corrupted)?;
-                (
-                    payload.deaths,
-                    payload
-                        .slow_deaths
-                        .into_iter()
-                        .map(|(object_id, slow)| NativeDieSlowDeathSnapshot {
-                            object_id,
-                            source_index: slow.source_index,
-                            midpoint_frame: slow.midpoint_frame,
-                            flight: Some(slow.flight),
-                            helicopter: None,
-                        })
-                        .collect(),
-                    used,
-                )
-            } else {
-                let (payload, used): (PayloadV5, usize) =
-                    bincode::serde::decode_from_slice(bytes, config).map_err(corrupted)?;
-                (
-                    payload.deaths,
-                    payload
-                        .slow_deaths
-                        .into_iter()
-                        .map(|(object_id, slow)| NativeDieSlowDeathSnapshot {
-                            object_id,
-                            source_index: slow.source_index,
-                            midpoint_frame: slow.midpoint_frame,
-                            flight: Some(slow.flight),
-                            helicopter: Some(slow.helicopter.as_ref().map(helicopter_to_typed)),
-                        })
-                        .collect(),
-                    used,
-                )
-            };
-            if used != bytes.len() {
-                return Err(corrupted("trailing or duplicate records"));
-            }
-            NativeDieRecordSnapshot {
-                records: deaths.records.iter().map(runtime_to_typed).collect(),
-                removals: Some(deaths.removals.iter().map(removal_to_typed).collect()),
-                slow_deaths: Some(slow_deaths),
-            }
-        }
-        _ => unreachable!("validated above"),
-    };
-    validate_typed_payload(version, &row)?;
-    Ok(row)
 }
 
 pub(super) fn rows_from_typed(
@@ -651,15 +399,14 @@ pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::Lifecyc
                 "full score completion lacks independent XP admission receipt",
             ));
         }
-        records.push(Record {
-            id: id.0,
-            declarations: identity(&object.thing().template),
-            runtime: object.native_die_runtime.clone(),
-            score_completed: object.kill_score_phase
-                == crate::game_logic::kill_credit::KillScorePhase::Complete,
-        });
+        records.push(capture_die_row(
+            *id,
+            identity(&object.thing().template),
+            &object.native_die_runtime,
+            Some(object.kill_score_phase == crate::game_logic::kill_credit::KillScorePhase::Complete),
+        ));
     }
-    records.sort_by_key(|record| record.id);
+    records.sort_by_key(|record| record.object_id);
     slow_deaths.sort_by_key(|(id, _)| *id);
     let removals = world.pending_object_removal_snapshot();
     let mut pending = std::collections::HashSet::new();
@@ -674,23 +421,10 @@ pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::Lifecyc
             ));
         }
     }
-    let captured = PayloadV5 {
-        deaths: PayloadV2 { records, removals },
-        slow_deaths,
-    };
-    let size = bincode::serde::encode_into_std_write(
-        &captured,
-        &mut std::io::sink(),
-        bincode::config::legacy(),
-    )
-    .map_err(corrupted)?;
-    if size > MAX_BYTES {
-        return Err(corrupted("payload exceeds size limit"));
-    }
     let payload = NativeDieRecordSnapshot {
-        records: captured.deaths.records.iter().map(runtime_to_typed).collect(),
-        removals: Some(captured.deaths.removals.iter().map(removal_to_typed).collect()),
-        slow_deaths: Some(captured.slow_deaths.into_iter().map(|(object_id, slow)| {
+        records,
+        removals: Some(removals.iter().map(removal_to_typed).collect()),
+        slow_deaths: Some(slow_deaths.into_iter().map(|(object_id, slow)| {
             NativeDieSlowDeathSnapshot {
                 object_id,
                 source_index: slow.source_index,
@@ -700,6 +434,15 @@ pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::Lifecyc
             }
         }).collect()),
     };
+    let size = bincode::serde::encode_into_std_write(
+        &payload,
+        &mut std::io::sink(),
+        bincode::config::legacy(),
+    )
+    .map_err(corrupted)?;
+    if size > MAX_BYTES {
+        return Err(corrupted("payload exceeds size limit"));
+    }
     validate_typed_payload(VERSION, &payload)?;
     Ok(super::LifecycleRecordSnapshot::native_dies(VERSION, payload))
 }
@@ -713,98 +456,10 @@ pub(super) fn decode(records_index: &LifecycleRecords) -> SaveLoadResult<Decoded
         });
     };
     let version = record.version();
-    if !(1..=VERSION).contains(&version) {
-        return Err(corrupted("unknown version"));
-    }
-    if let Some(typed_payload) = record.typed_payload() {
-        let LifecycleRecordPayload::NativeDies(typed) = typed_payload else {
-            return Err(corrupted("invalid typed native Die representation"));
-        };
-        let (records, removals) = rows_from_typed(version, typed)?;
-        return Ok(Decoded {
-            records: Some(records),
-            version: Some(version),
-            removals,
-        });
-    }
-    let payload = record.payload();
-    if payload.len() > MAX_BYTES {
-        return Err(corrupted("payload exceeds size limit"));
-    }
-    let (records, removals, consumed) = if version == 1 {
-        let (old, consumed): (Vec<RecordV1>, usize) = bincode::serde::decode_from_slice(
-            payload,
-            bincode::config::legacy().with_limit::<MAX_BYTES>(),
-        )
-        .map_err(corrupted)?;
-        (
-            old.into_iter()
-                .map(|record| Record {
-                    id: record.id,
-                    declarations: record.declarations,
-                    runtime: record.runtime,
-                    score_completed: false,
-                })
-                .collect(),
-            Vec::new(),
-            consumed,
-        )
-    } else if version == 2 {
-        let (decoded, consumed): (PayloadV2, usize) = bincode::serde::decode_from_slice(
-            payload,
-            bincode::config::legacy().with_limit::<MAX_BYTES>(),
-        )
-        .map_err(corrupted)?;
-        (decoded.records, decoded.removals, consumed)
-    } else {
-        let config = bincode::config::legacy().with_limit::<MAX_BYTES>();
-        let (deaths, slow_deaths, consumed) = if version == 3 {
-            let (old, consumed): (PayloadV3, usize) =
-                bincode::serde::decode_from_slice(payload, config).map_err(corrupted)?;
-            let slow_deaths = old.slow_deaths.into_iter().map(|(id, receipt)| {
-                (id, NativeSlowDeath {
-                    source_index: receipt.source_index,
-                    midpoint_frame: receipt.midpoint_frame,
-                    flight: SlowDeathFlight::NotFlung,
-                    helicopter: None,
-                })
-            }).collect();
-            (old.deaths, slow_deaths, consumed)
-        } else if version == 4 {
-            let (old, consumed): (PayloadV4, usize) =
-                bincode::serde::decode_from_slice(payload, config).map_err(corrupted)?;
-            let slow_deaths = old.slow_deaths.into_iter().map(|(id, receipt)| {
-                (id, NativeSlowDeath {
-                    source_index: receipt.source_index,
-                    midpoint_frame: receipt.midpoint_frame,
-                    flight: receipt.flight,
-                    helicopter: None,
-                })
-            }).collect();
-            (old.deaths, slow_deaths, consumed)
-        } else {
-            let (decoded, consumed): (PayloadV5, usize) =
-                bincode::serde::decode_from_slice(payload, config).map_err(corrupted)?;
-            (decoded.deaths, decoded.slow_deaths, consumed)
-        };
-        let mut records = deaths.records;
-        let mut by_id = HashMap::new();
-        for (id, receipt) in slow_deaths {
-            if by_id.insert(id, receipt).is_some() {
-                return Err(corrupted("duplicate SlowDeath receipt"));
-            }
-        }
-        for record in &mut records {
-            record.runtime.slow_death = by_id.remove(&record.id);
-        }
-        if !by_id.is_empty() {
-            return Err(corrupted("SlowDeath receipt belongs to an unknown owner"));
-        }
-        (records, deaths.removals, consumed)
+    let Some(LifecycleRecordPayload::NativeDies(typed)) = record.typed_payload() else {
+        return Err(corrupted("invalid typed native Die representation"));
     };
-    if consumed != payload.len() {
-        return Err(corrupted("trailing or duplicate records"));
-    }
+    let (records, removals) = rows_from_typed(version, typed)?;
     Ok(Decoded {
         records: Some(records),
         version: Some(version),
@@ -1045,26 +700,17 @@ mod schema101_typed_tests {
     }
 
     #[test]
-    fn ndie_typed_legacy_reencoding_preserves_shape_and_exact_float_bits() {
+    fn ndie_typed_restore_preserves_exact_flight_bits() {
         let row = sample();
-        let legacy = encode_typed_payload(VERSION, &row).unwrap();
-        let decoded = decode_legacy_payload(VERSION, &legacy).unwrap();
-        assert_eq!(decoded, row);
-        assert_eq!(encode_typed_payload(VERSION, &decoded).unwrap(), legacy);
-        let bits = decoded.slow_deaths.as_ref().unwrap()[0]
-            .helicopter
-            .unwrap()
-            .unwrap();
-        assert_eq!(bits.forward_angle_bits, 0x8000_0000);
-        assert_eq!(bits.forward_speed_bits, 1);
+        let (records, _) = rows_from_typed(VERSION, &row).unwrap();
+        let flight = records[0].runtime.slow_death.unwrap().helicopter.unwrap();
+        assert_eq!(flight.forward_angle.to_bits(), 0x8000_0000);
+        assert_eq!(flight.forward_speed.to_bits(), 1);
     }
 
     #[test]
-    fn ndie_typed_rejects_trailing_duplicates_and_version_shape_mismatch() {
+    fn ndie_typed_rejects_duplicates_and_version_shape_mismatch() {
         let row = sample();
-        let mut legacy = encode_typed_payload(VERSION, &row).unwrap();
-        legacy.push(0);
-        assert!(decode_legacy_payload(VERSION, &legacy).is_err());
         let mut duplicate = row.clone();
         duplicate.records.push(duplicate.records[0].clone());
         assert!(validate_typed_payload(VERSION, &duplicate).is_err());
