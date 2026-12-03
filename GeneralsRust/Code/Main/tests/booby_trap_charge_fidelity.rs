@@ -507,7 +507,7 @@ fn install_public_registry(
 ) {
     let mut registry = HostBoobyTrapRegistry::new();
     registry.install(target, planter, Team::GLA, 0, 8.0, charge);
-    game.restore_booby_traps(registry, charge.is_some() as u32);
+    game.restore_booby_traps(registry);
     game.host_object_mut(target)
         .expect("target")
         .set_status_booby_trapped(true);
