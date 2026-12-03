@@ -10,8 +10,7 @@
 //! (`open: false`, `enemy_near: false`) so an open gate snaps shut and a wall
 //! drops ENEMYNEAR until the next scan.
 //!
-//! Append a tagged suffix after the historical v9 contain/producer payload so
-//! older decoders ignore the extra bytes. World schema 108 types this record.
+//! The typed record rebinds this work to the receiving world.
 
 use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_checkpoint_update::HostCheckpointUpdateData;
@@ -26,28 +25,24 @@ use serde::{Deserialize, Serialize};
 const MSRT_MAGIC: &[u8; 4] = b"MSRT";
 const MSRT_VERSION: u32 = 1;
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct ModuleRuntimePersistPayload {
-    countermeasures: Vec<CountermeasuresPersist>,
-    checkpoints: Vec<CheckpointPersist>,
-    enemy_near: Vec<EnemyNearPersist>,
+struct RuntimeModuleState {
+    countermeasures: Vec<RuntimeCountermeasures>,
+    checkpoints: Vec<RuntimeCheckpoint>,
+    enemy_near: Vec<RuntimeEnemyNear>,
     pending_flares: Vec<PendingCountermeasureFlareSpawn>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct CountermeasuresPersist {
+struct RuntimeCountermeasures {
     object_id: u32,
     state: HostCountermeasuresState,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct CheckpointPersist {
+struct RuntimeCheckpoint {
     object_id: u32,
     data: HostCheckpointUpdateData,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct EnemyNearPersist {
+struct RuntimeEnemyNear {
     object_id: u32,
     data: HostEnemyNearData,
 }
@@ -110,7 +105,7 @@ pub struct PendingFlareSnapshot {
     pub volley_index: u32,
 }
 
-fn countermeasures_to_typed(entry: &CountermeasuresPersist) -> CountermeasuresSnapshot {
+fn countermeasures_to_typed(entry: &RuntimeCountermeasures) -> CountermeasuresSnapshot {
     let state = &entry.state;
     CountermeasuresSnapshot {
         object_id: ObjectId(entry.object_id),
@@ -127,8 +122,8 @@ fn countermeasures_to_typed(entry: &CountermeasuresPersist) -> CountermeasuresSn
     }
 }
 
-fn countermeasures_to_legacy(row: &CountermeasuresSnapshot) -> CountermeasuresPersist {
-    CountermeasuresPersist {
+fn countermeasures_to_runtime(row: &CountermeasuresSnapshot) -> RuntimeCountermeasures {
+    RuntimeCountermeasures {
         object_id: row.object_id.0,
         state: HostCountermeasuresState {
             available: row.available,
@@ -145,7 +140,7 @@ fn countermeasures_to_legacy(row: &CountermeasuresSnapshot) -> CountermeasuresPe
     }
 }
 
-fn checkpoint_to_typed(entry: &CheckpointPersist) -> CheckpointSnapshot {
+fn checkpoint_to_typed(entry: &RuntimeCheckpoint) -> CheckpointSnapshot {
     let data = &entry.data;
     CheckpointSnapshot {
         object_id: ObjectId(entry.object_id),
@@ -161,8 +156,8 @@ fn checkpoint_to_typed(entry: &CheckpointPersist) -> CheckpointSnapshot {
     }
 }
 
-fn checkpoint_to_legacy(row: &CheckpointSnapshot) -> CheckpointPersist {
-    CheckpointPersist {
+fn checkpoint_to_runtime(row: &CheckpointSnapshot) -> RuntimeCheckpoint {
+    RuntimeCheckpoint {
         object_id: row.object_id.0,
         data: HostCheckpointUpdateData {
             enemy_near: row.enemy_near,
@@ -178,7 +173,7 @@ fn checkpoint_to_legacy(row: &CheckpointSnapshot) -> CheckpointPersist {
     }
 }
 
-fn enemy_near_to_typed(entry: &EnemyNearPersist) -> EnemyNearSnapshot {
+fn enemy_near_to_typed(entry: &RuntimeEnemyNear) -> EnemyNearSnapshot {
     let data = &entry.data;
     EnemyNearSnapshot {
         object_id: ObjectId(entry.object_id),
@@ -190,8 +185,8 @@ fn enemy_near_to_typed(entry: &EnemyNearPersist) -> EnemyNearSnapshot {
     }
 }
 
-fn enemy_near_to_legacy(row: &EnemyNearSnapshot) -> EnemyNearPersist {
-    EnemyNearPersist {
+fn enemy_near_to_runtime(row: &EnemyNearSnapshot) -> RuntimeEnemyNear {
+    RuntimeEnemyNear {
         object_id: row.object_id.0,
         data: HostEnemyNearData {
             enemy_near: row.enemy_near,
@@ -211,7 +206,7 @@ fn flare_to_typed(row: &PendingCountermeasureFlareSpawn) -> PendingFlareSnapshot
     }
 }
 
-fn flare_to_legacy(row: &PendingFlareSnapshot) -> PendingCountermeasureFlareSpawn {
+fn flare_to_runtime(row: &PendingFlareSnapshot) -> PendingCountermeasureFlareSpawn {
     PendingCountermeasureFlareSpawn {
         aircraft_id: row.aircraft_id,
         frame: row.frame,
@@ -219,7 +214,7 @@ fn flare_to_legacy(row: &PendingFlareSnapshot) -> PendingCountermeasureFlareSpaw
     }
 }
 
-fn legacy_to_typed(payload: ModuleRuntimePersistPayload) -> ModuleRuntimeRecordSnapshot {
+fn runtime_to_typed(payload: RuntimeModuleState) -> ModuleRuntimeRecordSnapshot {
     ModuleRuntimeRecordSnapshot {
         countermeasures: payload.countermeasures.iter().map(countermeasures_to_typed).collect(),
         checkpoints: payload.checkpoints.iter().map(checkpoint_to_typed).collect(),
@@ -228,33 +223,13 @@ fn legacy_to_typed(payload: ModuleRuntimePersistPayload) -> ModuleRuntimeRecordS
     }
 }
 
-fn typed_to_legacy(payload: &ModuleRuntimeRecordSnapshot) -> ModuleRuntimePersistPayload {
-    ModuleRuntimePersistPayload {
-        countermeasures: payload.countermeasures.iter().map(countermeasures_to_legacy).collect(),
-        checkpoints: payload.checkpoints.iter().map(checkpoint_to_legacy).collect(),
-        enemy_near: payload.enemy_near.iter().map(enemy_near_to_legacy).collect(),
-        pending_flares: payload.pending_flares.iter().map(flare_to_legacy).collect(),
+fn typed_to_runtime(payload: &ModuleRuntimeRecordSnapshot) -> RuntimeModuleState {
+    RuntimeModuleState {
+        countermeasures: payload.countermeasures.iter().map(countermeasures_to_runtime).collect(),
+        checkpoints: payload.checkpoints.iter().map(checkpoint_to_runtime).collect(),
+        enemy_near: payload.enemy_near.iter().map(enemy_near_to_runtime).collect(),
+        pending_flares: payload.pending_flares.iter().map(flare_to_runtime).collect(),
     }
-}
-
-/// Re-encode the exact legacy MSRT bincode payload.
-pub(crate) fn encode_typed_payload(
-    payload: &ModuleRuntimeRecordSnapshot,
-) -> SaveLoadResult<Vec<u8>> {
-    validate_rows(payload)?;
-    bincode_legacy::serialize(&typed_to_legacy(payload)).map_err(corrupted)
-}
-
-/// Decode exact legacy MSRT bytes; trailing bytes cannot belong to this record.
-pub(crate) fn decode_legacy_payload(bytes: &[u8]) -> SaveLoadResult<ModuleRuntimeRecordSnapshot> {
-    let (legacy, used): (ModuleRuntimePersistPayload, usize) =
-        bincode::serde::decode_from_slice(bytes, bincode::config::legacy()).map_err(corrupted)?;
-    if used != bytes.len() {
-        return Err(corrupted("trailing payload or duplicate frame"));
-    }
-    let typed = legacy_to_typed(legacy);
-    validate_rows(&typed)?;
-    Ok(typed)
 }
 
 pub(crate) fn validate_typed_payload(
@@ -338,15 +313,13 @@ pub(super) fn apply(
             record.version()
         )));
     }
-    let typed = match record.typed_payload() {
-        Some(LifecycleRecordPayload::ModuleRuntimes(payload)) => payload.clone(),
-        Some(_) => return Err(corrupted("invalid typed module-runtime representation")),
-        None => decode_legacy_payload(record.payload())?,
+    let Some(LifecycleRecordPayload::ModuleRuntimes(typed)) = record.typed_payload() else {
+        return Err(corrupted("invalid typed module-runtime representation"));
     };
-    validate_typed_payload(record.version(), &typed)?;
+    validate_typed_payload(record.version(), typed)?;
     // Validation is complete; only now may the receiving registry be cleared.
     game_logic.countermeasures.clear();
-    apply_payload(game_logic, typed_to_legacy(&typed));
+    apply_payload(game_logic, typed_to_runtime(typed));
     Ok(())
 }
 
@@ -363,7 +336,7 @@ fn capture(game_logic: &GameLogic) -> ModuleRuntimeRecordSnapshot {
     cm_ids.sort_by_key(|id| id.0);
     for id in cm_ids {
         if let Some(state) = game_logic.countermeasures.get(id) {
-            countermeasures.push(CountermeasuresPersist {
+            countermeasures.push(RuntimeCountermeasures {
                 object_id: id.0,
                 state: state.clone(),
             });
@@ -377,20 +350,20 @@ fn capture(game_logic: &GameLogic) -> ModuleRuntimeRecordSnapshot {
             continue;
         };
         if let Some(data) = object.checkpoint_update.clone() {
-            checkpoints.push(CheckpointPersist {
+            checkpoints.push(RuntimeCheckpoint {
                 object_id: id.0,
                 data,
             });
         }
         if let Some(data) = object.enemy_near.clone() {
-            enemy_near.push(EnemyNearPersist {
+            enemy_near.push(RuntimeEnemyNear {
                 object_id: id.0,
                 data,
             });
         }
     }
 
-    legacy_to_typed(ModuleRuntimePersistPayload {
+    runtime_to_typed(RuntimeModuleState {
         countermeasures,
         checkpoints,
         enemy_near,
@@ -398,7 +371,7 @@ fn capture(game_logic: &GameLogic) -> ModuleRuntimeRecordSnapshot {
     })
 }
 
-fn apply_payload(game_logic: &mut GameLogic, payload: ModuleRuntimePersistPayload) {
+fn apply_payload(game_logic: &mut GameLogic, payload: RuntimeModuleState) {
     game_logic.countermeasures.clear();
     for entry in payload.countermeasures {
         game_logic
@@ -453,10 +426,6 @@ fn apply_enemy_near_bits(object: &mut crate::game_logic::Object, data: &HostEnem
     }
 }
 
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -468,13 +437,12 @@ mod tests {
     #[test]
     fn absent_suffix_is_ignored() {
         assert!(
-            LifecycleRecords::parse(&[])
-                .unwrap()
+            LifecycleRecords::default()
                 .get(MSRT_MAGIC)
                 .is_none()
         );
         let mut logic = GameLogic::new();
-        apply(&LifecycleRecords::parse(&[]).unwrap(), &mut logic).expect("apply");
+        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
         assert!(logic.countermeasures.aircraft_ids().is_empty());
     }
 
@@ -651,16 +619,8 @@ mod typed_wire_tests {
     }
 
     #[test]
-    fn typed_payload_reencodes_exactly_and_rejects_bad_shapes() {
+    fn typed_payload_rejects_duplicate_and_nonfinite_rows() {
         let sample = sample();
-        let encoded = encode_typed_payload(&sample).unwrap();
-        assert_eq!(decode_legacy_payload(&encoded).unwrap(), sample);
-        assert_eq!(encode_typed_payload(&decode_legacy_payload(&encoded).unwrap()).unwrap(), encoded);
-
-        let mut trailing = encoded.clone();
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
-
         let mut duplicate = sample.clone();
         duplicate.checkpoints.push(duplicate.checkpoints[0].clone());
         assert!(validate_typed_payload(MSRT_VERSION, &duplicate).is_err());
@@ -673,7 +633,7 @@ mod typed_wire_tests {
 
 
     #[test]
-    fn malformed_legacy_payload_rejects_before_receiver_mutation() {
+    fn malformed_typed_payload_rejects_before_receiver_mutation() {
         let mut receiving = GameLogic::new();
         let owner = ObjectId(7);
         let mut state = HostCountermeasuresState::full_load();
@@ -681,16 +641,15 @@ mod typed_wire_tests {
         receiving.countermeasures.restore_state(owner, state);
         let before = receiving.countermeasures.get(owner).unwrap().clone();
 
-        let mut legacy = typed_to_legacy(&sample());
-        legacy.checkpoints[0].data.path_radius = f32::NAN;
-        let encoded = bincode_legacy::serialize(&legacy).unwrap();
-        let mut framed = MSRT_MAGIC.to_vec();
-        append_u32(&mut framed, MSRT_VERSION);
-        append_u32(&mut framed, encoded.len() as u32);
-        framed.extend_from_slice(&encoded);
-
-        let records = LifecycleRecords::parse(&framed).unwrap();
-        assert!(apply(&records, &mut receiving).is_err());
+        let mut payload = sample();
+        payload.checkpoints[0].path_radius_bits = f32::NAN.to_bits();
+        let mut snapshot = super::super::WorldSnapshot::default();
+        snapshot.lifecycle_records.module_runtimes = Some(
+            super::super::LifecycleRecordSnapshot::module_runtimes(MSRT_VERSION, payload),
+        );
+        if let Ok(records) = LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
+            assert!(apply(&records, &mut receiving).is_err());
+        }
         assert_eq!(receiving.countermeasures.get(owner).unwrap().available, before.available);
         assert_eq!(receiving.countermeasures.get(owner).unwrap().active, before.active);
     }

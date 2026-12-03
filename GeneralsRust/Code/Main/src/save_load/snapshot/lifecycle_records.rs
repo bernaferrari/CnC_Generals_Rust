@@ -894,15 +894,8 @@ impl LifecycleRecordSnapshot {
                 body.extend_from_slice(&len.to_le_bytes());
                 body.extend_from_slice(&payload);
             }
-            LifecycleRecordPayload::NeutronSlowDeaths(record) => {
-                let payload = super::neutron_slow_death_persist::encode_typed_payload(record)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::NeutronSlowDeaths(_) => {
+                return Err(corrupted(*b"NMSD", "fixture must supply typed records"));
             }
             LifecycleRecordPayload::SubdualRows(_) => {
                 return Err(corrupted(*b"SUBD", "subdual records require typed snapshots"));
@@ -1091,15 +1084,8 @@ impl LifecycleRecordSnapshot {
                 body.extend_from_slice(&len.to_le_bytes());
                 body.extend_from_slice(&payload);
             }
-            LifecycleRecordPayload::DeliverPayloads(record) => {
-                let payload = super::deliver_payload_persist::encode_typed_payload(record)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::DeliverPayloads(_) => {
+                return Err(corrupted(*b"DPLS", "fixture must supply typed records"));
             }
             LifecycleRecordPayload::AiTeams(_) => {
                 return Err(corrupted(*b"TMAI", "AI teams use typed records"));
@@ -1128,15 +1114,8 @@ impl LifecycleRecordSnapshot {
                 body.extend_from_slice(&len.to_le_bytes());
                 body.extend_from_slice(&payload);
             }
-            LifecycleRecordPayload::ModuleRuntimes(record) => {
-                let payload = super::module_runtime_persist::encode_typed_payload(record)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::ModuleRuntimes(_) => {
+                return Err(corrupted(*b"MSRT", "fixture must supply typed records"));
             }
             LifecycleRecordPayload::ScoreKeepers(_) => {
                 return Err(corrupted(*b"SCKP", "score keepers use typed records"));
@@ -2529,8 +2508,6 @@ fn is_tagged_record(tag: &[u8]) -> bool {
             | b"DZRP"
             | b"SABL"
             | b"DCKQ"
-            | b"MSRT"
-            | b"DPLS"
             | b"OXFR"
             | b"ADPS"
             | b"JTAI"
@@ -2540,7 +2517,6 @@ fn is_tagged_record(tag: &[u8]) -> bool {
             | b"PJST"
             | b"BRBH"
             | b"OXOB"
-            | b"NMSD"
             | b"WLCH"
             | b"SCKP"
             | b"GFPT"

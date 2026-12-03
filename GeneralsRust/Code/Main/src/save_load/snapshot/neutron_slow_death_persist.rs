@@ -83,14 +83,6 @@ impl NeutronSlowDeathMetaSnapshot {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct NeutronSlowDeathPersistPayload {
-    next_id: u32,
-    spawned_total: u32,
-    fields: Vec<HostNeutronMissileSlowDeathData>,
-    metas: Vec<HostNeutronSlowDeathMeta>,
-}
-
 pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
@@ -109,10 +101,10 @@ pub(super) fn apply(
     records: &LifecycleRecords<'_>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    game_logic
-        .special_power_strikes_mut()
-        .restore_neutron_slow_death_persist(0, 0, Vec::new(), Vec::new());
     let Some(record) = records.get(NMSD_MAGIC) else {
+        game_logic
+            .special_power_strikes_mut()
+            .restore_neutron_slow_death_persist(0, 0, Vec::new(), Vec::new());
         return Ok(());
     };
     if record.version() != NMSD_VERSION {
@@ -121,21 +113,17 @@ pub(super) fn apply(
             record.version()
         )));
     }
-    let typed = match record.typed_payload() {
-        Some(LifecycleRecordPayload::NeutronSlowDeaths(payload)) => payload.clone(),
-        Some(_) => {
-            return Err(corrupted("invalid typed neutron-slow-death representation"));
-        }
-        None => decode_legacy_payload(record.payload())?,
+    let Some(LifecycleRecordPayload::NeutronSlowDeaths(typed)) = record.typed_payload() else {
+        return Err(corrupted("invalid typed neutron-slow-death representation"));
     };
-    validate_typed_payload(&typed)?;
+    validate_typed_payload(typed)?;
     game_logic
         .special_power_strikes_mut()
         .restore_neutron_slow_death_persist(
             typed.next_id,
             typed.spawned_total,
-            typed.fields.into_iter().map(field_to_legacy).collect(),
-            typed.metas.into_iter().map(meta_to_legacy).collect(),
+            typed.fields.iter().cloned().map(field_from_snapshot).collect(),
+            typed.metas.iter().cloned().map(meta_from_snapshot).collect(),
         );
     Ok(())
 }
@@ -148,17 +136,17 @@ fn capture(game_logic: &GameLogic) -> NeutronSlowDeathRecordSnapshot {
         fields: reg
             .neutron_slow_death_fields()
             .iter()
-            .map(field_from_legacy)
+            .map(field_to_snapshot)
             .collect(),
         metas: reg
             .neutron_slow_death_meta()
             .iter()
-            .map(meta_from_legacy)
+            .map(meta_to_snapshot)
             .collect(),
     }
 }
 
-fn field_from_legacy(field: &HostNeutronMissileSlowDeathData) -> NeutronSlowDeathFieldSnapshot {
+fn field_to_snapshot(field: &HostNeutronMissileSlowDeathData) -> NeutronSlowDeathFieldSnapshot {
     NeutronSlowDeathFieldSnapshot {
         activation_frame: field.activation_frame,
         activated: field.activated,
@@ -175,7 +163,7 @@ fn field_from_legacy(field: &HostNeutronMissileSlowDeathData) -> NeutronSlowDeat
     }
 }
 
-fn field_to_legacy(field: NeutronSlowDeathFieldSnapshot) -> HostNeutronMissileSlowDeathData {
+fn field_from_snapshot(field: NeutronSlowDeathFieldSnapshot) -> HostNeutronMissileSlowDeathData {
     HostNeutronMissileSlowDeathData {
         activation_frame: field.activation_frame,
         activated: field.activated,
@@ -192,7 +180,7 @@ fn field_to_legacy(field: NeutronSlowDeathFieldSnapshot) -> HostNeutronMissileSl
     }
 }
 
-fn meta_from_legacy(meta: &HostNeutronSlowDeathMeta) -> NeutronSlowDeathMetaSnapshot {
+fn meta_to_snapshot(meta: &HostNeutronSlowDeathMeta) -> NeutronSlowDeathMetaSnapshot {
     NeutronSlowDeathMetaSnapshot {
         id: meta.id,
         source_object: meta.source_object,
@@ -208,7 +196,7 @@ fn meta_from_legacy(meta: &HostNeutronSlowDeathMeta) -> NeutronSlowDeathMetaSnap
     }
 }
 
-fn meta_to_legacy(meta: NeutronSlowDeathMetaSnapshot) -> HostNeutronSlowDeathMeta {
+fn meta_from_snapshot(meta: NeutronSlowDeathMetaSnapshot) -> HostNeutronSlowDeathMeta {
     HostNeutronSlowDeathMeta {
         id: meta.id,
         source_object: meta.source_object,
@@ -220,44 +208,6 @@ fn meta_to_legacy(meta: NeutronSlowDeathMetaSnapshot) -> HostNeutronSlowDeathMet
     }
 }
 
-/// Re-encode typed state in the exact legacy bincode body used by the
-/// positional migration boundary and the direct-Xfer mirror.
-pub(super) fn encode_typed_payload(
-    payload: &NeutronSlowDeathRecordSnapshot,
-) -> SaveLoadResult<Vec<u8>> {
-    let legacy = NeutronSlowDeathPersistPayload {
-        next_id: payload.next_id,
-        spawned_total: payload.spawned_total,
-        fields: payload
-            .fields
-            .iter()
-            .cloned()
-            .map(field_to_legacy)
-            .collect(),
-        metas: payload.metas.iter().cloned().map(meta_to_legacy).collect(),
-    };
-    bincode_legacy::serialize(&legacy).map_err(corrupted)
-}
-
-/// Decode exact legacy bytes; trailing bytes cannot belong to the registry.
-pub(super) fn decode_legacy_payload(
-    payload: &[u8],
-) -> SaveLoadResult<NeutronSlowDeathRecordSnapshot> {
-    let (decoded, used): (NeutronSlowDeathPersistPayload, usize) =
-        bincode::serde::decode_from_slice(payload, bincode::config::legacy()).map_err(corrupted)?;
-    if used != payload.len() {
-        return Err(corrupted("trailing payload or duplicate frame"));
-    }
-    Ok(NeutronSlowDeathRecordSnapshot {
-        next_id: decoded.next_id,
-        spawned_total: decoded.spawned_total,
-        fields: decoded.fields.iter().map(field_from_legacy).collect(),
-        metas: decoded.metas.iter().map(meta_from_legacy).collect(),
-    })
-}
-
-/// Validate typed rows before any receiving world is mutated. Fields and metas
-/// are parallel owner rows; a meta id is the continuation identity of one field.
 pub(super) fn validate_typed_payload(
     payload: &NeutronSlowDeathRecordSnapshot,
 ) -> SaveLoadResult<()> {
@@ -397,44 +347,13 @@ mod tests {
         logic
             .special_power_strikes_mut()
             .spawn_neutron_slow_death_field(ObjectId(4), Team::USA, Vec3::ZERO, 0, 1);
-        apply(&LifecycleRecords::parse(&[]).unwrap(), &mut logic).expect("apply");
+        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
         assert_eq!(
             logic
                 .special_power_strikes()
                 .neutron_slow_death_field_count(),
             0
         );
-    }
-
-    #[test]
-    fn typed_neutron_slow_death_payload_round_trips_exact_legacy_bits() {
-        let typed = sample_typed_payload();
-        let legacy = NeutronSlowDeathPersistPayload {
-            next_id: 2,
-            spawned_total: 1,
-            fields: vec![field_to_legacy(sample_field())],
-            metas: vec![meta_to_legacy(sample_meta(1))],
-        };
-        let expected = bincode_legacy::serialize(&legacy).unwrap();
-        assert_eq!(encode_typed_payload(&typed).unwrap(), expected);
-        assert_eq!(decode_legacy_payload(&expected).unwrap(), typed);
-        assert!(decode_legacy_payload(&expected[..expected.len() - 1]).is_err());
-
-        let snapshot = crate::save_load::snapshot::LifecycleRecordSnapshot::neutron_slow_deaths(
-            NMSD_VERSION,
-            typed,
-        );
-        let mut legacy_body = NMSD_VERSION.to_le_bytes().to_vec();
-        legacy_body.extend_from_slice(&(expected.len() as u32).to_le_bytes());
-        legacy_body.extend_from_slice(&expected);
-        assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
-    }
-
-    #[test]
-    fn legacy_neutron_slow_death_payload_rejects_trailing_bytes() {
-        let mut trailing = encode_typed_payload(&sample_typed_payload()).unwrap();
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
     }
 
     #[test]

@@ -9,8 +9,7 @@
 //! `host_sneak_attacks`, which `GameLogic` construct clears and snapshot
 //! never rebound — save mid-approach cancelled the drop.
 //!
-//! Append a tagged suffix after the historical v9 contain/producer payload
-//! so older decoders ignore the extra bytes. No WorldSnapshot version bump.
+//! The typed record rebinds this work to the receiving world.
 
 use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_leaflet_drop::HostLeafletDropMission;
@@ -23,8 +22,7 @@ use serde::{Deserialize, Serialize};
 const DPLS_MAGIC: &[u8; 4] = b"DPLS";
 const DPLS_VERSION: u32 = 1;
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct DeliverPayloadPersistPayload {
+struct RuntimeDeliverPayload {
     paradrop_next_id: u32,
     paradrop_missions: Vec<HostParadropMission>,
     paradrop_transports_spawned: u32,
@@ -162,7 +160,7 @@ fn paradrop_to_typed(m: &HostParadropMission) -> ParadropMissionSnapshot {
     }
 }
 
-fn paradrop_to_legacy(m: &ParadropMissionSnapshot) -> HostParadropMission {
+fn paradrop_to_runtime(m: &ParadropMissionSnapshot) -> HostParadropMission {
     HostParadropMission {
         id: m.id,
         kind: m.kind,
@@ -193,7 +191,7 @@ fn leaflet_to_typed(m: &HostLeafletDropMission) -> LeafletMissionSnapshot {
     }
 }
 
-fn leaflet_to_legacy(m: &LeafletMissionSnapshot) -> HostLeafletDropMission {
+fn leaflet_to_runtime(m: &LeafletMissionSnapshot) -> HostLeafletDropMission {
     HostLeafletDropMission {
         id: m.id,
         kind: m.kind,
@@ -227,7 +225,7 @@ fn sneak_to_typed(m: &HostSneakAttackMission) -> SneakMissionSnapshot {
     }
 }
 
-fn sneak_to_legacy(m: &SneakMissionSnapshot) -> HostSneakAttackMission {
+fn sneak_to_runtime(m: &SneakMissionSnapshot) -> HostSneakAttackMission {
     HostSneakAttackMission {
         id: m.id,
         kind: m.kind,
@@ -262,7 +260,7 @@ fn shockwave_to_typed(m: &PendingSneakShockwave) -> PendingSneakShockwaveSnapsho
     }
 }
 
-fn shockwave_to_legacy(m: &PendingSneakShockwaveSnapshot) -> PendingSneakShockwave {
+fn shockwave_to_runtime(m: &PendingSneakShockwaveSnapshot) -> PendingSneakShockwave {
     PendingSneakShockwave {
         mission_id: m.mission_id,
         source_object: m.source_object,
@@ -277,70 +275,27 @@ fn shockwave_to_legacy(m: &PendingSneakShockwaveSnapshot) -> PendingSneakShockwa
     }
 }
 
-fn typed_to_legacy(payload: &DeliverPayloadRecordSnapshot) -> DeliverPayloadPersistPayload {
-    DeliverPayloadPersistPayload {
+fn typed_to_runtime(payload: &DeliverPayloadRecordSnapshot) -> RuntimeDeliverPayload {
+    RuntimeDeliverPayload {
         paradrop_next_id: payload.paradrop_next_id,
-        paradrop_missions: payload.paradrop_missions.iter().map(paradrop_to_legacy).collect(),
+        paradrop_missions: payload.paradrop_missions.iter().map(paradrop_to_runtime).collect(),
         paradrop_transports_spawned: payload.paradrop_transports_spawned,
         paradrop_parachutes_dropped: payload.paradrop_parachutes_dropped,
         leaflet_next_id: payload.leaflet_next_id,
-        leaflet_missions: payload.leaflet_missions.iter().map(leaflet_to_legacy).collect(),
+        leaflet_missions: payload.leaflet_missions.iter().map(leaflet_to_runtime).collect(),
         leaflet_activation_count: payload.leaflet_activation_count,
         leaflet_disable_count: payload.leaflet_disable_count,
         leaflet_transports_spawned: payload.leaflet_transports_spawned,
         leaflet_containers_dropped: payload.leaflet_containers_dropped,
         sneak_next_id: payload.sneak_next_id,
-        sneak_missions: payload.sneak_missions.iter().map(sneak_to_legacy).collect(),
+        sneak_missions: payload.sneak_missions.iter().map(sneak_to_runtime).collect(),
         sneak_activation_count: payload.sneak_activation_count,
         sneak_tunnel_spawn_count: payload.sneak_tunnel_spawn_count,
         sneak_shockwave_hit_count: payload.sneak_shockwave_hit_count,
-        sneak_pending_shockwaves: payload.sneak_pending_shockwaves.iter().map(shockwave_to_legacy).collect(),
+        sneak_pending_shockwaves: payload.sneak_pending_shockwaves.iter().map(shockwave_to_runtime).collect(),
         sneak_multi_pulse_applies: payload.sneak_multi_pulse_applies,
         sneak_tunnel_starts_spawned: payload.sneak_tunnel_starts_spawned,
     }
-}
-
-fn legacy_to_typed(payload: DeliverPayloadPersistPayload) -> DeliverPayloadRecordSnapshot {
-    DeliverPayloadRecordSnapshot {
-        paradrop_next_id: payload.paradrop_next_id,
-        paradrop_missions: payload.paradrop_missions.iter().map(paradrop_to_typed).collect(),
-        paradrop_transports_spawned: payload.paradrop_transports_spawned,
-        paradrop_parachutes_dropped: payload.paradrop_parachutes_dropped,
-        leaflet_next_id: payload.leaflet_next_id,
-        leaflet_missions: payload.leaflet_missions.iter().map(leaflet_to_typed).collect(),
-        leaflet_activation_count: payload.leaflet_activation_count,
-        leaflet_disable_count: payload.leaflet_disable_count,
-        leaflet_transports_spawned: payload.leaflet_transports_spawned,
-        leaflet_containers_dropped: payload.leaflet_containers_dropped,
-        sneak_next_id: payload.sneak_next_id,
-        sneak_missions: payload.sneak_missions.iter().map(sneak_to_typed).collect(),
-        sneak_activation_count: payload.sneak_activation_count,
-        sneak_tunnel_spawn_count: payload.sneak_tunnel_spawn_count,
-        sneak_shockwave_hit_count: payload.sneak_shockwave_hit_count,
-        sneak_pending_shockwaves: payload.sneak_pending_shockwaves.iter().map(shockwave_to_typed).collect(),
-        sneak_multi_pulse_applies: payload.sneak_multi_pulse_applies,
-        sneak_tunnel_starts_spawned: payload.sneak_tunnel_starts_spawned,
-    }
-}
-
-/// Re-encode the exact legacy DPLS bincode payload.
-pub(crate) fn encode_typed_payload(
-    payload: &DeliverPayloadRecordSnapshot,
-) -> SaveLoadResult<Vec<u8>> {
-    validate_rows(payload)?;
-    bincode_legacy::serialize(&typed_to_legacy(payload)).map_err(corrupted)
-}
-
-/// Decode exact legacy DPLS bytes; trailing bytes cannot belong to this record.
-pub(crate) fn decode_legacy_payload(bytes: &[u8]) -> SaveLoadResult<DeliverPayloadRecordSnapshot> {
-    let (legacy, used): (DeliverPayloadPersistPayload, usize) =
-        bincode::serde::decode_from_slice(bytes, bincode::config::legacy()).map_err(corrupted)?;
-    if used != bytes.len() {
-        return Err(corrupted("trailing payload or duplicate frame"));
-    }
-    let typed = legacy_to_typed(legacy);
-    validate_rows(&typed)?;
-    Ok(typed)
 }
 
 pub(crate) fn validate_typed_payload(
@@ -455,16 +410,14 @@ pub(super) fn apply(
             record.version()
         )));
     }
-    let typed = match record.typed_payload() {
-        Some(LifecycleRecordPayload::DeliverPayloads(payload)) => payload.clone(),
-        Some(_) => return Err(corrupted("invalid typed deliver-payload representation")),
-        None => decode_legacy_payload(record.payload())?,
+    let Some(LifecycleRecordPayload::DeliverPayloads(typed)) = record.typed_payload() else {
+        return Err(corrupted("invalid typed deliver-payload representation"));
     };
-    validate_typed_payload(record.version(), &typed)?;
+    validate_typed_payload(record.version(), typed)?;
     game_logic.host_paradrops.clear();
     game_logic.host_leaflet_drops.clear();
     game_logic.host_sneak_attacks.clear();
-    apply_payload(game_logic, typed_to_legacy(&typed));
+    apply_payload(game_logic, typed_to_runtime(typed));
     Ok(())
 }
 
@@ -494,7 +447,7 @@ fn capture(game_logic: &GameLogic) -> DeliverPayloadRecordSnapshot {
     }
 }
 
-fn apply_payload(game_logic: &mut GameLogic, payload: DeliverPayloadPersistPayload) {
+fn apply_payload(game_logic: &mut GameLogic, payload: RuntimeDeliverPayload) {
     game_logic
         .host_paradrops
         .restore_from_snapshot(payload.paradrop_next_id, payload.paradrop_missions);
@@ -518,10 +471,6 @@ fn apply_payload(game_logic: &mut GameLogic, payload: DeliverPayloadPersistPaylo
     game_logic.host_sneak_attacks.pending_shockwaves = payload.sneak_pending_shockwaves;
     game_logic.host_sneak_attacks.multi_pulse_applies = payload.sneak_multi_pulse_applies;
     game_logic.host_sneak_attacks.tunnel_starts_spawned = payload.sneak_tunnel_starts_spawned;
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
 }
 
 #[cfg(test)]
@@ -548,7 +497,7 @@ mod tests {
             0,
             PARADROP_RESIDUAL_TEMPLATE,
         );
-        apply(&LifecycleRecords::parse(&[]).unwrap(), &mut logic).expect("apply");
+        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
         assert_eq!(logic.host_paradrops.pending_count(), 0);
         assert_eq!(logic.host_leaflet_drops.pending_count(), 0);
         assert_eq!(logic.host_sneak_attacks.pending_count(), 0);
@@ -741,24 +690,6 @@ mod typed_wire_tests {
         }
     }
 
-    fn framed(payload: &[u8], version: u32) -> Vec<u8> {
-        let mut bytes = DPLS_MAGIC.to_vec();
-        append_u32(&mut bytes, version);
-        append_u32(&mut bytes, payload.len() as u32);
-        bytes.extend_from_slice(payload);
-        bytes
-    }
-
-    #[test]
-    fn typed_dpls_round_trips_exact_legacy_bytes_and_rejects_trailing() {
-        let payload = sample_payload();
-        let bytes = encode_typed_payload(&payload).unwrap();
-        assert_eq!(decode_legacy_payload(&bytes).unwrap(), payload);
-        let mut trailing = bytes.clone();
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
-    }
-
     #[test]
     fn duplicate_or_nonfinite_dpls_rows_are_rejected() {
         let mut duplicate = sample_payload();
@@ -792,24 +723,18 @@ mod typed_wire_tests {
         );
         assert_eq!(target.host_paradrops.pending_count(), 1);
 
-        let mut legacy = typed_to_legacy(&sample_payload());
-        legacy.paradrop_missions[0].target_position.x = f32::NAN;
-        let encoded = bincode_legacy::serialize(&legacy).unwrap();
-        let bytes = framed(&encoded, DPLS_VERSION);
-        let records = LifecycleRecords::parse(&bytes).unwrap();
-        assert!(apply(&records, &mut target).is_err());
-        assert_eq!(target.host_paradrops.pending_count(), 1);
-
-        let valid = encode_typed_payload(&sample_payload()).unwrap();
-        let wrong_version = framed(&valid, DPLS_VERSION + 1);
-        let records = LifecycleRecords::parse(&wrong_version).unwrap();
-        assert!(apply(&records, &mut target).is_err());
-        assert_eq!(target.host_paradrops.pending_count(), 1);
-
-        let mut duplicate_frame = framed(&valid, DPLS_VERSION);
-        duplicate_frame.extend_from_slice(&framed(&valid, DPLS_VERSION));
-        assert!(LifecycleRecords::parse(&duplicate_frame).is_err());
-        assert_eq!(target.host_paradrops.pending_count(), 1);
+        let mut payload = sample_payload();
+        payload.paradrop_missions[0].target_position_bits[0] = f32::NAN.to_bits();
+        for (version, payload) in [(DPLS_VERSION, payload), (DPLS_VERSION + 1, sample_payload())] {
+            let mut snapshot = super::super::WorldSnapshot::default();
+            snapshot.lifecycle_records.deliver_payloads = Some(
+                super::super::LifecycleRecordSnapshot::deliver_payloads(version, payload),
+            );
+            if let Ok(records) = LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
+                assert!(apply(&records, &mut target).is_err());
+            }
+            assert_eq!(target.host_paradrops.pending_count(), 1);
+        }
     }
 
     #[test]
