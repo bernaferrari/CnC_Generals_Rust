@@ -3126,14 +3126,9 @@ impl GameLogic {
             let int = |key: &str| module.attribute(key).unwrap_or("0").parse::<i32>().ok();
             let duration = |key: &str| -> Option<i32> {
                 let value = module.attribute(key).unwrap_or("0");
-                let digits: String = value.chars().take_while(|c| c.is_ascii_digit()).collect();
-                let frames = digits
-                    .parse::<u64>()
-                    .ok()?
-                    .checked_mul(30)?
-                    .checked_add(999)?
-                    / 1000;
-                i32::try_from(frames).ok()
+                let msecs = game_engine::common::ini::INI::parse_unsigned_int(value).ok()?;
+                let frames = game_engine::common::system::game_common::convert_duration_from_msecs_to_frames(msecs as f32).ceil();
+                i32::try_from(frames as u32).ok()
             };
             let data = SlavedUpdateMetadata {
                 guard_max_range: int("GuardMaxRange")? as f32,

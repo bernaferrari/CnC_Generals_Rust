@@ -90,7 +90,7 @@ Object OwnedSlaveRepair
   ScoutRange = 75
   RepairRatePerSecond = 30
   RepairWhenBelowHealth% = 50
-  RepairMinReadyTime = 66
+  RepairMinReadyTime = +66
   RepairMaxReadyTime = 66
   RepairMinWeldTime = 100
   RepairMaxWeldTime = 100
@@ -948,4 +948,56 @@ End
     assert!(game.objects[&master].weapon_bonus_drone_spotting);
     assert_eq!(game.objects[&master].weapon.as_ref().unwrap().next_fire_frame, 35 + delay);
     assert_eq!(game.logic_random.seed_words(), expected.seed_words());
+}
+
+
+#[test]
+fn cpp_unsigned_duration_scanner_accepts_signed_numeric_prefix() {
+    let (game, _, _) = world();
+    let data = game.templates["OwnedSlaveRepair"]
+        .slaved_update_metadata
+        .as_ref()
+        .expect("CPP sscanf(%u) accepts the leading plus sign");
+    assert_eq!((data.min_ready_frames, data.min_weld_frames), (2, 3));
+}
+
+#[test]
+fn repair_ready_transition_consumes_logic_rng_when_min_equals_max() {
+    let (mut game, master, drone) = world();
+    game.host_object_mut(master)
+        .unwrap()
+        .internal_change_health(-60.0);
+    {
+        let object = game.host_object_mut(drone).unwrap();
+        let mut state = object.slaved_update.clone().unwrap();
+        state.repair_state = Repair::Unpacking;
+        state.frames_to_wait = 0;
+        object.slaved_update = Some(state);
+    }
+    let expected = game_engine::common::random_value::SessionRandom::from_state(game.logic_random.snapshot());
+    expected.next_int(2, 2);
+    game.update_owned_slaved_object(drone).unwrap();
+    assert_eq!(game.logic_random.seed_words(), expected.seed_words());
+    let state = game.host_object(drone).unwrap().slaved_update.as_ref().unwrap();
+    assert_eq!(state.repair_state, Repair::Ready);
+    assert_eq!(state.frames_to_wait, 2);
+}
+
+
+#[test]
+fn enslavement_angle_uses_cpp_integer_lattice_not_continuous_real() {
+    let mut game = receiving_world();
+    let master = game
+        .create_object_for_player("OwnedSlaveMaster", 0, Vec3::ZERO)
+        .unwrap();
+    let drone = game
+        .create_object_for_player("OwnedSlaveRepair", 0, Vec3::ZERO)
+        .unwrap();
+    game.host_object_mut(drone).unwrap().producer_id = Some(master);
+    game.logic_random.script_int(0, 6, 3);
+    let birth = (game.host_object(master).unwrap().visual_object_generation, game.visual_world_epoch);
+    assert!(game.enslave_owned_drone(drone, master, birth));
+    let offset = game.host_object(drone).unwrap().slaved_update.as_ref().unwrap().guard_offset;
+    assert_eq!(offset.x, 40.0 * 3.0f32.cos());
+    assert_eq!(offset.z, 40.0 * 3.0f32.sin());
 }

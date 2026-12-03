@@ -86,7 +86,7 @@ impl GameLogic {
             return false;
         }
         let master_stealthed = master_object.status.stealthed;
-        let angle = self.slave_random_real(0.0, std::f32::consts::TAU);
+        let angle = self.slave_random_direction();
         let Some(object) = self.objects.get_mut(&drone) else {
             return false;
         };
@@ -106,14 +106,13 @@ impl GameLogic {
         true
     }
     fn slave_random_real(&self, low: f32, high: f32) -> f32 {
-        low + (high - low) * (self.logic_random.next_u32() as f32 / u32::MAX as f32)
+        self.logic_random.next_real(low, high)
     }
     fn slave_random_frames(&self, low: i32, high: i32) -> i32 {
-        if high <= low {
-            low
-        } else {
-            low + (self.logic_random.next_u32() % (high - low + 1) as u32) as i32
-        }
+        self.logic_random.next_int(low, high)
+    }
+    fn slave_random_direction(&self) -> f32 {
+        self.slave_random_frames(0, std::f32::consts::TAU as i32) as f32
     }
     fn slave_boundary_distance(source: &Object, goal: Vec3) -> f32 {
         let delta = source.get_position() - goal;
@@ -332,7 +331,7 @@ impl GameLogic {
         if range == 0.0 {
             return;
         }
-        let angle = self.slave_random_real(0.0, std::f32::consts::TAU);
+        let angle = self.slave_random_direction();
         state.guard_offset = Vec3::new(range * angle.cos(), 0.0, range * angle.sin());
         goal.x += state.guard_offset.x;
         goal.z += state.guard_offset.z;
@@ -511,7 +510,7 @@ impl GameLogic {
         }
         self.store_slave_state(id, state.clone());
         if move_spot && data.repair_range != 0.0 {
-            let angle = self.slave_random_real(0.0, std::f32::consts::TAU);
+            let angle = self.slave_random_direction();
             let mut goal = self.objects.get(&master).unwrap().get_position();
             goal.x += data.repair_range * angle.cos();
             goal.z += data.repair_range * angle.sin();
