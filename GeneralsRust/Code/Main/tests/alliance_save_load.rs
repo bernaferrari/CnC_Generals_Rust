@@ -12,7 +12,6 @@ use generals_main::game_logic::{
 use generals_main::save_load::{GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo};
 use glam::Vec3;
 use serde_json::{Value, json};
-use std::sync::Once;
 use std::time::{Duration, UNIX_EPOCH};
 use tempfile::TempDir;
 
@@ -26,17 +25,13 @@ fn admit_catalogs() {
             .unwrap()
             .is_none()
     );
-    static WEAPON_ADMISSION: Once = Once::new();
-    WEAPON_ADMISSION.call_once(|| {
-        gamelogic::initialize_weapon_store().unwrap();
-        with_weapon_store_mut(|store| {
-            assert_eq!(store.get_template_count(), 0);
-            // Every fixture weapon is inline and unnamed. Finish this exact
-            // empty catalog before pitch queries, without disk discovery.
-            store.mark_host_bootstrap_complete();
-        })
-        .unwrap();
-    });
+    gamelogic::initialize_weapon_store().unwrap();
+    with_weapon_store_mut(|store| {
+        assert_eq!(store.get_template_count(), 0);
+        // Fixture weapons are inline, so finish the receiving world's empty catalog.
+        store.mark_host_bootstrap_complete();
+    })
+    .unwrap();
     with_weapon_store(|store| {
         assert!(store.host_bootstrap_is_complete());
         assert_eq!(store.get_template_count(), 0);
@@ -52,8 +47,8 @@ fn admit_catalogs() {
 }
 
 fn world() -> GameLogic {
-    admit_catalogs();
     let mut world = GameLogic::new();
+    world.with_own_services(admit_catalogs);
     let mut attacker = ThingTemplate::new(ATTACKER);
     attacker
         .set_health(360.0)
