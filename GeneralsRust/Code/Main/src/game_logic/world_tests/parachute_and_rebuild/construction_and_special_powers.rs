@@ -778,7 +778,10 @@ fn structure_placement_rejects_restricted_base_terrain_on_flat_walkable_ground()
         &[
             FixtureObject::new("TileCheckStructure")
                 .kind_of("STRUCTURE IMMOBILE SELECTABLE")
-                .health(1000.0),
+                .health(1000.0)
+                .field("Geometry = BOX")
+                .field("GeometryMajorRadius = 10")
+                .field("GeometryMinorRadius = 10"),
             FixtureObject::new("TileCheckDozer")
                 .kind_of("VEHICLE DOZER SELECTABLE")
                 .health(300.0)
@@ -820,10 +823,12 @@ fn structure_placement_rejects_restricted_base_terrain_on_flat_walkable_ground()
         },
         &definitions,
     );
-    world.terrain = Some(terrain);
-
     let permitted = glam::Vec3::new(-80.0, 0.0, 80.0);
     let blocked = glam::Vec3::new(80.0, 0.0, 80.0);
+    assert!(!terrain.restricts_construction_at(permitted.x, permitted.z));
+    assert!(terrain.restricts_construction_at(blocked.x, blocked.z));
+    world.terrain = Some(terrain);
+
     assert_eq!(
         world.legal_build_code_at(Team::USA, permitted, "TileCheckStructure"),
         LBC_OK
