@@ -82,7 +82,7 @@ fn team_set_override_relation_to_team_beats_player_map() {
     let (source_id, target_id) = {
         let mut factory = logic.team_factory.lock().unwrap();
         for name in ["RangerTeam", "CivilianConvoy"] {
-            factory.replace_team_prototype(gamelogic::team::TeamPrototype::new(name.into()));
+            factory.replace_team_prototype(generals_sim::team::TeamPrototype::new(name.into()));
         }
         let source = factory.create_inactive_team("RangerTeam").unwrap();
         let target = factory.create_inactive_team("CivilianConvoy").unwrap();

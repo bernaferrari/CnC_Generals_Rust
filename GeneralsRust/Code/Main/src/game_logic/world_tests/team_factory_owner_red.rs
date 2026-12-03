@@ -3,7 +3,8 @@ use game_engine::common::dict::Dict;
 use game_engine::common::well_known_keys::{
     key_team_is_singleton, key_team_name, key_team_owner, key_team_production_priority,
 };
-use gamelogic::team::{TEAM_ID_INVALID, get_team_factory};
+use gamelogic::team::get_team_factory;
+use generals_sim::team::TEAM_ID_INVALID;
 use glam::Vec3;
 
 fn add_world_prototype(logic: &GameLogic, name: &str, priority: i32) {

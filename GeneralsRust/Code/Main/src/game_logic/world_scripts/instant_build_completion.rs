@@ -38,7 +38,7 @@ impl GameLogic {
         // BuildAssistant keeps the last equivalent button. Search backward
         // and borrow the winning template name from the receiving catalog.
         let has_overrides = !self.control_bar_overrides().is_empty();
-        let buildable = (0..gamelogic::command_button::MAX_COMMANDS_PER_SET)
+        let buildable = (0..generals_game_domain::primitives::MAX_COMMANDS_PER_SET)
             .rev()
             .find_map(|slot| {
                 let override_name = has_overrides

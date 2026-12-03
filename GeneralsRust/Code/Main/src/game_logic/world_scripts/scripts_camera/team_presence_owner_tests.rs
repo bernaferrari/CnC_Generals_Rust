@@ -7,7 +7,7 @@ use generals_sim::scripting::program::{
 };
 use gamelogic::scripting::engine::{ScriptEngine, ScriptExecutionDriver};
 use generals_sim::scripting::world::ScriptOwnerQuery;
-use gamelogic::team::{TeamStateObservation, TeamStateStep};
+use generals_sim::scripting::team_scripts::{TeamStateObservation, TeamStateStep};
 
 fn roster(owner: &GameLogic, member: Option<ObjectId>) -> u32 {
     let mut factory = owner.team_factory.lock().unwrap();

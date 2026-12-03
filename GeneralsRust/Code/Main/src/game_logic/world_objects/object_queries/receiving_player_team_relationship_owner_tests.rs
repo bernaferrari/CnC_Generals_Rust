@@ -9,7 +9,7 @@ fn world(relationship: Relationship) -> GameLogic {
     world.add_player(Player::new(1, Team::GLA, "SameTarget", false));
     {
         let mut factory = world.team_factory.lock().unwrap();
-        factory.replace_team_prototype(gamelogic::team::TeamPrototype::new("SameTeam".into()));
+        factory.replace_team_prototype(generals_sim::team::TeamPrototype::new("SameTeam".into()));
         let team = factory.create_team("SameTeam").unwrap();
         let id = team.read().unwrap().get_id();
         world

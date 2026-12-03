@@ -1338,7 +1338,7 @@ mod aidata_owner_tests {
                 world.with_own_services(|| {
                     let mut factory = factory_arc.lock().unwrap();
                     let mut prototype =
-                        gamelogic::team::TeamPrototype::new("CatalogOwnerSource".into());
+                        generals_sim::team::TeamPrototype::new("CatalogOwnerSource".into());
                     prototype.set_ai_recruitable(true);
                     prototype.set_production_priority(1);
                     factory.replace_team_prototype(prototype);

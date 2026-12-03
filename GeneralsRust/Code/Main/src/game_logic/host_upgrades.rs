@@ -226,7 +226,7 @@ pub(crate) fn object_can_produce_upgrade_receiving(
     else {
         return false;
     };
-    for index in 0..gamelogic::command_button::MAX_COMMANDS_PER_SET {
+    for index in 0..generals_game_domain::primitives::MAX_COMMANDS_PER_SET {
         let Some(key) = crate::game_logic::game_logic::command_overrides::control_bar_override_key(
             &set_name,
             index as i32,
@@ -275,7 +275,7 @@ fn leftover_command_set_has_upgrade(
 ) -> Option<bool> {
     let bridge = bridge?;
     let set = bridge.find_command_set_by_name(set_name)?;
-    for index in 0..gamelogic::command_button::MAX_COMMANDS_PER_SET {
+    for index in 0..generals_game_domain::primitives::MAX_COMMANDS_PER_SET {
         let base = set.buttons.get(index).and_then(|slot| slot.as_ref());
         let key = crate::game_logic::game_logic::command_overrides::control_bar_override_key(
             set_name,
@@ -319,7 +319,7 @@ fn ini_command_set_has_upgrade(
     upgrade_name: &str,
 ) -> Option<bool> {
     let set = definitions.find_command_set_nocase(set_name)?;
-    let mut slots: Vec<Option<String>> = (0..gamelogic::command_button::MAX_COMMANDS_PER_SET)
+    let mut slots: Vec<Option<String>> = (0..generals_game_domain::primitives::MAX_COMMANDS_PER_SET)
         .map(|i| set.get_button_at_position(i).cloned())
         .collect();
     for (index, slot) in slots.iter_mut().enumerate() {

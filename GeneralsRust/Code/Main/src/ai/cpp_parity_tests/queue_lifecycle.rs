@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn check_queued_teams_zero_idle_frames_never_expires() {
     let mut logic = crate::game_logic::GameLogic::new();
-    let mut proto = gamelogic::team::TeamPrototype::new("HQ_80_Never".into());
+    let mut proto = generals_sim::team::TeamPrototype::new("HQ_80_Never".into());
     proto.set_initial_idle_frames(0);
     logic
         .team_factory
@@ -53,7 +53,7 @@ fn check_queued_teams_disbands_expired_incomplete_team() {
     let mut inst_id = None;
     {
         let mut tf = logic.team_factory.lock().expect("world team factory");
-        let mut proto = gamelogic::team::TeamPrototype::new("HQ_9_Disband".into());
+        let mut proto = generals_sim::team::TeamPrototype::new("HQ_9_Disband".into());
         proto.set_initial_idle_frames(30);
         tf.replace_team_prototype(proto);
         if let Some(team) = tf.create_inactive_team("HQ_9_Disband") {

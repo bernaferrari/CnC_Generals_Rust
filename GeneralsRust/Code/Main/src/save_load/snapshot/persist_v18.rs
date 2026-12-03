@@ -744,7 +744,7 @@ pub(super) fn apply_world_runtime(
             SaveLoadError::Corrupted(format!("Cannot validate saved script teams: {error}"))
         })?;
         for sequence in &persist.script_sequential {
-            if sequence.team_id != gamelogic::team::TEAM_ID_INVALID
+            if sequence.team_id != generals_sim::team::TEAM_ID_INVALID
                 && factory.find_team_by_id(sequence.team_id).is_none()
             {
                 return Err(SaveLoadError::Corrupted(format!(

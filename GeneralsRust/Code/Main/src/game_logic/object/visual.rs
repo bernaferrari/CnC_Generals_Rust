@@ -97,12 +97,12 @@ impl Object {
         };
         let prio_name = proto.get_attack_priority_name().as_str().to_string();
         let initial_att_i8 = match proto.get_initial_team_attitude() {
-            gamelogic::team::AttitudeType::Sleep => -2i8,
-            gamelogic::team::AttitudeType::Passive => -1,
-            gamelogic::team::AttitudeType::Normal => 0,
-            gamelogic::team::AttitudeType::Alert => 1,
-            gamelogic::team::AttitudeType::Aggressive => 2,
-            gamelogic::team::AttitudeType::Invalid => 0,
+            generals_sim::team::AttitudeType::Sleep => -2i8,
+            generals_sim::team::AttitudeType::Passive => -1,
+            generals_sim::team::AttitudeType::Normal => 0,
+            generals_sim::team::AttitudeType::Alert => 1,
+            generals_sim::team::AttitudeType::Aggressive => 2,
+            generals_sim::team::AttitudeType::Invalid => 0,
         };
         drop(factory);
         if self.attack_priority_set.is_none() && !prio_name.is_empty() {

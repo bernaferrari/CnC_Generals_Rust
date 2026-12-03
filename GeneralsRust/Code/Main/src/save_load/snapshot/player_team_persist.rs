@@ -1077,14 +1077,14 @@ mod tests {
         let mut destination = GameLogic::new();
         {
             let mut factory = source.team_factory.lock().expect("source factory");
-            let mut prototype = gamelogic::team::TeamPrototype::new("AlwaysFalseTeam".into());
+            let mut prototype = generals_sim::team::TeamPrototype::new("AlwaysFalseTeam".into());
             prototype.set_id(91);
             prototype.set_production_condition_always_false(true);
             factory.replace_team_prototype(prototype);
         }
         {
             let mut factory = destination.team_factory.lock().expect("dest factory");
-            let mut prototype = gamelogic::team::TeamPrototype::new("AlwaysFalseTeam".into());
+            let mut prototype = generals_sim::team::TeamPrototype::new("AlwaysFalseTeam".into());
             prototype.set_id(91);
             prototype.set_production_condition_always_false(false);
             factory.replace_team_prototype(prototype);
@@ -1132,7 +1132,7 @@ mod tests {
             (&destination.team_factory, 3, false),
         ] {
             let mut factory = factory_handle.lock().expect("world team factory");
-            let mut prototype = gamelogic::team::TeamPrototype::new("SnapshotTeam".into());
+            let mut prototype = generals_sim::team::TeamPrototype::new("SnapshotTeam".into());
             prototype.set_production_priority(priority);
             factory.replace_team_prototype(prototype);
             let team = factory

@@ -695,8 +695,8 @@ fn named_kill_topple_callback_reads_only_the_supplied_interpreter() {
             &mut self,
             _: &generals_sim::scripting::lifecycle_actions::LifecycleAction,
             _: Option<generals_game_domain::primitives::ObjectID>,
-            _: Option<gamelogic::team::TeamID>,
-            _: Option<gamelogic::team::TeamID>,
+            _: Option<generals_sim::team::TeamID>,
+            _: Option<generals_sim::team::TeamID>,
         ) -> Option<generals_sim::GameLogicResult<()>> {
             // Public execution ingress installs the foreign interpreter while
             // the actual nested kill still receives the driving interpreter.

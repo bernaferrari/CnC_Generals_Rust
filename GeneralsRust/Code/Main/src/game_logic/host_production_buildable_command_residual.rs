@@ -1469,8 +1469,6 @@ pub fn command_option_needs_target_residual(options: u32) -> bool {
 // 5. ControlBar residual deepen (beyond Wave 76 window count / fonts)
 // ---------------------------------------------------------------------------
 
-/// C++ MAX_COMMANDS_PER_SET residual (UI shows 14; internal 18 for script-only).
-pub const MAX_COMMANDS_PER_SET_RESIDUAL: usize = 18;
 /// User-visible command button count residual (ButtonCommand01..14).
 pub const CONTROL_BAR_VISIBLE_COMMAND_BUTTONS: usize = 14;
 /// C++ MAX_BUILD_QUEUE_BUTTONS residual.

@@ -562,7 +562,7 @@ fn actual_named_spawn_preserves_calling_same_name_team_and_missing_this_is_not_c
 
 #[test]
 fn reinforcement_uses_the_authored_prototype_name_in_the_receiving_world() {
-    use gamelogic::team::{CreateUnitsInfo, TeamPrototype};
+    use generals_sim::team::{CreateUnitsInfo, TeamPrototype};
     use generals_sim::scripting::program::THIS_TEAM;
 
     let (mut owner, existing) = world();

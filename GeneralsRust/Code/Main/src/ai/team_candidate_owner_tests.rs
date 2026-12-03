@@ -63,7 +63,7 @@ fn fixture_with_new_team_condition(
             }
             prototype.set_units_info(
                 0,
-                gamelogic::team::CreateUnitsInfo {
+                generals_sim::team::CreateUnitsInfo {
                     min_units: 1,
                     max_units: 3,
                     unit_thing_name: "AmericaTankCrusader".into(),

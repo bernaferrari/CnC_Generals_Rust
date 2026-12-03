@@ -1097,7 +1097,7 @@ mod tests {
         // name-key dictionary parsing is a separate ownership boundary.
         proto.set_units_info(
             0,
-            gamelogic::team::CreateUnitsInfo {
+            generals_sim::team::CreateUnitsInfo {
                 min_units: 2,
                 max_units: 2,
                 unit_thing_name: "AmericaInfantryRanger".into(),
@@ -1561,7 +1561,7 @@ mod tests {
                 prototype.set_production_priority(priority);
                 prototype.set_units_info(
                     0,
-                    gamelogic::team::CreateUnitsInfo {
+                    generals_sim::team::CreateUnitsInfo {
                         min_units: count,
                         max_units: count,
                         unit_thing_name: RANGER.into(),

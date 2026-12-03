@@ -136,8 +136,8 @@ impl<F: FnMut()> ScriptExecutionDriver for Visit<F> {
         &mut self,
         _: &generals_sim::scripting::lifecycle_actions::LifecycleAction,
         _: Option<generals_game_domain::primitives::ObjectID>,
-        _: Option<gamelogic::team::TeamID>,
-        _: Option<gamelogic::team::TeamID>,
+        _: Option<generals_sim::team::TeamID>,
+        _: Option<generals_sim::team::TeamID>,
     ) -> Option<generals_sim::GameLogicResult<()>> {
         (self.visit)();
         Some(Ok(()))

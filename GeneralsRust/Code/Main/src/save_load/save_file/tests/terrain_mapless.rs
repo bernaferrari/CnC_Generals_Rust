@@ -37,7 +37,7 @@ fn mapless_public_roundtrip_keeps_nonempty_raw_and_coarse_grid_in_fresh_and_fore
             let mut foreign = world(90, false);
             foreign.admit_object_ini_sources(std::iter::empty()).unwrap();
             let mut unrelated =
-                gamelogic::team::TeamPrototype::new("ForeignUnrelatedDefinition".into());
+                generals_sim::team::TeamPrototype::new("ForeignUnrelatedDefinition".into());
             unrelated.set_id(99);
             foreign
                 .team_factory
@@ -83,8 +83,8 @@ fn mapless_public_roundtrip_keeps_nonempty_raw_and_coarse_grid_in_fresh_and_fore
     );
 }
 
-fn actual_definition(flag: bool) -> gamelogic::team::TeamPrototype {
-    let mut definition = gamelogic::team::TeamPrototype::new("ExistingLogicalDefinition".into());
+fn actual_definition(flag: bool) -> generals_sim::team::TeamPrototype {
+    let mut definition = generals_sim::team::TeamPrototype::new("ExistingLogicalDefinition".into());
     definition.set_id(37);
     definition.set_production_condition_always_false(flag);
     definition

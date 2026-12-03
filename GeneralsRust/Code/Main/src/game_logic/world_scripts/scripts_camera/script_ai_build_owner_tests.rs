@@ -68,7 +68,7 @@ fn world() -> (GameLogic, ObjectId, ObjectId) {
         let mut prototype = (*factory.find_team_prototype("OwnedSquad").unwrap()).clone();
         prototype.set_units_info(
             0,
-            gamelogic::team::CreateUnitsInfo {
+            generals_sim::team::CreateUnitsInfo {
                 min_units: 1,
                 max_units: 1,
                 unit_thing_name: "AmericaInfantryRanger".into(),

@@ -4,7 +4,7 @@ use super::*;
 pub(crate) type ControlBarOverrides = std::collections::HashMap<String, Option<String>>;
 
 pub(crate) fn control_bar_override_key(set: &str, slot: i32) -> Option<String> {
-    if !(0..gamelogic::command_button::MAX_COMMANDS_PER_SET as i32).contains(&slot) {
+    if !(0..generals_game_domain::primitives::MAX_COMMANDS_PER_SET as i32).contains(&slot) {
         return None;
     }
     Some(format!(
@@ -216,7 +216,7 @@ impl GameLogic {
     pub(crate) fn effective_command_slots(&self, set_name: &str) -> Option<Vec<Option<String>>> {
         let set = self.admitted_command_set(set_name)?;
         Some(
-            (0..gamelogic::command_button::MAX_COMMANDS_PER_SET)
+            (0..generals_game_domain::primitives::MAX_COMMANDS_PER_SET)
                 .map(|slot| {
                     self.find_control_bar_override(set_name, slot as i32)
                         .map(|value| value.map(str::to_string))
@@ -347,7 +347,7 @@ impl GameLogic {
         let Some(set) = self.admitted_command_set(&set_name) else {
             return;
         };
-        for slot in 0..gamelogic::command_button::MAX_COMMANDS_PER_SET {
+        for slot in 0..generals_game_domain::primitives::MAX_COMMANDS_PER_SET {
             let effective = self
                 .find_control_bar_override(&set_name, slot as i32)
                 .unwrap_or_else(|| set.get_button_at_position(slot).map(String::as_str));

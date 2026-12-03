@@ -13,7 +13,7 @@ use generals_sim::scripting::world::ScriptOwnerQuery;
 pub(super) fn admit(world: &GameLogic, name: &str, id: u32, member: Option<ObjectId>) {
     let mut factory = world.team_factory.lock().unwrap();
     if factory.find_team_prototype(name).is_none() {
-        factory.replace_team_prototype(gamelogic::team::TeamPrototype::new(name.into()));
+        factory.replace_team_prototype(generals_sim::team::TeamPrototype::new(name.into()));
     }
     let team = factory
         .restore_owned_team_instance(name, id, Some(1))

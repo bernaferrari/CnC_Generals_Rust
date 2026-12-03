@@ -38,7 +38,7 @@ fn fixture() -> (GameLogic, [u32; 2], [ObjectId; 2], ObjectId) {
             proto.set_ai_recruitable(true);
             proto.set_units_info(
                 0,
-                gamelogic::team::CreateUnitsInfo {
+                generals_sim::team::CreateUnitsInfo {
                     min_units: 1,
                     max_units: 1,
                     unit_thing_name: UNIT.into(),

@@ -88,7 +88,7 @@ fn factory_exit_callback_observes_completed_owned_order_before_authored_create()
     let home = Vec3::new(70.0, 0.0, 80.0);
     let team_id = {
         let mut teams = world.team_factory.lock().unwrap();
-        let mut prototype = gamelogic::team::TeamPrototype::new("DeliveredTeam".into());
+        let mut prototype = generals_sim::team::TeamPrototype::new("DeliveredTeam".into());
         prototype.set_home_location(glam::Vec3 {
             x: home.x,
             y: home.z,

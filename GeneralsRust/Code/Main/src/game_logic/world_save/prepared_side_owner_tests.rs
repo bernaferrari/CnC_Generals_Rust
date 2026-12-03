@@ -103,7 +103,7 @@ fn prepared_row_names(world: &GameLogic) -> Vec<String> {
 fn skirmish_scripts_use_receiving_team_prototypes_and_draw_in_slot_order() {
     use game_engine::common::random_value::SessionRandom;
     use gamelogic::scripting::engine::ScriptEngine;
-    use gamelogic::team::TeamPrototype;
+    use generals_sim::team::TeamPrototype;
     use generals_sim::scripting::program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script,
     };

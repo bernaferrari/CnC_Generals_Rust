@@ -44,7 +44,9 @@ fn receiving_team_observation_keeps_live_idle_counts_without_unrequested_sightin
 
 #[test]
 fn actual_core_team_requests_sighting_only_after_create_with_authored_hooks() {
-    use gamelogic::team::{Team, TeamPrototype, TeamStateStep};
+    use gamelogic::team::Team;
+    use generals_sim::scripting::team_scripts::TeamStateStep;
+    use generals_sim::team::TeamPrototype;
     let mut team = Team::new("ReceivingSighted".into(), 17);
     let peer = Team::new("ReceivingSighted".into(), 17);
     assert!(!team.needs_enemy_sighting_observation(&TeamStateStep::Sighted));

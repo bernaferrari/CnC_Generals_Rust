@@ -279,7 +279,7 @@ fn key_team_generic_script_hook_keys(
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let base = names.key_to_name(base_key).unwrap_or_default();
-    (0..gamelogic::team::MAX_GENERIC_SCRIPTS)
+    (0..generals_sim::team::MAX_GENERIC_SCRIPTS)
         .map(|hook| names.name_to_key(&format!("{base}{hook}")))
         .collect()
 }

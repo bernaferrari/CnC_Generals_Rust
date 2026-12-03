@@ -2218,8 +2218,8 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
     fn team_stop(
         &mut self,
         team: &str,
-        calling: Option<gamelogic::team::TeamID>,
-        condition: Option<gamelogic::team::TeamID>,
+        calling: Option<generals_sim::team::TeamID>,
+        condition: Option<generals_sim::team::TeamID>,
         disband: bool,
     ) -> Option<generals_sim::GameLogicResult<()>> {
         Some(self.world.apply_owned_team_stop_with_effects(

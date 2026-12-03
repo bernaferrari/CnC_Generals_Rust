@@ -399,7 +399,7 @@ fn sighting_owned_factory_overrides_precede_host_player_maps() {
         let (source, destination) = {
             let mut factory = world.team_factory.lock().unwrap();
             for name in ["FactoryLooker", "FactoryTarget"] {
-                factory.replace_team_prototype(gamelogic::team::TeamPrototype::new(name.into()));
+                factory.replace_team_prototype(generals_sim::team::TeamPrototype::new(name.into()));
             }
             (
                 factory.create_inactive_team("FactoryLooker").unwrap(),

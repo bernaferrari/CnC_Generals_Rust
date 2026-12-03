@@ -31,14 +31,14 @@ fn install_player_team_prototype(
     *slot.write().expect("receiving script engine slot") = Some(engine);
     {
         let mut tf = logic.team_factory.lock().expect("world team factory");
-        let mut proto = gamelogic::team::TeamPrototype::new(team_name.into());
+        let mut proto = generals_sim::team::TeamPrototype::new(team_name.into());
         proto.set_production_priority(priority);
         proto.set_production_condition("AlwaysBuild".into());
         proto.set_max_instances(8);
         for (i, (min_u, max_u, thing)) in units.iter().enumerate() {
             proto.set_units_info(
                 i,
-                gamelogic::team::CreateUnitsInfo {
+                generals_sim::team::CreateUnitsInfo {
                     min_units: *min_u,
                     max_units: *max_u,
                     unit_thing_name: thing.to_string(),
@@ -319,12 +319,12 @@ fn select_team_to_build_reinforce_does_not_arm_timer() {
             None,
             Some(1),
         );
-        let mut proto = gamelogic::team::TeamPrototype::new("HQ_Timer_TankTeam".into());
+        let mut proto = generals_sim::team::TeamPrototype::new("HQ_Timer_TankTeam".into());
         proto.set_automatically_reinforce(true);
         proto.set_production_priority(50);
         proto.set_units_info(
             0,
-            gamelogic::team::CreateUnitsInfo {
+            generals_sim::team::CreateUnitsInfo {
                 min_units: 1,
                 max_units: 3,
                 unit_thing_name: "AmericaTankCrusader".into(),
@@ -367,10 +367,10 @@ fn estimate_team_unit_cost_averages_min_max() {
         .insert("AmericaInfantryRanger".into(), ranger);
     {
         let mut tf = logic.team_factory.lock().expect("world team factory");
-        let mut proto = gamelogic::team::TeamPrototype::new("HQ_AvgCost".into());
+        let mut proto = generals_sim::team::TeamPrototype::new("HQ_AvgCost".into());
         proto.set_units_info(
             0,
-            gamelogic::team::CreateUnitsInfo {
+            generals_sim::team::CreateUnitsInfo {
                 min_units: 1,
                 max_units: 3,
                 unit_thing_name: "AmericaInfantryRanger".into(),
@@ -406,10 +406,10 @@ fn build_specific_ai_team_splits_optional_and_required() {
     let _ = logic.create_object("AmericaBarracks", Team::USA, Vec3::ZERO);
     {
         let mut tf = logic.team_factory.lock().expect("world team factory");
-        let mut proto = gamelogic::team::TeamPrototype::new("HQ_SplitTeam".into());
+        let mut proto = generals_sim::team::TeamPrototype::new("HQ_SplitTeam".into());
         proto.set_units_info(
             0,
-            gamelogic::team::CreateUnitsInfo {
+            generals_sim::team::CreateUnitsInfo {
                 min_units: 1,
                 max_units: 4,
                 unit_thing_name: "AmericaInfantryRanger".into(),
@@ -1438,7 +1438,7 @@ fn queue_units_recruits_existing_idle_units() {
         .insert("AmericaInfantryRanger".into(), ranger);
     {
         let mut tf = logic.team_factory.lock().expect("world team factory");
-        let mut proto = gamelogic::team::TeamPrototype::new("USA_RangerSquad".into());
+        let mut proto = generals_sim::team::TeamPrototype::new("USA_RangerSquad".into());
         proto.set_production_priority(50);
         tf.replace_team_prototype(proto);
     }
@@ -1667,10 +1667,10 @@ fn try_to_recruit_skips_inactive_higher_priority_and_unrecruitable() {
     let (mut logic, existing) = w21_ranger_logic();
     {
         let mut tf = logic.team_factory.lock().expect("world team factory");
-        let mut dest = gamelogic::team::TeamPrototype::new("W21_DestHigh".into());
+        let mut dest = generals_sim::team::TeamPrototype::new("W21_DestHigh".into());
         dest.set_production_priority(50);
         tf.replace_team_prototype(dest);
-        let mut src = gamelogic::team::TeamPrototype::new("W21_InactiveSrc".into());
+        let mut src = generals_sim::team::TeamPrototype::new("W21_InactiveSrc".into());
         src.set_production_priority(0);
         src.set_ai_recruitable(true);
         tf.replace_team_prototype(src);
@@ -1692,10 +1692,10 @@ fn try_to_recruit_skips_inactive_higher_priority_and_unrecruitable() {
     let (mut logic, existing) = w21_ranger_logic();
     {
         let mut tf = logic.team_factory.lock().expect("world team factory");
-        let mut dest = gamelogic::team::TeamPrototype::new("W21_DestLow".into());
+        let mut dest = generals_sim::team::TeamPrototype::new("W21_DestLow".into());
         dest.set_production_priority(10);
         tf.replace_team_prototype(dest);
-        let mut src = gamelogic::team::TeamPrototype::new("W21_HighPriSrc".into());
+        let mut src = generals_sim::team::TeamPrototype::new("W21_HighPriSrc".into());
         src.set_production_priority(50);
         src.set_ai_recruitable(true);
         tf.replace_team_prototype(src);
@@ -1717,10 +1717,10 @@ fn try_to_recruit_skips_inactive_higher_priority_and_unrecruitable() {
     let (mut logic, existing) = w21_ranger_logic();
     {
         let mut tf = logic.team_factory.lock().expect("world team factory");
-        let mut dest = gamelogic::team::TeamPrototype::new("W21_DestRecruit".into());
+        let mut dest = generals_sim::team::TeamPrototype::new("W21_DestRecruit".into());
         dest.set_production_priority(50);
         tf.replace_team_prototype(dest);
-        let mut src = gamelogic::team::TeamPrototype::new("W21_NoRecruitSrc".into());
+        let mut src = generals_sim::team::TeamPrototype::new("W21_NoRecruitSrc".into());
         src.set_production_priority(0);
         src.set_ai_recruitable(false);
         tf.replace_team_prototype(src);
@@ -1742,7 +1742,7 @@ fn try_to_recruit_skips_inactive_higher_priority_and_unrecruitable() {
     let (mut logic, existing) = w21_ranger_logic();
     {
         let mut tf = logic.team_factory.lock().expect("world team factory");
-        let mut dest = gamelogic::team::TeamPrototype::new("W21_DestUnitFlag".into());
+        let mut dest = generals_sim::team::TeamPrototype::new("W21_DestUnitFlag".into());
         dest.set_production_priority(50);
         tf.replace_team_prototype(dest);
     }
@@ -1777,10 +1777,10 @@ fn slice41_recruitment_world(
         .expect("recruitable ranger");
     let source_team_id = {
         let mut tf = logic.team_factory.lock().expect("world team factory");
-        let mut dest = gamelogic::team::TeamPrototype::new("Slice41_Dest".into());
+        let mut dest = generals_sim::team::TeamPrototype::new("Slice41_Dest".into());
         dest.set_production_priority(50);
         tf.replace_team_prototype(dest);
-        let mut src = gamelogic::team::TeamPrototype::new("Slice41_Source".into());
+        let mut src = generals_sim::team::TeamPrototype::new("Slice41_Source".into());
         src.set_production_priority(0);
         src.set_ai_recruitable(source_ai_recruitable);
         tf.replace_team_prototype(src);
@@ -1852,7 +1852,7 @@ fn try_to_recruit_ranks_leftover_xy_not_host_3d() {
         .insert("AmericaInfantryRanger".into(), ranger);
     {
         let mut tf = logic.team_factory.lock().expect("world team factory");
-        let mut dest = gamelogic::team::TeamPrototype::new("HQ_1T0_Dest".into());
+        let mut dest = generals_sim::team::TeamPrototype::new("HQ_1T0_Dest".into());
         dest.set_production_priority(50);
         dest.set_home_location(glam::Vec3::new(0.0, 0.0, 80.0));
         tf.replace_team_prototype(dest);
@@ -1918,7 +1918,7 @@ fn recruit_waiting_work_orders_joins_destination_team_instance() {
     let (mut logic, existing) = w21_ranger_logic();
     {
         let mut tf = logic.team_factory.lock().expect("world team factory");
-        let mut dest = gamelogic::team::TeamPrototype::new("HQ_6_RecruitDest".into());
+        let mut dest = generals_sim::team::TeamPrototype::new("HQ_6_RecruitDest".into());
         dest.set_production_priority(50);
         tf.replace_team_prototype(dest);
     }
@@ -2101,12 +2101,12 @@ fn select_team_to_reinforce_tops_up_short_auto_team() {
             None,
             Some(1),
         );
-        let mut proto = gamelogic::team::TeamPrototype::new("HQ_V3_TankTeam".into());
+        let mut proto = generals_sim::team::TeamPrototype::new("HQ_V3_TankTeam".into());
         proto.set_automatically_reinforce(true);
         proto.set_production_priority(50);
         proto.set_units_info(
             0,
-            gamelogic::team::CreateUnitsInfo {
+            generals_sim::team::CreateUnitsInfo {
                 min_units: 1,
                 max_units: 3,
                 unit_thing_name: "AmericaTankCrusader".into(),
@@ -2152,12 +2152,12 @@ fn select_team_to_reinforce_tops_up_short_auto_team() {
             None,
             Some(1),
         );
-        let mut proto = gamelogic::team::TeamPrototype::new("HQ_V3_EmptyTeam".into());
+        let mut proto = generals_sim::team::TeamPrototype::new("HQ_V3_EmptyTeam".into());
         proto.set_automatically_reinforce(true);
         proto.set_production_priority(80);
         proto.set_units_info(
             0,
-            gamelogic::team::CreateUnitsInfo {
+            generals_sim::team::CreateUnitsInfo {
                 min_units: 1,
                 max_units: 3,
                 unit_thing_name: "AmericaTankCrusader".into(),

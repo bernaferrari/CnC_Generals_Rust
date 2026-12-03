@@ -238,7 +238,7 @@ mod tests {
         // Common name-key dictionary admission is a separate tested boundary.
         proto.set_units_info(
             0,
-            gamelogic::team::CreateUnitsInfo {
+            generals_sim::team::CreateUnitsInfo {
                 min_units: 2,
                 max_units: 2,
                 unit_thing_name: "RecruitInfantry".into(),
