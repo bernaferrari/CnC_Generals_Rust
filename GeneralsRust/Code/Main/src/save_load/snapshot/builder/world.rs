@@ -103,10 +103,11 @@ impl SnapshotBuilder {
                 &object.template_name,
             )?;
         }
-        // WSFL framing and contents are validated before any receiving-world
-        // mutation, just like the other detached lifecycle candidates.
+        // Validate detached lifecycle state before changing receiving terrain.
         super::super::player_team_chunks::validate_world_capsule(snapshot)?;
-        super::super::weapon_set_persist::validate_typed_records(&snapshot.lifecycle_records)?;
+        let _ = super::super::lifecycle_records::LifecycleRecords::from_typed(
+            &snapshot.lifecycle_records,
+        )?;
         snapshot.lifecycle_footers.validate()?;
         // Native input owns squads; validate its typed wire before world mutation.
         let _ = super::super::hotkey_squad_persist::read_typed_control_groups(

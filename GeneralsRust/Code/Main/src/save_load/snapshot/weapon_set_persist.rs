@@ -11,31 +11,6 @@ use std::collections::HashSet;
 const WSFL_MAGIC: &[u8; 4] = b"WSFL";
 const WSFL_VERSION: u32 = 4;
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub(super) struct WeaponSetPersistPayload {
-    objects: Vec<ObjectWeaponSetPersist>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct ObjectWeaponSetPersist {
-    object_id: u32,
-    weapon_condition_flags: u32,
-    drawable_model_conditions: u128,
-    armor_crate_upgrade: u8,
-    armor_set_player_upgrade: bool,
-    weapon_bonus_veteran: bool,
-    weapon_bonus_elite: bool,
-    weapon_bonus_hero: bool,
-    weapon_bonus_player_upgrade: bool,
-    rider_change_weapon_set: Option<String>,
-    rider_change_active_slot: Option<u8>,
-    rider_change_model_condition_mask: u128,
-    rider_change_object_status_mask: u64,
-    rider_change_locomotor_set: Option<String>,
-    rider_change_locomotor_name: Option<String>,
-    combat_cycle_rider: u8,
-}
-
 /// Schema-105 typed WSFL rows. Positional bincode framing is not wire state;
 /// row order and all bitmask values remain explicit semantic state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -91,23 +66,14 @@ pub(super) fn prepare(
     }
     let typed = match record.typed_payload() {
         Some(LifecycleRecordPayload::WeaponSets(payload)) => payload.clone(),
-        Some(_) => {
+        _ => {
             return Err(SaveLoadError::Corrupted(
                 "invalid typed weapon-set representation".into(),
             ));
         }
-        None => decode_legacy_payload(record.payload())?,
     };
     validate_typed_payload(record.version(), &typed)?;
     Ok(Some(typed))
-}
-
-/// Validate the schema-61 typed WSFL field before any receiving-world mutation.
-pub(crate) fn validate_typed_records(
-    records: &super::lifecycle_records::LifecycleRecordSnapshots,
-) -> SaveLoadResult<()> {
-    let _ = prepare(&LifecycleRecords::from_typed(records)?)?;
-    Ok(())
 }
 
 pub(super) fn apply(
@@ -174,84 +140,6 @@ fn capture(game_logic: &GameLogic) -> WeaponSetRecordSnapshot {
         });
     }
     WeaponSetRecordSnapshot { objects }
-}
-
-fn typed_to_legacy(payload: &WeaponSetRecordSnapshot) -> WeaponSetPersistPayload {
-    WeaponSetPersistPayload {
-        objects: payload
-            .objects
-            .iter()
-            .map(|entry| ObjectWeaponSetPersist {
-                object_id: entry.object_id.0,
-                weapon_condition_flags: entry.weapon_condition_flags,
-                drawable_model_conditions: entry.drawable_model_conditions,
-                armor_crate_upgrade: entry.armor_crate_upgrade,
-                armor_set_player_upgrade: entry.armor_set_player_upgrade,
-                weapon_bonus_veteran: entry.weapon_bonus_veteran,
-                weapon_bonus_elite: entry.weapon_bonus_elite,
-                weapon_bonus_hero: entry.weapon_bonus_hero,
-                weapon_bonus_player_upgrade: entry.weapon_bonus_player_upgrade,
-                rider_change_weapon_set: entry.rider_change_weapon_set.clone(),
-                rider_change_active_slot: entry.rider_change_active_slot,
-                rider_change_model_condition_mask: entry.rider_change_model_condition_mask,
-                rider_change_object_status_mask: entry.rider_change_object_status_mask,
-                rider_change_locomotor_set: entry.rider_change_locomotor_set.clone(),
-                rider_change_locomotor_name: entry.rider_change_locomotor_name.clone(),
-                combat_cycle_rider: entry.combat_cycle_rider,
-            })
-            .collect(),
-    }
-}
-
-fn legacy_to_typed(payload: WeaponSetPersistPayload) -> WeaponSetRecordSnapshot {
-    WeaponSetRecordSnapshot {
-        objects: payload
-            .objects
-            .into_iter()
-            .map(|entry| WeaponSetObjectSnapshot {
-                object_id: ObjectId(entry.object_id),
-                weapon_condition_flags: entry.weapon_condition_flags,
-                drawable_model_conditions: entry.drawable_model_conditions,
-                armor_crate_upgrade: entry.armor_crate_upgrade,
-                armor_set_player_upgrade: entry.armor_set_player_upgrade,
-                weapon_bonus_veteran: entry.weapon_bonus_veteran,
-                weapon_bonus_elite: entry.weapon_bonus_elite,
-                weapon_bonus_hero: entry.weapon_bonus_hero,
-                weapon_bonus_player_upgrade: entry.weapon_bonus_player_upgrade,
-                rider_change_weapon_set: entry.rider_change_weapon_set,
-                rider_change_active_slot: entry.rider_change_active_slot,
-                rider_change_model_condition_mask: entry.rider_change_model_condition_mask,
-                rider_change_object_status_mask: entry.rider_change_object_status_mask,
-                rider_change_locomotor_set: entry.rider_change_locomotor_set,
-                rider_change_locomotor_name: entry.rider_change_locomotor_name,
-                combat_cycle_rider: entry.combat_cycle_rider,
-            })
-            .collect(),
-    }
-}
-
-/// Re-encode the exact legacy WSFL bincode payload.
-pub(crate) fn encode_typed_payload(
-    payload: &WeaponSetRecordSnapshot,
-) -> SaveLoadResult<Vec<u8>> {
-    validate_rows(payload)?;
-    bincode_legacy::serialize(&typed_to_legacy(payload))
-        .map_err(|error| SaveLoadError::Serialization(error.to_string()))
-}
-
-/// Decode exact legacy WSFL bytes, rejecting trailing bytes and duplicate rows.
-pub(crate) fn decode_legacy_payload(bytes: &[u8]) -> SaveLoadResult<WeaponSetRecordSnapshot> {
-    let (legacy, used): (WeaponSetPersistPayload, usize) =
-        bincode::serde::decode_from_slice(bytes, bincode::config::legacy())
-            .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
-    if used != bytes.len() {
-        return Err(SaveLoadError::Corrupted(
-            "WSFL trailing payload or duplicate frame".into(),
-        ));
-    }
-    let typed = legacy_to_typed(legacy);
-    validate_rows(&typed)?;
-    Ok(typed)
 }
 
 pub(crate) fn validate_typed_payload(
@@ -377,10 +265,10 @@ mod tests {
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
             LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .expect("WSFL framing")
+                .expect("typed lifecycle records")
                 .get(WSFL_MAGIC)
                 .is_some(),
-            "WSFL suffix must be appended to lifecycle tail"
+            "the snapshot must capture the weapon-set state"
         );
 
         let mut restored = GameLogic::new();
@@ -444,19 +332,21 @@ mod typed_contract_tests {
     }
 
     #[test]
-    fn typed_payload_round_trips_exact_legacy_bytes_and_rejects_edges() {
-        let typed = WeaponSetRecordSnapshot { objects: vec![row()] };
-        let bytes = encode_typed_payload(&typed).unwrap();
-        assert_eq!(decode_legacy_payload(&bytes).unwrap(), typed);
-        assert!(decode_legacy_payload(&bytes[..bytes.len() - 1]).is_err());
-        let mut trailing = bytes.clone();
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
-        let duplicate = WeaponSetRecordSnapshot { objects: vec![row(), row()] };
-        assert!(encode_typed_payload(&duplicate).is_err());
+    fn typed_weapon_sets_reject_invalid_rows_and_versions() {
+        let typed = WeaponSetRecordSnapshot {
+            objects: vec![row()],
+        };
+        validate_typed_payload(WSFL_VERSION, &typed).unwrap();
+        let duplicate = WeaponSetRecordSnapshot {
+            objects: vec![row(), row()],
+        };
+        assert!(validate_typed_payload(WSFL_VERSION, &duplicate).is_err());
         let mut invalid = row();
         invalid.armor_crate_upgrade = 3;
-        assert!(encode_typed_payload(&WeaponSetRecordSnapshot { objects: vec![invalid] }).is_err());
+        let invalid = WeaponSetRecordSnapshot {
+            objects: vec![invalid],
+        };
+        assert!(validate_typed_payload(WSFL_VERSION, &invalid).is_err());
         assert!(validate_typed_payload(3, &typed).is_err());
     }
 }
