@@ -288,85 +288,52 @@ fn technical_cannon_shell_scatters_vs_infantry() {
 
 #[test]
 fn tomahawk_missile_scatters_vs_infantry() {
+    use crate::game_logic::game_logic::accepted_projectile_owner_tests::patriot_flight_regression_tests::world_for_with;
     use crate::game_logic::host_tomahawk::TOMAHAWK_SCATTER_VS_INFANTRY;
 
-    let mut logic = GameLogic::new();
-    let mut t_tpl = ThingTemplate::new("AmericaVehicleTomahawk");
-    t_tpl
-        .add_kind_of(KindOf::Vehicle)
-        .add_kind_of(KindOf::Selectable)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(180.0);
-    logic
-        .templates
-        .insert("AmericaVehicleTomahawk".to_string(), t_tpl);
-    let mut i_tpl = ThingTemplate::new("AmericaInfantryRanger");
-    i_tpl
-        .add_kind_of(KindOf::Infantry)
-        .add_kind_of(KindOf::Selectable)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(100.0);
-    logic
-        .templates
-        .insert("AmericaInfantryRanger".to_string(), i_tpl);
-
-    let tom = logic
-        .create_object(
-            "AmericaVehicleTomahawk",
-            Team::USA,
-            glam::Vec3::new(0.0, 0.0, 0.0),
-        )
-        .expect("tom");
-    let inf = logic
-        .create_object(
-            "AmericaInfantryRanger",
-            Team::China,
-            glam::Vec3::new(200.0, 0.0, 0.0),
-        )
-        .expect("inf");
-    let aim = glam::Vec3::new(200.0, 0.0, 0.0);
-    let from = glam::Vec3::new(0.0, 6.0, 0.0);
-    let shell = logic
-        .spawn_tomahawk_missile_projectile(tom, from, aim, Some(inf))
-        .expect("missile");
-    assert!(
-        logic.tomahawk_scatter_applied > 0 || logic.tomahawk_scatter_misses > 0
-    );
-    let s_aim = logic
-        .objects
-        .get(&shell)
-        .and_then(|o| o.tomahawk_missile_aim)
-        .expect("aim");
-    let d = ((s_aim[0] - aim.x).powi(2) + (s_aim[2] - aim.z).powi(2)).sqrt();
-    assert!(d > 0.01 && d <= TOMAHAWK_SCATTER_VS_INFANTRY + 0.01);
-
-    let mut v_tpl = ThingTemplate::new("ChinaTankBattleMaster");
-    v_tpl
-        .add_kind_of(KindOf::Vehicle)
-        .add_kind_of(KindOf::Selectable)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(400.0);
-    logic
-        .templates
-        .insert("ChinaTankBattleMaster".to_string(), v_tpl);
-    let tank = logic
-        .create_object(
-            "ChinaTankBattleMaster",
-            Team::China,
-            glam::Vec3::new(250.0, 0.0, 0.0),
-        )
-        .expect("tank");
-    let before = logic.tomahawk_scatter_applied;
-    let shell2 = logic
-        .spawn_tomahawk_missile_projectile(tom, from, glam::Vec3::new(250.0, 0.0, 0.0), Some(tank))
-        .expect("missile2");
-    assert_eq!(logic.tomahawk_scatter_applied, before);
-    let aim2 = logic
-        .objects
-        .get(&shell2)
-        .and_then(|o| o.tomahawk_missile_aim)
-        .expect("aim2");
-    assert!((aim2[0] - 250.0).abs() < 0.01 && aim2[2].abs() < 0.01);
+    // Weapon.cpp:1091-1127 samples ScatterRadiusVsInfantry generically before
+    // projectile construction; MissileAIUpdate.cpp:251-270 receives either the
+    // object or the scattered coordinate. There is no Tomahawk-specific scatter
+    // branch in the C++ oracle.
+    for (first_draw, expect_scatter) in [(0, false), (0x8000_0000, true)] {
+        let (mut logic, source, infantry) = world_for_with(
+            "TomahawkMissileWeapon",
+            "TomahawkMissile",
+            "TomahawkMissileLocomotor",
+            |_, _, objects_ini| {
+                *objects_ini = objects_ini.replace(
+                    "Object PatriotRegressionTarget\nKindOf = VEHICLE SELECTABLE",
+                    "Object PatriotRegressionTarget\nKindOf = INFANTRY SELECTABLE",
+                );
+            },
+        );
+        let infantry_position = logic.objects[&infantry].get_position();
+        logic.objects.get_mut(&source).unwrap().set_max_shots_to_fire(1);
+        logic.logic_random.script_raw([first_draw; 16]);
+        assert_eq!(
+            logic.attack_fire_weapon_update(source, infantry, 10.0),
+            crate::game_logic::AttackFireResult::Continue,
+            "retail PreAttackDelay = 250ms"
+        );
+        logic.frame += 8;
+        assert_eq!(
+            logic.attack_fire_weapon_update(source, infantry, 10.3),
+            crate::game_logic::AttackFireResult::Success
+        );
+        logic.drain_pending_projectiles_into_combat();
+        let shots = logic.combat_system.projectiles_snapshot();
+        assert_eq!(shots.len(), 1);
+        assert_eq!(shots[0].projectile_object_name, "TomahawkMissile");
+        assert_eq!(shots[0].target_id, (!expect_scatter).then_some(infantry));
+        let offset = shots[0].target_position - infantry_position;
+        let horizontal = glam::Vec2::new(offset.x, offset.z).length();
+        if expect_scatter {
+            assert!(horizontal > 0.01, "positive scatter roll must move the aim");
+        } else {
+            assert!(horizontal <= 0.01, "zero scatter roll keeps the victim aim");
+        }
+        assert!(horizontal <= TOMAHAWK_SCATTER_VS_INFANTRY + 0.01);
+    }
 }
 
 #[test]
