@@ -1996,6 +1996,14 @@ impl AiTeamPersistPayloadV19 {
 }
 
 
+#[cfg(test)]
+fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
+    if let Some(record) = capture_record(game_logic).expect("capture the TMAI fixture") {
+        bytes.extend_from_slice(TMAI_MAGIC);
+        bytes.extend(record.legacy_body().expect("encode TMAI fixture framing"));
+    }
+}
+
 fn append_u32(out: &mut Vec<u8>, value: u32) {
     out.extend_from_slice(&value.to_le_bytes());
 }
