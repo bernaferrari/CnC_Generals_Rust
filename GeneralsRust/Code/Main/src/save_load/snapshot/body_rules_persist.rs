@@ -53,32 +53,14 @@ pub(super) fn prepare(
     decode_policy(footer.payload)
 }
 
-/// Read the schema-67 typed continuation when present. Legacy byte input is
-/// still accepted as a migration aid for detached/in-memory values, but both
-/// representations together are ambiguous and rejected before mutation.
+/// Read the Body rules continuation from the typed world snapshot.
 pub(super) fn prepare_from_snapshot(
     snapshot: &super::WorldSnapshot,
 ) -> SaveLoadResult<Option<BodyDamagePolicy>> {
-    let footers = super::lifecycle_records::LifecycleFooters::parse(&snapshot.lifecycle_tail)?;
-    let legacy = footers.get(MAGIC);
-    if let Some(typed) = snapshot.lifecycle_footers.body_rules.as_ref() {
-        if legacy.is_some() {
-            return Err(SaveLoadError::Serialization(
-                "duplicate legacy and typed Body rules footer".to_string(),
-            ));
-        }
-        super::lifecycle_footers::validate_body_rules(typed)?;
-        return decode_typed_policy(&typed.payload).map(Some);
-    }
-    if let Some(footer) = legacy {
-        return decode_policy(footer.payload);
-    }
-    if snapshot.version >= 31 {
-        return Err(corrupt("world31 requires receiving Body rules"));
-    }
-    // Versions23–30 did not save these rules. Their policy comes from the
-    // receiving application/map content; custom continuation was not encoded.
-    Ok(None)
+    let typed = snapshot.lifecycle_footers.body_rules.as_ref()
+        .ok_or_else(|| corrupt("world31 requires receiving Body rules"))?;
+    super::lifecycle_footers::validate_body_rules(typed)?;
+    decode_typed_policy(&typed.payload).map(Some)
 }
 
 /// Validate the versioned typed representation before restore. This is the

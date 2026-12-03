@@ -29,16 +29,6 @@ fn typed_wsfl_row_count(snapshot: &WorldSnapshot) -> usize {
     }
 }
 
-fn legacy_wsfl_record(snapshot: &WorldSnapshot) -> Vec<u8> {
-    let bytes = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
-    let at = bytes
-        .windows(4)
-        .position(|tag| tag == b"WSFL")
-        .expect("canonical legacy bytes contain WSFL");
-    let length = u32::from_le_bytes(bytes[at + 8..at + 12].try_into().unwrap()) as usize;
-    bytes[at..at + 12 + length].to_vec()
-}
-
 fn receiving_world() -> (GameLogic, ObjectId) {
     world()
 }
@@ -75,8 +65,8 @@ fn weapon_set_flags_round_trip_in_a_real_snapshot() {
 }
 
 #[test]
-fn malformed_or_duplicate_wsfl_is_rejected_before_receiving_world_mutation() {
-    for malformed_kind in ["duplicate", "truncated"] {
+fn malformed_or_duplicate_wsfl_rows_are_rejected_before_receiving_world_mutation() {
+    for malformed_kind in ["duplicate", "invalid_owner"] {
         let (mut source, source_id) = world();
         source
             .host_object_mut(source_id)
@@ -84,16 +74,15 @@ fn malformed_or_duplicate_wsfl_is_rejected_before_receiving_world_mutation() {
             .apply_salvage_weapon_upgrade(0);
         let builder = SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).expect("snapshot");
-        let record = legacy_wsfl_record(&snapshot);
-        let mut legacy = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        let record = snapshot.lifecycle_records.weapon_sets.as_mut().unwrap();
+        let LifecycleRecordPayload::WeaponSets(payload) = &mut record.payload else {
+            panic!("expected typed weapon sets");
+        };
         if malformed_kind == "duplicate" {
-            legacy.extend_from_slice(&record);
+            payload.objects.push(payload.objects[0].clone());
         } else {
-            legacy.extend_from_slice(b"WSFL");
-            legacy.extend_from_slice(&4u32.to_le_bytes());
+            payload.objects[0].object_id = ObjectId(0);
         }
-        snapshot.lifecycle_records = Default::default();
-        snapshot.lifecycle_tail = legacy;
 
         let (mut receiving, receiving_id) = receiving_world();
         let object_count = receiving.host_objects().registered_keys().count();

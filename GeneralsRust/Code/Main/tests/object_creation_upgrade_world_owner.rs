@@ -22,9 +22,6 @@ use gamelogic::{
 use generals_main::game_logic::{GameLogic, GameMode, ObjectId, Team};
 use std::path::Path;
 
-#[path = "common/save_migration.rs"]
-mod save_migration;
-
 fn upgrade_script(master: &str, label: &str) -> Script {
     let mut action = ScriptAction::new(ScriptActionType::NamedReceiveUpgrade);
     action
@@ -438,14 +435,11 @@ fn current_save_rejects_missing_upgrade_provenance_without_mutation() {
         !legacy.lifecycle_tail.windows(4).any(|marker| marker == b"OXFR"),
         "typed current emission must not retain positional OXFR"
     );
-    save_migration::detach_lifecycle_records(&mut legacy);
-    let range = save_migration::record_range(&legacy, b"OXFR");
-    let mut old_frame = Vec::new();
-    old_frame.extend_from_slice(b"OXFR");
-    old_frame.extend_from_slice(&5u32.to_le_bytes());
-    old_frame.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-    old_frame.extend_from_slice(&payload);
-    legacy.lifecycle_tail.splice(range, old_frame);
+    use generals_main::save_load::{LifecycleRecordSnapshot, ObjectModuleXferRecordSnapshot};
+    legacy.lifecycle_records.object_module_xfer = Some(LifecycleRecordSnapshot::object_module_xfer(
+        5,
+        ObjectModuleXferRecordSnapshot::V5(bincode_legacy::deserialize(&payload).unwrap()),
+    ));
 
     let (mut restored, restored_id) = ordered_mux_world(root.path(), "Legacy", true);
     assert_eq!(source_id, restored_id);

@@ -164,6 +164,7 @@ impl LifecycleFooterSnapshots {
     /// Validate typed state plus any legacy byte representation without
     /// mutating the caller's snapshot. A legacy frame may remain as a
     /// migration input, but never beside its typed counterpart.
+    #[cfg(test)]
     pub(super) fn validate_migration(
         lifecycle_tail: &[u8],
         typed: &Self,
@@ -179,6 +180,7 @@ impl LifecycleFooterSnapshots {
 
     /// Lift every currently typed legacy footer once out of a byte tail,
     /// preserving the relative order of all remaining positional capsules.
+    #[cfg(test)]
     pub(super) fn migrate_typed_from_legacy_tail(
         lifecycle_tail: &mut Vec<u8>,
         typed: &mut Self,
@@ -195,6 +197,7 @@ impl LifecycleFooterSnapshots {
 
     /// Lift the legacy AIQF frame once out of a byte tail. Any later footer
     /// bytes remain positional for their own migration slices.
+    #[cfg(test)]
     pub(super) fn migrate_ai_player_queue_from_legacy_tail(
         lifecycle_tail: &mut Vec<u8>,
         typed: &mut Self,
@@ -232,6 +235,7 @@ impl LifecycleFooterSnapshots {
 
     /// Lift the legacy A10F frame once out of a byte tail. Any later footer
     /// bytes remain positional for their own migration slices.
+    #[cfg(test)]
     pub(super) fn migrate_a10_flight_from_legacy_tail(
         lifecycle_tail: &mut Vec<u8>,
         typed: &mut Self,
@@ -256,6 +260,7 @@ impl LifecycleFooterSnapshots {
 
     /// Lift the legacy BDRF frame once out of a byte tail. Any later footer
     /// bytes remain positional for their own migration slices.
+    #[cfg(test)]
     pub(super) fn migrate_body_rules_from_legacy_tail(
         lifecycle_tail: &mut Vec<u8>,
         typed: &mut Self,
@@ -280,6 +285,7 @@ impl LifecycleFooterSnapshots {
 
     /// Lift the legacy GOTS frame once out of a byte tail. Any later footer
     /// bytes remain positional for their own migration slices.
+    #[cfg(test)]
     pub(super) fn migrate_garrison_team_identity_from_legacy_tail(
         lifecycle_tail: &mut Vec<u8>,
         typed: &mut Self,

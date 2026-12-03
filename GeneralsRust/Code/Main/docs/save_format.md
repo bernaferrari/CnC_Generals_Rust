@@ -156,11 +156,9 @@ bincode must consume the payload exactly.
   records through v7 for a drawable with its object and modules already
   attached. The Drawable snapshot trait reads Rust positional records, which
   reuse the version numbers with a different layout.
-- Archive 7 and world schema 117 are the only supported save versions. This
-  release drops the positional `lifecycle_tail` field from the Serde layout
-  and stores scripts, Players and Teams, construction flags, particle
-  attachments, initial admission and Academy counters directly.
-  Record changes to either version here and in the bead tracker.
+- Archive 7 and world schema 118 are the supported save versions. Schema 117
+  removed positional lifecycle bytes. Schema 118 records SpawnBehavior
+  continuation separately from constructor-owned state.
 - `#[serde(default)]` supplies values where the deserializer reports a field
   missing. The positional bincode layout still requires matching field order
   and types. Bump the world version for layout changes.
@@ -170,9 +168,9 @@ bincode must consume the payload exactly.
 
 ## lifecycle_tail migration
 
-`WorldSnapshot.lifecycle_tail` is scratch space for detached positional inputs.
-The archive requires it to be empty and skips it during Serde encoding. The
-following fields carry the saved state.
+`WorldSnapshot.lifecycle_tail` is skipped during Serde encoding. Restore
+rejects snapshots that contain detached positional payloads. The following
+typed fields carry the saved state.
 
 - `WorldSnapshot.lifecycle: LifecycleTail` (v59) — the structural prefix:
   entity envelopes, contain/producer links, spawn rosters.
@@ -278,13 +276,12 @@ JSON missile motion appears only in the detached legacy codec.
 The other record families still share a temporary tagged prefix. Capture checks
 that the entire prefix was consumed before returning a snapshot.
 
-1. `LifecycleFooters::parse` and the footer lifters still handle detached
-   legacy inputs. The world builder indexes its known prefix boundary directly.
+1. The world builder indexes its temporary capture prefix directly. The
+   detached framing helpers are used by codec tests.
 2. `load_post_process.rs` implements the `Snapshot` trait on `WorldSnapshot`.
-   The versioned archive restores the live world through `SnapshotBuilder`.
-   Preserve the restore order and reference fixups when retiring a codec.
-   Check each Xfer caller before deleting it. Current Rust saves still use
-   some Xfer encodings for module state and decoded chunk payloads.
+   Direct world transfers carry the schema version, a `WSNP` marker, a
+   length and a typed Serde payload. Live archive restore continues through
+   `SnapshotBuilder`. Current saves still use some module-level Xfer codecs.
 3. `bincode_legacy` is the serde encoding implementation used by current
    versioned Rust archive/replay/campaign/module state. Its name does not by
    itself mean old-format compatibility; each call site must be classified

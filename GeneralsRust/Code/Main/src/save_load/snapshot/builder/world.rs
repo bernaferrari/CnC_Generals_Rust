@@ -76,24 +76,6 @@ fn validate_flight_decks(snapshot: &WorldSnapshot, world: &GameLogic) -> SaveLoa
     Ok(())
 }
 
-fn clone_world_snapshot_for_detached_migration(
-    snapshot: &WorldSnapshot,
-) -> SaveLoadResult<WorldSnapshot> {
-    // WorldSnapshot deliberately has no Clone implementation. Detached legacy
-    // migration is rare and cold, so use the canonical serde projection and
-    // then restore the direct-Xfer companions skipped by that projection.
-    let encoded = bincode_legacy::serialize(snapshot)
-        .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
-    let mut cloned: WorldSnapshot = bincode_legacy::deserialize(&encoded)
-        .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
-    cloned.lifecycle_tail = snapshot.lifecycle_tail.clone();
-    cloned.garrison_original_team_instances = snapshot.garrison_original_team_instances.clone();
-    cloned.persist_v18.script_engine_tail = snapshot.persist_v18.script_engine_tail.clone();
-    cloned.w3d_ghost_archive = snapshot.w3d_ghost_archive.clone();
-    cloned.particle_system_archive = snapshot.particle_system_archive.clone();
-    Ok(cloned)
-}
-
 impl SnapshotBuilder {
     pub fn new() -> Self {
         Self {}
@@ -125,10 +107,7 @@ impl SnapshotBuilder {
         // mutation, just like the other detached lifecycle candidates.
         super::super::player_team_chunks::validate_world_capsule(snapshot)?;
         super::super::weapon_set_persist::validate_typed_records(&snapshot.lifecycle_records)?;
-        super::super::lifecycle_footers::LifecycleFooterSnapshots::validate_migration(
-            &snapshot.lifecycle_tail,
-            &snapshot.lifecycle_footers,
-        )?;
+        super::super::world_codec::validate_typed_lifecycle_input(snapshot)?;
         // Native input owns squads; validate its typed wire before world mutation.
         let _ = super::super::hotkey_squad_persist::read_typed_control_groups(
             &snapshot.lifecycle_records,
@@ -455,16 +434,6 @@ impl SnapshotBuilder {
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
         validate_direct_world_snapshot_version(snapshot.version)?;
-        // Convert detached positional records on a copy before touching the
-        // receiving world or the caller's snapshot.
-        let mut migrated_snapshot;
-        let snapshot = if snapshot.lifecycle_tail.starts_with(b"CPRJ") {
-            migrated_snapshot = clone_world_snapshot_for_detached_migration(snapshot)?;
-            super::super::world_codec::migrate_detached_world_snapshot(&mut migrated_snapshot)?;
-            &migrated_snapshot
-        } else {
-            snapshot
-        };
         validate_world_path_links(snapshot)?;
         snapshot
             .pending_combat
@@ -503,10 +472,7 @@ impl SnapshotBuilder {
         let records = super::super::lifecycle_records::LifecycleRecords::from_typed(
             &snapshot.lifecycle_records,
         )?;
-        super::super::lifecycle_footers::LifecycleFooterSnapshots::validate_migration(
-            &snapshot.lifecycle_tail,
-            &snapshot.lifecycle_footers,
-        )?;
+        super::super::world_codec::validate_typed_lifecycle_input(snapshot)?;
         let bridge_behavior =
             super::super::bridge_behavior_persist::prepare(&records, snapshot, game_logic)?;
         let hotkey_groups =
@@ -727,9 +693,6 @@ impl SnapshotBuilder {
             &snapshot.objects,
         )?;
         let native_die = super::super::native_die_persist::decode(&records)?;
-        // Footer readers peel only the blob tail; the full capsule serves as
-        // their input identically to the old post-record remainder.
-        let lifecycle_tail = snapshot.lifecycle_tail.as_slice();
         let stealth_grants =
             super::super::stealth_grant_persist::prepare(&records, &snapshot.objects)?;
         let power_plant_rods =

@@ -2,9 +2,6 @@ use generals_sim::weapon::WeaponSlotType::{self, Primary, Secondary, Tertiary};
 use generals_sim::weapon::WeaponDefinition as WeaponTemplate;
 use generals_main::game_logic::{GameLogic, ObjectId, Player, Team};
 
-#[path = "common/save_migration.rs"]
-mod save_migration;
-
 fn world(secondary_radius: f32, bonus: u32, extra_radius: Option<f32>) -> (GameLogic, ObjectId) {
     world_with_upgrade_bonus(secondary_radius, bonus, extra_radius, None)
 }
@@ -580,12 +577,8 @@ fn obsolete_oxob_versions_leave_the_receiving_world_untouched() {
         .is_aiming_weapon = true;
     let builder = SnapshotBuilder::new();
     let mut rejected = builder.create_world_snapshot(&source).unwrap();
-    save_migration::detach_lifecycle_records(&mut rejected);
-    let range = save_migration::record_range(&rejected, b"OXOB");
-    let offset = range.start;
-
     for version in [18_u32, 19, 20] {
-        rejected.lifecycle_tail[offset + 4..offset + 8].copy_from_slice(&version.to_le_bytes());
+        rejected.lifecycle_records.object_xfer.as_mut().unwrap().version = version;
         let (mut receiving, receiver, receiver_carrier) =
             contained_weapon_world_with_fire(true, false, Some(false));
         let target = glam::Vec3::new(70.0, 0.0, 30.0);
@@ -612,25 +605,14 @@ fn obsolete_oxob_versions_leave_the_receiving_world_untouched() {
 }
 
 #[test]
-fn rejected_oxob_trailing_bytes_leave_the_receiving_world_untouched() {
+fn rejected_oxob_payload_kind_leaves_the_receiving_world_untouched() {
     use generals_main::save_load::{SaveLoadError, SnapshotBuilder};
 
     let (source, _, _) = contained_weapon_world_with_fire(true, false, Some(false));
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    save_migration::detach_lifecycle_records(&mut snapshot);
-    let range = save_migration::record_range(&snapshot, b"OXOB");
-    let offset = range.start;
-    let length_field = offset + 8..offset + 12;
-    let length = u32::from_le_bytes(
-        snapshot.lifecycle_tail[length_field.clone()]
-            .try_into()
-            .unwrap(),
-    );
-    snapshot.lifecycle_tail[length_field].copy_from_slice(&(length + 1).to_le_bytes());
-    snapshot
-        .lifecycle_tail
-        .insert(offset + 12 + length as usize, 0);
+    snapshot.lifecycle_records.object_xfer.as_mut().unwrap().payload =
+        generals_main::save_load::LifecycleRecordPayload::LengthPrefixed(Vec::new());
 
     let (mut receiving, receiver, _) = contained_weapon_world_with_fire(true, false, Some(false));
     let target = glam::Vec3::new(70.0, 0.0, 30.0);
@@ -638,7 +620,7 @@ fn rejected_oxob_trailing_bytes_leave_the_receiving_world_untouched() {
     let result = builder.restore_from_snapshot(&snapshot, &mut receiving);
     assert!(
         matches!(&result, Err(SaveLoadError::Corrupted(message))
-            if message == "invalid OXOB payload: Slice had bytes remaining after deserialization"),
+            if message.contains("OXOB") || message.contains("typed lifecycle")),
         "unexpected restore result: {result:?}"
     );
     assert_eq!(
@@ -649,21 +631,17 @@ fn rejected_oxob_trailing_bytes_leave_the_receiving_world_untouched() {
 
 #[test]
 fn rejected_nonfinite_target_position_leaves_session_unchanged() {
-    let (source, _, _) = contained_weapon_world_with_fire(true, false, Some(false));
+    let (mut source, actor, _) = contained_weapon_world_with_fire(true, false, Some(false));
+    let position = glam::Vec3::new(31.125, 45.25, 73.5);
+    source.host_object_mut(actor).unwrap().target_location = Some(position);
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    save_migration::detach_lifecycle_records(&mut snapshot);
-    let range = save_migration::record_range(&snapshot, b"OXOB");
-    let offset = range.start;
-    let length = u32::from_le_bytes(
-        snapshot.lifecycle_tail[offset + 8..offset + 12]
-            .try_into()
-            .unwrap(),
-    ) as usize;
-    let end = offset + 12 + length;
-    let start = end - (8 + snapshot.objects.len() * 17);
-    let x = start + 8 + 4 + 1;
-    snapshot.lifecycle_tail[x..x + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+    let record = snapshot.lifecycle_records.object_xfer.as_mut().unwrap();
+    let mut body = bincode_legacy::serialize(&record.payload).unwrap();
+    let position_bytes: Vec<_> = position.to_array().into_iter().flat_map(f32::to_le_bytes).collect();
+    let x = body.windows(position_bytes.len()).position(|bytes| bytes == position_bytes).unwrap();
+    body[x..x + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+    record.payload = bincode_legacy::deserialize(&body).unwrap();
     for version in [snapshot.version, 38] {
         snapshot.version = version;
         let (mut running, attacker, _) = contained_weapon_world_with_fire(true, false, Some(false));
@@ -686,19 +664,17 @@ fn rejected_weapon_activity_continuation_leaves_session_unchanged() {
     let (source, _, _) = contained_weapon_world_with_human_rof(false, false, None, 0, 0, 30, 200);
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    save_migration::detach_lifecycle_records(&mut snapshot);
-    let range = save_migration::record_range(&snapshot, b"OXOB");
-    let offset = range.start;
-    let length = u32::from_le_bytes(
-        snapshot.lifecycle_tail[offset + 8..offset + 12]
-            .try_into()
-            .unwrap(),
-    ) as usize;
-    let end = offset + 12 + length;
-    let missing_length = 16 + snapshot.objects.len() * 23;
-    snapshot.lifecycle_tail.drain(end - missing_length..end);
-    snapshot.lifecycle_tail[offset + 8..offset + 12]
-        .copy_from_slice(&((length - missing_length) as u32).to_le_bytes());
+    use generals_main::save_load::LifecycleRecordPayload;
+    let LifecycleRecordPayload::ObjectXfer(object) =
+        &mut snapshot.lifecycle_records.object_xfer.as_mut().unwrap().payload
+    else {
+        panic!("expected typed object continuation");
+    };
+    let mut value = serde_json::to_value(&*object).unwrap();
+    let activity = value["V28"]["prior"]["weapon_activity"].as_array_mut().unwrap();
+    assert!(!activity.is_empty());
+    activity[0][0] = serde_json::json!(0);
+    *object = serde_json::from_value(value).unwrap();
     let (mut running, attacker, _) =
         contained_weapon_world_with_human_rof(false, false, None, 0, 0, 30, 200);
     running
@@ -1427,10 +1403,7 @@ fn rejected_passenger_fire_continuation_preserves_running_session() {
         .passengers_allowed_to_fire = true;
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    save_migration::detach_lifecycle_records(&mut snapshot);
-    let range = save_migration::record_range(&snapshot, b"OXOB");
-    let offset = range.start;
-    snapshot.lifecycle_tail[offset + 4..offset + 8].copy_from_slice(&18u32.to_le_bytes());
+    snapshot.lifecycle_records.object_xfer.as_mut().unwrap().version = 18;
     let (mut running, _, _) = contained_weapon_world_with_fire(true, false, Some(false));
     let before = running.weapon_cursor_radii(passenger, Primary).unwrap();
     assert!(

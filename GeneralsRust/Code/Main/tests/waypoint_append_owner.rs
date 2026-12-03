@@ -1,17 +1,6 @@
+use generals_main::save_load::{AiTeamRecordSnapshot, LifecycleRecordPayload};
 use generals_main::game_logic::{GameLogic, KindOf, ObjectId, Player, Team, ThingTemplate};
 use glam::Vec3;
-
-#[path = "common/save_migration.rs"]
-mod save_migration;
-
-fn saved_position_cells_len(world: &GameLogic) -> usize {
-    8 + 12
-        * world
-            .host_objects()
-            .registered_values()
-            .filter(|object| object.pathfind_cur_cell != (-1, -1))
-            .count()
-}
 
 fn world() -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
@@ -302,22 +291,6 @@ fn append_while_waiting_survives_the_pending_path_result() {
         vec![b, a]
     );
     let mut saved = builder.create_world_snapshot(&source).unwrap();
-    let position_len = saved_position_cells_len(&source);
-    let objects = source.host_objects();
-    let layer_count = objects
-        .registered_values()
-        .filter(|object| object.pathfind_goal_layer != 1)
-        .count();
-    let suffix_len = 32
-        + 4 * objects
-            .registered_values()
-            .filter(|object| object.is_final_goal)
-            .count()
-        + 12 * objects
-            .registered_values()
-            .filter(|object| object.pathfind_goal_cell != (-1, -1))
-            .count()
-        + 6 * layer_count;
     let peer_unit = untouched_peer
         .create_object_for_player("WaypointWalker", 1, Vec3::new(100.0, 0.0, 100.0))
         .unwrap();
@@ -340,27 +313,27 @@ fn append_while_waiting_survives_the_pending_path_result() {
         "failed load changed the queue"
     );
     saved.version = version;
-    save_migration::detach_lifecycle_records(&mut saved);
-    let range = save_migration::record_range(&saved, b"TMAI");
-    let tag = range.start;
-    let length =
-        u32::from_le_bytes(saved.lifecycle_tail[tag + 8..tag + 12].try_into().unwrap()) as usize;
-    let end = tag + 12 + length - position_len;
-    let quick_end = end - 8 - 6 * layer_count;
-    assert_eq!(&saved.lifecycle_tail[quick_end - 8..quick_end], &[0; 8]);
-    let last_id = end - suffix_len - 4;
-    assert_eq!(
-        &saved.lifecycle_tail[last_id..last_id + 4],
-        &a.0.to_le_bytes()
-    );
-    saved.lifecycle_tail[last_id..last_id + 4].copy_from_slice(&b.0.to_le_bytes());
+    let LifecycleRecordPayload::AiTeams(AiTeamRecordSnapshot::V19(ai)) =
+        &mut saved.lifecycle_records.ai_teams.as_mut().unwrap().payload
+    else {
+        panic!("expected the current typed AI team record");
+    };
+    assert!(ai.previous.previous.pending_quick_goals.is_empty());
+    let pending_order = &mut ai.previous.previous.previous.previous.pending_order;
+    assert_eq!(pending_order.as_slice(), [b.0, a.0]);
+    pending_order[1] = b.0;
     assert!(builder.restore_from_snapshot(&saved, &mut source).is_err());
     assert_eq!(
         source.snapshot_pending_host_paths().len(),
         3,
         "invalid queue changed the receiver"
     );
-    saved.lifecycle_tail[last_id..last_id + 4].copy_from_slice(&a.0.to_le_bytes());
+    let LifecycleRecordPayload::AiTeams(AiTeamRecordSnapshot::V19(ai)) =
+        &mut saved.lifecycle_records.ai_teams.as_mut().unwrap().payload
+    else {
+        panic!("expected the current typed AI team record");
+    };
+    ai.previous.previous.previous.previous.pending_order[1] = a.0;
     builder.restore_from_snapshot(&saved, &mut source).unwrap();
     builder.restore_from_snapshot(&saved, &mut fresh).unwrap();
     for receiver in [&source, &fresh] {

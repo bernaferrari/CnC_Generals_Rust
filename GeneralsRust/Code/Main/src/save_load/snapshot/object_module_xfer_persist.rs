@@ -838,91 +838,17 @@ pub(super) fn empty_record() -> super::LifecycleRecordSnapshot {
     })
 }
 
-pub fn upgrade_completion_capsule_for_save(
-    bytes: &mut Vec<u8>,
-    version: u32,
-    objects: &std::collections::BTreeMap<ObjectId, super::object::ObjectSnapshot>,
-    special_powers: &super::special_powers::SpecialPowerStrikeRegistrySnapshot,
-) -> SaveLoadResult<()> {
-    let mut payload = decode_payload(bytes)?;
-    if let Some(current) = payload
-        .as_mut()
-        .filter(|payload| payload.completion_snapshot_present)
-    {
-        if current.particle_drive_snapshot_present {
-            return Ok(());
-        }
-        if version >= super::types::WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION {
-            return Err(SaveLoadError::Corrupted(
-                "version-38 snapshot is missing OXFR v10 Particle Cannon settings".into(),
-            ));
-        }
-        // v37 carried the same positional strike/beam data without the
-        // receiving Cannon module settings. Preserve prior Main behavior when
-        // such an older snapshot is rewritten into the v38 contract.
-        let upgraded = payload_with_default_particle_settings(current.clone(), special_powers);
-        append_payload_record(bytes, &upgraded)?;
-        return Ok(());
-    }
-    if version >= super::types::WORLD_SNAPSHOT_OBJECT_COMPLETION_VERSION {
+pub(super) fn validate_transfer_record(records: &super::LifecycleRecordSnapshots) -> SaveLoadResult<()> {
+    let payload = prepare(&super::lifecycle_records::LifecycleRecords::from_typed(records)?)?;
+    let payload = payload.filter(|payload| payload.completion_snapshot_present).ok_or_else(|| {
+        SaveLoadError::Corrupted("current snapshot is missing OXFR object-completion continuation".into())
+    })?;
+    if !payload.particle_drive_snapshot_present {
         return Err(SaveLoadError::Corrupted(
-            "current snapshot is missing OXFR object-completion continuation".into(),
+            "current snapshot is missing OXFR Particle Cannon settings".into(),
         ));
     }
-    let ambiguous = objects.values().any(|object| {
-        matches!(
-            object.modules.get("Upgrade"),
-            Some(super::object::ModuleSnapshot::Upgrade(upgrades))
-                if !upgrades.active_upgrades.is_empty()
-        )
-    });
-    if ambiguous {
-        return Err(SaveLoadError::IncompatibleSave(
-            "legacy save has ambiguous Object/player upgrade completion provenance".into(),
-        ));
-    }
-    let mut payload = payload.take().unwrap_or_default();
-    payload.completed_object_upgrades.clear();
-    payload.completion_snapshot_present = true;
-    payload = payload_with_default_particle_settings(payload, special_powers);
-    append_payload_record(bytes, &payload)
-}
-
-fn payload_with_default_particle_settings(
-    mut payload: ObjectModuleXferPersistPayload,
-    special_powers: &super::special_powers::SpecialPowerStrikeRegistrySnapshot,
-) -> ObjectModuleXferPersistPayload {
-    payload.particle_drive_strikes = special_powers
-        .strikes
-        .iter()
-        .filter(|strike| {
-            strike.kind
-                == crate::game_logic::special_power_strikes::HostSuperweaponKind::ParticleCannon
-        })
-        .map(|strike| ParticleDriveStrikePersist {
-            strike_id: strike.id,
-            settings:
-                crate::game_logic::special_power_strikes::ParticleManualDriveSettings::default()
-                    .into(),
-        })
-        .collect();
-    payload.particle_drive_beams = special_powers
-        .beam_fields
-        .iter()
-        .map(|beam| ParticleDriveBeamPersist {
-            beam_id: beam.id,
-            settings:
-                crate::game_logic::special_power_strikes::ParticleManualDriveSettings::default()
-                    .into(),
-        })
-        .collect();
-    payload
-        .particle_drive_strikes
-        .sort_by_key(|row| row.strike_id);
-    payload.particle_drive_beams.sort_by_key(|row| row.beam_id);
-    payload.particle_drive_snapshot_present = true;
-    payload.wire_version = OXFR_VERSION;
-    payload
+    Ok(())
 }
 
 fn append_payload_record(

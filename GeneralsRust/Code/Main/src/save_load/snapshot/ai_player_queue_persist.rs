@@ -908,6 +908,7 @@ pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
     bytes.extend_from_slice(FRAME_MAGIC);
 }
 
+#[cfg(test)]
 pub fn apply_from_lifecycle_tail(bytes: &[u8], game_logic: &mut GameLogic) -> SaveLoadResult<()> {
     let Some(suffix) = find_aitq_suffix(bytes)? else {
         return Ok(());
@@ -915,37 +916,19 @@ pub fn apply_from_lifecycle_tail(bytes: &[u8], game_logic: &mut GameLogic) -> Sa
     apply_aitq_body(&suffix, game_logic)
 }
 
-/// Apply the schema-62 typed continuation when present. Legacy byte input is
-/// still accepted as a migration aid for detached/in-memory values, but both
-/// representations together are ambiguous and rejected before mutation.
+/// Restore the typed AI queue continuation without reconstructing Xfer bytes.
 pub fn apply_from_snapshot(
     snapshot: &super::WorldSnapshot,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let legacy = find_aitq_suffix(&snapshot.lifecycle_tail)?;
-    if let Some(typed) = snapshot
-        .lifecycle_footers
-        .ai_player_queue
-        .as_ref()
-    {
-        if legacy.is_some() {
-            return Err(SaveLoadError::Serialization(
-                "duplicate legacy and typed AI queue footer".to_string(),
-            ));
-        }
-        super::lifecycle_footers::validate_ai_player_queue(typed)?;
-        let encoded = encode_legacy_payload(&typed.aitq)?;
-        let mut body = typed.aitq.version().to_le_bytes().to_vec();
-        body.extend_from_slice(&(encoded.len() as u32).to_le_bytes());
-        body.extend_from_slice(&encoded);
-        return apply_aitq_body(&body, game_logic);
-    }
-    let Some(suffix) = legacy else {
+    let Some(typed) = snapshot.lifecycle_footers.ai_player_queue.as_ref() else {
         return Ok(());
     };
-    apply_aitq_body(&suffix, game_logic)
+    super::lifecycle_footers::validate_ai_player_queue(typed)?;
+    apply_typed_payload(typed.aitq.clone(), game_logic)
 }
 
+#[cfg(test)]
 fn apply_aitq_body(suffix: &[u8], game_logic: &mut GameLogic) -> SaveLoadResult<()> {
     let mut rest = suffix;
     let version = take_u32(&mut rest)?;
@@ -960,87 +943,107 @@ fn apply_aitq_body(suffix: &[u8], game_logic: &mut GameLogic) -> SaveLoadResult<
             "AITQ payload truncated".to_string(),
         ));
     }
-    let encoded = &rest[..payload_len];
-    let mut buildings = None;
-    let mut conditions = None;
-    let (shared, ordinary, initialized_on_map) = match version {
-        AITQ_VERSION => {
-            let current: AIPlayerQueuePersistPayloadV9 = bincode_legacy::deserialize(encoded)
-                .map_err(|err| {
-                    SaveLoadError::Corrupted(format!("AITQ v9 payload decode: {err}"))
-                })?;
-            (
-                Some(current.queues.shared),
-                current.queues.ordinary,
-                Some(current.initialized_on_map),
-            )
-        }
-        AITQ_VERSION_V8 => {
-            let current: AIPlayerQueuePersistPayloadV8 = bincode_legacy::deserialize(encoded)
-                .map_err(|err| {
-                    SaveLoadError::Corrupted(format!("AITQ v8 payload decode: {err}"))
-                })?;
-            (Some(current.shared), current.ordinary, None)
-        }
-        AITQ_VERSION_V7 => {
-            let current: AIPlayerQueuePersistPayloadV7 = bincode_legacy::deserialize(encoded)
-                .map_err(|err| {
-                    SaveLoadError::Corrupted(format!("AITQ v7 payload decode: {err}"))
-                })?;
-            (Some(current), Vec::new(), None)
-        }
-        _ => (None, Vec::new(), None),
+    let payload = decode_legacy_payload(version, &rest[..payload_len])?;
+    apply_typed_payload(payload, game_logic)
+}
+
+fn apply_typed_payload(
+    snapshot: AiPlayerQueuePayloadSnapshot,
+    game_logic: &mut GameLogic,
+) -> SaveLoadResult<()> {
+    use AiPlayerQueuePayloadSnapshot as Queue;
+    let version = snapshot.version();
+    let (snapshot, ordinary, initialized_on_map) = match snapshot {
+        Queue::V9(current) => (
+            Queue::V7(current.queues.shared),
+            current.queues.ordinary,
+            Some(current.initialized_on_map),
+        ),
+        Queue::V8(current) => (Queue::V7(current.shared), current.ordinary, None),
+        snapshot => (snapshot, Vec::new(), None),
+    };
+    let (payload, mut buildings, conditions) = match snapshot {
+        Queue::V1(old) => (
+            AIPlayerQueuePersistPayload {
+                players: old
+                    .players
+                    .into_iter()
+                    .map(AIPlayerQueuePersist::from)
+                    .collect(),
+            },
+            None,
+            None,
+        ),
+        Queue::V2(old) => (
+            AIPlayerQueuePersistPayload {
+                players: old
+                    .players
+                    .into_iter()
+                    .map(AIPlayerQueuePersist::from)
+                    .collect(),
+            },
+            None,
+            None,
+        ),
+        Queue::V3(old) => (
+            AIPlayerQueuePersistPayload {
+                players: old
+                    .players
+                    .into_iter()
+                    .map(AIPlayerQueuePersist::from)
+                    .collect(),
+            },
+            None,
+            None,
+        ),
+        Queue::V4(old) => (
+            AIPlayerQueuePersistPayload {
+                players: old
+                    .players
+                    .into_iter()
+                    .map(AIPlayerQueuePersist::from)
+                    .collect(),
+            },
+            None,
+            None,
+        ),
+        Queue::V5(current) => (current, None, None),
+        Queue::V6(current) => (current.queues, Some(current.buildings), None),
+        Queue::V7(current) => (
+            current.queues,
+            Some(current.buildings),
+            Some(current.production_conditions),
+        ),
+        Queue::V8(_) | Queue::V9(_) => unreachable!("newer queue variants were unpacked above"),
     };
     let mut ordinary_timing = std::collections::HashMap::new();
-    let payload = if version >= AITQ_VERSION_V6 {
-        let mut current: AIPlayerQueuePersistPayloadV6 = if let Some(current) = shared {
-            let ids: std::collections::HashSet<_> = current
-                .queues
-                .players
-                .iter()
-                .map(|player| player.player_id)
-                .collect();
+    if let Some(pads_by_owner) = &mut buildings {
+        let queue_ids: std::collections::HashSet<_> = payload
+            .players
+            .iter()
+            .map(|player| player.player_id)
+            .collect();
+        if let Some(conditions) = &conditions {
             let mut seen = std::collections::HashSet::new();
-            if current.production_conditions.len() != ids.len()
-                || current
-                    .production_conditions
+            if conditions.len() != queue_ids.len()
+                || conditions
                     .iter()
-                    .any(|(id, _)| !ids.contains(id) || !seen.insert(*id))
+                    .any(|(id, _)| !queue_ids.contains(id) || !seen.insert(*id))
             {
                 return Err(SaveLoadError::Corrupted(
                     "invalid AITQ v7 condition owners".into(),
                 ));
             }
-            conditions = Some(current.production_conditions);
-            AIPlayerQueuePersistPayloadV6 {
-                queues: current.queues,
-                buildings: current.buildings,
-            }
-        } else {
-            bincode_legacy::deserialize(encoded)
-                .map_err(|err| SaveLoadError::Corrupted(format!("AITQ v6 payload decode: {err}")))?
-        };
-        let queue_ids: std::collections::HashSet<_> = current
-            .queues
-            .players
-            .iter()
-            .map(|player| player.player_id)
-            .collect();
-        if queue_ids.len() != current.queues.players.len()
-            || current.buildings.len() != queue_ids.len()
-        {
+        }
+        if queue_ids.len() != payload.players.len() || pads_by_owner.len() != queue_ids.len() {
             return Err(SaveLoadError::Corrupted(
                 "incomplete AITQ v6 owned pads".into(),
             ));
         }
         let mut ids = std::collections::HashSet::new();
-        for (id, pads) in &current.buildings {
+        for (id, pads) in pads_by_owner.iter() {
             if !ids.insert(*id)
-                || !current
-                    .queues
-                    .players
-                    .iter()
-                    .any(|player| player.player_id == *id)
+                || !queue_ids.contains(id)
                 || pads.iter().any(|pad| {
                     !pad.position.is_finite()
                         || pad.destroyed_at_time.is_some_and(|time| !time.is_finite())
@@ -1052,8 +1055,7 @@ fn apply_aitq_body(suffix: &[u8], game_logic: &mut GameLogic) -> SaveLoadResult<
             }
         }
         for (id, continuation) in ordinary {
-            let Some((_, pads)) = current.buildings.iter_mut().find(|(owner, _)| *owner == id)
-            else {
+            let Some((_, pads)) = pads_by_owner.iter_mut().find(|(owner, _)| *owner == id) else {
                 return Err(SaveLoadError::Corrupted(format!(
                     "missing AITQ ordinary BuildList owner {id}"
                 )));
@@ -1076,52 +1078,7 @@ fn apply_aitq_body(suffix: &[u8], game_logic: &mut GameLogic) -> SaveLoadResult<
                 pad.ordinary = fields;
             }
         }
-        buildings = Some(current.buildings);
-        current.queues
-    } else if version == AITQ_VERSION_V1 {
-        let old: AIPlayerQueuePersistPayloadV1 = bincode_legacy::deserialize(encoded)
-            .map_err(|err| SaveLoadError::Corrupted(format!("AITQ v1 payload decode: {err}")))?;
-        AIPlayerQueuePersistPayload {
-            players: old
-                .players
-                .into_iter()
-                .map(AIPlayerQueuePersist::from)
-                .collect(),
-        }
-    } else if version == AITQ_VERSION_V2 {
-        let old: AIPlayerQueuePersistPayloadV2 = bincode_legacy::deserialize(encoded)
-            .map_err(|err| SaveLoadError::Corrupted(format!("AITQ v2 payload decode: {err}")))?;
-        AIPlayerQueuePersistPayload {
-            players: old
-                .players
-                .into_iter()
-                .map(AIPlayerQueuePersist::from)
-                .collect(),
-        }
-    } else if version == AITQ_VERSION_V3 {
-        let old: AIPlayerQueuePersistPayloadV3 = bincode_legacy::deserialize(encoded)
-            .map_err(|err| SaveLoadError::Corrupted(format!("AITQ v3 payload decode: {err}")))?;
-        AIPlayerQueuePersistPayload {
-            players: old
-                .players
-                .into_iter()
-                .map(AIPlayerQueuePersist::from)
-                .collect(),
-        }
-    } else if version == AITQ_VERSION_V4 {
-        let old: AIPlayerQueuePersistPayloadV4 = bincode_legacy::deserialize(encoded)
-            .map_err(|err| SaveLoadError::Corrupted(format!("AITQ v4 payload decode: {err}")))?;
-        AIPlayerQueuePersistPayload {
-            players: old
-                .players
-                .into_iter()
-                .map(AIPlayerQueuePersist::from)
-                .collect(),
-        }
-    } else {
-        bincode_legacy::deserialize(encoded)
-            .map_err(|err| SaveLoadError::Corrupted(format!("AITQ payload decode: {err}")))?
-    };
+    }
     let mut initialized = std::collections::HashSet::new();
     if initialized_on_map.is_some_and(|players| {
         players.into_iter().any(|id| {

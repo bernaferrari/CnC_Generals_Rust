@@ -2,20 +2,8 @@ use game_engine::common::{ini::ini_locomotor::LocomotorStore, system::DataChunkO
 use generals_main::game_logic::{
     AIState, GameLogic, GameMode, Object, ObjectId, Player, Team, ThingTemplate,
 };
-use generals_main::save_load::SnapshotBuilder;
+use generals_main::save_load::{AiTeamRecordSnapshot, LifecycleRecordPayload, SnapshotBuilder};
 use glam::Vec3;
-
-#[path = "common/save_migration.rs"]
-mod save_migration;
-
-fn saved_position_cells_len(world: &GameLogic) -> usize {
-    8 + 12
-        * world
-            .host_objects()
-            .registered_values()
-            .filter(|object| object.pathfind_cur_cell != (-1, -1))
-            .count()
-}
 
 #[test]
 fn registered_movement_updates_only_its_receiving_session_position_cells() {
@@ -1005,7 +993,7 @@ fn current_and_destination_layers_survive_snapshot_independently_per_session() {
     // C++ loadPostProcess; idle AI instead registers its current layer.
     mark_unit_moving(&mut source, id);
     let builder = SnapshotBuilder::new();
-    let mut snapshot = builder.create_world_snapshot(&source).unwrap();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
     let mut restored = world(&map);
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
@@ -1016,26 +1004,28 @@ fn current_and_destination_layers_survive_snapshot_independently_per_session() {
     assert!(!actor.pathfind_goal_on_ground);
     assert_eq!(peer.host_object(id).unwrap().pathfind_layer, 4);
 
-    save_migration::detach_lifecycle_records(&mut snapshot);
-    let range = save_migration::record_range(&snapshot, b"OLYR");
-    let tag = range.start;
-    let size = u32::from_le_bytes(
-        snapshot.lifecycle_tail[tag + 8..tag + 12]
-            .try_into()
-            .unwrap(),
-    ) as usize;
-    assert_eq!(size, 5);
     let mut invalid_layer = builder.create_world_snapshot(&source).unwrap();
-    save_migration::detach_lifecycle_records(&mut invalid_layer);
-    invalid_layer.lifecycle_tail[tag + 16] = u8::MAX;
+    let LifecycleRecordPayload::ObjectLayers(rows) =
+        &mut invalid_layer.lifecycle_records.object_layers.as_mut().unwrap().payload
+    else {
+        panic!("expected typed object layers");
+    };
+    assert_eq!(rows.len(), 1);
+    rows[0].layer = u8::MAX;
     let mut invalid_receiver = builder.create_world_snapshot(&source).unwrap();
-    save_migration::detach_lifecycle_records(&mut invalid_receiver);
-    invalid_receiver.lifecycle_tail[tag + 12..tag + 16].copy_from_slice(&0_u32.to_le_bytes());
+    let LifecycleRecordPayload::ObjectLayers(rows) =
+        &mut invalid_receiver.lifecycle_records.object_layers.as_mut().unwrap().payload
+    else {
+        panic!("expected typed object layers");
+    };
+    rows[0].object_id = ObjectId(0);
     let mut duplicate = builder.create_world_snapshot(&source).unwrap();
-    save_migration::detach_lifecycle_records(&mut duplicate);
-    let row = duplicate.lifecycle_tail[tag + 12..tag + 17].to_vec();
-    duplicate.lifecycle_tail.splice(tag + 17..tag + 17, row);
-    duplicate.lifecycle_tail[tag + 8..tag + 12].copy_from_slice(&10_u32.to_le_bytes());
+    let LifecycleRecordPayload::ObjectLayers(rows) =
+        &mut duplicate.lifecycle_records.object_layers.as_mut().unwrap().payload
+    else {
+        panic!("expected typed object layers");
+    };
+    rows.push(rows[0]);
     restored.set_current_frame(7);
     for invalid in [&invalid_layer, &invalid_receiver, &duplicate] {
         assert!(
@@ -1047,8 +1037,7 @@ fn current_and_destination_layers_survive_snapshot_independently_per_session() {
         assert_eq!(restored.host_object(id).unwrap().pathfind_layer, 3);
     }
     let mut older = builder.create_world_snapshot(&source).unwrap();
-    save_migration::detach_lifecycle_records(&mut older);
-    older.lifecycle_tail.drain(tag..tag + 12 + size);
+    older.lifecycle_records.object_layers = None;
     let mut older_restored = world(&map);
     builder
         .restore_from_snapshot(&older, &mut older_restored)
@@ -1382,20 +1371,13 @@ fn removed_ground_goal_does_not_return_when_occupancy_is_rebuilt() {
     assert!(!actor.pathfind_goal_on_ground);
 
     let mut malformed = builder.create_world_snapshot(&layered).unwrap();
-    save_migration::detach_lifecycle_records(&mut malformed);
-    let range = save_migration::record_range(&malformed, b"TMAI");
-    let tag = range.start;
-    let size = u32::from_le_bytes(
-        malformed.lifecycle_tail[tag + 8..tag + 12]
-            .try_into()
-            .unwrap(),
-    ) as usize;
-    let end = tag + 12 + size - saved_position_cells_len(&layered);
-    assert_eq!(
-        &malformed.lifecycle_tail[end - 14..end - 6],
-        &1_u64.to_le_bytes()
-    );
-    malformed.lifecycle_tail[end - 2] = 0;
+    let LifecycleRecordPayload::AiTeams(AiTeamRecordSnapshot::V19(ai)) =
+        &mut malformed.lifecycle_records.ai_teams.as_mut().unwrap().payload
+    else {
+        panic!("expected the current typed AI team record");
+    };
+    assert_eq!(ai.previous.goal_layers.len(), 1);
+    ai.previous.goal_layers[0].layer = 0;
     restored.set_current_frame(7);
     assert!(
         builder
@@ -1454,33 +1436,21 @@ fn aircraft_registered_goal_is_owned_by_its_session_and_survives_save() {
     assert!(owner.assign_unit_path(id, Vec3::new(100.0, 0.0, 150.0), &[]));
     assert!(peer.assign_unit_path(id, Vec3::new(150.0, 0.0, 100.0), &[]));
     let builder = SnapshotBuilder::new();
-    let mut pending = builder.create_world_snapshot(&owner).unwrap();
-    save_migration::detach_lifecycle_records(&mut pending);
-    let range = save_migration::record_range(&pending, b"TMAI");
-    let tag = range.start;
-    let size = u32::from_le_bytes(
-        pending.lifecycle_tail[tag + 8..tag + 12]
-            .try_into()
-            .unwrap(),
-    ) as usize;
-    let actual_payload_end = tag + 12 + size;
-    let payload_end = actual_payload_end - saved_position_cells_len(&owner);
-    assert_eq!(
-        &pending.lifecycle_tail[payload_end - 8..payload_end],
-        &[0; 8]
-    );
-    let end = payload_end - 8;
-    assert_eq!(
-        &pending.lifecycle_tail[end - 12..end - 4],
-        &1_u64.to_le_bytes(),
-        "quick path must remain pending until the move update"
-    );
-    assert_eq!(&pending.lifecycle_tail[end - 4..end], &id.0.to_le_bytes());
+    let pending = builder.create_world_snapshot(&owner).unwrap();
+    let LifecycleRecordPayload::AiTeams(AiTeamRecordSnapshot::V19(ai)) =
+        & pending.lifecycle_records.ai_teams.as_ref().unwrap().payload
+    else {
+        panic!("expected the current typed AI team record");
+    };
+    assert!(ai.previous.goal_layers.is_empty());
+    assert_eq!(ai.previous.previous.pending_quick_goals, [id.0]);
     let mut invalid = builder.create_world_snapshot(&owner).unwrap();
-    save_migration::detach_lifecycle_records(&mut invalid);
-    invalid.lifecycle_tail[end - 12..end - 4].copy_from_slice(&2_u64.to_le_bytes());
-    invalid.lifecycle_tail.splice(end..end, id.0.to_le_bytes());
-    invalid.lifecycle_tail[tag + 8..tag + 12].copy_from_slice(&((size + 4) as u32).to_le_bytes());
+    let LifecycleRecordPayload::AiTeams(AiTeamRecordSnapshot::V19(ai)) =
+        &mut invalid.lifecycle_records.ai_teams.as_mut().unwrap().payload
+    else {
+        panic!("expected the current typed AI team record");
+    };
+    ai.previous.previous.pending_quick_goals.push(id.0);
     let mut rejected = aircraft_world(&map);
     rejected.set_current_frame(7);
     assert!(
@@ -1902,38 +1872,16 @@ fn tighten_continuation_is_actor_owned_and_survives_pending_save() {
     );
     // Reject duplicate V16 final-goal receivers before mutating the peer.
     let mut malformed = builder.create_world_snapshot(&original).unwrap();
-    save_migration::detach_lifecycle_records(&mut malformed);
-    let range = save_migration::record_range(&malformed, b"TMAI");
-    let tag = range.start;
-    let length = tag + 8;
-    let size = u32::from_le_bytes(
-        malformed.lifecycle_tail[length..length + 4]
-            .try_into()
-            .unwrap(),
-    ) as usize;
-    let end = tag + 12 + size - saved_position_cells_len(&original);
-    let goal_count = original
-        .host_objects()
-        .registered_values()
-        .filter(|object| object.pathfind_goal_cell != (-1, -1))
-        .count();
-    assert_eq!(&malformed.lifecycle_tail[end - 16..end], &[0; 16]);
-    let final_goals_end = end - 16 - (8 + 12 * goal_count);
-    assert_eq!(
-        &malformed.lifecycle_tail[final_goals_end - 12..final_goals_end - 4],
-        &1_u64.to_le_bytes()
-    );
-    assert_eq!(
-        &malformed.lifecycle_tail[final_goals_end - 4..final_goals_end],
-        &id.0.to_le_bytes()
-    );
-    malformed.lifecycle_tail[final_goals_end - 12..final_goals_end - 4]
-        .copy_from_slice(&2_u64.to_le_bytes());
-    malformed
-        .lifecycle_tail
-        .splice(final_goals_end..final_goals_end, id.0.to_le_bytes());
-    malformed.lifecycle_tail[length..length + 4]
-        .copy_from_slice(&((size + 4) as u32).to_le_bytes());
+    let LifecycleRecordPayload::AiTeams(AiTeamRecordSnapshot::V19(ai)) =
+        &mut malformed.lifecycle_records.ai_teams.as_mut().unwrap().payload
+    else {
+        panic!("expected the current typed AI team record");
+    };
+    assert!(ai.previous.goal_layers.is_empty());
+    assert!(ai.previous.previous.pending_quick_goals.is_empty());
+    let final_goals = &mut ai.previous.previous.previous.final_goals;
+    assert_eq!(final_goals.as_slice(), [id.0]);
+    final_goals.push(id.0);
     peer.set_current_frame(7);
     assert!(
         builder

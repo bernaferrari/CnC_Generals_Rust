@@ -410,17 +410,11 @@ pub(super) fn validate_typed_capsule(
 }
 
 fn decode_snapshot_capsule(snapshot: &super::WorldSnapshot) -> SaveLoadResult<Option<Payload>> {
-    let legacy = decode_suffix(&snapshot.lifecycle_tail)?;
-    if let Some(typed) = snapshot.lifecycle_footers.a10_flight.as_ref() {
-        if legacy.is_some() {
-            return Err(SaveLoadError::Serialization(
-                "duplicate legacy and typed A10 flight footer".to_string(),
-            ));
-        }
-        super::lifecycle_footers::validate_a10_flight(typed)?;
-        return Ok(Some(legacy_payload_from_typed(&typed.payload)));
-    }
-    Ok(legacy)
+    let Some(typed) = snapshot.lifecycle_footers.a10_flight.as_ref() else {
+        return Ok(None);
+    };
+    super::lifecycle_footers::validate_a10_flight(typed)?;
+    Ok(Some(legacy_payload_from_typed(&typed.payload)))
 }
 
 fn decode_payload_bytes(bytes: &[u8]) -> SaveLoadResult<Payload> {
@@ -750,7 +744,9 @@ mod tests {
             &mut bytes, &source,
         );
         let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_tail = bytes;
+        let decoded_legacy = decode_suffix(&bytes).unwrap().unwrap();
+        assert_eq!(decoded_legacy.registry.deliveries.len(), 1);
+        snapshot.lifecycle_footers.a10_flight = Some(capture_footer(&source).unwrap());
         let decoded = decode_and_validate(
             &snapshot,
             &super::super::lifecycle_tail::LifecycleTail::default(),

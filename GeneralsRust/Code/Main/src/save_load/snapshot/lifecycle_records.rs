@@ -787,6 +787,7 @@ impl LifecycleRecordSnapshot {
 
     /// Reconstruct the legacy body (`version + length + payload`, or SPCD's
     /// counted tables) for explicit positional compatibility boundaries.
+    #[cfg(test)]
     pub(super) fn legacy_body(&self) -> SaveLoadResult<Vec<u8>> {
         let mut body = Vec::new();
         body.extend_from_slice(&self.version.to_le_bytes());
@@ -1712,12 +1713,14 @@ impl LifecycleRecordSnapshots {
     /// Convert the contiguous legacy prefix into typed fields. The returned
     /// length is the byte prefix to remove from the legacy blob; footer-owned
     /// bytes (including the AIQF-embedded AITQ record) are untouched.
+    #[cfg(test)]
     pub(super) fn from_legacy_bytes(bytes: &[u8]) -> SaveLoadResult<(Self, usize)> {
         Self::from_legacy_bytes_at_frame(bytes, 0)
     }
 
     /// Convert legacy bytes with the receiving frame needed only by Rust-native
     /// PDLS v1/v2 absolute-frame migration. All other families ignore it.
+    #[cfg(test)]
     pub(super) fn from_legacy_bytes_at_frame(
         bytes: &[u8],
         point_defense_receiving_frame: u32,
@@ -2072,20 +2075,9 @@ impl LifecycleRecordSnapshots {
         Ok(typed)
     }
 
-    /// Locate a record in canonical detached legacy bytes, including OXFR's
-    /// positional locator in the returned range. This is the fixture/read-only
-    /// counterpart to [`Self::to_legacy_bytes`]; production restore reads typed
-    /// fields directly.
-    #[doc(hidden)]
-    pub fn legacy_record_range(bytes: &[u8], tag: &[u8; 4]) -> Option<Range<usize>> {
-        LifecycleRecords::parse(bytes).ok()?.get(tag).map(|record| record.range())
-    }
-
-    /// Reconstruct canonical legacy bytes for focused migration/framing tests
-    /// and the direct-Xfer compatibility mirror. Production restore reads the
-    /// typed fields directly; this is not part of the schema-68 wire representation.
-    #[doc(hidden)]
-    pub fn to_legacy_bytes(&self) -> SaveLoadResult<Vec<u8>> {
+    /// Reconstruct the historical framing for codec tests.
+    #[cfg(test)]
+    pub(super) fn to_legacy_bytes(&self) -> SaveLoadResult<Vec<u8>> {
         let mut bytes = Vec::new();
         for (tag, field) in [
             (b"CPRJ", &self.combat_projectile),

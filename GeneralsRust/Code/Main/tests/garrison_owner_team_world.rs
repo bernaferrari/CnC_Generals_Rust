@@ -1799,7 +1799,7 @@ fn replace_gots_rows(snapshot: &mut WorldSnapshot, rows: &[ObjectGarrisonOrigina
         .garrison_team_identity
         .as_mut()
         .expect("typed GOTS continuation")
-        .payload = bincode_legacy::serialize(rows).expect("encode GOTS rows");
+        .payload = rows.to_vec();
 }
 
 fn clone_bincode_snapshot(snapshot: &WorldSnapshot) -> WorldSnapshot {
@@ -2046,16 +2046,15 @@ fn garrison_owner_switch_uses_each_receiving_default_team_and_restores_exact_tea
     replace_gots_rows(&mut foreign_team, &[foreign_row]);
     assert_bad_gots_is_preflighted(&foreign_team, &map_a, "foreign GOTS Team identity");
 
-    let mut truncated = clone_bincode_snapshot(&snapshot);
-    truncated.garrison_original_team_instances.clear();
-    truncated
+    let mut unsupported = clone_bincode_snapshot(&snapshot);
+    unsupported.garrison_original_team_instances.clear();
+    unsupported
         .lifecycle_footers
         .garrison_team_identity
         .as_mut()
         .expect("typed GOTS continuation")
-        .payload
-        .pop();
-    assert_bad_gots_is_preflighted(&truncated, &map_a, "truncated GOTS payload");
+        .frame_version = u32::MAX;
+    assert_bad_gots_is_preflighted(&unsupported, &map_a, "unsupported GOTS frame version");
 
     let mut erased = clone_bincode_snapshot(&snapshot);
     erased.garrison_original_team_instances.clear();

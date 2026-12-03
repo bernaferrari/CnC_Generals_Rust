@@ -5,9 +5,6 @@ use generals_sim::scripting::program::{
 use gamelogic::scripting::engine::ScriptEngine;
 use generals_main::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
 
-#[path = "common/save_migration.rs"]
-mod save_migration;
-
 fn script(action_type: ScriptActionType, factory: bool, factory_name: &str) -> ScriptEngine {
     let mut action = ScriptAction::new(action_type);
     action
@@ -299,14 +296,23 @@ fn script_flag_and_disabled_mask_are_distinct_and_survive_restore() {
         !old.lifecycle_tail.windows(4).any(|bytes| bytes == b"ODIS"),
         "typed current emission must not retain positional ODIS"
     );
-    save_migration::detach_lifecycle_records(&mut old);
-    let range = save_migration::record_range(&old, b"ODIS");
-    let payload = bincode_legacy::serialize(&vec![(id.0, false, false, 0u32, 0u32)]).unwrap();
-    let mut v1 = b"ODIS".to_vec();
-    v1.extend_from_slice(&1u32.to_le_bytes());
-    v1.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-    v1.extend_from_slice(&payload);
-    old.lifecycle_tail.splice(range, v1);
+    use generals_main::save_load::LifecycleRecordPayload;
+    let record = old.lifecycle_records.original_disabled.as_mut().unwrap();
+    record.version = 1;
+    let LifecycleRecordPayload::OriginalDisabled(disabled) = &mut record.payload else {
+        panic!("expected typed original disabled state");
+    };
+    assert_eq!(disabled.records.len(), 1);
+    let row = &mut disabled.records[0];
+    assert_eq!(row.object_id, id.0);
+    row.awestruck = false;
+    row.brainwashed = false;
+    row.awestruck_until = 0;
+    row.brainwashed_until = 0;
+    row.script_status_disabled = None;
+    disabled.held_deadlines.clear();
+    disabled.inactive_underpowered.clear();
+    disabled.script_disables.clear();
     let mut legacy_receiver = world("Beta");
     builder
         .restore_from_snapshot(&old, &mut legacy_receiver)

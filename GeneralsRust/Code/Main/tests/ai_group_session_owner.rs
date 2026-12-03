@@ -20,9 +20,6 @@ use generals_main::game_logic::{GameLogic, GameMode, ObjectId, Player, Team};
 use glam::Vec3;
 use std::time::{Duration, UNIX_EPOCH};
 
-#[path = "common/save_migration.rs"]
-mod save_migration;
-
 fn map_file(root: &std::path::Path) -> std::path::PathBuf {
     map_file_with_area(root, 0)
 }
@@ -1498,26 +1495,17 @@ fn guard_keeps_parent_after_real_aggressor_hit() {
     let mut invalid = generals_main::save_load::SnapshotBuilder::new()
         .create_world_snapshot(&world)
         .unwrap();
-    save_migration::detach_lifecycle_records(&mut invalid);
-    let range = save_migration::record_range(&invalid, b"OXOB");
-    let marker = range.start;
-    let length = u32::from_le_bytes(
-        invalid.lifecycle_tail[marker + 8..marker + 12]
-            .try_into()
-            .unwrap(),
-    ) as usize;
-    let end = marker + 12 + length;
-    let payload = &invalid.lifecycle_tail[marker + 12..end];
-    let encoded_pos = payload
+    let record = invalid.lifecycle_records.object_xfer.as_mut().unwrap();
+    let mut typed_payload = bincode_legacy::serialize(&record.payload).unwrap();
+    let encoded_pos = typed_payload
         .windows(encoded.len())
         .position(|window| window == encoded)
-        .expect("OXOB typed body should contain the cleared-attacker vector");
-    assert_eq!(&payload[encoded_pos..encoded_pos + encoded.len()], &encoded);
+        .expect("typed object continuation contains the cleared-attacker vector");
     let pos = cleared.iter().position(|id| *id == actor.0).unwrap();
     cleared[pos] = 0;
     let malformed = bincode_legacy::serialize(&cleared).unwrap();
-    invalid.lifecycle_tail[marker + 12 + encoded_pos..marker + 12 + encoded_pos + malformed.len()]
-        .copy_from_slice(&malformed);
+    typed_payload[encoded_pos..encoded_pos + malformed.len()].copy_from_slice(&malformed);
+    record.payload = bincode_legacy::deserialize(&typed_payload).unwrap();
     let before_frame = peer.get_current_frame();
     assert!(
         generals_main::save_load::SnapshotBuilder::new()
@@ -1534,17 +1522,10 @@ fn guard_keeps_parent_after_real_aggressor_hit() {
         None
     );
 
-    // Remove only the new trailing set to obtain the preceding v22 payload.
     let mut v22 = generals_main::save_load::SnapshotBuilder::new()
         .create_world_snapshot(&world)
         .unwrap();
-    save_migration::detach_lifecycle_records(&mut v22);
-    v22.lifecycle_tail.drain(end - encoded.len()..end);
-    v22.lifecycle_tail[marker + 4..marker + 8].copy_from_slice(&22u32.to_le_bytes());
-    v22.lifecycle_tail[marker + 8..marker + 12]
-        .copy_from_slice(&((length - encoded.len()) as u32).to_le_bytes());
-    // The current OXOB migration window starts at v27; v22 is obsolete and
-    // must be rejected before touching the receiver.
+    v22.lifecycle_records.object_xfer.as_mut().unwrap().version = 22;
     let v22_result = generals_main::save_load::SnapshotBuilder::new()
         .restore_from_snapshot(&v22, &mut peer);
     assert!(

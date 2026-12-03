@@ -190,29 +190,15 @@ pub(super) fn validate_typed_capsule(
     validate_rows(payload)
 }
 
-/// Read the schema-65 typed continuation when present. Legacy byte input is
-/// still accepted as a migration aid for detached/in-memory values, but both
-/// representations together are ambiguous and rejected before mutation. The
-/// option preserves the current mandatory-empty-capsule distinction: `None`
-/// means no continuation, while `Some(vec![])` is the required empty capsule.
+/// Read the exact Garrison identities from the typed world snapshot.
 pub(super) fn rows_from_snapshot(
     snapshot: &super::WorldSnapshot,
 ) -> SaveLoadResult<Option<Vec<ObjectGarrisonOriginalTeamSnapshot>>> {
-    let footers = super::lifecycle_records::LifecycleFooters::parse(&snapshot.lifecycle_tail)?;
-    let legacy = footers.get(MAGIC);
-    if let Some(typed) = snapshot.lifecycle_footers.garrison_team_identity.as_ref() {
-        if legacy.is_some() {
-            return Err(SaveLoadError::Serialization(
-                "duplicate legacy and typed Garrison Team identity footer".to_string(),
-            ));
-        }
-        super::lifecycle_footers::validate_garrison_team_identity(typed)?;
-        return Ok(Some(typed.payload.clone()));
-    }
-    if let Some(footer) = legacy {
-        return decode_rows(footer.payload).map(Some);
-    }
-    Ok(None)
+    let Some(typed) = snapshot.lifecycle_footers.garrison_team_identity.as_ref() else {
+        return Ok(None);
+    };
+    super::lifecycle_footers::validate_garrison_team_identity(typed)?;
+    Ok(Some(typed.payload.clone()))
 }
 
 pub(super) fn has_lifecycle_capsule(bytes: &[u8]) -> SaveLoadResult<bool> {
@@ -323,7 +309,7 @@ mod tests {
     }
 
     #[test]
-    fn detached_legacy_gots_remains_readable_as_a_migration_aid() {
+    fn detached_legacy_gots_is_rejected_before_receiving_world_mutation() {
         let source = GameLogic::new();
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -333,9 +319,12 @@ mod tests {
         snapshot.lifecycle_tail.splice(0..0, legacy);
 
         let mut receiving = GameLogic::new();
-        builder
+        receiving.set_current_frame(17);
+        let error = builder
             .restore_from_snapshot(&snapshot, &mut receiving)
-            .unwrap();
+            .unwrap_err();
+        assert!(error.to_string().contains("detached positional lifecycle records"));
+        assert_eq!(receiving.get_current_frame(), 17);
     }
 
     #[test]

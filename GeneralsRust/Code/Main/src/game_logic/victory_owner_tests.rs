@@ -392,11 +392,7 @@ fn successful_restore_clears_only_transient_victory_observation() {
         Some(VictoryCondition::Winner(0))
     );
     let before_rejection = gameplay_observation(&receiver);
-    // A one-byte tail is unframed legacy payload, not a malformed footer:
-    // footer peeling sees no canonical end tag and restore may ignore it.
-    // Use an end-anchored GOTS frame with an invalid version so detached
-    // lifecycle validation is the rejection under test.
-    snapshot.lifecycle_tail = [vec![0; 8], b"GOTS".to_vec()].concat();
+    snapshot.lifecycle_footers.garrison_team_identity.as_mut().unwrap().frame_version = 0;
     assert!(
         builder
             .restore_from_snapshot(&snapshot, &mut receiver)

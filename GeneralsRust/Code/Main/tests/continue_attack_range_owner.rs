@@ -5,9 +5,6 @@ use generals_main::game_logic::{GameLogic, KindOf, ObjectId, Player, Team};
 use glam::Vec3;
 use std::time::UNIX_EPOCH;
 
-#[path = "common/save_migration.rs"]
-mod save_migration;
-
 fn world(range: f32, weapon_name: &str) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     world_with_weapon_bonus(range, weapon_name, 0.0, None, None, false)
 }
@@ -1021,44 +1018,28 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
     session
         .update_local_script_engine_with_owner(&engine)
         .unwrap();
-    let mut switched = builder.create_world_snapshot(&session).unwrap();
+    let switched = builder.create_world_snapshot(&session).unwrap();
     assert!(
         !switched.lifecycle_tail.windows(4).any(|tag| tag == b"OXFR"),
         "typed current emission must not retain positional OXFR"
     );
-    save_migration::detach_lifecycle_records(&mut switched);
     assert_eq!(
         session.snapshot_pathfinding_passability(),
         path_before_switch,
         "re-admission must preserve the existing pathfinder grid"
     );
     assert_eq!(switched.persist_v18.terrain_active_boundary, 1);
-    let data = &switched.lifecycle_tail;
-    let footer = data.windows(4).rposition(|tag| tag == b"OXFE").unwrap();
-    let len = u32::from_le_bytes(data[footer - 4..footer].try_into().unwrap()) as usize;
-    let end = footer - 4;
-    let start = end - len;
-    assert_eq!(&data[start - 12..start - 8], b"OXFR");
-    let rows = end - (1 + 8 + switched.objects.len() * 5);
-    let row = (0..switched.objects.len())
-        .map(|index| rows + 9 + index * 5)
-        .find(|&offset| {
-            u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap()) == candidate.0
-        })
-        .unwrap();
-    assert_eq!(data[row + 4], 0, "candidate must be on the expanded map");
-    for id in [attacker, victim] {
-        let row = (0..switched.objects.len())
-            .map(|index| rows + 9 + index * 5)
-            .find(|&offset| {
-                u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap()) == id.0
-            })
-            .unwrap();
-        assert_eq!(
-            data[row + 4],
-            0,
-            "attacker and victim must be on the expanded map"
-        );
+    use generals_main::save_load::{LifecycleRecordPayload, ObjectModuleXferRecordSnapshot};
+    let LifecycleRecordPayload::ObjectModuleXfer(ObjectModuleXferRecordSnapshot::V13(module_state)) =
+        &switched.lifecycle_records.object_module_xfer.as_ref().unwrap().payload
+    else {
+        panic!("expected typed object module state");
+    };
+    let value = serde_json::to_value(module_state).unwrap();
+    let rows = value["off_map"].as_array().unwrap();
+    for object in [candidate, attacker, victim] {
+        let row = rows.iter().find(|row| row["object_id"] == object.0).unwrap();
+        assert_eq!(row["off_map"], false, "object must be on the expanded map");
     }
     let grid = switched.shroud.grid.as_ref().unwrap();
     let large_cells =

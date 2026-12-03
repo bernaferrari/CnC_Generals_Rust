@@ -88,7 +88,7 @@ fn encoded_body_rules_restore_before_receiving_objects_and_reset_to_receiver_con
     );
 }
 #[test]
-fn detached_legacy_bdrf_remains_readable_as_a_migration_aid() {
+fn detached_legacy_bdrf_is_rejected_before_changing_the_receiving_policy() {
     let mut source = world(0.8, 0.4);
     source
         .create_object_for_player("FlightSource", 1, glam::Vec3::ZERO)
@@ -101,10 +101,12 @@ fn detached_legacy_bdrf_remains_readable_as_a_migration_aid() {
     snapshot.lifecycle_tail.splice(0..0, legacy_bdrf);
 
     let mut receiving = world(0.5, 0.2);
-    builder
+    let policy = receiving.body_damage_policy();
+    let error = builder
         .restore_from_snapshot(&snapshot, &mut receiving)
-        .unwrap();
-    assert_eq!(receiving.body_damage_policy(), source.body_damage_policy());
+        .unwrap_err();
+    assert!(error.to_string().contains("detached positional lifecycle records"));
+    assert_eq!(receiving.body_damage_policy(), policy);
 }
 
 #[test]
