@@ -231,6 +231,15 @@ pub struct HostMoneyFloatingText {
     pub picker_id: ObjectId,
 }
 
+/// Authored restrictions admitted from the crate's collide module.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CrateCollisionGates {
+    pub human_only: bool,
+    pub forbid_owner_player: bool,
+    pub required_kind_of: Option<u128>,
+    pub forbidden_kind_of: Option<u128>,
+}
+
 /// Host registry of residual money crates + honesty counters.
 #[derive(Debug, Clone, Default)]
 pub struct HostMoneyCrateRegistry {
@@ -459,14 +468,14 @@ impl HostMoneyCrateRegistry {
     }
 
     /// Stamp CrateCollide HumanOnly / ForbidOwnerPlayer / KindOf from INI.
-    pub fn apply_crate_collide_gates(&mut self, object_id: ObjectId, template_name: &str) {
+    pub fn apply_crate_collide_gates(&mut self, object_id: ObjectId, gates: CrateCollisionGates) {
         if let Some(entry) = self.crates.get_mut(&object_id) {
-            entry.human_only |= crate_object_human_only(template_name);
-            entry.forbid_owner_player |= crate_object_forbid_owner(template_name);
-            if let Some(required) = crate_object_required_kindof(template_name) {
+            entry.human_only |= gates.human_only;
+            entry.forbid_owner_player |= gates.forbid_owner_player;
+            if let Some(required) = gates.required_kind_of {
                 entry.required_kind_of = required;
             }
-            if let Some(forbidden) = crate_object_forbidden_kindof(template_name) {
+            if let Some(forbidden) = gates.forbidden_kind_of {
                 entry.forbidden_kind_of = forbidden;
             }
         }

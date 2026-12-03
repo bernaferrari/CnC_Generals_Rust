@@ -2274,8 +2274,9 @@ impl GameLogic {
                     if req.building_pickup { 25 } else { 0 },
                 );
             }
-            self.host_money_crates
-                .apply_crate_collide_gates(crate_id, &req.object_name);
+            let gates =
+                crate::game_logic::host_money_crate::crate_collision_gates(&req.object_name);
+            self.host_money_crates.apply_crate_collide_gates(crate_id, gates);
             if let Some(kid) = killer_id {
                 let _ = self.notify_computer_killer_of_crate(kid, crate_id);
             }

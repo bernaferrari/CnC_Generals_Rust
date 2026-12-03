@@ -143,7 +143,8 @@ impl GameLogic {
                     self.host_money_crates.register_supply_drop_crate(id);
                 }
                 if let Some(name) = self.objects.get(&id).map(|o| o.template_name.clone()) {
-                    self.host_money_crates.apply_crate_collide_gates(id, &name);
+                    let gates = crate::game_logic::host_money_crate::crate_collision_gates(&name);
+                    self.host_money_crates.apply_crate_collide_gates(id, gates);
                 }
                 // AmericaCrateParachute residual: freefall → OpenDist → open → land.
                 if let Some(obj) = self.objects.get_mut(&id) {

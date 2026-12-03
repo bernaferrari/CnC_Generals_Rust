@@ -2,6 +2,15 @@
 
 pub use generals_sim::money_crate::*;
 
+pub(crate) fn crate_collision_gates(template_name: &str) -> CrateCollisionGates {
+    CrateCollisionGates {
+        human_only: crate_object_human_only(template_name),
+        forbid_owner_player: crate_object_forbid_owner(template_name),
+        required_kind_of: crate_object_required_kindof(template_name),
+        forbidden_kind_of: crate_object_forbidden_kindof(template_name),
+    }
+}
+
 /// C++ CrateCollide `HumanOnly` on the crate object's collide module.
 pub fn crate_object_human_only(template_name: &str) -> bool {
     crate_collide_module_bool(template_name, "HumanOnly")
