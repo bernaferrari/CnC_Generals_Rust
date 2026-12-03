@@ -584,31 +584,36 @@ pub(super) fn read_receiving_object_source(
     roots: &[&str],
     mut archive: impl FnMut(&str) -> Result<Option<Vec<u8>>, String>,
 ) -> Result<Option<String>, String> {
-    let normalized = virtual_path.replace('\\', "/");
-    for root in roots {
-        let path = if *root == "." {
-            PathBuf::from(&normalized)
-        } else {
-            Path::new(root).join(&normalized)
-        };
-        if *root != "."
-            && !game_engine::common::system::install_layout::ini_loose_override_is_authoritative(
-                &path,
-            )
-        {
-            continue;
-        }
-        match std::fs::read(&path) {
-            Ok(bytes) => return decode_receiving_object_source(virtual_path, bytes).map(Some),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => {
-                return Err(format!(
-                    "Cannot read selected Object INI '{}': {error}",
-                    path.display()
-                ));
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let normalized = virtual_path.replace('\\', "/");
+        for root in roots {
+            let path = if *root == "." {
+                PathBuf::from(&normalized)
+            } else {
+                Path::new(root).join(&normalized)
+            };
+            if *root != "."
+                && !game_engine::common::system::install_layout::ini_loose_override_is_authoritative(
+                    &path,
+                )
+            {
+                continue;
+            }
+            match std::fs::read(&path) {
+                Ok(bytes) => return decode_receiving_object_source(virtual_path, bytes).map(Some),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => {
+                    return Err(format!(
+                        "Cannot read selected Object INI '{}': {error}",
+                        path.display()
+                    ));
+                }
             }
         }
     }
+    #[cfg(target_arch = "wasm32")]
+    let _ = roots;
     archive(virtual_path)?
         .map(|bytes| decode_receiving_object_source(virtual_path, bytes))
         .transpose()
