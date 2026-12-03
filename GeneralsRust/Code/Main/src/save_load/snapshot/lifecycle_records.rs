@@ -1180,27 +1180,8 @@ impl LifecycleRecordSnapshot {
                 body.extend_from_slice(&len.to_le_bytes());
                 body.extend_from_slice(&payload);
             }
-            LifecycleRecordPayload::CombatContinuation(record) => {
-                super::combat_projectile_persist::decode_continuation(self.version, record)?;
-                let bytes = bincode_legacy::serialize(record)
-                    .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
-                let len = u32::try_from(bytes.len()).map_err(|_| {
-                    SaveLoadError::Corrupted("combat continuation exceeds u32 framing".into())
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&bytes);
-            }
-            LifecycleRecordPayload::CombatProjectiles(record) => {
-                let payload = super::combat_projectile_persist::encode_typed_payload(
-                    self.version, record,
-                )?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::CombatContinuation(_) | LifecycleRecordPayload::CombatProjectiles(_) => {
+                return Err(corrupted(b"CPRJ", "projectile continuation has no legacy writer"));
             }
             LifecycleRecordPayload::PartitionContinuation(record) => {
                 let payload = super::partition_continuation_persist::encode_typed_payload(
@@ -1961,21 +1942,8 @@ impl LifecycleRecordSnapshots {
                         record.version(),
                         super::hacker_income_persist::decode_legacy_payload(record.payload())?,
                     )
-                } else if **tag == *b"CPRJ" && record.version() == super::combat_projectile_persist::COMBAT_CONTINUATION_VERSION {
-                    LifecycleRecordSnapshot {
-                        version: record.version(),
-                        payload: LifecycleRecordPayload::CombatContinuation(
-                            super::combat_projectile_persist::decode_extended_payload(record.payload())?
-                        ),
-                    }
                 } else if **tag == *b"CPRJ" {
-                    LifecycleRecordSnapshot::combat_projectiles(
-                        record.version(),
-                        super::combat_projectile_persist::decode_legacy_payload(
-                            record.version(),
-                            record.payload(),
-                        )?,
-                    )
+                    return Err(corrupted(b"CPRJ", "projectile continuation has no legacy reader"));
                 } else if **tag == *b"PCOI" {
                     LifecycleRecordSnapshot::partition_continuation(
                         record.version(),
@@ -2269,8 +2237,8 @@ impl<'a> LifecycleRecords<'a> {
     }
 
     fn parse_prefix(bytes: &'a [u8], end: usize) -> SaveLoadResult<Self> {
-        let mut start = super::combat_projectile_persist::prefix_len(bytes)?;
-        let through_records = bytes.get(start..end).ok_or_else(|| {
+        let mut start = 0;
+        let through_records = bytes.get(..end).ok_or_else(|| {
             SaveLoadError::Corrupted("lifecycle record boundaries overlap".into())
         })?;
         let mut rest = through_records;
@@ -3525,18 +3493,10 @@ mod tests {
 
     #[test]
     fn schema68_legacy_lift_removes_redundant_lengths_and_reconstructs_exactly() {
-        let mut bytes = super::super::combat_projectile_persist::empty_lifecycle_tail();
+        let mut bytes = Vec::new();
         append(&mut bytes, b"BDKD", 1, &0u64.to_le_bytes());
         let (typed, drained) = LifecycleRecordSnapshots::from_legacy_bytes(&bytes).unwrap();
         assert_eq!(drained, bytes.len());
-        let cprj = typed.combat_projectile.as_ref().unwrap();
-        assert_eq!(cprj.version, 10);
-        assert_eq!(cprj, &super::super::combat_projectile_persist::empty_record());
-        assert!(matches!(
-            cprj.payload,
-            LifecycleRecordPayload::CombatProjectiles(_)
-        ));
-        assert!(cprj.opaque_payload_bytes().is_none());
         assert!(matches!(
             typed.body_kinds.as_ref().unwrap().payload,
             LifecycleRecordPayload::BodyKinds(ref rows) if rows.is_empty()

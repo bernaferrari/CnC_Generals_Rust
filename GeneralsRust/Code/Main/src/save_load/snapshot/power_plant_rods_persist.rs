@@ -325,7 +325,12 @@ mod tests {
         // Positional duplicate records are a legacy-container malformation. Keep
         // that malformed-input coverage at the explicit v60 conversion boundary;
         // schema 61's named field cannot represent a duplicate tag.
-        let legacy = snapshot.lifecycle_records.to_legacy_bytes().unwrap();
+        let legacy = crate::save_load::snapshot::LifecycleRecordSnapshots {
+            power_plant_rods: snapshot.lifecycle_records.power_plant_rods.clone(),
+            ..Default::default()
+        }
+        .to_legacy_bytes()
+        .unwrap();
         let legacy_records = LifecycleRecords::parse(&legacy).unwrap();
         let range = legacy_records.get(PPRD_MAGIC).unwrap().range();
         let mut duplicate_legacy = legacy.clone();

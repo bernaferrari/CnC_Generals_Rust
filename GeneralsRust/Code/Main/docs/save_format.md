@@ -275,7 +275,7 @@ field by field, preserving float bits. CPRJ v11 also carries partial multi-hit
 weapon histories, ordered bonus effects waiting for delivery, and damage statuses
 for active, accepted and delayed shots. Capture retains the v10 representation
 when those additional fields are empty. Loading v10 starts with empty history.
-JSON missile motion appears only in the detached legacy codec.
+Missile motion is stored directly as typed fields.
 
 
 1. The world builder creates typed lifecycle records directly. Dynamic dock

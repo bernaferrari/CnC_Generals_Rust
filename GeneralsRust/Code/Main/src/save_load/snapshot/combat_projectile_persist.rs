@@ -1,9 +1,8 @@
-//! Receiving live projectile arena continuation. The frame sits immediately
-//! after the structural lifecycle prefix, never inside a positional save record.
+//! Typed receiving-world projectile arena continuation.
 use super::lifecycle_records::LifecycleRecordPayload;
 use crate::game_logic::GameLogic;
 use crate::game_logic::combat::{
-    LiveProjectileArenaSnapshot, MissileMotion, ProjectileStreamBinding, ValidatedLiveProjectileArena,
+    LiveProjectileArenaSnapshot, ProjectileStreamBinding, ValidatedLiveProjectileArena,
 };
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 pub use generals_sim::combat::projectile_snapshot::LiveProjectileArenaRecordSnapshot;
@@ -33,50 +32,6 @@ pub(super) fn decode_continuation(
     decoded.queued_statuses = Some(effects.queued_statuses().to_vec());
     Ok(decoded)
 }
-
-pub(super) fn decode_extended_payload(bytes: &[u8]) -> SaveLoadResult<CombatContinuationSnapshot> {
-    let row = decode_exact(bytes)?;
-    decode_continuation(COMBAT_CONTINUATION_VERSION, &row)?;
-    Ok(row)
-}
-
-/// The nested arena includes each flight's captured and live bonus conditions.
-/// Stream and Team bindings, geometry, and missile motion are kept in the outer frame.
-
-#[derive(Serialize, Deserialize)]
-struct ArenaWithStreamsV3 {
-    arena: Vec<u8>,
-    bindings: Vec<(crate::game_logic::ObjectId, ProjectileStreamBinding)>,
-    projectile_team_ids: Vec<(crate::game_logic::ObjectId, u32)>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct ArenaWithGeometry {
-    arena: Vec<u8>,
-    bindings: Vec<(crate::game_logic::ObjectId, ProjectileStreamBinding)>,
-    projectile_team_ids: Vec<(crate::game_logic::ObjectId, u32)>,
-    geometries: Vec<(crate::game_logic::ObjectId, crate::game_logic::HostGeometryInfo)>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct ArenaWithMotion {
-    arena: Vec<u8>,
-    bindings: Vec<(crate::game_logic::ObjectId, ProjectileStreamBinding)>,
-    projectile_team_ids: Vec<(crate::game_logic::ObjectId, u32)>,
-    geometries: Vec<(crate::game_logic::ObjectId, crate::game_logic::HostGeometryInfo)>,
-    // An entry for every flight distinguishes missing state from an absent motion.
-    // JSON encodes only flight metadata; the world snapshot owns the Object.
-    motions: Vec<(crate::game_logic::ObjectId, Option<Vec<u8>>)>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct ArenaWithActorIdentity {
-    motion: ArenaWithMotion,
-    // Captured from the birth-validated factory Object, not the presentation
-    // projectile name or a receiving-world actor with the same numeric ID.
-    actor_templates: Vec<(crate::game_logic::ObjectId, String)>,
-}
-
 
 /// Schema-98 typed combat projectile continuation. The nested arena is fully
 /// semantic: positions, velocities, warhead amounts, flight paths, geometry,
@@ -130,127 +85,6 @@ pub(crate) fn validate_typed_payload(
     row: &CombatProjectileRecordSnapshot,
 ) -> SaveLoadResult<()> {
     decoded_from_typed(version, row).map(|_| ())
-}
-
-pub(crate) fn encode_typed_payload(
-    version: u32,
-    row: &CombatProjectileRecordSnapshot,
-) -> SaveLoadResult<Vec<u8>> {
-    validate_typed_payload(version, row)?;
-    let arena = bincode_legacy::serialize(&row.arena)
-        .map_err(|error| corrupted(format!("encoding projectile arena: {error}")))?;
-    let bindings = row.bindings.clone();
-    let projectile_team_ids = row.projectile_team_ids.clone();
-    let geometries = row.geometries.clone().unwrap_or_default().into_iter()
-        .map(|(id, geometry)| (id, geometry_from_typed(geometry)))
-        .collect::<Vec<_>>();
-    let motions = row.motions.clone().unwrap_or_default().into_iter()
-        .map(|(id, motion)| {
-            let bytes = motion.map(|motion| {
-                serde_json::to_vec(&MissileMotion::from(motion))
-                    .map_err(|error| corrupted(format!("encoding projectile missile motion: {error}")))
-            }).transpose()?;
-            Ok((id, bytes))
-        })
-        .collect::<SaveLoadResult<Vec<_>>>()?;
-    match version {
-        4 => bincode_legacy::serialize(&ArenaWithStreamsV3 {
-            arena,
-            bindings,
-            projectile_team_ids,
-        }).map_err(|error| corrupted(format!("encoding projectile record: {error}"))),
-        5 => bincode_legacy::serialize(&ArenaWithGeometry {
-            arena,
-            bindings,
-            projectile_team_ids,
-            geometries,
-        }).map_err(|error| corrupted(format!("encoding projectile record: {error}"))),
-        6 | 7 => bincode_legacy::serialize(&ArenaWithMotion {
-            arena,
-            bindings,
-            projectile_team_ids,
-            geometries,
-            motions,
-        }).map_err(|error| corrupted(format!("encoding projectile record: {error}"))),
-        VERSION => bincode_legacy::serialize(&ArenaWithActorIdentity {
-            motion: ArenaWithMotion {
-                arena,
-                bindings,
-                projectile_team_ids,
-                geometries,
-                motions,
-            },
-            actor_templates: row.actor_templates.clone().expect("validated v10 identities"),
-        }).map_err(|error| corrupted(format!("encoding projectile record: {error}"))),
-        _ => unreachable!("validated above"),
-    }
-}
-
-pub(crate) fn decode_legacy_payload(
-    version: u32,
-    payload: &[u8],
-) -> SaveLoadResult<CombatProjectileRecordSnapshot> {
-    let row = decode_legacy_row(version, payload)?;
-    validate_typed_payload(version, &row)?;
-    Ok(row)
-}
-
-fn decode_legacy_row(
-    version: u32,
-    payload: &[u8],
-) -> SaveLoadResult<CombatProjectileRecordSnapshot> {
-    if !matches!(version, 4 | 5 | 6 | 7 | VERSION) {
-        return Err(corrupted("invalid projectile arena version or length"));
-    }
-    let row = match version {
-        4 => {
-            let frame: ArenaWithStreamsV3 = decode_exact(payload)?;
-            typed_from_parts(frame.arena, frame.bindings, frame.projectile_team_ids, None, None, None)?
-        }
-        5 => {
-            let frame: ArenaWithGeometry = decode_exact(payload)?;
-            typed_from_parts(frame.arena, frame.bindings, frame.projectile_team_ids, Some(frame.geometries), None, None)?
-        }
-        6 | 7 => {
-            let frame: ArenaWithMotion = decode_exact(payload)?;
-            typed_from_parts(frame.arena, frame.bindings, frame.projectile_team_ids, Some(frame.geometries), Some(frame.motions), None)?
-        }
-        VERSION => {
-            let frame: ArenaWithActorIdentity = decode_exact(payload)?;
-            typed_from_parts(frame.motion.arena, frame.motion.bindings, frame.motion.projectile_team_ids, Some(frame.motion.geometries), Some(frame.motion.motions), Some(frame.actor_templates))?
-        }
-        _ => unreachable!("version checked above"),
-    };
-    Ok(row)
-}
-
-fn typed_from_parts(
-    arena_bytes: Vec<u8>,
-    bindings: Vec<(crate::game_logic::ObjectId, ProjectileStreamBinding)>,
-    projectile_team_ids: Vec<(crate::game_logic::ObjectId, u32)>,
-    geometries: Option<Vec<(crate::game_logic::ObjectId, crate::game_logic::HostGeometryInfo)>>,
-    motions: Option<Vec<(crate::game_logic::ObjectId, Option<Vec<u8>>)>>,
-    actor_templates: Option<Vec<(crate::game_logic::ObjectId, String)>>,
-) -> SaveLoadResult<CombatProjectileRecordSnapshot> {
-    let arena = decode_exact(&arena_bytes)?;
-    let motions = motions.map(|motions| {
-        motions.into_iter().map(|(id, motion)| {
-            let motion = motion.map(|bytes| {
-                let wire: MissileMotion = serde_json::from_slice(&bytes)
-                    .map_err(|error| corrupted(format!("invalid projectile missile motion: {error}")))?;
-                Ok::<MissileMotionSnapshot, SaveLoadError>(MissileMotionSnapshot::from(&wire))
-            }).transpose()?;
-            Ok((id, motion))
-        }).collect::<SaveLoadResult<Vec<_>>>()
-    }).transpose()?;
-    Ok(CombatProjectileRecordSnapshot {
-        arena,
-        bindings,
-        projectile_team_ids,
-        geometries: geometries.map(|rows| rows.into_iter().map(|(id, geometry)| (id, geometry_to_typed(geometry))).collect()),
-        motions,
-        actor_templates,
-    })
 }
 
 pub(super) fn decoded_from_typed(
@@ -375,18 +209,6 @@ pub(super) fn empty_record() -> super::LifecycleRecordSnapshot {
     })
 }
 
-#[cfg(test)]
-pub(super) fn empty_lifecycle_tail() -> Vec<u8> {
-    // The structural lifecycle prefix is a typed WorldSnapshot field now, so
-    // an empty capsule begins directly with the CPRJ arena record.
-    let mut bytes = Vec::new();
-    // This concrete record contains only an integer and empty collections;
-    // serialization cannot invoke a custom fallible serializer.
-    append_record(&mut bytes, &LiveProjectileArenaSnapshot::default())
-        .expect("empty projectile arena is serializable");
-    bytes
-}
-
 pub(super) fn capture_record(world: &GameLogic, pending: &generals_sim::combat::PendingCombatSnapshot) -> SaveLoadResult<super::LifecycleRecordSnapshot> {
     world.validate_projectile_actor_births().map_err(corrupted)?;
     let record = world.combat_system.live_projectile_arena_snapshot();
@@ -454,19 +276,6 @@ fn capture_arena(
     }
 }
 
-#[cfg(test)]
-fn append_record(bytes: &mut Vec<u8>, record: &LiveProjectileArenaSnapshot) -> SaveLoadResult<()> {
-    let row = capture_arena(record.clone(), Vec::new());
-    let payload = encode_typed_payload(VERSION, &row)?;
-    let length = u32::try_from(payload.len())
-        .map_err(|_| corrupted("projectile arena exceeds u32 framing"))?;
-    bytes.extend_from_slice(TAG);
-    bytes.extend_from_slice(&VERSION.to_le_bytes());
-    bytes.extend_from_slice(&length.to_le_bytes());
-    bytes.extend_from_slice(&payload);
-    Ok(())
-}
-
 impl Decoded {
     pub(super) fn validate_world_objects(
         &self,
@@ -503,40 +312,11 @@ pub(super) fn decode(
         });
     };
     let version = record.version();
-    if version == COMBAT_CONTINUATION_VERSION {
-        return match record.typed_payload() {
-            Some(LifecycleRecordPayload::CombatContinuation(row)) => decode_continuation(version, row),
-            None => decode_continuation(version, &decode_exact(record.payload())?),
-            _ => Err(corrupted("invalid combat continuation payload")),
-        };
+    match record.typed_payload() {
+        Some(LifecycleRecordPayload::CombatContinuation(row)) => decode_continuation(version, row),
+        Some(LifecycleRecordPayload::CombatProjectiles(row)) => decoded_from_typed(version, row),
+        _ => Err(corrupted("projectile continuation must carry a typed payload")),
     }
-    if !matches!(version, 4 | 5 | 6 | 7 | VERSION) {
-        return Err(corrupted("invalid projectile arena version or length"));
-    }
-    if let Some(typed) = record.typed_payload() {
-        return match typed {
-            LifecycleRecordPayload::CombatProjectiles(row) => decoded_from_typed(version, row),
-            _ => Err(corrupted("invalid typed projectile representation")),
-        };
-    }
-    let row = decode_legacy_row(version, record.payload())?;
-    decoded_from_typed(version, &row)
-}
-
-fn decode_exact<T: serde::de::DeserializeOwned>(payload: &[u8]) -> SaveLoadResult<T> {
-    let (value, consumed) =
-        bincode::serde::decode_from_slice(payload, bincode::config::legacy())
-            .map_err(|error| corrupted(format!("invalid projectile arena: {error}")))?;
-    if consumed != payload.len() {
-        return Err(corrupted("projectile arena contains trailing bytes"));
-    }
-    Ok(value)
-}
-
-// The blob begins at the records region; the structural prefix and the CAMC
-// camera continuation are typed WorldSnapshot fields now.
-pub(super) fn prefix_len(_bytes: &[u8]) -> SaveLoadResult<usize> {
-    Ok(0)
 }
 
 fn corrupted(message: impl Into<String>) -> SaveLoadError {
@@ -547,59 +327,46 @@ fn corrupted(message: impl Into<String>) -> SaveLoadError {
 mod tests {
     use super::*;
 
-    fn frame(record: &LiveProjectileArenaSnapshot) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        append_record(&mut bytes, record).unwrap();
-        bytes
+    use super::super::lifecycle_records::{LifecycleRecordSnapshots, LifecycleRecords};
+
+    fn storage(version: u32, row: CombatProjectileRecordSnapshot) -> LifecycleRecordSnapshots {
+        LifecycleRecordSnapshots {
+            combat_projectile: Some(super::super::LifecycleRecordSnapshot::combat_projectiles(version, row)),
+            ..Default::default()
+        }
     }
 
-    fn decode_bytes(bytes: &[u8], required_new: bool) -> SaveLoadResult<Decoded> {
-        let records = super::super::lifecycle_records::LifecycleRecords::parse(bytes)?;
-        decode(&records, required_new)
+    fn read_typed(storage: &LifecycleRecordSnapshots) -> SaveLoadResult<Decoded> {
+        decode(&LifecycleRecords::from_typed(storage)?, true)
     }
 
     #[test]
-    fn empty_arena_cursor_is_framed_and_removed_from_legacy_readers() {
-        let record = LiveProjectileArenaSnapshot {
+    fn empty_arena_keeps_its_cursor_and_neighboring_object_layer_record() {
+        let arena = LiveProjectileArenaSnapshot {
             next_projectile_id: crate::game_logic::ObjectId(100123),
             projectiles: Vec::new(),
         };
-        let mut bytes = frame(&record);
-        // A following record owner must remain readable beside the arena.
         let world = GameLogic::new();
-        let layers = super::super::object_layer_persist::capture_record(&world).unwrap();
-        bytes.extend_from_slice(b"OLYR");
-        bytes.extend_from_slice(&layers.legacy_body().unwrap());
-        let records = super::super::lifecycle_records::LifecycleRecords::parse(&bytes).unwrap();
-        let decoded = decode(&records, true).unwrap();
+        let mut storage = storage(VERSION, capture_arena(arena, Vec::new()));
+        storage.object_layers = Some(super::super::object_layer_persist::capture_record(&world).unwrap());
+        let bytes = bincode_legacy::serialize(&storage).unwrap();
+        let loaded: LifecycleRecordSnapshots = bincode_legacy::deserialize(&bytes).unwrap();
+        let records = LifecycleRecords::from_typed(&loaded).unwrap();
         assert!(records.get(b"OLYR").is_some());
+        let restored = decode(&records, true).unwrap();
         let mut world = GameLogic::new();
-        world
-            .combat_system
-            .restore_live_projectile_arena(decoded.arena);
-        assert_eq!(
-            world
-                .combat_system
-                .live_projectile_arena_snapshot()
-                .next_projectile_id
-                .0,
-            100123
-        );
+        world.combat_system.restore_live_projectile_arena(restored.arena);
+        assert_eq!(world.combat_system.live_projectile_arena_snapshot().next_projectile_id.0, 100123);
     }
 
     #[test]
-    fn malformed_present_frame_never_becomes_an_empty_arena() {
-        let bytes = frame(&Default::default());
-        assert!(decode_bytes(&bytes[..bytes.len() - 1], true).is_err());
-        let mut bad_tag = bytes.clone();
-        bad_tag[0] = b'X';
-        assert!(decode_bytes(&bad_tag, true).is_err());
-        let mut version = bytes.clone();
-        version[4..8].copy_from_slice(&99_u32.to_le_bytes());
-        assert!(decode_bytes(&version, true).is_err());
-        let mut duplicate = bytes.clone();
-        duplicate.extend_from_slice(&bytes);
-        assert!(decode_bytes(&duplicate, true).is_err());
+    fn missing_or_invalid_projectile_records_fail_while_optional_records_default() {
+        let absent = LifecycleRecordSnapshots::default();
+        let records = LifecycleRecords::from_typed(&absent).unwrap();
+        assert!(decode(&records, true).is_err());
+        assert!(decode(&records, false).unwrap().projectile_objects.is_empty());
+        let row = capture_arena(Default::default(), Vec::new());
+        assert!(read_typed(&storage(99, row)).is_err());
     }
 
     fn one_bound_flight() -> LiveProjectileArenaSnapshot {
@@ -636,8 +403,11 @@ mod tests {
     #[test]
     fn current_frame_preserves_projectile_geometry_team_and_binding() {
         let record = one_bound_flight();
-        let current = frame(&record);
-        let decoded = decode_bytes(&current, true).unwrap();
+        let current = storage(VERSION, capture_arena(record.clone(), Vec::new()));
+        let bytes = bincode_legacy::serialize(&current).unwrap();
+        let recovered: LifecycleRecordSnapshots = bincode_legacy::deserialize(&bytes).unwrap();
+        assert_eq!(recovered, current);
+        let decoded = read_typed(&recovered).unwrap();
         let mut world = GameLogic::new();
         world
             .combat_system
@@ -665,234 +435,85 @@ mod tests {
     }
 
     #[test]
-    fn version_four_flights_keep_legacy_collision_behavior() {
-        let record = one_bound_flight();
-        let projectile = &record.projectiles[0];
-        let payload = bincode_legacy::serialize(&ArenaWithStreamsV3 {
-            arena: bincode_legacy::serialize(&record).unwrap(),
-            bindings: vec![(projectile.id, projectile.stream_binding.clone().unwrap())],
-            projectile_team_ids: vec![(projectile.id, 42)],
-        }).unwrap();
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(TAG);
-        bytes.extend_from_slice(&4_u32.to_le_bytes());
-        bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-        bytes.extend_from_slice(&payload);
-        let mut world = GameLogic::new();
-        world.combat_system.restore_live_projectile_arena(decode_bytes(&bytes, true).unwrap().arena);
-        let restored = world.combat_system.projectiles_snapshot();
-        assert_eq!(restored[0].collision_geometry, None);
-        assert_eq!(restored[0].source_projectile_team_id, Some(42));
-        assert_eq!(restored[0].stream_binding, projectile.stream_binding);
-        assert!(restored[0].missile_motion.is_none());
-    }
-
-    #[test]
-    fn version_five_flights_remain_readable() {
-        let record = one_bound_flight();
-        let projectile = &record.projectiles[0];
-        let payload = bincode_legacy::serialize(&ArenaWithGeometry {
-            arena: bincode_legacy::serialize(&record).unwrap(),
-            bindings: vec![(projectile.id, projectile.stream_binding.clone().unwrap())],
-            projectile_team_ids: vec![(projectile.id, 42)],
-            geometries: vec![(projectile.id, projectile.collision_geometry.unwrap())],
-        }).unwrap();
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(TAG);
-        bytes.extend_from_slice(&5_u32.to_le_bytes());
-        bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-        bytes.extend_from_slice(&payload);
-        let mut world = GameLogic::new();
-        world.combat_system.restore_live_projectile_arena(decode_bytes(&bytes, true).unwrap().arena);
-        let restored = world.combat_system.projectiles_snapshot();
-        assert_eq!(restored[0].collision_geometry, projectile.collision_geometry);
-        assert_eq!(restored[0].source_projectile_team_id, Some(42));
-        assert_eq!(restored[0].stream_binding, projectile.stream_binding);
-        assert!(restored[0].missile_motion.is_none());
-    }
-
-    #[test]
-    fn current_frame_rejects_duplicate_missing_unknown_and_malformed_motion_entries() {
-        let record = one_bound_flight();
-        let id = record.projectiles[0].id;
-        for motions in [
-            vec![(id, None), (id, None)],
-            vec![],
-            vec![(crate::game_logic::ObjectId(9), None)],
-            vec![(id, None), (crate::game_logic::ObjectId(9), None)],
-            vec![(id, Some(b"not json".to_vec()))],
-        ] {
-            let framed = ArenaWithMotion {
-                arena: bincode_legacy::serialize(&record).unwrap(),
-                bindings: Vec::new(),
-                projectile_team_ids: Vec::new(),
-                geometries: Vec::new(),
-                motions,
-            };
-            let payload = bincode_legacy::serialize(&ArenaWithActorIdentity {
-                motion: framed,
-                actor_templates: Vec::new(),
-            }).unwrap();
-            let mut bytes = Vec::new();
-            bytes.extend_from_slice(TAG);
-            bytes.extend_from_slice(&VERSION.to_le_bytes());
-            bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-            bytes.extend_from_slice(&payload);
-            assert!(decode_bytes(&bytes, true).is_err());
+    fn historical_typed_rows_keep_their_original_collision_shape() {
+        let arena = one_bound_flight();
+        let expected = &arena.projectiles[0];
+        for version in [4, 5, 6, 7] {
+            let mut row = capture_arena(arena.clone(), Vec::new());
+            row.actor_templates = None;
+            if version == 4 {
+                row.geometries = None;
+            }
+            if version < 6 {
+                row.motions = None;
+            }
+            let decoded = read_typed(&storage(version, row)).unwrap();
+            let mut world = GameLogic::new();
+            world.combat_system.restore_live_projectile_arena(decoded.arena);
+            let restored = &world.combat_system.projectiles_snapshot()[0];
+            assert_eq!(restored.collision_geometry, if version == 4 { None } else { expected.collision_geometry });
+            assert_eq!(restored.source_projectile_team_id, Some(42));
+            assert_eq!(restored.stream_binding, expected.stream_binding);
+            assert!(restored.missile_motion.is_none());
         }
     }
 
     #[test]
-    fn current_frame_rejects_unbound_and_duplicate_actor_identities() {
-        let record = one_bound_flight();
-        let id = record.projectiles[0].id;
+    fn historical_typed_motion_requires_factory_object_identity() {
+        use generals_sim::combat::missile_motion::MissileMotion;
+
+        let arena = one_bound_flight();
+        let id = arena.projectiles[0].id;
+        let motion = MissileMotion::new(-1.0, 2.0, glam::Vec3::ZERO, 3.0);
+        for version in [6, 7] {
+            let mut row = capture_arena(arena.clone(), Vec::new());
+            row.actor_templates = None;
+            row.motions = Some(vec![(id, Some(MissileMotionSnapshot::from(&motion)))]);
+            assert!(read_typed(&storage(version, row)).is_err());
+        }
+    }
+
+    #[test]
+    fn typed_projectile_rows_validate_motion_binding_geometry_and_actor_identity() {
+        let arena = one_bound_flight();
+        let id = arena.projectiles[0].id;
+        let unknown = crate::game_logic::ObjectId(9);
+        let row = capture_arena(arena, Vec::new());
+        for motion_rows in [
+            vec![(id, None), (id, None)],
+            vec![],
+            vec![(unknown, None)],
+            vec![(id, None), (unknown, None)],
+        ] {
+            let mut invalid = row.clone();
+            invalid.motions = Some(motion_rows);
+            assert!(read_typed(&storage(VERSION, invalid)).is_err());
+        }
         for actor_templates in [
             vec![(id, String::new())],
             vec![(id, "SameMissile".into())],
             vec![(id, "SameMissile".into()), (id, "SameMissile".into())],
         ] {
-            let framed = ArenaWithActorIdentity {
-                motion: ArenaWithMotion {
-                    arena: bincode_legacy::serialize(&record).unwrap(),
-                    bindings: Vec::new(),
-                    projectile_team_ids: Vec::new(),
-                    geometries: Vec::new(),
-                    motions: vec![(id, None)],
-                },
-                actor_templates,
-            };
-            let payload = bincode_legacy::serialize(&framed).unwrap();
-            let mut bytes = Vec::new();
-            bytes.extend_from_slice(TAG);
-            bytes.extend_from_slice(&VERSION.to_le_bytes());
-            bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-            bytes.extend_from_slice(&payload);
-            assert!(decode_bytes(&bytes, true).is_err());
+            let mut invalid = row.clone();
+            invalid.actor_templates = Some(actor_templates);
+            assert!(read_typed(&storage(VERSION, invalid)).is_err());
         }
-    }
-
-    #[test]
-    fn legacy_frames_reject_missile_motion_but_accept_absent_motion() {
-        let record = one_bound_flight();
-        let id = record.projectiles[0].id;
-        for version in [6_u32, 7] {
-            for (motion, accepted) in [(None, true), (Some(br#"{"actor":{}}"#.to_vec()), false)] {
-                let framed = ArenaWithMotion {
-                    arena: bincode_legacy::serialize(&record).unwrap(),
-                    bindings: Vec::new(),
-                    projectile_team_ids: Vec::new(),
-                    geometries: Vec::new(),
-                    motions: vec![(id, motion)],
-                };
-                let payload = bincode_legacy::serialize(&framed).unwrap();
-                let mut bytes = Vec::new();
-                bytes.extend_from_slice(TAG);
-                bytes.extend_from_slice(&version.to_le_bytes());
-                bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-                bytes.extend_from_slice(&payload);
-                assert_eq!(decode_bytes(&bytes, true).is_ok(), accepted);
-            }
-        }
-    }
-
-    #[test]
-    fn stream_v2_rejects_duplicate_unknown_and_invalid_slot_before_commit() {
-        let record = one_bound_flight();
-        let id = record.projectiles[0].id;
-        let valid = record.projectiles[0].stream_binding.clone().unwrap();
+        let binding = row.bindings[0].1.clone();
         for bindings in [
-            vec![(id, valid.clone()), (id, valid.clone())],
-            vec![(crate::game_logic::ObjectId(9), valid.clone())],
-            vec![(
-                id,
-                ProjectileStreamBinding {
-                    slot: 3,
-                    name: "Bad".into(),
-                },
-            )],
+            vec![(id, binding.clone()), (id, binding.clone())],
+            vec![(unknown, binding.clone())],
+            vec![(id, ProjectileStreamBinding { slot: 3, name: "Invalid".into() })],
         ] {
-            let framed = ArenaWithStreamsV3 {
-                arena: bincode_legacy::serialize(&record).unwrap(),
-                bindings,
-                projectile_team_ids: Vec::new(),
-            };
-            let payload = bincode_legacy::serialize(&framed).unwrap();
-            let mut bytes =
-                Vec::new();
-            bytes.extend_from_slice(TAG);
-            bytes.extend_from_slice(&4_u32.to_le_bytes());
-            bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-            bytes.extend_from_slice(&payload);
-            assert!(decode_bytes(&bytes, true).is_err());
+            let mut invalid = row.clone();
+            invalid.bindings = bindings;
+            assert!(read_typed(&storage(VERSION, invalid)).is_err());
         }
-    }
-
-    #[test]
-    fn historical_envelope_only_tail_remains_readable() {
-        assert!(decode_bytes(&[0, 0, 0, 0], true).is_err());
-        assert!(decode_bytes(&empty_lifecycle_tail(), true).is_ok());
-        let decoded = decode_bytes(&[0, 0, 0, 0], false).unwrap();
-        assert!(decoded.projectile_objects.is_empty());
-        let mut world = GameLogic::new();
-        world
-            .combat_system
-            .restore_live_projectile_arena(decoded.arena);
-        assert_eq!(
-            world
-                .combat_system
-                .live_projectile_arena_snapshot()
-                .next_projectile_id,
-            LiveProjectileArenaSnapshot::default().next_projectile_id
-        );
-    }
-
-    #[test]
-    fn typed_legacy_payload_round_trips_exact_ieee_bits_and_rejects_malformed_rows() {
-        let record = one_bound_flight();
-        let bytes = frame(&record);
-        let records = super::super::lifecycle_records::LifecycleRecords::parse(&bytes).unwrap();
-        let legacy = records.get(TAG).unwrap();
-        let typed = decode_legacy_payload(legacy.version(), legacy.payload()).unwrap();
-        assert_eq!(encode_typed_payload(legacy.version(), &typed).unwrap(), legacy.payload());
-        let mut trailing = legacy.payload().to_vec();
-        trailing.push(0);
-        assert!(decode_legacy_payload(legacy.version(), &trailing).is_err());
-
-        let mut duplicate = typed.clone();
-        duplicate.bindings.push(duplicate.bindings[0].clone());
-        assert!(validate_typed_payload(legacy.version(), &duplicate).is_err());
-        let mut unknown_motion = typed.clone();
-        unknown_motion.motions.as_mut().unwrap().push((crate::game_logic::ObjectId(999), None));
-        assert!(validate_typed_payload(legacy.version(), &unknown_motion).is_err());
-        let mut nonfinite = typed.clone();
-        nonfinite.geometries.as_mut().unwrap()[0].1.major_radius_bits = f32::NAN.to_bits();
-        assert!(validate_typed_payload(legacy.version(), &nonfinite).is_err());
-        let mut wrong_shape = typed.clone();
-        wrong_shape.actor_templates = None;
-        assert!(validate_typed_payload(legacy.version(), &wrong_shape).is_err());
-
-        // Detached historical outer versions retain their original field
-        // shape and version instead of being normalized to v10.
-        let mut v4 = typed.clone();
-        v4.geometries = None;
-        v4.motions = None;
-        v4.actor_templates = None;
-        let v4_bytes = encode_typed_payload(4, &v4).unwrap();
-        assert_eq!(decode_legacy_payload(4, &v4_bytes).unwrap(), v4);
-        let mut v5 = typed.clone();
-        v5.motions = None;
-        v5.actor_templates = None;
-        let v5_bytes = encode_typed_payload(5, &v5).unwrap();
-        assert_eq!(decode_legacy_payload(5, &v5_bytes).unwrap(), v5);
-        for version in [6, 7] {
-            let mut old = typed.clone();
-            old.actor_templates = None;
-            for (_, motion) in old.motions.as_mut().unwrap() {
-                *motion = None;
-            }
-            let bytes = encode_typed_payload(version, &old).unwrap();
-            assert_eq!(decode_legacy_payload(version, &bytes).unwrap(), old);
-        }
+        let mut invalid = row.clone();
+        invalid.geometries.as_mut().unwrap()[0].1.major_radius_bits = f32::NAN.to_bits();
+        assert!(read_typed(&storage(VERSION, invalid)).is_err());
+        let mut invalid = row;
+        invalid.actor_templates = None;
+        assert!(read_typed(&storage(VERSION, invalid)).is_err());
     }
 
     #[test]
