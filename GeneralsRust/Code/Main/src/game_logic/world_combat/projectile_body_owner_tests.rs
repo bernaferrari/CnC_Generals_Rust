@@ -69,7 +69,7 @@ fn world_with_body(frame: u32, initial: f32, veteran: bool) -> (GameLogic, Objec
         .unwrap();
     (world, source)
 }
-fn spawn(world: &mut GameLogic, source: ObjectId) -> [ObjectId; 3] {
+fn spawn(world: &mut GameLogic, source: ObjectId) -> [ObjectId; 2] {
     let aim = Vec3::new(100.0, 0.0, 0.0);
     [
         world
@@ -84,12 +84,9 @@ fn spawn(world: &mut GameLogic, source: ObjectId) -> [ObjectId; 3] {
                 crate::game_logic::host_angry_mob::AngryMobProjectileKind::Rock,
             )
             .unwrap(),
-        world
-            .spawn_technical_cannon_shell_projectile(source, Vec3::ZERO, aim, None)
-            .unwrap(),
     ]
 }
-fn assert_body(world: &GameLogic, ids: [ObjectId; 3]) {
+fn assert_body(world: &GameLogic, ids: [ObjectId; 2]) {
     for id in ids {
         let object = world.host_object(id).unwrap();
         assert_eq!(
@@ -279,14 +276,9 @@ fn receiving_projectile_lazy_admission_is_isolated_and_missing_never_bootstraps(
         ),
         None
     );
-    assert_eq!(
-        missing.spawn_technical_cannon_shell_projectile(missing_source, Vec3::ZERO, aim, None),
-        None
-    );
     assert_eq!(missing.objects.registered_len(), 1);
     assert_eq!(missing.cleanup_stream_missiles_spawned, 0);
     assert_eq!(missing.angry_mob_projectiles_spawned, 0);
-    assert_eq!(missing.technical_cannon_shells_spawned, 0);
     for name in [
         "CleanupStreamProjectile",
         "GenericTankShell",

@@ -339,10 +339,6 @@ impl GameLogic {
         {
             self.update_weapon_laser_beam_objects_with_effects(ui);
         }
-        // Gate (latched counter): see the technical_rpg gate above.
-        if self.technical_cannon_shells_spawned > 0 {
-            self.update_technical_cannon_shell_projectiles_with_effects(ui)?;
-        }
         // Gate: no queued cleanup order -> take_orders/restore_orders are
         // provable no-ops and the per-order hazard scan never runs.
         if !self.cleanup_areas.orders().is_empty() {

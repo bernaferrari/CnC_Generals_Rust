@@ -1080,49 +1080,6 @@ impl GameLogic {
             effects,
         )
     }
-
-    pub(crate) fn instant_scatter_misses_shot(
-        &self,
-        attacker_id: ObjectId,
-        target_id: ObjectId,
-        slot: u8,
-    ) -> bool {
-        use crate::game_logic::weapon_bootstrap::{
-            DEFAULT_SCATTER_HIT_RADIUS, host_effective_scatter_radius,
-            scatter_misses_intended_target, scatter_shot_draw_logic,
-        };
-        let (wname, tgt_inf, hit_r) = {
-            let attacker = match self.objects.lookup(&attacker_id) {
-                Some(a) => a,
-                None => return false,
-            };
-            let target = match self.objects.lookup(&target_id) {
-                Some(t) => t,
-                None => return false,
-            };
-            let wname = attacker.weapon_name_for_slot(slot);
-            let hit_r = if target.selection_radius > 0.0 {
-                target.selection_radius
-            } else {
-                DEFAULT_SCATTER_HIT_RADIUS
-            };
-            (
-                wname.map(|s| s.to_string()),
-                target.is_kind_of(KindOf::Infantry),
-                hit_r,
-            )
-        };
-        let Some(name) = wname else {
-            return false;
-        };
-        let scatter = host_effective_scatter_radius(&name, tgt_inf);
-        if scatter <= 0.0 {
-            return false;
-        }
-        let seed = scatter_shot_draw_logic(&self.logic_random);
-        scatter_misses_intended_target(scatter, seed, hit_r)
-    }
-
     /// Host-owned terrain clipping for the C++ backup branch. Main's ground
     /// plane is XZ; the sim arithmetic deliberately leaves this host effect out.
     pub(crate) fn clip_weapon_backup_to_terrain_extent(&self, mut dest: glam::Vec3) -> glam::Vec3 {
