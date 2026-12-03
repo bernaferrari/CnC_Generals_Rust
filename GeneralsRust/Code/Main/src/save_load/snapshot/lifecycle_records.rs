@@ -884,15 +884,8 @@ impl LifecycleRecordSnapshot {
             LifecycleRecordPayload::HelixNapalm(_) => {
                 return Err(corrupted(*b"FSGM", "fixture must supply typed records"));
             }
-            LifecycleRecordPayload::CarpetBombDrops(record) => {
-                let payload = super::carpet_bomb_persist::encode_typed_payload(record)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::CarpetBombDrops(_) => {
+                return Err(corrupted(*b"CBPD", "carpet-bomb records require typed snapshots"));
             }
             LifecycleRecordPayload::NeutronSlowDeaths(_) => {
                 return Err(corrupted(*b"NMSD", "fixture must supply typed records"));

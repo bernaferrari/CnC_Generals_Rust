@@ -7,12 +7,10 @@
 //! `HostCarpetBombFlightRegistry.pending_drops`, which was live-only — save
 //! mid-run wiped the queue and cancelled the rest of the stick.
 //!
-//! Append a tagged suffix after the historical v9 contain/producer payload
-//! (and after SPCD / BPPL / SUBD / HSQD / BTRY) so older decoders ignore the
-//! extra bytes. No world snapshot version bump.
-
 use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
-use crate::game_logic::host_carpet_bomb_flight::HostCarpetBombFlightRegistry;
+use crate::game_logic::host_carpet_bomb_flight::{
+    HostCarpetBombFlightRegistry, PendingCarpetBombDrop,
+};
 use crate::game_logic::{GameLogic, Team};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use glam::Vec3;
@@ -57,84 +55,41 @@ impl CarpetBombDropSnapshot {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub(super) struct CarpetBombPersistPayload {
-    registry: HostCarpetBombFlightRegistry,
-}
-
-// Mirror of the registry's serde field order. Bincode encodes no field names,
-// so this is the exact legacy byte shape while typed state uses IEEE-bit rows.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct CarpetBombLegacyPayload {
-    registry: CarpetBombLegacyRegistry,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct CarpetBombLegacyRegistry {
-    transports_spawned: u32,
-    bombs_scheduled: u32,
-    bombs_dropped: u32,
-    impacts: u32,
-    pending_drops: Vec<CarpetBombLegacyDrop>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct CarpetBombLegacyDrop {
-    drop_frame: u32,
-    target: Vec3,
-    source_id: u32,
-    faction: Team,
-    bomb_index: u32,
-    transport_id: u32,
-}
-
-pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
-    let payload = capture(world);
-    if payload.registry.pending_drops.is_empty()
-        && payload.registry.transports_spawned == 0
-        && payload.registry.bombs_scheduled == 0
-        && payload.registry.bombs_dropped == 0
-        && payload.registry.impacts == 0
+pub(super) fn capture_record(
+    world: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+    let registry = &world.carpet_bomb_flight_reg;
+    if registry.pending_drops.is_empty()
+        && registry.transports_spawned == 0
+        && registry.bombs_scheduled == 0
+        && registry.bombs_dropped == 0
+        && registry.impacts == 0
     {
         return Ok(None);
     }
-    let registry = payload.registry;
     let payload = CarpetBombRecordSnapshot {
         transports_spawned: registry.transports_spawned,
         bombs_scheduled: registry.bombs_scheduled,
         bombs_dropped: registry.bombs_dropped,
         impacts: registry.impacts,
-        pending_drops: registry.pending_drops.into_iter().map(|drop| CarpetBombDropSnapshot {
-            drop_frame: drop.drop_frame,
-            target_bits: drop.target.to_array().map(f32::to_bits),
-            source_id: drop.source_id,
-            faction: drop.faction,
-            bomb_index: drop.bomb_index,
-            transport_id: drop.transport_id,
-        }).collect(),
+        pending_drops: registry
+            .pending_drops
+            .iter()
+            .map(|drop| CarpetBombDropSnapshot {
+                drop_frame: drop.drop_frame,
+                target_bits: drop.target.to_array().map(f32::to_bits),
+                source_id: drop.source_id,
+                faction: drop.faction,
+                bomb_index: drop.bomb_index,
+                transport_id: drop.transport_id,
+            })
+            .collect(),
     };
     validate_typed_payload(&payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::carpet_bomb_drops(CBPD_VERSION, payload)))
-}
-
-#[cfg(test)]
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
-    let payload = capture(game_logic);
-    if payload.registry.pending_drops.is_empty()
-        && payload.registry.transports_spawned == 0
-        && payload.registry.bombs_scheduled == 0
-        && payload.registry.bombs_dropped == 0
-        && payload.registry.impacts == 0
-    {
-        return;
-    }
-    let Ok(encoded) = bincode_legacy::serialize(&payload) else {
-        return;
-    };
-    bytes.extend_from_slice(CBPD_MAGIC);
-    append_u32(bytes, CBPD_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    Ok(Some(super::LifecycleRecordSnapshot::carpet_bomb_drops(
+        CBPD_VERSION,
+        payload,
+    )))
 }
 
 fn decode(records: &LifecycleRecords<'_>) -> SaveLoadResult<Option<CarpetBombRecordSnapshot>> {
@@ -143,21 +98,15 @@ fn decode(records: &LifecycleRecords<'_>) -> SaveLoadResult<Option<CarpetBombRec
     };
     if record.version() != CBPD_VERSION {
         return Err(SaveLoadError::Corrupted(format!(
-            "unknown CBPD suffix version {}",
+            "unknown CBPD record version {}",
             record.version()
         )));
     }
-    let typed = match record.typed_payload() {
-        Some(LifecycleRecordPayload::CarpetBombDrops(payload)) => payload.clone(),
-        Some(_) => {
-            return Err(SaveLoadError::Corrupted(
-                "invalid typed carpet-bomb representation".into(),
-            ));
-        }
-        None => decode_legacy_payload(record.payload())?,
+    let Some(LifecycleRecordPayload::CarpetBombDrops(payload)) = record.typed_payload() else {
+        return Err(corrupted("invalid typed carpet-bomb representation"));
     };
-    validate_typed_payload(&typed)?;
-    Ok(Some(typed))
+    validate_typed_payload(payload)?;
+    Ok(Some(payload.clone()))
 }
 
 pub(super) fn prepare(
@@ -181,86 +130,30 @@ pub(super) fn apply(
     payload: Option<CarpetBombRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(typed) = payload else {
+    let Some(payload) = payload else {
         game_logic.carpet_bomb_flight_reg = HostCarpetBombFlightRegistry::default();
         return Ok(());
     };
-    validate_typed_payload(&typed)?;
-    // Serde can construct the registry owner's private fields. Encoding the
-    // validated typed state first keeps one conversion path for typed and
-    // detached-legacy input while preserving exact legacy bytes.
-    let encoded = encode_typed_payload(&typed)?;
-    let (payload, used): (CarpetBombPersistPayload, usize) =
-        bincode::serde::decode_from_slice(&encoded, bincode::config::legacy())
-            .map_err(corrupted)?;
-    if used != encoded.len() {
-        return Err(corrupted("typed re-encode length mismatch"));
-    }
-    game_logic.carpet_bomb_flight_reg = payload.registry;
-    Ok(())
-}
-
-#[cfg(test)]
-fn apply_from_lifecycle_tail(bytes: &[u8], game_logic: &mut GameLogic) -> SaveLoadResult<()> {
-    apply(decode(&LifecycleRecords::parse(bytes)?)?, game_logic)
-}
-
-/// Re-encode typed state in the exact legacy bincode body used by the
-/// positional migration boundary and the direct-Xfer mirror.
-pub(super) fn encode_typed_payload(payload: &CarpetBombRecordSnapshot) -> SaveLoadResult<Vec<u8>> {
-    let legacy = CarpetBombLegacyPayload {
-        registry: CarpetBombLegacyRegistry {
-            transports_spawned: payload.transports_spawned,
-            bombs_scheduled: payload.bombs_scheduled,
-            bombs_dropped: payload.bombs_dropped,
-            impacts: payload.impacts,
-            pending_drops: payload
-                .pending_drops
-                .iter()
-                .map(|drop| CarpetBombLegacyDrop {
-                    drop_frame: drop.drop_frame,
-                    target: drop.target(),
-                    source_id: drop.source_id,
-                    faction: drop.faction,
-                    bomb_index: drop.bomb_index,
-                    transport_id: drop.transport_id,
-                })
-                .collect(),
-        },
-    };
-    bincode_legacy::serialize(&legacy).map_err(corrupted)
-}
-
-/// Decode exact legacy bytes; trailing bytes cannot belong to the registry.
-pub(super) fn decode_legacy_payload(payload: &[u8]) -> SaveLoadResult<CarpetBombRecordSnapshot> {
-    let (decoded, used): (CarpetBombLegacyPayload, usize) =
-        bincode::serde::decode_from_slice(payload, bincode::config::legacy()).map_err(corrupted)?;
-    if used != payload.len() {
-        return Err(corrupted("trailing payload or duplicate frame"));
-    }
-    Ok(CarpetBombRecordSnapshot {
-        transports_spawned: decoded.registry.transports_spawned,
-        bombs_scheduled: decoded.registry.bombs_scheduled,
-        bombs_dropped: decoded.registry.bombs_dropped,
-        impacts: decoded.registry.impacts,
-        pending_drops: decoded
-            .registry
+    validate_typed_payload(&payload)?;
+    game_logic.carpet_bomb_flight_reg = HostCarpetBombFlightRegistry {
+        transports_spawned: payload.transports_spawned,
+        bombs_scheduled: payload.bombs_scheduled,
+        bombs_dropped: payload.bombs_dropped,
+        impacts: payload.impacts,
+        pending_drops: payload
             .pending_drops
             .into_iter()
-            .map(|drop| CarpetBombDropSnapshot {
+            .map(|drop| PendingCarpetBombDrop {
                 drop_frame: drop.drop_frame,
-                target_bits: [
-                    drop.target.x.to_bits(),
-                    drop.target.y.to_bits(),
-                    drop.target.z.to_bits(),
-                ],
+                target: drop.target(),
                 source_id: drop.source_id,
                 faction: drop.faction,
                 bomb_index: drop.bomb_index,
                 transport_id: drop.transport_id,
             })
             .collect(),
-    })
+    };
+    Ok(())
 }
 
 /// Validate typed rows before any receiving world is mutated. A transport plus
@@ -287,20 +180,9 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("carpet-bomb continuation: {error}"))
 }
 
-fn capture(game_logic: &GameLogic) -> CarpetBombPersistPayload {
-    CarpetBombPersistPayload {
-        registry: game_logic.carpet_bomb_flight_reg.clone(),
-    }
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_logic::host_carpet_bomb_flight::PendingCarpetBombDrop;
     use glam::Vec3;
 
     #[test]
@@ -481,7 +363,7 @@ mod tests {
                 .unwrap()
                 .get(CBPD_MAGIC)
                 .is_some(),
-            "CBPD suffix must be appended to lifecycle tail"
+            "the pending flight must be stored in the typed record"
         );
 
         let mut restored = GameLogic::new();
@@ -519,36 +401,24 @@ mod tests {
 
     #[test]
     fn unbound_pending_payload_is_rejected_on_restore() {
-        let mut source = GameLogic::new();
-        source
-            .carpet_bomb_flight_reg
-            .pending_drops
-            .push(PendingCarpetBombDrop {
-                drop_frame: 10,
-                target: Vec3::ZERO,
-                source_id: 1,
-                faction: crate::game_logic::Team::USA,
-                bomb_index: 0,
-                transport_id: 0,
-            });
-        let mut bytes = Vec::new();
-        append_to_lifecycle_tail(&mut bytes, &source);
+        let mut payload = sample_typed_payload();
+        payload.pending_drops[0].transport_id = 0;
         let mut restored = GameLogic::new();
-        assert!(apply_from_lifecycle_tail(&bytes, &mut restored).is_err());
+        assert!(apply(Some(payload), &mut restored).is_err());
     }
 
     #[test]
     fn factionless_version_one_delivery_is_rejected() {
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(CBPD_MAGIC);
-        bytes.extend_from_slice(&1_u32.to_le_bytes());
-        bytes.extend_from_slice(&0_u32.to_le_bytes());
-        let mut restored = GameLogic::new();
-        assert!(apply_from_lifecycle_tail(&bytes, &mut restored).is_err());
+        let mut snapshot = super::super::WorldSnapshot::default();
+        snapshot.lifecycle_records.carpet_bomb = Some(
+            super::super::LifecycleRecordSnapshot::carpet_bomb_drops(1, sample_typed_payload()),
+        );
+        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
+        assert!(decode(&records).is_err());
     }
 
     #[test]
-    fn absent_suffix_clears_stale_pending_drops() {
+    fn absent_record_clears_stale_pending_drops() {
         let mut logic = GameLogic::new();
         logic
             .carpet_bomb_flight_reg
@@ -561,7 +431,7 @@ mod tests {
                 bomb_index: 0,
                 transport_id: 2,
             });
-        apply_from_lifecycle_tail(&[], &mut logic).expect("apply");
+        apply(None, &mut logic).expect("apply");
         assert!(logic.carpet_bomb_flight_reg.pending_drops.is_empty());
     }
 
@@ -587,53 +457,16 @@ mod tests {
     }
 
     #[test]
-    fn typed_carpet_bomb_payload_round_trips_exact_legacy_bits() {
-        let typed = sample_typed_payload();
-        let legacy = CarpetBombLegacyPayload {
-            registry: CarpetBombLegacyRegistry {
-                transports_spawned: 1,
-                bombs_scheduled: 15,
-                bombs_dropped: 4,
-                impacts: 3,
-                pending_drops: vec![
-                    CarpetBombLegacyDrop {
-                        drop_frame: 84,
-                        target: Vec3::new(120.0, 0.0, 40.0),
-                        source_id: 7,
-                        faction: crate::game_logic::Team::USA,
-                        bomb_index: 4,
-                        transport_id: 11,
-                    },
-                    CarpetBombLegacyDrop {
-                        drop_frame: 85,
-                        target: Vec3::new(120.0, 0.0, 40.0),
-                        source_id: 7,
-                        faction: crate::game_logic::Team::USA,
-                        bomb_index: 5,
-                        transport_id: 11,
-                    },
-                ],
-            },
-        };
-        let expected = bincode_legacy::serialize(&legacy).unwrap();
-        assert_eq!(encode_typed_payload(&typed).unwrap(), expected);
-        assert_eq!(decode_legacy_payload(&expected).unwrap(), typed);
-        assert!(decode_legacy_payload(&expected[..expected.len() - 1]).is_err());
-        let snapshot = crate::save_load::snapshot::LifecycleRecordSnapshot::carpet_bomb_drops(
-            CBPD_VERSION,
-            typed,
+    fn typed_carpet_bomb_payload_preserves_target_bits() {
+        let mut payload = sample_typed_payload();
+        payload.pending_drops[0].target_bits[0] = (-0.0_f32).to_bits();
+        let mut world = GameLogic::new();
+        apply(Some(payload.clone()), &mut world).unwrap();
+        let record = capture_record(&world).unwrap().unwrap();
+        assert_eq!(
+            record.payload,
+            LifecycleRecordPayload::CarpetBombDrops(payload)
         );
-        let mut legacy_body = CBPD_VERSION.to_le_bytes().to_vec();
-        legacy_body.extend_from_slice(&(expected.len() as u32).to_le_bytes());
-        legacy_body.extend_from_slice(&expected);
-        assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
-    }
-
-    #[test]
-    fn legacy_carpet_bomb_payload_rejects_trailing_bytes() {
-        let mut trailing = encode_typed_payload(&sample_typed_payload()).unwrap();
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
     }
 
     #[test]
