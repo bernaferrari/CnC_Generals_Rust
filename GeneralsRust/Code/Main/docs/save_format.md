@@ -236,9 +236,10 @@ re-encodes without inventing fields that older saves never stored. Each is a del
 break. `validate_direct_world_snapshot_version` accepts exactly world schema 119.
 Archive readers reject archive versions older than 7 before decoding the
 world body. The save writer requires `lifecycle_tail` to be empty before
-encoding, and restore rejects detached positional input. Capture still uses
-a temporary tagged prefix for record families whose producers emit bytes.
-Low-level framing tests exercise those codecs separately from world restore.
+encoding, and restore rejects detached positional input. The world builder
+collects lifecycle records directly from their typed capture functions.
+Low-level framing tests exercise the retained codecs separately from world
+snapshot capture and restore.
 
 ### Footer payloads
 
@@ -275,11 +276,10 @@ weapon histories, ordered bonus effects waiting for delivery, and damage statuse
 for active, accepted and delayed shots. Capture retains the v10 representation
 when those additional fields are empty. Loading v10 starts with empty history.
 JSON missile motion appears only in the detached legacy codec.
-The other record families still share a temporary tagged prefix. Capture checks
-that the entire prefix was consumed before returning a snapshot.
 
-1. The world builder indexes its temporary capture prefix directly. The
-   detached framing helpers are used by codec tests.
+
+1. The world builder creates typed lifecycle records directly. Dynamic dock
+   queues preserve the C++ `-1` approach sentinel and their active reservations.
 2. `load_post_process.rs` implements the `Snapshot` trait on `WorldSnapshot`.
    Direct world transfers carry the schema version, a `WSNP` marker, a
    length and a typed Serde payload. Live archive restore continues through
