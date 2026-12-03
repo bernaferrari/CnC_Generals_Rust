@@ -128,6 +128,21 @@ fn default_pitch_roll_yaw_factor() -> f32 {
     2.0
 }
 
+/// C++ DEFAULT_SHOCK_YAW (PhysicsUpdate.cpp:27).
+fn default_shock_max_yaw() -> f32 {
+    0.05
+}
+
+/// C++ DEFAULT_SHOCK_PITCH (PhysicsUpdate.cpp:28).
+fn default_shock_max_pitch() -> f32 {
+    0.025
+}
+
+/// C++ DEFAULT_SHOCK_ROLL (PhysicsUpdate.cpp:29).
+fn default_shock_max_roll() -> f32 {
+    0.025
+}
+
 /// C++ DEFAULT_TURN_RATE residual (radians/frame).
 pub(crate) fn default_turret_turn_rate() -> f32 {
     0.01
@@ -784,6 +799,15 @@ pub struct Object {
     /// C++ PhysicsBehaviorModuleData::m_shockResistance residual.
     #[serde(default)]
     pub shock_resistance: f32,
+    /// C++ PhysicsBehaviorModuleData::m_shockMaxYaw — authored applyRandomRotation scale.
+    #[serde(default = "default_shock_max_yaw")]
+    pub shock_max_yaw: f32,
+    /// C++ PhysicsBehaviorModuleData::m_shockMaxPitch residual.
+    #[serde(default = "default_shock_max_pitch")]
+    pub shock_max_pitch: f32,
+    /// C++ PhysicsBehaviorModuleData::m_shockMaxRoll residual.
+    #[serde(default = "default_shock_max_roll")]
+    pub shock_max_roll: f32,
     /// C++ PhysicsBehavior m_accel residual (integrated each frame).
     #[serde(default)]
     pub physics_accel: glam::Vec3,

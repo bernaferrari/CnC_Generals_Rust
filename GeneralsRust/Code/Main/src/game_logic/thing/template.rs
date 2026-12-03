@@ -1350,6 +1350,15 @@ pub struct ThingTemplate {
     /// C++ PhysicsBehaviorModuleData::m_shockResistance from `ShockResistance`.
     #[serde(default)]
     pub shock_resistance: f32,
+    /// C++ PhysicsBehaviorModuleData::m_shockMaxYaw (PhysicsUpdate.cpp:149).
+    #[serde(default = "default_template_shock_max_yaw")]
+    pub shock_max_yaw: f32,
+    /// C++ PhysicsBehaviorModuleData::m_shockMaxPitch (PhysicsUpdate.cpp:150).
+    #[serde(default = "default_template_shock_max_pitch")]
+    pub shock_max_pitch: f32,
+    /// C++ PhysicsBehaviorModuleData::m_shockMaxRoll (PhysicsUpdate.cpp:151).
+    #[serde(default = "default_template_shock_max_roll")]
+    pub shock_max_roll: f32,
     /// C++ PhysicsBehaviorModuleData::m_pitchRollYawFactor (default 2.0).
     #[serde(default = "default_template_pitch_roll_yaw_factor")]
     pub pitch_roll_yaw_factor: f32,
@@ -1811,6 +1820,9 @@ impl ThingTemplate {
             subdual_heal_amount: 0.0,
             physics_mass: 1.0,
             shock_resistance: 0.0,
+            shock_max_yaw: 0.05,
+            shock_max_pitch: 0.025,
+            shock_max_roll: 0.025,
             pitch_roll_yaw_factor: 2.0,
             forward_friction: 0.15,
             lateral_friction: 0.15,

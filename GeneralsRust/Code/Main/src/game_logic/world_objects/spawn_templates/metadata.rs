@@ -2757,6 +2757,16 @@ impl GameLogic {
         if let Some(res) = module.attribute("ShockResistance").and_then(parse_positive) {
             template.shock_resistance = res;
         }
+        // C++ PhysicsUpdate.cpp:149-151: INI::parsePositiveNonZeroReal each.
+        if let Some(v) = module.attribute("ShockMaxYaw").and_then(parse_positive) {
+            template.shock_max_yaw = v;
+        }
+        if let Some(v) = module.attribute("ShockMaxPitch").and_then(parse_positive) {
+            template.shock_max_pitch = v;
+        }
+        if let Some(v) = module.attribute("ShockMaxRoll").and_then(parse_positive) {
+            template.shock_max_roll = v;
+        }
         if let Some(factor) = module.attribute("PitchRollYawFactor").and_then(parse_real) {
             template.pitch_roll_yaw_factor = factor;
         }

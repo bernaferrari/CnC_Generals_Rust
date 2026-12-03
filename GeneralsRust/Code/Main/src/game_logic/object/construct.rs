@@ -263,6 +263,10 @@ impl Object {
             };
         let physics_mass = template.physics_mass.max(1.0e-4);
         let shock_resistance = template.shock_resistance.max(0.0);
+        // C++ PhysicsBehaviorModuleData: authored positive-nonzero shock rotation scales.
+        let shock_max_yaw = template.shock_max_yaw;
+        let shock_max_pitch = template.shock_max_pitch;
+        let shock_max_roll = template.shock_max_roll;
         let forward_friction = template.forward_friction;
         let lateral_friction = template.lateral_friction;
         let z_friction = template.z_friction;
@@ -614,6 +618,9 @@ impl Object {
             physics_mass,
             contained_items_mass: 0.0,
             shock_resistance,
+            shock_max_yaw,
+            shock_max_pitch,
+            shock_max_roll,
             physics_accel: glam::Vec3::ZERO,
             physics_previous_accel: glam::Vec3::ZERO,
             motive_force_expires: 0,
@@ -1137,6 +1144,10 @@ impl Object {
             };
         let physics_mass = template.physics_mass.max(1.0e-4);
         let shock_resistance = template.shock_resistance.max(0.0);
+        // C++ PhysicsBehaviorModuleData: authored positive-nonzero shock rotation scales.
+        let shock_max_yaw = template.shock_max_yaw;
+        let shock_max_pitch = template.shock_max_pitch;
+        let shock_max_roll = template.shock_max_roll;
         let forward_friction = template.forward_friction;
         let lateral_friction = template.lateral_friction;
         let z_friction = template.z_friction;
@@ -1451,6 +1462,9 @@ impl Object {
             physics_mass,
             contained_items_mass: 0.0,
             shock_resistance,
+            shock_max_yaw,
+            shock_max_pitch,
+            shock_max_roll,
             physics_accel: glam::Vec3::ZERO,
             physics_previous_accel: glam::Vec3::ZERO,
             motive_force_expires: 0,
