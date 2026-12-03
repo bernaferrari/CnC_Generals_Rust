@@ -3559,7 +3559,6 @@ dependencies = [
  "nix 0.31.3",
  "num_cpus",
  "num_enum",
- "once_cell",
  "parking_lot",
  "pollster 1.0.1",
  "realfft",
@@ -12459,7 +12458,6 @@ dependencies = [
  "binrw",
  "glam",
  "log",
- "once_cell",
  "slotmap",
  "thiserror 2.0.20",
 ]

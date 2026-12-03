@@ -43,7 +43,6 @@ pub use chunks::{
     W3D_CHUNK_TRANSFORM_NODE, W3D_CHUNK_TRIANGLES, W3D_CHUNK_VERTEX_INFLUENCES,
     W3D_CHUNK_VERTEX_NORMALS, W3D_CHUNK_VERTEX_SHADE_INDICES, W3D_CHUNK_VERTICES, W3DChunkType,
 };
-use once_cell::sync::Lazy;
 
 pub use class_registry::{
     ClassRegistry, ClassRegistryError,
@@ -84,13 +83,8 @@ pub use texture::{
 };
 pub use w3d_io::{W3DChunk, W3DReader, W3DWriter, load_w3d_file, save_w3d_file};
 
-static CLASS_REGISTRY_INIT: Lazy<()> = Lazy::new(|| {
-});
-
-/// Ensures the WW3D class registry has been populated with the builtin tables.
-pub fn ensure_class_registry_initialized() {
-    Lazy::force(&CLASS_REGISTRY_INIT);
-}
+/// Compatibility hook for callers using the compiled-in WW3D class tables.
+pub fn ensure_class_registry_initialized() {}
 
 /// Prototype base class for shared asset data
 #[derive(Debug)]

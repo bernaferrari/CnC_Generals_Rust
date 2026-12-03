@@ -7,7 +7,6 @@
 //! Rust port: 2025
 
 use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};
-use once_cell::sync::OnceCell;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
@@ -1040,12 +1039,14 @@ mod tests {
     }
 
     const SINK_CALLBACK_FIXTURE: &str = "sinkcallbackvisible.map";
-    struct SinkCallbackCacheSlot(OnceCell<RwLock<MapCache>>);
+    use std::sync::OnceLock;
+
+    struct SinkCallbackCacheSlot(OnceLock<RwLock<MapCache>>);
     impl std::ops::Deref for SinkCallbackCacheSlot {
-        type Target = OnceCell<RwLock<MapCache>>;
+        type Target = OnceLock<RwLock<MapCache>>;
         fn deref(&self) -> &Self::Target { &self.0 }
     }
-    static SINK_CALLBACK_CACHE: SinkCallbackCacheSlot = SinkCallbackCacheSlot(OnceCell::new());
+    static SINK_CALLBACK_CACHE: SinkCallbackCacheSlot = SinkCallbackCacheSlot(OnceLock::new());
 
     #[test]
     fn borrowed_sink_commits_each_map_before_next_block_callback() {

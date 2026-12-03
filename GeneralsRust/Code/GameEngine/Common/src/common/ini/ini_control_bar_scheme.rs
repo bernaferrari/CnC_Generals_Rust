@@ -8,7 +8,7 @@ use super::ini::INILoadType;
 use super::ini::{FieldParse, INIError, INIResult, INI};
 use super::ini_mapped_image::ICoord2D;
 use log::warn;
-use once_cell::sync::OnceCell;
+use std::sync::OnceLock;
 use parking_lot::RwLock;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -73,7 +73,7 @@ pub struct ControlBarSchemeVideoPart {
 pub type SchemeDrawFunc = fn(&str, i32, i32, i32, i32);
 
 /// Global draw function for scheme images (set once from the rendering layer)
-static SCHEME_DRAW_FUNC: OnceCell<SchemeDrawFunc> = OnceCell::new();
+static SCHEME_DRAW_FUNC: OnceLock<SchemeDrawFunc> = OnceLock::new();
 
 /// Set the global draw callback for scheme image rendering.
 /// Must be called once before any scheme drawing occurs.
