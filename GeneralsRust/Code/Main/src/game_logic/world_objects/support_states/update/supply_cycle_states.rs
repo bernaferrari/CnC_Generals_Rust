@@ -285,6 +285,11 @@ impl GameLogic {
 
         if is_full {
             self.begin_return_to_supply_center(object_id, team, owner_player_id, position)?;
+        } else if depleted && delete_when_empty && collector_metadata.is_some() {
+            // The last successful action ends a DeleteWhenEmpty dock session
+            // immediately. Its destruction can clear the old target before
+            // another warehouse action would route the partial load home.
+            self.route_supply_wanting(object_id, team, owner_player_id, position, can_move)?;
         }
         Ok(())
     }

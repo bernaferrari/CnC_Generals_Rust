@@ -913,6 +913,53 @@ fn chinook_collects_and_deposits_while_hovering_at_supply_docks() {
     );
 }
 
+#[test]
+fn collector_deposits_partial_load_when_last_box_deletes_warehouse() {
+    use crate::game_logic::ObjectAudio;
+
+    let fixture = supply_deposit_fixture_ini("PileCollector", "PileDepot", 100, Some("LastPile"))
+        .replace("Behavior = SupplyWarehouseDockUpdate DockTag", "Behavior = SupplyWarehouseDockUpdate DockTag\n  DeleteWhenEmpty = Yes");
+    let mut world = GameLogic::new();
+    world
+        .admit_object_ini_sources([("last-supply-box.ini".into(), fixture)])
+        .expect("supply templates");
+    world.add_player(Player::new(0, Team::USA, "Collector", true));
+    let center = world
+        .create_object_for_player("PileDepot", 0, Vec3::ZERO)
+        .expect("supply center");
+    let warehouse_position = Vec3::X * 80.0;
+    let warehouse = world
+        .create_object("LastPile", Team::Neutral, warehouse_position)
+        .expect("supply pile");
+    world
+        .host_object_mut(warehouse)
+        .expect("supply pile")
+        .set_warehouse_boxes(1);
+    let collector_id = world
+        .create_object_for_player("PileCollector", 0, warehouse_position)
+        .expect("collector");
+    let collector = world.host_object_mut(collector_id).expect("collector");
+    collector.target = Some(warehouse);
+    collector.set_ai_state(AIState::Gathering, 0, &mut ObjectAudio::record(&mut Vec::new()));
+    for _ in 0..2 {
+        world.update_support_states(&[collector_id, warehouse, center], 1.0 / 30.0);
+    }
+
+    assert!(!world.host_object(warehouse).is_some_and(|pile| pile.is_alive()));
+    let collector = world.host_object(collector_id).expect("collector");
+    assert_eq!(collector.carried_supply_boxes(), 1);
+    assert_eq!(collector.ai_state(), AIState::ReturningResources);
+
+    world.set_owned_object_position_with_effects(collector_id, Vec3::ZERO, world.frame, &mut Default::default());
+    for _ in 0..2 {
+        world.update_support_states(&[collector_id, center], 1.0 / 30.0);
+    }
+    let payouts = world.take_supply_dropoff_events();
+    assert_eq!(payouts.len(), 1);
+    assert_eq!(payouts[0].carrier_id, collector_id);
+    assert_eq!(payouts[0].carried_amount, world.supply_box_value() as u32);
+}
+
 #[cfg(feature = "game_client")]
 #[test]
 fn supply_center_pays_each_removed_box_and_skips_empty_drawable_callbacks() {
