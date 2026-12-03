@@ -35,18 +35,19 @@ impl AutoDepositPersistPayload {
     }
 }
 
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let payload = capture(game_logic);
     if payload.is_empty() {
-        return;
+        return Ok(None);
     }
-    let Ok(encoded) = bincode_legacy::serialize(&payload) else {
-        return;
+    let typed = AutoDepositRecordSnapshot {
+        oil_derricks: payload.oil_derricks.into_save_record(),
+        black_markets: payload.black_markets.into_save_record(),
     };
-    bytes.extend_from_slice(ADPS_MAGIC);
-    append_u32(bytes, ADPS_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    validate_typed_payload(&typed)?;
+    Ok(Some(super::LifecycleRecordSnapshot::auto_deposits(ADPS_VERSION, typed)))
 }
 
 pub(super) fn apply(
@@ -158,17 +159,7 @@ struct LegacyBlackMarketRegistry {
     geometry_scatter_applications: u32,
     next_deposit_frame: std::collections::BTreeMap<ObjectId, u32>,
 }
-#[derive(Serialize, Deserialize)]
-struct LegacyAutoDepositFloatingText {
-    text: String,
-    text_key: String,
-    position: glam::Vec3,
-    color_rgba: (u8, u8, u8, u8),
-    amount: u32,
-    spawn_frame: u32,
-    source_id: ObjectId,
-    is_capture_bonus: bool,
-}
+type LegacyAutoDepositFloatingText = crate::game_logic::host_oil_derrick::HostAutoDepositFloatingText;
 
 pub(crate) fn encode_typed_payload(row: &AutoDepositRecordSnapshot) -> SaveLoadResult<Vec<u8>> {
     validate_typed_payload(row)?;
@@ -280,6 +271,12 @@ fn typed_to_legacy(row: &AutoDepositRecordSnapshot) -> LegacyAutoDepositPayload 
     }
 }
 
+impl From<LegacyAutoDepositFloatingText> for AutoDepositFloatingTextSnapshot {
+    fn from(row: LegacyAutoDepositFloatingText) -> Self {
+        text_to_typed(row)
+    }
+}
+
 fn text_to_typed(row: LegacyAutoDepositFloatingText) -> AutoDepositFloatingTextSnapshot {
     AutoDepositFloatingTextSnapshot {
         text: row.text,
@@ -319,10 +316,6 @@ fn capture(game_logic: &GameLogic) -> AutoDepositPersistPayload {
         oil_derricks: game_logic.oil_derricks.clone(),
         black_markets: game_logic.black_markets.clone(),
     }
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
 }
 
 #[cfg(test)]

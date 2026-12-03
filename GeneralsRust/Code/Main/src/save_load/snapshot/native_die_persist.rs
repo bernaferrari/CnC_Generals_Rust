@@ -595,7 +595,7 @@ fn validate_slow_death_continuation(
     Ok(())
 }
 
-pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
+pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::LifecycleRecordSnapshot> {
     if world.object_lifecycle_callback_depth != 0 {
         return Err(corrupted(
             "cannot save during active Object lifecycle callbacks or physical drain",
@@ -674,18 +674,34 @@ pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<(
             ));
         }
     }
-    let payload = bincode_legacy::serialize(&PayloadV5 {
+    let captured = PayloadV5 {
         deaths: PayloadV2 { records, removals },
         slow_deaths,
-    }).map_err(corrupted)?;
-    if payload.len() > MAX_BYTES {
+    };
+    let size = bincode::serde::encode_into_std_write(
+        &captured,
+        &mut std::io::sink(),
+        bincode::config::legacy(),
+    )
+    .map_err(corrupted)?;
+    if size > MAX_BYTES {
         return Err(corrupted("payload exceeds size limit"));
     }
-    bytes.extend_from_slice(TAG);
-    bytes.extend_from_slice(&VERSION.to_le_bytes());
-    bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(&payload);
-    Ok(())
+    let payload = NativeDieRecordSnapshot {
+        records: captured.deaths.records.iter().map(runtime_to_typed).collect(),
+        removals: Some(captured.deaths.removals.iter().map(removal_to_typed).collect()),
+        slow_deaths: Some(captured.slow_deaths.into_iter().map(|(object_id, slow)| {
+            NativeDieSlowDeathSnapshot {
+                object_id,
+                source_index: slow.source_index,
+                midpoint_frame: slow.midpoint_frame,
+                flight: Some(slow.flight),
+                helicopter: Some(slow.helicopter.as_ref().map(helicopter_to_typed)),
+            }
+        }).collect()),
+    };
+    validate_typed_payload(VERSION, &payload)?;
+    Ok(super::LifecycleRecordSnapshot::native_dies(VERSION, payload))
 }
 /// The tagged-record index owns framing and duplicate rejection.
 pub(super) fn decode(records_index: &LifecycleRecords) -> SaveLoadResult<Decoded> {

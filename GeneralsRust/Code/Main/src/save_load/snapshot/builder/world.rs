@@ -196,71 +196,74 @@ impl SnapshotBuilder {
 
         let pending_combat = game_logic.combat_system.pending_combat_snapshot();
         let combat_projectile = super::super::combat_projectile_persist::capture_record(game_logic, &pending_combat)?;
-        let mut lifecycle_records = {
-            let mut bytes = Vec::new();
-            super::super::partition_continuation_persist::append(&mut bytes, game_logic)?;
-            super::super::native_lifecycle_persist::append(&mut bytes, game_logic)?;
-            super::super::native_die_persist::append(&mut bytes, game_logic)?;
-            super::super::carpet_bomb_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-
-            super::super::auto_deposit_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::jet_ai_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::chinook_ai_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::hacker_income_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-
-            super::super::lifecycle_records::LifecycleRecordSnapshots::from_captured_prefix(
-                &bytes,
-                game_logic.get_current_frame() as u32,
-            )?
-        };
         use crate::save_load::snapshot;
-        lifecycle_records.geometry_shapes =
-            Some(snapshot::geometry_shape_persist::capture_record(game_logic));
-        lifecycle_records.body_kinds = Some(snapshot::body_kind_persist::capture_record(game_logic));
-        lifecycle_records.original_disabled =
-            Some(snapshot::original_disabled_persist::capture_record(game_logic)?);
-        lifecycle_records.repair_dock =
-            Some(snapshot::repair_dock_persist::capture_record(game_logic));
-        lifecycle_records.object_order = Some(snapshot::object_order_persist::capture_record(game_logic));
-        lifecycle_records.object_layers = Some(snapshot::object_layer_persist::capture_record(game_logic)?);
-        lifecycle_records.subdual = snapshot::subdual_persist::capture_record(game_logic)?;
-        lifecycle_records.production_doors = snapshot::production_door_persist::capture_record(game_logic)?;
-        lifecycle_records.supply_drops = snapshot::supply_drop_persist::capture_record(game_logic)?;
-        lifecycle_records.warehouse_crippling = snapshot::warehouse_crippling_persist::capture_record(game_logic)?;
-        lifecycle_records.transport_exit = snapshot::transport_exit_persist::capture_record(game_logic)?;
-        lifecycle_records.turret_aim = snapshot::turret_aim_persist::capture_record(game_logic)?;
-        lifecycle_records.stealth_grant = snapshot::stealth_grant_persist::capture_record(game_logic)?;
-        lifecycle_records.stealth_detector = snapshot::stealth_detector_persist::capture_record(game_logic)?;
-        lifecycle_records.battle_plans = snapshot::battle_plan_persist::capture_record(game_logic)?;
-        lifecycle_records.booby_traps = snapshot::booby_trap_persist::capture_record(game_logic)?;
-        lifecycle_records.weapon_sets = snapshot::weapon_set_persist::capture_record(game_logic)?;
-        lifecycle_records.ability_hijack = snapshot::ability_hijack_persist::capture_record(game_logic)?;
-        lifecycle_records.dock_queues = snapshot::dock_queue_persist::capture_record(game_logic)?;
-        lifecycle_records.module_runtimes = snapshot::module_runtime_persist::capture_record(game_logic)?;
-        lifecycle_records.deliver_payloads = snapshot::deliver_payload_persist::capture_record(game_logic)?;
-        lifecycle_records.helix_napalm = snapshot::helix_napalm_persist::capture_record(game_logic)?;
-        lifecycle_records.money_crates = snapshot::money_crate_persist::capture_record(game_logic)?;
-        lifecycle_records.gps_scrambler = snapshot::gps_scrambler_persist::capture_record(game_logic)?;
-        lifecycle_records.dynamic_shroud = snapshot::dynamic_shroud_persist::capture_record(game_logic)?;
-        lifecycle_records.angry_mob = snapshot::angry_mob_persist::capture_record(game_logic)?;
-        lifecycle_records.power_plant_rods = snapshot::power_plant_rods_persist::capture_record(game_logic)?;
-        lifecycle_records.cleanup_hazard = snapshot::cleanup_hazard_persist::capture_record(game_logic)?;
-        lifecycle_records.point_defense = snapshot::point_defense_persist::capture_record(game_logic)?;
-        lifecycle_records.bridge_behavior = snapshot::bridge_behavior_persist::capture_record(game_logic)?;
-        lifecycle_records.inferno_fire = snapshot::inferno_fire_persist::capture_record(game_logic)?;
-        lifecycle_records.firewall = snapshot::firewall_persist::capture_record(game_logic)?;
-        lifecycle_records.neutron_slow_death = snapshot::neutron_slow_death_persist::capture_record(game_logic)?;
-        lifecycle_records.score_keeper = snapshot::score_keeper_persist::capture_record(game_logic)?;
-        lifecycle_records.garrison_firepoint = snapshot::garrison_firepoint_persist::capture_record(game_logic)?;
-        lifecycle_records.rebuild_holes = snapshot::rebuild_hole_persist::capture_record(game_logic)?;
-        lifecycle_records.projectile_streams = snapshot::projectile_stream_persist::capture_record(game_logic)?;
-        lifecycle_records.ai_teams = snapshot::ai_team_persist::capture_record(game_logic)?;
-        lifecycle_records.object_xfer = snapshot::object_xfer_persist::capture_record(game_logic)?;
-        lifecycle_records.player_general_names = snapshot::special_power_cooldown_persist::capture_general_names(game_logic)?;
-        lifecycle_records.special_power_cooldowns = snapshot::special_power_cooldown_persist::capture_cooldowns(game_logic)?;
-        lifecycle_records.weapon_leech = snapshot::weapon_leech_persist::capture_record(game_logic);
-        lifecycle_records.combat_projectile = Some(combat_projectile);
-        lifecycle_records.object_module_xfer = Some(snapshot::object_module_xfer_persist::capture_record(game_logic)?);
+        let lifecycle_records = snapshot::LifecycleRecordSnapshots {
+            geometry_shapes: Some(snapshot::geometry_shape_persist::capture_record(game_logic)),
+            body_kinds: Some(snapshot::body_kind_persist::capture_record(game_logic)),
+            original_disabled: Some(snapshot::original_disabled_persist::capture_record(
+                game_logic,
+            )?),
+            repair_dock: Some(snapshot::repair_dock_persist::capture_record(game_logic)),
+            object_order: Some(snapshot::object_order_persist::capture_record(game_logic)),
+            object_layers: Some(snapshot::object_layer_persist::capture_record(game_logic)?),
+            subdual: snapshot::subdual_persist::capture_record(game_logic)?,
+            production_doors: snapshot::production_door_persist::capture_record(game_logic)?,
+            supply_drops: snapshot::supply_drop_persist::capture_record(game_logic)?,
+            warehouse_crippling: snapshot::warehouse_crippling_persist::capture_record(game_logic)?,
+            transport_exit: snapshot::transport_exit_persist::capture_record(game_logic)?,
+            turret_aim: snapshot::turret_aim_persist::capture_record(game_logic)?,
+            stealth_grant: snapshot::stealth_grant_persist::capture_record(game_logic)?,
+            stealth_detector: snapshot::stealth_detector_persist::capture_record(game_logic)?,
+            battle_plans: snapshot::battle_plan_persist::capture_record(game_logic)?,
+            booby_traps: snapshot::booby_trap_persist::capture_record(game_logic)?,
+            weapon_sets: snapshot::weapon_set_persist::capture_record(game_logic)?,
+            ability_hijack: snapshot::ability_hijack_persist::capture_record(game_logic)?,
+            dock_queues: snapshot::dock_queue_persist::capture_record(game_logic)?,
+            module_runtimes: snapshot::module_runtime_persist::capture_record(game_logic)?,
+            deliver_payloads: snapshot::deliver_payload_persist::capture_record(game_logic)?,
+            helix_napalm: snapshot::helix_napalm_persist::capture_record(game_logic)?,
+            money_crates: snapshot::money_crate_persist::capture_record(game_logic)?,
+            gps_scrambler: snapshot::gps_scrambler_persist::capture_record(game_logic)?,
+            dynamic_shroud: snapshot::dynamic_shroud_persist::capture_record(game_logic)?,
+            angry_mob: snapshot::angry_mob_persist::capture_record(game_logic)?,
+            power_plant_rods: snapshot::power_plant_rods_persist::capture_record(game_logic)?,
+            cleanup_hazard: snapshot::cleanup_hazard_persist::capture_record(game_logic)?,
+            point_defense: snapshot::point_defense_persist::capture_record(game_logic)?,
+            bridge_behavior: snapshot::bridge_behavior_persist::capture_record(game_logic)?,
+            inferno_fire: snapshot::inferno_fire_persist::capture_record(game_logic)?,
+            firewall: snapshot::firewall_persist::capture_record(game_logic)?,
+            neutron_slow_death: snapshot::neutron_slow_death_persist::capture_record(game_logic)?,
+            score_keeper: snapshot::score_keeper_persist::capture_record(game_logic)?,
+            garrison_firepoint: snapshot::garrison_firepoint_persist::capture_record(game_logic)?,
+            rebuild_holes: snapshot::rebuild_hole_persist::capture_record(game_logic)?,
+            projectile_streams: snapshot::projectile_stream_persist::capture_record(game_logic)?,
+            ai_teams: snapshot::ai_team_persist::capture_record(game_logic)?,
+            object_xfer: snapshot::object_xfer_persist::capture_record(game_logic)?,
+            player_general_names: snapshot::special_power_cooldown_persist::capture_general_names(
+                game_logic,
+            )?,
+            special_power_cooldowns: snapshot::special_power_cooldown_persist::capture_cooldowns(
+                game_logic,
+            )?,
+            native_lifecycle: Some(snapshot::native_lifecycle_persist::capture_record(
+                game_logic,
+            )?),
+            native_die: Some(snapshot::native_die_persist::capture_record(game_logic)?),
+            carpet_bomb: snapshot::carpet_bomb_persist::capture_record(game_logic)?,
+            partition_continuation: Some(snapshot::partition_continuation_persist::capture_record(
+                game_logic,
+            )?),
+            jet_ai: snapshot::jet_ai_persist::capture_record(game_logic)?,
+            chinook_ai: snapshot::chinook_ai_persist::capture_record(game_logic)?,
+            auto_deposits: snapshot::auto_deposit_persist::capture_record(game_logic)?,
+            hacker_income: snapshot::hacker_income_persist::capture_record(game_logic)?,
+            weapon_leech: snapshot::weapon_leech_persist::capture_record(game_logic),
+            combat_projectile: Some(combat_projectile),
+            object_module_xfer: Some(snapshot::object_module_xfer_persist::capture_record(
+                game_logic,
+            )?),
+            ..Default::default()
+        };
         let lifecycle_footers = snapshot::LifecycleFooterSnapshots {
             ai_player_queue: Some(snapshot::ai_player_queue_persist::capture_footer(game_logic)?),
             a10_flight: Some(snapshot::a10_flight_persist::capture_footer(game_logic)?),

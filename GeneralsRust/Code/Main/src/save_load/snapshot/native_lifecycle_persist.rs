@@ -456,6 +456,26 @@ pub(super) struct Decoded {
     pub predates_emp: bool,
 }
 
+pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::LifecycleRecordSnapshot> {
+    let mut records: Vec<_> = world
+        .host_objects()
+        .registered()
+        .map(|(id, object)| NativeLifecycleObjectSnapshot {
+            object_id: id.0,
+            runtime: object.native_lifecycle.as_ref().map(runtime_to_typed),
+            initial_transport_payload_created: Some(object.initial_transport_payload_created),
+        })
+        .collect();
+    records.sort_by_key(|record| record.object_id);
+    let payload = NativeLifecycleRecordSnapshot {
+        hulk_max_lifetime_override: world.native_hulk_max_lifetime_override,
+        records,
+    };
+    validate_typed_payload(VERSION, &payload)?;
+    Ok(super::LifecycleRecordSnapshot::native_lifecycle(VERSION, payload))
+}
+
+#[cfg(test)]
 pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
     let mut records: Vec<_> = world
         .host_objects()

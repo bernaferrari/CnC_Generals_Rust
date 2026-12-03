@@ -89,6 +89,14 @@ pub struct HostScalarGridSnapshot {
     cells: Vec<(u32, [u32; MAX_PLAYER_COUNT], [u32; MAX_PLAYER_COUNT])>,
 }
 impl HostScalarGridSnapshot {
+    /// Transfer the sparse cells and their dimensions to the archive owner.
+    pub fn into_parts(
+        self,
+    ) -> ([u32; 2], Vec<(u32, [u32; MAX_PLAYER_COUNT], [u32; MAX_PLAYER_COUNT])>) {
+        ([self.width, self.height], self.cells)
+    }
+
+
     pub fn validate_dimensions(&self, expected: Option<[u32; 2]>) -> Result<(), String> {
         if expected != Some([self.width, self.height]) || self.width == 0 || self.height == 0 {
             return Err("native scalar grid does not match the receiving visibility grid".into());

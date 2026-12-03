@@ -188,6 +188,18 @@ pub struct HostBlackMarketRegistry {
 }
 
 impl HostBlackMarketRegistry {
+    pub(crate) fn into_save_record(self) -> crate::save_load::snapshot::BlackMarketRegistrySnapshot {
+        crate::save_load::snapshot::BlackMarketRegistrySnapshot {
+            deposits: self.deposits,
+            cash_total: self.cash_total,
+            floating_texts: self.floating_texts.into_iter().map(Into::into).collect(),
+            floating_texts_total: self.floating_texts_total,
+            floating_texts_suppressed: self.floating_texts_suppressed,
+            geometry_scatter_applications: self.geometry_scatter_applications,
+            next_deposit_frame: self.next_deposit_frame.into_iter().collect::<std::collections::BTreeMap<_, _>>().into_iter().collect(),
+        }
+    }
+
     pub fn new() -> Self {
         Self::default()
     }

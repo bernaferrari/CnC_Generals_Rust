@@ -305,6 +305,23 @@ pub struct HostOilDerrickRegistry {
 }
 
 impl HostOilDerrickRegistry {
+    pub(crate) fn into_save_record(self) -> crate::save_load::snapshot::OilDerrickRegistrySnapshot {
+        crate::save_load::snapshot::OilDerrickRegistrySnapshot {
+            deposits: self.deposits,
+            cash_total: self.cash_total,
+            supply_lines_boost_cash_total: self.supply_lines_boost_cash_total,
+            capture_bonuses: self.capture_bonuses,
+            capture_bonus_cash_total: self.capture_bonus_cash_total,
+            floating_texts: self.floating_texts.into_iter().map(Into::into).collect(),
+            floating_texts_total: self.floating_texts_total,
+            floating_texts_suppressed: self.floating_texts_suppressed,
+            geometry_scatter_applications: self.geometry_scatter_applications,
+            next_deposit_frame: self.next_deposit_frame.into_iter().collect::<std::collections::BTreeMap<_, _>>().into_iter().collect(),
+            capture_bonus_awarded: self.capture_bonus_awarded.into_iter().collect::<std::collections::BTreeSet<_>>().into_iter().collect(),
+            last_non_neutral_owner: self.last_non_neutral_owner.into_iter().collect::<std::collections::BTreeMap<_, _>>().into_iter().collect(),
+        }
+    }
+
     pub fn new() -> Self {
         Self::default()
     }

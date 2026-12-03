@@ -396,18 +396,11 @@ fn stamp_to_native(stamp: PartitionAffectStampSnapshot) -> crate::game_logic::pa
     }
 }
 
-pub(super) fn append(bytes: &mut Vec<u8>, world: &GameLogic) -> SaveLoadResult<()> {
+pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::LifecycleRecordSnapshot> {
     let state = world.capture_partition_continuation().map_err(corrupted)?;
-    let payload = bincode_legacy::serialize(&state).map_err(corrupted)?;
-    if payload.len() > MAX_PAYLOAD_BYTES {
-        return Err(corrupted("payload exceeds save size limit"));
-    }
-    let length = u32::try_from(payload.len()).map_err(corrupted)?;
-    bytes.extend_from_slice(TAG);
-    bytes.extend_from_slice(&VERSION.to_le_bytes());
-    bytes.extend_from_slice(&length.to_le_bytes());
-    bytes.extend_from_slice(&payload);
-    Ok(())
+    let payload = state.into_save_record();
+    validate_typed_payload(VERSION, &payload)?;
+    Ok(super::LifecycleRecordSnapshot::partition_continuation(VERSION, payload))
 }
 pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
     let Some(record) = records.get(TAG) else {

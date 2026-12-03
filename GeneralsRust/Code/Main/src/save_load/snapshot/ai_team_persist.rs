@@ -1295,157 +1295,6 @@ pub(super) fn capture_record(
     Ok(Some(super::LifecycleRecordSnapshot::ai_teams(TMAI_VERSION, payload)))
 }
 
-#[cfg(test)]
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
-    let ai = capture(game_logic);
-    let mut movement_runtime: Vec<_> = game_logic
-        .objects
-        .registered()
-        .map(|(id, object)| MovementRuntimePersist {
-            receiver: id.0,
-            goal_object: object.movement_goal_object().map(|goal| goal.0),
-            path_goal_position: object.path_goal_position.as_ref().map(vec3_to_arr),
-            path_timestamp: object.path_timestamp,
-            wander_width_override: (object.panic_runtime.is_some()
-                || object.unit_ai_runtime.guard_phase().is_some())
-            .then_some(object.wander_width_factor),
-        })
-        .collect();
-    movement_runtime.sort_by_key(|row| row.receiver);
-    let payload = AiTeamPersistPayloadV11 {
-        ai,
-        movement_runtime,
-    };
-    if payload.ai.team_targets.is_empty()
-        && payload.ai.orders.is_empty()
-        && payload.movement_runtime.is_empty()
-    {
-        return;
-    }
-    let waypoints = game_logic
-        .objects
-        .registered()
-        .filter_map(|(id, object)| {
-            (object.pending_waypoint_id.is_some() || object.completed_waypoint_id.is_some())
-                .then_some(WaypointIdentityPersist {
-                    receiver: id.0,
-                    pending: object.pending_waypoint_id,
-                    completed: object.completed_waypoint_id,
-                })
-        })
-        .collect();
-    let payload = AiTeamPersistPayloadV12 {
-        previous: payload,
-        waypoints,
-    };
-    let pending = game_logic.snapshot_pending_host_paths();
-    // The order payload contains only requests with a saved actor order. A
-    // stale ID for an already retired object cannot be reconstructed.
-    let admitted: std::collections::HashSet<_> = payload
-        .previous
-        .ai
-        .orders
-        .iter()
-        .filter(|order| order.pending_path.is_some())
-        .map(|order| order.object_id)
-        .collect();
-    let pending_order = pending
-        .iter()
-        .filter(|request| admitted.contains(&request.unit_id.0))
-        .map(|request| request.unit_id.0)
-        .collect();
-    let pending_appends = pending
-        .into_iter()
-        .filter(|request| admitted.contains(&request.unit_id.0))
-        .filter(|request| !request.follow_path_appends.is_empty())
-        .map(|request| PendingFollowPathAppends {
-            receiver: request.unit_id.0,
-            goals: request
-                .follow_path_appends
-                .iter()
-                .map(vec3_to_arr)
-                .collect(),
-        })
-        .collect();
-    let payload = AiTeamPersistPayloadV13 {
-        previous: payload,
-        pending_appends,
-    };
-    let payload = AiTeamPersistPayloadV14 {
-        previous: payload,
-        pending_order,
-    };
-    let mut final_goals: Vec<u32> = game_logic
-        .host_objects()
-        .registered()
-        .filter_map(|(id, object)| object.is_final_goal.then_some(id.0))
-        .collect();
-    final_goals.sort_unstable();
-    let payload = AiTeamPersistPayloadV16 {
-        previous: payload,
-        final_goals,
-    };
-    let mut goal_cells: Vec<_> = game_logic
-        .host_objects()
-        .registered()
-        .filter_map(|(id, object)| {
-            (object.pathfind_goal_cell != (-1, -1)).then_some(PathGoalCellPersist {
-                receiver: id.0,
-                cell: object.pathfind_goal_cell,
-            })
-        })
-        .collect();
-    goal_cells.sort_unstable_by_key(|row| row.receiver);
-    let mut pending_quick_goals: Vec<_> = game_logic
-        .host_objects()
-        .registered()
-        .filter_map(|(id, object)| object.pending_quick_path_goal.then_some(id.0))
-        .collect();
-    pending_quick_goals.sort_unstable();
-    let payload = AiTeamPersistPayloadV17 {
-        previous: payload,
-        goal_cells,
-        pending_quick_goals,
-    };
-    let mut goal_layers: Vec<_> = game_logic
-        .host_objects()
-        .registered()
-        .filter_map(|(id, object)| {
-            (object.pathfind_goal_layer != 1).then_some(PathGoalLayerPersist {
-                receiver: id.0,
-                layer: object.pathfind_goal_layer,
-                on_ground: object.pathfind_goal_on_ground,
-            })
-        })
-        .collect();
-    goal_layers.sort_unstable_by_key(|row| row.receiver);
-    let payload = AiTeamPersistPayloadV18 {
-        previous: payload,
-        goal_layers,
-    };
-    let mut position_cells: Vec<_> = game_logic
-        .host_objects()
-        .registered()
-        .filter_map(|(id, object)| {
-            (object.pathfind_cur_cell != (-1, -1)).then_some(PathGoalCellPersist {
-                receiver: id.0,
-                cell: object.pathfind_cur_cell,
-            })
-        })
-        .collect();
-    position_cells.sort_unstable_by_key(|row| row.receiver);
-    let payload = AiTeamPersistPayloadV19 {
-        previous: payload,
-        position_cells,
-    };
-    let Ok(encoded) = bincode_legacy::serialize(&payload) else {
-        return;
-    };
-    bytes.extend_from_slice(TMAI_MAGIC);
-    append_u32(bytes, TMAI_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
-}
 
 pub fn apply_from_lifecycle_tail(bytes: &[u8], game_logic: &mut GameLogic) -> SaveLoadResult<()> {
     apply_from_lifecycle_tail_with_object_records(bytes, game_logic, None)
@@ -2120,13 +1969,11 @@ fn arr_to_vec3(v: [f32; 3]) -> Vec3 {
 /// The current TMAI owner a world writes, decoded (tests corrupt it in place).
 #[cfg(test)]
 fn current_tmai_payload(game_logic: &GameLogic) -> AiTeamPersistPayloadV19 {
-    let mut bytes = Vec::new();
-    append_to_lifecycle_tail(&mut bytes, game_logic);
-    let suffix = find_tmai_suffix(&bytes).unwrap();
-    let mut rest = suffix.as_slice();
-    assert_eq!(take_u32(&mut rest).unwrap(), TMAI_VERSION);
-    let length = take_u32(&mut rest).unwrap() as usize;
-    bincode_legacy::deserialize(&rest[..length]).unwrap()
+    let record = capture_record(game_logic).unwrap().unwrap();
+    let LifecycleRecordPayload::AiTeams(AiTeamRecordSnapshot::V19(payload)) = record.payload else {
+        panic!("capture must produce the current TMAI record");
+    };
+    v19_to_legacy(&payload)
 }
 
 /// One framed current TMAI owner record.
@@ -2148,18 +1995,6 @@ impl AiTeamPersistPayloadV19 {
     }
 }
 
-#[cfg(test)]
-fn find_tmai_suffix(bytes: &[u8]) -> Option<Vec<u8>> {
-    LifecycleRecords::parse(bytes)
-        .ok()?
-        .get(TMAI_MAGIC)
-        .map(|record| {
-            let mut body = record.version().to_le_bytes().to_vec();
-            body.extend_from_slice(&(record.payload().len() as u32).to_le_bytes());
-            body.extend_from_slice(record.payload());
-            body
-        })
-}
 
 fn append_u32(out: &mut Vec<u8>, value: u32) {
     out.extend_from_slice(&value.to_le_bytes());
@@ -2379,11 +2214,6 @@ mod tests {
         );
         logic.add_player(Player::new(0, Team::USA, "USA", false));
         logic
-    }
-
-    #[test]
-    fn absent_suffix_is_ignored() {
-        assert!(find_tmai_suffix(b"no-magic-here").is_none());
     }
 
     #[test]

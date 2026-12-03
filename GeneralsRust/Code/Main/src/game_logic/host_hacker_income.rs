@@ -277,6 +277,25 @@ pub struct HostHackerIncomeRegistry {
 }
 
 impl HostHackerIncomeRegistry {
+    pub(crate) fn into_save_record(self) -> crate::save_load::snapshot::HackerIncomeRegistrySnapshot {
+        crate::save_load::snapshot::HackerIncomeRegistrySnapshot {
+            deposits: self.deposits,
+            cash_total: self.cash_total,
+            internet_center_deposits: self.internet_center_deposits,
+            field_starts: self.field_starts,
+            internet_center_auto_starts: self.internet_center_auto_starts,
+            floating_texts: self.floating_texts.into_iter().map(Into::into).collect(),
+            floating_texts_total: self.floating_texts_total,
+            floating_texts_suppressed: self.floating_texts_suppressed,
+            ic_scatter_applications: self.ic_scatter_applications,
+            active_hackers: self.active_hackers.into_iter().collect(),
+            next_deposit_frame: self.next_deposit_frame.into_iter().collect(),
+            pack_phase: self.pack_phase.into_iter().collect(),
+            pack_until_frame: self.pack_until_frame.into_iter().collect(),
+            pending_command: self.pending_command.into_iter().map(|(id, command)| (id, command.into())).collect(),
+        }
+    }
+
     /// C++ `HackInternetState` decrements its timer while it is positive and
     /// executes the cash update on the following logic update.  This means a
     /// zero authored delay is still next-update, never same-update income.

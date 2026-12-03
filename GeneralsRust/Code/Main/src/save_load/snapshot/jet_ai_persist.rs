@@ -31,6 +31,24 @@ struct ObjectJetAiPersist {
     jet_ai: HostJetAi,
 }
 
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+    let payload = capture(game_logic);
+    if payload.objects.is_empty() {
+        return Ok(None);
+    }
+    let typed = legacy_to_typed(LegacyJetAiPersistPayload {
+        objects: payload.objects.into_iter().map(|object| LegacyObjectJetAiPersist {
+            object_id: object.object_id,
+            jet_ai: object.jet_ai,
+        }).collect(),
+    });
+    validate_typed_payload(&typed)?;
+    Ok(Some(super::LifecycleRecordSnapshot::jet_ais(JTAI_VERSION, typed)))
+}
+
+#[cfg(test)]
 pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
     let payload = capture(game_logic);
     if payload.objects.is_empty() {
@@ -141,39 +159,7 @@ struct LegacyObjectJetAiPersist {
     jet_ai: LegacyHostJetAi,
 }
 
-#[derive(Serialize, Deserialize)]
-struct LegacyHostJetAi {
-    return_to_base_frame: u32,
-    attackers_miss_expire_frame: u32,
-    attack_loco_expire_frame: u32,
-    cur_locomotor_set: Option<String>,
-    allow_air_loco: bool,
-    untargetable_expire_frame: u32,
-    targeted_by: Vec<ObjectId>,
-    allow_interrupt_for_reload: bool,
-    has_pending_command: bool,
-    pending_resume: HostJetPendingResume,
-    takeoff_in_progress: bool,
-    landing_in_progress: bool,
-    afterburners_on: bool,
-    takeoff_pause_until: u32,
-    takeoff_pause_transfer: u32,
-    takeoff_pause_armed: bool,
-    takeoff_max_lift: f32,
-    takeoff_runway_end: Option<[f32; 3]>,
-    takeoff_runway_dist: f32,
-    taxi_to_takeoff: bool,
-    takeoff_runway_start: Option<[f32; 3]>,
-    takeoff_waited_for_taxi: bool,
-    rtb_landing_phase: u8,
-    afterburner_sound_playing: bool,
-    lockon_pos: Option<[f32; 3]>,
-    lockon_hidden: bool,
-    lockon_tick_pending: bool,
-    lockon_drawable_template: Option<String>,
-    landing_sound_played: bool,
-    engines_stopped: bool,
-}
+type LegacyHostJetAi = HostJetAi;
 
 pub(crate) fn encode_typed_payload(row: &JetAiRecordSnapshot) -> SaveLoadResult<Vec<u8>> {
     validate_typed_payload(row)?;
@@ -319,6 +305,8 @@ fn jet_to_legacy(jet: &JetAiStateSnapshot) -> LegacyHostJetAi {
         lockon_tick_pending: jet.lockon_tick_pending,
         lockon_drawable_template: jet.lockon_drawable_template.clone(),
         landing_sound_played: jet.landing_sound_played,
+        #[cfg(feature = "game_client")]
+        lockon_runtime: None,
         engines_stopped: jet.engines_stopped,
     }
 }

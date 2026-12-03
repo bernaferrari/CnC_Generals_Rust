@@ -40,6 +40,21 @@ impl HackerIncomePersistPayload {
     }
 }
 
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+    let payload = capture(game_logic);
+    if payload.is_empty() {
+        return Ok(None);
+    }
+    let typed = HackerIncomeRecordSnapshot {
+        registry: payload.registry.into_save_record(),
+    };
+    validate_typed_payload(&typed)?;
+    Ok(Some(super::LifecycleRecordSnapshot::hacker_income(HKIN_VERSION, typed)))
+}
+
+#[cfg(test)]
 pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
     let payload = capture(game_logic);
     if payload.is_empty() {
@@ -154,17 +169,7 @@ struct LegacyHostHackerIncomeRegistry {
     pending_command: Vec<(ObjectId, PendingHackerCommand)>,
 }
 
-#[derive(Serialize, Deserialize)]
-struct LegacyHackerFloatingText {
-    text: String,
-    text_key: String,
-    position: glam::Vec3,
-    color_rgba: (u8, u8, u8, u8),
-    amount: u32,
-    spawn_frame: u32,
-    hacker_id: ObjectId,
-    in_internet_center: bool,
-}
+type LegacyHackerFloatingText = crate::game_logic::host_hacker_income::HostHackerFloatingText;
 
 pub(crate) fn encode_typed_payload(row: &HackerIncomeRecordSnapshot) -> SaveLoadResult<Vec<u8>> {
     validate_typed_payload(row)?;
@@ -295,6 +300,12 @@ fn typed_to_legacy(row: &HackerIncomeRecordSnapshot) -> LegacyHackerIncomePersis
     }
 }
 
+impl From<LegacyHackerFloatingText> for HackerFloatingTextSnapshot {
+    fn from(row: LegacyHackerFloatingText) -> Self {
+        text_to_typed(row)
+    }
+}
+
 fn text_to_typed(row: LegacyHackerFloatingText) -> HackerFloatingTextSnapshot {
     HackerFloatingTextSnapshot {
         text: row.text,
@@ -326,6 +337,12 @@ fn text_to_legacy(row: &HackerFloatingTextSnapshot) -> LegacyHackerFloatingText 
         spawn_frame: row.spawn_frame,
         hacker_id: row.hacker_id,
         in_internet_center: row.in_internet_center,
+    }
+}
+
+impl From<PendingHackerCommand> for PendingHackerCommandSnapshot {
+    fn from(command: PendingHackerCommand) -> Self {
+        command_to_typed(command)
     }
 }
 

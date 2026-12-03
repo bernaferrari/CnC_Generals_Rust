@@ -88,6 +88,36 @@ struct CarpetBombLegacyDrop {
     transport_id: u32,
 }
 
+pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+    let payload = capture(world);
+    if payload.registry.pending_drops.is_empty()
+        && payload.registry.transports_spawned == 0
+        && payload.registry.bombs_scheduled == 0
+        && payload.registry.bombs_dropped == 0
+        && payload.registry.impacts == 0
+    {
+        return Ok(None);
+    }
+    let registry = payload.registry;
+    let payload = CarpetBombRecordSnapshot {
+        transports_spawned: registry.transports_spawned,
+        bombs_scheduled: registry.bombs_scheduled,
+        bombs_dropped: registry.bombs_dropped,
+        impacts: registry.impacts,
+        pending_drops: registry.pending_drops.into_iter().map(|drop| CarpetBombDropSnapshot {
+            drop_frame: drop.drop_frame,
+            target_bits: drop.target.to_array().map(f32::to_bits),
+            source_id: drop.source_id,
+            faction: drop.faction,
+            bomb_index: drop.bomb_index,
+            transport_id: drop.transport_id,
+        }).collect(),
+    };
+    validate_typed_payload(&payload)?;
+    Ok(Some(super::LifecycleRecordSnapshot::carpet_bomb_drops(CBPD_VERSION, payload)))
+}
+
+#[cfg(test)]
 pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
     let payload = capture(game_logic);
     if payload.registry.pending_drops.is_empty()

@@ -29,6 +29,35 @@ fn native_scalar_grid_required() -> bool {
     true
 }
 impl PartitionContinuation {
+    pub(crate) fn into_save_record(self) -> crate::save_load::snapshot::PartitionContinuationRecordSnapshot {
+        use crate::save_load::snapshot::{
+            PartitionAffectStampSnapshot, PartitionContinuationRecordSnapshot,
+            PartitionScalarGridSnapshot,
+        };
+
+        PartitionContinuationRecordSnapshot {
+            modules: self.modules,
+            cells: self.cells,
+            dirty: self.dirty,
+            observations: Some(self.observations),
+            scalar_stamps: Some(self.scalar_stamps.into_iter().map(|(id, stamp, applied)| {
+                (id, PartitionAffectStampSnapshot {
+                    x_bits: stamp.x.to_bits(),
+                    z_bits: stamp.z.to_bits(),
+                    range_bits: stamp.range.to_bits(),
+                    value: stamp.value,
+                    threat: stamp.threat,
+                    mask: stamp.mask,
+                }, applied)
+            }).collect()),
+            scalar_cells: Some(self.scalar_cells.map(|grid| {
+                let ([width, height], cells) = grid.into_parts();
+                PartitionScalarGridSnapshot { width, height, cells }
+            })),
+        }
+    }
+
+
     pub(crate) fn from_native_v1(
         modules: Vec<(u32, Vec<(i32, i32)>)>,
         cells: Vec<((i32, i32), Vec<u32>)>,

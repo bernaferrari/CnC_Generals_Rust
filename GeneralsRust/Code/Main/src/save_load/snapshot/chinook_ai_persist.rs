@@ -31,6 +31,25 @@ struct ObjectChinookAiPersist {
     ai: ChinookAi,
 }
 
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+    let payload = capture(game_logic);
+    if payload.objects.is_empty() {
+        return Ok(None);
+    }
+    let typed = legacy_to_typed(LegacyChinookAiPersistPayload {
+        objects: payload.objects.into_iter().map(|object| LegacyObjectChinookAiPersist {
+            object_id: object.object_id,
+            combat: object.combat,
+            ai: object.ai,
+        }).collect(),
+    });
+    validate_typed_payload(&typed)?;
+    Ok(Some(super::LifecycleRecordSnapshot::chinook_ais(CHNK_VERSION, typed)))
+}
+
+#[cfg(test)]
 pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
     let payload = capture(game_logic);
     if payload.objects.is_empty() {
@@ -151,46 +170,9 @@ struct LegacyObjectChinookAiPersist {
     ai: LegacyChinookAi,
 }
 
-#[derive(Serialize, Deserialize)]
-struct LegacyChinookAi {
-    flight_status: ChinookFlightStatus,
-    state: ChinookAiState,
-    pos: [f32; 3],
-    dest: [f32; 3],
-    original_pos: [f32; 3],
-    preferred_height: f32,
-    min_drop_height: f32,
-    rappel_speed: f32,
-    layer_is_ground: bool,
-    pad_search_applied: bool,
-    rider8: bool,
-    destroyed: bool,
-    healee: bool,
-    airfield_id: Option<u32>,
-    parent_idle: bool,
-    wanting_enter_or_exit: bool,
-    kind_of_can_attack: bool,
-    passengers_allowed_to_fire: bool,
-    combat_drop_dest_z: f32,
-    move_to_bldg_old_preferred: f32,
-    contained_count: u32,
-    map_lo: [f32; 2],
-    map_hi: [f32; 2],
-    combat_drop_next_release_frame: u32,
-    combat_drop_releases: u32,
-    combat_drop_target: Option<u32>,
-    pending_evac_dest: Option<[f32; 3]>,
-    pending_evac_and_exit: bool,
-    pending_ai_idle: bool,
-    rappel_into_jobs: Vec<LegacyRappelJob>,
-}
+type LegacyChinookAi = ChinookAi;
 
-#[derive(Serialize, Deserialize)]
-struct LegacyRappelJob {
-    rappeller: u32,
-    building: Option<u32>,
-    dest_y: f32,
-}
+type LegacyRappelJob = generals_sim::chinook::RappelJob;
 
 pub(crate) fn encode_typed_payload(row: &ChinookAiRecordSnapshot) -> SaveLoadResult<Vec<u8>> {
     validate_typed_payload(row)?;

@@ -238,7 +238,15 @@ fn native_die_capsule_rejects_unknown_version_and_truncated_payload() {
     let (source, _) = owner("KeepA");
     let mut bytes = Vec::new();
     let boundary = bytes.len();
-    append(&mut bytes, &source).unwrap();
+    let record = capture_record(&source).unwrap();
+    let LifecycleRecordPayload::NativeDies(payload) = record.payload else {
+        panic!("capture must produce a native Die record");
+    };
+    let encoded = encode_typed_payload(record.version, &payload).unwrap();
+    bytes.extend_from_slice(TAG);
+    bytes.extend_from_slice(&record.version.to_le_bytes());
+    bytes.extend_from_slice(&(encoded.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&encoded);
     let mut wrong = bytes.clone();
     wrong[boundary + 4..boundary + 8].copy_from_slice(&9u32.to_le_bytes());
     assert!(decode_bytes(&wrong).is_err());

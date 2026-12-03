@@ -102,6 +102,7 @@ mod ai_team_persist;
 mod angry_mob_persist;
 mod attack_state_persist;
 mod auto_deposit_persist;
+pub(crate) use auto_deposit_persist::{BlackMarketRegistrySnapshot, OilDerrickRegistrySnapshot};
 mod bridge_behavior_persist;
 #[cfg(test)]
 pub(crate) use bridge_behavior_persist::mutate_saved_bridge_bindings_for_test;
@@ -119,6 +120,7 @@ mod garrison_team_identity_persist;
 mod gps_scrambler_persist;
 mod guard_state_persist;
 mod hacker_income_persist;
+pub(crate) use hacker_income_persist::{HackerIncomeRegistrySnapshot};
 mod helix_napalm_persist;
 mod inferno_fire_persist;
 mod jet_ai_persist;
@@ -267,6 +269,9 @@ mod object_layer_persist;
 mod object_order_persist;
 mod original_disabled_persist;
 mod partition_continuation_persist;
+pub(crate) use partition_continuation_persist::{
+    PartitionAffectStampSnapshot, PartitionContinuationRecordSnapshot, PartitionScalarGridSnapshot,
+};
 mod repair_dock_persist;
 
 #[cfg(test)]

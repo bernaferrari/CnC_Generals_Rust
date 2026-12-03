@@ -1722,16 +1722,7 @@ impl LifecycleRecordSnapshots {
         Ok((Self::from_index(&records, 0)?, records.records_end()))
     }
 
-    pub(super) fn from_captured_prefix(bytes: &[u8], frame: u32) -> SaveLoadResult<Self> {
-        let records = LifecycleRecords::parse_prefix(bytes, bytes.len())?;
-        if records.records_end() != bytes.len() {
-            return Err(SaveLoadError::Serialization(
-                "unrecognized record in captured lifecycle prefix".into(),
-            ));
-        }
-        Self::from_index(&records, frame)
-    }
-
+    #[cfg(test)]
     fn from_index(
         records: &LifecycleRecords<'_>,
         point_defense_receiving_frame: u32,
@@ -3487,18 +3478,6 @@ mod tests {
         bytes.extend_from_slice(&version.to_le_bytes());
         bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
         bytes.extend_from_slice(payload);
-    }
-
-    #[test]
-    fn captured_prefix_uses_the_explicit_end_and_rejects_unclaimed_bytes() {
-        let mut bytes = Vec::new();
-        append(&mut bytes, b"OXFR", 9, b"AIQF");
-        bytes.extend_from_slice(&4u32.to_le_bytes());
-        bytes.extend_from_slice(b"OXFE");
-        let index = LifecycleRecords::parse_prefix(&bytes, bytes.len()).unwrap();
-        assert_eq!(index.get(b"OXFR").unwrap().payload(), b"AIQF");
-        assert_eq!(index.records_end(), bytes.len());
-        assert!(LifecycleRecordSnapshots::from_captured_prefix(b"junk", 0).is_err());
     }
 
     #[test]
