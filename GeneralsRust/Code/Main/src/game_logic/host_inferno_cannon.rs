@@ -31,27 +31,19 @@
 //! - Not upgraded particle bone attach (InfernoCannonFireUpgraded) matrix
 //! - Not multiplayer shared-synced fire field / particle bone attach parity
 
+#[cfg(test)]
 use super::ObjectId;
 use glam::Vec3;
-use serde::{Deserialize, Serialize};
+pub use generals_sim::inferno_fire::{
+    INFERNO_FIRE_DAMAGE_PER_TICK, INFERNO_FIRE_DAMAGE_PER_TICK_UPGRADED,
+    INFERNO_FIRE_DURATION_FRAMES, INFERNO_FIRE_RADIUS, INFERNO_FIRE_TICK_INTERVAL_FRAMES,
+    InfernoFireDamageHit as HostInfernoFireDamageHit, InfernoFireTickPlan as HostInfernoFireTickPlan,
+    InfernoFireZone as HostInfernoFireZone, InfernoFireZoneRegistry as HostInfernoFireZoneRegistry,
+};
 
 /// Logic frames per second (host fixed step).
 pub const INFERNO_LOGIC_FPS: f32 = 30.0;
 
-/// Retail FireFieldSmall DeletionUpdate Min/MaxLifetime = 2500 ms @ 30 FPS.
-pub const INFERNO_FIRE_DURATION_FRAMES: u32 = 75;
-
-/// Retail SmallFireFieldWeapon DelayBetweenShots = 250 ms → ~7.5 frames @ 30 FPS.
-pub const INFERNO_FIRE_TICK_INTERVAL_FRAMES: u32 = 8;
-
-/// Retail SmallFireFieldWeapon PrimaryDamage.
-pub const INFERNO_FIRE_DAMAGE_PER_TICK: f32 = 5.0;
-
-/// Retail SmallFireFieldWeaponUpgraded PrimaryDamage (BlackNapalm residual).
-pub const INFERNO_FIRE_DAMAGE_PER_TICK_UPGRADED: f32 = 7.5;
-
-/// Retail SmallFireFieldWeapon PrimaryDamageRadius.
-pub const INFERNO_FIRE_RADIUS: f32 = 30.0;
 
 /// Retail InfernoCannonGun AttackRange residual.
 pub const INFERNO_CANNON_ATTACK_RANGE: f32 = 300.0;
@@ -228,240 +220,6 @@ pub fn has_black_napalm_upgrade(applied_upgrades: &std::collections::HashSet<Str
     })
 }
 
-/// One active residual Inferno fire damage zone (FireFieldSmall residual).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct HostInfernoFireZone {
-    pub id: u32,
-    pub source_object: ObjectId,
-    pub source_team: super::Team,
-    pub position: Vec3,
-    pub radius: f32,
-    pub damage_per_tick: f32,
-    pub activate_frame: u32,
-    pub expires_frame: u32,
-    /// Next absolute frame at which damage ticks apply.
-    pub next_tick_frame: u32,
-    /// Upgraded BlackNapalm residual (higher damage when true).
-    pub upgraded: bool,
-    /// Total damage dealt across all ticks (honesty / tests).
-    pub total_damage_applied: f32,
-    /// Number of distinct damage applications (object×tick).
-    pub damage_applications: u32,
-    /// Number of objects destroyed by this zone.
-    pub objects_destroyed: u32,
-}
-
-impl HostInfernoFireZone {
-    pub fn is_expired(&self, current_frame: u32) -> bool {
-        current_frame >= self.expires_frame
-    }
-
-    pub fn is_due_tick(&self, current_frame: u32) -> bool {
-        !self.is_expired(current_frame) && current_frame >= self.next_tick_frame
-    }
-}
-
-/// Damage application plan for a single victim this tick.
-#[derive(Debug, Clone, Copy)]
-pub struct HostInfernoFireDamageHit {
-    pub target_id: ObjectId,
-    pub damage: f32,
-    pub zone_id: u32,
-}
-
-/// Result of resolving one zone's damage tick.
-#[derive(Debug, Clone)]
-pub struct HostInfernoFireTickPlan {
-    pub zone_id: u32,
-    pub source_object: ObjectId,
-    pub source_team: super::Team,
-    pub hits: Vec<HostInfernoFireDamageHit>,
-}
-
-/// Host residual registry for Inferno Cannon fire zones.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct HostInfernoFireZoneRegistry {
-    next_id: u32,
-    /// Active (not yet expired) residual fire zones.
-    active: Vec<HostInfernoFireZone>,
-    /// Total fire zones spawned (honesty).
-    pub zones_spawned: u32,
-    /// Honesty: FireFieldSmall objects spawned via OCL residual.
-    pub fire_field_objects_spawned: u32,
-    /// Zones that have expired (bookkeeping prune).
-    pub expirations: u32,
-    /// Total residual damage applied across all zones.
-    pub total_damage_applied: f32,
-    /// Total damage application events.
-    pub damage_applications: u32,
-    /// Objects destroyed by residual fire.
-    pub objects_destroyed: u32,
-}
-
-impl HostInfernoFireZoneRegistry {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn clear(&mut self) {
-        *self = Self::default();
-    }
-
-    pub fn active_count(&self) -> usize {
-        self.active.len()
-    }
-
-    pub fn active_zones(&self) -> &[HostInfernoFireZone] {
-        &self.active
-    }
-
-    pub fn zones_spawned(&self) -> u32 {
-        self.zones_spawned
-    }
-
-    pub fn alloc_id(&mut self) -> u32 {
-        let id = self.next_id;
-        self.next_id = self.next_id.saturating_add(1);
-        id
-    }
-
-    /// Spawn a residual FireFieldSmall at impact from an Inferno Cannon shell.
-    ///
-    /// Retail path: InfernoTankShell death → SmallFireFieldCreationWeapon →
-    /// OCL_FireFieldSmall → FireFieldSmall with SmallFireFieldWeapon.
-    pub fn spawn_zone(
-        &mut self,
-        source_object: ObjectId,
-        source_team: super::Team,
-        impact_pos: Vec3,
-        activate_frame: u32,
-        upgraded: bool,
-    ) -> u32 {
-        let id = self.alloc_id();
-        let (damage, radius) = if upgraded {
-            // Retail SmallFireFieldWeaponUpgraded: 7.5 dmg / 30 radius.
-            (INFERNO_FIRE_DAMAGE_PER_TICK_UPGRADED, INFERNO_FIRE_RADIUS)
-        } else {
-            (INFERNO_FIRE_DAMAGE_PER_TICK, INFERNO_FIRE_RADIUS)
-        };
-        let zone = HostInfernoFireZone {
-            id,
-            source_object,
-            source_team,
-            position: impact_pos,
-            radius,
-            damage_per_tick: damage,
-            activate_frame,
-            expires_frame: activate_frame.saturating_add(INFERNO_FIRE_DURATION_FRAMES),
-            // First damage tick on the activation frame so residual is immediately observable.
-            next_tick_frame: activate_frame,
-            upgraded,
-            total_damage_applied: 0.0,
-            damage_applications: 0,
-            objects_destroyed: 0,
-        };
-        self.active.push(zone);
-        self.zones_spawned = self.zones_spawned.saturating_add(1);
-        id
-    }
-
-    /// Plan damage for all zones due to tick this frame.
-    ///
-    /// Retail SmallFireFieldWeapon RadiusDamageAffects = ALLIES ENEMIES NEUTRALS
-    /// (friendly fire). Residual still skips the source Inferno Cannon object.
-    pub fn plan_due_ticks(
-        &self,
-        current_frame: u32,
-        object_positions: &[(ObjectId, Vec3, super::Team, bool)],
-    ) -> Vec<HostInfernoFireTickPlan> {
-        self.plan_due_ticks_with_objects(current_frame, || object_positions)
-    }
-
-    pub(crate) fn plan_due_ticks_with_objects<P: AsRef<[(ObjectId, Vec3, super::Team, bool)]>>(
-        &self,
-        current_frame: u32,
-        object_positions: impl FnOnce() -> P,
-    ) -> Vec<HostInfernoFireTickPlan> {
-        let object_positions = std::cell::LazyCell::new(object_positions);
-        let mut plans = Vec::new();
-        for zone in &self.active {
-            if !zone.is_due_tick(current_frame) {
-                continue;
-            }
-            let mut hits = Vec::new();
-            let r2 = zone.radius * zone.radius;
-            for &(id, pos, _team, alive) in object_positions.as_ref() {
-                if !alive || id == zone.source_object {
-                    continue;
-                }
-                let dx = pos.x - zone.position.x;
-                let dz = pos.z - zone.position.z;
-                if dx * dx + dz * dz <= r2 {
-                    hits.push(HostInfernoFireDamageHit {
-                        target_id: id,
-                        damage: zone.damage_per_tick,
-                        zone_id: zone.id,
-                    });
-                }
-            }
-            plans.push(HostInfernoFireTickPlan {
-                zone_id: zone.id,
-                source_object: zone.source_object,
-                source_team: zone.source_team,
-                hits,
-            });
-        }
-        plans.sort_by_key(|p| p.zone_id);
-        plans
-    }
-
-    /// Record results after GameLogic applied a tick's damage.
-    pub fn record_tick_complete(
-        &mut self,
-        zone_id: u32,
-        damage_applied: f32,
-        applications: u32,
-        destroyed: u32,
-        current_frame: u32,
-    ) {
-        if let Some(zone) = self.active.iter_mut().find(|z| z.id == zone_id) {
-            zone.total_damage_applied += damage_applied;
-            zone.damage_applications = zone.damage_applications.saturating_add(applications);
-            zone.objects_destroyed = zone.objects_destroyed.saturating_add(destroyed);
-            zone.next_tick_frame = current_frame.saturating_add(INFERNO_FIRE_TICK_INTERVAL_FRAMES);
-        }
-        self.total_damage_applied += damage_applied;
-        self.damage_applications = self.damage_applications.saturating_add(applications);
-        self.objects_destroyed = self.objects_destroyed.saturating_add(destroyed);
-    }
-
-    /// Drop expired zones.
-    pub fn prune_expired(&mut self, current_frame: u32) {
-        let before = self.active.len();
-        self.active.retain(|z| !z.is_expired(current_frame));
-        let removed = before.saturating_sub(self.active.len()) as u32;
-        self.expirations = self.expirations.saturating_add(removed);
-    }
-
-    /// Residual honesty: at least one fire zone spawned.
-    pub fn record_fire_field_object(&mut self, n: u32) {
-        self.fire_field_objects_spawned = self.fire_field_objects_spawned.saturating_add(n);
-    }
-
-
-
-
-
-    /// True if any active residual zone covers `pos` horizontally.
-    pub fn is_position_in_active_fire(&self, pos: Vec3) -> bool {
-        self.active.iter().any(|z| {
-            let dx = pos.x - z.position.x;
-            let dz = pos.z - z.position.z;
-            dx * dx + dz * dz <= z.radius * z.radius
-        })
-    }
-}
-
 // --- Wave 70 residual honesty peels ---
 
 /// Convert residual msec → logic frames @ 30 FPS.
@@ -471,10 +229,6 @@ pub fn inferno_ms_to_frames(ms: u32) -> u32 {
     }
     ((ms as f32) * INFERNO_LOGIC_FPS / 1000.0).round() as u32
 }
-
-
-
-
 
 
 /// Apply InfernoCannonGun ScatterRadiusVsInfantry residual to aim.
