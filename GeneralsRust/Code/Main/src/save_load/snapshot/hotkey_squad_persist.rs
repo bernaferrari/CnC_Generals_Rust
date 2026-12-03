@@ -504,10 +504,6 @@ mod tests {
                     snapshot.lifecycle_records.hotkey_squads.is_some(),
                     "HSQD typed record must survive the snapshot wire"
                 );
-                assert!(
-                    find_hsqd_suffix(&snapshot.lifecycle_tail).is_none(),
-                    "schema-61 tail must not contain an independent HSQD record"
-                );
 
                 let groups = read_typed_control_groups(&snapshot.lifecycle_records)
                     .unwrap()

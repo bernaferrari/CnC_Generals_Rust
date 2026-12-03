@@ -110,19 +110,6 @@ fn world(root: &std::path::Path, label: &str) -> (GameLogic, ObjectId, String) {
     (game, master_id, child)
 }
 
-fn assert_no_promoted_positional_tags(snapshot: &WorldSnapshot) {
-    for tag in [b"A10F", b"BDRF", b"AIQF", b"GOTS", b"OXFR", b"HSQD"] {
-        assert!(
-            !snapshot
-                .lifecycle_tail
-                .windows(tag.len())
-                .any(|part| part == tag),
-            "typed schema-116 state must not retain positional {}",
-            String::from_utf8_lossy(tag)
-        );
-    }
-}
-
 fn assert_typed_continuations(snapshot: &WorldSnapshot) {
     assert!(
         snapshot.lifecycle_footers.ai_player_queue.is_some(),
@@ -278,18 +265,11 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&receiving).unwrap();
     assert_eq!(snapshot.garrison_original_team_instances.len(), 1);
-    assert!(
-        snapshot.lifecycle_tail.is_empty(),
-        "current writers drain promoted positional footer bytes"
-    );
-    assert_no_promoted_positional_tags(&snapshot);
     assert_typed_continuations(&snapshot);
     let bytes = bincode_legacy::serialize(&snapshot).unwrap();
     let decoded: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
     assert_eq!(decoded.version, snapshot.version);
-    assert_no_promoted_positional_tags(&decoded);
     assert_typed_continuations(&decoded);
-    assert!(decoded.lifecycle_tail.is_empty());
     let (mut restored, restored_id, restored_child) = world(root.path(), "Receiving");
     assert_eq!(restored_id, receiving_id);
     builder
@@ -328,9 +308,7 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
         )))
         .unwrap();
     assert_eq!(direct_decoded.version, WORLD_SNAPSHOT_DIRECT_XFER_VERSION);
-    assert_no_promoted_positional_tags(&direct_decoded);
     assert_typed_continuations(&direct_decoded);
-    assert!(direct_decoded.lifecycle_tail.is_empty());
     let (mut direct_restored, _, _) = world(root.path(), "Receiving");
     builder
         .restore_from_snapshot(&direct_decoded, &mut direct_restored)

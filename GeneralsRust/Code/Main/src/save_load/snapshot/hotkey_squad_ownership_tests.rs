@@ -74,11 +74,8 @@ fn control_groups_ignore_magic_inside_actual_named_history_and_keep_terminal_cap
         .create_world_snapshot(&source)
         .unwrap();
     assert!(read_typed_control_groups(&snapshot.lifecycle_records).unwrap().is_none());
-    assert!(find_hsqd_suffix(&snapshot.lifecycle_tail).is_none());
-    let terminal = snapshot.lifecycle_tail.clone();
     snapshot.lifecycle_records.hotkey_squads =
         Some(typed_control_groups_record_for_test(&owned(&[42, 9001, 42])));
-    assert_eq!(snapshot.lifecycle_tail, terminal);
     assert_eq!(
         read_typed_control_groups(&snapshot.lifecycle_records)
             .unwrap()

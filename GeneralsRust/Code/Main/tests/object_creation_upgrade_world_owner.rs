@@ -431,10 +431,6 @@ fn current_save_rejects_missing_upgrade_provenance_without_mutation() {
         }],
     })
     .unwrap();
-    assert!(
-        !legacy.lifecycle_tail.windows(4).any(|marker| marker == b"OXFR"),
-        "typed current emission must not retain positional OXFR"
-    );
     use generals_main::save_load::{LifecycleRecordSnapshot, ObjectModuleXferRecordSnapshot};
     legacy.lifecycle_records.object_module_xfer = Some(LifecycleRecordSnapshot::object_module_xfer(
         5,

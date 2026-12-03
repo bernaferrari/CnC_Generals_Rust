@@ -80,14 +80,6 @@ fn owned_control_groups_actual_archives_keep_empty_and_peer_groups_detached() {
         encoded_b,
         "compressed archive must re-encode to exact bits after typed HSQD decode"
     );
-    assert!(
-        !archive_b
-            .snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"HSQD"),
-        "typed-only current emission must drain HSQD from lifecycle_tail"
-    );
     let typed_hsqd = archive_b
         .snapshot
         .lifecycle_records
@@ -238,19 +230,7 @@ fn generic_snapshot_never_imports_or_restores_foreign_core_squads() {
             owner.add_player(Player::new(0, Team::USA, "GroupsOwner", true));
             peer.add_player(Player::new(0, Team::USA, "GroupsOwner", true));
             let builder = SnapshotBuilder::new();
-            let mut saved = builder.create_world_snapshot(&owner).unwrap();
-            assert!(
-                read_control_groups(&saved.lifecycle_tail)
-                    .unwrap()
-                    .is_none()
-            );
-            crate::save_load::snapshot::write_control_groups(
-                &mut saved.lifecycle_tail,
-                &ControlGroupSave {
-                    players: BTreeMap::from([(0, BTreeMap::from([(3, vec![42, 43])]))]),
-                },
-            )
-            .unwrap();
+            let saved = builder.create_world_snapshot(&owner).unwrap();
             let encoded = bincode_legacy::serialize(&saved).unwrap();
             let decoded =
                 crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
@@ -259,7 +239,6 @@ fn generic_snapshot_never_imports_or_restores_foreign_core_squads() {
                 peer.player_hotkey_squad_ids(0, 3).is_empty(),
                 "foreign control groups must not be restored"
             );
-            assert!(decoded.lifecycle_tail.is_empty());
             assert_eq!(
                 foreign
                     .read()
@@ -270,12 +249,6 @@ fn generic_snapshot_never_imports_or_restores_foreign_core_squads() {
                 &vec![99, 98]
             );
             owner.reset();
-            assert_eq!(
-                read_control_groups(&saved.lifecycle_tail)
-                    .unwrap()
-                    .unwrap()[&0][&3],
-                [42, 43]
-            );
         },
     );
 }

@@ -269,11 +269,6 @@ fn archived_map_filename(map: &SaveMapArchive) -> SaveLoadResult<Option<&str>> {
 }
 
 fn encode_versioned_save_archive(archive: &SaveArchiveRef<'_>) -> SaveLoadResult<Vec<u8>> {
-    if !archive.snapshot.lifecycle_tail.is_empty() {
-        return Err(SaveLoadError::Serialization(
-            "positional lifecycle data must be captured as typed state before saving".into(),
-        ));
-    }
     let metadata = SaveListMetadata {
         version: archive.version,
         info: archive_info(

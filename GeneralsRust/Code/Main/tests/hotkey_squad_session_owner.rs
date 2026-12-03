@@ -57,12 +57,6 @@ fn same_player_id_replay_squads_add_empty_selection_and_restore_are_session_owne
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&owner).unwrap();
-    assert!(
-        generals_main::save_load::snapshot::read_control_groups(&snapshot.lifecycle_tail)
-            .unwrap()
-            .is_none(),
-        "new v9 Player snapshots use the canonical per-player chunk without a duplicate HSQD"
-    );
     let mut restored = world("Owner restored", 0).0;
     builder
         .restore_from_snapshot(&snapshot, &mut restored)

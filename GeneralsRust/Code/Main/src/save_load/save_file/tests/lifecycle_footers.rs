@@ -34,14 +34,6 @@ fn versioned_archive_roundtrip_preserves_typed_body_rules_footer() {
         Some(&typed),
         "typed BDRF state must survive compressed archive encoding"
     );
-    assert!(
-        !archive
-            .snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"BDRF"),
-        "schema-67 lifecycle tail must not contain a legacy BDRF frame"
-    );
 
     let mut receiving = GameLogic::new();
     receiving.admit_body_damage_baseline(
@@ -176,20 +168,6 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         Some(&typed_weapon_leech),
         "typed WLCH state must survive compressed archive encoding"
     );
-    assert!(
-        !archive
-            .snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"BDKD"
-                || window == b"OLST"
-                || window == b"OLYR"
-                || window == b"GMSH"
-                || window == b"RDCK"
-                || window == b"TXEB"
-                || window == b"WLCH"),
-        "schema-71 lifecycle tail must not contain legacy typed record frames"
-    );
     assert_eq!(id.0, typed_object_id(&typed));
     assert_eq!(id, typed_order_id(&typed_order));
     assert_eq!(id, typed_layer_id(&typed_layers));
@@ -288,14 +266,6 @@ fn versioned_archive_roundtrip_preserves_typed_warehouse_crippling_record() {
         Some(&typed),
         "typed WHCR state must survive compressed archive encoding"
     );
-    assert!(
-        !archive
-            .snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"WHCR"),
-        "schema-72 lifecycle tail must not contain a legacy WHCR frame"
-    );
     assert_eq!(
         encode_versioned_archive(&archive),
         encoded,
@@ -334,13 +304,6 @@ fn versioned_archive_roundtrip_preserves_typed_cleanup_hazard_record() {
     assert_eq!(
         archive.snapshot.lifecycle_records.cleanup_hazard.as_ref(),
         Some(&typed)
-    );
-    assert!(
-        !archive
-            .snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"CLHA")
     );
     assert_eq!(encode_versioned_archive(&archive), encoded);
     let mut restored = GameLogic::new();
@@ -392,14 +355,6 @@ fn versioned_archive_roundtrip_preserves_typed_power_plant_rods_record() {
         archive.snapshot.lifecycle_records.power_plant_rods.as_ref(),
         Some(&typed),
         "typed PPRD state must survive compressed archive encoding"
-    );
-    assert!(
-        !archive
-            .snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"PPRD"),
-        "schema-73 lifecycle tail must not contain a legacy PPRD frame"
     );
     assert_eq!(
         encode_versioned_archive(&archive),
@@ -462,14 +417,6 @@ fn versioned_archive_roundtrip_preserves_typed_rebuild_hole_record() {
         Some(&typed),
         "typed RHBH state must survive compressed archive encoding"
     );
-    assert!(
-        !archive
-            .snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"RHBH"),
-        "schema-73 lifecycle tail must not contain a legacy RHBH frame"
-    );
     assert_eq!(
         encode_versioned_archive(&archive),
         encoded,
@@ -530,14 +477,6 @@ fn versioned_archive_roundtrip_preserves_typed_production_door_record() {
         Some(&typed),
         "typed PDRP state must survive compressed archive encoding"
     );
-    assert!(
-        !archive
-            .snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"PDRP"),
-        "schema-74 lifecycle tail must not contain a legacy PDRP frame"
-    );
     assert_eq!(
         encode_versioned_archive(&archive),
         encoded,
@@ -593,14 +532,6 @@ fn versioned_archive_roundtrip_preserves_typed_stealth_detector_record() {
         archive.snapshot.lifecycle_records.stealth_detector.as_ref(),
         Some(&typed),
         "typed SDEN state must survive compressed archive encoding"
-    );
-    assert!(
-        !archive
-            .snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"SDEN"),
-        "schema-74 lifecycle tail must not contain a legacy SDEN frame"
     );
     assert_eq!(
         encode_versioned_archive(&archive),
@@ -662,14 +593,6 @@ fn versioned_archive_roundtrip_preserves_typed_turret_aim_record() {
         archive.snapshot.lifecycle_records.turret_aim.as_ref(),
         Some(&typed),
         "typed TRAI state must survive compressed archive encoding"
-    );
-    assert!(
-        !archive
-            .snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"TRAI"),
-        "schema-75 lifecycle tail must not contain a legacy TRAI frame"
     );
     assert_eq!(
         encode_versioned_archive(&archive),
@@ -739,14 +662,6 @@ fn versioned_archive_roundtrip_preserves_typed_stealth_grant_record() {
         Some(&typed),
         "typed STLG state must survive compressed archive encoding"
     );
-    assert!(
-        !archive
-            .snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"STLG"),
-        "schema-75 lifecycle tail must not contain a legacy STLG frame"
-    );
     assert_eq!(
         encode_versioned_archive(&archive),
         encoded,
@@ -801,14 +716,6 @@ fn versioned_archive_roundtrip_preserves_typed_helix_napalm_record() {
         Some(&typed),
         "typed FSGM state must survive compressed archive encoding"
     );
-    assert!(
-        !archive
-            .snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"FSGM"),
-        "schema-80 lifecycle tail must not contain a legacy FSGM frame"
-    );
     assert_eq!(
         encode_versioned_archive(&archive),
         encoded,
@@ -858,14 +765,6 @@ fn versioned_archive_roundtrip_preserves_typed_firewall_record() {
         archive.snapshot.lifecycle_records.firewall.as_ref(),
         Some(&typed),
         "typed FWAL state must survive compressed archive encoding"
-    );
-    assert!(
-        !archive
-            .snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"FWAL"),
-        "schema-79 lifecycle tail must not contain a legacy FWAL frame"
     );
     assert_eq!(
         encode_versioned_archive(&archive),
@@ -922,14 +821,6 @@ fn versioned_archive_roundtrip_preserves_typed_angry_mob_record() {
         Some(&typed),
         "typed AMOB state must survive compressed archive encoding"
     );
-    assert!(
-        !archive
-            .snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"AMOB"),
-        "schema-78 lifecycle tail must not contain a legacy AMOB frame"
-    );
     assert_eq!(
         encode_versioned_archive(&archive),
         encoded,
@@ -978,14 +869,6 @@ fn versioned_archive_roundtrip_preserves_typed_inferno_fire_record() {
         archive.snapshot.lifecycle_records.inferno_fire.as_ref(),
         Some(&typed),
         "typed INFR state must survive compressed archive encoding"
-    );
-    assert!(
-        !archive
-            .snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"INFR"),
-        "schema-76 lifecycle tail must not contain a legacy INFR frame"
     );
     assert_eq!(
         encode_versioned_archive(&archive),
@@ -1043,14 +926,6 @@ fn versioned_archive_roundtrip_preserves_typed_gps_scrambler_record() {
         Some(&typed),
         "typed GPSG state must survive compressed archive encoding"
     );
-    assert!(
-        !archive
-            .snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"GPSG"),
-        "schema-77 lifecycle tail must not contain a legacy GPSG frame"
-    );
     assert_eq!(encode_versioned_archive(&archive), encoded);
 
     let mut restored = GameLogic::new();
@@ -1083,14 +958,6 @@ fn versioned_archive_roundtrip_preserves_typed_garrison_team_identity_footer() {
         Some(&typed),
         "typed GOTS state must survive compressed archive encoding"
     );
-    assert!(
-        !archive
-            .snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"GOTS"),
-        "schema-65 lifecycle tail must not contain a legacy GOTS frame"
-    );
     assert_eq!(encode_versioned_archive(&archive), encoded);
 }
 
@@ -1109,10 +976,6 @@ fn versioned_archive_roundtrip_preserves_schema66_typed_lifecycle_footers() {
     ] {
         assert!(present, "typed {name} continuation must be captured");
     }
-    assert!(
-        snapshot.lifecycle_tail.is_empty(),
-        "schema-66 capture must drain every positional lifecycle footer"
-    );
 
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
     let archive = decode_versioned_archive(&encoded);
@@ -1120,19 +983,6 @@ fn versioned_archive_roundtrip_preserves_schema66_typed_lifecycle_footers() {
         archive.snapshot.lifecycle_footers, typed,
         "typed schema-66 footer state must survive compressed archive encoding"
     );
-    for tag in [
-        b"NMLF", b"APRO", b"CPAT", b"CPAD", b"SLSR", b"PTSC", b"SINI",
-    ] {
-        assert!(
-            !archive
-                .snapshot
-                .lifecycle_tail
-                .windows(4)
-                .any(|window| window == tag),
-            "schema-66 lifecycle tail must not contain a legacy {} frame",
-            std::str::from_utf8(tag).unwrap()
-        );
-    }
 }
 
 #[test]

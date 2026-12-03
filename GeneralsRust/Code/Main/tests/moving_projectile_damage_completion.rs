@@ -273,10 +273,6 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
     // throttle intact. Schema-typed OXOB state no longer has a positional
     // length field, so corrupt the owner version directly.
     let mut bad = builder.create_world_snapshot(&running.world).unwrap();
-    assert!(
-        !bad.lifecycle_tail.windows(4).any(|window| window == b"OXOB"),
-        "typed current emission must not retain positional OXOB"
-    );
     bad.lifecycle_records
         .object_xfer
         .as_mut()

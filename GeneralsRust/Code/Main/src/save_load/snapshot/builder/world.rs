@@ -107,7 +107,7 @@ impl SnapshotBuilder {
         // mutation, just like the other detached lifecycle candidates.
         super::super::player_team_chunks::validate_world_capsule(snapshot)?;
         super::super::weapon_set_persist::validate_typed_records(&snapshot.lifecycle_records)?;
-        super::super::world_codec::validate_typed_lifecycle_input(snapshot)?;
+        snapshot.lifecycle_footers.validate()?;
         // Native input owns squads; validate its typed wire before world mutation.
         let _ = super::super::hotkey_squad_persist::read_typed_control_groups(
             &snapshot.lifecycle_records,
@@ -321,7 +321,6 @@ impl SnapshotBuilder {
             shroud: self.snapshot_shroud_state(game_logic)?,
             lifecycle: super::super::lifecycle_tail::capture_lifecycle_tail(game_logic)?,
             camera_continuation: Some(super::super::camera_continuation::capture(game_logic)?),
-            lifecycle_tail: Vec::new(),
             player_ranks: self.snapshot_player_ranks(game_logic)?,
             object_instance_guards: self.snapshot_object_instance_guards(game_logic),
             overcharge_active: self.snapshot_overcharge_active(game_logic),
@@ -459,7 +458,7 @@ impl SnapshotBuilder {
         let records = super::super::lifecycle_records::LifecycleRecords::from_typed(
             &snapshot.lifecycle_records,
         )?;
-        super::super::world_codec::validate_typed_lifecycle_input(snapshot)?;
+        snapshot.lifecycle_footers.validate()?;
         let bridge_behavior =
             super::super::bridge_behavior_persist::prepare(&records, snapshot, game_logic)?;
         let hotkey_groups =

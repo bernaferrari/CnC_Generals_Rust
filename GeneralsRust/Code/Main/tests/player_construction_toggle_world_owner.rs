@@ -292,10 +292,6 @@ fn script_flag_and_disabled_mask_are_distinct_and_survive_restore() {
     // ODIS v1 contained only the disabled mask. Its only possible script
     // interpretation is the same bit; keep it readable after the split.
     let mut old = builder.create_world_snapshot(&restored_b).unwrap();
-    assert!(
-        !old.lifecycle_tail.windows(4).any(|bytes| bytes == b"ODIS"),
-        "typed current emission must not retain positional ODIS"
-    );
     use generals_main::save_load::LifecycleRecordPayload;
     let record = old.lifecycle_records.original_disabled.as_mut().unwrap();
     record.version = 1;

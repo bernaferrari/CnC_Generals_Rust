@@ -9,10 +9,8 @@ fn snapshot() -> WorldSnapshot {
 }
 
 #[test]
-fn replace_capsule_preserves_prior_positional_bytes_in_typed_state() {
+fn replace_and_clear_typed_player_team_capsule() {
     let mut world = snapshot();
-    world.lifecycle_tail = b"prior FSGM TMAI bytes".to_vec();
-    let prefix = world.lifecycle_tail.clone();
     let chunks = PlayerTeamChunks {
         players: Some(PlayersChunkPersist {
             host_starting_cash_source: Some(HostStartingCashSource::GameInfo),
@@ -27,14 +25,12 @@ fn replace_capsule_preserves_prior_positional_bytes_in_typed_state() {
     };
     bind_chunks_to_world(&mut world, &chunks).unwrap();
     assert_eq!(chunks_from_world(&world).unwrap(), chunks);
-    assert_eq!(world.lifecycle_tail, prefix);
     assert_eq!(world.lifecycle_footers.player_team_chunks.as_ref(), Some(&chunks));
     bind_chunks_to_world(&mut world, &PlayerTeamChunks::default()).unwrap();
     assert_eq!(
         chunks_from_world(&world).unwrap(),
         PlayerTeamChunks::default()
     );
-    assert_eq!(world.lifecycle_tail, prefix);
 }
 
 #[test]
@@ -50,7 +46,6 @@ fn invalid_typed_player_replacement_leaves_snapshot_unchanged() {
 #[test]
 fn snapshot_without_capsule_has_no_implicit_players_or_teams() {
     let mut world = snapshot();
-    world.lifecycle_tail = b"unrelated prior metadata".to_vec();
     world.lifecycle_footers.player_team_chunks = None;
     assert_eq!(
         chunks_from_world(&world).unwrap(),

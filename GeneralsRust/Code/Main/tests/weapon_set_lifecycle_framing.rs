@@ -46,13 +46,6 @@ fn weapon_set_flags_round_trip_in_a_real_snapshot() {
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
     assert_eq!(typed_wsfl_row_count(&snapshot), 1);
-    assert!(
-        !snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|bytes| bytes == b"WSFL"),
-        "typed current emission must not retain positional WSFL"
-    );
 
     let (mut restored, _) = receiving_world();
     builder

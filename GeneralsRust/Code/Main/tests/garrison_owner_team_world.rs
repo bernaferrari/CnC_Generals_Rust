@@ -1851,10 +1851,6 @@ fn current_default_snapshot_roundtrips_and_restores() {
             .is_some(),
         "a current default snapshot must contain its mandatory empty typed GOTS continuation"
     );
-    assert!(
-        !snapshot.lifecycle_tail.windows(4).any(|tag| tag == b"GOTS"),
-        "schema 65 must not emit a positional GOTS frame"
-    );
     let bincode_bytes = bincode_legacy::serialize(&snapshot).unwrap();
     let bincode_decoded: WorldSnapshot = bincode_legacy::deserialize(&bincode_bytes).unwrap();
     let mut receiver = GameLogic::new();
@@ -1879,12 +1875,6 @@ fn current_default_snapshot_roundtrips_and_restores() {
             .lifecycle_footers
             .garrison_team_identity
             .is_some()
-    );
-    assert!(
-        !direct_decoded
-            .lifecycle_tail
-            .windows(4)
-            .any(|tag| tag == b"GOTS")
     );
     let mut direct_receiver = GameLogic::new();
     SnapshotBuilder::new()
@@ -2085,7 +2075,6 @@ fn garrison_owner_switch_uses_each_receiving_default_team_and_restores_exact_tea
         direct_decoded.garrison_original_team_instances, snapshot.garrison_original_team_instances,
         "direct Xfer keeps the same exact original Team rows"
     );
-    assert_eq!(direct_decoded.lifecycle_tail, snapshot.lifecycle_tail);
 
     let (mut restored, _, _) = world(&map_a, false);
     builder

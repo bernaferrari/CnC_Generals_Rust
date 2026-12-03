@@ -166,14 +166,12 @@ payload exactly.
   missing. The positional bincode layout still requires matching field order
   and types. Bump the world version for layout changes.
 - The archive owns `w3d_ghost_archive` and `particle_system_archive` and moves
-  them into the snapshot at decode time. `lifecycle_tail` and
-  `garrison_original_team_instances` are in-memory fields.
+  them into the snapshot at decode time. `garrison_original_team_instances`
+  is an in-memory field.
 
-## lifecycle_tail migration
+## Typed lifecycle state
 
-`WorldSnapshot.lifecycle_tail` is skipped during Serde encoding. Restore
-rejects snapshots that contain detached positional payloads. The following
-typed fields carry the saved state.
+Current world snapshots carry lifecycle state in these typed fields.
 
 - `WorldSnapshot.lifecycle: LifecycleTail` (v59) — the structural prefix:
   entity envelopes, contain/producer links, spawn rosters.
@@ -235,11 +233,10 @@ record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
 break. `validate_direct_world_snapshot_version` accepts exactly world schema 119.
 Archive readers reject archive versions older than 7 before decoding the
-world body. The save writer requires `lifecycle_tail` to be empty before
-encoding, and restore rejects detached positional input. The world builder
-collects lifecycle records directly from their typed capture functions.
-Low-level framing tests exercise the retained codecs separately from world
-snapshot capture and restore.
+world body, and the world decoder rejects trailing positional bytes.
+The world builder collects lifecycle records directly from their typed
+capture functions. Low-level framing tests exercise the retained codecs
+separately from world snapshot capture and restore.
 
 ### Footer payloads
 

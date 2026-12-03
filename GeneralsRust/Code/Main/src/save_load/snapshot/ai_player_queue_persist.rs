@@ -1772,12 +1772,6 @@ mod tests {
                     .is_ok_and(|payload| !payload.is_empty())),
             "typed AITQ continuation must be captured when AI queues are live"
         );
-        assert!(
-            find_aitq_suffix(&snapshot.lifecycle_tail)
-                .unwrap()
-                .is_none(),
-            "schema-62 lifecycle tail must not contain a legacy AIQF/AITQ record"
-        );
 
         let mut restored = china_ai_logic();
         restored.templates = source.templates.clone();

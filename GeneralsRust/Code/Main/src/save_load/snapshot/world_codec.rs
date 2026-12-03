@@ -15,15 +15,6 @@ pub(super) fn decode_exact<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Save
     Ok(value)
 }
 
-pub(super) fn validate_typed_lifecycle_input(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
-    if !snapshot.lifecycle_tail.is_empty() {
-        return Err(SaveLoadError::Serialization(
-            "detached positional lifecycle records are unsupported".into(),
-        ));
-    }
-    snapshot.lifecycle_footers.validate()
-}
-
 pub(crate) fn validate_decoded_world_snapshot(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
     super::lifecycle_records::LifecycleRecords::from_typed(&snapshot.lifecycle_records)?;
     snapshot.lifecycle_footers.validate()?;
@@ -54,7 +45,6 @@ mod tests {
     fn round_trip(snapshot: &WorldSnapshot) -> WorldSnapshot {
         let bytes = bincode_legacy::serialize(snapshot).unwrap();
         let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
-        assert!(decoded.lifecycle_tail.is_empty());
         decoded
     }
 
@@ -68,24 +58,11 @@ mod tests {
     }
 
     #[test]
-    fn restore_rejects_positional_records_before_mutation() {
-        let builder = SnapshotBuilder::new();
-        let mut receiving = crate::game_logic::GameLogic::new();
-        let mut snapshot = builder.create_world_snapshot(&receiving).unwrap();
-        let detached = b"CPRJ".to_vec();
-        snapshot.lifecycle_tail = detached.clone();
-
-        let error = builder
-            .restore_from_snapshot(&snapshot, &mut receiving)
-            .unwrap_err();
-
-        assert!(
-            error
-                .to_string()
-                .contains("detached positional lifecycle records are unsupported"),
-            "{error}"
-        );
-        assert_eq!(snapshot.lifecycle_tail, detached);
+    fn obsolete_positional_bytes_appended_to_world_are_rejected() {
+        let mut bytes = bincode_legacy::serialize(&WorldSnapshot::default()).unwrap();
+        bytes.extend_from_slice(b"CPRJ");
+        let error = decode_bincode_world_snapshot(&bytes).unwrap_err();
+        assert!(error.to_string().contains("Trailing bytes"), "{error}");
     }
 
     #[test]

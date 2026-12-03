@@ -206,7 +206,6 @@ fn direct_world_xfer_restores_owned_status_without_sale_queue_or_peer_callbacks(
     decoded
         .xfer(&mut XferLoad::new(Cursor::new(encoded.into_inner())))
         .unwrap();
-    assert_eq!(decoded.lifecycle_tail, snapshot.lifecycle_tail);
     builder
         .restore_from_snapshot(&decoded, &mut receiving)
         .unwrap();

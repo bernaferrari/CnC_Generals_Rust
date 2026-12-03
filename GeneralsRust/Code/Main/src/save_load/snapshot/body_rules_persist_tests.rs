@@ -57,13 +57,6 @@ fn encoded_body_rules_restore_before_receiving_objects_and_reset_to_receiver_con
             }),
         "typed schema-67 BDRF continuation must be captured"
     );
-    assert!(
-        super::super::lifecycle_records::LifecycleFooters::parse(&snapshot.lifecycle_tail)
-            .unwrap()
-            .get(MAGIC)
-            .is_none(),
-        "schema-64 lifecycle tail must not contain a legacy BDRF frame"
-    );
     let wire = bincode_legacy::serialize(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&wire).unwrap();
     let mut receiving = world(0.5, 0.2);
@@ -88,36 +81,12 @@ fn encoded_body_rules_restore_before_receiving_objects_and_reset_to_receiver_con
     );
 }
 #[test]
-fn detached_legacy_bdrf_is_rejected_before_changing_the_receiving_policy() {
-    let mut source = world(0.8, 0.4);
-    source
-        .create_object_for_player("FlightSource", 1, glam::Vec3::ZERO)
-        .unwrap();
-    let builder = SnapshotBuilder::new();
-    let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let mut legacy_bdrf = Vec::new();
-    append_policy(&mut legacy_bdrf, source.body_damage_policy());
-    snapshot.lifecycle_footers.body_rules = None;
-    snapshot.lifecycle_tail.splice(0..0, legacy_bdrf);
-
-    let mut receiving = world(0.5, 0.2);
-    let policy = receiving.body_damage_policy();
-    let error = builder
-        .restore_from_snapshot(&snapshot, &mut receiving)
-        .unwrap_err();
-    assert!(error.to_string().contains("detached positional lifecycle records"));
-    assert_eq!(receiving.body_damage_policy(), policy);
-}
-
-#[test]
 fn malformed_body_frame_fails_full_restore_before_old_actor_frame_or_policy_changes() {
     let mut source = world(0.8, 0.4);
     source
         .create_object_for_player("FlightSource", 1, glam::Vec3::ZERO)
         .unwrap();
     let builder = SnapshotBuilder::new();
-    let mut legacy_bdrf = Vec::new();
-    append_policy(&mut legacy_bdrf, source.body_damage_policy());
     let mut receiving = world(0.5, 0.2);
     let old = receiving
         .create_object_for_player("FlightSource", 1, glam::Vec3::ZERO)
@@ -125,7 +94,7 @@ fn malformed_body_frame_fails_full_restore_before_old_actor_frame_or_policy_chan
     receiving.set_current_frame(77);
     let token = receiving.objects[&old].visual_draw_identity_token.clone();
     let policy = receiving.body_damage_policy();
-    for mode in 0..5 {
+    for mode in 0..4 {
         let mut bad = builder.create_world_snapshot(&source).unwrap();
         match mode {
             0 => {
@@ -147,9 +116,6 @@ fn malformed_body_frame_fails_full_restore_before_old_actor_frame_or_policy_chan
             }
             2 => {
                 bad.lifecycle_footers.body_rules = None;
-            }
-            3 => {
-                bad.lifecycle_tail.splice(0..0, legacy_bdrf.iter().copied());
             }
             _ => {
                 bad.lifecycle_footers

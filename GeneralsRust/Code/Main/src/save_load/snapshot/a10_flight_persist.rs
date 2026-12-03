@@ -855,13 +855,6 @@ mod tests {
                 }),
             "typed A10F continuation must be captured"
         );
-        assert!(
-            super::super::lifecycle_records::LifecycleFooters::parse(&snapshot.lifecycle_tail)
-                .unwrap()
-                .get(MAGIC)
-                .is_none(),
-            "schema-116 lifecycle tail must not contain a legacy A10F frame"
-        );
         let encoded = bincode_legacy::serialize(&snapshot).unwrap();
         let decoded = super::super::decode_bincode_world_snapshot(&encoded).unwrap();
         let mut restored = owned_a10_world();

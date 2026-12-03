@@ -98,11 +98,6 @@ fn validate_payload_length(length: usize) -> SaveLoadResult<()> {
 
 fn validate_transfer(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
     validate_direct_world_snapshot_version(snapshot.version)?;
-    if !snapshot.lifecycle_tail.is_empty() {
-        return Err(SaveLoadError::Corrupted(
-            "world transfer requires typed lifecycle records".into(),
-        ));
-    }
     if snapshot.lifecycle_footers.garrison_team_identity.is_none() {
         return Err(SaveLoadError::Corrupted(
             "world transfer is missing its original Garrison Team identity continuation".into(),

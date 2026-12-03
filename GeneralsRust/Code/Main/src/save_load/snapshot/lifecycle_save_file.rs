@@ -156,7 +156,6 @@ fn save_file_empty_world_loads_and_historical_tailless_envelope_is_rejected() {
     assert!(logic.host_objects().registered_is_empty());
     // Tail-less v25 envelopes were Rust-only history, never C++ save data.
     snapshot.version = 25;
-    snapshot.lifecycle_tail.clear();
     assert!(matches!(
         SnapshotBuilder::new().restore_from_snapshot(&snapshot, &mut logic),
         Err(crate::save_load::SaveLoadError::VersionMismatch { actual: 25, .. })

@@ -3468,24 +3468,10 @@ mod tests {
         assert!(LifecycleRecords::parse(&bytes).is_err());
     }
     #[test]
-    fn typed_records_round_trip_and_tail_has_no_independent_prefix_record() {
+    fn typed_records_round_trip() {
         let snapshot = crate::save_load::snapshot::WorldSnapshot::default();
         assert!(snapshot.lifecycle_records.combat_projectile.is_some());
         assert!(snapshot.lifecycle_records.object_module_xfer.is_some());
-        assert!(
-            !TYPED_RECORD_TAGS
-                .iter()
-                .any(|tag| snapshot.lifecycle_tail.starts_with(*tag)),
-            "schema-61 tail must start with footer-owned bytes"
-        );
-        let legacy_tail = LifecycleRecords::parse(&snapshot.lifecycle_tail).unwrap();
-        assert!(
-            TYPED_RECORD_TAGS
-                .iter()
-                .all(|tag| legacy_tail.get(tag).is_none()),
-            "embedded footer payload bytes are not independent typed records"
-        );
-
         let encoded = bincode_legacy::serialize(&snapshot.lifecycle_records).unwrap();
         let decoded: LifecycleRecordSnapshots = bincode_legacy::deserialize(&encoded).unwrap();
         assert_eq!(decoded, snapshot.lifecycle_records);

@@ -300,24 +300,6 @@ mod tests {
         assert!(typed_capsule(&[row(1), row(1)]).is_err());
     }
 
-    #[test]
-    fn detached_legacy_gots_is_rejected_before_receiving_world_mutation() {
-        let source = GameLogic::new();
-        let builder = super::super::SnapshotBuilder::new();
-        let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        snapshot.lifecycle_footers.garrison_team_identity = None;
-        let mut legacy = Vec::new();
-        append_to_lifecycle_tail(&mut legacy, &source).unwrap();
-        snapshot.lifecycle_tail.splice(0..0, legacy);
-
-        let mut receiving = GameLogic::new();
-        receiving.set_current_frame(17);
-        let error = builder
-            .restore_from_snapshot(&snapshot, &mut receiving)
-            .unwrap_err();
-        assert!(error.to_string().contains("detached positional lifecycle records"));
-        assert_eq!(receiving.get_current_frame(), 17);
-    }
 
     #[test]
     fn malformed_typed_gots_fails_restore_before_receiver_mutation() {

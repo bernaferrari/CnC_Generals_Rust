@@ -316,10 +316,6 @@ pub struct WorldSnapshot {
     #[serde(default)]
     pub camera_continuation: Option<CameraContinuationSnapshot>,
 
-    /// Temporary capture and fixture data used by the remaining positional codecs.
-    #[serde(skip)]
-    pub lifecycle_tail: Vec<u8>,
-
     /// C++ `Player::xfer` rank/skill/science-purchase-point residuals.
     /// Appended after the v9 lifecycle tail so historical nested
     /// `PlayerSnapshot` records stay aligned.
@@ -748,7 +744,6 @@ impl Default for WorldSnapshot {
             shroud: ShroudSnapshot::default(),
             lifecycle: LifecycleTail::default(),
             camera_continuation: None,
-            lifecycle_tail: Vec::new(),
             player_ranks: Vec::new(),
             object_instance_guards: Vec::new(),
             overcharge_active: Vec::new(),

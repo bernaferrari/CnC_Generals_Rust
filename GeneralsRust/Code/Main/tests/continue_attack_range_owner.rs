@@ -1019,10 +1019,6 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
         .update_local_script_engine_with_owner(&engine)
         .unwrap();
     let switched = builder.create_world_snapshot(&session).unwrap();
-    assert!(
-        !switched.lifecycle_tail.windows(4).any(|tag| tag == b"OXFR"),
-        "typed current emission must not retain positional OXFR"
-    );
     assert_eq!(
         session.snapshot_pathfinding_passability(),
         path_before_switch,
@@ -1180,7 +1176,6 @@ fn oversized_boundary_rejection_leaves_the_receiving_session_unchanged() {
         session.host_object(retained).unwrap().get_position(),
         retained_position
     );
-    assert_eq!(after.lifecycle_tail, before.lifecycle_tail);
 }
 
 #[test]

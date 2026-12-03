@@ -310,13 +310,6 @@ fn carpet_bomb_archive_round_trip_uses_typed_cbpd_without_legacy_frame() {
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     assert!(snapshot.lifecycle_records.carpet_bomb.is_some());
-    assert!(
-        !snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"CBPD"),
-        "typed-only current emission must drain CBPD from lifecycle_tail"
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -355,13 +348,6 @@ fn neutron_slow_death_archive_round_trip_uses_typed_nmsd_without_legacy_frame() 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     assert!(snapshot.lifecycle_records.neutron_slow_death.is_some());
-    assert!(
-        !snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"NMSD"),
-        "typed-only current emission must drain NMSD from lifecycle_tail"
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -403,13 +389,6 @@ fn subdual_archive_round_trip_uses_typed_subd_without_legacy_frame() {
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     assert!(snapshot.lifecycle_records.subdual.is_some());
-    assert!(
-        !snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"SUBD"),
-        "typed-only current emission must drain SUBD from lifecycle_tail"
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -444,13 +423,6 @@ fn supply_drop_archive_round_trip_uses_typed_oclt_without_legacy_frame() {
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     assert!(snapshot.lifecycle_records.supply_drops.is_some());
-    assert!(
-        !snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"OCLT"),
-        "typed-only current emission must drain OCLT from lifecycle_tail"
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -493,13 +465,6 @@ fn player_general_name_archive_round_trip_uses_typed_pgnm_without_legacy_frame()
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     assert!(snapshot.lifecycle_records.player_general_names.is_some());
-    assert!(
-        !snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"PGNM"),
-        "typed-only current emission must drain PGNM from lifecycle_tail"
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -542,12 +507,6 @@ fn point_defense_archive_round_trip_uses_typed_pdls_without_legacy_frame() {
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     assert!(snapshot.lifecycle_records.point_defense.is_some());
-    assert!(
-        !snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"PDLS")
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -618,12 +577,6 @@ fn money_crate_archive_round_trip_uses_typed_mcrt_without_legacy_frame() {
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     assert!(snapshot.lifecycle_records.money_crates.is_some());
-    assert!(
-        !snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"MCRT")
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -738,12 +691,6 @@ fn dynamic_shroud_archive_round_trip_uses_typed_dscr_without_legacy_frame() {
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     assert!(snapshot.lifecycle_records.dynamic_shroud.is_some());
-    assert!(
-        !snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"DSCR")
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -803,12 +750,6 @@ fn battle_plan_archive_round_trip_uses_typed_bppl_without_legacy_frame() {
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     assert!(snapshot.lifecycle_records.battle_plans.is_some());
-    assert!(
-        !snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"BPPL")
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -855,12 +796,6 @@ fn dock_queue_archive_round_trip_uses_typed_dckq_without_legacy_frame() {
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     assert!(snapshot.lifecycle_records.dock_queues.is_some());
-    assert!(
-        !snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"DCKQ")
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -941,12 +876,6 @@ fn garrison_firepoint_archive_round_trip_uses_typed_gfpt_without_legacy_frame() 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     assert!(snapshot.lifecycle_records.garrison_firepoint.is_some());
-    assert!(
-        !snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"GFPT")
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -1034,17 +963,6 @@ fn pjst_adps_odis_archive_round_trip_uses_typed_records_without_legacy_frames() 
     assert!(snapshot.lifecycle_records.jet_ai.is_some());
     assert!(snapshot.lifecycle_records.chinook_ai.is_some());
     assert!(snapshot.lifecycle_records.hacker_income.is_some());
-    assert!(
-        !snapshot.lifecycle_tail.windows(4).any(|window| {
-            window == b"PJST"
-                || window == b"ADPS"
-                || window == b"ODIS"
-                || window == b"JTAI"
-                || window == b"CHNK"
-                || window == b"HKIN"
-        }),
-        "typed-only current emission must drain typed lifecycle tags from lifecycle_tail"
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -1237,12 +1155,6 @@ fn cprj_pcoi_nlfc_archive_round_trip_uses_typed_records_without_legacy_frames() 
         panic!("NLFC must emit typed state")
     };
     assert_eq!(nlfc.records.len(), 1);
-    assert!(
-        !snapshot.lifecycle_tail.windows(4).any(|window| {
-            window == b"CPRJ" || window == b"PCOI" || window == b"NLFC"
-        }),
-        "typed-only current emission must drain typed lifecycle tags from lifecycle_tail"
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -1517,13 +1429,6 @@ fn ndie_spcd_archive_round_trip_uses_typed_records_without_legacy_frames() {
         ),
         1.0f32.to_bits()
     );
-    assert!(
-        !snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| { window == b"NDIE" || window == b"SPCD" }),
-        "typed-only current emission must drain typed lifecycle tags from lifecycle_tail"
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -1691,13 +1596,6 @@ fn btry_archive_round_trip_uses_typed_record_without_legacy_frame() {
     assert_eq!(btry.upgrades_applied, 1);
     assert_eq!(btry.objects_spawned, 3);
     assert_eq!(btry.trapped_ids, vec![structure_id.0]);
-    assert!(
-        !snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"BTRY"),
-        "typed-only current emission must drain BTRY from lifecycle_tail"
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -1813,13 +1711,6 @@ fn wsfl_archive_round_trip_uses_typed_record_without_legacy_frame() {
         Some("RiderLocomotor")
     );
     assert_eq!(row.combat_cycle_rider, 2);
-    assert!(
-        !snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"WSFL"),
-        "typed-only current emission must drain WSFL from lifecycle_tail"
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -2064,13 +1955,6 @@ fn sabl_archive_round_trip_uses_typed_record_without_legacy_frame() {
             6.0f32.to_bits(),
         ])
     );
-    assert!(
-        !snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"SABL"),
-        "typed-only current emission must drain SABL from lifecycle_tail"
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -2272,13 +2156,6 @@ fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
         dpls.sneak_pending_shockwaves[0].radius_bits,
         1.0e-42f32.to_bits()
     );
-    assert!(
-        !snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"DPLS"),
-        "typed-only current emission must drain DPLS from lifecycle_tail"
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -2419,12 +2296,6 @@ fn msrt_sckp_archive_round_trip_uses_typed_records_without_legacy_frames() {
     assert_eq!(sckp.players.len(), 1);
     assert_eq!(sckp.players[0].money_earned, 500);
     assert_eq!(sckp.players[0].units_destroyed, 2);
-    for tag in [b"MSRT", b"SCKP"] {
-        assert!(
-            !snapshot.lifecycle_tail.windows(4).any(|window| window == tag),
-            "typed-only current emission must drain {tag:?} from lifecycle_tail"
-        );
-    }
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -2530,10 +2401,6 @@ fn brbh_archive_round_trip_uses_typed_record_without_legacy_frame() {
     assert_eq!(row.scaffold_anims[0].rise_to_bits[0], 1.0e-42f32.to_bits());
     assert_eq!(row.scaffold_anims[0].rise_to_bits[1], (-0.0f32).to_bits());
     assert_eq!(row.scaffold_anims[0].vertical_speed_bits, (-0.0f32).to_bits());
-    assert!(
-        !snapshot.lifecycle_tail.windows(4).any(|window| window == b"BRBH"),
-        "typed-only current emission must drain BRBH from lifecycle_tail"
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -2639,13 +2506,6 @@ fn tmai_archive_round_trip_uses_typed_record_without_legacy_frame() {
     assert_eq!(movement.path_goal_position.unwrap()[0].to_bits(), (-0.0f32).to_bits());
     assert_eq!(movement.path_timestamp, 555);
     assert_eq!(tmai.position_cells[0].cell, (8, 9));
-    assert!(
-        !snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"TMAI"),
-        "typed-only current emission must drain TMAI from lifecycle_tail"
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -2725,13 +2585,6 @@ fn oxfr_archive_round_trip_uses_typed_record_without_legacy_frame() {
             crate::save_load::snapshot::ObjectModuleXferRecordSnapshot::V13(_)
         )
     ));
-    assert!(
-        !snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"OXFR"),
-        "typed-only current emission must drain OXFR from lifecycle_tail"
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -2800,13 +2653,6 @@ fn oxob_archive_round_trip_uses_typed_record_without_legacy_frame() {
             crate::save_load::snapshot::ObjectXferRecordSnapshot::V28(_)
         )
     ));
-    assert!(
-        !snapshot
-            .lifecycle_tail
-            .windows(4)
-            .any(|window| window == b"OXOB"),
-        "typed-only current emission must drain OXOB from lifecycle_tail"
-    );
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
