@@ -88,7 +88,9 @@ use crate::game_logic::ObjectId;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use std::collections::HashMap;
+#[cfg(test)]
 use std::ops::Range;
 
 /// Module-owned lifecycle record payload storage. Schema 68 removes the
@@ -1246,15 +1248,8 @@ impl LifecycleRecordSnapshot {
                 body.extend_from_slice(&len.to_le_bytes());
                 body.extend_from_slice(&payload);
             }
-            LifecycleRecordPayload::AiTeams(record) => {
-                let payload = super::ai_team_persist::encode_typed_payload(self.version, record)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::AiTeams(_) => {
+                return Err(corrupted(*b"TMAI", "AI teams use typed records"));
             }
             LifecycleRecordPayload::ObjectModuleXfer(record) => {
                 let payload = super::object_module_xfer_persist::encode_typed_payload(
@@ -1673,12 +1668,16 @@ pub(super) struct LifecycleRecord<'a> {
     version: u32,
     payload: &'a [u8],
     typed_payload: Option<&'a LifecycleRecordPayload>,
+    #[cfg(test)]
     positional_start: usize,
+    #[cfg(test)]
     positional_end: usize,
+    #[cfg(test)]
     has_position: bool,
 }
 
 impl<'a> LifecycleRecord<'a> {
+    #[cfg(test)]
     fn legacy(tag: [u8; 4], offset: usize, bytes: &'a [u8], footer_len: usize) -> Self {
         // `bytes` includes the four-byte tag. record_lengths has already
         // validated the corresponding header before this constructor is used.
@@ -1701,12 +1700,16 @@ impl<'a> LifecycleRecord<'a> {
             version: snapshot.version,
             payload: snapshot.opaque_payload_bytes().unwrap_or(&[]),
             typed_payload: Some(&snapshot.payload),
+            #[cfg(test)]
             positional_start: 0,
+            #[cfg(test)]
             positional_end: 0,
+            #[cfg(test)]
             has_position: false,
         }
     }
 
+    #[cfg(test)]
     pub(super) fn range(self) -> Range<usize> {
         assert!(
             self.has_position,
@@ -1752,6 +1755,7 @@ impl<'a> LifecycleRecord<'a> {
 }
 
 pub(super) enum LifecycleRecords<'a> {
+    #[cfg(test)]
     Legacy {
         by_tag: HashMap<[u8; 4], LifecycleRecord<'a>>,
     },
@@ -1760,6 +1764,7 @@ pub(super) enum LifecycleRecords<'a> {
     },
 }
 
+#[cfg(test)]
 impl Default for LifecycleRecords<'_> {
     fn default() -> Self {
         Self::Legacy {
@@ -1770,6 +1775,7 @@ impl Default for LifecycleRecords<'_> {
 
 impl<'a> LifecycleRecords<'a> {
     /// Read detached positional records used by the remaining component fixtures.
+    #[cfg(test)]
     pub(super) fn parse(mut rest: &'a [u8]) -> SaveLoadResult<Self> {
         let mut start = 0;
         let mut by_tag = HashMap::new();
@@ -1803,6 +1809,7 @@ impl<'a> LifecycleRecords<'a> {
 
     pub(super) fn get(&self, tag: &[u8; 4]) -> Option<LifecycleRecord<'a>> {
         match self {
+            #[cfg(test)]
             Self::Legacy { by_tag, .. } => by_tag.get(tag).copied(),
             Self::Typed { records } => records
                 .get_typed(tag)
@@ -2622,6 +2629,7 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
     }
 }
 
+#[cfg(test)]
 fn record_lengths(tag: [u8; 4], rest: &[u8]) -> SaveLoadResult<(usize, usize)> {
     // SPCD has counted tables instead of the regular payload length.
     if &tag == b"SPCD" {
@@ -2658,6 +2666,7 @@ fn record_lengths(tag: [u8; 4], rest: &[u8]) -> SaveLoadResult<(usize, usize)> {
     Ok((len, footer.len()))
 }
 
+#[cfg(test)]
 fn is_tagged_record(tag: &[u8]) -> bool {
     matches!(
         tag,
@@ -2679,7 +2688,6 @@ fn is_tagged_record(tag: &[u8]) -> bool {
             | b"RHBH"
             | b"WSFL"
             | b"SABL"
-            | b"TMAI"
             | b"DCKQ"
             | b"MSRT"
             | b"DPLS"

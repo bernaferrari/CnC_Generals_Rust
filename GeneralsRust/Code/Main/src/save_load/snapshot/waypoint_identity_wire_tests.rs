@@ -42,9 +42,6 @@ fn malformed_waypoint_identity_rejects_before_any_live_ai_order_mutation() {
         .host_object_mut(id)
         .unwrap()
         .stamp_pending_waypoint(0, [String::new(), String::new(), String::new()]);
-    let mut bytes = Vec::new();
-    append_to_lifecycle_tail(&mut bytes, &source);
-    let _ = bytes;
     let mut current = current_tmai_payload(&source);
     let envelope = current.orders_mut();
     assert_eq!(
@@ -53,14 +50,14 @@ fn malformed_waypoint_identity_rejects_before_any_live_ai_order_mutation() {
         "ID zero is distinct from no pointer"
     );
     envelope.waypoints[0].receiver = 0;
-    let malformed = encode_tmai_owner(&current);
+    let malformed = test_team_record(&current);
     let (mut receiving, receiving_id) = world();
     assert_eq!(receiving_id, id);
     receiving
         .host_object_mut(id)
         .unwrap()
         .stamp_pending_waypoint(77, ["Keep".into(), "".into(), "".into()]);
-    assert!(apply_from_lifecycle_tail(&malformed, &mut receiving).is_err());
+    assert!(restore_test_team_record(malformed, &mut receiving).is_err());
     assert_eq!(
         receiving.host_object(id).unwrap().pending_waypoint_id,
         Some(77)
@@ -72,16 +69,16 @@ fn malformed_waypoint_identity_rejects_before_any_live_ai_order_mutation() {
 }
 
 #[test]
-fn malformed_tail_path_cursor_rejects_before_live_mutation() {
+fn malformed_path_cursor_rejects_before_live_mutation() {
     let (mut source, id) = world();
     source.host_object_mut(id).unwrap().movement.set_path_coords(vec![Vec3::ZERO, Vec3::X]);
     let mut payload = current_tmai_payload(&source);
     payload.orders_mut().previous.ai.orders[0].path_cursor_ordinal = 3;
-    let malformed = encode_tmai_owner(&payload);
+    let malformed = test_team_record(&payload);
     let (mut receiver, receiver_id) = world();
     assert_eq!(receiver_id, id);
     receiver.host_object_mut(id).unwrap().requested_destination = Some(Vec3::Z);
-    assert!(apply_from_lifecycle_tail(&malformed, &mut receiver).is_err());
+    assert!(restore_test_team_record(malformed, &mut receiver).is_err());
     assert_eq!(receiver.host_object(id).unwrap().requested_destination, Some(Vec3::Z));
 }
 
@@ -101,14 +98,14 @@ fn receiving_graph_missing_or_changed_waypoint_rejects_before_mutating_live_ai()
         } else {
             invalid.waypoints[0].pending = Some(99);
         }
-        let tail = encode_tmai_owner(&corrupt);
+        let record = test_team_record(&corrupt);
         let (mut receiving, peer_id) = world();
         assert_eq!(id, peer_id);
         receiving
             .host_object_mut(id)
             .unwrap()
             .stamp_pending_waypoint_labels(["Keep"]);
-        assert!(apply_from_lifecycle_tail(&tail, &mut receiving).is_err());
+        assert!(restore_test_team_record(record, &mut receiving).is_err());
         assert_eq!(
             receiving.host_object(id).unwrap().pending_waypoint_labels,
             ["Keep"]
@@ -118,31 +115,6 @@ fn receiving_graph_missing_or_changed_waypoint_rejects_before_mutating_live_ai()
             None
         );
     }
-}
-
-#[test]
-fn spcd_v1_maximum_optional_pause_count_preserves_following_tmai_owner() {
-    let (mut source, id) = world();
-    source
-        .host_object_mut(id)
-        .unwrap()
-        .stamp_pending_waypoint(0, [String::new(), String::new(), String::new()]);
-    let mut bytes = b"SPCD".to_vec();
-    for value in [1, 0, 0, 65536] {
-        append_u32(&mut bytes, value);
-    }
-    for id in 0..65536 {
-        append_u32(&mut bytes, id);
-        append_u32(&mut bytes, 0);
-    }
-    append_to_lifecycle_tail(&mut bytes, &source);
-    let (mut receiving, receiving_id) = world();
-    apply_from_lifecycle_tail(&bytes, &mut receiving).unwrap();
-    assert_eq!(receiving_id, id);
-    assert_eq!(
-        receiving.host_object(id).unwrap().pending_waypoint_id,
-        Some(0)
-    );
 }
 
 #[test]

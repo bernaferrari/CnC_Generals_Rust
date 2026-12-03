@@ -21,7 +21,6 @@ use crate::game_logic::pathfinding::PendingHostPath;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use glam::Vec3;
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 const TMAI_MAGIC: &[u8; 4] = b"TMAI";
@@ -34,13 +33,13 @@ fn default_fast_as_possible_order() -> f32 {
     999_999.0
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Default)]
 struct TeamCommonAttackPersist {
     team: String,
     target_id: u32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Default)]
 struct PendingPathPersist {
     start: [f32; 3],
     destination: [f32; 3],
@@ -50,7 +49,7 @@ struct PendingPathPersist {
     is_crusher: bool,
     ignore_obstacle: u32,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Default)]
 struct ObjectAiOrderPersist {
     object_id: u32,
     path: Vec<[f32; 3]>,
@@ -124,81 +123,81 @@ struct ObjectAiOrderPersist {
 // Version 11 appends canonical movement runtime without changing v10 orders.
 // AIInternalMoveToState::xfer preserves goal, prior path goal and timestamp;
 // deriving the prior goal from a target's current pose changes repath timing.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Default)]
 struct AiTeamPersistPayloadV11 {
     ai: AiTeamPersistPayload,
     movement_runtime: Vec<MovementRuntimePersist>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Default)]
 struct WaypointIdentityPersist {
     receiver: u32,
     pending: Option<u32>,
     completed: Option<u32>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Default)]
 struct AiTeamPersistPayloadV12 {
     previous: AiTeamPersistPayloadV11,
     waypoints: Vec<WaypointIdentityPersist>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Default)]
 struct PendingFollowPathAppends {
     receiver: u32,
     goals: Vec<[f32; 3]>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Default)]
 struct AiTeamPersistPayloadV13 {
     previous: AiTeamPersistPayloadV12,
     pending_appends: Vec<PendingFollowPathAppends>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Default)]
 struct AiTeamPersistPayloadV14 {
     previous: AiTeamPersistPayloadV13,
     pending_order: Vec<u32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Default)]
 struct AiTeamPersistPayloadV16 {
     previous: AiTeamPersistPayloadV14,
     final_goals: Vec<u32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Default)]
 struct PathGoalCellPersist {
     receiver: u32,
     cell: (i32, i32),
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Default)]
 struct AiTeamPersistPayloadV17 {
     previous: AiTeamPersistPayloadV16,
     goal_cells: Vec<PathGoalCellPersist>,
     pending_quick_goals: Vec<u32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Default)]
 struct PathGoalLayerPersist {
     receiver: u32,
     layer: u8,
     on_ground: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Default)]
 struct AiTeamPersistPayloadV18 {
     previous: AiTeamPersistPayloadV17,
     goal_layers: Vec<PathGoalLayerPersist>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Default)]
 struct AiTeamPersistPayloadV19 {
     previous: AiTeamPersistPayloadV18,
     position_cells: Vec<PathGoalCellPersist>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Default)]
 struct MovementRuntimePersist {
     receiver: u32,
     goal_object: Option<u32>,
@@ -208,7 +207,7 @@ struct MovementRuntimePersist {
     wander_width_override: Option<f32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Default)]
 struct AiTeamPersistPayload {
     team_targets: Vec<TeamCommonAttackPersist>,
     orders: Vec<ObjectAiOrderPersist>,
@@ -883,68 +882,6 @@ fn normalize_legacy_envelope(envelope: LegacyAiTeamEnvelope) -> NormalizedAiTeam
     }
 }
 
-fn decode_exact<T: DeserializeOwned>(bytes: &[u8], version: u32) -> SaveLoadResult<T> {
-    let (value, used): (T, usize) =
-        bincode::serde::decode_from_slice(bytes, bincode::config::legacy()).map_err(|error| {
-            SaveLoadError::Corrupted(format!("TMAI v{version} decode: {error}"))
-        })?;
-    if used != bytes.len() {
-        return Err(SaveLoadError::Corrupted(
-            "TMAI trailing payload or duplicate frame".into(),
-        ));
-    }
-    Ok(value)
-}
-
-/// Decode an exact legacy TMAI payload. Versions 11–19 are the additive
-/// nested runtime layouts; v15 shares the v14 byte shape and differs only in
-/// retry-frame semantics. Trailing bytes cannot belong to this record.
-pub(crate) fn decode_legacy_payload(
-    version: u32,
-    bytes: &[u8],
-) -> SaveLoadResult<AiTeamRecordSnapshot> {
-    let typed = match version {
-        11 => AiTeamRecordSnapshot::V11(v11_to_typed(&decode_exact::<AiTeamPersistPayloadV11>(bytes, version)?)),
-        12 => AiTeamRecordSnapshot::V12(v12_to_typed(&decode_exact::<AiTeamPersistPayloadV12>(bytes, version)?)),
-        13 => AiTeamRecordSnapshot::V13(v13_to_typed(&decode_exact::<AiTeamPersistPayloadV13>(bytes, version)?)),
-        14 => AiTeamRecordSnapshot::V14(v14_to_typed(&decode_exact::<AiTeamPersistPayloadV14>(bytes, version)?)),
-        15 => AiTeamRecordSnapshot::V15(v14_to_typed(&decode_exact::<AiTeamPersistPayloadV14>(bytes, version)?)),
-        16 => AiTeamRecordSnapshot::V16(v16_to_typed(&decode_exact::<AiTeamPersistPayloadV16>(bytes, version)?)),
-        17 => AiTeamRecordSnapshot::V17(v17_to_typed(&decode_exact::<AiTeamPersistPayloadV17>(bytes, version)?)),
-        18 => AiTeamRecordSnapshot::V18(v18_to_typed(&decode_exact::<AiTeamPersistPayloadV18>(bytes, version)?)),
-        19 => AiTeamRecordSnapshot::V19(v19_to_typed(&decode_exact::<AiTeamPersistPayloadV19>(bytes, version)?)),
-        _ => {
-            return Err(SaveLoadError::Corrupted(format!(
-                "unknown TMAI suffix version {version}"
-            )))
-        }
-    };
-    validate_typed_payload(version, &typed)?;
-    Ok(typed)
-}
-
-/// Re-encode the exact legacy positional payload for this record's outer
-/// version. No missing post-version fields are invented during migration.
-pub(crate) fn encode_typed_payload(
-    version: u32,
-    payload: &AiTeamRecordSnapshot,
-) -> SaveLoadResult<Vec<u8>> {
-    validate_typed_payload(version, payload)?;
-    match typed_to_legacy_envelope(payload) {
-        LegacyAiTeamEnvelope::V11(row) => bincode_legacy::serialize(&row),
-        LegacyAiTeamEnvelope::V12(row) => bincode_legacy::serialize(&row),
-        LegacyAiTeamEnvelope::V13(row) => bincode_legacy::serialize(&row),
-        LegacyAiTeamEnvelope::V14(row) | LegacyAiTeamEnvelope::V15(row) => {
-            bincode_legacy::serialize(&row)
-        }
-        LegacyAiTeamEnvelope::V16(row) => bincode_legacy::serialize(&row),
-        LegacyAiTeamEnvelope::V17(row) => bincode_legacy::serialize(&row),
-        LegacyAiTeamEnvelope::V18(row) => bincode_legacy::serialize(&row),
-        LegacyAiTeamEnvelope::V19(row) => bincode_legacy::serialize(&row),
-    }
-    .map_err(|error| SaveLoadError::Corrupted(format!("TMAI typed encode: {error}")))
-}
-
 fn finite_arr(value: [f32; 3]) -> bool {
     value.iter().all(|value| value.is_finite())
 }
@@ -1295,32 +1232,6 @@ pub(super) fn capture_record(
     Ok(Some(super::LifecycleRecordSnapshot::ai_teams(TMAI_VERSION, payload)))
 }
 
-
-pub fn apply_from_lifecycle_tail(bytes: &[u8], game_logic: &mut GameLogic) -> SaveLoadResult<()> {
-    apply_from_lifecycle_tail_with_object_records(bytes, game_logic, None)
-}
-
-/// Apply the TMAI residual after a complete world object snapshot has restored.
-/// The object records own the canonical Movement values, including an empty
-/// path or absent target; TMAI still supplies the AI-only order residuals.
-/// `None` preserves the historical standalone lifecycle-tail API semantics.
-pub(super) fn apply_from_lifecycle_tail_with_object_records(
-    bytes: &[u8],
-    game_logic: &mut GameLogic,
-    object_records: Option<&std::collections::HashSet<ObjectId>>,
-) -> SaveLoadResult<()> {
-    let receivers = game_logic.objects.registered_keys().copied().collect();
-    let terrain_owner = game_logic.world_services.terrain();
-    let prepared = {
-        let terrain = terrain_owner
-            .read()
-            .map_err(|_| SaveLoadError::Corrupted("TMAI receiving Terrain unavailable".into()))?;
-        prepare(&LifecycleRecords::parse(bytes)?, &receivers, &terrain)?
-    };
-    apply_prepared(prepared, game_logic, object_records);
-    Ok(())
-}
-
 /// Checked owned continuation; no actor or Terrain loan survives decoding.
 pub(super) struct PreparedAiTeam {
     payload: AiTeamPersistPayload,
@@ -1345,12 +1256,11 @@ pub(super) fn prepare(
     };
     let typed = match record.typed_payload() {
         Some(LifecycleRecordPayload::AiTeams(payload)) => payload.clone(),
-        Some(_) => {
+        _ => {
             return Err(SaveLoadError::Corrupted(
                 "invalid typed TMAI representation".into(),
-            ))
+            ));
         }
-        None => decode_legacy_payload(record.version(), record.payload())?,
     };
     validate_typed_payload(record.version(), &typed)?;
     let parts = normalize_legacy_envelope(typed_to_legacy_envelope(&typed));
@@ -1976,15 +1886,34 @@ fn current_tmai_payload(game_logic: &GameLogic) -> AiTeamPersistPayloadV19 {
     v19_to_legacy(&payload)
 }
 
-/// One framed current TMAI owner record.
 #[cfg(test)]
-fn encode_tmai_owner(payload: &AiTeamPersistPayloadV19) -> Vec<u8> {
-    let encoded = bincode_legacy::serialize(payload).unwrap();
-    let mut owner = TMAI_MAGIC.to_vec();
-    append_u32(&mut owner, TMAI_VERSION);
-    append_u32(&mut owner, encoded.len() as u32);
-    owner.extend(encoded);
-    owner
+fn restore_test_team_record(
+    record: super::LifecycleRecordSnapshot,
+    game_logic: &mut GameLogic,
+) -> SaveLoadResult<()> {
+    let snapshots = super::lifecycle_records::LifecycleRecordSnapshots {
+        ai_teams: Some(record),
+        ..Default::default()
+    };
+    let records = LifecycleRecords::from_typed(&snapshots)?;
+    let receivers = game_logic.objects.registered_keys().copied().collect();
+    let terrain_owner = game_logic.world_services.terrain();
+    let prepared = {
+        let terrain = terrain_owner
+            .read()
+            .map_err(|_| SaveLoadError::Corrupted("TMAI receiving Terrain unavailable".into()))?;
+        prepare(&records, &receivers, &terrain)?
+    };
+    apply_prepared(prepared, game_logic, None);
+    Ok(())
+}
+
+#[cfg(test)]
+fn test_team_record(payload: &AiTeamPersistPayloadV19) -> super::LifecycleRecordSnapshot {
+    super::LifecycleRecordSnapshot::ai_teams(
+        TMAI_VERSION,
+        AiTeamRecordSnapshot::V19(v19_to_typed(payload)),
+    )
 }
 
 #[cfg(test)]
@@ -1993,28 +1922,6 @@ impl AiTeamPersistPayloadV19 {
     fn orders_mut(&mut self) -> &mut AiTeamPersistPayloadV12 {
         &mut self.previous.previous.previous.previous.previous.previous
     }
-}
-
-
-#[cfg(test)]
-fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
-    if let Some(record) = capture_record(game_logic).expect("capture the TMAI fixture") {
-        bytes.extend_from_slice(TMAI_MAGIC);
-        bytes.extend(record.legacy_body().expect("encode TMAI fixture framing"));
-    }
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
-}
-
-fn take_u32(rest: &mut &[u8]) -> SaveLoadResult<u32> {
-    if rest.len() < 4 {
-        return Err(SaveLoadError::Corrupted("TMAI u32 truncated".to_string()));
-    }
-    let value = u32::from_le_bytes([rest[0], rest[1], rest[2], rest[3]]);
-    *rest = &rest[4..];
-    Ok(value)
 }
 
 #[cfg(test)]
@@ -2151,33 +2058,30 @@ mod typed_wire_tests {
     }
 
     #[test]
-    fn every_accepted_legacy_shape_reencodes_exactly() {
-        for version in 11..=19 {
-            let bytes = match version {
-                11 => bincode_legacy::serialize(&sample_v11()).unwrap(),
-                12 => bincode_legacy::serialize(&sample_v12()).unwrap(),
-                13 => bincode_legacy::serialize(&sample_v13()).unwrap(),
-                14 | 15 => bincode_legacy::serialize(&sample_v14()).unwrap(),
-                16 => bincode_legacy::serialize(&sample_v16()).unwrap(),
-                17 => bincode_legacy::serialize(&sample_v17()).unwrap(),
-                18 => bincode_legacy::serialize(&sample_v18()).unwrap(),
-                19 => bincode_legacy::serialize(&sample_v19()).unwrap(),
-                _ => unreachable!(),
-            };
-            let typed = decode_legacy_payload(version, &bytes).unwrap();
-            assert_eq!(encode_typed_payload(version, &typed).unwrap(), bytes);
-            let mut trailing = bytes.clone();
-            trailing.push(0);
-            assert!(decode_legacy_payload(version, &trailing).is_err());
+    fn every_accepted_typed_ai_team_version_round_trips() {
+        let records = [
+            AiTeamRecordSnapshot::V11(v11_to_typed(&sample_v11())),
+            AiTeamRecordSnapshot::V12(v12_to_typed(&sample_v12())),
+            AiTeamRecordSnapshot::V13(v13_to_typed(&sample_v13())),
+            AiTeamRecordSnapshot::V14(v14_to_typed(&sample_v14())),
+            AiTeamRecordSnapshot::V15(v14_to_typed(&sample_v14())),
+            AiTeamRecordSnapshot::V16(v16_to_typed(&sample_v16())),
+            AiTeamRecordSnapshot::V17(v17_to_typed(&sample_v17())),
+            AiTeamRecordSnapshot::V18(v18_to_typed(&sample_v18())),
+            AiTeamRecordSnapshot::V19(v19_to_typed(&sample_v19())),
+        ];
+        for (version, record) in (11..=19).zip(records) {
+            let bytes = bincode_legacy::serialize(&record).unwrap();
+            let restored = bincode_legacy::deserialize(&bytes).unwrap();
+            assert_eq!(record, restored);
+            validate_typed_payload(version, &restored).unwrap();
         }
-        assert!(decode_legacy_payload(10, &[]).is_err());
-        assert!(decode_legacy_payload(20, &[]).is_err());
     }
 
     #[test]
     fn typed_validation_rejects_shape_duplicate_and_nonfinite_state() {
-        let bytes = bincode_legacy::serialize(&sample_v19()).unwrap();
-        let typed = decode_legacy_payload(19, &bytes).unwrap();
+        let typed = AiTeamRecordSnapshot::V19(v19_to_typed(&sample_v19()));
+        validate_typed_payload(19, &typed).unwrap();
         let AiTeamRecordSnapshot::V19(v19) = &typed else {
             panic!("v19 shape")
         };

@@ -40,6 +40,7 @@ use game_engine::common::system::upgrade::{CostModifierUpgradeModuleData, Status
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 const OXFR_MAGIC: &[u8; 4] = b"OXFR";
+#[cfg(test)]
 const OXFR_FOOTER: &[u8; 4] = b"OXFE";
 const OXFR_VERSION: u32 = 13;
 
@@ -652,6 +653,7 @@ pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) -> 
     append_payload_record(bytes, &payload)
 }
 
+#[cfg(test)]
 fn decode_payload(bytes: &[u8]) -> SaveLoadResult<Option<ObjectModuleXferPersistPayload>> {
     prepare(&LifecycleRecords::parse(bytes)?)
 }
@@ -851,6 +853,7 @@ pub(super) fn validate_transfer_record(records: &super::LifecycleRecordSnapshots
     Ok(())
 }
 
+#[cfg(test)]
 fn append_payload_record(
     bytes: &mut Vec<u8>,
     payload: &ObjectModuleXferPersistPayload,
@@ -882,6 +885,7 @@ fn append_payload_record(
     Ok(())
 }
 
+#[cfg(test)]
 fn completion_record_range(bytes: &[u8]) -> SaveLoadResult<Option<(usize, usize)>> {
     let records = LifecycleRecords::parse(bytes)?;
     Ok(records.get(OXFR_MAGIC).map(|record| {
@@ -1691,11 +1695,13 @@ fn apply_radar_bits(object: &mut crate::game_logic::Object) {
     object.refresh_model_condition_bits();
 }
 
+#[cfg(test)]
 fn find_oxfr_suffix(bytes: &[u8]) -> Option<&[u8]> {
     let (start, end) = completion_record_range(bytes).ok().flatten()?;
     Some(&bytes[start + OXFR_MAGIC.len()..end])
 }
 
+#[cfg(test)]
 fn append_u32(out: &mut Vec<u8>, value: u32) {
     out.extend_from_slice(&value.to_le_bytes());
 }

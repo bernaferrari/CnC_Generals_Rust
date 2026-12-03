@@ -102,11 +102,6 @@ pub(super) fn prepare(
     Ok(Some(typed))
 }
 
-pub(super) fn validate_lifecycle_tail(bytes: &[u8]) -> SaveLoadResult<()> {
-    let _ = prepare(&LifecycleRecords::parse(bytes)?)?;
-    Ok(())
-}
-
 /// Validate the schema-61 typed WSFL field before any receiving-world mutation.
 pub(crate) fn validate_typed_records(
     records: &super::lifecycle_records::LifecycleRecordSnapshots,

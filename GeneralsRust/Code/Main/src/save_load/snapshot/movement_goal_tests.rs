@@ -39,7 +39,7 @@ fn movement_goal_round_trip_retains_missing_target_and_future_goal() {
     }
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    // Decode the actual append envelope, rather than merely cloning Object.
+    // Check that the snapshot captured the current typed team record.
     let record = LifecycleRecords::from_typed(&snapshot.lifecycle_records)
         .unwrap()
         .get(TMAI_MAGIC)
@@ -65,9 +65,8 @@ fn movement_goal_round_trip_retains_missing_target_and_future_goal() {
         Some(future)
     );
     restored.objects.remove(&target);
-    let mut bytes = Vec::new();
-    append_to_lifecycle_tail(&mut bytes, &restored);
-    apply_from_lifecycle_tail(&bytes, &mut restored).unwrap();
+    let record = capture_record(&restored).unwrap().unwrap();
+    restore_test_team_record(record, &mut restored).unwrap();
     restored.refresh_movement_goal_objects(None);
     assert_eq!(
         restored.host_object(id).unwrap().movement_goal_object(),
@@ -118,8 +117,8 @@ fn invalid_movement_runtime_rows_reject_before_mutation() {
             .set_movement_goal_object(Some(ObjectId(777)));
         let mut payload = current_tmai_payload(&world);
         payload.orders_mut().previous.movement_runtime = goals;
-        let bytes = encode_tmai_owner(&payload);
-        assert!(apply_from_lifecycle_tail(&bytes, &mut world).is_err());
+        let record = test_team_record(&payload);
+        assert!(restore_test_team_record(record, &mut world).is_err());
         assert_eq!(
             world.host_object(id).unwrap().movement_goal_object(),
             Some(ObjectId(777))
@@ -128,7 +127,7 @@ fn invalid_movement_runtime_rows_reject_before_mutation() {
 }
 
 #[test]
-fn ordinary_positional_movement_runtime_round_trips_exact_prior_path_goal() {
+fn typed_movement_runtime_round_trips_exact_prior_path_goal() {
     let mut world = ranger_logic();
     let id = world
         .create_object("Ranger", Team::USA, Vec3::ZERO)
@@ -145,11 +144,10 @@ fn ordinary_positional_movement_runtime_round_trips_exact_prior_path_goal() {
         mover.path_goal_position = Some(Vec3::new(70.0, 0.0, 40.0));
         mover.path_timestamp = 123;
     }
-    let mut bytes = Vec::new();
-    append_to_lifecycle_tail(&mut bytes, &world);
+    let record = capture_record(&world).unwrap().unwrap();
     world.host_object_mut(id).unwrap().path_goal_position = None;
     world.host_object_mut(id).unwrap().path_timestamp = 0;
-    apply_from_lifecycle_tail(&bytes, &mut world).unwrap();
+    restore_test_team_record(record, &mut world).unwrap();
     let mover = world.host_object(id).unwrap();
     assert_eq!(mover.movement_goal_object(), None);
     assert_eq!(
