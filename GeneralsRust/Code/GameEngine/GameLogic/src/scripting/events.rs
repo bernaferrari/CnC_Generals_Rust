@@ -1443,50 +1443,56 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn test_event_manager_creation() {
-        let manager = EventManager::new();
-        let stats = manager.get_statistics().await.unwrap();
-        assert_eq!(stats.total_events, 0);
-        assert_eq!(stats.active_subscribers, 0);
+    #[test]
+    fn test_event_manager_creation() {
+        pollster::block_on(async {
+            let manager = EventManager::new();
+            let stats = manager.get_statistics().await.unwrap();
+            assert_eq!(stats.total_events, 0);
+            assert_eq!(stats.active_subscribers, 0);
+        });
     }
 
-    #[tokio::test]
-    async fn test_event_firing_and_processing() {
-        let manager = EventManager::new();
+    #[test]
+    fn test_event_firing_and_processing() {
+        pollster::block_on(async {
+            let manager = EventManager::new();
 
-        let event = GameEvent::new(GameEventType::UnitCreated, "Test unit created".to_string());
+            let event = GameEvent::new(GameEventType::UnitCreated, "Test unit created".to_string());
 
-        manager.fire_event(event).await.unwrap();
-        manager.process_events().await.unwrap();
+            manager.fire_event(event).await.unwrap();
+            manager.process_events().await.unwrap();
 
-        let stats = manager.get_statistics().await.unwrap();
-        assert_eq!(stats.total_events, 1);
+            let stats = manager.get_statistics().await.unwrap();
+            assert_eq!(stats.total_events, 1);
+        });
     }
 
-    #[tokio::test]
-    async fn test_event_subscription() {
-        let manager = EventManager::new();
+    #[test]
+    fn test_event_subscription() {
+        pollster::block_on(async {
+            let manager = EventManager::new();
 
-        let filter = EventFilter::new().with_event_type(GameEventType::UnitCreated);
+            let filter = EventFilter::new().with_event_type(GameEventType::UnitCreated);
 
-        let subscriber = TestSubscriber::new("test_sub".to_string(), filter);
-        let subscriber_events = subscriber.received_events.clone();
+            let subscriber = TestSubscriber::new("test_sub".to_string(), filter);
+            let subscriber_events = subscriber.received_events.clone();
 
-        manager.subscribe(Box::new(subscriber)).await.unwrap();
+            manager.subscribe(Box::new(subscriber)).await.unwrap();
 
-        let event = GameEvent::new(GameEventType::UnitCreated, "Test unit created".to_string());
+            let event = GameEvent::new(GameEventType::UnitCreated, "Test unit created".to_string());
 
-        manager.fire_event(event).await.unwrap();
-        manager.process_events().await.unwrap();
+            manager.fire_event(event).await.unwrap();
+            manager.process_events().await.unwrap();
 
-        let received = subscriber_events.lock().unwrap();
-        assert_eq!(received.len(), 1);
-        assert_eq!(received[0].event_type, GameEventType::UnitCreated);
+            let received = subscriber_events.lock().unwrap();
+            assert_eq!(received.len(), 1);
+            assert_eq!(received[0].event_type, GameEventType::UnitCreated);
+        });
     }
 
-    #[tokio::test]
-    async fn test_event_filtering() {
+    #[test]
+    fn test_event_filtering() {
         let filter = EventFilter::new()
             .with_event_type(GameEventType::UnitCreated)
             .with_player(1);
@@ -1505,48 +1511,53 @@ mod tests {
         assert!(!filter.matches(&wrong_player_event));
     }
 
-    #[tokio::test]
-    async fn test_event_history_query() {
-        let manager = EventManager::new();
+    #[test]
+    fn test_event_history_query() {
+        pollster::block_on(async {
+            let manager = EventManager::new();
 
-        let event1 =
-            GameEvent::new(GameEventType::UnitCreated, "Unit 1 created".to_string()).with_player(1);
+            let event1 = GameEvent::new(GameEventType::UnitCreated, "Unit 1 created".to_string())
+                .with_player(1);
 
-        let event2 = GameEvent::new(GameEventType::UnitDestroyed, "Unit 2 destroyed".to_string())
-            .with_player(2);
+            let event2 =
+                GameEvent::new(GameEventType::UnitDestroyed, "Unit 2 destroyed".to_string())
+                    .with_player(2);
 
-        manager.fire_event(event1).await.unwrap();
-        manager.fire_event(event2).await.unwrap();
-        manager.process_events().await.unwrap();
+            manager.fire_event(event1).await.unwrap();
+            manager.fire_event(event2).await.unwrap();
+            manager.process_events().await.unwrap();
 
-        let filter = EventFilter::new().with_player(1);
-        let history = manager.query_history(&filter, 10).await.unwrap();
+            let filter = EventFilter::new().with_player(1);
+            let history = manager.query_history(&filter, 10).await.unwrap();
 
-        assert_eq!(history.len(), 1);
-        assert_eq!(history[0].event_type, GameEventType::UnitCreated);
+            assert_eq!(history.len(), 1);
+            assert_eq!(history[0].event_type, GameEventType::UnitCreated);
+        });
     }
 
-    #[tokio::test]
-    async fn test_built_in_event_helpers() {
-        let manager = EventManager::new();
+    #[test]
+    fn test_built_in_event_helpers() {
+        pollster::block_on(async {
+            let manager = EventManager::new();
 
-        manager
-            .fire_unit_created(123, "Tank".to_string(), 1, [100.0, 200.0, 0.0])
-            .await
-            .unwrap();
+            manager
+                .fire_unit_created(123, "Tank".to_string(), 1, [100.0, 200.0, 0.0])
+                .await
+                .unwrap();
 
-        manager.process_events().await.unwrap();
+            manager.process_events().await.unwrap();
 
-        let stats = manager.get_statistics().await.unwrap();
-        assert_eq!(stats.total_events, 1);
-        assert_eq!(
-            stats.events_by_type.get(&GameEventType::UnitCreated),
-            Some(&1)
-        );
+            let stats = manager.get_statistics().await.unwrap();
+            assert_eq!(stats.total_events, 1);
+            assert_eq!(
+                stats.events_by_type.get(&GameEventType::UnitCreated),
+                Some(&1)
+            );
+        });
     }
 
-    #[tokio::test]
-    async fn test_named_object_tracker() {
+    #[test]
+    fn test_named_object_tracker() {
         let tracker = NamedObjectTracker::new();
 
         // Register a named object
@@ -1571,130 +1582,136 @@ mod tests {
         assert_eq!(tracker.get_object_id("MyTank").unwrap(), None);
     }
 
-    #[tokio::test]
-    async fn test_area_tracker_circular() {
-        let tracker = AreaTracker::new();
-        let manager = EventManager::new();
+    #[test]
+    fn test_area_tracker_circular() {
+        pollster::block_on(async {
+            let tracker = AreaTracker::new();
+            let manager = EventManager::new();
 
-        // Register a circular area
-        let area = TriggerArea::new_circular("TestArea".to_string(), [100.0, 100.0, 0.0], 50.0);
-        tracker.register_area(area).unwrap();
+            // Register a circular area
+            let area = TriggerArea::new_circular("TestArea".to_string(), [100.0, 100.0, 0.0], 50.0);
+            tracker.register_area(area).unwrap();
 
-        // Object starts outside the area
-        let object_id = 123;
-        let position_outside = [200.0, 200.0, 0.0];
-        tracker
-            .update_object_position(object_id, position_outside, &manager)
-            .await
-            .unwrap();
+            // Object starts outside the area
+            let object_id = 123;
+            let position_outside = [200.0, 200.0, 0.0];
+            tracker
+                .update_object_position(object_id, position_outside, &manager)
+                .await
+                .unwrap();
 
-        // No events yet
-        let stats = manager.get_statistics().await.unwrap();
-        assert_eq!(stats.total_events, 0);
+            // No events yet
+            let stats = manager.get_statistics().await.unwrap();
+            assert_eq!(stats.total_events, 0);
 
-        // Move object inside the area
-        let position_inside = [110.0, 110.0, 0.0];
-        tracker
-            .update_object_position(object_id, position_inside, &manager)
-            .await
-            .unwrap();
+            // Move object inside the area
+            let position_inside = [110.0, 110.0, 0.0];
+            tracker
+                .update_object_position(object_id, position_inside, &manager)
+                .await
+                .unwrap();
 
-        // Process events
-        manager.process_events().await.unwrap();
+            // Process events
+            manager.process_events().await.unwrap();
 
-        // Should have 1 enter event
-        let stats = manager.get_statistics().await.unwrap();
-        assert_eq!(stats.total_events, 1);
-        assert_eq!(
-            stats.events_by_type.get(&GameEventType::UnitEntersArea),
-            Some(&1)
-        );
+            // Should have 1 enter event
+            let stats = manager.get_statistics().await.unwrap();
+            assert_eq!(stats.total_events, 1);
+            assert_eq!(
+                stats.events_by_type.get(&GameEventType::UnitEntersArea),
+                Some(&1)
+            );
 
-        // Verify object is in area
-        assert!(tracker.is_object_in_area(object_id, "TestArea").unwrap());
+            // Verify object is in area
+            assert!(tracker.is_object_in_area(object_id, "TestArea").unwrap());
 
-        // Move object out of area
-        tracker
-            .update_object_position(object_id, position_outside, &manager)
-            .await
-            .unwrap();
+            // Move object out of area
+            tracker
+                .update_object_position(object_id, position_outside, &manager)
+                .await
+                .unwrap();
 
-        // Process events
-        manager.process_events().await.unwrap();
+            // Process events
+            manager.process_events().await.unwrap();
 
-        // Should have 1 enter + 1 exit event
-        let stats = manager.get_statistics().await.unwrap();
-        assert_eq!(stats.total_events, 2);
-        assert_eq!(
-            stats.events_by_type.get(&GameEventType::UnitLeavesArea),
-            Some(&1)
-        );
+            // Should have 1 enter + 1 exit event
+            let stats = manager.get_statistics().await.unwrap();
+            assert_eq!(stats.total_events, 2);
+            assert_eq!(
+                stats.events_by_type.get(&GameEventType::UnitLeavesArea),
+                Some(&1)
+            );
 
-        // Object should no longer be in area
-        assert!(!tracker.is_object_in_area(object_id, "TestArea").unwrap());
+            // Object should no longer be in area
+            assert!(!tracker.is_object_in_area(object_id, "TestArea").unwrap());
+        });
     }
 
-    #[tokio::test]
-    async fn test_area_tracker_rectangular() {
-        let tracker = AreaTracker::new();
-        let manager = EventManager::new();
+    #[test]
+    fn test_area_tracker_rectangular() {
+        pollster::block_on(async {
+            let tracker = AreaTracker::new();
+            let manager = EventManager::new();
 
-        // Register a rectangular area
-        let area = TriggerArea::new_rectangular(
-            "RectArea".to_string(),
-            [100.0, 100.0, 0.0],
-            50.0,  // min_x
-            50.0,  // min_y
-            150.0, // max_x
-            150.0, // max_y
-        );
-        tracker.register_area(area).unwrap();
+            // Register a rectangular area
+            let area = TriggerArea::new_rectangular(
+                "RectArea".to_string(),
+                [100.0, 100.0, 0.0],
+                50.0,  // min_x
+                50.0,  // min_y
+                150.0, // max_x
+                150.0, // max_y
+            );
+            tracker.register_area(area).unwrap();
 
-        let object_id = 456;
+            let object_id = 456;
 
-        // Position inside rectangle
-        let pos_inside = [100.0, 100.0, 0.0];
-        tracker
-            .update_object_position(object_id, pos_inside, &manager)
-            .await
-            .unwrap();
-        manager.process_events().await.unwrap();
+            // Position inside rectangle
+            let pos_inside = [100.0, 100.0, 0.0];
+            tracker
+                .update_object_position(object_id, pos_inside, &manager)
+                .await
+                .unwrap();
+            manager.process_events().await.unwrap();
 
-        let stats = manager.get_statistics().await.unwrap();
-        assert_eq!(stats.total_events, 1);
-        assert!(tracker.is_object_in_area(object_id, "RectArea").unwrap());
+            let stats = manager.get_statistics().await.unwrap();
+            assert_eq!(stats.total_events, 1);
+            assert!(tracker.is_object_in_area(object_id, "RectArea").unwrap());
 
-        // Get objects in area
-        let objects_in_area = tracker.get_objects_in_area("RectArea").unwrap();
-        assert_eq!(objects_in_area.len(), 1);
-        assert_eq!(objects_in_area[0], object_id);
+            // Get objects in area
+            let objects_in_area = tracker.get_objects_in_area("RectArea").unwrap();
+            assert_eq!(objects_in_area.len(), 1);
+            assert_eq!(objects_in_area[0], object_id);
+        });
     }
 
-    #[tokio::test]
-    async fn test_area_tracker_remove_object() {
-        let tracker = AreaTracker::new();
-        let manager = EventManager::new();
+    #[test]
+    fn test_area_tracker_remove_object() {
+        pollster::block_on(async {
+            let tracker = AreaTracker::new();
+            let manager = EventManager::new();
 
-        let area = TriggerArea::new_circular("RemoveTest".to_string(), [0.0, 0.0, 0.0], 100.0);
-        tracker.register_area(area).unwrap();
+            let area = TriggerArea::new_circular("RemoveTest".to_string(), [0.0, 0.0, 0.0], 100.0);
+            tracker.register_area(area).unwrap();
 
-        let object_id = 789;
+            let object_id = 789;
 
-        // Add object to area
-        let pos_inside = [10.0, 10.0, 0.0];
-        tracker
-            .update_object_position(object_id, pos_inside, &manager)
-            .await
-            .unwrap();
-        assert!(tracker.is_object_in_area(object_id, "RemoveTest").unwrap());
+            // Add object to area
+            let pos_inside = [10.0, 10.0, 0.0];
+            tracker
+                .update_object_position(object_id, pos_inside, &manager)
+                .await
+                .unwrap();
+            assert!(tracker.is_object_in_area(object_id, "RemoveTest").unwrap());
 
-        // Remove object (simulating destruction)
-        tracker.remove_object(object_id).unwrap();
-        assert!(!tracker.is_object_in_area(object_id, "RemoveTest").unwrap());
+            // Remove object (simulating destruction)
+            tracker.remove_object(object_id).unwrap();
+            assert!(!tracker.is_object_in_area(object_id, "RemoveTest").unwrap());
+        });
     }
 
-    #[tokio::test]
-    async fn test_named_object_tracker_rename() {
+    #[test]
+    fn test_named_object_tracker_rename() {
         let tracker = NamedObjectTracker::new();
 
         // Register object with first name
@@ -1715,8 +1732,8 @@ mod tests {
         assert_eq!(tracker.get_object_id("SecondName").unwrap(), Some(100));
     }
 
-    #[tokio::test]
-    async fn test_named_object_tracker_all_objects() {
+    #[test]
+    fn test_named_object_tracker_all_objects() {
         let tracker = NamedObjectTracker::new();
 
         tracker

@@ -3693,6 +3693,7 @@ dependencies = [
  "math_utilities",
  "once_cell",
  "parking_lot",
+ "pollster 1.0.1",
  "proptest",
  "rhai",
  "scoped-tls",
@@ -3700,8 +3701,6 @@ dependencies = [
  "serde_json",
  "slotmap",
  "thiserror 2.0.20",
- "tokio",
- "tokio-test",
  "ww3d-core",
 ]
 

@@ -144,58 +144,64 @@ mod tests {
     use crate::object::DefaultThingTemplate;
     use std::sync::Arc;
 
-    #[tokio::test]
-    async fn required_power_blocks_stealth_when_object_is_underpowered() {
-        let template = Arc::new(DefaultThingTemplate::default());
-        let object = Object::new(template, ObjectStatusMaskType::none(), None)
-            .expect("test object should construct");
-        let mut object = object
-            .write()
-            .expect("test object lock should be available");
-        object.set_disabled(DisabledType::DisabledUnderpowered);
+    #[test]
+    fn required_power_blocks_stealth_when_object_is_underpowered() {
+        pollster::block_on(async {
+            let template = Arc::new(DefaultThingTemplate::default());
+            let object = Object::new(template, ObjectStatusMaskType::none(), None)
+                .expect("test object should construct");
+            let mut object = object
+                .write()
+                .expect("test object lock should be available");
+            object.set_disabled(DisabledType::DisabledUnderpowered);
 
-        let mut behavior = StealthBehavior::with_config(StealthConfig {
-            requires_power: true,
-            ..StealthConfig::default()
+            let mut behavior = StealthBehavior::with_config(StealthConfig {
+                requires_power: true,
+                ..StealthConfig::default()
+            });
+
+            assert!(!behavior.update_power(&mut object, 1.0).await);
         });
-
-        assert!(!behavior.update_power(&mut object, 1.0).await);
     }
 
-    #[tokio::test]
-    async fn required_power_blocks_stealth_when_script_underpowered() {
-        let template = Arc::new(DefaultThingTemplate::default());
-        let object = Object::new(template, ObjectStatusMaskType::none(), None)
-            .expect("test object should construct");
-        let mut object = object
-            .write()
-            .expect("test object lock should be available");
-        object.set_disabled(DisabledType::DisabledScriptUnderpowered);
+    #[test]
+    fn required_power_blocks_stealth_when_script_underpowered() {
+        pollster::block_on(async {
+            let template = Arc::new(DefaultThingTemplate::default());
+            let object = Object::new(template, ObjectStatusMaskType::none(), None)
+                .expect("test object should construct");
+            let mut object = object
+                .write()
+                .expect("test object lock should be available");
+            object.set_disabled(DisabledType::DisabledScriptUnderpowered);
 
-        let mut behavior = StealthBehavior::with_config(StealthConfig {
-            requires_power: true,
-            ..StealthConfig::default()
+            let mut behavior = StealthBehavior::with_config(StealthConfig {
+                requires_power: true,
+                ..StealthConfig::default()
+            });
+
+            assert!(!behavior.update_power(&mut object, 1.0).await);
         });
-
-        assert!(!behavior.update_power(&mut object, 1.0).await);
     }
 
-    #[tokio::test]
-    async fn optional_power_ignores_underpowered_disable() {
-        let template = Arc::new(DefaultThingTemplate::default());
-        let object = Object::new(template, ObjectStatusMaskType::none(), None)
-            .expect("test object should construct");
-        let mut object = object
-            .write()
-            .expect("test object lock should be available");
-        object.set_disabled(DisabledType::DisabledUnderpowered);
+    #[test]
+    fn optional_power_ignores_underpowered_disable() {
+        pollster::block_on(async {
+            let template = Arc::new(DefaultThingTemplate::default());
+            let object = Object::new(template, ObjectStatusMaskType::none(), None)
+                .expect("test object should construct");
+            let mut object = object
+                .write()
+                .expect("test object lock should be available");
+            object.set_disabled(DisabledType::DisabledUnderpowered);
 
-        let mut behavior = StealthBehavior::with_config(StealthConfig {
-            requires_power: false,
-            ..StealthConfig::default()
+            let mut behavior = StealthBehavior::with_config(StealthConfig {
+                requires_power: false,
+                ..StealthConfig::default()
+            });
+
+            assert!(behavior.update_power(&mut object, 1.0).await);
         });
-
-        assert!(behavior.update_power(&mut object, 1.0).await);
     }
 }
 

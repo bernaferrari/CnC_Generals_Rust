@@ -54,8 +54,7 @@ rhai = {workspace = true, features = ["sync"]}
 
 [dev-dependencies]
 game_engine = { path = "../Common", features = ["test-ambient-services"] }
-tokio-test = {workspace = true}
-tokio = {workspace = true}
+pollster = { workspace = true }
 criterion = {workspace = true}
 proptest = {workspace = true}
 env_logger = {workspace = true}

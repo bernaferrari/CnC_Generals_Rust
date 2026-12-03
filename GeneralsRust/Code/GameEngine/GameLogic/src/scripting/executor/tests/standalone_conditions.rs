@@ -297,8 +297,8 @@ fn standalone_evaluator_checks_the_condition_chain() {
     assert!(evaluator.evaluate_or_condition(&mut branch).unwrap());
 }
 
-#[tokio::test]
-async fn test_counter_condition() {
+#[test]
+fn test_counter_condition() {
     initialize_script_engine().unwrap();
     let engine = get_script_engine();
     let evaluator = ConditionProbe::new(engine.clone());
@@ -510,8 +510,8 @@ fn camera_music_and_counters_use_the_borrowed_engine_under_a_foreign_scope() {
     assert!(!counter.unwrap());
 }
 
-#[tokio::test]
-async fn test_flag_condition() {
+#[test]
+fn test_flag_condition() {
     initialize_script_engine().unwrap();
     let engine = get_script_engine();
     let evaluator = ConditionProbe::new(engine.clone());
@@ -722,8 +722,8 @@ fn player_credits_resolves_side_tokens_and_missing_players_fail_closed_like_cpp(
     );
 }
 
-#[tokio::test]
-async fn player_has_credits_compares_threshold_to_player_money_like_cxx() {
+#[test]
+fn player_has_credits_compares_threshold_to_player_money_like_cxx() {
     if let crate::test_process::TestProcess::ParentVerified = crate::test_process::run_bounded(
         "scripting::executor::tests::standalone_conditions::player_has_credits_compares_threshold_to_player_money_like_cxx",
         "GENERALS_SCRIPT_CREDITS_THRESHOLD_CHILD",
