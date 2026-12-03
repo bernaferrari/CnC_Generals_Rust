@@ -316,9 +316,18 @@ fn find_map_enemy_structure(logic: &GameLogic) -> Option<ObjectId> {
 const DEFENDER_SCAN_RADIUS: f32 = 250.0;
 
 fn is_armed_defender(logic: &GameLogic, o: &crate::game_logic::object::Object) -> bool {
-    // Units and base defenses (Stinger Site, Tunnel Network) that can fire;
-    // the command centre stays the victory objective, not a defender.
-    is_hostile_map_object(logic, o) && !o.is_kind_of(KindOf::CommandCenter) && o.can_attack()
+    if !is_hostile_map_object(logic, o)
+        || o.is_kind_of(KindOf::CommandCenter)
+        || !o.can_attack()
+    {
+        return false;
+    }
+    // Mine-clearing and air-only weapons cannot threaten this ground squad.
+    // A garrison or SpawnBehavior can still delegate fire to another Object.
+    let mut weapons = (0..3).filter_map(|slot| o.weapon_slot(slot)).peekable();
+    weapons.peek().is_none()
+        || o.is_kind_of(KindOf::SpawnsAreTheWeapons)
+        || weapons.any(|weapon| weapon.can_target_ground)
 }
 
 /// Nearest living armed enemy unit within `radius` of the squad centroid.
@@ -1224,7 +1233,6 @@ fn fight_enemies_with_rangers(
     }
 
     for round in 0..max_rounds {
-        if round % 50 == 0 {}
         // Include late barracks spawns so attrition does not end the clear early.
         let live = live_rangers_expanded(logic, rangers);
         if live.is_empty() {
@@ -1294,6 +1302,30 @@ fn fight_enemies_with_rangers(
             .host_object(tid)
             .map(|o| (o.get_position(), o.health.current))
             .unwrap_or((Vec3::ZERO, 0.0));
+
+        if log::log_enabled!(log::Level::Debug)
+            && (focus_target != Some(tid) || round % 75 == 0)
+        {
+            let target = logic.host_object(tid).map(|object| object.template_name.as_str());
+            let positions: Vec<_> = live
+                .iter()
+                .filter_map(|id| {
+                    logic.host_object(*id).map(|object| {
+                        (
+                            id.0,
+                            horiz_distance(object.get_position(), ep) as i32,
+                            ranger_weapon_range(logic, *id) as i32,
+                            object.ai_state(),
+                        )
+                    })
+                })
+                .collect();
+            log::debug!(
+                "frame {} round {round} focus {tid:?} {target:?} at {target_hp:.1} HP. \
+                 Rangers (id, distance, range, state): {positions:?}",
+                logic.get_frame()
+            );
+        }
 
         // New focus target → reset pure-march stall clock and re-path + mini march.
         if focus_target != Some(tid) {
@@ -2333,6 +2365,45 @@ pub fn format_golden_report(r: &GoldenSkirmishResult) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mine_disarming_worker_does_not_pull_focus_from_ground_defenders() {
+        use crate::game_logic::{Player, ThingTemplate, Weapon};
+        use game_engine::common::game_common::Relationship;
+
+        let mut logic = GameLogic::new();
+        let mut human = Player::new(0, Team::USA, "Human", true);
+        human.set_map_relationship(1, Relationship::Enemies);
+        logic.add_player(human);
+        logic.add_player(Player::new(1, Team::GLA, "Defender", false));
+
+        let mut template = ThingTemplate::new("GroundThreatFixture");
+        template.add_kind_of(KindOf::Infantry).set_health(100.0);
+        logic.templates.insert(template.name.clone(), template);
+        let spawn = |world: &mut GameLogic, player, position| {
+            world.create_object_for_player("GroundThreatFixture", player, position).unwrap()
+        };
+        let ranger = spawn(&mut logic, 0, Vec3::ZERO);
+        let worker = spawn(&mut logic, 1, Vec3::X * 10.0);
+        let defender = spawn(&mut logic, 1, Vec3::X * 80.0);
+        logic.host_object_mut(worker).unwrap().weapon = Some(Weapon {
+            damage: 1.0,
+            range: 5.0,
+            can_target_ground: false,
+            ..Weapon::default()
+        });
+        logic.host_object_mut(defender).unwrap().weapon = Some(Weapon {
+            damage: 10.0,
+            range: 100.0,
+            can_target_ground: true,
+            ..Weapon::default()
+        });
+        assert!(logic.host_object(worker).unwrap().can_attack());
+        assert_eq!(
+            nearest_armed_defender(&logic, &[ranger], DEFENDER_SCAN_RADIUS),
+            Some(defender)
+        );
+    }
 
     /// hq-9nnkc: take_damage already committed the delta (C++
     /// ActiveBody::internalChangeHealth); draining the log must not subtract it again.
