@@ -178,8 +178,8 @@ Current world snapshots carry lifecycle state in these typed fields.
 - `WorldSnapshot.lifecycle: LifecycleTail` (v59) — the structural prefix:
   entity envelopes, contain/producer links, spawn rosters.
 - `WorldSnapshot.camera_continuation: Option<CameraContinuationSnapshot>`
-  (v60) — the CAMC hex-framed camera record (`logic` + `native` byte
-  payloads owned by their respective continuation codecs).
+  (v60) stores the logic and optional native camera continuation as binary
+  payloads. Their owners decode and validate both payloads before restore.
 - `WorldSnapshot.lifecycle_records: LifecycleRecordSnapshots` (v61) has 53
   named optional fields. The capture and restore paths use the module's
   typed records directly, including object and object-module continuations.
@@ -236,8 +236,11 @@ world body, and the world decoder rejects trailing positional bytes.
 The world builder collects lifecycle records directly from their typed
 capture functions. AI queue, A10 flight, and construction completion
 continuations use those typed records for both archive and direct transfer.
-The detached tagged-record reader and writers have been removed. Save tests
-exercise typed capture, archive round trips, and restore.
+Base AI, Dozer control, movement routes, experience, and temporary weapons
+use their typed object records. The Dozer save preserves the current primary
+state and the entered action continuation, with fresh inactive actions on
+restore. These changes preserve the schema 121 layout. Save tests exercise
+typed capture, archive round trips, and restore.
 
 ### Footer payloads
 
