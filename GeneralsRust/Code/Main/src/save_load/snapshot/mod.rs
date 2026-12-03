@@ -74,6 +74,9 @@ pub(crate) use camera_continuation::{
 
 mod ability_hijack_persist;
 mod booby_trap_persist;
+pub(crate) use booby_trap_persist::{
+    BoobyTrapPlantSnapshot, BoobyTrapPlanterFrameSnapshot, BoobyTrapRecordSnapshot,
+};
 mod carpet_bomb_persist;
 mod client_drawable;
 mod game_client_save;

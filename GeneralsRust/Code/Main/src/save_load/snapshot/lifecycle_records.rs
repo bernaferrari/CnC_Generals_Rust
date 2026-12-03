@@ -1003,15 +1003,8 @@ impl LifecycleRecordSnapshot {
             LifecycleRecordPayload::HotkeySquads(_) => {
                 return Err(corrupted(*b"HSQD", "control groups require a typed record"));
             }
-            LifecycleRecordPayload::BoobyTraps(record) => {
-                let payload = super::booby_trap_persist::encode_typed_payload(record)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::BoobyTraps(_) => {
+                return Err(corrupted(*b"BTRY", "booby-trap records require typed snapshots"));
             }
             LifecycleRecordPayload::WeaponSets(_) => {
                 return Err(corrupted(*b"WSFL", "weapon sets use typed records"));

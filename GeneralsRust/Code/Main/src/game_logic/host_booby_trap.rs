@@ -160,6 +160,8 @@ pub struct HostBoobyTrapRegistry {
     pub upgrades_applied: u32,
 }
 
+mod snapshot;
+
 impl HostBoobyTrapRegistry {
     pub fn new() -> Self {
         Self::default()

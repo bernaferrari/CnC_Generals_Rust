@@ -17,14 +17,6 @@ use std::collections::HashSet;
 const BTRY_MAGIC: &[u8; 4] = b"BTRY";
 const BTRY_VERSION: u32 = 2;
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct BoobyTrapPersistPayload {
-    registry: HostBoobyTrapRegistry,
-    objects_spawned: u32,
-    /// Object ids that carried `OBJECT_STATUS_BOOBY_TRAPPED`.
-    trapped_ids: Vec<u32>,
-}
-
 /// Schema-104 typed BTRY continuation. Hash-map iteration order in the legacy
 /// serde representation was never semantic; typed rows are canonicalized by
 /// object id. Finite f32 values retain exact IEEE bits, including -0.0 and
@@ -74,47 +66,10 @@ pub struct BoobyTrapPlanterFrameSnapshot {
     pub plant_frame: u32,
 }
 
-// Mirror of the legacy serde field order. HashMap and Vec<Pair> share the
-// same bincode length-plus-pairs shape, while this mirror lets validation
-// reject duplicate keys that HashMap decode would silently overwrite.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct BoobyTrapLegacyPayload {
-    registry: BoobyTrapLegacyRegistry,
-    objects_spawned: u32,
-    trapped_ids: Vec<u32>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct BoobyTrapLegacyRegistry {
-    plants: Vec<(u32, BoobyTrapLegacyPlant)>,
-    last_plant_frame: Vec<(u32, u32)>,
-    plants_total: u32,
-    detonations_total: u32,
-    units_hit_total: u32,
-    capture_triggers: u32,
-    death_triggers: u32,
-    upgrades_applied: u32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct BoobyTrapLegacyPlant {
-    structure_id: ObjectId,
-    planter_id: ObjectId,
-    planter_team: Team,
-    plant_frame: u32,
-    geometry_radius: f32,
-    charge_object_id: Option<ObjectId>,
-    plant_x: f32,
-    plant_z: f32,
-    next_ping_frame: Option<u32>,
-}
-
 pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
-    let Some(payload) = capture(game_logic) else {
-        return Ok(None);
-    };
+    let payload = capture(game_logic);
     if payload.plants.is_empty()
         && payload.last_plant_frames.is_empty()
         && payload.plants_total == 0
@@ -135,33 +90,6 @@ pub(super) fn capture_record(
     )))
 }
 
-#[cfg(test)]
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
-    let Some(payload) = capture(game_logic) else {
-        return;
-    };
-    if payload.plants.is_empty()
-        && payload.last_plant_frames.is_empty()
-        && payload.plants_total == 0
-        && payload.detonations_total == 0
-        && payload.units_hit_total == 0
-        && payload.capture_triggers == 0
-        && payload.death_triggers == 0
-        && payload.upgrades_applied == 0
-        && payload.objects_spawned == 0
-        && payload.trapped_ids.is_empty()
-    {
-        return;
-    }
-    let Ok(encoded) = encode_typed_payload(&payload) else {
-        return;
-    };
-    bytes.extend_from_slice(BTRY_MAGIC);
-    append_u32(bytes, BTRY_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
-}
-
 pub(super) fn apply(
     records: &LifecycleRecords<'_>,
     game_logic: &mut GameLogic,
@@ -170,28 +98,11 @@ pub(super) fn apply(
         clear_absent(game_logic);
         return Ok(());
     };
-    let version = record.version();
-    if version != 1 && version != BTRY_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown BTRY suffix version {version}"
-        )));
-    }
-    let typed = match record.typed_payload() {
-        Some(LifecycleRecordPayload::BoobyTraps(payload)) => payload.clone(),
-        Some(_) => return Err(corrupted("invalid typed booby-trap representation")),
-        None => decode_legacy_payload(record.payload())?,
+    let Some(LifecycleRecordPayload::BoobyTraps(payload)) = record.typed_payload() else {
+        return Err(corrupted("invalid typed booby-trap representation"));
     };
-    validate_typed_payload(version, &typed)?;
-    // Re-encode through the exact legacy shape so the registry owner's private
-    // serde fields are reconstructed without exposing them.
-    let encoded = encode_typed_payload(&typed)?;
-    let (payload, used): (BoobyTrapPersistPayload, usize) =
-        bincode::serde::decode_from_slice(&encoded, bincode::config::legacy())
-            .map_err(corrupted)?;
-    if used != encoded.len() {
-        return Err(corrupted("typed re-encode length mismatch"));
-    }
-    apply_payload(game_logic, payload, version == 1);
+    validate_typed_payload(record.version(), payload)?;
+    apply_payload(game_logic, payload, record.version() == 1);
     Ok(())
 }
 
@@ -210,7 +121,7 @@ fn clear_absent(game_logic: &mut GameLogic) {
     game_logic.restore_booby_traps(HostBoobyTrapRegistry::new(), 0);
 }
 
-fn capture(game_logic: &GameLogic) -> Option<BoobyTrapRecordSnapshot> {
+fn capture(game_logic: &GameLogic) -> BoobyTrapRecordSnapshot {
     let mut object_ids: Vec<ObjectId> = game_logic
         .host_objects()
         .registered_keys()
@@ -226,120 +137,9 @@ fn capture(game_logic: &GameLogic) -> Option<BoobyTrapRecordSnapshot> {
             trapped_ids.push(id.0);
         }
     }
-    let legacy = BoobyTrapPersistPayload {
-        registry: game_logic.booby_trap_residual().clone(),
-        objects_spawned: game_logic.booby_trap_objects_spawned(),
-        trapped_ids,
-    };
-    let encoded = bincode_legacy::serialize(&legacy).ok()?;
-    decode_legacy_payload(&encoded).ok()
-}
-
-fn typed_to_legacy(payload: &BoobyTrapRecordSnapshot) -> BoobyTrapLegacyPayload {
-    let mut plants = payload
-        .plants
-        .iter()
-        .map(|plant| {
-            (
-                plant.structure_id.0,
-                BoobyTrapLegacyPlant {
-                    structure_id: plant.structure_id,
-                    planter_id: plant.planter_id,
-                    planter_team: plant.planter_team,
-                    plant_frame: plant.plant_frame,
-                    geometry_radius: plant.geometry_radius(),
-                    charge_object_id: plant.charge_object_id,
-                    plant_x: plant.plant_x(),
-                    plant_z: plant.plant_z(),
-                    next_ping_frame: plant.next_ping_frame,
-                },
-            )
-        })
-        .collect::<Vec<_>>();
-    plants.sort_by_key(|(structure_id, _)| *structure_id);
-    let mut last_plant_frame = payload
-        .last_plant_frames
-        .iter()
-        .map(|row| (row.planter_id.0, row.plant_frame))
-        .collect::<Vec<_>>();
-    last_plant_frame.sort_by_key(|(planter_id, _)| *planter_id);
-    BoobyTrapLegacyPayload {
-        registry: BoobyTrapLegacyRegistry {
-            plants,
-            last_plant_frame,
-            plants_total: payload.plants_total,
-            detonations_total: payload.detonations_total,
-            units_hit_total: payload.units_hit_total,
-            capture_triggers: payload.capture_triggers,
-            death_triggers: payload.death_triggers,
-            upgrades_applied: payload.upgrades_applied,
-        },
-        objects_spawned: payload.objects_spawned,
-        trapped_ids: payload.trapped_ids.clone(),
-    }
-}
-
-fn legacy_to_typed(payload: BoobyTrapLegacyPayload) -> BoobyTrapRecordSnapshot {
-    let mut plants = payload
-        .registry
-        .plants
-        .into_iter()
-        .map(|(_, plant)| BoobyTrapPlantSnapshot {
-            structure_id: plant.structure_id,
-            planter_id: plant.planter_id,
-            planter_team: plant.planter_team,
-            plant_frame: plant.plant_frame,
-            geometry_radius_bits: plant.geometry_radius.to_bits(),
-            charge_object_id: plant.charge_object_id,
-            plant_x_bits: plant.plant_x.to_bits(),
-            plant_z_bits: plant.plant_z.to_bits(),
-            next_ping_frame: plant.next_ping_frame,
-        })
-        .collect::<Vec<_>>();
-    plants.sort_by_key(|plant| plant.structure_id);
-    let mut last_plant_frames = payload
-        .registry
-        .last_plant_frame
-        .into_iter()
-        .map(|(planter_id, plant_frame)| BoobyTrapPlanterFrameSnapshot {
-            planter_id: ObjectId(planter_id),
-            plant_frame,
-        })
-        .collect::<Vec<_>>();
-    last_plant_frames.sort_by_key(|row| row.planter_id);
-    BoobyTrapRecordSnapshot {
-        plants,
-        last_plant_frames,
-        plants_total: payload.registry.plants_total,
-        detonations_total: payload.registry.detonations_total,
-        units_hit_total: payload.registry.units_hit_total,
-        capture_triggers: payload.registry.capture_triggers,
-        death_triggers: payload.registry.death_triggers,
-        upgrades_applied: payload.registry.upgrades_applied,
-        objects_spawned: payload.objects_spawned,
-        trapped_ids: payload.trapped_ids,
-    }
-}
-
-/// Re-encode the exact legacy BTRY bincode payload, canonicalizing only the
-/// nonsemantic HashMap iteration order.
-pub(crate) fn encode_typed_payload(
-    payload: &BoobyTrapRecordSnapshot,
-) -> SaveLoadResult<Vec<u8>> {
-    validate_rows(payload)?;
-    bincode_legacy::serialize(&typed_to_legacy(payload)).map_err(corrupted)
-}
-
-/// Decode exact legacy BTRY bytes; trailing bytes cannot belong to this record.
-pub(crate) fn decode_legacy_payload(payload: &[u8]) -> SaveLoadResult<BoobyTrapRecordSnapshot> {
-    let (decoded, used): (BoobyTrapLegacyPayload, usize) =
-        bincode::serde::decode_from_slice(payload, bincode::config::legacy()).map_err(corrupted)?;
-    if used != payload.len() {
-        return Err(corrupted("trailing payload or duplicate frame"));
-    }
-    let typed = legacy_to_typed(decoded);
-    validate_rows(&typed)?;
-    Ok(typed)
+    game_logic
+        .booby_trap_residual()
+        .capture_snapshot(game_logic.booby_trap_objects_spawned(), trapped_ids)
 }
 
 pub(crate) fn validate_typed_payload(
@@ -388,15 +188,15 @@ fn validate_rows(payload: &BoobyTrapRecordSnapshot) -> SaveLoadResult<()> {
 
 fn apply_payload(
     game_logic: &mut GameLogic,
-    payload: BoobyTrapPersistPayload,
+    payload: &BoobyTrapRecordSnapshot,
     legacy_v1_status_union: bool,
 ) {
     // V1 predates canonical status serialization and repaired BOOBY_TRAPPED
     // from registry rows. Preserve that historical load behavior. V2 carries
     // an exact status list, independent from registry plant metadata.
-    let mut trapped_ids = payload.trapped_ids;
+    let mut trapped_ids = payload.trapped_ids.clone();
     if legacy_v1_status_union {
-        trapped_ids.extend(payload.registry.plants().map(|plant| plant.structure_id.0));
+        trapped_ids.extend(payload.plants.iter().map(|plant| plant.structure_id.0));
     } else {
         let mut object_ids: Vec<ObjectId> = game_logic
             .host_objects()
@@ -410,7 +210,10 @@ fn apply_payload(
             }
         }
     }
-    game_logic.restore_booby_traps(payload.registry, payload.objects_spawned);
+    game_logic.restore_booby_traps(
+        HostBoobyTrapRegistry::from_snapshot(payload),
+        payload.objects_spawned,
+    );
     for id in trapped_ids {
         let Some(object) = game_logic.host_object_mut(ObjectId(id)) else {
             continue;
@@ -423,10 +226,6 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("booby-trap continuation: {error}"))
 }
 
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -435,12 +234,7 @@ mod tests {
 
     #[test]
     fn absent_suffix_is_ignored() {
-        assert!(
-            LifecycleRecords::parse(&[])
-                .unwrap()
-                .get(BTRY_MAGIC)
-                .is_none()
-        );
+        assert!(LifecycleRecords::default().get(BTRY_MAGIC).is_none());
     }
 
     #[test]
@@ -601,12 +395,13 @@ mod tests {
             Some(ObjectId(99)),
         );
         receiving.restore_booby_traps(registry, 1);
-        let mut suffix = Vec::new();
-        append_to_lifecycle_tail(&mut suffix, &receiving);
+        let mut snapshot = super::super::WorldSnapshot::default();
+        snapshot.lifecycle_records.booby_traps = capture_record(&receiving).unwrap();
+        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
         // Start from a fresh registry while retaining the target object; this
         // executes the actual BTRY serialization and restore route.
         receiving.restore_booby_traps(HostBoobyTrapRegistry::new(), 0);
-        apply(&LifecycleRecords::parse(&suffix).unwrap(), &mut receiving).expect("BTRY restore");
+        apply(&records, &mut receiving).expect("BTRY restore");
 
         assert!(receiving.booby_trap_residual().is_booby_trapped(structure));
         assert!(
@@ -631,9 +426,10 @@ mod tests {
         let mut registry = HostBoobyTrapRegistry::new();
         registry.install(source_id, ObjectId(7), Team::GLA, 30, 8.0, None);
         source.restore_booby_traps(registry, 1);
-        let mut bytes = Vec::new();
-        append_to_lifecycle_tail(&mut bytes, &source);
-        assert!(!bytes.is_empty(), "v2 payload should encode registry metadata");
+        let mut snapshot = super::super::WorldSnapshot::default();
+        snapshot.lifecycle_records.booby_traps = capture_record(&source).unwrap();
+        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
+        assert!(records.get(BTRY_MAGIC).is_some());
 
         let mut receiving = GameLogic::new();
         receiving
@@ -649,7 +445,7 @@ mod tests {
             .unwrap()
             .apply_status_bits_upgrade_masks(&["BOOBY_TRAPPED"], &[]);
 
-        apply(&LifecycleRecords::parse(&bytes).unwrap(), &mut receiving).expect("v2 restore");
+        apply(&records, &mut receiving).expect("v2 restore");
         assert!(
             !receiving
                 .host_object(receiving_id)
@@ -660,7 +456,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_v1_registry_status_union_remains_compatible() {
+    fn typed_v1_registry_status_union_remains_compatible() {
         let mut game = GameLogic::new();
         game.templates
             .insert("GLABarracks".to_string(), ThingTemplate::new("GLABarracks"));
@@ -677,23 +473,19 @@ mod tests {
             8.0,
             Some(ObjectId(99)),
         );
-        let payload = BoobyTrapPersistPayload {
-            registry,
-            objects_spawned: 1,
-            trapped_ids: Vec::new(),
-        };
-        let encoded = bincode_legacy::serialize(&payload).expect("legacy BTRY payload");
-        let mut suffix = Vec::new();
-        suffix.extend_from_slice(BTRY_MAGIC);
-        append_u32(&mut suffix, 1);
-        append_u32(&mut suffix, encoded.len() as u32);
-        suffix.extend_from_slice(&encoded);
-
-        apply(&LifecycleRecords::parse(&suffix).unwrap(), &mut game).expect("legacy v1 restore");
-        assert!(game
-            .host_object(structure)
-            .unwrap()
-            .has_object_status_bit("BOOBY_TRAPPED"));
+        let mut snapshot = super::super::WorldSnapshot::default();
+        snapshot.lifecycle_records.booby_traps =
+            Some(super::super::LifecycleRecordSnapshot::booby_traps(
+                1,
+                registry.capture_snapshot(1, Vec::new()),
+            ));
+        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
+        apply(&records, &mut game).expect("typed v1 restore");
+        assert!(
+            game.host_object(structure)
+                .unwrap()
+                .has_object_status_bit("BOOBY_TRAPPED")
+        );
     }
 }
 
@@ -714,7 +506,10 @@ mod typed_contract_tests {
                 plant_z_bits: 12.0f32.to_bits(),
                 next_ping_frame: Some(40),
             }],
-            last_plant_frames: vec![BoobyTrapPlanterFrameSnapshot { planter_id: ObjectId(8), plant_frame: 30 }],
+            last_plant_frames: vec![BoobyTrapPlanterFrameSnapshot {
+                planter_id: ObjectId(8),
+                plant_frame: 30,
+            }],
             plants_total: 1,
             detonations_total: 0,
             units_hit_total: 0,
@@ -729,18 +524,14 @@ mod typed_contract_tests {
     #[test]
     fn typed_payload_round_trips_exact_ieee_bits_and_rejects_edges() {
         let typed = payload();
-        let bytes = encode_typed_payload(&typed).unwrap();
-        assert_eq!(decode_legacy_payload(&bytes).unwrap(), typed);
-        assert!(decode_legacy_payload(&bytes[..bytes.len() - 1]).is_err());
-        let mut trailing = bytes.clone();
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
+        let reg = HostBoobyTrapRegistry::from_snapshot(&typed);
+        assert_eq!(reg.capture_snapshot(1, vec![7]), typed);
         let mut duplicate = typed.clone();
         duplicate.plants.push(duplicate.plants[0].clone());
-        assert!(encode_typed_payload(&duplicate).is_err());
+        assert!(validate_typed_payload(BTRY_VERSION, &duplicate).is_err());
         let mut nan = typed.clone();
         nan.plants[0].plant_x_bits = f32::NAN.to_bits();
-        assert!(encode_typed_payload(&nan).is_err());
+        assert!(validate_typed_payload(BTRY_VERSION, &nan).is_err());
         assert!(validate_typed_payload(3, &typed).is_err());
     }
 }
