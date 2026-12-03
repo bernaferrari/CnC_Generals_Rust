@@ -684,12 +684,12 @@ fn uranium_impact(world: &mut GameLogic, target: ObjectId) -> f32 {
 fn assert_loaded_uranium_shell_bursts_before_target(world: &mut GameLogic, target: ObjectId) {
     let shots = world.combat_system.projectiles_snapshot();
     assert_eq!(shots.len(), 1);
-    let shell = &shots[0];
-    assert!(shell.position.distance(world.objects[&target].get_position()) > 10.0);
+    let id = shots[0].id;
+    assert!(shots[0].position.distance(world.objects[&target].get_position()) > 10.0);
     let target_health = world.objects[&target].health.current;
     // Retail xfers the path endpoints but leaves the generated point vector empty.
     let _ = world.update_with_dt(1.0 / 30.0);
-    assert!(!world.combat_system.get_projectiles().contains_key(&shell.id));
+    assert!(!world.combat_system.get_projectiles().contains_key(&id));
     assert_eq!(world.objects[&target].health.current, target_health);
 }
 
@@ -993,7 +993,7 @@ fn authored_neutron_shell_restores_its_body_and_bursts_at_the_saved_pose() {
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _, _, _) = authored_neutron_shell_world(true);
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
-    assert_eq!(restored.objects[&shell].get_position(), live[0].position);
+    assert_eq!(restored.objects[&shell].get_position(), impact_pos);
     restored.validate_projectile_actor_births().unwrap();
 
     let _ = restored.update_with_dt(1.0 / 30.0);
