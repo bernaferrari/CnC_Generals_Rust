@@ -60,6 +60,7 @@ mod world_effect_actions;
 
 pub use generals_game_domain::polygons::TriggerArea;
 pub use world_effect_actions::{relationship_from_script_value, script_hulk_lifetime_frames};
+use rustc_hash::FxHashMap;
 use std::collections::HashMap;
 
 /// Result from one immediately dispatched script action.
@@ -119,6 +120,51 @@ pub fn qualify_trigger_area_without_player(area_name: &str) -> Option<&str> {
 }
 
 const MAX_TRIGGER_INFOS: usize = 5;
+const TRIGGER_CELL_SHIFT: u32 = 8;
+const MAX_INDEX_CELLS_PER_TRIGGER: i64 = 64;
+
+/// Small skirmish maps can resolve nearby candidates with a single mask.
+/// Bit order is the authored trigger order, including when bounds overlap.
+#[derive(Default)]
+struct TriggerGrid {
+    cells: FxHashMap<(i32, i32), u64>,
+    unindexed: u64,
+}
+
+impl TriggerGrid {
+    fn build<A: TriggerArea>(triggers: &[A]) -> Option<Self> {
+        if triggers.len() > u64::BITS as usize {
+            return None;
+        }
+        let mut grid = Self::default();
+        for (index, trigger) in triggers.iter().enumerate() {
+            let flag = 1u64 << index;
+            let Some((lo, hi)) = trigger.trigger_bounds() else {
+                grid.unindexed |= flag;
+                continue;
+            };
+            let [min_x, min_y] = lo.map(|axis| axis >> TRIGGER_CELL_SHIFT);
+            let [max_x, max_y] = hi.map(|axis| axis >> TRIGGER_CELL_SHIFT);
+            let width = i64::from(max_x) - i64::from(min_x) + 1;
+            let height = i64::from(max_y) - i64::from(min_y) + 1;
+            if width < 1 || height < 1 || width * height > MAX_INDEX_CELLS_PER_TRIGGER {
+                grid.unindexed |= flag;
+                continue;
+            }
+            for y in min_y..=max_y {
+                for x in min_x..=max_x {
+                    *grid.cells.entry((x, y)).or_default() |= flag;
+                }
+            }
+        }
+        Some(grid)
+    }
+
+    fn candidates(&self, x: i32, y: i32) -> u64 {
+        let cell = (x >> TRIGGER_CELL_SHIFT, y >> TRIGGER_CELL_SHIFT);
+        self.unindexed | self.cells.get(&cell).copied().unwrap_or_default()
+    }
+}
 
 #[derive(Clone)]
 struct HostTriggerSlot {
@@ -137,10 +183,12 @@ struct HostObjectTriggerState {
 
 pub struct TriggerWorld<A> {
     campaign_is_challenge: bool,
-    objects: HashMap<u32, HostObjectTriggerState>,
+    objects: FxHashMap<u32, HostObjectTriggerState>,
     team_entered_or_exited: HashMap<String, u32>,
     current_frame: u32,
     triggers: Vec<A>,
+    triggers_by_id: FxHashMap<i32, usize>,
+    trigger_grid: Option<TriggerGrid>,
     geometry_installed: bool,
 }
 
@@ -148,10 +196,12 @@ impl<A> Default for TriggerWorld<A> {
     fn default() -> Self {
         Self {
             campaign_is_challenge: false,
-            objects: HashMap::new(),
+            objects: FxHashMap::default(),
             team_entered_or_exited: HashMap::new(),
             current_frame: 0,
             triggers: Vec::new(),
+            triggers_by_id: FxHashMap::default(),
+            trigger_grid: Some(TriggerGrid::default()),
             geometry_installed: false,
         }
     }
@@ -187,6 +237,11 @@ impl<A: TriggerArea> TriggerWorld<A> {
     pub fn set_trigger_areas(&mut self, triggers: &[A]) {
         self.triggers.clear();
         self.triggers.extend_from_slice(triggers);
+        self.triggers_by_id.clear();
+        for (index, trigger) in self.triggers.iter().enumerate() {
+            self.triggers_by_id.entry(trigger.trigger_id()).or_insert(index);
+        }
+        self.trigger_grid = TriggerGrid::build(&self.triggers);
         self.geometry_installed = true;
     }
 
@@ -289,10 +344,10 @@ impl<A: TriggerArea> TriggerWorld<A> {
         }
         let mut trigger_event = false;
         for slot in &mut state.slots {
-            let Some(trigger) = triggers.iter().find(|t| t.trigger_id() == slot.trigger_id) else {
+            let Some(&index) = self.triggers_by_id.get(&slot.trigger_id) else {
                 continue;
             };
-            if !trigger.contains_trigger_point(state.i_x, state.i_y) {
+            if !triggers[index].contains_trigger_point(state.i_x, state.i_y) {
                 slot.is_inside = false;
                 slot.exited = true;
                 state.entered_or_exited_frame = frame;
@@ -301,7 +356,19 @@ impl<A: TriggerArea> TriggerWorld<A> {
         }
         state.i_x = new_x;
         state.i_y = new_y;
-        for trigger in triggers {
+        let mut mask = self.trigger_grid.as_ref().map(|grid| grid.candidates(new_x, new_y));
+        let mut linear = 0..triggers.len();
+        let candidates = std::iter::from_fn(|| match &mut mask {
+            Some(bits) if *bits != 0 => {
+                let index = bits.trailing_zeros() as usize;
+                *bits &= *bits - 1;
+                Some(index)
+            }
+            Some(_) => None,
+            None => linear.next(),
+        });
+        for index in candidates {
+            let trigger = &triggers[index];
             if state
                 .slots
                 .iter()
@@ -352,10 +419,9 @@ impl<A: TriggerArea> TriggerWorld<A> {
                     .iter()
                     .map(|slot| {
                         let trigger_name = self
-                            .triggers
-                            .iter()
-                            .find(|trigger| trigger.trigger_id() == slot.trigger_id)
-                            .map(|trigger| trigger.trigger_name().to_owned())
+                            .triggers_by_id
+                            .get(&slot.trigger_id)
+                            .map(|&index| self.triggers[index].trigger_name().to_owned())
                             .unwrap_or_default();
                         HostTriggerSlotPersist {
                             trigger_id: slot.trigger_id,
@@ -503,9 +569,22 @@ mod tests {
             self.name
         }
 
+        fn trigger_bounds(&self) -> Option<([i32; 2], [i32; 2])> {
+            (self.id % 2 == 0).then_some(([4, 2], [9, 5]))
+        }
+
         fn contains_trigger_point(&self, x: i32, y: i32) -> bool {
             (4..10).contains(&x) && (2..6).contains(&y)
         }
+    }
+
+    #[test]
+    fn trigger_grid_preserves_candidate_order_and_has_an_unbounded_fallback() {
+        let areas = [Area { id: 4, name: "Bounded" }, Area { id: 9, name: "Unbounded" }];
+        let grid = TriggerGrid::build(&areas).unwrap();
+        assert_eq!(grid.candidates(5, 4), 0b11);
+        assert_eq!(grid.candidates(-256, 4), 0b10);
+        assert!(TriggerGrid::build(&vec![areas[0].clone(); 65]).is_none());
     }
 
     #[test]

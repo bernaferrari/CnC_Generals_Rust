@@ -57,6 +57,11 @@ impl TriggerArea for PolygonTrigger {
         self.get_trigger_name().as_str()
     }
 
+    fn trigger_bounds(&self) -> Option<([i32; 2], [i32; 2])> {
+        let bounds = self.get_bounds();
+        Some(([bounds.lo.x, bounds.lo.y], [bounds.hi.x, bounds.hi.y]))
+    }
+
     fn contains_trigger_point(&self, x: i32, y: i32) -> bool {
         self.point_in_trigger_int(&ICoord3D::new(x, y, 0))
     }
