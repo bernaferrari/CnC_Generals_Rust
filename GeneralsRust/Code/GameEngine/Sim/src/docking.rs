@@ -462,7 +462,7 @@ impl DockApproachQueue {
             .any(|owner| owner.is_none() || *owner == Some(docker))
     }
 
-    fn owned_dockers(&self) -> impl Iterator<Item = ObjectId> + '_ {
+    pub fn owned_dockers(&self) -> impl Iterator<Item = ObjectId> + '_ {
         self.owners.iter().flatten().copied()
     }
 
