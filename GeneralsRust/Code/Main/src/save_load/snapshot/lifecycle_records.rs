@@ -1030,17 +1030,8 @@ impl LifecycleRecordSnapshot {
                 body.extend_from_slice(&len.to_le_bytes());
                 body.extend_from_slice(&payload);
             }
-            LifecycleRecordPayload::ObjectXfer(record) => {
-                let payload = super::object_xfer_persist::encode_typed_payload(
-                    self.version, record,
-                )?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::ObjectXfer(_) => {
+                return Err(corrupted(*b"OXOB", "object continuations require typed snapshots"));
             }
             LifecycleRecordPayload::ModuleRuntimes(_) => {
                 return Err(corrupted(*b"MSRT", "fixture must supply typed records"));

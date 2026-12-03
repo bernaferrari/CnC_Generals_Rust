@@ -1,4 +1,22 @@
 use super::*;
+use crate::save_load::snapshot::LifecycleRecordSnapshot;
+use crate::save_load::snapshot::lifecycle_records::LifecycleRecords;
+
+fn decode(
+    record: Option<LifecycleRecordSnapshot>,
+) -> SaveLoadResult<Option<ObjectXferPersistWire>> {
+    let mut world = crate::save_load::snapshot::WorldSnapshot::default();
+    world.lifecycle_records.object_xfer = record;
+    prepare(&LifecycleRecords::from_typed(&world.lifecycle_records)?)
+}
+
+fn restore(record: Option<LifecycleRecordSnapshot>, world: &mut GameLogic) -> SaveLoadResult<()> {
+    apply(decode(record)?, world).map(|_| ())
+}
+
+fn typed_record(wire: ObjectXferPersistWire) -> LifecycleRecordSnapshot {
+    LifecycleRecordSnapshot::object_xfer(OXOB_VERSION, ObjectXferRecordSnapshot::V28(wire))
+}
 
 #[test]
 fn malformed_body_history_owner_preserves_receiving_history_and_pose() {
@@ -32,13 +50,9 @@ fn malformed_body_history_owner_preserves_receiving_history_and_pose() {
             selectable: Some(false),
         }],
     };
-    let encoded = bincode_legacy::serialize(&wire).unwrap();
-    let mut bytes = OXOB_MAGIC.to_vec();
-    append_u32(&mut bytes, OXOB_VERSION);
-    append_u32(&mut bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    let record = typed_record(wire);
     assert!(matches!(
-        apply_from_lifecycle_tail(&bytes, &mut receiving),
+        restore(Some(record), &mut receiving),
         Err(SaveLoadError::Corrupted(message)) if message == "invalid saved body damage-info owner"
     ));
     assert_eq!(
@@ -90,13 +104,9 @@ fn malformed_structure_matrix_rejects_before_receiving_state_changes() {
             selectable: Some(false),
         }],
     };
-    let encoded = bincode_legacy::serialize(&wire).unwrap();
-    let mut bytes = OXOB_MAGIC.to_vec();
-    append_u32(&mut bytes, OXOB_VERSION);
-    append_u32(&mut bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    let record = typed_record(wire);
     assert!(matches!(
-        apply_from_lifecycle_tail(&bytes, &mut receiving),
+        restore(Some(record), &mut receiving),
         Err(SaveLoadError::Corrupted(message)) if message == "invalid saved StructureTopple state or receiving module"
     ));
     let object = receiving.host_object(id).unwrap();
@@ -124,19 +134,16 @@ fn malformed_object_payload_preserves_receiving_script_flags_and_clocks() {
     object.pre_attack_ready_at = 19.0;
     object.last_fire_frame = 223;
 
-    // Unknown version, truncated declared bytes, and invalid serialized
-    // data all fail during candidate decoding, before any object reset.
-    for (version, declared_len, payload) in [
-        (OXOB_VERSION + 1, 0, Vec::new()),
-        (OXOB_VERSION, 2, vec![0]),
-        (OXOB_VERSION, 0, Vec::new()),
-    ] {
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(OXOB_MAGIC);
-        append_u32(&mut bytes, version);
-        append_u32(&mut bytes, declared_len);
-        bytes.extend_from_slice(&payload);
-        assert!(apply_from_lifecycle_tail(&bytes, &mut receiving).is_err());
+    let bad_version = LifecycleRecordSnapshot::object_xfer(
+        OXOB_VERSION + 1,
+        ObjectXferRecordSnapshot::V28(ObjectXferPersistWire::default()),
+    );
+    let bad_shape = LifecycleRecordSnapshot::object_xfer(
+        OXOB_VERSION,
+        ObjectXferRecordSnapshot::V27(ObjectXferPersistPayloadV27::default()),
+    );
+    for record in [bad_version, bad_shape] {
+        assert!(restore(Some(record), &mut receiving).is_err());
         let object = receiving.host_object(id).unwrap();
         assert!(object.script_targetable);
         assert!(object.status.masked);
@@ -153,10 +160,12 @@ use glam::Vec3;
 fn admit_clock_owner(world: &mut GameLogic) {
     crate::fixture_content::admit_fixture_objects(
         world,
-        &[crate::fixture_content::FixtureObject::new("AmericaInfantryRanger")
-            .kind_of("INFANTRY SELECTABLE")
-            .health(100.0)
-            .module("Behavior = AIUpdateInterface ActualClockOwner\nEnd")],
+        &[
+            crate::fixture_content::FixtureObject::new("AmericaInfantryRanger")
+                .kind_of("INFANTRY SELECTABLE")
+                .health(100.0)
+                .module("Behavior = AIUpdateInterface ActualClockOwner\nEnd"),
+        ],
     );
 }
 
@@ -361,14 +370,11 @@ fn v27_snapshot_recreates_selectability_from_the_receiving_template() {
         prior: capture(&source),
         morale: vec![(id.0, true, false)],
     });
-    *snapshot
-        .lifecycle_records
-        .object_xfer
-        .as_mut()
-        .unwrap() = crate::save_load::snapshot::LifecycleRecordSnapshot::object_xfer(
-        OXOB_VERSION_WITHOUT_SELECTABILITY,
-        old_typed,
-    );
+    *snapshot.lifecycle_records.object_xfer.as_mut().unwrap() =
+        crate::save_load::snapshot::LifecycleRecordSnapshot::object_xfer(
+            OXOB_VERSION_WITHOUT_SELECTABILITY,
+            old_typed,
+        );
 
     let mut restored = GameLogic::new();
     admit_clock_owner(&mut restored);
@@ -437,7 +443,7 @@ fn absent_suffix_clears_stale_object_xfer() {
         .unit_ai_runtime_mut(id)
         .expect("unit")
         .set_quick_exit_deadline(Some(930));
-    apply_from_lifecycle_tail(&[], &mut logic).expect("apply");
+    restore(None, &mut logic).expect("apply");
     let object = logic.host_object(id).expect("unit");
     assert!(!object.status.disabled_held);
     assert!(!object.single_use_command_used);
@@ -512,10 +518,9 @@ fn oxob_round_trips_indicator_vision_single_use_preattack() {
         object.max_shots_to_fire = 3;
     }
 
-    let mut bytes = Vec::new();
-    append_to_lifecycle_tail(&mut bytes, &source).expect("encode OXOB");
+    let record = capture_record(&source).expect("capture OXOB");
     assert!(
-        decode_lifecycle_tail(&bytes).unwrap().is_some(),
+        decode(record.clone()).unwrap().is_some(),
         "OXOB suffix must encode indicator/vision/single-use/pre-attack"
     );
 
@@ -535,7 +540,7 @@ fn oxob_round_trips_indicator_vision_single_use_preattack() {
                 .capture_base_ai_continuation(),
         )
         .unwrap();
-    apply_from_lifecycle_tail(&bytes, &mut dest).expect("apply");
+    restore(record, &mut dest).expect("apply");
 
     let loaded = dest.host_object(dest_id).expect("loaded");
     assert!(loaded.single_use_command_used);
@@ -572,9 +577,8 @@ fn oxob_round_trips_cheer_scatter_horde_bonus() {
         object.weapon_bonus_subliminal = true;
     }
 
-    let mut bytes = Vec::new();
-    append_to_lifecycle_tail(&mut bytes, &source).expect("encode OXOB");
-    assert!(decode_lifecycle_tail(&bytes).unwrap().is_some());
+    let record = capture_record(&source).expect("capture OXOB");
+    assert!(decode(record.clone()).unwrap().is_some());
 
     let mut dest = GameLogic::new();
     dest.templates = source.templates.clone();
@@ -582,7 +586,7 @@ fn oxob_round_trips_cheer_scatter_horde_bonus() {
     let dest_id = dest
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::ZERO)
         .expect("dest unit");
-    apply_from_lifecycle_tail(&bytes, &mut dest).expect("apply");
+    restore(record, &mut dest).expect("apply");
 
     let loaded = dest.host_object(dest_id).expect("loaded");
     assert!((loaded.cheer_timer - 2.25).abs() < 1e-4);
@@ -614,9 +618,8 @@ fn oxob_round_trips_safe_occlusion_frame() {
         object.safe_occlusion_frame = 30_090;
     }
 
-    let mut bytes = Vec::new();
-    append_to_lifecycle_tail(&mut bytes, &source).expect("encode OXOB");
-    assert!(decode_lifecycle_tail(&bytes).unwrap().is_some());
+    let record = capture_record(&source).expect("capture OXOB");
+    assert!(decode(record.clone()).unwrap().is_some());
 
     let mut dest = GameLogic::new();
     dest.templates = source.templates.clone();
@@ -628,7 +631,7 @@ fn oxob_round_trips_safe_occlusion_frame() {
         let object = dest.host_object_mut(dest_id).expect("dest");
         object.safe_occlusion_frame = 90;
     }
-    apply_from_lifecycle_tail(&bytes, &mut dest).expect("apply");
+    restore(record, &mut dest).expect("apply");
 
     let loaded = dest.host_object(dest_id).expect("loaded");
     assert_eq!(
@@ -652,7 +655,7 @@ fn absent_suffix_keeps_template_safe_occlusion_frame() {
         let object = logic.host_object_mut(id).expect("unit");
         object.safe_occlusion_frame = 777;
     }
-    apply_from_lifecycle_tail(&[], &mut logic).expect("apply");
+    restore(None, &mut logic).expect("apply");
     let object = logic.host_object(id).expect("unit");
     assert_eq!(
         object.safe_occlusion_frame, 777,
@@ -702,9 +705,8 @@ fn oxob_round_trips_health_box_last_fire_recruit_ignore() {
     // Guard/hunt scan clocks travel in the BaseAI capsule (AIUpdateInterface::xfer),
     // not in the OXOB record; snapshot_round_trips_object_xfer_clocks covers them.
 
-    let mut bytes = Vec::new();
-    append_to_lifecycle_tail(&mut bytes, &source).expect("encode OXOB");
-    assert!(decode_lifecycle_tail(&bytes).unwrap().is_some());
+    let record = capture_record(&source).expect("capture OXOB");
+    assert!(decode(record.clone()).unwrap().is_some());
 
     let mut dest = GameLogic::new();
     dest.templates = source.templates.clone();
@@ -721,7 +723,7 @@ fn oxob_round_trips_health_box_last_fire_recruit_ignore() {
         object.locomotor_surfaces = 0x40;
         object.cur_locomotor_name = Some("CreateTime".to_string());
     }
-    apply_from_lifecycle_tail(&bytes, &mut dest).expect("apply");
+    restore(record, &mut dest).expect("apply");
 
     let loaded = dest.host_object(dest_id).expect("loaded");
     assert_eq!(
@@ -767,24 +769,17 @@ fn oxob_round_trips_health_box_last_fire_recruit_ignore() {
     assert!(loaded.wander_offset_increasing);
 }
 
-
 #[test]
-fn oxob_typed_payload_reencodes_exact_v27_and_v28_legacy_shapes() {
+fn oxob_typed_payload_restores_v27_and_exact_v28_float_bits() {
     let empty = GameLogic::new();
     let v27 = ObjectXferRecordSnapshot::V27(ObjectXferPersistPayloadV27 {
         prior: capture(&empty),
         morale: vec![(7, true, false)],
     });
-    let expected_v27 = bincode_legacy::serialize(&(capture(&empty), vec![(7, true, false)]))
-        .unwrap();
-    assert_eq!(
-        encode_typed_payload(OXOB_VERSION_WITHOUT_SELECTABILITY, &v27).unwrap(),
-        expected_v27
-    );
-    assert_eq!(
-        decode_legacy_payload(OXOB_VERSION_WITHOUT_SELECTABILITY, &expected_v27).unwrap(),
-        v27
-    );
+    let v27 = LifecycleRecordSnapshot::object_xfer(OXOB_VERSION_WITHOUT_SELECTABILITY, v27);
+    let restored = decode(Some(v27)).unwrap().unwrap();
+    assert!(restored.flags[0].nationalism);
+    assert_eq!(restored.flags[0].selectable, None);
 
     let mut object = ObjectXferPersist::default();
     object.object_id = 3;
@@ -804,16 +799,21 @@ fn oxob_typed_payload_reencodes_exact_v27_and_v28_legacy_shapes() {
         }],
         wire_version: OXOB_VERSION,
     });
-    let encoded_v28 = encode_typed_payload(OXOB_VERSION, &v28).unwrap();
-    assert_eq!(
-        decode_legacy_payload(OXOB_VERSION, &encoded_v28).unwrap(),
+    let decoded_wire = decode(Some(LifecycleRecordSnapshot::object_xfer(
+        OXOB_VERSION,
         v28,
-        "v28 typed equality is exact serde-bit equality, preserving -0.0/subnormals"
-    );
-    let decoded_wire: ObjectXferPersistWire = bincode_legacy::deserialize(&encoded_v28).unwrap();
-    assert_eq!(decoded_wire.prior.objects[0].vision_range.to_bits(), (-0.0f32).to_bits());
+    )))
+    .unwrap()
+    .unwrap();
     assert_eq!(
-        decoded_wire.prior.objects[0].close_enough_dist.unwrap().to_bits(),
+        decoded_wire.prior.objects[0].vision_range.to_bits(),
+        (-0.0f32).to_bits()
+    );
+    assert_eq!(
+        decoded_wire.prior.objects[0]
+            .close_enough_dist
+            .unwrap()
+            .to_bits(),
         f32::MIN_POSITIVE.to_bits()
     );
     assert_eq!(
@@ -823,16 +823,12 @@ fn oxob_typed_payload_reencodes_exact_v27_and_v28_legacy_shapes() {
 }
 
 #[test]
-fn oxob_rejects_unknown_wrong_shape_trailing_nonfinite_and_duplicate_rows() {
+fn oxob_rejects_unknown_wrong_shape_nonfinite_and_duplicate_rows() {
     let v27 = ObjectXferRecordSnapshot::V27(ObjectXferPersistPayloadV27::default());
     let v28 = ObjectXferRecordSnapshot::V28(ObjectXferPersistWire::default());
     assert!(validate_typed_payload(OXOB_VERSION + 1, &v28).is_err());
     assert!(validate_typed_payload(OXOB_VERSION, &v27).is_err());
     assert!(validate_typed_payload(OXOB_VERSION_WITHOUT_SELECTABILITY, &v28).is_err());
-
-    let mut bytes = encode_typed_payload(OXOB_VERSION, &v28).unwrap();
-    bytes.push(0);
-    assert!(decode_legacy_payload(OXOB_VERSION, &bytes).is_err());
 
     let mut missing_selectable = ObjectXferPersistWire::default();
     missing_selectable.flags.push(ObjectFlagsPersist {
@@ -841,11 +837,13 @@ fn oxob_rejects_unknown_wrong_shape_trailing_nonfinite_and_duplicate_rows() {
         fanaticism: false,
         selectable: None,
     });
-    assert!(validate_typed_payload(
-        OXOB_VERSION,
-        &ObjectXferRecordSnapshot::V28(missing_selectable)
-    )
-    .is_err());
+    assert!(
+        validate_typed_payload(
+            OXOB_VERSION,
+            &ObjectXferRecordSnapshot::V28(missing_selectable)
+        )
+        .is_err()
+    );
 
     let mut object = ObjectXferPersist::default();
     object.object_id = 1;

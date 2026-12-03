@@ -34,7 +34,7 @@ use crate::game_logic::object::TurretSubState;
 use crate::game_logic::{GameLogic, KindOf, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use super::lifecycle_records::LifecycleRecordPayload;
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{Deserialize, Serialize};
 
 const OXOB_MAGIC: &[u8; 4] = b"OXOB";
 /// v28 saves Object::m_isSelectable alongside other per-object flags.
@@ -60,21 +60,6 @@ impl PartialEq for ObjectXferRecordSnapshot {
 }
 impl Eq for ObjectXferRecordSnapshot {}
 
-fn decode_exact<T: DeserializeOwned + Serialize>(bytes: &[u8]) -> SaveLoadResult<T> {
-    use bincode_legacy::Options;
-    let value: T = bincode_legacy::DefaultOptions::new()
-        .deserialize(bytes)
-        .map_err(|error| SaveLoadError::Corrupted(format!("invalid OXOB payload: {error}")))?;
-    let encoded = bincode_legacy::serialize(&value)
-        .map_err(|error| SaveLoadError::Corrupted(format!("encoding OXOB payload: {error}")))?;
-    if encoded != bytes {
-        return Err(SaveLoadError::Corrupted(
-            "trailing bytes after OXOB payload".into(),
-        ));
-    }
-    Ok(value)
-}
-
 fn validate_version(version: u32) -> SaveLoadResult<()> {
     if matches!(version, OXOB_VERSION_WITHOUT_SELECTABILITY | OXOB_VERSION) {
         Ok(())
@@ -93,24 +78,6 @@ fn correct_shape(version: u32, snapshot: &ObjectXferRecordSnapshot) -> bool {
         OXOB_VERSION => matches!(snapshot, ObjectXferRecordSnapshot::V28(_)),
         _ => false,
     }
-}
-
-pub(super) fn decode_legacy_payload(
-    version: u32,
-    bytes: &[u8],
-) -> SaveLoadResult<ObjectXferRecordSnapshot> {
-    validate_version(version)?;
-    let snapshot = match version {
-        OXOB_VERSION_WITHOUT_SELECTABILITY => {
-            let (prior, morale): (ObjectXferPersistPayload, Vec<(u32, bool, bool)>) =
-                decode_exact(bytes)?;
-            ObjectXferRecordSnapshot::V27(ObjectXferPersistPayloadV27 { prior, morale })
-        }
-        OXOB_VERSION => ObjectXferRecordSnapshot::V28(decode_exact(bytes)?),
-        _ => unreachable!("validated OXOB version"),
-    };
-    validate_typed_payload(version, &snapshot)?;
-    Ok(snapshot)
 }
 
 pub(super) fn validate_typed_payload(
@@ -136,18 +103,6 @@ pub(super) fn validate_typed_payload(
         ));
     }
     validate_finite_wire(&typed_to_canonical_wire(version, snapshot))
-}
-
-pub(super) fn encode_typed_payload(
-    version: u32,
-    snapshot: &ObjectXferRecordSnapshot,
-) -> SaveLoadResult<Vec<u8>> {
-    validate_typed_payload(version, snapshot)?;
-    let result = match snapshot {
-        ObjectXferRecordSnapshot::V27(payload) => bincode_legacy::serialize(payload),
-        ObjectXferRecordSnapshot::V28(wire) => bincode_legacy::serialize(wire),
-    };
-    result.map_err(|error| SaveLoadError::Corrupted(format!("encoding OXOB payload: {error}")))
 }
 
 fn typed_to_canonical_wire(
@@ -426,27 +381,6 @@ pub(super) fn capture_record(
     Ok(Some(super::LifecycleRecordSnapshot::object_xfer(OXOB_VERSION, payload)))
 }
 
-#[cfg(test)]
-fn append_u32(bytes: &mut Vec<u8>, value: u32) {
-    bytes.extend_from_slice(&value.to_le_bytes());
-}
-
-#[cfg(test)]
-fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) -> SaveLoadResult<()> {
-    let Some(record) = capture_record(game_logic)? else {
-        return Ok(());
-    };
-    let LifecycleRecordPayload::ObjectXfer(payload) = record.payload else {
-        unreachable!("capture_record builds an OXOB record");
-    };
-    let encoded = encode_typed_payload(record.version, &payload)?;
-    bytes.extend_from_slice(OXOB_MAGIC);
-    append_u32(bytes, record.version);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
-    Ok(())
-}
-
 pub(super) fn prepare(
     records: &super::lifecycle_records::LifecycleRecords<'_>,
 ) -> SaveLoadResult<Option<ObjectXferPersistWire>> {
@@ -454,20 +388,11 @@ pub(super) fn prepare(
         return Ok(None);
     };
     let version = record.version();
-    let snapshot = if let Some(LifecycleRecordPayload::ObjectXfer(snapshot)) =
-        record.typed_payload()
-    {
-        validate_typed_payload(version, snapshot)?;
-        snapshot.clone()
-    } else {
-        decode_legacy_payload(version, record.payload())?
+    let Some(LifecycleRecordPayload::ObjectXfer(snapshot)) = record.typed_payload() else {
+        return Err(SaveLoadError::Corrupted("invalid typed object continuation".into()));
     };
-    Ok(Some(typed_to_canonical_wire(version, &snapshot)))
-}
-
-#[cfg(test)]
-pub(super) fn decode_lifecycle_tail(bytes: &[u8]) -> SaveLoadResult<Option<ObjectXferPersistWire>> {
-    prepare(&super::lifecycle_records::LifecycleRecords::parse(bytes)?)
+    validate_typed_payload(version, snapshot)?;
+    Ok(Some(typed_to_canonical_wire(version, snapshot)))
 }
 
 /// Validate owned object continuations before replacing the receiving session.
@@ -570,11 +495,6 @@ pub(super) fn saved_kill_experience_receipts(
         .filter(|record| record.kill_experience_awarded)
         .map(|record| ObjectId(record.object_id))
         .collect()
-}
-
-#[cfg(test)]
-fn apply_from_lifecycle_tail(bytes: &[u8], game_logic: &mut GameLogic) -> SaveLoadResult<()> {
-    apply(decode_lifecycle_tail(bytes)?, game_logic).map(|_| ())
 }
 
 pub(super) struct AppliedTransportProjection(Vec<TransportMovementPersist>);

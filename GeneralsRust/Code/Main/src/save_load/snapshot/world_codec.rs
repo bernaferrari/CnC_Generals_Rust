@@ -1675,11 +1675,6 @@ mod tests {
 
         for version in [27, 28] {
             let sample = schema113_oxob_sample(version);
-            let expected =
-                crate::save_load::snapshot::object_xfer_persist::encode_typed_payload(
-                    version, &sample,
-                )
-                .unwrap();
             let records = round_trip_records(|records| {
                 records.object_xfer = Some(
                     LifecycleRecordSnapshot::object_xfer(version, sample.clone()),
@@ -1690,13 +1685,7 @@ mod tests {
             let LifecycleRecordPayload::ObjectXfer(payload) = &typed.payload else {
                 panic!("OXOB must lift to typed state")
             };
-            assert_eq!(
-                crate::save_load::snapshot::object_xfer_persist::encode_typed_payload(
-                    version, payload,
-                )
-                .unwrap(),
-                expected
-            );
+            assert_eq!(payload, &sample);
         }
     }
 }
