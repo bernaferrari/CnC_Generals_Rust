@@ -852,6 +852,62 @@ fn w3d_push_button_image_draw_queues_nothing_when_no_image_is_bound() {
 }
 
 #[test]
+fn w3d_static_text_image_draw_skips_no_image_background() {
+    crate::test_support::ensure_ambient_host();
+    let mut window = test_window(20, 60, 100, 64);
+    window.set_status(WindowStatus::ENABLED | WindowStatus::IMAGE);
+    window.instance_data_mut().enabled_draw_data[0].color = 0xFFFF_0000;
+    let manager = crate::gui::window_manager::WindowManager::new();
+    let mut draw = crate::gui::window_draw_context::WindowDrawContext {
+        manager: Some(&manager),
+        ..Default::default()
+    };
+    super::w3d_gadget_static_text_image_draw(&window, window.instance_data(), &mut draw);
+    assert_eq!(draw.shipped_ui_draw_commands, 0);
+}
+
+#[test]
+fn w3d_load_map_preview_draws_from_the_cache_that_loaded_it() {
+    use crate::display::image::{Image, ImageCollection};
+    use crate::gui::window_draw_context::WindowDrawContext;
+    use game_engine::common::ini::ini_map_cache::{Coord3D, MapMetaData, Region3D};
+    use parking_lot::RwLock;
+    use std::sync::Arc;
+
+    crate::test_support::ensure_ambient_host();
+    let name = "LoadScreenMapPreviewFixture";
+    let mut images = ImageCollection::new();
+    images.add_image(Image::with_name(name));
+    let mut metadata = MapMetaData::new();
+    metadata.extent = Region3D::new(Coord3D::ZERO, Coord3D::new(100.0, 100.0, 0.0));
+    let mut window = test_window(40, 40, 100, 100);
+    window.set_status(WindowStatus::ENABLED | WindowStatus::IMAGE);
+    window.set_user_data(super::LoadScreenMapPreview {
+        metadata: Some(metadata),
+        images: Some(Arc::new(RwLock::new(images))),
+    });
+    let manager = WindowManager::new();
+    let mut draw = WindowDrawContext {
+        manager: Some(&manager),
+        ..Default::default()
+    };
+    super::w3d_draw_map_preview(&window, window.instance_data(), &mut draw);
+    let border_commands = draw.win_draw_image_commands;
+    window
+        .set_enabled_image(
+            0,
+            crate::gui::game_window::Image {
+                name: name.to_owned(),
+                width: 100,
+                height: 100,
+            },
+        )
+        .unwrap();
+    super::w3d_draw_map_preview(&window, window.instance_data(), &mut draw);
+    assert_eq!(draw.win_draw_image_commands, 2 * border_commands + 1);
+}
+
+#[test]
 fn w3d_push_button_image_one_never_falls_back_to_authored_red_color() {
     crate::test_support::ensure_ambient_host();
     // The image helper itself must keep W3DPushButton.cpp:288-368 semantics,

@@ -564,6 +564,16 @@ impl CnCGameEngine {
             .await?;
         let asset_duration = asset_timer.elapsed();
 
+        if let Err(error) = Self::load_startup_music_definitions(
+            &application_assets,
+            &native_audio_device,
+            application_paths.root(),
+        )
+        .await
+        {
+            warn!("Startup music definitions unavailable: {error}");
+        }
+
         // The scene renderer was created before the archive-backed application
         // assets. Bind its lazy pass-texture resolver now to this engine's
         // retained asset owner rather than a process-global lookup.

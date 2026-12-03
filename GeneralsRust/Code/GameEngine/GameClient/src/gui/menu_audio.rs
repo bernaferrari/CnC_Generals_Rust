@@ -213,7 +213,10 @@ impl<V: MenuAudioView> CommonMenuAudio<'_, V> {
         use game_engine::common::audio::game_audio::{
             AHSV_ERROR, AHSV_MUTED, AHSV_NO_SOUND, AHSV_NOT_FOR_LOCAL,
         };
-        if matches!(handle, AHSV_NO_SOUND | AHSV_MUTED | AHSV_NOT_FOR_LOCAL) {
+        // Loading and score screens ignore the returned handle in C++.
+        if matches!(handle, AHSV_NO_SOUND | AHSV_MUTED | AHSV_NOT_FOR_LOCAL)
+            || (fade && handle == AHSV_ERROR)
+        {
             return None;
         }
         assert_ne!(

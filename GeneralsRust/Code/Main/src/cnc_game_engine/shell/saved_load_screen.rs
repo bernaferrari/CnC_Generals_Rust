@@ -1,11 +1,11 @@
-//! A restored skirmish presents its saved GameInfo and receiving definitions.
+//! New and restored skirmishes present their admitted GameInfo and definitions.
 use super::*;
 use crate::skirmish_config::saved_admission::SavedSkirmishAdmission;
 use crate::skirmish_config::{SkirmishPlayerTemplateSelection, SkirmishSlotConfig};
 use game_client::gui::challenge_generals::ChallengeGenerals;
 use game_client::gui::load_screen::{
     LoadScreenInitContext, LoadScreenKind, LoadScreenSlotInitContext,
-    set_multiplayer_load_screen_general,
+    multiplayer_template_display_name, set_multiplayer_load_screen_general,
 };
 use game_engine::common::ini::ini_multiplayer::MultiplayerSettings;
 use game_engine::common::rts::player_template::{PlayerTemplate, PlayerTemplateStore};
@@ -15,7 +15,7 @@ use game_engine::common::system::skirmish_game_info::SKIRMISH_MAX_SLOTS;
 const RANDOM_SELECTION: i32 = -1;
 const OBSERVER_SELECTION: i32 = -2;
 
-fn saved_slot_template<'a>(
+fn slot_template<'a>(
     slot: &SkirmishSlotConfig,
     store: Option<&'a PlayerTemplateStore>,
 ) -> Option<&'a PlayerTemplate> {
@@ -32,7 +32,7 @@ fn saved_slot_template<'a>(
     }
 }
 
-fn saved_skirmish_load_screen(
+fn skirmish_load_screen_context(
     admission: &SavedSkirmishAdmission,
     templates: Option<&PlayerTemplateStore>,
     settings: Option<&MultiplayerSettings>,
@@ -85,8 +85,8 @@ fn saved_skirmish_load_screen(
             {
                 text("GUI:Random")
             } else {
-                saved_slot_template(slot, templates)
-                    .map(|template| template.get_display_name().to_string())
+                slot_template(slot, templates)
+                    .map(|template| multiplayer_template_display_name(template, &mut text))
                     .unwrap_or_else(|| slot.faction.clone())
             };
             let start_pos =
@@ -119,10 +119,14 @@ fn saved_skirmish_load_screen(
             let (r, g, b) = slot.color_rgb;
             let text_color = color
                 .and_then(|color| settings.and_then(|settings| settings.get_color_value(color)))
-                .unwrap_or((u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b));
+                .unwrap_or(0xff00_0000 | (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b));
+            let player_name = match (slot.is_human, slot.player_name.as_str()) {
+                (false, label @ ("GUI:EasyAI" | "GUI:MediumAI" | "GUI:HardAI")) => text(label),
+                (_, name) => name.to_owned(),
+            };
             LoadScreenSlotInitContext {
                 player_id: index as i32,
-                player_name: slot.player_name.clone(),
+                player_name,
                 side_name,
                 team_number: slot.team,
                 apparent_color: color.filter(|color| *color >= 0),
@@ -142,7 +146,7 @@ fn saved_skirmish_load_screen(
         .unwrap_or_default();
     set_multiplayer_load_screen_general(
         &mut context,
-        local.and_then(|slot| saved_slot_template(slot, templates)),
+        local.and_then(|slot| slot_template(slot, templates)),
         generals,
         text,
     );
@@ -150,6 +154,31 @@ fn saved_skirmish_load_screen(
 }
 
 impl CnCGameEngine {
+    fn admitted_skirmish_load_screen_context(&mut self) -> Option<LoadScreenInitContext> {
+        let admission = self.game_logic.initial_skirmish_admission.as_ref()?;
+        let store = self.game_client.ensure_game_text_store();
+        let mut text = store.write().unwrap_or_else(|error| error.into_inner());
+        Some(skirmish_load_screen_context(
+            admission,
+            self.game_logic.player_template_definitions.as_ref(),
+            self.game_logic.multiplayer_definitions.as_deref(),
+            self.game_client.challenge_generals(),
+            |key| text.fetch_owned(key),
+        ))
+    }
+
+    pub(in crate::cnc_game_engine) fn show_new_skirmish_load_screen(
+        &mut self,
+        map_name: &str,
+    ) -> Result<(), String> {
+        let mut context = self
+            .admitted_skirmish_load_screen_context()
+            .ok_or("Skirmish loading screen has no admitted GameInfo")?;
+        context.map_name = Some(map_name.to_owned());
+        self.initialize_shell_loading_overlay(LoadScreenKind::Multiplayer, &context)?;
+        self.update_shell_loading_progress(0.0, None)
+    }
+
     /// The detached candidate is installed and outgoing audio has been reset.
     /// Queue the screen's destructor fade before saved ScriptEngine/Drawable audio.
     pub(in crate::cnc_game_engine) fn show_accepted_saved_load_screen(
@@ -159,20 +188,7 @@ impl CnCGameEngine {
             .select_cpp_load_screen(self.game_logic.game_mode(), true)
             .unwrap_or(LoadScreenKind::ShellGame);
         let context = if kind == LoadScreenKind::Multiplayer {
-            self.game_logic
-                .initial_skirmish_admission
-                .as_ref()
-                .map(|admission| {
-                    let store = self.game_client.ensure_game_text_store();
-                    let mut text = store.write().unwrap_or_else(|error| error.into_inner());
-                    saved_skirmish_load_screen(
-                        admission,
-                        self.game_logic.player_template_definitions.as_ref(),
-                        self.game_logic.multiplayer_definitions.as_deref(),
-                        self.game_client.challenge_generals(),
-                        |key| text.fetch_owned(key),
-                    )
-                })
+            self.admitted_skirmish_load_screen_context()
                 .unwrap_or_default()
         } else {
             LoadScreenInitContext::default()
@@ -196,7 +212,7 @@ mod tests {
         templates
             .apply_source(
             "PlayerTemplate FactionAmerica\n Side = America\n BaseSide = America\n StartingBuilding = AmericaCommandCenter\nEnd\n\
-             PlayerTemplate FactionGLA\n Side = GLA\n BaseSide = GLA\n StartingBuilding = GLACommandCenter\nEnd\n",
+             PlayerTemplate FactionGLA\n Side = GLA\n BaseSide = GLA\n DisplayName = INI:FactionGLA\n StartingBuilding = GLACommandCenter\nEnd\n",
                 INILoadType::Overwrite,
             )
             .unwrap();
@@ -224,7 +240,7 @@ mod tests {
         };
         source.slots[2] = SkirmishSlot {
             state: 2,
-            name: "Earlier AI".into(),
+            name: "GUI:EasyAI".into(),
             player_template: america as i32,
             orig_player_template: RANDOM_SELECTION,
             start_pos: 1,
@@ -253,27 +269,34 @@ mod tests {
         )
         .unwrap();
         let generals = ChallengeGenerals::default();
-        let context = saved_skirmish_load_screen(
+        let context = skirmish_load_screen_context(
             &admission,
             Some(&templates),
             Some(&settings),
             &generals,
-            |key| key.to_string(),
+            |key| match key {
+                "INI:FactionGLA" => "GLA".to_owned(),
+                "GUI:EasyAI" => "Easy Army".to_owned(),
+                _ => key.to_owned(),
+            },
         );
         assert_eq!(context.local_player_name, "Saved local");
         assert_eq!(context.local_team_number, 6);
         assert_eq!(context.local_template_name, "FactionGLA");
+        assert_eq!(context.local_general_name, "GLA");
         assert_eq!(context.local_load_screen_music, "Load_GLA");
         assert_eq!(context.map_name.as_deref(), Some("SavedSkirmish.map"));
         assert_eq!(context.slots[0].side_name, "GUI:Random");
+        assert_eq!(context.slots[0].player_name, "Easy Army");
         assert_eq!(context.slots[0].apparent_color, None);
         assert_eq!(context.slots[1].apparent_color, Some(1));
+        assert_eq!(context.slots[1].side_name, "GLA");
         assert_eq!(context.start_positions[2], None);
         assert_eq!(context.start_positions[6], Some(3));
 
         let mut no_local = admission;
         no_local.local_slot = None;
-        let context = saved_skirmish_load_screen(
+        let context = skirmish_load_screen_context(
             &no_local,
             Some(&templates),
             Some(&settings),

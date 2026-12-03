@@ -657,12 +657,17 @@ impl CnCGameEngine {
         }
         // Show loading screen before starting map load (matches C++ loading screen flow)
         #[cfg(feature = "game_client")]
-        self.prepare_cpp_load_screen_for_mode(mode, false);
-        info!("host_start_game_from_ui: load screen prepared");
+        if mode != GameMode::Skirmish {
+            self.prepare_cpp_load_screen_for_mode(mode, false);
+        }
         if mode == GameMode::Shell {
             // Source shell preparation retains MainMenu and does not hideShell.
             // Only the application loading pump is selected for the parked map.
             self.current_state = GameState::Loading;
+        } else if mode == GameMode::Skirmish {
+            // GameLogic.cpp fills the factions, colours and start positions
+            // before initializing MultiPlayerLoadScreen.
+            self.enter_loading_without_screen("Loading assets...")?;
         } else {
             self.transition_to_state(GameState::Loading)?;
         }
@@ -1023,6 +1028,10 @@ impl CnCGameEngine {
                     .or(game_info_starting_cash),
                 default_starting_cash,
             );
+        }
+        #[cfg(feature = "game_client")]
+        if mode == GameMode::Skirmish {
+            self.show_new_skirmish_load_screen(&map_name)?;
         }
         info!("host_start_game_from_ui: new game started, loading requested map={map_name}");
 

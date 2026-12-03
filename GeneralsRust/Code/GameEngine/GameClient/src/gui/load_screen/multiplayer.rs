@@ -160,14 +160,19 @@ fn initialize_multiplayer_map_preview(
 
     let preview_image = map_name.and_then(get_map_preview_image);
     let metadata = map_name.and_then(multiplayer_map_metadata);
-    let Some(preview_image) = preview_image else {
+    let images = preview_image
+        .as_ref()
+        .map(|_| get_mapped_image_collection());
+    if let Some(image) = preview_image {
+        set_window_image(wm, &preview_window_name, 0, &image, true);
+    } else {
         preview.borrow_mut().clear_status(WindowStatus::IMAGE);
-        update_multiplayer_start_position_buttons(wm, prefix, metadata.as_ref(), start_positions);
-        return;
-    };
+    }
 
-    set_window_image(wm, &preview_window_name, 0, &preview_image, true);
     update_multiplayer_start_position_buttons(wm, prefix, metadata.as_ref(), start_positions);
+    preview
+        .borrow_mut()
+        .set_user_data(crate::gui::w3d_gadget_draw::LoadScreenMapPreview { metadata, images });
 }
 
 fn multiplayer_map_metadata(map_name: &str) -> Option<MapMetaData> {

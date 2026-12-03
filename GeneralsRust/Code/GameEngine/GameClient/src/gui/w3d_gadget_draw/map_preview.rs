@@ -1,4 +1,14 @@
 use super::*;
+use crate::display::image::ImageCollection;
+use crate::gui::window_draw_context::WindowDrawContext;
+use parking_lot::RwLock;
+use std::sync::Arc;
+
+pub(crate) struct LoadScreenMapPreview {
+    pub(crate) metadata: Option<MapMetaData>,
+    // The loading layout outlives the world scope that registered the preview.
+    pub(crate) images: Option<Arc<RwLock<ImageCollection>>>,
+}
 
 pub(super) fn draw_skinny_border(
     pixel_x: i32,
@@ -197,10 +207,13 @@ pub fn w3d_draw_map_preview(
         return;
     }
 
-    let meta = window
-        .get_user_data::<Option<MapMetaData>>()
-        .and_then(|meta| meta.as_ref())
-        .cloned();
+    let load_preview = window.get_user_data::<LoadScreenMapPreview>();
+    let meta = match load_preview {
+        Some(preview) => preview.metadata.as_ref(),
+        None => window
+            .get_user_data::<Option<MapMetaData>>()
+            .and_then(Option::as_ref),
+    };
     let Some(meta) = meta else {
         crate::gui::game_window::default_draw_callback(window, inst_data, draw_context);
         draw_skinny_border(x - 1, y - 1, w + 2, h + 2, draw_context);
@@ -227,45 +240,34 @@ pub fn w3d_draw_map_preview(
         }
     });
 
-    if let Some(draw) = window.get_enabled_draw_data(0) {
-        if window.get_status().contains(WindowStatus::IMAGE) {
-            if let Some(image) = draw.image {
-                crate::gui::window_draw_context::with_draw_manager(
-                    draw_context.manager,
-                    |manager| {
-                        manager.win_draw_image(
-                            &image,
-                            ul.x,
-                            ul.y,
-                            lr.x,
-                            lr.y,
-                            draw.color,
-                            draw_context,
-                        );
-                    },
-                );
+    crate::gui::window_draw_context::with_draw_manager(draw_context.manager, |manager| {
+        let image = window
+            .get_enabled_draw_data(0)
+            .and_then(|data| data.image)
+            .filter(|_| window.get_status().contains(WindowStatus::IMAGE));
+        if let Some(image) = image {
+            let draw_image = |draw: &mut WindowDrawContext<'_>| {
+                manager.win_draw_image(&image, ul.x, ul.y, lr.x, lr.y, WIN_COLOR_UNDEFINED, draw);
+            };
+            if let Some(images) = load_preview.and_then(|preview| preview.images.as_ref()) {
+                let mut images = images.write();
+                if images.find_image_by_name(&image.name).is_some() {
+                    let mut preview_draw = WindowDrawContext::new(
+                        draw_context.renderer.as_deref_mut(),
+                        draw_context.display.clone(),
+                    );
+                    preview_draw.set_receiving_images(&mut images);
+                    draw_image(&mut preview_draw);
+                    draw_context.win_draw_image_commands += preview_draw.win_draw_image_commands;
+                    return;
+                }
             } else {
-                crate::gui::window_draw_context::with_draw_manager(
-                    draw_context.manager,
-                    |manager| {
-                        manager.win_fill_rect(
-                            line_color,
-                            1.0,
-                            ul.x,
-                            ul.y,
-                            lr.x,
-                            lr.y,
-                            draw_context,
-                        );
-                    },
-                );
+                draw_image(draw_context);
+                return;
             }
-        } else {
-            crate::gui::window_draw_context::with_draw_manager(draw_context.manager, |manager| {
-                manager.win_fill_rect(line_color, 1.0, ul.x, ul.y, lr.x, lr.y, draw_context);
-            });
         }
-    }
+        manager.win_fill_rect(line_color, 1.0, ul.x, ul.y, lr.x, lr.y, draw_context);
+    });
 
     pub(super) const SUPPLY_TECH_SIZE: i32 = 15;
     let supply_and_tech = get_supply_and_tech_image_locations();

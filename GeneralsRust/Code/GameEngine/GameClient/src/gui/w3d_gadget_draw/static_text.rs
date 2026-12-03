@@ -218,8 +218,10 @@ pub(super) fn draw_static_text_image_background(
     draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
 ) {
     let (draw_data, _) = static_text_draw_data(window, inst_data);
-    let image = draw_data.first().and_then(|entry| entry.image.as_ref());
-    draw_window_image_or_fallback(window, inst_data, image, FALLBACK_FILL, draw_context);
+    // W3DStaticText.cpp draws an IMAGE background only when the slot has art.
+    if let Some(image) = draw_data.first().and_then(|entry| entry.image.as_ref()) {
+        draw_window_image_or_fallback(window, inst_data, Some(image), FALLBACK_FILL, draw_context);
+    }
 }
 
 pub fn w3d_gadget_static_text_draw(

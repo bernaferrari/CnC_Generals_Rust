@@ -27,7 +27,7 @@ fn multiplayer_local_general_presentation(
 
     let mut presentation = MultiplayerLocalGeneralPresentation {
         template_name: template.name.clone(),
-        name: template.get_display_name().to_string(),
+        name: multiplayer_template_display_name(template, &mut text),
         features: if template.features.is_empty() {
             text("GUI:PlayerObserver")
         } else {

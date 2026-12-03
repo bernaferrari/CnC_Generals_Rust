@@ -1703,7 +1703,7 @@ impl CnCGameEngine {
 
         let retire_outgoing = (|| {
             if entry == SaveLoadEntry::UserInterface {
-                self.enter_accepted_save_loading()
+                self.enter_loading_without_screen("Restoring saved game")
                     .map_err(generals_sim::GameLogicError::Configuration)?;
             }
             self.with_native_camera_input_effects(|world, effects, _| {

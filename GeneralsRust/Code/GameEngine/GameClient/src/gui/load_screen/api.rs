@@ -528,6 +528,19 @@ pub fn load_screen_init_context_from_game_info(
     }
 }
 
+/// The Rust template retains the authored label that C++ translates on parse.
+pub fn multiplayer_template_display_name(
+    template: &PlayerTemplate,
+    mut text: impl FnMut(&str) -> String,
+) -> String {
+    let display_name = template.get_display_name();
+    if display_name.contains(':') {
+        text(display_name)
+    } else {
+        display_name.to_string()
+    }
+}
+
 /// Populate the local portrait, feature text and faction cue from the
 /// receiving PlayerTemplate chosen by the lobby or accepted save.
 pub fn set_multiplayer_load_screen_general(

@@ -1363,14 +1363,13 @@ impl CnCGameEngine {
         })
     }
 
-    /// Move to the loading state only after the saved world has passed preflight.
-    /// The receiving roster will install its screen after outgoing audio resets.
-    pub(super) fn enter_accepted_save_loading(&mut self) -> Result<(), String> {
+    /// The receiving roster installs its loading screen after the outgoing world resets.
+    pub(super) fn enter_loading_without_screen(&mut self, phase: &str) -> Result<(), String> {
         self.host_transition_with_load_setup(GameState::Loading, |engine| {
             if engine.current_state != GameState::Loading {
                 engine.hide_shell_loading_overlay();
             }
-            engine.update_shell_loading_progress(0.0, Some("Restoring saved game"))
+            engine.update_shell_loading_progress(0.0, Some(phase))
         })
     }
 

@@ -750,6 +750,17 @@ fn multiplayer_map_preview_keeps_start_positions_when_preview_image_missing_like
             !window_status(&wm, "MultiplayerLoadScreen.wnd:WinMapPreview")
                 .contains(WindowStatus::IMAGE)
         );
+        let preview = wm
+            .find_window_by_name("MultiplayerLoadScreen.wnd:WinMapPreview")
+            .unwrap();
+        assert_eq!(
+            preview
+                .borrow()
+                .get_user_data::<crate::gui::w3d_gadget_draw::LoadScreenMapPreview>()
+                .and_then(|preview| preview.metadata.as_ref())
+                .map(|meta| meta.num_players),
+            Some(2)
+        );
         assert!(!window_hidden(
             &wm,
             "MultiplayerLoadScreen.wnd:ButtonMapStartPosition0"

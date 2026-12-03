@@ -59,6 +59,48 @@ impl CnCGameEngine {
             Self::load_startup_ini_texts(MULTIPLAYER_PATHS, Some(application_assets)).await?;
         admit_multiplayer_texts(&texts)
     }
+
+    pub(super) async fn load_startup_music_definitions(
+        assets: &Mutex<crate::assets::manager::AssetManager>,
+        device: &Mutex<game_engine::common::audio::game_audio::AudioManager>,
+        user_data: &std::path::Path,
+    ) -> Result<(), String> {
+        use game_engine::common::{
+            ini::{INI, ini_audio_settings::AudioSettings},
+            user_preferences::UserPreferences,
+        };
+
+        // GameAudio.cpp loads the default music event followed by Music.ini.
+        let sources = Self::load_startup_ini_texts(
+            &[
+                "Data/INI/AudioSettings.ini",
+                "Data/INI/Default/Music.ini",
+                "Data/INI/Music.ini",
+            ],
+            Some(assets),
+        )
+        .await?;
+        let mut device = device.lock().map_err(|_| "audio device poisoned")?;
+        for (path, text) in sources {
+            let mut ini = INI::new();
+            if path == "Data/INI/AudioSettings.ini" {
+                let mut preferences = UserPreferences::new();
+                if let Some(options_path) = user_data.join("Options.ini").to_str() {
+                    preferences.load(options_path);
+                }
+                let mut settings = AudioSettings::default();
+                ini.with_inline_source(&text, |ini| {
+                    ini.parse_current_file_into_audio_settings(&mut settings, &preferences)
+                })
+                .map_err(|error| format!("{path}: {error}"))?;
+                device.apply_receiving_audio_settings(&settings);
+            } else {
+                ini.with_inline_source(&text, |ini| ini.parse_current_file_into_audio(&mut device))
+                    .map_err(|error| format!("{path}: {error}"))?;
+            }
+        }
+        Ok(())
+    }
 }
 
 fn admit_multiplayer_texts(texts: &[(&str, String)]) -> Result<i32, String> {
