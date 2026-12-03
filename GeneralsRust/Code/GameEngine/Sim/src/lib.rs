@@ -43,6 +43,7 @@ mod special_power_targeting;
 mod special_power_type;
 pub mod gps_scrambler;
 pub mod inferno_fire;
+pub mod firewall;
 pub mod stealth;
 pub mod stealth_conditions;
 pub mod stealth_errors;
