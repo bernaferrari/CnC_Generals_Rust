@@ -676,73 +676,56 @@ fn scud_launcher_residual_area_and_toxin() {
 
 #[test]
 fn tomahawk_missile_projectile_lobs_and_impacts() {
-    use crate::game_logic::host_tomahawk::{
-        TOMAHAWK_FUEL_LIFETIME_FRAMES, TOMAHAWK_MISSILE_PROJECTILE,
-    };
-    use crate::game_logic::{KindOf, Team, ThingTemplate};
-    use glam::Vec3;
-
-    let mut logic = GameLogic::new();
-    let mut launcher = ThingTemplate::new("AmericaVehicleTomahawk");
-    launcher.add_kind_of(KindOf::Vehicle).set_health(180.0);
+    // Weapon.cpp:1077-1127 constructs the authored ProjectileObject and gives it
+    // to MissileAIUpdate::projectileLaunchAtObjectOrPosition; there is no
+    // Tomahawk-named spawn branch. This witness uses the retail Weapon.ini,
+    // WeaponObjects.ini and Locomotor.ini rows end-to-end.
+    let (mut logic, source, enemy) =
+        crate::game_logic::game_logic::accepted_projectile_owner_tests::patriot_flight_regression_tests::world_for(
+            "TomahawkMissileWeapon",
+            "TomahawkMissile",
+            "TomahawkMissileLocomotor",
+        );
     logic
-        .templates
-        .insert("AmericaVehicleTomahawk".into(), launcher);
-    let mut tank = ThingTemplate::new("TestTank");
-    tank.add_kind_of(KindOf::Vehicle)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(5000.0);
-    logic.templates.insert("TestTank".into(), tank);
-    let src = logic
-        .create_object(
-            "AmericaVehicleTomahawk",
-            Team::USA,
-            Vec3::new(0.0, 0.0, 0.0),
-        )
-        .unwrap();
-    let enemy = logic
-        .create_object("TestTank", Team::GLA, Vec3::new(150.0, 0.0, 0.0))
-        .unwrap();
-    let hp_before = logic.host_object(enemy).unwrap().health.current;
+        .objects
+        .get_mut(&source)
+        .unwrap()
+        .set_max_shots_to_fire(1);
+    assert_eq!(
+        logic.attack_fire_weapon_update(source, enemy, 10.0),
+        crate::game_logic::AttackFireResult::Continue,
+        "retail PreAttackDelay = 250ms"
+    );
+    logic.frame += 8;
+    assert_eq!(
+        logic.attack_fire_weapon_update(source, enemy, 10.3),
+        crate::game_logic::AttackFireResult::Success
+    );
+    logic.drain_pending_projectiles_into_combat();
 
-    let pid = logic
-        .spawn_tomahawk_missile_projectile(
-            src,
-            Vec3::new(0.0, 0.0, 0.0),
-            Vec3::new(150.0, 0.0, 0.0),
-            None,
-        )
-        .expect("tomahawk missile");
-    {
-        let m = logic.host_object(pid).unwrap();
-        assert_eq!(m.template_name, TOMAHAWK_MISSILE_PROJECTILE);
-        assert!(m.tomahawk_missile_projectile);
-        assert!(m.tomahawk_missile_fuel_expires_frame.is_some());
-    }
-    assert!(logic.tomahawk_missiles_spawned > 0);
+    let shots = logic.combat_system.projectiles_snapshot();
+    assert_eq!(shots.len(), 1);
+    assert_eq!(shots[0].projectile_object_name, "TomahawkMissile");
+    assert!(shots[0].missile_motion.is_some());
+    assert_eq!(shots[0].target_id, Some(enemy));
+    let missile_id = shots[0].id;
+    assert_eq!(logic.objects[&missile_id].template_name, "TomahawkMissile");
+    let hp_before = logic.objects[&enemy].health.current;
 
-    let mut hit = false;
-    for _ in 0..(TOMAHAWK_FUEL_LIFETIME_FRAMES + 40) {
-        logic.frame = logic.frame.saturating_add(1);
-        logic.update_tomahawk_missile_projectiles().unwrap();
-        let alive = logic
-            .host_object(pid)
-            .map(|o| o.is_alive() && o.tomahawk_missile_projectile)
-            .unwrap_or(false);
-        if !alive {
-            hit = true;
+    for _ in 0..300 {
+        if logic.combat_system.projectile_count() == 0 {
             break;
         }
+        let _ = logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
     }
-    assert!(hit, "TomahawkMissile should impact within fuel lifetime");
-    logic.process_destroy_list();
-    let hp_after = logic
-        .host_object(enemy)
-        .map(|o| o.health.current)
-        .unwrap_or(0.0);
+    assert_eq!(
+        logic.combat_system.projectile_count(),
+        0,
+        "retail MissileAIUpdate flight retires at the target"
+    );
     assert!(
-        hp_after < hp_before || logic.tomahawk_residual_units_hit() > 0,
-        "impact residual should damage target in splash"
+        logic.objects[&enemy].health.current < hp_before,
+        "retail warhead damages the target through the generic projectile impact owner"
     );
 }
 

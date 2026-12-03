@@ -25,11 +25,11 @@ fn world() -> (GameLogic, ObjectId, ObjectId) {
     world_for("PatriotMissileWeapon", "PatriotMissile", "PatriotMissileLocomotor")
 }
 
-fn world_for(weapon_name: &str, projectile_name: &str, locomotor_name: &str) -> (GameLogic, ObjectId, ObjectId) {
+pub(in crate::game_logic) fn world_for(weapon_name: &str, projectile_name: &str, locomotor_name: &str) -> (GameLogic, ObjectId, ObjectId) {
     world_for_with(weapon_name, projectile_name, locomotor_name, |_, _, _| {})
 }
 
-fn world_for_with(
+pub(in crate::game_logic) fn world_for_with(
     weapon_name: &str,
     projectile_name: &str,
     locomotor_name: &str,
