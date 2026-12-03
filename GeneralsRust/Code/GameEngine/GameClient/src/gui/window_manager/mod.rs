@@ -146,8 +146,7 @@ pub use types::{CaptureFlags, ModalWindow, TabDirection};
 
 pub(crate) use reentry::apply_w3d_main_menu_runtime_draw_overrides;
 pub(crate) use wnd_parse::{
-    apply_window_status_to_widget, apply_window_text, apply_window_tooltip,
-    apply_window_widget_data, create_widget_for_style, is_none_callback_name,
+    apply_window_status_to_widget, apply_window_widget_data, create_widget_for_style, is_none_callback_name,
     map_window_message_to_main_menu, resolve_window_script_path, style_for_window_type,
 };
 

@@ -1,7 +1,6 @@
 //! .wnd parse helpers: path resolve, style/widget mapping, text/tooltip apply.
 #![allow(unused_imports)]
 
-use crate::game_text::GameText;
 use crate::gui::gadgets::{
     CheckBox, ComboBox, HorizontalSlider, ListBox, ProgressBar, PushButton, RadioButton,
     RadioButtonGroup, StaticText, TabControl, TextEntry, VerticalSlider,
@@ -281,31 +280,33 @@ pub(crate) fn create_widget_for_style(
     None
 }
 
-pub(crate) fn apply_window_text(window: &mut GameWindow, window_def: &WindowDefinition) {
-    let text = if !window_def.text_label.is_empty() {
-        GameText::fetch(&window_def.text_label)
-    } else if !window_def.text.is_empty() {
-        if window_def.text.contains(':') && !window_def.text.contains(' ') {
-            GameText::fetch(&window_def.text)
+impl WindowManager {
+    pub(super) fn apply_window_text(&self, window: &mut GameWindow, window_def: &WindowDefinition) {
+        let text = if !window_def.text_label.is_empty() {
+            self.fetch_game_text(&window_def.text_label)
+        } else if !window_def.text.is_empty() {
+            if window_def.text.contains(':') && !window_def.text.contains(' ') {
+                self.fetch_game_text(&window_def.text)
+            } else {
+                window_def.text.clone()
+            }
         } else {
-            window_def.text.clone()
-        }
-    } else {
-        return;
-    };
+            return;
+        };
 
-    let _ = window.set_text(&text);
-}
-
-pub(crate) fn apply_window_tooltip(window: &mut GameWindow, window_def: &WindowDefinition) {
-    if window_def.tooltip.is_empty() {
-        return;
+        let _ = window.set_text(&text);
     }
-    let tooltip = GameText::fetch(&window_def.tooltip);
-    window.set_tooltip(&tooltip);
-    if let Some(widget) = window.widget_mut() {
-        if let WindowWidget::ListBox(listbox) = widget {
-            listbox.set_tooltip(tooltip);
+
+    pub(super) fn apply_window_tooltip(&self, window: &mut GameWindow, window_def: &WindowDefinition) {
+        if window_def.tooltip.is_empty() {
+            return;
+        }
+        let tooltip = self.fetch_game_text(&window_def.tooltip);
+        window.set_tooltip(&tooltip);
+        if let Some(widget) = window.widget_mut() {
+            if let WindowWidget::ListBox(listbox) = widget {
+                listbox.set_tooltip(tooltip);
+            }
         }
     }
 }

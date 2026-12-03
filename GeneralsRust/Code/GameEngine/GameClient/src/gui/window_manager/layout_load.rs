@@ -370,8 +370,8 @@ impl WindowManager {
             ) {
                 window_mut.set_widget(widget);
             }
-            apply_window_text(&mut window_mut, window_def);
-            apply_window_tooltip(&mut window_mut, window_def);
+            self.apply_window_text(&mut window_mut, window_def);
+            self.apply_window_tooltip(&mut window_mut, window_def);
             window_mut.set_status_exact(window_def.status);
             apply_window_status_to_widget(&mut window_mut);
             apply_window_widget_data(&mut window_mut, window_def);
