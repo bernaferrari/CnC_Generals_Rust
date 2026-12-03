@@ -10,7 +10,8 @@ pub(in crate::command_system) use serde::{Deserialize, Serialize};
 pub(in crate::command_system) use std::collections::{HashMap, VecDeque};
 pub(in crate::command_system) use std::f32::consts::TAU;
 pub(in crate::command_system) use std::sync::{Arc, Mutex, OnceLock};
-pub(in crate::command_system) use std::time::{Duration, Instant, SystemTime};
+pub(in crate::command_system) use crate::platform::MonotonicInstant as Instant;
+pub(in crate::command_system) use std::time::{Duration, SystemTime};
 
 mod helpers;
 pub use helpers::*;

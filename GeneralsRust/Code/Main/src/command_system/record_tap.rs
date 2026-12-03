@@ -770,7 +770,7 @@ fn game_message_to_host_command(message: &GameMessage) -> Option<GameCommand> {
         command_type,
         player_id: message.get_player_index() as u32,
         command_id: 0,
-        timestamp: SystemTime::now(),
+        timestamp: crate::platform::wall_time_now(),
         selected_units,
         modifier_keys: ModifierKeys::default(),
     })

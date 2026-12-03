@@ -21,7 +21,8 @@ use std::rc::Rc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use crate::platform::MonotonicInstant as Instant;
+use std::time::Duration;
 
 use super::graphics_system::GraphicsSystem;
 use super::minimap_renderer::{

@@ -7,7 +7,8 @@
 use glam::{Mat4, Vec2, Vec3};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::time::{Duration, Instant};
+use crate::platform::MonotonicInstant as Instant;
+use std::time::Duration;
 use wgpu::util::DeviceExt;
 
 // ---------------------------------------------------------------------------

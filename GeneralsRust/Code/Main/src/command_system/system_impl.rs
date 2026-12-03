@@ -605,7 +605,7 @@ impl CommandSystem {
             command_type,
             player_id,
             command_id: self.next_command_id,
-            timestamp: SystemTime::now(),
+            timestamp: crate::platform::wall_time_now(),
             selected_units: selected_units.to_vec(),
             modifier_keys,
         };

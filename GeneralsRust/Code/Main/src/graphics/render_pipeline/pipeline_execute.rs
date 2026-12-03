@@ -138,7 +138,7 @@ impl RenderPipeline {
         #[cfg(feature = "game_client")]
         let native_terrain_clear_color = self.terrain_clear_color();
 
-        let execute_started = std::time::Instant::now();
+        let execute_started = Instant::now();
         #[cfg(feature = "game_client")]
         if let Some(lighting) = self
             .presentation_frame
@@ -267,7 +267,7 @@ impl RenderPipeline {
             self.debug_warned_bad_mesh_transforms.clear();
 
             // Collect render items from game objects - equivalent to C++ RenderPipeline::CollectRenderItems()
-            let collect_started = std::time::Instant::now();
+            let collect_started = Instant::now();
             if self.frame_number <= 5 {
                 info!(
                     "RenderPipeline::execute frame {} collect_start (items={})",
@@ -351,7 +351,7 @@ impl RenderPipeline {
             }
 
             // Sort render items for optimal rendering - equivalent to C++ RenderPipeline::SortRenderItems()
-            let sort_started = std::time::Instant::now();
+            let sort_started = Instant::now();
             self.sort_render_items(&volume_shadow_casters);
             sort_elapsed = sort_started.elapsed();
             // Removed excessive logging
@@ -445,7 +445,7 @@ impl RenderPipeline {
                     Err(err) => warn!("native terrain GPU hydrate failed: {err}"),
                 }
             }
-            let terrain_started = std::time::Instant::now();
+            let terrain_started = Instant::now();
             self.synchronize_native_projected_shadow_casters();
             let motion = self
                 .presentation_frame
@@ -479,7 +479,7 @@ impl RenderPipeline {
             terrain_elapsed = terrain_started.elapsed();
         }
 
-        let forward_started = std::time::Instant::now();
+        let forward_started = Instant::now();
         if self.frame_number <= 5 {
             info!(
                 "RenderPipeline::execute frame {} forward_pass_start (items={})",

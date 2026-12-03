@@ -10,7 +10,8 @@ use log::{info, warn};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use crate::platform::MonotonicInstant as Instant;
+use std::time::Duration;
 
 /// Wall-clock phases of one windowed runtime-host update.
 #[derive(Clone, Copy, Debug, Default)]
