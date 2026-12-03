@@ -177,7 +177,7 @@ fn script_rank_caps_stay_with_the_driving_match() {
 fn script_set_rank_level_plays_eva_general_level_up() {
     // C++ Player.cpp:2708-2714 setRankLevel always EVA for local.
     use crate::game_logic::Team;
-    use gamelogic::helpers::EvaEvent;
+    use generals_sim::eva::EvaEvent;
     use generals_sim::scripting::program::{
         Parameter, ParameterType, ScriptAction, ScriptActionType,
     };
@@ -351,7 +351,7 @@ fn calculate_score_skips_self_kills() {
 #[test]
 fn eva_low_power_fires_when_local_energy_negative() {
     use crate::game_logic::Team;
-    use gamelogic::helpers::EvaEvent;
+    use generals_sim::eva::EvaEvent;
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
     logic.frame = 1;
@@ -386,7 +386,7 @@ fn eva_low_power_fires_when_local_energy_negative() {
 #[test]
 fn eva_insufficient_funds_on_production_spend_fail() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    use gamelogic::helpers::EvaEvent;
+    use generals_sim::eva::EvaEvent;
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
     if let Some(p) = logic.players.get_mut(&0) {
@@ -420,7 +420,7 @@ fn eva_insufficient_funds_on_production_spend_fail() {
 #[test]
 fn try_under_attack_event_base_eva_and_throttle() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    use gamelogic::helpers::EvaEvent;
+    use generals_sim::eva::EvaEvent;
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
     let mut st = ThingTemplate::new("AmericaCommandCenter");
@@ -461,7 +461,7 @@ fn try_under_attack_event_base_eva_and_throttle() {
 #[test]
 fn local_unit_death_queues_eva_unit_lost() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    use gamelogic::helpers::EvaEvent;
+    use generals_sim::eva::EvaEvent;
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
     logic.add_player(crate::game_logic::Player::new(1, Team::GLA, "Enemy", false));
@@ -539,7 +539,7 @@ fn capture_records_academy_building_capture() {
 #[test]
 fn hijack_queues_eva_vehicle_stolen_for_local_victim() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    use gamelogic::helpers::EvaEvent;
+    use generals_sim::eva::EvaEvent;
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Victim", true));
     let mut v = ThingTemplate::new("AmericaTankCrusader");
@@ -564,7 +564,7 @@ fn hijack_queues_eva_vehicle_stolen_for_local_victim() {
 #[test]
 fn capture_building_queues_eva_being_stolen_and_stolen() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    use gamelogic::helpers::EvaEvent;
+    use generals_sim::eva::EvaEvent;
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Victim", true));
     logic.add_player(crate::game_logic::Player::new(1, Team::China, "Captor", false));
@@ -599,7 +599,7 @@ fn capture_building_queues_eva_being_stolen_and_stolen() {
 #[test]
 fn black_lotus_cash_steal_records_score_and_floating_text() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    use gamelogic::helpers::EvaEvent;
+    use generals_sim::eva::EvaEvent;
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Victim", true));
     logic.add_player(crate::game_logic::Player::new(1, Team::China, "Lotus", false));
@@ -740,7 +740,7 @@ fn do_sabotage_feedback_fx_flash_and_audio_by_kind() {
 #[test]
 fn sabotage_queues_eva_building_sabotaged_for_local_victim() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    use gamelogic::helpers::EvaEvent; // clear global queue
+    use generals_sim::eva::EvaEvent; // clear global queue
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "LocalUSA", true));
     logic.add_player(crate::game_logic::Player::new(1, Team::GLA, "EnemyGLA", false));
@@ -791,7 +791,7 @@ fn sabotage_queues_eva_building_sabotaged_for_local_victim() {
 #[test]
 fn supply_center_cash_steal_queues_eva_cash_stolen() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    use gamelogic::helpers::EvaEvent;
+    use generals_sim::eva::EvaEvent;
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "LocalUSA", true));
     if let Some(p) = logic.players.get_mut(&0) {
@@ -3097,7 +3097,7 @@ fn set_min_veterancy_level_matches_cpp_noop_and_assignment() {
 #[test]
 fn death_start_loss_notification_is_not_replayed_at_physical_retirement() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    use gamelogic::helpers::EvaEvent;
+    use generals_sim::eva::EvaEvent;
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
     logic.add_player(crate::game_logic::Player::new(1, Team::GLA, "Enemy", false));

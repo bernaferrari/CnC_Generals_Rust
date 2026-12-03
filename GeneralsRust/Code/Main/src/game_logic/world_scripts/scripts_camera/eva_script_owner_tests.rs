@@ -1,7 +1,7 @@
 //! The real ScriptEngine walk selects the borrowed world for EVA control.
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
-use gamelogic::helpers::EvaEvent;
+use generals_sim::eva::EvaEvent;
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,

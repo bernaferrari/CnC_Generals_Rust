@@ -41,7 +41,7 @@ impl GameLogic {
         self.eva_announcements.set_enabled(enabled);
     }
     #[cfg(any(test, feature = "internal"))]
-    pub fn take_eva_requests(&mut self) -> Vec<gamelogic::helpers::EvaEvent> {
+    pub fn take_eva_requests(&mut self) -> Vec<generals_sim::eva::EvaEvent> {
         self.eva_announcements.take_requests()
     }
 
@@ -93,7 +93,7 @@ impl GameLogic {
             return;
         }
         self.eva_announcements
-            .request(gamelogic::helpers::EvaEvent::UpgradeComplete);
+            .request(generals_sim::eva::EvaEvent::UpgradeComplete);
         self.eva_upgrade_complete = self.eva_upgrade_complete.saturating_add(1);
     }
 
@@ -103,7 +103,7 @@ impl GameLogic {
             return;
         }
         self.eva_announcements
-            .request(gamelogic::helpers::EvaEvent::GeneralLevelUp);
+            .request(generals_sim::eva::EvaEvent::GeneralLevelUp);
         self.eva_general_level_up = self.eva_general_level_up.saturating_add(1);
     }
 
@@ -137,7 +137,7 @@ impl GameLogic {
             return;
         }
         self.eva_announcements
-            .request(gamelogic::helpers::EvaEvent::LowPower);
+            .request(generals_sim::eva::EvaEvent::LowPower);
         self.eva_low_power = self.eva_low_power.saturating_add(1);
         // Eva.ini:63-66 LowPower TimeBetweenChecksMS=120000 → 3600 frames;
         // the C++ poll replays every 2 minutes while power stays low.
@@ -156,7 +156,7 @@ impl GameLogic {
             return;
         }
         self.eva_announcements
-            .request(gamelogic::helpers::EvaEvent::InsufficientFunds);
+            .request(generals_sim::eva::EvaEvent::InsufficientFunds);
         self.eva_insufficient_funds = self.eva_insufficient_funds.saturating_add(1);
     }
 
@@ -306,11 +306,11 @@ impl GameLogic {
 
             if local_owns {
                 self.eva_announcements
-                    .request(gamelogic::helpers::EvaEvent::BaseUnderAttack);
+                    .request(generals_sim::eva::EvaEvent::BaseUnderAttack);
                 self.eva_base_under_attack = self.eva_base_under_attack.saturating_add(1);
             } else if local_ally {
                 self.eva_announcements
-                    .request(gamelogic::helpers::EvaEvent::AllyUnderAttack);
+                    .request(generals_sim::eva::EvaEvent::AllyUnderAttack);
                 self.eva_ally_under_attack = self.eva_ally_under_attack.saturating_add(1);
             }
         }
@@ -404,11 +404,11 @@ impl GameLogic {
             .unwrap_or(is_mp_count_for_victory);
         if is_structure && is_mp_count_for_victory {
             self.eva_announcements
-                .request(gamelogic::helpers::EvaEvent::BuildingLost);
+                .request(generals_sim::eva::EvaEvent::BuildingLost);
             self.saboteur.record_eva_building_lost();
         } else if is_infantry || is_vehicle {
             self.eva_announcements
-                .request(gamelogic::helpers::EvaEvent::UnitLost);
+                .request(generals_sim::eva::EvaEvent::UnitLost);
             self.saboteur.record_eva_unit_lost();
             // C++ TheRadar->tryEvent(RADAR_EVENT_FAKE, pos) — spacebar jump, no text.
             {
@@ -431,7 +431,7 @@ impl GameLogic {
             return;
         }
         self.eva_announcements
-            .request(gamelogic::helpers::EvaEvent::VehicleStolen);
+            .request(generals_sim::eva::EvaEvent::VehicleStolen);
         self.car_bomb.record_eva_vehicle_stolen();
     }
 
@@ -440,7 +440,7 @@ impl GameLogic {
             return;
         }
         self.eva_announcements
-            .request(gamelogic::helpers::EvaEvent::BuildingBeingStolen);
+            .request(generals_sim::eva::EvaEvent::BuildingBeingStolen);
         self.hero_abilities.record_eva_building_being_stolen();
     }
 
@@ -450,7 +450,7 @@ impl GameLogic {
             return;
         }
         self.eva_announcements
-            .request(gamelogic::helpers::EvaEvent::BuildingStolen);
+            .request(generals_sim::eva::EvaEvent::BuildingStolen);
         self.hero_abilities.record_eva_building_stolen();
     }
 
@@ -459,7 +459,7 @@ impl GameLogic {
             return;
         }
         self.eva_announcements
-            .request(gamelogic::helpers::EvaEvent::BuildingSabotaged);
+            .request(generals_sim::eva::EvaEvent::BuildingSabotaged);
         self.saboteur.record_eva_building_sabotaged();
     }
 
@@ -469,7 +469,7 @@ impl GameLogic {
             return;
         }
         self.eva_announcements
-            .request(gamelogic::helpers::EvaEvent::CashStolen);
+            .request(generals_sim::eva::EvaEvent::CashStolen);
         self.saboteur.record_eva_cash_stolen();
     }
 
@@ -1362,7 +1362,7 @@ impl GameLogic {
 mod tests {
     use super::*;
     use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
-    use gamelogic::helpers::EvaEvent;
+    use generals_sim::eva::EvaEvent;
 
     #[test]
     fn black_market_with_mp_count_fires_base_under_attack() {

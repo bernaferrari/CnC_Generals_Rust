@@ -431,7 +431,7 @@ impl GameLogic {
         let Some(relation) = self.eva_own_ally_enemy(owner_player_id, owner_team) else {
             return;
         };
-        use gamelogic::helpers::EvaEvent;
+        use generals_sim::eva::EvaEvent;
         let event = match (kind, relation) {
             ("gps", "own") => EvaEvent::SuperweaponLaunchedOwnGpsScrambler,
             ("gps", "ally") => EvaEvent::SuperweaponLaunchedAllyGpsScrambler,
@@ -457,7 +457,7 @@ impl GameLogic {
             return;
         }
         self.eva_announcements
-            .request(gamelogic::helpers::EvaEvent::BeaconDetected);
+            .request(generals_sim::eva::EvaEvent::BeaconDetected);
         self.eva_beacon_detected = self.eva_beacon_detected.saturating_add(1);
     }
 
@@ -547,7 +547,7 @@ impl GameLogic {
         let Some(relation) = self.eva_own_ally_enemy(owner_player_id, owner_team) else {
             return;
         };
-        use gamelogic::helpers::EvaEvent;
+        use generals_sim::eva::EvaEvent;
         let event = match (family, relation) {
             ("particle", "own") => EvaEvent::SuperweaponLaunchedOwnParticleCannon,
             ("particle", "ally") => EvaEvent::SuperweaponLaunchedAllyParticleCannon,
@@ -604,7 +604,7 @@ impl GameLogic {
         let Some(relation) = self.eva_own_ally_enemy(owner_player_id, owner_team) else {
             return;
         };
-        use gamelogic::helpers::EvaEvent;
+        use generals_sim::eva::EvaEvent;
         let event = match (kind, relation) {
             ("particle", "own") => EvaEvent::SuperweaponDetectedOwnParticleCannon,
             ("particle", "ally") => EvaEvent::SuperweaponDetectedAllyParticleCannon,
@@ -785,7 +785,7 @@ impl GameLogic {
             return;
         };
 
-        use gamelogic::helpers::EvaEvent;
+        use generals_sim::eva::EvaEvent;
         let event = match (kind, relation) {
             ("particle", "own") => EvaEvent::SuperweaponReadyOwnParticleCannon,
             ("particle", "ally") => EvaEvent::SuperweaponReadyAllyParticleCannon,
@@ -1453,7 +1453,7 @@ mod tests {
         GameLogic, KindOf, ObjectId, Player, SpecialPowerModuleKind, SpecialPowerModuleMetadata,
         Team, ThingTemplate,
     };
-    use gamelogic::helpers::EvaEvent;
+    use generals_sim::eva::EvaEvent;
 
     #[test]
     fn campaign_ally_superweapon_is_ally_not_enemy() {

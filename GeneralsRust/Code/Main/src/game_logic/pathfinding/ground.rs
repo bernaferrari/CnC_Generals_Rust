@@ -68,7 +68,7 @@ impl<'a> PathfindingGround<'a> {
 
     /// The receiving owner's authored boundary table, not the active boundary
     /// or an invented map/grid rectangle. Explicit mapless profiles have none.
-    pub(super) fn maximum_pathfind_extent(&self) -> Option<gamelogic::common::Region3D> {
+    pub(super) fn maximum_pathfind_extent(&self) -> Option<generals_game_domain::primitives::Region3D> {
         match self {
             Self::Receiving(terrain) => Some(terrain.get_maximum_pathfind_extent()),
             Self::Detached(_) | Self::Coarse { .. } | Self::Flat(_) => None,

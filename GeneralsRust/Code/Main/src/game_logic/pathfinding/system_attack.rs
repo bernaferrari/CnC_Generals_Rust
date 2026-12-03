@@ -755,7 +755,7 @@ impl PathfindingSystem {
         let hi_x = lo_x + self.grid.world_extent_w;
         let hi_z = lo_z + self.grid.world_extent_h;
         gamelogic::object::unit::leftover_is_in_region_no_z(
-            &gamelogic::common::Region3D::new(
+            &generals_game_domain::primitives::Region3D::new(
                 glam::Vec3::new(lo_x, lo_z, 0.0),
                 glam::Vec3::new(hi_x, hi_z, 0.0),
             ),

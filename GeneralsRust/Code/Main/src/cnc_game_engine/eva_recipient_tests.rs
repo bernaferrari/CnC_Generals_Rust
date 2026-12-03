@@ -1,7 +1,7 @@
 //! Native delivery witnesses: no process EVA registry, test clock, or locks.
 use super::*;
 use crate::game_logic::host_eva_log::HostEvaAnnouncements;
-use gamelogic::helpers::EvaEvent;
+use generals_sim::eva::EvaEvent;
 
 fn recipient() -> EvaRecipient {
     EvaRecipient {

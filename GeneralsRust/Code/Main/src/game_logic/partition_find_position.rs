@@ -167,7 +167,7 @@ impl GameLogic {
                 }
                 let lo = glam::Vec3::new(self.world_min.x, self.world_min.z, self.world_min.y);
                 let hi = glam::Vec3::new(self.world_max.x, self.world_max.z, self.world_max.y);
-                gamelogic::common::Region3D::new(lo, hi)
+                generals_game_domain::primitives::Region3D::new(lo, hi)
             };
             // Region3D::isInRegionNoZ excludes the boundary itself.
             if !extent.is_in_region_no_z(&point) {

@@ -476,7 +476,7 @@ fn execute_build_no_money_queues_insufficient_funds_eva_and_refuses() {
     use super::CommandExecutor;
     use crate::command_system::CommandResult;
     use crate::game_logic::{GameLogic, KindOf, Object, ObjectId, Player, Team, ThingTemplate};
-    use gamelogic::helpers::EvaEvent;
+    use generals_sim::eva::EvaEvent;
     use glam::Vec3;
     let mut logic = GameLogic::new();
     let mut player = Player::new(0, Team::USA, "USA", true);

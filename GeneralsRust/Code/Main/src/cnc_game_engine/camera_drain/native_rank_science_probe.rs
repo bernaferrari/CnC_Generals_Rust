@@ -192,7 +192,7 @@ pub(super) fn run() -> anyhow::Result<()> {
         assert_eq!(state(&b.game_logic), (1, 0, 0));
         assert!(!b.control_bar.is_ui_dirty());
         assert!(a.control_bar.is_ui_dirty());
-        assert_eq!(a.game_logic.take_eva_requests(), vec![gamelogic::helpers::EvaEvent::GeneralLevelUp]);
+        assert_eq!(a.game_logic.take_eva_requests(), vec![generals_sim::eva::EvaEvent::GeneralLevelUp]);
         press(&mut b, 'u', KeyCode::KeyU)?;
         press(&mut a, 'u', KeyCode::KeyU)?;
         press(&mut b, 'u', KeyCode::KeyU)?;
@@ -219,7 +219,7 @@ pub(super) fn run() -> anyhow::Result<()> {
         assert_eq!(acquired(&b.game_logic), vec![ids_b[1], ids_b[2]]);
         assert_eq!(
             b.game_logic.take_eva_requests(),
-            vec![gamelogic::helpers::EvaEvent::GeneralLevelUp; 2]
+            vec![generals_sim::eva::EvaEvent::GeneralLevelUp; 2]
         );
         press(&mut b, 'p', KeyCode::KeyP)?;
         assert_eq!(state(&b.game_logic), (3, 419, 25));
@@ -235,7 +235,7 @@ pub(super) fn run() -> anyhow::Result<()> {
             vec![ids_b[1], ids_b[2], ids_b[0], ids_b[0], ids_b[1]]
         );
         assert_eq!(state(&a.game_logic), (1, 0, 2));
-        assert_eq!(a.game_logic.take_eva_requests(), vec![gamelogic::helpers::EvaEvent::GeneralLevelUp]);
+        assert_eq!(a.game_logic.take_eva_requests(), vec![generals_sim::eva::EvaEvent::GeneralLevelUp]);
         assert!(foreign.take_eva_requests().is_empty());
         assert_eq!(state(&foreign), (1, 0, 0));
         assert!(acquired(&foreign).is_empty());

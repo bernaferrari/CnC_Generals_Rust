@@ -985,7 +985,7 @@ fn core_bridge_changes_recalculate_zones_before_draining_the_queue() {
     let east = Vec3::new(135.0, 55.0, 0.0);
     assert!(finder.zones_connected_for_surfaces(SURFACE_GROUND, &west, &east));
     assert!(finder.zone_interacts_with_bridge(GridCoord::new(5, 4)));
-    let extent = Some(gamelogic::common::Region3D::new(
+    let extent = Some(generals_game_domain::primitives::Region3D::new(
         Vec3::ZERO,
         Vec3::new(200.0, 200.0, 0.0),
     ));

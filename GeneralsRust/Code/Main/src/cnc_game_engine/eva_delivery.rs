@@ -112,7 +112,7 @@ fn absorb_request_counters(
     mut seen: [u32; 4],
     current: [u32; 4],
 ) -> [u32; 4] {
-    use gamelogic::helpers::EvaEvent;
+    use generals_sim::eva::EvaEvent;
     for operation in &delivery.operations {
         let EvaOperation::Request(event) = operation else {
             continue;

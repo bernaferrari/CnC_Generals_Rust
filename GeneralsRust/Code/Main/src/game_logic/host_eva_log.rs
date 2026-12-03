@@ -1,5 +1,5 @@
 //! Per-match EVA intent. Native Eva owns speech checks and boolean latches.
-use gamelogic::helpers::EvaEvent;
+use generals_sim::eva::EvaEvent;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

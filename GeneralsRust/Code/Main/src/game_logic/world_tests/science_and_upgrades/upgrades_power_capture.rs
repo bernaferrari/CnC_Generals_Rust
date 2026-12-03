@@ -2719,7 +2719,7 @@ fn radar_upgrade_complete_queues_local_event() {
 #[test]
 fn eva_gps_and_sneak_launched_own_enemy() {
     use crate::game_logic::Team;
-    use gamelogic::helpers::EvaEvent;
+    use generals_sim::eva::EvaEvent;
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
     // C++ passes the controlling Player, never a bare side.
@@ -2746,7 +2746,7 @@ fn eva_gps_and_sneak_launched_own_enemy() {
 #[test]
 fn eva_beacon_detected_for_ally_placer_only() {
     use crate::game_logic::Team;
-    use gamelogic::helpers::EvaEvent;
+    use generals_sim::eva::EvaEvent;
     let mut logic = GameLogic::new();
     // Local USA alliance 1
     let mut local = crate::game_logic::Player::new(0, Team::USA, "Local", true);
@@ -2846,7 +2846,7 @@ fn eva_hero_detected_own_and_enemy_lotus() {
 fn eva_superweapon_launched_own_particle_and_enemy_scud() {
     use crate::game_logic::Team;
     use crate::game_logic::special_power_strikes::HostSuperweaponKind;
-    use gamelogic::helpers::EvaEvent;
+    use generals_sim::eva::EvaEvent;
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
     // C++ passes the controlling Player, never a bare side.
@@ -2881,7 +2881,7 @@ fn eva_superweapon_launched_own_particle_and_enemy_scud() {
 #[test]
 fn eva_superweapon_detected_enemy_nuke() {
     use crate::game_logic::Team;
-    use gamelogic::helpers::EvaEvent;
+    use generals_sim::eva::EvaEvent;
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
     logic.try_eva_superweapon_detected(Team::China, "ChinaNuclearMissileLauncher");
@@ -2908,7 +2908,7 @@ fn eva_superweapon_detected_enemy_nuke() {
 #[test]
 fn eva_superweapon_ready_own_particle_cannon() {
     use crate::game_logic::Team;
-    use gamelogic::helpers::EvaEvent;
+    use generals_sim::eva::EvaEvent;
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
     logic.try_eva_superweapon_ready_for_player(0, "AmericaParticleUplinkCannon");
@@ -2944,7 +2944,7 @@ fn eva_superweapon_ready_own_particle_cannon() {
 fn eva_upgrade_complete_and_general_level_up() {
     use crate::game_logic::Team;
     use crate::game_logic::host_science_rank::RANK2_SKILL_POINTS_NEEDED;
-    use gamelogic::helpers::EvaEvent;
+    use generals_sim::eva::EvaEvent;
     let mut logic = GameLogic::new();
     super::super::helpers::admit_retail_science_catalog(&mut logic);
     logic.admit_retail_rank_catalog_for_test();
