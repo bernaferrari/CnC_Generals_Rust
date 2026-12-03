@@ -290,7 +290,16 @@ impl CnCGameEngine {
                     event: KeyEvent { state: ElementState::Pressed, repeat: false, .. },
                     ..
                 }
+                | WindowEvent::Touch(winit::event::Touch {
+                    phase: winit::event::TouchPhase::Ended,
+                    ..
+                })
         ) {
+            return;
+        }
+        // Winit also delivers modifier and synthetic key events. Opening a
+        // CPAL stream on those paths can retain a suspended AudioContext.
+        if !web_sys::window().is_some_and(|window| window.navigator().user_activation().is_active()) {
             return;
         }
         let Some(audio) = self.subsystem_manager
