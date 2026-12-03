@@ -459,7 +459,8 @@ fn run_authority_cases(continue_same_faction: bool, selected: Option<&str>) {
             Some(Enemies),
             false,
             true,
-            [Neutral, Neutral],
+            // Player.cpp::getRelationship retains explicit relations after defeat.
+            [Enemies, Enemies],
         ),
     ] {
         let diagnostic_selection = std::env::var("ALLIANCE_AUTHORITY_CASE").ok();
