@@ -431,25 +431,52 @@ fn scud_launcher_residual_area_and_toxin() {
         SCUD_ATTACK_RANGE, SCUD_EXP_PRIMARY_DAMAGE, SCUD_GUN_EXPLOSIVE, SCUD_GUN_TOXIN,
         SCUD_MIN_RANGE, SCUD_POISON_DAMAGE_PER_TICK, is_scud_launcher_template,
     };
-    use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
-
-    ensure_host_weapon_store();
+    use crate::fixture_content::{FixtureObject, FixtureWeapon, admit_fixture_content};
 
     let mut game_logic = GameLogic::new();
-    ensure_test_tank_template(&mut game_logic);
-    ensure_test_infantry_template(&mut game_logic);
-
-    let mut scud_tpl = crate::game_logic::ThingTemplate::new("GLAVehicleScudLauncher");
-    scud_tpl
-        .add_kind_of(KindOf::Vehicle)
-        .add_kind_of(KindOf::Selectable)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(300.0)
-        .set_primary_weapon_name(SCUD_GUN_EXPLOSIVE)
-        .set_secondary_weapon_name(SCUD_GUN_TOXIN);
-    game_logic
-        .templates
-        .insert("GLAVehicleScudLauncher".to_string(), scud_tpl);
+    // WeaponSet.cpp:127-134 parses these bindings from the object's authored
+    // WeaponSet rows; neither the chassis name nor the hardcoded seed store
+    // owns the SCUD launcher's weapons.
+    admit_fixture_content(
+        &mut game_logic,
+        &[
+            FixtureObject::new("GLAVehicleScudLauncher")
+                .kind_of("VEHICLE SELECTABLE")
+                .health(300.0)
+                .weapon("PRIMARY", SCUD_GUN_EXPLOSIVE)
+                .weapon("SECONDARY", SCUD_GUN_TOXIN),
+            FixtureObject::new("TestTank")
+                .kind_of("VEHICLE SELECTABLE")
+                .health(250.0),
+            FixtureObject::new("TestInfantry")
+                .kind_of("INFANTRY SELECTABLE")
+                .health(80.0),
+        ],
+        &[
+            FixtureWeapon::new(SCUD_GUN_EXPLOSIVE)
+                .damage(300.0)
+                .radius(50.0)
+                .range(350.0)
+                .min_range(200.0)
+                .clip(1, 10_000)
+                .damage_type("EXPLOSION")
+                .field("SecondaryDamage = 50")
+                .field("SecondaryDamageRadius = 100")
+                .field("WeaponSpeed = 200")
+                .field("PreAttackDelay = 500"),
+            FixtureWeapon::new(SCUD_GUN_TOXIN)
+                .damage(200.0)
+                .radius(30.0)
+                .range(350.0)
+                .min_range(200.0)
+                .clip(1, 10_000)
+                .damage_type("EXPLOSION")
+                .field("SecondaryDamage = 25")
+                .field("SecondaryDamageRadius = 60")
+                .field("WeaponSpeed = 200")
+                .field("PreAttackDelay = 500"),
+        ],
+    );
 
     let scud_id = game_logic
         .create_object(

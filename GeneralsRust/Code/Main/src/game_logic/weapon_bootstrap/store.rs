@@ -823,34 +823,6 @@ pub(super) fn seed_known_host_weapons() -> usize {
             clip_size: 0,
             weapon_speed: 999_999.0,
         },
-        // SCUDLauncherGunExplosive — PrimaryDamage 300, Range 350, clip 1,
-        // ClipReload 10000ms → 300 frames. Area residual via host.
-        SeedWeapon {
-            name: SCUD_GUN_EXPLOSIVE,
-            primary_damage: 300.0,
-            attack_range: 350.0,
-            delay_frames: 300,
-            clip_size: 1,
-            weapon_speed: 200.0,
-        },
-        // SCUDLauncherGunToxin — PrimaryDamage 200, Range 350, toxin residual.
-        SeedWeapon {
-            name: SCUD_GUN_TOXIN,
-            primary_damage: 200.0,
-            attack_range: 350.0,
-            delay_frames: 300,
-            clip_size: 1,
-            weapon_speed: 200.0,
-        },
-        // SCUDLauncherGunAnthrax — same blast residual as toxin; upgraded field flag.
-        SeedWeapon {
-            name: SCUD_GUN_ANTHRAX,
-            primary_damage: 200.0,
-            attack_range: 350.0,
-            delay_frames: 300,
-            clip_size: 1,
-            weapon_speed: 200.0,
-        },
         // TechnicalMachineGunWeapon — dmg 10, range 150, Delay 200ms → 6 frames.
         SeedWeapon {
             name: TECHNICAL_MACHINE_GUN,
@@ -1179,13 +1151,6 @@ pub(super) fn seed_known_host_weapons() -> usize {
         // Min-range residual for long-range GLA artillery / rockets.
         if seed.name == BUGGY_ROCKET_WEAPON || seed.name == BUGGY_ROCKET_WEAPON_UPGRADED {
             t.minimum_attack_range = 50.0;
-        }
-        if seed.name == SCUD_GUN_EXPLOSIVE
-            || seed.name == SCUD_GUN_TOXIN
-            || seed.name == SCUD_GUN_ANTHRAX
-        {
-            t.minimum_attack_range = 200.0;
-            t.pre_attack_delay = 15; // 500ms @ 30 FPS residual
         }
         if seed.name == TECHNICAL_RPG {
             t.minimum_attack_range = 5.0;

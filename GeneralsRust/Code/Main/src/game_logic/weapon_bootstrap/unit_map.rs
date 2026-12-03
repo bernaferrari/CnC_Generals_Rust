@@ -147,13 +147,6 @@ pub fn primary_weapon_name_for_unit(template_name: &str) -> Option<&'static str>
         | "Chem_GLAVehicleQuadCannon"
         | "Demo_GLAVehicleQuadCannon"
         | "Slth_GLAVehicleQuadCannon" => Some(QUAD_CANNON_GUN),
-        // GLA SCUD launcher residual explosive primary.
-        "GLAVehicleScudLauncher"
-        | "GLA_ScudLauncher"
-        | "TestScudLauncher"
-        | "Chem_GLAVehicleScudLauncher"
-        | "Demo_GLAVehicleScudLauncher"
-        | "Slth_GLAVehicleScudLauncher" => Some(SCUD_GUN_EXPLOSIVE),
         // GLA Technical residual machine gun (salvage tiers swap residual).
         "GLAVehicleTechnical"
         | "GLA_Technical"
@@ -345,13 +338,6 @@ pub fn secondary_weapon_name_for_unit(template_name: &str) -> Option<&'static st
         | "Chem_GLAVehicleQuadCannon"
         | "Demo_GLAVehicleQuadCannon"
         | "Slth_GLAVehicleQuadCannon" => Some(QUAD_CANNON_GUN_AIR),
-        // SCUD residual toxin secondary (Anthrax swaps warhead residual).
-        "GLAVehicleScudLauncher"
-        | "GLA_ScudLauncher"
-        | "TestScudLauncher"
-        | "Chem_GLAVehicleScudLauncher"
-        | "Demo_GLAVehicleScudLauncher"
-        | "Slth_GLAVehicleScudLauncher" => Some(SCUD_GUN_TOXIN),
         // Toxin Tractor residual contaminate spray secondary.
         "GLAVehicleToxinTruck"
         | "GLA_ToxinTruck"
@@ -442,6 +428,19 @@ mod name_peel_tests {
             "FixtureScudLauncherVariant",
             gl::host_scud_launcher::is_scud_launcher_template,
         );
+        // WeaponSet.cpp:127-134 binds the object's authored Weapon rows; a
+        // retail SCUD chassis name is not a global ownership row.
+        for name in [
+            "GLAVehicleScudLauncher",
+            "GLA_ScudLauncher",
+            "TestScudLauncher",
+            "Chem_GLAVehicleScudLauncher",
+            "Demo_GLAVehicleScudLauncher",
+            "Slth_GLAVehicleScudLauncher",
+        ] {
+            assert_eq!(primary_weapon_name_for_unit(name), None, "{name} PRIMARY");
+            assert_eq!(secondary_weapon_name_for_unit(name), None, "{name} SECONDARY");
+        }
     }
 
     /// hq-2qedt.251

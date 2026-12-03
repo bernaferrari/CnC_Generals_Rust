@@ -39,7 +39,6 @@ fn bootstrap_registers_the_weapons_used_by_mapless_combat() {
             CRUSADER_TANK_GUN,
             TOMAHAWK_MISSILE_WEAPON,
             RAPTOR_JET_MISSILE_WEAPON,
-            SCUD_GUN_EXPLOSIVE,
             BATTLE_MASTER_TANK_GUN,
             OVERLORD_TANK_GUN,
         ] {
@@ -114,7 +113,6 @@ fn bootstrap_matches_artillery_aircraft_and_infantry_weapon_stats() {
             (COMANCHE_ANTITANK_WEAPON, 50.0, 200.0),
             (COMANCHE_ROCKET_POD_WEAPON, 30.0, 200.0),
             (AVENGER_AIR_LASER, 10.0, 300.0),
-            (SCUD_GUN_TOXIN, 200.0, 350.0),
             (BLACK_NAPALM_MISSILE_WEAPON, 75.0, 320.0),
         ] {
             let weapon = store
