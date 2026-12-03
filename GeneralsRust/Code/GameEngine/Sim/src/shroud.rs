@@ -1518,6 +1518,41 @@ impl ShroudManager {
         counts
     }
 
+    /// Count one footprint for several viewers, resolving each cell once.
+    pub fn count_footprint_cells_for_players(
+        &self,
+        cells: &[(i32, i32)],
+        players: PlayerMask,
+    ) -> [PartitionCellShroudCounts; MAX_PLAYER_COUNT] {
+        let mut counts = [PartitionCellShroudCounts::default(); MAX_PLAYER_COUNT];
+        let Some(grid) = self.shroud_grid.as_ref() else { return counts };
+        let players = players & ((1 << MAX_PLAYER_COUNT) - 1);
+        if players == 0 {
+            return counts;
+        }
+
+        let mut total = 0;
+        for &(x, y) in cells {
+            let Some(cell) = grid.get_cell(x as usize, y as usize) else { continue };
+            total += 1;
+            let mut pending = players;
+            while pending != 0 {
+                let viewer = pending.trailing_zeros() as usize;
+                pending &= pending - 1;
+                let counter = cell.shroud_levels[viewer].current_shroud;
+                counts[viewer].shrouded += usize::from(counter == 1);
+                counts[viewer].fogged += usize::from(counter == 0);
+            }
+        }
+
+        let mut pending = players;
+        while pending != 0 {
+            counts[pending.trailing_zeros() as usize].total = total;
+            pending &= pending - 1;
+        }
+        counts
+    }
+
     /// Compact per-cell shroud state for one player (row-major `y * width + x`).
     ///
     /// Values are [`ShroudState`] discriminants: `0=Hidden`, `1=Explored`, `2=Visible`.

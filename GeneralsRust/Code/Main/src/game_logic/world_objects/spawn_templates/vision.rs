@@ -100,6 +100,9 @@ impl GameLogic {
         // viewer-to-controller relation once per player pair in the same order
         // as the footprint mixing loop. An absent controller is Neutral.
         let player_count = player_ids.len();
+        let player_mask = player_ids.iter().fold(0u32, |mask, &id| {
+            mask | 1u32.checked_shl(id).unwrap_or(0)
+        });
         let mut neutral_relationships = Vec::with_capacity(player_count * player_count);
         for &controller in &player_ids {
             neutral_relationships.extend(player_ids.iter().map(|&viewer| {
@@ -135,6 +138,13 @@ impl GameLogic {
                 };
                 computed.as_slice()
             };
+            let owner_mask = owner.and_then(|id| 1u32.checked_shl(id)).unwrap_or(0);
+            let viewing_players = player_mask & !owner_mask;
+            let viewer_count = viewing_players.count_ones();
+            // Small footprints with few viewers are cheaper to count directly.
+            let batch_counts = viewer_count >= 4 || (viewer_count >= 2 && cells.len() >= 16);
+            let footprint_counts = (batch_counts && !object.always_visible && !object.contained)
+                .then(|| shroud_mgr.count_footprint_cells_for_players(cells, viewing_players));
             for (viewer, &pid) in player_ids.iter().enumerate() {
                 if object.always_visible || object.contained {
                     shroud_mgr.set_host_object_shroud_status(pid, id.0, ObjectShroudStatus::Clear);
@@ -158,7 +168,10 @@ impl GameLogic {
                 // C++ PartitionData mixes live 40wu COIs within the map. Read
                 // the same owned counters updated above, including queued
                 // unlooks and immediate shroud-cover changes.
-                let counts = shroud_mgr.count_footprint_cells(pid, cells);
+                let counts = footprint_counts.as_ref().map_or_else(
+                    || shroud_mgr.count_footprint_cells(pid, cells),
+                    |counts| counts.get(pid as usize).copied().unwrap_or_default(),
+                );
                 let ever = shroud_mgr.host_object_ever_seen(pid, id.0);
                 let relationship_neutral = neutral_by_viewer.is_none_or(|relations| relations[viewer]);
                 let (status, ever_now) = mix_object_shroud_from_cells(

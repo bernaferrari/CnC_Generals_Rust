@@ -25,9 +25,19 @@ impl Sighting {
 /// Sparse receipts for one kind of grid operation. A full visibility pass
 /// visits current receipts and then retires any it did not visit. Individual
 /// movement and death callbacks can replace a receipt between full passes.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct SightingLayer {
-    entries: HashMap<ObjectId, (Sighting, bool)>,
+    entries: HashMap<ObjectId, (Sighting, u32)>,
+    pass: u32,
+}
+
+impl Default for SightingLayer {
+    fn default() -> Self {
+        Self {
+            entries: HashMap::new(),
+            pass: 1,
+        }
+    }
 }
 
 impl SightingLayer {
@@ -50,7 +60,7 @@ impl SightingLayer {
     /// Record an unconditional grid write made between passes. The next full
     /// pass must observe it again to keep it.
     pub fn record(&mut self, id: ObjectId, stamp: Sighting) {
-        self.entries.insert(id, (stamp, false));
+        self.entries.insert(id, (stamp, 0));
     }
 
     /// Undo and replace a changed stamp. Keep the originally applied geometry
@@ -64,27 +74,32 @@ impl SightingLayer {
                     apply(Some(*old));
                     *old = next;
                 }
-                *seen = true;
+                *seen = self.pass;
             }
             Entry::Vacant(entry) => {
                 apply(None);
-                entry.insert((next, true));
+                entry.insert((next, self.pass));
             }
         }
     }
 
     fn begin_pass(&mut self) {
-        for (_, seen) in self.entries.values_mut() {
-            *seen = false;
+        self.pass = self.pass.wrapping_add(1);
+        if self.pass == 0 {
+            for (_, seen) in self.entries.values_mut() {
+                *seen = 0;
+            }
+            self.pass = 1;
         }
     }
 
     pub fn retire_unseen(&mut self, mut undo: impl FnMut(Sighting)) {
         self.entries.retain(|_, (stamp, seen)| {
-            if !*seen {
+            let visited = *seen == self.pass;
+            if !visited {
                 undo(*stamp);
             }
-            *seen
+            visited
         });
     }
 }
