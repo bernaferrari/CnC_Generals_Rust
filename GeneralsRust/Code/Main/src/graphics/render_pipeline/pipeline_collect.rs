@@ -1778,8 +1778,8 @@ impl RenderPipeline {
             .filter(|snapshot| {
                 matches!(
                     snapshot.render_object.render_object.class_id,
-                    gamelogic::object::w3d_ghost_object::RenderObjectClass::Mesh
-                        | gamelogic::object::w3d_ghost_object::RenderObjectClass::HLod
+                    generals_sim::w3d_ghost::RenderObjectClass::Mesh
+                        | generals_sim::w3d_ghost::RenderObjectClass::HLod
                 )
             })
             .map(|snapshot| snapshot.render_object.render_object.name.clone())

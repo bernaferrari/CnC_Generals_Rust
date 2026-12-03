@@ -199,7 +199,7 @@ fn companion_save_round_trips_mid_recoil_animation_and_discharge_sequence() {
 #[test]
 fn companion_save_round_trips_w3d_ghost_snapshots() {
     use crate::save_load::{GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo};
-    use gamelogic::object::w3d_ghost_object::{
+    use generals_sim::w3d_ghost::{
         Matrix3x4, OBJECTSHROUD_FOGGED, ParentGeometrySnapshot, RenderObjectClass,
         RenderObjectState, RenderSubObjectSnapshot, W3DDrawableInfo,
     };
@@ -213,7 +213,7 @@ fn companion_save_round_trips_w3d_ghost_snapshots() {
     ));
     {
         let live = source.fixture_fog_ghost_scene_mut();
-        *live = gamelogic::object::w3d_ghost_object::W3DGhostObjectManager::new();
+        *live = generals_sim::w3d_ghost::W3DGhostObjectManager::new();
         live.add_ghost_object(Some(42), true).unwrap();
         live.used_mut()[0].set_drawable_info(W3DDrawableInfo {
             drawable_id: 8,

@@ -4,7 +4,7 @@
 use super::super::*;
 use crate::assets::LiveDrawPlaybackIdentity;
 use generals_sim::object::ObjectShroudStatus;
-use gamelogic::object::w3d_ghost_object::{
+use generals_sim::w3d_ghost::{
     ParentGeometrySnapshot, RenderObjectState, W3DGhostObjectManager, W3DGhostSnapshotCapture,
 };
 

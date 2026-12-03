@@ -4,7 +4,7 @@
 //! by ordinary collection supply these fields; no asset-name reconstruction.
 use super::*;
 use crate::assets::{AuthoredDrawPrimaryTurret, AuthoredDrawSubobjectVisibility};
-use gamelogic::object::w3d_ghost_object::{
+use generals_sim::w3d_ghost::{
     Matrix3x4, RenderObjectClass, RenderObjectState, RenderSubObjectSnapshot,
 };
 
@@ -150,7 +150,7 @@ impl W3DModel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gamelogic::object::w3d_ghost_object::W3DRenderObjectSnapshot;
+    use generals_sim::w3d_ghost::W3DRenderObjectSnapshot;
 
     fn model() -> W3DModel {
         let mut model = W3DModel::new("BUILDING".into());

@@ -54,7 +54,7 @@ pub struct PartitionManager {
     object_cells: HashMap<u32, PartitionObject>,
     /// Detached modules retain the ghost's footprint without live cell membership.
     ghost_cells: HashMap<u64, PartitionObject>,
-    ghost_scene: gamelogic::object::w3d_ghost_object::W3DGhostObjectManager,
+    ghost_scene: generals_sim::w3d_ghost::W3DGhostObjectManager,
     dirty: Vec<PartitionWork>,
     namespace: std::sync::Arc<()>,
     /// Same receiving WorldServices grid; this handle adds no scalar storage.

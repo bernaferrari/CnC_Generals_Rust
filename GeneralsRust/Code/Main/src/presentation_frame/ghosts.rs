@@ -1,7 +1,7 @@
 //! Exact W3D ghost scene frozen from the driving Main session.
 use crate::game_logic::GameLogic;
 use game_client::render_bridge::FrozenGhostSceneFrame;
-use gamelogic::object::w3d_ghost_object::{FrozenW3DGhostSnapshot, W3DGhostSnapshotKey};
+use generals_sim::w3d_ghost::{FrozenW3DGhostSnapshot, W3DGhostSnapshotKey};
 
 pub(super) fn freeze_owned_scene(
     logic: &mut GameLogic,

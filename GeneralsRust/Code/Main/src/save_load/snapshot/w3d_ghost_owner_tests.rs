@@ -4,7 +4,7 @@ use super::*;
 use crate::game_logic::GameLogic;
 use crate::save_load::snapshot::{SnapshotBuilder, WorldSnapshot};
 use crate::save_load::{GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo};
-use gamelogic::object::w3d_ghost_object::{
+use generals_sim::w3d_ghost::{
     Matrix3x4, OBJECTSHROUD_FOGGED, ParentGeometrySnapshot, RenderObjectClass, RenderObjectState,
     RenderSubObjectSnapshot, W3DDrawableInfo,
 };

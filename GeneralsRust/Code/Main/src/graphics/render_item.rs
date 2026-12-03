@@ -6,9 +6,9 @@ use crate::game_logic::ObjectId;
 #[cfg(feature = "game_client")]
 use game_client::render_bridge::FrozenGhostSceneFrame;
 use generals_sim::object::ObjectShroudStatus;
-use gamelogic::object::w3d_ghost_object::Matrix3x4;
+use generals_sim::w3d_ghost::Matrix3x4;
 #[cfg(feature = "game_client")]
-use gamelogic::object::w3d_ghost_object::{
+use generals_sim::w3d_ghost::{
     FrozenW3DGhostSnapshot, RenderObjectClass, RenderObjectState, W3DGhostSnapshotKey,
     W3DRenderObjectSnapshot,
 };
@@ -1120,7 +1120,7 @@ mod tests {
                     snapshot_index: 0,
                 },
                 parent_object_id,
-                drawable_info: gamelogic::object::w3d_ghost_object::W3DDrawableInfo::default(),
+                drawable_info: generals_sim::w3d_ghost::W3DDrawableInfo::default(),
                 parent_geometry: None,
                 render_object: W3DRenderObjectSnapshot::new(render_object),
             }],
@@ -1312,7 +1312,7 @@ mod tests {
                 snapshot_index: 1,
             },
             parent_object_id: Some(33),
-            drawable_info: gamelogic::object::w3d_ghost_object::W3DDrawableInfo::default(),
+            drawable_info: generals_sim::w3d_ghost::W3DDrawableInfo::default(),
             parent_geometry: None,
             render_object: W3DRenderObjectSnapshot::new(RenderObjectState {
                 name: "MissingHlod".to_string(),
@@ -1579,7 +1579,7 @@ mod ghost_world_child_tests {
                 snapshot_index: 0,
             },
             parent_object_id: Some(42),
-            drawable_info: gamelogic::object::w3d_ghost_object::W3DDrawableInfo::default(),
+            drawable_info: generals_sim::w3d_ghost::W3DDrawableInfo::default(),
             parent_geometry: None,
             render_object: W3DRenderObjectSnapshot::new(RenderObjectState {
                 name: "Building".into(),
@@ -1589,7 +1589,7 @@ mod ghost_world_child_tests {
                 transform: Matrix3x4::from_logic_matrix(parent),
                 class_id: RenderObjectClass::HLod,
                 sub_objects: vec![
-                    gamelogic::object::w3d_ghost_object::RenderSubObjectSnapshot {
+                    generals_sim::w3d_ghost::RenderSubObjectSnapshot {
                         name: "Building.Body".into(),
                         visible: true,
                         transform: Matrix3x4::from_logic_matrix(child_world),

@@ -4,7 +4,7 @@
 use super::{PartitionManager, PartitionObject, PartitionWork};
 use crate::game_logic::partition_coi::HostPartitionFootprint;
 use crate::game_logic::{HostGeometryType, KindOf, Object};
-use gamelogic::object::w3d_ghost_object::{
+use generals_sim::w3d_ghost::{
     ParentGeometrySnapshot, W3DGhostObjectManager, W3DGhostSceneId,
 };
 

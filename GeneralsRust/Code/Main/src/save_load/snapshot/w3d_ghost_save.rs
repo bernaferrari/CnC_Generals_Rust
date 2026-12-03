@@ -6,7 +6,7 @@
 
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use game_engine::common::game_common::MAX_PLAYER_COUNT;
-use gamelogic::object::w3d_ghost_object::{
+use generals_sim::w3d_ghost::{
     Matrix3x4, ParentGeometrySnapshot, RenderObjectClass, RenderObjectState,
     RenderSubObjectSnapshot, W3DDrawableInfo, W3DGhostObjectManager, W3DRenderObjectSnapshot,
 };

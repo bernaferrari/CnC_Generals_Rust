@@ -1,6 +1,6 @@
 //! Original attached PartitionData identity and first-dirty scheduling.
 //! This metadata augments the existing object->COI map; it is not an Object owner.
-use gamelogic::object::w3d_ghost_object::W3DGhostSceneId;
+use generals_sim::w3d_ghost::W3DGhostSceneId;
 use std::sync::{Arc, Weak};
 #[derive(Debug, Default)]
 pub(super) struct PartitionObject {
