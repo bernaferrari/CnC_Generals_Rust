@@ -1,6 +1,5 @@
 //! Persist C++ `ActiveBody::m_currentSubdualDamage` and
-//! `SubdualDamageHelper::m_healingStepCountdown` on the existing v9
-//! `lifecycle_tail` blob.
+//! `SubdualDamageHelper::m_healingStepCountdown` in the typed world snapshot.
 //!
 //! C++ `ActiveBody::xfer` (`ActiveBody.cpp:1523`) writes the running
 //! subdual pool; `SubdualDamageHelper::xfer` (`SubdualDamageHelper.cpp:91`)
@@ -13,16 +12,15 @@
 //! Restore writes the subdual pool/countdown only; it never re-runs damage or
 //! healing. Schema 83 stores the rows as typed state.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecordSnapshot};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-const SUBD_MAGIC: &[u8; 4] = b"SUBD";
 const SUBD_VERSION: u32 = 1;
-const SUBD_MAX_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
-const SUBD_ROW_BYTES: usize = 12;
+// Preserve the existing maximum number of saved subdual owners.
+const MAX_SUBDUAL_ROWS: usize = 1_398_100;
 
 /// Schema-83 typed subdual row. Positional bincode framing and byte order are
 /// not typed state; the residual damage pool retains exact IEEE bits.
@@ -41,20 +39,6 @@ impl SubdualRecordSnapshot {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub(super) struct SubdualPersistPayload {
-    objects: Vec<ObjectSubdualPersist>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct ObjectSubdualPersist {
-    object_id: u32,
-    /// C++ `ActiveBody::m_currentSubdualDamage`.
-    current_subdual_damage: f32,
-    /// C++ `SubdualDamageHelper::m_healingStepCountdown`.
-    healing_step_countdown: u32,
-}
-
 pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let rows = capture(game_logic);
     if rows.is_empty() {
@@ -67,39 +51,29 @@ pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<su
     )))
 }
 
-fn decode(records: &LifecycleRecords<'_>) -> SaveLoadResult<Option<Vec<SubdualRecordSnapshot>>> {
-    let Some(record) = records.get(SUBD_MAGIC) else {
-        return Ok(None);
-    };
-    if record.version() != SUBD_VERSION {
-        return Err(SaveLoadError::Corrupted(
-            "invalid SUBD version/length".into(),
-        ));
-    }
-    let rows = match record.typed_payload() {
-        Some(LifecycleRecordPayload::SubdualRows(rows)) => rows.clone(),
-        Some(_) => return Err(corrupted("invalid typed subdual representation")),
-        None => decode_legacy_payload(record.payload())?,
-    };
-    validate_typed_payload(&rows)?;
-    Ok(Some(rows))
-}
-
 pub(super) fn prepare(
-    records: &LifecycleRecords<'_>,
+    record: Option<&LifecycleRecordSnapshot>,
     snapshot: &super::WorldSnapshot,
 ) -> SaveLoadResult<Option<Vec<SubdualRecordSnapshot>>> {
-    let payload = decode(records)?;
-    if payload.as_ref().is_some_and(|payload| {
-        payload
-            .iter()
-            .any(|entry| !snapshot.objects.contains_key(&entry.object_id))
-    }) {
+    let Some(record) = record else {
+        return Ok(None);
+    };
+    if record.version != SUBD_VERSION {
+        return Err(corrupted("unsupported subdual record version"));
+    }
+    let LifecycleRecordPayload::SubdualRows(rows) = &record.payload else {
+        return Err(corrupted("invalid typed subdual representation"));
+    };
+    validate_typed_payload(rows)?;
+    if rows
+        .iter()
+        .any(|entry| !snapshot.objects.contains_key(&entry.object_id))
+    {
         return Err(SaveLoadError::Corrupted(
             "SUBD references no saved receiving actor".into(),
         ));
     }
-    Ok(payload)
+    Ok(Some(rows.clone()))
 }
 
 pub(super) fn apply(
@@ -149,69 +123,12 @@ fn capture(game_logic: &GameLogic) -> Vec<SubdualRecordSnapshot> {
     objects
 }
 
-/// Re-encode typed rows in the exact legacy bincode body used by the
-/// positional migration boundary and the direct-Xfer mirror.
-pub(super) fn encode_typed_payload(records: &[SubdualRecordSnapshot]) -> SaveLoadResult<Vec<u8>> {
-    let legacy = SubdualPersistPayload {
-        objects: records
-            .iter()
-            .map(|record| ObjectSubdualPersist {
-                object_id: record.object_id.0,
-                current_subdual_damage: record.current_subdual_damage(),
-                healing_step_countdown: record.healing_step_countdown,
-            })
-            .collect(),
-    };
-    bincode_legacy::serialize(&legacy).map_err(corrupted)
-}
-
-/// Decode the exact legacy bincode payload. The fixed-int wire is one Vec
-/// length (u64), then three four-byte fields per entry; validate that count
-/// before serde can reserve memory. Trailing bytes cannot belong to SUBD.
-pub(super) fn decode_legacy_payload(payload: &[u8]) -> SaveLoadResult<Vec<SubdualRecordSnapshot>> {
-    if payload.len() > SUBD_MAX_PAYLOAD_BYTES {
-        return Err(SaveLoadError::Corrupted(
-            "invalid SUBD version/length".into(),
-        ));
-    }
-    let count = payload
-        .get(..8)
-        .ok_or_else(|| SaveLoadError::Corrupted("SUBD missing object count".into()))?;
-    let count = usize::try_from(u64::from_le_bytes(count.try_into().unwrap()))
-        .map_err(|_| SaveLoadError::Corrupted("SUBD object count overflow".into()))?;
-    if count
-        .checked_mul(SUBD_ROW_BYTES)
-        .and_then(|length| length.checked_add(8))
-        != Some(payload.len())
-    {
-        return Err(SaveLoadError::Corrupted(
-            "SUBD object count/length mismatch".into(),
-        ));
-    }
-    let (decoded, used): (SubdualPersistPayload, usize) =
-        bincode::serde::decode_from_slice(payload, bincode::config::legacy()).map_err(corrupted)?;
-    if used != payload.len() {
-        return Err(corrupted("trailing payload or duplicate frame"));
-    }
-    let rows = decoded
-        .objects
-        .into_iter()
-        .map(|record| SubdualRecordSnapshot {
-            object_id: ObjectId(record.object_id),
-            current_subdual_damage_bits: record.current_subdual_damage.to_bits(),
-            healing_step_countdown: record.healing_step_countdown,
-        })
-        .collect::<Vec<_>>();
-    validate_typed_payload(&rows)?;
-    Ok(rows)
-}
-
 /// Validate object-independent typed shape before any receiving world is
 /// mutated. Original internalAddSubdualDamage clamps only the upper cap;
 /// finite negative residual pools and every unsigned countdown remain valid.
 pub(super) fn validate_typed_payload(records: &[SubdualRecordSnapshot]) -> SaveLoadResult<()> {
-    if records.len() > (SUBD_MAX_PAYLOAD_BYTES - 8) / SUBD_ROW_BYTES {
-        return Err(corrupted("subdual row count exceeds legacy payload bound"));
+    if records.len() > MAX_SUBDUAL_ROWS {
+        return Err(corrupted("too many saved subdual owners"));
     }
     let mut seen = HashSet::with_capacity(records.len());
     for record in records {
@@ -254,92 +171,11 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 }
 
 #[cfg(test)]
-fn decode_from_lifecycle_tail(bytes: &[u8]) -> SaveLoadResult<Option<Vec<SubdualRecordSnapshot>>> {
-    decode(&LifecycleRecords::parse(bytes)?)
-}
-
-#[cfg(test)]
-fn apply_from_lifecycle_tail(bytes: &[u8], game_logic: &mut GameLogic) -> SaveLoadResult<()> {
-    apply(decode_from_lifecycle_tail(bytes)?, game_logic)
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::save_load::snapshot::lifecycle_records::LifecycleRecords;
     use crate::game_logic::{Player, Team, ThingTemplate};
     use glam::Vec3;
-
-    fn framed_payload(payload: &SubdualPersistPayload) -> Vec<u8> {
-        let encoded = bincode_legacy::serialize(payload).unwrap();
-        let mut bytes = SUBD_MAGIC.to_vec();
-        append_u32(&mut bytes, SUBD_VERSION);
-        append_u32(&mut bytes, encoded.len() as u32);
-        bytes.extend_from_slice(&encoded);
-        bytes
-    }
-    #[test]
-    fn subd_magic_inside_framed_timer_name_is_not_an_owner() {
-        let mut bytes = b"SPCD".to_vec();
-        append_u32(&mut bytes, 2); // supported legacy SPCD with three tables
-        append_u32(&mut bytes, 1);
-        append_u32(&mut bytes, 1);
-        append_u32(&mut bytes, 1);
-        append_u32(&mut bytes, 4);
-        bytes.extend_from_slice(b"SUBD");
-        bytes.extend_from_slice(&1.0f32.to_le_bytes());
-        append_u32(&mut bytes, 0);
-        append_u32(&mut bytes, 0);
-        assert!(decode_from_lifecycle_tail(&bytes).unwrap().is_none());
-        let actual = framed_payload(&SubdualPersistPayload {
-            objects: vec![ObjectSubdualPersist {
-                object_id: 9,
-                current_subdual_damage: -3.5,
-                healing_step_countdown: u32::MAX,
-            }],
-        });
-        bytes.extend_from_slice(&actual);
-        let decoded = decode_from_lifecycle_tail(&bytes).unwrap().unwrap();
-        assert_eq!(decoded[0].current_subdual_damage(), -3.5);
-        assert_eq!(decoded[0].healing_step_countdown, u32::MAX);
-        bytes.extend_from_slice(&actual);
-        assert!(
-            decode_from_lifecycle_tail(&bytes).is_err(),
-            "duplicate actual owner rejects"
-        );
-    }
-    #[test]
-    fn malformed_subd_rejects_duplicates_and_nonfinite_but_not_negative_history() {
-        let entry = || ObjectSubdualPersist {
-            object_id: 7,
-            current_subdual_damage: -2.0,
-            healing_step_countdown: 0,
-        };
-        assert!(
-            decode_from_lifecycle_tail(&framed_payload(&SubdualPersistPayload {
-                objects: vec![entry()],
-            }))
-            .unwrap()
-            .is_some()
-        );
-        assert!(
-            decode_from_lifecycle_tail(&framed_payload(&SubdualPersistPayload {
-                objects: vec![entry(), entry()],
-            }))
-            .is_err()
-        );
-        let mut bad = entry();
-        bad.current_subdual_damage = f32::NAN;
-        assert!(
-            decode_from_lifecycle_tail(&framed_payload(&SubdualPersistPayload {
-                objects: vec![bad],
-            }))
-            .is_err()
-        );
-    }
 
     #[test]
     fn foreign_subdual_actor_rejects_before_changing_the_receiving_pool() {
@@ -360,37 +196,26 @@ mod tests {
         let snapshot = super::super::SnapshotBuilder::new()
             .create_world_snapshot(&world)
             .unwrap();
-        let payload = SubdualPersistPayload {
-            objects: vec![
-                ObjectSubdualPersist {
-                    object_id: id.0,
-                    current_subdual_damage: 99.0,
-                    healing_step_countdown: 7,
-                },
-                ObjectSubdualPersist {
-                    object_id: u32::MAX,
-                    current_subdual_damage: -2.0,
-                    healing_step_countdown: u32::MAX,
-                },
-            ],
-        };
-        let bytes = framed_payload(&payload);
-        assert!(prepare(&LifecycleRecords::parse(&bytes).unwrap(), &snapshot).is_err());
-        assert!(apply_from_lifecycle_tail(&bytes, &mut world).is_err());
+        let rows = vec![
+            SubdualRecordSnapshot {
+                object_id: id,
+                current_subdual_damage_bits: 99.0f32.to_bits(),
+                healing_step_countdown: 7,
+            },
+            SubdualRecordSnapshot {
+                object_id: ObjectId(u32::MAX),
+                current_subdual_damage_bits: (-2.0f32).to_bits(),
+                healing_step_countdown: u32::MAX,
+            },
+        ];
+        let record = LifecycleRecordSnapshot::subdual_rows(SUBD_VERSION, rows.clone());
+        assert!(prepare(Some(&record), &snapshot).is_err());
+        assert!(apply(Some(rows), &mut world).is_err());
         let actor = world.host_object(id).unwrap();
         assert_eq!(
             (actor.subdual_damage, actor.subdual_heal_countdown),
             (12.0, 3)
         );
-        // The advertised table count must never drive an unbounded allocation.
-        let mut forged = framed_payload(&SubdualPersistPayload::default());
-        forged[12..20].copy_from_slice(&u64::MAX.to_le_bytes());
-        assert!(decode_from_lifecycle_tail(&forged).is_err());
-    }
-
-    #[test]
-    fn absent_suffix_is_ignored() {
-        assert!(decode_from_lifecycle_tail(&[]).unwrap().is_none());
     }
 
     #[test]
@@ -426,7 +251,7 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            decode(&LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap())
+            prepare(snapshot.lifecycle_records.subdual.as_ref(), &snapshot)
                 .unwrap()
                 .is_some(),
             "SUBD typed record must be present"
@@ -463,32 +288,12 @@ mod tests {
     }
 
     #[test]
-    fn typed_subdual_payload_round_trips_exact_legacy_bits() {
+    fn typed_subdual_row_preserves_negative_pool_and_maximum_countdown() {
         let rows = sample_subdual_rows();
-        let legacy = SubdualPersistPayload {
-            objects: vec![ObjectSubdualPersist {
-                object_id: 7,
-                current_subdual_damage: -3.5,
-                healing_step_countdown: u32::MAX,
-            }],
-        };
-        let expected = bincode_legacy::serialize(&legacy).unwrap();
-        assert_eq!(encode_typed_payload(&rows).unwrap(), expected);
-        assert_eq!(decode_legacy_payload(&expected).unwrap(), rows);
-        assert!(decode_legacy_payload(&expected[..expected.len() - 1]).is_err());
-        let snapshot =
-            crate::save_load::snapshot::LifecycleRecordSnapshot::subdual_rows(SUBD_VERSION, rows);
-        let mut legacy_body = SUBD_VERSION.to_le_bytes().to_vec();
-        legacy_body.extend_from_slice(&(expected.len() as u32).to_le_bytes());
-        legacy_body.extend_from_slice(&expected);
-        assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
-    }
-
-    #[test]
-    fn legacy_subdual_payload_rejects_trailing_bytes() {
-        let mut trailing = encode_typed_payload(&sample_subdual_rows()).unwrap();
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
+        validate_typed_payload(&rows).unwrap();
+        let encoded = bincode_legacy::serialize(&rows).unwrap();
+        let decoded: Vec<SubdualRecordSnapshot> = bincode_legacy::deserialize(&encoded).unwrap();
+        assert_eq!(decoded, rows);
     }
 
     #[test]

@@ -702,7 +702,10 @@ impl SnapshotBuilder {
             object_continuations.as_ref(),
             snapshot,
         )?;
-        let subdual = super::super::subdual_persist::prepare(&records, snapshot)?;
+        let subdual = super::super::subdual_persist::prepare(
+            snapshot.lifecycle_records.subdual.as_ref(),
+            snapshot,
+        )?;
         let carpet_delivery = super::super::carpet_bomb_persist::prepare(
             &records,
             &snapshot.special_power_strikes.strikes,
