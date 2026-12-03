@@ -1278,15 +1278,8 @@ impl LifecycleRecordSnapshot {
                 body.extend_from_slice(&len.to_le_bytes());
                 body.extend_from_slice(&payload);
             }
-            LifecycleRecordPayload::ScoreKeepers(record) => {
-                let payload = super::score_keeper_persist::encode_typed_payload(record)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::ScoreKeepers(_) => {
+                return Err(corrupted(*b"SCKP", "score keepers use typed records"));
             }
             LifecycleRecordPayload::BridgeBehavior(record) => {
                 let payload = super::bridge_behavior_persist::encode_typed_payload(record)?;
