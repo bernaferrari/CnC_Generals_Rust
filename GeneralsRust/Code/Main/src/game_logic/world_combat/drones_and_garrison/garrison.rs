@@ -750,6 +750,9 @@ impl GameLogic {
             return;
         }
         self.objects.for_each_registered_mut(|obj| {
+            if obj.player_who_entered.is_none() && obj.door_close_countdown == 0 {
+                return;
+            }
             // UpdateModule's default disabled mask is empty: GameLogic skips
             // OpenContain::update while any disabled flag is present.
             if obj.has_disabled_type()
