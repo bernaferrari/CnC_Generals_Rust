@@ -13,55 +13,24 @@
 use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use generals_sim::chinook::{ChinookAi, ChinookAiState, ChinookFlightStatus};
+use generals_sim::chinook::{ChinookAi, ChinookAiState, ChinookFlightStatus, RappelJob};
 use serde::{Deserialize, Serialize};
 
 const CHNK_MAGIC: &[u8; 4] = b"CHNK";
 const CHNK_VERSION: u32 = 3;
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct ChinookAiPersistPayload {
-    objects: Vec<ObjectChinookAiPersist>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct ObjectChinookAiPersist {
-    object_id: u32,
-    combat: bool,
-    ai: ChinookAi,
-}
-
 pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
-    let payload = capture(game_logic);
-    if payload.objects.is_empty() {
+    let typed = capture(game_logic);
+    if typed.objects.is_empty() {
         return Ok(None);
     }
-    let typed = legacy_to_typed(LegacyChinookAiPersistPayload {
-        objects: payload.objects.into_iter().map(|object| LegacyObjectChinookAiPersist {
-            object_id: object.object_id,
-            combat: object.combat,
-            ai: object.ai,
-        }).collect(),
-    });
     validate_typed_payload(&typed)?;
-    Ok(Some(super::LifecycleRecordSnapshot::chinook_ais(CHNK_VERSION, typed)))
-}
-
-#[cfg(test)]
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
-    let payload = capture(game_logic);
-    if payload.objects.is_empty() {
-        return;
-    }
-    let Ok(encoded) = bincode_legacy::serialize(&payload) else {
-        return;
-    };
-    bytes.extend_from_slice(CHNK_MAGIC);
-    append_u32(bytes, CHNK_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    Ok(Some(super::LifecycleRecordSnapshot::chinook_ais(
+        CHNK_VERSION,
+        typed,
+    )))
 }
 
 pub(super) fn apply(
@@ -82,24 +51,14 @@ pub(super) fn apply(
         }
         return Ok(());
     };
-    let payload: ChinookAiPersistPayload = match record.typed_payload() {
-        Some(LifecycleRecordPayload::ChinookAis(row)) => {
-            if record.version() != CHNK_VERSION {
-                return Err(corrupted("invalid typed ChinookAI version"));
-            }
-            let encoded = encode_typed_payload(row)?;
-            let (payload, used): (ChinookAiPersistPayload, usize) =
-                bincode::serde::decode_from_slice(&encoded, bincode::config::legacy())
-                    .map_err(corrupted)?;
-            if used != encoded.len() {
-                return Err(corrupted("trailing payload or duplicate frame"));
-            }
-            payload
-        }
-        Some(_) => return Err(corrupted("invalid typed ChinookAI representation")),
-        None => record.decode(CHNK_VERSION)?,
+    if record.version() != CHNK_VERSION {
+        return Err(corrupted("invalid typed ChinookAi version"));
+    }
+    let Some(LifecycleRecordPayload::ChinookAis(typed)) = record.typed_payload() else {
+        return Err(corrupted("invalid typed ChinookAi representation"));
     };
-    apply_payload(game_logic, payload);
+    validate_typed_payload(typed)?;
+    apply_payload(game_logic, typed);
     Ok(())
 }
 
@@ -158,39 +117,6 @@ pub struct ChinookRappelJobSnapshot {
     pub dest_y_bits: u32,
 }
 
-#[derive(Serialize, Deserialize)]
-struct LegacyChinookAiPersistPayload {
-    objects: Vec<LegacyObjectChinookAiPersist>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct LegacyObjectChinookAiPersist {
-    object_id: u32,
-    combat: bool,
-    ai: LegacyChinookAi,
-}
-
-type LegacyChinookAi = ChinookAi;
-
-type LegacyRappelJob = generals_sim::chinook::RappelJob;
-
-pub(crate) fn encode_typed_payload(row: &ChinookAiRecordSnapshot) -> SaveLoadResult<Vec<u8>> {
-    validate_typed_payload(row)?;
-    let legacy = typed_to_legacy(row);
-    bincode_legacy::serialize(&legacy).map_err(corrupted)
-}
-
-pub(crate) fn decode_legacy_payload(bytes: &[u8]) -> SaveLoadResult<ChinookAiRecordSnapshot> {
-    let (legacy, used): (LegacyChinookAiPersistPayload, usize) =
-        bincode::serde::decode_from_slice(bytes, bincode::config::legacy()).map_err(corrupted)?;
-    if used != bytes.len() {
-        return Err(corrupted("trailing payload or duplicate frame"));
-    }
-    let row = legacy_to_typed(legacy);
-    validate_typed_payload(&row)?;
-    Ok(row)
-}
-
 pub(crate) fn validate_typed_payload(row: &ChinookAiRecordSnapshot) -> SaveLoadResult<()> {
     let mut seen = std::collections::HashSet::new();
     for object in &row.objects {
@@ -238,35 +164,7 @@ pub(crate) fn validate_typed_payload(row: &ChinookAiRecordSnapshot) -> SaveLoadR
     Ok(())
 }
 
-fn legacy_to_typed(legacy: LegacyChinookAiPersistPayload) -> ChinookAiRecordSnapshot {
-    ChinookAiRecordSnapshot {
-        objects: legacy
-            .objects
-            .into_iter()
-            .map(|object| ChinookAiObjectSnapshot {
-                object_id: object.object_id,
-                combat: object.combat,
-                ai: ai_to_typed(object.ai),
-            })
-            .collect(),
-    }
-}
-
-fn typed_to_legacy(row: &ChinookAiRecordSnapshot) -> LegacyChinookAiPersistPayload {
-    LegacyChinookAiPersistPayload {
-        objects: row
-            .objects
-            .iter()
-            .map(|object| LegacyObjectChinookAiPersist {
-                object_id: object.object_id,
-                combat: object.combat,
-                ai: ai_to_legacy(&object.ai),
-            })
-            .collect(),
-    }
-}
-
-fn ai_to_typed(ai: LegacyChinookAi) -> ChinookAiStateSnapshot {
+fn ai_to_snapshot(ai: &ChinookAi) -> ChinookAiStateSnapshot {
     ChinookAiStateSnapshot {
         flight_status: ai.flight_status,
         state: ai.state,
@@ -299,7 +197,7 @@ fn ai_to_typed(ai: LegacyChinookAi) -> ChinookAiStateSnapshot {
         pending_ai_idle: ai.pending_ai_idle,
         rappel_into_jobs: ai
             .rappel_into_jobs
-            .into_iter()
+            .iter()
             .map(|job| ChinookRappelJobSnapshot {
                 rappeller: job.rappeller,
                 building: job.building,
@@ -309,8 +207,8 @@ fn ai_to_typed(ai: LegacyChinookAi) -> ChinookAiStateSnapshot {
     }
 }
 
-fn ai_to_legacy(ai: &ChinookAiStateSnapshot) -> LegacyChinookAi {
-    LegacyChinookAi {
+fn ai_from_snapshot(ai: &ChinookAiStateSnapshot) -> ChinookAi {
+    ChinookAi {
         flight_status: ai.flight_status,
         state: ai.state,
         pos: floats3(ai.pos_bits),
@@ -343,7 +241,7 @@ fn ai_to_legacy(ai: &ChinookAiStateSnapshot) -> LegacyChinookAi {
         rappel_into_jobs: ai
             .rappel_into_jobs
             .iter()
-            .map(|job| LegacyRappelJob {
+            .map(|job| RappelJob {
                 rappeller: job.rappeller,
                 building: job.building,
                 dest_y: f32::from_bits(job.dest_y_bits),
@@ -373,7 +271,7 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("ChinookAI lifecycle record: {error}"))
 }
 
-fn capture(game_logic: &GameLogic) -> ChinookAiPersistPayload {
+fn capture(game_logic: &GameLogic) -> ChinookAiRecordSnapshot {
     let mut object_ids: Vec<ObjectId> = game_logic
         .host_objects()
         .registered_keys()
@@ -385,21 +283,21 @@ fn capture(game_logic: &GameLogic) -> ChinookAiPersistPayload {
         let Some(object) = game_logic.host_object(id) else {
             continue;
         };
-        let Some(ai) = object.chinook_ai.clone() else {
+        let Some(ai) = object.chinook_ai.as_ref() else {
             continue;
         };
-        objects.push(ObjectChinookAiPersist {
+        objects.push(ChinookAiObjectSnapshot {
             object_id: id.0,
             combat: object.is_combat_chinook_style_container(),
-            ai,
+            ai: ai_to_snapshot(ai),
         });
     }
-    ChinookAiPersistPayload { objects }
+    ChinookAiRecordSnapshot { objects }
 }
 
-fn apply_payload(game_logic: &mut GameLogic, payload: ChinookAiPersistPayload) {
+fn apply_payload(game_logic: &mut GameLogic, payload: &ChinookAiRecordSnapshot) {
     let frame = game_logic.get_current_frame() as u32;
-    for entry in payload.objects {
+    for entry in &payload.objects {
         let Some(object) = game_logic.host_object_mut(ObjectId(entry.object_id)) else {
             continue;
         };
@@ -410,15 +308,11 @@ fn apply_payload(game_logic: &mut GameLogic, payload: ChinookAiPersistPayload) {
                 object.install_chinook_transport();
             }
         }
-        object.chinook_ai = Some(entry.ai);
+        object.chinook_ai = Some(ai_from_snapshot(&entry.ai));
         if entry.combat {
             object.is_combat_chinook_transport = true;
         }
     }
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
 }
 
 #[cfg(test)]
@@ -502,17 +396,8 @@ mod tests {
 
     #[test]
     fn absent_suffix_is_ignored() {
-        assert!(
-            LifecycleRecords::parse(&[])
-                .unwrap()
-                .get(CHNK_MAGIC)
-                .is_none()
-        );
-        apply(
-            &LifecycleRecords::parse(&[]).unwrap(),
-            &mut GameLogic::new(),
-        )
-        .expect("apply");
+        assert!(LifecycleRecords::default().get(CHNK_MAGIC).is_none());
+        apply(&LifecycleRecords::default(), &mut GameLogic::new()).expect("apply");
     }
 }
 
@@ -533,8 +418,8 @@ mod derived_ai_idle_native_tests {
         let object = source.host_object_mut(id).unwrap();
         object.install_chinook_transport();
         object.chinook_ai.as_mut().unwrap().pending_ai_idle = true;
-        let mut bytes = Vec::new();
-        append_to_lifecycle_tail(&mut bytes, &source);
+        let mut snapshot = super::super::WorldSnapshot::default();
+        snapshot.lifecycle_records.chinook_ai = capture_record(&source).unwrap();
         let mut restored = GameLogic::new();
         restored.add_player(Player::new(1, Team::USA, "Owner", true));
         restored
@@ -545,7 +430,8 @@ mod derived_ai_idle_native_tests {
             .expect("object");
         assert_eq!(id, restored_id);
         restored.host_object_mut(id).unwrap().chinook_ai = None;
-        apply(&LifecycleRecords::parse(&bytes).unwrap(), &mut restored).unwrap();
+        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
+        apply(&records, &mut restored).unwrap();
         assert!(
             restored
                 .host_object(id)
@@ -562,9 +448,11 @@ mod derived_ai_idle_native_tests {
             .as_ref()
             .unwrap()
             .pending_ai_idle;
-        bytes[4..8].copy_from_slice(&1u32.to_le_bytes());
+        snapshot.lifecycle_records.chinook_ai = Some(
+            super::super::LifecycleRecordSnapshot::chinook_ais(CHNK_VERSION - 1, capture(&source)),
+        );
         assert!(
-            LifecycleRecords::parse(&bytes)
+            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
                 .and_then(|records| apply(&records, &mut restored))
                 .is_err()
         );
@@ -608,15 +496,11 @@ mod typed_wire_tests {
     }
 
     #[test]
-    fn legacy_payload_round_trips_exact_ieee_bits_and_rejects_trailing_bytes() {
+    fn typed_state_restoration_preserves_exact_float_bits() {
         let typed = sample();
-        let legacy = encode_typed_payload(&typed).unwrap();
-        let decoded = decode_legacy_payload(&legacy).unwrap();
-        assert_eq!(decoded, typed);
-        assert_eq!(encode_typed_payload(&decoded).unwrap(), legacy);
-        let mut trailing = legacy.clone();
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
+        let state = &typed.objects[0].ai;
+        let runtime = ai_from_snapshot(state);
+        assert_eq!(ai_to_snapshot(&runtime), *state);
     }
 
     #[test]

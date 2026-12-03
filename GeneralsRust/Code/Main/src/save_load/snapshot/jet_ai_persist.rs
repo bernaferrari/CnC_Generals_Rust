@@ -20,47 +20,18 @@ use serde::{Deserialize, Serialize};
 const JTAI_MAGIC: &[u8; 4] = b"JTAI";
 const JTAI_VERSION: u32 = 4;
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct JetAiPersistPayload {
-    objects: Vec<ObjectJetAiPersist>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct ObjectJetAiPersist {
-    object_id: u32,
-    jet_ai: HostJetAi,
-}
-
 pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
-    let payload = capture(game_logic);
-    if payload.objects.is_empty() {
+    let typed = capture(game_logic);
+    if typed.objects.is_empty() {
         return Ok(None);
     }
-    let typed = legacy_to_typed(LegacyJetAiPersistPayload {
-        objects: payload.objects.into_iter().map(|object| LegacyObjectJetAiPersist {
-            object_id: object.object_id,
-            jet_ai: object.jet_ai,
-        }).collect(),
-    });
     validate_typed_payload(&typed)?;
-    Ok(Some(super::LifecycleRecordSnapshot::jet_ais(JTAI_VERSION, typed)))
-}
-
-#[cfg(test)]
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
-    let payload = capture(game_logic);
-    if payload.objects.is_empty() {
-        return;
-    }
-    let Ok(encoded) = bincode_legacy::serialize(&payload) else {
-        return;
-    };
-    bytes.extend_from_slice(JTAI_MAGIC);
-    append_u32(bytes, JTAI_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    Ok(Some(super::LifecycleRecordSnapshot::jet_ais(
+        JTAI_VERSION,
+        typed,
+    )))
 }
 
 pub(super) fn apply(
@@ -80,24 +51,14 @@ pub(super) fn apply(
         }
         return Ok(());
     };
-    let payload: JetAiPersistPayload = match record.typed_payload() {
-        Some(LifecycleRecordPayload::JetAis(row)) => {
-            if record.version() != JTAI_VERSION {
-                return Err(corrupted("invalid typed JetAI version"));
-            }
-            let encoded = encode_typed_payload(row)?;
-            let (payload, used): (JetAiPersistPayload, usize) =
-                bincode::serde::decode_from_slice(&encoded, bincode::config::legacy())
-                    .map_err(corrupted)?;
-            if used != encoded.len() {
-                return Err(corrupted("trailing payload or duplicate frame"));
-            }
-            payload
-        }
-        Some(_) => return Err(corrupted("invalid typed JetAI representation")),
-        None => record.decode(JTAI_VERSION)?,
+    if record.version() != JTAI_VERSION {
+        return Err(corrupted("invalid typed JetAi version"));
+    }
+    let Some(LifecycleRecordPayload::JetAis(typed)) = record.typed_payload() else {
+        return Err(corrupted("invalid typed JetAi representation"));
     };
-    apply_payload(game_logic, payload);
+    validate_typed_payload(typed)?;
+    apply_payload(game_logic, typed);
     Ok(())
 }
 
@@ -148,36 +109,6 @@ pub struct JetAiStateSnapshot {
     pub engines_stopped: bool,
 }
 
-#[derive(Serialize, Deserialize)]
-struct LegacyJetAiPersistPayload {
-    objects: Vec<LegacyObjectJetAiPersist>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct LegacyObjectJetAiPersist {
-    object_id: u32,
-    jet_ai: LegacyHostJetAi,
-}
-
-type LegacyHostJetAi = HostJetAi;
-
-pub(crate) fn encode_typed_payload(row: &JetAiRecordSnapshot) -> SaveLoadResult<Vec<u8>> {
-    validate_typed_payload(row)?;
-    let legacy = typed_to_legacy(row);
-    bincode_legacy::serialize(&legacy).map_err(corrupted)
-}
-
-pub(crate) fn decode_legacy_payload(bytes: &[u8]) -> SaveLoadResult<JetAiRecordSnapshot> {
-    let (legacy, used): (LegacyJetAiPersistPayload, usize) =
-        bincode::serde::decode_from_slice(bytes, bincode::config::legacy()).map_err(corrupted)?;
-    if used != bytes.len() {
-        return Err(corrupted("trailing payload or duplicate frame"));
-    }
-    let row = legacy_to_typed(legacy);
-    validate_typed_payload(&row)?;
-    Ok(row)
-}
-
 pub(crate) fn validate_typed_payload(row: &JetAiRecordSnapshot) -> SaveLoadResult<()> {
     let mut seen = std::collections::HashSet::new();
     for object in &row.objects {
@@ -213,41 +144,15 @@ pub(crate) fn validate_typed_payload(row: &JetAiRecordSnapshot) -> SaveLoadResul
     Ok(())
 }
 
-fn legacy_to_typed(legacy: LegacyJetAiPersistPayload) -> JetAiRecordSnapshot {
-    JetAiRecordSnapshot {
-        objects: legacy
-            .objects
-            .into_iter()
-            .map(|object| JetAiObjectSnapshot {
-                object_id: object.object_id,
-                jet_ai: jet_to_typed(object.jet_ai),
-            })
-            .collect(),
-    }
-}
-
-fn typed_to_legacy(row: &JetAiRecordSnapshot) -> LegacyJetAiPersistPayload {
-    LegacyJetAiPersistPayload {
-        objects: row
-            .objects
-            .iter()
-            .map(|object| LegacyObjectJetAiPersist {
-                object_id: object.object_id,
-                jet_ai: jet_to_legacy(&object.jet_ai),
-            })
-            .collect(),
-    }
-}
-
-fn jet_to_typed(jet: LegacyHostJetAi) -> JetAiStateSnapshot {
+fn jet_to_snapshot(jet: &HostJetAi) -> JetAiStateSnapshot {
     JetAiStateSnapshot {
         return_to_base_frame: jet.return_to_base_frame,
         attackers_miss_expire_frame: jet.attackers_miss_expire_frame,
         attack_loco_expire_frame: jet.attack_loco_expire_frame,
-        cur_locomotor_set: jet.cur_locomotor_set,
+        cur_locomotor_set: jet.cur_locomotor_set.clone(),
         allow_air_loco: jet.allow_air_loco,
         untargetable_expire_frame: jet.untargetable_expire_frame,
-        targeted_by: jet.targeted_by,
+        targeted_by: jet.targeted_by.clone(),
         allow_interrupt_for_reload: jet.allow_interrupt_for_reload,
         has_pending_command: jet.has_pending_command,
         pending_resume: jet.pending_resume,
@@ -268,14 +173,14 @@ fn jet_to_typed(jet: LegacyHostJetAi) -> JetAiStateSnapshot {
         lockon_pos_bits: jet.lockon_pos.map(bits3),
         lockon_hidden: jet.lockon_hidden,
         lockon_tick_pending: jet.lockon_tick_pending,
-        lockon_drawable_template: jet.lockon_drawable_template,
+        lockon_drawable_template: jet.lockon_drawable_template.clone(),
         landing_sound_played: jet.landing_sound_played,
         engines_stopped: jet.engines_stopped,
     }
 }
 
-fn jet_to_legacy(jet: &JetAiStateSnapshot) -> LegacyHostJetAi {
-    LegacyHostJetAi {
+fn jet_from_snapshot(jet: &JetAiStateSnapshot) -> HostJetAi {
+    HostJetAi {
         return_to_base_frame: jet.return_to_base_frame,
         attackers_miss_expire_frame: jet.attackers_miss_expire_frame,
         attack_loco_expire_frame: jet.attack_loco_expire_frame,
@@ -327,7 +232,7 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("jet-AI lifecycle record: {error}"))
 }
 
-fn capture(game_logic: &GameLogic) -> JetAiPersistPayload {
+fn capture(game_logic: &GameLogic) -> JetAiRecordSnapshot {
     let mut object_ids: Vec<ObjectId> = game_logic
         .host_objects()
         .registered_keys()
@@ -342,25 +247,21 @@ fn capture(game_logic: &GameLogic) -> JetAiPersistPayload {
         if object.jet_ai == HostJetAi::default() {
             continue;
         }
-        objects.push(ObjectJetAiPersist {
+        objects.push(JetAiObjectSnapshot {
             object_id: id.0,
-            jet_ai: object.jet_ai.clone(),
+            jet_ai: jet_to_snapshot(&object.jet_ai),
         });
     }
-    JetAiPersistPayload { objects }
+    JetAiRecordSnapshot { objects }
 }
 
-fn apply_payload(game_logic: &mut GameLogic, payload: JetAiPersistPayload) {
-    for entry in payload.objects {
+fn apply_payload(game_logic: &mut GameLogic, payload: &JetAiRecordSnapshot) {
+    for entry in &payload.objects {
         let Some(object) = game_logic.host_object_mut(ObjectId(entry.object_id)) else {
             continue;
         };
-        object.jet_ai = entry.jet_ai;
+        object.jet_ai = jet_from_snapshot(&entry.jet_ai);
     }
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
 }
 
 #[cfg(test)]
@@ -467,17 +368,8 @@ mod tests {
 
     #[test]
     fn absent_suffix_is_ignored() {
-        assert!(
-            LifecycleRecords::parse(&[])
-                .unwrap()
-                .get(JTAI_MAGIC)
-                .is_none()
-        );
-        apply(
-            &LifecycleRecords::parse(&[]).unwrap(),
-            &mut GameLogic::new(),
-        )
-        .expect("apply");
+        assert!(LifecycleRecords::default().get(JTAI_MAGIC).is_none());
+        apply(&LifecycleRecords::default(), &mut GameLogic::new()).expect("apply");
     }
 }
 
@@ -485,7 +377,7 @@ mod tests {
 mod derived_ai_idle_native_tests {
     use super::*;
     #[test]
-    fn native_v2_round_trips_ai_idle_and_rejects_v1_without_mutation() {
+    fn typed_ai_idle_round_trips_and_rejects_old_versions_without_mutation() {
         use crate::game_logic::{Player, Team, ThingTemplate};
         let mut source = GameLogic::new();
         source.add_player(Player::new(1, Team::USA, "Owner", true));
@@ -498,8 +390,8 @@ mod derived_ai_idle_native_tests {
         let object = source.host_object_mut(id).unwrap();
         object.jet_ai.has_pending_command = true;
         object.jet_ai.pending_resume = crate::game_logic::object::HostJetPendingResume::AiIdle;
-        let mut bytes = Vec::new();
-        append_to_lifecycle_tail(&mut bytes, &source);
+        let mut snapshot = super::super::WorldSnapshot::default();
+        snapshot.lifecycle_records.jet_ai = capture_record(&source).unwrap();
         let mut restored = GameLogic::new();
         restored.add_player(Player::new(1, Team::USA, "Owner", true));
         restored
@@ -510,15 +402,19 @@ mod derived_ai_idle_native_tests {
             .expect("object");
         assert_eq!(id, restored_id);
         restored.host_object_mut(id).unwrap().jet_ai = HostJetAi::default();
-        apply(&LifecycleRecords::parse(&bytes).unwrap(), &mut restored).unwrap();
+        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
+        apply(&records, &mut restored).unwrap();
         assert_eq!(
             restored.host_object(id).unwrap().jet_ai.pending_resume,
             crate::game_logic::object::HostJetPendingResume::AiIdle
         );
         let prior = restored.host_object(id).unwrap().jet_ai.clone();
-        bytes[4..8].copy_from_slice(&(JTAI_VERSION - 1).to_le_bytes());
+        snapshot.lifecycle_records.jet_ai = Some(super::super::LifecycleRecordSnapshot::jet_ais(
+            JTAI_VERSION - 1,
+            capture(&source),
+        ));
         assert!(
-            LifecycleRecords::parse(&bytes)
+            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
                 .and_then(|records| apply(&records, &mut restored))
                 .is_err()
         );
@@ -552,15 +448,11 @@ mod typed_wire_tests {
     }
 
     #[test]
-    fn legacy_payload_round_trips_exact_ieee_bits_and_rejects_trailing_bytes() {
+    fn typed_state_restoration_preserves_exact_float_bits() {
         let typed = sample();
-        let legacy = encode_typed_payload(&typed).unwrap();
-        let decoded = decode_legacy_payload(&legacy).unwrap();
-        assert_eq!(decoded, typed);
-        assert_eq!(encode_typed_payload(&decoded).unwrap(), legacy);
-        let mut trailing = legacy.clone();
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
+        let state = &typed.objects[0].jet_ai;
+        let runtime = jet_from_snapshot(state);
+        assert_eq!(jet_to_snapshot(&runtime), *state);
     }
 
     #[test]

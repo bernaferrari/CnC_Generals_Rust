@@ -983,25 +983,11 @@ impl LifecycleRecordSnapshot {
             LifecycleRecordPayload::OriginalDisabled(_) => {
                 return Err(corrupted(*b"ODIS", "disabled records require typed snapshots"));
             }
-            LifecycleRecordPayload::JetAis(record) => {
-                let payload = super::jet_ai_persist::encode_typed_payload(record)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::JetAis(_) => {
+                return Err(corrupted(*b"JTAI", "fixture must supply typed records"));
             }
-            LifecycleRecordPayload::ChinookAis(record) => {
-                let payload = super::chinook_ai_persist::encode_typed_payload(record)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::ChinookAis(_) => {
+                return Err(corrupted(*b"CHNK", "fixture must supply typed records"));
             }
             LifecycleRecordPayload::HackerIncome(record) => {
                 let payload = super::hacker_income_persist::encode_typed_payload(record)?;
@@ -2503,8 +2489,6 @@ fn is_tagged_record(tag: &[u8]) -> bool {
             | b"DCKQ"
             | b"OXFR"
             | b"ADPS"
-            | b"JTAI"
-            | b"CHNK"
             | b"HKIN"
             | b"PDLS"
             | b"PJST"
