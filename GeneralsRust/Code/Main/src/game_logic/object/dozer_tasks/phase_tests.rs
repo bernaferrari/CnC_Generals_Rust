@@ -901,7 +901,7 @@ fn scheduled_build_restore_and_same_id_peer_remain_world_owned() {
 #[test]
 fn actual_construct_latch_is_builder_owned_survives_resume_and_is_omitted_from_original_native_wire()
  {
-    use crate::save_load::{XferData, XferLoad, XferSave};
+    use crate::save_load::{XferLoad, XferSave};
     fn bytes(world: &GameLogic) -> Vec<u8> {
         let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(world)
@@ -915,10 +915,8 @@ fn actual_construct_latch_is_builder_owned_survives_resume_and_is_omitted_from_o
             .create_world_snapshot(world)
             .unwrap();
         let object = snapshot.objects.get(&builder).unwrap();
-        let mut module = object.modules.get("ReceivingDozerTasks").unwrap().clone();
-        let mut out = std::io::Cursor::new(Vec::new());
-        module.xfer(&mut XferSave::new(&mut out)).unwrap();
-        out.into_inner()
+        let module = object.modules.get("ReceivingDozerTasks").unwrap();
+        bincode_legacy::serialize(module).unwrap()
     }
     let (mut source, builder, site) = action_build_world();
     let (peer, peer_builder, _) = action_build_world();

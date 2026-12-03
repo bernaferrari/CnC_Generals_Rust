@@ -38,24 +38,6 @@ impl ActiveDozerTaskSnapshot {
         tasks.validate_active_action(&action)?;
         Ok(ModuleSnapshot::ActiveDozerTask(Self { tasks, action }))
     }
-
-    pub(super) fn write_xfer(&mut self, x: &mut dyn Xfer) -> SaveLoadResult<()> {
-        self.tasks.validate_active_action(&self.action)?;
-        let mut body = serde_json::to_string(&self.action).map_err(bad)?;
-        self.tasks.xfer(x)?;
-        super::xfer_helpers::xfer_ai_continuation_string(x, &mut body)?;
-        Ok(())
-    }
-
-    pub(super) fn read_xfer(x: &mut dyn Xfer) -> SaveLoadResult<Self> {
-        let mut tasks = DozerTaskObjectSnapshot::default();
-        tasks.xfer(x)?;
-        let mut body = String::new();
-        super::xfer_helpers::xfer_ai_continuation_string(x, &mut body)?;
-        let action = serde_json::from_str(&body).map_err(bad)?;
-        tasks.validate_active_action(&action)?;
-        Ok(Self { tasks, action })
-    }
 }
 
 fn bad(s: impl std::fmt::Display) -> SaveLoadError {

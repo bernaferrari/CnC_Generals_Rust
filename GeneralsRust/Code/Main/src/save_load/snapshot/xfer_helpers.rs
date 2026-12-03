@@ -8,33 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::SystemTime;
 
-// ---------------------------------------------------------------------------
-// Helper functions for Vec/HashMap/Option xfer (dyn Xfer safe)
-// ---------------------------------------------------------------------------
-
-pub(super) fn xfer_vec_default<T: Clone + XferData>(
-    xfer: &mut dyn Xfer,
-    data: &mut Vec<T>,
-    default: T,
-) -> SaveLoadResult<()> {
-    let mut len = data.len() as u32;
-    xfer.xfer_u32(&mut len)?;
-    if xfer.get_mode() == XferMode::Load {
-        data.clear();
-        for _ in 0..len {
-            let mut item = default.clone();
-            item.xfer(xfer)?;
-            data.push(item);
-        }
-    } else {
-        for item in data.iter_mut() {
-            item.xfer(xfer)?;
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn xfer_option<T: XferData>(
+fn xfer_option<T: XferData>(
     xfer: &mut dyn Xfer,
     data: &mut Option<T>,
     default: T,
@@ -50,70 +24,6 @@ pub(super) fn xfer_option<T: XferData>(
         }
     } else {
         *data = None;
-    }
-    Ok(())
-}
-
-pub(super) fn xfer_hashmap_default<K, V>(
-    xfer: &mut dyn Xfer,
-    data: &mut HashMap<K, V>,
-    key_default: K,
-    val_default: V,
-) -> SaveLoadResult<()>
-where
-    K: Clone + std::hash::Hash + Eq + XferData,
-    V: Clone + XferData,
-{
-    let mut len = data.len() as u32;
-    xfer.xfer_u32(&mut len)?;
-    if xfer.get_mode() == XferMode::Load {
-        data.clear();
-        for _ in 0..len {
-            let mut k = key_default.clone();
-            let mut v = val_default.clone();
-            k.xfer(xfer)?;
-            v.xfer(xfer)?;
-            data.insert(k, v);
-        }
-    } else {
-        for (k, v) in data.iter_mut() {
-            let mut kc = k.clone();
-            kc.xfer(xfer)?;
-            v.xfer(xfer)?;
-        }
-    }
-    Ok(())
-}
-
-/// `BTreeMap` twin of `xfer_hashmap_default`: saved maps are ordered so the
-/// positional mirror iterates deterministically too.
-pub(super) fn xfer_btreemap_default<K, V>(
-    xfer: &mut dyn Xfer,
-    data: &mut std::collections::BTreeMap<K, V>,
-    key_default: K,
-    val_default: V,
-) -> SaveLoadResult<()>
-where
-    K: Clone + Ord + XferData,
-    V: Clone + XferData,
-{
-    let mut len = data.len() as u32;
-    xfer.xfer_u32(&mut len)?;
-    if xfer.get_mode() == XferMode::Load {
-        data.clear();
-        for _ in 0..len {
-            let mut k = key_default.clone();
-            let mut v = val_default.clone();
-            k.xfer(xfer)?;
-            v.xfer(xfer)?;
-            data.insert(k, v);
-        }
-    } else {
-        for (k, v) in data.iter_mut() {
-            let mut kc = k.clone();
-            kc.xfer(xfer)?;
-            v.xfer(xfer)?;
-        }
     }
     Ok(())
 }
@@ -185,24 +95,6 @@ where
             bincode_legacy::deserialize(&bytes)
                 .map_err(|e| SaveLoadError::Serialization(e.to_string()))?
         };
-    }
-    Ok(())
-}
-
-pub(super) fn xfer_vec_vec3(xfer: &mut dyn Xfer, data: &mut Vec<glam::Vec3>) -> SaveLoadResult<()> {
-    let mut len = data.len() as u32;
-    xfer.xfer_u32(&mut len)?;
-    if xfer.get_mode() == XferMode::Load {
-        data.clear();
-        for _ in 0..len {
-            let mut val = glam::Vec3::ZERO;
-            val.xfer(xfer)?;
-            data.push(val);
-        }
-    } else {
-        for item in data.iter_mut() {
-            item.xfer(xfer)?;
-        }
     }
     Ok(())
 }
