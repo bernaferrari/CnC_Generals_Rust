@@ -109,7 +109,7 @@ fn admitted_main_dozer_record_preserves_original_cpp_fields() {
 
         let original = decode_hex(row["dozer_stubbed_base_hex"].as_str().unwrap());
         let u32_at = |offset| u32::from_le_bytes(original[offset..offset + 4].try_into().unwrap());
-        let position = |label| event(&row, label).0;
+        let position = |label: &str| event(&row, label).0;
         let i32_at = |offset| i32::from_le_bytes(original[offset..offset + 4].try_into().unwrap());
         let float_at = |offset| f32::from_bits(u32_at(offset));
         for (i, &(target, frame)) in saved.requests.iter().enumerate() {
