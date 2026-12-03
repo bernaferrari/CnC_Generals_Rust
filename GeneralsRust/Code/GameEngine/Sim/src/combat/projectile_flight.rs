@@ -581,7 +581,10 @@ impl ProjectileFlightState {
             return VirtualFlightStep::Advanced;
         }
 
-        if matches!(flight, Some(ProjectileFlight::Dumb(_))) && !self.path.is_empty() {
+        if matches!(flight, Some(ProjectileFlight::Dumb(_))) {
+            // DumbProjectileBehavior::update makes no empty-path exception:
+            // step zero in a reconstructed/empty xfer vector is already
+            // exhausted and detonates before victim adjustment or movement.
             if self.step >= self.path.len() {
                 return VirtualFlightStep::PathExhausted;
             }

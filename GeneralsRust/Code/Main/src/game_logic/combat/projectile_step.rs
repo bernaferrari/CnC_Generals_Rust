@@ -306,7 +306,12 @@ impl CombatSystem {
                         dumb,
                     )) = projectile.flight.as_ref()
                     {
+                        // DumbProjectileBehavior::update checks the exhausted
+                        // path before victim adjustment (cpp:565-586). After a
+                        // retail xfer load the vector is empty, so a moving
+                        // victim must not regenerate it and revive the shell.
                         if dumb.flight_path_adjust_per_frame > 0.0
+                            && projectile.flight_runtime.step < projectile.flight_runtime.path.len()
                             && let Some(tgt) = target
                         {
                             retarget_failed =
