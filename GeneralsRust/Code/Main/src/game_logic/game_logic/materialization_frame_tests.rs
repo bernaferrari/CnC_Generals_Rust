@@ -189,7 +189,16 @@ fn expired_aurora_materializes_using_driving_frame_not_other_world_clock() {
             .get_sneaky_targeting_offset(second.frame)
             .is_some()
     );
-    let expected = first.objects[&target].get_position();
+    let raw_expected = first.objects[&target].get_position();
+    // AIStates.cpp:2022-2030 installs a height-lifted MoveTo machine goal,
+    // while Weapon.cpp:952 consumes the raw projectileDestination. Distinguish
+    // the two instead of treating the machine goal as the original victim aim.
+    let machine_goal = generals_sim::combat::missile_goal::missile_goal_object_on_enter(
+        raw_expected,
+        first.objects[&target]
+            .geometry_info()
+            .max_height_above_position(),
+    );
 
     queue_shot(&mut first, source, target, "PatriotMissile", 10.0);
     let frame = first.frame;
@@ -197,8 +206,12 @@ fn expired_aurora_materializes_using_driving_frame_not_other_world_clock() {
     let shots = first.combat_system.projectiles_snapshot();
     assert_eq!(shots.len(), 1);
     assert_eq!(
-        shots[0].target_position, expected,
-        "expired offset leaves live aim unchanged"
+        shots[0].flight_runtime.original_target_pos, raw_expected,
+        "expired offset leaves the original projectile destination unchanged"
+    );
+    assert_eq!(
+        shots[0].target_position, machine_goal,
+        "projectile machine goal follows the C++ MoveTo height lift"
     );
     assert_eq!(shots[0].target_id, Some(target));
     assert_eq!(second.combat_system.projectile_count(), 0);
