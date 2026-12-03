@@ -921,15 +921,8 @@ impl LifecycleRecordSnapshot {
                 body.extend_from_slice(&len.to_le_bytes());
                 body.extend_from_slice(&payload);
             }
-            LifecycleRecordPayload::GpsScramblers(record) => {
-                let payload = super::gps_scrambler_persist::encode_typed_payload(record)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::GpsScramblers(_) => {
+                return Err(corrupted(*b"GPSG", "fixture must supply typed records"));
             }
             LifecycleRecordPayload::AngryMobs(record) => {
                 let payload = super::angry_mob_persist::encode_typed_payload(record)?;
@@ -2641,7 +2634,6 @@ fn is_tagged_record(tag: &[u8]) -> bool {
             | b"HKIN"
             | b"FSGM"
             | b"MCRT"
-            | b"GPSG"
             | b"DSCR"
             | b"AMOB"
             | b"PDLS"

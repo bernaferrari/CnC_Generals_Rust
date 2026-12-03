@@ -41,6 +41,7 @@ pub mod scripting;
 pub mod special_power;
 mod special_power_targeting;
 mod special_power_type;
+pub mod gps_scrambler;
 pub mod stealth;
 pub mod stealth_conditions;
 pub mod stealth_errors;

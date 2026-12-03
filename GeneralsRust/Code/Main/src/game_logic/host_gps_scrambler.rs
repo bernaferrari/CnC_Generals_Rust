@@ -31,9 +31,10 @@
 //! Note: Older module comments claiming "disables enemy radar" are incorrect for ZH
 //! retail — GPS Scrambler is GrantStealth on allies, not radar jam.
 
-use super::ObjectId;
+pub use generals_sim::gps_scrambler::{
+    GpsScrambler as HostGpsScrambler, GpsScramblerRegistry as HostGpsScramblerRegistry,
+};
 use glam::Vec3;
-use serde::{Deserialize, Serialize};
 
 /// Logic frames per second (host fixed step).
 pub const GPS_SCRAMBLER_LOGIC_FPS: f32 = 30.0;
@@ -208,101 +209,6 @@ pub fn in_gps_scrambler_radius_2d(center: (f32, f32), target: (f32, f32), radius
     let dx = center.0 - target.0;
     let dz = center.1 - target.1;
     dx * dx + dz * dz <= radius * radius
-}
-
-
-
-
-
-/// One active residual GPS Scrambler activation bookkeeping entry.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct HostGpsScrambler {
-    pub id: u32,
-    pub player_id: u32,
-    pub location: Vec3,
-    pub radius: f32,
-    pub activate_frame: u32,
-    pub caster_id: Option<ObjectId>,
-    /// Ally units that received STEALTHED residual this activation.
-    pub grants: u32,
-    /// GrantStealthBehavior grow pulse index residual (0..GROW_UPDATES).
-    pub grow_index: u32,
-    /// Grow pulse still expanding.
-    pub growing: bool,
-    /// OCL GPSScrambler_InvisibleMarker object residual.
-    pub marker_id: Option<ObjectId>,
-}
-
-/// Host residual registry for GPS Scrambler special power activations.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct HostGpsScramblerRegistry {
-    next_id: u32,
-    /// Recent activations (bookkeeping).
-    activations: Vec<HostGpsScrambler>,
-    /// Total activations (honesty).
-    pub activation_count: u32,
-    /// Total stealth grants applied.
-    pub grant_count: u32,
-    /// Honesty: grow pulses applied.
-    pub grow_pulses: u32,
-    /// Honesty: invisible markers spawned.
-    pub markers_spawned: u32,
-}
-
-impl HostGpsScramblerRegistry {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn clear(&mut self) {
-        *self = Self::default();
-    }
-
-    pub fn activation_count(&self) -> u32 {
-        self.activation_count
-    }
-
-    pub fn grant_count(&self) -> u32 {
-        self.grant_count
-    }
-
-    pub fn record_grow_pulse(&mut self) {
-        self.grow_pulses = self.grow_pulses.saturating_add(1);
-    }
-
-    pub fn record_marker_spawn(&mut self) {
-        self.markers_spawned = self.markers_spawned.saturating_add(1);
-    }
-
-    /// Active grow missions still expanding.
-    pub fn growing_missions_mut(&mut self) -> impl Iterator<Item = &mut HostGpsScrambler> {
-        self.activations.iter_mut().filter(|a| a.growing)
-    }
-
-    pub fn activations(&self) -> &[HostGpsScrambler] {
-        &self.activations
-    }
-
-    pub fn alloc_id(&mut self) -> u32 {
-        let id = self.next_id;
-        self.next_id = self.next_id.saturating_add(1);
-        id
-    }
-
-    /// Record a successful residual GPS Scrambler activation.
-    pub fn record_activation(&mut self, entry: HostGpsScrambler) {
-        self.activation_count = self.activation_count.saturating_add(1);
-        self.grant_count = self.grant_count.saturating_add(entry.grants);
-        self.activations.push(entry);
-        // Keep bookkeeping bounded (residual, not full history Xfer).
-        if self.activations.len() > 32 {
-            let drain = self.activations.len() - 32;
-            self.activations.drain(0..drain);
-        }
-    }
-
-
-
 }
 
 #[cfg(test)]
