@@ -24,10 +24,6 @@ const TMAI_MAGIC: &[u8; 4] = b"TMAI";
 /// The current typed record uses the actor's absolute C++ retry frame.
 const TMAI_VERSION: u32 = 19;
 
-fn default_fast_as_possible_order() -> f32 {
-    999_999.0
-}
-
 #[derive(Debug, Clone, Default)]
 struct TeamCommonAttackPersist {
     team: String,
