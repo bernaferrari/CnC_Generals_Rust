@@ -768,15 +768,27 @@ fn structure_placement_rejects_restricted_base_terrain_on_flat_walkable_ground()
     };
     use crate::game_logic::script_loader::{BlendTileData, BlendTileTextureClass};
     use crate::game_logic::terrain_definitions::parse_application_terrain_sources;
-    use crate::game_logic::{KindOf, Team, ThingTemplate};
 
     let mut world = GameLogic::new();
+    admit_fixture_content_with_actions(
+        &mut world,
+        &[
+            FixtureObject::new("TileCheckStructure")
+                .kind_of("STRUCTURE IMMOBILE SELECTABLE")
+                .health(1000.0),
+            FixtureObject::new("TileCheckDozer")
+                .kind_of("VEHICLE DOZER SELECTABLE")
+                .health(300.0)
+                .field("CommandSet = TileCheckBuildSet")
+                .walker()
+                .dozer(),
+        ],
+        &[],
+        "CommandButton TileCheckBuild\n Command = DOZER_CONSTRUCT\n Object = TileCheckStructure\nEnd\nCommandSet TileCheckBuildSet\n 1 = TileCheckBuild\nEnd\n",
+    );
     ensure_test_player_for_team(&mut world, Team::USA);
     world.override_world_size(400.0, 400.0);
     world.set_skirmish_rules(false, true, false, true, 1.0);
-    let mut template = ThingTemplate::new("TileCheckStructure");
-    template.add_kind_of(KindOf::Structure).set_health(1000.0);
-    world.templates.insert(template.name.clone(), template);
     let (min, max) = world.world_bounds();
     let mut terrain = crate::game_logic::terrain::TerrainData::flat(min, max);
     let definitions = parse_application_terrain_sources(&[(
@@ -817,16 +829,27 @@ fn structure_placement_rejects_restricted_base_terrain_on_flat_walkable_ground()
         world.legal_build_code_at(Team::USA, blocked, "TileCheckStructure"),
         LBC_RESTRICTED_TERRAIN,
     );
-    assert!(
-        world
-            .create_object_under_construction("TileCheckStructure", Team::USA, blocked)
-            .is_err()
-    );
-    assert!(
-        world
-            .create_object_under_construction("TileCheckStructure", Team::USA, permitted)
-            .is_ok()
-    );
+    let constructor = world
+        .create_object_for_player("TileCheckDozer", 0, glam::Vec3::new(-20.0, 0.0, 0.0))
+        .unwrap();
+    let mut construct = |location, command_id| {
+        CommandExecutor::new(&mut world, 0)
+            .execute_command(GameCommand {
+                command_type: CommandType::DozerConstruct {
+                    template_name: "TileCheckStructure".into(),
+                    location,
+                    orientation: 0.0,
+                },
+                player_id: 0,
+                command_id,
+                timestamp: std::time::UNIX_EPOCH,
+                selected_units: vec![constructor],
+                modifier_keys: ModifierKeys::default(),
+            })
+            .unwrap()
+    };
+    assert_eq!(construct(blocked, 1), CommandResult::InvalidLocation);
+    assert_eq!(construct(permitted, 2), CommandResult::Success);
 }
 
 #[test]
