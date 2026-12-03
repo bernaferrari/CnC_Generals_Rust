@@ -40,6 +40,7 @@ pub struct PolygonTrigger {
     bounds: IRegion2D,
     radius: f32,
     bounds_needs_update: bool,
+    axis_aligned_rectangle: bool,
     export_with_scripts: bool,
     is_water_area: bool,
     is_river: bool,
@@ -77,6 +78,7 @@ impl PolygonTrigger {
             bounds: IRegion2D::default(),
             radius: 0.0,
             bounds_needs_update: true,
+            axis_aligned_rectangle: false,
             export_with_scripts: false,
             is_water_area: false,
             is_river: false,
@@ -296,6 +298,15 @@ impl PolygonTrigger {
             return false;
         }
 
+        if self.axis_aligned_rectangle && !self.bounds_needs_update {
+            // The original ray includes the right/top edges and excludes the
+            // left/bottom edges. The outer bounds check already handled the highs.
+            return point.x > bounds.lo.x && point.y > bounds.lo.y;
+        }
+        self.crosses_odd_number_of_edges(point)
+    }
+
+    fn crosses_odd_number_of_edges(&self, point: &ICoord3D) -> bool {
         let mut inside = false;
         let num_points = self.points.len();
         for i in 0..num_points {
@@ -342,8 +353,39 @@ impl PolygonTrigger {
         let (bounds, radius) = compute_bounds(&self.points);
         self.bounds = bounds;
         self.radius = radius;
+        self.axis_aligned_rectangle = is_axis_aligned_rectangle(&self.points, bounds);
         self.bounds_needs_update = false;
     }
+}
+
+fn is_axis_aligned_rectangle(points: &[ICoord3D], bounds: IRegion2D) -> bool {
+    let same_xy = |a: &ICoord3D, b: &ICoord3D| a.x == b.x && a.y == b.y;
+    let points = match points {
+        [first, _, _, _, last] if same_xy(first, last) => &points[..4],
+        [_, _, _, _] => points,
+        _ => return false,
+    };
+    if bounds.lo.x == bounds.hi.x || bounds.lo.y == bounds.hi.y
+        || bounds.hi.y.checked_sub(bounds.lo.y).is_none()
+    {
+        return false;
+    }
+
+    let mut corners = 0u8;
+    for (index, point) in points.iter().enumerate() {
+        let on_left = point.x == bounds.lo.x;
+        let on_bottom = point.y == bounds.lo.y;
+        if !(on_left || point.x == bounds.hi.x) || !(on_bottom || point.y == bounds.hi.y) {
+            return false;
+        }
+        let other = &points[(index + 1) % 4];
+        if (point.x == other.x) == (point.y == other.y) {
+            return false;
+        }
+        let corner = u8::from(on_left) + (u8::from(on_bottom) << 1);
+        corners |= 1 << corner;
+    }
+    corners == 0b1111
 }
 
 impl Snapshotable for PolygonTrigger {
@@ -407,8 +449,12 @@ impl Snapshotable for PolygonTrigger {
         let _ = xfer.xfer_real(&mut self.radius);
         let _ = xfer.xfer_bool(&mut self.bounds_needs_update);
 
-        if xfer.get_xfer_mode() == XferMode::Load && self.bounds_needs_update {
-            self.update_bounds();
+        if xfer.get_xfer_mode() == XferMode::Load {
+            if self.bounds_needs_update {
+                self.update_bounds();
+            } else {
+                self.axis_aligned_rectangle = is_axis_aligned_rectangle(&self.points, self.bounds);
+            }
         }
         Ok(())
     }
@@ -445,6 +491,28 @@ fn compute_bounds(points: &[ICoord3D]) -> (IRegion2D, f32) {
 mod trigger_enter_exit_tests {
     use super::*;
 
+    #[test]
+    fn rectangle_cutoff_matches_original_ray_across_every_edge() {
+        let point = |x, y| ICoord3D::new(x, y, 0);
+        let corners = [point(-6, -3), point(-6, 4), point(8, 4), point(8, -3)];
+        for points in [
+            corners.to_vec(),
+            corners.into_iter().rev().collect(),
+            corners.into_iter().chain([corners[0]]).collect(),
+        ] {
+            let trigger = PolygonTrigger::new(17, "Perimeter".into(), points);
+            assert!(trigger.axis_aligned_rectangle);
+            for x in -6..=8 {
+                for y in -3..=4 {
+                    let at = point(x, y);
+                    assert_eq!(trigger.point_in_trigger_int(&at), trigger.crosses_odd_number_of_edges(&at));
+                }
+            }
+        }
+        let bow = PolygonTrigger::new(18, "BowTie".into(), [corners[0], corners[2], corners[1], corners[3]].to_vec());
+        assert!(!bow.axis_aligned_rectangle);
+    }
+
     fn square(id: PolygonTriggerId, name: &str) -> PolygonTrigger {
         PolygonTrigger::new(
             id,
@@ -456,6 +524,27 @@ mod trigger_enter_exit_tests {
                 ICoord3D::new(0, 10, 0),
             ],
         )
+    }
+
+    #[test]
+    fn loading_a_polygon_recomputes_the_rectangle_classification() {
+        use crate::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
+        use std::io::Cursor;
+
+        let mut triangle = PolygonTrigger::new(1, "Triangle".into(), vec![
+            ICoord3D::new(0, 0, 0),
+            ICoord3D::new(10, 0, 0),
+            ICoord3D::new(0, 10, 0),
+        ]);
+        let probe = ICoord3D::new(9, 9, 0);
+        assert!(!triangle.point_in_trigger_int(&probe));
+
+        let mut bytes = Vec::new();
+        triangle.xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1)).unwrap();
+        let mut receiving = square(1, "Square");
+        assert!(receiving.point_in_trigger_int(&probe));
+        receiving.xfer(&mut XferLoad::new(Cursor::new(bytes), 1)).unwrap();
+        assert!(!receiving.point_in_trigger_int(&probe));
     }
 
     #[test]
