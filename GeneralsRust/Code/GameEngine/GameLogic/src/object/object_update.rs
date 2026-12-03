@@ -551,11 +551,8 @@ impl Object {
             for entry in &upgrade_modules {
                 if let Some(radar) = radar.as_mut() {
                     let prepared = entry.with_module(|module| {
-                        super::module_upgrade_kind(module).and_then(|kind| match kind {
-                            super::UpgradeModuleKindMut::Radar(upgrade) => {
-                                Some(upgrade.enabled_applied_radar_proof(self.is_disabled()))
-                            }
-                            _ => None,
+                        radar_upgrade_mut(module).map(|upgrade| {
+                            upgrade.enabled_applied_radar_proof(self.is_disabled())
                         })
                     });
                     if let Some(proof) = prepared {
@@ -565,9 +562,7 @@ impl Object {
                                     .expect("capture old radar owner poisoned")
                                     .remove_radar_owned(proof, &mut **radar);
                                 entry.with_module(|module| {
-                                    if let Some(super::UpgradeModuleKindMut::Radar(upgrade)) =
-                                        super::module_upgrade_kind(module)
-                                    {
+                                    if let Some(upgrade) = radar_upgrade_mut(module) {
                                         upgrade.set_applied_owned(false);
                                     }
                                 });
@@ -577,9 +572,7 @@ impl Object {
                                     .expect("capture new radar owner poisoned")
                                     .add_radar_owned(proof, &mut **radar);
                                 entry.with_module(|module| {
-                                    if let Some(super::UpgradeModuleKindMut::Radar(upgrade)) =
-                                        super::module_upgrade_kind(module)
-                                    {
+                                    if let Some(upgrade) = radar_upgrade_mut(module) {
                                         upgrade.set_applied_owned(true);
                                     }
                                 });
@@ -588,16 +581,24 @@ impl Object {
                         continue;
                     }
                 }
-                entry.with_module(|module| match super::module_upgrade_kind(module) {
-                    Some(super::UpgradeModuleKindMut::Radar(upgrade)) => {
+                entry.with_module(|module| {
+                    if let Some(upgrade) = radar_upgrade_mut(module) {
                         upgrade.on_capture(self, old_owner.as_ref(), new_owner.as_ref());
+                    } else if let Some(upgrade) = power_plant_upgrade_mut(module) {
+                        crate::modules::UpgradeModuleInterface::on_capture(
+                            upgrade,
+                            self,
+                            old_owner.as_ref(),
+                            new_owner.as_ref(),
+                        );
+                    } else if let Some(upgrade) = cost_modifier_upgrade_mut(module) {
+                        crate::modules::UpgradeModuleInterface::on_capture(
+                            upgrade,
+                            self,
+                            old_owner.as_ref(),
+                            new_owner.as_ref(),
+                        );
                     }
-                    Some(kind) => {
-                        if let Some(upgrade) = kind.into_interface() {
-                            upgrade.on_capture(self, old_owner.as_ref(), new_owner.as_ref());
-                        }
-                    }
-                    None => {}
                 });
             }
         }

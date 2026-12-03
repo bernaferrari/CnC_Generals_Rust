@@ -40,6 +40,98 @@ impl PreparedUpgrade {
     }
 }
 
+
+fn prepare_upgrade_module(
+    module: &mut dyn Module,
+    mask: UpgradeMaskType,
+) -> Option<PreparedUpgrade> {
+    macro_rules! staged {
+        ($ty:ty, $access:ident, $variant:ident) => {
+            if module.as_any().is::<$ty>() {
+                return $access(module).and_then(|upgrade| {
+                    upgrade.prepare_upgrade(mask).map(PreparedUpgrade::$variant)
+                });
+            }
+        };
+    }
+    staged!(
+        crate::object::upgrade::radar_upgrade::RadarUpgrade,
+        radar_upgrade_mut,
+        Radar
+    );
+    staged!(
+        crate::object::upgrade::subobjects_upgrade::SubObjectsUpgrade,
+        subobjects_upgrade_mut,
+        SubObjects
+    );
+    staged!(
+        crate::object::upgrade::passengers_fire_upgrade::PassengersFireUpgrade,
+        passengers_fire_upgrade_mut,
+        PassengersFire
+    );
+    staged!(
+        crate::object::upgrade::status_bits_upgrade::StatusBitsUpgrade,
+        status_bits_upgrade_mut,
+        StatusBits
+    );
+    staged!(
+        crate::object::upgrade::armor_upgrade::ArmorUpgrade,
+        armor_upgrade_mut,
+        Armor
+    );
+    staged!(
+        crate::object::upgrade::max_health_upgrade::MaxHealthUpgrade,
+        max_health_upgrade_mut,
+        MaxHealth
+    );
+    staged!(
+        crate::object::upgrade::experience_scalar_upgrade::ExperienceScalarUpgrade,
+        experience_scalar_upgrade_mut,
+        ExperienceScalar
+    );
+    staged!(
+        crate::object::upgrade::weapon_bonus_upgrade::WeaponBonusUpgrade,
+        weapon_bonus_upgrade_mut,
+        WeaponBonus
+    );
+    staged!(
+        crate::object::upgrade::cost_modifier_upgrade::CostModifierUpgrade,
+        cost_modifier_upgrade_mut,
+        CostModifier
+    );
+    if let Some(upgrade) = compat_upgrade_interface_mut(module) {
+        if upgrade.can_upgrade(mask) {
+            let _ = upgrade.apply_upgrade(mask);
+        }
+    }
+    None
+}
+
+fn finish_prepared_upgrade(module: &mut dyn Module, prepared: &PreparedUpgrade, owner: &mut Object) {
+    macro_rules! finish {
+        ($access:ident) => {
+            $access(module)
+                .unwrap_or_else(|| unreachable!("prepared upgrade changed module kind"))
+                .finish_upgrade()
+        };
+    }
+    match prepared {
+        PreparedUpgrade::Radar(_) => finish!(radar_upgrade_mut),
+        PreparedUpgrade::SubObjects(_) => subobjects_upgrade_mut(module)
+            .unwrap_or_else(|| unreachable!("prepared upgrade changed module kind"))
+            .finish_upgrade(owner),
+        PreparedUpgrade::PassengersFire(_) => passengers_fire_upgrade_mut(module)
+            .unwrap_or_else(|| unreachable!("prepared upgrade changed module kind"))
+            .finish_upgrade(owner),
+        PreparedUpgrade::StatusBits(_) => finish!(status_bits_upgrade_mut),
+        PreparedUpgrade::Armor(_) => finish!(armor_upgrade_mut),
+        PreparedUpgrade::MaxHealth(_) => finish!(max_health_upgrade_mut),
+        PreparedUpgrade::ExperienceScalar(_) => finish!(experience_scalar_upgrade_mut),
+        PreparedUpgrade::WeaponBonus(_) => finish!(weapon_bonus_upgrade_mut),
+        PreparedUpgrade::CostModifier(_) => finish!(cost_modifier_upgrade_mut),
+    }
+}
+
 impl Object {
     /// Bounded installed ProductionUpdate operation; its entry stays private.
     pub(crate) fn queue_upgrade_on_installed_producer_owned(
@@ -595,10 +687,8 @@ impl Object {
         let mut would = false;
         for entry in self.interface_entries(&self.upgrade_module_handles) {
             entry.with_module(|module| {
-                if let Some(upgrade) = module_upgrade_kind(module) {
-                    if upgrade.can_upgrade(mask_to_check) {
-                        would = true;
-                    }
+                if upgrade_module_can_upgrade(module, mask_to_check) {
+                    would = true;
                 }
             });
             if would {
@@ -728,9 +818,7 @@ impl Object {
 
         for entry in self.interface_entries(&self.upgrade_module_handles) {
             entry.with_module(|module| {
-                if let Some(upgrade) = module_upgrade_kind(module) {
-                    upgrade.remove_upgrade(mask);
-                }
+                remove_upgrade_module(module, mask);
             });
         }
     }
@@ -785,46 +873,7 @@ impl Object {
         // Preserve authored module order and the original eligibility mask.
         // Synchronous effects run after releasing the installed module guard.
         for entry in self.interface_entry_snapshots(&self.upgrade_module_handles) {
-            let prepared = entry.with_module(|module| {
-                let upgrade = module_upgrade_kind(module)?;
-                match upgrade {
-                    UpgradeModuleKindMut::Radar(upgrade) => {
-                        upgrade.prepare_upgrade(mask).map(PreparedUpgrade::Radar)
-                    }
-                    UpgradeModuleKindMut::SubObjects(upgrade) => upgrade
-                        .prepare_upgrade(mask)
-                        .map(PreparedUpgrade::SubObjects),
-                    UpgradeModuleKindMut::PassengersFire(upgrade) => upgrade
-                        .prepare_upgrade(mask)
-                        .map(PreparedUpgrade::PassengersFire),
-                    UpgradeModuleKindMut::StatusBits(upgrade) => upgrade
-                        .prepare_upgrade(mask)
-                        .map(PreparedUpgrade::StatusBits),
-                    UpgradeModuleKindMut::Armor(upgrade) => {
-                        upgrade.prepare_upgrade(mask).map(PreparedUpgrade::Armor)
-                    }
-                    UpgradeModuleKindMut::MaxHealth(upgrade) => upgrade
-                        .prepare_upgrade(mask)
-                        .map(PreparedUpgrade::MaxHealth),
-                    UpgradeModuleKindMut::ExperienceScalar(upgrade) => upgrade
-                        .prepare_upgrade(mask)
-                        .map(PreparedUpgrade::ExperienceScalar),
-                    UpgradeModuleKindMut::WeaponBonus(upgrade) => upgrade
-                        .prepare_upgrade(mask)
-                        .map(PreparedUpgrade::WeaponBonus),
-                    UpgradeModuleKindMut::CostModifier(upgrade) => upgrade
-                        .prepare_upgrade(mask)
-                        .map(PreparedUpgrade::CostModifier),
-                    other => {
-                        if let Some(upgrade) = other.into_interface() {
-                            if upgrade.can_upgrade(mask) {
-                                let _ = upgrade.apply_upgrade(mask);
-                            }
-                        }
-                        None
-                    }
-                }
-            });
+            let prepared = entry.with_module(|module| prepare_upgrade_module(module, mask));
             if let Some(prepared) = prepared {
                 prepared.with_mux(|mux| {
                     mux.perform_upgrade_fx(self);
@@ -850,45 +899,9 @@ impl Object {
                     }
                     PreparedUpgrade::SubObjects(_) | PreparedUpgrade::PassengersFire(_) => {}
                 }
-                // Commit to the same entry that supplied this plan. Matching
-                // both kinds rejects an unexpected replacement during effects.
-                entry.with_module(|module| match (&prepared, module_upgrade_kind(module)) {
-                    (PreparedUpgrade::Radar(_), Some(UpgradeModuleKindMut::Radar(upgrade))) => {
-                        upgrade.finish_upgrade()
-                    }
-                    (
-                        PreparedUpgrade::SubObjects(_),
-                        Some(UpgradeModuleKindMut::SubObjects(upgrade)),
-                    ) => upgrade.finish_upgrade(self),
-                    (
-                        PreparedUpgrade::PassengersFire(_),
-                        Some(UpgradeModuleKindMut::PassengersFire(upgrade)),
-                    ) => upgrade.finish_upgrade(self),
-                    (
-                        PreparedUpgrade::StatusBits(_),
-                        Some(UpgradeModuleKindMut::StatusBits(upgrade)),
-                    ) => upgrade.finish_upgrade(),
-                    (PreparedUpgrade::Armor(_), Some(UpgradeModuleKindMut::Armor(upgrade))) => {
-                        upgrade.finish_upgrade()
-                    }
-                    (
-                        PreparedUpgrade::MaxHealth(_),
-                        Some(UpgradeModuleKindMut::MaxHealth(upgrade)),
-                    ) => upgrade.finish_upgrade(),
-                    (
-                        PreparedUpgrade::ExperienceScalar(_),
-                        Some(UpgradeModuleKindMut::ExperienceScalar(upgrade)),
-                    ) => upgrade.finish_upgrade(),
-                    (
-                        PreparedUpgrade::WeaponBonus(_),
-                        Some(UpgradeModuleKindMut::WeaponBonus(upgrade)),
-                    ) => upgrade.finish_upgrade(),
-                    (
-                        PreparedUpgrade::CostModifier(_),
-                        Some(UpgradeModuleKindMut::CostModifier(upgrade)),
-                    ) => upgrade.finish_upgrade(),
-                    _ => unreachable!("prepared upgrade changed module kind"),
-                });
+                // Commit to the same entry that supplied this plan. The exact
+                // accessor pairing rejects an unexpected replacement during effects.
+                entry.with_module(|module| finish_prepared_upgrade(module, &prepared, self));
             }
         }
     }

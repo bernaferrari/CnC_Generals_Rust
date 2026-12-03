@@ -70,16 +70,16 @@ fn notify_deleted_module(
     owner: &mut DeleteOwner<'_>,
     services: Option<&mut (dyn super::ObjectDeletionServices + '_)>,
 ) {
-    match super::module_upgrade_kind(module) {
-        Some(super::UpgradeModuleKindMut::Radar(upgrade)) => {
-            owner.with_mut(|object| upgrade.on_delete(object));
-        }
-        Some(kind) => {
-            if let Some(upgrade) = kind.into_interface() {
-                owner.with_mut(|object| upgrade.on_delete(object));
-            }
-        }
-        None => {}
+    if let Some(upgrade) = radar_upgrade_mut(module) {
+        owner.with_mut(|object| upgrade.on_delete(object));
+    } else if let Some(upgrade) = power_plant_upgrade_mut(module) {
+        owner.with_mut(|object| {
+            crate::modules::UpgradeModuleInterface::on_delete(upgrade, object)
+        });
+    } else if let Some(upgrade) = cost_modifier_upgrade_mut(module) {
+        owner.with_mut(|object| {
+            crate::modules::UpgradeModuleInterface::on_delete(upgrade, object)
+        });
     }
     if let Some(battle_plan) = module
         .as_any_mut()
@@ -685,12 +685,8 @@ impl Object {
                     .with_mut(|object| object.is_disabled())
                     .unwrap_or(true);
                 let prepared = entry.with_module(|module| {
-                    super::module_upgrade_kind(module).and_then(|kind| match kind {
-                        super::UpgradeModuleKindMut::Radar(upgrade) => {
-                            Some(upgrade.enabled_applied_radar_proof(disabled))
-                        }
-                        _ => None,
-                    })
+                    radar_upgrade_mut(module)
+                        .map(|upgrade| upgrade.enabled_applied_radar_proof(disabled))
                 });
                 if let Some(proof) = prepared {
                     if let Some(proof) = proof {
@@ -707,9 +703,7 @@ impl Object {
                         }
                         // CPP commits executed=false even when there is no player.
                         entry.with_module(|module| {
-                            if let Some(super::UpgradeModuleKindMut::Radar(upgrade)) =
-                                super::module_upgrade_kind(module)
-                            {
+                            if let Some(upgrade) = radar_upgrade_mut(module) {
                                 upgrade.set_applied_owned(false);
                             }
                         });

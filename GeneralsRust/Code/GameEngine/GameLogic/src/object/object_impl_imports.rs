@@ -10,8 +10,12 @@ pub(super) use super::{
     ModuleEntry, ModuleUpdateProxy, ObjectPrivateStatusBits, ObjectScriptStatusBit, PartitionData,
     RadarObject, SightingInfo, TriggerInfo, armor_set_type_for_flag, behavior_downcast_mut,
     behavior_with_downcast, disabled_type_from_index, dual_world_registry_unavailable,
-    die_module_wrapper_mut, initial_update_wake_frame, minefield_behavior_module_mut,
-    module_upgrade_kind, module_with_downcast, ownerless_die_interface_mut, weapon_set_model_condition,
+    armor_upgrade_mut, compat_upgrade_interface_mut, cost_modifier_upgrade_mut, die_module_wrapper_mut,
+    experience_scalar_upgrade_mut, initial_update_wake_frame, max_health_upgrade_mut,
+    minefield_behavior_module_mut, module_with_downcast, ownerless_die_interface_mut,
+    passengers_fire_upgrade_mut, power_plant_upgrade_mut, radar_upgrade_mut,
+    remove_upgrade_module, status_bits_upgrade_mut, subobjects_upgrade_mut,
+    upgrade_module_can_upgrade, weapon_bonus_upgrade_mut, weapon_set_model_condition,
 };
 
 pub(super) use once_cell::sync::Lazy;

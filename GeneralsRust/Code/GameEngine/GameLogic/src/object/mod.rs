@@ -236,272 +236,181 @@ fn notify_behavior_utility_capture(
     }
 }
 
-enum UpgradeModuleKindMut<'a> {
-    StatusBits(&'a mut crate::object::upgrade::status_bits_upgrade::StatusBitsUpgrade),
-    PassengersFire(&'a mut crate::object::upgrade::passengers_fire_upgrade::PassengersFireUpgrade),
-    SubObjects(&'a mut crate::object::upgrade::subobjects_upgrade::SubObjectsUpgrade),
-    GrantScience(&'a mut crate::object::upgrade::grant_science_upgrade::GrantScienceUpgrade),
-    CommandSet(&'a mut crate::object::upgrade::command_set_upgrade::CommandSetUpgrade),
-    WeaponSet(&'a mut crate::object::upgrade::weapon_set_upgrade::WeaponSetUpgrade),
-    Radar(&'a mut crate::object::upgrade::radar_upgrade::RadarUpgrade),
-    PowerPlant(&'a mut crate::object::upgrade::power_plant_upgrade::PowerPlantUpgrade),
-    WeaponBonus(&'a mut crate::object::upgrade::weapon_bonus_upgrade::WeaponBonusUpgrade),
-    Stealth(&'a mut crate::object::upgrade::stealth_upgrade::StealthUpgrade),
-    ModelCondition(&'a mut crate::object::upgrade::model_condition_upgrade::ModelConditionUpgrade),
-    Armor(&'a mut crate::object::upgrade::armor_upgrade::ArmorUpgrade),
-    CostModifier(&'a mut crate::object::upgrade::cost_modifier_upgrade::CostModifierUpgrade),
-    LocomotorSet(&'a mut crate::object::upgrade::locomotor_set_upgrade::LocomotorSetUpgrade),
-    ExperienceScalar(
-        &'a mut crate::object::upgrade::experience_scalar_upgrade::ExperienceScalarUpgrade,
-    ),
-    MaxHealth(&'a mut crate::object::upgrade::max_health_upgrade::MaxHealthUpgrade),
-    ActiveShroud(&'a mut crate::object::upgrade::active_shroud_upgrade::ActiveShroudUpgrade),
-    ReplaceObject(&'a mut crate::object::upgrade::replace_object_upgrade::ReplaceObjectUpgrade),
-    UnpauseSpecialPower(
-        &'a mut crate::object::upgrade::unpause_special_power_upgrade::UnpauseSpecialPowerUpgrade,
-    ),
-    ObjectCreation(&'a mut crate::object::upgrade::object_creation_upgrade::ObjectCreationUpgrade),
-    AutoHeal(&'a mut crate::object::behavior::auto_heal_behavior::AutoHealBehaviorModule),
+macro_rules! typed_upgrade_mut {
+    ($name:ident, $ty:ty) => {
+        fn $name(module: &mut dyn Module) -> Option<&mut $ty> {
+            module.as_any_mut().downcast_mut::<$ty>()
+        }
+    };
 }
 
-impl<'a> UpgradeModuleKindMut<'a> {
-    fn can_upgrade(self, mask: UpgradeMaskType) -> bool {
-        match self {
-            Self::Radar(module) => module.can_upgrade(mask),
-            Self::SubObjects(module) => module.can_upgrade(mask),
-            Self::PassengersFire(module) => module.can_upgrade(mask),
-            Self::StatusBits(module) => module.can_upgrade(mask),
-            Self::Armor(module) => module.can_upgrade(mask),
-            Self::MaxHealth(module) => module.can_upgrade(mask),
-            Self::ExperienceScalar(module) => module.can_upgrade(mask),
-            Self::WeaponBonus(module) => module.can_upgrade(mask),
-            other => other
-                .into_interface()
-                .is_some_and(|module| module.can_upgrade(mask)),
-        }
-    }
+typed_upgrade_mut!(
+    status_bits_upgrade_mut,
+    crate::object::upgrade::status_bits_upgrade::StatusBitsUpgrade
+);
+typed_upgrade_mut!(
+    passengers_fire_upgrade_mut,
+    crate::object::upgrade::passengers_fire_upgrade::PassengersFireUpgrade
+);
+typed_upgrade_mut!(
+    subobjects_upgrade_mut,
+    crate::object::upgrade::subobjects_upgrade::SubObjectsUpgrade
+);
+typed_upgrade_mut!(
+    radar_upgrade_mut,
+    crate::object::upgrade::radar_upgrade::RadarUpgrade
+);
+typed_upgrade_mut!(
+    power_plant_upgrade_mut,
+    crate::object::upgrade::power_plant_upgrade::PowerPlantUpgrade
+);
+typed_upgrade_mut!(
+    weapon_bonus_upgrade_mut,
+    crate::object::upgrade::weapon_bonus_upgrade::WeaponBonusUpgrade
+);
+typed_upgrade_mut!(
+    armor_upgrade_mut,
+    crate::object::upgrade::armor_upgrade::ArmorUpgrade
+);
+typed_upgrade_mut!(
+    cost_modifier_upgrade_mut,
+    crate::object::upgrade::cost_modifier_upgrade::CostModifierUpgrade
+);
+typed_upgrade_mut!(
+    experience_scalar_upgrade_mut,
+    crate::object::upgrade::experience_scalar_upgrade::ExperienceScalarUpgrade
+);
+typed_upgrade_mut!(
+    max_health_upgrade_mut,
+    crate::object::upgrade::max_health_upgrade::MaxHealthUpgrade
+);
 
-    fn remove_upgrade(self, mask: UpgradeMaskType) {
-        match self {
-            Self::Radar(module) => module.remove_upgrade(mask),
-            Self::SubObjects(module) => module.remove_upgrade(mask),
-            Self::PassengersFire(module) => module.remove_upgrade(mask),
-            Self::StatusBits(module) => module.remove_upgrade(mask),
-            Self::Armor(module) => module.remove_upgrade(mask),
-            Self::MaxHealth(module) => module.remove_upgrade(mask),
-            Self::ExperienceScalar(module) => module.remove_upgrade(mask),
-            Self::WeaponBonus(module) => module.remove_upgrade(mask),
-            other => {
-                if let Some(module) = other.into_interface() {
-                    module.remove_upgrade(mask);
-                }
+fn compat_upgrade_interface_mut(
+    module: &mut dyn Module,
+) -> Option<&mut dyn UpgradeModuleInterface> {
+    macro_rules! compat {
+        ($ty:ty) => {
+            if module.as_any().is::<$ty>() {
+                return module
+                    .as_any_mut()
+                    .downcast_mut::<$ty>()
+                    .map(|module| module as &mut dyn UpgradeModuleInterface);
             }
-        }
+        };
     }
-
-    // These installed upgrades require a borrowed owner and staged callbacks.
-    // They cannot implement the ambient, ownerless compatibility interface.
-    fn into_interface(self) -> Option<&'a mut dyn UpgradeModuleInterface> {
-        Some(match self {
-            Self::StatusBits(_)
-            | Self::PassengersFire(_)
-            | Self::SubObjects(_)
-            | Self::Armor(_)
-            | Self::MaxHealth(_)
-            | Self::ExperienceScalar(_)
-            | Self::WeaponBonus(_)
-            | Self::Radar(_) => return None,
-            Self::GrantScience(module) => module,
-            Self::CommandSet(module) => module,
-            Self::WeaponSet(module) => module,
-            Self::PowerPlant(module) => module,
-            Self::Stealth(module) => module,
-            Self::ModelCondition(module) => module,
-            Self::CostModifier(module) => module,
-            Self::LocomotorSet(module) => module,
-            Self::ActiveShroud(module) => module,
-            Self::ReplaceObject(module) => module,
-            Self::UnpauseSpecialPower(module) => module,
-            Self::ObjectCreation(module) => module,
-            Self::AutoHeal(module) => module.behavior_mut(),
-        })
-    }
-}
-
-fn module_upgrade_kind(module: &mut dyn Module) -> Option<UpgradeModuleKindMut<'_>> {
-    if module
-        .as_any()
-        .is::<crate::object::upgrade::status_bits_upgrade::StatusBitsUpgrade>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::upgrade::status_bits_upgrade::StatusBitsUpgrade>()
-            .map(|m| UpgradeModuleKindMut::StatusBits(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::upgrade::passengers_fire_upgrade::PassengersFireUpgrade>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::upgrade::passengers_fire_upgrade::PassengersFireUpgrade>(
-            )
-            .map(|m| UpgradeModuleKindMut::PassengersFire(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::upgrade::subobjects_upgrade::SubObjectsUpgrade>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::upgrade::subobjects_upgrade::SubObjectsUpgrade>()
-            .map(|m| UpgradeModuleKindMut::SubObjects(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::upgrade::grant_science_upgrade::GrantScienceUpgrade>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::upgrade::grant_science_upgrade::GrantScienceUpgrade>()
-            .map(|m| UpgradeModuleKindMut::GrantScience(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::upgrade::command_set_upgrade::CommandSetUpgrade>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::upgrade::command_set_upgrade::CommandSetUpgrade>()
-            .map(|m| UpgradeModuleKindMut::CommandSet(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::upgrade::weapon_set_upgrade::WeaponSetUpgrade>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::upgrade::weapon_set_upgrade::WeaponSetUpgrade>()
-            .map(|m| UpgradeModuleKindMut::WeaponSet(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::upgrade::radar_upgrade::RadarUpgrade>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::upgrade::radar_upgrade::RadarUpgrade>()
-            .map(|m| UpgradeModuleKindMut::Radar(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::upgrade::power_plant_upgrade::PowerPlantUpgrade>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::upgrade::power_plant_upgrade::PowerPlantUpgrade>()
-            .map(|m| UpgradeModuleKindMut::PowerPlant(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::upgrade::weapon_bonus_upgrade::WeaponBonusUpgrade>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::upgrade::weapon_bonus_upgrade::WeaponBonusUpgrade>()
-            .map(|m| UpgradeModuleKindMut::WeaponBonus(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::upgrade::stealth_upgrade::StealthUpgrade>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::upgrade::stealth_upgrade::StealthUpgrade>()
-            .map(|m| UpgradeModuleKindMut::Stealth(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::upgrade::model_condition_upgrade::ModelConditionUpgrade>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::upgrade::model_condition_upgrade::ModelConditionUpgrade>(
-            )
-            .map(|m| UpgradeModuleKindMut::ModelCondition(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::upgrade::armor_upgrade::ArmorUpgrade>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::upgrade::armor_upgrade::ArmorUpgrade>()
-            .map(|m| UpgradeModuleKindMut::Armor(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::upgrade::cost_modifier_upgrade::CostModifierUpgrade>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::upgrade::cost_modifier_upgrade::CostModifierUpgrade>()
-            .map(|m| UpgradeModuleKindMut::CostModifier(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::upgrade::locomotor_set_upgrade::LocomotorSetUpgrade>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::upgrade::locomotor_set_upgrade::LocomotorSetUpgrade>()
-            .map(|m| UpgradeModuleKindMut::LocomotorSet(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::upgrade::experience_scalar_upgrade::ExperienceScalarUpgrade>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::upgrade::experience_scalar_upgrade::ExperienceScalarUpgrade>()
-            .map(|m| UpgradeModuleKindMut::ExperienceScalar(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::upgrade::max_health_upgrade::MaxHealthUpgrade>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::upgrade::max_health_upgrade::MaxHealthUpgrade>()
-            .map(|m| UpgradeModuleKindMut::MaxHealth(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::upgrade::active_shroud_upgrade::ActiveShroudUpgrade>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::upgrade::active_shroud_upgrade::ActiveShroudUpgrade>()
-            .map(|m| UpgradeModuleKindMut::ActiveShroud(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::upgrade::replace_object_upgrade::ReplaceObjectUpgrade>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::upgrade::replace_object_upgrade::ReplaceObjectUpgrade>()
-            .map(|m| UpgradeModuleKindMut::ReplaceObject(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::upgrade::unpause_special_power_upgrade::UnpauseSpecialPowerUpgrade>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::upgrade::unpause_special_power_upgrade::UnpauseSpecialPowerUpgrade>()
-            .map(|m| UpgradeModuleKindMut::UnpauseSpecialPower(m));
-    }
-    if module
-        .as_any()
-        .is::<crate::object::upgrade::object_creation_upgrade::ObjectCreationUpgrade>()
-    {
-        return (module as &mut dyn Any)
-            .downcast_mut::<crate::object::upgrade::object_creation_upgrade::ObjectCreationUpgrade>(
-            )
-            .map(|m| UpgradeModuleKindMut::ObjectCreation(m));
-    }
+    compat!(crate::object::upgrade::grant_science_upgrade::GrantScienceUpgrade);
+    compat!(crate::object::upgrade::command_set_upgrade::CommandSetUpgrade);
+    compat!(crate::object::upgrade::weapon_set_upgrade::WeaponSetUpgrade);
+    compat!(crate::object::upgrade::power_plant_upgrade::PowerPlantUpgrade);
+    compat!(crate::object::upgrade::stealth_upgrade::StealthUpgrade);
+    compat!(crate::object::upgrade::model_condition_upgrade::ModelConditionUpgrade);
+    compat!(crate::object::upgrade::cost_modifier_upgrade::CostModifierUpgrade);
+    compat!(crate::object::upgrade::locomotor_set_upgrade::LocomotorSetUpgrade);
+    compat!(crate::object::upgrade::active_shroud_upgrade::ActiveShroudUpgrade);
+    compat!(crate::object::upgrade::replace_object_upgrade::ReplaceObjectUpgrade);
+    compat!(crate::object::upgrade::unpause_special_power_upgrade::UnpauseSpecialPowerUpgrade);
+    compat!(crate::object::upgrade::object_creation_upgrade::ObjectCreationUpgrade);
     if module
         .as_any()
         .is::<crate::object::behavior::auto_heal_behavior::AutoHealBehaviorModule>()
     {
-        return (module as &mut dyn Any)
+        return module
+            .as_any_mut()
             .downcast_mut::<crate::object::behavior::auto_heal_behavior::AutoHealBehaviorModule>()
-            .map(|m| UpgradeModuleKindMut::AutoHeal(m));
+            .map(|module| module.behavior_mut() as &mut dyn UpgradeModuleInterface);
     }
-
     None
+}
+
+fn upgrade_module_can_upgrade(module: &mut dyn Module, mask: UpgradeMaskType) -> bool {
+    macro_rules! direct {
+        ($ty:ty, $access:ident) => {
+            if module.as_any().is::<$ty>() {
+                return $access(module).is_some_and(|upgrade| upgrade.can_upgrade(mask));
+            }
+        };
+    }
+    direct!(
+        crate::object::upgrade::radar_upgrade::RadarUpgrade,
+        radar_upgrade_mut
+    );
+    direct!(
+        crate::object::upgrade::subobjects_upgrade::SubObjectsUpgrade,
+        subobjects_upgrade_mut
+    );
+    direct!(
+        crate::object::upgrade::passengers_fire_upgrade::PassengersFireUpgrade,
+        passengers_fire_upgrade_mut
+    );
+    direct!(
+        crate::object::upgrade::status_bits_upgrade::StatusBitsUpgrade,
+        status_bits_upgrade_mut
+    );
+    direct!(
+        crate::object::upgrade::armor_upgrade::ArmorUpgrade,
+        armor_upgrade_mut
+    );
+    direct!(
+        crate::object::upgrade::max_health_upgrade::MaxHealthUpgrade,
+        max_health_upgrade_mut
+    );
+    direct!(
+        crate::object::upgrade::experience_scalar_upgrade::ExperienceScalarUpgrade,
+        experience_scalar_upgrade_mut
+    );
+    direct!(
+        crate::object::upgrade::weapon_bonus_upgrade::WeaponBonusUpgrade,
+        weapon_bonus_upgrade_mut
+    );
+    compat_upgrade_interface_mut(module).is_some_and(|upgrade| upgrade.can_upgrade(mask))
+}
+
+fn remove_upgrade_module(module: &mut dyn Module, mask: UpgradeMaskType) {
+    macro_rules! direct {
+        ($ty:ty, $access:ident) => {
+            if module.as_any().is::<$ty>() {
+                if let Some(upgrade) = $access(module) {
+                    upgrade.remove_upgrade(mask);
+                }
+                return;
+            }
+        };
+    }
+    direct!(
+        crate::object::upgrade::radar_upgrade::RadarUpgrade,
+        radar_upgrade_mut
+    );
+    direct!(
+        crate::object::upgrade::subobjects_upgrade::SubObjectsUpgrade,
+        subobjects_upgrade_mut
+    );
+    direct!(
+        crate::object::upgrade::passengers_fire_upgrade::PassengersFireUpgrade,
+        passengers_fire_upgrade_mut
+    );
+    direct!(
+        crate::object::upgrade::status_bits_upgrade::StatusBitsUpgrade,
+        status_bits_upgrade_mut
+    );
+    direct!(
+        crate::object::upgrade::armor_upgrade::ArmorUpgrade,
+        armor_upgrade_mut
+    );
+    direct!(
+        crate::object::upgrade::max_health_upgrade::MaxHealthUpgrade,
+        max_health_upgrade_mut
+    );
+    direct!(
+        crate::object::upgrade::experience_scalar_upgrade::ExperienceScalarUpgrade,
+        experience_scalar_upgrade_mut
+    );
+    direct!(
+        crate::object::upgrade::weapon_bonus_upgrade::WeaponBonusUpgrade,
+        weapon_bonus_upgrade_mut
+    );
+    if let Some(upgrade) = compat_upgrade_interface_mut(module) {
+        upgrade.remove_upgrade(mask);
+    }
 }
 
 fn die_module_wrapper_mut(module: &mut dyn Module) -> Option<&mut DieModuleWrapper> {

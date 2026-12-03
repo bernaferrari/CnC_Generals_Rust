@@ -1635,8 +1635,7 @@ impl Object {
     pub fn force_refresh_sub_object_upgrade_status(&mut self) {
         for entry in self.interface_entry_snapshots(&self.upgrade_module_handles) {
             entry.with_module(|module| {
-                if let Some(UpgradeModuleKindMut::SubObjects(sub_obj)) = module_upgrade_kind(module)
-                {
+                if let Some(sub_obj) = subobjects_upgrade_mut(module) {
                     sub_obj.refresh_for_object(self);
                 }
             });
