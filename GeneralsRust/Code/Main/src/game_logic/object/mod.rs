@@ -1992,9 +1992,6 @@ pub struct Object {
     pub technical_cannon_shell_flight_frames: u32,
     #[serde(default)]
     pub technical_cannon_shell_intended: Option<u32>,
-    /// Host residual: projectile has been ECM-jammed (lost lock / scatter).
-    #[serde(default)]
-    pub ecm_missile_jammed: bool,
     /// Host residual: CleanupStreamProjectile in flight.
     #[serde(default)]
     pub cleanup_stream_projectile: bool,

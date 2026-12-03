@@ -2273,7 +2273,6 @@ fn ecm_missile_jam_scatters_in_flight_projectile() {
         "SUBDUAL_MISSILE must not deal HP, before={hp_before} after={}",
         object.health.current
     );
-    assert!(object.ecm_missile_jammed, "missile should be marked jammed");
     let shot = logic
         .combat_system
         .projectiles_snapshot()

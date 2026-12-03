@@ -601,15 +601,15 @@ fn authored_ecm_missile_jammer_uses_slot_shot_and_world_owned_delay() {
     second.set_current_frame(u64::from(last) + 30);
     second.tick_native_lifecycle(other_source).unwrap();
     second.apply_owned_projectileless_delayed_damage().unwrap();
-    assert!(second.objects[&foreign_missile].ecm_missile_jammed);
+    assert!(second.objects[&foreign_missile].is_subdued());
     first.set_current_frame(u64::from(last) + 29);
     first.tick_native_lifecycle(source).unwrap();
     first.update_ecm_missile_jam();
-    assert!(!first.objects[&missile].ecm_missile_jammed);
+    assert!(!first.objects[&missile].is_subdued());
     first.set_current_frame(u64::from(last) + 30);
     first.tick_native_lifecycle(source).unwrap();
     first.apply_owned_projectileless_delayed_damage().unwrap();
-    assert!(first.objects[&missile].ecm_missile_jammed);
+    assert!(first.objects[&missile].is_subdued());
     assert_eq!(first.objects[&missile].health.current, 100.0);
 }
 

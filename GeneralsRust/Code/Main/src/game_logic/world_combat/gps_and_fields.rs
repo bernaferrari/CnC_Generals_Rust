@@ -252,7 +252,7 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, obj)| {
-                if !obj.is_alive() || obj.ecm_missile_jammed {
+                if !obj.is_alive() {
                     return None;
                 }
                 let proj = obj.is_kind_of(KindOf::Projectile);
@@ -293,10 +293,6 @@ impl GameLogic {
         }
 
         for (mid, _jammer_id, mx, mz) in jammed_ids {
-            // C++ projectileNowJammed returns before any draw when already jammed.
-            if self.objects.get(&mid).is_some_and(|o| o.ecm_missile_jammed) {
-                continue;
-            }
             let random = &self.logic_random;
             let (sx, sz) =
                 ecm_missile_scatter_offset_with(|lo, hi| random.next_int(lo, hi));
@@ -311,7 +307,6 @@ impl GameLogic {
                 projectile.jam_missile(scattered_target);
             }
             if let Some(o) = self.objects.get_mut(&mid) {
-                o.ecm_missile_jammed = true;
                 // C++ projectileNowJammed: scatter + lose lock. No Unresistable HP.
                 // Deflect aim residual (C++ projectile loses lock and scatters).
                 if o.technical_cannon_shell_aim.is_some() {
@@ -2559,7 +2554,6 @@ mod tests {
         logic.frame = 30;
         logic.update_ecm_missile_jam();
         let o = logic.objects.get(&shell).expect("shell");
-        assert!(!o.ecm_missile_jammed, "dumb shells are not jammed");
         let aim_after = o.technical_cannon_shell_aim.expect("aim after");
         assert_eq!(aim_before, aim_after);
         assert_eq!(logic.ecm_missiles_jammed, 0);

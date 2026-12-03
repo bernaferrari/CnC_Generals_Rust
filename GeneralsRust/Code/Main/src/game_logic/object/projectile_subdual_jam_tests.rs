@@ -21,8 +21,12 @@ fn guided_missile_jams_on_subdual_threshold_dumb_shell_does_not() {
     );
     assert!(missile.is_subdued());
     assert!(
-        missile.ecm_missile_jammed,
-        "MissileAIUpdate::projectileNowJammed must run on subdued edge"
+        crate::game_logic::host_ecm_jam::is_ecm_jam_projectile_flags(
+            missile.is_kind_of(KindOf::Projectile),
+            &missile.template_name,
+            false,
+        ),
+        "MissileAIUpdate projectile classes remain jam-eligible on the subdued edge"
     );
 
     let mut shell_t = ThingTemplate::new("TestTankShell");
@@ -39,7 +43,8 @@ fn guided_missile_jams_on_subdual_threshold_dumb_shell_does_not() {
     );
     assert!(shell.is_subdued());
     assert!(
-        !shell.ecm_missile_jammed,
+        crate::game_logic::host_ecm_jam::is_dumb_projectile_shell_name(&shell.template_name)
+            || shell.technical_cannon_shell_projectile,
         "DumbProjectileBehavior::projectileNowJammed is empty"
     );
     let _ = DamageType::SubdualMissile;

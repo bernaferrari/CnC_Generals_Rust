@@ -26,7 +26,6 @@ impl LaterProjectileFlight {
     pub(crate) fn present(object: &Object) -> bool {
         object.helix_napalm_bomb_projectile
             || object.aurora_bomb_projectile
-            || object.ecm_missile_jammed
     }
 
     pub(crate) fn from_object(object: &Object) -> Self {
@@ -41,7 +40,9 @@ impl LaterProjectileFlight {
             aurora_bomb_projectile: object.aurora_bomb_projectile,
             aurora_bomb_aim: object.aurora_bomb_aim,
             aurora_bomb_mission_id: object.aurora_bomb_mission_id,
-            ecm_missile_jammed: object.ecm_missile_jammed,
+            // The deleted Object sticky bit was never C++ m_isJammed parity;
+            // preserve only its positional wire slot.
+            ecm_missile_jammed: false,
         }
     }
 
@@ -52,7 +53,7 @@ impl LaterProjectileFlight {
         object.aurora_bomb_projectile = self.aurora_bomb_projectile;
         object.aurora_bomb_aim = self.aurora_bomb_aim;
         object.aurora_bomb_mission_id = self.aurora_bomb_mission_id;
-        object.ecm_missile_jammed = self.ecm_missile_jammed;
+        // Read-and-discard the deleted Object sticky bit.
     }
 }
 
@@ -114,6 +115,6 @@ impl LegacyLaterProjectileFlight {
         object.aurora_bomb_projectile = self.aurora_bomb_projectile;
         object.aurora_bomb_aim = self.aurora_bomb_aim;
         object.aurora_bomb_mission_id = self.aurora_bomb_mission_id;
-        object.ecm_missile_jammed = self.ecm_missile_jammed;
+        // Read-and-discard the deleted Object sticky bit.
     }
 }

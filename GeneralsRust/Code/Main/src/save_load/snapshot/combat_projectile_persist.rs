@@ -655,6 +655,8 @@ mod tests {
             record.projectiles[0].collision_geometry
         );
         let restored = world.combat_system.projectiles_snapshot();
+        assert_eq!(restored[0].target_id, Some(crate::game_logic::ObjectId(2)));
+        assert_eq!(restored[0].target_position, record.projectiles[0].target_position);
         assert_eq!(restored[0].launcher_bonus_mask, 1 << 5);
         assert_eq!(restored[0].projectile_bonus_mask, 1 << 8);
         assert!(restored[0].projectile_upgrades_initialized);

@@ -315,9 +315,6 @@ impl Object {
             ecm_missile_scatter_offset_with, is_dumb_projectile_shell_name,
             is_ecm_jam_projectile_flags,
         };
-        if self.ecm_missile_jammed {
-            return;
-        }
         let proj = self.is_kind_of(KindOf::Projectile);
         if !is_ecm_jam_projectile_flags(proj, &self.template_name, false) {
             return;
@@ -332,8 +329,10 @@ impl Object {
         let (sx, sz) = ecm_missile_scatter_offset_with(
             game_engine::common::random_value::get_game_logic_random_value,
         );
+        // MissileAIUpdate.cpp:777-809 never assigns m_isJammed.  The two
+        // scatter draws are the Object-edge observable remaining here; the
+        // authored combat projectile owns the actual machine-goal mutation.
         let _scattered_aim = [pos.x + sx, 0.0, pos.z + sz];
-        self.ecm_missile_jammed = true;
     }
 
     pub fn set_disabled_subdued(
