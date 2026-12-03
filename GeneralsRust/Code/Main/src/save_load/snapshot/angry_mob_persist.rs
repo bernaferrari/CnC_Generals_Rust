@@ -172,7 +172,7 @@ mod tests {
     #[test]
     fn previous_angry_mob_record_version_is_rejected() {
         let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.angry_mobs = Some(
+        snapshot.lifecycle_records.angry_mob = Some(
             super::super::LifecycleRecordSnapshot::angry_mobs(1, sample_payload()),
         );
         assert!(LifecycleRecords::from_typed(&snapshot.lifecycle_records).is_err());
