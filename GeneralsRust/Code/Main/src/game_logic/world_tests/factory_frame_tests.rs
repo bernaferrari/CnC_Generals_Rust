@@ -82,15 +82,15 @@ fn production_door_advances_opening_to_waiting_open() {
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.production_door_phase = 1;
-        o.production_door_phase_end_frame = 10;
+        o.production_doors.phases[0] = 1;
+        o.production_doors.phase_end_frames[0] = 10;
     }
     // C++ ProductionUpdate::updateDoors advances after the deadline.
     let producer = logic.host_object_mut(oid).unwrap();
     assert!(!producer.tick_production_door(10));
-    assert_eq!(producer.production_door_phase, 1);
+    assert_eq!(producer.production_doors.phases[0], 1);
     assert!(!producer.tick_production_door(11));
-    assert_eq!(producer.production_door_phase, 2);
+    assert_eq!(producer.production_doors.phases[0], 2);
 }
 
 #[test]

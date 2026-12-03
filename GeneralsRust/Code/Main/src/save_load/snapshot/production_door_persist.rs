@@ -6,41 +6,24 @@
 //! `m_doorClosedFrame` / `m_holdOpen`). After load a mid-open War Factory
 //! door finishes opening and the waiting unit exits.
 //!
-//! Live host stores that table on `Object` as `production_door_phases[4]`,
-//! `production_door_phase_end_frames[4]`, `production_door_active_index`,
-//! `production_door_hold_open`, and `construction_complete_clear_frame`.
-//! `ProductionModuleSnapshot` only covers queue / quantity / exit delay, so
-//! a mid-open save snapped the door idle and stalled the unit.
-//!
-//! Append a tagged suffix after the historical v9 contain/producer payload
-//! (and after SPCD / BPPL / SUBD / HSQD / BTRY / CBPD) so older decoders
-//! ignore the extra bytes. No world snapshot version bump.
+//! Both save entry points preserve the receiving per-door phases, deadlines
+//! and hold flags together with the active exit and construction deadline.
 
 use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
+use generals_sim::production::ProductionDoorState;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 const PDRP_MAGIC: &[u8; 4] = b"PDRP";
-const PDRP_VERSION: u32 = 2;
+pub(super) const PDRP_VERSION: u32 = 3;
 
-/// Schema-74 typed ProductionUpdate door row. Positional bincode framing is
-/// not typed state; the v1 single-hold shape lifts into the canonical v2
-/// per-door hold array exactly as the historical restore did.
+/// Typed continuation of the four ProductionUpdate doors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProductionDoorRecordSnapshot {
     pub object_id: ObjectId,
-    /// C++ `DoorInfo` phase per hangar (0 idle, 1 opening, 2 wait, 4 closing).
-    pub phases: [u8; 4],
-    /// Absolute frame when each door's current residual phase ends.
-    pub phase_end_frames: [u32; 4],
-    /// Reserved `ExitDoorType` index (0=DOOR_1 .. 3=DOOR_4).
-    pub active_index: u8,
-    /// C++ door-0 `DoorInfo::m_holdOpen` scalar alias.
-    pub hold_open: bool,
-    /// C++ `DoorInfo::m_holdOpen` per hangar stall.
-    pub hold_opens: [bool; 4],
+    pub doors: ProductionDoorState,
     /// Absolute frame when CONSTRUCTION_COMPLETE should clear (0 = inactive).
     pub construction_complete_clear_frame: u32,
 }
@@ -66,12 +49,6 @@ pub(super) fn apply(
     let Some(record) = records.get(PDRP_MAGIC) else {
         return Ok(());
     };
-    let version = record.version();
-    if version > PDRP_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown PDRP suffix version {version}"
-        )));
-    }
     let Some(LifecycleRecordPayload::ProductionDoors(rows)) = record.typed_payload() else {
         return Err(corrupted("invalid typed production-door representation"));
     };
@@ -92,35 +69,16 @@ fn capture(game_logic: &GameLogic) -> Vec<ProductionDoorRecordSnapshot> {
         let Some(object) = game_logic.host_object(id) else {
             continue;
         };
-        let has_doors = object.production_door_phases.iter().any(|&p| p != 0)
-            || object.production_door_phase != 0
-            || object.production_door_hold_open
-            || object.production_door_active_index != 0
+        let has_doors = object.production_doors.phases.iter().any(|&phase| phase != 0)
+            || object.production_doors.hold_opens.iter().any(|&held| held)
+            || object.production_doors.active_index != 0
             || object.construction_complete_clear_frame != 0;
         if !has_doors {
             continue;
         }
-        let mut phases = object.production_door_phases;
-        let mut ends = object.production_door_phase_end_frames;
-        if phases[0] == 0 && object.production_door_phase != 0 {
-            phases[0] = object.production_door_phase;
-            ends[0] = object.production_door_phase_end_frame;
-        }
         objects.push(ProductionDoorRecordSnapshot {
             object_id: id,
-            phases,
-            phase_end_frames: ends,
-            active_index: object.production_door_active_index,
-            hold_open: object.production_door_hold_open,
-            hold_opens: {
-                // C++ xfer writes the raw m_doors[i].m_holdOpen array; the
-                // live scalar is the door-0 alias, so keep both coherent.
-                let mut hold_opens = object.production_door_hold_opens;
-                if object.production_door_hold_open {
-                    hold_opens[0] = true;
-                }
-                hold_opens
-            },
+            doors: object.production_doors,
             construction_complete_clear_frame: object.construction_complete_clear_frame,
         });
     }
@@ -137,10 +95,11 @@ pub(super) fn validate_typed_payload(
         if entry.object_id.0 == 0 || !seen.insert(entry.object_id) {
             return Err(corrupted("invalid or duplicate production-door Object"));
         }
-        if entry.active_index >= 4 {
+        if entry.doors.active_index >= 4 {
             return Err(corrupted("invalid production-door active index"));
         }
         if entry
+            .doors
             .phases
             .iter()
             .any(|phase| !matches!(*phase, 0 | 1 | 2 | 4))
@@ -156,20 +115,11 @@ fn apply_payload(game_logic: &mut GameLogic, objects: &[ProductionDoorRecordSnap
         let Some(object) = game_logic.host_object_mut(entry.object_id) else {
             continue;
         };
-        object.production_door_phases = entry.phases;
-        object.production_door_phase_end_frames = entry.phase_end_frames;
-        object.production_door_active_index = entry.active_index;
-        object.production_door_hold_opens = entry.hold_opens;
+        object.production_doors = entry.doors;
         object.construction_complete_clear_frame = entry.construction_complete_clear_frame;
-        let active = (entry.active_index as usize).min(3);
-        let phase = entry.phases[active];
-        let end = entry.phase_end_frames[active];
+        let active = usize::from(entry.doors.active_index);
+        let phase = entry.doors.phases[active];
         object.apply_production_door_phase_residual(phase);
-        object.production_door_phase = object.production_door_phases[0];
-        object.production_door_phase_end_frame = object.production_door_phase_end_frames[0];
-        // Xfer is last writer: the residual sync re-derives the door-0 alias
-        // from the array, so re-assert the saved hold state afterwards.
-        object.production_door_hold_open = entry.hold_open;
         if entry.construction_complete_clear_frame > 0 {
             use crate::game_logic::host_enum_table_residual::construction_complete_model_bit;
             object.model_condition_bits |= 1u128 << construction_complete_model_bit();
@@ -188,13 +138,6 @@ mod tests {
     use glam::Vec3;
 
     #[test]
-    fn absent_suffix_is_ignored() {
-        assert!(LifecycleRecords::default().get(PDRP_MAGIC).is_none());
-        let mut logic = GameLogic::new();
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
-    }
-
-    #[test]
     fn snapshot_round_trips_war_factory_door_phase() {
         let mut source = GameLogic::new();
         source.templates.insert(
@@ -207,12 +150,10 @@ mod tests {
             .expect("factory");
         {
             let factory = source.host_object_mut(factory_id).expect("factory");
-            factory.production_door_phases = [1, 0, 0, 0];
-            factory.production_door_phase_end_frames = [140, 0, 0, 0];
-            factory.production_door_active_index = 0;
-            factory.production_door_hold_open = true;
-            factory.production_door_phase = 1;
-            factory.production_door_phase_end_frame = 140;
+            factory.production_doors.phases = [1, 0, 0, 0];
+            factory.production_doors.phase_end_frames = [140, 0, 0, 0];
+            factory.production_doors.active_index = 0;
+            factory.production_doors.hold_opens[0] = true;
             factory.construction_complete_clear_frame = 90;
         }
 
@@ -223,7 +164,7 @@ mod tests {
                 .unwrap()
                 .get(PDRP_MAGIC)
                 .is_some(),
-            "PDRP suffix must be appended to lifecycle tail"
+            "the snapshot must carry the receiving door schedule"
         );
 
         let mut restored = GameLogic::new();
@@ -233,31 +174,24 @@ mod tests {
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
         let loaded = restored.host_object(factory_id).expect("restored factory");
-        assert_eq!(loaded.production_door_phases, [1, 0, 0, 0]);
-        assert_eq!(loaded.production_door_phase_end_frames, [140, 0, 0, 0]);
-        assert_eq!(loaded.production_door_active_index, 0);
-        assert!(loaded.production_door_hold_open);
-        assert_eq!(loaded.production_door_phase, 1);
-        assert_eq!(loaded.production_door_phase_end_frame, 140);
+        assert_eq!(loaded.production_doors.phases, [1, 0, 0, 0]);
+        assert_eq!(loaded.production_doors.phase_end_frames, [140, 0, 0, 0]);
+        assert_eq!(loaded.production_doors.active_index, 0);
+        assert!(loaded.production_doors.hold_opens[0]);
         assert_eq!(loaded.construction_complete_clear_frame, 90);
 
         let mut factory = restored.host_object_mut(factory_id).expect("tick factory");
         // C++ ProductionUpdate.cpp:528 uses elapsed > DoorOpeningTime.
         // Xfer preserves the opening marker; post-load does not advance it.
         assert!(!factory.tick_production_door(140));
-        assert_eq!(factory.production_door_phase, 1);
-        assert_eq!(factory.production_door_phases[0], 1);
-        assert_eq!(factory.production_door_phase_end_frame, 140);
-        assert_eq!(factory.production_door_phase_end_frames[0], 140);
+        assert_eq!(factory.production_doors.phases[0], 1);
+        assert_eq!(factory.production_doors.phase_end_frames[0], 140);
         assert!(!factory.tick_production_door(141));
-        assert_eq!(factory.production_door_phase, 2);
-        assert_eq!(factory.production_door_phases[0], 2);
+        assert_eq!(factory.production_doors.phases[0], 2);
         // The saved hold keeps WAITING_OPEN after its wait duration expires.
         assert!(!factory.tick_production_door(10_141));
-        assert_eq!(factory.production_door_phase, 2);
-        assert_eq!(factory.production_door_phases[0], 2);
-        assert!(factory.production_door_hold_open);
-        assert!(factory.production_door_hold_opens[0]);
+        assert_eq!(factory.production_doors.phases[0], 2);
+        assert!(factory.production_doors.hold_opens[0]);
     }
 
     fn world_with_factory() -> (GameLogic, ObjectId) {
@@ -276,40 +210,39 @@ mod tests {
     fn sample_row(object_id: ObjectId) -> ProductionDoorRecordSnapshot {
         ProductionDoorRecordSnapshot {
             object_id,
-            phases: [1, 0, 2, 4],
-            phase_end_frames: [140, 0, 220, 320],
-            active_index: 2,
-            hold_open: true,
-            hold_opens: [true, false, true, false],
+            doors: ProductionDoorState {
+                phases: [1, 0, 2, 4],
+                phase_end_frames: [140, 0, 220, 320],
+                active_index: 2,
+                hold_opens: [true, false, true, false],
+            },
             construction_complete_clear_frame: 90,
         }
     }
 
     #[test]
-    fn typed_v1_restores_the_first_door_hold() {
-        let (mut world, factory) = world_with_factory();
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.production_doors =
-            Some(super::super::LifecycleRecordSnapshot::production_doors(
-                1,
-                vec![ProductionDoorRecordSnapshot {
-                    object_id: factory,
-                    phases: [1, 0, 0, 0],
-                    phase_end_frames: [140, 0, 0, 0],
-                    active_index: 0,
-                    hold_open: true,
-                    hold_opens: [true, false, false, false],
-                    construction_complete_clear_frame: 90,
-                }],
-            ));
-        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
-        apply(&records, &mut world).unwrap();
-        let object = world.host_object(factory).unwrap();
-        assert!(object.production_door_hold_open);
-        assert_eq!(
-            object.production_door_hold_opens,
-            [true, false, false, false]
-        );
+    fn hold_on_a_nonprimary_door_survives_direct_xfer_with_no_active_phase() {
+        use crate::save_load::{Snapshot, WorldSnapshot, XferLoad, XferSave};
+        use std::io::Cursor;
+
+        let (mut source, factory) = world_with_factory();
+        source.host_object_mut(factory).unwrap().production_doors.hold_opens[2] = true;
+        let builder = super::super::SnapshotBuilder::new();
+        let mut snapshot = builder.create_world_snapshot(&source).unwrap();
+        let mut encoded = Vec::new();
+        snapshot.xfer(&mut XferSave::new(&mut encoded)).unwrap();
+        let mut snapshot = WorldSnapshot::default();
+        snapshot
+            .xfer(&mut XferLoad::new(Cursor::new(encoded)))
+            .unwrap();
+
+        let mut restored = GameLogic::new();
+        restored.add_player(Player::new(0, Team::USA, "USA", true));
+        restored.templates = source.templates.clone();
+        builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
+        let object = restored.host_object(factory).unwrap();
+        assert_eq!(object.production_doors.phases, [0; 4]);
+        assert_eq!(object.production_doors.hold_opens, [false, false, true, false]);
     }
 
     #[test]
@@ -317,9 +250,9 @@ mod tests {
         let (mut source, factory) = world_with_factory();
         {
             let object = source.host_object_mut(factory).unwrap();
-            object.production_door_phases = [1, 0, 0, 0];
-            object.production_door_phase_end_frames = [140, 0, 0, 0];
-            object.production_door_hold_open = true;
+            object.production_doors.phases = [1, 0, 0, 0];
+            object.production_doors.phase_end_frames = [140, 0, 0, 0];
+            object.production_doors.hold_opens[0] = true;
             object.construction_complete_clear_frame = 90;
         }
         let builder = super::super::SnapshotBuilder::new();
@@ -330,15 +263,15 @@ mod tests {
             .as_mut()
             .unwrap();
         let LifecycleRecordPayload::ProductionDoors(rows) = &mut record.payload else {
-            panic!("schema-74 PDRP payload must be typed rows");
+            panic!("production-door payload must be typed rows");
         };
         rows[0].object_id = ObjectId(0);
 
         let (mut receiving, receiving_factory) = world_with_factory();
         {
             let object = receiving.host_object_mut(receiving_factory).unwrap();
-            object.production_door_phases = [4, 0, 0, 0];
-            object.production_door_phase_end_frames = [300, 0, 0, 0];
+            object.production_doors.phases = [4, 0, 0, 0];
+            object.production_doors.phase_end_frames = [300, 0, 0, 0];
             object.construction_complete_clear_frame = 30;
         }
         let error = builder
@@ -351,8 +284,8 @@ mod tests {
             "{error}"
         );
         let object = receiving.host_object(receiving_factory).unwrap();
-        assert_eq!(object.production_door_phases, [4, 0, 0, 0]);
-        assert_eq!(object.production_door_phase_end_frames, [300, 0, 0, 0]);
+        assert_eq!(object.production_doors.phases, [4, 0, 0, 0]);
+        assert_eq!(object.production_doors.phase_end_frames, [300, 0, 0, 0]);
         assert_eq!(object.construction_complete_clear_frame, 30);
     }
 

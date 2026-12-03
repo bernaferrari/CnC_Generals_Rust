@@ -14,7 +14,7 @@ Four version numbers exist; they are independent and must not be conflated.
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
 | Archive schema | `Main::save_file` | `SaveArchive.version` | 7 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 117 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 121 |
 | Module capsules | each `*_persist.rs` | per-record/footer `u32` | per module |
 
 Rules:
@@ -156,13 +156,14 @@ payload exactly.
   records through v7 for a drawable with its object and modules already
   attached. The Drawable snapshot trait reads Rust positional records, which
   reuse the version numbers with a different layout.
-- Archive 7 and world schema 120 are the supported save versions. Schema 117
+- Archive 7 and world schema 121 are the supported save versions. Schema 117
   removed positional lifecycle bytes. Schema 118 records SpawnBehavior
   continuation separately from constructor-owned state. Schema 119 includes
   the tertiary weapon leech-range latch in typed WLCH rows. Schema 120
   records applied object looks and covers alongside the partition counters.
   Archives and direct transfers use the same pending shot fields for launch
-  Team, self-position damage, and laser selection.
+  Team, self-position damage, and laser selection. Schema 121 keeps the
+  four factory-door hold flags in one table.
 - `#[serde(default)]` supplies values where the deserializer reports a field
   missing. The positional bincode layout still requires matching field order
   and types. Bump the world version for layout changes.
@@ -229,7 +230,7 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break. `validate_direct_world_snapshot_version` accepts exactly world schema 120.
+break. `validate_direct_world_snapshot_version` accepts exactly world schema 121.
 Archive readers reject archive versions older than 7 before decoding the
 world body, and the world decoder rejects trailing positional bytes.
 The world builder collects lifecycle records directly from their typed

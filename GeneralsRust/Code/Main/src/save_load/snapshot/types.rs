@@ -117,7 +117,8 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// tertiary weapon leech-range latch to typed WLCH rows. Version 120 saves
 /// applied object sightings and the pending shot's launch Team and weapon
 /// details inside the same typed world record used by archives and direct Xfer.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 120;
+/// Version 121 uses the four door hold flags without serializing door 1 twice.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 121;
 pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = WORLD_SNAPSHOT_BINCODE_VERSION;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.

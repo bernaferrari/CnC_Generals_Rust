@@ -64,21 +64,21 @@ impl RadarExtendResidual {
 
 impl ProductionDoorResidual {
     pub(crate) fn present(object: &Object) -> bool {
-        object.production_door_phase != 0
-            || object.production_door_phase_end_frame != 0
-            || object.production_door_hold_open
+        object.production_doors.phases[0] != 0
+            || object.production_doors.phase_end_frames[0] != 0
+            || object.production_doors.hold_opens[0]
     }
     pub(crate) fn from_object(object: &Object) -> Self {
         Self {
-            phase: object.production_door_phase,
-            phase_end_frame: object.production_door_phase_end_frame,
-            hold_open: object.production_door_hold_open,
+            phase: object.production_doors.phases[0],
+            phase_end_frame: object.production_doors.phase_end_frames[0],
+            hold_open: object.production_doors.hold_opens[0],
         }
     }
     pub(crate) fn apply(self, object: &mut Object) {
-        object.production_door_phase = self.phase;
-        object.production_door_phase_end_frame = self.phase_end_frame;
-        object.production_door_hold_open = self.hold_open;
+        object.production_doors.phases[0] = self.phase;
+        object.production_doors.phase_end_frames[0] = self.phase_end_frame;
+        object.production_doors.hold_opens[0] = self.hold_open;
     }
 }
 

@@ -502,24 +502,9 @@ pub struct Object {
     pub radar_extend_complete: bool,
     /// C++ RadarUpdate m_radarActive residual.
     pub radar_active: bool,
-    /// C++ ProductionUpdate door residual phase for DOOR_1: 0=idle 1=opening 2=wait 4=closing.
-    pub production_door_phase: u8,
-    /// Frame when current door residual phase ends.
-    pub production_door_phase_end_frame: u32,
-    /// C++ ProductionUpdate DoorInfo::m_holdOpen for DOOR_1 (legacy / save alias).
-    pub production_door_hold_open: bool,
-    /// C++ DoorInfo m_doors[DOOR_COUNT_MAX].m_holdOpen — one bit per hangar stall.
+    /// Per-exit door timing and hold state from C++ ProductionUpdate.
     #[serde(default)]
-    pub production_door_hold_opens: [bool; 4],
-    /// C++ DoorInfo m_doors[DOOR_COUNT_MAX] phases (0 idle, 1 opening, 2 wait, 4 closing).
-    #[serde(default)]
-    pub production_door_phases: [u8; 4],
-    /// Per-door phase end frames matching `production_door_phases`.
-    #[serde(default)]
-    pub production_door_phase_end_frames: [u32; 4],
-    /// Reserved ExitDoorType index (0=DOOR_1 .. 3=DOOR_4) for the current cycle.
-    #[serde(default)]
-    pub production_door_active_index: u8,
+    pub production_doors: generals_sim::production::ProductionDoorState,
     /// C++ RebuildHoleBehavior residual: this object is a rebuild hole.
     pub is_rebuild_hole: bool,
     /// Template name to reconstruct (C++ m_rebuildTemplate).

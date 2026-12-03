@@ -1376,9 +1376,9 @@ impl GameLogic {
                     &prod.template_name,
                 );
                 let door = reserved_door
-                    .unwrap_or(prod.production_door_active_index as usize)
+                    .unwrap_or(prod.production_doors.active_index as usize)
                     .min(3);
-                if door_count > 0 && prod.production_door_phases[door] == 2 {
+                if door_count > 0 && prod.production_doors.phases[door] == 2 {
                     // C++ ProductionUpdate's `m_doorWaitOpenFrame = now` keeps
                     // an already-open reserved exit available for every member
                     // of the terminal QuantityModifier batch.  Do not restart
@@ -1387,11 +1387,8 @@ impl GameLogic {
                         &prod.template_name,
                         2,
                     );
-                    prod.production_door_phase_end_frames[door] = now.saturating_add(wait);
-                    if door == 0 {
-                        prod.production_door_phase_end_frame = now.saturating_add(wait);
-                    }
-                } else if door_count > 0 && prod.production_door_phases[door] == 0 {
+                    prod.production_doors.phase_end_frames[door] = now.saturating_add(wait);
+                } else if door_count > 0 && prod.production_doors.phases[door] == 0 {
                     prod.start_production_door_cycle_at(self.frame, door);
                     self.production_door_cycles = self.production_door_cycles.saturating_add(1);
                 }

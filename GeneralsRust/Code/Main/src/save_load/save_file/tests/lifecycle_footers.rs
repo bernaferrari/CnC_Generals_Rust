@@ -450,9 +450,9 @@ fn versioned_archive_roundtrip_preserves_typed_production_door_record() {
         .unwrap();
     {
         let object = source.host_object_mut(factory).unwrap();
-        object.production_door_phases = [1, 0, 0, 0];
-        object.production_door_phase_end_frames = [140, 0, 0, 0];
-        object.production_door_hold_open = true;
+        object.production_doors.phases = [1, 0, 0, 0];
+        object.production_doors.phase_end_frames = [140, 0, 0, 0];
+        object.production_doors.hold_opens[0] = true;
         object.construction_complete_clear_frame = 90;
     }
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
@@ -467,8 +467,8 @@ fn versioned_archive_roundtrip_preserves_typed_production_door_record() {
         panic!("typed PDRP payload expected");
     };
     assert_eq!(rows[0].object_id, factory);
-    assert_eq!(rows[0].phases, [1, 0, 0, 0]);
-    assert_eq!(rows[0].phase_end_frames, [140, 0, 0, 0]);
+    assert_eq!(rows[0].doors.phases, [1, 0, 0, 0]);
+    assert_eq!(rows[0].doors.phase_end_frames, [140, 0, 0, 0]);
 
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
     let archive = decode_versioned_archive(&encoded);
@@ -490,9 +490,9 @@ fn versioned_archive_roundtrip_preserves_typed_production_door_record() {
         .restore_from_snapshot(&archive.snapshot, &mut restored)
         .unwrap();
     let object = restored.host_object(factory).unwrap();
-    assert_eq!(object.production_door_phases, [1, 0, 0, 0]);
-    assert_eq!(object.production_door_phase_end_frames, [140, 0, 0, 0]);
-    assert!(object.production_door_hold_open);
+    assert_eq!(object.production_doors.phases, [1, 0, 0, 0]);
+    assert_eq!(object.production_doors.phase_end_frames, [140, 0, 0, 0]);
+    assert!(object.production_doors.hold_opens[0]);
     assert_eq!(object.construction_complete_clear_frame, 90);
 }
 

@@ -338,16 +338,16 @@ fn production_door_phase_publishes_without_consuming_its_deadline() {
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.production_door_phase = 2;
-        o.production_door_phase_end_frame = 500;
-        o.production_door_hold_open = true;
+        o.production_doors.phases[0] = 2;
+        o.production_doors.phase_end_frames[0] = 500;
+        o.production_doors.hold_opens[0] = true;
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
     assert_eq!(row.production_door_phase, 2);
     let o = logic.host_object(oid).unwrap();
 
-    assert_eq!(o.production_door_phase, 2);
-    assert_eq!(o.production_door_phase_end_frame, 500);
-    assert!(o.production_door_hold_open);
+    assert_eq!(o.production_doors.phases[0], 2);
+    assert_eq!(o.production_doors.phase_end_frames[0], 500);
+    assert!(o.production_doors.hold_opens[0]);
 }

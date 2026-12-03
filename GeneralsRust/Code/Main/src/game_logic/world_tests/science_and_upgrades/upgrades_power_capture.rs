@@ -2528,7 +2528,7 @@ fn construction_complete_radar_and_production_door_cycle() {
         b.model_condition_bits,
         door_1_opening_model_bit()
     ));
-    assert_eq!(b.production_door_phase, 1);
+    assert_eq!(b.production_doors.phases[0], 1);
     let _ = did;
 }
 

@@ -182,7 +182,7 @@ pub(super) fn object_condition_facts(
         over_water: obj.over_water,
         parachute_open: obj.is_parachute_open(),
         parachuting: obj.is_parachuting(),
-        production_door_phase: obj.production_door_phase,
+        production_door_phase: obj.production_doors.phases[0],
         prone: obj.prone_timer > 0.0,
         radar_active: obj.radar_active,
         radar_extend_complete: obj.radar_extend_complete,

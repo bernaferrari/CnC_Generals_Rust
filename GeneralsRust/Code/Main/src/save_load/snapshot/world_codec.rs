@@ -368,9 +368,9 @@ mod tests {
             )
             .unwrap();
         let object = source.host_object_mut(factory).unwrap();
-        object.production_door_phases = [1, 0, 0, 0];
-        object.production_door_phase_end_frames = [140, 0, 0, 0];
-        object.production_door_hold_open = true;
+        object.production_doors.phases = [1, 0, 0, 0];
+        object.production_doors.phase_end_frames = [140, 0, 0, 0];
+        object.production_doors.hold_opens[0] = true;
         object.construction_complete_clear_frame = 90;
         crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)

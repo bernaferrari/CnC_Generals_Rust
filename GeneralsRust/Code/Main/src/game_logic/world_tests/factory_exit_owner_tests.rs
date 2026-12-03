@@ -80,7 +80,7 @@ fn wait_for_open_door() {
         let producer = logic.host_object_mut(producer_id).expect("producer object");
         let building = ready_queue("DoorGateRanger", 1);
         // CLOSED: C++ ProductionUpdate must start its door cycle before spawn.
-        producer.production_door_phase = 0;
+        producer.production_doors.phases[0] = 0;
         producer.building_data = Some(building);
     }
 
@@ -103,11 +103,7 @@ fn wait_for_open_door() {
     logic
         .host_object_mut(producer_id)
         .expect("producer object")
-        .production_door_phase = 2;
-    logic
-        .host_object_mut(producer_id)
-        .unwrap()
-        .production_door_phases[0] = 2;
+        .production_doors.phases[0] = 2;
     logic.update_production(1.0 / 30.0);
     assert_eq!(logic.host_objects().registered_len(), before + 1);
     let opened = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -207,10 +203,8 @@ fn admit_full_batch() {
         let producer = logic.host_object_mut(producer_id).expect("producer object");
         let building = ready_queue("DoorBatchRanger", 2);
         // C++ QuantityModifier loop is only reached after an exit is available.
-        producer.production_door_phase = 2;
-        producer.production_door_phases[0] = 2;
-        producer.production_door_phase_end_frame = hold_open_until;
-        producer.production_door_phase_end_frames[0] = hold_open_until;
+        producer.production_doors.phases[0] = 2;
+        producer.production_doors.phase_end_frames[0] = hold_open_until;
         producer.building_data = Some(building);
     }
 
@@ -287,10 +281,8 @@ fn queue_exit_delay() {
     {
         let producer = logic.host_object_mut(producer_id).expect("producer object");
         let building = ready_queue("QueueSoleRanger", 2);
-        producer.production_door_phase = 2;
-        producer.production_door_phases[0] = 2;
-        producer.production_door_phase_end_frame = hold_open_until;
-        producer.production_door_phase_end_frames[0] = hold_open_until;
+        producer.production_doors.phases[0] = 2;
+        producer.production_doors.phase_end_frames[0] = hold_open_until;
         producer.building_data = Some(building);
     }
 

@@ -728,7 +728,7 @@ impl Object {
         }
         let door = self
             .pick_idle_production_door()
-            .unwrap_or(self.production_door_active_index as usize);
+            .unwrap_or(self.production_doors.active_index as usize);
         self.start_production_door_cycle_at(now, door);
     }
 
@@ -740,23 +740,15 @@ impl Object {
     pub fn start_production_door_cycle_at(&mut self, now: u32, door: usize) {
         use crate::game_logic::host_production_buildable_command_residual::producer_door_phase_duration;
         let door = door.min(3);
-        let current = if self.production_door_phases[door] != 0 {
-            self.production_door_phases[door]
-        } else if door == 0 {
-            self.production_door_phase
-        } else {
-            0
-        };
-        if current != 0 {
+        if self.production_doors.phases[door] != 0 {
             return;
         }
         self.clear_production_door_bits(door);
         self.set_production_door_phase_bits(door, 1);
-        self.production_door_active_index = door as u8;
-        self.production_door_phases[door] = 1;
-        self.production_door_phase_end_frames[door] =
+        self.production_doors.active_index = door as u8;
+        self.production_doors.phases[door] = 1;
+        self.production_doors.phase_end_frames[door] =
             now.saturating_add(producer_door_phase_duration(&self.template_name, 1));
-        self.sync_primary_production_door();
         self.refresh_model_condition_bits();
     }
 
@@ -765,17 +757,16 @@ impl Object {
     /// WAITING_OPEN so spawn proceeds this frame.
     pub fn pop_closing_production_door_to_waiting_open(&mut self, now: u32) -> bool {
         use crate::game_logic::host_production_buildable_command_residual::producer_door_phase_duration;
-        let door = (self.production_door_active_index as usize).min(3);
+        let door = (self.production_doors.active_index as usize).min(3);
         let phase = self.production_door_spawn_phase();
         if phase != 4 && phase != 3 {
             return false;
         }
         self.clear_production_door_bits(door);
         self.set_production_door_phase_bits(door, 2);
-        self.production_door_phases[door] = 2;
-        self.production_door_phase_end_frames[door] =
+        self.production_doors.phases[door] = 2;
+        self.production_doors.phase_end_frames[door] =
             now.saturating_add(producer_door_phase_duration(&self.template_name, 2));
-        self.sync_primary_production_door();
         self.refresh_model_condition_bits();
 
         true
@@ -793,29 +784,16 @@ impl Object {
     /// Starts OPENING on that door only when it is fully closed.
     pub fn set_production_door_hold_open_at(&mut self, door: usize, hold: bool, now: u32) {
         let door = door.min(3);
-        self.production_door_hold_opens[door] = hold;
-        if door == 0 {
-            self.production_door_hold_open = hold;
+        self.production_doors.hold_opens[door] = hold;
+        if hold && self.production_doors.phases[door] == 0 {
+            self.start_production_door_cycle_at(now, door);
         }
-        if hold {
-            let phase = if self.production_door_phases[door] != 0 {
-                self.production_door_phases[door]
-            } else if door == 0 {
-                self.production_door_phase
-            } else {
-                0
-            };
-            if phase == 0 {
-                self.start_production_door_cycle_at(now, door);
-            }
-        }
-        self.sync_primary_production_door();
     }
 
     /// C++ DoorInfo::m_holdOpen for this ExitDoorType index.
     pub fn production_door_is_held(&self, door: usize) -> bool {
         let door = door.min(3);
-        self.production_door_hold_opens[door] || (door == 0 && self.production_door_hold_open)
+        self.production_doors.hold_opens[door]
     }
 
     /// Advance production door residual; returns true when every door fully closed.
@@ -824,44 +802,40 @@ impl Object {
     /// Does not advance phase schedules (GameWorld is last-writer for phase/end).
     /// Phase 3 (legacy WAITING_TO_CLOSE writeback) maps to CLOSING — C++ never plays it.
     pub(crate) fn apply_production_door_phase_residual(&mut self, phase: u8) -> bool {
-        let door = (self.production_door_active_index as usize).min(3);
+        let door = (self.production_doors.active_index as usize).min(3);
         let phase = if phase == 3 { 4 } else { phase };
         self.clear_production_door_bits(door);
         self.set_production_door_phase_bits(door, phase);
-        self.production_door_phases[door] = phase;
+        self.production_doors.phases[door] = phase;
         if phase == 0 {
-            self.production_door_phase_end_frames[door] = 0;
+            self.production_doors.phase_end_frames[door] = 0;
         }
-        self.sync_primary_production_door();
 
         self.refresh_model_condition_bits();
         true
     }
 
     pub fn tick_production_door(&mut self, now: u32) -> bool {
-        self.ensure_primary_door_array_sync();
         // No door is cycling: nothing to advance (C++ ProductionUpdate::update
         // only steps doors whose DoorInfo phase is active), so skip the INI
         // door-count lookup every idle object would otherwise pay per frame.
-        if self.production_door_phases.iter().all(|&phase| phase == 0) {
-            self.sync_primary_production_door();
+        if self.production_doors.phases.iter().all(|&phase| phase == 0) {
             return false;
         }
         let count = self.production_door_count();
         let mut closed_any = false;
         for i in 0..count {
-            if self.production_door_phases[i] == 0 {
+            if self.production_doors.phases[i] == 0 {
                 continue;
             }
-            if now <= self.production_door_phase_end_frames[i] {
+            if now <= self.production_doors.phase_end_frames[i] {
                 continue;
             }
             if self.tick_one_production_door(i, now) {
                 closed_any = true;
             }
         }
-        self.sync_primary_production_door();
-        closed_any && self.production_door_phases.iter().all(|&p| p == 0)
+        closed_any && self.production_doors.phases.iter().all(|&p| p == 0)
     }
 
     /// Door count from INI `NumDoorAnimations`, at least 1 so existing
@@ -875,45 +849,24 @@ impl Object {
     /// First idle hangar among authored doors.
     pub fn pick_idle_production_door(&self) -> Option<usize> {
         let count = self.production_door_count();
-        (0..count).find(|&i| self.production_door_phases[i] == 0)
+        (0..count).find(|&i| self.production_doors.phases[i] == 0)
     }
 
     /// Phase used for spawn gating: the reserved/active door, not a shared bank.
     pub fn production_door_spawn_phase(&self) -> u8 {
-        let i = (self.production_door_active_index as usize).min(3);
-        let p = self.production_door_phases[i];
-        if p != 0 {
-            p
-        } else {
-            self.production_door_phase
-        }
-    }
-
-    fn ensure_primary_door_array_sync(&mut self) {
-        if self.production_door_phases[0] == 0 && self.production_door_phase != 0 {
-            self.production_door_phases[0] = self.production_door_phase;
-            self.production_door_phase_end_frames[0] = self.production_door_phase_end_frame;
-        }
-        if !self.production_door_hold_opens[0] && self.production_door_hold_open {
-            self.production_door_hold_opens[0] = true;
-        }
-    }
-
-    fn sync_primary_production_door(&mut self) {
-        self.production_door_phase = self.production_door_phases[0];
-        self.production_door_phase_end_frame = self.production_door_phase_end_frames[0];
-        self.production_door_hold_open = self.production_door_hold_opens[0];
+        let i = (self.production_doors.active_index as usize).min(3);
+        self.production_doors.phases[i]
     }
 
     fn tick_one_production_door(&mut self, door: usize, now: u32) -> bool {
         use crate::game_logic::host_production_buildable_command_residual::producer_door_phase_duration;
         let name = self.template_name.clone();
-        match self.production_door_phases[door] {
+        match self.production_doors.phases[door] {
             1 => {
                 self.clear_production_door_bits(door);
                 self.set_production_door_phase_bits(door, 2);
-                self.production_door_phases[door] = 2;
-                self.production_door_phase_end_frames[door] =
+                self.production_doors.phases[door] = 2;
+                self.production_doors.phase_end_frames[door] =
                     now.saturating_add(producer_door_phase_duration(name.as_str(), 2));
 
                 self.refresh_model_condition_bits();
@@ -928,8 +881,8 @@ impl Object {
                 // C++ updateDoors: WAITING_OPEN → CLOSING. Never WAITING_TO_CLOSE.
                 self.clear_production_door_bits(door);
                 self.set_production_door_phase_bits(door, 4);
-                self.production_door_phases[door] = 4;
-                self.production_door_phase_end_frames[door] =
+                self.production_doors.phases[door] = 4;
+                self.production_doors.phase_end_frames[door] =
                     now.saturating_add(producer_door_phase_duration(name.as_str(), 4));
 
                 self.refresh_model_condition_bits();
@@ -939,23 +892,23 @@ impl Object {
                 if self.production_door_is_held(door) {
                     self.clear_production_door_bits(door);
                     self.set_production_door_phase_bits(door, 2);
-                    self.production_door_phases[door] = 2;
-                    self.production_door_phase_end_frames[door] =
+                    self.production_doors.phases[door] = 2;
+                    self.production_doors.phase_end_frames[door] =
                         now.saturating_add(producer_door_phase_duration(name.as_str(), 2));
 
                     self.refresh_model_condition_bits();
                     return false;
                 }
                 self.clear_production_door_bits(door);
-                self.production_door_phases[door] = 0;
-                self.production_door_phase_end_frames[door] = 0;
+                self.production_doors.phases[door] = 0;
+                self.production_doors.phase_end_frames[door] = 0;
 
                 self.refresh_model_condition_bits();
                 true
             }
             _ => {
-                self.production_door_phases[door] = 0;
-                self.production_door_phase_end_frames[door] = 0;
+                self.production_doors.phases[door] = 0;
+                self.production_doors.phase_end_frames[door] = 0;
 
                 false
             }

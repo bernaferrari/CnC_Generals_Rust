@@ -843,7 +843,7 @@ impl PresentationFrame {
                 model_condition_bits,
                 radar_active: obj.radar_active,
                 radar_extend_complete: obj.radar_extend_complete,
-                production_door_phase: obj.production_door_phase,
+                production_door_phase: obj.production_doors.phases[0],
                 body_damage_state: { body_ord },
                 damage_fx_name: obj
                     .pending_transition_damage_fx

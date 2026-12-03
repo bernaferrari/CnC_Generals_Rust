@@ -1,6 +1,20 @@
 //! Integer production progress at the simulation update rate.
 
 use crate::time::LOGIC_FRAMES_PER_SECOND;
+use serde::{Deserialize, Serialize};
+
+/// The four C++ ProductionUpdate doors and the exit reserved for this cycle.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ProductionDoorState {
+    /// DoorInfo phase per exit (0 idle, 1 opening, 2 waiting open, 4 closing).
+    pub phases: [u8; 4],
+    /// Absolute frame at which each door's phase reaches its deadline.
+    pub phase_end_frames: [u32; 4],
+    /// Reserved ExitDoorType index, starting at DOOR_1.
+    pub active_index: u8,
+    /// Per-exit DoorInfo::m_holdOpen.
+    pub hold_opens: [bool; 4],
+}
 
 /// C++ `ProductionUpdate` recomputes this integer threshold on every update.
 ///

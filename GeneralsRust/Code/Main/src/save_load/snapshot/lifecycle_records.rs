@@ -1,4 +1,4 @@
-//! Typed lifecycle record fields plus the legacy tagged-record byte index.
+//! Typed lifecycle record fields and their in-memory tag index.
 //!
 //! Schema 61 stores every prefix record as a named serde field. Schema 68
 //! stores each field as an explicit module version plus typed payload-framing
@@ -1408,6 +1408,12 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         );
     }
     if &tag == b"PDRP" {
+        if record.version != super::production_door_persist::PDRP_VERSION {
+            return Err(corrupted(
+                tag,
+                format!("unsupported door record version {}", record.version),
+            ));
+        }
         return validate_promoted(
             tag,
             record,

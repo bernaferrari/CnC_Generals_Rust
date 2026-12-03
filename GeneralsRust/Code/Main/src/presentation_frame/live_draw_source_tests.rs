@@ -23,7 +23,7 @@ fn receiving_world(case: u8) -> GameLogic {
         2 => {
             obj.status.under_construction = true;
             obj.construction_percent = 0.375;
-            obj.production_door_phase = 2;
+            obj.production_doors.phases[0] = 2;
             obj.health.current = 40.0;
         }
         3 => {

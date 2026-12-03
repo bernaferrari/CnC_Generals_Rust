@@ -14,9 +14,9 @@ fn main_only_todo_groups_round_trip_when_present() {
     src.radar_extend_done_frame = 40;
     src.radar_extend_complete = true;
     src.radar_active = true;
-    src.production_door_phase = 2;
-    src.production_door_phase_end_frame = 90;
-    src.production_door_hold_open = true;
+    src.production_doors.phases[0] = 2;
+    src.production_doors.phase_end_frames[0] = 90;
+    src.production_doors.hold_opens[0] = true;
     src.is_rebuild_hole = true;
     src.rebuild_template_name = Some("USACommandCenter".to_string());
     src.rebuild_ready_frame = 120;
@@ -85,7 +85,7 @@ fn main_only_todo_groups_round_trip_when_present() {
         .expect("apply");
     assert_eq!(dst.radar_extend_done_frame, 40);
     assert!(dst.radar_active);
-    assert_eq!(dst.production_door_phase, 2);
+    assert_eq!(dst.production_doors.phases[0], 2);
     assert_eq!(
         dst.rebuild_template_name.as_deref(),
         Some("USACommandCenter")

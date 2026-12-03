@@ -19,20 +19,20 @@ fn production_door_cycle_skips_waiting_to_close() {
         .expect("b");
     if let Some(o) = logic.host_object_mut(id) {
         o.start_production_door_cycle(0);
-        assert_eq!(o.production_door_phase, 1);
+        assert_eq!(o.production_doors.phases[0], 1);
         assert!(host_model_condition_has(
             o.model_condition_bits,
             door_1_opening_model_bit()
         ));
         assert!(!o.tick_production_door(15));
-        assert_eq!(o.production_door_phase, 2);
+        assert_eq!(o.production_doors.phases[0], 2);
         assert!(host_model_condition_has(
             o.model_condition_bits,
             door_1_waiting_open_model_bit()
         ));
         // WAITING_OPEN → CLOSING (C++ never sets theWaitingToCloseFlags).
         assert!(!o.tick_production_door(45));
-        assert_eq!(o.production_door_phase, 4);
+        assert_eq!(o.production_doors.phases[0], 4);
         assert!(host_model_condition_has(
             o.model_condition_bits,
             door_1_closing_model_bit()
@@ -42,7 +42,7 @@ fn production_door_cycle_skips_waiting_to_close() {
             door_1_waiting_to_close_model_bit()
         ));
         assert!(o.tick_production_door(46));
-        assert_eq!(o.production_door_phase, 0);
+        assert_eq!(o.production_doors.phases[0], 0);
     }
 }
 
