@@ -3,25 +3,43 @@
 //! instance, global pending override stream, or typed ModuleData construction.
 use super::{IniParser, ObjectDefinition, WW3DAssetManager};
 use game_engine::common::thing::thing_template::ObjectIniFields;
-use std::{collections::HashMap, sync::Arc};
+use super::ini_parser::CompiledParticleDraw;
+use game_engine::common::fast_hash::FxHashMap;
+use std::sync::Arc;
+
+#[derive(Clone)]
+struct EffectiveObjectDefinition {
+    definition: Arc<ObjectDefinition>,
+    particle_draws: Option<Arc<[CompiledParticleDraw]>>,
+}
+
+impl EffectiveObjectDefinition {
+    fn new(definition: ObjectDefinition) -> Self {
+        let draws = definition.compile_particle_draws();
+        Self {
+            definition: Arc::new(definition),
+            particle_draws: (!draws.is_empty()).then(|| draws.into()),
+        }
+    }
+}
 
 #[derive(Clone)]
 pub(crate) struct ReceivingObjectDefinitions {
-    base: HashMap<String, Arc<ObjectDefinition>>,
-    current: HashMap<String, Arc<ObjectDefinition>>,
+    base: FxHashMap<String, EffectiveObjectDefinition>,
+    current: FxHashMap<String, EffectiveObjectDefinition>,
     base_order: Vec<String>,
     current_order: Vec<String>,
 }
 impl ReceivingObjectDefinitions {
     pub(crate) fn new(snapshot: impl IntoIterator<Item = (String, ObjectDefinition)>) -> Self {
-        let mut base = HashMap::new();
+        let mut base = FxHashMap::default();
         let mut base_order = Vec::new();
         for (name, row) in snapshot {
             let key = name.to_owned();
             if !base.contains_key(&key) {
                 base_order.push(key.clone());
             }
-            base.insert(key, Arc::new(row));
+            base.insert(key, EffectiveObjectDefinition::new(row));
         }
         Self {
             current: base.clone(),
@@ -31,12 +49,29 @@ impl ReceivingObjectDefinitions {
         }
     }
     pub(crate) fn get(&self, name: &str) -> Option<&Arc<ObjectDefinition>> {
-        self.current.get(name)
+        self.current.get(name).map(|row| &row.definition)
+    }
+
+    pub(crate) fn particle_sys_bones(
+        &self,
+        name: &str,
+        condition_bits: u128,
+        has_installed_particle_owner: impl FnMut(&str) -> bool,
+    ) -> Vec<(String, String)> {
+        let Some(row) = self.current.get(name) else {
+            return Vec::new();
+        };
+        let Some(draws) = &row.particle_draws else {
+            return Vec::new();
+        };
+        row.definition.particle_sys_bones_for_compiled_draws(
+            draws, condition_bits, has_installed_particle_owner,
+        )
     }
     pub(crate) fn rows(&self) -> impl Iterator<Item = &Arc<ObjectDefinition>> {
         self.current_order
             .iter()
-            .filter_map(|key| self.current.get(key))
+            .filter_map(|key| self.get(key))
     }
     pub(crate) fn reset_map_overrides(&mut self) {
         self.current = self.base.clone();
@@ -139,7 +174,7 @@ impl ReceivingObjectDefinitions {
             if !self.current.contains_key(&key) {
                 self.current_order.push(key.clone());
             }
-            self.current.insert(key, Arc::new(definition));
+            self.current.insert(key, EffectiveObjectDefinition::new(definition));
             index = next;
         }
         Ok(())

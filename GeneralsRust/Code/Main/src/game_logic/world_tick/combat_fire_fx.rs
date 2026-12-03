@@ -72,14 +72,9 @@ impl GameLogic {
         particle_owner: &mut dyn crate::game_logic::combat_particles::ReceivingParticlePoseAccess,
     ) -> Vec<(String, String)> {
         if self.receiving_module_content.is_some() {
-            let definition = self
-                .receiving_object_definitions
-                .as_ref()
-                .and_then(|definitions| definitions.get(template_name))
-                .map(std::sync::Arc::as_ref);
-            definition.map_or_else(Vec::new, |definition| {
+            self.receiving_object_definitions.as_ref().map_or_else(Vec::new, |definitions| {
                 let mut identity = None;
-                definition.particle_sys_bones_for_unowned_draws(condition_bits, |module_tag| {
+                definitions.particle_sys_bones(template_name, condition_bits, |module_tag| {
                     object.is_some_and(|object| {
                         let identity = identity
                             .get_or_insert_with(|| self.live_draw_playback_identity(object));

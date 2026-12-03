@@ -341,6 +341,49 @@ fn model_condition_bit(name: &str) -> u128 {
 }
 
 #[test]
+fn compiled_particle_draws_follow_conditions_and_installed_draw_ownership() {
+    let mut parser = IniParser::new();
+    parser.parse_ini_content(r#"
+Object ParticleProbe
+  Draw = W3DModelDraw ParticleDraw
+    DefaultConditionState
+      Model = DefaultProbe
+      ParticleSysBone = turret IdleParticles
+    End
+    ConditionState = MOVING
+      Model = MobileProbe
+      ParticleSysBone = turret MovingParticles
+    End
+    TransitionState = TRANS_Standing TRANS_Moving
+      Model = TransitionProbe
+      ParticleSysBone = turret TransitionParticles
+    End
+  End
+  Draw = W3DModelDraw NoParticleDraw
+    DefaultConditionState
+      Model = NoParticleProbe
+    End
+  End
+End
+"#, "particle_probe.ini").unwrap();
+    let definition = parser.get_definition("ParticleProbe").unwrap();
+    let draws = definition.compile_particle_draws();
+    assert_eq!(draws.len(), 1);
+
+    let unrelated = model_condition_bit("DAMAGED");
+    let moving = model_condition_bit("MOVING");
+    for (bits, expected) in [(0, "IdleParticles"), (unrelated, "IdleParticles"), (moving, "MovingParticles")] {
+        let selected = definition.particle_sys_bones_for_compiled_draws(&draws, bits, |_| false);
+        assert!(selected.iter().any(|(_, system)| system == expected));
+        assert_eq!(selected, definition.particle_sys_bones_for_conditions(bits));
+        assert_eq!(
+            definition.particle_sys_bones_for_compiled_draws(&draws, bits, |tag| tag == "ParticleDraw"),
+            definition.particle_sys_bones_for_unowned_draws(bits, |tag| tag == "ParticleDraw"),
+        );
+    }
+}
+
+#[test]
 fn retained_draw_states_select_source_models_with_default_inheritance_and_aliases() {
     let ini_content = r#"
 Object ConditionStateProbe

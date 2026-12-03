@@ -1,6 +1,13 @@
 use generals_sim::weapon::{WeaponChoicePolicy, WeaponSlotType};
 use super::*;
 use crate::assets::{LiveDrawPlayback, LiveDrawPlaybackIdentity, LiveDrawPlaybackKey};
+pub(crate) struct CompiledParticleDraw {
+    module_index: usize,
+    relevant_conditions: u128,
+    default_state: Option<usize>,
+    has_transition: bool,
+}
+
 /// Represents a drawable object definition from INI files
 /// Matches C++ ObjectDefinition structure
 #[derive(Debug, Clone)]
@@ -632,24 +639,74 @@ impl ObjectDefinition {
         mut has_installed_particle_owner: impl FnMut(&str) -> bool,
     ) -> Vec<(String, String)> {
         let mut bones = Vec::new();
-        for module in &self.draw_modules {
-            // Transition states cannot win the current condition match.
-            if !module
-                .condition_states
-                .iter()
-                .any(|state| !state.is_transition && !state.particle_sys_bones.is_empty())
-            {
-                continue;
-            }
-            if let Ok(Some((_, state))) =
+        for module in self.draw_modules.iter().filter(|module| module.has_selectable_particles()) {
+            let state = module.selected_condition_state_for_conditions(condition_bits)
+                .ok()
+                .flatten()
+                .map(|(_, state)| state);
+            module.append_unowned_particles(
+                state,
+                module.condition_states.iter().any(|state| state.is_transition),
+                &mut has_installed_particle_owner,
+                &mut bones,
+            );
+        }
+        bones
+    }
+
+    /// Build the host's Draw projection when the effective INI record is frozen.
+    pub(crate) fn compile_particle_draws(&self) -> Vec<CompiledParticleDraw> {
+        self.draw_modules
+            .iter()
+            .enumerate()
+            .filter_map(|(module_index, module)| {
+                if !module.has_selectable_particles() {
+                    return None;
+                }
+                // An unknown condition makes even a zero-bit query fail. Its
+                // result is independent of the live ModelCondition flags.
+                let default_state = module.selected_condition_state_for_conditions(0)
+                    .ok()?
+                    .map(|(index, _)| index);
+                let mut relevant_conditions = 0;
+                for state in module.condition_states.iter().filter(|state| !state.is_transition) {
+                    for &conditions in state.condition_set_masks().iter().flatten() {
+                        relevant_conditions |= conditions;
+                    }
+                }
+                Some(CompiledParticleDraw {
+                    module_index,
+                    relevant_conditions,
+                    default_state,
+                    has_transition: module.condition_states.iter().any(|state| state.is_transition),
+                })
+            })
+            .collect()
+    }
+
+    pub(crate) fn particle_sys_bones_for_compiled_draws(
+        &self,
+        draws: &[CompiledParticleDraw],
+        condition_bits: u128,
+        mut has_installed_particle_owner: impl FnMut(&str) -> bool,
+    ) -> Vec<(String, String)> {
+        let mut bones = Vec::new();
+        for draw in draws {
+            let module = &self.draw_modules[draw.module_index];
+            let state = if condition_bits & draw.relevant_conditions == 0 {
+                draw.default_state.map(|index| &module.condition_states[index])
+            } else {
                 module.selected_condition_state_for_conditions(condition_bits)
-                && !state.particle_sys_bones.is_empty()
-                && !(module.condition_states.iter().any(|state| state.is_transition)
-                    && module.declaration.split_whitespace().nth(1)
-                        .is_some_and(&mut has_installed_particle_owner))
-            {
-                bones.extend(state.particle_sys_bones.iter().cloned());
-            }
+                    .ok()
+                    .flatten()
+                    .map(|(_, state)| state)
+            };
+            module.append_unowned_particles(
+                state,
+                draw.has_transition,
+                &mut has_installed_particle_owner,
+                &mut bones,
+            );
         }
         bones
     }
@@ -1014,6 +1071,28 @@ impl LocomotorSetDefinition {
 }
 
 impl DrawModuleDefinition {
+    fn has_selectable_particles(&self) -> bool {
+        self.condition_states.iter().any(|state| {
+            !state.is_transition && !state.particle_sys_bones.is_empty()
+        })
+    }
+
+    fn append_unowned_particles(
+        &self,
+        state: Option<&DrawConditionStateDefinition>,
+        has_transition: bool,
+        owner: &mut impl FnMut(&str) -> bool,
+        output: &mut Vec<(String, String)>,
+    ) {
+        let Some(state) = state.filter(|state| !state.particle_sys_bones.is_empty()) else {
+            return;
+        };
+        if has_transition && self.declaration.split_whitespace().nth(1).is_some_and(owner) {
+            return;
+        }
+        output.extend(state.particle_sys_bones.iter().cloned());
+    }
+
     /// Match this one source-authored Draw module using the C++
     /// `SparseMatchFinder` ordering used by `W3DModelDraw`.
     fn select_model_for_conditions(&self, condition_bits: u128) -> AuthoredConditionModelSelection {
