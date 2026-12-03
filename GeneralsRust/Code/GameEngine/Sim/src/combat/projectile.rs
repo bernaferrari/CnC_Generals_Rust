@@ -222,11 +222,22 @@ impl Projectile {
             )
     }
 
+    /// C++ `m_isJammed` is a permanent latch. In this representation the
+    /// latch is exact flight state rather than a parallel sticky bit: a
+    /// tracking missile which has lost its object identity only reaches that
+    /// pairing through projectileNowJammed; positional shots never install an
+    /// object identity, and target death retains the expired victim ID.
+    pub fn missile_is_jammed(&self) -> bool {
+        matches!(self.flight, Some(ProjectileFlight::Missile(_)))
+            && self.is_homing
+            && self.target_id.is_none()
+    }
+
     /// MissileAIUpdate::projectileNowJammed drops the object goal, retargets
     /// the MoveTo machine at the scattered ground coordinate, and restarts
     /// that move while preserving the missile's current flight phase.
     pub fn jam_missile(&mut self, scattered_target: Vec3) -> bool {
-        if !matches!(self.flight, Some(ProjectileFlight::Missile(_))) {
+        if !matches!(self.flight, Some(ProjectileFlight::Missile(_))) || self.missile_is_jammed() {
             return false;
         }
         self.target_id = None;
@@ -989,6 +1000,31 @@ mod tests {
         fn attach_exhaust(&mut self, _: &Projectile) -> Option<u32> {
             None
         }
+    }
+
+    #[test]
+    fn jammed_missile_latch_keeps_the_first_scattered_goal() {
+        let victim = ObjectId(7);
+        let first_scatter = Vec3::new(40.0, 0.0, 50.0);
+        let second_scatter = Vec3::new(-80.0, 0.0, -90.0);
+        let mut projectile = Projectile::new(
+            ObjectId(99),
+            Vec3::ZERO,
+            Vec3::new(100.0, 0.0, 0.0),
+            10.0,
+            CombatDamage::Explosive,
+            ObjectId(1),
+            Some(victim),
+        );
+        projectile.is_homing = true;
+        projectile.flight = Some(ProjectileFlight::Missile(MissileFlight::default()));
+
+        assert!(projectile.jam_missile(first_scatter));
+        assert!(projectile.missile_is_jammed());
+        assert!(!projectile.jam_missile(second_scatter));
+        assert_eq!(projectile.target_position, first_scatter);
+        assert_eq!(projectile.flight_runtime.original_target_pos, first_scatter);
+        assert_eq!(projectile.flight_runtime.path_end, first_scatter);
     }
 
     #[test]
