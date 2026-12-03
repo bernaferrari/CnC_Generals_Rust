@@ -6,7 +6,7 @@ use super::skirmish_game_options_menu::{
 };
 use crate::display::image::get_mapped_image_collection;
 use crate::gui::gadgets::{KeyModifiers, ListBoxItemData};
-use crate::gui::game_window::Image as WindowImage;
+use crate::gui::game_window::{Image as WindowImage, WindowEventEffects};
 use crate::gui::{
     GLM_DOUBLE_CLICKED, GLM_SELECTED, GameWindow, WIN_COLOR_UNDEFINED, WindowInstanceData,
     WindowLayout, WindowMessage, WindowMsgData, WindowMsgHandled, WindowStatus, get_skirmish_setup,
@@ -371,6 +371,31 @@ fn nullify_controls(owner: Option<&crate::gui::window_manager::WindowManagerOwne
     state.map_preview = None;
 }
 
+fn commit_skirmish_map_selection(state: &SkirmishMapSelectState, effects: &WindowEventEffects<'_>) {
+    let Some(map_name) = state.selected_map.as_ref() else {
+        return;
+    };
+    let cache = get_map_cache_manager();
+    let meta = cache.lock().ok().and_then(|cache| cache.find_map(map_name));
+    {
+        let setup_handle = get_skirmish_setup(effects.window_manager_owner);
+        let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+        setup.set_selected_map(map_name.clone());
+        setup.set_use_system_maps(state.use_system_maps);
+        let info = setup.game_info_mut().game_info_mut();
+        info.set_map(map_name.clone());
+        if let Some(meta) = meta {
+            info.set_map_crc(meta.crc);
+            info.set_map_size(meta.filesize);
+        } else {
+            info.set_map_crc(0);
+            info.set_map_size(0);
+        }
+        info.reset_start_spots();
+    }
+    queue_skirmish_map_select_close(effects);
+}
+
 fn queue_skirmish_map_select_close(effects: &crate::gui::game_window::WindowEventEffects<'_>) {
     effects.queue_window_operation(|manager, effects| {
         show_skirmish_game_options_underlying_gui_elements(true, manager);
@@ -391,45 +416,25 @@ pub fn skirmish_map_select_menu_system(
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) -> WindowMsgHandled {
-    let state_handle = map_select_state_on_owner(effects.window_manager_owner);
-    let mut state = state_handle.lock().unwrap_or_else(|e| e.into_inner());
-
+    // Layout initialization holds the picker state while requesting focus.
+    // The focus callback only needs the payload, so answer before taking that loan.
     match msg {
         WindowMessage::Create => return WindowMsgHandled::Handled,
         WindowMessage::Destroy => {
-            drop(state);
             nullify_controls(effects.window_manager_owner);
             return WindowMsgHandled::Handled;
         }
         WindowMessage::InputFocus => return write_input_focus_response(data1, data2, true),
+        _ => {}
+    }
+
+    let state_handle = map_select_state_on_owner(effects.window_manager_owner);
+    let mut state = state_handle.lock().unwrap_or_else(|e| e.into_inner());
+    match msg {
         WindowMessage::GadgetSelected => {
             let control_id = data1 as i32;
             if control_id == state.button_ok_id {
-                let Some(map_name) = state.selected_map.clone() else {
-                    // C++ parity: with no selected row, ignore OK and keep overlay open.
-                    return WindowMsgHandled::Handled;
-                };
-
-                {
-                    let cache = get_map_cache_manager();
-                    let setup_handle = get_skirmish_setup(effects.window_manager_owner);
-                    let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-                    setup.set_selected_map(map_name.clone());
-                    setup.set_use_system_maps(state.use_system_maps);
-                    let info = setup.game_info_mut().game_info_mut();
-                    info.set_map(map_name.clone());
-                    if let Ok(cache_guard) = cache.lock() {
-                        if let Some(meta) = cache_guard.find_map(&map_name) {
-                            info.set_map_crc(meta.crc);
-                            info.set_map_size(meta.filesize);
-                        } else {
-                            info.set_map_crc(0);
-                            info.set_map_size(0);
-                        }
-                    }
-                    info.reset_start_spots();
-                }
-                queue_skirmish_map_select_close(effects);
+                commit_skirmish_map_selection(&state, effects);
                 return WindowMsgHandled::Handled;
             }
             if control_id == state.button_back_id {
@@ -480,14 +485,7 @@ pub fn skirmish_map_select_menu_system(
             }
             update_selected_map(&mut state);
             update_preview(&mut state, receiving_manager);
-            if let Some(parent) = state.parent.as_ref() {
-                let _ = parent.borrow_mut().send_system_message(
-                    WindowMessage::GadgetSelected,
-                    state.button_ok_id as WindowMsgData,
-                    state.button_ok_id as WindowMsgData,
-                    effects,
-                );
-            }
+            commit_skirmish_map_selection(&state, effects);
             return WindowMsgHandled::Handled;
         }
         _ => {}
