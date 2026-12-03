@@ -867,25 +867,10 @@ impl AudioManagerSubsystem {
                         continue;
                     };
 
-                    if let Ok(handle) = tokio::runtime::Handle::try_current() {
-                        #[cfg(not(target_arch = "wasm32"))]
-                        tokio::task::block_in_place(|| {
-                            let _ = handle.block_on(
-                                crate::assets::manager::play_cnc_sound_effect_scaled(
-                                    &sound_path,
-                                    volume_scale,
-                                ),
-                            );
-                        });
-                        #[cfg(target_arch = "wasm32")]
-                        {
-                            let _ = handle.block_on(
-                                crate::assets::manager::play_cnc_sound_effect_scaled(
-                                    &sound_path,
-                                    volume_scale,
-                                ),
-                            );
-                        }
+                    if let Some(assets) = crate::assets::manager::get_asset_manager()
+                        && let Ok(mut assets) = assets.lock()
+                    {
+                        let _ = assets.play_sound_effect_scaled_sync(&sound_path, volume_scale);
                     }
                 }
             }

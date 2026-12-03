@@ -1890,13 +1890,20 @@ impl AssetManager {
         sound_name: &str,
         volume_scale: f32,
     ) -> Result<()> {
+        self.play_sound_effect_scaled_sync(sound_name, volume_scale)
+    }
+
+    pub(crate) fn play_sound_effect_scaled_sync(
+        &mut self,
+        sound_name: &str,
+        volume_scale: f32,
+    ) -> Result<()> {
         if !self.initialized {
             return Err(anyhow!("AssetManager not initialized"));
         }
 
         self.audio_manager
-            .play_sound_effect_scaled(&mut self.archive_system, sound_name, volume_scale)
-            .await
+            .play_sound_effect_scaled_sync(&mut self.archive_system, sound_name, volume_scale)
     }
 
     /// Toggle background music
@@ -2890,19 +2897,19 @@ pub(crate) fn resolve_presentation_draw_models_for_live_object(
 
 /// Convenience functions for common operations
 pub async fn load_cnc_unit_model(unit_name: &str) -> Result<()> {
-    let manager_arc =
-        get_asset_manager().ok_or_else(|| anyhow!("Asset manager not initialized"))?;
-    let handle = tokio::runtime::Handle::current();
-    let unit_name = unit_name.to_string();
-    let unit_name_for_task = unit_name.clone();
-
-    tokio::task::spawn_blocking(move || -> Result<()> {
-        let mut manager = manager_arc.lock().unwrap_or_else(|e| e.into_inner());
-        handle.block_on(async { manager.load_cnc_model(&unit_name_for_task).await })?;
-        Ok(())
-    })
-    .await
-    .map_err(|e| anyhow!("model preload task join failed: {e}"))??;
+    let manager = get_asset_manager().ok_or_else(|| anyhow!("Asset manager not initialized"))?;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let unit_name = unit_name.to_owned();
+        blocking::unblock(move || -> Result<()> {
+            let mut manager = manager.lock().unwrap_or_else(|e| e.into_inner());
+            futures::executor::block_on(manager.load_cnc_model(&unit_name))?;
+            Ok(())
+        })
+        .await?;
+    }
+    #[cfg(target_arch = "wasm32")]
+    manager.lock().unwrap_or_else(|e| e.into_inner()).load_cnc_model(unit_name).await?;
 
     info!("Loaded C&C unit model: {}", unit_name);
     Ok(())
@@ -2913,35 +2920,35 @@ pub async fn play_cnc_sound_effect(sound_name: &str) -> Result<()> {
 }
 
 pub async fn play_cnc_sound_effect_scaled(sound_name: &str, volume_scale: f32) -> Result<()> {
-    let manager_arc =
-        get_asset_manager().ok_or_else(|| anyhow!("Asset manager not initialized"))?;
-    let handle = tokio::runtime::Handle::current();
-    let sound_name = sound_name.to_string();
-
-    tokio::task::spawn_blocking(move || -> Result<()> {
-        let mut manager = manager_arc.lock().unwrap_or_else(|e| e.into_inner());
-        handle.block_on(async {
-            manager
-                .play_sound_effect_scaled(&sound_name, volume_scale)
-                .await
-        })?;
-        Ok(())
-    })
-    .await
-    .map_err(|e| anyhow!("sound task join failed: {e}"))?
+    let manager = get_asset_manager().ok_or_else(|| anyhow!("Asset manager not initialized"))?;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let sound_name = sound_name.to_owned();
+        blocking::unblock(move || {
+            let mut manager = manager.lock().unwrap_or_else(|e| e.into_inner());
+            manager.play_sound_effect_scaled_sync(&sound_name, volume_scale)
+        })
+        .await
+    }
+    #[cfg(target_arch = "wasm32")]
+    manager.lock().unwrap_or_else(|e| e.into_inner()).play_sound_effect_scaled_sync(sound_name, volume_scale)
 }
 
 pub fn toggle_cnc_music() {
-    if let Some(manager_arc) = get_asset_manager() {
-        // We need to spawn a task for the async lock
-        tokio::spawn(async move {
-            let Ok(manager) = manager_arc.lock() else {
-                log::warn!("Skipping toggle_cnc_music: asset manager lock poisoned");
-                return;
-            };
-            manager.toggle_background_music();
-        });
-    }
+    let Some(manager) = get_asset_manager() else {
+        return;
+    };
+    let toggle = move || {
+        let Ok(manager) = manager.lock() else {
+            log::warn!("Skipping toggle_cnc_music: asset manager lock poisoned");
+            return;
+        };
+        manager.toggle_background_music();
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    blocking::unblock(toggle).detach();
+    #[cfg(target_arch = "wasm32")]
+    toggle();
 }
 
 #[cfg(test)]

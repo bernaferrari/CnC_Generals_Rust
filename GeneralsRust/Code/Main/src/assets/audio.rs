@@ -544,6 +544,15 @@ impl AudioManager {
         sound_name: &str,
         volume_scale: f32,
     ) -> Result<()> {
+        self.play_sound_effect_scaled_sync(archive_system, sound_name, volume_scale)
+    }
+
+    pub(crate) fn play_sound_effect_scaled_sync(
+        &mut self,
+        archive_system: &mut ArchiveFileSystem,
+        sound_name: &str,
+        volume_scale: f32,
+    ) -> Result<()> {
         if volume_scale <= 0.0 {
             return Ok(());
         }
@@ -569,8 +578,7 @@ impl AudioManager {
 
         // Load sound from archive
         let audio_data = archive_system
-            .open_file(sound_name)
-            .await
+            .open_file_sync(sound_name)
             .map_err(|e| anyhow!("Failed to load sound effect {}: {}", sound_name, e))?;
 
         // Create cursor and decoder
