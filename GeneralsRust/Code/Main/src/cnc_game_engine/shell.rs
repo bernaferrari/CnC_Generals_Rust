@@ -1289,17 +1289,8 @@ impl CnCGameEngine {
         // The driving application already admitted these immutable paths before
         // Options IO. Carry that same Recorder input into the worker; later
         // match resets retain the directory and update only map/seed.
-        thread::spawn(move || {
-            let _common_tls = worker_common.map(
-                game_engine::common::common_services::CommonServicesScope::from_services,
-            );
-            // install_services also publishes this world's CommonServices head.
-            gamelogic::system::engine_stores::install_services(std::sync::Arc::clone(&worker_world));
-            let _world_tls = worker_world;
-            let _main_tls = worker_main.as_ref().map(|services| {
-                crate::main_services::install_main_services(std::sync::Arc::clone(services));
-                std::sync::Arc::clone(services)
-            });
+        let prepare_world = Arc::clone(&worker_world);
+        let prepare = move || {
             Self::emit_startup_load_progress(&sender, 0.03, "Preparing startup archive access");
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
                 || -> std::result::Result<StartupPreparedLoadResult, String> {
@@ -1637,7 +1628,7 @@ impl CnCGameEngine {
                     for (path, content) in receiving_object_sources.crate_sources() {
                         crates.apply_mixed_source(content).map_err(|error| format!("{path}: {error}"))?;
                     }
-                    *_world_tls.common().ini.crate_system.write() = crates;
+                    *prepare_world.common().ini.crate_system.write() = crates;
 
                     // Parse each actual Object declaration once, preserving the existing
                     // Default/Object + current-directory + nested archive source order.
@@ -1733,7 +1724,7 @@ impl CnCGameEngine {
                         // production authorization reads its typed UNIT_BUILD
                         // identities through the bridge as well.
                         if let Err(err) = gamelogic::control_bar::refresh_control_bar_bridge_for_world(
-                            &_world_tls,
+                            &prepare_world,
                             Some(simulation_rules.upgrade_definitions()),
                         ) {
                             warn!(
@@ -1773,8 +1764,8 @@ impl CnCGameEngine {
                     // Rank.ini was parsed on the startup worker's Common owner.
                     // Admit its effective authored rows into the newly created
                     // match; that match must not consult the worker's active TLS.
-                    let startup_ranks = _world_tls.common().ini.rank.read().clone();
-                    let mut game_logic = GameLogic::in_application(&_world_tls.common().application);
+                    let startup_ranks = prepare_world.common().ini.rank.read().clone();
+                    let mut game_logic = GameLogic::in_application(&prepare_world.common().application);
                     *game_logic.world_services.common().ini.rank.write() = startup_ranks;
                     game_logic.bind_application_assets(Arc::clone(&application_assets));
                     simulation_rules.admit_locomotors_before_objects(&mut game_logic)?;
@@ -1946,6 +1937,24 @@ impl CnCGameEngine {
             .and_then(|inner| inner);
 
             let _ = sender.send(StartupLoadMessage::Prepared(result));
+        };
+        let run = move || {
+            let _common_scope = worker_common.map(
+                game_engine::common::common_services::CommonServicesScope::from_services,
+            );
+            gamelogic::system::engine_stores::with_world_services(&worker_world, || {
+                if let Some(services) = worker_main.as_ref() {
+                    crate::main_services::with_main_services(services, prepare);
+                } else {
+                    prepare();
+                }
+            });
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        thread::spawn(run);
+        #[cfg(target_arch = "wasm32")]
+        wasm_bindgen_futures::spawn_local(async move {
+            run();
         });
 
         StartupLoadState::InProgress {
