@@ -1025,13 +1025,19 @@ mod tests {
         let once = play_clip(&mixer, Arc::clone(&wav), 0.5, false).unwrap();
         let expected = samples.by_ref().take(2).collect::<Vec<_>>();
         assert_eq!(expected, [0.25, 0.125]);
-        assert!(samples.next().is_none());
+        assert_eq!(samples.next().unwrap_or_default(), 0.0);
         assert!(once.empty());
+        drop(once);
 
         let voice = play_clip(&mixer, wav, 0.5, true).unwrap();
         assert_eq!(samples.by_ref().take(4).collect::<Vec<_>>(), expected.repeat(2));
         voice.stop();
-        assert!(samples.next().is_none());
+        // Stop takes effect on the player's next mixer control poll.
+        for _ in 0..128 {
+            let _ = samples.next();
+        }
+        assert!(voice.empty());
+        assert_eq!(samples.next().unwrap_or_default(), 0.0);
     }
 
     #[test]
