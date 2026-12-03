@@ -1016,15 +1016,8 @@ impl LifecycleRecordSnapshot {
             LifecycleRecordPayload::WeaponSets(_) => {
                 return Err(corrupted(*b"WSFL", "weapon sets use typed records"));
             }
-            LifecycleRecordPayload::AbilityHijacks(record) => {
-                let payload = super::ability_hijack_persist::encode_typed_payload(record)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::AbilityHijacks(_) => {
+                return Err(corrupted(*b"SABL", "ability records require typed snapshots"));
             }
             LifecycleRecordPayload::DeliverPayloads(_) => {
                 return Err(corrupted(*b"DPLS", "fixture must supply typed records"));
