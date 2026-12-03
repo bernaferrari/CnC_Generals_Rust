@@ -25,8 +25,9 @@ fn closest_path_equal_cost_candidates_keep_cpp_fifo_order() {
         GridPos::new(5, 2),
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
-    let path = system
-        .find_closest_path(
+    let objects = super::super::standalone_path_fixture();
+    let find = |system: &mut PathfindingSystem, goal| {
+        system.find_closest_path(
             start,
             goal,
             SURFACE_GROUND,
@@ -34,10 +35,13 @@ fn closest_path_equal_cost_candidates_keep_cpp_fifo_order() {
             true,
             0.2,
             &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
-            super::super::standalone_path_fixture().read(),
+            objects.read(),
             crate::game_logic::ObjectId(1),
         )
-        .expect("closest reachable path").coords();
+        .expect("closest reachable path")
+        .coords()
+    };
+    let path = find(&mut system, goal);
     let end = system
         .grid
         .world_to_grid(*path.last().expect("path endpoint"));
@@ -47,6 +51,8 @@ fn closest_path_equal_cost_candidates_keep_cpp_fifo_order() {
         GridPos::new(4, 3),
         "C++ FIFO order keeps the north candidate; route was {path:?}"
     );
+    assert_ne!(find(&mut system, start), path);
+    assert_eq!(find(&mut system, goal), path);
 }
 
 #[test]

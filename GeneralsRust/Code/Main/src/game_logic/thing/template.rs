@@ -801,6 +801,7 @@ pub(crate) struct LegacyTemplateTraits {
     pub(crate) wave_guide: bool,
     pub(crate) ecm_jammer: bool,
     pub(crate) ambulance_healer: bool,
+    pub(crate) microwave_tank: bool,
     pub(crate) black_market: bool,
     pub(crate) fake_black_market: bool,
     pub(crate) oil_derrick: bool,
@@ -811,7 +812,7 @@ pub(crate) struct LegacyTemplateTraits {
 impl LegacyTemplateTraits {
     fn from_name(name: &str) -> Self {
         use crate::game_logic::{
-            host_black_market, host_ecm_jam, host_fire_weapon_when_damaged, host_heal,
+            host_black_market, host_ecm_jam, host_fire_weapon_when_damaged, host_heal, host_microwave,
             host_missile_launcher_building_update, host_oil_derrick, host_supply_drop_zone,
             host_wave_guide,
         };
@@ -823,6 +824,7 @@ impl LegacyTemplateTraits {
             wave_guide: host_wave_guide::is_wave_guide_template(name),
             ecm_jammer: host_ecm_jam::is_ecm_jammer(name),
             ambulance_healer: host_heal::is_ambulance_healer(name),
+            microwave_tank: host_microwave::is_microwave_tank(name),
             black_market: host_black_market::is_black_market_template(name),
             fake_black_market: host_black_market::is_fake_black_market_template(name),
             oil_derrick: host_oil_derrick::is_oil_derrick_template(name),

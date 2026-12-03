@@ -24,38 +24,74 @@ impl MovementFootprint {
         position: GridPos,
         layer: PathfindLayerEnum,
     ) -> Option<MovementCheck> {
-        let mut result = MovementCheck {
+        let mut check = MovementCheck {
             ally_fixed: false,
             ally_moving: false,
         };
         let above = self.radius + i32::from(self.center_in_cell);
-        for x in position.x - self.radius..position.x + above {
-            for y in position.y - self.radius..position.y + above {
-                let cell = GridPos::new(x, y);
-                if !grid.is_valid_pos(cell) {
-                    return None;
+        let xs = position.x - self.radius..position.x + above;
+        let ys = position.y - self.radius..position.y + above;
+        if xs.is_empty() || ys.is_empty() {
+            return Some(check);
+        }
+        if !grid.is_valid_pos(GridPos::new(xs.start, ys.start))
+            || !grid.is_valid_pos(GridPos::new(xs.end - 1, ys.end - 1))
+        {
+            return None;
+        }
+        if layer.is_elevated() {
+            for x in xs {
+                for y in ys.clone() {
+                    if let Some((position, goal)) =
+                        grid.occupancy_unit_ids(GridPos::new(x, y), layer)
+                    {
+                        self.check_occupant(grid, position, goal, &mut check)?;
+                    }
                 }
-                let bits = grid.occupancy_bits(cell, layer);
-                // NO_UNITS, our own cell, the ignored unit (already filtered) or
-                // an occupant no longer in this world (`unit == NULL`).
-                if bits.pos_unit == 0 || bits.pos_unit == self.mover.0 || bits.pos_player == 0 {
-                    continue;
-                }
-                if bits.pos_moving {
-                    result.ally_moving |= bits.pos_player == OCC_ALLY;
-                    continue;
-                }
-                if self.is_infantry && bits.pos_infantry {
-                    continue; // INFANTRY_MOVES_THROUGH_INFANTRY
-                }
-                if bits.pos_player == OCC_ALLY {
-                    result.ally_fixed = true;
-                } else if bits.pos_crushable != 0 {
-                    return None; // enemyFixed
+            }
+        } else {
+            // Ground stamps are row-major. Scan contiguous IDs, and read
+            // the goal and live facts only for occupied cells.
+            let width = grid.width as usize;
+            for y in ys {
+                let row = y as usize * width;
+                let start = row + xs.start as usize;
+                let end = row + xs.end as usize;
+                for (offset, &position) in grid.occ_pos_unit[start..end].iter().enumerate() {
+                    if position != 0 {
+                        self.check_occupant(
+                            grid,
+                            position,
+                            grid.occ_goal_unit[start + offset],
+                            &mut check,
+                        )?;
+                    }
                 }
             }
         }
-        Some(result)
+        Some(check)
+    }
+
+    fn check_occupant(
+        &self,
+        grid: &PathfindingGrid,
+        position: u32,
+        goal: u32,
+        check: &mut MovementCheck,
+    ) -> Option<()> {
+        let Some(occupant) = grid.position_occupant_facts(position, self.mover.0) else {
+            return Some(());
+        };
+        if position != goal {
+            check.ally_moving |= occupant.allied;
+        } else if !(self.is_infantry && occupant.infantry) {
+            if occupant.allied {
+                check.ally_fixed = true;
+            } else if !occupant.can_crush {
+                return None;
+            }
+        }
+        Some(())
     }
 
     /// `examineNeighboringCells` occupancy cost in C++ cost units
@@ -68,6 +104,16 @@ impl MovementFootprint {
         position: GridPos,
         layer: PathfindLayerEnum,
     ) -> Option<i32> {
+        self.cost_and_ally_block(grid, position, layer)
+            .map(|(cost, _)| cost)
+    }
+
+    pub(super) fn cost_and_ally_block(
+        &self,
+        grid: &PathfindingGrid,
+        position: GridPos,
+        layer: PathfindLayerEnum,
+    ) -> Option<(i32, bool)> {
         let check = self.check(grid, position, layer)?;
         let near = (position.x - self.start.x).abs() < 10 && (position.y - self.start.y).abs() < 10;
         let mut cost = 0;
@@ -77,7 +123,7 @@ impl MovementFootprint {
         if check.ally_fixed {
             cost += 3 * COST_DIAGONAL as i32;
         }
-        Some(cost)
+        Some((cost, check.ally_fixed))
     }
 
     pub(super) fn blocked_by_ally(

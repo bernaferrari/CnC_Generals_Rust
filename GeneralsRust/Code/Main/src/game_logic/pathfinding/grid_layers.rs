@@ -1459,8 +1459,10 @@ impl PathfindingGrid {
     /// searches; a free cell receives the next query's coordinates instead.
     pub(super) fn has_retained_cell_info(&self, pos: GridPos, layer: PathfindLayerEnum) -> bool {
         let (resolved_layer, cell_type) = self.path_cell_on_layer(pos, layer);
-        let occupied = self.raw_occupancy_bits(pos, resolved_layer);
-        if occupied.pos_unit != 0 || occupied.goal_unit != 0 || occupied.goal != 0 {
+        if self
+            .occupancy_unit_ids(pos, resolved_layer)
+            .is_some_and(|(position, goal)| position != 0 || goal != 0)
+        {
             return true;
         }
         cell_type == PathfindCellType::Obstacle
@@ -1487,22 +1489,42 @@ impl PathfindingGrid {
         layer: PathfindLayerEnum,
         facts: impl Fn(u32) -> Option<OccupantFacts>,
     ) -> OccBits {
-        let (actual_layer, _) = self.path_cell_on_layer(pos, layer);
-        if actual_layer != PathfindLayerEnum::Ground {
-            if let Some(occ) = self.layer_occ.get(&(actual_layer as u8)) {
-                let key = (pos.x, pos.y);
-                return OccBits::from_cell(
-                    occ.occ_goal_unit.get(&key).copied().unwrap_or(0),
-                    occ.occ_pos_unit.get(&key).copied().unwrap_or(0),
-                    facts,
-                );
-            }
-            return OccBits::default();
-        }
-        let Some(idx) = self.bit_index(pos) else {
+        let Some((position, goal)) = self.occupancy_unit_ids(pos, layer) else {
             return OccBits::default();
         };
-        OccBits::from_cell(self.occ_goal_unit[idx], self.occ_pos_unit[idx], facts)
+        OccBits::from_cell(goal, position, facts)
+    }
+
+    /// Stored position and goal IDs on the C++ `getCell` resolved layer.
+    /// Consumers that only use these identities avoid resolving either owner's facts.
+    #[inline]
+    pub(super) fn occupancy_unit_ids(
+        &self,
+        pos: GridPos,
+        layer: PathfindLayerEnum,
+    ) -> Option<(u32, u32)> {
+        if layer.is_elevated()
+            && self
+                .layer_cell_type(layer as u8, pos)
+                .is_some_and(|ty| ty != PathfindCellType::Impassable)
+        {
+            let occ = self.layer_occ.get(&(layer as u8))?;
+            let key = (pos.x, pos.y);
+            return Some((
+                occ.occ_pos_unit.get(&key).copied().unwrap_or(0),
+                occ.occ_goal_unit.get(&key).copied().unwrap_or(0),
+            ));
+        }
+        let index = self.bit_index(pos)?;
+        Some((self.occ_pos_unit[index], self.occ_goal_unit[index]))
+    }
+
+    #[inline]
+    pub(super) fn position_occupant_facts(&self, position: u32, mover: u32) -> Option<OccupantFacts> {
+        if position == 0 || position == mover || position == self.query_ignore_unit_id {
+            return None;
+        }
+        self.query_occupants.get(&position).copied().flatten()
     }
 
     /// Resolve one stored occupant as `mover` observes it in the receiving
@@ -1584,33 +1606,35 @@ impl PathfindingGrid {
         layer: PathfindLayerEnum,
     ) -> Option<f32> {
         const ALLY_COST: f32 = 3.0 * std::f32::consts::SQRT_2;
-        let bits = self.occupancy_bits(pos, layer);
         // `if (!obj) return true;` and NO_UNITS / own position: nothing to check.
-        if self.query_occupants_seeker == 0
-            || bits.pos_unit == 0
-            || bits.pos_unit == self.query_occupants_seeker
-            || bits.pos_player == 0
-        {
+        if self.query_occupants_seeker == 0 {
             return Some(0.0);
         }
-        if bits.pos_moving {
+        let Some((position, goal)) = self.occupancy_unit_ids(pos, layer) else {
+            return Some(0.0);
+        };
+        let Some(occupant) = self.position_occupant_facts(position, self.query_occupants_seeker)
+        else {
+            return Some(0.0);
+        };
+        if position != goal {
             // Moving units are only checked when considering transients; an
             // allied one still marks allyMoving.
             let near = start.is_some_and(|s| (pos.x - s.x).abs() < 10 && (pos.y - s.y).abs() < 10);
-            return Some(if bits.pos_player == OCC_ALLY && near {
+            return Some(if occupant.allied && near {
                 ALLY_COST
             } else {
                 0.0
             });
         }
         // UNIT_PRESENT_FIXED.
-        if seeker_is_infantry && bits.pos_infantry {
+        if seeker_is_infantry && occupant.infantry {
             return Some(0.0); // INFANTRY_MOVES_THROUGH_INFANTRY
         }
-        if bits.pos_player == OCC_ALLY {
+        if occupant.allied {
             return Some(ALLY_COST);
         }
-        (bits.pos_crushable == 0).then_some(0.0)
+        occupant.can_crush.then_some(0.0)
     }
 
     /// C++ `checkForMovement` occupancy used by `patchPath`
@@ -1650,19 +1674,19 @@ impl PathfindingGrid {
         consider_transient: bool,
         seeker_is_infantry: bool,
     ) -> bool {
-        let bits = self.occupancy_bits(pos, layer);
-        if self.query_occupants_seeker == 0
-            || bits.pos_unit == 0
-            || bits.pos_unit == self.query_occupants_seeker
-            || bits.pos_player == 0
-            || (bits.pos_moving && !consider_transient)
-        {
+        if self.query_occupants_seeker == 0 {
             return false;
         }
-        if seeker_is_infantry && bits.pos_infantry {
+        let Some((position, goal)) = self.occupancy_unit_ids(pos, layer) else {
+            return false;
+        };
+        if position != goal && !consider_transient {
             return false;
         }
-        bits.pos_player == OCC_ALLY || bits.pos_crushable != 0
+        self.position_occupant_facts(position, self.query_occupants_seeker)
+            .is_some_and(|occupant| {
+                !(seeker_is_infantry && occupant.infantry) && (occupant.allied || !occupant.can_crush)
+            })
     }
 
     /// C++ `PathfindCell::getConnectLayer` hop target (same XY, other layer).

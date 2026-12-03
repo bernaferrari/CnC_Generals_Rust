@@ -14,6 +14,7 @@ impl PathfindingSystem {
             grid: PathfindingGrid::new_with_origin(origin, world_width, world_height, GRID_SIZE),
             map_ready: false,
             crate_astar: None,
+            closest_path_scratch: Default::default(),
             path_schedule: Default::default(),
             seeker_player: None,
             seeker_is_infantry: false,

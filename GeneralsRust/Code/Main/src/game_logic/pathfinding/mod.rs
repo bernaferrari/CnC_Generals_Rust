@@ -269,14 +269,8 @@ struct OccBits {
     goal_unit: u32,
     /// C++ `getPosUnit()` — the cell's single occupant identity. 0 = none.
     pos_unit: u32,
-    /// Seeker relation of `pos_unit` (`OCC_ALLY`/`OCC_OTHER`); 0 if unresolved.
-    pos_player: u16,
     /// posUnit is moving (UNIT_PRESENT_MOVING / UNIT_GOAL_OTHER_MOVING).
     pos_moving: bool,
-    /// posUnit is infantry.
-    pos_infantry: bool,
-    /// 0 when the seeker can crush or squish `pos_unit`, else `u8::MAX`.
-    pos_crushable: u8,
 }
 
 impl OccBits {
@@ -287,6 +281,9 @@ impl OccBits {
         pos_unit: u32,
         facts: impl Fn(u32) -> Option<OccupantFacts>,
     ) -> Self {
+        if goal_unit == 0 && pos_unit == 0 {
+            return Self::default();
+        }
         let relation = |facts: Option<OccupantFacts>| match facts {
             Some(f) if f.allied => OCC_ALLY,
             Some(_) => OCC_OTHER,
@@ -304,23 +301,20 @@ impl OccBits {
         let present = pos_unit != 0;
         let fixed = present && goal_unit == pos_unit;
         let infantry = pos_facts.is_some_and(|f| f.infantry);
-        let pos_crushable = if pos_facts.is_some_and(|f| f.can_crush) {
-            0
-        } else {
+        let crushable = if fixed && !pos_facts.is_some_and(|f| f.can_crush) {
             u8::MAX
+        } else {
+            0
         };
         Self {
             fixed: if fixed { pos_player } else { 0 },
             moving: if present && !fixed { pos_player } else { 0 },
             goal,
             infantry: if infantry { pos_player } else { 0 },
-            crushable: if fixed { pos_crushable } else { 0 },
+            crushable,
             goal_unit,
             pos_unit,
-            pos_player,
             pos_moving: present && !fixed,
-            pos_infantry: infantry,
-            pos_crushable,
         }
     }
 
@@ -340,10 +334,7 @@ impl OccBits {
             self.infantry = 0;
             self.crushable = 0;
             self.pos_unit = 0;
-            self.pos_player = 0;
             self.pos_moving = false;
-            self.pos_infantry = false;
-            self.pos_crushable = 0;
         }
         self
     }
@@ -368,22 +359,26 @@ impl LineReceiver<'_> {
         ignore_obstacle: Option<u32>,
         layer: PathfindLayerEnum,
     ) -> bool {
-        let bits = grid
-            .raw_occupancy_bits_with(cell, layer, |id| {
-                PathfindingGrid::resolve_occupant(
-                    self.objects, Some(self.mover), id, &grid.player_ally_masks,
-                )
-            })
-            .ignoring_unit(ignore_obstacle.unwrap_or(0));
-        if bits.pos_unit == 0
-            || bits.pos_unit == self.mover.id.0
-            || bits.pos_player == 0
-            || bits.pos_moving
-            || (self.mover.is_kind_of(KindOf::Infantry) && bits.pos_infantry)
+        let Some((position, goal)) = grid.occupancy_unit_ids(cell, layer) else {
+            return false;
+        };
+        if position == 0
+            || position != goal
+            || position == self.mover.id.0
+            || ignore_obstacle == Some(position)
         {
             return false;
         }
-        bits.pos_player == OCC_ALLY || bits.pos_crushable != 0
+        PathfindingGrid::resolve_occupant(
+            self.objects,
+            Some(self.mover),
+            position,
+            &grid.player_ally_masks,
+        )
+        .is_some_and(|occupant| {
+            !(self.mover.is_kind_of(KindOf::Infantry) && occupant.infantry)
+                && (occupant.allied || !occupant.can_crush)
+        })
     }
 }
 
@@ -862,6 +857,7 @@ pub struct PathfindingSystem {
     pub(crate) map_ready: bool,
     /// Live crate A* (AIPathfind.cpp internalFindPath).
     crate_astar: Option<HostCrateAStar>,
+    closest_path_scratch: system_routes::ClosestPathScratch,
     /// Ordered requests, search work and zone rebuild timing for this world.
     path_schedule: generals_sim::pathfinding::PathSchedule,
     /// Seeker controlling player for occupancy costs this query.

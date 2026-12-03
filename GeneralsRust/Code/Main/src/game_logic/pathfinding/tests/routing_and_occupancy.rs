@@ -2025,6 +2025,22 @@ fn seed_line_checks_fixed_occupants_against_the_receiving_mover() {
     assert!(!footprint.line_seed_clear(&g, GridPos::new(8, 8), PathfindLayerEnum::Ground));
     assert!(footprint.line_seed_clear(&g, GridPos::new(10, 8), PathfindLayerEnum::Ground));
     assert!(footprint.line_seed_clear(&g, GridPos::new(4, 4), PathfindLayerEnum::Ground));
+
+    let wide = MovementFootprint { radius: 2, ..footprint };
+    let middle = GridPos::new(8, 8);
+    assert_eq!(
+        wide.cost_and_ally_block(&g, middle, PathfindLayerEnum::Ground),
+        Some((3 * COST_DIAGONAL as i32, true)),
+    );
+    assert_eq!(
+        wide.cost_and_ally_block(&g, GridPos::new(1, 8), PathfindLayerEnum::Ground),
+        None,
+    );
+    g.query_ignore_unit_id = 2;
+    assert_eq!(
+        wide.cost_and_ally_block(&g, middle, PathfindLayerEnum::Ground),
+        Some((0, false)),
+    );
 }
 
 #[test]
