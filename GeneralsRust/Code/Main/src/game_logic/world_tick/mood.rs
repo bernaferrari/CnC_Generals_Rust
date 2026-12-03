@@ -899,7 +899,7 @@ impl GameLogic {
         };
         let mut checked_passenger = Some(passenger_id);
         // A malformed containment cycle must not make attack admission loop.
-        for _ in 0..self.objects.registered().count() {
+        for _ in 0..self.objects.registered_len() {
             let Some(container) = self.objects.get(&container_id) else {
                 return false;
             };

@@ -3348,10 +3348,10 @@ impl GameLogic {
             .objects
             .registered()
             .filter(|(_, o)| {
-                o.is_alive()
+                o.contained_by.is_some()
+                    && o.ai_state() == AIState::Docked
                     && (o.is_kind_of(KindOf::Aircraft) || o.object_type == ObjectType::Aircraft)
-                    && o.contained_by.is_some()
-                    && (o.ai_state() == AIState::Docked)
+                    && o.is_alive()
                     && (o.needs_return_to_base_rearm()
                         || o.airfield_rearm_ready_frame.is_some()
                         || aircraft_has_countermeasures_upgrade(&o.applied_upgrades))

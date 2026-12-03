@@ -59,23 +59,27 @@ impl GameLogic {
         self.expire_leftover_disable_fx(effects);
 
         for &object_id in object_ids {
-            let snapshot = match self.objects.get(&object_id) {
-                Some(obj) => (
-                    obj.ai_state().clone(),
-                    obj.team,
-                    obj.owner_player_id,
-                    obj.get_position(),
-                    obj.target,
-                    obj.active_guard_target(),
-                    obj.can_move(),
-                    obj.can_attack(),
-                    obj.health.current,
-                    obj.health.maximum,
-                    obj.selection_radius,
-                    obj.is_alive(),
-                ),
-                None => continue,
+            let Some(object) = self.objects.get(&object_id).filter(|object| object.is_alive()) else {
+                continue;
             };
+            let state = object.ai_state();
+            // Completing a quick exit can enter a different state before
+            // dispatch. Keep the pre-callback attack eligibility in that case.
+            let needs_attack = state == AIState::Attacking
+                || object.unit_ai_runtime.quick_exit_deadline().is_some();
+            let snapshot = (
+                state,
+                object.team,
+                object.owner_player_id,
+                object.get_position(),
+                object.target,
+                object.active_guard_target(),
+                object.can_move(),
+                needs_attack && object.can_attack(),
+                object.health.current,
+                object.health.maximum,
+                object.selection_radius,
+            );
 
             let (
                 ai_state,
@@ -89,11 +93,8 @@ impl GameLogic {
                 health_current,
                 health_maximum,
                 selection_radius,
-                is_alive,
             ) = snapshot;
-            if !is_alive {
-                continue;
-            }
+            let is_alive = true;
             self.cancel_replaced_ability_channels_with_effects(object_id, &ai_state, effects);
             // The pre-locomotor invocation owns both temporary exit movement
             // and its suspended Guard. Do not observe this frame's movement

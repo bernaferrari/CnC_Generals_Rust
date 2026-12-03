@@ -1072,19 +1072,20 @@ impl Object {
         // C++ Object::isAbleToAttack: OBJECT_STATUS_CAN_ATTACK (garrisoned building).
         // C++ Object::isAbleToAttack (Object.cpp:3171-3176): UNDER_CONSTRUCTION
         // and SOLD cannot fire — Patriots/Stingers/Gattling stay silent.
-        if self.status.under_construction || self.status.sold {
+        if self.status.under_construction
+            || self.status.sold
+            || !self.is_alive()
+            || self.status.weapons_jammed
+            || self.is_shock_stunned()
+            || self.ai_state() == AIState::Entering
+            || self.has_disabled_type_except_held()
+        {
             return false;
         }
-        let garrison_can = self.has_object_status_bit("CAN_ATTACK");
-        let has_weapon = [0u8, 1, 2]
-            .into_iter()
-            .any(|slot| self.weapon_slot(slot).is_some());
-        self.is_alive()
-            && (has_weapon || garrison_can)
-            && !self.has_disabled_type_except_held()
-            && !self.is_shock_stunned()
-            && !self.status.weapons_jammed
-            && self.ai_state() != AIState::Entering
+        self.weapon.is_some()
+            || self.secondary_weapon.is_some()
+            || self.tertiary_weapon.is_some()
+            || self.object_status_bits & generals_sim::object::ObjectStatusMaskType::CAN_ATTACK.bits() != 0
     }
 
     /// Authoritative container for docked/garrisoned units.
