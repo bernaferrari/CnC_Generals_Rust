@@ -91,18 +91,18 @@ struct NeutronSlowDeathPersistPayload {
     metas: Vec<HostNeutronSlowDeathMeta>,
 }
 
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let payload = capture(game_logic);
     if payload.fields.is_empty() && payload.spawned_total == 0 {
-        return;
+        return Ok(None);
     }
-    let Ok(encoded) = encode_typed_payload(&payload) else {
-        return;
-    };
-    bytes.extend_from_slice(NMSD_MAGIC);
-    append_u32(bytes, NMSD_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    validate_typed_payload(&payload)?;
+    Ok(Some(super::LifecycleRecordSnapshot::neutron_slow_deaths(
+        NMSD_VERSION,
+        payload,
+    )))
 }
 
 pub(super) fn apply(
@@ -283,10 +283,6 @@ pub(super) fn validate_typed_payload(
 
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("neutron-slow-death continuation: {error}"))
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
 }
 
 #[cfg(test)]

@@ -91,20 +91,20 @@ struct AngryMobLegacyState {
     damage_applications: u32,
 }
 
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let Some(payload) = capture(game_logic) else {
-        return;
+        return Ok(None);
     };
     if payload.active.is_empty() && payload.members_spawned == 0 {
-        return;
+        return Ok(None);
     }
-    let Ok(encoded) = encode_typed_payload(&payload) else {
-        return;
-    };
-    bytes.extend_from_slice(AMOB_MAGIC);
-    append_u32(bytes, AMOB_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    validate_typed_payload(&payload)?;
+    Ok(Some(super::LifecycleRecordSnapshot::angry_mobs(
+        AMOB_VERSION,
+        payload,
+    )))
 }
 
 pub(super) fn apply(

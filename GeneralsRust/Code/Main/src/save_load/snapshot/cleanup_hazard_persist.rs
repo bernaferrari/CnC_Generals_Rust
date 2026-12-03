@@ -47,18 +47,18 @@ struct CleanupHazardPersistPayload {
     orders: Vec<HostCleanupAreaOrder>,
 }
 
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let orders = capture(game_logic);
     if orders.is_empty() {
-        return;
+        return Ok(None);
     }
-    let Ok(encoded) = encode_typed_payload(&orders) else {
-        return;
-    };
-    bytes.extend_from_slice(CLHA_MAGIC);
-    append_u32(bytes, CLHA_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    validate_typed_payload(&orders)?;
+    Ok(Some(super::LifecycleRecordSnapshot::cleanup_hazards(
+        CLHA_VERSION,
+        orders,
+    )))
 }
 
 pub(super) fn apply(
@@ -183,10 +183,6 @@ pub(super) fn validate_typed_payload(orders: &[CleanupHazardRecordSnapshot]) -> 
 
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("cleanup-hazard continuation: {error}"))
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
 }
 
 #[cfg(test)]

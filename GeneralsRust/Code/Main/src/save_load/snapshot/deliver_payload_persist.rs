@@ -424,18 +424,18 @@ impl DeliverPayloadRecordSnapshot {
     }
 }
 
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let payload = capture(game_logic);
     if payload.is_empty() {
-        return;
+        return Ok(None);
     }
-    let Ok(encoded) = encode_typed_payload(&payload) else {
-        return;
-    };
-    bytes.extend_from_slice(DPLS_MAGIC);
-    append_u32(bytes, DPLS_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    validate_typed_payload(DPLS_VERSION, &payload)?;
+    Ok(Some(super::LifecycleRecordSnapshot::deliver_payloads(
+        DPLS_VERSION,
+        payload,
+    )))
 }
 
 pub(super) fn apply(

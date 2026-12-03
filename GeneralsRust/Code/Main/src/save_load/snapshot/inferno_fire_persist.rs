@@ -123,20 +123,20 @@ struct InfernoFireLegacyZone {
     objects_destroyed: u32,
 }
 
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let Some(payload) = capture(game_logic) else {
-        return;
+        return Ok(None);
     };
     if payload.zones.is_empty() && payload.zones_spawned == 0 {
-        return;
+        return Ok(None);
     }
-    let Ok(encoded) = encode_typed_payload(&payload) else {
-        return;
-    };
-    bytes.extend_from_slice(INFR_MAGIC);
-    append_u32(bytes, INFR_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    validate_typed_payload(&payload)?;
+    Ok(Some(super::LifecycleRecordSnapshot::inferno_fires(
+        INFR_VERSION,
+        payload,
+    )))
 }
 
 pub(super) fn apply(
@@ -290,10 +290,6 @@ pub(super) fn validate_typed_payload(payload: &InfernoFireRecordSnapshot) -> Sav
 
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("inferno-fire continuation: {error}"))
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
 }
 
 #[cfg(test)]

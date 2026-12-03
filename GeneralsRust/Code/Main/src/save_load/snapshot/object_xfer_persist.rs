@@ -399,13 +399,12 @@ struct ObjectXferPersist {
     downhill_only: bool,
 }
 
-pub(super) fn append_to_lifecycle_tail(
-    bytes: &mut Vec<u8>,
+pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<()> {
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let prior = capture(game_logic);
     if prior.objects.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     let flags = game_logic
         .host_objects()
@@ -422,13 +421,28 @@ pub(super) fn append_to_lifecycle_tail(
         flags,
         wire_version: OXOB_VERSION,
     };
-    let encoded = bincode_legacy::serialize(&payload)
-        .map_err(|error| SaveLoadError::Serialization(format!("OXOB payload encode: {error}")))?;
-    let length = u32::try_from(encoded.len())
-        .map_err(|error| SaveLoadError::Serialization(format!("OXOB payload length: {error}")))?;
+    let payload = ObjectXferRecordSnapshot::V28(payload);
+    validate_typed_payload(OXOB_VERSION, &payload)?;
+    Ok(Some(super::LifecycleRecordSnapshot::object_xfer(OXOB_VERSION, payload)))
+}
+
+#[cfg(test)]
+fn append_u32(bytes: &mut Vec<u8>, value: u32) {
+    bytes.extend_from_slice(&value.to_le_bytes());
+}
+
+#[cfg(test)]
+fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) -> SaveLoadResult<()> {
+    let Some(record) = capture_record(game_logic)? else {
+        return Ok(());
+    };
+    let LifecycleRecordPayload::ObjectXfer(payload) = record.payload else {
+        unreachable!("capture_record builds an OXOB record");
+    };
+    let encoded = encode_typed_payload(record.version, &payload)?;
     bytes.extend_from_slice(OXOB_MAGIC);
-    append_u32(bytes, OXOB_VERSION);
-    append_u32(bytes, length);
+    append_u32(bytes, record.version);
+    append_u32(bytes, encoded.len() as u32);
     bytes.extend_from_slice(&encoded);
     Ok(())
 }
@@ -1288,10 +1302,6 @@ fn set_object_special_cheering(object: &mut crate::game_logic::Object, on: bool)
     } else {
         object.model_condition_bits &= !mask;
     }
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
 }
 
 #[cfg(test)]

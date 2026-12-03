@@ -65,6 +65,21 @@ struct DockActivePersist {
     active_docker: u32,
 }
 
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+    let payload = capture(game_logic);
+    if payload.queues.is_empty() && payload.active.is_empty() {
+        return Ok(None);
+    }
+    validate_typed_payload(&payload)?;
+    Ok(Some(super::LifecycleRecordSnapshot::dock_queues(
+        DCKQ_VERSION,
+        payload,
+    )))
+}
+
+#[cfg(test)]
 pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
     let payload = capture(game_logic);
     if payload.queues.is_empty() && payload.active.is_empty() {
@@ -348,6 +363,7 @@ fn apply_payload(game_logic: &mut GameLogic, payload: DockQueuePersistPayload) {
     }
 }
 
+#[cfg(test)]
 fn append_u32(out: &mut Vec<u8>, value: u32) {
     out.extend_from_slice(&value.to_le_bytes());
 }

@@ -162,6 +162,21 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("score-keeper continuation: {error}"))
 }
 
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+    let payload = capture(game_logic);
+    if payload.players.is_empty() {
+        return Ok(None);
+    }
+    validate_typed_payload(SCKP_VERSION, &payload)?;
+    Ok(Some(super::LifecycleRecordSnapshot::score_keepers(
+        SCKP_VERSION,
+        payload,
+    )))
+}
+
+#[cfg(test)]
 pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
     let payload = capture(game_logic);
     if payload.players.is_empty() {

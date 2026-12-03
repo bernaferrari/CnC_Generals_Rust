@@ -29,6 +29,19 @@ struct ProjectileStreamPersistPayload {
     registry: ProjectileStreamRegistry,
 }
 
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+    let payload = capture(game_logic);
+    if payload.registry.is_empty() {
+        return Ok(None);
+    }
+    let payload = registry_to_rows(&payload.registry)?;
+    validate_typed_payload(&payload)?;
+    Ok(Some(super::LifecycleRecordSnapshot::projectile_streams(PJST_VERSION, payload)))
+}
+
+#[cfg(test)]
 pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
     let payload = capture(game_logic);
     if payload.registry.is_empty() {

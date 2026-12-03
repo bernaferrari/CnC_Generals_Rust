@@ -161,20 +161,20 @@ fn vec3_from_bits(bits: [u32; 3]) -> Vec3 {
     )
 }
 
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let Some(payload) = capture(game_logic) else {
-        return;
+        return Ok(None);
     };
     if payload.crates.is_empty() && payload.pickups == 0 {
-        return;
+        return Ok(None);
     }
-    let Ok(encoded) = encode_typed_payload(&payload) else {
-        return;
-    };
-    bytes.extend_from_slice(MCRT_MAGIC);
-    append_u32(bytes, MCRT_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    validate_typed_payload(&payload)?;
+    Ok(Some(super::LifecycleRecordSnapshot::money_crates(
+        MCRT_VERSION,
+        payload,
+    )))
 }
 
 fn capture(game_logic: &GameLogic) -> Option<MoneyCrateRegistrySnapshot> {
@@ -449,10 +449,6 @@ pub(super) fn validate_typed_payload(payload: &MoneyCrateRegistrySnapshot) -> Sa
 
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("money-crate continuation: {error}"))
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
 }
 
 #[cfg(test)]

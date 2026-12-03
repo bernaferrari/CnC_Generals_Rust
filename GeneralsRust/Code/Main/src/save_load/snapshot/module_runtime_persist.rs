@@ -305,22 +305,22 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("module-runtime continuation: {error}"))
 }
 
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let payload = capture(game_logic);
     if payload.countermeasures.is_empty()
         && payload.checkpoints.is_empty()
         && payload.enemy_near.is_empty()
         && payload.pending_flares.is_empty()
     {
-        return;
+        return Ok(None);
     }
-    let Ok(encoded) = encode_typed_payload(&payload) else {
-        return;
-    };
-    bytes.extend_from_slice(MSRT_MAGIC);
-    append_u32(bytes, MSRT_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    validate_typed_payload(MSRT_VERSION, &payload)?;
+    Ok(Some(super::LifecycleRecordSnapshot::module_runtimes(
+        MSRT_VERSION,
+        payload,
+    )))
 }
 
 pub(super) fn apply(

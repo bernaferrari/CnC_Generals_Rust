@@ -85,6 +85,21 @@ impl From<PointDefenseState> for PointDefenseStateSnapshot {
     }
 }
 
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+    let rows = capture(game_logic);
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    validate_typed_payload(&rows)?;
+    Ok(Some(super::LifecycleRecordSnapshot::point_defense_rows(
+        PDLS_VERSION,
+        rows,
+    )))
+}
+
+#[cfg(test)]
 pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, world: &GameLogic) {
     let rows = capture(world);
     if rows.is_empty() {

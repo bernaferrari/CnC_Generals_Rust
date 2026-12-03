@@ -275,6 +275,18 @@ pub struct PlayerGeneralNameSnapshot {
 
 /// C++ Player::xfer's general display name, kept in a separate framed record
 /// so historical PlayerSnapshot and SPCD payloads remain readable.
+pub(super) fn capture_general_names(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+    let rows = capture_player_general_names(game_logic);
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    validate_player_general_names(&rows)?;
+    Ok(Some(super::LifecycleRecordSnapshot::player_general_names(1, rows)))
+}
+
+#[cfg(test)]
 pub fn append_player_general_names(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
     let rows = capture_player_general_names(game_logic);
     if rows.is_empty() {
@@ -410,6 +422,34 @@ pub(super) fn validate_player_general_names(
     Ok(())
 }
 
+pub(super) fn capture_cooldowns(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+    let players = capture_player_timers(game_logic);
+    let objects = capture_object_maps(game_logic);
+    let pauses = capture_object_pauses(game_logic);
+    let authored_players = capture_authored_players(game_logic);
+    let (authored_objects, authored_pauses) = capture_authored_objects(game_logic);
+    let registrations = capture_public_timer_registrations(game_logic);
+    if players.is_empty() && objects.is_empty() && pauses.is_empty()
+        && authored_players.is_empty() && authored_objects.is_empty() && authored_pauses.is_empty()
+        && registrations.is_empty() {
+        return Ok(None);
+    }
+    let rows = SpecialPowerCooldownRecordSnapshot {
+        player_timers: table_to_typed(players),
+        object_timers: table_to_typed(objects),
+        object_pauses: Some(table_to_typed(pauses)),
+        authored_player_timers: Some(table_to_typed(authored_players)),
+        authored_object_timers: Some(table_to_typed(authored_objects)),
+        authored_object_pauses: Some(table_to_typed(authored_pauses)),
+        public_timer_registrations: Some(table_to_typed(registrations)),
+    };
+    validate_typed_payload(SPCD_VERSION, &rows)?;
+    Ok(Some(super::LifecycleRecordSnapshot::special_power_cooldowns(SPCD_VERSION, rows)))
+}
+
+#[cfg(test)]
 pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
     let players = capture_player_timers(game_logic);
     let objects = capture_object_maps(game_logic);

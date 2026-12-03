@@ -63,18 +63,18 @@ pub struct WeaponSetObjectSnapshot {
     pub combat_cycle_rider: u8,
 }
 
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let payload = capture(game_logic);
     if payload.objects.is_empty() {
-        return;
+        return Ok(None);
     }
-    let Ok(encoded) = encode_typed_payload(&payload) else {
-        return;
-    };
-    bytes.extend_from_slice(WSFL_MAGIC);
-    append_u32(bytes, WSFL_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    validate_typed_payload(WSFL_VERSION, &payload)?;
+    Ok(Some(super::LifecycleRecordSnapshot::weapon_sets(
+        WSFL_VERSION,
+        payload,
+    )))
 }
 
 pub(super) fn prepare(
@@ -333,10 +333,6 @@ fn apply_payload(
         object.validate_armor_and_damage_fx();
     }
     drawable_conditions
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
 }
 
 #[cfg(test)]

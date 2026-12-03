@@ -49,18 +49,18 @@ struct GarrisonFirepointPersist {
     gun_last_effect_frames: Vec<u32>,
 }
 
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let payload = capture(game_logic);
     if payload.is_empty() {
-        return;
+        return Ok(None);
     }
-    let Ok(encoded) = encode_typed_payload(&payload) else {
-        return;
-    };
-    bytes.extend_from_slice(GFPT_MAGIC);
-    append_u32(bytes, GFPT_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    validate_typed_payload(&payload)?;
+    Ok(Some(super::LifecycleRecordSnapshot::garrison_firepoints(
+        GFPT_VERSION,
+        payload,
+    )))
 }
 
 pub fn encode_typed_payload(rows: &[GarrisonFirepointRecordSnapshot]) -> SaveLoadResult<Vec<u8>> {
@@ -315,10 +315,6 @@ fn bits_to_arr(points: &[[u32; 3]]) -> Vec<[f32; 3]> {
 
 fn arr_to_vec3s(points: &[[f32; 3]]) -> Vec<Vec3> {
     points.iter().map(|p| Vec3::new(p[0], p[1], p[2])).collect()
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
 }
 
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {

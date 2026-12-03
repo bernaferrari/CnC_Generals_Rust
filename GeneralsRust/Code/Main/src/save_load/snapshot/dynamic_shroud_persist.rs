@@ -219,8 +219,12 @@ fn vec3(b: [u32; 3]) -> Vec3 {
     Vec3::new(f32::from_bits(b[0]), f32::from_bits(b[1]), f32::from_bits(b[2]))
 }
 
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
-    let Some(payload) = capture(game_logic) else { return };
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+    let Some(payload) = capture(game_logic) else {
+        return Ok(None);
+    };
     if payload.radar.active.is_empty()
         && payload.satellites.active.is_empty()
         && payload.drones.activations.is_empty()
@@ -228,13 +232,13 @@ pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
         && payload.satellites.activations == 0
         && payload.drones.total_activations == 0
     {
-        return;
+        return Ok(None);
     }
-    let Ok(encoded) = encode_typed_payload(&payload) else { return };
-    bytes.extend_from_slice(DSCR_MAGIC);
-    append_u32(bytes, DSCR_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    validate_typed_payload(&payload)?;
+    Ok(Some(super::LifecycleRecordSnapshot::dynamic_shroud(
+        DSCR_VERSION,
+        payload,
+    )))
 }
 
 fn capture(game_logic: &GameLogic) -> Option<DynamicShroudRegistrySnapshot> {
@@ -493,10 +497,6 @@ fn validate_scans(
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("dynamic-shroud continuation: {error}"))
 }
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

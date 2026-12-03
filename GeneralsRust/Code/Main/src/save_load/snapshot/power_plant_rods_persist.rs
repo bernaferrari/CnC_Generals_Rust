@@ -45,18 +45,18 @@ struct PowerPlantRodsPersist {
     done_frame: u32,
 }
 
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let plants = capture(game_logic);
     if plants.is_empty() {
-        return;
+        return Ok(None);
     }
-    let Ok(encoded) = encode_typed_payload(&plants) else {
-        return;
-    };
-    bytes.extend_from_slice(PPRD_MAGIC);
-    append_u32(bytes, PPRD_VERSION);
-    append_u32(bytes, encoded.len() as u32);
-    bytes.extend_from_slice(&encoded);
+    validate_typed_payload(&plants)?;
+    Ok(Some(super::LifecycleRecordSnapshot::power_plant_rods(
+        PPRD_VERSION,
+        plants,
+    )))
 }
 
 pub(super) fn prepare(
@@ -179,10 +179,6 @@ pub(super) fn apply(plants: Vec<PowerPlantRodsRecordSnapshot>, game_logic: &mut 
 
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("power-plant-rods continuation: {error}"))
-}
-
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
 }
 
 #[cfg(test)]

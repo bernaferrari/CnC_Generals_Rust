@@ -109,6 +109,33 @@ struct BoobyTrapLegacyPlant {
     next_ping_frame: Option<u32>,
 }
 
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+    let Some(payload) = capture(game_logic) else {
+        return Ok(None);
+    };
+    if payload.plants.is_empty()
+        && payload.last_plant_frames.is_empty()
+        && payload.plants_total == 0
+        && payload.detonations_total == 0
+        && payload.units_hit_total == 0
+        && payload.capture_triggers == 0
+        && payload.death_triggers == 0
+        && payload.upgrades_applied == 0
+        && payload.objects_spawned == 0
+        && payload.trapped_ids.is_empty()
+    {
+        return Ok(None);
+    }
+    validate_typed_payload(BTRY_VERSION, &payload)?;
+    Ok(Some(super::LifecycleRecordSnapshot::booby_traps(
+        BTRY_VERSION,
+        payload,
+    )))
+}
+
+#[cfg(test)]
 pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) {
     let Some(payload) = capture(game_logic) else {
         return;

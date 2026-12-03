@@ -201,51 +201,12 @@ impl SnapshotBuilder {
             super::super::partition_continuation_persist::append(&mut bytes, game_logic)?;
             super::super::native_lifecycle_persist::append(&mut bytes, game_logic)?;
             super::super::native_die_persist::append(&mut bytes, game_logic)?;
-            super::super::special_power_cooldown_persist::append_to_lifecycle_tail(
-                &mut bytes, game_logic,
-            );
-            super::super::special_power_cooldown_persist::append_player_general_names(
-                &mut bytes, game_logic,
-            );
-            super::super::battle_plan_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::booby_trap_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::carpet_bomb_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::rebuild_hole_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::weapon_set_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::ability_hijack_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
 
-            super::super::ai_team_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::dock_queue_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::module_runtime_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::deliver_payload_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::auto_deposit_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::jet_ai_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::chinook_ai_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
             super::super::hacker_income_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::helix_napalm_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::money_crate_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::gps_scrambler_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::dynamic_shroud_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::angry_mob_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::power_plant_rods_persist::append_to_lifecycle_tail(
-                &mut bytes, game_logic,
-            );
-            super::super::cleanup_hazard_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::point_defense_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::projectile_stream_persist::append_to_lifecycle_tail(
-                &mut bytes, game_logic,
-            );
-            super::super::bridge_behavior_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::object_xfer_persist::append_to_lifecycle_tail(&mut bytes, game_logic)?;
-            super::super::inferno_fire_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::firewall_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::neutron_slow_death_persist::append_to_lifecycle_tail(
-                &mut bytes, game_logic,
-            );
-            super::super::score_keeper_persist::append_to_lifecycle_tail(&mut bytes, game_logic);
-            super::super::garrison_firepoint_persist::append_to_lifecycle_tail(
-                &mut bytes, game_logic,
-            );
 
             super::super::lifecycle_records::LifecycleRecordSnapshots::from_captured_prefix(
                 &bytes,
@@ -270,6 +231,33 @@ impl SnapshotBuilder {
         lifecycle_records.turret_aim = snapshot::turret_aim_persist::capture_record(game_logic)?;
         lifecycle_records.stealth_grant = snapshot::stealth_grant_persist::capture_record(game_logic)?;
         lifecycle_records.stealth_detector = snapshot::stealth_detector_persist::capture_record(game_logic)?;
+        lifecycle_records.battle_plans = snapshot::battle_plan_persist::capture_record(game_logic)?;
+        lifecycle_records.booby_traps = snapshot::booby_trap_persist::capture_record(game_logic)?;
+        lifecycle_records.weapon_sets = snapshot::weapon_set_persist::capture_record(game_logic)?;
+        lifecycle_records.ability_hijack = snapshot::ability_hijack_persist::capture_record(game_logic)?;
+        lifecycle_records.dock_queues = snapshot::dock_queue_persist::capture_record(game_logic)?;
+        lifecycle_records.module_runtimes = snapshot::module_runtime_persist::capture_record(game_logic)?;
+        lifecycle_records.deliver_payloads = snapshot::deliver_payload_persist::capture_record(game_logic)?;
+        lifecycle_records.helix_napalm = snapshot::helix_napalm_persist::capture_record(game_logic)?;
+        lifecycle_records.money_crates = snapshot::money_crate_persist::capture_record(game_logic)?;
+        lifecycle_records.gps_scrambler = snapshot::gps_scrambler_persist::capture_record(game_logic)?;
+        lifecycle_records.dynamic_shroud = snapshot::dynamic_shroud_persist::capture_record(game_logic)?;
+        lifecycle_records.angry_mob = snapshot::angry_mob_persist::capture_record(game_logic)?;
+        lifecycle_records.power_plant_rods = snapshot::power_plant_rods_persist::capture_record(game_logic)?;
+        lifecycle_records.cleanup_hazard = snapshot::cleanup_hazard_persist::capture_record(game_logic)?;
+        lifecycle_records.point_defense = snapshot::point_defense_persist::capture_record(game_logic)?;
+        lifecycle_records.bridge_behavior = snapshot::bridge_behavior_persist::capture_record(game_logic)?;
+        lifecycle_records.inferno_fire = snapshot::inferno_fire_persist::capture_record(game_logic)?;
+        lifecycle_records.firewall = snapshot::firewall_persist::capture_record(game_logic)?;
+        lifecycle_records.neutron_slow_death = snapshot::neutron_slow_death_persist::capture_record(game_logic)?;
+        lifecycle_records.score_keeper = snapshot::score_keeper_persist::capture_record(game_logic)?;
+        lifecycle_records.garrison_firepoint = snapshot::garrison_firepoint_persist::capture_record(game_logic)?;
+        lifecycle_records.rebuild_holes = snapshot::rebuild_hole_persist::capture_record(game_logic)?;
+        lifecycle_records.projectile_streams = snapshot::projectile_stream_persist::capture_record(game_logic)?;
+        lifecycle_records.ai_teams = snapshot::ai_team_persist::capture_record(game_logic)?;
+        lifecycle_records.object_xfer = snapshot::object_xfer_persist::capture_record(game_logic)?;
+        lifecycle_records.player_general_names = snapshot::special_power_cooldown_persist::capture_general_names(game_logic)?;
+        lifecycle_records.special_power_cooldowns = snapshot::special_power_cooldown_persist::capture_cooldowns(game_logic)?;
         lifecycle_records.weapon_leech = snapshot::weapon_leech_persist::capture_record(game_logic);
         lifecycle_records.combat_projectile = Some(combat_projectile);
         lifecycle_records.object_module_xfer = Some(snapshot::object_module_xfer_persist::capture_record(game_logic)?);
