@@ -230,7 +230,7 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break. `validate_direct_world_snapshot_version` accepts exactly world schema 117.
+break. `validate_direct_world_snapshot_version` accepts exactly world schema 118.
 Archive readers reject archive versions older than 7 before decoding the
 world body. The save writer requires the temporary `lifecycle_tail` to be
 empty before encoding. The reader validates typed state directly. Tagged
