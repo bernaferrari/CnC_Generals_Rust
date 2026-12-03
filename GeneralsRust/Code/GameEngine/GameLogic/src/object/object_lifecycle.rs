@@ -933,7 +933,13 @@ impl Object {
                 Arc::clone(owner.services().terrain()),
                 Arc::clone(owner.ai()),
             ),
-            None => (crate::terrain::get_terrain_logic(), crate::ai::the_ai()),
+            None => {
+                let Some(core) = crate::system::engine_stores::published_core_for_game_logic()
+                else {
+                    return;
+                };
+                (Arc::clone(core.services().terrain()), Arc::clone(core.ai()))
+            }
         };
         if let Ok(terrain) = terrain_owner.read() {
             let footprint = crate::ai::object_footprint_positions_with_height(self, |x, y| {
