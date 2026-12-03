@@ -2,7 +2,7 @@
 
 use super::Object;
 use super::entity_lifecycle_inventory::{
-    FireWeaponWhenDamagedBundle, SpawnBehaviorHiveResidual, decode_firing_tracker, decode_payload,
+    FireWeaponWhenDamagedBundle, decode_firing_tracker, decode_payload,
 };
 use super::entity_lifecycle_projectiles::ProjectileFlightResiduals;
 use super::entity_lifecycle_residuals::{
@@ -227,10 +227,6 @@ fn apply_one(
         TAG_HELICOPTER_SLOW_DEATH => object.helicopter_slow_death = Some(decode_payload(payload)?),
         TAG_JET_SLOW_DEATH => object.jet_slow_death = Some(decode_payload(payload)?),
         TAG_MINE => object.mine_data = Some(decode_payload(payload)?),
-        TAG_SPAWN_BEHAVIOR => {
-            let residual: SpawnBehaviorHiveResidual = decode_payload(payload)?;
-            residual.apply(object);
-        }
         TAG_FIRING_TRACKER => {
             decode_firing_tracker(payload)?.apply(object);
         }

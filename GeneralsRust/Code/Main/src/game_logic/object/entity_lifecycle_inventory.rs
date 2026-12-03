@@ -87,42 +87,6 @@ fn push_opt<T: Serialize>(
     }
     Ok(())
 }
-/// C++ `SpawnBehavior::xfer` live hive residual (spawn_ids / replacement_times).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct SpawnBehaviorHiveResidual {
-    pub slaves: [crate::game_logic::host_base_defense::ResidualHiveSlave; 3],
-    pub count: u8,
-    pub hp: f32,
-    pub respawn_frame: u32,
-}
-
-impl SpawnBehaviorHiveResidual {
-    pub(crate) fn present(object: &Object) -> bool {
-        object.hive_slave_count > 0
-            || object.hive_slave_respawn_frame != 0
-            || object
-                .hive_slaves
-                .iter()
-                .any(|slave| slave.alive || slave.hp > 0.0)
-    }
-
-    pub(crate) fn from_object(object: &Object) -> Self {
-        Self {
-            slaves: object.hive_slaves,
-            count: object.hive_slave_count,
-            hp: object.hive_slave_hp,
-            respawn_frame: object.hive_slave_respawn_frame,
-        }
-    }
-
-    pub(crate) fn apply(self, object: &mut Object) {
-        object.hive_slaves = self.slaves;
-        object.hive_slave_count = self.count;
-        object.hive_slave_hp = self.hp;
-        object.hive_slave_respawn_frame = self.respawn_frame;
-    }
-}
-
 #[path = "firing_tracker_persist.rs"]
 mod firing_tracker_persist;
 pub(crate) use firing_tracker_persist::{FiringTrackerPersist, decode as decode_firing_tracker};

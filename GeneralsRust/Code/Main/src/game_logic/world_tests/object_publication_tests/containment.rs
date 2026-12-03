@@ -141,43 +141,6 @@ fn portable_bunker_capacity_publishes_on_its_receiving_carrier() {
 }
 
 #[test]
-fn hive_frame_freezes_its_slave_count_and_health() {
-    let mut logic = GameLogic::new();
-    let cfg = golden_skirmish_config("HiveCh");
-    logic
-        .admit_object_ini_sources([("fixture-objects.ini".into(), "Object HiveU\nEnd\n".into())])
-        .expect("fixture Object content admitted before NewGame");
-    apply_skirmish_config(&mut logic, &cfg).expect("cfg");
-    {
-        let mut t = ThingTemplate::new("HiveU");
-        t.set_health(200.0);
-        t.add_kind_of(KindOf::Selectable);
-        t.add_kind_of(KindOf::Structure);
-        logic.templates.insert("HiveU".into(), t);
-    }
-    let oid = logic
-        .create_object("HiveU", Team::GLA, glam::Vec3::new(19.0, 0.0, 19.0))
-        .expect("id");
-
-    {
-        let o = logic.host_object_mut(oid).expect("o");
-        o.hive_slave_count = 3;
-        o.hive_slave_hp = 55.0;
-    }
-    let frame = publish(&mut logic);
-    let row = actor(&frame, oid);
-
-    assert_eq!((row.hive_slave_count, row.hive_slave_hp), (3, 55.0));
-    let object = logic.host_object_mut(oid).unwrap();
-    object.hive_slave_count = 2;
-    object.hive_slave_hp = 30.0;
-    let current = publish(&mut logic);
-    let latest = actor(&current, oid);
-    assert_eq!((latest.hive_slave_count, latest.hive_slave_hp), (2, 30.0));
-    assert_eq!((row.hive_slave_count, row.hive_slave_hp), (3, 55.0));
-}
-
-#[test]
 fn transport_and_garrison_capacity_publish_from_the_object() {
     use crate::game_logic::buildings::{BuildingData, BuildingType};
     let mut logic = GameLogic::new();
@@ -239,7 +202,6 @@ fn publishing_keeps_the_hijacker_vehicle_and_ejection_state_on_the_object() {
         o.hijacker_update_active = true;
         o.hijacker_was_airborne = true;
         o.hijacker_eject_pos = Some(glam::Vec3::new(3.0, 1.0, 4.0));
-        o.hive_slave_respawn_frame = 250;
         o.next_detection_scan_frame = 33;
     }
     let _frame = publish(&mut logic);
@@ -248,8 +210,5 @@ fn publishing_keeps_the_hijacker_vehicle_and_ejection_state_on_the_object() {
     assert_eq!(o.hijack_vehicle_id, Some(vehicle));
     assert!(o.hijacker_in_vehicle && o.hijacker_update_active && o.hijacker_was_airborne);
     assert_eq!(o.hijacker_eject_pos, Some(Vec3::new(3.0, 1.0, 4.0)));
-    assert_eq!(
-        (o.hive_slave_respawn_frame, o.next_detection_scan_frame),
-        (250, 33)
-    );
+    assert_eq!(o.next_detection_scan_frame, 33);
 }

@@ -462,7 +462,7 @@ fn legacy_supported_spawner_restore_fails_before_replacing_live_objects() {
         .create_world_snapshot(&owner)
         .expect("capture source snapshot");
     let mut legacy_snapshot = modern;
-    legacy_snapshot.lifecycle.spawn_behavior_rosters = None;
+    let saved_rosters = legacy_snapshot.lifecycle.spawn_behavior_rosters.take();
 
     let mut receiver = world("OwnerRosterSoldier");
     let receiver_nest = receiver
@@ -488,6 +488,21 @@ fn legacy_supported_spawner_restore_fails_before_replacing_live_objects() {
         receiver.host_object(receiver_child).unwrap().health.current,
         receiver_health,
         "legacy preflight must fail before replacing receiving children"
+    );
+
+    legacy_snapshot.lifecycle.spawn_behavior_rosters = saved_rosters;
+    legacy_snapshot.lifecycle.spawn_behavior_rosters.as_mut().unwrap()[0]
+        .legacy_without_deadlines = true;
+    let error = builder
+        .restore_from_snapshot(&legacy_snapshot, &mut receiver)
+        .expect_err("the receiving world must require the authored replacement queue");
+    assert!(
+        format!("{error}").contains("lacks saved replacement deadlines"),
+        "unexpected preflight error: {error}"
+    );
+    assert_eq!(
+        receiver.host_object(receiver_child).unwrap().health.current,
+        receiver_health
     );
 }
 

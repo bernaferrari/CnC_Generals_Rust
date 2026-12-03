@@ -1056,8 +1056,6 @@ impl PresentationFrame {
                     .weapon_bonus_battle_plan_search_and_destroy,
                 continuous_fire_level: obj.continuous_fire_level,
                 faerie_fire_until_frame: obj.faerie_fire_until_frame,
-                hive_slave_count: obj.hive_slave_count,
-                hive_slave_hp: obj.hive_slave_hp,
                 ai_attitude: obj.ai_attitude,
                 camo_friendly_opacity: obj.camo_friendly_opacity,
                 vision_spied_mask: obj.vision_spied_mask,

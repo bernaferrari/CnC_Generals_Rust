@@ -1349,47 +1349,6 @@ End
 }
 
 #[test]
-fn attack_ground_does_not_order_synthetic_hive_without_spawn_roster() {
-    // A display-only hive projection is not SpawnBehavior's ObjectID roster.
-    use super::CommandExecutor;
-    use crate::game_logic::host_base_defense::init_stinger_hive_slave_roster;
-    use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate, Weapon};
-    use glam::Vec3;
-
-    let mut logic = GameLogic::new();
-    let mut site_t = ThingTemplate::new("HiveSite");
-    site_t.add_kind_of(KindOf::Structure);
-    site_t.add_kind_of(KindOf::Immobile);
-    site_t.add_kind_of(KindOf::Selectable);
-    site_t.add_kind_of(KindOf::Attackable);
-    site_t.set_health(500.0);
-    logic.templates.insert("HiveSite".to_string(), site_t);
-    let site = logic
-        .create_object("HiveSite", Team::GLA, Vec3::ZERO)
-        .unwrap();
-    {
-        let s = logic.host_object_mut(site).unwrap();
-        s.hive_slaves = init_stinger_hive_slave_roster();
-        s.hive_slave_count = 3;
-        crate::fixture_content::arm_slot_with_stats(
-            s,
-            0,
-            Weapon {
-                damage: 20.0,
-                range: 225.0,
-                can_target_ground: true,
-                ..Weapon::default()
-            },
-        );
-    }
-    let dest = Vec3::new(40.0, 0.0, 12.0);
-    let mut exec = CommandExecutor::new(&mut logic, 0);
-    let _ = exec.execute_attack_ground(&[site], Some(dest), -1).unwrap();
-    let s = logic.host_object(site).unwrap();
-    assert!(s.hive_slaves.iter().all(|slave| !slave.ai_attacking));
-}
-
-#[test]
 fn player_attack_forwards_only_locked_spawn_roster_after_restore() {
     use super::CommandExecutor;
     use crate::command_system::{CommandResult, CommandType, WeaponSlot, WeaponTarget};

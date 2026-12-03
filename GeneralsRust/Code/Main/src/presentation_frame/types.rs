@@ -760,8 +760,6 @@ pub struct RenderableObject {
     /// Host faerie_fire_until_frame residual.
     pub faerie_fire_until_frame: u32,
     /// Host hive slave residual (Stinger Site etc.).
-    pub hive_slave_count: u8,
-    pub hive_slave_hp: f32,
     /// Host AI attitude residual.
     pub ai_attitude: i8,
     /// Host camo friendly opacity residual.

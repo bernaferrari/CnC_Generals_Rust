@@ -2448,12 +2448,11 @@ mod tests {
     }
 
     #[test]
-    fn stinger_object_local_synthetic_roster_is_not_a_damage_owner() {
+    fn standalone_stinger_uses_its_own_body() {
         let mut health_events = crate::game_logic::HostHealthEvents::default();
 
         use crate::game_logic::host_base_defense::{
-            hive_damage_class_for_type, init_stinger_hive_slave_roster, sync_hive_slave_mirrors,
-            HostHiveDamageClass,
+            HostHiveDamageClass, hive_damage_class_for_type,
         };
         assert_eq!(
             hive_damage_class_for_type(DamageType::Bullet),
@@ -2469,10 +2468,6 @@ mod tests {
         let mut site = Object::new(tmpl, ObjectId(74), Team::GLA);
         site.health.current = 1000.0;
         site.health.maximum = 1000.0;
-        site.hive_slaves = init_stinger_hive_slave_roster();
-        let (c, h) = sync_hive_slave_mirrors(&site.hive_slaves);
-        site.hive_slave_count = c;
-        site.hive_slave_hp = h;
         assert!(!site.take_damage_from_typed(
             40.0,
             Some(ObjectId(5)),
@@ -2480,12 +2475,7 @@ mod tests {
             0,
             &mut health_events
         ));
-        // OLD synthetic control (.97): Object-local mirrors no longer absorb
-        // damage; real slave forwarding is world-owned
-        // (spawn_behavior_child_roster_owner.rs integration tests).
         assert!(site.health.current < 1000.0, "hull takes the hit");
-        assert!((site.hive_slave_hp - h).abs() < 0.01);
-        assert_eq!(site.hive_slave_count, 3);
 
         // Swallow-with-no-slaves is world-owned too: see
         // hive_damage_masks_follow_receiving_body_and_source.

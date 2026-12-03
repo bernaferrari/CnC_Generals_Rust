@@ -1001,10 +1001,6 @@ impl Object {
             is_helix_transport: authored_helix_contain,
             command_set_override: None,
             demo_suicided_detonating: false,
-            hive_slave_count: 0,
-            hive_slave_hp: 0.0,
-            hive_slave_respawn_frame: 0,
-            hive_slaves: [crate::game_logic::host_base_defense::ResidualHiveSlave::default(); 3],
             turret_ai: super::turret_ai_state::TurretAiState {
                 turret_angle_deg: turret.angle_deg,
                 turret_pitch_deg: turret.pitch_deg,
@@ -1832,10 +1828,6 @@ impl Object {
             is_helix_transport: false,
             command_set_override: None,
             demo_suicided_detonating: false,
-            hive_slave_count: 0,
-            hive_slave_hp: 0.0,
-            hive_slave_respawn_frame: 0,
-            hive_slaves: [crate::game_logic::host_base_defense::ResidualHiveSlave::default(); 3],
             turret_ai: super::turret_ai_state::TurretAiState {
                 turret_angle_deg: turret.angle_deg,
                 turret_pitch_deg: turret.pitch_deg,

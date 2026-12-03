@@ -2393,21 +2393,6 @@ pub struct Object {
     #[serde(default)]
     pub demo_suicided_detonating: bool,
 
-    /// Host residual: HiveStructureBody / SpawnBehavior slave count (Stinger Site).
-    /// 0 for non-hive units. Mirror of alive residual roster slots.
-    #[serde(default)]
-    pub hive_slave_count: u8,
-    /// Host residual: active residual slave HP (first alive mirror).
-    #[serde(default)]
-    pub hive_slave_hp: f32,
-    /// Absolute host frame when next residual slave respawns (0 = none).
-    #[serde(default)]
-    pub hive_slave_respawn_frame: u32,
-    /// Host residual: physical SpawnBehavior slave roster (getClosestSlave).
-    /// Fail-closed: not full soldier Object / AI / W3D bone attach.
-    #[serde(default)]
-    pub hive_slaves: [crate::game_logic::host_base_defense::ResidualHiveSlave; 3],
-
     /// C++ TurretAI pose / state-machine residual (primary turret, index 0).
     /// Bincode-identical to the former inline fields (contiguous, same order).
     #[serde(default)]

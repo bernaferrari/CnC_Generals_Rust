@@ -12,37 +12,6 @@ fn unit(name: &str, id: u32) -> Object {
 }
 
 #[test]
-fn live_hit_context_selects_slave_nearest_to_shooter() {
-    let mut health_events = crate::game_logic::HostHealthEvents::default();
-
-    let mut site = unit("GLAStingerSite", 901);
-    site.hive_slaves = crate::game_logic::host_base_defense::init_stinger_hive_slave_roster();
-    let mut shooter = unit("Source", 902);
-    let closest = site.hive_slaves[2].world_xz(0.0, 0.0);
-    shooter.set_position(glam::Vec3::new(closest.0, 0.0, closest.1));
-    let initial = site.hive_slaves.map(|slave| slave.hp);
-    let context = DamageHitContext::new(Some(&shooter), None, DamageType::Bullet);
-    assert!(!site.take_damage_with_context(
-        5.0,
-        Some(shooter.id),
-        DamageType::Bullet,
-        crate::game_logic::host_usa_pilot::HostDeathType::Normal,
-        None,
-        23,
-        &context,
-        &mut health_events,
-        None,
-    ));
-    // OLD synthetic control (.97): the Object-local [ResidualHiveSlave; 3]
-    // mirror is no longer a damage owner. HiveStructureBody forwarding lives
-    // only in the receiving world's real slave/rider Body owners
-    // (GameLogic::try_owned_hive_structure_damage), so a bare Object hit
-    // reaches its own body and leaves the synthetic roster untouched.
-    assert_eq!(site.hive_slaves.map(|slave| slave.hp), initial);
-    assert!(site.health.current < 200.0, "hull takes the hit");
-}
-
-#[test]
 fn impact_frame_drives_damage_fx_throttle() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
@@ -127,18 +96,13 @@ fn prepared_hive_context_keeps_pose_across_same_id_world_capture_and_generic_hit
     let (mut a, source_a, victim_a) = frozen_context_world(true);
     let (mut b, source_b, victim_b) = frozen_context_world(true);
     assert_eq!((source_a, victim_a), (source_b, victim_b));
-    let roster = crate::game_logic::host_base_defense::init_stinger_hive_slave_roster();
-    a.objects.get_mut(&victim_a).unwrap().hive_slaves = roster;
-    b.objects.get_mut(&victim_b).unwrap().hive_slaves = roster;
-    let at_a = roster[2].world_xz(0.0, 0.0);
-    let at_b = roster[1].world_xz(0.0, 0.0);
-    a.set_fixture_object_position(source_a, glam::Vec3::new(at_a.0, 0.0, at_a.1));
+    let first_pose = glam::Vec3::new(3.0, 0.0, 5.0);
+    let second_pose = glam::Vec3::new(8.0, 0.0, 11.0);
+    a.set_fixture_object_position(source_a, first_pose);
     let context_a = DamageHitContext::new(a.objects.get(&source_a), None, DamageType::Bullet);
-    b.set_fixture_object_position(source_b, glam::Vec3::new(at_b.0, 0.0, at_b.1));
+    b.set_fixture_object_position(source_b, second_pose);
     let context_b = DamageHitContext::new(b.objects.get(&source_b), None, DamageType::Bullet);
-    // A's live pose changes after capture too: delivery must use its frozen
-    // operation input, not either world's current object with this ID.
-    a.set_fixture_object_position(source_a, glam::Vec3::new(at_b.0, 0.0, at_b.1));
+    a.set_fixture_object_position(source_a, second_pose);
     let death = crate::game_logic::host_usa_pilot::HostDeathType::Normal;
     assert!(
         !a.objects
@@ -156,10 +120,6 @@ fn prepared_hive_context_keeps_pose_across_same_id_world_capture_and_generic_hit
                 Some(&mut a.ownership_events),
             )
     );
-    // OLD synthetic control (.97): neither world's Object-local synthetic
-    // roster absorbs the hit; real forwarding is world-owned only.
-    let untouched = roster.map(|s| s.hp);
-    assert_eq!(a.objects[&victim_a].hive_slaves.map(|s| s.hp), untouched);
     let hull_a = a.objects[&victim_a].health.current;
     assert!(hull_a < 200.0, "A's hull takes the hit");
     assert_eq!(b.objects[&victim_b].health.current, 200.0);
@@ -179,7 +139,6 @@ fn prepared_hive_context_keeps_pose_across_same_id_world_capture_and_generic_hit
                 Some(&mut b.ownership_events),
             )
     );
-    assert_eq!(b.objects[&victim_b].hive_slaves.map(|s| s.hp), untouched);
     assert!(b.objects[&victim_b].health.current < 200.0);
     assert_eq!(
         a.objects[&victim_a].health.current, hull_a,

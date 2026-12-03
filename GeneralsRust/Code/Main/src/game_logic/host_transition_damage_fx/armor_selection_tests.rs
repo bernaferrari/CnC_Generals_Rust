@@ -207,18 +207,13 @@ fn unsigned_throttle_wrap_uses_original_addition_and_original_comparison() {
 }
 
 #[test]
-fn object_local_synthetic_hive_roster_does_not_consume_hull_damage() {
+fn standalone_hive_dispatches_hull_damage_fx() {
     isolated(
-        "object_local_synthetic_hive_roster_does_not_consume_hull_damage",
+        "standalone_hive_dispatches_hull_damage_fx",
         || {
             use crate::game_logic::{DamageHitContext, HostHealthEvents};
             for forwarded in [true, false] {
                 let mut hive = body_named("GLAStingerSite");
-                if forwarded {
-                    hive.hive_slaves =
-                        crate::game_logic::host_base_defense::init_stinger_hive_slave_roster();
-                }
-                let before: f32 = hive.hive_slaves.iter().map(|slave| slave.hp).sum();
                 let source = Object::new(
                     ThingTemplate::new("HullFxSource"),
                     ObjectId(9833),
@@ -251,12 +246,7 @@ fn object_local_synthetic_hive_roster_does_not_consume_hull_damage() {
                     &mut receive,
                 );
                 application.finish_standalone_with_body_fx(&mut hive, None, &false, &mut receive);
-                // OLD synthetic control (.97): the Object-local roster is not
-                // a HiveStructureBody owner; the hull takes the hit. Owned
-                // forwarding/swallow is GameLogic::try_owned_hive_structure_damage.
                 assert_eq!(hive.health.current, 95.);
-                let after: f32 = hive.hive_slaves.iter().map(|slave| slave.hp).sum();
-                assert_eq!(before, after);
             }
         },
     );

@@ -793,14 +793,6 @@ impl PresentationFrame {
     }
 
 
-    pub fn hive_object_count(&self) -> usize {
-        // Wave 1107: residual counts exclude sold.
-        self.objects
-            .iter()
-            .filter(|o| o.hive_slave_count > 0 && !o.destroyed && !o.sold)
-            .count()
-    }
-
     /// Count presentation objects with continuous-fire residual > 0.
     pub fn continuous_fire_object_count(&self) -> usize {
         // Wave 1107: residual counts exclude sold.

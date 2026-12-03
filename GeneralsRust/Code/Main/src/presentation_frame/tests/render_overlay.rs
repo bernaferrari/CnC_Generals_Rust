@@ -1672,7 +1672,7 @@ fn presentation_freezes_transport_kind_damage_residual() {
     assert_eq!(ro.last_damage_source_host, src_id.0);
 }
 
-fn presentation_freezes_hive_continuous_camo_residual() {
+fn presentation_freezes_continuous_fire_and_camo_residual() {
     use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
     use crate::skirmish_config::golden_skirmish_config;
     let mut logic = GameLogic::new();
@@ -1691,21 +1691,16 @@ fn presentation_freezes_hive_continuous_camo_residual() {
         let obj = logic.host_object_mut(id).expect("obj");
         obj.continuous_fire_level = 2;
         obj.faerie_fire_until_frame = 77;
-        obj.hive_slave_count = 3;
-        obj.hive_slave_hp = 25.0;
         obj.ai_attitude = 1;
         obj.camo_friendly_opacity = 0.55;
         obj.vision_spied_mask = 0b110;
         obj.cheer_timer = 1.25;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert_eq!(frame.hive_object_count(), 1);
     assert_eq!(frame.continuous_fire_object_count(), 1);
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
     assert_eq!(ro.continuous_fire_level, 2);
     assert_eq!(ro.faerie_fire_until_frame, 77);
-    assert_eq!(ro.hive_slave_count, 3);
-    assert!((ro.hive_slave_hp - 25.0).abs() < 0.01);
     assert_eq!(ro.ai_attitude, 1);
     assert!((ro.camo_friendly_opacity - 0.55).abs() < 0.01);
     assert_eq!(ro.vision_spied_mask, 0b110);

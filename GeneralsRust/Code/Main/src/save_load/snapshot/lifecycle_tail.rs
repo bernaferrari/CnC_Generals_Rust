@@ -59,8 +59,7 @@ pub struct SpawnBehaviorRoster {
     pub producer_id: u32,
     /// Ordered C++ SpawnBehavior replacement deadlines.
     pub replacement_times: Vec<u32>,
-    /// Decoding an old SBRO frame (which had no deadline section) is distinct
-    /// from a modern SBR2 frame with an intentionally empty queue.
+    /// Reserved in schema 119. Current snapshots always carry the deadline list.
     pub legacy_without_deadlines: bool,
     /// Spawn-point exit occupiers. Cadence belongs to the scalar Xfer runtime
     /// because SpawnBehavior.cpp:1099 transfers it between one-shot count and
@@ -261,9 +260,9 @@ pub(super) fn preflight_spawn_behavior_rosters(
             }
         }
         let mut live_stinger_slots = std::collections::HashSet::new();
-        if roster.legacy_without_deadlines && is_stinger {
+        if roster.legacy_without_deadlines {
             return Err(SaveLoadError::Corrupted(format!(
-                "legacy Stinger roster {} lacks saved spawn-point slots and replacement deadlines",
+                "legacy SpawnBehavior roster {} lacks saved replacement deadlines",
                 parent_id.0
             )));
         }
@@ -528,18 +527,13 @@ fn validate_spawn_behavior_rosters(
                 producer_id.0
             )));
         }
-        let replacement_times = if roster.legacy_without_deadlines {
-            owner(producer_id)
-                .and_then(|producer| {
-                    (producer.hive_slave_respawn_frame > 0)
-                        .then_some(producer.hive_slave_respawn_frame)
-                })
-                .into_iter()
-                .collect()
-        } else {
-            roster.replacement_times.clone()
-        };
-        resolved.push((producer_id, children, replacement_times, occupants, (*runtime).clone()));
+        resolved.push((
+            producer_id,
+            children,
+            roster.replacement_times.clone(),
+            occupants,
+            (*runtime).clone(),
+        ));
     }
 
     for (producer_id, candidate) in candidates.iter() {
@@ -583,11 +577,6 @@ fn validate_spawn_behavior_rosters(
         candidate.spawn_behavior_initial_burst_remaining = authored.initial_burst as u32;
         candidate.spawn_point_occupants = occupants;
         candidate.spawn_point_world_poses = None;
-        candidate.hive_slaves =
-            [crate::game_logic::host_base_defense::ResidualHiveSlave::default(); 3];
-        candidate.hive_slave_count = 0;
-        candidate.hive_slave_hp = 0.0;
-        candidate.hive_slave_respawn_frame = 0;
     }
     Ok(())
 }
