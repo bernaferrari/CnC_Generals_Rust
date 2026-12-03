@@ -54,6 +54,16 @@ fn load_fontdue_font(desc: &FontDesc) -> Option<Arc<fontdue::Font>> {
         .clone()
 }
 
+#[cfg(target_arch = "wasm32")]
+pub(super) const BROWSER_FALLBACK_FONT: &[u8] =
+    include_bytes!("tests/fixtures/fonts/Inter-Regular.ttf");
+
+#[cfg(target_arch = "wasm32")]
+fn read_fontdue_font(_desc: &FontDesc) -> Option<fontdue::Font> {
+    fontdue::Font::from_bytes(BROWSER_FALLBACK_FONT, fontdue::FontSettings::default()).ok()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn read_fontdue_font(desc: &FontDesc) -> Option<fontdue::Font> {
     for path in candidate_font_paths(&desc.name, desc.bold) {
         if let Ok(bytes) = std::fs::read(&path) {

@@ -664,7 +664,19 @@ pub struct RenderStats {
 #[derive(Default)]
 struct SharedUiFontDatabase(std::sync::OnceLock<(String, cosmic_text::fontdb::Database)>);
 
+/// Browser rendering has no access to the operating system's font database.
+#[cfg(target_arch = "wasm32")]
+fn load_ui_font_system() -> FontSystem {
+    let mut database = cosmic_text::fontdb::Database::new();
+    let source: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(super::font::BROWSER_FALLBACK_FONT);
+    database.load_font_source(cosmic_text::fontdb::Source::Binary(source));
+    database.set_sans_serif_family("Inter");
+    database.set_serif_family("Inter");
+    FontSystem::new_with_locale_and_db("en-US".to_owned(), database)
+}
+
 /// System fonts plus the game's font files, as the UI renderer has always loaded them.
+#[cfg(not(target_arch = "wasm32"))]
 fn load_ui_font_system() -> FontSystem {
     let mut font_system = FontSystem::new();
     // C++ GDI resolved font families by name (render2dsentence.cpp:1477
