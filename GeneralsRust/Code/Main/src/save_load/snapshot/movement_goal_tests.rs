@@ -59,7 +59,7 @@ fn movement_goal_round_trip_retains_missing_target_and_future_goal() {
     );
     let future = Vec3::new(190.0, 0.0, 30.0);
     restored.set_fixture_object_position(target, future);
-    restored.refresh_movement_goal_objects(&[id]);
+    restored.refresh_movement_goal_objects(None);
     assert_eq!(
         restored.host_object(id).unwrap().requested_destination,
         Some(future)
@@ -68,7 +68,7 @@ fn movement_goal_round_trip_retains_missing_target_and_future_goal() {
     let mut bytes = Vec::new();
     append_to_lifecycle_tail(&mut bytes, &restored);
     apply_from_lifecycle_tail(&bytes, &mut restored).unwrap();
-    restored.refresh_movement_goal_objects(&[id]);
+    restored.refresh_movement_goal_objects(None);
     assert_eq!(
         restored.host_object(id).unwrap().movement_goal_object(),
         Some(target)

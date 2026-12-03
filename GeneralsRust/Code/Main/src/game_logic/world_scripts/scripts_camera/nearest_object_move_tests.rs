@@ -149,7 +149,7 @@ fn nearest_actual_script_tracks_selected_identity_and_preserves_missing_goal() {
         "goal placed at {moved:?}"
     );
     world.objects.remove(&target);
-    world.refresh_movement_goal_objects(&[unit]);
+    world.refresh_movement_goal_objects(None);
     assert_eq!(
         world.host_object(unit).unwrap().requested_destination,
         Some(live_goal)
@@ -202,7 +202,7 @@ fn nearest_script_team_uses_owned_roster_and_foreign_world_cannot_move_goal() {
         world.host_object(unit).unwrap().requested_destination,
         Some(world.host_object(target).unwrap().get_position())
     );
-    world.refresh_movement_goal_objects(&[unit]);
+    world.refresh_movement_goal_objects(Some(&[unit]));
     assert_ne!(
         world.host_object(unit).unwrap().requested_destination,
         Some(foreign.host_object(foreign_target).unwrap().get_position())

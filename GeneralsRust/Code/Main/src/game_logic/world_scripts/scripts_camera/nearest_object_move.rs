@@ -175,25 +175,29 @@ impl GameLogic {
         admitted
     }
 
-    pub(crate) fn refresh_movement_goal_objects(&mut self, object_ids: &[ObjectId]) {
-        let updates: Vec<_> = object_ids
-            .iter()
-            .filter_map(|id| {
-                let object = self.objects.get(id)?;
-                if object.is_disabled()
-                    || object.host_skip_dead_locomotor()
-                    || object.has_temporary_ai_move()
-                    || !matches!(object.ai_state(), AIState::Moving)
-                {
-                    return None;
-                }
-                let target = object.movement_goal_object()?;
-                // AIStates.cpp:2080 retains its last goal position when a goal
-                // object lookup fails. Absence is not permission to reacquire.
-                let position = self.objects.get(&target)?.get_position();
-                Some((*id, position))
-            })
-            .collect();
+    pub(crate) fn refresh_movement_goal_objects(&mut self, object_ids: Option<&[ObjectId]>) {
+        let target_position = |(id, object): (&ObjectId, &Object)| {
+            let target = object.movement_goal_object()?;
+            if object.is_disabled()
+                || object.host_skip_dead_locomotor()
+                || object.has_temporary_ai_move()
+                || !matches!(object.ai_state(), AIState::Moving)
+            {
+                return None;
+            }
+            // AIStates.cpp:2080 retains its last goal position when the
+            // target is missing.
+            let position = self.objects.get(&target)?.get_position();
+            Some((*id, position))
+        };
+        let updates: Vec<_> = match object_ids {
+            Some(ids) => ids
+                .iter()
+                .filter_map(|id| self.objects.get(id).map(|object| (id, object)))
+                .filter_map(target_position)
+                .collect(),
+            None => self.objects.registered().filter_map(target_position).collect(),
+        };
         for (id, position) in updates {
             if let Some(object) = self.objects.get_mut(&id) {
                 object.requested_destination = Some(position);

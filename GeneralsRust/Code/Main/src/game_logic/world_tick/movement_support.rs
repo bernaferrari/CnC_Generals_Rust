@@ -301,12 +301,12 @@ impl GameLogic {
             .iter()
             .filter_map(|&id| {
                 let obj = self.objects.get(&id)?;
-                if obj.is_disabled() || obj.host_skip_dead_locomotor() {
-                    return None;
-                }
                 if !obj.is_kind_of(crate::game_logic::KindOf::Projectile)
                     || !matches!(obj.ai_state(), crate::game_logic::AIState::Moving)
                 {
+                    return None;
+                }
+                if obj.is_disabled() || obj.host_skip_dead_locomotor() {
                     return None;
                 }
                 let surfaces = if obj.locomotor_surfaces != 0 {
@@ -340,6 +340,11 @@ impl GameLogic {
             .iter()
             .filter_map(|&id| {
                 let obj = self.objects.get(&id)?;
+                if self.frame.saturating_sub(obj.path_timestamp) <= MIN_REPATH_TIME {
+                    return None;
+                }
+                let cur = obj.requested_destination?;
+                let prev = obj.path_goal_position?;
                 if obj.is_disabled() || obj.host_skip_dead_locomotor() {
                     return None;
                 }
@@ -362,11 +367,6 @@ impl GameLogic {
                 {
                     return None;
                 }
-                if self.frame.saturating_sub(obj.path_timestamp) <= MIN_REPATH_TIME {
-                    return None;
-                }
-                let cur = obj.requested_destination?;
-                let prev = obj.path_goal_position?;
                 if crate::game_logic::is_same_position_residual(obj.get_position(), prev, cur) {
                     return None;
                 }

@@ -627,7 +627,11 @@ fn commit_lifecycle_candidates(
         candidate
             .take_restored_runtime_attachments_from(existing)
             .map_err(|error| SaveLoadError::Corrupted(error.to_owned()))?;
+        let expiry = candidate.emp_pulse_spheroid
+            .then_some(candidate.emp_pulse_spheroid_expires_frame)
+            .flatten();
         *existing = candidate;
+        game_logic.note_emp_spheroid_expiry(expiry);
     }
     Ok(())
 }
@@ -981,6 +985,32 @@ mod tests {
         let bytes = bincode_legacy::serialize(&tail).unwrap();
         let decoded: LifecycleTail = bincode_legacy::deserialize(&bytes).expect("roundtrip");
         assert_eq!(decoded.spawn_behavior_rosters, None);
+    }
+
+    #[test]
+    fn restored_fallback_emp_spheroid_expires_at_its_saved_frame() {
+        use crate::game_logic::{Team, ThingTemplate};
+        let make_world = || {
+            let mut world = GameLogic::new();
+            world.templates.insert("FallbackSpheroid".into(), ThingTemplate::new("FallbackSpheroid"));
+            let id = world.create_object("FallbackSpheroid", Team::Neutral, glam::Vec3::ZERO).unwrap();
+            (world, id)
+        };
+        let (mut original, id) = make_world();
+        let object = original.host_object_mut(id).unwrap();
+        object.emp_pulse_spheroid = true;
+        object.emp_pulse_spheroid_expires_frame = Some(42);
+        let tail = capture_lifecycle_tail(&original).unwrap();
+
+        let (mut restored, restored_id) = make_world();
+        assert_eq!(id, restored_id);
+        apply_lifecycle_tail_to_host(&tail, &mut restored).unwrap();
+        restored.frame = 41;
+        restored.update_emp_pulse_spheroids().unwrap();
+        assert!(restored.host_object(id).unwrap().emp_pulse_spheroid);
+        restored.frame = 42;
+        restored.update_emp_pulse_spheroids().unwrap();
+        assert!(restored.host_object(id).is_none_or(|object| !object.emp_pulse_spheroid));
     }
 
     #[test]

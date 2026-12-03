@@ -394,6 +394,9 @@ pub struct HostEmpPulseRegistry {
     /// Live leftover spheroids waiting StartFadeTime / Lifetime.
     spheroids: Vec<HostEmpPulseSpheroid>,
     last_visual_tick_frame: Option<u32>,
+    // Rebuilt from object deadlines on restore.
+    #[serde(skip)]
+    next_fallback_expiry: Option<u32>,
 }
 
 impl HostEmpPulseRegistry {
@@ -440,6 +443,15 @@ impl HostEmpPulseRegistry {
             let drain = self.activations.len() - 32;
             self.activations.drain(0..drain);
         }
+    }
+
+    pub(crate) fn note_fallback_expiry(&mut self, deadline: u32) {
+        let next = &mut self.next_fallback_expiry;
+        *next = Some(next.map_or(deadline, |previous| previous.min(deadline)));
+    }
+
+    pub(crate) fn take_due_fallback_expiry(&mut self, frame: u32) -> bool {
+        self.next_fallback_expiry.take_if(|expiry| *expiry <= frame).is_some()
     }
 
     pub fn record_spheroid_spawn(&mut self) {

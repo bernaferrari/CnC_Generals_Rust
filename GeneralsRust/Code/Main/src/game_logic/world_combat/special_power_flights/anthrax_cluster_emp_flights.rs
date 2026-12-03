@@ -547,15 +547,17 @@ impl GameLogic {
             None,
             presentation_effects,
         )?;
+        let mut fallback_expiry = None;
         if let Some(o) = self.objects.get_mut(&sid) {
             o.emp_pulse_spheroid = true;
             o.producer_id = Some(producer);
             if !o.has_native_emp_update() {
-                o.emp_pulse_spheroid_expires_frame =
-                    Some(self.frame.saturating_add(EMP_SPHEROID_LIFETIME_FRAMES));
+                fallback_expiry = Some(self.frame.saturating_add(EMP_SPHEROID_LIFETIME_FRAMES));
+                o.emp_pulse_spheroid_expires_frame = fallback_expiry;
             }
             o.visual_draw_state_revision = o.visual_draw_state_revision.wrapping_add(1);
         }
+        self.note_emp_spheroid_expiry(fallback_expiry);
         self.emp_pulses.record_spheroid_spawn();
         self.emp_pulse_flight_reg.record_spheroid();
         Some(sid)
@@ -605,15 +607,17 @@ impl GameLogic {
             None,
             presentation_effects,
         )?;
+        let mut fallback_expiry = None;
         if let Some(o) = self.objects.get_mut(&sid) {
             o.emp_pulse_spheroid = true;
             o.producer_id = Some(producer);
             if !o.has_native_emp_update() {
-                o.emp_pulse_spheroid_expires_frame =
-                    Some(self.frame.saturating_add(EMP_SPHEROID_LIFETIME_FRAMES));
+                fallback_expiry = Some(self.frame.saturating_add(EMP_SPHEROID_LIFETIME_FRAMES));
+                o.emp_pulse_spheroid_expires_frame = fallback_expiry;
             }
             o.visual_draw_state_revision = o.visual_draw_state_revision.wrapping_add(1);
         }
+        self.note_emp_spheroid_expiry(fallback_expiry);
         self.supw_patriot_emp_spheroids_spawned =
             self.supw_patriot_emp_spheroids_spawned.saturating_add(1);
         Some(sid)
@@ -715,6 +719,12 @@ impl GameLogic {
         }
     }
 
+    pub(crate) fn note_emp_spheroid_expiry(&mut self, deadline: Option<u32>) {
+        if let Some(deadline) = deadline {
+            self.emp_pulses.note_fallback_expiry(deadline);
+        }
+    }
+
     pub fn update_emp_pulse_spheroids(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_emp_pulse_spheroids_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
@@ -728,20 +738,28 @@ impl GameLogic {
         let frame = self.frame;
         self.apply_due_emp_pulse_disables_with_effects(presentation_effects);
 
+        if !self.emp_pulses.take_due_fallback_expiry(frame) {
+            return Ok(());
+        }
+        // Keep the roster order on expiry frames. Deleted or replaced
+        // spheroids can leave an early deadline but never an expired object.
+        let mut next_expiry = None::<u32>;
         let due: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter_map(|(id, o)| {
-                if o.emp_pulse_spheroid {
-                    if let Some(exp) = o.emp_pulse_spheroid_expires_frame {
-                        if exp <= frame {
-                            return Some(*id);
-                        }
-                    }
+            .filter_map(|(id, object)| {
+                if !object.emp_pulse_spheroid {
+                    return None;
                 }
+                let expiry = object.emp_pulse_spheroid_expires_frame?;
+                if expiry <= frame {
+                    return Some(*id);
+                }
+                next_expiry = Some(next_expiry.map_or(expiry, |next| next.min(expiry)));
                 None
             })
             .collect();
+        self.note_emp_spheroid_expiry(next_expiry);
         for id in due {
             if let Some(o) = self.objects.get_mut(&id) {
                 // Wave 752: under damage authority, do not zero host HP mid-frame
@@ -754,7 +772,10 @@ impl GameLogic {
                 o.emp_pulse_spheroid = false;
             }
             self.emp_pulses.remove_spheroid(id);
-            self.mark_object_for_destruction_with_effects(id, None, presentation_effects)?;
+            if let Err(error) = self.mark_object_for_destruction_with_effects(id, None, presentation_effects) {
+                self.note_emp_spheroid_expiry(Some(frame));
+                return Err(error);
+            }
         }
         Ok(())
     }

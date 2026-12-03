@@ -1757,19 +1757,14 @@ impl GameLogic {
             return;
         }
         let frame = self.frame;
-        let pending: Vec<(ObjectId, Vec3, Option<ObjectId>)> = self
-            .objects
-            .registered()
-            .filter_map(|(id, object)| {
-                if !object.is_alive() || object.is_disabled() {
-                    return None;
-                }
-                object
-                    .special_power_override_destination
-                    .map(|destination| (*id, destination, object.producer_id))
-            })
-            .collect();
-        for (id, destination, producer) in pending {
+        for (&id, object) in self.objects.registered() {
+            let Some(destination) = object.special_power_override_destination else {
+                continue;
+            };
+            if !object.is_alive() || object.is_disabled() {
+                continue;
+            }
+            let producer = object.producer_id;
             self.special_power_strikes
                 .apply_source_override_destination(id, destination, frame);
             // C++ SpectreGunshipUpdate owns the dest; live orbit fields are

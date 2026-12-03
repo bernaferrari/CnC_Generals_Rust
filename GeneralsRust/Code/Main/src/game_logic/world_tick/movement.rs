@@ -50,7 +50,7 @@ impl GameLogic {
                 self.on_waited_path_arrived(id);
             }
         }
-        self.refresh_movement_goal_objects(object_ids);
+        self.refresh_movement_goal_objects(Some(object_ids));
         self.repath_airborne_projectiles(object_ids);
         self.repath_if_move_goal_moved(object_ids);
         self.update_movement_locomotor_pass_with_effects(object_ids, dt, effects)
