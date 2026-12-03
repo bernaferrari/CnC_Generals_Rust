@@ -113,8 +113,9 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// Version117 stores the remaining lifecycle continuations directly with Serde
 /// and omits positional lifecycle bytes. Version118 transfers the complete
 /// SpawnBehavior scalar Xfer state and stops transferring constructor-owned
-/// template iterator / initial-burst countdown state.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 118;
+/// template iterator / initial-burst countdown state. Version119 adds the
+/// tertiary weapon leech-range latch to typed WLCH rows.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 119;
 pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = WORLD_SNAPSHOT_BINCODE_VERSION;
 /// Version36 introduced mandatory exact original-Garrison-Team continuation.
 pub const WORLD_SNAPSHOT_GARRISON_TEAM_VERSION: u32 = 36;

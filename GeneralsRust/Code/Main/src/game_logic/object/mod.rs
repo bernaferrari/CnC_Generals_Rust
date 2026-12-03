@@ -1563,6 +1563,9 @@ pub struct Object {
     /// C++ Weapon::m_leechWeaponRangeActive residual (secondary).
     #[serde(default)]
     pub leech_range_active_secondary: bool,
+    /// C++ Weapon::m_leechWeaponRangeActive residual (tertiary).
+    #[serde(default)]
+    pub leech_range_active_tertiary: bool,
     /// Host residual: last successful fire_at victim (host object id, 0 = none).
     #[serde(default)]
     pub last_fire_victim_host: u32,

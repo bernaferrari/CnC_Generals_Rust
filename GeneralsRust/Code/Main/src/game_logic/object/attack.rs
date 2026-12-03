@@ -1717,9 +1717,9 @@ impl Object {
             1 => {
                 self.leech_range_active_secondary = true;
             }
-            // The host only has persisted leech flags for A/B.  Do not alias
-            // a tertiary leech weapon to primary; it would alter a different
-            // slot's targeting range.
+            2 => {
+                self.leech_range_active_tertiary = true;
+            }
             _ => {}
         }
     }
@@ -1728,6 +1728,7 @@ impl Object {
     pub fn clear_leech_range_mode_for_all_weapons(&mut self) {
         self.leech_range_active_primary = false;
         self.leech_range_active_secondary = false;
+        self.leech_range_active_tertiary = false;
     }
 
     fn clear_attack_scalar_state(&mut self) {

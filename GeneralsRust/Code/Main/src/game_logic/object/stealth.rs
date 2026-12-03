@@ -568,10 +568,13 @@ impl Object {
         let leech = match slot {
             Some(1) => self.leech_range_active_secondary,
             Some(0) => self.leech_range_active_primary,
-            // There is no persisted tertiary leech state yet.  It must not
-            // inherit primary's range waiver.
+            Some(2) => self.leech_range_active_tertiary,
             Some(_) => false,
-            None => self.leech_range_active_primary || self.leech_range_active_secondary,
+            None => {
+                self.leech_range_active_primary
+                    || self.leech_range_active_secondary
+                    || self.leech_range_active_tertiary
+            }
         };
         // SearchAndDestroy residual: BATTLEPLAN_SEARCHANDDESTROY RANGE 120%.
         let range_multiplier = solo_set.map_or_else(

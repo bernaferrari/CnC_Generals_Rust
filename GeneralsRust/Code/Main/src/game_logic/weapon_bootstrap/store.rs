@@ -1208,9 +1208,13 @@ pub(super) fn seed_known_host_weapons() -> usize {
             t.secondary_damage_radius = 25.0;
             t.minimum_attack_range = 40.0;
         }
-        // hq-2qedt.118: Weapon.ini FireBaseHowitzerGun MinimumAttackRange = 50.
+        // Weapon.ini FireBaseHowitzerGun MinimumAttackRange = 50,
+        // WeaponSpeed 300, MinWeaponSpeed 75, ScaleWeaponSpeed Yes. Keep the
+        // lob data in the catalog itself; consumers must not synthesize it.
         if seed.name == FIRE_BASE_HOWITZER_WEAPON {
             t.minimum_attack_range = 50.0;
+            t.min_weapon_speed = seed_velocity_per_logic_frame(75.0);
+            t.is_scale_weapon_speed = true;
         }
         if seed.name == TOMAHAWK_MISSILE_WEAPON {
             t.primary_damage_radius = 10.0;

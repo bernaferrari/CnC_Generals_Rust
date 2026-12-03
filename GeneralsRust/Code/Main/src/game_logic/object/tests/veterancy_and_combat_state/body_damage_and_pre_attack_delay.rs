@@ -123,6 +123,7 @@ fn body_damage_threshold_cpp_surface() {
 fn leech_range_waives_max_range_after_activate() {
     let mut tmpl = ThingTemplate::new("GLAInfantryTerrorist");
     tmpl.primary_weapon_name = Some("GLAInfantryTerrorist".into());
+    tmpl.tertiary_weapon_name = Some("GLAInfantryTerrorist".into());
     let mut atk = Object::new(tmpl, ObjectId(1), Team::GLA);
     atk.set_position(glam::Vec3::ZERO);
     atk.weapon = Some(Weapon {
@@ -156,6 +157,24 @@ fn leech_range_waives_max_range_after_activate() {
     atk.stop_attack(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
     assert!(!atk.leech_range_active_primary);
     assert!(!atk.can_target_with_slot(&tgt, atk.weapon.as_ref().unwrap(), Some(0)));
+
+    // C++ allocates and serializes a separate Weapon instance for every
+    // occupied WEAPONSLOT_COUNT slot (WeaponSet.cpp:237-253, 292-303), so the
+    // tertiary latch is independent rather than an alias of primary.
+    atk.tertiary_weapon = Some(Weapon {
+        damage: 100.0,
+        range: 20.0,
+        min_range: 0.0,
+        can_target_air: false,
+        can_target_ground: true,
+        projectile_speed: 0.0,
+        ..Weapon::default()
+    });
+    atk.activate_leech_range_for_slot(2);
+    assert!(atk.leech_range_active_tertiary);
+    assert!(!atk.leech_range_active_primary);
+    atk.stop_attack(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
+    assert!(!atk.leech_range_active_tertiary);
 }
 
 #[test]

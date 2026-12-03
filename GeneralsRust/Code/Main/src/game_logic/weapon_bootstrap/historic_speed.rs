@@ -145,84 +145,25 @@ impl Default for HostWeaponSpeedPeel {
     }
 }
 
-/// Resolve WeaponSpeed / MinWeaponSpeed / ScaleWeaponSpeed / ranges from store.
+/// Resolve raw WeaponSpeed / MinWeaponSpeed / ScaleWeaponSpeed / ranges from
+/// the catalog. C++ stores the constructor's 999999 dist/frame default and
+/// every parsed value without clamping (Weapon.cpp:163-165, 251-253;
+/// INI.cpp:1709-1714); DumbProjectileBehavior then reads those exact values
+/// (DumbProjectileBehavior.cpp:338-355). This lookup owns catalog selection
+/// only and must not turn sentinels into zero, clamp authored negatives, or
+/// substitute a synthetic seed for a present template.
 pub fn host_weapon_speed_peel_for_weapon_name(name: &str) -> HostWeaponSpeedPeel {
     use super::with_host_weapon_store as with_weapon_store;
-    let from_store = with_weapon_store(|store| {
-        store.find_weapon_template(name).map(|wt| {
-            let weapon_speed = if wt.weapon_speed >= 999_999.0 {
-                0.0
-            } else {
-                wt.weapon_speed.max(0.0)
-            };
-            let min_weapon_speed = if wt.min_weapon_speed >= 999_999.0 {
-                weapon_speed
-            } else {
-                wt.min_weapon_speed.max(0.0)
-            };
-            HostWeaponSpeedPeel {
-                weapon_speed,
-                min_weapon_speed,
-                scale_weapon_speed: wt.is_scale_weapon_speed,
-                attack_range: wt.attack_range.max(0.0),
-                min_attack_range: wt.minimum_attack_range.max(0.0),
-            }
+    with_weapon_store(|store| {
+        store.find_weapon_template(name).map(|wt| HostWeaponSpeedPeel {
+            weapon_speed: wt.weapon_speed,
+            min_weapon_speed: wt.min_weapon_speed,
+            scale_weapon_speed: wt.is_scale_weapon_speed,
+            attack_range: wt.attack_range,
+            min_attack_range: wt.minimum_attack_range,
         })
     })
     .ok()
-    .flatten();
-    if let Some(p) = from_store {
-        // Prefer store when it has meaningful speed or scale flag.
-        if p.weapon_speed > 0.0 || p.scale_weapon_speed {
-            return p;
-        }
-    }
-    seed_weapon_speed_peel_for(name)
-}
-
-pub(super) fn seed_weapon_speed_peel_for(name: &str) -> HostWeaponSpeedPeel {
-    let n = name.to_ascii_lowercase();
-    // AmericaFireBaseHowitzer / StrategyCenter artillery lob residual.
-    if n.contains("firebase") || n.contains("howitzer") {
-        return HostWeaponSpeedPeel {
-            weapon_speed: seed_velocity_per_logic_frame(300.0),
-            min_weapon_speed: seed_velocity_per_logic_frame(75.0),
-            scale_weapon_speed: true,
-            attack_range: 375.0,
-            min_attack_range: 50.0,
-        };
-    }
-    if n.contains("artillery") || n.contains("strategycenter") {
-        return HostWeaponSpeedPeel {
-            weapon_speed: seed_velocity_per_logic_frame(300.0),
-            min_weapon_speed: seed_velocity_per_logic_frame(75.0),
-            scale_weapon_speed: true,
-            attack_range: 400.0,
-            min_attack_range: 50.0,
-        };
-    }
-    if n.contains("scud") && n.contains("weapon") && !n.contains("damage") {
-        return HostWeaponSpeedPeel {
-            weapon_speed: seed_velocity_per_logic_frame(150.0),
-            min_weapon_speed: seed_velocity_per_logic_frame(75.0),
-            scale_weapon_speed: true,
-            attack_range: 250.0,
-            min_attack_range: 0.0,
-        };
-    }
-    HostWeaponSpeedPeel::default()
-}
-
-/// C++ DumbProjectileBehavior ScaleWeaponSpeed residual. The peel carries
-/// authored template values; generals-sim rationalizes only the minimum and
-/// deliberately uses the unmodified maximum (DumbProjectileBehavior.cpp:348-355).
-pub fn host_scaled_weapon_speed(peel: &HostWeaponSpeedPeel, range_2d: f32) -> f32 {
-    generals_sim::weapon::scaled_weapon_speed(generals_sim::weapon::WeaponSpeedScalingFacts {
-        weapon_speed: peel.weapon_speed,
-        min_weapon_speed: peel.min_weapon_speed,
-        scale_weapon_speed: peel.scale_weapon_speed,
-        unmodified_attack_range: peel.attack_range,
-        authored_minimum_attack_range: peel.min_attack_range,
-        center_range: range_2d,
-    })
+    .flatten()
+    .unwrap_or_default()
 }

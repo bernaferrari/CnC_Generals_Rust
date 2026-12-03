@@ -865,7 +865,10 @@ impl LifecycleRecordSnapshot {
                 body.extend_from_slice(&payload);
             }
             LifecycleRecordPayload::WeaponLeeches(records) => {
-                let payload = super::weapon_leech_persist::encode_typed_payload(records)?;
+                let payload = super::weapon_leech_persist::encode_typed_payload_version(
+                    self.version,
+                    records,
+                )?;
                 let len = u32::try_from(payload.len()).map_err(|_| {
                     SaveLoadError::Corrupted(
                         "lifecycle record payload exceeds legacy u32 framing".into(),
@@ -1819,7 +1822,10 @@ impl LifecycleRecordSnapshots {
                 } else if **tag == *b"WLCH" {
                     LifecycleRecordSnapshot::weapon_leeches(
                         record.version(),
-                        super::weapon_leech_persist::decode_legacy_payload(record.payload())?,
+                        super::weapon_leech_persist::decode_legacy_payload_version(
+                            record.payload(),
+                            record.version(),
+                        )?,
                     )
                 } else if **tag == *b"WHCR" {
                     LifecycleRecordSnapshot::warehouse_crippling(

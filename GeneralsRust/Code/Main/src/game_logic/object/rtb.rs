@@ -596,10 +596,9 @@ impl Object {
 
     /// C++ Weapon::isWithinAttackRange residual for one concrete WeaponSet slot.
     ///
-    /// Unknown or unbound slots fail closed.  Tertiary deliberately has no
-    /// inherited leech-range state: the host only persists the retail A/B
-    /// leech flags, and aliasing C to either one would change another
-    /// weapon's targeting behaviour.
+    /// Unknown or unbound slots fail closed. Each PRIMARY, SECONDARY, and
+    /// TERTIARY Weapon instance owns an independent leech latch, matching
+    /// C++ WeaponSet's per-slot Weapon array.
     ///
     /// `KINDOF_BRIDGE`: nearer abutment (C++ `getBridgeAttackPoints`).
     /// Contact vs `KINDOF_STRUCTURE`: numeric range then geometry overlap
@@ -924,14 +923,16 @@ impl Object {
         match slot {
             0 => self.leech_range_active_primary,
             1 => self.leech_range_active_secondary,
-            // There is no persisted tertiary leech state.  Do not alias it.
+            2 => self.leech_range_active_tertiary,
             _ => false,
         }
     }
 
-    /// C++ Weapon::hasLeechRange residual (primary or secondary active).
+    /// C++ Weapon::hasLeechRange residual for any occupied weapon slot.
     pub fn leech_range_active(&self) -> bool {
-        self.leech_range_active_primary || self.leech_range_active_secondary
+        self.leech_range_active_primary
+            || self.leech_range_active_secondary
+            || self.leech_range_active_tertiary
     }
 
     pub fn can_pursue_target(&self, victim: &Object) -> bool {

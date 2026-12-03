@@ -1242,35 +1242,54 @@ fn scatter_radius_for_seeded_weapons_residual() {
 
 #[test]
 fn scale_weapon_speed_lob_residual() {
-    let peel = HostWeaponSpeedPeel {
+    let facts = |center_range| generals_sim::weapon::WeaponSpeedScalingFacts {
         weapon_speed: 300.0,
         min_weapon_speed: 75.0,
         scale_weapon_speed: true,
-        attack_range: 375.0,
-        min_attack_range: 50.0,
+        unmodified_attack_range: 375.0,
+        authored_minimum_attack_range: 50.0,
+        center_range,
     };
     // C++ getMinimumAttackRange rationalizes authored 50 to 47.5.
-    let s_min = host_scaled_weapon_speed(&peel, 47.5);
-    assert!((s_min - 75.0).abs() < 1e-3, "min {s_min}");
-    // At unmodified max range → max speed.
-    let s_max = host_scaled_weapon_speed(&peel, 375.0);
-    assert!((s_max - 300.0).abs() < 1e-3, "max {s_max}");
-    // Midpoint of the exact C++ 47.5..375 interval.
-    let s_mid = host_scaled_weapon_speed(&peel, 211.25);
-    assert!((s_mid - 187.5).abs() < 1e-2, "mid {s_mid}");
-    // No scale → constant.
-    let flat = HostWeaponSpeedPeel {
-        weapon_speed: 200.0,
-        min_weapon_speed: 50.0,
-        scale_weapon_speed: false,
-        attack_range: 300.0,
-        min_attack_range: 0.0,
-    };
-    assert_eq!(host_scaled_weapon_speed(&flat, 10.0), 200.0);
-    // Seed peel for firebase.
-    let fb = seed_weapon_speed_peel_for("AmericaFireBaseHowitzer");
+    assert_eq!(generals_sim::weapon::scaled_weapon_speed(facts(47.5)), 75.0);
+    assert_eq!(generals_sim::weapon::scaled_weapon_speed(facts(375.0)), 300.0);
+    assert_eq!(generals_sim::weapon::scaled_weapon_speed(facts(211.25)), 187.5);
+
+    // The host fallback catalog owns FireBaseHowitzerGun's authored lob data.
+    ensure_host_weapon_store();
+    let fb = host_weapon_speed_peel_for_weapon_name(FIRE_BASE_HOWITZER_WEAPON);
     assert!(fb.scale_weapon_speed);
+    assert_eq!(fb.weapon_speed, 300.0 * (1.0 / 30.0));
     assert_eq!(fb.min_weapon_speed, 75.0 * (1.0 / 30.0));
+    assert_eq!(fb.attack_range, 275.0);
+    assert_eq!(fb.min_attack_range, 50.0);
+    let absent = host_weapon_speed_peel_for_weapon_name("AmericaFireBaseHowitzer");
+    assert!(!absent.scale_weapon_speed, "missing templates must not receive synthetic lob data");
+
+    // Catalog lookup preserves C++ constructor/INI values exactly: the
+    // 999999 dist/frame default is not zeroed and signed parsed values are not
+    // clamped before DumbProjectileBehavior reads them.
+    let ini = "Weapon Slice48DefaultSpeedWeapon
+        AttackRange = 100
+        End
+        Weapon Slice48SignedSpeedWeapon
+        WeaponSpeed = -30
+        MinWeaponSpeed = -15
+        AttackRange = -10
+        MinimumAttackRange = -5
+        End
+";
+    with_weapons_from_ini_text(ini, |count| {
+        assert_eq!(count, 2);
+        let default = host_weapon_speed_peel_for_weapon_name("Slice48DefaultSpeedWeapon");
+        assert_eq!(default.weapon_speed, 999999.0);
+        assert_eq!(default.min_weapon_speed, 999999.0);
+        let signed = host_weapon_speed_peel_for_weapon_name("Slice48SignedSpeedWeapon");
+        assert!((signed.weapon_speed - (-30.0 * (1.0 / 30.0))).abs() < 1e-5);
+        assert!((signed.min_weapon_speed - (-15.0 * (1.0 / 30.0))).abs() < 1e-5);
+        assert_eq!(signed.attack_range, -10.0);
+        assert_eq!(signed.min_attack_range, -5.0);
+    });
 }
 
 #[test]
