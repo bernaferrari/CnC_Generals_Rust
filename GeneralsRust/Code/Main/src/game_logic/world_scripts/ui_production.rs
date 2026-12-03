@@ -1595,6 +1595,10 @@ impl GameLogic {
                         || x > max.x
                         || z < min.z
                         || z > max.z
+                        || self
+                            .terrain
+                            .as_ref()
+                            .is_some_and(|terrain| terrain.restricts_construction_at(x, z))
                     {
                         return Err(LBC_RESTRICTED_TERRAIN);
                     }

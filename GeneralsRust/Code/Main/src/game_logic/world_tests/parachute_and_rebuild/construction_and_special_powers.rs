@@ -762,6 +762,74 @@ fn structure_placement_checks_fine_samples_inside_the_rotated_footprint() {
 }
 
 #[test]
+fn structure_placement_rejects_restricted_base_terrain_on_flat_walkable_ground() {
+    use crate::game_logic::host_production_buildable_command_residual::{
+        LBC_OK, LBC_RESTRICTED_TERRAIN,
+    };
+    use crate::game_logic::script_loader::{BlendTileData, BlendTileTextureClass};
+    use crate::game_logic::terrain_definitions::parse_application_terrain_sources;
+    use crate::game_logic::{KindOf, Team, ThingTemplate};
+
+    let mut world = GameLogic::new();
+    ensure_test_player_for_team(&mut world, Team::USA);
+    world.override_world_size(400.0, 400.0);
+    world.set_skirmish_rules(false, true, false, true, 1.0);
+    let mut template = ThingTemplate::new("TileCheckStructure");
+    template.add_kind_of(KindOf::Structure).set_health(1000.0);
+    world.templates.insert(template.name.clone(), template);
+    let (min, max) = world.world_bounds();
+    let mut terrain = crate::game_logic::terrain::TerrainData::flat(min, max);
+    let definitions = parse_application_terrain_sources(&[(
+        "terrain fixture",
+        "Terrain Buildable\n RestrictConstruction = No\nEnd\nTerrain Restricted\n RestrictConstruction = Yes\nEnd\n".into(),
+    )]).unwrap();
+    terrain.admit_construction_restrictions(
+        &BlendTileData {
+            tile_ndxes: vec![0, 4, 0, 7],
+            blend_tile_ndxes: vec![],
+            extra_blend_tile_ndxes: vec![],
+            cliff_info_ndxes: vec![],
+            cliff_info: vec![],
+            texture_classes: ["Buildable", "Restricted"]
+                .into_iter()
+                .enumerate()
+                .map(|(tile, name)| BlendTileTextureClass {
+                    first_tile: tile as i32,
+                    num_tiles: 1,
+                    width: 1,
+                    name: name.into(),
+                })
+                .collect(),
+            edge_texture_classes: vec![],
+            blended_tiles: vec![],
+        },
+        &definitions,
+    );
+    world.terrain = Some(terrain);
+
+    let permitted = glam::Vec3::new(-80.0, 0.0, 80.0);
+    let blocked = glam::Vec3::new(80.0, 0.0, 80.0);
+    assert_eq!(
+        world.legal_build_code_at(Team::USA, permitted, "TileCheckStructure"),
+        LBC_OK
+    );
+    assert_eq!(
+        world.legal_build_code_at(Team::USA, blocked, "TileCheckStructure"),
+        LBC_RESTRICTED_TERRAIN,
+    );
+    assert!(
+        world
+            .create_object_under_construction("TileCheckStructure", Team::USA, blocked)
+            .is_err()
+    );
+    assert!(
+        world
+            .create_object_under_construction("TileCheckStructure", Team::USA, permitted)
+            .is_ok()
+    );
+}
+
+#[test]
 fn structure_placement_rejects_shrouded_location_residual() {
     use crate::game_logic::host_production_buildable_command_residual::{
         LBC_OK, LBC_SHROUD, cell_shroud_blocks_build_residual,

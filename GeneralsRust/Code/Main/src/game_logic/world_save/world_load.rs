@@ -824,6 +824,7 @@ impl GameLogic {
                 self.refresh_pathfinding_ai_definitions();
 
                 if bounds_override.is_some() {
+                    let terrain_definitions = Arc::clone(self.effective_terrain_definitions());
                     #[cfg(not(feature = "game_client"))]
                     if let Some(hm) = heightmap_data.as_ref() {
                         self.terrain = super::terrain::TerrainData::from_raw_heightmap(
@@ -868,6 +869,11 @@ impl GameLogic {
                             ));
                             self.copy_crate_water_into_host_terrain();
                         }
+                    }
+                    if let (Some(terrain), Some(blend)) =
+                        (self.terrain.as_mut(), blend_tile_data.as_ref())
+                    {
+                        terrain.admit_construction_restrictions(blend, &terrain_definitions);
                     }
                 }
                 if self.terrain.is_some() {

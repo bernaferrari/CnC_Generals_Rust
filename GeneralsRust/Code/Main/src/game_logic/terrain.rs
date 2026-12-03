@@ -65,6 +65,7 @@ pub struct TerrainData {
     scale_x: f32,
     scale_z: f32,
     border_size: u32,
+    construction_restrictions: Option<std::sync::Arc<[bool]>>,
     /// Optional host water-plane Y residual for isUnderwater stun destruction.
     /// Also filled from crate water-handle / polygon heights on map load.
     pub water_plane_y: Option<f32>,
@@ -99,6 +100,7 @@ impl TerrainData {
             scale_x,
             scale_z,
             border_size,
+            construction_restrictions: None,
             water_plane_y: None,
             water_polygons: Vec::new(),
         }
@@ -133,6 +135,7 @@ impl TerrainData {
             world_min,
             world_max,
             border_size,
+            construction_restrictions: None,
             scale_x: (world_max.x - world_min.x) / (playable_w - 1.0),
             scale_z: (world_max.z - world_min.z) / (playable_h - 1.0),
             water_plane_y: None,
@@ -161,6 +164,7 @@ impl TerrainData {
                 scale_x: 10.0,
                 scale_z: 10.0,
                 border_size: 0,
+                construction_restrictions: None,
                 water_plane_y: None,
                 water_polygons: Vec::new(),
             }
@@ -170,6 +174,71 @@ impl TerrainData {
     pub fn add_water_polygon(&mut self, points: Vec<(i32, i32)>, height: f32) {
         self.water_polygons
             .push(HostWaterPolygon { points, height });
+    }
+
+    pub(crate) fn admit_construction_restrictions(
+        &mut self,
+        tiles: &super::script_loader::BlendTileData,
+        definitions: &super::terrain_definitions::TerrainTypes,
+    ) {
+        use game_engine::common::ascii_string::AsciiString;
+
+        // WorldHeightMap::getTerrainNameAt uses the first class covering the
+        // base tile index. Blend and cliff overlays do not affect this lookup.
+        const BASE_TILE_COUNT: usize = (i16::MAX as usize >> 2) + 1;
+        let classes: Vec<_> = tiles
+            .texture_classes
+            .iter()
+            .map(|class| {
+                let restricted = definitions
+                    .find_terrain(&AsciiString::from(class.name.as_str()))
+                    .is_some_and(|terrain| terrain.restrict_construction);
+                (class, restricted)
+            })
+            .collect();
+        if !classes.iter().any(|(_, restricted)| *restricted) {
+            self.construction_restrictions = None;
+            return;
+        }
+        let mut by_tile = [None; BASE_TILE_COUNT];
+        for (class, restricted) in classes {
+            let start = class.first_tile.clamp(0, BASE_TILE_COUNT as i32) as usize;
+            let end = class
+                .first_tile
+                .saturating_add(class.num_tiles.max(0))
+                .clamp(0, BASE_TILE_COUNT as i32) as usize;
+            for flag in &mut by_tile[start..end] {
+                flag.get_or_insert(restricted);
+            }
+        }
+        self.construction_restrictions = Some(
+            tiles
+                .tile_ndxes
+                .iter()
+                .map(|&packed| {
+                    by_tile
+                        .get((packed >> 2) as usize)
+                        .copied()
+                        .flatten()
+                        .unwrap_or(false)
+                })
+                .collect(),
+        );
+    }
+
+    /// C++ BuildAssistant samples the original map tile ahead of the path cell.
+    pub(crate) fn restricts_construction_at(&self, x: f32, z: f32) -> bool {
+        let Some(mask) = &self.construction_restrictions else {
+            return false;
+        };
+        let map_index = |value: f32, extent: u32| {
+            ((value / generals_game_domain::terrain::MAP_XY_FACTOR).floor() as i64
+                + i64::from(self.border_size))
+            .clamp(0, i64::from(extent.saturating_sub(1))) as usize
+        };
+        let index = map_index(z, self.heightmap.height) * self.heightmap.width as usize
+            + map_index(x, self.heightmap.width);
+        mask.get(index).copied().unwrap_or(false)
     }
 
     pub fn world_bounds(&self) -> (Vec3, Vec3) {
