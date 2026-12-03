@@ -267,16 +267,17 @@ impl FileSystemSubsystem {
             for archive in startup_archives {
                 big_backend
                     .mount_archive_bytes(&archive.name, Arc::clone(&archive.bytes))
-                    .map_err(|error| anyhow!("Mounting {} in Common FileSystem: {error}", archive.name))?;
+                    .map_err(|error| {
+                        anyhow!("Mounting {} in Common FileSystem: {error}", archive.name)
+                    })?;
+                info!("Common FileSystem: mounted {} from memory", archive.name);
             }
             file_system.clear_cache();
         }
 
-        if file_system.does_file_exist("Data/INI/GameData.ini")
-            || file_system.does_file_exist("INIZH.big")
-        {
+        if file_system.does_file_exist("INIZH.big") {
             info!("Common FileSystem: INIZH.big detected");
-        } else {
+        } else if !startup_archives.iter().any(|archive| archive.name.eq_ignore_ascii_case("INIZH.big")) {
             warn!("Common FileSystem: INIZH.big not detected in configured search paths");
         }
         Ok(())

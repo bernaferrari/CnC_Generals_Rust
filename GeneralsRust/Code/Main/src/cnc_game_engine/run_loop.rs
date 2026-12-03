@@ -153,6 +153,14 @@ pub async fn run_cnc_game(
     event_loop: EventLoop<()>,
     window_attributes: WindowAttributes,
     cmd_args: Arc<CommandLineArgs>,
+) -> Result<()> {
+    run_cnc_game_with_archive_images(event_loop, window_attributes, cmd_args, Vec::new()).await
+}
+
+pub async fn run_cnc_game_with_archive_images(
+    event_loop: EventLoop<()>,
+    window_attributes: WindowAttributes,
+    cmd_args: Arc<CommandLineArgs>,
     mut startup_archive_images: Vec<crate::assets::archive::ArchiveImage>,
 ) -> Result<()> {
     let _main_services_scope = crate::main_services::MainServicesScope::new();

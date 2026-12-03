@@ -144,7 +144,7 @@ mod start_game;
 mod types;
 mod ui_commands;
 
-pub use run_loop::run_cnc_game;
+pub use run_loop::{run_cnc_game, run_cnc_game_with_archive_images};
 #[cfg(all(feature = "internal", not(target_arch = "wasm32")))]
 pub fn run_snow_anim2d_owner_probe() -> anyhow::Result<()> {
     camera_drain::run_snow_anim2d_owner_probe()

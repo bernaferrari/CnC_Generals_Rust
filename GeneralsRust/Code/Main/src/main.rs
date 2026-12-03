@@ -423,8 +423,13 @@ async fn game_main(
     // - UI rendering
     // - Network synchronization
     // - Save/Load system
-    generals_main::cnc_game_engine::run_cnc_game(event_loop, window_attributes, cmd_args, archive_images)
-        .await?;
+    generals_main::cnc_game_engine::run_cnc_game_with_archive_images(
+        event_loop,
+        window_attributes,
+        cmd_args,
+        archive_images,
+    )
+    .await?;
 
     // Cleanup happens automatically with Rust RAII
     info!("Game main loop completed");
