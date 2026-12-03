@@ -94,7 +94,7 @@ fn queue_authored_shot(
 
 #[test]
 fn live_frame_drains_its_combat_queue_without_driving_legacy_queues() {
-    use gamelogic::common::Coord3D;
+    use generals_game_domain::primitives::Coord3D;
     use gamelogic::weapon::{
         INVALID_OBJECT_ID, WeaponTemplate, with_weapon_store, with_weapon_store_mut,
     };

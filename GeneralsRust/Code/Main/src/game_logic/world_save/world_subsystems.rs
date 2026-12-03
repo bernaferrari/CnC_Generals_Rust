@@ -452,8 +452,8 @@ impl GameLogic {
         // Temporary adapter for the still-live native observer/score consumers.
         // All identity and color facts came from this receiving Main Player.
         let core_colors = (
-            gamelogic::common::Color::rgb(day.0, day.1, day.2),
-            gamelogic::common::Color::rgb(night.0, night.1, night.2),
+            generals_game_domain::primitives::Color::rgb(day.0, day.1, day.2),
+            generals_game_domain::primitives::Color::rgb(night.0, night.1, night.2),
         );
         // This world's own PlayerList (its WorldServices), never the
         // published one: a staged candidate must not seed the live list.

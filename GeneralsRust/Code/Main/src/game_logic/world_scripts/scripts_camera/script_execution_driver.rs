@@ -835,7 +835,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         &mut self,
         team: &str,
         target: &str,
-        this_object: Option<gamelogic::common::ObjectID>,
+        this_object: Option<generals_game_domain::primitives::ObjectID>,
         calling: Option<u32>,
         condition: Option<u32>,
     ) -> Option<generals_sim::GameLogicResult<()>> {
@@ -1169,7 +1169,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         unit: &str,
         area: &str,
         current_player: Option<&str>,
-        this_object: Option<gamelogic::common::ObjectID>,
+        this_object: Option<generals_game_domain::primitives::ObjectID>,
     ) -> Option<generals_sim::GameLogicResult<()>> {
         let Some(source) = self.world.owned_named_script_object(unit, this_object.map(ObjectId))
         else {
@@ -1189,7 +1189,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         &mut self,
         unit: &str,
         team: &str,
-        this_object: Option<gamelogic::common::ObjectID>,
+        this_object: Option<generals_game_domain::primitives::ObjectID>,
         calling: Option<u32>,
         condition: Option<u32>,
     ) -> Option<generals_sim::GameLogicResult<()>> {
@@ -1724,7 +1724,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         unit: &str,
         area: &str,
         current_player: Option<&str>,
-        this_object: Option<gamelogic::common::ObjectID>,
+        this_object: Option<generals_game_domain::primitives::ObjectID>,
     ) -> ScriptOwnerQuery<bool> {
         let Some(pos) = self
             .world
@@ -1756,7 +1756,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         unit: &str,
         area: &str,
         current_player: Option<&str>,
-        this_object: Option<gamelogic::common::ObjectID>,
+        this_object: Option<generals_game_domain::primitives::ObjectID>,
     ) -> ScriptOwnerQuery<bool> {
         let Some(object) = self
             .world
@@ -1793,7 +1793,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         unit: &str,
         area: &str,
         current_player: Option<&str>,
-        this_object: Option<gamelogic::common::ObjectID>,
+        this_object: Option<generals_game_domain::primitives::ObjectID>,
     ) -> ScriptOwnerQuery<bool> {
         let Some(id) = self
             .world
@@ -1836,7 +1836,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         player: &str,
         building: &str,
         current_player: Option<&str>,
-        this_object: Option<gamelogic::common::ObjectID>,
+        this_object: Option<generals_game_domain::primitives::ObjectID>,
     ) -> ScriptOwnerQuery<bool> {
         let Some(object) = self
             .world
@@ -1857,7 +1857,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
     fn sighting_observer(
         &self,
         unit: &str,
-        this_object: Option<gamelogic::common::ObjectID>,
+        this_object: Option<generals_game_domain::primitives::ObjectID>,
     ) -> ScriptOwnerQuery<u32> {
         self.world
             .owned_named_script_object(unit, this_object.map(ObjectId))
@@ -2279,7 +2279,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
     fn named_attitude(
         &mut self,
         unit: &str,
-        this_object: Option<gamelogic::common::ObjectID>,
+        this_object: Option<generals_game_domain::primitives::ObjectID>,
         mood: i32,
     ) -> Option<generals_sim::GameLogicResult<()>> {
         Some(self.world.apply_owned_named_attitude(unit, this_object.map(ObjectId), mood))
@@ -2404,7 +2404,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
     fn named_command(
         &mut self,
         request: ScriptNamedCommand<'_>,
-        this_object: Option<gamelogic::common::ObjectID>,
+        this_object: Option<generals_game_domain::primitives::ObjectID>,
     ) -> Option<generals_sim::GameLogicResult<()>> {
         Some(self.world.apply_owned_named_script_command(
             request,

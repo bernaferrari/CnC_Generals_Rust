@@ -876,7 +876,7 @@ impl GameLogic {
                 object.bind_special_power_completion_creator(if index == 0 {
                     source_id.0
                 } else {
-                    gamelogic::common::INVALID_ID
+                    generals_game_domain::primitives::INVALID_ID
                 });
                 object.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
                 if definition.is_some_and(|nugget| nugget.start_at_max_speed)

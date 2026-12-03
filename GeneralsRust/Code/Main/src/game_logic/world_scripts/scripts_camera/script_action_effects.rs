@@ -696,7 +696,7 @@ impl GameLogic {
                 SuperweaponObjectDisplayMutation::Hide { object_id } => {
                     #[cfg(feature = "game_client")]
                     game_client::core::script_action_handler::script_hide_object_superweapon_display(
-                        object_id as gamelogic::common::ObjectID,
+                        object_id as generals_game_domain::primitives::ObjectID,
                     );
                     self.script_superweapon_hidden_objects
                         .insert(ObjectId(object_id));
@@ -704,7 +704,7 @@ impl GameLogic {
                 SuperweaponObjectDisplayMutation::Show { object_id } => {
                     #[cfg(feature = "game_client")]
                     game_client::core::script_action_handler::script_show_object_superweapon_display(
-                        object_id as gamelogic::common::ObjectID,
+                        object_id as generals_game_domain::primitives::ObjectID,
                     );
                     self.script_superweapon_hidden_objects
                         .remove(&ObjectId(object_id));

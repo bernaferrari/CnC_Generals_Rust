@@ -209,7 +209,7 @@ impl ScriptActionHandler for MissionScriptActionHandler {
 
     fn camera_follow_object(
         &self,
-        object_id: gamelogic::common::ObjectID,
+        object_id: generals_game_domain::primitives::ObjectID,
         snap_to_unit: bool,
     ) -> GameLogicResult<()> {
         self.hooks
@@ -221,7 +221,7 @@ impl ScriptActionHandler for MissionScriptActionHandler {
 
     fn camera_tether_object(
         &self,
-        object_id: gamelogic::common::ObjectID,
+        object_id: generals_game_domain::primitives::ObjectID,
         snap_to_unit: bool,
         play: f32,
     ) -> GameLogicResult<()> {
@@ -483,7 +483,7 @@ impl ScriptActionHandler for MissionScriptActionHandler {
 
     fn hide_object_superweapon_display_by_script(
         &self,
-        object_id: gamelogic::common::ObjectID,
+        object_id: generals_game_domain::primitives::ObjectID,
     ) -> GameLogicResult<()> {
         self.hooks.push_superweapon_object_display_mutation(
             SuperweaponObjectDisplayMutation::Hide { object_id },
@@ -493,7 +493,7 @@ impl ScriptActionHandler for MissionScriptActionHandler {
 
     fn show_object_superweapon_display_by_script(
         &self,
-        object_id: gamelogic::common::ObjectID,
+        object_id: generals_game_domain::primitives::ObjectID,
     ) -> GameLogicResult<()> {
         self.hooks.push_superweapon_object_display_mutation(
             SuperweaponObjectDisplayMutation::Show { object_id },
@@ -581,7 +581,7 @@ impl ScriptActionHandler for MissionScriptActionHandler {
 
     fn camera_look_toward_object(
         &self,
-        object_id: gamelogic::common::ObjectID,
+        object_id: generals_game_domain::primitives::ObjectID,
         seconds: f32,
         hold_seconds: f32,
         ease_in_seconds: f32,

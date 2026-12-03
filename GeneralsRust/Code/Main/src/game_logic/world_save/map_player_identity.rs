@@ -63,7 +63,7 @@ impl GameLogic {
             if !names.insert(name.clone()) {
                 return Err(invalid("duplicate authored map playerName"));
             }
-            if next as usize >= gamelogic::common::MAX_PLAYER_COUNT {
+            if next as usize >= generals_game_domain::primitives::MAX_PLAYER_COUNT {
                 return Err(invalid("authored map exceeds original PlayerList capacity"));
             }
             let faction = row.get_ascii_string(key_player_faction());

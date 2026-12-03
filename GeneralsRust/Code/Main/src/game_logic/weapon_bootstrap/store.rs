@@ -235,7 +235,7 @@ pub(super) fn seed_velocity_per_logic_frame(speed: f32) -> f32 {
     if speed >= 999_999.0 {
         speed
     } else {
-        speed * (1.0 / gamelogic::common::LOGICFRAMES_PER_SECOND as f32)
+        speed * (1.0 / generals_game_domain::primitives::LOGICFRAMES_PER_SECOND as f32)
     }
 }
 

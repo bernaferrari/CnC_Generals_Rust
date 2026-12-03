@@ -694,7 +694,7 @@ fn named_kill_topple_callback_reads_only_the_supplied_interpreter() {
         fn object_lifecycle(
             &mut self,
             _: &generals_sim::scripting::lifecycle_actions::LifecycleAction,
-            _: Option<gamelogic::common::ObjectID>,
+            _: Option<generals_game_domain::primitives::ObjectID>,
             _: Option<gamelogic::team::TeamID>,
             _: Option<gamelogic::team::TeamID>,
         ) -> Option<generals_sim::GameLogicResult<()>> {

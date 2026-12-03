@@ -403,7 +403,7 @@ fn validate_rows(payload: &BridgeBehaviorRecordSnapshot) -> SaveLoadResult<()> {
         if !sources.insert(source) {
             return Err(corrupted("duplicate BRBH map bridge source"));
         }
-        if row.object_id != gamelogic::common::INVALID_ID && !actors.insert(ObjectId(row.object_id))
+        if row.object_id != generals_game_domain::primitives::INVALID_ID && !actors.insert(ObjectId(row.object_id))
         {
             return Err(corrupted("duplicate BRBH map bridge actor"));
         }
@@ -507,7 +507,7 @@ pub(super) fn prepare(
                 "duplicate map bridge source {source:?}"
             )));
         }
-        if raw_id != gamelogic::common::INVALID_ID && !actors.insert(id) {
+        if raw_id != generals_game_domain::primitives::INVALID_ID && !actors.insert(id) {
             return Err(SaveLoadError::Corrupted(format!(
                 "duplicate map bridge actor {id}"
             )));
@@ -517,7 +517,7 @@ pub(super) fn prepare(
         let deck = decks.get(&source).ok_or_else(|| {
             SaveLoadError::Corrupted(format!("unknown map bridge source {source:?}"))
         })?;
-        if id.0 == gamelogic::common::INVALID_ID {
+        if id.0 == generals_game_domain::primitives::INVALID_ID {
             continue;
         }
         let actor = snapshot
@@ -549,7 +549,7 @@ pub(super) fn prepare(
     }
     // TerrainLogic::loadPostProcess prunes missing actors, including decks
     // admitted without GenericBridge when the map was first loaded.
-    bindings.retain(|_, id| id.0 != gamelogic::common::INVALID_ID);
+    bindings.retain(|_, id| id.0 != generals_game_domain::primitives::INVALID_ID);
 
     Ok(Some(PreparedBridgeBehavior {
         registry: payload.registry,

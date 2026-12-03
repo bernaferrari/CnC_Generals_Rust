@@ -159,6 +159,6 @@ impl AIBuildingInfo {
     }
 }
 
-fn object_id_from_build_list(id: gamelogic::common::ObjectID) -> Option<ObjectId> {
-    (id != gamelogic::common::INVALID_OBJECT_ID).then_some(ObjectId(id))
+fn object_id_from_build_list(id: generals_game_domain::primitives::ObjectID) -> Option<ObjectId> {
+    (id != generals_game_domain::primitives::INVALID_ID).then_some(ObjectId(id))
 }

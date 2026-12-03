@@ -2446,7 +2446,7 @@ impl GameLogic {
                     use crate::game_logic::combat::DamageEvent;
                     match &mut event {
                         DamageEvent::Direct { shooter_id, .. } | DamageEvent::Area { shooter_id, .. } => {
-                            *shooter_id = ObjectId(gamelogic::common::INVALID_ID);
+                            *shooter_id = ObjectId(generals_game_domain::primitives::INVALID_ID);
                         }
                     }
                 }
@@ -2561,7 +2561,7 @@ impl GameLogic {
             if let Some(result) = self.apply_owned_damage_with_effects(
                 target_id,
                 damage,
-                (shooter_id.0 != gamelogic::common::INVALID_ID).then_some(shooter_id),
+                (shooter_id.0 != generals_game_domain::primitives::INVALID_ID).then_some(shooter_id),
                 damage_type,
                 death_type,
                 None,
@@ -2708,7 +2708,7 @@ impl GameLogic {
             let result = self.apply_owned_damage_with_effects(
                 victim_id,
                 damage,
-                (shooter_id.0 != gamelogic::common::INVALID_ID).then_some(*shooter_id),
+                (shooter_id.0 != generals_game_domain::primitives::INVALID_ID).then_some(*shooter_id),
                 *damage_type,
                 *death_type,
                 None,

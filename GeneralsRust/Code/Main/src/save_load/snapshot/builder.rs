@@ -1255,7 +1255,7 @@ impl SnapshotBuilder {
                 continue;
             };
             // Object.cpp:4127 restores counts; legacy mask-only entries imply count 1.
-            object.vision_spied_by = [0; gamelogic::common::MAX_PLAYER_COUNT];
+            object.vision_spied_by = [0; generals_game_domain::primitives::MAX_PLAYER_COUNT];
             if entry.vision_spied_by.is_empty() {
                 for i in 0..object.vision_spied_by.len() {
                     if entry.vision_spied_mask & (1u32 << i) != 0 {

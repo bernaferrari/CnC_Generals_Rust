@@ -629,7 +629,7 @@ fn live_host_team_hooks_add_member_and_notify_death_once() {
     use game_engine::common::well_known_keys::{
         key_team_name, key_team_on_create_script, key_team_on_unit_destroyed_script, key_team_owner,
     };
-    use gamelogic::common::Dict;
+    use game_engine::common::dict::Dict;
     use gamelogic::object::registry::OBJECT_REGISTRY;
 
     OBJECT_REGISTRY.clear();

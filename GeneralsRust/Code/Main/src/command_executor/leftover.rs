@@ -1490,7 +1490,7 @@ pub fn tick_live_beacon_client_updates_with_effects(
                 .get_player(owner)
                 .map(|p| p.color_rgb)
                 .unwrap_or((255, 255, 255));
-            let color = gamelogic::common::Color::rgb(rgb.0, rgb.1, rgb.2);
+            let color = generals_game_domain::primitives::Color::rgb(rgb.0, rgb.1, rgb.2);
             let (template, tint) = {
                 let manager = crate::game_logic::combat_particles::ParticleBindingAccess::particle_systems_mut(effects);
                 BeaconClientUpdateModule::resolve_smoke_template_with_lookup(color, |name| {

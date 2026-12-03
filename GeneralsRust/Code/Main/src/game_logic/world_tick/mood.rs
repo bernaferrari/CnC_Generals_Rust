@@ -402,7 +402,7 @@ impl GameLogic {
             .receiving_common_target_team(actor)
             .expect("actor Team");
         let raw = team.read().expect("Team").receiving_common_target();
-        (raw != gamelogic::common::INVALID_ID).then_some(ObjectId(raw))
+        (raw != generals_game_domain::primitives::INVALID_ID).then_some(ObjectId(raw))
     }
 
     #[cfg(test)]
@@ -448,7 +448,7 @@ impl GameLogic {
         }
         let team = self.receiving_common_target_team(object_id)?;
         let raw = team.read().ok()?.receiving_common_target();
-        if raw == gamelogic::common::INVALID_ID {
+        if raw == generals_game_domain::primitives::INVALID_ID {
             return None;
         }
         let target_id = ObjectId(raw);
@@ -467,7 +467,7 @@ impl GameLogic {
         if reject {
             team.write()
                 .ok()?
-                .set_receiving_common_target(gamelogic::common::INVALID_ID);
+                .set_receiving_common_target(generals_game_domain::primitives::INVALID_ID);
             return None;
         }
         Some(target_id)
@@ -483,7 +483,7 @@ impl GameLogic {
         };
         if target.is_none() {
             if let Ok(mut team) = team.write() {
-                team.set_receiving_common_target(gamelogic::common::INVALID_ID);
+                team.set_receiving_common_target(generals_game_domain::primitives::INVALID_ID);
             }
             return;
         }

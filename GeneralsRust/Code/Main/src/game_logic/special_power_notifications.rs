@@ -91,7 +91,7 @@ impl GameLogic {
             });
         let creator = if shooter_has_completion {
             self.maybe_notify_special_power_completion(shooter, effects);
-            gamelogic::common::INVALID_OBJECT_ID
+            generals_game_domain::primitives::INVALID_ID
         } else {
             shooter.0
         };
@@ -126,7 +126,7 @@ impl GameLogic {
         let Some(data) = object.special_power_completion.as_ref() else {
             return;
         };
-        if !data.creator_set || data.creator_id == gamelogic::common::INVALID_OBJECT_ID {
+        if !data.creator_set || data.creator_id == generals_game_domain::primitives::INVALID_ID {
             return;
         }
         let power = data.special_power_name.clone();

@@ -721,7 +721,7 @@ impl GameLogic {
                     color
                 };
                 let to_color = |argb: u32| {
-                    gamelogic::common::Color::new(
+                    generals_game_domain::primitives::Color::new(
                         ((argb >> 16) & 0xff) as u8,
                         ((argb >> 8) & 0xff) as u8,
                         (argb & 0xff) as u8,

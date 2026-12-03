@@ -186,7 +186,7 @@ impl GameLogic {
             object.bind_special_power_completion_creator(if index == 0 {
                 source_id.0
             } else {
-                gamelogic::common::INVALID_ID
+                generals_game_domain::primitives::INVALID_ID
             });
             let wing_physics = definition.is_some()
                 && object.loco_appearance == LocomotorAppearance::Wings
