@@ -242,7 +242,7 @@ impl CrossPlatformGameEngine {
     }
 }
 
-#[async_trait]
+#[async_trait(?Send)]
 impl GameEngine for CrossPlatformGameEngine {
     async fn init(&mut self, args: &[String]) -> Result<()> {
         if self.initialized {
@@ -370,7 +370,7 @@ impl SimpleGameEngine {
     }
 }
 
-#[async_trait]
+#[async_trait(?Send)]
 impl GameEngine for SimpleGameEngine {
     async fn init(&mut self, _args: &[String]) -> Result<()> {
         info!("Initializing simple game engine");

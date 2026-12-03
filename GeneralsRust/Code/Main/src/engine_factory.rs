@@ -27,8 +27,9 @@ use crate::game_logic::{self, GameMode};
 use crate::save_load::{GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo};
 use crate::subsystem_interfaces::*;
 
-/// Base game engine trait - equivalent to C++ GameEngine interface
-#[async_trait]
+/// Base game engine trait, matching the C++ GameEngine interface.
+/// Lifecycle futures run on the thread that drives the engine.
+#[async_trait(?Send)]
 pub trait GameEngine: Send {
     /// Initialize the game engine with command line arguments
     async fn init(&mut self, args: &[String]) -> Result<()>;
@@ -153,7 +154,7 @@ impl DefaultAudioSubsystem {
     }
 }
 
-#[async_trait]
+#[async_trait(?Send)]
 impl SubsystemInterface for DefaultAudioSubsystem {
     async fn init(&mut self) -> Result<()> {
         info!("Initializing default audio subsystem");
@@ -278,7 +279,7 @@ impl DefaultGraphicsSubsystem {
     }
 }
 
-#[async_trait]
+#[async_trait(?Send)]
 impl SubsystemInterface for DefaultGraphicsSubsystem {
     async fn init(&mut self) -> Result<()> {
         info!("Initializing default graphics subsystem");
@@ -417,7 +418,7 @@ impl DefaultInputSubsystem {
     }
 }
 
-#[async_trait]
+#[async_trait(?Send)]
 impl SubsystemInterface for DefaultInputSubsystem {
     async fn init(&mut self) -> Result<()> {
         info!("Initializing default input subsystem");
@@ -546,7 +547,7 @@ impl Default for DefaultNetworkSubsystem {
     }
 }
 
-#[async_trait]
+#[async_trait(?Send)]
 impl SubsystemInterface for DefaultNetworkSubsystem {
     async fn init(&mut self) -> Result<()> {
         info!("Initializing DefaultNetworkSubsystem");
@@ -678,7 +679,7 @@ impl DefaultFileSystemSubsystem {
     }
 }
 
-#[async_trait]
+#[async_trait(?Send)]
 impl SubsystemInterface for DefaultFileSystemSubsystem {
     async fn init(&mut self) -> Result<()> {
         info!(
@@ -869,7 +870,7 @@ impl DefaultAssetSubsystem {
     }
 }
 
-#[async_trait]
+#[async_trait(?Send)]
 impl SubsystemInterface for DefaultAssetSubsystem {
     async fn init(&mut self) -> Result<()> {
         info!("Initializing DefaultAssetSubsystem");
@@ -994,7 +995,7 @@ impl DefaultGameLogicSubsystem {
     }
 }
 
-#[async_trait]
+#[async_trait(?Send)]
 impl SubsystemInterface for DefaultGameLogicSubsystem {
     async fn init(&mut self) -> Result<()> {
         info!("Initializing DefaultGameLogicSubsystem");
@@ -1035,7 +1036,7 @@ impl SubsystemInterface for DefaultGameLogicSubsystem {
     }
 }
 
-#[async_trait]
+#[async_trait(?Send)]
 impl GameLogicSubsystem for DefaultGameLogicSubsystem {
     async fn init_game_logic(&mut self) -> Result<()> {
         self.game_logic.reset();
@@ -1253,7 +1254,7 @@ impl DefaultConfigSubsystem {
     }
 }
 
-#[async_trait]
+#[async_trait(?Send)]
 impl SubsystemInterface for DefaultConfigSubsystem {
     async fn init(&mut self) -> Result<()> {
         info!("Initializing DefaultConfigSubsystem");

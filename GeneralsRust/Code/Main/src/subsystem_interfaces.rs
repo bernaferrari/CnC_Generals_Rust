@@ -21,7 +21,8 @@ use ww3d_engine::FrameTiming;
 
 /// Base trait for all game subsystems
 /// Equivalent to C++ SubsystemInterface
-#[async_trait]
+// SubsystemManager polls lifecycle futures on the thread driving the engine.
+#[async_trait(?Send)]
 pub trait SubsystemInterface: Send {
     /// Initialize the subsystem
     async fn init(&mut self) -> Result<()>;
@@ -230,7 +231,7 @@ pub trait AssetSubsystem: SubsystemInterface {
 }
 
 /// Game logic subsystem interface
-#[async_trait]
+#[async_trait(?Send)]
 pub trait GameLogicSubsystem: SubsystemInterface {
     /// Initialize game logic
     async fn init_game_logic(&mut self) -> Result<()>;

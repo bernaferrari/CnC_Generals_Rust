@@ -459,7 +459,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
 }
 
-#[async_trait]
+#[async_trait(?Send)]
 impl GameEngine for Win32GameEngine {
     /// init() - Initialize all game systems (matching C++ GameEngine::init())
     async fn init(&mut self, args: &[String]) -> Result<()> {
