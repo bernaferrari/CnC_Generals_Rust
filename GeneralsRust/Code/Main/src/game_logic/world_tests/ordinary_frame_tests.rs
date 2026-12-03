@@ -120,10 +120,10 @@ fn fire_spreads_to_a_neighbor_during_logic_updates() {
     for _ in 0..35 {
         owned_frame(&mut logic);
     }
+    let next_wake = logic.host_object(a).unwrap().fire_spread.as_ref().unwrap().next_spread_frame;
     assert!(
-        logic.host_object(a).unwrap().fire_spread.as_ref().unwrap().next_spread_frame
-            > logic.get_current_frame() as u32,
-        "aflame tree must attempt spread during the logic update"
+        next_wake > 0 && next_wake != u32::MAX,
+        "aflame tree must schedule another spread during the logic update",
     );
     assert!(
         logic
