@@ -202,15 +202,16 @@ mod tests {
         });
         records[0].temporary_move_frames = 1;
         assert!(validate(&world, &records).is_err());
-        let mut payload = super::super::capture(&world);
-        payload.transport = records;
-        let encoded = bincode_legacy::serialize(&payload).unwrap();
-        let mut bytes = super::super::OXOB_MAGIC.to_vec();
-        super::super::append_u32(&mut bytes, super::super::OXOB_VERSION);
-        super::super::append_u32(&mut bytes, encoded.len() as u32);
-        bytes.extend_from_slice(&encoded);
+        use super::super::{LifecycleRecordPayload, ObjectXferRecordSnapshot};
+        let mut record = super::super::capture_record(&world).unwrap().unwrap();
+        let LifecycleRecordPayload::ObjectXfer(ObjectXferRecordSnapshot::V28(wire)) =
+            &mut record.payload
+        else {
+            panic!("the current save must capture the full typed object record");
+        };
+        wire.prior.transport = records;
         assert!(
-            super::super::apply_from_lifecycle_tail(&bytes, &mut world).is_err(),
+            super::super::restore_test_record(Some(record), &mut world).is_err(),
             "actual decoder rejects the malformed continuation before receiving mutation"
         );
         assert!(

@@ -10,10 +10,6 @@ fn decode(
     prepare(&LifecycleRecords::from_typed(&world.lifecycle_records)?)
 }
 
-fn restore(record: Option<LifecycleRecordSnapshot>, world: &mut GameLogic) -> SaveLoadResult<()> {
-    apply(decode(record)?, world).map(|_| ())
-}
-
 fn typed_record(wire: ObjectXferPersistWire) -> LifecycleRecordSnapshot {
     LifecycleRecordSnapshot::object_xfer(OXOB_VERSION, ObjectXferRecordSnapshot::V28(wire))
 }
@@ -52,7 +48,7 @@ fn malformed_body_history_owner_preserves_receiving_history_and_pose() {
     };
     let record = typed_record(wire);
     assert!(matches!(
-        restore(Some(record), &mut receiving),
+        restore_test_record(Some(record), &mut receiving),
         Err(SaveLoadError::Corrupted(message)) if message == "invalid saved body damage-info owner"
     ));
     assert_eq!(
@@ -106,7 +102,7 @@ fn malformed_structure_matrix_rejects_before_receiving_state_changes() {
     };
     let record = typed_record(wire);
     assert!(matches!(
-        restore(Some(record), &mut receiving),
+        restore_test_record(Some(record), &mut receiving),
         Err(SaveLoadError::Corrupted(message)) if message == "invalid saved StructureTopple state or receiving module"
     ));
     let object = receiving.host_object(id).unwrap();
@@ -143,7 +139,7 @@ fn malformed_object_payload_preserves_receiving_script_flags_and_clocks() {
         ObjectXferRecordSnapshot::V27(ObjectXferPersistPayloadV27::default()),
     );
     for record in [bad_version, bad_shape] {
-        assert!(restore(Some(record), &mut receiving).is_err());
+        assert!(restore_test_record(Some(record), &mut receiving).is_err());
         let object = receiving.host_object(id).unwrap();
         assert!(object.script_targetable);
         assert!(object.status.masked);
@@ -443,7 +439,7 @@ fn absent_suffix_clears_stale_object_xfer() {
         .unit_ai_runtime_mut(id)
         .expect("unit")
         .set_quick_exit_deadline(Some(930));
-    restore(None, &mut logic).expect("apply");
+    restore_test_record(None, &mut logic).expect("apply");
     let object = logic.host_object(id).expect("unit");
     assert!(!object.status.disabled_held);
     assert!(!object.single_use_command_used);
@@ -540,7 +536,7 @@ fn oxob_round_trips_indicator_vision_single_use_preattack() {
                 .capture_base_ai_continuation(),
         )
         .unwrap();
-    restore(record, &mut dest).expect("apply");
+    restore_test_record(record, &mut dest).expect("apply");
 
     let loaded = dest.host_object(dest_id).expect("loaded");
     assert!(loaded.single_use_command_used);
@@ -586,7 +582,7 @@ fn oxob_round_trips_cheer_scatter_horde_bonus() {
     let dest_id = dest
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::ZERO)
         .expect("dest unit");
-    restore(record, &mut dest).expect("apply");
+    restore_test_record(record, &mut dest).expect("apply");
 
     let loaded = dest.host_object(dest_id).expect("loaded");
     assert!((loaded.cheer_timer - 2.25).abs() < 1e-4);
@@ -631,7 +627,7 @@ fn oxob_round_trips_safe_occlusion_frame() {
         let object = dest.host_object_mut(dest_id).expect("dest");
         object.safe_occlusion_frame = 90;
     }
-    restore(record, &mut dest).expect("apply");
+    restore_test_record(record, &mut dest).expect("apply");
 
     let loaded = dest.host_object(dest_id).expect("loaded");
     assert_eq!(
@@ -655,7 +651,7 @@ fn absent_suffix_keeps_template_safe_occlusion_frame() {
         let object = logic.host_object_mut(id).expect("unit");
         object.safe_occlusion_frame = 777;
     }
-    restore(None, &mut logic).expect("apply");
+    restore_test_record(None, &mut logic).expect("apply");
     let object = logic.host_object(id).expect("unit");
     assert_eq!(
         object.safe_occlusion_frame, 777,
@@ -723,7 +719,7 @@ fn oxob_round_trips_health_box_last_fire_recruit_ignore() {
         object.locomotor_surfaces = 0x40;
         object.cur_locomotor_name = Some("CreateTime".to_string());
     }
-    restore(record, &mut dest).expect("apply");
+    restore_test_record(record, &mut dest).expect("apply");
 
     let loaded = dest.host_object(dest_id).expect("loaded");
     assert_eq!(

@@ -395,6 +395,19 @@ pub(super) fn prepare(
     Ok(Some(typed_to_canonical_wire(version, snapshot)))
 }
 
+#[cfg(test)]
+fn restore_test_record(
+    record: Option<super::LifecycleRecordSnapshot>,
+    game_logic: &mut GameLogic,
+) -> SaveLoadResult<()> {
+    let mut snapshot = super::WorldSnapshot::default();
+    snapshot.lifecycle_records.object_xfer = record;
+    let records = super::lifecycle_records::LifecycleRecords::from_typed(
+        &snapshot.lifecycle_records,
+    )?;
+    apply(prepare(&records)?, game_logic).map(|_| ())
+}
+
 /// Validate owned object continuations before replacing the receiving session.
 pub(super) fn validate_owned_object_continuations_before_restore(
     wire: Option<&ObjectXferPersistWire>,

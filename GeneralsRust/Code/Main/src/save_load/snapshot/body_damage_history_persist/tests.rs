@@ -120,7 +120,13 @@ fn malformed_saved_history_is_rejected_before_receiving_state_mutation() {
         .unwrap()
         .get_transform_matrix();
     for corrupt in 0..7 {
-        let mut payload = capture(&receiving);
+        let mut record = capture_record(&receiving).unwrap().unwrap();
+        let LifecycleRecordPayload::ObjectXfer(ObjectXferRecordSnapshot::V28(wire)) =
+            &mut record.payload
+        else {
+            panic!("the current save must capture the full typed object record");
+        };
+        let payload = &mut wire.prior;
         if corrupt == 0 {
             payload.body_history[0].source_id = Some(0);
         } else if corrupt == 1 {
@@ -136,12 +142,7 @@ fn malformed_saved_history_is_rejected_before_receiving_state_mutation() {
         } else {
             payload.body_history[0].initial_health = f32::NEG_INFINITY;
         }
-        let encoded = bincode_legacy::serialize(&payload).unwrap();
-        let mut bytes = OXOB_MAGIC.to_vec();
-        append_u32(&mut bytes, OXOB_VERSION);
-        append_u32(&mut bytes, encoded.len() as u32);
-        bytes.extend_from_slice(&encoded);
-        assert!(apply_from_lifecycle_tail(&bytes, &mut receiving).is_err());
+        assert!(restore_test_record(Some(record), &mut receiving).is_err());
         let object = receiving.host_object(victim).unwrap();
         assert_eq!(object.last_damage_source, Some(unit));
         assert_eq!(object.last_damage_timestamp, Some(83));
