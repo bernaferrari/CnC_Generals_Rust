@@ -129,9 +129,6 @@ objc = { workspace = true, optional = true }
 
 # Audio handled cross-platform by cpal/rodio
 
-[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-rodio = { workspace = true }
-
 [dev-dependencies]
 approx = {workspace = true}
 tempfile = {workspace = true}
@@ -222,8 +219,10 @@ harness = false
 path = "benches/rendering.rs"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rodio = { workspace = true }
 tokio = { workspace = true }
 spirv-reflect = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+rodio = { workspace = true, features = ["wasm-bindgen"] }
 tokio = { version = "1.53.1", default-features = false, features = ["rt", "sync", "time", "macros", "io-util"] }

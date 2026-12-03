@@ -96,7 +96,7 @@ impl GameClient {
             std::sync::Arc::new(std::sync::RwLock::new(crate::game_text::GameText::default()));
         window_manager_owner.with_manager(|wm| wm.admit_game_text(std::sync::Arc::clone(&game_text_store)));
         // NativeHosted is supplied the application's Common audio device by
-        // its host. Keep the standalone Kira playback stack exclusive to the
+        // its host. Keep the standalone playback stack exclusive to the
         // standalone client so a native GameClient does not open a second
         // platform stream during construction.
         let (audio_event_queue, music_system, speech_system, audio_engine) =

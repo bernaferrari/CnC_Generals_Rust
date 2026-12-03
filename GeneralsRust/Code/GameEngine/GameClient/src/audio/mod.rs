@@ -3,7 +3,7 @@
 //! Complete audio system for the GameClient.
 //!
 //! Ported from the C++ Generals Zero Hour audio system:
-//!   - `GameAudio.cpp`   -> `audio_engine.rs`   (core engine, kira backend)
+//!   - `GameAudio.cpp`   -> `audio_engine.rs`   (standalone playback engine)
 //!   - `AudioEventRTS.cpp` -> `audio_event.rs`    (event types & request queue)
 //!   - `GameMusic.cpp`    -> `music_system.rs`    (mood-based playlists, crossfade)
 //!   - `GameSpeech.cpp`   -> `speech_system.rs`   (EVA & unit voice responses)

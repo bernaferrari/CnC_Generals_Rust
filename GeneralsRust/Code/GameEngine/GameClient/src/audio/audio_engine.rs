@@ -2,7 +2,7 @@
 //!
 //! Core audio engine for the GameClient. Provides sound loading/caching, 3D
 //! positional audio, volume control, and the main event loop that feeds the
-//! kira backend.
+//! Rodio output device.
 //!
 //! Ported from C++ `GameAudio.cpp` / `AudioManager`.
 
@@ -11,21 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use kira::AudioManager as KiraManager;
-use kira::AudioManagerSettings;
-use kira::Decibels;
-use kira::DefaultBackend;
-use kira::Tween;
-use kira::sound::static_sound::{StaticSoundData, StaticSoundHandle, StaticSoundSettings};
-
-
-fn kira_amplitude(amp: f64) -> Decibels {
-    if amp <= 0.0001 {
-        Decibels::SILENCE
-    } else {
-        Decibels(20.0 * (amp as f32).log10())
-    }
-}
+use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player};
+use std::io::Cursor;
 
 use crate::system::{SubsystemInterface, TimeOfDay};
 
@@ -237,7 +224,7 @@ impl Default for AudioEventInfo {
 // ---------------------------------------------------------------------------
 
 struct AudioCache {
-    entries: HashMap<String, Arc<Vec<u8>>>,
+    entries: HashMap<String, Arc<[u8]>>,
     order: VecDeque<String>,
     current_size: usize,
     max_size: usize,
@@ -253,28 +240,25 @@ impl AudioCache {
         }
     }
 
-    fn get_or_load(&mut self, path: &str) -> Option<Arc<Vec<u8>>> {
+    fn get_or_load(&mut self, path: &str) -> std::io::Result<Arc<[u8]>> {
         if let Some(data) = self.entries.get(path) {
             // Move to back of LRU.
             if let Some(pos) = self.order.iter().position(|p| p == path) {
                 self.order.remove(pos);
             }
             self.order.push_back(path.to_string());
-            return Some(data.clone());
+            return Ok(data.clone());
         }
 
-        match std::fs::read(path) {
-            Ok(data) => {
-                let sz = data.len();
-                let arc = Arc::new(data);
-                self.ensure_space(sz);
-                self.entries.insert(path.to_string(), arc.clone());
-                self.current_size += sz;
-                self.order.push_back(path.to_string());
-                Some(arc)
-            }
-            Err(_) => None,
+        let data: Arc<[u8]> = std::fs::read(path)?.into();
+        let size = data.len();
+        if size <= self.max_size {
+            self.ensure_space(size);
+            self.entries.insert(path.to_string(), data.clone());
+            self.current_size += size;
+            self.order.push_back(path.to_string());
         }
+        Ok(data)
     }
 
     fn ensure_space(&mut self, needed: usize) {
@@ -303,13 +287,11 @@ impl AudioCache {
 /// Tracks a currently playing sound instance.
 struct PlayingInstance {
     handle: AudioHandle,
-    kira_handle: StaticSoundHandle,
+    voice: Player,
     info: AudioEventInfo,
     volume: f32,
     fade: Option<AudioFade>,
     position: Option<AudioPosition>,
-    start_time: Instant,
-    is_looping: bool,
     category: AudioCategory,
     sound_type_flags: u32,
 }
@@ -328,7 +310,7 @@ struct AudioFade {
 
 /// The main audio engine for the GameClient.
 ///
-/// Wraps the `kira` audio backend and provides the CnC Generals audio API:
+/// Uses Rodio for playback and provides the CnC Generals audio API:
 ///   - 3D positional audio with distance-based attenuation
 ///   - Per-category volume (master, music, sfx, speech, ambient)
 ///   - Audio event registry (populated from INI)
@@ -340,8 +322,7 @@ pub struct AudioEngine {
     audio_random: game_engine::common::random_value::RandomState,
     /// C++ `GameClientRandomValue` stream used by music/speech selection.
     client_random: game_engine::common::random_value::RandomState,
-    // kira backend
-    kira: KiraManager,
+    device: MixerDeviceSink,
 
     // Listener
     listener_position: AudioPosition,
@@ -403,13 +384,14 @@ impl AudioEngine {
         &mut self.client_random
     }
 
-    /// Create a new audio engine backed by `kira`.
+    /// Open the standalone client's audio output.
     pub fn new() -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let kira = KiraManager::new(AudioManagerSettings::default())?;
+        let mut device = DeviceSinkBuilder::open_default_sink()?;
+        device.log_on_drop(false);
         Ok(Self {
             audio_random: Default::default(),
             client_random: Default::default(),
-            kira,
+            device,
             listener_position: AudioPosition::default(),
             listener_forward: AudioPosition::new(0.0, 1.0, 0.0),
             listener_up: AudioPosition::new(0.0, 0.0, 1.0),
@@ -503,8 +485,8 @@ impl AudioEngine {
         if handle == 0 {
             return;
         }
-        if let Some(mut instance) = self.instances.remove(&handle) {
-            instance.kira_handle.stop(Tween::default());
+        if let Some(instance) = self.instances.remove(&handle) {
+            instance.voice.stop();
         }
     }
 
@@ -515,7 +497,7 @@ impl AudioEngine {
 
     /// Check if an audio event handle is currently playing.
     pub fn is_playing(&self, handle: AudioHandle) -> bool {
-        self.instances.contains_key(&handle)
+        self.instances.get(&handle).is_some_and(|instance| !instance.voice.empty())
     }
 
     /// Set listener position and orientation (call once per frame from camera).
@@ -543,12 +525,8 @@ impl AudioEngine {
     // -----------------------------------------------------------------------
     // Per-instance position & volume (matches C++ per-handle control)
     // -----------------------------------------------------------------------
-    // PARITY_NOTE: C++ uses Miles Sound System / DirectSound for real audio
-    // output. Rust uses kira as the backend; position/volume changes on
-    // already-playing instances are tracked in the HashMap but actual
-    // real-time panning requires deeper kira integration. The event tracker
-    // stores the desired state so that when a real backend is connected the
-    // values are already correct.
+    // Standalone playback applies distance attenuation when an event begins.
+    // Native-hosted playback owns continuous positional updates in Common.
 
     /// Update the 3-D world position of a playing audio instance.
     ///
@@ -570,8 +548,7 @@ impl AudioEngine {
         if let Some(inst) = self.instances.get_mut(&handle) {
             inst.volume = volume.clamp(0.0, 1.0);
             inst.fade = None;
-            inst.kira_handle
-                .set_volume(kira_amplitude(inst.volume as f64), Tween::default());
+            inst.voice.set_volume(inst.volume);
             true
         } else {
             false
@@ -870,9 +847,8 @@ impl AudioEngine {
             effective_vol
         };
 
-        // Attempt playback via kira.
         let is_looping = info.loop_count == 0 || info.loop_count > 1;
-        let kira_handle = match self.play_file_with_kira(&full_path, initial_volume, is_looping) {
+        let voice = match self.play_file(&full_path, initial_volume, is_looping) {
             Ok(h) => h,
             Err(e) => {
                 log::warn!("AudioEngine: failed to play {:?}: {}", full_path, e);
@@ -885,7 +861,7 @@ impl AudioEngine {
             handle,
             PlayingInstance {
                 handle,
-                kira_handle,
+                voice,
                 info: info.clone(),
                 volume: initial_volume,
                 fade: if fade_duration > 0.0 {
@@ -900,8 +876,6 @@ impl AudioEngine {
                     None
                 },
                 position,
-                start_time: Instant::now(),
-                is_looping,
                 category: info.category,
                 sound_type_flags: info.sound_type_flags,
             },
@@ -954,36 +928,32 @@ impl AudioEngine {
         v.clamp(0.0, 2.0)
     }
 
-    /// Attempt to load and play a file through kira.
-    fn play_file_with_kira(
+    fn play_file(
         &mut self,
         path: &Path,
         volume: f32,
         looping: bool,
-    ) -> Result<StaticSoundHandle, Box<dyn std::error::Error + Send + Sync>> {
-        // Try to load from cache first, then from disk.
-        let _cached = self.cache.get_or_load(&path.to_string_lossy());
-
-        // `from_file` is native-only (`not(wasm32)`). `from_cursor` is the shared loader.
-        let bytes = std::fs::read(path)?;
-        let mut sound_data = StaticSoundData::from_cursor(std::io::Cursor::new(bytes))?.with_settings(
-            StaticSoundSettings::new()
-                .volume(kira_amplitude(volume as f64))
-                .playback_rate(1.0),
-        );
-
-        if looping {
-            sound_data = sound_data.with_settings(
-                StaticSoundSettings::new()
-                    .volume(kira_amplitude(volume as f64))
-                    .playback_rate(1.0)
-                    .loop_region(..),
-            );
-        }
-
-        let handle = self.kira.play(sound_data)?;
-        Ok(handle)
+    ) -> Result<Player, Box<dyn std::error::Error + Send + Sync>> {
+        let bytes = self.cache.get_or_load(&path.to_string_lossy())?;
+        Ok(play_clip(self.device.mixer(), bytes, volume, looping)?)
     }
+}
+
+fn play_clip(
+    mixer: &rodio::mixer::Mixer,
+    bytes: Arc<[u8]>,
+    volume: f32,
+    looping: bool,
+) -> Result<Player, rodio::decoder::DecoderError> {
+    let cursor = Cursor::new(bytes);
+    let player = Player::connect_new(mixer);
+    player.set_volume(volume);
+    if looping {
+        player.append(Decoder::new_looped(cursor)?);
+    } else {
+        player.append(Decoder::try_from(cursor)?);
+    }
+    Ok(player)
 }
 
 // ---------------------------------------------------------------------------
@@ -992,7 +962,7 @@ impl AudioEngine {
 
 impl SubsystemInterface for AudioEngine {
     fn init(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        log::info!("AudioEngine: initialised (kira backend)");
+        log::info!("AudioEngine: initialised (Rodio backend)");
         Ok(())
     }
 
@@ -1010,10 +980,7 @@ impl SubsystemInterface for AudioEngine {
             };
             let new_volume = fade.from_volume + (fade.to_volume - fade.from_volume) * progress;
             inst.volume = new_volume;
-            inst.kira_handle.set_volume(
-                kira_amplitude(new_volume.max(0.0) as f64),
-                Tween::default(),
-            );
+            inst.voice.set_volume(new_volume.max(0.0));
 
             if progress >= 1.0 {
                 let stop_when_done = fade.stop_when_done;
@@ -1028,26 +995,7 @@ impl SubsystemInterface for AudioEngine {
             self.stop_event(handle);
         }
 
-        // Garbage-collect finished instances.
-        let finished: Vec<AudioHandle> = self
-            .instances
-            .values()
-            .filter_map(|inst| {
-                // A very rough heuristic: if the instance has been playing
-                // longer than 10 minutes and is not looping, consider it done.
-                // In practice kira will report completion, but for now we
-                // rely on the engine update to clean up.
-                if !inst.is_looping && inst.start_time.elapsed() > Duration::from_secs(600) {
-                    Some(inst.handle)
-                } else {
-                    None
-                }
-            })
-            .collect();
-
-        for h in finished {
-            self.instances.remove(&h);
-        }
+        self.instances.retain(|_, instance| !instance.voice.empty());
 
         Ok(())
     }
@@ -1067,6 +1015,24 @@ impl SubsystemInterface for AudioEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn standalone_voice_preserves_gain_and_looping() {
+        let wav: Arc<[u8]> = Arc::from(
+            &b"RIFF\x28\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x04\0\0\0\0\x40\0\x20"[..],
+        );
+        let (mixer, mut samples) = rodio::mixer::mixer(1.try_into().unwrap(), 8000.try_into().unwrap());
+        let once = play_clip(&mixer, Arc::clone(&wav), 0.5, false).unwrap();
+        let expected = samples.by_ref().take(2).collect::<Vec<_>>();
+        assert_eq!(expected, [0.25, 0.125]);
+        assert!(samples.next().is_none());
+        assert!(once.empty());
+
+        let voice = play_clip(&mixer, wav, 0.5, true).unwrap();
+        assert_eq!(samples.by_ref().take(4).collect::<Vec<_>>(), expected.repeat(2));
+        voice.stop();
+        assert!(samples.next().is_none());
+    }
 
     #[test]
     fn test_audio_affect_bits() {
