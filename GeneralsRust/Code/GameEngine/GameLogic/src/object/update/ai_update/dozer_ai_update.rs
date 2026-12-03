@@ -43,7 +43,6 @@ pub use generals_sim::dozer::{DozerBuildSubTask, DozerDockPoint, DozerDockPointI
 use generals_sim::dozer::{
     ActionState, DOZER_NUM_DOCK_POINTS, DOZER_NUM_TASKS, DozerTaskOwner, PrimaryMachine, PrimaryState,
 };
-pub use snapshot::{load_original_dozer_primary, save_original_dozer_primary};
 
 const MIN_ACTION_TOLERANCE: Real = 70.0;
 

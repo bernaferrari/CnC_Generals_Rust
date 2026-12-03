@@ -152,7 +152,8 @@ mod terrain_visual_save;
 mod terrain;
 mod types;
 mod w3d_ghost_save;
-mod xfer_helpers;
+#[cfg(test)]
+mod test_snapshot_defaults;
 
 #[cfg(test)]
 mod lifecycle_save_file;

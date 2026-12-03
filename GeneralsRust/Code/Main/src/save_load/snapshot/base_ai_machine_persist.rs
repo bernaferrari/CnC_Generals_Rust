@@ -2,10 +2,10 @@
 //! The wire value is detached save data; mutable continuation stays on Object.
 use crate::game_logic::object::BaseAiContinuation;
 use crate::game_logic::{Object, ThingTemplate};
-use crate::save_load::{SaveLoadError, SaveLoadResult, Xfer, XferData, XferMode};
+use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BaseAiObjectSnapshot {
     source: Option<(u32, String, String)>,
@@ -88,55 +88,10 @@ impl BaseAiObjectSnapshot {
     }
 }
 
-impl XferData for BaseAiObjectSnapshot {
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> SaveLoadResult<()> {
-        let mut version = 3u8;
-        xfer.xfer_u8(&mut version)?;
-        if !(1..=3).contains(&version) {
-            return Err(bad("unsupported module version"));
-        }
-        let mut present = self.source.is_some();
-        xfer.xfer_bool(&mut present)?;
-        if !present {
-            if xfer.get_mode() == XferMode::Load {
-                self.source = None;
-                self.continuation = None;
-            } else if self.continuation.is_some() {
-                return Err(bad("owner continuation without source"));
-            }
-            return Ok(());
-        }
-        let (mut ordinal, mut tag, mut class) = self.source.clone().unwrap_or_default();
-        xfer.xfer_u32(&mut ordinal)?;
-        xfer.xfer_string(&mut tag)?;
-        xfer.xfer_string(&mut class)?;
-        let mut body = if xfer.get_mode() == XferMode::Load {
-            String::new()
-        } else {
-            let value = self
-                .continuation
-                .as_ref()
-                .ok_or_else(|| bad("missing owner continuation"))?;
-            value.validate().map_err(bad)?;
-            serde_json::to_string(value).map_err(bad)?
-        };
-        if version == 1 {
-            xfer.xfer_string(&mut body)?;
-        } else {
-            super::xfer_helpers::xfer_ai_continuation_string(xfer, &mut body)?;
-        }
-        if xfer.get_mode() == XferMode::Load {
-            let mut value: BaseAiContinuation = serde_json::from_str(&body).map_err(bad)?;
-            if version < 3 {
-                value.discard_legacy_guard_history();
-            }
-            value.validate().map_err(bad)?;
-            // Commit only a completely decoded detached value.
-            self.source = Some((ordinal, tag, class));
-            self.continuation = Some(value);
-        }
-        Ok(())
-    }
+#[cfg(test)]
+pub(crate) fn round_trip_typed_record(snapshot: &BaseAiObjectSnapshot) -> BaseAiObjectSnapshot {
+    let bytes = bincode::serde::encode_to_vec(snapshot, bincode::config::legacy()).unwrap();
+    super::world_codec::decode_exact(&bytes).unwrap()
 }
 
 #[cfg(test)]

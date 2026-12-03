@@ -18,15 +18,8 @@ use crate::game_logic::host_enum_table_residual::{
     damage_type_bit_name_index, death_type_name_index, object_status_bit_name_index,
     veterancy_level_name_index,
 };
-use crate::save_load::{SaveLoadError, SaveLoadResult, Xfer, XferData, XferMode};
 use serde::{Deserialize, Serialize};
 
-/// C++ `FireWeaponWhenDamagedBehavior::xfer` version.
-pub const FIRE_WEAPON_WHEN_DAMAGED_XFER_VERSION: u8 = 1;
-/// C++ `FireWeaponWhenDeadBehavior::xfer` version.
-pub const FIRE_WEAPON_WHEN_DEAD_XFER_VERSION: u8 = 1;
-/// C++ `Weapon::xfer` version used by each retained damaged-behavior weapon.
-pub const TEMPORARY_WEAPON_XFER_VERSION: u8 = 3;
 /// C++ `NO_MAX_SHOTS_LIMIT` (`Weapon.h`).
 pub const TEMPORARY_WEAPON_NO_MAX_SHOTS_LIMIT: i32 = i32::MAX;
 
@@ -535,133 +528,6 @@ impl TemporaryWeaponRuntimeState {
             .collect();
     }
 
-    fn empty_for_key(key: TemporaryWeaponRuntimeKey) -> Self {
-        Self {
-            key,
-            weapon_template_name: String::new(),
-            weapon_slot: TemporaryWeaponSlot::Primary,
-            status: TemporaryWeaponStatus::OutOfAmmo,
-            ammo_in_clip: 0,
-            when_we_can_fire_again: 0,
-            when_pre_attack_finished: 0,
-            when_last_reload_started: 0,
-            last_fire_frame: 0,
-            suspend_fx_frame: 0,
-            projectile_stream_id: crate::game_logic::INVALID_OBJECT_ID,
-            laser_object_id_unused: crate::game_logic::INVALID_OBJECT_ID,
-            max_shot_count: TEMPORARY_WEAPON_NO_MAX_SHOTS_LIMIT,
-            current_barrel: 0,
-            num_shots_for_current_barrel: 0,
-            scatter_targets_unused: Vec::new(),
-            pitch_limited: false,
-            leech_weapon_range_active: false,
-        }
-    }
-
-    /// Wire only the C++ `Weapon::xfer` payload.  The Rust ownership key is
-    /// supplied by the containing behavior's fixed role order and is never
-    /// serialized as an extra C++ Weapon field.
-    fn xfer_payload(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        key: TemporaryWeaponRuntimeKey,
-    ) -> SaveLoadResult<()> {
-        const CURRENT_VERSION: crate::save_load::XferVersion = TEMPORARY_WEAPON_XFER_VERSION;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)?;
-
-        if version >= 2 {
-            xfer.xfer_marker_label("WeaponTemplateName")?;
-            self.weapon_template_name.xfer(xfer)?;
-        }
-
-        xfer.xfer_marker_label("WeaponSlot")?;
-        let mut slot = self.weapon_slot as i32;
-        xfer.xfer_i32(&mut slot)?;
-        self.weapon_slot = match slot {
-            0 => TemporaryWeaponSlot::Primary,
-            1 => TemporaryWeaponSlot::Secondary,
-            2 => TemporaryWeaponSlot::Tertiary,
-            3 => TemporaryWeaponSlot::Count,
-            other => {
-                return Err(SaveLoadError::Corrupted(format!(
-                    "Invalid temporary Weapon slot {other}"
-                )));
-            }
-        };
-
-        xfer.xfer_marker_label("WeaponStatus")?;
-        let mut status = self.status as i32;
-        xfer.xfer_i32(&mut status)?;
-        self.status = match status {
-            0 => TemporaryWeaponStatus::ReadyToFire,
-            1 => TemporaryWeaponStatus::OutOfAmmo,
-            2 => TemporaryWeaponStatus::BetweenFiringShots,
-            3 => TemporaryWeaponStatus::ReloadingClip,
-            4 => TemporaryWeaponStatus::PreAttack,
-            5 => TemporaryWeaponStatus::Count,
-            other => {
-                return Err(SaveLoadError::Corrupted(format!(
-                    "Invalid temporary Weapon status {other}"
-                )));
-            }
-        };
-        xfer.xfer_marker_label("AmmoInClip")?;
-        self.ammo_in_clip.xfer(xfer)?;
-        xfer.xfer_marker_label("WhenWeCanFireAgain")?;
-        self.when_we_can_fire_again.xfer(xfer)?;
-        xfer.xfer_marker_label("WhenPreAttackFinished")?;
-        self.when_pre_attack_finished.xfer(xfer)?;
-        xfer.xfer_marker_label("WhenLastReloadStarted")?;
-        self.when_last_reload_started.xfer(xfer)?;
-        xfer.xfer_marker_label("LastFireFrame")?;
-        self.last_fire_frame.xfer(xfer)?;
-        if version >= 3 {
-            xfer.xfer_marker_label("SuspendFxFrame")?;
-            self.suspend_fx_frame.xfer(xfer)?;
-        } else if xfer.get_mode() == XferMode::Load {
-            self.suspend_fx_frame = 0;
-        }
-        xfer.xfer_marker_label("ProjectileStreamId")?;
-        self.projectile_stream_id.xfer(xfer)?;
-        xfer.xfer_marker_label("LaserObjectIdUnused")?;
-        let mut laser_object_id_unused = crate::game_logic::INVALID_OBJECT_ID;
-        laser_object_id_unused.xfer(xfer)?;
-        self.laser_object_id_unused = crate::game_logic::INVALID_OBJECT_ID;
-        xfer.xfer_marker_label("MaxShotCount")?;
-        self.max_shot_count.xfer(xfer)?;
-        xfer.xfer_marker_label("CurrentBarrel")?;
-        self.current_barrel.xfer(xfer)?;
-        xfer.xfer_marker_label("NumShotsForCurrentBarrel")?;
-        self.num_shots_for_current_barrel.xfer(xfer)?;
-        xfer.xfer_marker_label("ScatterTargetsUnused")?;
-        let mut scatter_count = u16::try_from(self.scatter_targets_unused.len()).map_err(|_| {
-            SaveLoadError::Corrupted(
-                "Temporary Weapon scatter target count exceeds C++ UnsignedShort".to_string(),
-            )
-        })?;
-        xfer.xfer_u16(&mut scatter_count)?;
-        if xfer.get_mode() == XferMode::Load {
-            self.scatter_targets_unused.clear();
-            self.scatter_targets_unused.reserve(scatter_count as usize);
-            for _ in 0..scatter_count {
-                let mut target = 0i32;
-                target.xfer(xfer)?;
-                self.scatter_targets_unused.push(target);
-            }
-        } else {
-            for target in &mut self.scatter_targets_unused {
-                target.xfer(xfer)?;
-            }
-        }
-        xfer.xfer_marker_label("PitchLimited")?;
-        self.pitch_limited.xfer(xfer)?;
-        xfer.xfer_marker_label("LeechWeaponRangeActive")?;
-        self.leech_weapon_range_active.xfer(xfer)?;
-        self.key = key;
-        Ok(())
-    }
-
     /// A runtime state must stay paired to its exact allocation spec.  A
     /// future loader uses this to reject mismatched template/role data rather
     /// than silently transferring a cooldown into another temporary weapon.
@@ -675,18 +541,8 @@ impl TemporaryWeaponRuntimeState {
     }
 }
 
-impl XferData for TemporaryWeaponRuntimeState {
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> SaveLoadResult<()> {
-        let key = self.key;
-        self.xfer_payload(xfer, key)
-    }
-}
-
-/// Per-behavior mutable state required by C++ `FireWeaponWhenDamagedBehavior`.
-/// It is intentionally not yet a field of Main's `Object` or `ObjectSnapshot`.
-/// The current snapshot schema has no behavior-runtime tail; adding one here
-/// would lose state on load or collide with the independently evolving object
-/// snapshot version.  This type establishes the exact future ownership shape.
+/// Object-owned continuation of C++ `FireWeaponWhenDamagedBehavior`.
+/// The typed object snapshot keeps each retained weapon with its source role.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FireWeaponWhenDamagedRuntimeState {
     pub module_source_index: u32,
@@ -987,140 +843,6 @@ impl TemporaryWeaponRuntimeBundle {
                 .iter()
                 .zip(&template.fire_weapon_when_dead_behaviors)
                 .all(|(runtime, metadata)| runtime.belongs_to_metadata(metadata))
-    }
-}
-
-impl XferData for FireWeaponWhenDamagedRuntimeState {
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> SaveLoadResult<()> {
-        const CURRENT_VERSION: crate::save_load::XferVersion =
-            FIRE_WEAPON_WHEN_DAMAGED_XFER_VERSION;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)?;
-        if version == 0 {
-            return Err(SaveLoadError::Corrupted(
-                "Invalid FireWeaponWhenDamagedBehavior Xfer version 0".to_string(),
-            ));
-        }
-
-        // `module_source_index` is a Rust-side source identity envelope.  It
-        // is outside the C++ behavior body, whose fixed declaration order is
-        // represented by the surrounding bundle/vector.
-        xfer.xfer_marker_label("ModuleSourceIndex")?;
-        self.module_source_index.xfer(xfer)?;
-        xfer.xfer_marker_label("NextCallFrameAndPhase")?;
-        self.next_call_frame_and_phase.xfer(xfer)?;
-        xfer.xfer_marker_label("UpgradeExecuted")?;
-        self.upgrade_executed.xfer(xfer)?;
-
-        for role in FireWeaponWhenDamagedWeaponRole::XFER_ORDER {
-            let index = role.index();
-            xfer.xfer_marker_label("WeaponPresent")?;
-            let mut present = self.weapons[index].is_some();
-            xfer.xfer_bool(&mut present)?;
-            if present {
-                if self.weapons[index].is_none() {
-                    self.weapons[index] = Some(TemporaryWeaponRuntimeState::empty_for_key(
-                        TemporaryWeaponRuntimeKey {
-                            module_source_index: self.module_source_index,
-                            role,
-                        },
-                    ));
-                }
-                self.weapons[index]
-                    .as_mut()
-                    .expect("present temporary Weapon state")
-                    .xfer_payload(
-                        xfer,
-                        TemporaryWeaponRuntimeKey {
-                            module_source_index: self.module_source_index,
-                            role,
-                        },
-                    )?;
-            } else if xfer.get_mode() == XferMode::Load {
-                self.weapons[index] = None;
-            }
-        }
-        Ok(())
-    }
-}
-
-impl XferData for FireWeaponWhenDeadRuntimeState {
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> SaveLoadResult<()> {
-        const CURRENT_VERSION: crate::save_load::XferVersion = FIRE_WEAPON_WHEN_DEAD_XFER_VERSION;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)?;
-        if version == 0 {
-            return Err(SaveLoadError::Corrupted(
-                "Invalid FireWeaponWhenDeadBehavior Xfer version 0".to_string(),
-            ));
-        }
-        xfer.xfer_marker_label("ModuleSourceIndex")?;
-        self.module_source_index.xfer(xfer)?;
-        xfer.xfer_marker_label("UpgradeExecuted")?;
-        self.upgrade_executed.xfer(xfer)?;
-        Ok(())
-    }
-}
-
-impl XferData for TemporaryWeaponRuntimeBundle {
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> SaveLoadResult<()> {
-        const CURRENT_VERSION: crate::save_load::XferVersion = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)?;
-        if version == 0 {
-            return Err(SaveLoadError::Corrupted(
-                "Invalid temporary Weapon runtime bundle Xfer version 0".to_string(),
-            ));
-        }
-
-        xfer.xfer_marker_label("DamagedBehaviorCount")?;
-        let mut damaged_count = u32::try_from(self.damaged.len()).map_err(|_| {
-            SaveLoadError::Corrupted("Temporary damaged behavior count overflow".to_string())
-        })?;
-        xfer.xfer_u32(&mut damaged_count)?;
-        if xfer.get_mode() == XferMode::Load {
-            if damaged_count > 4096 {
-                return Err(SaveLoadError::Corrupted(
-                    "Temporary damaged behavior count is unreasonable".to_string(),
-                ));
-            }
-            self.damaged.clear();
-            self.damaged.reserve(damaged_count as usize);
-            for _ in 0..damaged_count {
-                let mut state = FireWeaponWhenDamagedRuntimeState::default();
-                state.xfer(xfer)?;
-                self.damaged.push(state);
-            }
-        } else {
-            for state in &mut self.damaged {
-                state.xfer(xfer)?;
-            }
-        }
-
-        xfer.xfer_marker_label("DeadBehaviorCount")?;
-        let mut dead_count = u32::try_from(self.dead.len()).map_err(|_| {
-            SaveLoadError::Corrupted("Temporary dead behavior count overflow".to_string())
-        })?;
-        xfer.xfer_u32(&mut dead_count)?;
-        if xfer.get_mode() == XferMode::Load {
-            if dead_count > 4096 {
-                return Err(SaveLoadError::Corrupted(
-                    "Temporary dead behavior count is unreasonable".to_string(),
-                ));
-            }
-            self.dead.clear();
-            self.dead.reserve(dead_count as usize);
-            for _ in 0..dead_count {
-                let mut state = FireWeaponWhenDeadRuntimeState::default();
-                state.xfer(xfer)?;
-                self.dead.push(state);
-            }
-        } else {
-            for state in &mut self.dead {
-                state.xfer(xfer)?;
-            }
-        }
-        Ok(())
     }
 }
 

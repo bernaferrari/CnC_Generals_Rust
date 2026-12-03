@@ -409,14 +409,12 @@ fn admitted_same_name_worker_kind_and_dock_end_are_receiving_world_values() {
 }
 
 #[test]
-fn untouched_admitted_dozer_initial_primary_roundtrips_actual_native_wire() {
+fn untouched_admitted_dozer_initial_primary_roundtrips_typed_world() {
     use crate::save_load::{XferData, XferLoad, XferSave};
     let (source, id, target) = world();
     let actor = source.host_object(id).unwrap();
     assert!(actor.dozer_tasks.primary.control.initialized);
-    use gamelogic::object::update::ai_update::dozer_ai_update::save_original_dozer_primary;
-    let source_primary = save_original_dozer_primary(&actor.dozer_tasks.primary)
-        .expect("initialized source control");
+    let source_primary = serde_json::to_value(&actor.dozer_tasks.primary).unwrap();
     assert!(actor.test_weapon_condition(8));
     let hp = source.host_object(target).unwrap().health.current;
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
@@ -426,13 +424,13 @@ fn untouched_admitted_dozer_initial_primary_roundtrips_actual_native_wire() {
     let mut encoded = std::io::Cursor::new(Vec::new());
     snapshot
         .xfer(&mut XferSave::new(&mut encoded))
-        .expect("original primary wire save");
+        .expect("typed world save");
     let mut decoded = crate::save_load::snapshot::WorldSnapshot::default();
     decoded
         .xfer(&mut XferLoad::new(std::io::Cursor::new(
             encoded.into_inner(),
         )))
-        .expect("original primary wire load");
+        .expect("typed world load");
     let (mut restored, _, _) = world();
     builder
         .restore_from_snapshot(&decoded, &mut restored)
@@ -440,8 +438,7 @@ fn untouched_admitted_dozer_initial_primary_roundtrips_actual_native_wire() {
     let actor = restored.host_object(id).unwrap();
     assert_eq!(actor.dozer_tasks.current, DozerTask::Invalid);
     assert_eq!(
-        save_original_dozer_primary(&actor.dozer_tasks.primary)
-            .expect("restored control"),
+        serde_json::to_value(&actor.dozer_tasks.primary).unwrap(),
         source_primary
     );
     assert!(actor.dozer_tasks.primary.control.initialized);

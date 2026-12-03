@@ -1,12 +1,10 @@
-//! Actual admitted Main capture/encode versus executed original-C++ segments.
+//! Admitted typed Dozer records compared to executed original C++ fields.
 //! Passive serialization inputs are installed directly, not through the codec
 //! under test. Original inherited AI payload/gameplay remain outside this oracle.
 use super::*;
 use crate::game_logic::{GameLogic, Player, Team};
-use crate::save_load::{XferLoad, XferSave};
 use generals_sim::dozer::{DozerBuildSubTask, DozerDockPointInfo, DozerTask, PrimaryState};
 use glam::Vec3;
-use std::io::Cursor;
 
 const ORIGINAL_CPP: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -73,7 +71,7 @@ fn passive_admitted_source(case: &str) -> (GameLogic, ObjectId) {
     owner.primary.control.goal_position = Vec3::new(11.0, 33.0, 22.0);
     owner.primary.control.locked = true;
     // Core's private idle fields have serde data access. This does not call
-    // save_primary/load_primary or create any expected byte representation.
+    // an encoder or create an expected byte representation.
     let mut idle = serde_json::to_value(&owner.primary.idle).unwrap();
     idle["idle_since"] = 31.into();
     idle["player"] = 2.into();
@@ -96,87 +94,62 @@ fn passive_admitted_source(case: &str) -> (GameLogic, ObjectId) {
     (world, id)
 }
 #[test]
-fn admitted_main_component_matches_executed_original_cpp_request_primary_and_dock_bytes() {
+fn admitted_main_dozer_record_preserves_original_cpp_fields() {
     let mut cases = Vec::new();
     for line in ORIGINAL_CPP.lines() {
         let row: serde_json::Value = serde_json::from_str(line).expect("executed C++ JSONL");
         let case = row["case"].as_str().unwrap();
         let (world, id) = passive_admitted_source(case);
-        let mut component = DozerTaskObjectSnapshot::capture(world.host_object(id).unwrap())
+        let component = DozerTaskObjectSnapshot::capture(world.host_object(id).unwrap())
             .expect("production admitted Main capture");
-        let expected_source = component.source.clone().expect("typed source envelope");
-        let mut encoded = Cursor::new(Vec::new());
-        component
-            .xfer(&mut XferSave::new(&mut encoded))
-            .expect("actual Main component Xfer encode");
-        let encoded = encoded.into_inner();
-        // Remove only Main's explicit source envelope. These primitive reads
-        // do not decode primary or prepare any fixture task/dock state.
-        let mut cursor = Cursor::new(encoded.as_slice());
-        {
-            let mut reader = XferLoad::new(&mut cursor);
-            let mut present = false;
-            reader.xfer_bool(&mut present).unwrap();
-            assert!(present);
-            let mut ordinal = 0;
-            let mut tag = String::new();
-            reader.xfer_u32(&mut ordinal).unwrap();
-            reader.xfer_string(&mut tag).unwrap();
-            assert_eq!((ordinal, tag), expected_source);
-        }
-        let main_begin = cursor.position() as usize;
+        let encoded = bincode::serde::encode_to_vec(&component, bincode::config::legacy()).unwrap();
+        let saved: DozerTaskObjectSnapshot =
+            crate::save_load::snapshot::world_codec::decode_exact(&encoded).unwrap();
+        assert_eq!(saved.source.as_ref().unwrap().1, "DozerTaskSource");
+
         let original = decode_hex(row["dozer_stubbed_base_hex"].as_str().unwrap());
-        let original_primary = decode_hex(row["primary_hex"].as_str().unwrap());
-        // Trace labels select the original derived-tail scope after the
-        // original Dozer version and explicit inherited-AI stub call. No claim
-        // is made about that excluded inherited payload or file/container.
-        let (original_begin, _) = event(&row, "BASE_AI_STUB");
-        let (first_target, _) = event(&row, "request0.target");
-        assert_eq!(original_begin + 4, first_target, "original task count");
-        let (last_frame, frame_size) = event(&row, "request2.frame");
-        let primary_begin = last_frame + frame_size.unwrap();
-        let (current_begin, current_size) = event(&row, "currentTask");
-        let (first_dock, _) = event(&row, "dock00.valid");
-        assert_eq!(current_begin + current_size.unwrap() + 4, first_dock);
-        let (subtask_begin, subtask_size) = event(&row, "buildSubTask");
-        assert_eq!(subtask_begin + subtask_size.unwrap(), original.len());
+        let u32_at = |offset| u32::from_le_bytes(original[offset..offset + 4].try_into().unwrap());
+        let position = |label| event(&row, label).0;
+        let i32_at = |offset| i32::from_le_bytes(original[offset..offset + 4].try_into().unwrap());
+        let float_at = |offset| f32::from_bits(u32_at(offset));
+        for (i, &(target, frame)) in saved.requests.iter().enumerate() {
+            assert_eq!(target, u32_at(position(&format!("request{i}.target"))), "{case}");
+            assert_eq!(frame, u32_at(position(&format!("request{i}.frame"))), "{case}");
+        }
+        let sleep = position("primary.sleep");
+        let object = position("primary.goalObject");
+        let control = &saved.primary.control;
+        assert_eq!(control.sleep_until, u32_at(sleep));
+        assert_eq!(control.default_id, u32_at(sleep + 4));
+        assert_eq!(saved.primary.state.id(), u32_at(sleep + 8));
+        assert_eq!(control.goal_object, u32_at(object));
         assert_eq!(
-            &original[primary_begin..current_begin],
-            original_primary.as_slice(),
-            "original primary standalone/tail consistency"
+            control.goal_position,
+            Vec3::new(float_at(object + 4), float_at(object + 12), float_at(object + 8))
         );
-        let request_bytes = primary_begin - original_begin;
-        let length_offset = main_begin + request_bytes;
-        assert_eq!(
-            &encoded[main_begin..length_offset],
-            &original[original_begin..primary_begin],
-            "{case}: actual request count and all target/order fields"
-        );
-        // Remove only the explicit Main primary-length wrapper; compare the
-        // actual payload directly, not a Rust-produced expected encoding.
-        let primary_size = u32::from_le_bytes(
-            encoded[length_offset..length_offset + 4]
-                .try_into()
-                .unwrap(),
-        ) as usize;
-        let main_primary = length_offset + 4;
-        assert_eq!(primary_size, original_primary.len());
-        assert_eq!(
-            &encoded[main_primary..main_primary + primary_size],
-            original_primary.as_slice(),
-            "{case}: actual primary bytes, including one-way goal axis conversion"
-        );
-        assert_eq!(
-            &encoded[main_primary + primary_size..],
-            &original[current_begin..],
-            "{case}: actual current, dock count, all nine valid/raw XYZ, subtask"
-        );
+        assert_eq!(control.locked, original[object + 16] != 0);
+        assert_eq!(control.initialized, original[object + 17] != 0);
+        if saved.primary.state == PrimaryState::Idle {
+            let idle = &saved.primary.idle;
+            assert_eq!(idle.idle_since, u32_at(object - 9));
+            assert_eq!(idle.player, i32_at(object - 5));
+            assert_eq!(idle.marked, original[object - 1] != 0);
+        } else {
+            assert_eq!(saved.primary.idle.idle_since, 0);
+        }
+        assert_eq!(saved.current, i32_at(position("currentTask")));
+        for (i, task_docks) in saved.docks.iter().enumerate() {
+            for (j, &(valid, xyz)) in task_docks.iter().enumerate() {
+                let dock = format!("dock{i}{j}");
+                assert_eq!(valid, original[position(&format!("{dock}.valid"))] != 0);
+                assert_eq!(xyz, ["x", "y", "z"].map(|axis| {
+                    float_at(position(&format!("{dock}.{axis}")))
+                }));
+            }
+        }
+        assert_eq!(saved.build_sub_task, i32_at(position("buildSubTask")));
         assert_eq!(row["invalid_docks_roundtrip"], true);
         cases.push(case.to_owned());
     }
-    assert_eq!(
-        cases,
-        vec!["idle".to_owned(), "repair".to_owned()],
-        "both original fixtures must execute"
-    );
+    assert_eq!(cases, ["idle", "repair"], "both original fixtures execute");
 }

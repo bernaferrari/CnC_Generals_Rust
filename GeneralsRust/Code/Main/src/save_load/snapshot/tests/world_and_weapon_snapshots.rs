@@ -234,7 +234,7 @@ fn mid_frenzy_snapshot_restores_weapon_bonus_state() {
 
 #[test]
 fn omitted_frenzy_tail_defaults_inactive() {
-    let snapshot = super::xfer_helpers::default_object_snapshot();
+    let snapshot = super::test_snapshot_defaults::default_object_snapshot();
     assert!(!snapshot.weapon_bonus_frenzy);
     assert_eq!(snapshot.weapon_bonus_frenzy_level, 0);
     assert_eq!(snapshot.weapon_bonus_frenzy_until_frame, 0);

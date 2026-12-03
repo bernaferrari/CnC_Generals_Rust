@@ -248,7 +248,7 @@ fn companion_aware_save_preserves_client_drawable_snapshot() {
 
 #[test]
 fn direct_xfer_current_preserves_hacker_disable_tail_and_following_record() {
-    use super::super::xfer_helpers::{default_object_snapshot, default_player_snapshot};
+    use super::super::test_snapshot_defaults::{default_object_snapshot, default_player_snapshot};
     use crate::game_logic::{HackerDisableChannelPhase, HackerDisableChannelState};
     use crate::save_load::{Xfer, XferLoad, XferSave};
     use std::io::Cursor;
@@ -315,7 +315,7 @@ fn direct_xfer_current_preserves_hacker_disable_tail_and_following_record() {
 
 #[test]
 fn direct_xfer_current_round_trips_logical_and_client_drawable_tails() {
-    use super::super::xfer_helpers::{default_object_snapshot, default_player_snapshot};
+    use super::super::test_snapshot_defaults::{default_object_snapshot, default_player_snapshot};
     use crate::save_load::{Xfer, XferLoad, XferSave};
     use std::io::Cursor;
 
@@ -431,7 +431,7 @@ fn direct_xfer_current_round_trips_logical_and_client_drawable_tails() {
 
 #[test]
 fn direct_xfer_current_round_trips_exact_player_template_binding_tail() {
-    use super::super::xfer_helpers::default_object_snapshot;
+    use super::super::test_snapshot_defaults::default_object_snapshot;
     use crate::game_logic::SupplyTruckState;
     use crate::save_load::{Xfer, XferLoad, XferSave};
     use std::io::Cursor;
@@ -576,7 +576,7 @@ fn direct_xfer_current_round_trips_exact_shroud_tail() {
 
 #[test]
 fn direct_xfer_current_round_trips_weapon_suspend_fx_tail_and_keeps_alignment() {
-    use super::super::xfer_helpers::default_player_snapshot;
+    use super::super::test_snapshot_defaults::default_player_snapshot;
     use crate::save_load::{Xfer, XferLoad, XferSave};
     use std::io::Cursor;
 
@@ -585,7 +585,7 @@ fn direct_xfer_current_round_trips_weapon_suspend_fx_tail_and_keeps_alignment() 
     world.version = WORLD_SNAPSHOT_DIRECT_XFER_VERSION;
     let mut object = ObjectSnapshot {
         id: object_id,
-        ..super::super::xfer_helpers::default_object_snapshot()
+        ..super::super::test_snapshot_defaults::default_object_snapshot()
     };
     object.template_name = "V7SuspendFxDirectXferObject".to_string();
     object.weapons = vec![Weapon::default(), Weapon::default(), Weapon::default()];
@@ -630,7 +630,7 @@ fn direct_xfer_current_round_trips_weapon_suspend_fx_tail_and_keeps_alignment() 
 
 #[test]
 fn direct_xfer_current_round_trips_temporary_weapon_tail_and_keeps_alignment() {
-    use super::super::xfer_helpers::{default_object_snapshot, default_player_snapshot};
+    use super::super::test_snapshot_defaults::{default_object_snapshot, default_player_snapshot};
     use crate::game_logic::host_temporary_weapon_behavior::{
         FireWeaponWhenDamagedRuntimeState, FireWeaponWhenDamagedWeaponRole,
         FireWeaponWhenDeadRuntimeState, TemporaryWeaponConstructionDefaults,
@@ -813,7 +813,7 @@ fn direct_xfer_rejects_future_writer_before_emitting_any_record_bytes() {
 
 #[test]
 fn direct_xfer_current_appends_weapon_clip_residual_and_keeps_alignment() {
-    use super::super::xfer_helpers::{default_object_snapshot, default_player_snapshot};
+    use super::super::test_snapshot_defaults::{default_object_snapshot, default_player_snapshot};
     use crate::game_logic::object::WeaponFireStatus;
     use crate::game_logic::Weapon;
     use crate::save_load::{Xfer, XferLoad, XferSave};

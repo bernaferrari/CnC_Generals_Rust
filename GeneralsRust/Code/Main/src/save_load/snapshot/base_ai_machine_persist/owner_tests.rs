@@ -1,6 +1,5 @@
 use super::*;
 use crate::game_logic::{AIState, GameLogic, ObjectId, Player, Team};
-use crate::save_load::{XferLoad, XferSave};
 use glam::Vec3;
 
 fn world() -> (GameLogic, ObjectId) {
@@ -25,13 +24,6 @@ fn owner_bytes(world: &GameLogic, actor: ObjectId) -> Vec<u8> {
     .unwrap()
 }
 
-fn encoded(snapshot: &BaseAiObjectSnapshot) -> Vec<u8> {
-    let mut snapshot = snapshot.clone();
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    bytes.into_inner()
-}
-
 #[test]
 fn actual_move_native_continuation_is_inert_and_does_not_touch_same_id_peer() {
     let (mut source, actor) = world();
@@ -43,11 +35,7 @@ fn actual_move_native_continuation_is_inert_and_does_not_touch_same_id_peer() {
     let peer_before = owner_bytes(&peer, peer_actor);
     assert_ne!(source_before, peer_before);
     let snapshot = BaseAiObjectSnapshot::capture(source.host_object(actor).unwrap()).unwrap();
-    let bytes = encoded(&snapshot);
-    let mut decoded = BaseAiObjectSnapshot::default();
-    decoded
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(bytes)))
-        .unwrap();
+    let decoded = round_trip_typed_record(&snapshot);
     let (mut receiving, receiving_actor) = world();
     assert_eq!(actor, receiving_actor);
     decoded
@@ -204,38 +192,34 @@ fn actual_hunt_command_preserves_parent_and_scan_in_receiving_native_owner() {
 }
 
 #[test]
-fn invalid_retained_parent_is_rejected_during_detached_native_decode() {
+fn invalid_retained_parent_is_rejected_before_typed_world_restore() {
+    use crate::save_load::snapshot::{ModuleSnapshot, SnapshotBuilder, decode_bincode_world_snapshot};
+
     let (mut source, actor) = world();
     assert!(source.unit_command_move_to(actor, Vec3::new(60., 0., 12.)));
-    let captured = BaseAiObjectSnapshot::capture(source.host_object(actor).unwrap()).unwrap();
-    let (mut ordinal, mut tag, mut class) = captured.source.clone().unwrap();
-    let mut invalid = serde_json::to_value(captured.continuation.as_ref().unwrap()).unwrap();
-    invalid["parent_state"] = serde_json::to_value(AIState::SpecialAbility).unwrap();
-    let mut body = serde_json::to_string(&invalid).unwrap();
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut bytes);
-        writer.xfer_u8(&mut 2).unwrap();
-        writer.xfer_bool(&mut true).unwrap();
-        writer.xfer_u32(&mut ordinal).unwrap();
-        writer.xfer_string(&mut tag).unwrap();
-        writer.xfer_string(&mut class).unwrap();
-        crate::save_load::snapshot::xfer_helpers::xfer_ai_continuation_string(
-            &mut writer,
-            &mut body,
-        )
-        .unwrap();
-    }
-    let before = owner_bytes(&source, actor);
-    let mut decoded = BaseAiObjectSnapshot::default();
-    assert!(
-        decoded
-            .xfer(&mut XferLoad::new(std::io::Cursor::new(bytes.into_inner())))
-            .is_err()
-    );
-    assert!(decoded.source.is_none());
-    assert!(decoded.continuation.is_none());
-    assert_eq!(owner_bytes(&source, actor), before);
+    let factory = SnapshotBuilder::new();
+    let mut snapshot = factory.create_world_snapshot(&source).unwrap();
+    let payload = snapshot.objects.get_mut(&actor).unwrap().modules.values_mut()
+        .find_map(|module| match module {
+            ModuleSnapshot::BaseAi(payload) => Some(payload),
+            _ => None,
+        })
+        .expect("receiving AI contribution");
+    let mut invalid = serde_json::to_value(payload.continuation.as_ref().unwrap()).unwrap();
+    invalid["parent"] = serde_json::json!({
+        "state": AIState::SpecialAbility,
+        "goals": invalid["goals"].clone(),
+    });
+    payload.continuation = Some(serde_json::from_value(invalid).unwrap());
+    let wire = bincode::serde::encode_to_vec(&snapshot, bincode::config::legacy()).unwrap();
+    let decoded = decode_bincode_world_snapshot(&wire).unwrap();
+    let (mut receiving, receiving_actor) = world();
+    receiving.set_current_frame(77);
+    let before = owner_bytes(&receiving, receiving_actor);
+    let error = factory.restore_from_snapshot(&decoded, &mut receiving).unwrap_err();
+    assert!(error.to_string().contains("invalid retained AI parent"), "{error}");
+    assert_eq!(receiving.get_frame(), 77);
+    assert_eq!(owner_bytes(&receiving, receiving_actor), before);
 }
 
 #[test]

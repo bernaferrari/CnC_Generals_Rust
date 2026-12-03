@@ -147,8 +147,9 @@ fn actual_attack_diversion_restores_absent_physical_goals() {
 }
 #[test]
 fn replacement_and_native_restore_keep_original_base_receipt() {
-    use crate::save_load::snapshot::base_ai_machine_persist::BaseAiObjectSnapshot;
-    use crate::save_load::{XferData, XferLoad, XferSave};
+    use crate::save_load::snapshot::base_ai_machine_persist::{
+        BaseAiObjectSnapshot, round_trip_typed_record,
+    };
     let (mut source, id, _) = world();
     let (mut receiving, rid, _) = world();
     let (peer, pid, _) = world();
@@ -173,13 +174,8 @@ fn replacement_and_native_restore_keep_original_base_receipt() {
         saved
     );
     let peer_before = bytes(&peer, pid);
-    let mut capture = BaseAiObjectSnapshot::capture(source.host_object(id).unwrap()).unwrap();
-    let mut wire = std::io::Cursor::new(Vec::new());
-    capture.xfer(&mut XferSave::new(&mut wire)).unwrap();
-    let mut loaded = BaseAiObjectSnapshot::default();
-    loaded
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(wire.into_inner())))
-        .unwrap();
+    let capture = BaseAiObjectSnapshot::capture(source.host_object(id).unwrap()).unwrap();
+    let loaded = round_trip_typed_record(&capture);
     loaded
         .apply_after_admission(receiving.host_object_mut(rid).unwrap())
         .unwrap();

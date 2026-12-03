@@ -165,8 +165,9 @@ fn jet_takeoff_idle_records_pending_command_without_exiting_current_guard() {
 }
 #[test]
 fn idle_machine_native_capsule_retains_entry_without_reentering_or_touching_peer() {
-    use crate::save_load::snapshot::base_ai_machine_persist::BaseAiObjectSnapshot;
-    use crate::save_load::{XferData, XferLoad, XferSave};
+    use crate::save_load::snapshot::base_ai_machine_persist::{
+        BaseAiObjectSnapshot, round_trip_typed_record,
+    };
     let (mut world, id) = jet(true);
     assert!(world.unit_command_guard_position(id, Vec3::new(40., 0., 15.)));
     assert!(
@@ -175,13 +176,8 @@ fn idle_machine_native_capsule_retains_entry_without_reentering_or_touching_peer
             .expect("receiving Idle succeeds")
     );
     let before = control(&world, id);
-    let mut snapshot = BaseAiObjectSnapshot::capture(world.host_object(id).unwrap()).unwrap();
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut loaded = BaseAiObjectSnapshot::default();
-    loaded
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(bytes.into_inner())))
-        .unwrap();
+    let snapshot = BaseAiObjectSnapshot::capture(world.host_object(id).unwrap()).unwrap();
+    let loaded = round_trip_typed_record(&snapshot);
     let (mut receiving, rid) = jet(true);
     let (mut peer, pid) = jet(true);
     assert_eq!(id, rid);
@@ -320,16 +316,12 @@ fn no_airfield_idle_enters_dead_return_move_in_the_command_call() {
         "entry installs actual path continuation before command returns"
     );
     assert_eq!(actor.producer_id, None);
-    use crate::save_load::snapshot::base_ai_machine_persist::BaseAiObjectSnapshot;
-    use crate::save_load::{XferData, XferLoad, XferSave};
+    use crate::save_load::snapshot::base_ai_machine_persist::{
+        BaseAiObjectSnapshot, round_trip_typed_record,
+    };
     let before = control(&world, id);
-    let mut snapshot = BaseAiObjectSnapshot::capture(world.host_object(id).unwrap()).unwrap();
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut decoded = BaseAiObjectSnapshot::default();
-    decoded
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(bytes.into_inner())))
-        .unwrap();
+    let snapshot = BaseAiObjectSnapshot::capture(world.host_object(id).unwrap()).unwrap();
+    let decoded = round_trip_typed_record(&snapshot);
     let (mut receiving, rid) = jet(false);
     decoded
         .apply_after_admission(receiving.host_object_mut(rid).unwrap())

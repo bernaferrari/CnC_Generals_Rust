@@ -103,9 +103,8 @@ fn primary(xfer: &mut dyn Xfer, value: &mut PrimaryMachine) -> Result<(), String
     }
     Ok(())
 }
-/// The receiving host uses the same original primary Xfer payload as native
-/// DozerAIUpdate. Decode is detached and never calls state entry or world APIs.
-pub fn save_original_dozer_primary(primary_machine: &PrimaryMachine) -> Result<Vec<u8>, String> {
+#[cfg(test)]
+fn save_original_dozer_primary(primary_machine: &PrimaryMachine) -> Result<Vec<u8>, String> {
     use game_engine::common::system::xfer_save::XferSave;
     let mut bytes = Vec::new();
     let mut value = primary_machine.clone();
@@ -115,7 +114,8 @@ pub fn save_original_dozer_primary(primary_machine: &PrimaryMachine) -> Result<V
     }
     Ok(bytes)
 }
-pub fn load_original_dozer_primary(bytes: &[u8]) -> Result<PrimaryMachine, String> {
+#[cfg(test)]
+fn load_original_dozer_primary(bytes: &[u8]) -> Result<PrimaryMachine, String> {
     use game_engine::common::system::xfer_load::XferLoad;
     let mut cursor = std::io::Cursor::new(bytes);
     let mut value = PrimaryMachine::new();

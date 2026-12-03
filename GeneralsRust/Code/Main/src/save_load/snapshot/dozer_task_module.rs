@@ -1,10 +1,7 @@
 //! Native32 source-identified requested/entered task continuation.
 use super::*;
 use crate::game_logic::{GameLogic, Object, ObjectId};
-use crate::save_load::{SaveLoadError, SaveLoadResult, Xfer, XferData, XferMode};
-use gamelogic::object::update::ai_update::dozer_ai_update::{
-    load_original_dozer_primary, save_original_dozer_primary,
-};
+use crate::save_load::{SaveLoadError, SaveLoadResult};
 use generals_sim::dozer::{
     ActionMachine, ActionState, DozerBuildSubTask, DozerTask, PrimaryMachine, PrimaryState,
 };
@@ -43,85 +40,6 @@ impl ActiveDozerTaskSnapshot {
 fn bad(s: impl std::fmt::Display) -> SaveLoadError {
     SaveLoadError::Corrupted(format!("Dozer task owner: {s}"))
 }
-// The receiving host uses XZ ground coordinates; original Core/C++ uses XY.
-// Keep this conversion at the serialized module boundary, not in the owner.
-fn save_primary(value: &PrimaryMachine) -> SaveLoadResult<Vec<u8>> {
-    let mut native = value.clone();
-    let p = native.control.goal_position;
-    native.control.goal_position = glam::Vec3::new(p.x, p.z, p.y);
-    save_original_dozer_primary(&native).map_err(bad)
-}
-fn load_primary(bytes: &[u8]) -> SaveLoadResult<PrimaryMachine> {
-    let mut value = load_original_dozer_primary(bytes).map_err(bad)?;
-    let p = value.control.goal_position;
-    value.control.goal_position = glam::Vec3::new(p.x, p.z, p.y);
-    Ok(value)
-}
-impl XferData for DozerTaskObjectSnapshot {
-    fn xfer(&mut self, x: &mut dyn Xfer) -> SaveLoadResult<()> {
-        let mut present = self.source.is_some();
-        x.xfer_bool(&mut present)?;
-        if present {
-            let (mut ordinal, mut tag) = self.source.clone().unwrap_or_default();
-            x.xfer_u32(&mut ordinal)?;
-            x.xfer_string(&mut tag)?;
-            self.source = Some((ordinal, tag));
-        } else {
-            self.source = None;
-        }
-        let mut task_count = 3;
-        x.xfer_i32(&mut task_count)?;
-        if task_count != 3 {
-            return Err(bad("invalid task count"));
-        }
-        for (target, frame) in &mut self.requests {
-            x.xfer_u32(target)?;
-            x.xfer_u32(frame)?;
-        }
-        // CPP primary state/control Xfer, shared with the native module. Nested
-        // action Xfer writes its task only and restarts Pick on detached decode.
-        let mut primary = if self.source.is_some() && x.get_mode() != XferMode::Load {
-            save_primary(&self.primary)?
-        } else {
-            Vec::new()
-        };
-        let mut len = primary.len() as u32;
-        x.xfer_u32(&mut len)?;
-        if len > 65536 {
-            return Err(bad("oversized primary control"));
-        }
-        primary.resize(len as usize, 0);
-        x.xfer_raw(&mut primary)?;
-        if self.source.is_some() {
-            self.primary = load_primary(&primary)?;
-        } else if !primary.is_empty() {
-            return Err(bad("primary control without admitted Dozer source"));
-        }
-        x.xfer_i32(&mut self.current)?;
-        let mut dock_count = 3;
-        x.xfer_i32(&mut dock_count)?;
-        if dock_count != 3 {
-            return Err(bad("invalid dock count"));
-        }
-        for task in &mut self.docks {
-            for (valid, xyz) in task {
-                x.xfer_bool(valid)?;
-                // CPP2461–2467 writes location even when valid is false.
-                for axis in xyz {
-                    x.xfer_f32(axis)?;
-                }
-            }
-        }
-        x.xfer_i32(&mut self.build_sub_task)?;
-        if !(0..=2).contains(&self.build_sub_task) {
-            return Err(bad("invalid build subtask"));
-        }
-        if !(-1..=2).contains(&self.current) {
-            return Err(bad("invalid entered task"));
-        }
-        Ok(())
-    }
-}
 impl DozerTaskObjectSnapshot {
     fn entered_task(&self) -> DozerTask {
         match self.primary.state {
@@ -158,7 +76,7 @@ impl DozerTaskObjectSnapshot {
             .as_ref()
             .and_then(|d| d.dozer_ai_identity());
         let primary = if source.is_some() {
-            load_primary(&save_primary(&o.dozer_tasks.primary)?)?
+            o.dozer_tasks.primary.detached_save_state().map_err(bad)?
         } else {
             Default::default()
         };
@@ -222,7 +140,7 @@ pub(super) fn validate(o: &ObjectSnapshot, w: &GameLogic) -> SaveLoadResult<()> 
         return Err(bad("invalid build subtask"));
     }
     if saved.source.is_some() {
-        load_primary(&save_primary(&saved.primary)?)?;
+        saved.primary.detached_save_state().map_err(bad)?;
     }
     if saved.entered_task() as i32 != saved.current {
         return Err(bad("primary/current task mismatch"));
@@ -239,7 +157,7 @@ pub(super) fn apply_after_admission(o: &ObjectSnapshot, w: &mut GameLogic) -> Sa
     // Decode against fresh receiving action definitions before touching the
     // admitted actor, including direct in-memory snapshot callers.
     let mut primary = if saved.source.is_some() {
-        load_primary(&save_primary(&saved.primary)?)?
+        saved.primary.detached_save_state().map_err(bad)?
     } else {
         saved.primary.clone()
     };

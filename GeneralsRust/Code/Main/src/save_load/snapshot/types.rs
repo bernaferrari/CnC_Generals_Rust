@@ -13,7 +13,7 @@ use super::{
     TerrainSnapshot, WeatherSnapshot,
 };
 use crate::game_logic::*;
-use crate::save_load::{SaveLoadResult, Xfer, XferData};
+use crate::save_load::{SaveLoadResult, Xfer};
 use generals_sim::shroud::{ObjectSightingsSnapshot, ShroudSnapshot};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -698,16 +698,6 @@ pub struct AirfieldParkingWorldSnapshot {
 
 pub const fn default_next_weapon_discharge_sequence() -> u64 {
     1
-}
-
-impl XferData for SerializableVec3 {
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> SaveLoadResult<()> {
-        xfer.xfer_marker_label("SerializableVec3")?;
-        xfer.xfer_i32(&mut self.x)?;
-        xfer.xfer_i32(&mut self.y)?;
-        xfer.xfer_i32(&mut self.z)?;
-        Ok(())
-    }
 }
 
 // Default implementations for snapshot types

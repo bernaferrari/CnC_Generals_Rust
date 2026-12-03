@@ -592,11 +592,6 @@ impl UnitAiRuntime {
 }
 
 impl BaseAiContinuation {
-    /// Before the staged-target contract slot 1 held a previous value, not
-    /// an in-flight transition. Never promote it when restoring that format.
-    pub fn discard_legacy_guard_history(&mut self) {
-        self.guard_target_types[1] = GuardTargetType::None;
-    }
     pub fn is_inert(&self) -> bool {
         matches!(self.ai_state, AIState::Idle | AIState::Uninitialized)
             && self.parent.is_none()

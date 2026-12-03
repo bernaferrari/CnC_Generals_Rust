@@ -184,6 +184,31 @@ impl PrimaryMachine {
             actions: fresh_actions(),
         }
     }
+
+    /// StateMachine::xfer saves the primary control and only the current
+    /// state's payload. The active action's continuation is saved separately.
+    pub fn detached_save_state(&self) -> Result<Self, &'static str> {
+        if self.control.default_id != PrimaryState::Idle.id() {
+            return Err("invalid saved Dozer primary default");
+        }
+        if !self.control.initialized {
+            return Err("saved Dozer primary is not initialized");
+        }
+        let mut saved = Self::new();
+        saved.state = self.state;
+        saved.control = self.control.clone();
+        match self.state {
+            PrimaryState::Idle => saved.idle = self.idle.clone(),
+            PrimaryState::GoingHome => {}
+            PrimaryState::Build | PrimaryState::Repair | PrimaryState::Fortify => {
+                let index = self.state.id() as usize - 1;
+                if self.actions[index].task != saved.actions[index].task {
+                    return Err("saved Dozer action task differs from receiving state definition");
+                }
+            }
+        }
+        Ok(saved)
+    }
 }
 fn fresh_actions() -> [ActionMachine; DOZER_NUM_TASKS] {
     [

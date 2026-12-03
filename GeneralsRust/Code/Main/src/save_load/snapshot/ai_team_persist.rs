@@ -2263,10 +2263,34 @@ mod tests {
     }
 
     #[test]
+    fn typed_world_route_preserves_an_exhausted_cursor_across_appended_nodes() {
+        let mut world = ranger_logic();
+        let id = world.create_object("Ranger", Team::USA, Vec3::ZERO).unwrap();
+        let movement = &mut world.host_object_mut(id).unwrap().movement;
+        movement.set_path_coords(vec![Vec3::ZERO, Vec3::X]);
+        movement.path_cursor = movement.path.cursor_at_ordinal(1);
+        movement.path_cursor.advance(&movement.path);
+        movement.path.push(Vec3::Y);
+        assert_eq!(movement.path_cursor.previous(), Some(1));
+        assert_eq!(movement.path_cursor.current(), None);
+
+        let builder = SnapshotBuilder::new();
+        let snapshot = builder.create_world_snapshot(&world).unwrap();
+        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
+        let mut receiving = ranger_logic();
+        builder.restore_from_snapshot(&decoded, &mut receiving).unwrap();
+        let restored = &mut receiving.host_object_mut(id).unwrap().movement;
+        assert_eq!(restored.path, world.host_object(id).unwrap().movement.path);
+        assert_eq!(restored.path_cursor.previous(), Some(1));
+        assert_eq!(restored.path_cursor.current(), None);
+        restored.path_cursor.advance(&restored.path);
+        assert_eq!(restored.path_cursor.current(), Some(2));
+    }
+
+    #[test]
     fn malformed_path_links_are_rejected_before_restore_or_transfer() {
         use crate::game_logic::pathfinding::PathRoute;
-        use crate::save_load::{XferData, XferLoad, XferSave};
-        use std::io::Cursor;
 
         let mut source = ranger_logic();
         let id = source.create_object("Ranger", Team::USA, Vec3::ZERO).unwrap();
@@ -2294,26 +2318,6 @@ mod tests {
             assert!(super::super::decode_bincode_world_snapshot(&bytes).is_err());
         }
 
-        // Corrupt the optimized index in an otherwise valid Movement stream.
-        let mut movement = source.host_object(id).unwrap().movement.clone();
-        let mut encoded = Cursor::new(Vec::new());
-        movement.xfer(&mut XferSave::new(&mut encoded)).unwrap();
-        let bytes = encoded.into_inner();
-        let marker = 1234.5_f32.to_le_bytes();
-        let position = bytes.windows(marker.len()).position(|part| part == marker).unwrap();
-        // Vec3 (three f32s), absent layer, can-optimize, has-next, u32 link.
-        let link = position + 12 + 3;
-        assert_eq!(&bytes[link..link + 4], &1u32.to_le_bytes());
-        for invalid in [0u32, 3] {
-            let mut corrupted = bytes.clone();
-            corrupted[link..link + 4].copy_from_slice(&invalid.to_le_bytes());
-            let mut loaded = crate::game_logic::Movement::default();
-            assert!(loaded.xfer(&mut XferLoad::new(Cursor::new(corrupted))).is_err());
-        }
-        let mut truncated_chain = bytes.clone();
-        truncated_chain[link - 1] = 0; // first node has no optimized successor
-        let mut loaded = crate::game_logic::Movement::default();
-        assert!(loaded.xfer(&mut XferLoad::new(Cursor::new(truncated_chain))).is_err());
     }
 
     #[test]
