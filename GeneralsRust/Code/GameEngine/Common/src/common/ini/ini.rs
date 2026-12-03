@@ -1861,6 +1861,24 @@ impl INI {
         )
     }
 
+    /// Parse the prepared source with the receiving owner's localized-text lookup.
+    pub fn parse_current_file_with_map_cache_sink_and_lookup(
+        &mut self,
+        sink: &mut dyn FnMut(String, super::ini_map_cache::MapMetaData),
+        text_lookup: &dyn Fn(&str) -> Option<String>,
+    ) -> INIResult<()> {
+        self.parse_file_with_owned_definitions(
+            None,
+            None,
+            None,
+            Some(sink),
+            None,
+            None,
+            None,
+            Some(text_lookup),
+        )
+    }
+
     /// Prepare file for reading
     fn prep_file<P: AsRef<Path>>(&mut self, filename: P, load_type: INILoadType) -> INIResult<()> {
         if self.file.is_some() {

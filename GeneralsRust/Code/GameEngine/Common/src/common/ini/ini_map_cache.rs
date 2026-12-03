@@ -755,9 +755,10 @@ fn parse_map_cache_metadata(
         }
     } else {
         // Official maps with name tags
-        let localized = explicit_text_lookup
-            .and_then(|lookup| lookup(&metadata.name_lookup_tag))
-            .or_else(|| lookup_game_text(&metadata.name_lookup_tag));
+        let localized = match explicit_text_lookup {
+            Some(lookup) => lookup(&metadata.name_lookup_tag),
+            None => lookup_game_text(&metadata.name_lookup_tag),
+        };
         if let Some(localized) = localized {
             metadata.display_name.translate(&localized);
         } else {

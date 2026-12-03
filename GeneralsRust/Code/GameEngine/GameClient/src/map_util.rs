@@ -81,6 +81,7 @@ impl MapCachePolicy {
 /// implementations bind the receiving application's local/archive facts;
 /// compatibility callers may still delegate to the legacy filesystem facade.
 pub trait MapCacheIo: std::fmt::Debug + Send {
+    fn as_any(&self) -> &dyn std::any::Any;
     fn create_directory(&mut self, path: &str) -> bool;
     fn does_file_exist(&mut self, path: &str) -> bool;
     fn file_info(&mut self, path: &str) -> Option<FileInfo>;
@@ -93,6 +94,7 @@ pub trait MapCacheIo: std::fmt::Debug + Send {
 struct CompatibilityMapCacheIo;
 
 impl MapCacheIo for CompatibilityMapCacheIo {
+    fn as_any(&self) -> &dyn std::any::Any { self }
     fn create_directory(&mut self, path: &str) -> bool {
         let file_system_ref = get_file_system();
         let mut file_system = file_system_ref.lock().unwrap_or_else(|e| e.into_inner());
@@ -167,6 +169,7 @@ impl DiskMapCacheIo {
 }
 
 impl MapCacheIo for DiskMapCacheIo {
+    fn as_any(&self) -> &dyn std::any::Any { self }
     fn create_directory(&mut self, path: &str) -> bool {
         std::fs::create_dir_all(Self::host_path(path)).is_ok()
     }
@@ -340,16 +343,18 @@ impl MapCache {
     pub fn update_cache(&mut self) {
         let _ = self.io.create_directory(&self.policy.user_map_dir.clone());
 
-        if self.load_user_maps(false) {
-            self.write_cache_ini(true);
-        }
-        self.load_standard_maps();
-
         let build_map_cache = match self.backing {
             MapCacheBacking::Owned(_) => self.policy.build_map_cache,
             // Preserve the legacy facade's live C++ GlobalData observation.
             MapCacheBacking::Shared => global_data_arc().read().writable.build_map_cache,
         };
+        // MapUtil.cpp:441-453 — the first loadUserMaps() itself observes
+        // m_buildMapCache; the later build-cache pass forces the same flag.
+        if self.load_user_maps(build_map_cache) {
+            self.write_cache_ini(true);
+        }
+        self.load_standard_maps();
+
         if build_map_cache {
             let _ = self.load_user_maps(true);
             self.write_cache_ini(false);
@@ -402,15 +407,22 @@ impl MapCache {
                 };
                 let text_lookup = self.policy.text_lookup.clone();
                 let cache_lookup = move |tag: &str| {
-                    let (text, exists) = text_lookup(tag);
-                    exists.then_some(text)
+                    let (text, _) = text_lookup(tag);
+                    Some(text)
                 };
-                let _ = ini.load_with_map_cache_sink_and_lookup(
-                    path,
-                    INILoadType::Overwrite,
-                    &mut insert_map_metadata,
-                    &cache_lookup,
-                );
+                if let Some(bytes) = self.io.read_file(path) {
+                    let contents = String::from_utf8_lossy(&bytes);
+                    let _ = ini.with_inline_source_and_load_type(
+                        &contents,
+                        INILoadType::Overwrite,
+                        |ini| {
+                            ini.parse_current_file_with_map_cache_sink_and_lookup(
+                                &mut insert_map_metadata,
+                                &cache_lookup,
+                            )
+                        },
+                    );
+                }
             }
             MapCacheBacking::Shared => {
                 let mut cache = get_map_cache_mut().expect("process map cache initialized");
@@ -671,6 +683,25 @@ impl MapCache {
         let _ = self
             .io
             .write_text_file(map_cache_path.to_string_lossy().as_ref(), &contents);
+    }
+
+    #[cfg(test)]
+    fn io_debug_events_for_tests(&self) -> Vec<String> {
+        self.io
+            .as_any()
+            .downcast_ref::<owned_cache_tests::MemoryMapCacheIo>()
+            .map(|io| io.events.clone())
+            .unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    fn io_debug_file_for_tests(&self, path: &str) -> String {
+        self.io
+            .as_any()
+            .downcast_ref::<owned_cache_tests::MemoryMapCacheIo>()
+            .and_then(|io| io.files.get(&normalize_path(path)))
+            .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+            .unwrap_or_default()
     }
 
     pub fn has_map(&self, map_name: &str) -> bool {
@@ -1287,4 +1318,248 @@ fn collect_map_files(map_dir: &str) -> Vec<String> {
         .into_iter()
         .map(|f| f.to_string())
         .collect::<Vec<_>>()
+}
+
+#[cfg(test)]
+mod owned_cache_tests {
+    use super::*;
+    use game_engine::common::dict::Dict;
+    use game_engine::common::name_key_generator::NameKeyGenerator;
+    use game_engine::common::system::DataChunkOutput;
+    use std::collections::BTreeMap;
+
+    #[derive(Debug, Default)]
+    pub(super) struct MemoryMapCacheIo {
+        pub(super) files: BTreeMap<String, Vec<u8>>,
+        pub(super) events: Vec<String>,
+    }
+
+    impl MemoryMapCacheIo {
+        fn key(path: &str) -> String {
+            normalize_path(path)
+        }
+
+        fn insert(&mut self, path: &str, bytes: Vec<u8>) {
+            self.files.insert(Self::key(path), bytes);
+        }
+    }
+
+    impl MapCacheIo for MemoryMapCacheIo {
+        fn as_any(&self) -> &dyn std::any::Any { self }
+
+        fn create_directory(&mut self, path: &str) -> bool {
+            self.events.push(format!("create:{}", Self::key(path)));
+            true
+        }
+
+        fn does_file_exist(&mut self, path: &str) -> bool {
+            let key = Self::key(path);
+            self.events.push(format!("exists:{key}"));
+            self.files.contains_key(&key)
+        }
+
+        fn file_info(&mut self, path: &str) -> Option<FileInfo> {
+            let key = Self::key(path);
+            self.events.push(format!("info:{key}"));
+            let size = self.files.get(&key)?.len() as u64;
+            Some(FileInfo {
+                size_high: ((size >> 32) & 0xffff_ffff) as i32,
+                size_low: (size & 0xffff_ffff) as i32,
+                timestamp_high: 0,
+                timestamp_low: 123,
+            })
+        }
+
+        fn list_map_files(&mut self, directory: &str) -> Vec<String> {
+            let directory = Self::key(directory);
+            self.events.push(format!("list:{directory}"));
+            let prefix = format!("{directory}/");
+            self.files
+                .keys()
+                .filter(|path| path.starts_with(&prefix) && path.ends_with(".map"))
+                .cloned()
+                .collect()
+        }
+
+        fn read_file(&mut self, path: &str) -> Option<Vec<u8>> {
+            let key = Self::key(path);
+            self.events.push(format!("read:{key}"));
+            self.files.get(&key).cloned()
+        }
+
+        fn write_text_file(&mut self, path: &str, contents: &str) -> bool {
+            let key = Self::key(path);
+            self.events.push(format!("write:{key}"));
+            self.insert(&key, contents.as_bytes().to_vec());
+            true
+        }
+    }
+
+    fn fixture_map(name_lookup_tag: Option<&str>) -> Vec<u8> {
+        crate::test_support::ensure_ambient_host();
+        let mut out = DataChunkOutput::new();
+        out.open_data_chunk("HeightMapData", 1);
+        out.write_int(5);
+        out.write_int(3);
+        out.close_data_chunk();
+
+        let mut world = Dict::new();
+        if let Some(tag) = name_lookup_tag {
+            world.set_ascii_string(NameKeyGenerator::name_to_key("mapName"), tag);
+        }
+        out.open_data_chunk("WorldInfo", 1);
+        out.write_dict(&world);
+        out.close_data_chunk();
+        out.into_ckmp_bytes()
+    }
+
+    fn missing_text_lookup() -> MapCacheTextLookup {
+        Arc::new(|tag| (format!("MISSING: '{tag}'"), false))
+    }
+
+    #[test]
+    fn owned_update_uses_explicit_order_text_and_peer_io() {
+        fn owner_io(tag: &str, localized: &str) -> MemoryMapCacheIo {
+            let mut io = MemoryMapCacheIo::default();
+            io.insert(
+                "user maps/shared/shared.map",
+                fixture_map(Some(&format!("MAP:{tag}"))),
+            );
+            io.insert(
+                "user maps/shared/shared/map.str",
+                format!("MAP:{tag}\n\"{localized}\"\nEND\n").into_bytes(),
+            );
+            io.insert("user maps/fallback/fallback.map", fixture_map(None));
+            io.insert("maps/official/official.map", fixture_map(Some("MAP:Official")));
+            io.insert(
+                "maps/mapcache.ini",
+                br#"MapCache maps\official\official.map
+  fileSize = 1
+  fileCRC = 1
+  timestampLo = 1
+  timestampHi = 0
+  isOfficial = yes
+  isMultiplayer = no
+  numPlayers = 1
+  extentMin = X:0.00 Y:0.00 Z:0.00
+  extentMax = X:10.00 Y:10.00 Z:0.00
+  nameLookupTag = MAP:Official
+END
+"#
+                .to_vec(),
+            );
+            io
+        }
+
+        fn owner(io: MemoryMapCacheIo) -> MapCache {
+            MapCache::new_owned_with_policy(
+                MapCachePolicy {
+                    map_dir: "maps".into(),
+                    user_map_dir: "user maps".into(),
+                    build_map_cache: false,
+                    text_lookup: missing_text_lookup(),
+                },
+                Box::new(io),
+            )
+        }
+
+        let mut first = owner(owner_io("Owner", "Owner Title"));
+        let mut second = owner(owner_io("Peer", "Peer Title"));
+        first.update_cache();
+        second.update_cache();
+
+        let key = "user maps/shared/shared.map";
+        assert_eq!(
+            first.find_map(key).unwrap().display_name.as_str(),
+            "Owner Title"
+        );
+        assert_eq!(
+            second.find_map(key).unwrap().display_name.as_str(),
+            "Peer Title"
+        );
+        assert_eq!(
+            first.find_map("user maps/fallback/fallback.map").unwrap().display_name.as_str(),
+            "fallback.map"
+        );
+        assert_eq!(
+            first.find_map("maps/official/official.map").unwrap().display_name.as_str(),
+            "MISSING: 'MAP:Official'"
+        );
+
+        let first_events = &first.io_debug_events_for_tests();
+        let list_user = first_events.iter().position(|e| e == "list:user maps").unwrap();
+        let write_user = first_events
+            .iter()
+            .position(|e| e == "write:user maps/mapcache.ini")
+            .unwrap();
+        let exists_shipping = first_events
+            .iter()
+            .position(|e| e == "exists:maps/mapcache.ini")
+            .unwrap();
+        assert!(list_user < write_user);
+        assert!(write_user < exists_shipping);
+        assert!(!first_events.iter().any(|e| e == "list:maps"));
+        assert_eq!(
+            first_events.iter().filter(|e| *e == "list:user maps").count(),
+            1,
+            "ordinary update scans user maps once before the replay directory scan"
+        );
+
+        let user_cache = first.io_debug_file_for_tests("user maps/mapcache.ini");
+        assert!(user_cache.contains(&format!(
+                "MapCache {}",
+                ascii_string_to_quoted_printable(key)
+            )));
+        assert!(user_cache.contains("nameLookupTag = MAP:Owner"));
+    }
+
+    #[test]
+    fn owned_constructor_is_inert_until_update() {
+        let io = MemoryMapCacheIo::default();
+        let cache = MapCache::new_owned_with_policy(
+            MapCachePolicy {
+                map_dir: "maps".into(),
+                user_map_dir: "user maps".into(),
+                build_map_cache: false,
+                text_lookup: missing_text_lookup(),
+            },
+            Box::new(io),
+        );
+        assert!(cache.io_debug_events_for_tests().is_empty());
+    }
+    #[test]
+    fn owned_build_cache_preserves_cpp_shipping_scan_order() {
+        let mut io = MemoryMapCacheIo::default();
+        io.insert("maps/official/official.map", fixture_map(Some("MAP:Official")));
+        let mut cache = MapCache::new_owned_with_policy(
+            MapCachePolicy {
+                map_dir: "maps".into(),
+                user_map_dir: "user maps".into(),
+                build_map_cache: true,
+                text_lookup: missing_text_lookup(),
+            },
+            Box::new(io),
+        );
+        cache.update_cache();
+        let events = cache.io_debug_events_for_tests();
+        let shipping_lists = events
+            .iter()
+            .enumerate()
+            .filter(|(_, event)| **event == "list:maps")
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>();
+        assert_eq!(shipping_lists.len(), 2);
+        let write_user = events
+            .iter()
+            .position(|event| event == "write:user maps/mapcache.ini")
+            .unwrap();
+        let write_shipping = events
+            .iter()
+            .position(|event| event == "write:maps/mapcache.ini")
+            .unwrap();
+        assert!(shipping_lists[0] < write_user);
+        assert!(write_user < shipping_lists[1]);
+        assert!(shipping_lists[1] < write_shipping);
+    }
+
 }

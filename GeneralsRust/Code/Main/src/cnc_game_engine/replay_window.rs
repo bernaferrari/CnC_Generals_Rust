@@ -6,14 +6,23 @@ impl CnCGameEngine {
     pub(super) fn receiving_replay_menu_inputs(
         &mut self,
     ) -> game_client::gui::shell::replay_menu::ReplayMenuInputs {
-        let recorder = self.game_logic.replay_pending.recorder_owned();
-        let inputs = recorder.owner_inputs().expect("receiving Recorder inputs");
+        let (inputs, replay_extension, last_replay_filename) = {
+            let recorder = self.game_logic.replay_pending.recorder_owned();
+            (
+                recorder
+                    .owner_inputs()
+                    .expect("receiving Recorder inputs")
+                    .clone(),
+                recorder.replay_extension().to_owned(),
+                recorder.last_replay_filename().to_owned(),
+            )
+        };
         let version = game_engine::common::version::get_version();
         let map_cache = self.ensure_receiving_map_cache();
         game_client::gui::shell::replay_menu::ReplayMenuInputs {
             replay_directory: inputs.replay_directory.clone(),
-            replay_extension: recorder.replay_extension().to_owned(),
-            last_replay_filename: recorder.last_replay_filename().to_owned(),
+            replay_extension,
+            last_replay_filename,
             current_version: version.get_unicode_version(),
             current_version_number: version.get_version_number(),
             current_exe_crc: inputs.exe_crc,

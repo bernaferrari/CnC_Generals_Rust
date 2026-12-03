@@ -92,6 +92,10 @@ impl ReceivingMapCacheIo {
 }
 
 impl MapCacheIo for ReceivingMapCacheIo {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
     fn create_directory(&mut self, path: &str) -> bool {
         std::fs::create_dir_all(Self::host_path(path)).is_ok()
     }
@@ -176,8 +180,13 @@ impl CnCGameEngine {
     pub(crate) fn ensure_receiving_map_cache(
         &mut self,
     ) -> Arc<Mutex<game_client::map_util::MapCache>> {
-        let recorder = self.game_logic.replay_pending.recorder_owned();
-        let inputs = recorder.owner_inputs().expect("receiving Recorder inputs");
+        let inputs = {
+            let recorder = self.game_logic.replay_pending.recorder_owned();
+            recorder
+                .owner_inputs()
+                .expect("receiving Recorder inputs")
+                .clone()
+        };
         let user_map_dir = inputs
             .replay_directory
             .parent()

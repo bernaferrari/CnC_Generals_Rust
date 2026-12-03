@@ -838,13 +838,6 @@ impl CnCGameEngine {
         let (draw_rmb_scroll_anchor, move_rmb_scroll_anchor) =
             game_engine::common::user_preferences::load_rmb_scroll_anchor_preferences();
 
-        // C++ GameEngine::init updates this application's MapCache before
-        // shell-map startup checks, at the same boot phase.
-        self.ensure_receiving_map_cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .update_cache();
-
         let startup_initial_file = Self::startup_initial_file_from_command_line(
             &command_line,
             Self::allow_debug_startup_flags(),
@@ -1356,6 +1349,15 @@ impl CnCGameEngine {
             {
                 warn!("GameClient display subsystems init failed: {}", e);
             }
+
+            // C++ GameEngine::init updates MapCache after TheGameText exists
+            // and before shell-map startup checks. Display initialization has
+            // loaded this client's localized catalog at that point.
+            engine
+                .ensure_receiving_map_cache()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .update_cache();
             engine.game_client.set_drawable_texture_provider(Some(
                 crate::graphics::render_pipeline::drawable_pipeline_texture_provider(Arc::clone(
                     &engine.application_assets,
