@@ -824,18 +824,8 @@ impl LifecycleRecordSnapshot {
             LifecycleRecordPayload::TransportExits(_) => {
                 return Err(corrupted(*b"TXEB", "fixture must supply typed records"));
             }
-            LifecycleRecordPayload::WeaponLeeches(records) => {
-                let payload = super::weapon_leech_persist::encode_typed_payload_version(
-                    self.version,
-                    records,
-                )?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::WeaponLeeches(_) => {
+                return Err(corrupted(*b"WLCH", "weapon leeches require typed snapshots"));
             }
             LifecycleRecordPayload::WarehouseCrippling(_) => {
                 return Err(corrupted(*b"WHCR", "fixture must supply typed records"));
@@ -849,16 +839,8 @@ impl LifecycleRecordSnapshot {
             LifecycleRecordPayload::RebuildHoles(_) => {
                 return Err(corrupted(*b"RHBH", "fixture must supply typed records"));
             }
-            LifecycleRecordPayload::ProductionDoors(records) => {
-                let payload =
-                    super::production_door_persist::encode_typed_payload(self.version, records)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::ProductionDoors(_) => {
+                return Err(corrupted(*b"PDRP", "production doors require typed snapshots"));
             }
             LifecycleRecordPayload::StealthDetectors(_) => {
                 return Err(corrupted(*b"SDEN", "fixture must supply typed records"));

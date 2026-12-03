@@ -30,31 +30,6 @@ pub struct WeaponLeechRecordSnapshot {
     pub leech_range_active_tertiary: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct WeaponLeechPersistPayload {
-    objects: Vec<WeaponLeechPersist>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct WeaponLeechPersist {
-    object_id: u32,
-    leech_range_active_primary: bool,
-    leech_range_active_secondary: bool,
-    leech_range_active_tertiary: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct WeaponLeechPersistPayloadV1 {
-    objects: Vec<WeaponLeechPersistV1>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct WeaponLeechPersistV1 {
-    object_id: u32,
-    leech_range_active_primary: bool,
-    leech_range_active_secondary: bool,
-}
-
 pub(super) fn capture_record(game_logic: &GameLogic) -> Option<LifecycleRecordSnapshot> {
     let records = capture(game_logic);
     if records.is_empty() {
@@ -80,13 +55,10 @@ pub(super) fn apply(
             record.version()
         )));
     }
-    let rows = match record.typed_payload() {
-        Some(LifecycleRecordPayload::WeaponLeeches(rows)) => rows.clone(),
-        Some(_) => {
-            return Err(corrupted("invalid typed weapon-leech representation"));
-        }
-        None => decode_legacy_payload_version(record.payload(), record.version())?,
+    let Some(LifecycleRecordPayload::WeaponLeeches(rows)) = record.typed_payload() else {
+        return Err(corrupted("invalid typed weapon-leech representation"));
     };
+    validate_typed_payload(rows)?;
     apply_payload(game_logic, rows);
     Ok(())
 }
@@ -119,105 +91,9 @@ fn capture(game_logic: &GameLogic) -> Vec<WeaponLeechRecordSnapshot> {
     objects
 }
 
-/// Re-encode typed rows in the exact legacy bincode body used by the
-/// positional migration boundary and the direct-Xfer mirror.
-#[cfg(test)]
-pub(super) fn encode_typed_payload(
-    records: &[WeaponLeechRecordSnapshot],
-) -> SaveLoadResult<Vec<u8>> {
-    encode_typed_payload_version(WLCH_VERSION, records)
-}
-
-pub(super) fn encode_typed_payload_version(
-    version: u32,
-    records: &[WeaponLeechRecordSnapshot],
-) -> SaveLoadResult<Vec<u8>> {
-    if version == WLCH_VERSION_ONE {
-        if records.iter().any(|record| record.leech_range_active_tertiary) {
-            return Err(corrupted("tertiary latch cannot encode as WLCH v1"));
-        }
-        let legacy = WeaponLeechPersistPayloadV1 {
-            objects: records
-                .iter()
-                .map(|record| WeaponLeechPersistV1 {
-                    object_id: record.object_id.0,
-                    leech_range_active_primary: record.leech_range_active_primary,
-                    leech_range_active_secondary: record.leech_range_active_secondary,
-                })
-                .collect(),
-        };
-        return bincode_legacy::serialize(&legacy).map_err(corrupted);
-    }
-    if version != WLCH_VERSION {
-        return Err(corrupted(format!("unknown WLCH suffix version {version}")));
-    }
-    let legacy = WeaponLeechPersistPayload {
-        objects: records
-            .iter()
-            .map(|record| WeaponLeechPersist {
-                object_id: record.object_id.0,
-                leech_range_active_primary: record.leech_range_active_primary,
-                leech_range_active_secondary: record.leech_range_active_secondary,
-                leech_range_active_tertiary: record.leech_range_active_tertiary,
-            })
-            .collect(),
-    };
-    bincode_legacy::serialize(&legacy).map_err(corrupted)
-}
-
-/// Decode the exact legacy bincode payload. Trailing bytes are corruption
-/// because they cannot be part of the one counted row vector.
-#[cfg(test)]
-pub(super) fn decode_legacy_payload(
-    payload: &[u8],
-) -> SaveLoadResult<Vec<WeaponLeechRecordSnapshot>> {
-    decode_legacy_payload_version(payload, WLCH_VERSION)
-}
-
-pub(super) fn decode_legacy_payload_version(
-    payload: &[u8],
-    version: u32,
-) -> SaveLoadResult<Vec<WeaponLeechRecordSnapshot>> {
-    if version == WLCH_VERSION_ONE {
-        let (decoded, used): (WeaponLeechPersistPayloadV1, usize) =
-            bincode::serde::decode_from_slice(payload, bincode::config::legacy())
-                .map_err(corrupted)?;
-        if used != payload.len() {
-            return Err(corrupted("trailing payload or duplicate frame"));
-        }
-        return Ok(decoded
-            .objects
-            .into_iter()
-            .map(|record| WeaponLeechRecordSnapshot {
-                object_id: ObjectId(record.object_id),
-                leech_range_active_primary: record.leech_range_active_primary,
-                leech_range_active_secondary: record.leech_range_active_secondary,
-                leech_range_active_tertiary: false,
-            })
-            .collect());
-    }
-    let (decoded, used): (WeaponLeechPersistPayload, usize) =
-        bincode::serde::decode_from_slice(payload, bincode::config::legacy()).map_err(corrupted)?;
-    if used != payload.len() {
-        return Err(corrupted("trailing payload or duplicate frame"));
-    }
-    Ok(decoded
-        .objects
-        .into_iter()
-        .map(|record| WeaponLeechRecordSnapshot {
-            object_id: ObjectId(record.object_id),
-            leech_range_active_primary: record.leech_range_active_primary,
-            leech_range_active_secondary: record.leech_range_active_secondary,
-            leech_range_active_tertiary: record.leech_range_active_tertiary,
-        })
-        .collect())
-}
-
 /// Validate object-independent typed shape before any receiving world is
 /// mutated. Missing-object tolerance remains the owner's restore behavior.
-pub(super) fn validate_typed_payload(
-    records: &[WeaponLeechRecordSnapshot],
-) -> SaveLoadResult<()> {
+pub(super) fn validate_typed_payload(records: &[WeaponLeechRecordSnapshot]) -> SaveLoadResult<()> {
     let mut seen = std::collections::HashSet::with_capacity(records.len());
     for record in records {
         if record.object_id.0 == 0 || !seen.insert(record.object_id) {
@@ -242,7 +118,7 @@ fn reset_weapon_leech(game_logic: &mut GameLogic) {
     }
 }
 
-fn apply_payload(game_logic: &mut GameLogic, payload: Vec<WeaponLeechRecordSnapshot>) {
+fn apply_payload(game_logic: &mut GameLogic, payload: &[WeaponLeechRecordSnapshot]) {
     for entry in payload {
         let Some(object) = game_logic.host_object_mut(entry.object_id) else {
             continue;
@@ -330,77 +206,11 @@ mod tests {
             object.leech_range_active_secondary = true;
             object.leech_range_active_tertiary = true;
         }
-        apply(&LifecycleRecords::parse(&[]).unwrap(), &mut logic).expect("apply");
+        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
         let object = logic.host_object(id).expect("terrorist");
         assert!(!object.leech_range_active_primary);
         assert!(!object.leech_range_active_secondary);
         assert!(!object.leech_range_active_tertiary);
-    }
-
-    #[test]
-    fn typed_weapon_leech_payload_round_trips_exact_legacy_bits() {
-        let rows = vec![
-            WeaponLeechRecordSnapshot {
-                object_id: ObjectId(0x1020_3040),
-                leech_range_active_primary: true,
-                leech_range_active_secondary: false,
-                leech_range_active_tertiary: true,
-            },
-            WeaponLeechRecordSnapshot {
-                object_id: ObjectId(7),
-                leech_range_active_primary: false,
-                leech_range_active_secondary: true,
-                leech_range_active_tertiary: false,
-            },
-        ];
-        let mut expected = 2u64.to_le_bytes().to_vec();
-        expected.extend_from_slice(&0x1020_3040u32.to_le_bytes());
-        expected.extend_from_slice(&[1, 0, 1]);
-        expected.extend_from_slice(&7u32.to_le_bytes());
-        expected.extend_from_slice(&[0, 1, 0]);
-
-        assert_eq!(encode_typed_payload(&rows).unwrap(), expected);
-        assert_eq!(decode_legacy_payload(&expected).unwrap(), rows);
-        assert!(decode_legacy_payload(&expected[..expected.len() - 1]).is_err());
-
-        let version_one_rows = vec![WeaponLeechRecordSnapshot {
-            object_id: ObjectId(9),
-            leech_range_active_primary: true,
-            leech_range_active_secondary: false,
-            leech_range_active_tertiary: false,
-        }];
-        let mut version_one = 1u64.to_le_bytes().to_vec();
-        version_one.extend_from_slice(&9u32.to_le_bytes());
-        version_one.extend_from_slice(&[1, 0]);
-        assert_eq!(
-            encode_typed_payload_version(WLCH_VERSION_ONE, &version_one_rows).unwrap(),
-            version_one
-        );
-        assert_eq!(
-            decode_legacy_payload_version(&version_one, WLCH_VERSION_ONE).unwrap(),
-            version_one_rows
-        );
-
-        let snapshot =
-            crate::save_load::snapshot::LifecycleRecordSnapshot::weapon_leeches(WLCH_VERSION, rows);
-        let mut legacy_body = WLCH_VERSION.to_le_bytes().to_vec();
-        legacy_body.extend_from_slice(&(expected.len() as u32).to_le_bytes());
-        legacy_body.extend_from_slice(&expected);
-        assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
-    }
-
-    #[test]
-    fn legacy_weapon_leech_payload_rejects_trailing_bytes() {
-        let valid = encode_typed_payload(&[WeaponLeechRecordSnapshot {
-            object_id: ObjectId(1),
-            leech_range_active_primary: true,
-            leech_range_active_secondary: false,
-            leech_range_active_tertiary: false,
-        }])
-        .unwrap();
-        let mut trailing = valid;
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
     }
 
     #[test]

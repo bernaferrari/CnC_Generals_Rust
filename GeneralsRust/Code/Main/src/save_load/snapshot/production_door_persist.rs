@@ -45,46 +45,9 @@ pub struct ProductionDoorRecordSnapshot {
     pub construction_complete_clear_frame: u32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct ProductionDoorPersistPayload {
-    objects: Vec<ObjectProductionDoorPersist>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct ObjectProductionDoorPersist {
-    object_id: u32,
-    /// C++ `DoorInfo` phase per hangar (0 idle, 1 opening, 2 wait, 4 closing).
-    phases: [u8; 4],
-    /// Absolute frame when each door's current residual phase ends.
-    phase_end_frames: [u32; 4],
-    /// Reserved `ExitDoorType` index (0=DOOR_1 .. 3=DOOR_4).
-    active_index: u8,
-    /// C++ `DoorInfo::m_holdOpen`.
-    hold_open: bool,
-    /// C++ `DoorInfo::m_holdOpen` per hangar stall (v2; door 0 mirrors `hold_open`).
-    #[serde(default)]
-    hold_opens: [bool; 4],
-    /// Absolute frame when CONSTRUCTION_COMPLETE should clear (0 = inactive).
-    construction_complete_clear_frame: u32,
-}
-
-/// v1 tails predate the per-door hold array.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct ProductionDoorPersistPayloadV1 {
-    objects: Vec<ObjectProductionDoorPersistV1>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct ObjectProductionDoorPersistV1 {
-    object_id: u32,
-    phases: [u8; 4],
-    phase_end_frames: [u32; 4],
-    active_index: u8,
-    hold_open: bool,
-    construction_complete_clear_frame: u32,
-}
-
-pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let objects = capture(game_logic);
     if objects.is_empty() {
         return Ok(None);
@@ -109,15 +72,11 @@ pub(super) fn apply(
             "unknown PDRP suffix version {version}"
         )));
     }
-    let objects = match record.typed_payload() {
-        Some(LifecycleRecordPayload::ProductionDoors(rows)) => rows.clone(),
-        Some(_) => {
-            return Err(corrupted("invalid typed production-door representation"));
-        }
-        None => decode_legacy_payload(version, record.payload())?,
+    let Some(LifecycleRecordPayload::ProductionDoors(rows)) = record.typed_payload() else {
+        return Err(corrupted("invalid typed production-door representation"));
     };
-    validate_typed_payload(&objects)?;
-    apply_payload(game_logic, objects);
+    validate_typed_payload(rows)?;
+    apply_payload(game_logic, rows);
     Ok(())
 }
 
@@ -168,105 +127,6 @@ fn capture(game_logic: &GameLogic) -> Vec<ProductionDoorRecordSnapshot> {
     objects
 }
 
-/// Re-encode typed rows in the exact legacy bincode body used by the
-/// positional migration boundary and the direct-Xfer mirror. Version 1 uses
-/// its historical scalar-hold shape; version 2 uses the per-door hold array.
-pub(super) fn encode_typed_payload(
-    version: u32,
-    objects: &[ProductionDoorRecordSnapshot],
-) -> SaveLoadResult<Vec<u8>> {
-    match version {
-        1 => {
-            let legacy = ProductionDoorPersistPayloadV1 {
-                objects: objects
-                    .iter()
-                    .map(|entry| ObjectProductionDoorPersistV1 {
-                        object_id: entry.object_id.0,
-                        phases: entry.phases,
-                        phase_end_frames: entry.phase_end_frames,
-                        active_index: entry.active_index,
-                        hold_open: entry.hold_open,
-                        construction_complete_clear_frame: entry.construction_complete_clear_frame,
-                    })
-                    .collect(),
-            };
-            bincode_legacy::serialize(&legacy).map_err(corrupted)
-        }
-        PDRP_VERSION => {
-            let legacy = ProductionDoorPersistPayload {
-                objects: objects
-                    .iter()
-                    .map(|entry| ObjectProductionDoorPersist {
-                        object_id: entry.object_id.0,
-                        phases: entry.phases,
-                        phase_end_frames: entry.phase_end_frames,
-                        active_index: entry.active_index,
-                        hold_open: entry.hold_open,
-                        hold_opens: entry.hold_opens,
-                        construction_complete_clear_frame: entry.construction_complete_clear_frame,
-                    })
-                    .collect(),
-            };
-            bincode_legacy::serialize(&legacy).map_err(corrupted)
-        }
-        _ => Err(corrupted(format!("unknown PDRP suffix version {version}"))),
-    }
-}
-
-/// Decode exact legacy bytes; trailing bytes cannot belong to the one counted
-/// object vector. Version-1 rows lift into the canonical v2 semantic shape by
-/// mirroring the scalar hold into door zero, exactly as the historical loader.
-pub(super) fn decode_legacy_payload(
-    version: u32,
-    payload: &[u8],
-) -> SaveLoadResult<Vec<ProductionDoorRecordSnapshot>> {
-    match version {
-        1 => {
-            let (decoded, used): (ProductionDoorPersistPayloadV1, usize) =
-                bincode::serde::decode_from_slice(payload, bincode::config::legacy())
-                    .map_err(corrupted)?;
-            if used != payload.len() {
-                return Err(corrupted("trailing payload or duplicate frame"));
-            }
-            Ok(decoded
-                .objects
-                .into_iter()
-                .map(|entry| ProductionDoorRecordSnapshot {
-                    object_id: ObjectId(entry.object_id),
-                    phases: entry.phases,
-                    phase_end_frames: entry.phase_end_frames,
-                    active_index: entry.active_index,
-                    hold_open: entry.hold_open,
-                    hold_opens: [entry.hold_open, false, false, false],
-                    construction_complete_clear_frame: entry.construction_complete_clear_frame,
-                })
-                .collect())
-        }
-        PDRP_VERSION => {
-            let (decoded, used): (ProductionDoorPersistPayload, usize) =
-                bincode::serde::decode_from_slice(payload, bincode::config::legacy())
-                    .map_err(corrupted)?;
-            if used != payload.len() {
-                return Err(corrupted("trailing payload or duplicate frame"));
-            }
-            Ok(decoded
-                .objects
-                .into_iter()
-                .map(|entry| ProductionDoorRecordSnapshot {
-                    object_id: ObjectId(entry.object_id),
-                    phases: entry.phases,
-                    phase_end_frames: entry.phase_end_frames,
-                    active_index: entry.active_index,
-                    hold_open: entry.hold_open,
-                    hold_opens: entry.hold_opens,
-                    construction_complete_clear_frame: entry.construction_complete_clear_frame,
-                })
-                .collect())
-        }
-        _ => Err(corrupted(format!("unknown PDRP suffix version {version}"))),
-    }
-}
-
 /// Validate object-independent typed shape before any receiving world is
 /// mutated. Missing objects remain the owner's historical skip behavior.
 pub(super) fn validate_typed_payload(
@@ -291,7 +151,7 @@ pub(super) fn validate_typed_payload(
     Ok(())
 }
 
-fn apply_payload(game_logic: &mut GameLogic, objects: Vec<ProductionDoorRecordSnapshot>) {
+fn apply_payload(game_logic: &mut GameLogic, objects: &[ProductionDoorRecordSnapshot]) {
     for entry in objects {
         let Some(object) = game_logic.host_object_mut(entry.object_id) else {
             continue;
@@ -329,12 +189,9 @@ mod tests {
 
     #[test]
     fn absent_suffix_is_ignored() {
-        assert!(LifecycleRecords::parse(&[])
-            .unwrap()
-            .get(PDRP_MAGIC)
-            .is_none());
+        assert!(LifecycleRecords::default().get(PDRP_MAGIC).is_none());
         let mut logic = GameLogic::new();
-        apply(&LifecycleRecords::parse(&[]).unwrap(), &mut logic).expect("apply");
+        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
     }
 
     #[test]
@@ -429,60 +286,30 @@ mod tests {
     }
 
     #[test]
-    fn typed_production_door_payload_round_trips_exact_legacy_bits() {
-        let rows = vec![sample_row(ObjectId(7))];
-        let mut expected = 1u64.to_le_bytes().to_vec();
-        expected.extend_from_slice(&7u32.to_le_bytes());
-        expected.extend_from_slice(&[1, 0, 2, 4]);
-        for frame in [140u32, 0, 220, 320] {
-            expected.extend_from_slice(&frame.to_le_bytes());
-        }
-        expected.push(2);
-        expected.push(1);
-        expected.extend_from_slice(&[1, 0, 1, 0]);
-        expected.extend_from_slice(&90u32.to_le_bytes());
-
-        assert_eq!(encode_typed_payload(PDRP_VERSION, &rows).unwrap(), expected);
+    fn typed_v1_restores_the_first_door_hold() {
+        let (mut world, factory) = world_with_factory();
+        let mut snapshot = super::super::WorldSnapshot::default();
+        snapshot.lifecycle_records.production_doors =
+            Some(super::super::LifecycleRecordSnapshot::production_doors(
+                1,
+                vec![ProductionDoorRecordSnapshot {
+                    object_id: factory,
+                    phases: [1, 0, 0, 0],
+                    phase_end_frames: [140, 0, 0, 0],
+                    active_index: 0,
+                    hold_open: true,
+                    hold_opens: [true, false, false, false],
+                    construction_complete_clear_frame: 90,
+                }],
+            ));
+        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
+        apply(&records, &mut world).unwrap();
+        let object = world.host_object(factory).unwrap();
+        assert!(object.production_door_hold_open);
         assert_eq!(
-            decode_legacy_payload(PDRP_VERSION, &expected).unwrap(),
-            rows
+            object.production_door_hold_opens,
+            [true, false, false, false]
         );
-        assert!(decode_legacy_payload(PDRP_VERSION, &expected[..expected.len() - 1]).is_err());
-        let snapshot = crate::save_load::snapshot::LifecycleRecordSnapshot::production_doors(
-            PDRP_VERSION,
-            rows,
-        );
-        let mut legacy_body = PDRP_VERSION.to_le_bytes().to_vec();
-        legacy_body.extend_from_slice(&(expected.len() as u32).to_le_bytes());
-        legacy_body.extend_from_slice(&expected);
-        assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
-    }
-
-    #[test]
-    fn production_door_v1_legacy_payload_lifts_and_reencodes_exactly() {
-        let rows = vec![ProductionDoorRecordSnapshot {
-            hold_opens: [true, false, false, false],
-            ..sample_row(ObjectId(7))
-        }];
-        let mut expected = 1u64.to_le_bytes().to_vec();
-        expected.extend_from_slice(&7u32.to_le_bytes());
-        expected.extend_from_slice(&[1, 0, 2, 4]);
-        for frame in [140u32, 0, 220, 320] {
-            expected.extend_from_slice(&frame.to_le_bytes());
-        }
-        expected.push(2);
-        expected.push(1);
-        expected.extend_from_slice(&90u32.to_le_bytes());
-        assert_eq!(decode_legacy_payload(1, &expected).unwrap(), rows);
-        assert_eq!(encode_typed_payload(1, &rows).unwrap(), expected);
-    }
-
-    #[test]
-    fn legacy_production_door_payload_rejects_trailing_bytes() {
-        let valid = encode_typed_payload(PDRP_VERSION, &[sample_row(ObjectId(1))]).unwrap();
-        let mut trailing = valid;
-        trailing.push(0);
-        assert!(decode_legacy_payload(PDRP_VERSION, &trailing).is_err());
     }
 
     #[test]
