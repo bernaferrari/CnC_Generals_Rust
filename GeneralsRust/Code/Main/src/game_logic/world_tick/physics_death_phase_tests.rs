@@ -379,3 +379,51 @@ fn initial_contact_continuation_rereads_crush_flags_and_current_geometry() {
     assert!(!crushee.is_undetected_defector());
     assert_eq!(crushee.health.current, 100.);
 }
+
+#[test]
+fn overlap_advances_for_mobile_wreck_and_hidden_stunned_objects() {
+    use crate::game_logic::{KindOf, ThingTemplate};
+
+    let mut world = GameLogic::new();
+    world.add_player(Player::new(1, Team::USA, "Physics", true));
+    for (name, kind) in [("MobileOverlap", KindOf::Vehicle), ("StaticOverlap", KindOf::Immobile)] {
+        let mut template = ThingTemplate::new(name);
+        template.add_kind_of(kind).set_health(100.0);
+        world.templates.insert(name.to_string(), template);
+    }
+
+    let overlap = ObjectId(99701);
+    let mut cases = Vec::new();
+    for (index, (template, hidden, destroyed, stun, advances)) in [
+        ("MobileOverlap", false, false, 0, true),
+        ("MobileOverlap", true, false, 0, false),
+        ("StaticOverlap", false, true, 0, true),
+        ("StaticOverlap", true, false, 20, true),
+        ("StaticOverlap", false, false, 0, false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = world
+            .create_object_for_player(template, 1, Vec3::new(100.0 * index as f32, 0.0, 40.0))
+            .unwrap();
+        let object = world.objects.get_mut(&id).unwrap();
+        object.drawable_hidden = hidden;
+        object.status.destroyed = destroyed;
+        object.allow_to_fall = destroyed;
+        object.shock_stun_frames = stun;
+        object.physics_current_overlap = Some(overlap);
+        object.landing_splat_done = true;
+        cases.push((id, advances));
+    }
+
+    world
+        .update_owned_partition_with_effects(&mut Default::default())
+        .unwrap();
+    for (id, advances) in cases {
+        let object = &world.objects[&id];
+        assert_eq!(object.physics_previous_overlap, advances.then_some(overlap));
+        assert_eq!(object.physics_current_overlap, (!advances).then_some(overlap));
+        assert!(!object.landing_splat_done);
+    }
+}

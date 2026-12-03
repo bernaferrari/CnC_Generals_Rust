@@ -143,6 +143,7 @@ impl GameLogic {
         let frame = self.frame;
         let locomotors = self.locomotor_definitions.receiving();
         let events = &mut self.queued_audio_events;
+        let mut snap_ids = Vec::new();
         self.objects.for_each_registered_entry_mut(|id, object| {
             object.clear_blocked_frame_state();
             object.tick_move_away_state(locomotors);
@@ -153,13 +154,11 @@ impl GameLogic {
             if physics_due.next_if(|entry| entry.0 == id).is_some() {
                 object.integrate_physics_force_phase(frame);
             }
+            if object.overlay_arrival_snap {
+                snap_ids.push(id);
+            }
         });
         debug_assert!(physics_due.next().is_none());
-        let snap_ids: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter_map(|(id, o)| o.overlay_arrival_snap.then_some(*id))
-            .collect();
         for id in snap_ids {
             if let Some(o) = self.objects.get_mut(&id) {
                 o.overlay_arrival_snap = false;
@@ -318,50 +317,26 @@ impl GameLogic {
                 }
             }
         }
-        // Preserve the existing overlap residual recipients independently of
-        // the original partition dirty/contact list. This is not query order.
+        // Advancing overlap only writes the receiving object's fields. A
+        // non-mobile live stun recipient cannot also be a physics wreck.
         let enclosing_hidden = enclosing_hidden_rider_ids(self.objects.read());
-        let mobile_ids: Vec<_> = self
-            .objects
-            .registered()
-            .filter_map(|(id, object)| {
-                if object.drawable_hidden
-                    || object.hijacker_in_vehicle
-                    || enclosing_hidden.contains(&id.0)
-                {
-                    return None;
-                }
-                let wreck_physics = (object.status.destroyed || !object.is_alive())
-                    && (object.movement.velocity.length_squared() > 1e-6
-                        || object.get_position().y > object.ground_height
-                        || object.allow_to_fall
-                        || object.shock_stun_frames > 0);
-                (object.can_move() || wreck_physics).then_some(*id)
-            })
-            .collect();
-        for id in mobile_ids {
-            if let Some(o) = self.objects.get_mut(&id) {
-                o.advance_physics_overlap_frame();
+        self.objects.for_each_registered_entry_mut(|id, object| {
+            let hidden = object.drawable_hidden
+                || object.hijacker_in_vehicle
+                || enclosing_hidden.contains(&id.0);
+            let wreck = object.status.destroyed || !object.is_alive();
+            let mobile = object.can_move();
+            let wreck_physics = wreck
+                && (object.movement.velocity.length_squared() > 1e-6
+                    || object.get_position().y > object.ground_height
+                    || object.allow_to_fall
+                    || object.shock_stun_frames > 0);
+            let non_mobile_stun = !wreck
+                && !mobile
+                && (object.shock_stun_frames > 0 || object.bounce_audio_pending > 0);
+            if (!hidden && (mobile || wreck_physics)) || non_mobile_stun {
+                object.advance_physics_overlap_frame();
             }
-        }
-        // Stun/bounce residual on non-mobile still advances overlap bookkeeping.
-        let extra: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| {
-                o.is_alive()
-                    && !o.status.destroyed
-                    && !o.can_move()
-                    && (o.shock_stun_frames > 0 || o.bounce_audio_pending > 0)
-            })
-            .map(|(id, _)| *id)
-            .collect();
-        for id in extra {
-            if let Some(o) = self.objects.get_mut(&id) {
-                o.advance_physics_overlap_frame();
-            }
-        }
-        self.objects.for_each_registered_mut(|object| {
             object.landing_splat_done = false;
         });
         Ok(handled)
@@ -648,11 +623,6 @@ impl GameLogic {
         // Weapon.cpp:1283 iterateObjectsInRange — partition fastest-iterator
         // order, never HostObjectStore registration order. Distances freeze at
         // iterator creation; admission and pose are live at each victim's turn.
-        let enclosing_hidden = if filter_enclosing_hidden {
-            enclosing_hidden_rider_ids(self.objects.read())
-        } else {
-            std::collections::HashSet::new()
-        };
         let tunnel_held: std::collections::HashSet<u32> = if filter_enclosing_hidden {
             self.tunnel_network
                 .occupant_player_ids()
@@ -680,7 +650,19 @@ impl GameLogic {
                 if !obj.is_alive() || obj.is_eject_invulnerable() {
                     return None;
                 }
-                if enclosing_hidden.contains(&id.0) || tunnel_held.contains(&id.0) {
+                if tunnel_held.contains(&id.0) {
+                    return None;
+                }
+                // The enclosing-container test is frozen at candidate
+                // collection, before any victim callback can change riders.
+                if filter_enclosing_hidden
+                    && obj.contained_by.is_some_and(|container| {
+                        self.objects.get_registered(&id).is_some()
+                            && self.objects.lookup(&container).is_some_and(|container| {
+                                container.is_enclosing_container_for(obj)
+                            })
+                    })
+                {
                     return None;
                 }
                 let distance_squared = crate::game_logic::combat::splash_distance_squared(impact, obj);
