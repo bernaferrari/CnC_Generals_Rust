@@ -161,7 +161,8 @@ mod tests {
         snapshot.lifecycle_records.body_kinds = Some(
             super::super::LifecycleRecordSnapshot::body_kinds(99, Vec::new()),
         );
-        assert!(LifecycleRecords::from_typed(&snapshot.lifecycle_records).is_err());
+        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
+        assert!(decode(&records).is_err());
     }
 
     #[test]

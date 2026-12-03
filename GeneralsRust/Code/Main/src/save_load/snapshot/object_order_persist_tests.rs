@@ -111,7 +111,8 @@ fn typed_order_rejects_an_unknown_record_version() {
     snapshot.lifecycle_records.object_order = Some(
         LifecycleRecordSnapshot::object_order(VERSION + 1, vec![ObjectId(9)]),
     );
-    assert!(LifecycleRecords::from_typed(&snapshot.lifecycle_records).is_err());
+    let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
+    assert!(decode(&records).is_err());
 }
 
 #[test]

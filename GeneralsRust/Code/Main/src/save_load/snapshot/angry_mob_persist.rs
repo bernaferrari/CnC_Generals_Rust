@@ -175,7 +175,8 @@ mod tests {
         snapshot.lifecycle_records.angry_mob = Some(
             super::super::LifecycleRecordSnapshot::angry_mobs(1, sample_payload()),
         );
-        assert!(LifecycleRecords::from_typed(&snapshot.lifecycle_records).is_err());
+        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
+        assert!(apply(&records, &mut GameLogic::new()).is_err());
     }
 
     #[test]

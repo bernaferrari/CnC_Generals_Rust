@@ -192,7 +192,8 @@ fn repair_cache_rejects_an_unknown_typed_record_version() {
     snapshot.lifecycle_records.repair_dock = Some(
         super::super::LifecycleRecordSnapshot::repair_docks(VERSION + 1, Vec::new()),
     );
-    assert!(LifecycleRecords::from_typed(&snapshot.lifecycle_records).is_err());
+    let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
+    assert!(decode(&records).is_err());
 }
 
 #[test]
