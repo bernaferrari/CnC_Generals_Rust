@@ -44,7 +44,7 @@ pub struct W3DPivot {
     pub name: String,    // Fixed 16 bytes
     pub parent_idx: i32, // -1 for root
     pub translation: Vec3,
-    pub rotation: Quat, // Euler XYZ in file, converted to quaternion
+    pub rotation: Quat,
 }
 
 /// W3D Hierarchy (Skeleton)
@@ -176,7 +176,11 @@ impl HierarchyLoader {
 
         if pre30 {
             // Pre-3.0 files need a synthetic root node
-            hierarchy.header.num_pivots += 1;
+            hierarchy.header.num_pivots = hierarchy
+                .header
+                .num_pivots
+                .checked_add(1)
+                .ok_or(crate::chunk_reader::ChunkError::InvalidHeader)?;
         }
 
         // C++ Line 221: Read all remaining chunks
@@ -240,6 +244,11 @@ impl HierarchyLoader {
         pre30: bool,
     ) -> ChunkResult<()> {
         let num_pivots = hierarchy.header.num_pivots as usize;
+        // W3dPivotStruct has a separate Euler vector before Rotation.
+        const PIVOT_BYTES: usize = 16 + 4 + 12 + 12 + 16;
+        if reader.remaining()? as usize / PIVOT_BYTES != num_pivots - usize::from(pre30) {
+            return Err(crate::chunk_reader::ChunkError::InvalidHeader);
+        }
         hierarchy.pivots.reserve(num_pivots);
 
         let mut first_piv = 0;
@@ -268,13 +277,25 @@ impl HierarchyLoader {
 
             // Translation (Vector3)
             let translation = reader.read_vec3()?;
+            let _euler_angles = reader.read_vec3()?;
 
             // Rotation (Quaternion - stored as [x, y, z, w])
             // C++ Line 296-300: Read quaternion components
-            let rotation = reader.read_quaternion()?;
+            let rotation = Quat::from_xyzw(
+                reader.read_f32()?,
+                reader.read_f32()?,
+                reader.read_f32()?,
+                reader.read_f32()?,
+            );
 
             // C++ Line 322-324: Adjust parent index for pre-3.0 files
-            let adjusted_parent_idx = if pre30 { parent_idx + 1 } else { parent_idx };
+            let adjusted_parent_idx = if pre30 {
+                parent_idx
+                    .checked_add(1)
+                    .ok_or(crate::chunk_reader::ChunkError::InvalidHeader)?
+            } else {
+                parent_idx
+            };
 
             let pivot = W3DPivot {
                 name: name.clone(),
@@ -345,7 +366,8 @@ mod tests {
         data.extend_from_slice(&pos[1].to_le_bytes());
         data.extend_from_slice(&pos[2].to_le_bytes());
 
-        // rotation (quaternion: w, x, y, z)
+        // Unused Euler angles followed by the stored XYZW quaternion.
+        data.extend_from_slice(&[0; 12]);
         data.extend_from_slice(&rot[0].to_le_bytes());
         data.extend_from_slice(&rot[1].to_le_bytes());
         data.extend_from_slice(&rot[2].to_le_bytes());
@@ -387,7 +409,7 @@ mod tests {
             "Root",
             -1,
             [0.0, 0.0, 0.0],
-            [1.0, 0.0, 0.0, 0.0], // Identity quaternion
+            [0.0, 0.0, 0.0, 1.0], // Identity quaternion
         ));
 
         // Bone 1: Child bone offset on Y axis
@@ -395,7 +417,7 @@ mod tests {
             "Bone01",
             0,
             [0.0, 1.0, 0.0],
-            [1.0, 0.0, 0.0, 0.0], // Identity quaternion
+            [0.0, 0.0, 0.0, 1.0], // Identity quaternion
         ));
 
         let pivots_chunk = create_chunk(W3DChunkType::Pivots.as_u32(), false, &pivots_data);

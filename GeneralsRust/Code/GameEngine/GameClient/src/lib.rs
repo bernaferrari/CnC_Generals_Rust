@@ -188,9 +188,8 @@ pub type GameClientResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync
 /// Version information for the game client
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Initialize the game client library
+/// Initialize the game client library. The host configures logging.
 pub fn init() -> GameClientResult<()> {
-    env_logger::init();
     log::info!("Initializing Game Client Rust v{}", VERSION);
     Ok(())
 }

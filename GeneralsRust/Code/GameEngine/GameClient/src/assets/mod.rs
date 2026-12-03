@@ -15,7 +15,7 @@ use dashmap::DashMap;
 use once_cell::sync::OnceCell;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{File, OpenOptions, metadata};
 use std::io::{self, BufRead, BufReader, Cursor, Read, Seek, SeekFrom};
 use std::mem::size_of;
@@ -27,7 +27,9 @@ use tokio::sync::{Notify, RwLock as AsyncRwLock, Semaphore};
 
 use crate::audio::*;
 use crate::display::texture_system::{TextureHandle, TextureManager};
-use crate::drawable::drawable_draw_pipeline::{DrawableDrawPipeline, MeshVertex};
+use crate::drawable::drawable_draw_pipeline::{
+    DecodedTexturePixels, DrawableDrawPipeline, MeshVertex,
+};
 use crate::system::SubsystemInterface;
 use glam::Vec3;
 use image::GenericImageView;
@@ -209,6 +211,7 @@ pub struct AssetData {
     pub descriptor: AssetDescriptor,
     pub data: Vec<u8>,
     pub load_time: Duration,
+    pub model: Option<Arc<W3DModel>>,
 }
 
 impl AssetData {
@@ -217,6 +220,7 @@ impl AssetData {
             descriptor,
             data,
             load_time,
+            model: None,
         }
     }
 }
@@ -262,32 +266,6 @@ impl Default for AssetConfig {
     }
 }
 
-/// Asset loading request
-struct AssetLoadRequest {
-    handle: AssetHandle,
-    path: PathBuf,
-    asset_type: AssetType,
-    priority: AssetPriority,
-    callback: Option<Box<dyn Fn(Result<AssetHandle, AssetError>) + Send + Sync>>,
-    submitted_time: Instant,
-}
-
-impl std::fmt::Debug for AssetLoadRequest {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AssetLoadRequest")
-            .field("handle", &self.handle)
-            .field("path", &self.path)
-            .field("asset_type", &self.asset_type)
-            .field("priority", &self.priority)
-            .field("submitted_time", &self.submitted_time)
-            .field(
-                "has_callback",
-                &self.callback.as_ref().map(|_| true).unwrap_or(false),
-            )
-            .finish()
-    }
-}
-
 /// Complete Asset Management System
 pub struct AssetManager {
     config: AssetConfig,
@@ -299,7 +277,6 @@ pub struct AssetManager {
     big_archives: Arc<RwLock<HashMap<PathBuf, Arc<BigArchive>>>>,
 
     // Loading system
-    load_queue: Arc<Mutex<VecDeque<AssetLoadRequest>>>,
     loading_semaphore: Arc<Semaphore>,
 
     // Specialized loaders
@@ -325,6 +302,35 @@ pub struct AssetManager {
 
     // Shutdown signal
     shutdown_notify: Arc<Notify>,
+}
+
+// An in-flight load owns its references until it publishes the model. If the
+// future is cancelled while waiting for another texture, release the earlier ones.
+struct ModelDependencies<'a> {
+    manager: &'a AssetManager,
+    handles: Vec<AssetHandle>,
+}
+
+impl ModelDependencies<'_> {
+    fn into_handles(mut self) -> Vec<AssetHandle> {
+        std::mem::take(&mut self.handles)
+    }
+}
+
+impl Drop for ModelDependencies<'_> {
+    fn drop(&mut self) {
+        if self.handles.is_empty() {
+            return;
+        }
+        let mut cache = self
+            .manager
+            .cache
+            .write()
+            .unwrap_or_else(|error| error.into_inner());
+        for &handle in &self.handles {
+            cache.release(handle);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -361,8 +367,22 @@ impl AssetCache {
             (total + elapsed.as_millis() as f32) / stats.loads_completed as f32;
     }
 
+    fn release(&mut self, handle: AssetHandle) {
+        if let Some(asset) = self.assets.get_mut(&handle) {
+            if asset.references > 0 {
+                asset.references -= 1;
+                if asset.references == 0 {
+                    asset.idle_since = Some(Instant::now());
+                }
+            }
+        }
+    }
+
     fn remove(&mut self, handle: AssetHandle) -> Option<u64> {
         let asset = self.assets.remove(&handle)?;
+        for &dependency in &asset.payload.descriptor.dependencies {
+            self.release(dependency);
+        }
         self.by_path.remove(&asset.payload.descriptor.path);
         self.stats.memory_used -= asset.payload.descriptor.size_bytes;
         Some(asset.payload.descriptor.size_bytes)
@@ -371,14 +391,14 @@ impl AssetCache {
 
 enum DrawablePipelineRegistration {
     Mesh {
-        key: String,
+        keys: Vec<String>,
         vertices: Vec<MeshVertex>,
         indices: Vec<u32>,
         texture: Option<String>,
     },
     Texture {
         label: String,
-        asset: Arc<AssetData>,
+        pixels: Arc<DecodedTexturePixels>,
     },
 }
 
@@ -396,21 +416,19 @@ fn apply_drawable_registration(
 ) {
     match registration {
         DrawablePipelineRegistration::Mesh {
-            key,
+            keys,
             vertices,
             indices,
             texture,
-        } => pipeline.insert_mesh_with_texture(
-            key,
-            vertices.clone(),
-            indices.clone(),
+        } => pipeline.replace_mesh_with_texture(
+            &keys.iter().map(String::as_str).collect::<Vec<_>>(),
+            vertices,
+            indices,
             texture.clone(),
         ),
-        DrawablePipelineRegistration::Texture { label, asset } => {
-            if let Err(error) = pipeline.load_texture(label, &asset.data) {
-                log::warn!(
-                    "Drawable pipeline could not materialize cached texture {label}: {error}"
-                );
+        DrawablePipelineRegistration::Texture { label, pixels } => {
+            if !pipeline.upload_texture_pixels(&label.to_lowercase(), pixels) {
+                log::warn!("Drawable pipeline could not upload texture {label}");
             }
         }
     }
@@ -455,7 +473,7 @@ impl AssetManager {
     pub fn new(config: AssetConfig) -> Result<Self, AssetError> {
         let memory_budget = (config.cache_size_mb as u64) * 1024 * 1024;
 
-        let w3d_loader = Arc::new(W3DLoader::new()?);
+        let w3d_loader = Arc::new(W3DLoader::default());
         let streaming_manager = Arc::new(StreamingManager::new(config.clone())?);
         let validator = Arc::new(AssetValidator::new());
         let localization = Arc::new(LocalizationManager::new(
@@ -472,7 +490,6 @@ impl AssetManager {
             config: config.clone(),
             cache: RwLock::new(AssetCache::default()),
             big_archives: Arc::new(RwLock::new(HashMap::new())),
-            load_queue: Arc::new(Mutex::new(VecDeque::new())),
             loading_semaphore: Arc::new(Semaphore::new(config.max_concurrent_loads)),
             w3d_loader,
             audio_loader: OnceCell::new(),
@@ -510,16 +527,10 @@ impl AssetManager {
 
     fn register_drawable_pipeline_data(
         &self,
-        asset: &Arc<AssetData>,
+        handle: AssetHandle,
         registrations: Vec<DrawablePipelineRegistration>,
     ) {
-        let handle = asset.descriptor.handle;
-        let cache = self.cache.read().unwrap_or_else(|e| e.into_inner());
-        if !cache
-            .assets
-            .get(&handle)
-            .is_some_and(|current| Arc::ptr_eq(&current.payload, asset))
-        {
+        if registrations.is_empty() {
             return;
         }
         let mut owner = self
@@ -570,11 +581,36 @@ impl AssetManager {
         pitch: Option<f32>,
         position: Option<Vec3>,
     ) -> Result<u64, AudioError> {
-        self.audio_loader
-            .get()
-            .ok_or_else(|| AudioError::EngineError("Asset not found".to_string()))?
-            .play_sound(handle, volume, pitch, position)
+        let decoded = self.decode_audio_asset(handle).await?;
+        self.play_decoded_audio_asset(decoded, volume, pitch, position)
+    }
+
+    pub(super) async fn decode_audio_asset(
+        &self,
+        handle: AssetHandle,
+    ) -> Result<AssetHandle, AudioError> {
+        let asset = self
+            .get_asset(handle)
+            .filter(|asset| asset.descriptor.asset_type == AssetType::Audio)
+            .ok_or_else(|| AudioError::EngineError("Asset not found".to_string()))?;
+        self.audio_loader()?
+            .load_audio_asset(
+                &asset.data,
+                &asset.descriptor.path,
+                AudioLoadSettings::default(),
+            )
             .await
+    }
+
+    pub(super) fn play_decoded_audio_asset(
+        &self,
+        decoded: AssetHandle,
+        volume: Option<f32>,
+        pitch: Option<f32>,
+        position: Option<Vec3>,
+    ) -> Result<u64, AudioError> {
+        self.audio_loader_for_instance()?
+            .play_decoded_sound(decoded, volume, pitch, position)
     }
 
     pub fn stop_audio_instance(&self, instance_id: u64) -> Result<(), AudioError> {
@@ -667,15 +703,15 @@ impl AssetManager {
     pub async fn preload_configured_assets(&self) -> Result<(), AssetError> {
         log::info!("Preloading critical assets...");
 
+        let mut seen = HashSet::new();
         for pattern in &self.config.preload_patterns {
-            // Find matching assets in archives and file system
-            let assets_to_preload = self.find_assets_matching_pattern(pattern).await?;
-
-            for asset_path in assets_to_preload {
-                // Load with high priority but don't wait
-                let _ = self
-                    .load_asset_async(asset_path, AssetPriority::High, None)
-                    .await;
+            let mut paths = self.find_assets_matching_pattern(pattern).await?;
+            paths.sort_unstable();
+            for path in paths {
+                if seen.insert(path.clone()) {
+                    let handle = self.load_asset(path, AssetPriority::High).await?;
+                    self.release_asset(handle);
+                }
             }
         }
 
@@ -744,26 +780,19 @@ impl AssetManager {
         priority: AssetPriority,
         callback: Option<Box<dyn Fn(Result<AssetHandle, AssetError>) + Send + Sync>>,
     ) -> Result<(), AssetError> {
-        let path = path.as_ref().to_path_buf();
-        let handle = AssetHandle::new();
-
-        let asset_type =
-            AssetType::from_extension(path.extension().and_then(|s| s.to_str()).unwrap_or(""));
-
-        let request = AssetLoadRequest {
-            handle,
-            path,
-            asset_type,
-            priority,
-            callback,
-            submitted_time: Instant::now(),
-        };
-
-        self.load_queue
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push_back(request);
-        Ok(())
+        let result = self.load_asset(path, priority).await;
+        if let Some(callback) = callback {
+            callback(result);
+            Ok(())
+        } else {
+            match result {
+                Ok(handle) => {
+                    self.release_asset(handle);
+                    Ok(())
+                }
+                Err(error) => Err(error),
+            }
+        }
     }
 
     /// Internal asset loading implementation
@@ -776,7 +805,14 @@ impl AssetManager {
         let load_start = Instant::now();
 
         // Acquire loading semaphore
-        let _permit = self.loading_semaphore.acquire().await.unwrap();
+        let permit =
+            self.loading_semaphore
+                .acquire()
+                .await
+                .map_err(|error| AssetError::LoadingFailed {
+                    path: path.display().to_string(),
+                    error: error.to_string(),
+                })?;
 
         // Determine asset type
         let asset_type =
@@ -792,12 +828,17 @@ impl AssetManager {
                 .await?;
         }
 
+        let model = self.decode_model(asset_type, &path, &data).await?;
+        let texture = Self::decode_texture(asset_type, &path, &data)?;
+        drop(permit);
+        let dependencies = self.load_model_textures(model.as_deref(), &path).await;
         let checksum = self.calculate_checksum(&data);
         let load_time = load_start.elapsed();
         let (handle, asset_data) = {
             let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
             // Another request may have published the same path during I/O.
             if let Some(handle) = cache.acquire(&path) {
+                drop(cache);
                 return Ok(handle);
             }
             cache.last_handle = AssetHandle::new().0.max(cache.last_handle + 1);
@@ -808,18 +849,23 @@ impl AssetManager {
                 asset_type,
                 size_bytes: data.len() as u64,
                 checksum,
-                dependencies: Vec::new(),
+                dependencies: dependencies.into_handles(),
                 priority,
                 last_modified,
                 compression,
                 tags: Vec::new(),
             };
-            let asset = Arc::new(AssetData::new(descriptor, data, load_time));
-            cache.assets.insert(handle, CachedAsset {
-                payload: Arc::clone(&asset),
-                references: 1,
-                idle_since: None,
-            });
+            let mut asset = AssetData::new(descriptor, data, load_time);
+            asset.model = model;
+            let asset = Arc::new(asset);
+            cache.assets.insert(
+                handle,
+                CachedAsset {
+                    payload: Arc::clone(&asset),
+                    references: 1,
+                    idle_since: None,
+                },
+            );
             cache.by_path.insert(path.clone(), handle);
             cache.stats.cache_misses += 1;
             cache.stats.total_assets += 1;
@@ -830,6 +876,7 @@ impl AssetManager {
                     hot_reload.register_asset_path(handle, self.config.base_path.join(&path));
                 }
             }
+            self.publish_drawable_data(&asset, texture);
             (handle, asset)
         };
 
@@ -855,8 +902,6 @@ impl AssetManager {
             load_time.as_millis()
         );
 
-        self.post_process_loaded_asset(&asset_data).await;
-
         Ok(handle)
     }
 
@@ -875,14 +920,20 @@ impl AssetManager {
                 .await?;
         }
 
+        let model = self.decode_model(asset_type, path, &data).await?;
+        let texture = Self::decode_texture(asset_type, path, &data)?;
+        let dependencies = self.load_model_textures(model.as_deref(), path).await;
         let mut descriptor = existing.descriptor.clone();
         descriptor.size_bytes = data.len() as u64;
         descriptor.checksum = self.calculate_checksum(&data);
         descriptor.last_modified = last_modified;
         descriptor.compression = compression;
+        descriptor.dependencies = dependencies.into_handles();
         let new_size = descriptor.size_bytes;
         let load_time = load_start.elapsed();
-        let asset_data = Arc::new(AssetData::new(descriptor, data, load_time));
+        let mut asset_data = AssetData::new(descriptor, data, load_time);
+        asset_data.model = model;
+        let asset_data = Arc::new(asset_data);
 
         {
             let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
@@ -891,15 +942,22 @@ impl AssetManager {
                 .get_mut(&handle)
                 .filter(|entry| Arc::ptr_eq(&entry.payload, &existing))
             else {
+                for &dependency in &asset_data.descriptor.dependencies {
+                    cache.release(dependency);
+                }
                 return Err(AssetError::HotReloadFailed {
                     path: path.display().to_string(),
                     error: "asset changed or was evicted during reload".into(),
                 });
             };
             entry.payload = Arc::clone(&asset_data);
+            for &dependency in &existing.descriptor.dependencies {
+                cache.release(dependency);
+            }
             cache.stats.hot_reloads += 1;
             cache.record_load(new_size, existing.descriptor.size_bytes, load_time);
             self.forget_drawable_registrations(&[handle]);
+            self.publish_drawable_data(&asset_data, texture);
         }
 
         if let Some(hot_reload) = &self.hot_reload {
@@ -921,94 +979,80 @@ impl AssetManager {
             load_time.as_millis()
         );
 
-        self.post_process_loaded_asset(&asset_data).await;
-
         Ok(())
     }
 
-    async fn post_process_loaded_asset(&self, asset_data: &Arc<AssetData>) {
-        match asset_data.descriptor.asset_type {
-            AssetType::Texture => {
-                if let Some(texture_manager) = &self.texture_manager {
-                    if let Ok(image) = image::load_from_memory(&asset_data.data) {
-                        let rgba = image.to_rgba8();
-                        let (width, height) = image.dimensions();
-                        let label = asset_data
-                            .descriptor
-                            .path
-                            .file_name()
-                            .and_then(|p| p.to_str())
-                            .unwrap_or("texture");
-                        if let Ok(manager) = texture_manager.read() {
-                            if let Err(err) =
-                                manager.create_texture_from_rgba(label, width, height, &rgba)
-                            {
-                                log::warn!("Texture upload failed for {}: {}", label, err);
-                            }
-                        }
+    fn decode_texture(
+        asset_type: AssetType,
+        path: &Path,
+        data: &[u8],
+    ) -> Result<Option<Arc<DecodedTexturePixels>>, AssetError> {
+        if asset_type != AssetType::Texture {
+            return Ok(None);
+        }
+        let mut reader = image::ImageReader::new(Cursor::new(data))
+            .with_guessed_format()
+            .map_err(AssetError::Io)?;
+        if reader.format().is_none() {
+            if let Some(format) = path
+                .extension()
+                .and_then(image::ImageFormat::from_extension)
+            {
+                reader.set_format(format);
+            }
+        }
+        let pool = reader
+            .decode()
+            .map_err(|error| AssetError::LoadingFailed {
+                path: path.display().to_string(),
+                error: error.to_string(),
+            })?
+            .into_rgba8();
+        let (width, height) = pool.dimensions();
+        Ok(Some(Arc::new(DecodedTexturePixels {
+            rgba: pool.into_raw(),
+            width,
+            height,
+        })))
+    }
 
-                        if let Some(stem) = asset_data
-                            .descriptor
-                            .path
-                            .file_stem()
-                            .and_then(|p| p.to_str())
-                        {
-                            // Particle assets are admitted by the receiving
-                            // manager's authored preload names on its own GPU
-                            // frame. Loader work never chooses a live renderer.
-
-                            let registrations = [label.to_string(), stem.to_string()]
-                                .into_iter()
-                                .map(|label| DrawablePipelineRegistration::Texture {
-                                    label,
-                                    asset: Arc::clone(asset_data),
-                                })
-                                .collect::<Vec<_>>();
-                            self.register_drawable_pipeline_data(asset_data, registrations);
-                        }
-                    } else {
-                        log::warn!(
-                            "Texture decode failed for {}",
-                            asset_data.descriptor.path.display()
-                        );
+    // Called with the receiving cache write lock, before other requests can
+    // acquire the asset. Display attachment replays these same registrations.
+    fn publish_drawable_data(
+        &self,
+        asset: &Arc<AssetData>,
+        texture: Option<Arc<DecodedTexturePixels>>,
+    ) {
+        if let Some(model) = &asset.model {
+            self.register_drawable_model_meshes(model, asset);
+        }
+        if let Some(pixels) = texture {
+            let path = &asset.descriptor.path;
+            if let Some(manager) = &self.texture_manager {
+                if let (Some(name), Ok(manager)) = (
+                    path.file_name().and_then(|name| name.to_str()),
+                    manager.read(),
+                ) {
+                    if let Err(error) = manager.create_texture_from_rgba(
+                        name,
+                        pixels.width,
+                        pixels.height,
+                        &pixels.rgba,
+                    ) {
+                        log::warn!("Texture upload failed for {name}: {error}");
                     }
                 }
             }
-            AssetType::Model => {
-                match self
-                    .w3d_loader
-                    .load_model(&asset_data.data, &asset_data.descriptor.path)
-                    .await
-                {
-                    Ok(model) => {
-                        self.register_drawable_model_meshes(&model, asset_data);
-                        self.queue_texture_loads_for_model(&model, &asset_data.descriptor.path)
-                            .await;
-                    }
-                    Err(err) => {
-                        log::warn!(
-                            "W3D parse failed for {}: {}",
-                            asset_data.descriptor.path.display(),
-                            err
-                        );
-                    }
-                }
-            }
-            AssetType::Audio => {
-                let path = &asset_data.descriptor.path;
-                let result = match self.audio_loader() {
-                    Ok(loader) => {
-                        loader
-                            .load_audio_asset(&asset_data.data, path, AudioLoadSettings::default())
-                            .await
-                    }
-                    Err(err) => Err(err),
-                };
-                if let Err(err) = result {
-                    log::warn!("Audio decode failed for {}: {}", path.display(), err);
-                }
-            }
-            _ => {}
+            let registrations = [path.file_name(), path.file_stem()]
+                .into_iter()
+                .flatten()
+                .filter_map(|name| name.to_str())
+                .map(|label| DrawablePipelineRegistration::Texture {
+                    label: label.to_owned(),
+                    pixels: Arc::clone(&pixels),
+                })
+                .collect();
+            self.register_drawable_pipeline_data(asset.descriptor.handle, registrations);
         }
     }
 
@@ -1024,41 +1068,45 @@ impl AssetManager {
 
         let mut vertices = Vec::new();
         let mut indices = Vec::new();
-        let texture_name = model
-            .textures
-            .iter()
-            .map(|texture| texture.name.trim())
-            .find(|name| !name.is_empty())
-            .map(str::to_string);
+        let texture_name = model.textures.first().cloned();
 
         for mesh in &model.meshes {
             let Ok(base_vertex) = u32::try_from(vertices.len()) else {
-                log::warn!(
-                    "Drawable mesh registration skipped for {}: vertex count exceeds u32 indices",
-                    path.display()
-                );
                 return;
             };
-            vertices.extend(mesh.vertices.iter().map(|vertex| {
+            vertices.extend(mesh.vertices.iter().enumerate().map(|(index, position)| {
+                let normal = mesh.normals.get(index).copied().unwrap_or(Vec3::Z);
+                let uv = mesh
+                    .tex_coords
+                    .get(index)
+                    .copied()
+                    .or_else(|| {
+                        mesh.material_passes
+                            .first()?
+                            .texture_stages
+                            .first()?
+                            .tex_coords
+                            .get(index)
+                            .copied()
+                    })
+                    .unwrap_or_default();
                 MeshVertex {
-                    position: [vertex.position.x, vertex.position.y, vertex.position.z],
-                    normal: [vertex.normal.x, vertex.normal.y, vertex.normal.z],
-                    uv: [vertex.uv.x, vertex.uv.y],
-                    color: vertex
-                        .color
-                        .map(|color| [color.x, color.y, color.z, color.w])
-                        .unwrap_or([1.0, 1.0, 1.0, 1.0]),
+                    position: position.to_array(),
+                    normal: normal.to_array(),
+                    uv: uv.to_array(),
+                    color: [1.0; 4],
                 }
             }));
-            for index in &mesh.indices {
-                let Some(adjusted_index) = base_vertex.checked_add(*index) else {
-                    log::warn!(
-                        "Drawable mesh registration skipped for {}: index exceeds u32 range",
-                        path.display()
-                    );
-                    return;
-                };
-                indices.push(adjusted_index);
+            for triangle in &mesh.triangles {
+                for &index in triangle {
+                    if index as usize >= mesh.vertices.len() {
+                        return;
+                    }
+                    let Some(adjusted) = base_vertex.checked_add(index) else {
+                        return;
+                    };
+                    indices.push(adjusted);
+                }
             }
         }
 
@@ -1066,55 +1114,112 @@ impl AssetManager {
             return;
         }
 
-        let mut model_keys = Vec::new();
-        if !model.name.is_empty() {
-            model_keys.push(model.name.as_str());
-        }
-        if let Some(file_name) = path.file_name().and_then(|name| name.to_str()) {
-            model_keys.push(file_name);
-        }
-        if let Some(file_stem) = path.file_stem().and_then(|name| name.to_str()) {
-            model_keys.push(file_stem);
-        }
-
-        let registrations = model_keys
-            .iter()
-            .map(|key| DrawablePipelineRegistration::Mesh {
-                key: (*key).to_string(),
-                vertices: vertices.clone(),
-                indices: indices.clone(),
-                texture: texture_name.clone(),
-            })
-            .collect::<Vec<_>>();
-        self.register_drawable_pipeline_data(asset_data, registrations);
+        let keys = [path.file_name(), path.file_stem()]
+            .into_iter()
+            .flatten()
+            .filter_map(|key| key.to_str().map(str::to_owned))
+            .collect();
+        self.register_drawable_pipeline_data(
+            asset_data.descriptor.handle,
+            vec![DrawablePipelineRegistration::Mesh {
+                keys,
+                vertices,
+                indices,
+                texture: texture_name,
+            }],
+        );
     }
 
-    async fn queue_texture_loads_for_model(&self, model: &w3d_loader::W3DModel, path: &Path) {
+    async fn decode_model(
+        &self,
+        asset_type: AssetType,
+        path: &Path,
+        data: &[u8],
+    ) -> Result<Option<Arc<W3DModel>>, AssetError> {
+        if asset_type == AssetType::Model {
+            self.w3d_loader.load_model(data, path).await.map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
+    async fn load_model_textures<'a>(
+        &'a self,
+        model: Option<&W3DModel>,
+        path: &Path,
+    ) -> ModelDependencies<'a> {
         let base_dir = path.parent().unwrap_or_else(|| Path::new(""));
-        for texture in &model.textures {
-            let name = texture.name.trim();
-            if name.is_empty() {
+        let mut dependencies = ModelDependencies {
+            manager: self,
+            handles: Vec::new(),
+        };
+        for name in model.into_iter().flat_map(|model| &model.textures) {
+            let normalized = name.trim().replace('\\', "/");
+            let filename = Path::new(&normalized);
+            if filename.as_os_str().is_empty()
+                || filename
+                    .components()
+                    .any(|component| !matches!(component, std::path::Component::Normal(_)))
+            {
                 continue;
             }
 
-            let mut candidates = Vec::new();
-            if name.contains('.') {
-                candidates.push(PathBuf::from(name));
-            } else {
-                candidates.push(PathBuf::from(format!("{name}.dds")));
-                candidates.push(PathBuf::from(format!("{name}.tga")));
-                candidates.push(PathBuf::from(format!("{name}.png")));
+            // The authored texture name takes priority. Sibling loose files
+            // remain supported, followed by the original texture directories.
+            let mut names = vec![filename.to_path_buf()];
+            match filename.extension().and_then(|ext| ext.to_str()) {
+                Some(ext) if ext.eq_ignore_ascii_case("tga") => {
+                    names.push(filename.with_extension("dds"))
+                }
+                Some(ext) if ext.eq_ignore_ascii_case("dds") => {
+                    names.push(filename.with_extension("tga"))
+                }
+                None => {
+                    names = ["tga", "dds", "png"]
+                        .map(|ext| filename.with_extension(ext))
+                        .into()
+                }
+                _ => {}
             }
 
-            for candidate in candidates {
-                let candidate_path = if candidate.is_absolute() {
-                    candidate
-                } else {
-                    base_dir.join(candidate)
-                };
-                let _ = self.load_asset_async(candidate_path, AssetPriority::Low, None);
+            let localized = PathBuf::from("Data")
+                .join(&self.config.localization_language)
+                .join("Art/Textures");
+            let mut seen = HashSet::new();
+            'candidate: for directory in [
+                base_dir,
+                Path::new(""),
+                &localized,
+                Path::new("Art/Textures"),
+            ] {
+                for candidate in &names {
+                    if AssetType::from_extension(
+                        candidate
+                            .extension()
+                            .and_then(|ext| ext.to_str())
+                            .unwrap_or(""),
+                    ) != AssetType::Texture
+                    {
+                        continue;
+                    }
+                    let candidate_path = directory.join(candidate);
+                    if !seen.insert(candidate_path.clone()) {
+                        continue;
+                    }
+                    let result =
+                        Box::pin(self.load_asset(&candidate_path, AssetPriority::Low)).await;
+                    if let Ok(handle) = result {
+                        if dependencies.handles.contains(&handle) {
+                            self.release_asset(handle);
+                        } else {
+                            dependencies.handles.push(handle);
+                        }
+                        break 'candidate;
+                    }
+                }
             }
         }
+        dependencies
     }
 
     /// Wire hot reload callbacks to this asset manager
@@ -1407,15 +1512,10 @@ impl AssetManager {
 
     /// Release asset reference
     pub fn release_asset(&self, handle: AssetHandle) {
-        let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
-        if let Some(asset) = cache.assets.get_mut(&handle) {
-            if asset.references > 0 {
-                asset.references -= 1;
-                if asset.references == 0 {
-                    asset.idle_since = Some(Instant::now());
-                }
-            }
-        }
+        self.cache
+            .write()
+            .unwrap_or_else(|error| error.into_inner())
+            .release(handle);
     }
 
     /// Check memory pressure and perform cleanup
@@ -1620,10 +1720,14 @@ mod audio_tests {
         for _ in 0..4 {
             let asset = manager.get_asset(handle).unwrap();
             manager.register_drawable_pipeline_data(
-                &asset,
+                asset.descriptor.handle,
                 vec![DrawablePipelineRegistration::Texture {
                     label: "unit".into(),
-                    asset: Arc::clone(&asset),
+                    pixels: Arc::new(DecodedTexturePixels {
+                        rgba: vec![0; 4],
+                        width: 1,
+                        height: 1,
+                    }),
                 }],
             );
         }
@@ -1683,6 +1787,161 @@ mod audio_tests {
         manager.collect_unused_before(Instant::now() + Duration::from_secs(1));
         assert!(manager.get_asset(handle).is_none());
         assert_eq!(manager.get_stats().memory_used, 0);
+    }
+
+    #[tokio::test]
+    async fn retail_model_preload_decodes_the_hierarchy_and_rejects_truncation() {
+        let root = tempfile::tempdir().unwrap();
+        let bytes = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../../GeneralsMD/Code/Libraries/Source/WWVegas/WW3D2/RequiredAssets/ShatterPlanes0.w3d"
+        ));
+        let path = "ShatterPlanes0.w3d";
+        std::fs::write(root.path().join(path), bytes).unwrap();
+        let manager = AssetManager::new(AssetConfig {
+            base_path: root.path().into(),
+            enable_hot_reload: false,
+            enable_validation: true,
+            preload_patterns: vec!["*.w3d".into()],
+            ..AssetConfig::default()
+        })
+        .unwrap();
+        manager.preload_configured_assets().await.unwrap();
+        assert_eq!(manager.get_stats().loads_completed, 1);
+
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let records = Arc::clone(&calls);
+        manager
+            .load_asset_async(
+                path,
+                AssetPriority::Normal,
+                Some(Box::new(move |result| {
+                    records.lock().unwrap().push(result.unwrap());
+                })),
+            )
+            .await
+            .unwrap();
+        let calls = calls.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        let handle = calls[0];
+        let asset = manager.get_asset(handle).unwrap();
+        let model = asset.model.as_ref().unwrap();
+        let hierarchy = model.find_hierarchy("SHATTERPLANES0").unwrap();
+        assert_eq!(hierarchy.num_pivots(), 22);
+        assert_eq!(hierarchy.pivots[1].name, "PLANE00");
+        assert_eq!(hierarchy.pivots[0].rotation, glam::Quat::IDENTITY);
+
+        std::fs::write(root.path().join(path), &bytes[..24]).unwrap();
+        assert!(manager.reload_asset(handle, Path::new(path)).await.is_err());
+        assert!(Arc::ptr_eq(&asset, &manager.get_asset(handle).unwrap()));
+        std::fs::write(root.path().join("invalid.w3d"), &bytes[..24]).unwrap();
+        assert!(
+            manager
+                .load_asset("invalid.w3d", AssetPriority::Normal)
+                .await
+                .is_err()
+        );
+        assert_eq!(manager.get_stats().loads_completed, 1);
+        manager.release_asset(handle);
+    }
+
+    #[tokio::test]
+    async fn textured_model_updates_the_bound_and_rebound_display() {
+        use ww3d_core::W3DChunkType;
+
+        fn chunk(kind: W3DChunkType, data: &[u8]) -> Vec<u8> {
+            [
+                kind.as_u32().to_le_bytes().as_slice(),
+                (data.len() as u32).to_le_bytes().as_slice(),
+                data,
+            ]
+            .concat()
+        }
+        fn model(triangles: u32) -> Vec<u8> {
+            let mut header = [0; 120];
+            header[40..44].copy_from_slice(&triangles.to_le_bytes());
+            header[44..48].copy_from_slice(&3u32.to_le_bytes());
+            let vertices = [0f32, 0., 0., 1., 0., 0., 0., 1., 0.];
+            let face = [0u32, 1, 2, 0, 0, 0, 0, 0];
+            let triangles = face.repeat(triangles as usize);
+            chunk(
+                W3DChunkType::Mesh,
+                &[
+                    chunk(W3DChunkType::MeshHeader3, &header),
+                    chunk(W3DChunkType::Vertices, bytemuck::cast_slice(&vertices)),
+                    chunk(W3DChunkType::Triangles, bytemuck::cast_slice(&triangles)),
+                    chunk(
+                        W3DChunkType::Textures,
+                        &chunk(
+                            W3DChunkType::Texture,
+                            &chunk(W3DChunkType::TextureName, b"skin.png\0"),
+                        ),
+                    ),
+                ]
+                .concat(),
+            )
+        }
+        let instance = wgpu::Instance::default();
+        let adapter = instance.request_adapter(&Default::default()).await.unwrap();
+        let (device, queue) = adapter.request_device(&Default::default()).await.unwrap();
+        let device = Arc::new(device);
+        let queue = Arc::new(queue);
+        let pipeline = || {
+            Arc::new(Mutex::new(
+                DrawableDrawPipeline::new(
+                    Arc::clone(&device),
+                    Arc::clone(&queue),
+                    wgpu::TextureFormat::Rgba8UnormSrgb,
+                )
+                .unwrap(),
+            ))
+        };
+        let root = tempfile::tempdir().unwrap();
+        let path = Path::new("unit.w3d");
+        let full_path = root.path().join(path);
+        std::fs::write(&full_path, model(1)).unwrap();
+        image::RgbaImage::from_pixel(1, 1, image::Rgba([100, 230, 30, 255]))
+            .save(root.path().join("skin.png"))
+            .unwrap();
+        let manager = AssetManager::new(AssetConfig {
+            base_path: root.path().into(),
+            max_concurrent_loads: 1,
+            enable_hot_reload: false,
+            ..AssetConfig::default()
+        })
+        .unwrap();
+        let first = pipeline();
+        manager.bind_drawable_pipeline(Arc::clone(&first));
+        let handle = manager
+            .load_asset(path, AssetPriority::Normal)
+            .await
+            .unwrap();
+        assert_eq!(
+            manager
+                .get_asset(handle)
+                .unwrap()
+                .descriptor
+                .dependencies
+                .len(),
+            1
+        );
+        assert_eq!(
+            first.lock().unwrap().textured_mesh_index_count("unit"),
+            Some(3)
+        );
+
+        std::fs::write(&full_path, model(2)).unwrap();
+        manager.reload_asset(handle, path).await.unwrap();
+        assert_eq!(
+            first.lock().unwrap().textured_mesh_index_count("unit"),
+            Some(6)
+        );
+        let rebound = pipeline();
+        manager.bind_drawable_pipeline(Arc::clone(&rebound));
+        assert_eq!(
+            rebound.lock().unwrap().textured_mesh_index_count("unit"),
+            Some(6)
+        );
     }
 
     #[tokio::test]

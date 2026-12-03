@@ -131,6 +131,7 @@ pub struct ObjectUniforms {
 // Mesh buffer cache entry
 // ---------------------------------------------------------------------------
 
+#[derive(Clone)]
 struct MeshBuffers {
     vertex_buffer: wgpu::Buffer,
     index_buffer: wgpu::Buffer,
@@ -669,7 +670,11 @@ impl DrawableDrawPipeline {
 
     /// Upload decoded RGBA8 pixels as `Rgba8Unorm` (gamma-space, renderer
     /// plan R8) and cache the resulting bind group under `key`.
-    fn upload_texture_pixels(&mut self, key: &str, pixels: &DecodedTexturePixels) -> bool {
+    pub(crate) fn upload_texture_pixels(
+        &mut self,
+        key: &str,
+        pixels: &DecodedTexturePixels,
+    ) -> bool {
         if pixels.rgba.is_empty() || pixels.width == 0 || pixels.height == 0 {
             return false;
         }
@@ -728,19 +733,30 @@ impl DrawableDrawPipeline {
         indices: Vec<u32>,
         texture_name: Option<String>,
     ) {
+        if !self.has_mesh(model_name) {
+            self.replace_mesh_with_texture(&[model_name], &vertices, &indices, texture_name);
+        }
+    }
+
+    pub(crate) fn replace_mesh_with_texture(
+        &mut self,
+        names: &[&str],
+        vertices: &[MeshVertex],
+        indices: &[u32],
+        texture_name: Option<String>,
+    ) {
         if vertices.is_empty() || indices.is_empty() {
             return;
         }
-        let key = model_name.to_lowercase();
-        if self.mesh_cache.contains_key(&key) {
+        let Some(model_name) = names.first() else {
             return;
-        }
+        };
 
         let vertex_buffer = self
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(&format!("Drawable Mesh VB: {}", model_name)),
-                contents: bytemuck::cast_slice(&vertices),
+                contents: bytemuck::cast_slice(vertices),
                 usage: wgpu::BufferUsages::VERTEX,
             });
 
@@ -748,24 +764,33 @@ impl DrawableDrawPipeline {
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(&format!("Drawable Mesh IB: {}", model_name)),
-                contents: bytemuck::cast_slice(&indices),
+                contents: bytemuck::cast_slice(indices),
                 usage: wgpu::BufferUsages::INDEX,
             });
 
-        self.mesh_cache.insert(
-            key,
-            MeshBuffers {
-                vertex_buffer,
-                index_buffer,
-                index_count: indices.len() as u32,
-                texture_name,
-            },
-        );
+        let mesh = MeshBuffers {
+            vertex_buffer,
+            index_buffer,
+            index_count: indices.len() as u32,
+            texture_name,
+        };
+        for name in names {
+            self.mesh_cache.insert(name.to_lowercase(), mesh.clone());
+        }
     }
 
     /// Check if a mesh is already cached.
     pub fn has_mesh(&self, model_name: &str) -> bool {
         self.mesh_cache.contains_key(&model_name.to_lowercase())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn textured_mesh_index_count(&self, model_name: &str) -> Option<u32> {
+        let mesh = self.mesh_cache.get(&model_name.to_lowercase())?;
+        let texture = mesh.texture_name.as_ref()?.trim().to_lowercase();
+        self.texture_bind_groups
+            .contains_key(&texture)
+            .then_some(mesh.index_count)
     }
 
     pub fn load_texture(

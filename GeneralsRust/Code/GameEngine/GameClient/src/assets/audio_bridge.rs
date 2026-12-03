@@ -23,12 +23,17 @@ pub fn register_audio_playback_bridge(asset_manager: Arc<AssetManager>) {
     }
 }
 
+struct PlaybackRequest {
+    token: Arc<()>,
+    instance: Option<u64>,
+}
+
 struct AssetAudioPlaybackHook {
     asset_manager: Arc<AssetManager>,
-    handle_map: Arc<Mutex<HashMap<AudioHandle, Option<u64>>>>,
+    handle_map: Arc<Mutex<HashMap<AudioHandle, PlaybackRequest>>>,
     /// Fallback Tokio handle when no ambient runtime is active. Owned per hook
     /// so multiple game instances do not share a process OnceLock.
-    fallback_runtime: std::sync::OnceLock<Handle>,
+    fallback_runtime: std::sync::OnceLock<tokio::runtime::Runtime>,
 }
 
 impl AssetAudioPlaybackHook {
@@ -38,6 +43,7 @@ impl AssetAudioPlaybackHook {
             .get_or_init(|| {
                 #[cfg(not(target_arch = "wasm32"))]
                 let runtime = Builder::new_multi_thread()
+                    .worker_threads(1)
                     .enable_all()
                     .thread_name("audio-playback")
                     .build()
@@ -47,13 +53,18 @@ impl AssetAudioPlaybackHook {
                     .enable_time()
                     .build()
                     .expect("Failed to create audio playback runtime");
-                let handle = runtime.handle().clone();
-                // Never drop this runtime: WinMain holds the process runtime in
-                // `block_on`, and dropping a nested Runtime there panics.
-                std::mem::forget(runtime);
-                handle
+                runtime
             })
+            .handle()
             .clone()
+    }
+}
+
+impl Drop for AssetAudioPlaybackHook {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.fallback_runtime.take() {
+            runtime.shutdown_background();
+        }
     }
 }
 
@@ -147,16 +158,24 @@ impl AssetAudioPlaybackHook {
 impl SoundPlaybackHook for AssetAudioPlaybackHook {
     fn play(&self, event: &AudioEventRts) -> Result<(), String> {
         let handle = event.get_playing_handle();
-        if let Ok(mut map) = self.handle_map.lock() {
-            map.insert(handle, None);
-        }
-
         let paths = self.resolve_paths(event);
         if paths.is_empty() {
-            if let Ok(mut map) = self.handle_map.lock() {
-                map.remove(&handle);
-            }
             return Err("No audio paths resolved".to_string());
+        }
+        let token = Arc::new(());
+        let previous = self
+            .handle_map
+            .lock()
+            .map_err(|error| error.to_string())?
+            .insert(
+                handle,
+                PlaybackRequest {
+                    token: Arc::clone(&token),
+                    instance: None,
+                },
+            );
+        if let Some(instance) = previous.and_then(|request| request.instance) {
+            let _ = self.asset_manager.stop_audio_instance(instance);
         }
         let volume = if event.get_volume() >= 0.0 {
             Some(event.get_volume())
@@ -175,33 +194,67 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
 
         self.spawn(async move {
             for path in paths {
-                let handle_result = asset_manager.load_asset(&path, AssetPriority::Normal).await;
-                let asset_handle = match handle_result {
-                    Ok(handle) => handle,
-                    Err(err) => {
-                        log::debug!("Audio asset load failed for {}: {err}", path.display());
+                if !handle_map
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .get(&handle)
+                    .is_some_and(|request| Arc::ptr_eq(&request.token, &token))
+                {
+                    return;
+                }
+                let asset_handle =
+                    match asset_manager.load_asset(&path, AssetPriority::Normal).await {
+                        Ok(handle) => handle,
+                        Err(error) => {
+                            log::debug!("Audio asset load failed for {}: {error}", path.display());
+                            continue;
+                        }
+                    };
+                if !handle_map
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .get(&handle)
+                    .is_some_and(|request| Arc::ptr_eq(&request.token, &token))
+                {
+                    asset_manager.release_asset(asset_handle);
+                    return;
+                }
+                let decoded = asset_manager.decode_audio_asset(asset_handle).await;
+                asset_manager.release_asset(asset_handle);
+                let decoded = match decoded {
+                    Ok(decoded) => decoded,
+                    Err(error) => {
+                        log::debug!("Audio decode failed for {}: {error}", path.display());
                         continue;
                     }
                 };
 
-                match asset_manager
-                    .play_audio_asset(asset_handle, volume, pitch, position)
-                    .await
-                {
-                    Ok(instance_id) => {
-                        if let Ok(mut map) = handle_map.lock() {
-                            map.insert(handle, Some(instance_id));
-                        }
+                // The synchronous mixer start and publication are ordered with
+                // stop on the same request. A stopped or superseded load is discarded.
+                let mut requests = handle_map.lock().unwrap_or_else(|error| error.into_inner());
+                let Some(request) = requests
+                    .get_mut(&handle)
+                    .filter(|request| Arc::ptr_eq(&request.token, &token))
+                else {
+                    return;
+                };
+                match asset_manager.play_decoded_audio_asset(decoded, volume, pitch, position) {
+                    Ok(instance) => {
+                        request.instance = Some(instance);
                         return;
                     }
-                    Err(err) => {
-                        log::debug!("Audio playback failed for {}: {err}", path.display());
+                    Err(error) => {
+                        log::debug!("Audio playback failed for {}: {error}", path.display())
                     }
                 }
             }
 
-            if let Ok(mut map) = handle_map.lock() {
-                map.remove(&handle);
+            let mut requests = handle_map.lock().unwrap_or_else(|error| error.into_inner());
+            if requests
+                .get(&handle)
+                .is_some_and(|request| Arc::ptr_eq(&request.token, &token))
+            {
+                requests.remove(&handle);
             }
         });
 
@@ -213,17 +266,11 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
             let Ok(mut map) = self.handle_map.lock() else {
                 return;
             };
-            map.remove(&handle)
+            map.remove(&handle).and_then(|request| request.instance)
         };
-
-        let Some(instance_id) = instance_id.flatten() else {
-            return;
-        };
-
-        let asset_manager = Arc::clone(&self.asset_manager);
-        self.spawn(async move {
-            let _ = asset_manager.stop_audio_instance(instance_id);
-        });
+        if let Some(instance_id) = instance_id {
+            let _ = self.asset_manager.stop_audio_instance(instance_id);
+        }
     }
 
     fn pause(&self, handle: AudioHandle) {
@@ -231,7 +278,7 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
             let Ok(map) = self.handle_map.lock() else {
                 return;
             };
-            map.get(&handle).and_then(|id| *id)
+            map.get(&handle).and_then(|request| request.instance)
         };
 
         let Some(instance_id) = instance_id else {
@@ -251,7 +298,7 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
             let Ok(map) = self.handle_map.lock() else {
                 return;
             };
-            map.get(&handle).and_then(|id| *id)
+            map.get(&handle).and_then(|request| request.instance)
         };
 
         let Some(instance_id) = instance_id else {
@@ -267,26 +314,18 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
     }
 
     fn is_playing(&self, handle: AudioHandle) -> bool {
-        let state = {
-            let Ok(map) = self.handle_map.lock() else {
-                return false;
-            };
-            map.get(&handle).cloned()
-        };
-
-        let Some(state) = state else {
+        let Ok(mut requests) = self.handle_map.lock() else {
             return false;
         };
-
-        let Some(instance_id) = state else {
+        let Some(request) = requests.get(&handle) else {
+            return false;
+        };
+        let Some(instance_id) = request.instance else {
             return true;
         };
-
         let playing = self.asset_manager.is_audio_instance_playing(instance_id);
         if !playing {
-            if let Ok(mut map) = self.handle_map.lock() {
-                map.remove(&handle);
-            }
+            requests.remove(&handle);
         }
         playing
     }
@@ -296,7 +335,8 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
             let Ok(map) = self.handle_map.lock() else {
                 return;
             };
-            map.get(&event.get_playing_handle()).and_then(|id| *id)
+            map.get(&event.get_playing_handle())
+                .and_then(|request| request.instance)
         };
 
         let Some(instance_id) = instance_id else {
@@ -315,5 +355,56 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
                 );
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assets::AssetConfig;
+
+    #[tokio::test]
+    async fn stopping_during_load_releases_the_asset_without_starting_the_mixer() {
+        let root = tempfile::tempdir().unwrap();
+        let sound = root.path().join("test.wav");
+        std::fs::write(&sound, b"deliberately invalid audio").unwrap();
+        let manager = Arc::new(
+            AssetManager::new(AssetConfig {
+                base_path: root.path().into(),
+                enable_hot_reload: false,
+                enable_validation: false,
+                max_concurrent_loads: 1,
+                ..AssetConfig::default()
+            })
+            .unwrap(),
+        );
+        let permit = manager.loading_semaphore.acquire().await.unwrap();
+        let bridge = AssetAudioPlaybackHook::new(Arc::clone(&manager));
+        let mut event = AudioEventRts::with_event_name(sound.to_str().unwrap());
+        event.set_playing_handle(21);
+        bridge.play(&event).unwrap();
+        for _ in 0..8 {
+            tokio::task::yield_now().await;
+        }
+        assert!(bridge.is_playing(21));
+        assert_eq!(manager.get_stats().loads_completed, 0);
+
+        bridge.stop(21);
+        drop(permit);
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while manager.get_stats().loads_completed == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(!bridge.is_playing(21));
+        assert!(manager.audio_loader.get().is_none());
+        let handle = manager
+            .load_asset(sound, AssetPriority::Normal)
+            .await
+            .unwrap();
+        manager.release_asset(handle);
+        assert!(manager.evict_asset(handle).await.unwrap() > 0);
     }
 }

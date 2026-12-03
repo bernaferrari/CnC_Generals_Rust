@@ -180,12 +180,21 @@ impl<R: Read + Seek> ChunkReader<R> {
         }
 
         // C++ Line 421: if parent chunk has been completely read, return false
-        if self.stack_index > 0 {
+        let parent_remaining = if self.stack_index > 0 {
             let parent_idx = self.stack_index - 1;
-            if self.position_stack[parent_idx] >= self.header_stack[parent_idx].actual_size() {
+            let remaining = self.header_stack[parent_idx]
+                .actual_size()
+                .saturating_sub(self.position_stack[parent_idx]);
+            if remaining == 0 {
                 return Ok(false);
             }
-        }
+            if remaining < 8 {
+                return Err(ChunkError::InvalidHeader);
+            }
+            Some(remaining - 8)
+        } else {
+            None
+        };
 
         // C++ Line 426: read the chunk header
         let mut header_bytes = [0u8; 8];
@@ -198,10 +207,14 @@ impl<R: Read + Seek> ChunkReader<R> {
         let chunk_type = u32::from_le_bytes(header_bytes[0..4].try_into().unwrap());
         let chunk_size = u32::from_le_bytes(header_bytes[4..8].try_into().unwrap());
 
-        self.header_stack[self.stack_index] = ChunkHeader {
+        let header = ChunkHeader {
             chunk_type,
             chunk_size,
         };
+        if parent_remaining.is_some_and(|remaining| header.actual_size() > remaining) {
+            return Err(ChunkError::InvalidHeader);
+        }
+        self.header_stack[self.stack_index] = header;
         self.position_stack[self.stack_index] = 0;
         self.stack_index += 1;
 

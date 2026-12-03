@@ -520,7 +520,6 @@ impl AssetValidator {
             "jpg" | "jpeg" => vec![b"\xFF\xD8\xFF"],
             "wav" => vec![b"RIFF"],
             "ogg" => vec![b"OggS"],
-            "w3d" => vec![b"W3D\0"],
             _ => return issues,
         };
 
@@ -1050,11 +1049,15 @@ impl FormatValidator for W3DValidator {
     fn validate(&self, data: &[u8], _path: &Path) -> Result<Vec<ValidationIssue>, ValidationError> {
         let mut issues = Vec::new();
 
-        if data.len() < 8 || &data[0..4] != b"W3D\0" {
+        let valid_first_chunk = data.get(4..8).is_some_and(|bytes| {
+            let length = u32::from_le_bytes(bytes.try_into().expect("four-byte chunk length"));
+            (length & 0x7fff_ffff) as usize <= data.len() - 8
+        });
+        if !valid_first_chunk {
             issues.push(ValidationIssue {
                 issue_type: ValidationIssueType::FormatCorruption,
                 severity: ValidationSeverity::Critical,
-                message: "Invalid W3D signature".to_string(),
+                message: "Incomplete W3D chunk".to_string(),
                 location: Some("header".to_string()),
                 suggestion: Some("File is not a valid W3D model".to_string()),
                 can_auto_fix: false,

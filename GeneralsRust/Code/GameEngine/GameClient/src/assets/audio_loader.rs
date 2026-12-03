@@ -726,6 +726,9 @@ impl AudioLoader {
         // Publish metadata, path index and decoded data as one step.
         {
             let mut store = self.store.write().unwrap_or_else(|e| e.into_inner());
+            if let Some(&winner) = store.index.get(path) {
+                return Ok(winner);
+            }
             store.assets.insert(handle, asset_arc);
             store.index.insert(path.to_path_buf(), handle);
             store.sound_data.insert(handle, sound_data);
@@ -843,6 +846,16 @@ impl AudioLoader {
 
     /// Play audio asset
     pub async fn play_sound(
+        &self,
+        asset_handle: AssetHandle,
+        volume: Option<f32>,
+        pitch: Option<f32>,
+        position: Option<Vec3>,
+    ) -> Result<u64, AudioError> {
+        self.play_decoded_sound(asset_handle, volume, pitch, position)
+    }
+
+    pub(super) fn play_decoded_sound(
         &self,
         asset_handle: AssetHandle,
         volume: Option<f32>,

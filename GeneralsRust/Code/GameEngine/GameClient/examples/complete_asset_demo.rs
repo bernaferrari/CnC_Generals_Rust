@@ -150,26 +150,30 @@ async fn demo_w3d_model_loading() -> Result<(), Box<dyn std::error::Error + Send
                 println!("   🏗️  Meshes: {}", model.meshes.len());
                 println!(
                     "   🦴 Bones: {}",
-                    model.hierarchy.as_ref().map_or(0, |h| h.bones.len())
+                    model
+                        .hierarchies
+                        .iter()
+                        .map(|hierarchy| hierarchy.pivots.len())
+                        .sum::<usize>()
                 );
                 println!("   🎬 Animations: {}", model.animations.len());
-                println!("   🎨 Materials: {}", model.materials.len());
-                println!("   🖼️  Textures: {}", model.textures.len());
-
-                // Show bounding box
-                let bbox = &model.bounding_box;
                 println!(
-                    "   📐 Bounding box: ({:.1}, {:.1}, {:.1}) to ({:.1}, {:.1}, {:.1})",
-                    bbox.min.x, bbox.min.y, bbox.min.z, bbox.max.x, bbox.max.y, bbox.max.z
+                    "   🎨 Materials: {}",
+                    model
+                        .meshes
+                        .iter()
+                        .map(|mesh| mesh.vertex_materials.len())
+                        .sum::<usize>()
                 );
+                println!("   🖼️  Textures: {}", model.textures.len());
 
                 // Show first mesh details
                 if let Some(mesh) = model.meshes.first() {
                     println!(
                         "   🔍 First mesh '{}': {} vertices, {} triangles",
-                        mesh.name,
+                        mesh.header.mesh_name,
                         mesh.vertices.len(),
-                        mesh.indices.len() / 3
+                        mesh.triangles.len()
                     );
                 }
             }
@@ -192,7 +196,6 @@ async fn demo_w3d_model_loading() -> Result<(), Box<dyn std::error::Error + Send
         "      Average parse time: {:.1} ms",
         stats.average_parse_time_ms
     );
-    println!("      Cache size: {} models", stats.cache_size);
 
     Ok(())
 }

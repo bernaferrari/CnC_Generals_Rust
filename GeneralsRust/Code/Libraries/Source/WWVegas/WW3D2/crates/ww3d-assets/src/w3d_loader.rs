@@ -212,7 +212,15 @@ impl W3DLoader {
 
         // Read all top-level chunks
         // C++ Reference: assetmgr.cpp:665-695 - chunk iteration loop
-        while reader.open_chunk().map_err(chunk_error_to_w3d)? {
+        while (reader.inner().position() as usize) < data.len() {
+            if !reader.open_chunk().map_err(chunk_error_to_w3d)?
+                || reader.current_chunk_length().map_err(chunk_error_to_w3d)? as usize
+                    > data.len() - reader.inner().position() as usize
+            {
+                return Err(chunk_error_to_w3d(
+                    crate::chunk_reader::ChunkError::InvalidHeader,
+                ));
+            }
             let chunk_type = reader.current_chunk_id().map_err(chunk_error_to_w3d)?;
 
             match W3DChunkType::from_u32(chunk_type) {

@@ -463,6 +463,9 @@ impl MeshLoader {
     ) -> ChunkResult<()> {
         // C++ Line 753: Read count
         let count = mesh.header.num_vertices as usize;
+        if count > reader.remaining()? as usize / 12 {
+            return Err(crate::chunk_reader::ChunkError::InvalidHeader);
+        }
         mesh.vertices.reserve(count);
 
         // C++ Line 756: Read vertex array
@@ -485,6 +488,9 @@ impl MeshLoader {
     ) -> ChunkResult<()> {
         // C++ Line 808: Read count
         let count = mesh.header.num_vertices as usize;
+        if count > reader.remaining()? as usize / 12 {
+            return Err(crate::chunk_reader::ChunkError::InvalidHeader);
+        }
         mesh.normals.reserve(count);
 
         // C++ Line 811: Read normal array
@@ -509,6 +515,9 @@ impl MeshLoader {
         // Reading only the first 16 bytes desynchronizes later faces into garbage
         // indices (floating textured shards).
         let count = mesh.header.num_tris as usize;
+        if count > reader.remaining()? as usize / 32 {
+            return Err(crate::chunk_reader::ChunkError::InvalidHeader);
+        }
         mesh.triangles.reserve(count);
         mesh.triangle_attributes.reserve(count);
 
@@ -538,6 +547,9 @@ impl MeshLoader {
         mesh: &mut W3DMesh,
     ) -> ChunkResult<()> {
         let vertex_count = mesh.header.num_vertices as usize;
+        if vertex_count > reader.remaining()? as usize / 8 {
+            return Err(crate::chunk_reader::ChunkError::InvalidHeader);
+        }
         mesh.vertex_influences.reserve(vertex_count);
 
         for _ in 0..vertex_count {
@@ -564,6 +576,9 @@ impl MeshLoader {
     ) -> ChunkResult<()> {
         // C++ Line 1398: Read count
         let count = mesh.header.num_vertices as usize;
+        if count > reader.remaining()? as usize / 4 {
+            return Err(crate::chunk_reader::ChunkError::InvalidHeader);
+        }
         mesh.shade_indices.reserve(count);
 
         // C++ Line 1401: Read shade index array
@@ -596,9 +611,6 @@ impl MeshLoader {
             shader_count,
             texture_count,
         });
-
-        // C++ Line 1740: Pre-allocate arrays
-        mesh.material_passes.reserve(pass_count as usize);
 
         Ok(())
     }
