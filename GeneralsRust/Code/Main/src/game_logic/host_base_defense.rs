@@ -16,9 +16,9 @@
 //!     + EMPPatriotEffectSpheroid residual (DISABLED_EMP **10000** ms / r**10**)
 //!   - `GattlingBuildingGun` (dmg 10, range 225) + SECONDARY `GattlingBuildingGunAir`
 //!     (dmg 5, range 400, AA only)
-//!   - Stinger residual (SPAWNS_ARE_THE_WEAPONS abstraction): structure fires
-//!     `StingerMissileWeapon` (dmg 20, range 225) + SECONDARY `StingerMissileWeaponAir`
-//!     (dmg 30, range 400, AA) as the site's 3 slave soldiers would.
+//!   - Stinger ownership boundary: retail GLAStingerSite authors no hull WeaponSet.
+//!     Its SpawnBehavior soldiers own `StingerMissileWeapon` (dmg 20, range 225)
+//!     and `StingerMissileWeaponAir` (dmg 30, range 400, AA); the hull fails closed.
 //!   - GLA Tunnel Network residual: PRIMARY `TunnelNetworkGun` (dmg **15** /
 //!     range **175** / Delay **250**ms → 8 frames). Ground residual only.
 //! - China Gattling Cannon continuous-fire ramp residual (`FiringTracker`):
@@ -87,7 +87,7 @@
 //!
 //! Fail-closed honesty:
 //! - Patriot ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
-//! - Stinger ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
+//! - Stinger ScatterRadiusVsInfantry **10** runs through authored weapon scatter, not hull fire
 //! - Not full WeaponSet PRIMARY/SECONDARY/TERTIARY chooser beyond air/ground residual
 //!   (assist SECONDARY is residual-separate; host dual-slot still maps AA to residual
 //!   secondary for auto-acquire)
@@ -2559,6 +2559,17 @@ pub fn authors_patriot_weapon_set(object: &crate::game_logic::Object) -> bool {
     object
         .authored_weapon_name_for_slot(0)
         .is_some_and(is_patriot_primary_weapon_name)
+}
+
+/// Whether the object authors the projectile Patriot family. Laser Patriot is
+/// deliberately excluded: its retail rows author `LaserName` and no
+/// `ProjectileObject` (Weapon.ini:6388-6411, 6414-6436), so synchronous laser
+/// delivery is not a missing-projectile compatibility path.
+pub fn authors_projectile_patriot_weapon_set(object: &crate::game_logic::Object) -> bool {
+    object.authored_weapon_name_for_slot(0).is_some_and(|name| {
+        name.eq_ignore_ascii_case(PATRIOT_PRIMARY_WEAPON)
+            || name.eq_ignore_ascii_case(SUPW_PATRIOT_PRIMARY_WEAPON)
+    })
 }
 
 #[cfg(test)]

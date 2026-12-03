@@ -320,6 +320,23 @@ impl GameLogic {
             }
             return Ok(());
         }
+        // Retail projectile-ownership boundary: projectile Patriot batteries and
+        // SPAWNS_ARE_THE_WEAPONS hives never use the synchronous compatibility
+        // warhead below. Patriot WeaponSet rows create PatriotMissile flights
+        // (Weapon.ini:1939-1964, 1967-1992; FactionBuilding.ini:28828-28838);
+        // SupW rows create PatriotMissileEMP plus the detonation OCL
+        // (Weapon.ini:7317-7341); and retail GLAStingerSite authors no hull
+        // WeaponSet because its SpawnBehavior children own StingerMissileWeapon
+        // (FactionBuilding.ini:16147-16173, GLAInfantry.ini:1054-1060). If
+        // those authored rows were not admitted, fail closed rather than
+        // reproducing projectile flight, impact, or EMPUpdate with host damage.
+        if self.objects.get(&defense_id).is_some_and(
+            crate::game_logic::host_base_defense::authors_projectile_patriot_weapon_set,
+        ) || is_stinger
+            || crate::game_logic::host_base_defense::is_supw_patriot_template(&template_name)
+        {
+            return Ok(());
+        }
         let damage = {
             let Some(attacker) = self.objects.get(&defense_id) else {
                 return Ok(());
@@ -563,16 +580,6 @@ impl GameLogic {
             } else {
                 self.patriot_residual_ground_fires =
                     self.patriot_residual_ground_fires.saturating_add(1);
-            }
-            // Superweapon General EMP Patriot: EMPPatriotEffectSpheroid + EMPSparks.
-            if crate::game_logic::host_base_defense::is_supw_patriot_template(&template_name) {
-                self.apply_supw_patriot_emp_residual_at_with_effects(
-                    impact_pos.unwrap_or(fire_pos),
-                    defense_id,
-                    team,
-                    Some(target_id),
-                    presentation_effects,
-                );
             }
         }
         if is_tunnel {
@@ -895,231 +902,6 @@ impl GameLogic {
         }
 
         self.pending_patriot_assists = keep;
-    }
-
-    /// SupW Patriot EMP residual: DISABLED_EMP for legal victims in EffectRadius 10.
-    ///
-    /// Retail EMPPatriotEffectSpheroid EMPUpdate residual (DisabledDuration 10000 ms).
-    /// Spawns EMPPatriotEffectSpheroid at impact and EMPSparks on disabled victims.
-    /// DoesNotAffectMyOwnBuildings skips the firing player's structures
-    /// (C++ getControllingPlayer), not the whole team.
-    /// Patch 1.01: intended airborne victim → onlyEffectAirborne (skip ground).
-    pub(in super::super) fn apply_supw_patriot_emp_residual_at(
-        &mut self,
-        impact: glam::Vec3,
-        source_id: ObjectId,
-        source_team: Team,
-        intended_target: Option<ObjectId>,
-    ) {
-        self.apply_supw_patriot_emp_residual_at_with_effects(
-            impact,
-            source_id,
-            source_team,
-            intended_target,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
-    pub(in super::super) fn apply_supw_patriot_emp_residual_at_with_effects(
-        &mut self,
-        impact: glam::Vec3,
-        source_id: ObjectId,
-        source_team: Team,
-        intended_target: Option<ObjectId>,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        use crate::game_logic::host_base_defense::{
-            SUPW_PATRIOT_EMP_AUDIO, SUPW_PATRIOT_EMP_DURATION_FRAMES, SUPW_PATRIOT_EMP_RADIUS,
-            is_emp_own_building, is_legal_supw_patriot_emp_target, supw_emp_scatter_aim,
-            supw_emp_scatter_misses_infantry, supw_patriot_emp_until_frame,
-        };
-        use crate::game_logic::host_emp_pulse::is_emp_hardened_name;
-
-        // C++ SupW_EMPBlast ScatterRadiusVsInfantry residual on EMP center.
-        let mut impact = impact;
-        let intended_is_infantry = intended_target
-            .and_then(|id| self.objects.get(&id))
-            .map(|o| o.is_kind_of(KindOf::Infantry))
-            .unwrap_or(false);
-        if intended_is_infantry {
-            let seed =
-                crate::game_logic::weapon_bootstrap::scatter_shot_draw_logic(&self.logic_random);
-            let hit_r = intended_target
-                .and_then(|id| self.objects.get(&id))
-                .map(|o| {
-                    if o.selection_radius > 0.0 {
-                        o.selection_radius
-                    } else {
-                        crate::game_logic::weapon_bootstrap::DEFAULT_SCATTER_HIT_RADIUS
-                    }
-                })
-                .unwrap_or(crate::game_logic::weapon_bootstrap::DEFAULT_SCATTER_HIT_RADIUS);
-            let (new_impact, scattered) = supw_emp_scatter_aim(impact, true, seed);
-            if scattered {
-                self.supw_emp_scatter_applied = self.supw_emp_scatter_applied.saturating_add(1);
-                impact = new_impact;
-            }
-            if supw_emp_scatter_misses_infantry(true, seed, hit_r) {
-                if let Some(pos) = intended_target
-                    .and_then(|id| self.objects.get(&id))
-                    .map(|o| o.get_position())
-                {
-                    let dx = impact.x - pos.x;
-                    let dz = impact.z - pos.z;
-                    let dist = (dx * dx + dz * dz).sqrt();
-                    // Outside EMP radius: intended infantry not force-disabled by miss.
-                    if dist > SUPW_PATRIOT_EMP_RADIUS {
-                        self.supw_emp_scatter_misses =
-                            self.supw_emp_scatter_misses.saturating_add(1);
-                    }
-                }
-            }
-        }
-
-        // C++ ProjectileDetonationOCL CreateObject EMPPatriotEffectSpheroid at impact.
-        if let Some(spheroid) =
-            self.spawn_emp_patriot_spheroid_with_effects(impact, source_id, presentation_effects)
-            && self
-                .objects
-                .get(&spheroid)
-                .is_some_and(Object::has_native_emp_update)
-        {
-            return;
-        }
-
-        let source_owner = self.objects.get(&source_id).and_then(|o| o.owner_player_id);
-        let until = supw_patriot_emp_until_frame(self.frame);
-        let radius = SUPW_PATRIOT_EMP_RADIUS;
-        use crate::game_logic::host_emp_pulse::{
-            emp_intended_victim_near_miss_disables, emp_skip_ground_when_airborne_only,
-            in_emp_pulse_radius_from_bounding_sphere_3d, leftover_emp_bounding_sphere_radius,
-            should_emp_kill_airborne, should_emp_skip_hardened_airborne,
-        };
-        // C++ EMPUpdate.cpp:164-175 / 198-201 — producer AI victim airborne.
-        let only_effect_airborne = intended_target
-            .and_then(|id| self.objects.get(&id))
-            .is_some_and(|o| o.status.airborne_target);
-        let victims: Vec<(ObjectId, bool, bool)> = self
-            .objects
-            .registered()
-            .filter_map(|(id, obj)| {
-                if *id == source_id || !obj.is_alive() {
-                    return None;
-                }
-                let pos = obj.get_position();
-                let sphere = leftover_emp_bounding_sphere_radius(
-                    obj.thing().geometry.radius,
-                    obj.thing().geometry.bounds_min,
-                    obj.thing().geometry.bounds_max,
-                    obj.selection_radius,
-                );
-                if !in_emp_pulse_radius_from_bounding_sphere_3d(impact, pos, sphere, radius) {
-                    return None;
-                }
-                let is_vehicle = obj.is_kind_of(KindOf::Vehicle);
-                let is_aircraft = obj.is_kind_of(KindOf::Aircraft);
-                let is_airborne = obj.status.airborne_target;
-                if emp_skip_ground_when_airborne_only(only_effect_airborne, is_airborne) {
-                    return None;
-                }
-                let emp_hardened = is_emp_hardened_name(&obj.template_name);
-                let is_structure = obj.is_kind_of(KindOf::Structure);
-                let is_own_structure =
-                    is_emp_own_building(is_structure, source_owner, obj.owner_player_id);
-                // C++ isFactionStructure = any KINDOFMASK_FS bit, not current team.
-                // Captured derricks/tech stay non-FS and must not freeze.
-                let is_faction_structure = is_structure && obj.is_faction_structure();
-                if should_emp_kill_airborne(is_aircraft, is_airborne, emp_hardened) {
-                    return Some((*id, true, false));
-                }
-                // C++ EMPUpdate.cpp:240-241 — EMP_HARDENED airborne continue.
-                if should_emp_skip_hardened_airborne(is_aircraft, is_airborne, emp_hardened) {
-                    return None;
-                }
-                if !is_legal_supw_patriot_emp_target(
-                    is_vehicle,
-                    is_aircraft,
-                    is_faction_structure,
-                    is_own_structure,
-                    true,
-                    obj.status.under_construction,
-                    emp_hardened,
-                ) {
-                    return None;
-                }
-                Some((*id, false, true))
-            })
-            .collect();
-        let mut any = false;
-        let mut intended_victim_processed = false;
-        let mut destroy_ids: Vec<ObjectId> = Vec::new();
-        let mut spark_ids: Vec<ObjectId> = Vec::new();
-        for (vid, kill, disable) in victims {
-            if kill {
-                destroy_ids.push(vid);
-                any = true;
-                continue;
-            }
-            if disable {
-                if self.apply_owned_emp_disabled(vid, until) {
-                    any = true;
-                    spark_ids.push(vid);
-                    if intended_target == Some(vid) {
-                        intended_victim_processed = true;
-                    }
-                }
-            }
-        }
-        // C++ EMPUpdate.cpp:321-339 leftover near-miss: intended aircraft
-        // outside EffectRadius still DISABLED_EMP when dist_sqr <= radius*2
-        // or <= 40*40. No sparks on this path.
-        if let Some(victim_id) = intended_target {
-            if !intended_victim_processed {
-                let apply = self.objects.get(&victim_id).is_some_and(|v| {
-                    let pos = v.get_position();
-                    let dx = pos.x - impact.x;
-                    let dy = pos.y - impact.y;
-                    let dz = pos.z - impact.z;
-                    emp_intended_victim_near_miss_disables(
-                        false,
-                        v.is_kind_of(KindOf::Aircraft),
-                        is_emp_hardened_name(&v.template_name),
-                        dx * dx + dy * dy + dz * dz,
-                        radius,
-                    )
-                });
-                if apply {
-                    if self.apply_owned_emp_disabled(victim_id, until) {
-                        any = true;
-                    }
-                }
-            }
-        }
-        for id in destroy_ids {
-            self.mark_object_for_destruction_with_effects(
-                id,
-                Some(source_team),
-                presentation_effects,
-            );
-        }
-        // C++ doDisableAttack EMPSparks on disabled victims (not airborne kills).
-        for vid in spark_ids {
-            self.spawn_emp_sparks_on_victim(
-                vid,
-                SUPW_PATRIOT_EMP_DURATION_FRAMES,
-                presentation_effects,
-            );
-        }
-        if any {
-            self.supw_patriot_emp_residual_grants =
-                self.supw_patriot_emp_residual_grants.saturating_add(1);
-            self.queue_audio_event(
-                AudioEventRequest::new(SUPW_PATRIOT_EMP_AUDIO)
-                    .with_object(source_id)
-                    .with_position(impact)
-                    .with_priority(165),
-            );
-        }
     }
 
     /// Residual honesty counter: base-defense auto-fire residual shots.
