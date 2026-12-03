@@ -1785,6 +1785,9 @@ impl CnCGameEngine {
         }
 
         let limit = Duration::from_millis(limit_ms as u64);
+        // Browsers use the same FPS policy in the window event loop. Blocking
+        // the main thread here would panic on wasm32-unknown-unknown.
+        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
         if let Some(previous) = self.fps_limiter_last_tick {
             let now = Instant::now();
             if now.duration_since(previous) < limit {
@@ -1794,10 +1797,8 @@ impl CnCGameEngine {
                     std::thread::sleep(remaining);
                 }
             }
-            self.fps_limiter_last_tick = Some(Instant::now());
-        } else {
-            self.fps_limiter_last_tick = Some(Instant::now());
         }
+        self.fps_limiter_last_tick = Some(Instant::now());
     }
 
     pub(super) fn enqueue_script_screen_shake(&mut self, intensity: i32) {

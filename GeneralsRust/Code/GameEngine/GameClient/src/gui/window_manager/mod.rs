@@ -118,6 +118,7 @@ mod draw;
 mod focus_tab;
 mod gadgets;
 mod hierarchy;
+pub(crate) use hierarchy::lookup_window_chain;
 mod input;
 mod layout;
 mod layout_load;

@@ -972,6 +972,21 @@ impl<'effects> WindowEventEffects<'effects> {
             Err(panic) => std::panic::resume_unwind(panic),
         }
     }
+    /// Reuse the exact window loan when a synchronous callback reaches its source.
+    pub(crate) fn with_window_mut<R>(
+        &mut self,
+        target: &Rc<RefCell<GameWindow>>,
+        operation: impl FnOnce(&mut GameWindow) -> R,
+    ) -> R {
+        if let Some(window) = self.lent_windows.iter_mut().find(|window| {
+            std::ptr::eq(std::ptr::from_ref(&***window), target.as_ptr())
+        }) {
+            operation(window)
+        } else {
+            operation(&mut target.borrow_mut())
+        }
+    }
+
     /// Send a system message to `target`, reusing a lent `&mut` when the
     /// target is already on this callback chain instead of re-borrowing the
     /// RefCell (combo→edit→owner focus, PassMessagesToParentSystem, etc.).

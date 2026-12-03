@@ -2200,6 +2200,47 @@ fn listbox_set_colors_propagates_to_scrollbar_like_cpp() {
 }
 
 #[test]
+fn listbox_scrollbar_arrow_updates_its_lent_source_at_the_boundary() {
+    crate::test_support::ensure_ambient_host();
+    let list = Rc::new(RefCell::new(GameWindow::new()));
+    let mut listbox = ListBox::new(42, 0, 0, 100, 40);
+    for item in ["alpha", "bravo", "charlie"] {
+        listbox.add_item(item);
+    }
+
+    let down = Rc::new(RefCell::new(GameWindow::new()));
+    let mut button = PushButton::new(99, 0, 0, 20, 20);
+    button.set_triggers_on_mouse_down(true);
+    {
+        let mut down = down.borrow_mut();
+        down.set_id(99);
+        down.set_parent(Some(&list));
+        down.set_owner(Some(&list));
+        down.set_widget(WindowWidget::PushButton(button));
+    }
+    {
+        let mut list = list.borrow_mut();
+        list.set_id(42);
+        list.set_widget(WindowWidget::ListBox(listbox));
+        list.add_child(down.clone());
+        list.set_listbox_links(ListBoxLinks {
+            down_button: 99,
+            ..ListBoxLinks::default()
+        });
+        list.enable(true).unwrap();
+        list.test_update_listbox_scrollbar();
+    }
+    assert!(down.borrow().is_enabled());
+
+    assert_eq!(
+        down.borrow_mut().test_send_input_message(WindowMessage::LeftDown, 0, 0),
+        WindowMsgHandled::Handled
+    );
+    assert_eq!(list.borrow_mut().list_box_mut().unwrap().scroll_offset(), 1);
+    assert!(!down.borrow().is_enabled());
+}
+
+#[test]
 fn listbox_linked_slider_tracks_cpp_inverted_position() {
     crate::test_support::ensure_ambient_host();
     let mut window = GameWindow::new();

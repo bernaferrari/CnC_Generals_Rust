@@ -738,18 +738,17 @@ impl GameWindow {
 
     /// Find a child window by window id.
     pub fn find_child_by_id(&self, id: WindowId) -> Option<Rc<RefCell<GameWindow>>> {
-        for child_rc in &self.children {
-            // Drop the child Ref before returning the Rc; callers commonly
-            // borrow_mut the result immediately on the same callback chain.
-            let matches = child_rc.borrow().id == id;
-            if matches {
-                return Some(child_rc.clone());
-            }
-            if let Some(found) = child_rc.borrow().find_child_by_id(id) {
-                return Some(found);
-            }
-        }
-        None
+        self.find_child_by_id_with_lent(id, &[])
+    }
+
+    pub(crate) fn find_child_by_id_with_lent(
+        &self,
+        id: WindowId,
+        lent: &[&mut GameWindow],
+    ) -> Option<Rc<RefCell<GameWindow>>> {
+        crate::gui::window_manager::lookup_window_chain(
+            &self.children, 0, &|child| child.id == id, None, lent,
+        )
     }
 
     /// Set enabled color for draw data at index

@@ -1298,12 +1298,10 @@ impl GameWindow {
                         .unwrap_or(0);
                     let slider_value = if msg == WindowMessage::User(GSM_SLIDER_TRACK) {
                         data2 as i32
-                    } else if let Some(slider) = self.find_child_by_id(links.slider) {
-                        match slider.borrow().widget() {
-                            Some(WindowWidget::VerticalSlider(slider)) => slider.value(),
-                            Some(WindowWidget::HorizontalSlider(slider)) => slider.value(),
-                            _ => 0,
-                        }
+                    } else if let Some(slider) =
+                        self.find_child_by_id_with_lent(links.slider, &effects.lent_windows)
+                    {
+                        effects.with_window_mut(&slider, |slider| slider.slider_value().unwrap_or(0))
                     } else {
                         0
                     };

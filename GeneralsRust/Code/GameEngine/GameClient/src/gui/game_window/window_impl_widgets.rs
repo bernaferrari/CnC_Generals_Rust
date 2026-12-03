@@ -136,60 +136,64 @@ impl GameWindow {
             }
         }
 
-        if let Some(slider) = self.find_child_by_id(links.slider) {
-            if let Some(WindowWidget::VerticalSlider(slider)) = slider.borrow_mut().widget_mut() {
-                slider.set_range(0, max_offset as i32);
-                slider.set_value(max_offset.saturating_sub(scroll_offset) as i32);
-            } else if let Some(WindowWidget::HorizontalSlider(slider)) =
-                slider.borrow_mut().widget_mut()
-            {
-                slider.set_range(0, max_offset as i32);
-                slider.set_value(max_offset.saturating_sub(scroll_offset) as i32);
-            }
-        }
-
-        if let Some(up_button) = self.find_child_by_id(links.up_button) {
-            let enabled = max_offset > 0 && scroll_offset > 0;
-            let _ = up_button.borrow_mut().enable(enabled);
-        }
-        if let Some(down_button) = self.find_child_by_id(links.down_button) {
-            let enabled = max_offset > 0 && scroll_offset < max_offset;
-            let _ = down_button.borrow_mut().enable(enabled);
-        }
-        if let Some(slider) = self.find_child_by_id(links.slider) {
-            let enabled = max_offset > 0;
-            let _ = slider.borrow_mut().enable(enabled);
-        }
-
+        // An arrow or slider reports its change while still on the callback chain.
+        let slider = self.find_child_by_id_with_lent(links.slider, &effects.lent_windows);
         let mut content_width = bounds.width;
-        if let Some(slider) = self.find_child_by_id(links.slider) {
-            if !slider.borrow().is_hidden() {
-                let (slider_width, _) = slider.borrow().get_size();
-                content_width = content_width.saturating_sub(slider_width.max(0) as u32 + 2);
+        let mut slider_height = 0;
+        if let Some(slider) = slider.as_ref() {
+            effects.with_window_mut(slider, |window| {
+                let range = max_offset as i32;
+                let value = (max_offset - scroll_offset) as i32;
+                match window.widget_mut() {
+                    Some(WindowWidget::VerticalSlider(slider)) => {
+                        slider.set_range(0, range);
+                        slider.set_value(value);
+                    }
+                    Some(WindowWidget::HorizontalSlider(slider)) => {
+                        slider.set_range(0, range);
+                        slider.set_value(value);
+                    }
+                    _ => {}
+                }
+                let (width, height) = window.get_size();
+                slider_height = height;
+                if !window.is_hidden() {
+                    content_width = content_width.saturating_sub(width.max(0) as u32 + 2);
+                }
+                // The listbox owns the slider and its only child, the thumb.
+                window.set_enabled_status(max_offset > 0);
+            });
+        }
+        for (id, enabled) in [
+            (links.up_button, scroll_offset > 0),
+            (links.down_button, scroll_offset < max_offset),
+        ] {
+            if let Some(button) = self.find_child_by_id_with_lent(id, &effects.lent_windows) {
+                let _ = effects.with_window_mut(&button, |button| button.enable(enabled));
             }
         }
         if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
             listbox.set_content_width(content_width);
         }
 
-        if let Some(thumb_id) = links.thumb {
-            if let Some(thumb) = self.find_child_by_id(thumb_id) {
-                if let Some(slider) = self.find_child_by_id(links.slider) {
-                    let (_, slider_height) = slider.borrow().get_size();
-                    let (_, thumb_height) = thumb.borrow().get_size();
-                    let available = (slider_height - thumb_height).max(0);
-                    let ratio = if max_offset > 0 {
-                        scroll_offset as f32 / max_offset as f32
-                    } else {
-                        0.0
-                    };
-                    let thumb_y = (ratio * available as f32).round() as i32;
-                    let _ = thumb.borrow_mut().set_position(0, thumb_y);
-                    let _ = effects.with_manager(|manager, _| {
-                        thumb.borrow_mut().hide(max_offset == 0, manager)
-                    });
-                }
-            }
+        if let Some(thumb) = links.thumb.filter(|_| slider.is_some()).and_then(|id| {
+            self.find_child_by_id_with_lent(id, &effects.lent_windows)
+        }) {
+            effects.with_window_mut(&thumb, |window| {
+                window.set_enabled_status(max_offset > 0);
+                let (_, thumb_height) = window.get_size();
+                let available = (slider_height - thumb_height).max(0);
+                let ratio = if max_offset > 0 {
+                    scroll_offset as f32 / max_offset as f32
+                } else {
+                    0.0
+                };
+                let thumb_y = (ratio * available as f32).round() as i32;
+                let _ = window.set_position(0, thumb_y);
+            });
+            let _ = effects.with_manager(|manager, effects| {
+                effects.with_window_mut(&thumb, |window| window.hide(max_offset == 0, manager))
+            });
         }
     }
 
@@ -254,12 +258,15 @@ impl GameWindow {
             return;
         }
         if let Some(owner) = self.get_owner() {
-            let _ = owner.borrow_mut().send_system_message(
-                WindowMessage::User(GSM_SLIDER_TRACK),
-                self.id as WindowMsgData,
-                value as WindowMsgData,
-                effects,
-            );
+            let id = self.id;
+            effects.with_lent_window(self, |effects| {
+                let _ = effects.send_system_message_to_rc(
+                    &owner,
+                    WindowMessage::User(GSM_SLIDER_TRACK),
+                    id as WindowMsgData,
+                    value as WindowMsgData,
+                );
+            });
         }
     }
 

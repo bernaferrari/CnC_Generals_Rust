@@ -32,7 +32,7 @@ fn with_lookup_window<R, T: std::borrow::Borrow<GameWindow>>(
     }
 }
 
-fn lookup_window_chain<T: std::borrow::Borrow<GameWindow>>(
+pub(crate) fn lookup_window_chain<T: std::borrow::Borrow<GameWindow>>(
     windows: &[Rc<RefCell<GameWindow>>],
     start: usize,
     matches: &impl Fn(&GameWindow) -> bool,
