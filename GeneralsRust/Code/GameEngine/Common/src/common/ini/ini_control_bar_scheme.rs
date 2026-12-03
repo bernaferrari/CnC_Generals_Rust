@@ -152,6 +152,7 @@ pub struct ControlBarScheme {
     /// Screen creation resolution (matches C++ m_ScreenCreationRes)
     pub screen_creation_res: ICoord2D,
     pub build_up_clock_color: u32,
+    pub command_bar_border_color: u32,
     pub button_border_build_color: Option<u32>,
     pub button_border_action_color: Option<u32>,
     pub button_border_upgrade_color: Option<u32>,
@@ -285,6 +286,7 @@ impl Default for ControlBarScheme {
             video_parts: Vec::new(),
             screen_creation_res: ICoord2D { x: 800, y: 600 },
             build_up_clock_color: DEFAULT_BUILD_UP_CLOCK_COLOR,
+            command_bar_border_color: 0,
             button_border_build_color: None,
             button_border_action_color: None,
             button_border_upgrade_color: None,
@@ -1278,6 +1280,15 @@ fn parse_build_up_clock_color(
     Ok(())
 }
 
+fn parse_command_bar_border_color(
+    _ini: &mut INI,
+    scheme: &mut ControlBarScheme,
+    args: &[&str],
+) -> INIResult<()> {
+    scheme.command_bar_border_color = INI::parse_color_int_ordered(args)?;
+    Ok(())
+}
+
 macro_rules! parse_button_border_color {
     ($fn_name:ident, $field:ident) => {
         fn $fn_name(_ini: &mut INI, scheme: &mut ControlBarScheme, args: &[&str]) -> INIResult<()> {
@@ -1528,6 +1539,10 @@ const CONTROL_BAR_SCHEME_FIELDS: &[FieldParse<ControlBarScheme>] = &[
     FieldParse {
         token: "BuildUpClockColor",
         parse: parse_build_up_clock_color,
+    },
+    FieldParse {
+        token: "CommandBarBorderColor",
+        parse: parse_command_bar_border_color,
     },
     FieldParse {
         token: "ButtonBorderBuildColor",
@@ -1922,7 +1937,9 @@ mod tests {
         use std::sync::Arc;
 
         let root = tempfile::tempdir().unwrap();
-        let mut source = format!("ControlBarScheme {name}\n");
+        let mut source = format!(
+            "ControlBarScheme {name}\n CommandBarBorderColor R:124 G:62 B:0 A:255\n"
+        );
         for (index, layer) in image_layers.iter().enumerate() {
             source.push_str(&format!(
                 "ImagePart\n  Position = 0 0\n  Size = 8 8\n  ImageName = Layer{index}\n  Layer = {layer}\nEnd\n"
@@ -1949,6 +1966,7 @@ mod tests {
     fn control_bar_scheme_ini_keeps_valid_image_layers() {
         let name = format!("TestImageLayers_{}", std::process::id());
         let scheme = parse_scheme_fixture(&name, &[0, 3, 5]);
+        assert_eq!(scheme.command_bar_border_color, 0xff7c_3e00);
         assert_eq!(
             scheme
                 .scheme_images

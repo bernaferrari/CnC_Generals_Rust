@@ -1011,6 +1011,26 @@ if let Ok(mut list) = __arc_bind.write() {
         assert_eq!((width, height), (80, 36));
         let (half, _) = scheme_slot_size(0, 0, 360, 19, 0.5, 1.0);
         assert_eq!(half, 180);
+        assert_eq!(scheme_slot_size(2, 5, 5, 7, 1.6, 0.8), (4, 1));
+    }
+
+    #[test]
+    fn control_bar_fallback_keeps_its_authored_inset_at_widescreen_scale() {
+        crate::test_support::ensure_ambient_host();
+        let mut manager = crate::gui::window_manager::WindowManager::new();
+        manager.set_screen_size(1280, 720);
+        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
+            for (name, expected_position, expected_size) in [
+                ("ControlBar.wnd:WinUnitSelected", (993, 579), (226, 131)),
+                ("ControlBar.wnd:CameoWindow", (995, 580), (145, 83)),
+            ] {
+                leftover_ensure_named_window(name, &mut manager, effects);
+                let window = manager.find_window_by_name(name).unwrap();
+                let window = window.borrow();
+                assert_eq!(window.get_screen_position(), expected_position);
+                assert_eq!(window.get_size(), expected_size);
+            }
+        });
     }
 
     #[test]

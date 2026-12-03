@@ -180,8 +180,8 @@ pub fn w3d_command_bar_grid_draw(
 ) {
     // C++ W3DCommandBarGridDraw (W3DControlBar.cpp:442-466): image windows use
     // the default draw; otherwise the border color grids the command table.
+    crate::gui::game_window::default_draw_callback(window, inst_data, draw_context);
     if window.get_status().contains(WindowStatus::IMAGE) {
-        crate::gui::game_window::default_draw_callback(window, inst_data, draw_context);
         return;
     }
 
@@ -190,8 +190,7 @@ pub fn w3d_command_bar_grid_draw(
     let color = window
         .get_enabled_draw_data(0)
         .map(|entry| entry.border_color)
-        .filter(|color| *color != WIN_COLOR_UNDEFINED)
-        .unwrap_or(0xFF808080);
+        .unwrap_or(0x6400_0000);
 
     crate::gui::window_draw_context::with_draw_manager(draw_context.manager, |manager| {
         manager.win_draw_line(

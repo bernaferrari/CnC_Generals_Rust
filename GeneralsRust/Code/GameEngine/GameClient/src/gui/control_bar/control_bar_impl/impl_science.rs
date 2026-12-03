@@ -15,10 +15,9 @@ pub(crate) fn scheme_slot_size(
     mult_x: f32,
     mult_y: f32,
 ) -> (i32, i32) {
-    let scale = |v: i32, mult: f32| (v as f32 * mult).round() as i32;
     (
-        scale(lr_x, mult_x) - scale(ul_x, mult_x) + COMMAND_BAR_SIZE_OFFSET,
-        scale(lr_y, mult_y) - scale(ul_y, mult_y) + COMMAND_BAR_SIZE_OFFSET,
+        (((lr_x - ul_x) as f32) * mult_x + COMMAND_BAR_SIZE_OFFSET as f32) as i32,
+        (((lr_y - ul_y) as f32) * mult_y + COMMAND_BAR_SIZE_OFFSET as f32) as i32,
     )
 }
 
@@ -279,16 +278,16 @@ fn leftover_ensure_named_window(
         return;
     }
     (|receiving_manager: &mut crate::gui::window_manager::WindowManager| {
-        if let Some((left, top, right, bottom)) = leftover_authored_rect(name) {
-            // Retail authored geometry scaled from the 800x600 creation
-            // resolution to the logical display height (audit-1 quick win 3).
-            let (_sw, sh) = receiving_manager.screen_size();
-            let scale = if sh > 0 { sh as f32 / 600.0 } else { 1.0 };
-            let x = (left as f32 * scale).round() as i32;
-            let y = (top as f32 * scale).round() as i32;
-            let width = ((right - left) as f32 * scale).round().max(1.0) as i32;
-            let height = ((bottom - top) as f32 * scale).round().max(1.0) as i32;
-            if let Ok(win) = receiving_manager.create_window(None, x, y, width, height, effects) {
+        if let Some(rect) = leftover_authored_rect(name) {
+            let authored = crate::gui::window_script::WindowDefinition {
+                raw_screen_rect: Some(rect),
+                creation_resolution: Some((800, 600)),
+                ..Default::default()
+            };
+            let (x, y, width, height) = receiving_manager.resolve_window_rect(&authored, None);
+            if let Ok(win) = receiving_manager.create_window(
+                None, x, y, width.max(1), height.max(1), effects,
+            ) {
                 win.borrow_mut().set_name(name);
                 // Authored-visible: positioned, sized, SHOWN (not the stub).
                 let _ = win.borrow_mut().hide(false, receiving_manager);
@@ -1424,6 +1423,12 @@ impl ControlBar {
                 .as_ref()
                 .map_or(DEFAULT_BUILD_UP_CLOCK_COLOR, |scheme| scheme.build_up_clock_color),
         );
+        // ControlBarScheme.cpp:410 supplies WinUnitSelected's grid and border.
+        if let Some(grid) = receiving_manager.find_window_by_name("ControlBar.wnd:WinUnitSelected") {
+            grid.borrow_mut().instance_data_mut().enabled_draw_data[0].border_color = scheme
+                .as_ref()
+                .map_or(0x6400_0000, |scheme| scheme.command_bar_border_color);
+        }
         let Some(scheme) = scheme else {
             self.set_command_bar_border_colors(None, None, None, None);
             return;
@@ -1444,7 +1449,7 @@ impl ControlBar {
         let creation_h = scheme.screen_creation_res.y.max(1) as f32;
         let mult_x = screen_w as f32 / creation_w;
         let mult_y = screen_h as f32 / creation_h;
-        let scale = |v: i32, mult: f32| (v as f32 * mult).round() as i32;
+        let position = |v: i32, mult: f32, parent: i32| (v as f32 * mult - parent as f32) as i32;
 
         let bind_slot = |slot: &mut Option<crate::gui::game_window::Image>, name: &str| {
             if !name.is_empty() {
@@ -1542,8 +1547,8 @@ impl ControlBar {
                 let (rel_x, rel_y) = guard.get_position();
                 let (parent_x, parent_y) = (screen_x - rel_x, screen_y - rel_y);
                 let _ = guard.set_position(
-                    scale(ul.x, mult_x) - parent_x,
-                    scale(ul.y, mult_y) - parent_y,
+                    position(ul.x, mult_x, parent_x),
+                    position(ul.y, mult_y, parent_y),
                 );
                 let _ = effects.with_receiving_manager(receiving_manager, |effects| {
                     guard.set_size(width.max(1), height.max(1), effects)
@@ -1583,8 +1588,8 @@ impl ControlBar {
             let (rel_x, rel_y) = guard.get_position();
             let (parent_x, parent_y) = (screen_x - rel_x, screen_y - rel_y);
             let _ = guard.set_position(
-                scale(scheme.u_attack_ul.x, mult_x) - parent_x,
-                scale(scheme.u_attack_ul.y, mult_y) - parent_y,
+                position(scheme.u_attack_ul.x, mult_x, parent_x),
+                position(scheme.u_attack_ul.y, mult_y, parent_y),
             );
             let (width, height) = scheme_slot_size(
                 scheme.u_attack_ul.x,
@@ -1625,8 +1630,8 @@ impl ControlBar {
             let (rel_x, rel_y) = guard.get_position();
             let (parent_x, parent_y) = (screen_x - rel_x, screen_y - rel_y);
             let _ = guard.set_position(
-                scale(scheme.min_max_ul.x, mult_x) - parent_x,
-                scale(scheme.min_max_ul.y, mult_y) - parent_y,
+                position(scheme.min_max_ul.x, mult_x, parent_x),
+                position(scheme.min_max_ul.y, mult_y, parent_y),
             );
             let (width, height) = scheme_slot_size(
                 scheme.min_max_ul.x,

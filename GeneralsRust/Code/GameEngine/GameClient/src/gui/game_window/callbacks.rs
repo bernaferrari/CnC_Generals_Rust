@@ -74,7 +74,7 @@ pub fn default_draw_callback(
         let (x, y) = _window.get_screen_position();
         let (width, height) = _window.get_size();
         let offset = _inst_data.image_offset;
-        let rect = UIRect::new(
+        let image_rect = UIRect::new(
             (x + offset.x) as f32,
             (y + offset.y) as f32,
             width as f32,
@@ -98,14 +98,23 @@ pub fn default_draw_callback(
         let ops =
             plan_w3d_game_win_default_draw(image_status, color_defined, border_defined, has_image);
 
-        if ops.contains(&W3dDefaultDrawOp::ColorFill) {
-            if let Some(entry) = entry {
-                renderer.draw_rect(rect, color_to_rgba(entry.color), 0.0);
-            }
-        }
+        // W3DGameWinDefaultDraw keeps the border at the WND's origin and
+        // insets the color fill by one pixel. The image offset only moves art.
         if ops.contains(&W3dDefaultDrawOp::ColorBorder) {
             if let Some(entry) = entry {
-                renderer.draw_rect_outline(rect, 1.0, color_to_rgba(entry.border_color), 0.1);
+                let border = UIRect::new(x as f32, y as f32, width as f32, height as f32);
+                renderer.draw_rect_outline(border, 1.0, color_to_rgba(entry.border_color), 0.0);
+            }
+        }
+        if ops.contains(&W3dDefaultDrawOp::ColorFill) && width > 2 && height > 2 {
+            if let Some(entry) = entry {
+                let fill = UIRect::new(
+                    (x + 1) as f32,
+                    (y + 1) as f32,
+                    (width - 2) as f32,
+                    (height - 2) as f32,
+                );
+                renderer.draw_rect(fill, color_to_rgba(entry.color), 0.0);
             }
         }
         if ops.contains(&W3dDefaultDrawOp::Image) {
@@ -136,7 +145,7 @@ pub fn default_draw_callback(
 
                     if let Some((texture, tex_rect)) = texture {
                         renderer.draw_textured_rect(
-                            rect,
+                            image_rect,
                             texture,
                             [1.0, 1.0, 1.0, 1.0],
                             Some(tex_rect),
