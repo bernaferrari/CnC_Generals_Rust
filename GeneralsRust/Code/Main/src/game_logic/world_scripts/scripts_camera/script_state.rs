@@ -236,7 +236,7 @@ impl GameLogic {
         let position = glam::Vec3::new(position.x, position.z, position.y);
         matches!(
             shroud.get_shroud_state(player, &position),
-            gamelogic::system::shroud_manager::ShroudState::Visible
+            generals_sim::shroud::ShroudState::Visible
         )
     }
 
@@ -448,7 +448,7 @@ impl GameLogic {
         &self,
         id: ObjectId,
         obj: &Object,
-        shroud: Option<&gamelogic::system::shroud_manager::ShroudManager>,
+        shroud: Option<&generals_sim::shroud::ShroudManager>,
     ) -> generals_sim::scripting::world::HostScriptQueryObject {
         use generals_sim::scripting::world::HostScriptQueryObject;
         let position = obj.get_position();

@@ -124,7 +124,7 @@ impl PartitionManager {
     /// is no config poll or independent cell-size selection in a query.
     pub(crate) fn configure_grid_from_shroud(
         &mut self,
-        shroud: &gamelogic::system::shroud_manager::ShroudManager,
+        shroud: &generals_sim::shroud::ShroudManager,
     ) {
         self.clear_registered_objects();
         self.revealed_players.clear();
@@ -264,7 +264,7 @@ impl PartitionManager {
     /// Shroud crate / RevealMapForPlayer script: addLooker+removeLooker → FOGGED.
     pub fn reveal_map_for_player(
         &mut self,
-        shroud: &mut gamelogic::system::shroud_manager::ShroudManager,
+        shroud: &mut generals_sim::shroud::ShroudManager,
         player_id: u32,
     ) {
         crate::fow_rendering::reveal_entire_map_explored_for_player(shroud, player_id);
@@ -273,7 +273,7 @@ impl PartitionManager {
     /// C++ PartitionManager::revealMapForPlayerPermanently — observer/defeat only.
     pub fn reveal_map_for_player_permanently(
         &mut self,
-        shroud: &mut gamelogic::system::shroud_manager::ShroudManager,
+        shroud: &mut generals_sim::shroud::ShroudManager,
         player_id: u32,
     ) {
         if self.revealed_players.insert(player_id) {
@@ -576,7 +576,7 @@ mod tests {
     #[test]
     fn shroud_reuses_only_live_cells_stamped_for_the_exact_grid_and_pose() {
         let origin = [20.0, -30.0];
-        let mut shroud = gamelogic::system::shroud_manager::ShroudManager::new();
+        let mut shroud = generals_sim::shroud::ShroudManager::new();
         shroud
             .init_shroud_grid_at_origin_with_cell_size(origin, 150.0, 180.0, 30.0)
             .unwrap();
@@ -667,7 +667,7 @@ mod tests {
     #[test]
     fn reveal_map_for_player_is_not_permanent() {
         let mut pm = PartitionManager::new();
-        let mut shroud = gamelogic::system::shroud_manager::ShroudManager::new();
+        let mut shroud = generals_sim::shroud::ShroudManager::new();
         pm.reveal_map_for_player(&mut shroud, 0);
         assert!(
             !pm.has_revealed_map(0),
@@ -701,7 +701,7 @@ mod tests {
         for (origin, size, bounded) in [([0., 0.], 40., false), ([100.25, -60.5], 45.6, true)] {
             let mut partition = PartitionManager::new();
             if bounded {
-                let mut shroud = gamelogic::system::shroud_manager::ShroudManager::new();
+                let mut shroud = generals_sim::shroud::ShroudManager::new();
                 shroud
                     .init_shroud_grid_at_origin_with_cell_size(origin, size * 28., size * 28., size)
                     .unwrap();

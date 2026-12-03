@@ -93,7 +93,7 @@ impl<'a> ObjectShroudFrame<'a> {
 }
 
 fn shroud_runtime_active(
-    shroud_mgr: &gamelogic::system::shroud_manager::ShroudManager,
+    shroud_mgr: &generals_sim::shroud::ShroudManager,
     player_id: u32,
 ) -> bool {
     // Boot window: until this manager's first completed

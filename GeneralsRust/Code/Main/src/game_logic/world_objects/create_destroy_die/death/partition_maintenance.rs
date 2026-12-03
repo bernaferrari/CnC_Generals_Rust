@@ -2,7 +2,7 @@
 //! Shroud/partition storage and scalar cell mutation remain Main effects.
 use super::*;
 use generals_sim::shroud::{Sighting, SightingLayer};
-use gamelogic::system::shroud_manager::ShroudManager;
+use generals_sim::shroud::ShroudManager;
 use std::sync::Mutex;
 use generals_sim::object_death::{
     ObjectDeathPartitionEffect, ObjectDeathPartitionFacts, ObjectDeathPartitionMaintenanceHost,

@@ -32,7 +32,7 @@ impl GameLogic {
                 .current()
                 .partition_cell_size;
             Some(
-                gamelogic::system::shroud_manager::ShroudManager::prepare_shroud_grid(
+                generals_sim::shroud::ShroudManager::prepare_shroud_grid(
                     [extent.lo.x, extent.lo.y],
                     width,
                     height,
@@ -177,7 +177,7 @@ impl GameLogic {
     /// Validate against the saved boundary without changing the receiving world.
     pub(crate) fn validate_saved_partition_geometry(
         &self,
-        snapshot: &gamelogic::system::shroud_manager::ShroudSnapshot,
+        snapshot: &generals_sim::shroud::ShroudSnapshot,
         boundary: i32,
     ) -> Result<(), String> {
         let terrain = self.world_services.terrain();
@@ -269,7 +269,7 @@ impl GameLogic {
             .current()
             .partition_cell_size;
         let (min, max) = self.receiving_partition_extent();
-        let prepared = gamelogic::system::shroud_manager::ShroudManager::prepare_shroud_grid(
+        let prepared = generals_sim::shroud::ShroudManager::prepare_shroud_grid(
             [min.x, min.z],
             max.x - min.x,
             max.z - min.z,
@@ -280,7 +280,7 @@ impl GameLogic {
 
     fn install_receiving_partition_grid(
         &mut self,
-        prepared: gamelogic::system::shroud_manager::PreparedShroudGrid,
+        prepared: generals_sim::shroud::PreparedShroudGrid,
         refresh_objects: bool,
     ) -> Result<(), String> {
         self.objects
@@ -311,7 +311,7 @@ impl GameLogic {
 
     pub(crate) fn restore_receiving_partition_grid(
         &mut self,
-        snapshot: &gamelogic::system::shroud_manager::ShroudSnapshot,
+        snapshot: &generals_sim::shroud::ShroudSnapshot,
         frame: u32,
     ) -> Result<(), String> {
         self.objects

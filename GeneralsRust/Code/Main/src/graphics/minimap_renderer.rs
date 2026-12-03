@@ -117,7 +117,7 @@ pub enum MinimapFowState {
 }
 
 fn shroud_runtime_active(
-    shroud_mgr: &gamelogic::system::shroud_manager::ShroudManager,
+    shroud_mgr: &generals_sim::shroud::ShroudManager,
     player_id: u32,
 ) -> bool {
     shroud_mgr.get_last_update_frame() > 0 || shroud_mgr.has_any_visible_object(player_id)
@@ -353,7 +353,7 @@ impl MinimapFowManager {
     /// Live shroud-manager path (boot / no presentation frame).
     pub fn regenerate_texture(
         &mut self,
-        shroud: Option<&gamelogic::system::shroud_manager::ShroudManager>,
+        shroud: Option<&generals_sim::shroud::ShroudManager>,
         player_id: usize,
         _frame: u64,
     ) {

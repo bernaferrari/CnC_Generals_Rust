@@ -412,7 +412,7 @@ impl SnapshotBuilder {
     fn snapshot_shroud_state(
         &self,
         game_logic: &GameLogic,
-    ) -> SaveLoadResult<gamelogic::system::shroud_manager::ShroudSnapshot> {
+    ) -> SaveLoadResult<generals_sim::shroud::ShroudSnapshot> {
         game_logic
             .world_services
             .shroud()

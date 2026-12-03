@@ -198,7 +198,7 @@ impl GameClientFxRuntime for HostFxRuntime<'_, '_> {
             .map(|shroud| {
                 matches!(
                     shroud.get_shroud_state(player, &position),
-                    gamelogic::system::shroud_manager::ShroudState::Visible
+                    generals_sim::shroud::ShroudState::Visible
                 )
             })
             .unwrap_or(false)

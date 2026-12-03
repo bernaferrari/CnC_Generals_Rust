@@ -217,7 +217,7 @@ fn container_blocks_passenger_look(container: &Object) -> bool {
 
 fn restamp_host_partition_look(
     layer: &mut generals_sim::shroud::SightingLayer,
-    shroud: &mut gamelogic::system::shroud_manager::ShroudManager,
+    shroud: &mut generals_sim::shroud::ShroudManager,
     id: ObjectId,
     center: glam::Vec3,
     range: f32,

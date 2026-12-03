@@ -10,7 +10,7 @@ use glam::IVec2 as ICoord2D;
 use glam::IVec3 as ICoord3D;
 use game_engine::polygon_trigger::PolygonTrigger;
 use game_engine::map_data::MapData;
-use gamelogic::system::shroud_manager::ShroudState;
+use generals_sim::shroud::ShroudState;
 use glam::Vec3;
 
 fn location_world(water: bool, extent: i32) -> (GameLogic, ObjectId, ObjectId) {

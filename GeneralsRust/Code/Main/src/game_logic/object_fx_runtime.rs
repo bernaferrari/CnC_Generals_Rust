@@ -214,7 +214,7 @@ pub(crate) struct ObjectFxServices<'a, 's> {
     pub audio_policy: game_engine::common::audio::script_policy::ScriptAudioPolicy,
     pub player: Option<u32>,
     pub shroud:
-        &'a std::sync::Mutex<gamelogic::system::shroud_manager::ShroudManager>,
+        &'a std::sync::Mutex<generals_sim::shroud::ShroudManager>,
     pub effects: &'a mut crate::game_logic::ScriptPresentationEffects<'s>,
     pub environment: &'a ObjectFxEnvironment,
     pub terrain: &'a std::sync::Arc<std::sync::RwLock<gamelogic::terrain::TerrainLogic>>,
@@ -342,7 +342,7 @@ impl crate::game_logic::GameLogic {
     pub(crate) fn observe_host_fx_projectile(
         projectile: &crate::game_logic::combat::Projectile,
         player: Option<u32>,
-        shroud: &std::sync::Mutex<gamelogic::system::shroud_manager::ShroudManager>,
+        shroud: &std::sync::Mutex<generals_sim::shroud::ShroudManager>,
     ) -> HostFxObjectPose {
         use generals_sim::object::ObjectShroudStatus;
         let is_shrouded = match (player, shroud.lock()) {
@@ -378,7 +378,7 @@ impl BorrowedFxPrimary<'_> {
     fn observe(
         self,
         player: Option<u32>,
-        shroud: &std::sync::Mutex<gamelogic::system::shroud_manager::ShroudManager>,
+        shroud: &std::sync::Mutex<generals_sim::shroud::ShroudManager>,
     ) -> HostFxObjectPose {
         match self {
             Self::Object(object) => {
@@ -458,7 +458,7 @@ impl GameClientFxRuntime for ObjectFxRuntime<'_, '_, '_, '_> {
             .map(|shroud| {
                 matches!(
                     shroud.get_shroud_state(player, &position),
-                    gamelogic::system::shroud_manager::ShroudState::Visible
+                    generals_sim::shroud::ShroudState::Visible
                 )
             })
             .unwrap_or(false)

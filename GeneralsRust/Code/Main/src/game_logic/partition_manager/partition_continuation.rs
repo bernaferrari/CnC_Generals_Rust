@@ -21,7 +21,7 @@ pub(crate) struct PartitionContinuation {
     scalar_stamps: Vec<(u32, super::HostPartitionAffectStamp, bool)>,
     #[serde(skip)]
     legacy_scalar_history: bool,
-    scalar_cells: Option<gamelogic::system::shroud_manager::HostScalarGridSnapshot>,
+    scalar_cells: Option<generals_sim::shroud::HostScalarGridSnapshot>,
     #[serde(skip, default = "native_scalar_grid_required")]
     scalar_grid_required: bool,
 }

@@ -1,5 +1,5 @@
 use super::{HostPartitionAffectStamp, PartitionManager};
-use gamelogic::system::shroud_manager::ShroudManager;
+use generals_sim::shroud::ShroudManager;
 use std::sync::{Arc, Mutex};
 
 /// A dependency handle to the existing service, not another scalar store.
@@ -40,7 +40,7 @@ impl PartitionManager {
 
     pub(crate) fn capture_scalar_grid(
         &self,
-    ) -> Result<Option<gamelogic::system::shroud_manager::HostScalarGridSnapshot>, String> {
+    ) -> Result<Option<generals_sim::shroud::HostScalarGridSnapshot>, String> {
         self.scalar_owner
             .as_ref()
             .expect("receiving snapshot scalar owner")
@@ -51,7 +51,7 @@ impl PartitionManager {
     }
     pub(crate) fn restore_scalar_grid(
         &mut self,
-        snapshot: &gamelogic::system::shroud_manager::HostScalarGridSnapshot,
+        snapshot: &generals_sim::shroud::HostScalarGridSnapshot,
     ) -> Result<(), String> {
         self.scalar_owner
             .as_ref()

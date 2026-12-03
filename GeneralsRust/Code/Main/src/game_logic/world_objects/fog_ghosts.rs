@@ -126,7 +126,7 @@ impl GameLogic {
 
     pub(crate) fn update_host_fog_ghosts_with_shroud(
         &mut self,
-        shroud: &gamelogic::system::shroud_manager::ShroudManager,
+        shroud: &generals_sim::shroud::ShroudManager,
     ) -> Result<(), String> {
         // This is the same canonical host player selection used by Main's
         // start/load/replay/UI path, not the manager constructor's default0.
@@ -174,7 +174,7 @@ impl GameLogic {
 
     fn apply_host_fog_ghost_transitions(
         &mut self,
-        shroud: &gamelogic::system::shroud_manager::ShroudManager,
+        shroud: &generals_sim::shroud::ShroudManager,
         update_orphans: bool,
     ) -> Result<(), String> {
 

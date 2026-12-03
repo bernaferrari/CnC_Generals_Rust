@@ -73,7 +73,7 @@ pub(super) fn hide_garrison_from_local(
 /// Drawable. Host object FOW is the PartitionData COI mix stored by
 /// `update_main_crate_vision` (Clear / PartialClear / Fogged / Shrouded).
 pub(super) fn freeze_direct_object_shroud_facts(
-    shroud: Option<&gamelogic::system::shroud_manager::ShroudManager>,
+    shroud: Option<&generals_sim::shroud::ShroudManager>,
     obj: &crate::game_logic::Object,
     local_player_id: u32,
     local_team: Team,

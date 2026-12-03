@@ -428,7 +428,7 @@ pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
 pub(super) fn validate(
     state: Option<&PartitionContinuation>,
     objects: &BTreeMap<ObjectId, ObjectSnapshot>,
-    shroud: &gamelogic::system::shroud_manager::ShroudSnapshot,
+    shroud: &generals_sim::shroud::ShroudSnapshot,
 ) -> SaveLoadResult<()> {
     if let Some(state) = state {
         state

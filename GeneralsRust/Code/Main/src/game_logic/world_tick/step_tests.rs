@@ -375,7 +375,7 @@ fn same_selected_seed_restart_repeats_owned_rng_without_broadcast() {
 #[test]
 fn vision_feed_runs_on_canonical_owner_frames() {
     use crate::fow_rendering::FOWRenderingBridge;
-    use gamelogic::system::shroud_manager::ShroudState;
+    use generals_sim::shroud::ShroudState;
 
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(

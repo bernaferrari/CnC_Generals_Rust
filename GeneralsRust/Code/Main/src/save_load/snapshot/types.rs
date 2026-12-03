@@ -14,7 +14,7 @@ use super::{
 };
 use crate::game_logic::*;
 use crate::save_load::{SaveLoadResult, Xfer, XferData};
-use gamelogic::system::shroud_manager::ShroudSnapshot;
+use generals_sim::shroud::ShroudSnapshot;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};

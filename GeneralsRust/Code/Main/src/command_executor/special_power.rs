@@ -78,7 +78,7 @@ pub(super) fn owned_can_do_special_power_at_location(
             shroud.has_shroud_grid()
                 && (player_index < 0
                     || shroud.get_shroud_state(player_index as u32, &loc)
-                        == gamelogic::system::shroud_manager::ShroudState::Hidden)
+                        == generals_sim::shroud::ShroudState::Hidden)
         },
         || {
             let extent = terrain.get_extent();

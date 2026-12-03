@@ -49,7 +49,7 @@ struct StagedRestoreWorld {
     logic: crate::game_logic::GameLogic,
     info: SaveGameInfo,
     runtime_world: gamelogic::runtime_world_transaction::StagedHostRuntimeWorld,
-    shroud: gamelogic::system::shroud_manager::ShroudSnapshot,
+    shroud: generals_sim::shroud::ShroudSnapshot,
     /// Renderer-owned Drawable state decoded with the logical world.  It is
     /// queued only after the staged world has committed, then validated
     /// against the first fresh presentation topology by RenderPipeline.

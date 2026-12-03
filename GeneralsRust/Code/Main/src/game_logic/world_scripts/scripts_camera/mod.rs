@@ -25,7 +25,7 @@ fn leftover_host_template_is_inert(template_name: &str) -> bool {
 /// C++ Object::getShroudedStatus CLEAR|PARTIAL_CLEAR per player (no stealth filter).
 fn host_discovered_by_player_names(
     logic: &crate::game_logic::GameLogic,
-    shroud: Option<&gamelogic::system::shroud_manager::ShroudManager>,
+    shroud: Option<&generals_sim::shroud::ShroudManager>,
     object_id: u32,
     obj: &crate::game_logic::object::Object,
 ) -> Vec<String> {

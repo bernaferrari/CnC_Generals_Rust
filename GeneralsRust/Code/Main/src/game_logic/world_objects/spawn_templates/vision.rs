@@ -275,7 +275,7 @@ impl GameLogic {
         &mut self,
         object: ObjectVisionObservation,
         masks: VisionPlayerMasks,
-        shroud: &mut gamelogic::system::shroud_manager::ShroudManager,
+        shroud: &mut generals_sim::shroud::ShroudManager,
     ) {
         let mask = masks.non_allies;
         if object.cover_range > 0.0 && !object.under_construction && mask != 0 {
@@ -298,7 +298,7 @@ impl GameLogic {
         &mut self,
         object: ObjectVisionObservation,
         masks: VisionPlayerMasks,
-        shroud: &mut gamelogic::system::shroud_manager::ShroudManager,
+        shroud: &mut generals_sim::shroud::ShroudManager,
     ) {
         if object.blocked {
             return;
@@ -603,7 +603,7 @@ impl GameLogic {
 mod boundary_relook_tests {
     use super::*;
     use glam::Vec3 as Coord3D;
-    use gamelogic::system::shroud_manager::ShroudState;
+    use generals_sim::shroud::ShroudState;
 
     #[test]
     fn each_boundary_relook_stamps_only_its_object_and_preserves_peer() {
