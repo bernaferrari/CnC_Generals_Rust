@@ -1181,7 +1181,7 @@ impl LifecycleRecordSnapshot {
                 body.extend_from_slice(&payload);
             }
             LifecycleRecordPayload::CombatContinuation(_) | LifecycleRecordPayload::CombatProjectiles(_) => {
-                return Err(corrupted(b"CPRJ", "projectile continuation has no legacy writer"));
+                return Err(corrupted(*b"CPRJ", "projectile continuation has no legacy writer"));
             }
             LifecycleRecordPayload::PartitionContinuation(record) => {
                 let payload = super::partition_continuation_persist::encode_typed_payload(
@@ -1943,7 +1943,7 @@ impl LifecycleRecordSnapshots {
                         super::hacker_income_persist::decode_legacy_payload(record.payload())?,
                     )
                 } else if **tag == *b"CPRJ" {
-                    return Err(corrupted(b"CPRJ", "projectile continuation has no legacy reader"));
+                    return Err(corrupted(*b"CPRJ", "projectile continuation has no legacy reader"));
                 } else if **tag == *b"PCOI" {
                     LifecycleRecordSnapshot::partition_continuation(
                         record.version(),

@@ -6,6 +6,7 @@ use crate::game_logic::combat::{
 };
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 pub use generals_sim::combat::projectile_snapshot::LiveProjectileArenaRecordSnapshot;
+use generals_sim::combat::missile_motion::MissileMotion;
 pub use generals_sim::combat::missile_motion::MissileMotionSnapshot;
 use generals_sim::object::GeometryType;
 use serde::{Deserialize, Serialize};
@@ -460,8 +461,6 @@ mod tests {
 
     #[test]
     fn historical_typed_motion_requires_factory_object_identity() {
-        use generals_sim::combat::missile_motion::MissileMotion;
-
         let arena = one_bound_flight();
         let id = arena.projectiles[0].id;
         let motion = MissileMotion::new(-1.0, 2.0, glam::Vec3::ZERO, 3.0);
