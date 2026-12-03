@@ -1,12 +1,11 @@
 //! Actual mutable Thing geometry, separate from legacy positional bounds caches.
-//! GMSH is admitted only at the known CPRJ structural boundary.
+//! The world snapshot carries each registered Object's shape as a typed record.
 use super::ObjectSnapshot;
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecordSnapshot};
 use crate::game_logic::{GameLogic, HostGeometryInfo, HostGeometryType, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
-const TAG: &[u8; 4] = b"GMSH";
 const VERSION: u32 = 1;
 
 /// Schema-70 typed geometry class. Legacy bincode used numeric variant
@@ -19,7 +18,7 @@ pub enum GeometryTypeSnapshot {
 }
 
 /// Mutable shape extents as exact IEEE bits. Bit storage preserves `-0.0` and
-/// every finite authored pattern through the direct-Xfer legacy mirror.
+/// every finite authored pattern through save and restore.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GeometryShapeSnapshot {
     pub geom_type: GeometryTypeSnapshot,
@@ -77,16 +76,6 @@ fn runtime_type(kind: GeometryTypeSnapshot) -> HostGeometryType {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-struct LegacyRecord {
-    object_id: u32,
-    shape: HostGeometryInfo,
-}
-
-pub(super) struct Decoded {
-    pub records: Option<Vec<GeometryShapeRecordSnapshot>>,
-}
-
 pub(super) fn capture_record(world: &GameLogic) -> super::LifecycleRecordSnapshot {
     let mut records: Vec<_> = world
         .host_objects()
@@ -98,40 +87,6 @@ pub(super) fn capture_record(world: &GameLogic) -> super::LifecycleRecordSnapsho
         .collect();
     records.sort_by_key(|record| record.object_id);
     super::LifecycleRecordSnapshot::geometry_shapes(VERSION, records)
-}
-
-/// Re-encode typed rows in the exact legacy `Vec<Record>` bincode body used
-/// by the positional migration boundary and the direct-Xfer mirror.
-pub(super) fn encode_typed_payload(
-    records: &[GeometryShapeRecordSnapshot],
-) -> SaveLoadResult<Vec<u8>> {
-    let legacy: Vec<_> = records
-        .iter()
-        .map(|record| LegacyRecord {
-            object_id: record.object_id.0,
-            shape: record.shape.to_runtime(),
-        })
-        .collect();
-    bincode_legacy::serialize(&legacy).map_err(corrupted)
-}
-
-/// Decode the exact legacy bincode row body. Trailing bytes are corruption
-/// because they cannot be part of the one counted row vector.
-pub(super) fn decode_legacy_payload(
-    payload: &[u8],
-) -> SaveLoadResult<Vec<GeometryShapeRecordSnapshot>> {
-    let (records, used): (Vec<LegacyRecord>, usize) =
-        bincode::serde::decode_from_slice(payload, bincode::config::legacy()).map_err(corrupted)?;
-    if used != payload.len() {
-        return Err(corrupted("trailing payload or duplicate frame"));
-    }
-    Ok(records
-        .into_iter()
-        .map(|record| GeometryShapeRecordSnapshot {
-            object_id: ObjectId(record.object_id),
-            shape: GeometryShapeSnapshot::from_runtime(record.shape),
-        })
-        .collect())
 }
 
 /// Validate object-independent typed shape before any receiving world is
@@ -160,21 +115,19 @@ pub(super) fn validate_typed_payload(
     Ok(())
 }
 
-pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
-    let Some(record) = records.get(TAG) else {
-        return Ok(Decoded { records: None });
+pub(super) fn prepare(
+    record: Option<&LifecycleRecordSnapshot>,
+) -> SaveLoadResult<Option<&[GeometryShapeRecordSnapshot]>> {
+    let Some(record) = record else {
+        return Ok(None);
     };
-    if record.version() != VERSION {
+    if record.version != VERSION {
         return Err(corrupted("unknown version"));
     }
-    let records = match record.typed_payload() {
-        Some(LifecycleRecordPayload::GeometryShapes(records)) => records.clone(),
-        Some(_) => return Err(corrupted("invalid typed geometry representation")),
-        None => decode_legacy_payload(record.payload())?,
+    let LifecycleRecordPayload::GeometryShapes(rows) = &record.payload else {
+        return Err(corrupted("invalid typed geometry representation"));
     };
-    Ok(Decoded {
-        records: Some(records),
-    })
+    Ok(Some(rows))
 }
 
 pub(super) fn validate(
@@ -185,13 +138,10 @@ pub(super) fn validate(
         return Ok(());
     };
     validate_typed_payload(records)?;
-    let mut ids = HashSet::new();
-    for record in records {
-        if !objects.contains_key(&record.object_id) || !ids.insert(record.object_id) {
-            return Err(corrupted("unknown or duplicate Object"));
-        }
+    if records.iter().any(|row| !objects.contains_key(&row.object_id)) {
+        return Err(corrupted("unknown Object"));
     }
-    if ids.len() != objects.len() {
+    if records.len() != objects.len() {
         return Err(corrupted("incomplete Object roster"));
     }
     Ok(())
@@ -215,10 +165,6 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 mod tests {
     use super::*;
 
-    fn decode_bytes(bytes: &[u8]) -> SaveLoadResult<Decoded> {
-        let records = LifecycleRecords::parse(bytes)?;
-        decode(&records)
-    }
     use crate::game_logic::{HostGeometryType, Team, ThingTemplate};
     use crate::save_load::SnapshotBuilder;
     #[test]
@@ -279,7 +225,7 @@ mod tests {
         );
     }
     #[test]
-    fn geometry_capsule_rejects_truncation_duplicate_unknown_version_and_cross_roster() {
+    fn geometry_record_rejects_unknown_version_and_cross_roster() {
         let mut world = GameLogic::new();
         world.templates.insert(
             "GeometryRecord".into(),
@@ -291,22 +237,15 @@ mod tests {
         let snapshot = SnapshotBuilder::new()
             .create_world_snapshot(&world)
             .unwrap();
-        let mut prefix = TAG.to_vec();
-        prefix.extend_from_slice(&capture_record(&world).legacy_body().unwrap());
-        for length in TAG.len()..prefix.len() {
-            assert!(
-                decode_bytes(&prefix[..length]).is_err(),
-                "truncation {length}"
-            );
-        }
-        let mut wrong = prefix.clone();
-        wrong[4..8].copy_from_slice(&2_u32.to_le_bytes());
-        assert!(decode_bytes(&wrong).is_err());
-        let mut duplicate = prefix.clone();
-        duplicate.extend_from_slice(&prefix);
-        assert!(decode_bytes(&duplicate).is_err());
-        let mut records = decode_bytes(&prefix).unwrap().records.unwrap();
+        let captured = capture_record(&world);
+        let mut wrong = captured.clone();
+        wrong.version += 1;
+        assert!(prepare(Some(&wrong)).is_err());
+        let mut records = prepare(Some(&captured)).unwrap().unwrap().to_vec();
         validate(Some(&records), &snapshot.objects).unwrap();
+        records.push(records[0]);
+        assert!(validate(Some(&records), &snapshot.objects).is_err());
+        records.pop();
         records[0].object_id = ObjectId(id.0 + 1);
         assert!(validate(Some(&records), &snapshot.objects).is_err());
         records[0].object_id = id;
@@ -315,7 +254,7 @@ mod tests {
     }
 
     #[test]
-    fn typed_geometry_payload_round_trips_exact_legacy_bits() {
+    fn typed_geometry_payload_preserves_exact_signed_zero_and_extents() {
         let rows = vec![GeometryShapeRecordSnapshot {
             object_id: ObjectId(0x1020_3040),
             shape: GeometryShapeSnapshot {
@@ -327,27 +266,13 @@ mod tests {
                 authored: true,
             },
         }];
-        let mut expected = 1u64.to_le_bytes().to_vec();
-        expected.extend_from_slice(&0x1020_3040u32.to_le_bytes());
-        expected.extend_from_slice(&2u32.to_le_bytes());
-        expected.push(1);
-        expected.extend_from_slice(&(-0.0f32).to_le_bytes());
-        expected.extend_from_slice(&30.5f32.to_le_bytes());
-        expected.extend_from_slice(&9.25f32.to_le_bytes());
-        expected.push(1);
 
-        assert_eq!(encode_typed_payload(&rows).unwrap(), expected);
-        assert_eq!(decode_legacy_payload(&expected).unwrap(), rows);
-        let mut trailing = expected.clone();
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
-
-        let snapshot =
-            crate::save_load::snapshot::LifecycleRecordSnapshot::geometry_shapes(VERSION, rows);
-        let mut legacy_body = VERSION.to_le_bytes().to_vec();
-        legacy_body.extend_from_slice(&(expected.len() as u32).to_le_bytes());
-        legacy_body.extend_from_slice(&expected);
-        assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
+        let record = LifecycleRecordSnapshot::geometry_shapes(VERSION, rows.clone());
+        let bytes = bincode_legacy::serialize(&record).unwrap();
+        let decoded: LifecycleRecordSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+        let decoded_rows = prepare(Some(&decoded)).unwrap().unwrap();
+        assert_eq!(decoded_rows, rows);
+        assert_eq!(decoded_rows[0].shape.to_runtime().height.to_bits(), (-0.0f32).to_bits());
     }
 
     #[test]

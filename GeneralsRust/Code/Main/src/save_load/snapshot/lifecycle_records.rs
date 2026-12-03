@@ -834,15 +834,8 @@ impl LifecycleRecordSnapshot {
                 body.extend_from_slice(&len.to_le_bytes());
                 body.extend_from_slice(&payload);
             }
-            LifecycleRecordPayload::GeometryShapes(records) => {
-                let payload = super::geometry_shape_persist::encode_typed_payload(records)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::GeometryShapes(_) => {
+                return Err(corrupted(*b"GMSH", "geometry records require typed snapshots"));
             }
             LifecycleRecordPayload::RepairDocks(records) => {
                 let payload = super::repair_dock_persist::encode_typed_payload(records)?;
@@ -2670,7 +2663,6 @@ fn is_tagged_record(tag: &[u8]) -> bool {
         tag,
         b"CPRJ"
             | b"PCOI"
-            | b"GMSH"
             | b"BDKD"
             | b"NLFC"
             | b"RDCK"

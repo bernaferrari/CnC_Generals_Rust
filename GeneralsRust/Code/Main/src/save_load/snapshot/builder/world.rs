@@ -627,9 +627,11 @@ impl SnapshotBuilder {
             &snapshot.objects,
             &snapshot.shroud,
         )?;
-        let geometry_shapes = super::super::geometry_shape_persist::decode(&records)?;
+        let geometry_shapes = super::super::geometry_shape_persist::prepare(
+            snapshot.lifecycle_records.geometry_shapes.as_ref(),
+        )?;
         super::super::geometry_shape_persist::validate(
-            geometry_shapes.records.as_deref(),
+            geometry_shapes,
             &snapshot.objects,
         )?;
         let body_definitions = super::super::body_kind_persist::decode(&records)?;
@@ -921,7 +923,7 @@ impl SnapshotBuilder {
             &body_kinds,
             &native_lifecycle_runtimes,
             object_order.saved_order.as_deref(),
-            &super::super::geometry_shape_persist::shapes(geometry_shapes.records.as_deref()),
+            &super::super::geometry_shape_persist::shapes(geometry_shapes),
             &super::super::original_disabled_persist::script_status_flags(
                 original_disabled.records,
             ),
