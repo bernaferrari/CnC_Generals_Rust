@@ -1328,6 +1328,7 @@ mod tests {
         let mut first_async_reader = first.open_async_reader(&virtual_path).unwrap();
         let mut second_async_reader = second.open_async_reader(&virtual_path).unwrap();
         let mut first_async = Vec::new();
+        let mut second_async = Vec::new();
         futures::executor::block_on(async {
             let (first, second) = futures::join!(
                 first_async_reader.read_to_end(&mut first_async),
