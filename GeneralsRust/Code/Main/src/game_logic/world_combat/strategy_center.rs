@@ -729,114 +729,71 @@ impl GameLogic {
             self.process_patriot_assist_request(defense_id, target_id, slot);
         }
 
-        // America Fire Base residual: dual-radius howitzer splash owns damage.
-        // ScatterRadiusVsInfantry residual closed via shell aim offset / instant impact.
-        // Fail-closed: not full ScaleWeaponSpeed lob matrix.
-        // Keyed on the authored howitzer weapon, not the template name (hq-2qedt.213).
-        let is_fire_base = self.objects.get(&defense_id).is_some_and(|d| {
-            d.selected_weapon_name(slot)
-                == Some(crate::game_logic::host_fire_base::FIRE_BASE_HOWITZER_WEAPON)
-        });
         let mut destroyed = false;
-        if is_fire_base {
-            let impact = self
+        let weapon_snap = self
+            .objects
+            .get(&defense_id)
+            .and_then(|a| a.weapon_slot(slot).cloned().or_else(|| a.weapon.clone()));
+        // C++ ScatterRadiusVsInfantry residual: Patriot/Stinger ground fire vs infantry may miss.
+        let mut skip_damage = false;
+        if (is_patriot || is_stinger) && !target_is_air {
+            let target_is_infantry = self
                 .objects
                 .get(&target_id)
-                .map(|t| t.get_position())
-                .unwrap_or(fire_pos);
-            let from = self
-                .objects
-                .get(&defense_id)
-                .map(|d| d.get_position())
-                .unwrap_or(fire_pos);
-            let spawned = self
-                .spawn_fire_base_shell_projectile_with_effects(
-                    defense_id,
-                    from,
-                    impact,
-                    Some(target_id),
-                    presentation_effects,
-                )
-                .is_some();
-            let (hits, any_destroyed) = if spawned {
-                self.fire_base_residual_fires = self.fire_base_residual_fires.saturating_add(1);
-                (1, false)
-            } else {
-                self.apply_fire_base_residual_at_with_effects(
-                    impact,
-                    Some(defense_id),
-                    Some(target_id),
-                    presentation_effects,
-                )?
-            };
-            destroyed = any_destroyed;
-            let _ = hits;
-        } else {
-            let weapon_snap = self
-                .objects
-                .get(&defense_id)
-                .and_then(|a| a.weapon_slot(slot).cloned().or_else(|| a.weapon.clone()));
-            // C++ ScatterRadiusVsInfantry residual: Patriot/Stinger ground fire vs infantry may miss.
-            let mut skip_damage = false;
-            if (is_patriot || is_stinger) && !target_is_air {
-                let target_is_infantry = self
+                .map(|o| o.is_kind_of(KindOf::Infantry))
+                .unwrap_or(false);
+            if target_is_infantry {
+                let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
+                    defense_id.0,
+                    target_id.0,
+                    self.frame,
+                );
+                let hit_r = self
                     .objects
                     .get(&target_id)
-                    .map(|o| o.is_kind_of(KindOf::Infantry))
-                    .unwrap_or(false);
-                if target_is_infantry {
-                    let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-                        defense_id.0,
-                        target_id.0,
-                        self.frame,
-                    );
-                    let hit_r = self
-                        .objects
-                        .get(&target_id)
-                        .map(|o| {
-                            if o.selection_radius > 0.0 {
-                                o.selection_radius
-                            } else {
-                                crate::game_logic::weapon_bootstrap::DEFAULT_SCATTER_HIT_RADIUS
-                            }
-                        })
-                        .unwrap_or(crate::game_logic::weapon_bootstrap::DEFAULT_SCATTER_HIT_RADIUS);
-                    if is_patriot {
-                        self.patriot_scatter_applied =
-                            self.patriot_scatter_applied.saturating_add(1);
-                        if crate::game_logic::host_base_defense::patriot_scatter_misses_infantry(
-                            true, seed, hit_r,
-                        ) {
-                            self.patriot_scatter_misses =
-                                self.patriot_scatter_misses.saturating_add(1);
-                            skip_damage = true;
+                    .map(|o| {
+                        if o.selection_radius > 0.0 {
+                            o.selection_radius
+                        } else {
+                            crate::game_logic::weapon_bootstrap::DEFAULT_SCATTER_HIT_RADIUS
                         }
-                    } else if is_stinger {
-                        self.stinger_scatter_applied =
-                            self.stinger_scatter_applied.saturating_add(1);
-                        if crate::game_logic::host_base_defense::stinger_scatter_misses_infantry(
-                            true, seed, hit_r,
-                        ) {
-                            self.stinger_scatter_misses =
-                                self.stinger_scatter_misses.saturating_add(1);
-                            skip_damage = true;
-                        }
+                    })
+                    .unwrap_or(crate::game_logic::weapon_bootstrap::DEFAULT_SCATTER_HIT_RADIUS);
+                if is_patriot {
+                    self.patriot_scatter_applied =
+                        self.patriot_scatter_applied.saturating_add(1);
+                    if crate::game_logic::host_base_defense::patriot_scatter_misses_infantry(
+                        true, seed, hit_r,
+                    ) {
+                        self.patriot_scatter_misses =
+                            self.patriot_scatter_misses.saturating_add(1);
+                        skip_damage = true;
+                    }
+                } else if is_stinger {
+                    self.stinger_scatter_applied =
+                        self.stinger_scatter_applied.saturating_add(1);
+                    if crate::game_logic::host_base_defense::stinger_scatter_misses_infantry(
+                        true, seed, hit_r,
+                    ) {
+                        self.stinger_scatter_misses =
+                            self.stinger_scatter_misses.saturating_add(1);
+                        skip_damage = true;
                     }
                 }
             }
-            if !skip_damage {
-                let (d, xp) = self.residual_auto_fire_apply_damage_with_effects(
-                    defense_id,
-                    target_id,
-                    damage,
-                    fire_pos,
-                    weapon_snap.as_ref(),
-                    slot,
-                    presentation_effects,
-                )?;
-                destroyed = d;
-                let _ = xp;
-            }
+        }
+        if !skip_damage {
+            let (d, xp) = self.residual_auto_fire_apply_damage_with_effects(
+                defense_id,
+                target_id,
+                damage,
+                fire_pos,
+                weapon_snap.as_ref(),
+                slot,
+                presentation_effects,
+            )?;
+            destroyed = d;
+            let _ = xp;
         }
         if let Some(attacker) = self.objects.get_mut(&defense_id) {
             let _ = attacker.capture_pending_weapon_visual_dispatch(
@@ -908,14 +865,11 @@ impl GameLogic {
             }) {
                 return Ok(());
             }
-            if !is_fire_base {
-                // Fire Base residual already mark_object_for_destruction inside apply.
-                self.mark_object_for_destruction_with_effects(
-                    target_id,
-                    Some(team),
-                    presentation_effects,
-                );
-            }
+            self.mark_object_for_destruction_with_effects(
+                target_id,
+                Some(team),
+                presentation_effects,
+            );
         }
 
         // Continuous-fire ramp residual for structure gattling.
@@ -957,8 +911,6 @@ impl GameLogic {
             Some(crate::game_logic::host_base_defense::LAZR_PATRIOT_FIRE_AUDIO.to_string())
         } else if is_patriot {
             Some(PATRIOT_FIRE_AUDIO.to_string())
-        } else if is_fire_base {
-            Some(crate::game_logic::host_fire_base::FIRE_BASE_FIRE_AUDIO.to_string())
         } else if is_tunnel {
             Some(crate::game_logic::host_tunnel_network::TUNNEL_NETWORK_GUN_AUDIO.to_string())
         } else {

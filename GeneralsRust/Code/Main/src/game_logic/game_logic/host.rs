@@ -775,10 +775,6 @@ pub struct GameLogic {
     pub(super) scorpion_residual_salvage_upgrades: u32,
     pub(super) scorpion_residual_missile_fires: u32,
 
-    /// Host residual: USA Tomahawk dual-radius missile honesty.
-    /// TomahawkMissile projectile lob residual closed (MissileAI peels + impact).
-    pub(super) tomahawk_residual_fires: u32,
-    pub(super) tomahawk_residual_units_hit: u32,
 
     /// Host residual: USA Raptor jet missiles + Laser Missiles honesty.
     /// RETURN_TO_BASE ClipReload airfield rearm residual (dock then ClipReload frames).
@@ -796,9 +792,6 @@ pub struct GameLogic {
     pub(super) mig_scatter_applied: u32,
     /// Honesty: MiG ScatterRadiusVsInfantry residual misses vs infantry.
     pub(super) mig_scatter_misses: u32,
-    /// Host America Fire Base howitzer residual honesty.
-    pub(super) fire_base_residual_fires: u32,
-    pub(super) fire_base_residual_units_hit: u32,
 
     /// Host Stealth Fighter residual honesty (missile fire + splash).
     /// Fail-closed: not full RETURN_TO_BASE ClipReload / science production matrix.
@@ -812,12 +805,6 @@ pub struct GameLogic {
     pub(super) stealth_jet_scatter_misses: u32,
     /// Honesty: SCUDMissile projectiles spawned residual.
     pub(super) scud_missiles_spawned: u32,
-    /// Honesty: TomahawkMissile projectiles spawned residual.
-    pub(super) tomahawk_missiles_spawned: u32,
-    /// Honesty: Tomahawk ScatterRadiusVsInfantry aim offsets applied.
-    pub(super) tomahawk_scatter_applied: u32,
-    /// Honesty: Tomahawk ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) tomahawk_scatter_misses: u32,
     /// Honesty: RocketBuggyMissile projectiles spawned residual.
     pub(super) rocket_buggy_missiles_spawned: u32,
     /// Honesty: Rocket Buggy ScatterRadiusVsInfantry aim offsets applied.
@@ -888,12 +875,6 @@ pub struct GameLogic {
     pub(super) marauder_scatter_applied: u32,
     /// Honesty: Marauder ScatterRadiusVsInfantry residual misses vs infantry.
     pub(super) marauder_scatter_misses: u32,
-    /// Honesty: Fire Base GenericTankShell lob projectiles spawned residual.
-    pub(super) fire_base_shells_spawned: u32,
-    /// Honesty: FireBaseHowitzer ScatterRadiusVsInfantry aim offsets applied.
-    pub(super) fire_base_scatter_applied: u32,
-    /// Honesty: Fire Base ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) fire_base_scatter_misses: u32,
     /// Honesty: RaptorJetMissile projectiles spawned residual.
     pub(super) raptor_missiles_spawned: u32,
     /// Honesty: Raptor ScatterRadiusVsInfantry aim offsets applied.

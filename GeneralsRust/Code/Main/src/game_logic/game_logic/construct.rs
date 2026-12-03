@@ -390,8 +390,6 @@ impl GameLogic {
             scorpion_residual_rocket_upgrades: 0,
             scorpion_residual_salvage_upgrades: 0,
             scorpion_residual_missile_fires: 0,
-            tomahawk_residual_fires: 0,
-            tomahawk_residual_units_hit: 0,
             raptor_residual_fires: 0,
             raptor_residual_units_hit: 0,
             raptor_residual_laser_missiles_upgrades: 0,
@@ -403,17 +401,12 @@ impl GameLogic {
             mig_residual_radiation_fields: 0,
             mig_scatter_applied: 0,
             mig_scatter_misses: 0,
-            fire_base_residual_fires: 0,
-            fire_base_residual_units_hit: 0,
             stealth_fighter_residual_fires: 0,
             stealth_fighter_residual_units_hit: 0,
             stealth_jet_missiles_spawned: 0,
             stealth_jet_scatter_applied: 0,
             stealth_jet_scatter_misses: 0,
             scud_missiles_spawned: 0,
-            tomahawk_missiles_spawned: 0,
-            tomahawk_scatter_applied: 0,
-            tomahawk_scatter_misses: 0,
             rocket_buggy_missiles_spawned: 0,
             rocket_buggy_scatter_applied: 0,
             scud_launcher_scatter_applied: 0,
@@ -449,9 +442,6 @@ impl GameLogic {
             marauder_shells_spawned: 0,
             marauder_scatter_applied: 0,
             marauder_scatter_misses: 0,
-            fire_base_shells_spawned: 0,
-            fire_base_scatter_applied: 0,
-            fire_base_scatter_misses: 0,
             raptor_missiles_spawned: 0,
             raptor_scatter_applied: 0,
             raptor_scatter_misses: 0,
@@ -1266,8 +1256,6 @@ impl GameLogic {
         self.scorpion_residual_rocket_upgrades = 0;
         self.scorpion_residual_salvage_upgrades = 0;
         self.scorpion_residual_missile_fires = 0;
-        self.tomahawk_residual_fires = 0;
-        self.tomahawk_residual_units_hit = 0;
         self.raptor_residual_fires = 0;
         self.raptor_residual_units_hit = 0;
         self.raptor_residual_laser_missiles_upgrades = 0;
@@ -1279,17 +1267,12 @@ impl GameLogic {
         self.mig_residual_radiation_fields = 0;
         self.mig_scatter_applied = 0;
         self.mig_scatter_misses = 0;
-        self.fire_base_residual_fires = 0;
-        self.fire_base_residual_units_hit = 0;
         self.stealth_fighter_residual_fires = 0;
         self.stealth_fighter_residual_units_hit = 0;
         self.stealth_jet_missiles_spawned = 0;
         self.stealth_jet_scatter_applied = 0;
         self.stealth_jet_scatter_misses = 0;
         self.scud_missiles_spawned = 0;
-        self.tomahawk_missiles_spawned = 0;
-        self.tomahawk_scatter_applied = 0;
-        self.tomahawk_scatter_misses = 0;
         self.rocket_buggy_missiles_spawned = 0;
         self.rocket_buggy_scatter_applied = 0;
         self.scud_launcher_scatter_applied = 0;
@@ -1325,9 +1308,6 @@ impl GameLogic {
         self.marauder_shells_spawned = 0;
         self.marauder_scatter_applied = 0;
         self.marauder_scatter_misses = 0;
-        self.fire_base_shells_spawned = 0;
-        self.fire_base_scatter_applied = 0;
-        self.fire_base_scatter_misses = 0;
         self.raptor_missiles_spawned = 0;
         self.raptor_scatter_applied = 0;
         self.raptor_scatter_misses = 0;

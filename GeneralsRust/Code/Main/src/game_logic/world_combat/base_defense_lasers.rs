@@ -42,14 +42,6 @@ impl GameLogic {
         self.scorpion_residual_units_hit
     }
 
-    pub fn tomahawk_residual_fires(&self) -> u32 {
-        self.tomahawk_residual_fires
-    }
-
-    pub fn tomahawk_residual_units_hit(&self) -> u32 {
-        self.tomahawk_residual_units_hit
-    }
-
     pub fn raptor_residual_fires(&self) -> u32 {
         self.raptor_residual_fires
     }
@@ -84,14 +76,6 @@ impl GameLogic {
 
     pub fn mig_residual_radiation_fields(&self) -> u32 {
         self.mig_residual_radiation_fields
-    }
-
-    pub fn fire_base_residual_fires(&self) -> u32 {
-        self.fire_base_residual_fires
-    }
-
-    pub fn fire_base_residual_units_hit(&self) -> u32 {
-        self.fire_base_residual_units_hit
     }
 
     pub fn stealth_fighter_residual_fires(&self) -> u32 {
