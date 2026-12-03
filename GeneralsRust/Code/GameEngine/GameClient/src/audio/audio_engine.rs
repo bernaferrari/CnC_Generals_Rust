@@ -946,7 +946,7 @@ fn play_clip(
     looping: bool,
 ) -> Result<Player, rodio::decoder::DecoderError> {
     let cursor = Cursor::new(bytes);
-    let player = Player::connect_new(mixer);
+    let (player, queued) = Player::new();
     player.set_volume(volume);
     let source = Decoder::try_from(cursor)?;
     if looping {
@@ -954,6 +954,8 @@ fn play_clip(
     } else {
         player.append(source);
     }
+    // Queue the first clip before the mixer reads the source format.
+    mixer.add(queued);
     Ok(player)
 }
 
@@ -1029,7 +1031,7 @@ mod tests {
         let once = play_clip(&mixer, Arc::clone(&wav), 0.5, false).unwrap();
         let played = samples.by_ref().take(2048)
             .filter(|sample| *sample != 0.0).collect::<Vec<_>>();
-        assert!((32..=64).contains(&played.len()));
+        assert_eq!(played.len(), 64);
         assert!(played.iter().all(|sample| *sample == 0.25));
         assert!(once.empty());
         drop(once);
