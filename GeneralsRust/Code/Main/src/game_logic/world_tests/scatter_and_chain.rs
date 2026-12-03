@@ -119,85 +119,51 @@ fn continue_attack_range_chains_to_nearby_same_team_target() {
 
 #[test]
 fn fire_base_shell_scatters_vs_infantry() {
+    use crate::game_logic::game_logic::accepted_projectile_owner_tests::patriot_flight_regression_tests::world_for_with;
     use crate::game_logic::host_fire_base::FIRE_BASE_SCATTER_VS_INFANTRY;
 
-    let mut logic = GameLogic::new();
-    let mut fb_tpl = ThingTemplate::new("AmericaFireBase");
-    fb_tpl
-        .add_kind_of(KindOf::Structure)
-        .add_kind_of(KindOf::Selectable)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(1000.0);
-    logic
-        .templates
-        .insert("AmericaFireBase".to_string(), fb_tpl);
-    let mut r_tpl = ThingTemplate::new("ChinaInfantryRedguard");
-    r_tpl
-        .add_kind_of(KindOf::Infantry)
-        .add_kind_of(KindOf::Selectable)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(100.0);
-    logic
-        .templates
-        .insert("ChinaInfantryRedguard".to_string(), r_tpl);
-
-    let fb = logic
-        .create_object("AmericaFireBase", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
-        .expect("firebase");
-    let inf = logic
-        .create_object(
-            "ChinaInfantryRedguard",
-            Team::China,
-            glam::Vec3::new(120.0, 0.0, 0.0),
-        )
-        .expect("inf");
-    let aim = glam::Vec3::new(120.0, 0.0, 0.0);
-    let from = glam::Vec3::new(0.0, 10.0, 0.0);
-    let shell = logic
-        .spawn_fire_base_shell_projectile(fb, from, aim, Some(inf))
-        .expect("shell");
-    assert!(
-        logic.fire_base_scatter_applied > 0 || logic.fire_base_scatter_misses > 0
-    );
-    let shell_aim = logic
-        .objects
-        .get(&shell)
-        .and_then(|o| o.fire_base_shell_aim)
-        .expect("aim");
-    let dx = shell_aim[0] - aim.x;
-    let dz = shell_aim[2] - aim.z;
-    let d = (dx * dx + dz * dz).sqrt();
-    assert!(d > 0.01, "infantry aim should scatter");
-    assert!(d <= FIRE_BASE_SCATTER_VS_INFANTRY + 0.01);
-
-    // Vehicle target: no scatter.
-    let mut t_tpl = ThingTemplate::new("ChinaTankBattlemaster");
-    t_tpl
-        .add_kind_of(KindOf::Vehicle)
-        .add_kind_of(KindOf::Selectable)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(400.0);
-    logic
-        .templates
-        .insert("ChinaTankBattlemaster".to_string(), t_tpl);
-    let tank = logic
-        .create_object(
-            "ChinaTankBattlemaster",
-            Team::China,
-            glam::Vec3::new(150.0, 0.0, 0.0),
-        )
-        .expect("tank");
-    let before = logic.fire_base_scatter_applied;
-    let shell2 = logic
-        .spawn_fire_base_shell_projectile(fb, from, glam::Vec3::new(150.0, 0.0, 0.0), Some(tank))
-        .expect("shell2");
-    assert_eq!(logic.fire_base_scatter_applied, before);
-    let aim2 = logic
-        .objects
-        .get(&shell2)
-        .and_then(|o| o.fire_base_shell_aim)
-        .expect("aim2");
-    assert!((aim2[0] - 150.0).abs() < 0.01 && aim2[2].abs() < 0.01);
+    // Weapon.cpp:952-996 samples ScatterRadiusVsInfantry before projectile
+    // construction, and Weapon.cpp:1124-1135 drops the victim object only on
+    // a positive scatter roll. DumbProjectileBehavior.cpp:304-328 then owns
+    // the GenericTankShell launch; there is no Fire-Base-specific scatter
+    // branch in the C++ oracle.
+    for (first_draw, expect_scatter) in [(0, false), (0x8000_0000, true)] {
+        let (mut logic, source, infantry) = world_for_with(
+            "FireBaseHowitzerGun",
+            "GenericTankShell",
+            "TomahawkMissileLocomotor",
+            |_, _, objects_ini| {
+                *objects_ini = objects_ini.replace(
+                    "Object PatriotRegressionTarget\nKindOf = VEHICLE SELECTABLE",
+                    "Object PatriotRegressionTarget\nKindOf = INFANTRY SELECTABLE",
+                );
+            },
+        );
+        let infantry_position = logic.objects[&infantry].get_position();
+        logic.objects.get_mut(&source).unwrap().set_max_shots_to_fire(1);
+        logic.logic_random.script_raw([first_draw; 16]);
+        assert_eq!(
+            logic.attack_fire_weapon_update(source, infantry, 10.0),
+            crate::game_logic::AttackFireResult::Success
+        );
+        logic.drain_pending_projectiles_into_combat();
+        let shots = logic.combat_system.projectiles_snapshot();
+        assert_eq!(shots.len(), 1);
+        assert_eq!(shots[0].projectile_object_name, "GenericTankShell");
+        assert!(matches!(
+            shots[0].flight,
+            Some(crate::game_logic::weapon_bootstrap::HostProjectileFlight::Dumb(_))
+        ));
+        assert_eq!(shots[0].target_id, (!expect_scatter).then_some(infantry));
+        let offset = shots[0].target_position - infantry_position;
+        let horizontal = glam::Vec2::new(offset.x, offset.z).length();
+        if expect_scatter {
+            assert!(horizontal > 0.01, "positive scatter roll must move the aim");
+        } else {
+            assert!(horizontal <= 0.01, "zero scatter roll keeps the victim aim");
+        }
+        assert!(horizontal <= FIRE_BASE_SCATTER_VS_INFANTRY + 0.01);
+    }
 }
 
 #[test]
@@ -527,91 +493,41 @@ End
 
 #[test]
 fn fire_base_scatter_misses_infantry_residual() {
-    use crate::game_logic::host_fire_base::{
-        FIRE_BASE_HOWITZER_WEAPON, FIRE_BASE_SCATTER_VS_INFANTRY,
-    };
-    use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
+    use crate::game_logic::game_logic::accepted_projectile_owner_tests::patriot_flight_regression_tests::world_for_with;
+    use crate::game_logic::host_fire_base::FIRE_BASE_SCATTER_VS_INFANTRY;
 
-    ensure_host_weapon_store();
-    let mut logic = GameLogic::new();
-    ensure_test_infantry_template(&mut logic);
-    ensure_test_tank_template(&mut logic);
-
-    let mut fb_tpl = ThingTemplate::new("AmericaFireBase");
-    fb_tpl
-        .add_kind_of(KindOf::Structure)
-        .add_kind_of(KindOf::Selectable)
-        .add_kind_of(KindOf::Attackable)
-        .add_kind_of(KindOf::FSBaseDefense)
-        .set_health(1000.0)
-        .set_primary_weapon_name(FIRE_BASE_HOWITZER_WEAPON);
-    logic
-        .templates
-        .insert("AmericaFireBase".to_string(), fb_tpl);
-
-    let fb = logic
-        .create_object("AmericaFireBase", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
-        .expect("firebase");
-    if let Some(o) = logic.objects.get_mut(&fb) {
-        if let Some(w) = o.weapon.as_mut() {
-            w.last_fire_time = -100.0;
-            w.reload_time = 0.1;
-        }
+    // Weapon.cpp:952-996 applies ScatterRadiusVsInfantry before constructing
+    // the authored projectile. The target-kind predicate, not a Fire Base
+    // residual helper, decides whether the victim object remains bound.
+    for (infantry, expect_scatter) in [(true, true), (false, false)] {
+        let (mut logic, source, target) = world_for_with(
+            "FireBaseHowitzerGun",
+            "GenericTankShell",
+            "TomahawkMissileLocomotor",
+            move |_, _, objects_ini| {
+                if infantry {
+                    *objects_ini = objects_ini.replace(
+                        "Object PatriotRegressionTarget\nKindOf = VEHICLE SELECTABLE",
+                        "Object PatriotRegressionTarget\nKindOf = INFANTRY SELECTABLE",
+                    );
+                }
+            },
+        );
+        let target_pos = logic.objects[&target].get_position();
+        logic.objects.get_mut(&source).unwrap().set_max_shots_to_fire(1);
+        logic.logic_random.script_raw([0x8000_0000; 16]);
+        assert_eq!(
+            logic.attack_fire_weapon_update(source, target, 10.0),
+            crate::game_logic::AttackFireResult::Success
+        );
+        logic.drain_pending_projectiles_into_combat();
+        let shot = logic.combat_system.projectiles_snapshot()[0];
+        assert_eq!(shot.target_id, (!expect_scatter).then_some(target));
+        let offset = shot.target_position - target_pos;
+        let horizontal = glam::Vec2::new(offset.x, offset.z).length();
+        assert_eq!(horizontal > 0.01, expect_scatter);
+        assert!(horizontal <= FIRE_BASE_SCATTER_VS_INFANTRY + 0.01);
     }
-    let inf = logic
-        .create_object("TestInfantry", Team::GLA, glam::Vec3::new(80.0, 0.0, 0.0))
-        .expect("inf");
-    if let Some(o) = logic.objects.get_mut(&inf) {
-        o.set_selection_radius(0.5);
-    }
-
-    // Force instant-apply path (no shell template spawn) by clearing projectile template
-    // after create — spawn may still succeed; either path must peel scatter.
-    let mut saw = false;
-    for f in 0..90u32 {
-        logic.frame = f;
-        // Prefer direct apply residual for honesty of impact scatter.
-        if f == 5 {
-            let impact = logic
-                .objects
-                .get(&inf)
-                .map(|o| o.get_position())
-                .unwrap_or(glam::Vec3::new(80.0, 0.0, 0.0));
-            logic.apply_fire_base_residual_at(impact, Some(fb), Some(inf)).unwrap();
-        }
-        logic.update_combat(&[fb, inf], LOGIC_FRAME_TIMESTEP);
-        if logic.fire_base_scatter_applied > 0 || logic.fire_base_scatter_misses > 0 {
-            saw = true;
-            break;
-        }
-    }
-    assert!(saw, "fire base scatter residual must apply vs infantry");
-    assert!((FIRE_BASE_SCATTER_VS_INFANTRY - 15.0).abs() < 0.01);
-
-    // Vehicle path still damages.
-    let tank = logic
-        .create_object("TestTank", Team::GLA, glam::Vec3::new(70.0, 0.0, 0.0))
-        .expect("tank");
-    logic.mark_object_for_destruction(inf, None);
-    logic.process_destroy_list();
-    let hp_before = logic.host_object(tank).unwrap().health.current;
-    let impact = logic
-        .objects
-        .get(&tank)
-        .map(|o| o.get_position())
-        .unwrap_or(glam::Vec3::new(70.0, 0.0, 0.0));
-    let (hits, _) = logic.apply_fire_base_residual_at(impact, Some(fb), Some(tank)).unwrap();
-    let hp_after = logic
-        .host_object(tank)
-        .map(|o| o.health.current)
-        .unwrap_or(0.0);
-    assert!(
-        hits > 0 && hp_after < hp_before,
-        "vehicle still hit without infantry scatter"
-    );
-    assert!(
-        logic.fire_base_scatter_applied > 0 || logic.fire_base_scatter_misses > 0
-    );
 }
 
 #[test]
@@ -1058,74 +974,48 @@ fn marauder_scatter_misses_infantry_residual() {
 
 #[test]
 fn tomahawk_scatter_misses_infantry_residual() {
-    use crate::game_logic::host_tomahawk::{TOMAHAWK_MISSILE_WEAPON, TOMAHAWK_SCATTER_VS_INFANTRY};
-    use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
+    use crate::game_logic::game_logic::accepted_projectile_owner_tests::patriot_flight_regression_tests::world_for_with;
+    use crate::game_logic::host_tomahawk::TOMAHAWK_SCATTER_VS_INFANTRY;
 
-    ensure_host_weapon_store();
-    let mut logic = GameLogic::new();
-    ensure_test_infantry_template(&mut logic);
-    ensure_test_tank_template(&mut logic);
-
-    let mut th_tpl = ThingTemplate::new("AmericaVehicleTomahawk");
-    th_tpl
-        .add_kind_of(KindOf::Vehicle)
-        .add_kind_of(KindOf::Selectable)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(200.0)
-        .set_primary_weapon_name(TOMAHAWK_MISSILE_WEAPON);
-    logic
-        .templates
-        .insert("AmericaVehicleTomahawk".to_string(), th_tpl);
-
-    let th = logic
-        .create_object(
-            "AmericaVehicleTomahawk",
-            Team::USA,
-            glam::Vec3::new(0.0, 0.0, 0.0),
-        )
-        .expect("tomahawk");
-    if let Some(o) = logic.objects.get_mut(&th) {
-        if let Some(w) = o.weapon.as_mut() {
-            w.last_fire_time = -100.0;
-        }
-    }
-    let inf = logic
-        .create_object("TestInfantry", Team::GLA, glam::Vec3::new(80.0, 0.0, 0.0))
-        .expect("inf");
-    if let Some(o) = logic.objects.get_mut(&inf) {
-        o.set_selection_radius(0.5);
-    }
-
-    let impact = logic
-        .objects
-        .get(&inf)
-        .map(|o| o.get_position())
-        .unwrap_or(glam::Vec3::new(80.0, 0.0, 0.0));
-    logic.apply_tomahawk_residual_at(impact, Some(th), Some(inf)).unwrap();
-    assert!(
-        logic.tomahawk_scatter_applied > 0
-            || logic.tomahawk_scatter_misses > 0,
-        "tomahawk scatter residual must peel vs infantry"
-    );
+    // Weapon.cpp:952-996 samples scatter before Weapon.cpp:1077-1127 builds
+    // the authored TomahawkMissile. MissileAIUpdate.cpp:191-275 then owns the
+    // object or coordinate goal; there is no Tomahawk residual scatter owner.
     assert!((TOMAHAWK_SCATTER_VS_INFANTRY - 20.0).abs() < 0.01);
-
-    let tank = logic
-        .create_object("TestTank", Team::GLA, glam::Vec3::new(70.0, 0.0, 0.0))
-        .expect("tank");
-    logic.mark_object_for_destruction(inf, None);
-    logic.process_destroy_list();
-    let hp_before = logic.host_object(tank).unwrap().health.current;
-    let impact = logic
-        .objects
-        .get(&tank)
-        .map(|o| o.get_position())
-        .unwrap_or(glam::Vec3::new(70.0, 0.0, 0.0));
-    let (hits, _) = logic.apply_tomahawk_residual_at(impact, Some(th), Some(tank)).unwrap();
-    let hp_after = logic
-        .host_object(tank)
-        .map(|o| o.health.current)
-        .unwrap_or(0.0);
-    assert!(hits > 0 && hp_after < hp_before, "vehicle still hit");
+    for (infantry, expect_scatter) in [(true, true), (false, false)] {
+        let (mut logic, source, target) = world_for_with(
+            "TomahawkMissileWeapon",
+            "TomahawkMissile",
+            "TomahawkMissileLocomotor",
+            move |_, _, objects_ini| {
+                if infantry {
+                    *objects_ini = objects_ini.replace(
+                        "Object PatriotRegressionTarget\nKindOf = VEHICLE SELECTABLE",
+                        "Object PatriotRegressionTarget\nKindOf = INFANTRY SELECTABLE",
+                    );
+                }
+            },
+        );
+        let target_pos = logic.objects[&target].get_position();
+        logic.objects.get_mut(&source).unwrap().set_max_shots_to_fire(1);
+        logic.logic_random.script_raw([0x8000_0000; 16]);
+        assert_eq!(
+            logic.attack_fire_weapon_update(source, target, 10.0),
+            crate::game_logic::AttackFireResult::Continue
+        );
+        logic.frame += 8;
+        assert_eq!(
+            logic.attack_fire_weapon_update(source, target, 10.3),
+            crate::game_logic::AttackFireResult::Success
+        );
+        logic.drain_pending_projectiles_into_combat();
+        let shot = logic.combat_system.projectiles_snapshot()[0];
+        assert_eq!(shot.projectile_object_name, "TomahawkMissile");
+        assert_eq!(shot.target_id, (!expect_scatter).then_some(target));
+        let offset = shot.target_position - target_pos;
+        let horizontal = glam::Vec2::new(offset.x, offset.z).length();
+        assert_eq!(horizontal > 0.01, expect_scatter);
+        assert!(horizontal <= TOMAHAWK_SCATTER_VS_INFANTRY + 0.01);
+    }
 }
 
 #[test]
@@ -1733,20 +1623,16 @@ fn mig_scatter_misses_infantry_residual() {
 #[test]
 fn vehicle_shells_residual_impact_spawns_no_muzzle_hq_2qedt_87_1() {
     use crate::game_logic::combat_particles::CombatParticleKind;
-    use crate::game_logic::host_fire_base::FIRE_BASE_HOWITZER_WEAPON;
     use crate::game_logic::host_mig::NAPALM_MISSILE_WEAPON;
     use crate::game_logic::host_raptor::RAPTOR_JET_MISSILE_WEAPON;
     use crate::game_logic::host_scorpion::SCORPION_TANK_GUN;
-    use crate::game_logic::host_tomahawk::TOMAHAWK_MISSILE_WEAPON;
     use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
 
     ensure_host_weapon_store();
-    let cases: [(&str, &str, KindOf, Team); 5] = [
+    let cases: [(&str, &str, KindOf, Team); 3] = [
         ("GLAVehicleScorpion", SCORPION_TANK_GUN, KindOf::Vehicle, Team::GLA),
-        ("AmericaVehicleTomahawk", TOMAHAWK_MISSILE_WEAPON, KindOf::Vehicle, Team::USA),
         ("AmericaJetRaptor", RAPTOR_JET_MISSILE_WEAPON, KindOf::Aircraft, Team::USA),
         ("ChinaJetMIG", NAPALM_MISSILE_WEAPON, KindOf::Aircraft, Team::China),
-        ("AmericaFireBase", FIRE_BASE_HOWITZER_WEAPON, KindOf::Structure, Team::USA),
     ];
     for (tpl_name, weapon, kind, team) in cases {
         let mut logic = GameLogic::new();
@@ -1775,10 +1661,9 @@ fn vehicle_shells_residual_impact_spawns_no_muzzle_hq_2qedt_87_1() {
             .count();
         let _ = match tpl_name {
             "GLAVehicleScorpion" => logic.apply_scorpion_residual_at(impact, Some(src), Some(tank), 0),
-            "AmericaVehicleTomahawk" => logic.apply_tomahawk_residual_at(impact, Some(src), Some(tank)),
             "AmericaJetRaptor" => logic.apply_raptor_residual_at(impact, Some(src), Some(tank)),
             "ChinaJetMIG" => logic.apply_mig_residual_at(impact, Some(src), Some(tank)),
-            _ => logic.apply_fire_base_residual_at(impact, Some(src), Some(tank)),
+            _ => unreachable!("unlisted residual case"),
         }.unwrap();
         let after = logic
             .combat_particles()
