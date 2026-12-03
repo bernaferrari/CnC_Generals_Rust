@@ -300,8 +300,6 @@ mod legacy_decode_tests {
         let mut legacy = LegacyProjectileFlightResiduals::default();
         legacy.carpet_bomb_payload = true;
         legacy.later.usa_tank_shell_projectile = true;
-        legacy.later.tomahawk_missile_projectile = true;
-        legacy.later.tomahawk_missile_travelled = 12.5;
         let bytes = bincode_legacy::serialize(&legacy).unwrap();
 
         let mut t = ThingTemplate::new("LegacyFlight");
@@ -310,7 +308,5 @@ mod legacy_decode_tests {
         let decoded: LegacyProjectileFlightResiduals = bincode_legacy::deserialize(&bytes).unwrap();
         decoded.apply(&mut object);
         assert!(object.carpet_bomb_payload);
-        assert!(object.tomahawk_missile_projectile);
-        assert_eq!(object.tomahawk_missile_travelled, 12.5);
     }
 }

@@ -14,8 +14,6 @@ fn guided_missile_jams_on_subdual_threshold_dumb_shell_does_not() {
         .add_kind_of(KindOf::SmallMissile);
     let mut missile = Object::new(missile_t, ObjectId(501), Team::China);
     missile.subdual_damage_cap = 50.0;
-    missile.tomahawk_missile_projectile = true;
-    missile.tomahawk_missile_aim = Some([100.0, 0.0, 0.0]);
     missile.apply_subdual_damage(
         50.0,
         &mut health_events,
@@ -26,7 +24,6 @@ fn guided_missile_jams_on_subdual_threshold_dumb_shell_does_not() {
         missile.ecm_missile_jammed,
         "MissileAIUpdate::projectileNowJammed must run on subdued edge"
     );
-    assert_ne!(missile.tomahawk_missile_aim, Some([100.0, 0.0, 0.0]));
 
     let mut shell_t = ThingTemplate::new("TestTankShell");
     shell_t

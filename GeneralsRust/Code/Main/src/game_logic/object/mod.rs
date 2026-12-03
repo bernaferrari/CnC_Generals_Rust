@@ -1976,25 +1976,9 @@ pub struct Object {
     /// C++ NapalmBomb SpecialObject residual (Helix drop).
     #[serde(default)]
     pub helix_napalm_bomb_projectile: bool,
-    /// C++ TomahawkMissile projectile residual.
-    #[serde(default)]
-    pub tomahawk_missile_projectile: bool,
     /// C++ AuroraBomb SpecialObject residual (dive bomb).
     #[serde(default)]
     pub aurora_bomb_projectile: bool,
-    /// C++ Fire Base GenericTankShell lob residual.
-    #[serde(default)]
-    pub fire_base_shell_projectile: bool,
-    #[serde(default)]
-    pub fire_base_shell_from: Option<[f32; 3]>,
-    #[serde(default)]
-    pub fire_base_shell_aim: Option<[f32; 3]>,
-    #[serde(default)]
-    pub fire_base_shell_launch_frame: Option<u32>,
-    #[serde(default)]
-    pub fire_base_shell_flight_frames: u32,
-    #[serde(default)]
-    pub fire_base_shell_intended: Option<u32>,
     /// Host residual: Technical cannon GenericTankShell in flight.
     #[serde(default)]
     pub technical_cannon_shell_projectile: bool,
@@ -2059,15 +2043,6 @@ pub struct Object {
     /// Host aurora mission id linked to this projectile residual.
     #[serde(default)]
     pub aurora_bomb_mission_id: Option<u32>,
-    /// Aim point for TomahawkMissile lob residual.
-    #[serde(default)]
-    pub tomahawk_missile_aim: Option<[f32; 3]>,
-    /// Distance travelled this Tomahawk flight residual.
-    #[serde(default)]
-    pub tomahawk_missile_travelled: f32,
-    /// Absolute frame when Tomahawk FuelLifetime residual expires.
-    #[serde(default)]
-    pub tomahawk_missile_fuel_expires_frame: Option<u32>,
     /// C++ JetAIUpdate ClipReload airfield rearm ready frame residual.
     #[serde(default)]
     pub airfield_rearm_ready_frame: Option<u32>,

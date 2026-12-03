@@ -592,10 +592,7 @@ fn authored_ecm_missile_jammer_uses_slot_shot_and_world_owned_delay() {
     assert!(last >= 100);
 
     for world in [&mut first, &mut second] {
-        let id = world.create_object("TestGuidedMissile", Team::USA, Vec3::new(10.0, 0.0, 0.0)).unwrap();
-        let object = world.objects.get_mut(&id).unwrap();
-        object.tomahawk_missile_projectile = true;
-        object.tomahawk_missile_aim = Some([200.0, 0.0, 0.0]);
+        world.create_object("TestGuidedMissile", Team::USA, Vec3::new(10.0, 0.0, 0.0)).unwrap();
     }
     let missile = first.host_objects().registered().find_map(|(id, object)|
         (object.template_name == "TestGuidedMissile").then_some(*id)).unwrap();

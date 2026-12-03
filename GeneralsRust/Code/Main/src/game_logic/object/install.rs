@@ -323,7 +323,6 @@ impl Object {
             return;
         }
         if is_dumb_projectile_shell_name(&self.template_name)
-            || self.fire_base_shell_projectile
             || self.technical_cannon_shell_projectile
         {
             return;
@@ -333,11 +332,8 @@ impl Object {
         let (sx, sz) = ecm_missile_scatter_offset_with(
             game_engine::common::random_value::get_game_logic_random_value,
         );
-        let new_aim = [pos.x + sx, 0.0, pos.z + sz];
+        let _scattered_aim = [pos.x + sx, 0.0, pos.z + sz];
         self.ecm_missile_jammed = true;
-        if self.tomahawk_missile_aim.is_some() {
-            self.tomahawk_missile_aim = Some(new_aim);
-        }
     }
 
     pub fn set_disabled_subdued(

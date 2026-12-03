@@ -352,8 +352,7 @@ mod tests {
         src.is_surrendered = true;
         src.carpet_bomb_payload = true;
         src.booby_trap_attached_to = Some(ObjectId(22));
-        src.tomahawk_missile_projectile = true;
-        src.tomahawk_missile_travelled = 40.0;
+        src.helix_napalm_bomb_projectile = true;
 
         let envelope = src
             .entity_lifecycle_envelope()
@@ -389,7 +388,6 @@ mod tests {
         assert!(dst.is_surrendered);
         assert!(dst.carpet_bomb_payload);
         assert_eq!(dst.booby_trap_attached_to, Some(ObjectId(22)));
-        assert!(dst.tomahawk_missile_projectile);
-        assert_eq!(dst.tomahawk_missile_travelled, 40.0);
+        assert!(dst.helix_napalm_bomb_projectile);
     }
 }

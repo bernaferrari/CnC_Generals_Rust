@@ -259,13 +259,10 @@ impl GameLogic {
                 if !is_ecm_jam_projectile_flags(proj, &obj.template_name, false) {
                     return None;
                 }
-                let in_flight = proj
-                    || obj.tomahawk_missile_projectile;
                 // C++ DumbProjectileBehavior::projectileNowJammed is empty.
                 let dumb_shell = is_dumb_projectile_shell_name(&obj.template_name)
-                    || obj.fire_base_shell_projectile
                     || obj.technical_cannon_shell_projectile;
-                if !in_flight || dumb_shell {
+                if !proj || dumb_shell {
                     return None;
                 }
                 let pos = obj.get_position();
@@ -317,13 +314,6 @@ impl GameLogic {
                 o.ecm_missile_jammed = true;
                 // C++ projectileNowJammed: scatter + lose lock. No Unresistable HP.
                 // Deflect aim residual (C++ projectile loses lock and scatters).
-                if o.tomahawk_missile_aim.is_some() {
-                    o.tomahawk_missile_aim = Some(new_aim);
-                }
-                if o.fire_base_shell_aim.is_some() {
-                    o.fire_base_shell_aim = Some(new_aim);
-                    o.fire_base_shell_intended = None;
-                }
                 if o.technical_cannon_shell_aim.is_some() {
                     o.technical_cannon_shell_aim = Some(new_aim);
                     o.technical_cannon_shell_intended = None;
