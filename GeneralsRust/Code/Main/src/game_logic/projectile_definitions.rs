@@ -522,7 +522,7 @@ mod tests {
     }
 
     #[test]
-    fn unadmitted_native_projectile_rejects_before_ammo_and_effects() {
+    fn unresolved_native_projectile_fires_projectileless_after_ammo_commit() {
         let (mut owner, _, target) = world(0);
         owner.apply_receiving_weapon_overrides(&[
             "Weapon LocalProfileWeapon\n ProjectileObject = UnadmittedFlight\n ClipSize = 2\n End".into(),
@@ -534,12 +534,16 @@ mod tests {
         let before = object.weapon.as_ref().unwrap().clone();
         let marker = object.last_fire_frame;
         assert_eq!(before.ammo, Some(2));
-        assert!(!owner.fire_owned_passive_weapon(source, target, 0, Vec3::ZERO));
+        // Weapon.cpp:397-405 resolves a nonempty but absent ProjectileObject
+        // to NULL (after its content-error assert), and Weapon.cpp:998-1075
+        // then uses the ordinary projectileless delivery branch. The shot is
+        // still accepted and committed; it is not rejected before ammo/effects.
+        assert!(owner.fire_owned_passive_weapon(source, target, 0, Vec3::ZERO));
         let object = owner.host_object(source).unwrap();
         let after = object.weapon.as_ref().unwrap();
-        assert_eq!(after.ammo, before.ammo);
-        assert_eq!(after.last_fire_time, before.last_fire_time);
-        assert_eq!(object.last_fire_frame, marker);
+        assert_eq!(after.ammo, before.ammo.map(|ammo| ammo - 1));
+        assert_ne!(after.last_fire_time, before.last_fire_time);
+        assert_ne!(object.last_fire_frame, marker);
         assert!(owner.combat_system.projectiles_snapshot().is_empty());
     }
 

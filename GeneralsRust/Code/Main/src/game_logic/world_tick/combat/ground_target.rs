@@ -41,16 +41,6 @@ impl GameLogic {
             }
         });
         if let Some(slot) = ground_slot {
-            if !self.objects.get(&attacker_id).is_some_and(|attacker| {
-                attacker.selected_projectile_is_admitted(
-                    slot,
-                    self.weapon_definitions
-                        .as_ref()
-                        .map(|_| &self.projectile_definitions),
-                )
-            }) {
-                return CombatShotResult::NoShot;
-            }
         }
 
         let rocket_pod_ground = {

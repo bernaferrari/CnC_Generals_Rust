@@ -593,33 +593,6 @@ impl Object {
             true, // defer_post_fire_commit
         )
     }
-    /// The receiving content catalogue cannot silently substitute a process
-    /// bootstrap profile for an unimplemented authored projectile family.
-    pub(in crate::game_logic) fn selected_projectile_is_admitted(
-        &self,
-        slot: u8,
-        content: Option<&crate::game_logic::projectile_definitions::ProjectileDefinitions>,
-    ) -> bool {
-        let Some(content) = content else {
-            return true;
-        };
-        let Some(rule) = self.selected_native_weapon_rule(slot) else {
-            return false;
-        };
-        let projectile = rule.projectile_name.trim();
-        if projectile.is_empty()
-            || projectile.eq_ignore_ascii_case("None")
-            || content.get(projectile).is_some()
-        {
-            return true;
-        }
-        log::error!(
-            "Receiving projectile definition '{}' has no admitted flight family",
-            projectile
-        );
-        false
-    }
-
     fn prepare_weapon_shot(
         &mut self,
         route: WeaponShotRoute,
@@ -793,10 +766,6 @@ impl Object {
                 return None;
             }
         };
-
-        if !self.selected_projectile_is_admitted(slot, content) {
-            return None;
-        }
 
         // C++ Weapon::getPreAttackDelay / PreAttackType residual.
         let pre_delay = {

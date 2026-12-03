@@ -768,7 +768,13 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
     let delivery_source_pos = p.self_damage_position.unwrap_or(p.shooter_pos);
     let delivery =
         generals_sim::weapon::evaluate_weapon_delivery(generals_sim::weapon::WeaponDeliveryFacts {
-            has_projectile_template: !projectileless,
+            // Weapon.cpp:397-405 resolves ProjectileObject through
+            // TheThingFactory once at template load. Empty/NONE is an authored
+            // projectileless weapon; a nonempty name whose receiving catalog has
+            // no object/flight resolution also yields a NULL template after the
+            // C++ content-error assert. It must not synthesize a flight object.
+            has_projectile_template: !projectileless
+                && (profile.is_some() || matches!(placement, ProjectilePlacement::AtDestination)),
             is_projectile_detonation: false,
             is_laser: p
                 .selected_weapon_is_laser

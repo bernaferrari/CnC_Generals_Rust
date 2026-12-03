@@ -102,16 +102,6 @@ impl GameLogic {
         // Keep the same owned slot for all remaining checks, including
         // an unready backup weapon chosen for approaching the victim.
         if let Some(slot) = selected_slot {
-            if !self.objects.get(&attacker_id).is_some_and(|attacker| {
-                attacker.selected_projectile_is_admitted(
-                    slot,
-                    self.weapon_definitions
-                        .as_ref()
-                        .map(|_| &self.projectile_definitions),
-                )
-            }) {
-                return CombatShotResult::NoShot;
-            }
             if let Some(attacker) = self.objects.get_mut(&attacker_id) {
                 attacker.set_active_weapon_slot(slot);
             }
