@@ -201,30 +201,34 @@ pub fn is_metal_available() -> bool {
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn test_metal_device_creation() {
-        if !is_metal_available() {
-            return; // Skip on non-macOS platforms
-        }
+    #[test]
+    fn test_metal_device_creation() {
+        pollster::block_on(async {
+            if !is_metal_available() {
+                return; // Skip on non-macOS platforms
+            }
 
-        let device = create_metal_graphics_device();
-        assert!(device.is_ok());
+            let device = create_metal_graphics_device();
+            assert!(device.is_ok());
 
-        let device = device.unwrap();
-        assert_eq!(device.device_type(), "MetalGraphics");
-        assert!(device.capabilities().contains(DeviceCapabilities::GRAPHICS));
+            let device = device.unwrap();
+            assert_eq!(device.device_type(), "MetalGraphics");
+            assert!(device.capabilities().contains(DeviceCapabilities::GRAPHICS));
+        });
     }
 
-    #[tokio::test]
-    async fn test_metal_device_initialization() {
-        if !is_metal_available() {
-            return;
-        }
+    #[test]
+    fn test_metal_device_initialization() {
+        pollster::block_on(async {
+            if !is_metal_available() {
+                return;
+            }
 
-        let mut device = create_metal_graphics_device().unwrap();
-        let result = device.initialize().await;
-        assert!(result.is_ok());
-        assert_eq!(device.status(), DeviceStatus::Active);
+            let mut device = create_metal_graphics_device().unwrap();
+            let result = device.initialize().await;
+            assert!(result.is_ok());
+            assert_eq!(device.status(), DeviceStatus::Active);
+        });
     }
 
     #[test]

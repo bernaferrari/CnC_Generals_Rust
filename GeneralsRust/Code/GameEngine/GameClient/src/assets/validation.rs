@@ -1140,20 +1140,24 @@ impl From<ValidationError> for AssetError {
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn test_checksum_calculation() {
-        let validator = AssetValidator::new();
-        let data = b"test data";
-        let checksum = validator.calculate_checksum_sha256(data);
-        assert!(!checksum.is_empty());
-        assert_eq!(checksum.len(), 64); // SHA-256 produces 64 hex characters
+    #[test]
+    fn test_checksum_calculation() {
+        pollster::block_on(async {
+            let validator = AssetValidator::new();
+            let data = b"test data";
+            let checksum = validator.calculate_checksum_sha256(data);
+            assert!(!checksum.is_empty());
+            assert_eq!(checksum.len(), 64); // SHA-256 produces 64 hex characters
+        });
     }
 
-    #[tokio::test]
-    async fn test_fallback_texture_generation() {
-        let validator = AssetValidator::new();
-        let texture_data = validator.generate_fallback_texture(1.0).await.unwrap();
-        assert!(!texture_data.is_empty());
+    #[test]
+    fn test_fallback_texture_generation() {
+        pollster::block_on(async {
+            let validator = AssetValidator::new();
+            let texture_data = validator.generate_fallback_texture(1.0).await.unwrap();
+            assert!(!texture_data.is_empty());
+        });
     }
 
     #[test]

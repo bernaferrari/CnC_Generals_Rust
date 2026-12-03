@@ -1838,327 +1838,339 @@ mod audio_tests {
         assert!(manager.get_asset(handle).is_none());
     }
 
-    #[tokio::test]
-    async fn garbage_collection_ages_assets_from_the_final_release() {
-        let root = tempfile::tempdir().unwrap();
-        std::fs::write(root.path().join("unit.dat"), b"payload").unwrap();
-        let manager = AssetManager::new(AssetConfig {
-            base_path: root.path().into(),
-            enable_hot_reload: false,
-            enable_validation: false,
-            ..AssetConfig::default()
-        }).unwrap();
-        let handle = manager.load_asset("unit.dat", AssetPriority::Normal).await.unwrap();
-        let cutoff = Instant::now();
-        manager.release_asset(handle);
-        manager.collect_unused_before(cutoff);
-        assert_eq!(manager.get_asset(handle).unwrap().data, b"payload");
+    #[test]
+    fn garbage_collection_ages_assets_from_the_final_release() {
+        pollster::block_on(async {
+            let root = tempfile::tempdir().unwrap();
+            std::fs::write(root.path().join("unit.dat"), b"payload").unwrap();
+            let manager = AssetManager::new(AssetConfig {
+                base_path: root.path().into(),
+                enable_hot_reload: false,
+                enable_validation: false,
+                ..AssetConfig::default()
+            }).unwrap();
+            let handle = manager.load_asset("unit.dat", AssetPriority::Normal).await.unwrap();
+            let cutoff = Instant::now();
+            manager.release_asset(handle);
+            manager.collect_unused_before(cutoff);
+            assert_eq!(manager.get_asset(handle).unwrap().data, b"payload");
 
-        assert_eq!(manager.load_asset("unit.dat", AssetPriority::Normal).await.unwrap(), handle);
-        manager.collect_unused_before(Instant::now() + Duration::from_secs(1));
-        assert!(manager.get_asset(handle).is_some());
+            assert_eq!(manager.load_asset("unit.dat", AssetPriority::Normal).await.unwrap(), handle);
+            manager.collect_unused_before(Instant::now() + Duration::from_secs(1));
+            assert!(manager.get_asset(handle).is_some());
 
-        manager.release_asset(handle);
-        manager.collect_unused_before(Instant::now() + Duration::from_secs(1));
-        assert!(manager.get_asset(handle).is_none());
-        assert_eq!(manager.get_stats().memory_used, 0);
+            manager.release_asset(handle);
+            manager.collect_unused_before(Instant::now() + Duration::from_secs(1));
+            assert!(manager.get_asset(handle).is_none());
+            assert_eq!(manager.get_stats().memory_used, 0);
+        });
     }
 
-    #[tokio::test]
-    async fn retail_model_preload_decodes_the_hierarchy_and_rejects_truncation() {
-        let root = tempfile::tempdir().unwrap();
-        let bytes = include_bytes!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../../GeneralsMD/Code/Libraries/Source/WWVegas/WW3D2/RequiredAssets/ShatterPlanes0.w3d"
-        ));
-        let path = "ShatterPlanes0.w3d";
-        std::fs::write(root.path().join(path), bytes).unwrap();
-        let manager = AssetManager::new(AssetConfig {
-            base_path: root.path().into(),
-            enable_hot_reload: false,
-            enable_validation: true,
-            preload_patterns: vec!["*.w3d".into()],
-            ..AssetConfig::default()
-        })
-        .unwrap();
-        manager.preload_configured_assets().await.unwrap();
-        assert_eq!(manager.get_stats().loads_completed, 1);
-
-        let calls = Arc::new(Mutex::new(Vec::new()));
-        let records = Arc::clone(&calls);
-        manager
-            .load_asset_async(
-                path,
-                AssetPriority::Normal,
-                Some(Box::new(move |result| {
-                    records.lock().unwrap().push(result.unwrap());
-                })),
-            )
-            .await
-            .unwrap();
-        let calls = calls.lock().unwrap();
-        assert_eq!(calls.len(), 1);
-        let handle = calls[0];
-        let asset = manager.get_asset(handle).unwrap();
-        let model = asset.model.as_ref().unwrap();
-        let hierarchy = model.find_hierarchy("SHATTERPLANES0").unwrap();
-        assert_eq!(hierarchy.num_pivots(), 22);
-        assert_eq!(hierarchy.pivots[1].name, "PLANE00");
-        assert_eq!(hierarchy.pivots[0].rotation, glam::Quat::IDENTITY);
-
-        std::fs::write(root.path().join(path), &bytes[..24]).unwrap();
-        assert!(manager.reload_asset(handle, Path::new(path)).await.is_err());
-        assert!(Arc::ptr_eq(&asset, &manager.get_asset(handle).unwrap()));
-        std::fs::write(root.path().join("invalid.w3d"), &bytes[..24]).unwrap();
-        assert!(
-            manager
-                .load_asset("invalid.w3d", AssetPriority::Normal)
-                .await
-                .is_err()
-        );
-        assert_eq!(manager.get_stats().loads_completed, 1);
-        manager.release_asset(handle);
-    }
-
-    #[tokio::test]
-    async fn invalid_asset_cannot_enter_or_replace_the_cache() {
-        let root = tempfile::tempdir().unwrap();
-        let path = Path::new("unit.ini");
-        let full_path = root.path().join(path);
-        std::fs::write(&full_path, b"").unwrap();
-        let manager = AssetManager::new(AssetConfig {
-            base_path: root.path().into(),
-            enable_hot_reload: false,
-            enable_validation: true,
-            ..AssetConfig::default()
-        }).unwrap();
-        assert!(matches!(
-            manager.load_asset(path, AssetPriority::Normal).await,
-            Err(AssetError::ValidationFailed { .. })
-        ));
-
-        let valid = b"Object Test\nEnd\n";
-        std::fs::write(&full_path, valid).unwrap();
-        let handle = manager.load_asset(path, AssetPriority::Normal).await.unwrap();
-        std::fs::write(&full_path, b"").unwrap();
-        assert!(matches!(
-            manager.reload_asset(handle, path).await,
-            Err(AssetError::ValidationFailed { .. })
-        ));
-        assert_eq!(manager.get_asset(handle).unwrap().data, valid);
-    }
-
-    #[tokio::test]
-    async fn archive_reads_share_configured_precedence() {
-        let root = tempfile::tempdir().unwrap();
-        let name = b"Art\\Example.dat\0";
-        let offset = 24 + name.len() as u32;
-        let archives = [("first.big", b"first"), ("second.big", b"other")]
-            .map(|(archive, contents)| {
-                let mut bytes = b"BIGF".to_vec();
-                bytes.extend_from_slice(&(offset + contents.len() as u32).to_le_bytes());
-                for value in [1, offset, offset, contents.len() as u32] {
-                    bytes.extend_from_slice(&value.to_be_bytes());
-                }
-                bytes.extend_from_slice(name);
-                bytes.extend_from_slice(contents);
-                let path = root.path().join(archive);
-                std::fs::write(&path, bytes).unwrap();
-                path
-            });
-        let manager = AssetManager::new(AssetConfig {
-            base_path: root.path().into(),
-            archive_paths: archives.into(),
-            enable_hot_reload: false,
-            enable_validation: false,
-            ..AssetConfig::default()
-        }).unwrap();
-        manager.load_archives().unwrap();
-        let member = Path::new("art/example.dat");
-        assert_eq!(manager.load_raw_data_exact(member).await.unwrap(), b"first");
-        let handle = manager.load_asset(member, AssetPriority::Normal).await.unwrap();
-        assert_eq!(manager.get_asset(handle).unwrap().data, b"first");
-        manager.release_asset(handle);
-        manager.evict_asset(handle).await.unwrap();
-        std::fs::create_dir(root.path().join("art")).unwrap();
-        std::fs::write(root.path().join(member), b"loose").unwrap();
-        assert_eq!(manager.load_raw_data_exact(member).await.unwrap(), b"loose");
-        let handle = manager.load_asset(member, AssetPriority::Normal).await.unwrap();
-        assert_eq!(manager.get_asset(handle).unwrap().data, b"loose");
-    }
-
-    #[tokio::test]
-    async fn textured_model_updates_the_bound_and_rebound_display() {
-        use ww3d_core::W3DChunkType;
-
-        fn chunk(kind: W3DChunkType, data: &[u8]) -> Vec<u8> {
-            [
-                kind.as_u32().to_le_bytes().as_slice(),
-                (data.len() as u32).to_le_bytes().as_slice(),
-                data,
-            ]
-            .concat()
-        }
-        fn model(triangles: u32, texture_name: &[u8]) -> Vec<u8> {
-            let mut header = [0; 120];
-            header[40..44].copy_from_slice(&triangles.to_le_bytes());
-            header[44..48].copy_from_slice(&3u32.to_le_bytes());
-            let vertices = [0f32, 0., 0., 1., 0., 0., 0., 1., 0.];
-            let face = [0u32, 1, 2, 0, 0, 0, 0, 0];
-            let triangles = face.repeat(triangles as usize);
-            chunk(
-                W3DChunkType::Mesh,
-                &[
-                    chunk(W3DChunkType::MeshHeader3, &header),
-                    chunk(W3DChunkType::Vertices, bytemuck::cast_slice(&vertices)),
-                    chunk(W3DChunkType::Triangles, bytemuck::cast_slice(&triangles)),
-                    chunk(
-                        W3DChunkType::Textures,
-                        &chunk(
-                            W3DChunkType::Texture,
-                            &chunk(W3DChunkType::TextureName, texture_name),
-                        ),
-                    ),
-                ]
-                .concat(),
-            )
-        }
-        let instance = wgpu::Instance::default();
-        let adapter = instance.request_adapter(&Default::default()).await.unwrap();
-        let (device, queue) = adapter.request_device(&Default::default()).await.unwrap();
-        let device = Arc::new(device);
-        let queue = Arc::new(queue);
-        let pipeline = || {
-            Arc::new(Mutex::new(
-                DrawableDrawPipeline::new(
-                    Arc::clone(&device),
-                    Arc::clone(&queue),
-                    wgpu::TextureFormat::Rgba8UnormSrgb,
-                )
-                .unwrap(),
-            ))
-        };
-        let root = tempfile::tempdir().unwrap();
-        let path = Path::new("unit.w3d");
-        let full_path = root.path().join(path);
-        std::fs::write(
-            &full_path,
-            [model(1, b"skin.png\0"), model(2, b"detail.png\0")].concat(),
-        ).unwrap();
-        let texture_dir = root.path().join("Art/Textures");
-        std::fs::create_dir_all(&texture_dir).unwrap();
-        image::RgbaImage::from_pixel(1, 1, image::Rgba([100, 230, 30, 255]))
-            .save(texture_dir.join("skin.png"))
-            .unwrap();
-        image::RgbaImage::from_pixel(1, 1, image::Rgba([25, 64, 255, 255]))
-            .save(texture_dir.join("detail.png"))
-            .unwrap();
-        image::RgbaImage::from_pixel(1, 1, image::Rgba([255; 4]))
-            .save(root.path().join("fallback.png"))
-            .unwrap();
-        let manager = AssetManager::new(AssetConfig {
-            base_path: root.path().into(),
-            max_concurrent_loads: 1,
-            enable_hot_reload: false,
-            fallback_assets: HashMap::from([(AssetType::Texture, "fallback.png".into())]),
-            ..AssetConfig::default()
-        })
-        .unwrap();
-        let first = pipeline();
-        manager.bind_drawable_pipeline(Arc::clone(&first));
-        let handle = manager
-            .load_asset(path, AssetPriority::Normal)
-            .await
-            .unwrap();
-        let asset = manager.get_asset(handle).unwrap();
-        let mut paths = asset.descriptor.dependencies.iter()
-            .map(|&handle| manager.get_asset(handle).unwrap().descriptor.path.clone())
-            .collect::<Vec<_>>();
-        paths.sort_unstable();
-        assert_eq!(paths, [
-            PathBuf::from("Art/Textures/detail.png"),
-            PathBuf::from("Art/Textures/skin.png"),
-        ]);
-        {
-            let owner = manager.drawable_pipeline.lock().unwrap();
-            let (_, registrations) = owner.registrations.iter()
-                .find(|(registered, _)| *registered == handle)
-                .unwrap();
-            let [DrawablePipelineRegistration::Mesh { draws, .. }] = registrations.as_slice()
-                else { panic!("expected a mesh registration") };
-            assert_eq!(draws.len(), 2);
-            assert_eq!(draws[0].indices, 0..3);
-            assert_eq!(draws[0].texture.as_deref(), Some("skin.png"));
-            assert_eq!(draws[1].indices, 3..9);
-            assert_eq!(draws[1].texture.as_deref(), Some("detail.png"));
-        }
-        assert_eq!(
-            first.lock().unwrap().textured_mesh_index_count("unit"),
-            Some(9)
-        );
-
-        std::fs::write(&full_path, model(2, b"skin.png\0")).unwrap();
-        manager.reload_asset(handle, path).await.unwrap();
-        assert_eq!(
-            first.lock().unwrap().textured_mesh_index_count("unit"),
-            Some(6)
-        );
-        let rebound = pipeline();
-        manager.bind_drawable_pipeline(Arc::clone(&rebound));
-        assert_eq!(
-            rebound.lock().unwrap().textured_mesh_index_count("unit"),
-            Some(6)
-        );
-
-        manager.release_asset(handle);
-        assert!(manager.evict_asset(handle).await.unwrap() > 0);
-        assert!(!rebound.lock().unwrap().has_mesh("unit"));
-        let after_eviction = pipeline();
-        manager.bind_drawable_pipeline(Arc::clone(&after_eviction));
-        assert!(!after_eviction.lock().unwrap().has_mesh("unit"));
-    }
-
-    #[tokio::test]
-    async fn non_audio_work_and_unknown_sounds_leave_the_fallback_unstarted() {
-        let root = tempfile::tempdir().unwrap();
-        std::fs::write(root.path().join("plain.dat"), b"asset data").unwrap();
-        let manager = AssetManager::new(AssetConfig {
-            base_path: root.path().into(),
-            enable_hot_reload: false,
-            enable_validation: false,
-            ..AssetConfig::default()
-        })
-        .unwrap();
-
-        assert!(manager.audio_loader.get().is_none());
-        let handle = manager
-            .load_asset("plain.dat", AssetPriority::Normal)
-            .await
-            .unwrap();
-        assert_eq!(&manager.get_asset(handle).unwrap().data[..], b"asset data");
-        assert!(matches!(
-            manager
-                .load_asset("missing.dat", AssetPriority::Normal)
-                .await,
-            Err(AssetError::NotFound { .. })
-        ));
-        assert!(matches!(
-            manager.play_audio_asset(handle, None, None, None).await,
-            Err(AudioError::EngineError(message)) if message == "Asset not found"
-        ));
-        for result in [
-            manager.stop_audio_instance(1),
-            manager.pause_audio_instance(1),
-            manager.resume_audio_instance(1),
-            manager.set_audio_instance_volume(1, 0.5),
-        ] {
-            assert!(matches!(
-                result,
-                Err(AudioError::EngineError(message)) if message == "Sound instance not found"
+    #[test]
+    fn retail_model_preload_decodes_the_hierarchy_and_rejects_truncation() {
+        pollster::block_on(async {
+            let root = tempfile::tempdir().unwrap();
+            let bytes = include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../../GeneralsMD/Code/Libraries/Source/WWVegas/WW3D2/RequiredAssets/ShatterPlanes0.w3d"
             ));
-        }
-        assert!(!manager.is_audio_instance_playing(1));
-        assert!(manager.audio_loader.get().is_none());
+            let path = "ShatterPlanes0.w3d";
+            std::fs::write(root.path().join(path), bytes).unwrap();
+            let manager = AssetManager::new(AssetConfig {
+                base_path: root.path().into(),
+                enable_hot_reload: false,
+                enable_validation: true,
+                preload_patterns: vec!["*.w3d".into()],
+                ..AssetConfig::default()
+            })
+            .unwrap();
+            manager.preload_configured_assets().await.unwrap();
+            assert_eq!(manager.get_stats().loads_completed, 1);
+
+            let calls = Arc::new(Mutex::new(Vec::new()));
+            let records = Arc::clone(&calls);
+            manager
+                .load_asset_async(
+                    path,
+                    AssetPriority::Normal,
+                    Some(Box::new(move |result| {
+                        records.lock().unwrap().push(result.unwrap());
+                    })),
+                )
+                .await
+                .unwrap();
+            let calls = calls.lock().unwrap();
+            assert_eq!(calls.len(), 1);
+            let handle = calls[0];
+            let asset = manager.get_asset(handle).unwrap();
+            let model = asset.model.as_ref().unwrap();
+            let hierarchy = model.find_hierarchy("SHATTERPLANES0").unwrap();
+            assert_eq!(hierarchy.num_pivots(), 22);
+            assert_eq!(hierarchy.pivots[1].name, "PLANE00");
+            assert_eq!(hierarchy.pivots[0].rotation, glam::Quat::IDENTITY);
+
+            std::fs::write(root.path().join(path), &bytes[..24]).unwrap();
+            assert!(manager.reload_asset(handle, Path::new(path)).await.is_err());
+            assert!(Arc::ptr_eq(&asset, &manager.get_asset(handle).unwrap()));
+            std::fs::write(root.path().join("invalid.w3d"), &bytes[..24]).unwrap();
+            assert!(
+                manager
+                    .load_asset("invalid.w3d", AssetPriority::Normal)
+                    .await
+                    .is_err()
+            );
+            assert_eq!(manager.get_stats().loads_completed, 1);
+            manager.release_asset(handle);
+        });
+    }
+
+    #[test]
+    fn invalid_asset_cannot_enter_or_replace_the_cache() {
+        pollster::block_on(async {
+            let root = tempfile::tempdir().unwrap();
+            let path = Path::new("unit.ini");
+            let full_path = root.path().join(path);
+            std::fs::write(&full_path, b"").unwrap();
+            let manager = AssetManager::new(AssetConfig {
+                base_path: root.path().into(),
+                enable_hot_reload: false,
+                enable_validation: true,
+                ..AssetConfig::default()
+            }).unwrap();
+            assert!(matches!(
+                manager.load_asset(path, AssetPriority::Normal).await,
+                Err(AssetError::ValidationFailed { .. })
+            ));
+
+            let valid = b"Object Test\nEnd\n";
+            std::fs::write(&full_path, valid).unwrap();
+            let handle = manager.load_asset(path, AssetPriority::Normal).await.unwrap();
+            std::fs::write(&full_path, b"").unwrap();
+            assert!(matches!(
+                manager.reload_asset(handle, path).await,
+                Err(AssetError::ValidationFailed { .. })
+            ));
+            assert_eq!(manager.get_asset(handle).unwrap().data, valid);
+        });
+    }
+
+    #[test]
+    fn archive_reads_share_configured_precedence() {
+        pollster::block_on(async {
+            let root = tempfile::tempdir().unwrap();
+            let name = b"Art\\Example.dat\0";
+            let offset = 24 + name.len() as u32;
+            let archives = [("first.big", b"first"), ("second.big", b"other")]
+                .map(|(archive, contents)| {
+                    let mut bytes = b"BIGF".to_vec();
+                    bytes.extend_from_slice(&(offset + contents.len() as u32).to_le_bytes());
+                    for value in [1, offset, offset, contents.len() as u32] {
+                        bytes.extend_from_slice(&value.to_be_bytes());
+                    }
+                    bytes.extend_from_slice(name);
+                    bytes.extend_from_slice(contents);
+                    let path = root.path().join(archive);
+                    std::fs::write(&path, bytes).unwrap();
+                    path
+                });
+            let manager = AssetManager::new(AssetConfig {
+                base_path: root.path().into(),
+                archive_paths: archives.into(),
+                enable_hot_reload: false,
+                enable_validation: false,
+                ..AssetConfig::default()
+            }).unwrap();
+            manager.load_archives().unwrap();
+            let member = Path::new("art/example.dat");
+            assert_eq!(manager.load_raw_data_exact(member).await.unwrap(), b"first");
+            let handle = manager.load_asset(member, AssetPriority::Normal).await.unwrap();
+            assert_eq!(manager.get_asset(handle).unwrap().data, b"first");
+            manager.release_asset(handle);
+            manager.evict_asset(handle).await.unwrap();
+            std::fs::create_dir(root.path().join("art")).unwrap();
+            std::fs::write(root.path().join(member), b"loose").unwrap();
+            assert_eq!(manager.load_raw_data_exact(member).await.unwrap(), b"loose");
+            let handle = manager.load_asset(member, AssetPriority::Normal).await.unwrap();
+            assert_eq!(manager.get_asset(handle).unwrap().data, b"loose");
+        });
+    }
+
+    #[test]
+    fn textured_model_updates_the_bound_and_rebound_display() {
+        pollster::block_on(async {
+            use ww3d_core::W3DChunkType;
+
+            fn chunk(kind: W3DChunkType, data: &[u8]) -> Vec<u8> {
+                [
+                    kind.as_u32().to_le_bytes().as_slice(),
+                    (data.len() as u32).to_le_bytes().as_slice(),
+                    data,
+                ]
+                .concat()
+            }
+            fn model(triangles: u32, texture_name: &[u8]) -> Vec<u8> {
+                let mut header = [0; 120];
+                header[40..44].copy_from_slice(&triangles.to_le_bytes());
+                header[44..48].copy_from_slice(&3u32.to_le_bytes());
+                let vertices = [0f32, 0., 0., 1., 0., 0., 0., 1., 0.];
+                let face = [0u32, 1, 2, 0, 0, 0, 0, 0];
+                let triangles = face.repeat(triangles as usize);
+                chunk(
+                    W3DChunkType::Mesh,
+                    &[
+                        chunk(W3DChunkType::MeshHeader3, &header),
+                        chunk(W3DChunkType::Vertices, bytemuck::cast_slice(&vertices)),
+                        chunk(W3DChunkType::Triangles, bytemuck::cast_slice(&triangles)),
+                        chunk(
+                            W3DChunkType::Textures,
+                            &chunk(
+                                W3DChunkType::Texture,
+                                &chunk(W3DChunkType::TextureName, texture_name),
+                            ),
+                        ),
+                    ]
+                    .concat(),
+                )
+            }
+            let instance = wgpu::Instance::default();
+            let adapter = instance.request_adapter(&Default::default()).await.unwrap();
+            let (device, queue) = adapter.request_device(&Default::default()).await.unwrap();
+            let device = Arc::new(device);
+            let queue = Arc::new(queue);
+            let pipeline = || {
+                Arc::new(Mutex::new(
+                    DrawableDrawPipeline::new(
+                        Arc::clone(&device),
+                        Arc::clone(&queue),
+                        wgpu::TextureFormat::Rgba8UnormSrgb,
+                    )
+                    .unwrap(),
+                ))
+            };
+            let root = tempfile::tempdir().unwrap();
+            let path = Path::new("unit.w3d");
+            let full_path = root.path().join(path);
+            std::fs::write(
+                &full_path,
+                [model(1, b"skin.png\0"), model(2, b"detail.png\0")].concat(),
+            ).unwrap();
+            let texture_dir = root.path().join("Art/Textures");
+            std::fs::create_dir_all(&texture_dir).unwrap();
+            image::RgbaImage::from_pixel(1, 1, image::Rgba([100, 230, 30, 255]))
+                .save(texture_dir.join("skin.png"))
+                .unwrap();
+            image::RgbaImage::from_pixel(1, 1, image::Rgba([25, 64, 255, 255]))
+                .save(texture_dir.join("detail.png"))
+                .unwrap();
+            image::RgbaImage::from_pixel(1, 1, image::Rgba([255; 4]))
+                .save(root.path().join("fallback.png"))
+                .unwrap();
+            let manager = AssetManager::new(AssetConfig {
+                base_path: root.path().into(),
+                max_concurrent_loads: 1,
+                enable_hot_reload: false,
+                fallback_assets: HashMap::from([(AssetType::Texture, "fallback.png".into())]),
+                ..AssetConfig::default()
+            })
+            .unwrap();
+            let first = pipeline();
+            manager.bind_drawable_pipeline(Arc::clone(&first));
+            let handle = manager
+                .load_asset(path, AssetPriority::Normal)
+                .await
+                .unwrap();
+            let asset = manager.get_asset(handle).unwrap();
+            let mut paths = asset.descriptor.dependencies.iter()
+                .map(|&handle| manager.get_asset(handle).unwrap().descriptor.path.clone())
+                .collect::<Vec<_>>();
+            paths.sort_unstable();
+            assert_eq!(paths, [
+                PathBuf::from("Art/Textures/detail.png"),
+                PathBuf::from("Art/Textures/skin.png"),
+            ]);
+            {
+                let owner = manager.drawable_pipeline.lock().unwrap();
+                let (_, registrations) = owner.registrations.iter()
+                    .find(|(registered, _)| *registered == handle)
+                    .unwrap();
+                let [DrawablePipelineRegistration::Mesh { draws, .. }] = registrations.as_slice()
+                    else { panic!("expected a mesh registration") };
+                assert_eq!(draws.len(), 2);
+                assert_eq!(draws[0].indices, 0..3);
+                assert_eq!(draws[0].texture.as_deref(), Some("skin.png"));
+                assert_eq!(draws[1].indices, 3..9);
+                assert_eq!(draws[1].texture.as_deref(), Some("detail.png"));
+            }
+            assert_eq!(
+                first.lock().unwrap().textured_mesh_index_count("unit"),
+                Some(9)
+            );
+
+            std::fs::write(&full_path, model(2, b"skin.png\0")).unwrap();
+            manager.reload_asset(handle, path).await.unwrap();
+            assert_eq!(
+                first.lock().unwrap().textured_mesh_index_count("unit"),
+                Some(6)
+            );
+            let rebound = pipeline();
+            manager.bind_drawable_pipeline(Arc::clone(&rebound));
+            assert_eq!(
+                rebound.lock().unwrap().textured_mesh_index_count("unit"),
+                Some(6)
+            );
+
+            manager.release_asset(handle);
+            assert!(manager.evict_asset(handle).await.unwrap() > 0);
+            assert!(!rebound.lock().unwrap().has_mesh("unit"));
+            let after_eviction = pipeline();
+            manager.bind_drawable_pipeline(Arc::clone(&after_eviction));
+            assert!(!after_eviction.lock().unwrap().has_mesh("unit"));
+        });
+    }
+
+    #[test]
+    fn non_audio_work_and_unknown_sounds_leave_the_fallback_unstarted() {
+        pollster::block_on(async {
+            let root = tempfile::tempdir().unwrap();
+            std::fs::write(root.path().join("plain.dat"), b"asset data").unwrap();
+            let manager = AssetManager::new(AssetConfig {
+                base_path: root.path().into(),
+                enable_hot_reload: false,
+                enable_validation: false,
+                ..AssetConfig::default()
+            })
+            .unwrap();
+
+            assert!(manager.audio_loader.get().is_none());
+            let handle = manager
+                .load_asset("plain.dat", AssetPriority::Normal)
+                .await
+                .unwrap();
+            assert_eq!(&manager.get_asset(handle).unwrap().data[..], b"asset data");
+            assert!(matches!(
+                manager
+                    .load_asset("missing.dat", AssetPriority::Normal)
+                    .await,
+                Err(AssetError::NotFound { .. })
+            ));
+            assert!(matches!(
+                manager.play_audio_asset(handle, None, None, None).await,
+                Err(AudioError::EngineError(message)) if message == "Asset not found"
+            ));
+            for result in [
+                manager.stop_audio_instance(1),
+                manager.pause_audio_instance(1),
+                manager.resume_audio_instance(1),
+                manager.set_audio_instance_volume(1, 0.5),
+            ] {
+                assert!(matches!(
+                    result,
+                    Err(AudioError::EngineError(message)) if message == "Sound instance not found"
+                ));
+            }
+            assert!(!manager.is_audio_instance_playing(1));
+            assert!(manager.audio_loader.get().is_none());
+        });
     }
 }
 

@@ -355,58 +355,50 @@ mod tests {
     use super::*;
     use crate::assets::AssetConfig;
 
-    #[tokio::test]
-    async fn stopping_during_load_releases_the_asset_without_starting_the_mixer() {
-        let root = tempfile::tempdir().unwrap();
-        let sound = root.path().join("test.wav");
-        std::fs::write(&sound, b"deliberately invalid audio").unwrap();
-        let manager = Arc::new(
-            AssetManager::new(AssetConfig {
-                base_path: root.path().into(),
-                enable_hot_reload: false,
-                enable_validation: false,
-                max_concurrent_loads: 1,
-                ..AssetConfig::default()
-            })
-            .unwrap(),
-        );
-        let permit = manager.loading_semaphore.acquire().await;
-        let bridge = AssetAudioPlaybackHook::new(Arc::clone(&manager));
-        let mut event = AudioEventRts::with_event_name(sound.to_str().unwrap());
-        event.set_playing_handle(21);
-        bridge.play(&event).unwrap();
-        for _ in 0..8 {
-            tokio::task::yield_now().await;
-        }
-        assert!(bridge.is_playing(21));
-        assert_eq!(manager.get_stats().loads_completed, 0);
+    #[test]
+    fn stopping_during_load_releases_the_asset_without_starting_the_mixer() {
+        pollster::block_on(async {
+            let root = tempfile::tempdir().unwrap();
+            let sound = root.path().join("test.wav");
+            std::fs::write(&sound, b"deliberately invalid audio").unwrap();
+            let manager = Arc::new(
+                AssetManager::new(AssetConfig {
+                    base_path: root.path().into(),
+                    enable_hot_reload: false,
+                    enable_validation: false,
+                    max_concurrent_loads: 1,
+                    ..AssetConfig::default()
+                })
+                .unwrap(),
+            );
+            let permit = manager.loading_semaphore.acquire().await;
+            let bridge = AssetAudioPlaybackHook::new(Arc::clone(&manager));
+            let mut event = AudioEventRts::with_event_name(sound.to_str().unwrap());
+            event.set_playing_handle(21);
+            bridge.play(&event).unwrap();
+            assert!(bridge.is_playing(21));
+            assert_eq!(manager.get_stats().loads_completed, 0);
 
-        bridge.stop(21);
-        drop(permit);
-        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            bridge.stop(21);
+            drop(permit);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
             while manager.get_stats().loads_completed == 0 {
-                tokio::task::yield_now().await;
+                assert!(std::time::Instant::now() < deadline, "audio load did not finish");
+                crate::assets::worker::delay(std::time::Duration::from_millis(1)).await;
             }
-        })
-        .await
-        .unwrap();
-        assert!(!bridge.is_playing(21));
-        assert!(manager.audio_loader.get().is_none());
-        let handle = manager
-            .load_asset(sound, AssetPriority::Normal)
-            .await
-            .unwrap();
-        manager.release_asset(handle);
-        tokio::time::timeout(std::time::Duration::from_secs(2), async {
-            // Completion is recorded before the worker releases its cache reference.
-            loop {
-                if manager.evict_asset(handle).await.is_ok_and(|size| size > 0) {
-                    break;
-                }
-                tokio::task::yield_now().await;
+            assert!(!bridge.is_playing(21));
+            assert!(manager.audio_loader.get().is_none());
+            let handle = manager
+                .load_asset(sound, AssetPriority::Normal)
+                .await
+                .unwrap();
+            manager.release_asset(handle);
+            // The worker records completion before releasing its cache reference.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while !manager.evict_asset(handle).await.is_ok_and(|size| size > 0) {
+                assert!(std::time::Instant::now() < deadline, "audio asset stayed pinned");
+                crate::assets::worker::delay(std::time::Duration::from_millis(1)).await;
             }
-        })
-        .await
-        .unwrap();
+        });
     }
 }

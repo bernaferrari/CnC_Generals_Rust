@@ -5,8 +5,11 @@
 use anyhow::Result;
 use generals_main::assets::{ArchiveFileSystem, WW3DAssetManager};
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
+    pollster::block_on(run())
+}
+
+async fn run() -> Result<()> {
     println!("=== TEXTURE LOADING TEST ===\n");
 
     // Initialize archive system

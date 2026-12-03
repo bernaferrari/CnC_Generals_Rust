@@ -490,10 +490,12 @@ mod tests {
     // Note: Async tests would require a test runtime
     // These are examples of how to test async functions:
     
-    #[tokio::test]
-    async fn test_display_modes() {
-        // This would only work with tokio runtime
-        // let result = example_display_modes().await;
-        // assert!(result.is_ok());
+    #[test]
+    fn test_display_modes() {
+        pollster::block_on(async {
+            // This would only work with tokio runtime
+            // let result = example_display_modes().await;
+            // assert!(result.is_ok());
+        });
     }
 }

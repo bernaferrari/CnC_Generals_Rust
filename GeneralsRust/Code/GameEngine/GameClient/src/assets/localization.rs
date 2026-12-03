@@ -1395,15 +1395,17 @@ impl PluralExpressionParser {
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn test_localization_manager_creation() {
-        let manager = LocalizationManager::new("english".to_string()).unwrap();
-        let current = manager
-            .current_language
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        assert_eq!(current, "english");
+    #[test]
+    fn test_localization_manager_creation() {
+        pollster::block_on(async {
+            let manager = LocalizationManager::new("english".to_string()).unwrap();
+            let current = manager
+                .current_language
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            assert_eq!(current, "english");
+        });
     }
 
     #[test]

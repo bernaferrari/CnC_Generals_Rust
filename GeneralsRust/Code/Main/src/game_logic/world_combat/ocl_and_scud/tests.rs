@@ -334,13 +334,8 @@ fn retail_fire_field_ocl_creates_the_authored_object_for_the_source_team() {
     // The compiled source directory and private runtime CWD need not contain
     // any extracted licensed INIs. Parse the owned retail bytes using the
     // existing OCL parser; absence is a genuine admission failure, not a skip.
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("retail asset IO runtime");
     let mut assets = crate::assets::archive::ArchiveFileSystem::new();
-    runtime
-        .block_on(assets.init())
+    pollster::block_on(assets.init())
         .expect("retail asset filesystem must initialize");
     let bytes = assets
         .open_file_sync("Data/INI/ObjectCreationList.ini")

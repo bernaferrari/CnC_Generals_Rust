@@ -1266,57 +1266,59 @@ mod tests {
         });
     }
 
-    #[tokio::test]
-    async fn reload_budget_is_per_change_and_retirement_removes_aliases() {
-        use std::sync::atomic::AtomicUsize;
+    #[test]
+    fn reload_budget_is_per_change_and_retirement_removes_aliases() {
+        pollster::block_on(async {
+            use std::sync::atomic::AtomicUsize;
 
-        let manager = HotReloadManager::new(PathBuf::from("assets")).unwrap();
-        let handle = AssetHandle(1);
-        let relative = PathBuf::from("test.png");
-        let absolute = PathBuf::from("/assets/test.png");
-        manager.register_asset_path(handle, relative.clone());
-        manager.register_asset_path(handle, absolute.clone());
+            let manager = HotReloadManager::new(PathBuf::from("assets")).unwrap();
+            let handle = AssetHandle(1);
+            let relative = PathBuf::from("test.png");
+            let absolute = PathBuf::from("/assets/test.png");
+            manager.register_asset_path(handle, relative.clone());
+            manager.register_asset_path(handle, absolute.clone());
 
-        let calls = Arc::new(AtomicUsize::new(0));
-        manager.register_reload_callback(AssetType::Texture, {
-            let calls = Arc::clone(&calls);
-            move |current, _| {
-                let attempt = calls.fetch_add(1, Ordering::Relaxed);
-                Box::pin(async move {
-                    assert_eq!(current, handle);
-                    if attempt < 2 {
-                        return Err(AssetError::HotReloadFailed {
-                            path: "test.png".into(),
-                            error: "temporary failure".into(),
-                        });
-                    }
-                    Ok(())
-                })
+            let calls = Arc::new(AtomicUsize::new(0));
+            manager.register_reload_callback(AssetType::Texture, {
+                let calls = Arc::clone(&calls);
+                move |current, _| {
+                    let attempt = calls.fetch_add(1, Ordering::Relaxed);
+                    Box::pin(async move {
+                        assert_eq!(current, handle);
+                        if attempt < 2 {
+                            return Err(AssetError::HotReloadFailed {
+                                path: "test.png".into(),
+                                error: "temporary failure".into(),
+                            });
+                        }
+                        Ok(())
+                    })
+                }
+            });
+            let config = HotReloadConfig { max_reload_attempts: 2, ..HotReloadConfig::default() };
+
+            for _ in 0..5 {
+                HotReloadManager::perform_asset_reload(&absolute, &manager.shared, &config).await;
             }
-        });
-        let config = HotReloadConfig { max_reload_attempts: 2, ..HotReloadConfig::default() };
+            assert_eq!(calls.load(Ordering::Relaxed), 6);
+            assert_eq!(manager.get_stats().successful_reloads, 4);
+            assert_eq!(manager.get_stats().failed_reloads, 2);
+            assert_eq!(manager.shared.reload_attempts.read().unwrap()[&absolute].len(), 1);
 
-        for _ in 0..5 {
+            let replacement = AssetHandle(2);
+            manager.register_asset_path(replacement, absolute.clone());
+            manager.unregister_asset_paths(&[handle]);
+            {
+                let maps = manager.shared.paths.read().unwrap();
+                assert!(!maps.path_to_handle.contains_key(&relative));
+                assert!(!maps.handle_to_path.contains_key(&handle));
+                assert_eq!(maps.path_to_handle.get(&absolute), Some(&replacement));
+            }
+            manager.unregister_asset_paths(&[replacement]);
+            assert!(manager.shared.reload_attempts.read().unwrap().is_empty());
             HotReloadManager::perform_asset_reload(&absolute, &manager.shared, &config).await;
-        }
-        assert_eq!(calls.load(Ordering::Relaxed), 6);
-        assert_eq!(manager.get_stats().successful_reloads, 4);
-        assert_eq!(manager.get_stats().failed_reloads, 2);
-        assert_eq!(manager.shared.reload_attempts.read().unwrap()[&absolute].len(), 1);
-
-        let replacement = AssetHandle(2);
-        manager.register_asset_path(replacement, absolute.clone());
-        manager.unregister_asset_paths(&[handle]);
-        {
-            let maps = manager.shared.paths.read().unwrap();
-            assert!(!maps.path_to_handle.contains_key(&relative));
-            assert!(!maps.handle_to_path.contains_key(&handle));
-            assert_eq!(maps.path_to_handle.get(&absolute), Some(&replacement));
-        }
-        manager.unregister_asset_paths(&[replacement]);
-        assert!(manager.shared.reload_attempts.read().unwrap().is_empty());
-        HotReloadManager::perform_asset_reload(&absolute, &manager.shared, &config).await;
-        assert_eq!(calls.load(Ordering::Relaxed), 6);
+            assert_eq!(calls.load(Ordering::Relaxed), 6);
+        });
     }
 
     #[test]

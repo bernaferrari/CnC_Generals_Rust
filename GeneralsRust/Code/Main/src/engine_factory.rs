@@ -1460,334 +1460,350 @@ mod tests {
     use super::*;
     use tempfile::tempdir;
 
-    #[tokio::test]
-    async fn test_subsystem_factory() {
-        let factory = DefaultSubsystemFactory::new(DebugConfig::default());
-        let mut audio = factory.create_audio_subsystem();
+    #[test]
+    fn test_subsystem_factory() {
+        pollster::block_on(async {
+            let factory = DefaultSubsystemFactory::new(DebugConfig::default());
+            let mut audio = factory.create_audio_subsystem();
 
-        assert_eq!(audio.get_name(), "DefaultAudioSubsystem");
-        assert!(!audio.is_initialized());
+            assert_eq!(audio.get_name(), "DefaultAudioSubsystem");
+            assert!(!audio.is_initialized());
 
-        audio.init().await.unwrap();
-        assert!(audio.is_initialized());
+            audio.init().await.unwrap();
+            assert!(audio.is_initialized());
 
-        {
-            let audio = audio
-                .as_any_mut()
-                .downcast_mut::<DefaultAudioSubsystem>()
-                .expect("expected DefaultAudioSubsystem");
-            assert!(audio.is_hardware_ready());
-            assert_eq!(audio.active_sound_count(), 0);
-            assert_eq!(audio.current_music_name(), None);
-        }
+            {
+                let audio = audio
+                    .as_any_mut()
+                    .downcast_mut::<DefaultAudioSubsystem>()
+                    .expect("expected DefaultAudioSubsystem");
+                assert!(audio.is_hardware_ready());
+                assert_eq!(audio.active_sound_count(), 0);
+                assert_eq!(audio.current_music_name(), None);
+            }
 
-        audio
-            .play_music("Data/Audio/Tracks/chi_10.mp3", true)
-            .await
+            audio
+                .play_music("Data/Audio/Tracks/chi_10.mp3", true)
+                .await
+                .unwrap();
+            {
+                let audio = audio
+                    .as_any_mut()
+                    .downcast_mut::<DefaultAudioSubsystem>()
+                    .expect("expected DefaultAudioSubsystem");
+                assert_eq!(
+                    audio.current_music_name(),
+                    Some("Data/Audio/Tracks/chi_10.mp3")
+                );
+            }
+
+            audio.shutdown().await.unwrap();
+            assert!(!audio.is_initialized());
+        });
+    }
+
+    #[test]
+    fn test_default_config_subsystem_layers_ini_bootstrap_files() {
+        pollster::block_on(async {
+            let tempdir = tempdir().unwrap();
+            let defaults = tempdir.path().join("GameData.ini");
+            let overrides = tempdir.path().join("GameDataDebug.ini");
+            let output = tempdir.path().join("SavedConfig.ini");
+
+            std::fs::write(
+                &defaults,
+                "[General]\naudio_on = false\nmusic_on = false\nresolution = 1024x768\n",
+            )
             .unwrap();
-        {
-            let audio = audio
-                .as_any_mut()
-                .downcast_mut::<DefaultAudioSubsystem>()
-                .expect("expected DefaultAudioSubsystem");
+            std::fs::write(
+                &overrides,
+                "[General]\nmusic_on = true\n[Startup]\nplay_intro = false\n",
+            )
+            .unwrap();
+
+            let debug_config = DebugConfig {
+                debug_ui_enabled: false,
+                log_level: "info".to_string(),
+                ..DebugConfig::default()
+            };
+
+            let mut config = DefaultConfigSubsystem::new(debug_config);
+            config.set_bootstrap_paths(vec![defaults.clone()]);
+            config.init().await.unwrap();
+
+            assert_eq!(config.loaded_bootstrap_paths(), &[defaults.clone()]);
             assert_eq!(
-                audio.current_music_name(),
-                Some("Data/Audio/Tracks/chi_10.mp3")
+                config.get_string_value("General.audio_on").as_deref(),
+                Some("false")
             );
-        }
+            assert_eq!(
+                config.get_string_value("General.music_on").as_deref(),
+                Some("false")
+            );
 
-        audio.shutdown().await.unwrap();
-        assert!(!audio.is_initialized());
+            config.set_bootstrap_paths(vec![defaults.clone(), overrides.clone()]);
+            config.init_config().await.unwrap();
+
+            assert_eq!(
+                config.loaded_bootstrap_paths(),
+                &[defaults.clone(), overrides.clone()]
+            );
+            assert_eq!(
+                config.get_string_value("General.audio_on").as_deref(),
+                Some("false")
+            );
+            assert_eq!(
+                config.get_string_value("General.music_on").as_deref(),
+                Some("true")
+            );
+            assert_eq!(
+                config.get_string_value("Startup.play_intro").as_deref(),
+                Some("false")
+            );
+
+            config.save_config(output.to_str().unwrap()).await.unwrap();
+            let saved = std::fs::read_to_string(&output).unwrap();
+            assert!(saved.contains("[General]"));
+            assert!(saved.contains("music_on = true"));
+            assert!(saved.contains("play_intro = false"));
+        });
     }
 
-    #[tokio::test]
-    async fn test_default_config_subsystem_layers_ini_bootstrap_files() {
-        let tempdir = tempdir().unwrap();
-        let defaults = tempdir.path().join("GameData.ini");
-        let overrides = tempdir.path().join("GameDataDebug.ini");
-        let output = tempdir.path().join("SavedConfig.ini");
+    #[test]
+    fn test_default_asset_subsystem_uses_search_path_order() {
+        pollster::block_on(async {
+            let tempdir = tempdir().unwrap();
+            let first_root = tempdir.path().join("first");
+            let second_root = tempdir.path().join("second");
+            let first_asset = first_root.join("ui/texture.dds");
+            let second_asset = second_root.join("ui/texture.dds");
+            let audio_asset = first_root.join("audio/boot.wav");
 
-        std::fs::write(
-            &defaults,
-            "[General]\naudio_on = false\nmusic_on = false\nresolution = 1024x768\n",
-        )
-        .unwrap();
-        std::fs::write(
-            &overrides,
-            "[General]\nmusic_on = true\n[Startup]\nplay_intro = false\n",
-        )
-        .unwrap();
+            std::fs::create_dir_all(first_asset.parent().unwrap()).unwrap();
+            std::fs::create_dir_all(second_asset.parent().unwrap()).unwrap();
+            std::fs::create_dir_all(audio_asset.parent().unwrap()).unwrap();
 
-        let debug_config = DebugConfig {
-            debug_ui_enabled: false,
-            log_level: "info".to_string(),
-            ..DebugConfig::default()
-        };
+            std::fs::write(&first_asset, b"first").unwrap();
+            std::fs::write(&second_asset, b"second").unwrap();
+            std::fs::write(&audio_asset, b"boot").unwrap();
 
-        let mut config = DefaultConfigSubsystem::new(debug_config);
-        config.set_bootstrap_paths(vec![defaults.clone()]);
-        config.init().await.unwrap();
-
-        assert_eq!(config.loaded_bootstrap_paths(), &[defaults.clone()]);
-        assert_eq!(
-            config.get_string_value("General.audio_on").as_deref(),
-            Some("false")
-        );
-        assert_eq!(
-            config.get_string_value("General.music_on").as_deref(),
-            Some("false")
-        );
-
-        config.set_bootstrap_paths(vec![defaults.clone(), overrides.clone()]);
-        config.init_config().await.unwrap();
-
-        assert_eq!(
-            config.loaded_bootstrap_paths(),
-            &[defaults.clone(), overrides.clone()]
-        );
-        assert_eq!(
-            config.get_string_value("General.audio_on").as_deref(),
-            Some("false")
-        );
-        assert_eq!(
-            config.get_string_value("General.music_on").as_deref(),
-            Some("true")
-        );
-        assert_eq!(
-            config.get_string_value("Startup.play_intro").as_deref(),
-            Some("false")
-        );
-
-        config.save_config(output.to_str().unwrap()).await.unwrap();
-        let saved = std::fs::read_to_string(&output).unwrap();
-        assert!(saved.contains("[General]"));
-        assert!(saved.contains("music_on = true"));
-        assert!(saved.contains("play_intro = false"));
-    }
-
-    #[tokio::test]
-    async fn test_default_asset_subsystem_uses_search_path_order() {
-        let tempdir = tempdir().unwrap();
-        let first_root = tempdir.path().join("first");
-        let second_root = tempdir.path().join("second");
-        let first_asset = first_root.join("ui/texture.dds");
-        let second_asset = second_root.join("ui/texture.dds");
-        let audio_asset = first_root.join("audio/boot.wav");
-
-        std::fs::create_dir_all(first_asset.parent().unwrap()).unwrap();
-        std::fs::create_dir_all(second_asset.parent().unwrap()).unwrap();
-        std::fs::create_dir_all(audio_asset.parent().unwrap()).unwrap();
-
-        std::fs::write(&first_asset, b"first").unwrap();
-        std::fs::write(&second_asset, b"second").unwrap();
-        std::fs::write(&audio_asset, b"boot").unwrap();
-
-        let factory = DefaultSubsystemFactory::new(DebugConfig::default());
-        let mut asset = factory.create_asset_subsystem();
-        let asset = asset
-            .as_any_mut()
-            .downcast_mut::<DefaultAssetSubsystem>()
-            .expect("expected DefaultAssetSubsystem");
-        asset.set_search_paths(vec![first_root.clone(), second_root.clone()]);
-        asset.init().await.unwrap();
-
-        let texture_id = asset.load_texture("ui/texture.dds").await.unwrap();
-        let texture = asset.get_asset(texture_id).expect("expected texture asset");
-        assert!(matches!(texture, LoadedAsset::Texture { .. }));
-        assert_eq!(texture.path(), first_asset.to_string_lossy());
-        assert_eq!(texture.bytes(), b"first");
-        assert_eq!(
-            asset.loaded_asset_paths(),
-            &[first_asset.to_string_lossy().to_string()]
-        );
-
-        asset
-            .preload_assets(&["audio/boot.wav", "ui/texture.dds"])
-            .await
-            .unwrap();
-        assert_eq!(
-            asset.loaded_asset_paths(),
-            &[
-                first_asset.to_string_lossy().to_string(),
-                audio_asset.to_string_lossy().to_string(),
-                first_asset.to_string_lossy().to_string()
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn test_default_asset_subsystem_keeps_typed_assets_and_handle_lifecycle() {
-        let tempdir = tempdir().unwrap();
-        for (name, bytes) in [
-            ("texture.dds", b"texture".as_slice()),
-            ("model.w3d", b"model".as_slice()),
-            ("audio.wav", b"audio".as_slice()),
-        ] {
-            std::fs::write(tempdir.path().join(name), bytes).unwrap();
-        }
-
-        let mut assets = DefaultAssetSubsystem::new();
-        assets.set_search_paths([tempdir.path().to_path_buf()]);
-        assets.init().await.unwrap();
-
-        let texture_id = assets.load_texture("texture.dds").await.unwrap();
-        assert!(assets.load_model("missing.w3d").await.is_err());
-        let model_id = assets.load_model("model.w3d").await.unwrap();
-        let audio_id = assets.load_audio("audio.wav").await.unwrap();
-        assert_eq!([texture_id, model_id, audio_id], [1, 2, 3]);
-
-        let texture = assets.get_asset(texture_id).unwrap();
-        assert_eq!(texture.bytes(), b"texture");
-        assert_eq!(
-            texture.path(),
-            tempdir.path().join("texture.dds").to_string_lossy()
-        );
-        assert!(matches!(texture, LoadedAsset::Texture { .. }));
-        assert!(matches!(
-            assets.get_asset(model_id),
-            Some(LoadedAsset::Model { .. })
-        ));
-        assert!(matches!(
-            assets.get_asset(audio_id),
-            Some(LoadedAsset::Audio { .. })
-        ));
-        let trait_view: &dyn AssetSubsystem = &assets;
-        assert!(matches!(
-            trait_view.get_asset(model_id),
-            Some(LoadedAsset::Model { .. })
-        ));
-        assert_eq!(assets.get_asset(model_id).unwrap().bytes(), b"model");
-        assert_eq!(assets.get_asset(audio_id).unwrap().bytes(), b"audio");
-
-        assets.unload_asset(model_id).await.unwrap();
-        assert!(assets.get_asset(model_id).is_none());
-        assert!(assets.get_asset(texture_id).is_some());
-        assert!(assets.get_asset(audio_id).is_some());
-
-        assets.shutdown().await.unwrap();
-        assert!(assets.get_asset(texture_id).is_none());
-        assert!(assets.get_asset(audio_id).is_none());
-        assert!(!assets.is_initialized());
-        assert_eq!(assets.load_texture("texture.dds").await.unwrap(), 4);
-    }
-
-    #[tokio::test]
-    async fn test_default_graphics_subsystem_tracks_frame_state() {
-        let factory = DefaultSubsystemFactory::new(DebugConfig::default());
-        let mut graphics = factory.create_graphics_subsystem();
-        graphics.init().await.unwrap();
-        graphics.begin_frame().await.unwrap();
-        graphics.clear_screen([0.1, 0.2, 0.3, 1.0]);
-        graphics.end_frame().await.unwrap();
-
-        let graphics = graphics
-            .as_any()
-            .downcast_ref::<DefaultGraphicsSubsystem>()
-            .expect("expected DefaultGraphicsSubsystem");
-        assert!(!graphics.is_frame_active());
-        assert!(!graphics.is_fullscreen());
-        assert_eq!(graphics.last_clear_color(), [0.1, 0.2, 0.3, 1.0]);
-    }
-
-    #[tokio::test]
-    async fn test_default_input_subsystem_tracks_key_and_mouse_state() {
-        let factory = DefaultSubsystemFactory::new(DebugConfig::default());
-        let mut input = factory.create_input_subsystem();
-        input.init().await.unwrap();
-
-        let input = input
-            .as_any_mut()
-            .downcast_mut::<DefaultInputSubsystem>()
-            .expect("expected DefaultInputSubsystem");
-        input.set_key_state(27, true);
-        input.set_mouse_button_state(1, true);
-        input.set_mouse_position(320, 240);
-        input.set_mouse_delta(8, -3);
-
-        assert!(input.is_key_pressed(27));
-        assert!(input.is_mouse_button_pressed(1));
-        assert_eq!(input.get_mouse_position(), (320, 240));
-        assert_eq!(input.get_mouse_delta(), (8, -3));
-    }
-
-    #[tokio::test]
-    async fn test_default_network_subsystem_tracks_mode_and_buffers() {
-        let factory = DefaultSubsystemFactory::new(DebugConfig::default());
-        let mut network = factory.create_network_subsystem();
-        network.init().await.unwrap();
-
-        {
-            let network = network
+            let factory = DefaultSubsystemFactory::new(DebugConfig::default());
+            let mut asset = factory.create_asset_subsystem();
+            let asset = asset
                 .as_any_mut()
-                .downcast_mut::<DefaultNetworkSubsystem>()
-                .expect("expected DefaultNetworkSubsystem");
-            assert!(!network.is_connected());
-            assert!(matches!(network.mode(), DefaultNetworkMode::Disconnected));
-        }
+                .downcast_mut::<DefaultAssetSubsystem>()
+                .expect("expected DefaultAssetSubsystem");
+            asset.set_search_paths(vec![first_root.clone(), second_root.clone()]);
+            asset.init().await.unwrap();
 
-        network.start_server(1234).await.unwrap();
-        network.broadcast_data(b"hello").await.unwrap();
+            let texture_id = asset.load_texture("ui/texture.dds").await.unwrap();
+            let texture = asset.get_asset(texture_id).expect("expected texture asset");
+            assert!(matches!(texture, LoadedAsset::Texture { .. }));
+            assert_eq!(texture.path(), first_asset.to_string_lossy());
+            assert_eq!(texture.bytes(), b"first");
+            assert_eq!(
+                asset.loaded_asset_paths(),
+                &[first_asset.to_string_lossy().to_string()]
+            );
 
-        {
-            let network = network
-                .as_any_mut()
-                .downcast_mut::<DefaultNetworkSubsystem>()
-                .expect("expected DefaultNetworkSubsystem");
-            assert!(network.is_connected());
+            asset
+                .preload_assets(&["audio/boot.wav", "ui/texture.dds"])
+                .await
+                .unwrap();
+            assert_eq!(
+                asset.loaded_asset_paths(),
+                &[
+                    first_asset.to_string_lossy().to_string(),
+                    audio_asset.to_string_lossy().to_string(),
+                    first_asset.to_string_lossy().to_string()
+                ]
+            );
+        });
+    }
+
+    #[test]
+    fn test_default_asset_subsystem_keeps_typed_assets_and_handle_lifecycle() {
+        pollster::block_on(async {
+            let tempdir = tempdir().unwrap();
+            for (name, bytes) in [
+                ("texture.dds", b"texture".as_slice()),
+                ("model.w3d", b"model".as_slice()),
+                ("audio.wav", b"audio".as_slice()),
+            ] {
+                std::fs::write(tempdir.path().join(name), bytes).unwrap();
+            }
+
+            let mut assets = DefaultAssetSubsystem::new();
+            assets.set_search_paths([tempdir.path().to_path_buf()]);
+            assets.init().await.unwrap();
+
+            let texture_id = assets.load_texture("texture.dds").await.unwrap();
+            assert!(assets.load_model("missing.w3d").await.is_err());
+            let model_id = assets.load_model("model.w3d").await.unwrap();
+            let audio_id = assets.load_audio("audio.wav").await.unwrap();
+            assert_eq!([texture_id, model_id, audio_id], [1, 2, 3]);
+
+            let texture = assets.get_asset(texture_id).unwrap();
+            assert_eq!(texture.bytes(), b"texture");
+            assert_eq!(
+                texture.path(),
+                tempdir.path().join("texture.dds").to_string_lossy()
+            );
+            assert!(matches!(texture, LoadedAsset::Texture { .. }));
             assert!(matches!(
-                network.mode(),
-                DefaultNetworkMode::Server { port } if *port == 1234
+                assets.get_asset(model_id),
+                Some(LoadedAsset::Model { .. })
             ));
-            assert_eq!(network.pending_inbound_packets(), 1);
-            assert_eq!(network.pending_outbound_packets(), 1);
-        }
+            assert!(matches!(
+                assets.get_asset(audio_id),
+                Some(LoadedAsset::Audio { .. })
+            ));
+            let trait_view: &dyn AssetSubsystem = &assets;
+            assert!(matches!(
+                trait_view.get_asset(model_id),
+                Some(LoadedAsset::Model { .. })
+            ));
+            assert_eq!(assets.get_asset(model_id).unwrap().bytes(), b"model");
+            assert_eq!(assets.get_asset(audio_id).unwrap().bytes(), b"audio");
 
-        assert_eq!(network.receive_data().await.unwrap(), b"hello".to_vec());
-        network.disconnect().await.unwrap();
+            assets.unload_asset(model_id).await.unwrap();
+            assert!(assets.get_asset(model_id).is_none());
+            assert!(assets.get_asset(texture_id).is_some());
+            assert!(assets.get_asset(audio_id).is_some());
 
-        network.connect_to_server("127.0.0.1", 4321).await.unwrap();
-        network.send_to_server(b"ping").await.unwrap();
+            assets.shutdown().await.unwrap();
+            assert!(assets.get_asset(texture_id).is_none());
+            assert!(assets.get_asset(audio_id).is_none());
+            assert!(!assets.is_initialized());
+            assert_eq!(assets.load_texture("texture.dds").await.unwrap(), 4);
+        });
+    }
 
-        {
+    #[test]
+    fn test_default_graphics_subsystem_tracks_frame_state() {
+        pollster::block_on(async {
+            let factory = DefaultSubsystemFactory::new(DebugConfig::default());
+            let mut graphics = factory.create_graphics_subsystem();
+            graphics.init().await.unwrap();
+            graphics.begin_frame().await.unwrap();
+            graphics.clear_screen([0.1, 0.2, 0.3, 1.0]);
+            graphics.end_frame().await.unwrap();
+
+            let graphics = graphics
+                .as_any()
+                .downcast_ref::<DefaultGraphicsSubsystem>()
+                .expect("expected DefaultGraphicsSubsystem");
+            assert!(!graphics.is_frame_active());
+            assert!(!graphics.is_fullscreen());
+            assert_eq!(graphics.last_clear_color(), [0.1, 0.2, 0.3, 1.0]);
+        });
+    }
+
+    #[test]
+    fn test_default_input_subsystem_tracks_key_and_mouse_state() {
+        pollster::block_on(async {
+            let factory = DefaultSubsystemFactory::new(DebugConfig::default());
+            let mut input = factory.create_input_subsystem();
+            input.init().await.unwrap();
+
+            let input = input
+                .as_any_mut()
+                .downcast_mut::<DefaultInputSubsystem>()
+                .expect("expected DefaultInputSubsystem");
+            input.set_key_state(27, true);
+            input.set_mouse_button_state(1, true);
+            input.set_mouse_position(320, 240);
+            input.set_mouse_delta(8, -3);
+
+            assert!(input.is_key_pressed(27));
+            assert!(input.is_mouse_button_pressed(1));
+            assert_eq!(input.get_mouse_position(), (320, 240));
+            assert_eq!(input.get_mouse_delta(), (8, -3));
+        });
+    }
+
+    #[test]
+    fn test_default_network_subsystem_tracks_mode_and_buffers() {
+        pollster::block_on(async {
+            let factory = DefaultSubsystemFactory::new(DebugConfig::default());
+            let mut network = factory.create_network_subsystem();
+            network.init().await.unwrap();
+
+            {
+                let network = network
+                    .as_any_mut()
+                    .downcast_mut::<DefaultNetworkSubsystem>()
+                    .expect("expected DefaultNetworkSubsystem");
+                assert!(!network.is_connected());
+                assert!(matches!(network.mode(), DefaultNetworkMode::Disconnected));
+            }
+
+            network.start_server(1234).await.unwrap();
+            network.broadcast_data(b"hello").await.unwrap();
+
+            {
+                let network = network
+                    .as_any_mut()
+                    .downcast_mut::<DefaultNetworkSubsystem>()
+                    .expect("expected DefaultNetworkSubsystem");
+                assert!(network.is_connected());
+                assert!(matches!(
+                    network.mode(),
+                    DefaultNetworkMode::Server { port } if *port == 1234
+                ));
+                assert_eq!(network.pending_inbound_packets(), 1);
+                assert_eq!(network.pending_outbound_packets(), 1);
+            }
+
+            assert_eq!(network.receive_data().await.unwrap(), b"hello".to_vec());
+            network.disconnect().await.unwrap();
+
+            network.connect_to_server("127.0.0.1", 4321).await.unwrap();
+            network.send_to_server(b"ping").await.unwrap();
+
+            {
+                let network = network
+                    .as_any()
+                    .downcast_ref::<DefaultNetworkSubsystem>()
+                    .expect("expected DefaultNetworkSubsystem");
+                assert!(network.is_connected());
+                assert_eq!(
+                    network.connected_endpoint().as_deref(),
+                    Some("127.0.0.1:4321")
+                );
+                assert!(matches!(network.mode(), DefaultNetworkMode::Client { .. }));
+            }
+
+            assert_eq!(network.receive_data().await.unwrap(), b"ping".to_vec());
+            network.disconnect().await.unwrap();
+
             let network = network
                 .as_any()
                 .downcast_ref::<DefaultNetworkSubsystem>()
                 .expect("expected DefaultNetworkSubsystem");
-            assert!(network.is_connected());
-            assert_eq!(
-                network.connected_endpoint().as_deref(),
-                Some("127.0.0.1:4321")
-            );
-            assert!(matches!(network.mode(), DefaultNetworkMode::Client { .. }));
-        }
-
-        assert_eq!(network.receive_data().await.unwrap(), b"ping".to_vec());
-        network.disconnect().await.unwrap();
-
-        let network = network
-            .as_any()
-            .downcast_ref::<DefaultNetworkSubsystem>()
-            .expect("expected DefaultNetworkSubsystem");
-        assert!(!network.is_connected());
-        assert!(matches!(network.mode(), DefaultNetworkMode::Disconnected));
-        assert_eq!(network.pending_inbound_packets(), 0);
-        assert_eq!(network.pending_outbound_packets(), 0);
+            assert!(!network.is_connected());
+            assert!(matches!(network.mode(), DefaultNetworkMode::Disconnected));
+            assert_eq!(network.pending_inbound_packets(), 0);
+            assert_eq!(network.pending_outbound_packets(), 0);
+        });
     }
 
-    #[tokio::test]
-    async fn test_default_game_logic_subsystem_starts_idle_until_requested() {
-        let mut logic = DefaultGameLogicSubsystem::new();
-        logic.init().await.unwrap();
+    #[test]
+    fn test_default_game_logic_subsystem_starts_idle_until_requested() {
+        pollster::block_on(async {
+            let mut logic = DefaultGameLogicSubsystem::new();
+            logic.init().await.unwrap();
 
-        assert!(logic.is_initialized());
-        assert_eq!(logic.game_logic.game_mode(), GameMode::None);
-        assert!(logic.game_logic.get_players().is_empty());
-        assert!(logic.game_logic.host_objects().registered_is_empty());
+            assert!(logic.is_initialized());
+            assert_eq!(logic.game_logic.game_mode(), GameMode::None);
+            assert!(logic.game_logic.get_players().is_empty());
+            assert!(logic.game_logic.host_objects().registered_is_empty());
 
-        logic.game_logic.admit_object_ini_sources(std::iter::empty()).unwrap();
-        logic.game_logic.start_new_game(GameMode::Skirmish).unwrap();
-        assert_eq!(logic.game_logic.game_mode(), GameMode::Skirmish);
-        assert!(!logic.game_logic.get_players().is_empty());
+            logic.game_logic.admit_object_ini_sources(std::iter::empty()).unwrap();
+            logic.game_logic.start_new_game(GameMode::Skirmish).unwrap();
+            assert_eq!(logic.game_logic.game_mode(), GameMode::Skirmish);
+            assert!(!logic.game_logic.get_players().is_empty());
+        });
     }
 
     #[test]

@@ -3175,6 +3175,7 @@ mod tests {
         assert_eq!(second_again.model().unwrap().name, "second_owner");
     }
 
+    #[cfg(feature = "network")]
     #[test]
     fn synchronous_w3d_misses_inside_multithread_runtime_do_not_panic() {
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -3201,6 +3202,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "network")]
     #[test]
     fn synchronous_w3d_misses_inside_current_thread_runtime_do_not_panic() {
         let runtime = tokio::runtime::Builder::new_current_thread()

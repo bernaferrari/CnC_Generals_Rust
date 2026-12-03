@@ -581,96 +581,106 @@ mod tests {
         bytes
     }
 
-    #[tokio::test]
+    #[test]
     #[ignore = "requires a retail installation selected by GENERALS_ASSETS_DIR"]
-    async fn mounts_installed_big_archives() {
-        let root = std::env::var_os("GENERALS_ASSETS_DIR")
-            .map(PathBuf::from)
-            .expect("set GENERALS_ASSETS_DIR to the retail installation");
-        for name in ["INIZH.big", "EnglishZH.big", "W3DZH.big"] {
-            let path = [root.join(name), root.join("Data").join(name)]
-                .into_iter()
-                .find(|path| path.is_file())
-                .unwrap_or_else(|| panic!("missing {name}"));
-            let archive = BigArchive::load(path).await.unwrap();
-            let member = archive.list_files().into_iter().next().expect("nonempty index");
-            assert!(!archive.extract_file(member).await.unwrap().is_empty());
-        }
+    fn mounts_installed_big_archives() {
+        pollster::block_on(async {
+            let root = std::env::var_os("GENERALS_ASSETS_DIR")
+                .map(PathBuf::from)
+                .expect("set GENERALS_ASSETS_DIR to the retail installation");
+            for name in ["INIZH.big", "EnglishZH.big", "W3DZH.big"] {
+                let path = [root.join(name), root.join("Data").join(name)]
+                    .into_iter()
+                    .find(|path| path.is_file())
+                    .unwrap_or_else(|| panic!("missing {name}"));
+                let archive = BigArchive::load(path).await.unwrap();
+                let member = archive.list_files().into_iter().next().expect("nonempty index");
+                assert!(!archive.extract_file(member).await.unwrap().is_empty());
+            }
+        });
     }
 
-    #[tokio::test]
-    async fn extracts_lazily_and_handles_modified_backing_file() {
-        let mut file = NamedTempFile::new().unwrap();
-        file.write_all(&archive_bytes(30, 5)).unwrap();
-        let archive = BigArchive::load(file.path()).await.unwrap();
-        assert!(!archive.get_stats().is_memory_mapped);
-        assert_eq!(archive.extract_file("A.TXT").await.unwrap(), b"hello");
+    #[test]
+    fn extracts_lazily_and_handles_modified_backing_file() {
+        pollster::block_on(async {
+            let mut file = NamedTempFile::new().unwrap();
+            file.write_all(&archive_bytes(30, 5)).unwrap();
+            let archive = BigArchive::load(file.path()).await.unwrap();
+            assert!(!archive.get_stats().is_memory_mapped);
+            assert_eq!(archive.extract_file("A.TXT").await.unwrap(), b"hello");
 
-        file.seek(SeekFrom::Start(30)).unwrap();
-        file.write_all(b"world").unwrap();
-        assert_eq!(archive.extract_file("a.txt").await.unwrap(), b"world");
+            file.seek(SeekFrom::Start(30)).unwrap();
+            file.write_all(b"world").unwrap();
+            assert_eq!(archive.extract_file("a.txt").await.unwrap(), b"world");
 
-        file.as_file().set_len(30).unwrap();
-        assert!(matches!(archive.extract_file("a.txt").await, Err(BigError::Io(_))));
+            file.as_file().set_len(30).unwrap();
+            assert!(matches!(archive.extract_file("a.txt").await, Err(BigError::Io(_))));
+        });
     }
 
-    #[tokio::test]
-    async fn extracts_compressed_entry() {
-        let mut encoder = flate2::write::ZlibEncoder::new(
-            Vec::new(),
-            flate2::Compression::default(),
-        );
-        encoder.write_all(b"hello").unwrap();
-        let compressed = encoder.finish().unwrap();
-        let mut bytes = b"BIGC".to_vec();
-        for value in [34 + compressed.len() as u32, 1, 34, 34, compressed.len() as u32, 0] {
-            bytes.extend_from_slice(&value.to_ne_bytes());
-        }
-        bytes.extend_from_slice(b"a.txt\0");
-        bytes.extend_from_slice(&compressed);
-        let mut file = NamedTempFile::new().unwrap();
-        file.write_all(&bytes).unwrap();
+    #[test]
+    fn extracts_compressed_entry() {
+        pollster::block_on(async {
+            let mut encoder = flate2::write::ZlibEncoder::new(
+                Vec::new(),
+                flate2::Compression::default(),
+            );
+            encoder.write_all(b"hello").unwrap();
+            let compressed = encoder.finish().unwrap();
+            let mut bytes = b"BIGC".to_vec();
+            for value in [34 + compressed.len() as u32, 1, 34, 34, compressed.len() as u32, 0] {
+                bytes.extend_from_slice(&value.to_ne_bytes());
+            }
+            bytes.extend_from_slice(b"a.txt\0");
+            bytes.extend_from_slice(&compressed);
+            let mut file = NamedTempFile::new().unwrap();
+            file.write_all(&bytes).unwrap();
 
-        let archive = BigArchive::load(file.path()).await.unwrap();
-        assert_eq!(archive.extract_file("a.txt").await.unwrap(), b"hello");
+            let archive = BigArchive::load(file.path()).await.unwrap();
+            assert_eq!(archive.extract_file("a.txt").await.unwrap(), b"hello");
+        });
     }
 
-    #[tokio::test]
-    async fn rejects_invalid_index_and_out_of_bounds_entry() {
-        let mut file = NamedTempFile::new().unwrap();
-        let mut bytes = archive_bytes(30, 6);
-        file.write_all(&bytes).unwrap();
-        let archive = BigArchive::load(file.path()).await.unwrap();
-        assert!(matches!(
-            archive.extract_file("a.txt").await,
-            Err(BigError::InvalidStructure(_))
-        ));
+    #[test]
+    fn rejects_invalid_index_and_out_of_bounds_entry() {
+        pollster::block_on(async {
+            let mut file = NamedTempFile::new().unwrap();
+            let mut bytes = archive_bytes(30, 6);
+            file.write_all(&bytes).unwrap();
+            let archive = BigArchive::load(file.path()).await.unwrap();
+            assert!(matches!(
+                archive.extract_file("a.txt").await,
+                Err(BigError::InvalidStructure(_))
+            ));
 
-        // The directory cannot fit in the declared index.
-        bytes[12..16].copy_from_slice(&20u32.to_be_bytes());
-        file.seek(SeekFrom::Start(0)).unwrap();
-        file.write_all(&bytes).unwrap();
-        assert!(matches!(
-            BigArchive::load(file.path()).await,
-            Err(BigError::InvalidStructure(_))
-        ));
+            // The directory cannot fit in the declared index.
+            bytes[12..16].copy_from_slice(&20u32.to_be_bytes());
+            file.seek(SeekFrom::Start(0)).unwrap();
+            file.write_all(&bytes).unwrap();
+            assert!(matches!(
+                BigArchive::load(file.path()).await,
+                Err(BigError::InvalidStructure(_))
+            ));
+        });
     }
 
-    #[tokio::test]
-    async fn test_big_header_parsing() {
-        // Test data for a minimal BIG file
-        let header = BigHeader {
-            signature: *b"BIGF",
-            archive_size: 1024,
-            num_files: 2,
-            first_file_offset: 100,
-        };
+    #[test]
+    fn test_big_header_parsing() {
+        pollster::block_on(async {
+            // Test data for a minimal BIG file
+            let header = BigHeader {
+                signature: *b"BIGF",
+                archive_size: 1024,
+                num_files: 2,
+                first_file_offset: 100,
+            };
 
-        assert_eq!(header.signature, *b"BIGF");
-        let archive_size = header.archive_size;
-        let num_files = header.num_files;
-        assert_eq!(archive_size, 1024);
-        assert_eq!(num_files, 2);
+            assert_eq!(header.signature, *b"BIGF");
+            let archive_size = header.archive_size;
+            let num_files = header.num_files;
+            assert_eq!(archive_size, 1024);
+            assert_eq!(num_files, 2);
+        });
     }
 
     #[test]

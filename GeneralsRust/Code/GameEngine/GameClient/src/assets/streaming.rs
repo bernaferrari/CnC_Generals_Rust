@@ -1271,40 +1271,42 @@ mod tests {
         assert!(score > 0.0);
     }
 
-    #[tokio::test]
-    async fn repeated_requests_account_for_one_resident_asset() {
-        let handle = AssetHandle(1);
-        let assets = AsyncRwLock::new(HashMap::new());
-        let bytes = AtomicU64::new(0);
-        let load: StreamingLoadHandler = Arc::new(move |_| {
-            Box::pin(async move {
-                Ok(StreamingLoadResult {
-                    handle,
-                    asset_type: AssetType::Texture,
-                    size_bytes: 1024,
+    #[test]
+    fn repeated_requests_account_for_one_resident_asset() {
+        pollster::block_on(async {
+            let handle = AssetHandle(1);
+            let assets = AsyncRwLock::new(HashMap::new());
+            let bytes = AtomicU64::new(0);
+            let load: StreamingLoadHandler = Arc::new(move |_| {
+                Box::pin(async move {
+                    Ok(StreamingLoadResult {
+                        handle,
+                        asset_type: AssetType::Texture,
+                        size_bytes: 1024,
+                    })
                 })
-            })
+            });
+            let loader = RwLock::new(Some(load));
+            for id in [2, 3, 4] {
+                StreamingManager::process_streaming_request(
+                    StreamingRequest {
+                        handle: AssetHandle(id),
+                        path: "sample.png".into(),
+                        request_type: StreamingRequestType::Load,
+                        priority: AssetPriority::Low,
+                        target_lod: 0,
+                        distance_hint: 0.0,
+                        submitted_time: Instant::now(),
+                        deadline: None,
+                        callback: None,
+                    },
+                    &assets,
+                    &bytes,
+                    &loader,
+                ).await.unwrap();
+                assert_eq!(bytes.load(Ordering::Relaxed), 1024);
+            }
+            assert_eq!(assets.read().await.len(), 1);
         });
-        let loader = RwLock::new(Some(load));
-        for id in [2, 3, 4] {
-            StreamingManager::process_streaming_request(
-                StreamingRequest {
-                    handle: AssetHandle(id),
-                    path: "sample.png".into(),
-                    request_type: StreamingRequestType::Load,
-                    priority: AssetPriority::Low,
-                    target_lod: 0,
-                    distance_hint: 0.0,
-                    submitted_time: Instant::now(),
-                    deadline: None,
-                    callback: None,
-                },
-                &assets,
-                &bytes,
-                &loader,
-            ).await.unwrap();
-            assert_eq!(bytes.load(Ordering::Relaxed), 1024);
-        }
-        assert_eq!(assets.read().await.len(), 1);
     }
 }

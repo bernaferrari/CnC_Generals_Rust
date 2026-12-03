@@ -425,8 +425,11 @@ impl UIDemo {
     }
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    pollster::block_on(run())
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Initialize logging
     env_logger::init();
 
@@ -519,12 +522,14 @@ mod tests {
         assert_eq!(config.msaa_samples, 4);
     }
 
-    #[tokio::test]
-    async fn test_ui_system_creation() {
-        let config = UISystemConfig::default();
-        let ui_system = CompleteUISystem::new(config);
+    #[test]
+    fn test_ui_system_creation() {
+        pollster::block_on(async {
+            let config = UISystemConfig::default();
+            let ui_system = CompleteUISystem::new(config);
 
-        // System should be created but not initialized
-        assert!(!ui_system.initialized);
+            // System should be created but not initialized
+            assert!(!ui_system.initialized);
+        });
     }
 }

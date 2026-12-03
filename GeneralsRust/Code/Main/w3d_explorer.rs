@@ -2,8 +2,11 @@ use std::path::Path;
 use anyhow::Result;
 use generals_main::assets::big_file::BIGFile;
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
+    pollster::block_on(run())
+}
+
+async fn run() -> Result<()> {
     let _ = env_logger::try_init();
     
     println!("🔍 W3D Explorer - Searching C&C Generals BIG Archives");

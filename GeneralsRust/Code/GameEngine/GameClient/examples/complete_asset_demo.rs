@@ -16,8 +16,11 @@ use glam::Vec3;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-#[tokio::main]
-async fn main() -> GameClientResult<()> {
+fn main() -> GameClientResult<()> {
+    pollster::block_on(run())
+}
+
+async fn run() -> GameClientResult<()> {
     // Initialize logging
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("debug")).init();
 
@@ -259,7 +262,7 @@ async fn demo_audio_system() -> Result<(), Box<dyn std::error::Error + Send + Sy
                 for i in 0..5 {
                     let new_pos = Vector3::new(10.0 - i as f32 * 2.0, 0.0, 5.0);
                     audio_loader.update_sound_position(instance_id, new_pos)?;
-                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                    std::thread::sleep(std::time::Duration::from_millis(200));
                     println!(
                         "      Sound moved to ({:.1}, {:.1}, {:.1})",
                         new_pos.x, new_pos.y, new_pos.z
@@ -378,7 +381,7 @@ async fn demo_streaming_system() -> Result<(), Box<dyn std::error::Error + Send 
             stats.completed_requests
         );
 
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        std::thread::sleep(std::time::Duration::from_millis(100));
     }
 
     // Record usage patterns for predictive loading
@@ -771,7 +774,7 @@ async fn demo_performance_monitoring() -> Result<(), Box<dyn std::error::Error +
         );
 
         // Simulate async loading
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
 
     let total_time = start_time.elapsed();
