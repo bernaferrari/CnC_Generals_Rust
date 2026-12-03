@@ -1,8 +1,8 @@
 //! GameLogic.cpp:4699-4786 transfers Objects in global-list order. Loading
 //! recreates them in that order; registerObject prepends each new Object.
 //! Keep this order independent of the ID lookup table and native map encoding.
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecordSnapshot, LifecycleRecords};
 use super::ObjectSnapshot;
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecordSnapshot, LifecycleRecords};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -16,33 +16,6 @@ pub(super) struct Decoded {
 
 pub(super) fn capture_record(world: &GameLogic) -> LifecycleRecordSnapshot {
     LifecycleRecordSnapshot::object_order(VERSION, world.objects.ordered_ids().to_vec())
-}
-
-/// Re-encode typed IDs in the exact legacy sequence of little-endian u32
-/// words. Unlike a bincode `Vec`, the legacy body has no element-count word;
-/// the outer record length is the sole boundary.
-pub(super) fn encode_typed_payload(order: &[ObjectId]) -> SaveLoadResult<Vec<u8>> {
-    let byte_len = order
-        .len()
-        .checked_mul(4)
-        .ok_or_else(|| corrupted("list too large"))?;
-    let mut payload = Vec::with_capacity(byte_len);
-    for id in order {
-        payload.extend_from_slice(&id.0.to_le_bytes());
-    }
-    Ok(payload)
-}
-
-/// Decode the legacy sequence of little-endian u32 object IDs. A partial
-/// trailing word is corruption because it cannot be one complete typed row.
-pub(super) fn decode_legacy_payload(payload: &[u8]) -> SaveLoadResult<Vec<ObjectId>> {
-    if payload.len() % 4 != 0 {
-        return Err(corrupted("invalid list length"));
-    }
-    Ok(payload
-        .chunks_exact(4)
-        .map(|word| ObjectId(u32::from_le_bytes(word.try_into().unwrap())))
-        .collect())
 }
 
 /// Validate object-independent typed shape before any receiving world is
@@ -69,8 +42,7 @@ pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
     }
     let saved_order = match record.typed_payload() {
         Some(LifecycleRecordPayload::ObjectOrder(order)) => order.clone(),
-        Some(_) => return Err(corrupted("invalid typed Object-order representation")),
-        None => decode_legacy_payload(record.payload())?,
+        _ => return Err(corrupted("invalid typed Object-order representation")),
     };
     Ok(Decoded {
         saved_order: Some(saved_order),

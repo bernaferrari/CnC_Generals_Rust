@@ -34,14 +34,6 @@ impl RepairDockRecordSnapshot {
     }
 }
 
-#[derive(Clone, Serialize, Deserialize)]
-struct LegacyRecord {
-    object_id: u32,
-    frames: f32,
-    last_repair: u32,
-    health_per_frame: f32,
-}
-
 pub(super) struct Decoded {
     pub records: Option<Vec<RepairDockRecordSnapshot>>,
 }
@@ -65,43 +57,6 @@ pub(super) fn capture_record(world: &GameLogic) -> super::LifecycleRecordSnapsho
         .collect();
     records.sort_by_key(|entry| entry.object_id);
     super::LifecycleRecordSnapshot::repair_docks(VERSION, records)
-}
-
-/// Re-encode typed rows in the exact legacy `Vec<Record>` bincode body.
-pub(super) fn encode_typed_payload(
-    records: &[RepairDockRecordSnapshot],
-) -> SaveLoadResult<Vec<u8>> {
-    let legacy: Vec<_> = records
-        .iter()
-        .map(|record| LegacyRecord {
-            object_id: record.object_id.0,
-            frames: record.frames(),
-            last_repair: record.last_repair.0,
-            health_per_frame: record.health_per_frame(),
-        })
-        .collect();
-    bincode_legacy::serialize(&legacy).map_err(corrupted)
-}
-
-/// Decode the exact legacy payload. Trailing bytes cannot be part of the one
-/// counted row vector and are corruption rather than footer state.
-pub(super) fn decode_legacy_payload(
-    payload: &[u8],
-) -> SaveLoadResult<Vec<RepairDockRecordSnapshot>> {
-    let (records, consumed): (Vec<LegacyRecord>, usize) =
-        bincode::serde::decode_from_slice(payload, bincode::config::legacy()).map_err(corrupted)?;
-    if consumed != payload.len() {
-        return Err(corrupted("trailing or duplicate records"));
-    }
-    Ok(records
-        .into_iter()
-        .map(|record| RepairDockRecordSnapshot {
-            object_id: ObjectId(record.object_id),
-            frames_bits: record.frames.to_bits(),
-            last_repair: ObjectId(record.last_repair),
-            health_per_frame_bits: record.health_per_frame.to_bits(),
-        })
-        .collect())
 }
 
 /// Validate object-independent typed state before mutating a receiver. Cached
@@ -130,8 +85,7 @@ pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
     }
     let records = match record.typed_payload() {
         Some(LifecycleRecordPayload::RepairDocks(records)) => records.clone(),
-        Some(_) => return Err(corrupted("invalid typed repair-dock representation")),
-        None => decode_legacy_payload(record.payload())?,
+        _ => return Err(corrupted("invalid typed repair-dock representation")),
     };
     Ok(Decoded {
         records: Some(records),

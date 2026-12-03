@@ -1,8 +1,8 @@
 //! Saved module identity is immutable reconstruction input, not another Body.
 //! The frame follows CPRJ at the structural lifecycle boundary. Old positional
 //! Object/Thing records and world versions remain unchanged.
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use super::ObjectSnapshot;
+use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::thing::BodyKind;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
@@ -30,13 +30,6 @@ pub struct BodyKindRecordSnapshot {
     pub kind: Option<BodyKindSnapshot>,
 }
 
-#[derive(Serialize, Deserialize)]
-struct Record {
-    object_id: u32,
-    /// Explicit wire values: 0=legacy/unbound, 1=Active family, 2=Inactive.
-    kind: u8,
-}
-
 pub(super) struct Decoded {
     pub records: Option<Vec<BodyKindRecordSnapshot>>,
 }
@@ -51,11 +44,7 @@ fn capture_typed_records(world: &GameLogic) -> Vec<BodyKindRecordSnapshot> {
         .registered()
         .map(|(id, object)| BodyKindRecordSnapshot {
             object_id: *id,
-            kind: object
-                .thing()
-                .template
-                .body_kind
-                .map(snapshot_kind),
+            kind: object.thing().template.body_kind.map(snapshot_kind),
         })
         .collect();
     records.sort_by_key(|entry| entry.object_id);
@@ -78,64 +67,6 @@ fn runtime_kind(kind: BodyKindSnapshot) -> BodyKind {
         BodyKindSnapshot::Immortal => BodyKind::Immortal,
         BodyKindSnapshot::Highlander => BodyKind::Highlander,
     }
-}
-
-fn legacy_kind(kind: Option<BodyKindSnapshot>) -> u8 {
-    match kind {
-        None => 0,
-        Some(BodyKindSnapshot::Active) => 1,
-        Some(BodyKindSnapshot::Inactive) => 2,
-        Some(BodyKindSnapshot::Immortal) => 3,
-        Some(BodyKindSnapshot::Highlander) => 4,
-    }
-}
-
-fn decode_legacy_kind(kind: u8) -> SaveLoadResult<Option<BodyKindSnapshot>> {
-    match kind {
-        0 => Ok(None),
-        1 => Ok(Some(BodyKindSnapshot::Active)),
-        2 => Ok(Some(BodyKindSnapshot::Inactive)),
-        3 => Ok(Some(BodyKindSnapshot::Immortal)),
-        4 => Ok(Some(BodyKindSnapshot::Highlander)),
-        _ => Err(corrupted("invalid body-kind value")),
-    }
-}
-
-/// Re-encode typed rows in the exact legacy `Vec<Record>` bincode body used
-/// by the positional migration boundary and the direct-Xfer mirror.
-pub(super) fn encode_typed_payload(
-    records: &[BodyKindRecordSnapshot],
-) -> SaveLoadResult<Vec<u8>> {
-    let legacy: Vec<_> = records
-        .iter()
-        .map(|record| Record {
-            object_id: record.object_id.0,
-            kind: legacy_kind(record.kind),
-        })
-        .collect();
-    bincode_legacy::serialize(&legacy).map_err(corrupted)
-}
-
-/// Decode the exact legacy payload: a bincode fixed-int `Vec` of
-/// `(u32 object_id, u8 kind)` rows. Trailing bytes and unknown numeric kinds
-/// are corruption before the typed representation is produced.
-pub(super) fn decode_legacy_payload(
-    payload: &[u8],
-) -> SaveLoadResult<Vec<BodyKindRecordSnapshot>> {
-    let (records, consumed): (Vec<Record>, usize) =
-        bincode::serde::decode_from_slice(payload, bincode::config::legacy()).map_err(corrupted)?;
-    if consumed != payload.len() {
-        return Err(corrupted("trailing or duplicate body-kind record"));
-    }
-    records
-        .into_iter()
-        .map(|record| {
-            Ok(BodyKindRecordSnapshot {
-                object_id: ObjectId(record.object_id),
-                kind: decode_legacy_kind(record.kind)?,
-            })
-        })
-        .collect()
 }
 
 /// Validate the object-independent shape of typed rows. Object coverage and
@@ -162,8 +93,7 @@ pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
     }
     let records = match record.typed_payload() {
         Some(LifecycleRecordPayload::BodyKinds(records)) => records.clone(),
-        Some(_) => return Err(corrupted("invalid typed body-kind representation")),
-        None => decode_legacy_payload(record.payload())?,
+        _ => return Err(corrupted("invalid typed body-kind representation")),
     };
     Ok(Decoded {
         records: Some(records),
@@ -225,65 +155,13 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 mod tests {
     use super::*;
 
-    fn decode_bytes(bytes: &[u8]) -> SaveLoadResult<Decoded> {
-        let records = LifecycleRecords::parse(bytes)?;
-        decode(&records)
-    }
-
     #[test]
-    fn body_kind_frame_rejects_unknown_version_duplicate_and_truncation() {
-        let source = GameLogic::new();
-        let mut bytes = TAG.to_vec();
-        bytes.extend_from_slice(&capture_record(&source).legacy_body().unwrap());
-        assert_eq!(decode_bytes(&bytes).unwrap().records.unwrap().len(), 0);
-        // A complete tag with any truncation is corruption; a partial tag
-        // simply means the record was never written.
-        for length in TAG.len()..bytes.len() {
-            assert!(decode_bytes(&bytes[..length]).is_err(), "truncation {length}");
-        }
-        let mut unknown = bytes.clone();
-        unknown[4..8].copy_from_slice(&2u32.to_le_bytes());
-        assert!(decode_bytes(&unknown).is_err());
-        let mut duplicate = bytes.clone();
-        duplicate.extend_from_slice(&bytes);
-        assert!(decode_bytes(&duplicate).is_err());
-    }
-
-    #[test]
-    fn typed_body_kind_payload_round_trips_exact_legacy_bits() {
-        let rows = vec![
-            BodyKindRecordSnapshot {
-                object_id: ObjectId(0x1020_3040),
-                kind: None,
-            },
-            BodyKindRecordSnapshot {
-                object_id: ObjectId(7),
-                kind: Some(BodyKindSnapshot::Highlander),
-            },
-        ];
-        let mut expected = 2u64.to_le_bytes().to_vec();
-        expected.extend_from_slice(&0x1020_3040u32.to_le_bytes());
-        expected.push(0);
-        expected.extend_from_slice(&7u32.to_le_bytes());
-        expected.push(4);
-        let encoded = encode_typed_payload(&rows).unwrap();
-        assert_eq!(encoded, expected);
-        assert_eq!(decode_legacy_payload(&expected).unwrap(), rows);
-    }
-
-    #[test]
-    fn legacy_body_kind_payload_rejects_trailing_bytes_and_unknown_kind() {
-        let valid = encode_typed_payload(&[BodyKindRecordSnapshot {
-            object_id: ObjectId(1),
-            kind: Some(BodyKindSnapshot::Active),
-        }])
-        .unwrap();
-        let mut trailing = valid.clone();
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
-        let mut invalid = valid;
-        *invalid.last_mut().unwrap() = 5;
-        assert!(decode_legacy_payload(&invalid).is_err());
+    fn body_kind_record_rejects_an_unknown_version() {
+        let mut snapshot = super::super::WorldSnapshot::default();
+        snapshot.lifecycle_records.body_kinds = Some(
+            super::super::LifecycleRecordSnapshot::body_kinds(99, Vec::new()),
+        );
+        assert!(LifecycleRecords::from_typed(&snapshot.lifecycle_records).is_err());
     }
 
     #[test]

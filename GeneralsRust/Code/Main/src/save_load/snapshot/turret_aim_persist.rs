@@ -10,8 +10,6 @@
 //! those fields — a mid-aim save snapped the barrel back to the template
 //! natural angle and dropped the hold/target.
 //!
-//! Append a tagged suffix after the historical v9 contain/producer payload
-//! so older decoders ignore the extra bytes. No WorldSnapshot version bump.
 //! Restore writes clocks/flags only; it never re-runs aim or notifyFired.
 //! Additional owned sweep/target/audio continuation is transferred by the
 //! TurretRuntime entity lifecycle component; it never waits for another shot.
@@ -25,31 +23,6 @@ use std::collections::HashSet;
 
 const TRAI_MAGIC: &[u8; 4] = b"TRAI";
 const TRAI_VERSION: u32 = 1;
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct TurretAimPersistPayload {
-    objects: Vec<TurretAimPersist>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct TurretAimPersist {
-    object_id: u32,
-    turret_angle_deg: f32,
-    turret_pitch_deg: f32,
-    turret_idle_scan_next_frame: u32,
-    turret_idle_scanning: bool,
-    turret_idle_scan_desired_angle_deg: f32,
-    turret_idle_scan_index: u32,
-    turret_holding: bool,
-    turret_hold_until_frame: u32,
-    turret_idle_recentering: bool,
-    turret_mood_target: bool,
-    turret_target_id: Option<u32>,
-    turret_force_attacking: bool,
-    turret_enabled: bool,
-    turret_substate: u8,
-    turret_rotating: bool,
-}
 
 /// Schema-75 typed TurretAI row. Positional bincode framing and byte order
 /// are not typed state; angles retain exact IEEE bits.
@@ -87,7 +60,9 @@ impl TurretAimRecordSnapshot {
     }
 }
 
-pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let objects = capture(game_logic);
     if objects.is_empty() {
         return Ok(None);
@@ -115,8 +90,7 @@ pub(super) fn apply(
     }
     let objects = match record.typed_payload() {
         Some(LifecycleRecordPayload::TurretAims(rows)) => rows.clone(),
-        Some(_) => return Err(corrupted("invalid typed turret-aim representation")),
-        None => decode_legacy_payload(record.payload())?,
+        _ => return Err(corrupted("invalid typed turret-aim representation")),
     };
     validate_typed_payload(&objects)?;
     reset_turret_aim(game_logic);
@@ -164,78 +138,9 @@ fn capture(game_logic: &GameLogic) -> Vec<TurretAimRecordSnapshot> {
     objects
 }
 
-/// Re-encode typed rows in the exact legacy bincode body used by the
-/// positional migration boundary and the direct-Xfer mirror.
-pub(super) fn encode_typed_payload(
-    objects: &[TurretAimRecordSnapshot],
-) -> SaveLoadResult<Vec<u8>> {
-    let legacy = TurretAimPersistPayload {
-        objects: objects
-            .iter()
-            .map(|entry| TurretAimPersist {
-                object_id: entry.object_id.0,
-                turret_angle_deg: entry.turret_angle_deg(),
-                turret_pitch_deg: entry.turret_pitch_deg(),
-                turret_idle_scan_next_frame: entry.turret_idle_scan_next_frame,
-                turret_idle_scanning: entry.turret_idle_scanning,
-                turret_idle_scan_desired_angle_deg: entry.turret_idle_scan_desired_angle_deg(),
-                turret_idle_scan_index: entry.turret_idle_scan_index,
-                turret_holding: entry.turret_holding,
-                turret_hold_until_frame: entry.turret_hold_until_frame,
-                turret_idle_recentering: entry.turret_idle_recentering,
-                turret_mood_target: entry.turret_mood_target,
-                turret_target_id: entry.turret_target_id.map(|id| id.0),
-                turret_force_attacking: entry.turret_force_attacking,
-                turret_enabled: entry.turret_enabled,
-                turret_substate: entry.turret_substate.ordinal(),
-                turret_rotating: entry.turret_rotating,
-            })
-            .collect(),
-    };
-    bincode_legacy::serialize(&legacy).map_err(corrupted)
-}
-
-/// Decode exact legacy bytes; trailing bytes cannot belong to the one counted
-/// object vector.
-pub(super) fn decode_legacy_payload(
-    payload: &[u8],
-) -> SaveLoadResult<Vec<TurretAimRecordSnapshot>> {
-    let (decoded, used): (TurretAimPersistPayload, usize) =
-        bincode::serde::decode_from_slice(payload, bincode::config::legacy()).map_err(corrupted)?;
-    if used != payload.len() {
-        return Err(corrupted("trailing payload or duplicate frame"));
-    }
-    Ok(decoded
-        .objects
-        .into_iter()
-        .map(|entry| TurretAimRecordSnapshot {
-            object_id: ObjectId(entry.object_id),
-            turret_angle_deg_bits: entry.turret_angle_deg.to_bits(),
-            turret_pitch_deg_bits: entry.turret_pitch_deg.to_bits(),
-            turret_idle_scan_next_frame: entry.turret_idle_scan_next_frame,
-            turret_idle_scanning: entry.turret_idle_scanning,
-            turret_idle_scan_desired_angle_deg_bits: entry
-                .turret_idle_scan_desired_angle_deg
-                .to_bits(),
-            turret_idle_scan_index: entry.turret_idle_scan_index,
-            turret_holding: entry.turret_holding,
-            turret_hold_until_frame: entry.turret_hold_until_frame,
-            turret_idle_recentering: entry.turret_idle_recentering,
-            turret_mood_target: entry.turret_mood_target,
-            turret_target_id: entry.turret_target_id.map(ObjectId),
-            turret_force_attacking: entry.turret_force_attacking,
-            turret_enabled: entry.turret_enabled,
-            turret_substate: TurretSubState::from_ordinal(entry.turret_substate),
-            turret_rotating: entry.turret_rotating,
-        })
-        .collect())
-}
-
 /// Validate object-independent typed shape before any receiving world is
 /// mutated. Missing objects remain the owner's historical skip behavior.
-pub(super) fn validate_typed_payload(
-    objects: &[TurretAimRecordSnapshot],
-) -> SaveLoadResult<()> {
+pub(super) fn validate_typed_payload(objects: &[TurretAimRecordSnapshot]) -> SaveLoadResult<()> {
     let mut seen = HashSet::with_capacity(objects.len());
     for entry in objects {
         if entry.object_id.0 == 0 || !seen.insert(entry.object_id) {
@@ -265,8 +170,10 @@ fn object_has_turret_residual(object: &crate::game_logic::Object) -> bool {
         || object.turret_ai.turret_idle_recentering
         || object.turret_ai.turret_hold_until_frame != 0
         || object.turret_ai.turret_idle_scan_next_frame != 0
-        || (object.turret_ai.turret_angle_deg - object.turret_ai.turret_natural_angle_deg).abs() > 1e-3
-        || (object.turret_ai.turret_pitch_deg - object.turret_ai.turret_natural_pitch_deg).abs() > 1e-3
+        || (object.turret_ai.turret_angle_deg - object.turret_ai.turret_natural_angle_deg).abs()
+            > 1e-3
+        || (object.turret_ai.turret_pitch_deg - object.turret_ai.turret_natural_pitch_deg).abs()
+            > 1e-3
 }
 
 fn reset_turret_aim(game_logic: &mut GameLogic) {
@@ -400,7 +307,7 @@ mod tests {
             object.turret_ai.turret_holding = true;
             object.turret_ai.turret_hold_until_frame = 99;
         }
-        apply(&LifecycleRecords::parse(&[]).unwrap(), &mut logic).expect("apply");
+        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
         let object = logic.host_object(id).expect("tank");
         assert_eq!(object.turret_ai.turret_substate, TurretSubState::Idle);
         assert!(object.turret_ai.turret_target_id.is_none());
@@ -430,51 +337,6 @@ mod tests {
     }
 
     #[test]
-    fn typed_turret_aim_payload_round_trips_exact_legacy_bits() {
-        let rows = vec![sample_row(ObjectId(7))];
-        let legacy = TurretAimPersistPayload {
-            objects: vec![TurretAimPersist {
-                object_id: 7,
-                turret_angle_deg: 45.0,
-                turret_pitch_deg: 8.0,
-                turret_idle_scan_next_frame: 31,
-                turret_idle_scanning: true,
-                turret_idle_scan_desired_angle_deg: 90.0,
-                turret_idle_scan_index: 2,
-                turret_holding: true,
-                turret_hold_until_frame: 240,
-                turret_idle_recentering: false,
-                turret_mood_target: true,
-                turret_target_id: Some(9),
-                turret_force_attacking: false,
-                turret_enabled: true,
-                turret_substate: 2,
-                turret_rotating: true,
-            }],
-        };
-        let expected = bincode_legacy::serialize(&legacy).unwrap();
-        assert_eq!(encode_typed_payload(&rows).unwrap(), expected);
-        assert_eq!(decode_legacy_payload(&expected).unwrap(), rows);
-        assert!(decode_legacy_payload(&expected[..expected.len() - 1]).is_err());
-        let snapshot = crate::save_load::snapshot::LifecycleRecordSnapshot::turret_aims(
-            TRAI_VERSION,
-            rows,
-        );
-        let mut legacy_body = TRAI_VERSION.to_le_bytes().to_vec();
-        legacy_body.extend_from_slice(&(expected.len() as u32).to_le_bytes());
-        legacy_body.extend_from_slice(&expected);
-        assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
-    }
-
-    #[test]
-    fn legacy_turret_aim_payload_rejects_trailing_bytes() {
-        let valid = encode_typed_payload(&[sample_row(ObjectId(1))]).unwrap();
-        let mut trailing = valid;
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
-    }
-
-    #[test]
     fn malformed_typed_turret_aim_rejects_before_receiver_mutation() {
         let mut source = GameLogic::new();
         source.templates.insert(
@@ -485,7 +347,11 @@ mod tests {
         let id = source
             .create_object("AmericaTankCrusader", Team::USA, Vec3::ZERO)
             .unwrap();
-        source.host_object_mut(id).unwrap().turret_ai.turret_angle_deg = 45.0;
+        source
+            .host_object_mut(id)
+            .unwrap()
+            .turret_ai
+            .turret_angle_deg = 45.0;
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
         let LifecycleRecordPayload::TurretAims(rows) = &mut snapshot
@@ -554,5 +420,4 @@ mod tests {
             "{error}"
         );
     }
-
 }

@@ -10,10 +10,8 @@
 //! `detection_rate_frames` / `next_detection_scan_frame`. Those fields are
 //! set only on the Unpacking→Active edge; `battle_plan_persist` restores an
 //! already-Active registry so the edge never re-fires and detection dies
-//! until the player re-picks the plan. Append a tagged suffix after the
-//! historical v9 contain/producer payload so older decoders ignore the extra
-//! bytes. No WorldSnapshot version bump. Restore writes enabled + range/rate
-//! + the scan clock only; it never re-runs `apply_battle_plan_set_battle_plan`.
+//! until the player re-picks the plan. The typed record restores the enabled
+//! flag, range, rate, and scan clock without reapplying the battle plan.
 
 use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::{GameLogic, ObjectId};
@@ -41,21 +39,9 @@ impl StealthDetectorRecordSnapshot {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct StealthDetectorPersistPayload {
-    objects: Vec<StealthDetectorPersist>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct StealthDetectorPersist {
-    object_id: u32,
-    enabled: bool,
-    detection_range: f32,
-    detection_rate_frames: u32,
-    next_detection_scan_frame: u32,
-}
-
-pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
     let objects = capture(game_logic);
     if objects.is_empty() {
         return Ok(None);
@@ -82,8 +68,7 @@ pub(super) fn apply(
     }
     let objects = match record.typed_payload() {
         Some(LifecycleRecordPayload::StealthDetectors(rows)) => rows.clone(),
-        Some(_) => return Err(corrupted("invalid typed stealth-detector representation")),
-        None => decode_legacy_payload(record.payload())?,
+        _ => return Err(corrupted("invalid typed stealth-detector representation")),
     };
     validate_typed_payload(&objects)?;
     apply_payload(game_logic, objects);
@@ -117,49 +102,6 @@ fn capture(game_logic: &GameLogic) -> Vec<StealthDetectorRecordSnapshot> {
         });
     }
     objects
-}
-
-/// Re-encode typed rows in the exact legacy bincode body used by the
-/// positional migration boundary and the direct-Xfer mirror.
-pub(super) fn encode_typed_payload(
-    objects: &[StealthDetectorRecordSnapshot],
-) -> SaveLoadResult<Vec<u8>> {
-    let legacy = StealthDetectorPersistPayload {
-        objects: objects
-            .iter()
-            .map(|entry| StealthDetectorPersist {
-                object_id: entry.object_id.0,
-                enabled: entry.enabled,
-                detection_range: entry.detection_range(),
-                detection_rate_frames: entry.detection_rate_frames,
-                next_detection_scan_frame: entry.next_detection_scan_frame,
-            })
-            .collect(),
-    };
-    bincode_legacy::serialize(&legacy).map_err(corrupted)
-}
-
-/// Decode exact legacy bytes; trailing bytes cannot belong to the one counted
-/// object vector.
-pub(super) fn decode_legacy_payload(
-    payload: &[u8],
-) -> SaveLoadResult<Vec<StealthDetectorRecordSnapshot>> {
-    let (decoded, used): (StealthDetectorPersistPayload, usize) =
-        bincode::serde::decode_from_slice(payload, bincode::config::legacy()).map_err(corrupted)?;
-    if used != payload.len() {
-        return Err(corrupted("trailing payload or duplicate frame"));
-    }
-    Ok(decoded
-        .objects
-        .into_iter()
-        .map(|entry| StealthDetectorRecordSnapshot {
-            object_id: ObjectId(entry.object_id),
-            enabled: entry.enabled,
-            detection_range_bits: entry.detection_range.to_bits(),
-            detection_rate_frames: entry.detection_rate_frames,
-            next_detection_scan_frame: entry.next_detection_scan_frame,
-        })
-        .collect())
 }
 
 /// Validate object-independent typed shape before any receiving world is
@@ -275,7 +217,7 @@ mod tests {
         let id = logic
             .create_object("AmericaStrategyCenter", Team::USA, Vec3::ZERO)
             .expect("center");
-        apply(&LifecycleRecords::parse(&[]).unwrap(), &mut logic).expect("apply");
+        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
         let object = logic.host_object(id).expect("center");
         assert!(!object.is_detector);
         assert_eq!(object.detection_rate_frames, 0);
@@ -290,36 +232,6 @@ mod tests {
             detection_rate_frames: 15,
             next_detection_scan_frame: 42,
         }
-    }
-
-    #[test]
-    fn typed_stealth_detector_payload_round_trips_exact_legacy_bits() {
-        let rows = vec![sample_row(ObjectId(7))];
-        let mut expected = 1u64.to_le_bytes().to_vec();
-        expected.extend_from_slice(&7u32.to_le_bytes());
-        expected.push(1);
-        expected.extend_from_slice(&500.0f32.to_bits().to_le_bytes());
-        expected.extend_from_slice(&15u32.to_le_bytes());
-        expected.extend_from_slice(&42u32.to_le_bytes());
-        assert_eq!(encode_typed_payload(&rows).unwrap(), expected);
-        assert_eq!(decode_legacy_payload(&expected).unwrap(), rows);
-        assert!(decode_legacy_payload(&expected[..expected.len() - 1]).is_err());
-        let snapshot = crate::save_load::snapshot::LifecycleRecordSnapshot::stealth_detectors(
-            SDEN_VERSION,
-            rows,
-        );
-        let mut legacy_body = SDEN_VERSION.to_le_bytes().to_vec();
-        legacy_body.extend_from_slice(&(expected.len() as u32).to_le_bytes());
-        legacy_body.extend_from_slice(&expected);
-        assert_eq!(snapshot.legacy_body().unwrap(), legacy_body);
-    }
-
-    #[test]
-    fn legacy_stealth_detector_payload_rejects_trailing_bytes() {
-        let valid = encode_typed_payload(&[sample_row(ObjectId(1))]).unwrap();
-        let mut trailing = valid;
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
     }
 
     #[test]
