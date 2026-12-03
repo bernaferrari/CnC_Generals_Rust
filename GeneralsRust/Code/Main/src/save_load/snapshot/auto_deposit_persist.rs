@@ -7,11 +7,9 @@
 //! `GameLogic::reset` clears and snapshot never rebound — a captured derrick
 //! re-armed the 12s clock and could pay $1000 again; Black Markets restarted
 //! the 2s cash clock.
-//!
-//! Append a tagged suffix after the historical v9 contain/producer payload so
-//! older decoders ignore the extra bytes. No WorldSnapshot version bump.
 
 use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
+use crate::game_logic::host_oil_derrick::HostAutoDepositFloatingText;
 use crate::game_logic::{GameLogic, HostBlackMarketRegistry, HostOilDerrickRegistry, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
@@ -47,7 +45,10 @@ pub(super) fn capture_record(
         black_markets: payload.black_markets.into_save_record(),
     };
     validate_typed_payload(&typed)?;
-    Ok(Some(super::LifecycleRecordSnapshot::auto_deposits(ADPS_VERSION, typed)))
+    Ok(Some(super::LifecycleRecordSnapshot::auto_deposits(
+        ADPS_VERSION,
+        typed,
+    )))
 }
 
 pub(super) fn apply(
@@ -60,25 +61,15 @@ pub(super) fn apply(
     let Some(record) = records.get(ADPS_MAGIC) else {
         return Ok(());
     };
-    let payload: AutoDepositPersistPayload = match record.typed_payload() {
-        Some(LifecycleRecordPayload::AutoDeposits(row)) => {
-            if record.version() != ADPS_VERSION {
-                return Err(corrupted("invalid typed auto-deposit version"));
-            }
-            let encoded = encode_typed_payload(row)?;
-            let (payload, used): (AutoDepositPersistPayload, usize) =
-                bincode::serde::decode_from_slice(&encoded, bincode::config::legacy())
-                    .map_err(corrupted)?;
-            if used != encoded.len() {
-                return Err(corrupted("trailing payload or duplicate frame"));
-            }
-            payload
-        }
-        Some(_) => return Err(corrupted("invalid typed auto-deposit representation")),
-        None => record.decode(ADPS_VERSION)?,
+    if record.version() != ADPS_VERSION {
+        return Err(corrupted("invalid typed auto-deposit version"));
+    }
+    let Some(LifecycleRecordPayload::AutoDeposits(row)) = record.typed_payload() else {
+        return Err(corrupted("invalid typed auto-deposit representation"));
     };
-    game_logic.oil_derricks = payload.oil_derricks;
-    game_logic.black_markets = payload.black_markets;
+    validate_typed_payload(row)?;
+    game_logic.oil_derricks = HostOilDerrickRegistry::from_save_record(&row.oil_derricks);
+    game_logic.black_markets = HostBlackMarketRegistry::from_save_record(&row.black_markets);
     Ok(())
 }
 
@@ -129,55 +120,6 @@ pub struct AutoDepositFloatingTextSnapshot {
     pub is_capture_bonus: bool,
 }
 
-#[derive(Serialize, Deserialize)]
-struct LegacyAutoDepositPayload {
-    oil_derricks: LegacyOilDerrickRegistry,
-    black_markets: LegacyBlackMarketRegistry,
-}
-#[derive(Serialize, Deserialize, Default)]
-struct LegacyOilDerrickRegistry {
-    deposits: u32,
-    cash_total: u32,
-    supply_lines_boost_cash_total: u32,
-    capture_bonuses: u32,
-    capture_bonus_cash_total: u32,
-    floating_texts: Vec<LegacyAutoDepositFloatingText>,
-    floating_texts_total: u32,
-    floating_texts_suppressed: u32,
-    geometry_scatter_applications: u32,
-    next_deposit_frame: std::collections::BTreeMap<ObjectId, u32>,
-    capture_bonus_awarded: std::collections::BTreeSet<ObjectId>,
-    last_non_neutral_owner: std::collections::BTreeMap<ObjectId, u32>,
-}
-#[derive(Serialize, Deserialize, Default)]
-struct LegacyBlackMarketRegistry {
-    deposits: u32,
-    cash_total: u32,
-    floating_texts: Vec<LegacyAutoDepositFloatingText>,
-    floating_texts_total: u32,
-    floating_texts_suppressed: u32,
-    geometry_scatter_applications: u32,
-    next_deposit_frame: std::collections::BTreeMap<ObjectId, u32>,
-}
-type LegacyAutoDepositFloatingText = crate::game_logic::host_oil_derrick::HostAutoDepositFloatingText;
-
-pub(crate) fn encode_typed_payload(row: &AutoDepositRecordSnapshot) -> SaveLoadResult<Vec<u8>> {
-    validate_typed_payload(row)?;
-    let legacy = typed_to_legacy(row);
-    bincode_legacy::serialize(&legacy).map_err(corrupted)
-}
-
-pub(crate) fn decode_legacy_payload(bytes: &[u8]) -> SaveLoadResult<AutoDepositRecordSnapshot> {
-    let (legacy, used): (LegacyAutoDepositPayload, usize) =
-        bincode::serde::decode_from_slice(bytes, bincode::config::legacy()).map_err(corrupted)?;
-    if used != bytes.len() {
-        return Err(corrupted("trailing payload or duplicate frame"));
-    }
-    let row = legacy_to_typed(legacy);
-    validate_typed_payload(&row)?;
-    Ok(row)
-}
-
 pub(crate) fn validate_typed_payload(row: &AutoDepositRecordSnapshot) -> SaveLoadResult<()> {
     for text in row
         .oil_derricks
@@ -215,73 +157,21 @@ pub(crate) fn validate_typed_payload(row: &AutoDepositRecordSnapshot) -> SaveLoa
     Ok(())
 }
 
-fn legacy_to_typed(legacy: LegacyAutoDepositPayload) -> AutoDepositRecordSnapshot {
-    AutoDepositRecordSnapshot {
-        oil_derricks: OilDerrickRegistrySnapshot {
-            deposits: legacy.oil_derricks.deposits,
-            cash_total: legacy.oil_derricks.cash_total,
-            supply_lines_boost_cash_total: legacy.oil_derricks.supply_lines_boost_cash_total,
-            capture_bonuses: legacy.oil_derricks.capture_bonuses,
-            capture_bonus_cash_total: legacy.oil_derricks.capture_bonus_cash_total,
-            floating_texts: legacy.oil_derricks.floating_texts.into_iter().map(text_to_typed).collect(),
-            floating_texts_total: legacy.oil_derricks.floating_texts_total,
-            floating_texts_suppressed: legacy.oil_derricks.floating_texts_suppressed,
-            geometry_scatter_applications: legacy.oil_derricks.geometry_scatter_applications,
-            next_deposit_frame: legacy.oil_derricks.next_deposit_frame.into_iter().collect(),
-            capture_bonus_awarded: legacy.oil_derricks.capture_bonus_awarded.into_iter().collect(),
-            last_non_neutral_owner: legacy.oil_derricks.last_non_neutral_owner.into_iter().collect(),
-        },
-        black_markets: BlackMarketRegistrySnapshot {
-            deposits: legacy.black_markets.deposits,
-            cash_total: legacy.black_markets.cash_total,
-            floating_texts: legacy.black_markets.floating_texts.into_iter().map(text_to_typed).collect(),
-            floating_texts_total: legacy.black_markets.floating_texts_total,
-            floating_texts_suppressed: legacy.black_markets.floating_texts_suppressed,
-            geometry_scatter_applications: legacy.black_markets.geometry_scatter_applications,
-            next_deposit_frame: legacy.black_markets.next_deposit_frame.into_iter().collect(),
-        },
-    }
-}
-
-fn typed_to_legacy(row: &AutoDepositRecordSnapshot) -> LegacyAutoDepositPayload {
-    LegacyAutoDepositPayload {
-        oil_derricks: LegacyOilDerrickRegistry {
-            deposits: row.oil_derricks.deposits,
-            cash_total: row.oil_derricks.cash_total,
-            supply_lines_boost_cash_total: row.oil_derricks.supply_lines_boost_cash_total,
-            capture_bonuses: row.oil_derricks.capture_bonuses,
-            capture_bonus_cash_total: row.oil_derricks.capture_bonus_cash_total,
-            floating_texts: row.oil_derricks.floating_texts.iter().map(text_to_legacy).collect(),
-            floating_texts_total: row.oil_derricks.floating_texts_total,
-            floating_texts_suppressed: row.oil_derricks.floating_texts_suppressed,
-            geometry_scatter_applications: row.oil_derricks.geometry_scatter_applications,
-            next_deposit_frame: row.oil_derricks.next_deposit_frame.iter().copied().collect(),
-            capture_bonus_awarded: row.oil_derricks.capture_bonus_awarded.iter().copied().collect(),
-            last_non_neutral_owner: row.oil_derricks.last_non_neutral_owner.iter().copied().collect(),
-        },
-        black_markets: LegacyBlackMarketRegistry {
-            deposits: row.black_markets.deposits,
-            cash_total: row.black_markets.cash_total,
-            floating_texts: row.black_markets.floating_texts.iter().map(text_to_legacy).collect(),
-            floating_texts_total: row.black_markets.floating_texts_total,
-            floating_texts_suppressed: row.black_markets.floating_texts_suppressed,
-            geometry_scatter_applications: row.black_markets.geometry_scatter_applications,
-            next_deposit_frame: row.black_markets.next_deposit_frame.iter().copied().collect(),
-        },
-    }
-}
-
-impl From<LegacyAutoDepositFloatingText> for AutoDepositFloatingTextSnapshot {
-    fn from(row: LegacyAutoDepositFloatingText) -> Self {
+impl From<HostAutoDepositFloatingText> for AutoDepositFloatingTextSnapshot {
+    fn from(row: HostAutoDepositFloatingText) -> Self {
         text_to_typed(row)
     }
 }
 
-fn text_to_typed(row: LegacyAutoDepositFloatingText) -> AutoDepositFloatingTextSnapshot {
+fn text_to_typed(row: HostAutoDepositFloatingText) -> AutoDepositFloatingTextSnapshot {
     AutoDepositFloatingTextSnapshot {
         text: row.text,
         text_key: row.text_key,
-        position_bits: [row.position.x.to_bits(), row.position.y.to_bits(), row.position.z.to_bits()],
+        position_bits: [
+            row.position.x.to_bits(),
+            row.position.y.to_bits(),
+            row.position.z.to_bits(),
+        ],
         color_rgba: row.color_rgba,
         amount: row.amount,
         spawn_frame: row.spawn_frame,
@@ -290,20 +180,22 @@ fn text_to_typed(row: LegacyAutoDepositFloatingText) -> AutoDepositFloatingTextS
     }
 }
 
-fn text_to_legacy(row: &AutoDepositFloatingTextSnapshot) -> LegacyAutoDepositFloatingText {
-    LegacyAutoDepositFloatingText {
-        text: row.text.clone(),
-        text_key: row.text_key.clone(),
-        position: glam::Vec3::new(
-            f32::from_bits(row.position_bits[0]),
-            f32::from_bits(row.position_bits[1]),
-            f32::from_bits(row.position_bits[2]),
-        ),
-        color_rgba: row.color_rgba,
-        amount: row.amount,
-        spawn_frame: row.spawn_frame,
-        source_id: row.source_id,
-        is_capture_bonus: row.is_capture_bonus,
+impl From<&AutoDepositFloatingTextSnapshot> for HostAutoDepositFloatingText {
+    fn from(row: &AutoDepositFloatingTextSnapshot) -> Self {
+        Self {
+            text: row.text.clone(),
+            text_key: row.text_key.clone(),
+            position: glam::Vec3::new(
+                f32::from_bits(row.position_bits[0]),
+                f32::from_bits(row.position_bits[1]),
+                f32::from_bits(row.position_bits[2]),
+            ),
+            color_rgba: row.color_rgba,
+            amount: row.amount,
+            spawn_frame: row.spawn_frame,
+            source_id: row.source_id,
+            is_capture_bonus: row.is_capture_bonus,
+        }
     }
 }
 
@@ -410,19 +302,21 @@ mod typed_record_tests {
     }
 
     #[test]
-    fn typed_payload_reencodes_exact_legacy_shape_and_ieee_bits() {
+    fn typed_registries_preserve_timers_and_float_bits() {
         let typed = typed();
-        let encoded = encode_typed_payload(&typed).unwrap();
-        assert_eq!(decode_legacy_payload(&encoded).unwrap(), typed);
-        assert_eq!(encode_typed_payload(&typed).unwrap(), encoded);
+        assert_eq!(
+            HostOilDerrickRegistry::from_save_record(&typed.oil_derricks).into_save_record(),
+            typed.oil_derricks
+        );
+        assert_eq!(
+            HostBlackMarketRegistry::from_save_record(&typed.black_markets).into_save_record(),
+            typed.black_markets
+        );
     }
 
     #[test]
-    fn trailing_duplicate_and_nonfinite_rows_reject_before_receiver_mutation() {
+    fn duplicate_and_nonfinite_rows_are_rejected() {
         let typed = typed();
-        let mut encoded = encode_typed_payload(&typed).unwrap();
-        encoded.push(0);
-        assert!(decode_legacy_payload(&encoded).is_err());
         let mut duplicate = typed.clone();
         duplicate
             .oil_derricks

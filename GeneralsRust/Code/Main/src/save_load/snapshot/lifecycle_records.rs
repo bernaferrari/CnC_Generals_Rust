@@ -949,15 +949,8 @@ impl LifecycleRecordSnapshot {
                 body.extend_from_slice(&len.to_le_bytes());
                 body.extend_from_slice(&payload);
             }
-            LifecycleRecordPayload::AutoDeposits(record) => {
-                let payload = super::auto_deposit_persist::encode_typed_payload(record)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::AutoDeposits(_) => {
+                return Err(corrupted(*b"ADPS", "auto-deposit records require typed snapshots"));
             }
             LifecycleRecordPayload::OriginalDisabled(_) => {
                 return Err(corrupted(*b"ODIS", "disabled records require typed snapshots"));
