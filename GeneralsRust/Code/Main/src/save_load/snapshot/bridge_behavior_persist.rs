@@ -20,120 +20,22 @@
 
 use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_bridge_behavior::bridge_deck_corners;
-use generals_sim::bridge_behavior::{
-    HostBridgeBehaviorRegistry, HostBridgeSpan, HostScaffoldAnim, HostScaffoldMotion,
-    MapBridgeSource,
-};
 use crate::game_logic::{GameLogic, KindOf, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use glam::Vec3;
+use generals_sim::bridge_behavior::{
+    BridgeRegistrySnapshot, HostBridgeBehaviorRegistry, MapBridgeSource,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 const BRBH_MAGIC: &[u8; 4] = b"BRBH";
 const BRBH_VERSION: u32 = 2;
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct BridgeBehaviorPersistPayload {
-    registry: HostBridgeBehaviorRegistry,
-    /// Drawable bridge index or placed landmark index, and saved ObjectID.
-    map_bridges: Vec<(i32, Option<usize>, u32)>,
-}
-
-
-/// Bincode-compatible view of the registry. Serde maps and sequences share the
-/// same length-prefixed binary shape here; the vectors preserve the original
-/// row order instead of rehashing it.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct HostBridgeBehaviorRegistryWire {
-    scaffolds_created: u32,
-    rubble_restamps: u32,
-    splat_kills: u32,
-    #[serde(default)]
-    mirrors: u32,
-    #[serde(default)]
-    death_links: u32,
-    #[serde(default)]
-    die_fx: u32,
-    #[serde(default)]
-    die_ocl: u32,
-    #[serde(default)]
-    damaged_syncs: u32,
-    spans: Vec<(u32, HostBridgeSpan)>,
-    #[serde(default)]
-    tower_to_span: Vec<(u32, ObjectId)>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct BridgeBehaviorPersistPayloadWire {
-    registry: HostBridgeBehaviorRegistryWire,
-    map_bridges: Vec<(i32, Option<usize>, u32)>,
-}
-
-/// Schema-110 typed BRBH continuation. All finite positions and speeds retain
-/// exact IEEE bits, including -0.0 and subnormals; span and tower rows retain
-/// legacy row order for exact migration re-encoding.
+/// Typed bridge state and the map's stable source identities.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct BridgeBehaviorRecordSnapshot {
     pub registry: BridgeRegistrySnapshot,
     pub map_bridges: Vec<BridgeMapBindingSnapshot>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct BridgeRegistrySnapshot {
-    pub scaffolds_created: u32,
-    pub rubble_restamps: u32,
-    pub splat_kills: u32,
-    pub mirrors: u32,
-    pub death_links: u32,
-    pub die_fx: u32,
-    pub die_ocl: u32,
-    pub damaged_syncs: u32,
-    pub spans: Vec<BridgeSpanEntrySnapshot>,
-    pub tower_to_span: Vec<BridgeTowerLinkSnapshot>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BridgeSpanEntrySnapshot {
-    pub key: u32,
-    pub span: BridgeSpanSnapshot,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BridgeTowerLinkSnapshot {
-    pub tower_id: u32,
-    pub span: ObjectId,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BridgeSpanSnapshot {
-    pub object_id: ObjectId,
-    pub from_left_bits: [u32; 3],
-    pub from_right_bits: [u32; 3],
-    pub to_left_bits: [u32; 3],
-    pub to_right_bits: [u32; 3],
-    pub was_rubble: bool,
-    pub scaffold_present: bool,
-    pub scaffold_motion_frames: u32,
-    pub scaffold_ids: Vec<ObjectId>,
-    pub tower_ids: [ObjectId; 4],
-    pub death_frame: u32,
-    pub last_body_state: u8,
-    pub die_fx_fired_mask: u8,
-    pub die_ocl_fired_mask: u8,
-    pub scaffold_anims: Vec<BridgeScaffoldAnimSnapshot>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BridgeScaffoldAnimSnapshot {
-    pub id: ObjectId,
-    pub create_pos_bits: [u32; 3],
-    pub rise_to_bits: [u32; 3],
-    pub build_pos_bits: [u32; 3],
-    pub motion: HostScaffoldMotion,
-    pub lateral_speed_bits: u32,
-    pub vertical_speed_bits: u32,
-    pub last_pos_bits: [u32; 3],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,206 +43,6 @@ pub struct BridgeMapBindingSnapshot {
     pub drawable: i32,
     pub landmark: Option<usize>,
     pub object_id: u32,
-}
-
-fn vec3_bits(value: Vec3) -> [u32; 3] {
-    [value.x.to_bits(), value.y.to_bits(), value.z.to_bits()]
-}
-
-fn vec3_from_bits(bits: [u32; 3]) -> Vec3 {
-    Vec3::new(
-        f32::from_bits(bits[0]),
-        f32::from_bits(bits[1]),
-        f32::from_bits(bits[2]),
-    )
-}
-
-fn scaffold_to_typed(row: &HostScaffoldAnim) -> BridgeScaffoldAnimSnapshot {
-    BridgeScaffoldAnimSnapshot {
-        id: row.id,
-        create_pos_bits: vec3_bits(row.create_pos),
-        rise_to_bits: vec3_bits(row.rise_to),
-        build_pos_bits: vec3_bits(row.build_pos),
-        motion: row.motion,
-        lateral_speed_bits: row.lateral_speed.to_bits(),
-        vertical_speed_bits: row.vertical_speed.to_bits(),
-        last_pos_bits: vec3_bits(row.last_pos),
-    }
-}
-
-fn scaffold_to_legacy(row: &BridgeScaffoldAnimSnapshot) -> HostScaffoldAnim {
-    HostScaffoldAnim {
-        id: row.id,
-        create_pos: vec3_from_bits(row.create_pos_bits),
-        rise_to: vec3_from_bits(row.rise_to_bits),
-        build_pos: vec3_from_bits(row.build_pos_bits),
-        motion: row.motion,
-        lateral_speed: f32::from_bits(row.lateral_speed_bits),
-        vertical_speed: f32::from_bits(row.vertical_speed_bits),
-        last_pos: vec3_from_bits(row.last_pos_bits),
-    }
-}
-
-fn span_to_typed(row: &HostBridgeSpan) -> BridgeSpanSnapshot {
-    BridgeSpanSnapshot {
-        object_id: row.object_id,
-        from_left_bits: vec3_bits(row.from_left),
-        from_right_bits: vec3_bits(row.from_right),
-        to_left_bits: vec3_bits(row.to_left),
-        to_right_bits: vec3_bits(row.to_right),
-        was_rubble: row.was_rubble,
-        scaffold_present: row.scaffold_present,
-        scaffold_motion_frames: row.scaffold_motion_frames,
-        scaffold_ids: row.scaffold_ids.clone(),
-        tower_ids: row.tower_ids,
-        death_frame: row.death_frame,
-        last_body_state: row.last_body_state,
-        die_fx_fired_mask: row.die_fx_fired_mask,
-        die_ocl_fired_mask: row.die_ocl_fired_mask,
-        scaffold_anims: row.scaffold_anims.iter().map(scaffold_to_typed).collect(),
-    }
-}
-
-fn span_to_legacy(row: &BridgeSpanSnapshot) -> HostBridgeSpan {
-    HostBridgeSpan {
-        object_id: row.object_id,
-        from_left: vec3_from_bits(row.from_left_bits),
-        from_right: vec3_from_bits(row.from_right_bits),
-        to_left: vec3_from_bits(row.to_left_bits),
-        to_right: vec3_from_bits(row.to_right_bits),
-        was_rubble: row.was_rubble,
-        scaffold_present: row.scaffold_present,
-        scaffold_motion_frames: row.scaffold_motion_frames,
-        scaffold_ids: row.scaffold_ids.clone(),
-        tower_ids: row.tower_ids,
-        death_frame: row.death_frame,
-        last_body_state: row.last_body_state,
-        die_fx_fired_mask: row.die_fx_fired_mask,
-        die_ocl_fired_mask: row.die_ocl_fired_mask,
-        scaffold_anims: row.scaffold_anims.iter().map(scaffold_to_legacy).collect(),
-    }
-}
-
-fn registry_to_typed(row: &HostBridgeBehaviorRegistryWire) -> BridgeRegistrySnapshot {
-    BridgeRegistrySnapshot {
-        scaffolds_created: row.scaffolds_created,
-        rubble_restamps: row.rubble_restamps,
-        splat_kills: row.splat_kills,
-        mirrors: row.mirrors,
-        death_links: row.death_links,
-        die_fx: row.die_fx,
-        die_ocl: row.die_ocl,
-        damaged_syncs: row.damaged_syncs,
-        spans: row
-            .spans
-            .iter()
-            .map(|(key, span)| BridgeSpanEntrySnapshot {
-                key: *key,
-                span: span_to_typed(span),
-            })
-            .collect(),
-        tower_to_span: row
-            .tower_to_span
-            .iter()
-            .map(|(tower_id, span)| BridgeTowerLinkSnapshot {
-                tower_id: *tower_id,
-                span: *span,
-            })
-            .collect(),
-    }
-}
-
-fn registry_to_wire(row: &BridgeRegistrySnapshot) -> HostBridgeBehaviorRegistryWire {
-    HostBridgeBehaviorRegistryWire {
-        scaffolds_created: row.scaffolds_created,
-        rubble_restamps: row.rubble_restamps,
-        splat_kills: row.splat_kills,
-        mirrors: row.mirrors,
-        death_links: row.death_links,
-        die_fx: row.die_fx,
-        die_ocl: row.die_ocl,
-        damaged_syncs: row.damaged_syncs,
-        spans: row
-            .spans
-            .iter()
-            .map(|entry| (entry.key, span_to_legacy(&entry.span)))
-            .collect(),
-        tower_to_span: row
-            .tower_to_span
-            .iter()
-            .map(|entry| (entry.tower_id, entry.span))
-            .collect(),
-    }
-}
-
-fn legacy_wire_to_typed(payload: BridgeBehaviorPersistPayloadWire) -> BridgeBehaviorRecordSnapshot {
-    BridgeBehaviorRecordSnapshot {
-        registry: registry_to_typed(&payload.registry),
-        map_bridges: payload
-            .map_bridges
-            .iter()
-            .map(|(drawable, landmark, object_id)| BridgeMapBindingSnapshot {
-                drawable: *drawable,
-                landmark: *landmark,
-                object_id: *object_id,
-            })
-            .collect(),
-    }
-}
-
-fn typed_to_legacy_wire(payload: &BridgeBehaviorRecordSnapshot) -> BridgeBehaviorPersistPayloadWire {
-    BridgeBehaviorPersistPayloadWire {
-        registry: registry_to_wire(&payload.registry),
-        map_bridges: payload
-            .map_bridges
-            .iter()
-            .map(|row| (row.drawable, row.landmark, row.object_id))
-            .collect(),
-    }
-}
-
-fn wire_registry_to_live(
-    registry: &HostBridgeBehaviorRegistryWire,
-) -> SaveLoadResult<HostBridgeBehaviorRegistry> {
-    let bytes = bincode_legacy::serialize(registry).map_err(corrupted)?;
-    bincode_legacy::deserialize(&bytes).map_err(corrupted)
-}
-
-fn live_registry_to_wire(
-    registry: &HostBridgeBehaviorRegistry,
-) -> SaveLoadResult<HostBridgeBehaviorRegistryWire> {
-    let bytes = bincode_legacy::serialize(registry).map_err(corrupted)?;
-    bincode_legacy::deserialize(&bytes).map_err(corrupted)
-}
-
-fn typed_to_legacy_payload(
-    payload: &BridgeBehaviorRecordSnapshot,
-) -> SaveLoadResult<BridgeBehaviorPersistPayload> {
-    let wire = typed_to_legacy_wire(payload);
-    Ok(BridgeBehaviorPersistPayload {
-        registry: wire_registry_to_live(&wire.registry)?,
-        map_bridges: wire.map_bridges,
-    })
-}
-
-/// Re-encode the exact legacy BRBH bincode payload.
-pub(crate) fn encode_typed_payload(
-    payload: &BridgeBehaviorRecordSnapshot,
-) -> SaveLoadResult<Vec<u8>> {
-    validate_rows(payload)?;
-    bincode_legacy::serialize(&typed_to_legacy_wire(payload)).map_err(corrupted)
-}
-
-/// Decode exact legacy BRBH bytes; trailing bytes cannot belong to this record.
-pub(crate) fn decode_legacy_payload(bytes: &[u8]) -> SaveLoadResult<BridgeBehaviorRecordSnapshot> {
-    let (legacy, used): (BridgeBehaviorPersistPayloadWire, usize) =
-        bincode::serde::decode_from_slice(bytes, bincode::config::legacy()).map_err(corrupted)?;
-    if used != bytes.len() {
-        return Err(corrupted("trailing payload or duplicate frame"));
-    }
-    let typed = legacy_wire_to_typed(legacy);
-    validate_rows(&typed)?;
-    Ok(typed)
 }
 
 pub(crate) fn validate_typed_payload(
@@ -397,13 +99,13 @@ fn validate_rows(payload: &BridgeBehaviorRecordSnapshot) -> SaveLoadResult<()> {
     let mut sources = HashSet::new();
     let mut actors = HashSet::new();
     for row in &payload.map_bridges {
-        let source = MapBridgeSource::from_map_indices(row.drawable, row.landmark).ok_or_else(|| {
-            corrupted("invalid BRBH map bridge source")
-        })?;
+        let source = MapBridgeSource::from_map_indices(row.drawable, row.landmark)
+            .ok_or_else(|| corrupted("invalid BRBH map bridge source"))?;
         if !sources.insert(source) {
             return Err(corrupted("duplicate BRBH map bridge source"));
         }
-        if row.object_id != generals_game_domain::primitives::INVALID_ID && !actors.insert(ObjectId(row.object_id))
+        if row.object_id != generals_game_domain::primitives::INVALID_ID
+            && !actors.insert(ObjectId(row.object_id))
         {
             return Err(corrupted("duplicate BRBH map bridge actor"));
         }
@@ -418,9 +120,7 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
-    let Some(payload) = capture(game_logic) else {
-        return Ok(None);
-    };
+    let payload = capture(game_logic);
     // Even an empty table matters: all source bridges may have been deleted.
     validate_typed_payload(BRBH_VERSION, &payload)?;
     Ok(Some(super::LifecycleRecordSnapshot::bridge_behavior(
@@ -484,18 +184,21 @@ pub(super) fn prepare(
             record.version()
         )));
     }
-    let typed = match record.typed_payload() {
-        Some(LifecycleRecordPayload::BridgeBehavior(payload)) => payload.clone(),
-        Some(_) => return Err(corrupted("invalid typed bridge-behavior representation")),
-        None => decode_legacy_payload(record.payload())?,
+    let Some(LifecycleRecordPayload::BridgeBehavior(typed)) = record.typed_payload() else {
+        return Err(corrupted("invalid typed bridge-behavior representation"));
     };
-    validate_typed_payload(record.version(), &typed)?;
-    let payload = typed_to_legacy_payload(&typed)?;
+    validate_typed_payload(record.version(), typed)?;
+    let registry = HostBridgeBehaviorRegistry::from_snapshot(&typed.registry);
     let mut bindings = BTreeMap::new();
-    let mut actors = HashSet::with_capacity(payload.map_bridges.len());
+    let mut actors = HashSet::with_capacity(typed.map_bridges.len());
     // Check identity uniqueness first so a conflicting row cannot be
     // misreported as a geometry mismatch.
-    for (drawable, landmark, raw_id) in payload.map_bridges {
+    for row in &typed.map_bridges {
+        let BridgeMapBindingSnapshot {
+            drawable,
+            landmark,
+            object_id: raw_id,
+        } = *row;
         let source = MapBridgeSource::from_map_indices(drawable, landmark).ok_or_else(|| {
             SaveLoadError::Corrupted(format!(
                 "invalid map bridge source ({drawable}, {landmark:?})"
@@ -534,8 +237,7 @@ pub(super) fn prepare(
                 "map bridge actor {id} for {source:?} does not have a bridge template"
             )));
         }
-        let span = payload
-            .registry
+        let span = registry
             .span(id)
             .filter(|span| span.object_id == id)
             .ok_or_else(|| {
@@ -551,13 +253,10 @@ pub(super) fn prepare(
     // admitted without GenericBridge when the map was first loaded.
     bindings.retain(|_, id| id.0 != generals_game_domain::primitives::INVALID_ID);
 
-    Ok(Some(PreparedBridgeBehavior {
-        registry: payload.registry,
-        bindings,
-    }))
+    Ok(Some(PreparedBridgeBehavior { registry, bindings }))
 }
 
-fn capture(game_logic: &GameLogic) -> Option<BridgeBehaviorRecordSnapshot> {
+fn capture(game_logic: &GameLogic) -> BridgeBehaviorRecordSnapshot {
     let mut registry = game_logic.bridge_behavior.clone();
     let mut map_bridges = Vec::new();
     game_logic
@@ -572,29 +271,20 @@ fn capture(game_logic: &GameLogic) -> Option<BridgeBehaviorRecordSnapshot> {
             }
             let id = ObjectId(info.bridge_object_id);
             if game_logic.host_object(id).is_some() {
-                map_bridges.push((info.bridge_index, info.source_map_object_index, id.0));
+                map_bridges.push(BridgeMapBindingSnapshot {
+                    drawable: info.bridge_index,
+                    landmark: info.source_map_object_index,
+                    object_id: id.0,
+                });
             } else if registry.span(id).is_some() {
                 // The Object can retire before TerrainLogic drops its deck.
                 registry.unregister_span(id);
             }
         });
-    let Ok(registry) = live_registry_to_wire(&registry) else {
-        return None;
-    };
-    let mut registry = registry_to_typed(&registry);
-    registry.spans.sort_by_key(|entry| entry.key);
-    registry.tower_to_span.sort_by_key(|entry| entry.tower_id);
-    Some(BridgeBehaviorRecordSnapshot {
-        registry,
-        map_bridges: map_bridges
-            .iter()
-            .map(|(drawable, landmark, object_id)| BridgeMapBindingSnapshot {
-                drawable: *drawable,
-                landmark: *landmark,
-                object_id: *object_id,
-            })
-            .collect(),
-    })
+    BridgeBehaviorRecordSnapshot {
+        registry: registry.snapshot(),
+        map_bridges,
+    }
 }
 
 #[cfg(test)]
@@ -629,11 +319,11 @@ pub(crate) fn mutate_saved_bridge_bindings_for_test(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use generals_sim::bridge_behavior::{
-        HostScaffoldAnim, HostScaffoldMotion, BRIDGE_SCAFFOLD_LATERAL_SPEED,
-        BRIDGE_SCAFFOLD_VERTICAL_SPEED,
-    };
     use crate::game_logic::ObjectId;
+    use generals_sim::bridge_behavior::{
+        BRIDGE_SCAFFOLD_LATERAL_SPEED, BRIDGE_SCAFFOLD_VERTICAL_SPEED, HostScaffoldAnim,
+        HostScaffoldMotion,
+    };
     use glam::Vec3;
 
     #[test]
@@ -724,7 +414,7 @@ mod tests {
         );
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&logic).expect("snapshot");
-        let records = LifecycleRecords::parse(&[]).unwrap();
+        let records = LifecycleRecords::default();
         assert!(prepare(&records, &snapshot, &logic).unwrap().is_none());
         assert!(logic.bridge_behavior.span(ObjectId(3)).is_some());
         assert!(!logic.bridge_behavior.is_scaffold_present(ObjectId(3)));
@@ -732,8 +422,12 @@ mod tests {
 }
 
 #[cfg(test)]
-mod typed_wire_tests {
+mod typed_tests {
     use super::*;
+    use generals_sim::bridge_behavior::{
+        BridgeScaffoldAnimSnapshot, BridgeSpanEntrySnapshot, BridgeSpanSnapshot, HostScaffoldMotion,
+    };
+    use glam::Vec3;
 
     pub(crate) fn sample() -> BridgeBehaviorRecordSnapshot {
         BridgeBehaviorRecordSnapshot {
@@ -791,21 +485,13 @@ mod typed_wire_tests {
     }
 
     #[test]
-    fn typed_payload_reencodes_exactly_and_rejects_bad_shapes() {
+    fn typed_payload_rejects_invalid_version_and_rows() {
         let sample = sample();
-        let encoded = encode_typed_payload(&sample).unwrap();
-        assert_eq!(decode_legacy_payload(&encoded).unwrap(), sample);
-        assert_eq!(
-            encode_typed_payload(&decode_legacy_payload(&encoded).unwrap()).unwrap(),
-            encoded
-        );
-
-        let mut trailing = encoded.clone();
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
-
         let mut duplicate = sample.clone();
-        duplicate.registry.spans.push(duplicate.registry.spans[0].clone());
+        duplicate
+            .registry
+            .spans
+            .push(duplicate.registry.spans[0].clone());
         assert!(validate_typed_payload(BRBH_VERSION, &duplicate).is_err());
         assert!(validate_typed_payload(BRBH_VERSION + 1, &sample).is_err());
 
@@ -815,7 +501,7 @@ mod typed_wire_tests {
     }
 
     #[test]
-    fn live_registry_wire_view_preserves_spans_for_typed_capture() {
+    fn live_registry_snapshot_preserves_spans_for_typed_capture() {
         let mut source = GameLogic::new();
         let span = ObjectId(20);
         source.bridge_behavior.register_span(
@@ -825,8 +511,8 @@ mod typed_wire_tests {
             Vec3::new(-16.0, 0.0, 4.0),
             Vec3::new(16.0, 0.0, 4.0),
         );
-        let wire = live_registry_to_wire(&source.bridge_behavior).expect("wire view");
-        assert_eq!(wire.spans.len(), 1);
-        assert_eq!(wire.spans[0].0, 20);
+        let snapshot = capture(&source);
+        assert_eq!(snapshot.registry.spans.len(), 1);
+        assert_eq!(snapshot.registry.spans[0].key, 20);
     }
 }

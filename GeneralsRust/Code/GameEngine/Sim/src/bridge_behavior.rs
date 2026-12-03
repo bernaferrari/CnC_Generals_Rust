@@ -1,5 +1,11 @@
 //! Live bridge scaffold motion, tower links, damage state and timed effects.
 
+mod snapshot;
+pub use snapshot::{
+    BridgeRegistrySnapshot, BridgeScaffoldAnimSnapshot, BridgeSpanEntrySnapshot,
+    BridgeSpanSnapshot, BridgeTowerLinkSnapshot,
+};
+
 use generals_game_domain::ObjectId;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};

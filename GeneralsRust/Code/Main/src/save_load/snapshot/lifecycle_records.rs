@@ -1120,15 +1120,8 @@ impl LifecycleRecordSnapshot {
             LifecycleRecordPayload::ScoreKeepers(_) => {
                 return Err(corrupted(*b"SCKP", "score keepers use typed records"));
             }
-            LifecycleRecordPayload::BridgeBehavior(record) => {
-                let payload = super::bridge_behavior_persist::encode_typed_payload(record)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::BridgeBehavior(_) => {
+                return Err(corrupted(*b"BRBH", "fixture must supply typed records"));
             }
         }
         Ok(body)
@@ -2515,7 +2508,6 @@ fn is_tagged_record(tag: &[u8]) -> bool {
             | b"HKIN"
             | b"PDLS"
             | b"PJST"
-            | b"BRBH"
             | b"OXOB"
             | b"WLCH"
             | b"SCKP"
