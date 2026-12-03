@@ -627,7 +627,7 @@ mod independence_tests {
         let t1 = thread::spawn(move || {
             with_common_services(&a2, || {
                 // Give each scoped owner a different audio-event locale.
-                *common_services().audio_event_localization_language.lock() = "fr".into();
+                *common_services().audio_event_localization_language.lock().expect("audio locale lock") = "fr".into();
                 *common_services().ini.damage_fx.write() =
                     crate::common::ini::ini_damage_fx::DamageFXStore::new();
                 common_services()
@@ -637,25 +637,25 @@ mod independence_tests {
                     .init();
                 bar1.wait();
                 assert_eq!(
-                    common_services().audio_event_localization_language.lock().as_str(),
+                    common_services().audio_event_localization_language.lock().expect("audio locale lock").as_str(),
                     "fr"
                 );
             });
         });
         let t2 = thread::spawn(move || {
             with_common_services(&b2, || {
-                *common_services().audio_event_localization_language.lock() = "de".into();
+                *common_services().audio_event_localization_language.lock().expect("audio locale lock") = "de".into();
                 bar2.wait();
                 assert_eq!(
-                    common_services().audio_event_localization_language.lock().as_str(),
+                    common_services().audio_event_localization_language.lock().expect("audio locale lock").as_str(),
                     "de"
                 );
             });
         });
         t1.join().unwrap();
         t2.join().unwrap();
-        assert_eq!(a.audio_event_localization_language.lock().as_str(), "fr");
-        assert_eq!(b.audio_event_localization_language.lock().as_str(), "de");
+        assert_eq!(a.audio_event_localization_language.lock().expect("audio locale lock").as_str(), "fr");
+        assert_eq!(b.audio_event_localization_language.lock().expect("audio locale lock").as_str(), "de");
         assert!(!Arc::ptr_eq(&a.ini.weapon, &b.ini.weapon));
         assert!(!Arc::ptr_eq(&a.ini.damage_fx, &b.ini.damage_fx));
         assert!(!Arc::ptr_eq(&a.credits_manager, &b.credits_manager));
