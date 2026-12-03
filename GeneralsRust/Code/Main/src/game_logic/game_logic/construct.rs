@@ -1295,10 +1295,6 @@ impl GameLogic {
         self.raptor_scatter_applied = 0;
         self.raptor_scatter_misses = 0;
         self.mig_missiles_spawned = 0;
-        self.flashbang_grenades_spawned = 0;
-        self.flashbang_scatter_applied = 0;
-        self.flashbang_scatter_misses = 0;
-        self.usa_tank_residual_units_hit = 0;
         self.comanche_cannon_residual_fires = 0;
         self.comanche_cannon_residual_units_hit = 0;
         self.comanche_antitank_residual_fires = 0;
