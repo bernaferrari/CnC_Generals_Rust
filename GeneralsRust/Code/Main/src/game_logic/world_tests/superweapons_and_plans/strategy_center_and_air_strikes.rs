@@ -665,26 +665,48 @@ fn strategy_center_gun_scatter_misses_infantry_residual() {
         }
     }
 
+    let mut infantry_scatter_seen = false;
     for _ in 0..90 {
         let frame = logic.frame;
         let _ = logic.tick_turret_state_machine(sc_id, frame as f32 * LOGIC_FRAME_TIMESTEP, frame);
         logic
             .tick_battle_plan_door_residuals()
             .expect("valid battle-plan test state");
-        step_authored_combat(&mut logic, &[sc_id, inf]);
-        if logic.strategy_center_gun_scatter_applied > 0
-            || logic.strategy_center_gun_scatter_misses > 0
+        logic.update_combat(&[sc_id, inf], LOGIC_FRAME_TIMESTEP).expect("combat frame");
+        let victim_pos = logic.objects[&inf].get_position();
+        if let Some(shot) = logic
+            .combat_system
+            .projectiles_snapshot()
+            .iter()
+            .find(|shot| shot.projectile_object_name == "StrategyCenterArtilleryShell")
         {
+            assert_eq!(
+                shot.target_id, None,
+                "positive ScatterRadius makes Weapon.cpp aim at a coordinate rather than the victim"
+            );
+            let offset = shot.target_position - victim_pos;
+            assert!(
+                glam::Vec2::new(offset.x, offset.z).length() > 0.1,
+                "the live logic-RNG scatter goal differs from the infantry position"
+            );
+            infantry_scatter_seen = true;
+        }
+        logic.apply_owned_projectileless_delayed_damage().unwrap();
+        let _ = logic.update_owned_projectile_impacts(LOGIC_FRAME_TIMESTEP).unwrap();
+        if infantry_scatter_seen {
             break;
         }
         logic.frame = logic.frame.saturating_add(1);
     }
 
     assert!(
-        logic.strategy_center_gun_scatter_applied > 0
-            || logic.strategy_center_gun_scatter_misses > 0,
-        "strategy center gun scatter residual must peel vs infantry"
+        infantry_scatter_seen,
+        "authored StrategyCenterGun scatter must be visible on the projectile flight"
     );
+    for _ in 0..120 {
+        if logic.combat_system.projectile_count() == 0 { break; }
+        let _ = logic.update_owned_projectile_impacts(LOGIC_FRAME_TIMESTEP).unwrap();
+    }
     assert!((STRATEGY_CENTER_GUN_SCATTER - 15.0).abs() < 0.01);
     assert!((STRATEGY_CENTER_GUN_SCATTER_VS_INFANTRY - 15.0).abs() < 0.01);
 
@@ -703,23 +725,40 @@ fn strategy_center_gun_scatter_misses_infantry_residual() {
             w.last_fire_time = -100.0;
         }
     }
-    let before_applied = logic.strategy_center_gun_scatter_applied;
+    let mut vehicle_scatter_seen = false;
     for _ in 0..240 {
         let frame = logic.frame;
         let _ = logic.tick_turret_state_machine(sc_id, frame as f32 * LOGIC_FRAME_TIMESTEP, frame);
         logic
             .tick_battle_plan_door_residuals()
             .expect("valid battle-plan test state");
-        step_authored_combat(&mut logic, &[sc_id, tank]);
-        if logic.strategy_center_gun_scatter_applied > before_applied {
+        logic.update_combat(&[sc_id, tank], LOGIC_FRAME_TIMESTEP).expect("combat frame");
+        let victim_pos = logic.objects[&tank].get_position();
+        if let Some(shot) = logic
+            .combat_system
+            .projectiles_snapshot()
+            .iter()
+            .find(|shot| shot.projectile_object_name == "StrategyCenterArtilleryShell")
+        {
+            assert_eq!(shot.target_id, None);
+            let offset = shot.target_position - victim_pos;
+            assert!(
+                glam::Vec2::new(offset.x, offset.z).length() > 0.1,
+                "vehicle target still consumes base ScatterRadius on the authored projectile"
+            );
+            vehicle_scatter_seen = true;
+        }
+        logic.apply_owned_projectileless_delayed_damage().unwrap();
+        let _ = logic.update_owned_projectile_impacts(LOGIC_FRAME_TIMESTEP).unwrap();
+        if vehicle_scatter_seen {
             break;
         }
         logic.frame = logic.frame.saturating_add(1);
     }
 
     assert!(
-        logic.strategy_center_gun_scatter_applied > before_applied,
-        "vehicle target still peels base ScatterRadius"
+        vehicle_scatter_seen,
+        "vehicle target still peels base ScatterRadius through the live projectile"
     );
     let _ = tank;
 }
