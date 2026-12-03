@@ -11,7 +11,7 @@ if [[ "$PROFILE" != "quick" && "$PROFILE" != "full" ]]; then
 fi
 
 echo "=== Checking tracked provenance and preparing the dashboard manifest ==="
-generated=$(mktemp -d "$REPO_ROOT/.port-provenance.XXXXXX")
+generated=$(mktemp -d "${TMPDIR:-/tmp}/generals-provenance.XXXXXX")
 trap 'rm -rf "$generated"' EXIT
 python3 "$SCRIPT_DIR/scripts/generate_port_provenance.py" \
   --repo-root "$REPO_ROOT" --output-root "$generated"
