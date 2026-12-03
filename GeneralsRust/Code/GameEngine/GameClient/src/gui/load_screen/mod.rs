@@ -20,7 +20,11 @@ use game_engine::common::rts::player_template::{PlayerTemplate, get_player_templ
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+#[cfg(target_arch = "wasm32")]
+use web_time::{Instant, SystemTime, UNIX_EPOCH};
 
 // Live `load_screen` module. `include!` keeps one logical module so field
 // privacy and the public API stay identical to the former dump.

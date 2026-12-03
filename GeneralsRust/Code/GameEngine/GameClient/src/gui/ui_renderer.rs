@@ -1751,7 +1751,10 @@ impl UIRenderer {
 
         // Batch and render commands
         let mut stats = RenderStats::default();
+        #[cfg(not(target_arch = "wasm32"))]
         let start_time = std::time::Instant::now();
+        #[cfg(target_arch = "wasm32")]
+        let start_time = web_time::Instant::now();
 
         // Combine all vertex and index data and track per-command index spans.
         let mut vertex_offset = 0u32;
