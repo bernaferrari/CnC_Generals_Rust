@@ -583,11 +583,11 @@ if let Ok(mut list) = __arc_bind.write() {
                 let list = Some(Box::new(list.clone()));
                 let _ = match scripts {
                     crate::game_logic::script_execution::SessionScripts::Receiving(interpreter) => {
-                        // Preserve the SCB installation's existing RNG stream and prototype lookups.
+                        // C++ ScriptEngine::initScript consumes the driving world's logic RNG.
                         interpreter.install_script_list(
                             index,
                             list,
-                            gamelogic::helpers::get_game_logic_random_value,
+                            |lo, hi| self.logic_random.next_int(lo, hi),
                             |name| self.team_factory.script_team_is_singleton(name),
                         )
                     }
@@ -1812,7 +1812,7 @@ mod replay_script_file_tests {
         for value in [0, 0, 1, 1, 1, 0] {
             chunks.write_byte(value);
         }
-        chunks.write_int(0);
+        chunks.write_int(1);
         for _ in 0..3 {
             chunks.close_data_chunk();
         }
@@ -1828,7 +1828,7 @@ mod replay_script_file_tests {
     }
 
     #[test]
-    fn replay_victory_scripts_resolve_through_each_receiving_application() {
+    fn replay_victory_scripts_use_receiving_files_and_random_stream() {
         let (_own_files, mut own) = replay_with_victory_script("Own replay victory");
         let (_peer_files, mut peer) = replay_with_victory_script("Peer replay victory");
         assert!(!std::sync::Arc::ptr_eq(
@@ -1836,9 +1836,41 @@ mod replay_script_file_tests {
             &peer.world_services.common().application.file_system,
         ));
 
-        peer.with_own_services(|| own.install_multiplayer_scripts_if_needed());
-        own.with_own_services(|| peer.install_multiplayer_scripts_if_needed());
+        use game_engine::common::random_value::{SessionRandom, with_session_random};
+
+        own.logic_random.seed_random(17);
+        peer.logic_random.seed_random(91);
+        let expected_own = SessionRandom::from_state(own.logic_random.snapshot());
+        let expected_peer = SessionRandom::from_state(peer.logic_random.snapshot());
+        let last_frame = 2 * generals_sim::time::LOGIC_HZ as i32;
+        let own_frame = expected_own.next_int(0, last_frame) as u32;
+        let peer_frame = expected_peer.next_int(0, last_frame) as u32;
+
+        let peer_rng = peer.logic_random.clone();
+        let peer_seed_before = peer_rng.seed_words();
+        peer.with_own_services(|| {
+            with_session_random(&peer_rng, || own.install_multiplayer_scripts_if_needed());
+        });
+        assert_eq!(own.logic_random.seed_words(), expected_own.seed_words());
+        assert_eq!(peer.logic_random.seed_words(), peer_seed_before);
+        let own_rng = own.logic_random.clone();
+        own.with_own_services(|| {
+            with_session_random(&own_rng, || peer.install_multiplayer_scripts_if_needed());
+        });
+        assert_eq!(own.logic_random.seed_words(), expected_own.seed_words());
+        assert_eq!(peer.logic_random.seed_words(), expected_peer.seed_words());
         assert_eq!(own.loaded_script_names(), ["Own replay victory"]);
         assert_eq!(peer.loaded_script_names(), ["Peer replay victory"]);
+        for (world, name, frame) in [
+            (&own, "Own replay victory", own_frame),
+            (&peer, "Peer replay victory", peer_frame),
+        ] {
+            let script = world
+                .script_interpreter()
+                .unwrap()
+                .find_script_clone_by_name(name)
+                .unwrap();
+            assert_eq!(script.frame_to_evaluate_at, frame);
+        }
     }
 }
