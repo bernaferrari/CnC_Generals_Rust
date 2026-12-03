@@ -1133,6 +1133,24 @@ impl GameLogic {
         scatter_misses_intended_target(scatter, seed, hit_r)
     }
 
+    /// Host-owned terrain clipping for the C++ backup branch. Main's ground
+    /// plane is XZ; the sim arithmetic deliberately leaves this host effect out.
+    pub(crate) fn clip_weapon_backup_to_terrain_extent(&self, mut dest: glam::Vec3) -> glam::Vec3 {
+        let (lo_x, lo_z, hi_x, hi_z) = self.ocl_map_extents();
+        let cell = crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE;
+        let lo_x = lo_x + cell;
+        let hi_x = hi_x - cell;
+        let lo_z = lo_z + cell;
+        let hi_z = hi_z - cell;
+        if hi_x > lo_x {
+            dest.x = dest.x.clamp(lo_x, hi_x);
+        }
+        if hi_z > lo_z {
+            dest.z = dest.z.clamp(lo_z, hi_z);
+        }
+        dest
+    }
+
     pub(crate) fn try_min_range_backup(
         &mut self,
         attacker_id: ObjectId,
@@ -1193,13 +1211,30 @@ impl GameLogic {
             }
         }
         let dest = if max_range > min_range {
-            let stand = (min_range + max_range) * 0.5 + src_r + tgt_r;
-            if center < 1e-3 {
-                glam::Vec3::new(target_pos.x + stand, src.y, target_pos.z)
+            let target = if target_id.is_some() {
+                generals_sim::weapon::WeaponApproachTarget::Object {
+                    position: crate::game_logic::weapon_bootstrap::main_weapon_approach_point(
+                        target_pos,
+                    ),
+                    bounding_radius: tgt_r,
+                }
             } else {
-                let scale = stand / center;
-                glam::Vec3::new(target_pos.x + dx * scale, src.y, target_pos.z + dz * scale)
-            }
+                generals_sim::weapon::WeaponApproachTarget::Position(
+                    crate::game_logic::weapon_bootstrap::main_weapon_approach_point(target_pos),
+                )
+            };
+            crate::game_logic::weapon_bootstrap::world_pos_from_weapon_approach(
+                generals_sim::weapon::minimum_range_backup_position(
+                    crate::game_logic::weapon_bootstrap::main_weapon_approach_point(src),
+                    src_r,
+                    orientation,
+                    above,
+                    target,
+                    max_range,
+                    min_range,
+                    0.0,
+                ),
+            )
         } else {
             let stand =
                 crate::game_logic::weapon_bootstrap::effective_minimum_attack_range(min_range);
@@ -1210,21 +1245,7 @@ impl GameLogic {
                 glam::Vec3::new(target_pos.x + dx * scale, src.y, target_pos.z + dz * scale)
             }
         };
-        // C++ clipToTerrainExtent: one full cell inside the terrain X/ground extent.
-        // Host ground plane is XZ. Height is left alone.
-        let (lo_x, lo_z, hi_x, hi_z) = self.ocl_map_extents();
-        let cell = crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE;
-        let lo_x = lo_x + cell;
-        let hi_x = hi_x - cell;
-        let lo_z = lo_z + cell;
-        let hi_z = hi_z - cell;
-        let mut dest = dest;
-        if hi_x > lo_x {
-            dest.x = dest.x.clamp(lo_x, hi_x);
-        }
-        if hi_z > lo_z {
-            dest.z = dest.z.clamp(lo_z, hi_z);
-        }
+        let dest = self.clip_weapon_backup_to_terrain_extent(dest);
         // Direct backup residual (fail-closed vs full reverse-pathfind matrix).
         if let Some(a) = self.objects.get_mut(&attacker_id) {
             a.movement.clear_path();
@@ -1262,12 +1283,21 @@ impl GameLogic {
         let Some(attacker) = self.objects.lookup(&attacker_id) else {
             return target_pos;
         };
-        let contact = attacker
+        let (min_range, contact) = attacker
             .selected_weapon_slot()
             .and_then(|slot| attacker.weapon_slot(slot))
-            .map(|w| generals_sim::weapon::is_contact_weapon(w.range))
+            .map(|w| {
+                (
+                    generals_sim::weapon::minimum_attack_range(w.min_range),
+                    // C++ Weapon.cpp:531 isContactWeapon: authored range only.
+                    generals_sim::weapon::is_contact_weapon(w.range),
+                )
+            })
             .unwrap_or_else(|| {
-                crate::game_logic::weapon_bootstrap::is_contact_effective_range(weapon_range)
+                (
+                    0.0,
+                    crate::game_logic::weapon_bootstrap::is_contact_effective_range(weapon_range),
+                )
             });
         let src = attacker.get_position();
         let src_r = (*attacker.geometry_info()).bounding_circle_radius();
@@ -1275,24 +1305,49 @@ impl GameLogic {
             .and_then(|id| self.objects.lookup(&id))
             .map(|o| (*o.geometry_info()).bounding_circle_radius())
             .unwrap_or(0.0);
-        let dx = target_pos.x - src.x;
-        let dz = target_pos.z - src.z;
-        let gap = ((dx * dx + dz * dz).sqrt() - src_r - tgt_r).max(0.0);
-        if gap < 0.001 {
-            return src;
-        }
-        // C++ Weapon.cpp:531 isContactWeapon: authored range only.
-        if contact {
-            return target_pos;
-        }
-        let dest = crate::game_logic::weapon_bootstrap::compute_approach_target_pos_at(
-            src,
-            target_pos,
-            weapon_range,
-            false,
+        let approach_target_pos =
+            crate::game_logic::weapon_bootstrap::main_weapon_approach_point(target_pos);
+        let target = if target_id.is_some() {
+            generals_sim::weapon::WeaponApproachTarget::Object {
+                position: approach_target_pos,
+                bounding_radius: tgt_r,
+            }
+        } else {
+            generals_sim::weapon::WeaponApproachTarget::Position(approach_target_pos)
+        };
+        let evaluation = generals_sim::weapon::evaluate_weapon_approach(
+            generals_sim::weapon::WeaponApproachFacts {
+                source_position: crate::game_logic::weapon_bootstrap::main_weapon_approach_point(
+                    src,
+                ),
+                source_bounding_radius: src_r,
+                source_orientation: attacker.get_orientation(),
+                source_above_terrain: attacker.is_above_terrain(),
+                target,
+                attack_range: weapon_range,
+                minimum_attack_range: min_range,
+                contact_weapon: contact,
+                angle_offset: 0.0,
+            },
         );
-
-        self.adjust_aircraft_attack_approach(attacker_id, dest, target_pos, weapon_range, 0.0)
+        let dest = crate::game_logic::weapon_bootstrap::world_pos_from_weapon_approach(
+            evaluation.position,
+        );
+        match evaluation.branch {
+            generals_sim::weapon::WeaponApproachBranch::MinimumRangeBackup => {
+                self.clip_weapon_backup_to_terrain_extent(dest)
+            }
+            generals_sim::weapon::WeaponApproachBranch::NormalStandoff => self
+                .adjust_aircraft_attack_approach(
+                    attacker_id,
+                    dest,
+                    target_pos,
+                    weapon_range,
+                    min_range,
+                ),
+            generals_sim::weapon::WeaponApproachBranch::CloseEnough
+            | generals_sim::weapon::WeaponApproachBranch::ContactTarget => dest,
+        }
     }
 
     /// C++ `isAircraftThatAdjustsDestination` + leftover `adjustTargetDestination`

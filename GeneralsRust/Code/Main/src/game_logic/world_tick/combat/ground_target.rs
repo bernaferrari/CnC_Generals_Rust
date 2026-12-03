@@ -357,11 +357,29 @@ impl GameLogic {
                 let backup = if min_range > crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE
                     && dist + 1e-4 < min_range
                 {
-                    let away = attacker.get_position() - target_location;
-                    let len = away.length().max(0.01);
-                    let src_r = (*attacker.geometry_info()).bounding_circle_radius();
-                    let stand = (min_range + max_range) * 0.5 + src_r;
-                    Some(target_location + away / len * stand)
+                    // The host's attack-ground admission gate remains explicit
+                    // host residue; the backup direction/standoff itself is the
+                    // C++ computeApproachTarget arithmetic owned by sim.
+                    Some(
+                        crate::game_logic::weapon_bootstrap::world_pos_from_weapon_approach(
+                            generals_sim::weapon::minimum_range_backup_position(
+                                crate::game_logic::weapon_bootstrap::main_weapon_approach_point(
+                                    attacker.get_position(),
+                                ),
+                                (*attacker.geometry_info()).bounding_circle_radius(),
+                                attacker.get_orientation(),
+                                attacker.is_above_terrain(),
+                                generals_sim::weapon::WeaponApproachTarget::Position(
+                                    crate::game_logic::weapon_bootstrap::main_weapon_approach_point(
+                                        target_location,
+                                    ),
+                                ),
+                                max_range,
+                                min_range,
+                                0.0,
+                            ),
+                        ),
+                    )
                 } else {
                     None
                 };
@@ -417,11 +435,29 @@ impl GameLogic {
                 let backup = if min_range > crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE
                     && dist + 1e-4 < min_range
                 {
-                    let away = attacker.get_position() - target_location;
-                    let len = away.length().max(0.01);
-                    let src_r = (*attacker.geometry_info()).bounding_circle_radius();
-                    let stand = (min_range + max_range) * 0.5 + src_r;
-                    Some(target_location + away / len * stand)
+                    // The host's attack-ground admission gate remains explicit
+                    // host residue; the backup direction/standoff itself is the
+                    // C++ computeApproachTarget arithmetic owned by sim.
+                    Some(
+                        crate::game_logic::weapon_bootstrap::world_pos_from_weapon_approach(
+                            generals_sim::weapon::minimum_range_backup_position(
+                                crate::game_logic::weapon_bootstrap::main_weapon_approach_point(
+                                    attacker.get_position(),
+                                ),
+                                (*attacker.geometry_info()).bounding_circle_radius(),
+                                attacker.get_orientation(),
+                                attacker.is_above_terrain(),
+                                generals_sim::weapon::WeaponApproachTarget::Position(
+                                    crate::game_logic::weapon_bootstrap::main_weapon_approach_point(
+                                        target_location,
+                                    ),
+                                ),
+                                max_range,
+                                min_range,
+                                0.0,
+                            ),
+                        ),
+                    )
                 } else {
                     None
                 };

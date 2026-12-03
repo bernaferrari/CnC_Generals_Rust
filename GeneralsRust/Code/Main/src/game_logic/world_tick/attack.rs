@@ -2953,7 +2953,7 @@ impl GameLogic {
                 raw
             };
             let vic_r = (*victim.geometry_info()).bounding_circle_radius();
-            let (min_range, max_range, src_r, is_contact) = self
+            let (min_range, max_range, src_r, is_contact, source_orientation, source_above) = self
                 .objects
                 .get(&unit_id)
                 .map(|u| {
@@ -2976,71 +2976,51 @@ impl GameLogic {
                         max_r,
                         (*u.geometry_info()).bounding_circle_radius(),
                         contact,
+                        u.get_orientation(),
+                        u.is_above_terrain(),
                     )
                 })
-                .unwrap_or((0.0, 0.0, 0.0, false));
+                .unwrap_or((0.0, 0.0, 0.0, false, 0.0, false));
             if is_contact {
                 vic_pos = raw;
             }
-            // C++ Weapon::computeApproachTarget: contact → target pos;
-            // min-range back-off only when minAttackRange > PATHFIND_CELL_SIZE_F;
-            // otherwise 0.9 * max.
-            let dx = from.x - vic_pos.x;
-            let dz = from.z - vic_pos.z;
-            let center_dist = (dx * dx + dz * dz).sqrt();
-            let dist = (center_dist - src_r - vic_r).max(0.0);
-            let cell = crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE;
-            // C++ dist < 0.001: already there, unless the min-range back-off runs.
-            if dist < 0.001 && !(min_range > cell && dist < min_range) {
+            let evaluation = generals_sim::weapon::evaluate_weapon_approach(
+                generals_sim::weapon::WeaponApproachFacts {
+                    source_position:
+                        crate::game_logic::weapon_bootstrap::main_weapon_approach_point(from),
+                    source_bounding_radius: src_r,
+                    source_orientation,
+                    source_above_terrain: source_above,
+                    target: generals_sim::weapon::WeaponApproachTarget::Object {
+                        position:
+                            crate::game_logic::weapon_bootstrap::main_weapon_approach_point(
+                                vic_pos,
+                            ),
+                        bounding_radius: vic_r,
+                    },
+                    attack_range: max_range,
+                    minimum_attack_range: min_range,
+                    contact_weapon: is_contact,
+                    angle_offset: 0.0,
+                },
+            );
+            if evaluation.branch == generals_sim::weapon::WeaponApproachBranch::CloseEnough {
                 return Ok(true);
             }
-            let (mut dir_x, mut dir_z) = if center_dist > 1e-3 {
-                (dx / center_dist, dz / center_dist)
-            } else {
-                (1.0, 0.0)
-            };
-            let too_close = !is_contact && min_range > cell && dist < min_range;
-            if too_close {
-                if let Some(unit) = self.objects.get(&unit_id) {
-                    if unit.is_above_terrain() {
-                        let angle = (-dir_z).atan2(-dir_x);
-                        let mut rel = unit.get_orientation() - angle;
-                        let pi = std::f32::consts::PI;
-                        if rel > 2.0 * pi {
-                            rel -= 2.0 * pi;
-                        }
-                        if rel < -2.0 * pi {
-                            rel += 2.0 * pi;
-                        }
-                        if rel.abs() < pi * 0.5 {
-                            dir_x = -dir_x;
-                            dir_z = -dir_z;
-                        }
-                    }
+            let mut center = crate::game_logic::weapon_bootstrap::world_pos_from_weapon_approach(
+                evaluation.position,
+            );
+            match evaluation.branch {
+                generals_sim::weapon::WeaponApproachBranch::MinimumRangeBackup => {
+                    center = self.clip_weapon_backup_to_terrain_extent(center);
                 }
-            }
-            let standoff = if is_contact {
-                0.0
-            } else if too_close {
-                (min_range + max_range) * 0.5 + src_r + vic_r
-            } else if max_range > 0.0 {
-                max_range * 0.9
-            } else {
-                0.0
-            };
-            let mut center = if standoff > 0.0 {
-                glam::Vec3::new(
-                    vic_pos.x + dir_x * standoff,
-                    vic_pos.y,
-                    vic_pos.z + dir_z * standoff,
-                )
-            } else {
-                vic_pos
-            };
-            if !is_contact && max_range > 0.0 {
-                center = self.adjust_aircraft_attack_approach(
-                    unit_id, center, vic_pos, max_range, min_range,
-                );
+                generals_sim::weapon::WeaponApproachBranch::NormalStandoff => {
+                    center = self.adjust_aircraft_attack_approach(
+                        unit_id, center, vic_pos, max_range, min_range,
+                    );
+                }
+                generals_sim::weapon::WeaponApproachBranch::CloseEnough
+                | generals_sim::weapon::WeaponApproachBranch::ContactTarget => {}
             }
 
             if !force_repath {

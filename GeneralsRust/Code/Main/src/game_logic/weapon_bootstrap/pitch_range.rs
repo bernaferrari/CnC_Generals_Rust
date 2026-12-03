@@ -43,6 +43,21 @@ pub const PATHFIND_CELL_SIZE: f32 = generals_sim::pathfinding::PATHFIND_CELL_SIZ
 /// C++ approach standoff fudge for non-contact weapons.
 pub const ATTACK_RANGE_APPROACH_FUDGE: f32 = 0.9;
 
+/// Convert Main's XZ-ground/elevation-Y position into the axis-neutral point
+/// consumed by sim weapon approach arithmetic.
+pub(crate) fn main_weapon_approach_point(
+    pos: glam::Vec3,
+) -> generals_sim::weapon::WeaponApproachPoint {
+    generals_sim::weapon::WeaponApproachPoint::new(pos.x, pos.z, pos.y)
+}
+
+/// Convert a sim approach point back into Main's XZ-ground/elevation-Y order.
+pub(crate) fn world_pos_from_weapon_approach(
+    point: generals_sim::weapon::WeaponApproachPoint,
+) -> glam::Vec3 {
+    glam::Vec3::new(point.ground.x, point.height, point.ground.y)
+}
+
 /// Leftover `WeaponTemplate::is_contact_weapon` (Weapon.cpp:531-537).
 ///
 /// `RATIONALIZE_ATTACK_RANGE` is on: `(authored - ¼ cell) < PATHFIND_CELL_SIZE`
@@ -119,9 +134,12 @@ pub fn effective_minimum_attack_range(min_range: f32) -> f32 {
     if min_range <= 0.0 {
         return 0.0;
     }
-    // C++ isWithinAttackRange uses min with small pathfind undersize in places;
-    // host residual keeps the raw min for the "too close" gate and backs up to
-    // min + 10% so the next frame is clearly legal.
+    // Slice-45 adjudication: this 110% standoff is not C++
+    // Weapon::computeApproachTarget behavior (Weapon.cpp:2042-2055 uses the
+    // midpoint of getAttackRange and getMinimumAttackRange plus bounding
+    // radii). It remains active host residue for now, is deliberately not
+    // harvested into generals-sim, and its removal is a future behavior-removal
+    // decision rather than a parity extraction.
     min_range * 1.10
 }
 
@@ -175,29 +193,26 @@ pub fn compute_approach_target_pos_at(
     attack_range: f32,
     classify_contact: bool,
 ) -> glam::Vec3 {
-    if classify_contact && is_contact_effective_range(attack_range) {
-        return target_pos;
-    }
-    let dx = target_pos.x - source_pos.x;
-    let dz = target_pos.z - source_pos.z;
-    let dist = (dx * dx + dz * dz).sqrt();
-    if dist < 0.001 {
-        // C++ FUDGE: already on the target, approach is the source position.
-        return source_pos;
-    }
-    // Do not clamp to dist. A unit inside the standoff but outside minimum
-    // range must move back out to range * 0.9. The 2D vector's height is 0,
-    // so the point sits at the target's altitude.
-    let stand = attack_range.max(0.0) * ATTACK_RANGE_APPROACH_FUDGE;
-    // C++ getVectorTo(target, source) points from the target back toward the
-    // source. approach = target + attackRange * dir. dx/dz are target - source
-    // on the ground plane, so subtracting them walks back toward the source.
-    let back = stand / dist;
-    glam::Vec3::new(
-        target_pos.x - dx * back,
-        target_pos.y,
-        target_pos.z - dz * back,
-    )
+    // This compatibility helper has no minimum-range or geometry inputs. It
+    // therefore delegates only the close/contact/normal branch arithmetic as
+    // a position target with zero radii; full production callers supply those
+    // facts to evaluate_weapon_approach directly.
+    let evaluation = generals_sim::weapon::evaluate_weapon_approach(
+        generals_sim::weapon::WeaponApproachFacts {
+            source_position: main_weapon_approach_point(source_pos),
+            source_bounding_radius: 0.0,
+            source_orientation: 0.0,
+            source_above_terrain: false,
+            target: generals_sim::weapon::WeaponApproachTarget::Position(
+                main_weapon_approach_point(target_pos),
+            ),
+            attack_range: attack_range.max(0.0),
+            minimum_attack_range: 0.0,
+            contact_weapon: classify_contact && is_contact_effective_range(attack_range),
+            angle_offset: 0.0,
+        },
+    );
+    world_pos_from_weapon_approach(evaluation.position)
 }
 
 /// C++ `Weapon::isGoalPosWithinAttackRange` (Weapon.cpp:2241-2287).

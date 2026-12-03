@@ -1,15 +1,21 @@
-//! C++ `Weapon::computeApproachTarget` (Weapon.cpp:1977-2102).
+//! C++ `Weapon::computeApproachTarget` host adapter (Weapon.cpp:1977-2102).
+//!
+//! generals-sim owns the deterministic branch/vector arithmetic. This file
+//! owns legacy object lookup, terrain clipping, and aircraft destination
+//! adjustment at the same branch boundaries as the C++ implementation.
 
 use crate::ai::the_ai;
 use crate::common::{Coord3D, KindOf};
 use crate::helpers::TheTerrainLogic;
 use crate::path::{PATHFIND_CELL_SIZE_F, SURFACE_AIR, SURFACE_GROUND};
 
+use generals_sim::weapon::{
+    WeaponApproachBranch, WeaponApproachFacts, WeaponApproachPoint, WeaponApproachTarget,
+    evaluate_weapon_approach,
+};
+
 use super::helpers::{ObjectId, dual_world_registry_unavailable};
 use super::weapon_instance::Weapon;
-
-const ATTACK_RANGE_APPROACH_FUDGE: f32 = 0.9;
-const APPROACH_FUDGE: f32 = 0.001;
 
 impl Weapon {
     /// Compute a stand-off / backup goal for attacking `target` or `pos`.
@@ -34,112 +40,83 @@ impl Weapon {
             return false;
         };
 
-        let (target_pos, target_radius, dir) = if let Some(target_id) = target {
+        let target_form = if let Some(target_id) = target {
             let Some(target_snap) = object_approach_snap(target_id) else {
                 *approach_target_pos = Coord3D::new(0.0, 0.0, 0.0);
                 return false;
             };
-            let dir = bounding_sphere_2d_vector(&target_snap, &source_snap);
-            (target_snap.pos, target_snap.radius, dir)
+            WeaponApproachTarget::Object {
+                position: legacy_approach_point(&target_snap.pos),
+                bounding_radius: target_snap.radius,
+            }
         } else if let Some(pos) = pos {
-            let dir_from_source = bounding_sphere_2d_vector_to_pos(&source_snap, pos);
-            let dir = Coord3D::new(-dir_from_source.x, -dir_from_source.y, -dir_from_source.z);
-            (*pos, 0.0, dir)
+            WeaponApproachTarget::Position(legacy_approach_point(pos))
         } else {
             *approach_target_pos = Coord3D::new(0.0, 0.0, 0.0);
             return false;
         };
 
-        let dist = dir.length();
-        let min_attack_range = self.template.get_minimum_attack_range();
-        if min_attack_range > PATHFIND_CELL_SIZE_F && dist < min_attack_range {
-            let mut dir = Coord3D::new(
-                source_snap.pos.x - target_pos.x,
-                source_snap.pos.y - target_pos.y,
-                0.0,
-            );
-            dir = if dir.length() > f32::EPSILON {
-                dir.normalize()
-            } else {
-                Coord3D::new(1.0, 0.0, 0.0)
-            };
+        let evaluation = evaluate_weapon_approach(WeaponApproachFacts {
+            source_position: legacy_approach_point(&source_snap.pos),
+            source_bounding_radius: source_snap.radius,
+            source_orientation: source_snap.orientation,
+            source_above_terrain: source_snap.above_terrain,
+            target: target_form,
+            attack_range: self.get_attack_range(source),
+            minimum_attack_range: self.template.get_minimum_attack_range(),
+            contact_weapon: self.is_contact_weapon(),
+            angle_offset,
+        });
+        *approach_target_pos = legacy_coord_from_approach(evaluation.position);
 
-            if source_snap.above_terrain {
-                let angle = (-dir.y).atan2(-dir.x);
-                let mut rel = source_snap.orientation - angle;
-                let two_pi = std::f32::consts::TAU;
-                if rel > two_pi {
-                    rel -= two_pi;
-                }
-                if rel < -two_pi {
-                    rel += two_pi;
-                }
-                if rel.abs() < std::f32::consts::FRAC_PI_2 {
-                    dir.x = -dir.x;
-                    dir.y = -dir.y;
-                    dir.z = -dir.z;
-                }
+        match evaluation.branch {
+            WeaponApproachBranch::MinimumRangeBackup => {
+                clip_to_terrain_extent(approach_target_pos);
+                false
             }
-
-            apply_angle_offset(&mut dir, angle_offset);
-
-            let mut attack_range = (self.get_attack_range(source) + min_attack_range) * 0.5;
-            attack_range += target_radius;
-            attack_range += source_snap.radius;
-            *approach_target_pos = Coord3D::new(
-                attack_range * dir.x + target_pos.x,
-                attack_range * dir.y + target_pos.y,
-                attack_range * dir.z + target_pos.z,
-            );
-            clip_to_terrain_extent(approach_target_pos);
-            return false;
-        }
-
-        if dist < APPROACH_FUDGE {
-            *approach_target_pos = source_snap.pos;
-            return true;
-        }
-
-        if self.is_contact_weapon() {
-            *approach_target_pos = target_pos;
-            return false;
-        }
-
-        let mut dir = Coord3D::new(dir.x / dist, dir.y / dist, dir.z / dist);
-        apply_angle_offset(&mut dir, angle_offset);
-
-        let attack_range = self.get_attack_range(source) * ATTACK_RANGE_APPROACH_FUDGE;
-        *approach_target_pos = Coord3D::new(
-            attack_range * dir.x + target_pos.x,
-            attack_range * dir.y + target_pos.y,
-            attack_range * dir.z + target_pos.z,
-        );
-
-        if source_snap.adjusts_destination {
-            let ai_store = the_ai();
-            if let Ok(ai) = ai_store.read() {
-                if let Some(pathfinder) = ai.pathfinder() {
-                    if let Ok(pf) = pathfinder.read() {
-                        let surfaces = if source_snap.airborne {
-                            SURFACE_AIR
-                        } else {
-                            SURFACE_GROUND
-                        };
-                        let _ = pf.adjust_target_destination_for(
-                            surfaces,
-                            source_snap.is_crusher,
-                            source_snap.radius,
-                            Some(source),
-                            approach_target_pos,
-                            |goal| self.is_goal_pos_within_attack_range(source, goal, target, pos),
-                        );
+            WeaponApproachBranch::CloseEnough => true,
+            WeaponApproachBranch::ContactTarget => false,
+            WeaponApproachBranch::NormalStandoff => {
+                if source_snap.adjusts_destination {
+                    let ai_store = the_ai();
+                    if let Ok(ai) = ai_store.read() {
+                        if let Some(pathfinder) = ai.pathfinder() {
+                            if let Ok(pf) = pathfinder.read() {
+                                let surfaces = if source_snap.airborne {
+                                    SURFACE_AIR
+                                } else {
+                                    SURFACE_GROUND
+                                };
+                                let _ = pf.adjust_target_destination_for(
+                                    surfaces,
+                                    source_snap.is_crusher,
+                                    source_snap.radius,
+                                    Some(source),
+                                    approach_target_pos,
+                                    |goal| {
+                                        self.is_goal_pos_within_attack_range(
+                                            source, goal, target, pos,
+                                        )
+                                    },
+                                );
+                            }
+                        }
                     }
                 }
+                false
             }
         }
-
-        false
     }
+}
+
+fn legacy_approach_point(pos: &Coord3D) -> WeaponApproachPoint {
+    // Legacy GameLogic preserves the C++ coordinate order: x/y are horizontal
+    // and z is vertical.
+    WeaponApproachPoint::new(pos.x, pos.y, pos.z)
+}
+
+fn legacy_coord_from_approach(point: WeaponApproachPoint) -> Coord3D {
+    Coord3D::new(point.ground.x, point.ground.y, point.height)
 }
 
 struct ApproachSnap {
@@ -172,39 +149,6 @@ fn object_approach_snap(id: ObjectId) -> Option<ApproachSnap> {
         adjusts_destination: adjusts,
         is_crusher: guard.get_crusher_level() > 0,
     })
-}
-
-fn bounding_sphere_2d_vector(from: &ApproachSnap, to: &ApproachSnap) -> Coord3D {
-    let dx = to.pos.x - from.pos.x;
-    let dy = to.pos.y - from.pos.y;
-    let center = (dx * dx + dy * dy).sqrt();
-    if center <= f32::EPSILON {
-        return Coord3D::new(0.0, 0.0, 0.0);
-    }
-    let boundary = (center - from.radius - to.radius).max(0.0);
-    let scale = boundary / center;
-    Coord3D::new(dx * scale, dy * scale, 0.0)
-}
-
-fn bounding_sphere_2d_vector_to_pos(from: &ApproachSnap, pos: &Coord3D) -> Coord3D {
-    let dx = pos.x - from.pos.x;
-    let dy = pos.y - from.pos.y;
-    let center = (dx * dx + dy * dy).sqrt();
-    if center <= f32::EPSILON {
-        return Coord3D::new(0.0, 0.0, 0.0);
-    }
-    let boundary = (center - from.radius).max(0.0);
-    let scale = boundary / center;
-    Coord3D::new(dx * scale, dy * scale, 0.0)
-}
-
-fn apply_angle_offset(dir: &mut Coord3D, angle_offset: f32) {
-    if angle_offset == 0.0 {
-        return;
-    }
-    let angle = dir.y.atan2(dir.x) + angle_offset;
-    dir.x = angle.cos();
-    dir.y = angle.sin();
 }
 
 fn clip_to_terrain_extent(pos: &mut Coord3D) {

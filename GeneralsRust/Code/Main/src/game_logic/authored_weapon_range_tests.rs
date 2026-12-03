@@ -334,6 +334,39 @@ fn range_bonus_uses_receiving_world_facts_for_same_id_instances() {
         !reduced_result.2,
         "50% RANGE must not leak the other world's boosted facts"
     );
+
+    fn approach(
+        world: &GameLogic,
+        source: crate::game_logic::ObjectId,
+        target: crate::game_logic::ObjectId,
+    ) -> (f32, Vec3) {
+        let source_object = &world.objects[&source];
+        let range = source_object.attack_range_for_slot_with_solo_set(
+            0,
+            source_object.weapon_slot(0).unwrap().range,
+            &world.solo_weapon_bonus_set,
+        );
+        let target_pos = world.objects[&target].get_position();
+        (
+            range,
+            world.approach_pos_for_attack(source, target_pos, range, None, Some(target)),
+        )
+    }
+
+    let boosted_approach = approach(&boosted.0, boosted.1, boosted.2);
+    let reduced_approach = approach(&reduced.0, reduced.1, reduced.2);
+    assert_eq!(boosted_approach.0, 197.5);
+    assert_eq!(reduced_approach.0, 47.5);
+    assert!(
+        (boosted_approach.1.x - -56.75).abs() < 1e-3,
+        "boosted world approaches at target - 0.9 * receiving range: {:?}",
+        boosted_approach.1
+    );
+    assert!(
+        (reduced_approach.1.x - 78.25).abs() < 1e-3,
+        "reduced same-ID instance must not reuse boosted approach arithmetic: {:?}",
+        reduced_approach.1
+    );
 }
 
 #[test]

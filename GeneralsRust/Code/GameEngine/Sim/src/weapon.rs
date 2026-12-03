@@ -2,6 +2,7 @@
 
 use crate::pathfinding::PATHFIND_CELL_SIZE_F;
 
+mod approach;
 mod bonus;
 mod catalog;
 mod definition;
@@ -17,7 +18,12 @@ mod slot;
 mod targeting;
 
 pub use crate::object::WeaponDamageStatus;
-use range::RANGE_UNDERSIZE;
+pub use approach::{
+    APPROACH_CLOSE_ENOUGH_FUDGE, ATTACK_RANGE_APPROACH_FUDGE, WeaponApproachBranch,
+    WeaponApproachEvaluation, WeaponApproachFacts, WeaponApproachPoint, WeaponApproachTarget,
+    boundary_vector_2d, evaluate_weapon_approach, minimum_range_backup_direction,
+    minimum_range_backup_position,
+};
 pub use bonus::{
     WeaponBonusCompositionFacts, WeaponBonusContainerFacts, compose_weapon_bonus_condition_flags,
     compute_weapon_bonus, compute_weapon_bonus_from_composed_flags,
@@ -27,16 +33,15 @@ pub use definition::{Coord2D, WeaponDefinition, WeaponFxName, WeaponSound};
 pub use eligibility::{
     WeaponEligibilityHost, WeaponEligibilityPosition, WeaponEligibilityQuery,
     WeaponSetEligibilityFacts, WeaponSlotEligibilityFacts, WeaponSourceEligibilityFacts,
-    WeaponVictimEligibilityFacts, aggregate_spawn_weapon_results,
-    evaluate_weapon_eligibility, goal_position_within_attack_range, position_within_attack_range,
-    victim_within_attack_range,
+    WeaponVictimEligibilityFacts, aggregate_spawn_weapon_results, evaluate_weapon_eligibility,
+    goal_position_within_attack_range, position_within_attack_range, victim_within_attack_range,
 };
 pub use estimate::{DamageEstimateTarget, WeaponDamageEstimate, estimate_weapon_template_damage};
 pub use firing::{
     AttackFireWeaponAdmission, CountermeasureReportDecision, CountermeasureVictimReportFacts,
-    ObjectPreFireDecision, WeaponBarrelFireValidation, WeaponDeliveryDecision,
-    WeaponDeliveryFacts, WeaponFireSpecialBranch, WeaponPostFireDecision, WeaponPostFireFacts,
-    WeaponPreFireDecision, WeaponPreFireFacts, evaluate_attack_fire_weapon_update,
+    ObjectPreFireDecision, WeaponBarrelFireValidation, WeaponDeliveryDecision, WeaponDeliveryFacts,
+    WeaponFireSpecialBranch, WeaponPostFireDecision, WeaponPostFireFacts, WeaponPreFireDecision,
+    WeaponPreFireFacts, evaluate_attack_fire_weapon_update,
     evaluate_countermeasure_report_at_launch, evaluate_object_pre_fire_current_weapon,
     evaluate_weapon_delivery, evaluate_weapon_post_fire, evaluate_weapon_pre_fire,
     validate_fire_barrel, weapon_fire_special_branch,
@@ -46,6 +51,7 @@ pub use ini::{
     WeaponDefinitionLoadType, WeaponEffectOverrides, apply_weapon_ini, apply_weapon_ini_fields,
     parse_weapon_definitions_ini_into,
 };
+use range::RANGE_UNDERSIZE;
 pub use range::{
     attack_range_with_multiplier, boundary_distance_2d, boundary_distance_squared_2d,
     bridge_abutment_distance_2d, goal_destination_attack_range, goal_destination_minimum_range,
