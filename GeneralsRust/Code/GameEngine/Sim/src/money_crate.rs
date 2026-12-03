@@ -669,7 +669,7 @@ impl HostMoneyCrateRegistry {
         true
     }
 
-    pub(crate) fn record_authored_money_pickup(
+    pub fn record_authored_money_pickup(
         &mut self,
         crate_id: ObjectId,
         amount: u32,
