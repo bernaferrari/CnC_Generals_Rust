@@ -2325,7 +2325,93 @@ fn ecm_missile_jam_scatters_in_flight_projectile() {
         glam::Vec2::new(offset.x, offset.z).length() > 0.1,
         "jam scatters the missile machine goal"
     );
+
+    // MissileAIUpdate.cpp:777-780 is a permanent m_isJammed latch. A second
+    // subdued edge must leave the already scattered machine goal untouched
+    // rather than consuming two more draws and teleporting the missile again.
+    let first_scattered_goal = shot.target_position;
+    logic.jam_combat_projectile_after_subdual_edge(missile);
+    let after_second_edge = logic
+        .combat_system
+        .projectiles_snapshot()
+        .into_iter()
+        .find(|shot| shot.id == missile)
+        .expect("latched jam must not remove the missile");
+    assert_eq!(after_second_edge.target_position, first_scattered_goal);
     let _ = ecm;
+}
+
+
+#[test]
+fn authored_jam_scatter_radius_changes_observable_machine_goal() {
+    use crate::game_logic::game_logic::accepted_projectile_owner_tests::patriot_flight_regression_tests::world_for_with;
+
+    // Same accepted Tomahawk flight as the retail jam witness, with the one
+    // authored MissileAIUpdate field under test overridden to the retail
+    // RocketBuggyMissile value (WeaponObjects.ini: DistanceScatterWhenJammed
+    // = 100). Comparing the scattered machine goal against two independent
+    // [-100,100] draws proves the flight profile, not the default 75, drives
+    // the observable impact goal.
+    let (mut logic, source, target) = world_for_with(
+        "TomahawkMissileWeapon",
+        "TomahawkMissile",
+        "TomahawkMissileLocomotor",
+        |_, projectile_ini, _| {
+            *projectile_ini = projectile_ini
+                .lines()
+                .map(|line| {
+                    if line.trim_start().starts_with("DistanceToTargetForLock") {
+                        format!("{line}\n    DistanceScatterWhenJammed = 100")
+                    } else {
+                        line.to_string()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+                + "\n";
+        },
+    );
+    assert_eq!(
+        logic
+            .projectile_definitions
+            .missile_distance_scatter_when_jammed("TomahawkMissile"),
+        100.0
+    );
+    logic.objects.get_mut(&source).unwrap().set_max_shots_to_fire(1);
+    assert_eq!(
+        logic.attack_fire_weapon_update(source, target, 10.0),
+        crate::game_logic::AttackFireResult::Continue
+    );
+    logic.frame += 8;
+    assert_eq!(
+        logic.attack_fire_weapon_update(source, target, 10.3),
+        crate::game_logic::AttackFireResult::Success
+    );
+    logic.drain_pending_projectiles_into_combat();
+    let missile = logic
+        .combat_system
+        .projectiles_snapshot()
+        .into_iter()
+        .find(|shot| shot.projectile_object_name == "TomahawkMissile")
+        .expect("authored tomahawk projectile")
+        .id;
+    let victim_pos = logic.objects[&target].get_position();
+    logic.logic_random.script_raw([0x8000_0000; 8]);
+    let mut expected_random = logic.logic_random.clone();
+    let expected_x = expected_random.next_int(-100, 100) as f32;
+    let expected_z = expected_random.next_int(-100, 100) as f32;
+
+    logic.jam_combat_projectile_after_subdual_edge(missile);
+
+    let shot = logic
+        .combat_system
+        .projectiles_snapshot()
+        .into_iter()
+        .find(|shot| shot.id == missile)
+        .expect("jammed missile remains in flight");
+    assert_eq!(shot.target_id, None);
+    assert_eq!(shot.target_position.x - victim_pos.x, expected_x);
+    assert_eq!(shot.target_position.z - victim_pos.z, expected_z);
 }
 
 
