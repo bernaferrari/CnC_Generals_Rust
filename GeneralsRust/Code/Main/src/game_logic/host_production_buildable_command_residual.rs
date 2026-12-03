@@ -1072,11 +1072,6 @@ pub fn legal_build_code_from_checks_with_path_residual(
     LBC_OK
 }
 
-/// True when builder has no AI / is immobile residual (skip CLEAR_PATH).
-pub fn builder_skips_clear_path_residual(is_immobile_or_missing: bool) -> bool {
-    is_immobile_or_missing
-}
-
 /// Sample residual footprint corners for height variation (simplified vs full iterateFootprint).
 pub fn footprint_height_delta_residual(samples: &[f32]) -> f32 {
     if samples.is_empty() {

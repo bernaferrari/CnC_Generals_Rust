@@ -970,40 +970,38 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires an installed retail map archive or an extracted retail map"]
     fn test_map_loader_loads_retail_lone_eagle_map() {
-        let relative = "extracted_big_files/MapsZH/Maps/Lone Eagle/Lone Eagle.map";
-        let mut candidates = vec![std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../../windows_game")
-            .join(relative)];
-        if let Some(root) = std::env::var_os("GENERALS_RETAIL_CONTENT_ROOT") {
-            candidates.push(std::path::PathBuf::from(root).join(relative));
-        }
-        candidates.extend([
-            std::path::PathBuf::from(
-                "/Users/bernardoferrari/Downloads/cnc-zero-hour-work-preserved-20261010/windows_game",
-            )
-            .join(relative),
-            std::path::PathBuf::from(
-                "/Users/bernardoferrari/Downloads/CnC_Generals_Zero_Hour-main/windows_game",
-            )
-            .join(relative),
-        ]);
-        let path = candidates
-            .iter()
-            .find(|path| path.is_file())
-            .unwrap_or_else(|| {
-                panic!(
-                    "retail Lone Eagle.map not found (searched: {})",
-                    candidates
-                        .iter()
-                        .map(|path| path.display().to_string())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )
-            });
-        let bytes = std::fs::read(path).unwrap_or_else(|err| {
-            panic!("read {}: {err}", path.display());
-        });
+        use game_engine::common::system::big_file_system::BigFile;
+        use std::path::PathBuf;
+
+        let root = ["GENERALS_ASSETS_DIR", "GENERALS_RETAIL_DIR", "GENERALS_RETAIL_CONTENT_ROOT"]
+            .into_iter()
+            .find_map(std::env::var_os)
+            .map(PathBuf::from)
+            .expect("set GENERALS_ASSETS_DIR to the retail installation");
+        let member = "Maps/Lone Eagle/Lone Eagle.map";
+        let bytes = [
+            root.join("MapsZH.big"),
+            root.join("Data/MapsZH.big"),
+        ].into_iter().find(|path| path.is_file()).map_or_else(
+            || {
+                let path = [root.join(member), root.join("extracted_big_files/MapsZH").join(member)]
+                    .into_iter()
+                    .find(|path| path.is_file())
+                    .expect("expected MapsZH.big or an extracted Lone Eagle map");
+                std::fs::read(path).expect("read loose retail map")
+            },
+            |path| {
+                let mut archive = BigFile::new();
+                archive.open(path).expect("open retail map archive");
+                let entry = archive.entries().iter()
+                    .find(|entry| entry.filename.replace('\\', "/").eq_ignore_ascii_case(member))
+                    .expect("find retail map in archive")
+                    .clone();
+                archive.extract_file_data(&entry).expect("read retail map archive member")
+            },
+        );
         assert!(bytes.starts_with(b"EAR\0"), "retail map must carry the EAR header");
         let mut loader = MapLoader::new();
         loader

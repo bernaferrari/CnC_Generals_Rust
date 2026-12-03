@@ -632,6 +632,22 @@ fn structure_placement_rejects_no_clear_path_residual() {
         logic.legal_build_code_at_for_builder(Team::USA, pad, "TestPathBarracks", Some(dozer)),
         LBC_OK
     );
+    let without_movement_interface = logic
+        .create_object(
+            "TestPathBarracks",
+            Team::USA,
+            glam::Vec3::new(-100.0, 0.0, 80.0),
+        )
+        .expect("structure without a movement interface");
+    assert_eq!(
+        logic.legal_build_code_at_for_builder(
+            Team::USA,
+            pad,
+            "TestPathBarracks",
+            Some(without_movement_interface),
+        ),
+        LBC_NO_CLEAR_PATH
+    );
     // C++ structure-blind parity: a full CELL_OBSTACLE wall must NOT reject —
     // terrain zones merge across it (AIPathfind.cpp:1782-1791), the ForUI gate
     // stays OK, and AIPlayer.cpp:596-602 teleports the AI dozer if walk fails.

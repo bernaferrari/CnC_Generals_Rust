@@ -92,7 +92,7 @@ __QUEUE_SOURCE__
 
 fn node(label: GridCoord, g_score: u32, f_score: u32) -> AStarNode {
     AStarNode { coord: label, layer: PathfindLayerEnum::Ground, g_score,
-                f_score, parent: None, enqueue_order: 0 }
+                f_score, enqueue_order: 0 }
 }
 fn emit(label: &str, nodes: impl IntoIterator<Item = GridCoord>) {
     print!("{label}");

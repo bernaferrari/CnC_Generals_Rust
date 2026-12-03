@@ -1951,22 +1951,20 @@ impl GameLogic {
 
     /// C++ AIUpdateInterface::isQuickPathAvailable residual (simplified host pathfind).
     ///
-    /// Fail-open when builder missing / immobile / already at goal. Fail-closed
-    /// when pathfinding returns no path for a mobile constructor.
+    /// An absent or immobile builder needs no route. Other builders must
+    /// have a movement interface and a reachable destination.
     pub fn builder_has_clear_path_to(&self, builder_id: ObjectId, goal: glam::Vec3) -> bool {
-        use crate::game_logic::host_production_buildable_command_residual::builder_skips_clear_path_residual;
         let Some(builder) = self.objects.get(&builder_id) else {
-            return builder_skips_clear_path_residual(true);
+            return true;
         };
         if !builder.is_alive() {
             return false;
         }
-        // Structures / immobile skip CLEAR_PATH residual.
-        if builder.is_kind_of(KindOf::Structure) || builder.is_kind_of(KindOf::Immobile) {
-            return builder_skips_clear_path_residual(true);
+        if builder.is_kind_of(KindOf::Immobile) {
+            return true;
         }
-        if !builder.can_move() && !builder.can_construct() {
-            return builder_skips_clear_path_residual(true);
+        if !builder.has_ai_update_interface() {
+            return false;
         }
         let start = builder.get_position();
         // C++ BuildAssistant.cpp:987 calls ai->isQuickPathAvailable —

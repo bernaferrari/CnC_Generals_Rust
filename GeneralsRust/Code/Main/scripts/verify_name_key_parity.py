@@ -39,7 +39,7 @@ def main():
     cpp = CPP.read_text()
     rust = RS.read_text()
     cpp_bodies = cpp[cpp.index("NameKeyGenerator *TheNameKeyGenerator"):cpp.index("// Get a string out of the INI.")]
-    rust_state = rust[rust.index("pub type NameKeyType"):rust.index("/// Shared state for the generator.")]
+    rust_state = rust[rust.index("pub type NameKeyType"):rust.index("pub struct NameKeyGenerator;")]
     rust_hash = function(rust, "fn calc_hash(")
     cpp_scaffold = r'''
 #include <cstdint>
@@ -98,7 +98,7 @@ int main() {
     rust_main = r'''
 fn main() {
     use std::io::{self, BufRead};
-    let mut state = NameKeyGeneratorState::new();
+    let mut state = NameKeyNamespace::new();
     for line in io::stdin().lock().lines() {
         let line = line.unwrap();
         if line == "R" { state.reset(); println!("reset"); continue; }
@@ -136,8 +136,12 @@ fn main() {
                 if left != right:
                     raise AssertionError(f"operation {index} {operations[index]!r}: C++={left!r}, Rust={right!r}")
             raise AssertionError("trace output lengths differ")
-        negative_state, replacements = re.subn(r"\.iter\(\)\s*\.rev\(\)", ".iter()", rust_state)
-        assert replacements == 2, "negative control must restore both old lookup directions"
+        negative_state = rust_state
+        for method in ("name_to_key", "name_to_lowercase_key"):
+            current = function(rust_state, f"pub fn {method}(")
+            previous, replacements = re.subn(r"\.iter\(\)\s*\.rev\(\)", ".iter()", current)
+            assert replacements == 1, f"negative control must reverse {method}"
+            negative_state = negative_state.replace(current, previous)
         rust_file.write_text("use std::collections::HashMap;\n" + negative_state + rust_hash + rust_main)
         run(["rustc", "--edition=2024", str(rust_file), "-o", str(tmp / "old-rust")])
         negative = run([str(tmp / "old-rust")], input=trace).stdout
