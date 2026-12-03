@@ -1,7 +1,6 @@
 //! Window transition system (C++-faithful port of GameWindowTransitions).
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
@@ -11,7 +10,6 @@ use super::game_window::{Color, GameWindow, WindowDrawData, WindowStatus};
 use super::ui_renderer::UIRect;
 use super::window_manager::TransitionWindowAccess;
 use crate::display::image::get_mapped_image_collection;
-use game_engine::common::name_key_generator::NameKeyGenerator;
 
 const TRANSITION_FLASH: i32 = 0;
 const BUTTON_TRANSITION_FLASH: i32 = 1;
@@ -55,14 +53,6 @@ fn parse_bool_token(value: &str) -> bool {
         value.trim().to_ascii_lowercase().as_str(),
         "yes" | "true" | "1"
     )
-}
-
-fn lookup_window(
-    window_lookup: &HashMap<i32, Weak<RefCell<GameWindow>>>,
-    name: &str,
-) -> Option<Rc<RefCell<GameWindow>>> {
-    let id = NameKeyGenerator::name_to_key(name) as i32;
-    window_lookup.get(&id).and_then(|w| w.upgrade())
 }
 
 fn rgba_from_color(color: Color, alpha_override: Option<u8>) -> [f32; 4] {
@@ -155,7 +145,6 @@ trait Transition {
     fn init(
         &mut self,
         win: Option<Rc<RefCell<GameWindow>>>,
-        window_lookup: &HashMap<i32, Weak<RefCell<GameWindow>>>,
         screen_size: (i32, i32),
         window_access: &mut TransitionWindowAccess<'_, '_>,
     );
@@ -209,7 +198,6 @@ impl Transition for FlashTransition {
     fn init(
         &mut self,
         win: Option<Rc<RefCell<GameWindow>>>,
-        _window_lookup: &HashMap<i32, Weak<RefCell<GameWindow>>>,
         screen_size: (i32, i32),
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
@@ -380,7 +368,6 @@ impl Transition for ButtonFlashTransition {
     fn init(
         &mut self,
         win: Option<Rc<RefCell<GameWindow>>>,
-        _window_lookup: &HashMap<i32, Weak<RefCell<GameWindow>>>,
         screen_size: (i32, i32),
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
@@ -770,7 +757,6 @@ impl Transition for FadeTransition {
     fn init(
         &mut self,
         win: Option<Rc<RefCell<GameWindow>>>,
-        _window_lookup: &HashMap<i32, Weak<RefCell<GameWindow>>>,
         screen_size: (i32, i32),
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
@@ -907,7 +893,6 @@ impl Transition for ScaleUpTransition {
     fn init(
         &mut self,
         win: Option<Rc<RefCell<GameWindow>>>,
-        _window_lookup: &HashMap<i32, Weak<RefCell<GameWindow>>>,
         screen_size: (i32, i32),
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
@@ -1027,12 +1012,11 @@ impl Transition for ScoreScaleUpTransition {
     fn init(
         &mut self,
         win: Option<Rc<RefCell<GameWindow>>>,
-        window_lookup: &HashMap<i32, Weak<RefCell<GameWindow>>>,
         screen_size: (i32, i32),
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
         self.inner
-            .init(win, window_lookup, screen_size, window_access);
+            .init(win, screen_size, window_access);
     }
 
     fn update(&mut self, frame: i32, window_access: &mut TransitionWindowAccess<'_, '_>) {
@@ -1146,7 +1130,6 @@ impl Transition for MainMenuScaleUpTransition {
     fn init(
         &mut self,
         win: Option<Rc<RefCell<GameWindow>>>,
-        window_lookup: &HashMap<i32, Weak<RefCell<GameWindow>>>,
         screen_size: (i32, i32),
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
@@ -1158,7 +1141,7 @@ impl Transition for MainMenuScaleUpTransition {
             self.size = ICoord2D { x: w, y: h };
             self.pos = ICoord2D { x, y };
         }
-        self.grow_win = lookup_window(window_lookup, "MainMenu.wnd:WinGrowMarker")
+        self.grow_win = window_access.find_named_window("MainMenu.wnd:WinGrowMarker")
             .map(|window| Rc::downgrade(&window));
         let Some(grow_rc) = self.with_grow_window() else {
             self.is_finished = true;
@@ -1317,7 +1300,6 @@ impl Transition for MainMenuMediumScaleUpTransition {
     fn init(
         &mut self,
         win: Option<Rc<RefCell<GameWindow>>>,
-        window_lookup: &HashMap<i32, Weak<RefCell<GameWindow>>>,
         screen_size: (i32, i32),
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
@@ -1331,7 +1313,7 @@ impl Transition for MainMenuMediumScaleUpTransition {
             let mut grow_name = win_ref.instance_data().decorated_name.clone();
             grow_name.push_str("Medium");
             self.grow_win =
-                lookup_window(window_lookup, &grow_name).map(|window| Rc::downgrade(&window));
+                window_access.find_named_window(&grow_name).map(|window| Rc::downgrade(&window));
         }
         let Some(grow_rc) = self.with_grow_window() else {
             self.is_finished = true;
@@ -1489,7 +1471,6 @@ impl Transition for MainMenuSmallScaleDownTransition {
     fn init(
         &mut self,
         win: Option<Rc<RefCell<GameWindow>>>,
-        window_lookup: &HashMap<i32, Weak<RefCell<GameWindow>>>,
         screen_size: (i32, i32),
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
@@ -1503,7 +1484,7 @@ impl Transition for MainMenuSmallScaleDownTransition {
             let mut grow_name = win_ref.instance_data().decorated_name.clone();
             grow_name.push_str("Small");
             self.grow_win =
-                lookup_window(window_lookup, &grow_name).map(|window| Rc::downgrade(&window));
+                window_access.find_named_window(&grow_name).map(|window| Rc::downgrade(&window));
         }
         let Some(grow_rc) = self.with_grow_window() else {
             self.is_finished = true;
@@ -1643,7 +1624,6 @@ impl Transition for TextTypeTransition {
     fn init(
         &mut self,
         win: Option<Rc<RefCell<GameWindow>>>,
-        _window_lookup: &HashMap<i32, Weak<RefCell<GameWindow>>>,
         screen_size: (i32, i32),
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
@@ -1802,7 +1782,6 @@ impl Transition for CountUpTransition {
     fn init(
         &mut self,
         win: Option<Rc<RefCell<GameWindow>>>,
-        _window_lookup: &HashMap<i32, Weak<RefCell<GameWindow>>>,
         screen_size: (i32, i32),
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
@@ -1962,7 +1941,6 @@ impl Transition for ScreenFadeTransition {
     fn init(
         &mut self,
         _win: Option<Rc<RefCell<GameWindow>>>,
-        _window_lookup: &HashMap<i32, Weak<RefCell<GameWindow>>>,
         screen_size: (i32, i32),
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
@@ -2063,7 +2041,6 @@ impl Transition for ControlBarArrowTransition {
     fn init(
         &mut self,
         _win: Option<Rc<RefCell<GameWindow>>>,
-        window_lookup: &HashMap<i32, Weak<RefCell<GameWindow>>>,
         screen_size: (i32, i32),
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
@@ -2075,7 +2052,7 @@ impl Transition for ControlBarArrowTransition {
         self.percent = 1.0 / 16.0;
         self.fade_percent = 1.0 / (self.frame_length as f32 - 16.0);
 
-        let Some(button) = lookup_window(window_lookup, "ControlBar.wnd:ButtonGeneral") else {
+        let Some(button) = window_access.find_named_window("ControlBar.wnd:ButtonGeneral") else {
             self.is_finished = true;
             return;
         };
@@ -2193,7 +2170,6 @@ impl Transition for FullFadeTransition {
     fn init(
         &mut self,
         win: Option<Rc<RefCell<GameWindow>>>,
-        _window_lookup: &HashMap<i32, Weak<RefCell<GameWindow>>>,
         screen_size: (i32, i32),
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
@@ -2319,7 +2295,6 @@ impl Transition for TextOnFrameTransition {
     fn init(
         &mut self,
         win: Option<Rc<RefCell<GameWindow>>>,
-        _window_lookup: &HashMap<i32, Weak<RefCell<GameWindow>>>,
         screen_size: (i32, i32),
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
@@ -2417,7 +2392,6 @@ impl Transition for ReverseSoundTransition {
     fn init(
         &mut self,
         _win: Option<Rc<RefCell<GameWindow>>>,
-        _window_lookup: &HashMap<i32, Weak<RefCell<GameWindow>>>,
         screen_size: (i32, i32),
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
@@ -2504,7 +2478,6 @@ pub struct TransitionWindow {
     pub win_name: String,
     pub frame_delay: i32,
     pub style: i32,
-    win_id: i32,
     win: Option<Weak<RefCell<GameWindow>>>,
     transition: Option<Box<dyn Transition>>,
     current_frame_delay: i32,
@@ -2516,7 +2489,6 @@ impl TransitionWindow {
             win_name: String::new(),
             frame_delay: 0,
             style: 0,
-            win_id: -1,
             win: None,
             transition: None,
             current_frame_delay: 0,
@@ -2525,17 +2497,15 @@ impl TransitionWindow {
 
     fn init(
         &mut self,
-        window_lookup: &HashMap<i32, Weak<RefCell<GameWindow>>>,
         screen_size: (i32, i32),
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
-        self.win_id = NameKeyGenerator::name_to_key(&self.win_name) as i32;
-        self.win = window_lookup.get(&self.win_id).cloned();
+        self.win = window_access.find_named_window(&self.win_name).as_ref().map(Rc::downgrade);
         self.current_frame_delay = self.frame_delay;
         self.transition = get_transition_for_style(self.style);
         if let Some(transition) = &mut self.transition {
             let win_rc = self.win.as_ref().and_then(|w| w.upgrade());
-            transition.init(win_rc, window_lookup, screen_size, window_access);
+            transition.init(win_rc, screen_size, window_access);
         }
     }
 
@@ -2618,14 +2588,13 @@ impl TransitionGroup {
 
     fn init(
         &mut self,
-        window_lookup: &HashMap<i32, Weak<RefCell<GameWindow>>>,
         screen_size: (i32, i32),
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
         self.current_frame = 0;
         self.direction_multiplier = 1;
         for win in &mut self.transition_windows {
-            win.init(window_lookup, screen_size, window_access);
+            win.init(screen_size, window_access);
         }
     }
 
@@ -2688,7 +2657,6 @@ pub struct GameWindowTransitionsHandler {
     draw_group: Option<usize>,
     secondary_draw_group: Option<usize>,
     pending_needs_init: bool,
-    last_window_lookup: HashMap<i32, Weak<RefCell<GameWindow>>>,
 }
 
 impl Default for GameWindowTransitionsHandler {
@@ -2707,7 +2675,6 @@ impl GameWindowTransitionsHandler {
             draw_group: None,
             secondary_draw_group: None,
             pending_needs_init: false,
-            last_window_lookup: HashMap::new(),
         }
     }
 
@@ -2803,10 +2770,8 @@ impl GameWindowTransitionsHandler {
         &mut self,
         group_name: &str,
         immediate: bool,
-        window_lookup: &HashMap<i32, Weak<RefCell<GameWindow>>>,
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
-        self.last_window_lookup = window_lookup.clone();
         if group_name.is_empty() && immediate {
             self.current_group = None;
         }
@@ -2816,7 +2781,7 @@ impl GameWindowTransitionsHandler {
             }
             self.current_group = self.find_group_index(group_name);
             if let Some(idx) = self.current_group {
-                self.groups[idx].init(window_lookup, self.screen_size, window_access);
+                self.groups[idx].init(self.screen_size, window_access);
             }
             return;
         }
@@ -2829,21 +2794,20 @@ impl GameWindowTransitionsHandler {
             // current so hide-pack must not re-hide after CHAR (already gated).
             self.pending_group = self.find_group_index(group_name);
             if let Some(idx) = self.pending_group {
-                self.groups[idx].init(window_lookup, self.screen_size, window_access);
+                self.groups[idx].init(self.screen_size, window_access);
             }
             return;
         }
 
         self.current_group = self.find_group_index(group_name);
         if let Some(idx) = self.current_group {
-            self.groups[idx].init(window_lookup, self.screen_size, window_access);
+            self.groups[idx].init(self.screen_size, window_access);
         }
     }
 
     pub fn reverse(
         &mut self,
         group_name: &str,
-        window_lookup: &HashMap<i32, Weak<RefCell<GameWindow>>>,
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
         let group = self.find_group_index(group_name);
@@ -2863,7 +2827,7 @@ impl GameWindowTransitionsHandler {
                 self.groups[pending].skip(window_access);
             }
             self.current_group = Some(group_idx);
-            self.groups[group_idx].init(window_lookup, self.screen_size, window_access);
+            self.groups[group_idx].init(self.screen_size, window_access);
             self.groups[group_idx].skip(window_access);
             self.groups[group_idx].reverse(window_access);
             self.pending_group = None;
@@ -2990,6 +2954,7 @@ mod tests {
         let mut capture_flags = CaptureFlags::empty();
         let mut sounds = Vec::new();
         let mut access = TransitionWindowAccess::new(
+            &[],
             &mut keyboard_focus,
             &mut modal_stack,
             &mut mouse_capture,
@@ -3006,7 +2971,7 @@ mod tests {
         let win = Rc::new(RefCell::new(GameWindow::new()));
         let mut transition = FadeTransition::new();
         with_access(|access| {
-            transition.init(Some(win.clone()), &HashMap::new(), (800, 600), access);
+            transition.init(Some(win.clone()), (800, 600), access);
             transition.update(9, access);
             assert!(transition.is_finished());
         });
@@ -3018,7 +2983,7 @@ mod tests {
         let win = Rc::new(RefCell::new(GameWindow::new()));
         let mut transition = FadeTransition::new();
         with_access(|access| {
-            transition.init(Some(win.clone()), &HashMap::new(), (800, 600), access);
+            transition.init(Some(win.clone()), (800, 600), access);
             transition.update(8, access);
             assert!(!transition.is_finished());
         });
@@ -3030,7 +2995,7 @@ mod tests {
         let win = Rc::new(RefCell::new(GameWindow::new()));
         let mut transition = FadeTransition::new();
         with_access(|access| {
-            transition.init(Some(win.clone()), &HashMap::new(), (800, 600), access);
+            transition.init(Some(win.clone()), (800, 600), access);
             transition.reverse(access);
             transition.update(9, access);
             assert!(!transition.is_finished());
@@ -3046,7 +3011,7 @@ mod tests {
         win.borrow_mut().set_text("  GUI:Back ").unwrap();
         let mut transition = TextTypeTransition::new();
         with_access(|access| {
-            transition.init(Some(win), &HashMap::new(), (800, 600), access);
+            transition.init(Some(win), (800, 600), access);
         });
         assert_eq!(
             String::from_utf16_lossy(&transition.full_text_utf16),
@@ -3066,7 +3031,7 @@ mod tests {
             .unwrap();
         let mut transition = TextTypeTransition::new();
         with_access(|access| {
-            transition.init(Some(win.clone()), &HashMap::new(), (800, 600), access);
+            transition.init(Some(win.clone()), (800, 600), access);
             assert_eq!(transition.full_text_utf16.len(), 4);
             assert_eq!(transition.frame_length, 4);
             transition.update(1, access);
@@ -3100,7 +3065,7 @@ mod tests {
         win.borrow_mut().set_text("1234").unwrap();
         let mut transition = CountUpTransition::new();
         with_access(|access| {
-            transition.init(Some(win), &HashMap::new(), (800, 600), access);
+            transition.init(Some(win), (800, 600), access);
         });
         assert_eq!(transition.full_text, "1234");
         assert_eq!(transition.int_value, 1234);
