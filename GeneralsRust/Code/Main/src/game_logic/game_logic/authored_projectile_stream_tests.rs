@@ -485,18 +485,14 @@ fn receiving_stream_launch_binding_survives_override_and_encoded_save_load() {
         Some(&binding),
         "override must not rewrite the accepted shot binding"
     );
-    let mut tail = Vec::new();
-    crate::save_load::snapshot::projectile_stream_persist::append_to_lifecycle_tail(
-        &mut tail, &world,
-    );
+    let record = crate::save_load::snapshot::projectile_stream_persist::capture_record(&world)
+        .unwrap();
     // Clear and restore streams from PJST while the in-flight projectile keeps
     // its launch binding (C++ Weapon::m_projectileStreamID / stream name).
     world.projectile_streams.clear();
     assert!(world.projectile_stream_snapshot().is_empty());
-    crate::save_load::snapshot::projectile_stream_persist::apply_from_lifecycle_tail(
-        &tail, &mut world,
-    )
-    .unwrap();
+    crate::save_load::snapshot::projectile_stream_persist::apply_record(record, &mut world)
+        .unwrap();
     // Re-seed from live projectiles through the ordinary tick residual.
     let _ = world.update_with_dt(1.0 / 30.0);
     assert_eq!(world.combat_system.projectile_count(), 1, "the launch must still be in flight");

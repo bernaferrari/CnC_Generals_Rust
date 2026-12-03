@@ -134,18 +134,6 @@ impl ProjectileStreamKey {
     }
 }
 
-/// PJST v1 wire shape: one stream per shooter ObjectId.
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
-pub struct ProjectileStreamRegistryV1Compat {
-    streams: HashMap<ObjectId, ProjectileStreamState>,
-}
-
-impl ProjectileStreamRegistryV1Compat {
-    pub fn into_shooter_map(self) -> HashMap<ObjectId, ProjectileStreamState> {
-        self.streams
-    }
-}
-
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct ProjectileStreamRegistry {
     /// Keyed by shooter + weapon slot (C++ per-Weapon stream object).
@@ -224,17 +212,6 @@ impl ProjectileStreamRegistry {
     /// so a load cannot insert a retarget hole or re-create the trail.
     pub fn restore(&mut self, streams: HashMap<ProjectileStreamKey, ProjectileStreamState>) {
         self.streams = streams;
-    }
-
-    /// Migrate PJST v1 shooter-only keys to slot 0.
-    pub fn restore_from_v1_shooter_map(
-        &mut self,
-        streams: HashMap<ObjectId, ProjectileStreamState>,
-    ) {
-        self.streams = streams
-            .into_iter()
-            .map(|(shooter, state)| (ProjectileStreamKey::new(shooter, 0), state))
-            .collect();
     }
 
     pub fn is_empty(&self) -> bool {

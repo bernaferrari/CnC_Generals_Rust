@@ -939,15 +939,8 @@ impl LifecycleRecordSnapshot {
                 body.extend_from_slice(&len.to_le_bytes());
                 body.extend_from_slice(&payload);
             }
-            LifecycleRecordPayload::ProjectileStreams(records) => {
-                let payload = super::projectile_stream_persist::encode_typed_payload(records)?;
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::ProjectileStreams(_) => {
+                return Err(corrupted(*b"PJST", "projectile streams require typed snapshots"));
             }
             LifecycleRecordPayload::AutoDeposits(_) => {
                 return Err(corrupted(*b"ADPS", "auto-deposit records require typed snapshots"));
