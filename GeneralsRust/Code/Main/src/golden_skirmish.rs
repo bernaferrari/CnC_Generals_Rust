@@ -290,8 +290,13 @@ fn is_armed_defender(logic: &GameLogic, o: &crate::game_logic::object::Object) -
         || weapons.any(|weapon| weapon.can_target_ground)
 }
 
-/// Nearest living armed enemy unit within `radius` of the squad centroid.
-fn nearest_armed_defender(logic: &GameLogic, squad: &[ObjectId], radius: f32) -> Option<ObjectId> {
+/// Nearest enemy who threatens the force or is repairing its objective.
+fn nearest_assault_threat(
+    logic: &GameLogic,
+    squad: &[ObjectId],
+    radius: f32,
+    objective: Option<ObjectId>,
+) -> Option<ObjectId> {
     let points: Vec<Vec3> = squad
         .iter()
         .filter_map(|id| logic.host_object(*id).map(|o| o.get_position()))
@@ -303,7 +308,13 @@ fn nearest_armed_defender(logic: &GameLogic, squad: &[ObjectId], radius: f32) ->
     logic
         .host_objects()
         .registered_values()
-        .filter(|o| is_armed_defender(logic, o))
+        .filter(|object| {
+            is_armed_defender(logic, object)
+                || objective.is_some_and(|target| {
+                    is_hostile_map_object(logic, object)
+                        && object.dozer_task_repair_target() == Some(target)
+                })
+        })
         .map(|o| (o.id, horiz_distance(o.get_position(), centroid)))
         .filter(|(_, d)| *d <= radius)
         .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
@@ -1014,8 +1025,13 @@ fn fight_with_assault_force(
         let focus_is_threat = focus_target
             .and_then(|id| logic.host_object(id))
             .is_some_and(|o| is_armed_defender(logic, o));
+        let objective = focus_target
+            .filter(|id| logic.host_object(*id).is_some_and(|object| {
+                is_hostile_map_object(logic, object) && object.is_kind_of(KindOf::Structure)
+            }))
+            .or(primary_target);
         let threat = (!focus_is_threat)
-            .then(|| nearest_armed_defender(logic, &live, DEFENDER_SCAN_RADIUS))
+            .then(|| nearest_assault_threat(logic, &live, DEFENDER_SCAN_RADIUS, objective))
             .flatten();
         let tid = if let Some(threat) = threat {
             threat
@@ -1961,7 +1977,17 @@ mod tests {
         });
         assert!(logic.host_object(worker).unwrap().can_attack());
         assert_eq!(
-            nearest_armed_defender(&logic, &[ranger], DEFENDER_SCAN_RADIUS),
+            nearest_assault_threat(&logic, &[ranger], DEFENDER_SCAN_RADIUS, None),
+            Some(defender)
+        );
+        let objective = spawn(&mut logic, 1, Vec3::X * 120.0);
+        logic.host_object_mut(worker).unwrap().set_dozer_task_repair_target(Some(objective));
+        assert_eq!(
+            nearest_assault_threat(&logic, &[ranger], DEFENDER_SCAN_RADIUS, Some(objective)),
+            Some(worker)
+        );
+        assert_eq!(
+            nearest_assault_threat(&logic, &[ranger], DEFENDER_SCAN_RADIUS, Some(defender)),
             Some(defender)
         );
     }
