@@ -1141,7 +1141,7 @@ impl Object {
                     .unwrap_or(0.0)
                 })
         };
-        let speed_peel = native_rule
+        let authored_speed_peel = native_rule
             .as_ref()
             .map(
                 |rule| crate::game_logic::weapon_bootstrap::HostWeaponSpeedPeel {
@@ -1156,10 +1156,10 @@ impl Object {
                 name.and_then(
                     crate::game_logic::weapon_bootstrap::host_weapon_speed_peel_for_weapon_name,
                 )
-            })
-            .unwrap_or_else(
-                crate::game_logic::weapon_bootstrap::HostWeaponSpeedPeel::unbound_programmatic,
-            );
+            });
+        let speed_peel = authored_speed_peel.unwrap_or_else(
+            crate::game_logic::weapon_bootstrap::HostWeaponSpeedPeel::unbound_programmatic,
+        );
         let historic_bonus = native_rule
             .as_ref()
             .map(
@@ -1246,7 +1246,14 @@ impl Object {
             self_damage_position: at_self.then_some(shooter_pos),
             selected_weapon_is_laser: native_rule.as_ref().map(|rule| rule.is_laser()),
             damage: weapon_damage,
-            speed: weapon_speed,
+            // Weapon.cpp reads getWeaponSpeed() from the resolved WeaponTemplate.
+            // The mutable host slot historically compresses 999999 to zero for
+            // presentation compatibility, so authored delivery must use the
+            // catalog peel; only unbound programmatic compatibility weapons use
+            // the slot value.
+            speed: authored_speed_peel
+                .map(|peel| peel.weapon_speed)
+                .unwrap_or(weapon_speed),
             speed_unit: super::combat::ProjectileSpeedUnit::DistancePerLogicFrame,
             splash_radius: weapon_splash * radius_bonus,
             is_homing: weapon_homing,
