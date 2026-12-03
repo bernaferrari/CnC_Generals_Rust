@@ -128,12 +128,12 @@ fn invalid_native_bridge_bindings_leave_the_receiving_world_intact() {
             assert_eq!(bridges(&peer), original_bridges);
 
             for (case, expected) in [
-                ("duplicate source", "duplicate map bridge source"),
-                ("duplicate actor", "duplicate map bridge actor"),
+                ("duplicate source", "duplicate BRBH map bridge source"),
+                ("duplicate actor", "duplicate BRBH map bridge actor"),
                 ("unknown source", "unknown map bridge source"),
                 ("missing actor", "missing map bridge actor"),
                 ("crossed bindings", "map bridge geometry differs"),
-                ("malformed source", "invalid map bridge source"),
+                ("malformed source", "invalid BRBH map bridge source"),
             ] {
                 let mut snapshot = saves.load_game_snapshot("quicksave").unwrap().snapshot;
                 mutate_saved_bridge_bindings_for_test(&mut snapshot, |rows| {
