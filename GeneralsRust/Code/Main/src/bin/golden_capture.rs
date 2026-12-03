@@ -84,6 +84,34 @@ fn status_state(status: &Path) -> Option<String> {
         .map(|state| state.trim().to_string())
 }
 
+fn publish_capture(source: &Path, destination: &Path) -> Result<(), String> {
+    image::open(source).map_err(|err| format!("missing or invalid fresh capture: {err}"))?;
+    let destination_stats = destination.with_extension("stats.txt");
+    match std::fs::remove_file(&destination_stats) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => {
+            return Err(format!(
+                "could not retire {}: {err}",
+                destination_stats.display()
+            ));
+        }
+    }
+    std::fs::copy(source, destination)
+        .map_err(|err| format!("could not write {}: {err}", destination.display()))?;
+    let source_stats = source.with_extension("stats.txt");
+    if source_stats.is_file() {
+        if let Err(err) = std::fs::copy(&source_stats, &destination_stats) {
+            let _ = std::fs::remove_file(&destination_stats);
+            return Err(format!(
+                "could not write {}: {err}",
+                destination_stats.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Pixel comparison of two captures.
 struct Diff {
     differing: u64,
@@ -237,16 +265,7 @@ fn main() {
                 .then_some(())
                 .ok_or_else(|| format!("game exited with {status}"))
         })
-        .and_then(|()| {
-            image::open(&capture)
-                .map(|_| ())
-                .map_err(|err| format!("missing or invalid fresh capture: {err}"))
-        })
-        .and_then(|()| {
-            std::fs::copy(&capture, &args.out)
-                .map(|_| ())
-                .map_err(|err| format!("could not write {}: {err}", args.out.display()))
-        });
+        .and_then(|()| publish_capture(&capture, &args.out));
     if let Err(error) = result {
         eprintln!(
             "golden_capture: FAIL after {:?}: {error}; logs in {}",
@@ -256,11 +275,6 @@ fn main() {
         std::process::exit(1);
     }
     let stats = capture.with_extension("stats.txt");
-    if stats.is_file() {
-        if let Err(error) = std::fs::copy(&stats, args.out.with_extension("stats.txt")) {
-            eprintln!("golden_capture: could not copy frame stats: {error}");
-        }
-    }
     println!(
         "golden_capture: wrote offscreen frame {} in {:?}; {}",
         args.out.display(),
@@ -297,5 +311,33 @@ fn report_compare(reference: &Path, capture: &Path) {
             eprintln!("golden_capture: compare failed: {err}");
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn publishing_a_second_capture_retires_stats_from_the_first_run() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("fresh.png");
+        let output = directory.path().join("result.png");
+        let stats = output.with_extension("stats.txt");
+        image::RgbaImage::new(1, 1).save(&source).unwrap();
+        std::fs::write(source.with_extension("stats.txt"), "frame=1").unwrap();
+        publish_capture(&source, &output).unwrap();
+        assert_eq!(std::fs::read_to_string(&stats).unwrap(), "frame=1");
+
+        std::fs::remove_file(source.with_extension("stats.txt")).unwrap();
+        image::RgbaImage::from_pixel(1, 1, image::Rgba([120, 0, 0, 255]))
+            .save(&source)
+            .unwrap();
+        publish_capture(&source, &output).unwrap();
+        assert!(!stats.exists());
+        assert_eq!(
+            image::open(output).unwrap().to_rgba8().get_pixel(0, 0).0,
+            [120, 0, 0, 255]
+        );
     }
 }

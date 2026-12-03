@@ -220,7 +220,16 @@ mod tests {
         assert!(within_goal_destination_attack_range_squared(95.0 * 95.0, 97.5, 7.5));
         assert!(!within_goal_destination_attack_range_squared(95.01 * 95.01, 97.5, 7.5));
         assert_eq!(goal_destination_attack_range(1.0), -1.5);
-        assert!(within_goal_destination_attack_range_squared(1.5 * 1.5, 1.0, 0.0));
+        assert!(!within_goal_destination_attack_range_squared(
+            1.5 * 1.5,
+            1.0,
+            0.0
+        ));
+        assert!(within_goal_destination_attack_range_squared(
+            2.5 * 2.5,
+            5.0,
+            0.0
+        ));
     }
 
     #[test]
