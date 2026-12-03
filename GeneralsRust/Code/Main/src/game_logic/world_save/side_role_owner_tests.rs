@@ -385,6 +385,7 @@ fn missing_admission_capsule_rejects_before_touching_the_receiving_world() {
             let builder = SnapshotBuilder::new();
             let mut snapshot = builder.create_world_snapshot(&source).unwrap();
             snapshot.lifecycle_tail.clear();
+            snapshot.lifecycle_footers.initial_skirmish = None;
             let mut receiving = configured(false, false);
             receiving.players.get_mut(&0).unwrap().resources.supplies = 42;
             let observer = receiving.replay_observer_player_id();

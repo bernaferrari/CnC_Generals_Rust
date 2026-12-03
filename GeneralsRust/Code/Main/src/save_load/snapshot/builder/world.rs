@@ -633,6 +633,11 @@ impl SnapshotBuilder {
             game_logic.player_template_definitions.as_ref(),
             game_logic.multiplayer_definitions.as_deref(),
         )?;
+        if game_logic.game_mode() == GameMode::Skirmish && initial_skirmish.is_none() {
+            return Err(SaveLoadError::Corrupted(
+                "missing saved initial SkirmishGameInfo admission".into(),
+            ));
+        }
         if let Some(initial) = &initial_skirmish {
             initial
                 .validate_definitions_with_settings(
