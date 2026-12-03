@@ -104,7 +104,7 @@ fn create_attack_pair(logic: &mut GameLogic) -> (ObjectId, ObjectId) {
 }
 
 #[test]
-fn receiving_ai_engagement_sets_an_enemy_and_rejects_an_ally() {
+fn receiving_ai_engagement_sets_an_enemy_and_accepts_an_ally() {
     let mut a = GameLogic::new();
     let mut b = GameLogic::new();
     let (a_attacker, a_victim) = create_attack_pair(&mut a);
@@ -117,14 +117,15 @@ fn receiving_ai_engagement_sets_an_enemy_and_rejects_an_ally() {
     assert_eq!(attacker.ai_state(), AIState::Attacking);
     assert_eq!(b.host_object(b_attacker).unwrap().target, None);
 
-    // A same-team target is rejected at the actual public engagement boundary.
+    // WeaponSet.cpp:536-541 rejects a non-enemy only for CMD_FROM_PLAYER:
+    // scripts and AI deliberately do not care about relationships. This entry
+    // point is the AI/mood boundary, so a same-team target is still admitted.
     let friendly = a
         .create_object("AiDecisionVictim", Team::USA, Vec3::new(10.0, 0.0, 0.0))
         .expect("friendly control");
 
-    let before = a.host_object(a_attacker).unwrap().target;
-    assert!(!a.apply_engagement_decision_aware_for_ai(a_attacker, friendly));
-    assert_eq!(a.host_object(a_attacker).unwrap().target, before);
+    assert!(a.apply_engagement_decision_aware_for_ai(a_attacker, friendly));
+    assert_eq!(a.host_object(a_attacker).unwrap().target, Some(friendly));
 
     assert!(a.apply_engagement_decision_aware_for_ai(a_attacker, a_victim));
     assert_eq!(a.host_object(a_attacker).unwrap().target, Some(a_victim));
