@@ -1401,10 +1401,10 @@ impl ShroudControl {
 #[derive(Clone)]
 pub struct ShroudManager {
     /// Visible objects for each player (indexed by player ID 0-7)
-    player_visible_objects: Vec<HashSet<ObjectID>>,
+    player_visible_objects: Vec<FxHashSet<ObjectID>>,
 
     /// Explored objects for each player (persistent - once seen, always remembered)
-    player_explored_objects: Vec<HashSet<ObjectID>>,
+    player_explored_objects: Vec<FxHashSet<ObjectID>>,
     /// C++ `PartitionData::m_shroudedness` for host objects (COI mix).
     host_object_shroud: Vec<FxHashMap<ObjectID, ObjectShroudStatus>>,
     /// C++ `PartitionData::m_everSeenByPlayer` for host objects.
@@ -1776,8 +1776,8 @@ impl ShroudManager {
     /// Create a new ShroudManager
     pub fn new() -> Self {
         // Pre-allocate visible object sets for all players
-        let player_visible_objects = vec![HashSet::new(); MAX_PLAYER_COUNT];
-        let player_explored_objects = vec![HashSet::new(); MAX_PLAYER_COUNT];
+        let player_visible_objects = vec![FxHashSet::default(); MAX_PLAYER_COUNT];
+        let player_explored_objects = vec![FxHashSet::default(); MAX_PLAYER_COUNT];
         let host_object_shroud = vec![FxHashMap::default(); MAX_PLAYER_COUNT];
         let host_object_ever_seen = vec![FxHashSet::default(); MAX_PLAYER_COUNT];
 
