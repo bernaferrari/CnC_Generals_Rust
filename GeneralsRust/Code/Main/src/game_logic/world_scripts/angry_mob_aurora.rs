@@ -1094,7 +1094,7 @@ impl GameLogic {
         let Some((birth, children, parent_level, spawn_number)) = self.objects.lookup(&parent_id)
             .and_then(|parent| {
                 let spec = Self::resolve_host_spawn_behavior_spec(parent)?;
-                parent.spawn_behavior_aggregate_health.then(|| (
+                parent.spawn_behavior.aggregate_health.then(|| (
                     parent.visual_object_generation,
                     parent.spawn_behavior_children(),
                     parent.experience.level,
@@ -1159,7 +1159,7 @@ impl GameLogic {
         let Some(parent) = self.objects.get_mut(&parent_id)
             .filter(|parent| parent.visual_object_generation == birth)
         else { return; };
-        parent.spawn_behavior_self_tasking_count = self_tasking_count;
+        parent.spawn_behavior.self_tasking_spawn_count = self_tasking_count;
         let parent_selected = parent.selected;
         drop(parent);
 

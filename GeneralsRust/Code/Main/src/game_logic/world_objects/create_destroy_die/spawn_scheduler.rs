@@ -425,10 +425,10 @@ impl GameLogic {
             if spec.one_shot {
                 parent.spawn_behavior_oneshot_remaining -= 1;
             }
-            parent.spawn_behavior_spawn_count = if parent.spawn_behavior_spawn_count == -1 {
+            parent.spawn_behavior.spawn_count = if parent.spawn_behavior.spawn_count == -1 {
                 1
             } else {
-                parent.spawn_behavior_spawn_count.wrapping_add(1)
+                parent.spawn_behavior.spawn_count.wrapping_add(1)
             };
         }
         // createSpawn returns TRUE after that bookkeeping; exitObjectViaDoor
@@ -480,7 +480,7 @@ impl GameLogic {
         for (id, birth) in actors {
             if !self.spawn_identity_matches(id, birth, epoch) { continue; }
             let Some(spec) = self.host_object(id).and_then(Self::authored_spawn_behavior_spec) else { continue };
-            if self.host_object(id).is_some_and(|object| object.spawn_behavior_aggregate_health) {
+            if self.host_object(id).is_some_and(|object| object.spawn_behavior.aggregate_health) {
                 self.compute_spawn_behavior_aggregate(id);
                 if !self.spawn_identity_matches(id, birth, epoch) { continue; }
             }
@@ -604,8 +604,8 @@ End
             let children = parent_object.spawn_behavior_children();
             assert_eq!(children.len(), 1);
             assert_eq!(parent_object.spawn_behavior_initial_burst_remaining, 0);
-            assert_eq!(parent_object.spawn_behavior_spawn_count, 1);
-            assert_eq!(parent_object.spawn_behavior_template_name, "BuddingChild");
+            assert_eq!(parent_object.spawn_behavior.spawn_count, 1);
+            assert_eq!(parent_object.spawn_behavior.template_name, "BuddingChild");
             assert!(parent_object.spawn_behavior_replacement_times().is_empty());
             let child = world.host_object(children[0].0).unwrap();
             assert_eq!(child.visual_object_generation, children[0].1);
@@ -693,7 +693,7 @@ End
 
         let children = world.host_object(parent).unwrap().spawn_behavior_children();
         assert_eq!(children.len(), 1);
-        assert_eq!(world.host_object(parent).unwrap().spawn_behavior_spawn_count, 1);
+        assert_eq!(world.host_object(parent).unwrap().spawn_behavior.spawn_count, 1);
         assert_ne!(children[0].0, orphan, "written C++ strcmp/continue scan must not reach duplicate nonempty names");
         assert!(world.host_object(orphan).unwrap().producer_id.is_none());
         assert!(world.host_object(children[0].0).unwrap().producer_id == Some(parent));

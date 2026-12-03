@@ -162,14 +162,14 @@ pub fn capture_lifecycle_tail(game_logic: &GameLogic) -> SaveLoadResult<Lifecycl
                     legacy_without_deadlines: false,
                     runtime: Some(SpawnBehaviorXferRuntime {
                         initial_times_inited: object.spawn_behavior_initial_times_inited,
-                        spawn_template_name: object.spawn_behavior_template_name.clone(),
+                        spawn_template_name: object.spawn_behavior.template_name.clone(),
                         oneshot_countdown: object.spawn_behavior_oneshot_remaining,
                         frames_to_wait: object.spawn_behavior_frames_to_wait,
-                        first_batch_count: object.spawn_behavior_first_batch_count,
+                        first_batch_count: object.spawn_behavior.first_batch_count,
                         active: object.spawn_behavior_active,
-                        aggregate_health: object.spawn_behavior_aggregate_health,
-                        spawn_count: object.spawn_behavior_spawn_count,
-                        self_tasking_spawn_count: object.spawn_behavior_self_tasking_count,
+                        aggregate_health: object.spawn_behavior.aggregate_health,
+                        spawn_count: object.spawn_behavior.spawn_count,
+                        self_tasking_spawn_count: object.spawn_behavior.self_tasking_spawn_count,
                     }),
                     door_state: Some(object.spawn_point_occupants.iter().map(|entry| {
                         entry.as_ref().and_then(|(id, generation)|
@@ -563,16 +563,16 @@ fn validate_spawn_behavior_rosters(
         // one-shot/cadence/first-batch scalars, replacement list, spawn ID
         // list, then active/aggregate/count scalars.
         candidate.spawn_behavior_initial_times_inited = runtime.initial_times_inited;
-        candidate.spawn_behavior_template_name = runtime.spawn_template_name;
+        candidate.spawn_behavior.template_name = runtime.spawn_template_name;
         candidate.spawn_behavior_oneshot_remaining = runtime.oneshot_countdown;
         candidate.spawn_behavior_frames_to_wait = runtime.frames_to_wait;
-        candidate.spawn_behavior_first_batch_count = runtime.first_batch_count;
+        candidate.spawn_behavior.first_batch_count = runtime.first_batch_count;
         candidate.restore_spawn_behavior_replacement_times(replacement_times);
         candidate.restore_spawn_behavior_children(children);
         candidate.spawn_behavior_active = runtime.active;
-        candidate.spawn_behavior_aggregate_health = runtime.aggregate_health;
-        candidate.spawn_behavior_spawn_count = runtime.spawn_count;
-        candidate.spawn_behavior_self_tasking_count = runtime.self_tasking_spawn_count;
+        candidate.spawn_behavior.aggregate_health = runtime.aggregate_health;
+        candidate.spawn_behavior.spawn_count = runtime.spawn_count;
+        candidate.spawn_behavior.self_tasking_spawn_count = runtime.self_tasking_spawn_count;
         // m_templateNameIterator and m_initialBurstCountdown are constructor
         // state omitted by SpawnBehavior::xfer. Loading therefore restarts
         // template rotation at the authored beginning and re-arms the authored
@@ -800,12 +800,12 @@ mod tests {
             .unwrap();
         {
             let object = source.host_object_mut(parent).unwrap();
-            assert_eq!(object.spawn_behavior_spawn_count, 1);
+            assert_eq!(object.spawn_behavior.spawn_count, 1);
             assert_eq!(object.spawn_behavior_template_index, 1);
             object.spawn_behavior_initial_burst_remaining = 0;
-            object.spawn_behavior_first_batch_count = -7;
-            object.spawn_behavior_self_tasking_count = 3;
-            object.spawn_behavior_aggregate_health = true;
+            object.spawn_behavior.first_batch_count = -7;
+            object.spawn_behavior.self_tasking_spawn_count = 3;
+            object.spawn_behavior.aggregate_health = true;
             object.spawn_behavior_active = false;
         }
         let builder = SnapshotBuilder::new();
@@ -824,13 +824,13 @@ mod tests {
         let mut valid_receiver = world();
         builder.restore_from_snapshot(&valid_snapshot, &mut valid_receiver).unwrap();
         let restored = valid_receiver.host_object(parent).unwrap();
-        assert_eq!(restored.spawn_behavior_template_name, "GLAInfantryStingerSoldier");
+        assert_eq!(restored.spawn_behavior.template_name, "GLAInfantryStingerSoldier");
         assert_eq!(restored.spawn_behavior_oneshot_remaining, -1);
-        assert_eq!(restored.spawn_behavior_first_batch_count, -7);
+        assert_eq!(restored.spawn_behavior.first_batch_count, -7);
         assert!(!restored.spawn_behavior_active);
-        assert!(restored.spawn_behavior_aggregate_health);
-        assert_eq!(restored.spawn_behavior_spawn_count, 1);
-        assert_eq!(restored.spawn_behavior_self_tasking_count, 3);
+        assert!(restored.spawn_behavior.aggregate_health);
+        assert_eq!(restored.spawn_behavior.spawn_count, 1);
+        assert_eq!(restored.spawn_behavior.self_tasking_spawn_count, 3);
         // SpawnBehavior.cpp:1071-1125 never transfers the template iterator
         // or m_initialBurstCountdown. Both return to constructor state even
         // though the source had advanced/consumed them.

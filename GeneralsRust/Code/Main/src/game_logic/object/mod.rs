@@ -446,27 +446,9 @@ pub struct Object {
     pub(crate) spawn_behavior_template_index: u32,
     #[serde(default)]
     pub(crate) spawn_behavior_initial_burst_remaining: u32,
-    /// C++ SpawnBehavior::m_spawnTemplate identified by template name. Unlike
-    /// the template iterator, this value is explicitly transferred by Xfer.
-    #[serde(skip, default)]
-    pub(crate) spawn_behavior_template_name: String,
-    /// C++ SpawnBehavior::m_firstBatchCount. Retail never mutates it after
-    /// construction, but Xfer still owns the signed value.
-    #[serde(skip, default)]
-    pub(crate) spawn_behavior_first_batch_count: i32,
-    /// C++ SpawnBehavior::m_aggregateHealth runtime copy. It starts from INI
-    /// but is independently transferred by Xfer.
-    #[serde(skip, default)]
-    pub(crate) spawn_behavior_aggregate_health: bool,
-    /// C++ SpawnBehavior::m_selfTaskingSpawnCount runtime value. It is not
-    /// part of the Object body serde projection; SpawnBehaviorRoster Xfer owns it.
-    #[serde(skip, default)]
-    pub(crate) spawn_behavior_self_tasking_count: u32,
-    /// C++ SpawnBehavior::m_spawnCount runtime value. The pre-first-spawn
-    /// NONE_SPAWNED_YET sentinel is the signed -1 bit pattern 0xffffffff,
-    /// not live roster cardinality.
-    #[serde(skip, default = "spawn_behavior_spawn_count_default")]
-    pub(crate) spawn_behavior_spawn_count: i32,
+    /// Saved through the SpawnBehavior roster continuation.
+    #[serde(skip)]
+    pub(crate) spawn_behavior: generals_sim::object::spawn_behavior::SpawnBehaviorState,
 
     /// Controlling player.  `team` is faction/template identity and is not a
     /// unique owner in same-faction skirmishes.
@@ -2986,7 +2968,6 @@ pub(crate) struct SpawnBehaviorChildIdentity {
 
 fn spawn_behavior_active_default() -> bool { true }
 fn spawn_behavior_oneshot_countdown_default() -> i32 { -1 }
-fn spawn_behavior_spawn_count_default() -> i32 { -1 }
 
 /// Constructor-owned SpawnBehavior state copied from the authored module
 /// before the first update or Xfer continuation can run.

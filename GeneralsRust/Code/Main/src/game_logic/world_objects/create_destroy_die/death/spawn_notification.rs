@@ -42,8 +42,8 @@ impl ObjectDeathSpawnNotificationHost for OwnedObjectDeathSpawnNotificationHost<
             ),
             replacement_delay: spec.as_ref().map_or(0, |spec| spec.replacement_delay),
             current_frame: self.world.frame,
-            aggregate_health: producer.spawn_behavior_aggregate_health,
-            spawn_count: producer.spawn_behavior_spawn_count as u32,
+            aggregate_health: producer.spawn_behavior.aggregate_health,
+            spawn_count: producer.spawn_behavior.spawn_count as u32,
         })
     }
 
@@ -58,7 +58,7 @@ impl ObjectDeathSpawnNotificationHost for OwnedObjectDeathSpawnNotificationHost<
             let _ = producer.forget_spawn_behavior_child(ObjectId(dead_spawn), &self.birth);
             // SpawnBehavior.cpp:745-747 erases the roster member and then
             // decrements the independent count without a floor.
-            producer.spawn_behavior_spawn_count = producer.spawn_behavior_spawn_count.wrapping_sub(1);
+            producer.spawn_behavior.spawn_count = producer.spawn_behavior.spawn_count.wrapping_sub(1);
         }
     }
 
@@ -156,7 +156,7 @@ End
         {
             let parent_object = world.host_object_mut(parent).unwrap();
             parent_object.remember_spawn_behavior_child(child, birth, None);
-            parent_object.spawn_behavior_spawn_count = 1;
+            parent_object.spawn_behavior.spawn_count = 1;
         }
         world.host_object_mut(child).unwrap().producer_id = Some(parent);
         world.set_current_frame(7);
@@ -211,7 +211,7 @@ End
 
         kill(&mut world, child);
 
-        assert_eq!(world.host_object(parent).unwrap().spawn_behavior_spawn_count, 0);
+        assert_eq!(world.host_object(parent).unwrap().spawn_behavior.spawn_count, 0);
         assert!(world.host_object(parent).unwrap().status.destroyed);
         assert!(
             world

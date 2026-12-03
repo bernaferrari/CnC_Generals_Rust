@@ -904,11 +904,11 @@ impl Object {
             spawn_behavior_oneshot_remaining: spawn_behavior_constructor.one_shot_countdown,
             spawn_behavior_template_index: 0,
             spawn_behavior_initial_burst_remaining: spawn_behavior_constructor.initial_burst_countdown,
-            spawn_behavior_template_name: spawn_behavior_constructor.template_name,
-            spawn_behavior_first_batch_count: 0,
-            spawn_behavior_aggregate_health: spawn_behavior_constructor.aggregate_health,
-            spawn_behavior_self_tasking_count: 0,
-            spawn_behavior_spawn_count: -1,
+            spawn_behavior: generals_sim::object::spawn_behavior::SpawnBehaviorState {
+                template_name: spawn_behavior_constructor.template_name,
+                aggregate_health: spawn_behavior_constructor.aggregate_health,
+                ..Default::default()
+            },
             partition_namespace: Default::default(),
             visual_draw_state_revision: 1,
             native_pose_revision: 1,
@@ -1746,11 +1746,11 @@ impl Object {
             spawn_behavior_oneshot_remaining: spawn_behavior_constructor.one_shot_countdown,
             spawn_behavior_template_index: 0,
             spawn_behavior_initial_burst_remaining: spawn_behavior_constructor.initial_burst_countdown,
-            spawn_behavior_template_name: spawn_behavior_constructor.template_name,
-            spawn_behavior_first_batch_count: 0,
-            spawn_behavior_aggregate_health: spawn_behavior_constructor.aggregate_health,
-            spawn_behavior_self_tasking_count: 0,
-            spawn_behavior_spawn_count: -1,
+            spawn_behavior: generals_sim::object::spawn_behavior::SpawnBehaviorState {
+                template_name: spawn_behavior_constructor.template_name,
+                aggregate_health: spawn_behavior_constructor.aggregate_health,
+                ..Default::default()
+            },
             partition_namespace: Default::default(),
             visual_draw_state_revision: 1,
             native_pose_revision: 1,

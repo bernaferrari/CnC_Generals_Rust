@@ -624,7 +624,7 @@ impl GameLogic {
                 // SpawnBehavior.cpp:610-628 uses the current template for this
                 // birth, then advances the iterator. Only the resolved template
                 // is xfered; the iterator itself is constructor state.
-                parent.spawn_behavior_template_name = spawn_template.to_owned();
+                parent.spawn_behavior.template_name = spawn_template.to_owned();
                 parent.spawn_behavior_template_index =
                     (parent.spawn_behavior_template_index + 1) % spec.spawn_templates.len() as u32;
             }
