@@ -1280,15 +1280,35 @@ fn batched_footprint_counts_match_single_viewer_with_clipped_and_repeated_cells(
     manager.do_shroud_reveal(&Coord3D::new(60.0, 60.0, 0.0), 80.0, 1 << 1);
     manager.do_shroud_reveal(&Coord3D::new(260.0, 180.0, 0.0), 40.0, 1 << 2);
     manager.undo_shroud_reveal(&Coord3D::new(60.0, 60.0, 0.0), 80.0, 1 << 1);
-    let footprint = [(-1, 0), (1, 1), (1, 1), (6, 4), (3, 7), (9, 1)];
-    let players = (1 << 1) | (1 << 2) | (1 << 9) | (1 << 31);
-    let batch = manager.count_footprint_cells_for_players(&footprint, players);
-    for (id, counts) in batch.into_iter().enumerate() {
-        let expected = if players & (1 << id) != 0 {
-            manager.count_footprint_cells(id as u32, &footprint)
-        } else {
-            PartitionCellShroudCounts::default()
-        };
-        assert_eq!(counts, expected);
+    manager.do_shroud_reveal(&Coord3D::new(60.0, 60.0, 0.0), 80.0, 1 << 15);
+    manager.undo_shroud_reveal(&Coord3D::new(60.0, 60.0, 0.0), 80.0, 1 << 15);
+    manager.do_shroud_cover(&Coord3D::new(60.0, 60.0, 0.0), 40.0, 1 << 1);
+    let mut footprint = vec![(0, 1); 15];
+    footprint.extend([(-1, 0), (1, 1), (1, 1), (6, 4), (3, 7), (9, 1)]);
+    let players = (1 << 1) | (1 << 2) | (1 << 9) | (1 << 15) | (1 << 31);
+
+    let mut restored = ShroudManager::new();
+    restored.init_shroud_grid(320.0, 320.0);
+    restored
+        .replace_state_owned(&manager.snapshot_state(), 0)
+        .unwrap();
+
+    for manager in [manager, restored] {
+        for cells in [
+            footprint.as_slice(),
+            &footprint[16..17],
+            &footprint[15..16],
+            &[],
+        ] {
+            let batch = manager.count_footprint_cells_for_players(cells, players);
+            for (id, counts) in batch.into_iter().enumerate() {
+                let expected = if players & (1 << id) != 0 {
+                    manager.count_footprint_cells(id as u32, cells)
+                } else {
+                    PartitionCellShroudCounts::default()
+                };
+                assert_eq!(counts, expected, "viewer {id} for {cells:?}");
+            }
+        }
     }
 }

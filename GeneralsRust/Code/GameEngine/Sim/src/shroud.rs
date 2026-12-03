@@ -418,6 +418,10 @@ struct PartitionCell {
     /// Shroud levels for each player (indexed by player ID)
     shroud_levels: [CellShroudLevel; MAX_PLAYER_COUNT],
 
+    // One byte per player. The low nibble counts shrouded cells and the
+    // high nibble counts fogged cells, allowing up to 15 cells per sum.
+    packed_shroud_counts: u128,
+
     /// Threat value per player (for AI targeting)
     /// Matches C++ m_threatValue[MAX_PLAYER_COUNT]
     threat_values: [u32; MAX_PLAYER_COUNT],
@@ -431,6 +435,7 @@ impl Default for PartitionCell {
     fn default() -> Self {
         Self {
             shroud_levels: [CellShroudLevel::default(); MAX_PLAYER_COUNT],
+            packed_shroud_counts: u128::from_le_bytes([1; MAX_PLAYER_COUNT]),
             threat_values: [0; MAX_PLAYER_COUNT],
             cash_values: [0; MAX_PLAYER_COUNT],
         }
@@ -438,6 +443,30 @@ impl Default for PartitionCell {
 }
 
 impl PartitionCell {
+    fn packed_shroud_count(status: ShroudState) -> u8 {
+        match status {
+            ShroudState::Hidden => 0x01,
+            ShroudState::Explored => 0x10,
+            ShroudState::Visible => 0,
+        }
+    }
+
+    fn update_packed_shroud_count(
+        &mut self,
+        player_id: usize,
+        old_status: ShroudState,
+        new_status: ShroudState,
+    ) -> bool {
+        if old_status == new_status {
+            return false;
+        }
+        let shift = player_id * 8;
+        let count = u128::from(Self::packed_shroud_count(new_status));
+        self.packed_shroud_counts =
+            (self.packed_shroud_counts & !(0xffu128 << shift)) | (count << shift);
+        true
+    }
+
     /// Get shroud status for a specific player
     fn get_shroud_status(&self, player_id: usize) -> ShroudState {
         if player_id >= MAX_PLAYER_COUNT {
@@ -452,7 +481,7 @@ impl PartitionCell {
             return false;
         }
         let (old_status, new_status) = self.shroud_levels[player_id].add_looker();
-        old_status != new_status
+        self.update_packed_shroud_count(player_id, old_status, new_status)
     }
 
     /// Remove looker for a player
@@ -461,7 +490,7 @@ impl PartitionCell {
             return false;
         }
         let (old_status, new_status) = self.shroud_levels[player_id].remove_looker();
-        old_status != new_status
+        self.update_packed_shroud_count(player_id, old_status, new_status)
     }
 
     /// Add shrouder for a player
@@ -470,7 +499,7 @@ impl PartitionCell {
             return false;
         }
         let (old_status, new_status) = self.shroud_levels[player_id].add_shrouder();
-        old_status != new_status
+        self.update_packed_shroud_count(player_id, old_status, new_status)
     }
 
     /// Remove shrouder for a player
@@ -1531,24 +1560,37 @@ impl ShroudManager {
             return counts;
         }
 
-        let mut total = 0;
-        for &(x, y) in cells {
-            let Some(cell) = grid.get_cell(x as usize, y as usize) else { continue };
-            total += 1;
+        if let &[(x, y)] = cells {
+            if let Some(cell) = grid.get_cell(x as usize, y as usize) {
+                let mut pending = players;
+                while pending != 0 {
+                    let viewer = pending.trailing_zeros() as usize;
+                    pending &= pending - 1;
+                    cell.shroud_levels[viewer].count(&mut counts[viewer]);
+                }
+            }
+            return counts;
+        }
+
+        for chunk in cells.chunks(15) {
+            let mut packed = 0;
+            let mut total = 0;
+            for &(x, y) in chunk {
+                if let Some(cell) = grid.get_cell(x as usize, y as usize) {
+                    packed += cell.packed_shroud_counts;
+                    total += 1;
+                }
+            }
             let mut pending = players;
             while pending != 0 {
                 let viewer = pending.trailing_zeros() as usize;
                 pending &= pending - 1;
-                let counter = cell.shroud_levels[viewer].current_shroud;
-                counts[viewer].shrouded += usize::from(counter == 1);
-                counts[viewer].fogged += usize::from(counter == 0);
+                let lane = (packed >> (viewer * 8)) as u8;
+                let count = &mut counts[viewer];
+                count.total += total;
+                count.shrouded += usize::from(lane & 0x0f);
+                count.fogged += usize::from(lane >> 4);
             }
-        }
-
-        let mut pending = players;
-        while pending != 0 {
-            counts[pending.trailing_zeros() as usize].total = total;
-            pending &= pending - 1;
         }
         counts
     }
@@ -1722,15 +1764,22 @@ impl ShroudManager {
             let cells = grid
                 .cells
                 .iter()
-                .map(|snapshot_cell| PartitionCell {
-                    shroud_levels: std::array::from_fn(|player_id| CellShroudLevel {
+                .map(|snapshot_cell| {
+                    let shroud_levels = std::array::from_fn(|player_id| CellShroudLevel {
                         current_shroud: snapshot_cell.current_shroud[player_id],
                         active_shroud_level: snapshot_cell.active_shroud_level[player_id],
-                    }),
-                    // C++ PartitionCell::xfer does not persist threat/cash
-                    // values. Those are rebuilt by the active simulation.
-                    threat_values: [0; MAX_PLAYER_COUNT],
-                    cash_values: [0; MAX_PLAYER_COUNT],
+                    });
+                    let packed_shroud_counts = u128::from_le_bytes(shroud_levels.map(|level| {
+                        PartitionCell::packed_shroud_count(level.get_shroud_status())
+                    }));
+                    PartitionCell {
+                        shroud_levels,
+                        packed_shroud_counts,
+                        // C++ PartitionCell::xfer does not persist threat/cash
+                        // values. Those are rebuilt by the active simulation.
+                        threat_values: [0; MAX_PLAYER_COUNT],
+                        cash_values: [0; MAX_PLAYER_COUNT],
+                    }
                 })
                 .collect();
             Some(ShroudGrid {

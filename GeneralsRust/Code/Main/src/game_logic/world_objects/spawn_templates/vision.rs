@@ -18,6 +18,24 @@ struct ObjectVisionObservation {
     vision_spied_mask: u32,
 }
 
+#[derive(Clone, Copy, Default)]
+struct VisionPlayerMasks {
+    all: u32,
+    allies: u32,
+    non_allies: u32,
+}
+
+impl VisionPlayerMasks {
+    fn include(&mut self, viewer: u32, relationship: Relationship) {
+        let bit = 1u32 << viewer.min(31);
+        self.all |= bit;
+        match relationship {
+            Relationship::Allies => self.allies |= bit,
+            Relationship::Enemies | Relationship::Neutral => self.non_allies |= bit,
+        }
+    }
+}
+
 struct ObjectShroudObservation {
     controller: Option<u32>,
     contained: bool,
@@ -49,28 +67,55 @@ impl GameLogic {
             shroud_mgr.clear_host_object_visibility(pid);
         }
 
-        let observations: Vec<_> = self
-            .objects
-            .registered_values()
-            .filter(|object| object.is_alive())
-            .map(|object| {
-                (
-                    self.observe_object_vision(object),
-                    ObjectShroudObservation {
-                        controller: object.owner_player_id,
-                        contained: object.contained_by.is_some(),
-                        immobile: object.is_kind_of(KindOf::Immobile)
-                            || object.is_kind_of(KindOf::Structure),
-                        mine: object.is_kind_of(KindOf::Mine),
-                        always_visible: object.get_template().always_visible,
-                        footprint: crate::game_logic::game_logic::host_object_footprint(object),
-                    },
-                )
-            })
-            .collect();
+        // The same directed player relationships drive sighting masks and
+        // the reverse viewer-to-controller relation used for object fog.
+        let player_count = player_ids.len();
+        let mut stamp_masks = vec![VisionPlayerMasks::default(); player_count];
+        let mut neutral_relationships = vec![false; player_count * player_count];
+        for (source_index, &source) in player_ids.iter().enumerate() {
+            for (target_index, &target) in player_ids.iter().enumerate() {
+                let relationship = self.player_relationship(source, target);
+                stamp_masks[source_index].include(target, relationship);
+                neutral_relationships[target_index * player_count + source_index] =
+                    relationship == Relationship::Neutral;
+            }
+        }
+        let all = stamp_masks.first().map_or(0, |masks| masks.all);
+
+        let objects = self.objects.registered_values();
+        let mut observations = Vec::with_capacity(objects.len());
+        observations.extend(objects.filter(|object| object.is_alive()).map(|object| {
+            (
+                self.observe_object_vision(object),
+                ObjectShroudObservation {
+                    controller: object.owner_player_id,
+                    contained: object.contained_by.is_some(),
+                    immobile: object.is_kind_of(KindOf::Immobile)
+                        || object.is_kind_of(KindOf::Structure),
+                    mine: object.is_kind_of(KindOf::Mine),
+                    always_visible: object.get_template().always_visible,
+                    footprint: crate::game_logic::game_logic::host_object_footprint(object),
+                },
+            )
+        }));
         self.sightings.begin_pass();
         for &(observation, _) in &observations {
-            self.stamp_object_vision(observation, &player_ids, &mut shroud_mgr);
+            let masks = match observation.owner {
+                Some(owner) => player_ids.binary_search(&owner).ok().map_or(
+                    VisionPlayerMasks {
+                        all,
+                        allies: 0,
+                        non_allies: all,
+                    },
+                    |index| stamp_masks[index],
+                ),
+                None => VisionPlayerMasks {
+                    all,
+                    ..VisionPlayerMasks::default()
+                },
+            };
+            self.stamp_object_looks(observation, masks, &mut shroud_mgr);
+            self.stamp_object_cover(observation, masks, &mut shroud_mgr);
         }
 
         for layer in [&mut self.sightings.look, &mut self.sightings.reveal_all] {
@@ -88,7 +133,6 @@ impl GameLogic {
             cells_touched_for_footprint_on_grid, mix_object_shroud_from_cells,
         };
         use generals_sim::object::ObjectShroudStatus;
-        use game_engine::common::game_common::Relationship;
 
         let origin = shroud_mgr.grid_world_origin().unwrap_or([0.0, 0.0]);
         let Some((width, height, cell_size)) = shroud_mgr.grid_dimensions() else {
@@ -96,19 +140,9 @@ impl GameLogic {
         };
         let dimensions = [width, height];
         let partition = self.partition_manager.matching_shroud_grid(origin, dimensions, cell_size);
-        // Relationship does not change during this shroud pass. Freeze the
-        // viewer-to-controller relation once per player pair in the same order
-        // as the footprint mixing loop. An absent controller is Neutral.
-        let player_count = player_ids.len();
         let player_mask = player_ids.iter().fold(0u32, |mask, &id| {
             mask | 1u32.checked_shl(id).unwrap_or(0)
         });
-        let mut neutral_relationships = Vec::with_capacity(player_count * player_count);
-        for &controller in &player_ids {
-            neutral_relationships.extend(player_ids.iter().map(|&viewer| {
-                self.player_relationship(viewer, controller) == Relationship::Neutral
-            }));
-        }
         for (look, object) in observations {
             let id = look.id;
             let owner = object.controller;
@@ -229,79 +263,46 @@ impl GameLogic {
         }
     }
 
-    fn stamp_object_vision(
-        &mut self,
-        object: ObjectVisionObservation,
-        players: &[u32],
-        shroud: &mut gamelogic::system::shroud_manager::ShroudManager,
-    ) {
-        self.stamp_object_looks(object, players, shroud);
-        self.stamp_object_cover(object, players, shroud);
-    }
-
     fn stamp_object_cover(
         &mut self,
         object: ObjectVisionObservation,
-        players: &[u32],
+        masks: VisionPlayerMasks,
         shroud: &mut gamelogic::system::shroud_manager::ShroudManager,
     ) {
-        let center = glam::Vec3::new(
-            object.position.x,
-            object.position.z,
-            object.position.y,
-        );
-        if object.cover_range > 0.0 && !object.under_construction {
-            if let Some(owner) = object.owner {
-                let mut mask = 0u32;
-                for &player in players {
-                    if self.player_relationship(owner, player) != Relationship::Allies {
-                        mask |= 1u32 << player.min(31);
-                    }
+        let mask = masks.non_allies;
+        if object.cover_range > 0.0 && !object.under_construction && mask != 0 {
+            let center = glam::Vec3::new(object.position.x, object.position.z, object.position.y);
+            let stamp = generals_sim::shroud::Sighting {
+                center,
+                range: object.cover_range,
+                mask,
+            };
+            self.sightings.cover.visit(object.id, stamp, |previous| {
+                if let Some(old) = previous {
+                    shroud.undo_shroud_cover(&old.center, old.range, old.mask);
                 }
-                if mask != 0 {
-                    let stamp = generals_sim::shroud::Sighting { center, range: object.cover_range, mask };
-                    self.sightings.cover.visit(object.id, stamp, |previous| {
-                        if let Some(old) = previous {
-                            shroud.undo_shroud_cover(&old.center, old.range, old.mask);
-                        }
-                        shroud.do_shroud_cover(&center, stamp.range, mask);
-                    });
-                }
-            }
+                shroud.do_shroud_cover(&center, stamp.range, mask);
+            });
         }
     }
 
     fn stamp_object_looks(
         &mut self,
         object: ObjectVisionObservation,
-        players: &[u32],
+        masks: VisionPlayerMasks,
         shroud: &mut gamelogic::system::shroud_manager::ShroudManager,
     ) {
         if object.blocked {
             return;
         }
-        let center = glam::Vec3::new(
-            object.position.x,
-            object.position.z,
-            object.position.y,
-        );
+        let center = glam::Vec3::new(object.position.x, object.position.z, object.position.y);
         if object.look_range > 0.0 {
-            let mut mask = if object.reveal_to_all {
-                players
-                    .iter()
-                    .fold(0u32, |mask, &player| mask | (1u32 << player.min(31)))
-            } else if let Some(owner) = object.owner {
-                players.iter().fold(0u32, |mask, &player| {
-                    if self.player_relationship(owner, player) == Relationship::Allies {
-                        mask | (1u32 << player.min(31))
-                    } else {
-                        mask
-                    }
-                })
+            let players = if object.reveal_to_all {
+                masks.all
             } else {
-                0
+                masks.allies
             };
-            mask |= object.vision_spied_mask;
+            let mask = players | object.vision_spied_mask;
             if mask != 0 {
                 restamp_host_partition_look(
                     &mut self.sightings.look,
@@ -315,30 +316,21 @@ impl GameLogic {
                 );
             }
         }
-        if object.reveal_all_range > 0.0 && !object.under_construction && !object.stealthed_hidden {
-            if let Some(owner) = object.owner {
-                let mut mask = 0u32;
-                for &player in players {
-                    if matches!(
-                        self.player_relationship(owner, player),
-                        Relationship::Enemies | Relationship::Neutral
-                    ) {
-                        mask |= 1u32 << player.min(31);
-                    }
-                }
-                if mask != 0 {
-                    restamp_host_partition_look(
-                        &mut self.sightings.reveal_all,
-                        shroud,
-                        object.id,
-                        center,
-                        object.reveal_all_range,
-                        mask,
-                        host_unlook_persist_frames(),
-                        self.frame,
-                    );
-                }
-            }
+        if object.reveal_all_range > 0.0
+            && !object.under_construction
+            && !object.stealthed_hidden
+            && masks.non_allies != 0
+        {
+            restamp_host_partition_look(
+                &mut self.sightings.reveal_all,
+                shroud,
+                object.id,
+                center,
+                object.reveal_all_range,
+                masks.non_allies,
+                host_unlook_persist_frames(),
+                self.frame,
+            );
         }
     }
 
@@ -355,15 +347,21 @@ impl GameLogic {
         else {
             return Ok(());
         };
-        let mut players: Vec<_> = self.players.keys().copied().collect();
-        players.sort_unstable();
+        let mut masks = VisionPlayerMasks::default();
+        for &viewer in self.players.keys() {
+            if let Some(owner) = observation.owner {
+                masks.include(viewer, self.player_relationship(owner, viewer));
+            } else {
+                masks.all |= 1u32 << viewer.min(31);
+            }
+        }
         let shroud = std::sync::Arc::clone(self.world_services.shroud());
         let mut shroud = shroud
             .lock()
             .map_err(|_| "receiving shroud owner is poisoned")?;
         // Object::handleShroud restores cover before its own look.
-        self.stamp_object_cover(observation, &players, &mut shroud);
-        self.stamp_object_looks(observation, &players, &mut shroud);
+        self.stamp_object_cover(observation, masks, &mut shroud);
+        self.stamp_object_looks(observation, masks, &mut shroud);
         Ok(())
     }
 

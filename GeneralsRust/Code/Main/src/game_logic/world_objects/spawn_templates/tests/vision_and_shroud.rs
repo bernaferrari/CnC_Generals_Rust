@@ -313,6 +313,7 @@ fn object_fow_mix_reads_leftover_discrete_circle_not_square() {
 
 #[test]
 fn looker_mask_uses_player_relationship_and_unlook_persist_150() {
+    use game_engine::common::game_common::Relationship;
     use glam::Vec3;
 
     assert_eq!(super::host_unlook_persist_frames(), 150);
@@ -347,6 +348,15 @@ fn looker_mask_uses_player_relationship_and_unlook_persist_150() {
         0,
         "script/skirmish ally must share look"
     );
+
+    logic
+        .players
+        .get_mut(&0)
+        .unwrap()
+        .set_map_relationship(1, Relationship::Enemies);
+    assert_eq!(logic.player_relationship(1, 0), Relationship::Allies);
+    logic.update_main_crate_vision();
+    assert_eq!(logic.sightings.look.get(&id).unwrap().mask, 1);
 }
 
 #[test]
