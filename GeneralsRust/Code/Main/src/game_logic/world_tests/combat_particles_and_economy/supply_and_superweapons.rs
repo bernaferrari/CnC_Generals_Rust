@@ -2585,9 +2585,14 @@ fn spy_satellite_special_power_reveals_fow() {
             .is_position_in_active_scan(0, target),
         "active residual scan must cover target"
     );
-    assert!(
-        (game_logic.spy_satellites().active_scans()[0].radius - SPY_SATELLITE_RADIUS).abs() < 0.01,
-        "retail residual radius 300 after grow"
+    // The 1-frame GrowInterval applies on updates 1, 3, ..., 29.
+    // Update 30 reaches full range internally and decrements the interval.
+    assert_eq!(game_logic.spy_satellites().active_scans()[0].radius, 290.0);
+    game_logic.frame = game_logic.frame.saturating_add(1);
+    game_logic.update_spy_satellites();
+    assert_eq!(
+        game_logic.spy_satellites().active_scans()[0].radius,
+        SPY_SATELLITE_RADIUS,
     );
 
     // FOW observable: center cell visible after grow.
