@@ -94,6 +94,7 @@ fn first_completion_query_measures_the_receiving_worlds_audio() {
         || {
             use game_engine::common::audio::game_audio::initialize_global_audio_manager;
             use game_engine::common::audio::{AudioEventInfo, AudioEventRts, AudioType};
+            use game_engine::common::ini::ini_audio_settings::AudioSettings;
             use game_engine::common::common_services::with_common_services;
 
             // An exact-test child has its own working directory and file system.
@@ -119,15 +120,21 @@ fn first_completion_query_measures_the_receiving_worlds_audio() {
                 };
                 with_common_services(world.world_services.common(), || {
                     let manager = initialize_global_audio_manager();
-                    manager
-                        .lock()
-                        .unwrap()
-                        .register_audio_event_info(info.clone());
+                    let mut path_settings = AudioSettings::default();
+                    path_settings.audio_root = "Data\\Audio".into();
+                    path_settings.sounds_folder = "Sounds".into();
+                    path_settings.music_folder = "Music".into();
+                    path_settings.streaming_folder = "Speech".into();
+                    path_settings.sounds_extension = "wav".into();
+                    let mut manager_guard = manager.lock().unwrap();
+                    manager_guard.apply_receiving_audio_settings(&path_settings);
+                    manager_guard.register_audio_event_info(info.clone());
+                    drop(manager_guard);
                     let mut event = AudioEventRts::with_event_name(NAME);
                     event.set_audio_event_info(Arc::new(info));
                     event.generate_filename(&mut Default::default());
                     let path = std::path::PathBuf::from(event.get_filename().replace('\\', "/"));
-                    assert!(!path.is_absolute());
+                    assert!(!path.is_absolute(), "logical audio filename became absolute: {path:?}");
                     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
                     let block_align = channels * 2;
                     let data_bytes = frames * u32::from(block_align);
