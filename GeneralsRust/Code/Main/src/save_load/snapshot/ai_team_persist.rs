@@ -10,11 +10,8 @@
 //! Live `ObjectSnapshot` clones `movement` (path + index + target) but
 //! those AI-order residuals never left the live object.
 //! On complete world restore those object records remain authoritative for
-//! Movement; the TMAI suffix applies only the AI-order fields not represented
-//! there. The standalone tail API keeps its historical path-overlay behavior.
-//!
-//! Append a tagged suffix after the historical v9 contain/producer payload
-//! so older decoders ignore the extra bytes. No world snapshot version bump.
+//! Movement. The typed TMAI record supplies the AI-order fields outside those
+//! object records.
 
 use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::pathfinding::PendingHostPath;
@@ -24,9 +21,7 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 const TMAI_MAGIC: &[u8; 4] = b"TMAI";
-/// The only TMAI layout read or written; older Rust-only layouts are not C++
-/// save data and are rejected. queue_for_path_frames is the actor's absolute
-/// C++ retry frame.
+/// The current typed record uses the actor's absolute C++ retry frame.
 const TMAI_VERSION: u32 = 19;
 
 fn default_fast_as_possible_order() -> f32 {
@@ -69,54 +64,37 @@ struct ObjectAiOrderPersist {
     group_speed_factor: f32,
     pending_path: Option<PendingPathPersist>,
     /// C++ `AIUpdateInterface::m_attitude` (Sleep=-2 … Aggressive=2).
-    #[serde(default)]
     ai_attitude: i8,
     /// C++ `AIUpdateInterface::m_doFinalPosition`.
-    #[serde(default)]
     do_final_position: bool,
     /// C++ `AIUpdateInterface::m_finalPosition` (host Y-up).
-    #[serde(default)]
     final_position: [f32; 3],
     /// C++ `AIUpdateInterface::m_ignoreObstacleID` (0 = none).
-    #[serde(default)]
     ignored_obstacle_id: u32,
     /// C++ `AIUpdateInterface::m_pathExtraDistance`, xfer'd right after the obstacle.
-    #[serde(default)]
     path_extra_distance: f32,
     /// C++ `AIUpdateInterface::m_canPathThroughUnits`.
-    #[serde(default)]
     can_path_through_units: bool,
     /// C++ `AIUpdateInterface::m_lastCommandSource` (CommandSourceType ordinal).
-    #[serde(default = "default_last_command_source")]
     last_command_source: u32,
     /// Move kept while the unit cannot path yet. Not a locomotor goal.
-    #[serde(default)]
     pending_move: Option<[f32; 3]>,
     /// C++ `AIUpdateInterface::m_repulsor2` (0 = none).
-    #[serde(default)]
     safe_path_repulsor2: u32,
     /// C++ `AIUpdateInterface::m_moveOutOfWay1` (0 = none).
-    #[serde(default)]
     move_away_from: u32,
     /// C++ `m_locomotorGoalType` / `m_locomotorGoalData` angle.
-    #[serde(default)]
     locomotor_goal_type: u8,
-    #[serde(default)]
     locomotor_goal_angle: f32,
     /// C++ `AIUpdateInterface::m_nextMoodCheckTime`.
-    #[serde(default)]
     next_mood_check_time: u32,
     /// C++ `AIUpdateInterface::m_crateCreated` (0 = none).
-    #[serde(default)]
     crate_created: u32,
     /// C++ `AIUpdate::m_desiredSpeed`. `999999` is as fast as possible.
-    #[serde(default = "default_fast_as_possible_order")]
     desired_speed: f32,
     /// C++ `AIUpdateInterface::m_moveOutOfWay2` (0 = none).
-    #[serde(default)]
     move_away_from_2: u32,
     /// Frames left in AI_MOVE_OUT_OF_THE_WAY. 0 means the ids are idle.
-    #[serde(default)]
     move_away_frames: u32,
 }
 
@@ -213,10 +191,8 @@ struct AiTeamPersistPayload {
     orders: Vec<ObjectAiOrderPersist>,
 }
 
-
-/// Bit-exact finite f32 cell in typed TMAI state. It serializes as the same
-/// four-byte IEEE-754 value on both the typed serde wire and the legacy
-/// bincode payload, while equality compares the exact bits (-0.0 included).
+/// Bit-exact finite f32 cell in typed TMAI state. It serializes as an
+/// IEEE-754 value and compares exact bits, including negative zero.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct F32Bits(u32);
 

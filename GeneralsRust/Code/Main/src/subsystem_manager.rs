@@ -17,6 +17,9 @@ use std::collections::{HashMap, HashSet};
 use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::sync::Arc;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant as StartupInstant;
+#[cfg(target_arch = "wasm32")]
 use web_time::Instant as StartupInstant;
 use ww3d_engine::FrameTiming;
 
