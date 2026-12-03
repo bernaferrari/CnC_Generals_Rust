@@ -1721,8 +1721,6 @@ fn run_map_world_skirmish(
             .map(|o| o.ai_state() == AIState::Gathering && o.target == Some(sid))
             .unwrap_or(false);
     }
-    let retail_gather_ok = gathered && retail_supply_target;
-
     let system = CommandSystem::new();
     let mut produced = false;
     let mut ranger_name_used = String::new();
@@ -2066,6 +2064,15 @@ fn run_map_world_skirmish(
     let frames_advanced = logic.get_frame().saturating_sub(slice_start_frame).max(1);
     tally.observe_pending(logic);
     let ai_end = AiProbe::capture(logic);
+
+    let carried_income: u64 = logic
+        .take_supply_dropoff_events()
+        .into_iter()
+        .filter(|event| event.player_id == 0 && event.carrier_id == gatherer)
+        .map(|event| u64::from(event.carried_amount))
+        .sum();
+    let retail_gather_ok = gathered && retail_supply_target && carried_income > 0;
+    debug!("retail supply collector {gatherer:?} deposited {carried_income} in cash");
 
     let save_load_ok = mid_match_save_load_ok(logic, map_identity, definitions);
 
