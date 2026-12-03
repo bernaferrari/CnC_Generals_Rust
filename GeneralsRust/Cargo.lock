@@ -10603,6 +10603,7 @@ name = "ui_framework"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-fs",
  "eframe",
  "egui",
  "glam",
@@ -10611,11 +10612,11 @@ dependencies = [
  "log",
  "notify",
  "parking_lot",
+ "pollster 1.0.1",
  "rfd",
  "serde",
  "serde_json",
  "thiserror 2.0.20",
- "tokio",
  "uuid",
  "wgpu",
 ]

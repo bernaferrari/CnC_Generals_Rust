@@ -104,7 +104,7 @@ pub mod file {
     /// Create directory if it doesn't exist
     pub async fn ensure_directory(path: &Path) -> Result<()> {
         if !path.exists() {
-            tokio::fs::create_dir_all(path).await?;
+            async_fs::create_dir_all(path).await?;
         }
         Ok(())
     }

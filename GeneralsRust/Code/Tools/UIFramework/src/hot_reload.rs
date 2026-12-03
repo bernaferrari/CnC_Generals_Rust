@@ -293,7 +293,7 @@ impl AssetHotReload {
     /// Check if an asset needs reloading
     pub async fn needs_reload(&mut self, path: &Path) -> bool {
         if let Some(entry) = self.asset_cache.get_mut(path) {
-            if let Ok(metadata) = tokio::fs::metadata(path).await {
+            if let Ok(metadata) = async_fs::metadata(path).await {
                 if let Ok(modified) = metadata.modified() {
                     if entry.last_modified.is_none_or(|last| modified > last) {
                         entry.last_modified = Some(modified);

@@ -213,11 +213,10 @@ fn asset_metadata_reload_advances_only_its_own_cache() {
     register_asset(&mut first, &mut first_manager, path.clone()).unwrap();
     register_asset(&mut second, &mut second_manager, path.clone()).unwrap();
     std::fs::write(&path, b"fixture").unwrap();
-    let runtime = tokio::runtime::Runtime::new().unwrap();
-    assert!(runtime.block_on(first.needs_reload(&path)));
-    assert!(!runtime.block_on(first.needs_reload(&path)));
+    assert!(pollster::block_on(first.needs_reload(&path)));
+    assert!(!pollster::block_on(first.needs_reload(&path)));
     assert_eq!(first.get_reload_stats(&path).unwrap().reload_count, 1);
     assert_eq!(second.get_reload_stats(&path).unwrap().reload_count, 0);
-    assert!(runtime.block_on(second.needs_reload(&path)));
+    assert!(pollster::block_on(second.needs_reload(&path)));
     std::fs::remove_file(path).unwrap();
 }

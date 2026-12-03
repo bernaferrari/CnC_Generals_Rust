@@ -513,7 +513,7 @@ struct AssetMetadata {
 
 impl AssetMetadata {
     async fn load(path: &Path) -> Result<Self, UIError> {
-        let metadata = tokio::fs::metadata(path)
+        let metadata = async_fs::metadata(path)
             .await
             .map_err(|e| UIError::AssetLoadingError(e.to_string()))?;
 
