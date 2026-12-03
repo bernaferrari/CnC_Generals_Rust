@@ -1170,3 +1170,178 @@ End
     assert!(!prop.disarm_mine_safe());
     assert!(!prop.status.destroyed);
 }
+
+/// C++ Weapon.cpp:562-570 — shrubbery target admission keys on the authored
+/// KINDOF_SHRUBBERY bit: against shrubbery a flame/death-burned weapon
+/// estimates exactly 1.0 and every non-burned weapon estimates zero. The
+/// observable witness is a two-weapon choice: the real shrub (with a neutral
+/// template name) must take the lower-raw-damage flame and ignite, while the
+/// shrub-named vehicle without the bit must prefer the higher-raw-damage
+/// rifle. The pre-fix template-name heuristic inverted both outcomes.
+#[test]
+fn flame_weapon_choice_and_ignition_use_shrubbery_kindof_not_template_name() {
+    use crate::assets::ini_template_loader::{
+        WeaponDefinitionLoadType, parse_weapon_definitions_ini_into,
+    };
+
+    let mut world = GameLogic::new();
+    for (id, team, name) in [(1, Team::USA, "Owner"), (2, Team::GLA, "Victim")] {
+        let mut player = Player::new(id, team, name, id == 1);
+        player.alliance_team = id as i32;
+        world.add_player(player);
+    }
+    let objects = r#"
+Object FlameChooser
+    KindOf = VEHICLE CAN_ATTACK
+    ArmorSet
+        Conditions = None
+        Armor = WitnessAllDamageArmor
+    End
+    Body = ActiveBody BodyTag
+        MaxHealth = 200
+        InitialHealth = 200
+    End
+    WeaponSet
+        Conditions = None
+        Weapon = PRIMARY WitnessFlameWeapon
+        AutoChooseSources = PRIMARY FROM_PLAYER FROM_SCRIPT FROM_AI
+        Weapon = SECONDARY WitnessPlainRifle
+        AutoChooseSources = SECONDARY FROM_PLAYER FROM_SCRIPT FROM_AI
+    End
+End
+Object DogwoodTreeKindWitness
+    KindOf = SHRUBBERY SELECTABLE
+    ArmorSet
+        Conditions = None
+        Armor = WitnessAllDamageArmor
+    End
+    Body = ActiveBody BodyTag
+        MaxHealth = 100
+        InitialHealth = 100
+    End
+    Behavior = FlammableUpdate BurnTag
+        FlameDamageLimit = 5
+        FlameDamageExpiration = 2000
+        BurnedDelay = 2500
+        AflameDuration = 3500
+        AflameDamageDelay = 500
+        AflameDamageAmount = 5
+    End
+End
+Object ShrubberyNamedImpostor
+    KindOf = VEHICLE SELECTABLE
+    ArmorSet
+        Conditions = None
+        Armor = WitnessAllDamageArmor
+    End
+    Body = ActiveBody BodyTag
+        MaxHealth = 100
+        InitialHealth = 100
+    End
+    Behavior = FlammableUpdate BurnTag
+        FlameDamageLimit = 5
+        FlameDamageExpiration = 2000
+        BurnedDelay = 2500
+        AflameDuration = 3500
+        AflameDamageDelay = 500
+        AflameDamageAmount = 5
+    End
+End
+"#;
+    world
+        .admit_object_ini_sources([("shrubbery-flame-choice.ini".into(), objects.into())])
+        .unwrap();
+    world.admit_armor_definitions(std::sync::Arc::new(
+        generals_sim::armor::ArmorDefinitions::load_from_str(
+            "Armor WitnessAllDamageArmor\n Armor = Default 100%\nEnd\n",
+        )
+        .unwrap(),
+    ));
+    let mut weapons = HashMap::new();
+    assert_eq!(
+        parse_weapon_definitions_ini_into(
+            &mut weapons,
+            "Weapon WitnessFlameWeapon\n PrimaryDamage = 5\n AttackRange = 150\n \
+             DamageType = FLAME\n DeathType = BURNED\n ClipSize = 0\n \
+             DelayBetweenShots = 0\n ProjectileObject = NONE\n AntiGround = Yes\nEnd\n\
+             Weapon WitnessPlainRifle\n PrimaryDamage = 10\n AttackRange = 150\n \
+             DamageType = SMALL_ARMS\n DeathType = NORMAL\n ClipSize = 0\n \
+             DelayBetweenShots = 0\n ProjectileObject = NONE\n AntiGround = Yes\nEnd\n",
+            WeaponDefinitionLoadType::Normal,
+        ),
+        2
+    );
+    world
+        .admit_weapon_content_snapshot(
+            weapons
+                .into_values()
+                .map(|weapon| (weapon.name.clone(), weapon))
+                .collect(),
+            &[],
+        )
+        .unwrap();
+
+    let tree_attacker = world
+        .create_object_for_player("FlameChooser", 1, Vec3::ZERO)
+        .unwrap();
+    let impostor_attacker = world
+        .create_object_for_player("FlameChooser", 1, Vec3::new(-20.0, 0.0, 0.0))
+        .unwrap();
+    let tree = world
+        .create_object_for_player("DogwoodTreeKindWitness", 2, Vec3::new(30.0, 0.0, 0.0))
+        .unwrap();
+    let impostor = world
+        .create_object_for_player("ShrubberyNamedImpostor", 2, Vec3::new(30.0, 0.0, 30.0))
+        .unwrap();
+    assert!(world.host_object(tree).unwrap().is_kind_of(KindOf::Shrubbery));
+    assert!(!world.host_object(impostor).unwrap().is_kind_of(KindOf::Shrubbery));
+
+    assert!(world.choose_best_weapon_for_target(tree_attacker, Some(tree), 3.0));
+    assert_eq!(
+        world.host_object(tree_attacker).unwrap().selected_weapon_slot(),
+        Some(0),
+        "real KINDOF_SHRUBBERY makes the burned weapon nonzero and the rifle \
+         zero, so the lower-raw-damage flame wins"
+    );
+    assert!(world.choose_best_weapon_for_target(impostor_attacker, Some(impostor), 3.0));
+    assert_eq!(
+        world.host_object(impostor_attacker).unwrap().selected_weapon_slot(),
+        Some(1),
+        "a shrubbery-sounding template name without the bit keeps the raw \
+         10-vs-5 comparison, so the rifle wins"
+    );
+
+    let tree_health_before = world.host_object(tree).unwrap().health.current;
+    let impostor_health_before = world.host_object(impostor).unwrap().health.current;
+    world.set_current_frame(90);
+    assert_eq!(
+        world.attack_fire_weapon_update(tree_attacker, tree, 3.0),
+        AttackFireResult::Success
+    );
+    assert_eq!(
+        world.attack_fire_weapon_update(impostor_attacker, impostor, 3.0),
+        AttackFireResult::Success
+    );
+
+    let tree = world.host_object(tree).unwrap();
+    assert_eq!(
+        tree_health_before - tree.health.current,
+        5.0,
+        "the KindOf shrub takes the correctly selected flame hit"
+    );
+    assert!(
+        tree.has_object_status_bit("AFLAME"),
+        "the flame hit crosses the shrub's authored ignition threshold"
+    );
+
+    let impostor = world.host_object(impostor).unwrap();
+    assert_eq!(
+        impostor_health_before - impostor.health.current,
+        10.0,
+        "the shrub-named non-shrub takes the higher-estimated rifle hit"
+    );
+    assert!(
+        !impostor.has_object_status_bit("AFLAME"),
+        "the correctly selected rifle does not ignite the non-shrub"
+    );
+}
