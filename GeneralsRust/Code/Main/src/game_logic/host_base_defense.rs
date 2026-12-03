@@ -400,7 +400,11 @@ pub fn punch_through_laser_end(
 }
 
 /// Apply PatriotMissileWeapon ScatterRadiusVsInfantry residual to aim.
-pub fn patriot_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
+pub fn patriot_scatter_aim(
+    aim: Vec3,
+    target_is_infantry: bool,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
+) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(PATRIOT_PRIMARY_WEAPON, target_is_infantry);
     if target_is_infantry && scatter <= 0.0 {
@@ -416,7 +420,7 @@ pub fn patriot_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (V
 /// Whether Patriot ground residual fire misses intended infantry via ScatterRadiusVsInfantry.
 pub fn patriot_scatter_misses_infantry(
     target_is_infantry: bool,
-    seed: u32,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
     target_hit_radius: f32,
 ) -> bool {
     use crate::game_logic::weapon_bootstrap::scatter_misses_intended_target;
@@ -427,7 +431,11 @@ pub fn patriot_scatter_misses_infantry(
 }
 
 /// Apply StingerMissileWeapon ScatterRadiusVsInfantry residual to aim.
-pub fn stinger_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
+pub fn stinger_scatter_aim(
+    aim: Vec3,
+    target_is_infantry: bool,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
+) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(STINGER_PRIMARY_WEAPON, target_is_infantry);
     if target_is_infantry && scatter <= 0.0 {
@@ -443,7 +451,7 @@ pub fn stinger_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (V
 /// Whether Stinger ground residual fire misses intended infantry via ScatterRadiusVsInfantry.
 pub fn stinger_scatter_misses_infantry(
     target_is_infantry: bool,
-    seed: u32,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
     target_hit_radius: f32,
 ) -> bool {
     use crate::game_logic::weapon_bootstrap::scatter_misses_intended_target;
@@ -1837,7 +1845,7 @@ pub fn is_legal_supw_patriot_emp_target(
 pub fn supw_emp_scatter_aim(
     aim: glam::Vec3,
     target_is_infantry: bool,
-    seed: u32,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
 ) -> (glam::Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(SUPW_EMP_BLAST_WEAPON, target_is_infantry);
@@ -1854,7 +1862,7 @@ pub fn supw_emp_scatter_aim(
 /// Whether SupW EMP residual misses intended infantry via ScatterRadiusVsInfantry.
 pub fn supw_emp_scatter_misses_infantry(
     target_is_infantry: bool,
-    seed: u32,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
     target_hit_radius: f32,
 ) -> bool {
     use crate::game_logic::weapon_bootstrap::scatter_misses_intended_target;

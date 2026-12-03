@@ -162,11 +162,7 @@ impl GameLogic {
             .get(&target_id)
             .map(|o| o.is_kind_of(KindOf::Infantry))
             .unwrap_or(false);
-        let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-            center_id.0,
-            target_id.0,
-            self.frame,
-        );
+        let seed = crate::game_logic::weapon_bootstrap::scatter_shot_draw_logic(&self.logic_random);
         let hit_r = self
             .objects
             .get(&target_id)
@@ -690,10 +686,8 @@ impl GameLogic {
                 .map(|o| o.is_kind_of(KindOf::Infantry))
                 .unwrap_or(false);
             if target_is_infantry {
-                let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-                    defense_id.0,
-                    target_id.0,
-                    self.frame,
+                let seed = crate::game_logic::weapon_bootstrap::scatter_shot_draw_logic(
+                    &self.logic_random,
                 );
                 let hit_r = self
                     .objects
@@ -707,23 +701,19 @@ impl GameLogic {
                     })
                     .unwrap_or(crate::game_logic::weapon_bootstrap::DEFAULT_SCATTER_HIT_RADIUS);
                 if is_patriot {
-                    self.patriot_scatter_applied =
-                        self.patriot_scatter_applied.saturating_add(1);
+                    self.patriot_scatter_applied = self.patriot_scatter_applied.saturating_add(1);
                     if crate::game_logic::host_base_defense::patriot_scatter_misses_infantry(
                         true, seed, hit_r,
                     ) {
-                        self.patriot_scatter_misses =
-                            self.patriot_scatter_misses.saturating_add(1);
+                        self.patriot_scatter_misses = self.patriot_scatter_misses.saturating_add(1);
                         skip_damage = true;
                     }
                 } else if is_stinger {
-                    self.stinger_scatter_applied =
-                        self.stinger_scatter_applied.saturating_add(1);
+                    self.stinger_scatter_applied = self.stinger_scatter_applied.saturating_add(1);
                     if crate::game_logic::host_base_defense::stinger_scatter_misses_infantry(
                         true, seed, hit_r,
                     ) {
-                        self.stinger_scatter_misses =
-                            self.stinger_scatter_misses.saturating_add(1);
+                        self.stinger_scatter_misses = self.stinger_scatter_misses.saturating_add(1);
                         skip_damage = true;
                     }
                 }
@@ -959,11 +949,11 @@ impl GameLogic {
             .map(|weapon| weapon.get_request_assist_range())
             .unwrap_or_else(|| {
                 self.with_own_services(|| {
-                patriot_request_assist_range_for_template(
-                    &requester_template,
-                    slot == crate::game_logic::host_base_defense::PATRIOT_AIR_WEAPON_SLOT,
-                    requester_slot_weapon.as_deref(),
-                )
+                    patriot_request_assist_range_for_template(
+                        &requester_template,
+                        slot == crate::game_logic::host_base_defense::PATRIOT_AIR_WEAPON_SLOT,
+                        requester_slot_weapon.as_deref(),
+                    )
                 })
             });
         // C++ Weapon.cpp:2477-2478 tests floating-point nonzero, not `> 0`:
@@ -1273,11 +1263,8 @@ impl GameLogic {
             .map(|o| o.is_kind_of(KindOf::Infantry))
             .unwrap_or(false);
         if intended_is_infantry {
-            let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-                source_id.0,
-                intended_target.map(|id| id.0).unwrap_or(0),
-                self.frame,
-            );
+            let seed =
+                crate::game_logic::weapon_bootstrap::scatter_shot_draw_logic(&self.logic_random);
             let hit_r = intended_target
                 .and_then(|id| self.objects.get(&id))
                 .map(|o| {
@@ -1785,7 +1772,7 @@ impl GameLogic {
                 if object.status.effectively_dead {
                     return None;
                 }
-            let modules = authored_modules(object);
+                let modules = authored_modules(object);
                 if modules.is_empty() {
                     None
                 } else {

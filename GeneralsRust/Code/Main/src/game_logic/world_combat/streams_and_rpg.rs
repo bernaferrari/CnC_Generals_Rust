@@ -66,11 +66,7 @@ impl GameLogic {
             .and_then(|id| self.objects.get(&id))
             .map(|o| o.is_kind_of(KindOf::Infantry))
             .unwrap_or(false);
-        let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-            source_id.0,
-            intended.map(|id| id.0).unwrap_or(0),
-            self.frame,
-        );
+        let seed = crate::game_logic::weapon_bootstrap::scatter_shot_draw_logic(&self.logic_random);
         let (aim, scattered) = crate::game_logic::host_technical::technical_cannon_scatter_aim(
             aim,
             target_is_infantry,
@@ -133,7 +129,9 @@ impl GameLogic {
         Some(pid)
     }
 
-    pub fn update_technical_cannon_shell_projectiles(&mut self) -> generals_sim::GameLogicResult<()> {
+    pub fn update_technical_cannon_shell_projectiles(
+        &mut self,
+    ) -> generals_sim::GameLogicResult<()> {
         self.update_technical_cannon_shell_projectiles_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
@@ -183,7 +181,12 @@ impl GameLogic {
             let elapsed = frame.saturating_sub(launch);
             let t = (elapsed as f32 / flight as f32).clamp(0.0, 1.0);
             let pos = technical_cannon_shell_bezier_point(from, aim, t);
-            if !self.set_owned_object_position_with_effects(id, pos, self.frame, presentation_effects) {
+            if !self.set_owned_object_position_with_effects(
+                id,
+                pos,
+                self.frame,
+                presentation_effects,
+            ) {
                 continue;
             }
             if elapsed >= flight {
@@ -202,7 +205,12 @@ impl GameLogic {
                 o.status.effectively_dead = true;
                 o.technical_cannon_shell_projectile = false;
                 let _ = o;
-                if !self.set_owned_object_position_with_effects(id, pos, self.frame, presentation_effects) {
+                if !self.set_owned_object_position_with_effects(
+                    id,
+                    pos,
+                    self.frame,
+                    presentation_effects,
+                ) {
                     continue;
                 }
             }
@@ -298,12 +306,8 @@ impl GameLogic {
                     receiving_damage_id,
                     dmg,
                     source,
-                    crate::game_logic::armor::damage_type_from_legacy_name(
-                        HUMVEE_TOW_DAMAGE_TYPE,
-                    ),
-                    crate::game_logic::armor::death_type_from_legacy_name(
-                        HUMVEE_TOW_DEATH_TYPE,
-                    ),
+                    crate::game_logic::armor::damage_type_from_legacy_name(HUMVEE_TOW_DAMAGE_TYPE),
+                    crate::game_logic::armor::death_type_from_legacy_name(HUMVEE_TOW_DEATH_TYPE),
                     None,
                     presentation_effects,
                 )?;
@@ -369,11 +373,8 @@ impl GameLogic {
         let mut impact = impact;
         let mut intended_scatter_miss = false;
         if flashbang_slot {
-            let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-                source.map(|s| s.0).unwrap_or(0),
-                intended_target.map(|id| id.0).unwrap_or(0),
-                self.frame,
-            );
+            let seed =
+                crate::game_logic::weapon_bootstrap::scatter_shot_draw_logic(&self.logic_random);
             let hit_r = intended_target
                 .and_then(|id| self.objects.get(&id))
                 .map(|o| {
@@ -459,9 +460,7 @@ impl GameLogic {
                         crate::game_logic::armor::damage_type_from_legacy_name(
                             FLASHBANG_DAMAGE_TYPE,
                         ),
-                        crate::game_logic::armor::death_type_from_legacy_name(
-                            FLASHBANG_DEATH_TYPE,
-                        ),
+                        crate::game_logic::armor::death_type_from_legacy_name(FLASHBANG_DEATH_TYPE),
                         None,
                         presentation_effects,
                     )?;
@@ -523,9 +522,7 @@ impl GameLogic {
                     crate::game_logic::armor::damage_type_from_legacy_name(
                         RANGER_RIFLE_DAMAGE_TYPE,
                     ),
-                    crate::game_logic::armor::death_type_from_legacy_name(
-                        RANGER_RIFLE_DEATH_TYPE,
-                    ),
+                    crate::game_logic::armor::death_type_from_legacy_name(RANGER_RIFLE_DEATH_TYPE),
                     None,
                     presentation_effects,
                 )?;
@@ -637,12 +634,8 @@ impl GameLogic {
                     receiving_damage_target_id,
                     dmg,
                     source,
-                    crate::game_logic::armor::damage_type_from_legacy_name(
-                        dt_name,
-                    ),
-                    crate::game_logic::armor::death_type_from_legacy_name(
-                        death_name,
-                    ),
+                    crate::game_logic::armor::damage_type_from_legacy_name(dt_name),
+                    crate::game_logic::armor::death_type_from_legacy_name(death_name),
                     None,
                     presentation_effects,
                 )?;
@@ -860,11 +853,8 @@ impl GameLogic {
             .map(|o| o.is_kind_of(KindOf::Infantry))
             .unwrap_or(false);
         if intended_is_infantry {
-            let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-                source.map(|s| s.0).unwrap_or(0),
-                intended_target.map(|id| id.0).unwrap_or(0),
-                self.frame,
-            );
+            let seed =
+                crate::game_logic::weapon_bootstrap::scatter_shot_draw_logic(&self.logic_random);
             let hit_r = intended_target
                 .and_then(|id| self.objects.get(&id))
                 .map(|o| {
@@ -952,12 +942,8 @@ impl GameLogic {
                     receiving_damage_target_id,
                     dmg,
                     source,
-                    crate::game_logic::armor::damage_type_from_legacy_name(
-                        RPG_TROOPER_DAMAGE_TYPE,
-                    ),
-                    crate::game_logic::armor::death_type_from_legacy_name(
-                        RPG_TROOPER_DEATH_TYPE,
-                    ),
+                    crate::game_logic::armor::damage_type_from_legacy_name(RPG_TROOPER_DAMAGE_TYPE),
+                    crate::game_logic::armor::death_type_from_legacy_name(RPG_TROOPER_DEATH_TYPE),
                     None,
                     presentation_effects,
                 )?;
@@ -1044,11 +1030,8 @@ impl GameLogic {
             .map(|o| o.is_kind_of(KindOf::Infantry))
             .unwrap_or(false);
         if intended_is_infantry && !laser_slot {
-            let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-                source.map(|s| s.0).unwrap_or(0),
-                intended_target.map(|id| id.0).unwrap_or(0),
-                self.frame,
-            );
+            let seed =
+                crate::game_logic::weapon_bootstrap::scatter_shot_draw_logic(&self.logic_random);
             let hit_r = intended_target
                 .and_then(|id| self.objects.get(&id))
                 .map(|o| {
@@ -1145,9 +1128,7 @@ impl GameLogic {
                     receiving_damage_target_id,
                     dmg,
                     source,
-                    crate::game_logic::armor::damage_type_from_legacy_name(
-                        dt_name,
-                    ),
+                    crate::game_logic::armor::damage_type_from_legacy_name(dt_name),
                     crate::game_logic::armor::death_type_from_legacy_name(
                         MISSILE_DEFENDER_DEATH_TYPE,
                     ),

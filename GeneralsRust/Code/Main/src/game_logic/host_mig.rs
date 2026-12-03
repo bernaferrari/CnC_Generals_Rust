@@ -399,7 +399,11 @@ pub fn mig_damage_at(distance_from_impact: f32, loadout: MigLoadout) -> f32 {
 }
 
 /// C++ ScatterRadiusVsInfantry residual on NapalmMissileWeapon / BlackNapalm / Nuke MiG.
-pub fn mig_scatter_aim(aim: glam::Vec3, target_is_infantry: bool, seed: u32) -> (glam::Vec3, bool) {
+pub fn mig_scatter_aim(
+    aim: glam::Vec3,
+    target_is_infantry: bool,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
+) -> (glam::Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(NAPALM_MISSILE_WEAPON, target_is_infantry);
     if target_is_infantry && scatter <= 0.0 {
@@ -415,7 +419,7 @@ pub fn mig_scatter_aim(aim: glam::Vec3, target_is_infantry: bool, seed: u32) -> 
 /// Whether MiG napalm residual misses intended infantry via ScatterRadiusVsInfantry.
 pub fn mig_scatter_misses_infantry(
     target_is_infantry: bool,
-    seed: u32,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
     target_hit_radius: f32,
 ) -> bool {
     use crate::game_logic::weapon_bootstrap::scatter_misses_intended_target;

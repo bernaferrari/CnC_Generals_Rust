@@ -325,7 +325,10 @@ pub fn is_flashbang_slot(active_weapon_slot: u8) -> bool {
 /// Apply RangerFlashBangGrenadeWeapon ScatterRadius residual to aim.
 ///
 /// Retail uses ScatterRadius **4** (not ScatterRadiusVsInfantry) — applies vs any target.
-pub fn ranger_flashbang_scatter_aim(aim: Vec3, seed: u32) -> (Vec3, bool) {
+pub fn ranger_flashbang_scatter_aim(
+    aim: Vec3,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
+) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{
         host_scatter_radius_for_weapon_name, scatter_aim_offset,
     };
@@ -341,7 +344,10 @@ pub fn ranger_flashbang_scatter_aim(aim: Vec3, seed: u32) -> (Vec3, bool) {
 }
 
 /// Whether RangerFlashBangGrenadeWeapon residual misses intended via ScatterRadius (**4**).
-pub fn ranger_flashbang_scatter_misses(seed: u32, target_hit_radius: f32) -> bool {
+pub fn ranger_flashbang_scatter_misses(
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
+    target_hit_radius: f32,
+) -> bool {
     use crate::game_logic::weapon_bootstrap::scatter_misses_intended_target;
     scatter_misses_intended_target(FLASHBANG_SCATTER_RADIUS, seed, target_hit_radius)
 }

@@ -158,7 +158,7 @@ pub fn should_apply_rocket_buggy_residual(is_buggy: bool) -> bool {
 /// Whether BuggyRocketWeapon residual misses intended infantry via ScatterRadiusVsInfantry (**20**).
 pub fn rocket_buggy_scatter_misses_infantry(
     target_is_infantry: bool,
-    seed: u32,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
     target_hit_radius: f32,
 ) -> bool {
     use crate::game_logic::weapon_bootstrap::scatter_misses_intended_target;
@@ -237,7 +237,11 @@ pub fn in_radius_2d(center: (f32, f32), target: (f32, f32), radius: f32) -> bool
 
 // --- Wave 63 residual honesty packs ---
 /// Apply BuggyRocketWeapon ScatterRadiusVsInfantry residual to aim.
-pub fn rocket_buggy_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
+pub fn rocket_buggy_scatter_aim(
+    aim: Vec3,
+    target_is_infantry: bool,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
+) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(BUGGY_ROCKET_WEAPON, target_is_infantry);
     if target_is_infantry && scatter <= 0.0 {
@@ -265,7 +269,9 @@ mod tests {
         let d = ((sc.x - aim.x).powi(2) + (sc.z - aim.z).powi(2)).sqrt();
         assert!(d > 0.01 && d <= BUGGY_SCATTER_VS_INFANTRY + 0.01);
 
-        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| rocket_buggy_scatter_misses_infantry(true, 67, r));
+        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| {
+            rocket_buggy_scatter_misses_infantry(true, 67, r)
+        });
         assert!(!rocket_buggy_scatter_misses_infantry(true, 67, 100.0));
         assert!(!rocket_buggy_scatter_misses_infantry(false, 67, 0.5));
     }

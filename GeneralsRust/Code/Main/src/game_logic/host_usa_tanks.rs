@@ -377,7 +377,11 @@ pub fn paladin_allows_secondary_infantry_intercept(template_name: &str) -> bool 
 /// Apply Crusader/Paladin TankGun ScatterRadiusVsInfantry residual to aim.
 ///
 /// Laser General guns (Lazr_*) are instant-hit and do not use shell scatter.
-pub fn usa_tank_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
+pub fn usa_tank_scatter_aim(
+    aim: Vec3,
+    target_is_infantry: bool,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
+) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(CRUSADER_TANK_GUN, target_is_infantry);
     if target_is_infantry && scatter <= 0.0 {
@@ -393,7 +397,7 @@ pub fn usa_tank_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (
 /// Whether Crusader/Paladin tank gun residual misses intended infantry via ScatterRadiusVsInfantry.
 pub fn usa_tank_scatter_misses_infantry(
     target_is_infantry: bool,
-    seed: u32,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
     target_hit_radius: f32,
 ) -> bool {
     use crate::game_logic::weapon_bootstrap::scatter_misses_intended_target;
@@ -418,7 +422,9 @@ mod tests {
         let d = ((sc.x - aim.x).powi(2) + (sc.z - aim.z).powi(2)).sqrt();
         assert!(d > 0.01 && d <= USA_TANK_GUN_SCATTER_VS_INFANTRY + 0.01);
 
-        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| usa_tank_scatter_misses_infantry(true, 67, r));
+        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| {
+            usa_tank_scatter_misses_infantry(true, 67, r)
+        });
         assert!(!usa_tank_scatter_misses_infantry(true, 67, 100.0));
         assert!(!usa_tank_scatter_misses_infantry(false, 67, 0.5));
     }

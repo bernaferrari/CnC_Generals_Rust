@@ -78,11 +78,8 @@ impl GameLogic {
             SCORPION_GUN_SPLASH_RADIUS
         };
         if intended_is_infantry {
-            let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-                source.map(|s| s.0).unwrap_or(0),
-                intended_target.map(|id| id.0).unwrap_or(0),
-                self.frame,
-            );
+            let seed =
+                crate::game_logic::weapon_bootstrap::scatter_shot_draw_logic(&self.logic_random);
             let hit_r = intended_target
                 .and_then(|id| self.objects.get(&id))
                 .map(|o| {
@@ -336,11 +333,8 @@ impl GameLogic {
             .map(|o| o.is_kind_of(KindOf::Infantry))
             .unwrap_or(false);
         if intended_is_infantry {
-            let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-                source.map(|s| s.0).unwrap_or(0),
-                intended_target.map(|id| id.0).unwrap_or(0),
-                self.frame,
-            );
+            let seed =
+                crate::game_logic::weapon_bootstrap::scatter_shot_draw_logic(&self.logic_random);
             let hit_r = intended_target
                 .and_then(|id| self.objects.get(&id))
                 .map(|o| {
@@ -628,11 +622,8 @@ impl GameLogic {
             .unwrap_or(false);
         let mut intended_scatter_miss = false;
         if intended_is_infantry {
-            let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-                source.map(|s| s.0).unwrap_or(0),
-                intended_target.map(|id| id.0).unwrap_or(0),
-                self.frame,
-            );
+            let seed =
+                crate::game_logic::weapon_bootstrap::scatter_shot_draw_logic(&self.logic_random);
             let hit_r = intended_target
                 .and_then(|id| self.objects.get(&id))
                 .map(|o| {
@@ -811,5 +802,4 @@ impl GameLogic {
 
         Ok((hits, any_destroyed))
     }
-
 }

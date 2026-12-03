@@ -25,14 +25,10 @@ impl GameLogic {
         obj: &Object,
     ) -> crate::game_logic::host_technical::TechnicalWeaponTier {
         use crate::game_logic::host_technical::TechnicalWeaponTier;
-        if obj.test_weapon_condition(5)
-            || obj.has_upgrade_tag("TechnicalCrateUpgradeTwo")
-        {
+        if obj.test_weapon_condition(5) || obj.has_upgrade_tag("TechnicalCrateUpgradeTwo") {
             return TechnicalWeaponTier::Two;
         }
-        if obj.test_weapon_condition(4)
-            || obj.has_upgrade_tag("TechnicalCrateUpgradeOne")
-        {
+        if obj.test_weapon_condition(4) || obj.has_upgrade_tag("TechnicalCrateUpgradeOne") {
             return TechnicalWeaponTier::One;
         }
         // Infer from primary damage residual when tags absent.
@@ -156,11 +152,8 @@ impl GameLogic {
         let cannon_tier =
             matches!(tier, TechnicalWeaponTier::One | TechnicalWeaponTier::Two) && splash > 0.0;
         if intended_is_infantry && cannon_tier {
-            let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-                source.map(|s| s.0).unwrap_or(0),
-                intended_target.map(|id| id.0).unwrap_or(0),
-                self.frame,
-            );
+            let seed =
+                crate::game_logic::weapon_bootstrap::scatter_shot_draw_logic(&self.logic_random);
             let hit_r = intended_target
                 .and_then(|id| self.objects.get(&id))
                 .map(|o| {
@@ -258,12 +251,8 @@ impl GameLogic {
                     receiving_damage_target_id,
                     dmg,
                     source,
-                    crate::game_logic::armor::damage_type_from_legacy_name(
-                        dt_name,
-                    ),
-                    crate::game_logic::armor::death_type_from_legacy_name(
-                        death_name,
-                    ),
+                    crate::game_logic::armor::damage_type_from_legacy_name(dt_name),
+                    crate::game_logic::armor::death_type_from_legacy_name(death_name),
                     None,
                     presentation_effects,
                 )?;
@@ -308,14 +297,10 @@ impl GameLogic {
         obj: &Object,
     ) -> crate::game_logic::host_marauder::MarauderWeaponTier {
         use crate::game_logic::host_marauder::MarauderWeaponTier;
-        if obj.test_weapon_condition(5)
-            || obj.has_upgrade_tag("MarauderCrateUpgradeTwo")
-        {
+        if obj.test_weapon_condition(5) || obj.has_upgrade_tag("MarauderCrateUpgradeTwo") {
             return MarauderWeaponTier::Two;
         }
-        if obj.test_weapon_condition(4)
-            || obj.has_upgrade_tag("MarauderCrateUpgradeOne")
-        {
+        if obj.test_weapon_condition(4) || obj.has_upgrade_tag("MarauderCrateUpgradeOne") {
             return MarauderWeaponTier::One;
         }
         // Infer from reload residual when tags absent (faster = higher tier).
@@ -709,12 +694,8 @@ impl GameLogic {
                     receiving_damage_target_id,
                     dmg,
                     source,
-                    crate::game_logic::armor::damage_type_from_legacy_name(
-                        DRAGON_DAMAGE_TYPE,
-                    ),
-                    crate::game_logic::armor::death_type_from_legacy_name(
-                        DRAGON_DEATH_TYPE,
-                    ),
+                    crate::game_logic::armor::damage_type_from_legacy_name(DRAGON_DAMAGE_TYPE),
+                    crate::game_logic::armor::death_type_from_legacy_name(DRAGON_DEATH_TYPE),
                     None,
                     presentation_effects,
                 )?;

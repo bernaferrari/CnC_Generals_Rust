@@ -1551,7 +1551,7 @@ fn scatter_miss_gate_residual() {
         "most large-scatter shots miss tiny target ({misses}/32)"
     );
     // Zero hit radius floor is 1.0; still can hit if offset tiny.
-    let _ = scatter_seed_for_shot(1, 2, 3);
+    assert!(!scatter_misses_intended_target(20.0, 0, 100.0));
 }
 
 #[test]
@@ -1703,7 +1703,7 @@ fn estimate_sniper_vs_tank_applies_residual_armor() {
     ensure_host_weapon_store();
     assert_eq!(
         crate::assets::ini_template_loader::register_weapons_from_ini_text(
-        "Weapon EstimateAuthoredRifle\n PrimaryDamage = 180\n DamageType = SNIPER\nEnd\n"
+            "Weapon EstimateAuthoredRifle\n PrimaryDamage = 180\n DamageType = SNIPER\nEnd\n"
         ),
         1
     );

@@ -427,7 +427,14 @@ impl GameLogic {
         self.projectile_streams
             .snapshot()
             .into_iter()
-            .map(|(key, s)| (key.shooter, s.stream_name.clone(), s.points.clone(), s.target_id))
+            .map(|(key, s)| {
+                (
+                    key.shooter,
+                    s.stream_name.clone(),
+                    s.points.clone(),
+                    s.target_id,
+                )
+            })
             .collect()
     }
 
@@ -628,11 +635,8 @@ impl GameLogic {
         let mut intended_scatter_miss = false;
         let mut scatter_misses = 0u32;
         if intended_is_infantry {
-            let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-                source.map(|s| s.0).unwrap_or(0),
-                intended_target.map(|id| id.0).unwrap_or(0),
-                self.frame,
-            );
+            let seed =
+                crate::game_logic::weapon_bootstrap::scatter_shot_draw_logic(&self.logic_random);
             let hit_r = intended_target
                 .and_then(|id| self.objects.get(&id))
                 .map(|o| {
@@ -725,12 +729,8 @@ impl GameLogic {
                     receiving_damage_target_id,
                     dmg,
                     source,
-                    crate::game_logic::armor::damage_type_from_legacy_name(
-                        BUGGY_DAMAGE_TYPE,
-                    ),
-                    crate::game_logic::armor::death_type_from_legacy_name(
-                        BUGGY_DEATH_TYPE,
-                    ),
+                    crate::game_logic::armor::damage_type_from_legacy_name(BUGGY_DAMAGE_TYPE),
+                    crate::game_logic::armor::death_type_from_legacy_name(BUGGY_DEATH_TYPE),
                     None,
                     presentation_effects,
                 )?;
@@ -761,5 +761,4 @@ impl GameLogic {
 
         Ok((hits, any_destroyed))
     }
-
 }

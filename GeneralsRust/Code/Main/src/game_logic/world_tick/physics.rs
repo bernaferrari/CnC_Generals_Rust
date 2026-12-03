@@ -45,7 +45,7 @@ impl GameLogic {
     ) -> (bool, glam::Vec3, f32) {
         use crate::game_logic::weapon_bootstrap::{
             DEFAULT_SCATTER_HIT_RADIUS, scatter_impact_offset, scatter_misses_intended_target,
-            scatter_seed_for_shot,
+            scatter_shot_draw_logic,
         };
         let (wname, native_radii, tgt_inf, hit_r, weapon_splash, radius_mult) = {
             let attacker = match self.objects.get(&attacker_id) {
@@ -110,7 +110,7 @@ impl GameLogic {
         if scatter <= 0.0 {
             return (false, target_pos, splash_r);
         }
-        let seed = scatter_seed_for_shot(attacker_id.0, target_id.0, self.frame);
+        let seed = scatter_shot_draw_logic(&self.logic_random);
         let offset = scatter_impact_offset(seed, scatter);
         let mut impact = target_pos + offset;
         // C++ Weapon.cpp:990-995: fire at the ground (layer height) under the
@@ -142,7 +142,10 @@ impl GameLogic {
     /// When water rises, every object currently underwater takes `damage_amount`
     /// as DAMAGE_WATER (DEATH_NORMAL). C++ has no aircraft/boat skip.
     /// Returns number of objects damaged.
-    pub fn apply_water_rise_damage(&mut self, damage_amount: f32) -> generals_sim::GameLogicResult<u32> {
+    pub fn apply_water_rise_damage(
+        &mut self,
+        damage_amount: f32,
+    ) -> generals_sim::GameLogicResult<u32> {
         self.apply_water_rise_damage_with_effects(
             damage_amount,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
@@ -178,9 +181,10 @@ impl GameLogic {
     pub(crate) fn sample_stun_surface_at(&self, pos: glam::Vec3) -> (bool, bool) {
         // Logical water belongs to this session, even when a presentation
         // TerrainData copy or another world's Core registry is available.
-        self.world_services.terrain().read().map_or((false, false), |terrain| {
-            stun_surface_at(&terrain, pos)
-        })
+        self.world_services
+            .terrain()
+            .read()
+            .map_or((false, false), |terrain| stun_surface_at(&terrain, pos))
     }
 
     /// Advance Physics stun residual on all shocked units.
@@ -292,7 +296,11 @@ impl GameLogic {
         if a_ignore_obs {
             if a_infantry
                 && b_unmanned
-                && self.try_infantry_unmanned_reclaim_with_effects(a_id, b_id, presentation_effects)?
+                && self.try_infantry_unmanned_reclaim_with_effects(
+                    a_id,
+                    b_id,
+                    presentation_effects,
+                )?
             {
                 if let Some(a) = self.objects.get_mut(&a_id) {
                     a.last_collidee = Some(b_id);
@@ -313,7 +321,11 @@ impl GameLogic {
                 .unwrap_or(false);
             if b_inf
                 && a_unm
-                && self.try_infantry_unmanned_reclaim_with_effects(b_id, a_id, presentation_effects)?
+                && self.try_infantry_unmanned_reclaim_with_effects(
+                    b_id,
+                    a_id,
+                    presentation_effects,
+                )?
             {
                 if let Some(a) = self.objects.get_mut(&a_id) {
                     a.last_collidee = Some(b_id);
@@ -552,7 +564,10 @@ impl GameLogic {
                             );
                         self.pathfinding_system.adjust_to_possible_destination_for(
                             a,
-                            self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory),
+                            self.objects
+                                .read()
+                                .with_players(&self.players)
+                                .with_team_factory(&self.team_factory),
                             &mut dest,
                             &ground_source,
                         )
@@ -578,7 +593,10 @@ impl GameLogic {
                             );
                         self.pathfinding_system.adjust_to_possible_destination_for(
                             b,
-                            self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory),
+                            self.objects
+                                .read()
+                                .with_players(&self.players)
+                                .with_team_factory(&self.team_factory),
                             &mut dest,
                             &ground_source,
                         )
@@ -989,7 +1007,12 @@ impl GameLogic {
             };
             if let Some(bounce) = self.objects.get(&bounce_id) {
                 let position = bounce.parachute_bounce_position(imm_center, us_radius);
-                if self.set_owned_object_position_with_effects(bounce_id, position, self.frame, presentation_effects) {
+                if self.set_owned_object_position_with_effects(
+                    bounce_id,
+                    position,
+                    self.frame,
+                    presentation_effects,
+                ) {
                     if let Some(bounce) = self.objects.get_mut(&bounce_id) {
                         bounce.scrub_velocity_2d(0.0);
                     }
@@ -1076,11 +1099,7 @@ impl GameLogic {
                 weapon_slot:
                     crate::game_logic::host_temporary_weapon_behavior::TemporaryWeaponSlot::Primary,
             };
-            self.create_and_fire_temp_weapon_with_effects(
-                vehicle_id,
-                &spec,
-                presentation_effects,
-            )?;
+            self.create_and_fire_temp_weapon_with_effects(vehicle_id, &spec, presentation_effects)?;
         }
         if vehicle_crash_destroys_vehicle(outcome) {
             if let Some(v) = self.objects.get_mut(&vehicle_id) {
@@ -1303,12 +1322,19 @@ impl GameLogic {
         // this owner. Hand-built rows can still consult the legacy store.
         let slot = if let Some(row) = u.selected_authored_weapon_row() {
             u.select_authored_combat_weapon_slot(
-                row, v, current_time, command_source.unwrap_or(u.last_command_source),
+                row,
+                v,
+                current_time,
+                command_source.unwrap_or(u.last_command_source),
                 |rule| self.receiving_weapon_bonus_fields(u, Some(rule)),
             )
         } else {
             self.with_own_services(|| {
-                u.select_legacy_combat_weapon_slot(v, current_time, Some(&self.solo_weapon_bonus_set))
+                u.select_legacy_combat_weapon_slot(
+                    v,
+                    current_time,
+                    Some(&self.solo_weapon_bonus_set),
+                )
             })
         };
         let Some(slot) = slot else {
@@ -1384,7 +1410,8 @@ impl GameLogic {
         {
             let to_pos = self.objects.get(&to_id).map(|o| o.get_position());
             if let (Some(pos), Some(u)) = (to_pos, self.objects.get_mut(&id)) {
-                u.unit_ai_runtime.set_machine_goal_object(Some((to_id, pos)));
+                u.unit_ai_runtime
+                    .set_machine_goal_object(Some((to_id, pos)));
             }
         }
         if !had_target && !had_turret {
@@ -1471,7 +1498,9 @@ impl GameLogic {
             }
             _ => self.surface_ht_at(position).unwrap_or(raw),
         };
-        let trigger_position = self.host_trigger_world.lock()
+        let trigger_position = self
+            .host_trigger_world
+            .lock()
             .unwrap_or_else(|error| error.into_inner())
             .object_integer_position(id.0);
         let object = self
@@ -1483,7 +1512,8 @@ impl GameLogic {
             object.prepare_owned_position_tree_reaction(
                 position,
                 frame,
-                &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+                &mut effects
+                    .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
                 trigger_position,
             )
         });
@@ -1504,7 +1534,9 @@ impl GameLogic {
         surface_y: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        let trigger_position = self.host_trigger_world.lock()
+        let trigger_position = self
+            .host_trigger_world
+            .lock()
             .unwrap_or_else(|error| error.into_inner())
             .object_integer_position(id.0);
         let Some(object) = self.objects.get_mut(&id) else {
@@ -1554,10 +1586,15 @@ impl GameLogic {
             };
             let _ = object;
             let dt = dt.max(1.0 / 30.0);
-            if self.rotate_owned_towards_position_with_effects(id, desired, dt, frame, effects).is_none() {
+            if self
+                .rotate_owned_towards_position_with_effects(id, desired, dt, frame, effects)
+                .is_none()
+            {
                 return false;
             }
-            let Some(object) = self.objects.get_mut(&id) else { return false };
+            let Some(object) = self.objects.get_mut(&id) else {
+                return false;
+            };
             object.apply_forward_speed_force(speed, dt, frame);
             let mut position = object.get_position();
             position.x += object.movement.velocity.x * dt;
@@ -1566,7 +1603,9 @@ impl GameLogic {
             if !self.set_owned_object_position_with_effects(id, position, frame, effects) {
                 return false;
             }
-            let Some(object) = self.objects.get_mut(&id) else { return false };
+            let Some(object) = self.objects.get_mut(&id) else {
+                return false;
+            };
             object.movement.target_position = None;
             return true;
         }
@@ -1575,7 +1614,8 @@ impl GameLogic {
                 dt,
                 frame,
                 surface_y,
-                &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+                &mut effects
+                    .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
                 &self.host_trigger_world,
                 &self.team_factory,
             );

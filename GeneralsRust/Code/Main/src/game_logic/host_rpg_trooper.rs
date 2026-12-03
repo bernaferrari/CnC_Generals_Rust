@@ -247,7 +247,11 @@ pub fn rpg_trooper_range_ok(distance: f32) -> bool {
 }
 
 /// Apply TunnelDefenderRocketWeapon ScatterRadiusVsInfantry residual to aim.
-pub fn rpg_trooper_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
+pub fn rpg_trooper_scatter_aim(
+    aim: Vec3,
+    target_is_infantry: bool,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
+) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter =
         host_effective_scatter_radius(TUNNEL_DEFENDER_ROCKET_WEAPON, target_is_infantry);
@@ -264,7 +268,7 @@ pub fn rpg_trooper_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -
 /// Whether TunnelDefenderRocketWeapon residual misses intended infantry via ScatterRadiusVsInfantry.
 pub fn rpg_trooper_scatter_misses_infantry(
     target_is_infantry: bool,
-    seed: u32,
+    seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
     target_hit_radius: f32,
 ) -> bool {
     use crate::game_logic::weapon_bootstrap::scatter_misses_intended_target;
@@ -289,7 +293,9 @@ mod tests {
         let d = ((sc.x - aim.x).powi(2) + (sc.z - aim.z).powi(2)).sqrt();
         assert!(d > 0.01 && d <= RPG_TROOPER_SCATTER_VS_INFANTRY + 0.01);
 
-        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| rpg_trooper_scatter_misses_infantry(true, 29, r));
+        crate::game_logic::weapon_bootstrap::assert_scatter_miss_is_monotone_in_hit_radius(|r| {
+            rpg_trooper_scatter_misses_infantry(true, 29, r)
+        });
         assert!(!rpg_trooper_scatter_misses_infantry(true, 29, 100.0));
         assert!(!rpg_trooper_scatter_misses_infantry(false, 29, 0.5));
     }
@@ -360,7 +366,9 @@ mod tests {
     #[test]
     fn residual_gate() {
         assert!(is_rpg_trooper_weapon_name("TunnelDefenderRocketWeapon"));
-        assert!(!is_rpg_trooper_weapon_name("TunnelDefenderBikerRocketWeapon"));
+        assert!(!is_rpg_trooper_weapon_name(
+            "TunnelDefenderBikerRocketWeapon"
+        ));
         assert!(is_legal_rpg_trooper_splash_target(true, false, false, true));
         assert!(!is_legal_rpg_trooper_splash_target(
             false, false, false, true

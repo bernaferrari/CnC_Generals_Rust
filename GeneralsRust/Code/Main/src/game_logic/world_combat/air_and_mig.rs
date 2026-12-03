@@ -31,8 +31,7 @@ impl GameLogic {
         use crate::game_logic::host_stealth_fighter::{
             STEALTH_FIGHTER_DAMAGE, STEALTH_FIGHTER_DAMAGE_TYPE, STEALTH_FIGHTER_DEATH_TYPE,
             STEALTH_FIGHTER_FIRE_AUDIO, STEALTH_FIGHTER_PRIMARY_RADIUS,
-            is_legal_stealth_fighter_target,
-            stealth_fighter_damage_at, stealth_jet_scatter_aim,
+            is_legal_stealth_fighter_target, stealth_fighter_damage_at, stealth_jet_scatter_aim,
             stealth_jet_scatter_misses_infantry,
         };
 
@@ -68,11 +67,8 @@ impl GameLogic {
             .unwrap_or(false);
         let mut intended_scatter_miss = false;
         if intended_is_infantry && !bunker_buster_hit {
-            let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-                source.map(|s| s.0).unwrap_or(0),
-                intended_target.map(|id| id.0).unwrap_or(0),
-                self.frame,
-            );
+            let seed =
+                crate::game_logic::weapon_bootstrap::scatter_shot_draw_logic(&self.logic_random);
             let hit_r = intended_target
                 .and_then(|id| self.objects.get(&id))
                 .map(|o| {
@@ -257,8 +253,8 @@ impl GameLogic {
         use crate::game_logic::host_overlord_gun::{
             OVERLORD_DAMAGE_TYPE, OVERLORD_DEATH_TYPE, OVERLORD_FIRE_AUDIO,
             OVERLORD_SECONDARY_RADIUS, has_uranium_shells_upgrade,
-            is_legal_overlord_gun_splash_target, overlord_damage_at,
-            overlord_scatter_aim, overlord_scatter_misses_infantry,
+            is_legal_overlord_gun_splash_target, overlord_damage_at, overlord_scatter_aim,
+            overlord_scatter_misses_infantry,
         };
 
         let (source_team, has_uranium) = {
@@ -281,11 +277,8 @@ impl GameLogic {
             .map(|o| o.is_kind_of(KindOf::Infantry))
             .unwrap_or(false);
         if intended_is_infantry {
-            let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-                source.map(|s| s.0).unwrap_or(0),
-                intended_target.map(|id| id.0).unwrap_or(0),
-                self.frame,
-            );
+            let seed =
+                crate::game_logic::weapon_bootstrap::scatter_shot_draw_logic(&self.logic_random);
             let hit_r = intended_target
                 .and_then(|id| self.objects.get(&id))
                 .map(|o| {
@@ -372,12 +365,8 @@ impl GameLogic {
                     receiving_damage_target_id,
                     dmg,
                     source,
-                    crate::game_logic::armor::damage_type_from_legacy_name(
-                        OVERLORD_DAMAGE_TYPE,
-                    ),
-                    crate::game_logic::armor::death_type_from_legacy_name(
-                        OVERLORD_DEATH_TYPE,
-                    ),
+                    crate::game_logic::armor::damage_type_from_legacy_name(OVERLORD_DAMAGE_TYPE),
+                    crate::game_logic::armor::death_type_from_legacy_name(OVERLORD_DEATH_TYPE),
                     None,
                     presentation_effects,
                 )?;
@@ -524,11 +513,8 @@ impl GameLogic {
             .unwrap_or(false);
         let mut intended_scatter_miss = false;
         if intended_is_infantry {
-            let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-                source.map(|s| s.0).unwrap_or(0),
-                intended_target.map(|id| id.0).unwrap_or(0),
-                self.frame,
-            );
+            let seed =
+                crate::game_logic::weapon_bootstrap::scatter_shot_draw_logic(&self.logic_random);
             let hit_r = intended_target
                 .and_then(|id| self.objects.get(&id))
                 .map(|o| {
@@ -618,9 +604,7 @@ impl GameLogic {
                     crate::game_logic::armor::damage_type_from_legacy_name(
                         USA_TANK_GUN_DAMAGE_TYPE,
                     ),
-                    crate::game_logic::armor::death_type_from_legacy_name(
-                        USA_TANK_GUN_DEATH_TYPE,
-                    ),
+                    crate::game_logic::armor::death_type_from_legacy_name(USA_TANK_GUN_DEATH_TYPE),
                     None,
                     presentation_effects,
                 )?;

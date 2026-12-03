@@ -44,7 +44,6 @@ pub(super) fn refresh_residual_weapon(slot: &mut Option<Weapon>, mut template: W
     *slot = Some(template);
 }
 
-
 impl GameLogic {
     /// `player->hasUpgradeComplete(Upgrade_Nationalism / Upgrade_Fanaticism)`
     /// for the Object's controlling Player. Not a per-object tag: units built
@@ -67,7 +66,11 @@ impl GameLogic {
             .get(&object_id)
             .and_then(|obj| obj.owner_player_id);
         let upgrades = self.owner_morale_upgrades(owner);
-        if let Some(horde) = self.objects.get(&object_id).map(|obj| obj.weapon_bonus_horde) {
+        if let Some(horde) = self
+            .objects
+            .get(&object_id)
+            .map(|obj| obj.weapon_bonus_horde)
+        {
             self.apply_owned_horde_morale(object_id, horde, upgrades);
         }
     }
@@ -115,11 +118,8 @@ impl GameLogic {
             .map(|o| o.is_kind_of(KindOf::Infantry))
             .unwrap_or(false);
         if intended_is_infantry {
-            let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-                source.map(|s| s.0).unwrap_or(0),
-                intended_target.map(|id| id.0).unwrap_or(0),
-                self.frame,
-            );
+            let seed =
+                crate::game_logic::weapon_bootstrap::scatter_shot_draw_logic(&self.logic_random);
             let hit_r = intended_target
                 .and_then(|id| self.objects.get(&id))
                 .map(|o| {
@@ -210,9 +210,7 @@ impl GameLogic {
                     crate::game_logic::armor::damage_type_from_legacy_name(
                         BATTLE_MASTER_DAMAGE_TYPE,
                     ),
-                    crate::game_logic::armor::death_type_from_legacy_name(
-                        BATTLE_MASTER_DEATH_TYPE,
-                    ),
+                    crate::game_logic::armor::death_type_from_legacy_name(BATTLE_MASTER_DEATH_TYPE),
                     None,
                     presentation_effects,
                 )?;
@@ -283,14 +281,16 @@ impl GameLogic {
         let chain = has_chain_guns_upgrade(&obj.applied_upgrades);
         let level = GattlingFireLevel::from_u8(obj.continuous_fire_level);
         if obj.selected_native_weapon_rule(0).is_none() {
-            refresh_residual_weapon(&mut obj.weapon, minigunner_ground_weapon(
-                level, chain, false, false,
-            ));
+            refresh_residual_weapon(
+                &mut obj.weapon,
+                minigunner_ground_weapon(level, chain, false, false),
+            );
         }
         if obj.selected_native_weapon_rule(1).is_none() {
-            refresh_residual_weapon(&mut obj.secondary_weapon, minigunner_air_weapon(
-                level, chain, false, false,
-            ));
+            refresh_residual_weapon(
+                &mut obj.secondary_weapon,
+                minigunner_air_weapon(level, chain, false, false),
+            );
         }
     }
 
@@ -356,11 +356,8 @@ impl GameLogic {
             .map(|o| o.is_kind_of(KindOf::Infantry))
             .unwrap_or(false);
         if intended_is_infantry {
-            let seed = crate::game_logic::weapon_bootstrap::scatter_seed_for_shot(
-                source.map(|s| s.0).unwrap_or(0),
-                intended_target.map(|id| id.0).unwrap_or(0),
-                self.frame,
-            );
+            let seed =
+                crate::game_logic::weapon_bootstrap::scatter_shot_draw_logic(&self.logic_random);
             let hit_r = intended_target
                 .and_then(|id| self.objects.get(&id))
                 .map(|o| {
@@ -448,12 +445,8 @@ impl GameLogic {
                     receiving_damage_target_id,
                     dmg,
                     source,
-                    crate::game_logic::armor::damage_type_from_legacy_name(
-                        TANK_HUNTER_DAMAGE_TYPE,
-                    ),
-                    crate::game_logic::armor::death_type_from_legacy_name(
-                        TANK_HUNTER_DEATH_TYPE,
-                    ),
+                    crate::game_logic::armor::damage_type_from_legacy_name(TANK_HUNTER_DAMAGE_TYPE),
+                    crate::game_logic::armor::death_type_from_legacy_name(TANK_HUNTER_DEATH_TYPE),
                     None,
                     presentation_effects,
                 )?;
@@ -523,5 +516,4 @@ impl GameLogic {
         self.refresh_rebel_weapon(object_id);
         true
     }
-
 }
