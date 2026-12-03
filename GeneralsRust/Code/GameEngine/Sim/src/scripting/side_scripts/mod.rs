@@ -31,20 +31,98 @@ struct GroupLocation {
     group_index: usize,
 }
 
-/// Metadata retained while a Script is detached for immediate execution.
-/// The script itself remains owned by the executing stack frame, so this
-/// record never manufactures a second mutable reference to it.
-#[derive(Debug)]
-struct ExecutingScript {
-    location: ScriptLocation,
-    name: String,
-    is_subroutine: bool,
+/// Keep an executing script's position without sharing a mutable borrow.
+enum ScriptSlot {
+    Stored(Box<Script>),
+    Executing { name: String, is_subroutine: bool },
+}
+
+impl ScriptSlot {
+    fn stored(&self) -> Option<&Script> {
+        match self {
+            Self::Stored(script) => Some(script),
+            Self::Executing { .. } => None,
+        }
+    }
+
+    fn stored_mut(&mut self) -> Option<&mut Script> {
+        match self {
+            Self::Stored(script) => Some(script),
+            Self::Executing { .. } => None,
+        }
+    }
+}
+
+struct SideGroup {
+    definition: Box<ScriptGroup>,
+    scripts: Vec<ScriptSlot>,
+}
+
+struct SideList {
+    roots: Vec<ScriptSlot>,
+    groups: Vec<SideGroup>,
+}
+
+impl SideList {
+    fn from_authored(list: ScriptList) -> Self {
+        fn into_slots(mut head: Option<Box<Script>>) -> Vec<ScriptSlot> {
+            let mut slots = Vec::new();
+            while let Some(mut script) = head {
+                head = script.next_script.take();
+                slots.push(ScriptSlot::Stored(script));
+            }
+            slots
+        }
+
+        let mut head = list.first_group;
+        let mut groups = Vec::new();
+        while let Some(mut definition) = head {
+            head = definition.next_group.take();
+            let scripts = into_slots(definition.first_script.take());
+            groups.push(SideGroup {
+                definition,
+                scripts,
+            });
+        }
+        Self {
+            roots: into_slots(list.first_script),
+            groups,
+        }
+    }
+
+    fn scripts(&self, container: ScriptContainer) -> Option<&[ScriptSlot]> {
+        match container {
+            ScriptContainer::Root => Some(&self.roots),
+            ScriptContainer::Group(index) => Some(&self.groups.get(index)?.scripts),
+        }
+    }
+
+    fn scripts_mut(&mut self, container: ScriptContainer) -> Option<&mut [ScriptSlot]> {
+        match container {
+            ScriptContainer::Root => Some(&mut self.roots),
+            ScriptContainer::Group(index) => Some(&mut self.groups.get_mut(index)?.scripts),
+        }
+    }
+
+    fn chains(&self) -> impl Iterator<Item = &[ScriptSlot]> {
+        std::iter::once(self.roots.as_slice())
+            .chain(self.groups.iter().map(|group| group.scripts.as_slice()))
+    }
 }
 
 struct ListState {
-    lists: Vec<Option<Box<ScriptList>>>,
-    executing_scripts: Vec<ExecutingScript>,
+    lists: Vec<Option<SideList>>,
     executing_groups: Vec<GroupLocation>,
+}
+
+impl ListState {
+    fn slot_mut(&mut self, location: ScriptLocation) -> Option<&mut ScriptSlot> {
+        self.lists
+            .get_mut(location.side_index)?
+            .as_mut()?
+            .scripts_mut(location.container)?
+            .get_mut(location.script_index)
+    }
 }
 
 /// Result of an exact C++ `findGroup` then `findScript` lookup.
@@ -84,15 +162,18 @@ impl<'a> DetachedScript<'a> {
         active_lists: &'a std::cell::RefCell<ListState>,
         location: ScriptLocation,
     ) -> Option<Self> {
-        let mut active_lists_mut = active_lists.borrow_mut();
-        let script = SideScripts::take_script_at_location(&mut active_lists_mut, location)?;
-        let executing = ExecutingScript {
-            location,
+        let mut state = active_lists.borrow_mut();
+        let slot = state.slot_mut(location)?;
+        let ScriptSlot::Stored(script) = slot else {
+            return None;
+        };
+        let marker = ScriptSlot::Executing {
             name: script.script_name.clone(),
             is_subroutine: script.is_subroutine,
         };
-        active_lists_mut.executing_scripts.push(executing);
-        drop(active_lists_mut);
+        let ScriptSlot::Stored(script) = std::mem::replace(slot, marker) else {
+            unreachable!("checked resident script")
+        };
         Some(Self {
             active_lists,
             location,
@@ -109,23 +190,23 @@ impl<'a> DetachedScript<'a> {
 
 impl Drop for DetachedScript<'_> {
     fn drop(&mut self) {
-        let Some(script) = self.script.take() else {
+        let Some(mut script) = self.script.take() else {
             return;
         };
-        let mut active_lists = self.active_lists.borrow_mut();
-        if !SideScripts::restore_script_at_location(&mut active_lists, self.location, script) {
-            // Replacing/clearing a side list while one of its scripts is on the
-            // native-style execution stack is invalid in C++ as well.  Keep it
-            // loud rather than pretending the script was never present.
+        // The interpreter owns the linked suffix, including when code touches
+        // the detached Script's original link during an action.
+        script.next_script = None;
+        let mut state = self.active_lists.borrow_mut();
+        if let Some(slot @ ScriptSlot::Executing { .. }) = state.slot_mut(self.location) {
+            *slot = ScriptSlot::Stored(script);
+        } else {
+            // Replacing a side while a callback is executing invalidates the slot.
             log::error!(
                 "lost detached Script at side {}, location {:?} while restoring immediate execution",
                 self.location.side_index,
                 self.location
             );
         }
-        active_lists
-            .executing_scripts
-            .retain(|executing| executing.location != self.location);
     }
 }
 
@@ -194,8 +275,7 @@ impl SideScripts {
     pub fn new(side_count: usize) -> Self {
         Self {
             state: RefCell::new(ListState {
-                lists: vec![None; side_count],
-                executing_scripts: Vec::new(),
+                lists: std::iter::repeat_with(|| None).take(side_count).collect(),
                 executing_groups: Vec::new(),
             }),
             executing: Cell::new(false),
@@ -222,12 +302,14 @@ impl SideScripts {
         if let Some(list) = list.as_deref_mut() {
             initialize(list);
         }
-        self.state.borrow_mut().lists[side] = list;
+        self.state.borrow_mut().lists[side] = list.map(|list| SideList::from_authored(*list));
         Ok(())
     }
 
     pub fn clear(&mut self) {
-        self.state.get_mut().lists.fill(None);
+        for slot in &mut self.state.get_mut().lists {
+            *slot = None;
+        }
     }
 
     pub fn set_active(&self, name: &str, active: bool) -> bool {
@@ -240,14 +322,57 @@ impl SideScripts {
         require_subroutine: bool,
         copy_script: fn(&Script) -> Script,
     ) -> Option<Script> {
-        self.state
-            .borrow()
-            .lists
+        self.with_script_suffix(name, require_subroutine, |suffix| {
+            copy_script(&Self::clone_linked_suffix(suffix))
+        })
+    }
+
+    pub(super) fn clone_script(&self, name: &str) -> Option<Script> {
+        self.with_script_suffix(name, false, Self::clone_linked_suffix)
+    }
+
+    fn clone_linked_suffix(suffix: &[ScriptSlot]) -> Script {
+        let mut head = suffix[0].stored().expect("matched resident script").clone();
+        head.next_script = suffix[1..]
             .iter()
-            .filter_map(Option::as_deref)
-            .find_map(|list| {
-                Self::find_script_in_list_with(list, name, require_subroutine, copy_script)
-            })
+            .filter_map(ScriptSlot::stored)
+            .rev()
+            .fold(None, |next, script| {
+                let mut script = script.clone();
+                script.next_script = next;
+                Some(Box::new(script))
+            });
+        head
+    }
+
+    pub(super) fn find_definition(&self, name: &str) -> Option<Script> {
+        self.with_script_suffix(name, false, |suffix| {
+            suffix[0]
+                .stored()
+                .expect("matched resident script")
+                .duplicate_definition()
+        })
+    }
+
+    fn with_script_suffix<R>(
+        &self,
+        name: &str,
+        require_subroutine: bool,
+        read: impl FnOnce(&[ScriptSlot]) -> R,
+    ) -> Option<R> {
+        let state = self.state.borrow();
+        for list in state.lists.iter().flatten() {
+            for chain in list.chains() {
+                if let Some(index) = chain.iter().position(|slot| {
+                    slot.stored().is_some_and(|script| {
+                        script.script_name == name && (!require_subroutine || script.is_subroutine)
+                    })
+                }) {
+                    return Some(read(&chain[index..]));
+                }
+            }
+        }
+        None
     }
 
     /// Keep saves outside the active script walk, including its driver callbacks.
@@ -304,93 +429,41 @@ impl SideScripts {
         })
     }
 
-    /// C++ `findScript` returns the first declaration in side/root/group
-    /// traversal order, so a toggle must stop after the first matching script.
-    fn set_script_active_in_chain(script: &mut Script, name: &str, active: bool) -> bool {
-        let mut current: Option<&mut Script> = Some(script);
-        while let Some(script_ref) = current {
-            if script_ref.script_name == name {
-                script_ref.is_active = active;
-                return true;
-            }
-            current = script_ref.next_script.as_deref_mut();
-        }
-        false
-    }
-
-    /// Match C++ `findScript`: root scripts first, followed by groups in
-    /// declaration order, with the first match winning.
-    fn set_script_active_in_list(list: &mut ScriptList, name: &str, active: bool) -> bool {
-        if let Some(script_head) = list.first_script.as_deref_mut() {
-            if Self::set_script_active_in_chain(script_head, name, active) {
-                return true;
-            }
-        }
-
-        let mut group_opt = list.first_group.as_deref_mut();
-        while let Some(group) = group_opt {
-            if let Some(script_head) = group.first_script.as_deref_mut() {
-                if Self::set_script_active_in_chain(script_head, name, active) {
+    /// C++ findScript takes the first visible root or group declaration.
+    fn set_script_active_in_lists(
+        lists: &mut [Option<SideList>],
+        name: &str,
+        active: bool,
+    ) -> bool {
+        for list in lists.iter_mut().flatten() {
+            let slots = list
+                .roots
+                .iter_mut()
+                .chain(list.groups.iter_mut().flat_map(|group| &mut group.scripts));
+            for script in slots.filter_map(ScriptSlot::stored_mut) {
+                if script.script_name == name {
+                    script.is_active = active;
                     return true;
                 }
             }
-            group_opt = group.next_group.as_deref_mut();
-        }
-
-        false
-    }
-
-    /// Match C++ `findGroup`: side order, then group declaration order, with
-    /// the first matching group winning.
-    fn set_group_active_in_list(list: &mut ScriptList, name: &str, active: bool) -> bool {
-        let mut group_opt = list.first_group.as_deref_mut();
-        while let Some(group) = group_opt {
-            if group.group_name == name {
-                group.is_group_active = active;
-                return true;
-            }
-            group_opt = group.next_group.as_deref_mut();
         }
         false
     }
 
-    fn set_script_active_in_lists(
-        lists: &mut [Option<Box<ScriptList>>],
-        name: &str,
-        active: bool,
-    ) -> bool {
-        for slot in lists {
-            let Some(list) = slot.as_deref_mut() else {
-                continue;
-            };
-            if Self::set_script_active_in_list(list, name, active) {
+    fn set_group_active_in_lists(lists: &mut [Option<SideList>], name: &str, active: bool) -> bool {
+        for group in lists.iter_mut().flatten().flat_map(|list| &mut list.groups) {
+            if group.definition.group_name == name {
+                group.definition.is_group_active = active;
                 return true;
             }
         }
         false
     }
 
-    fn set_group_active_in_lists(
-        lists: &mut [Option<Box<ScriptList>>],
-        name: &str,
-        active: bool,
-    ) -> bool {
-        for slot in lists {
-            let Some(list) = slot.as_deref_mut() else {
-                continue;
-            };
-            if Self::set_group_active_in_list(list, name, active) {
-                return true;
-            }
-        }
-        false
-    }
-
-    /// C++ `enableScript` finds a group then a script; `disableScript` does
-    /// the inverse.  They are independent lookups, so a same-named group and
-    /// script both change state in the original ordering.
+    /// C++ enableScript searches for a group before a script. Disable reverses
+    /// the two independent lookups.
     fn set_script_or_group_active_in_lists(
-        lists: &mut [Option<Box<ScriptList>>],
+        lists: &mut [Option<SideList>],
         name: &str,
         active: bool,
     ) -> bool {
@@ -401,331 +474,88 @@ impl SideScripts {
         } else {
             let script_updated = Self::set_script_active_in_lists(lists, name, false);
             let group_updated = Self::set_group_active_in_lists(lists, name, false);
-            group_updated || script_updated
+            script_updated || group_updated
         }
-    }
-
-    fn find_script_in_chain_with(
-        script: &Script,
-        name: &str,
-        require_subroutine: bool,
-        copy_script: fn(&Script) -> Script,
-    ) -> Option<Script> {
-        let mut current: Option<&Script> = Some(script);
-        while let Some(script_ref) = current {
-            if script_ref.script_name == name && (!require_subroutine || script_ref.is_subroutine) {
-                return Some(copy_script(script_ref));
-            }
-            current = script_ref.next_script.as_deref();
-        }
-        None
-    }
-
-    fn find_script_in_list_with(
-        list: &ScriptList,
-        name: &str,
-        require_subroutine: bool,
-        copy_script: fn(&Script) -> Script,
-    ) -> Option<Script> {
-        if let Some(script_head) = list.first_script.as_deref() {
-            if let Some(found) =
-                Self::find_script_in_chain_with(script_head, name, require_subroutine, copy_script)
-            {
-                return Some(found);
-            }
-        }
-
-        let mut group_opt = list.first_group.as_deref();
-        while let Some(group) = group_opt {
-            if let Some(script_head) = group.first_script.as_deref() {
-                if let Some(found) = Self::find_script_in_chain_with(
-                    script_head,
-                    name,
-                    require_subroutine,
-                    copy_script,
-                ) {
-                    return Some(found);
-                }
-            }
-            group_opt = group.next_group.as_deref();
-        }
-
-        None
-    }
-
-    fn group_at_in_list(list: &ScriptList, group_index: usize) -> Option<&ScriptGroup> {
-        let mut group = list.first_group.as_deref();
-        for _ in 0..group_index {
-            group = group?.next_group.as_deref();
-        }
-        group
-    }
-
-    fn group_at_in_list_mut(list: &mut ScriptList, group_index: usize) -> Option<&mut ScriptGroup> {
-        let mut group = list.first_group.as_deref_mut();
-        for _ in 0..group_index {
-            group = group?.next_group.as_deref_mut();
-        }
-        group
-    }
-
-    fn script_head_in_container(list: &ScriptList, container: ScriptContainer) -> Option<&Script> {
-        match container {
-            ScriptContainer::Root => list.first_script.as_deref(),
-            ScriptContainer::Group(group_index) => Self::group_at_in_list(list, group_index)?
-                .first_script
-                .as_deref(),
-        }
-    }
-
-    fn script_head_in_container_mut(
-        list: &mut ScriptList,
-        container: ScriptContainer,
-    ) -> Option<&mut Option<Box<Script>>> {
-        match container {
-            ScriptContainer::Root => Some(&mut list.first_script),
-            ScriptContainer::Group(group_index) => {
-                Some(&mut Self::group_at_in_list_mut(list, group_index)?.first_script)
-            }
-        }
-    }
-
-    fn script_at_in_chain(mut script: Option<&Script>, script_index: usize) -> Option<&Script> {
-        for _ in 0..script_index {
-            script = script?.next_script.as_deref();
-        }
-        script
-    }
-
-    fn script_link_at_mut(
-        head: &mut Option<Box<Script>>,
-        script_index: usize,
-    ) -> Option<&mut Option<Box<Script>>> {
-        let mut link = head;
-        for _ in 0..script_index {
-            link = &mut link.as_deref_mut()?.next_script;
-        }
-        Some(link)
-    }
-
-    fn script_count_in_chain(mut script: Option<&Script>) -> usize {
-        let mut count = 0;
-        while let Some(current) = script {
-            count += 1;
-            script = current.next_script.as_deref();
-        }
-        count
-    }
-
-    fn detached_before(active_lists: &ListState, location: ScriptLocation) -> usize {
-        active_lists
-            .executing_scripts
-            .iter()
-            .filter(|executing| {
-                executing.location.side_index == location.side_index
-                    && executing.location.container == location.container
-                    && executing.location.script_index < location.script_index
-            })
-            .count()
-    }
-
-    fn is_script_detached(active_lists: &ListState, location: ScriptLocation) -> bool {
-        active_lists
-            .executing_scripts
-            .iter()
-            .any(|executing| executing.location == location)
-    }
-
-    fn stored_script_at_location<'a>(
-        active_lists: &'a ListState,
-        location: ScriptLocation,
-    ) -> Option<&'a Script> {
-        if Self::is_script_detached(active_lists, location) {
-            return None;
-        }
-        let list = active_lists.lists.get(location.side_index)?.as_deref()?;
-        let script_index = location
-            .script_index
-            .checked_sub(Self::detached_before(active_lists, location))?;
-        Self::script_at_in_chain(
-            Self::script_head_in_container(list, location.container),
-            script_index,
-        )
-    }
-
-    fn script_count_in_container(
-        active_lists: &ListState,
-        side_index: usize,
-        container: ScriptContainer,
-    ) -> usize {
-        let stored = active_lists
-            .lists
-            .get(side_index)
-            .and_then(|slot| slot.as_deref())
-            .map(|list| {
-                Self::script_count_in_chain(Self::script_head_in_container(list, container))
-            })
-            .unwrap_or(0);
-        let detached = active_lists
-            .executing_scripts
-            .iter()
-            .filter(|executing| {
-                executing.location.side_index == side_index
-                    && executing.location.container == container
-            })
-            .count();
-        stored + detached
-    }
-
-    fn take_script_at_location(
-        active_lists: &mut ListState,
-        location: ScriptLocation,
-    ) -> Option<Box<Script>> {
-        if Self::is_script_detached(active_lists, location) {
-            return None;
-        }
-        let stored_index = location
-            .script_index
-            .checked_sub(Self::detached_before(active_lists, location))?;
-        let list = active_lists
-            .lists
-            .get_mut(location.side_index)?
-            .as_deref_mut()?;
-        let link = Self::script_link_at_mut(
-            Self::script_head_in_container_mut(list, location.container)?,
-            stored_index,
-        )?;
-        let mut script = link.take()?;
-        *link = script.next_script.take();
-        Some(script)
-    }
-
-    fn restore_script_at_location(
-        active_lists: &mut ListState,
-        location: ScriptLocation,
-        mut script: Box<Script>,
-    ) -> bool {
-        let Some(stored_index) = location
-            .script_index
-            .checked_sub(Self::detached_before(active_lists, location))
-        else {
-            return false;
-        };
-        let Some(list) = active_lists
-            .lists
-            .get_mut(location.side_index)
-            .and_then(|slot| slot.as_deref_mut())
-        else {
-            return false;
-        };
-        let Some(link) = Self::script_link_at_mut(
-            match Self::script_head_in_container_mut(list, location.container) {
-                Some(head) => head,
-                None => return false,
-            },
-            stored_index,
-        ) else {
-            return false;
-        };
-        script.next_script = link.take();
-        *link = Some(script);
-        true
     }
 
     fn find_script_in_chain(
-        active_lists: &ListState,
+        chain: &[ScriptSlot],
         side_index: usize,
         container: ScriptContainer,
         name: &str,
     ) -> Option<SubroutineLookup> {
-        let script_count = Self::script_count_in_container(active_lists, side_index, container);
-        for script_index in 0..script_count {
+        for (script_index, slot) in chain.iter().enumerate() {
             let location = ScriptLocation {
                 side_index,
                 container,
                 script_index,
             };
-            if let Some(executing) = active_lists
-                .executing_scripts
-                .iter()
-                .find(|executing| executing.location == location)
-            {
-                if executing.name == name {
-                    return Some(SubroutineLookup::ReentrantScript {
+            match slot {
+                ScriptSlot::Stored(script) if script.script_name == name => {
+                    return Some(SubroutineLookup::Script {
                         location,
-                        is_subroutine: executing.is_subroutine,
+                        is_subroutine: script.is_subroutine,
                     });
                 }
-                continue;
-            }
-            let Some(script) = Self::stored_script_at_location(active_lists, location) else {
-                continue;
-            };
-            if script.script_name == name {
-                return Some(SubroutineLookup::Script {
-                    location,
-                    is_subroutine: script.is_subroutine,
-                });
+                ScriptSlot::Executing {
+                    name: running,
+                    is_subroutine,
+                } if running == name => {
+                    return Some(SubroutineLookup::ReentrantScript {
+                        location,
+                        is_subroutine: *is_subroutine,
+                    });
+                }
+                _ => {}
             }
         }
         None
     }
 
     fn find_subroutine_lookup(&self, name: &str) -> SubroutineLookup {
-        let active_lists = &*self.state.borrow();
+        let state = self.state.borrow();
+        let sides = || {
+            state
+                .lists
+                .iter()
+                .enumerate()
+                .filter_map(|(index, list)| Some((index, list.as_ref()?)))
+        };
 
-        // C++ `findGroup` scans all sides before `callSubroutine` ever
-        // calls `findScript`; retain that global precedence exactly.
-        for side_index in 0..active_lists.lists.len() {
-            let Some(list) = active_lists.lists[side_index].as_deref() else {
-                continue;
-            };
-            let mut group = list.first_group.as_deref();
-            let mut group_index = 0;
-            while let Some(current) = group {
-                if current.group_name == name {
+        // C++ findGroup scans all sides before callSubroutine tries findScript.
+        for (side_index, list) in sides() {
+            for (group_index, group) in list.groups.iter().enumerate() {
+                let group = &group.definition;
+                if group.group_name == name {
                     return SubroutineLookup::Group {
                         location: GroupLocation {
                             side_index,
                             group_index,
                         },
-                        is_subroutine: current.is_group_subroutine,
-                        is_active: current.is_group_active,
+                        is_subroutine: group.is_group_subroutine,
+                        is_active: group.is_group_active,
                     };
                 }
-                group = current.next_group.as_deref();
-                group_index += 1;
             }
         }
 
-        // C++ `findScript` scans root scripts then group scripts for each
-        // side, with sides in ascending index order.
-        for side_index in 0..active_lists.lists.len() {
-            let Some(list) = active_lists.lists[side_index].as_deref() else {
-                continue;
-            };
+        for (side_index, list) in sides() {
             if let Some(found) =
-                Self::find_script_in_chain(active_lists, side_index, ScriptContainer::Root, name)
+                Self::find_script_in_chain(&list.roots, side_index, ScriptContainer::Root, name)
             {
                 return found;
             }
-
-            let mut group = list.first_group.as_deref();
-            let mut group_index = 0;
-            while let Some(current) = group {
+            for (group_index, group) in list.groups.iter().enumerate() {
                 if let Some(found) = Self::find_script_in_chain(
-                    active_lists,
+                    &group.scripts,
                     side_index,
                     ScriptContainer::Group(group_index),
                     name,
                 ) {
                     return found;
                 }
-                group = current.next_group.as_deref();
-                group_index += 1;
             }
         }
-
         SubroutineLookup::Missing
     }
 
@@ -767,27 +597,27 @@ impl SideScripts {
 
     fn script_slot_at(&self, location: ScriptLocation) -> Option<(bool, bool)> {
         let state = self.state.borrow();
-        if let Some(executing) = state
-            .executing_scripts
-            .iter()
-            .find(|executing| executing.location == location)
-        {
-            return Some((executing.is_subroutine, true));
-        }
-        Self::stored_script_at_location(&state, location)
-            .map(|script| (script.is_subroutine, false))
+        let slot = state
+            .lists
+            .get(location.side_index)?
+            .as_ref()?
+            .scripts(location.container)?
+            .get(location.script_index)?;
+        Some(match slot {
+            ScriptSlot::Stored(script) => (script.is_subroutine, false),
+            ScriptSlot::Executing { is_subroutine, .. } => (*is_subroutine, true),
+        })
     }
 
     fn group_state_at(&self, location: GroupLocation) -> Option<(bool, bool)> {
         let state = self.state.borrow();
-        let list = state.lists.get(location.side_index)?.as_deref()?;
-        let group = Self::group_at_in_list(list, location.group_index)?;
+        let list = state.lists.get(location.side_index)?.as_ref()?;
+        let group = &list.groups.get(location.group_index)?.definition;
         Some((group.is_group_active, group.is_group_subroutine))
     }
 
-    /// Executes an entire linked Script chain without borrowing the chain over
-    /// dispatch.  Each Script is detached/reinserted before its action chain,
-    /// so sibling and other-side subroutines stay visible immediately.
+    /// Dispatch through the current slot so callbacks can change later scripts
+    /// or call sibling subroutines without keeping a mutable borrow alive.
     fn execute_non_subroutine_scripts_in_container(
         &self,
         side_index: usize,
@@ -879,5 +709,75 @@ impl SideScripts {
                 Ok(false)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn authored() -> Box<ScriptList> {
+        let mut list = Box::new(ScriptList::new());
+        for name in ["Root", "Next", "Sibling"] {
+            let mut script = Box::new(Script::new());
+            script.set_name(name.to_owned());
+            script.is_subroutine = name == "Sibling";
+            list.append_script(script);
+        }
+        list
+    }
+
+    #[test]
+    fn script_slots_preserve_live_sibling_calls_and_saved_order() {
+        let sides = SideScripts::new(1);
+        sides.install(0, Some(authored()), |_| {}).unwrap();
+        let mut trace = Vec::new();
+        sides
+            .execute_side(0, |script| {
+                trace.push((script.script_name.clone(), script.is_active));
+                if script.script_name == "Root" {
+                    assert!(sides.capture().is_err());
+                    script.next_script = Some(Box::new(Script::new()));
+                    assert!(sides.set_active("Next", false));
+                    assert!(sides.call_subroutine("Sibling", |sibling| {
+                        trace.push((sibling.script_name.clone(), sibling.is_active));
+                        sibling.frame_to_evaluate_at = 123;
+                        Ok(())
+                    })?);
+                    let next = sides.clone_script("Next").unwrap();
+                    assert_eq!(next.get_next().unwrap().get_name(), "Sibling");
+                }
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            trace,
+            [
+                ("Root".into(), true),
+                ("Sibling".into(), true),
+                ("Next".into(), false)
+            ]
+        );
+        assert_eq!(
+            sides
+                .clone_script("Root")
+                .unwrap()
+                .get_next()
+                .unwrap()
+                .get_name(),
+            "Next"
+        );
+        let saved = sides.capture().unwrap();
+        let restored = SideScripts::new(1);
+        restored.install(0, Some(authored()), |_| {}).unwrap();
+        restored.restore(&saved).unwrap();
+        assert_eq!(restored.capture().unwrap(), saved);
+        assert_eq!(
+            restored
+                .clone_script("Sibling")
+                .unwrap()
+                .frame_to_evaluate_at,
+            123
+        );
     }
 }

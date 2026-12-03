@@ -66,7 +66,7 @@ impl<'a> SequenceAction<'a> {
         };
         interpreter
             .sides()
-            .find_script(script, false, Script::clone)
+            .clone_script(script)
             .map(|script| (script, loops))
     }
 

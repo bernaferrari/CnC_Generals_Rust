@@ -1,5 +1,5 @@
 //! Continuation of the executing side lists, in ScriptList::xfer order.
-use super::{GameLogicError, GameLogicResult, Script, ScriptGroup, ScriptList, SideScripts};
+use super::{GameLogicError, GameLogicResult, ScriptSlot, SideList, SideScripts};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,75 +27,68 @@ struct ScriptState {
     evaluate_at: u32,
 }
 
-fn scripts(head: Option<&Script>) -> impl Iterator<Item = &Script> {
-    std::iter::successors(head, |script| script.get_next())
-}
-
-fn groups(head: Option<&ScriptGroup>) -> impl Iterator<Item = &ScriptGroup> {
-    std::iter::successors(head, |group| group.get_next())
-}
-
-fn capture_scripts(head: Option<&Script>) -> Vec<ScriptState> {
-    scripts(head)
-        .map(|script| ScriptState {
-            name: script.get_name().to_owned(),
-            active: script.is_active(),
-            evaluate_at: script.frame_to_evaluate_at,
+fn capture_scripts(slots: &[ScriptSlot]) -> Vec<ScriptState> {
+    slots
+        .iter()
+        .map(|slot| {
+            let script = slot
+                .stored()
+                .expect("save boundary has no executing scripts");
+            ScriptState {
+                name: script.get_name().to_owned(),
+                active: script.is_active(),
+                evaluate_at: script.frame_to_evaluate_at,
+            }
         })
         .collect()
 }
 
-fn matches_scripts(saved: &[ScriptState], head: Option<&Script>) -> bool {
-    let mut live = scripts(head);
-    saved.iter().all(|entry| {
-        live.next()
-            .is_some_and(|script| entry.name == script.get_name())
-    }) && live.next().is_none()
+fn matches_scripts(saved: &[ScriptState], slots: &[ScriptSlot]) -> bool {
+    saved.len() == slots.len()
+        && saved.iter().zip(slots).all(|(entry, slot)| {
+            slot.stored()
+                .is_some_and(|script| entry.name == script.get_name())
+        })
 }
 
-fn restore_scripts(saved: &[ScriptState], mut head: Option<&mut Script>) {
-    for entry in saved {
-        let script = head.expect("validated script order");
+fn restore_scripts(saved: &[ScriptState], slots: &mut [ScriptSlot]) {
+    for (entry, slot) in saved.iter().zip(slots) {
+        let script = slot.stored_mut().expect("validated script order");
         script.set_active(entry.active);
         script.frame_to_evaluate_at = entry.evaluate_at;
-        head = script.next_script.as_deref_mut();
     }
 }
 
 impl List {
-    fn capture(list: &ScriptList) -> Self {
+    fn capture(list: &SideList) -> Self {
         Self {
-            roots: capture_scripts(list.get_script()),
-            groups: groups(list.get_script_group())
+            roots: capture_scripts(&list.roots),
+            groups: list
+                .groups
+                .iter()
                 .map(|group| GroupState {
-                    name: group.get_name().to_owned(),
-                    active: group.is_active(),
-                    children: capture_scripts(group.get_script()),
+                    name: group.definition.get_name().to_owned(),
+                    active: group.definition.is_active(),
+                    children: capture_scripts(&group.scripts),
                 })
                 .collect(),
         }
     }
 
-    fn matches(&self, list: &ScriptList) -> bool {
-        let mut live = groups(list.get_script_group());
-        matches_scripts(&self.roots, list.get_script())
-            && self.groups.iter().all(|entry| {
-                live.next().is_some_and(|group| {
-                    entry.name == group.get_name()
-                        && matches_scripts(&entry.children, group.get_script())
-                })
+    fn matches(&self, list: &SideList) -> bool {
+        matches_scripts(&self.roots, &list.roots)
+            && self.groups.len() == list.groups.len()
+            && self.groups.iter().zip(&list.groups).all(|(entry, group)| {
+                entry.name == group.definition.get_name()
+                    && matches_scripts(&entry.children, &group.scripts)
             })
-            && live.next().is_none()
     }
 
-    fn restore(&self, list: &mut ScriptList) {
-        restore_scripts(&self.roots, list.first_script.as_deref_mut());
-        let mut group = list.first_group.as_deref_mut();
-        for entry in &self.groups {
-            let current = group.expect("validated group order");
-            current.set_active(entry.active);
-            restore_scripts(&entry.children, current.first_script.as_deref_mut());
-            group = current.next_group.as_deref_mut();
+    fn restore(&self, list: &mut SideList) {
+        restore_scripts(&self.roots, &mut list.roots);
+        for (entry, group) in self.groups.iter().zip(&mut list.groups) {
+            group.definition.set_active(entry.active);
+            restore_scripts(&entry.children, &mut group.scripts);
         }
     }
 }
@@ -117,7 +110,7 @@ impl SideScripts {
                 .borrow()
                 .lists
                 .iter()
-                .map(|list| list.as_deref().map(List::capture))
+                .map(|list| list.as_ref().map(List::capture))
                 .collect(),
         ))
     }

@@ -57,8 +57,7 @@ impl ScriptInterpreter {
                         continue;
                     };
                     let Some(mut script) = factory.take_runtime(&prototype, slot, || {
-                        self.sides()
-                            .find_script(name, false, Script::duplicate_definition)
+                        self.sides().find_definition(name)
                     })?
                     else {
                         factory.disable_attempt(&team, slot);

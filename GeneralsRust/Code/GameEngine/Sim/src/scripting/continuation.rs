@@ -48,7 +48,7 @@ impl ScriptInterpreter {
             if !row.script_name.is_empty() {
                 let script = self
                     .sides()
-                    .find_script(&row.script_name, false, Script::clone)
+                    .clone_script(&row.script_name)
                     .unwrap_or_else(|| {
                         let mut script = Script::new();
                         script.script_name = row.script_name.clone();
