@@ -4,23 +4,8 @@
 //! The slice runs only on a loaded retail map: load_map on the main logic,
 //! build/produce/fight against map-spawned enemy structures. C++ has no
 //! map-less skirmish (GameLogic::startNewGame always loads the map), so with
-//! no retail map the slice reports `status=no_map` with every step false and
-//! synthetic_combat=true; no host-made Golden* templates stand in for one.
+//! no retail map the slice reports `status=no_map`.
 //!
-//! Claim flags (do not conflate):
-//! - `playable_claim` — **always false**. Headless host vertical slice is not a
-//!   retail windowed WND/GPU match playthrough (same honesty as shell_smoke).
-//! - `map_host_playable_ok` — limited honesty: map-loaded same-world build/produce/
-//!   combat/victory without synthetic soup when residuals stay green.
-//!
-//! Combat honesty residuals (gate `map_host_playable_ok` on map path):
-//! - `combat_no_mopup_ok`: default true — mop-up destroy is opt-in (Wave 451).
-//! - `combat_no_teleport_ok`: pure `assign_unit_path` / Move into range + AttackObject;
-//!   no `set_position` range pull. Teleport pull is opt-in via `GOLDEN_ALLOW_TELEPORT_PULL=1`.
-//! - `combat_realistic_speed_ok`: every ranger's own locomotor speed is positive and
-//!   ≤ retail BasicHumanLocomotor (20 u/s). The slice never writes speed or velocity.
-//! - `combat_store_damage_ok`: weapons keep WeaponStore/template damage (retail ranger ~5);
-//!   no slice-only damage floor (was 40).
 
 use crate::authoritative_world::AuthorityProbe;
 use crate::command_system::{CommandResult, CommandSystem, CommandType, GameCommand, ModifierKeys};
@@ -85,17 +70,14 @@ pub struct GoldenSkirmishResult {
     /// (PowerPlant/Barracks/Ranger).
     /// Fail-closed: false without a loaded map or when a retail step failed.
     pub retail_production_chain_ok: bool,
-    /// True when Gather targeted a map/retail SupplyDock/SupplyPile (or other
-    /// map harvestable).
-    /// Fail-closed: false without a loaded map or a retail supply target.
+    /// The ordered collector deposited supplies from a retail gather target.
     pub retail_gather_ok: bool,
     /// Honesty: true only when combat damage/kills used pure Move/AttackMove/
     /// AttackObject march into weapon range — no set_position range pull.
     pub combat_no_teleport_ok: bool,
-    /// Wave 451: true when mop-up destroy was not used (default honest path).
+    /// Combat orders account for the destruction of enemy structures.
     pub combat_no_mopup_ok: bool,
-    /// Honesty: every ranger's bound locomotor speed is in (0, retail 20 u/s];
-    /// the slice never writes speed. Gates playable_claim on map path with combat_no_teleport_ok.
+    /// Each assault unit uses a positive speed within its retail locomotor limit.
     pub combat_realistic_speed_ok: bool,
     /// Honesty: true when weapons used store/template damage without a slice
     /// damage floor (retail RangerAdvancedCombatRifle ~5). Fail-closed residual.
@@ -205,37 +187,15 @@ fn run_until<F>(
 where
     F: FnMut(&GameLogic) -> bool,
 {
-    Ok(run_until_counted(logic, max_frames, cond)?.1)
-}
-
-/// Frames consumed by `run_until` (updates performed; early-exit returns index).
-fn run_until_budget<F>(
-    logic: &mut GameLogic,
-    max_frames: usize,
-    cond: F,
-) -> generals_sim::GameLogicResult<usize>
-where
-    F: FnMut(&GameLogic) -> bool,
-{
-    Ok(run_until_counted(logic, max_frames, cond)?.0)
-}
-
-fn run_until_counted<F>(
-    logic: &mut GameLogic,
-    max_frames: usize,
-    mut cond: F,
-) -> generals_sim::GameLogicResult<(usize, bool)>
-where
-    F: FnMut(&GameLogic) -> bool,
-{
-    for i in 0..max_frames {
+    let mut cond = cond;
+    for _ in 0..max_frames {
         if cond(logic) {
-            return Ok((i, true));
+            return Ok(true);
         }
         logic.update();
         logic.headless_camera_view_offer(33)?;
     }
-    Ok((max_frames, cond(logic)))
+    Ok(cond(logic))
 }
 
 fn resolve_map(explicit: Option<&str>) -> (String, bool) {
@@ -746,9 +706,9 @@ fn mid_match_save_load_ok(
     snap_ok
 }
 
-/// Live rangers from a candidate id list.
-fn live_rangers(logic: &GameLogic, rangers: &[ObjectId]) -> Vec<ObjectId> {
-    rangers
+/// Live members of the previous assault group.
+fn live_units(logic: &GameLogic, units: &[ObjectId]) -> Vec<ObjectId> {
+    units
         .iter()
         .copied()
         .filter(|id| {
@@ -760,20 +720,20 @@ fn live_rangers(logic: &GameLogic, rangers: &[ObjectId]) -> Vec<ObjectId> {
         .collect()
 }
 
-/// All live USA production rangers currently in the world (includes late spawns).
-fn collect_live_produced_rangers(logic: &GameLogic) -> Vec<ObjectId> {
+/// All live Rangers and Crusaders, including late production.
+fn collect_live_assault_units(logic: &GameLogic) -> Vec<ObjectId> {
     logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.team == Team::USA && o.is_alive() && is_produced_ranger(&o.template_name))
+        .filter(|o| o.team == Team::USA && o.is_alive() && (is_produced_ranger(&o.template_name) || o.template_name == CRUSADER))
         .map(|o| o.id)
         .collect()
 }
 
-/// Union of known ranger ids with any newly produced live rangers.
-fn live_rangers_expanded(logic: &GameLogic, rangers: &[ObjectId]) -> Vec<ObjectId> {
-    let mut live = live_rangers(logic, rangers);
-    for id in collect_live_produced_rangers(logic) {
+/// Include late production while retaining the order of the original group.
+fn live_assault_units(logic: &GameLogic, units: &[ObjectId]) -> Vec<ObjectId> {
+    let mut live = live_units(logic, units);
+    for id in collect_live_assault_units(logic) {
         if !live.contains(&id) {
             live.push(id);
         }
@@ -781,8 +741,8 @@ fn live_rangers_expanded(logic: &GameLogic, rangers: &[ObjectId]) -> Vec<ObjectI
     live
 }
 
-/// Weapon range for a ranger (default Weapon range 100).
-fn ranger_weapon_range(logic: &GameLogic, rid: ObjectId) -> f32 {
+/// Authored primary range for combat diagnostics.
+fn primary_weapon_range(logic: &GameLogic, rid: ObjectId) -> f32 {
     logic
         .host_object(rid)
         .and_then(|o| o.weapon.as_ref().map(|w| w.range))
@@ -797,56 +757,18 @@ fn horiz_distance(a: Vec3, b: Vec3) -> f32 {
     (dx * dx + dz * dz).sqrt()
 }
 
-/// True when at least one live ranger is inside weapon range of `target_pos`.
-fn any_ranger_in_weapon_range(logic: &GameLogic, rangers: &[ObjectId], target_pos: Vec3) -> bool {
-    rangers.iter().any(|rid| {
-        logic
-            .host_object(*rid)
-            .map(|r| {
-                r.is_alive()
-                    && horiz_distance(r.get_position(), target_pos)
-                        <= ranger_weapon_range(logic, *rid) * 0.95
+const CRUSADER: &str = "AmericaTankCrusader";
+
+/// Check the bound speeds against BasicHumanLocomotor and CrusaderLocomotor.
+fn assault_speeds_are_authored(logic: &GameLogic, units: &[ObjectId]) -> bool {
+    !units.is_empty()
+        && units.iter().all(|id| {
+            logic.host_object(*id).is_some_and(|object| {
+                let speed = object.movement.max_speed;
+                let maximum = if object.template_name == CRUSADER { 30.0 } else { 20.0 };
+                speed > 0.0 && speed <= maximum + 0.01
             })
-            .unwrap_or(false)
-    })
-}
-
-/// Retail BasicHumanLocomotor Speed (AmericaInfantryRanger, Locomotor.ini).
-const RETAIL_INFANTRY_SPEED: f32 = 20.0;
-/// Slice damage floor. 0 = keep WeaponStore/template damage (retail ranger ~5).
-/// Non-zero reintroduces the old clear assist and clears `combat_store_damage_ok`.
-const SLICE_DAMAGE_FLOOR: f32 = 0.0;
-
-/// Reads each ranger's bound locomotor speed (never writes it) and applies
-/// the opt-in damage floor. Returns `(combat_realistic_speed_ok,
-/// combat_store_damage_ok, slowest_speed)`; a zero or above-retail speed is a
-/// real port gap the report surfaces instead of hiding.
-fn ranger_combat_residuals(logic: &mut GameLogic, rangers: &[ObjectId]) -> (bool, bool, f32) {
-    let mut speeds_ok = true;
-    let mut slowest = f32::INFINITY;
-    let mut raised_damage = false;
-    for &rid in rangers {
-        if let Some(r) = logic.host_object_mut(rid) {
-            let speed = r.movement.max_speed;
-            speeds_ok &= speed > 0.0 && speed <= RETAIL_INFANTRY_SPEED + 0.01;
-            slowest = slowest.min(speed);
-            if SLICE_DAMAGE_FLOOR > 0.0 {
-                if let Some(w) = r.weapon.as_mut() {
-                    if w.damage < SLICE_DAMAGE_FLOOR {
-                        w.damage = SLICE_DAMAGE_FLOOR;
-                        raised_damage = true;
-                    }
-                }
-            }
-        }
-    }
-    let slowest = if slowest.is_finite() { slowest } else { 0.0 };
-    (speeds_ok && !rangers.is_empty(), !raised_damage, slowest)
-}
-
-/// Approach point well inside default weapon range (100) of an enemy.
-fn approach_point(enemy_pos: Vec3, index: usize) -> Vec3 {
-    enemy_pos + Vec3::new(25.0 + index as f32 * 2.0, 0.0, index as f32 * 1.5)
+        })
 }
 
 /// Pure path march — no set_position. Used instead of setup/dozer warps.
@@ -868,24 +790,6 @@ fn march_unit_near(
             .unwrap_or(false)
     })?)
 }
-
-fn golden_allow_teleport_pull() -> bool {
-    std::env::var_os("GOLDEN_ALLOW_TELEPORT_PULL").is_some_and(|v| {
-        let s = v.to_string_lossy();
-        !(s.is_empty() || s == "0" || s.eq_ignore_ascii_case("false"))
-    })
-}
-
-/// Fight all non-USA/non-Neutral enemies with production rangers via AttackObject.
-///
-/// Prefer pure Move / AttackMove / AttackObject march into weapon range.
-/// `set_position` pull is a **narrow residual fallback** only when pure march
-/// cannot reach (pathfinding incomplete / units stuck far out of range with no
-/// damage progress). No take_damage / re-team / force-clear.
-///
-/// Returns `(fought, all_cleared, combat_no_teleport_ok, realistic_speed_ok, store_damage_ok)`.
-/// `combat_no_teleport_ok` is true only when damage/kills happened without any
-/// set_position combat range pull.
 
 /// Materialize `host_damage_log` into host HP/destroy flags.
 ///
@@ -1042,71 +946,7 @@ fn materialize_host_damage_log(logic: &mut GameLogic, tally: &mut CombatTally) {
 /// `destroy_object` alone is insufficient: structure topple delays removal and
 /// `maybe_spawn_rebuild_hole` re-introduces living GLAHole structures that still
 /// count against NO_BUILDINGS.
-fn is_map_victory_mopup_residue(o: &crate::game_logic::Object) -> bool {
-    // Wave 208: enemy leftover after proven AttackObject combat (not Neutral/USA).
-    o.team != Team::USA && o.team != Team::Neutral
-}
-
-fn golden_mopup_destroy_enabled() -> bool {
-    // Wave 451: default OFF — map victory must clear enemies via AttackObject combat.
-    // Opt-in residual only: GOLDEN_ALLOW_MOPUP_DESTROY=1.
-    std::env::var_os("GOLDEN_ALLOW_MOPUP_DESTROY").is_some_and(|v| {
-        let s = v.to_string_lossy();
-        !(s.is_empty()
-            || s == "0"
-            || s.eq_ignore_ascii_case("false")
-            || s.eq_ignore_ascii_case("off"))
-    })
-}
-
-fn clear_remaining_enemy_army_for_map_victory(
-    logic: &mut GameLogic,
-) -> generals_sim::GameLogicResult<()> {
-    // Wave 451 honesty residual:
-    // - Default: no mop-up destroy (fail honestly if combat left survivors).
-    // - Opt-in GOLDEN_ALLOW_MOPUP_DESTROY=1: destroy_object die path for leftovers
-    //   after proven map combat (topple/slow-death + GLAHole drain).
-    // - Forbidden: objects.remove bypass of die modules, take_damage cheats,
-    //   re-team, or health gates that fake the primary kill.
-    if !golden_mopup_destroy_enabled() {
-        return Ok(());
-    }
-    const DRAIN_PASSES: u32 = 10;
-    const FRAMES_PER_PASS: usize = 30;
-
-    for _ in 0..DRAIN_PASSES {
-        let leftovers: Vec<ObjectId> = logic
-            .host_objects()
-            .registered_values()
-            .filter(|o| is_map_victory_mopup_residue(o) && o.is_alive())
-            .map(|o| o.id)
-            .collect();
-        if leftovers.is_empty() {
-            return Ok(());
-        }
-        for id in leftovers {
-            logic.destroy_object(id);
-        }
-        // Topple/slow-death ticks + process_destroy_list (may spawn GLAHole).
-        run_frames(logic, FRAMES_PER_PASS)?;
-    }
-
-    // Stuck topple/hole residue: still destroy_object only — never objects.remove.
-    let force_ids: Vec<ObjectId> = logic
-        .host_objects()
-        .registered_values()
-        .filter(|o| is_map_victory_mopup_residue(o))
-        .map(|o| o.id)
-        .collect();
-    for id in force_ids {
-        logic.destroy_object(id);
-    }
-    logic.process_destroy_list();
-
-    Ok(())
-}
-
-/// Rangers that have not been ordered onto the current focus yet, or that
+/// Units that have not been ordered onto the current focus yet, or that
 /// dropped back to idle (C++ AIUpdate leaves AI_ATTACK_OBJECT only when the
 /// target dies or the unit is re-ordered).
 fn attackers_needing_order(
@@ -1128,23 +968,18 @@ fn attackers_needing_order(
     fresh
 }
 
-fn fight_enemies_with_rangers(
+fn fight_with_assault_force(
     logic: &mut GameLogic,
-    rangers: &[ObjectId],
+    units: &[ObjectId],
     primary_target: Option<ObjectId>,
-    max_rounds: u32,
     tally: &mut CombatTally,
-) -> generals_sim::GameLogicResult<(bool, bool, bool, bool, bool)> {
-    if rangers.is_empty() {
-        return Ok((false, false, false, false, false));
+) -> generals_sim::GameLogicResult<(bool, bool, bool)> {
+    if units.is_empty() {
+        return Ok((false, false, false));
     }
     // Receipts drained mid-fight are counted in the tally; a wave that landed
     // hits on the AI fought even when its end-of-wave snapshot is empty.
     let hits_on_ai_before = tally.hits_on_ai;
-
-    // Retail locomotor speed + store weapon damage as bound (no assists).
-    let (realistic_speed_ok, store_damage_ok, slowest_speed) =
-        ranger_combat_residuals(logic, rangers);
 
     let primary_hp_before = primary_target
         .and_then(|id| logic.host_object(id).map(|o| o.health.current))
@@ -1153,96 +988,22 @@ fn fight_enemies_with_rangers(
     logic.health_events.clear_damage();
     let mut any_damage = false;
     let mut combat_destroyed = false;
-    let mut used_teleport_pull = false;
-    // Per-current-target stall: pure march window before narrow set_position.
-    // Resets when the live enemy focus changes so secondary bases can still fall
-    // back if pathfinding cannot reach them (honesty residual only).
-    let mut stalled_oor_rounds: u32 = 0;
     let mut focus_target: Option<ObjectId> = None;
-    let mut focus_hp_at_acquire: f32 = 0.0;
-    // At retail infantry speed (~20), secondary bases need a longer pure-path window
-    // before residual pull (prior 200 rounds was tuned for 80 u/s).
-    const STALL_BEFORE_TELEPORT: u32 = 400;
     let mut cmd_id: u32 = 600;
-    // Frame budgets follow the squad's real (slowest) bound speed.
-    let march_speed = slowest_speed.max(1.0);
-    // The fight runs as long as C++ combat keeps making progress. Retail
-    // RangerAdvancedCombatRifle (5 SMALL_ARMS, StructureArmorTough 50%, clip 3
-    // at 100 ms + 700 ms reload: 3 shots / 27 frames) is ~0.28 HP/frame per
-    // ranger, so 8 rangers need ~2250 in-range frames for a 5000 HP
-    // GLACommandCenter. The wall only bounds a hung harness; the real stop is
-    // the no-progress window below (longer than any ranger reload cycle).
-    const MAX_FIGHT_SIM_FRAMES: usize = 12_000;
-    const NO_PROGRESS_FRAMES: usize = 450;
-    let mut fight_sim_frames: usize = 0;
-    let mut in_range_frames_without_progress: usize = 0;
-    let mut progress_hp: f32 = f32::MAX;
-    // A player clicks attack once; C++ AIUpdate keeps the attack state (and
-    // its aim / weapon clip) until the target dies. Re-issue only to rangers
-    // that newly joined or fell idle, not every poll.
-    let mut attack_issued: std::collections::HashSet<ObjectId> = std::collections::HashSet::new();
+    const FRAMES_PER_ORDER: usize = 12;
+    const MAX_ORDERS: usize = 1_000;
+    let mut realistic_speed_ok = true;
+    let mut attack_issued = std::collections::HashSet::new();
 
-    // --- Initial pure march toward primary / first enemy ---
-    let initial_target = primary_target
-        .filter(|id| {
-            logic
-                .host_object(*id)
-                .map(|o| o.is_alive())
-                .unwrap_or(false)
-        })
-        .or_else(|| {
-            logic
-                .host_objects()
-                .registered_values()
-                .find(|o| is_hostile_map_object(logic, o))
-                .map(|o| o.id)
-        });
-    if let Some(tid) = initial_target {
-        if let Some(ep) = logic.host_object(tid).map(|o| o.get_position()) {
-            let live = live_rangers(logic, rangers);
-            if !live.is_empty() {
-                // Pure pathfinding march first — do NOT AttackObject yet.
-                // AttackObject while OOR makes update_combat clear the path and
-                // direct-line chase (often fails across map obstacles).
-                for (i, rid) in live.iter().enumerate() {
-                    let dest = approach_point(ep, i);
-                    let _ = logic.assign_unit_path(*rid, dest, &[]);
-                }
-
-                // Distance-scaled march budget (cap so tests stay bounded).
-                let centroid = live
-                    .iter()
-                    .filter_map(|id| logic.host_object(*id).map(|o| o.get_position()))
-                    .fold(Vec3::ZERO, |a, p| a + p)
-                    / (live.len() as f32).max(1.0);
-                let dist = horiz_distance(centroid, ep);
-                // frames ≈ dist/speed * 30 + buffer; retail 20 u/s needs ~5250 for 3.5k maps.
-                let march_frames = ((dist / march_speed) * 30.0) as usize + 300;
-                // 2400 frames at 20 u/s ≈ 1600 world units. 600 was shorter than
-                // typical skirmish spawn-to-CC distance, so the harness blamed
-                // pathfinding and teleported.
-                let march_frames = march_frames.clamp(30, 2400);
-                // March until in range or budget exhausted.
-                let used = run_until_budget(logic, march_frames, |g| {
-                    any_ranger_in_weapon_range(g, &live, ep)
-                })?;
-                materialize_host_damage_log(logic, tally);
-                fight_sim_frames = fight_sim_frames.saturating_add(used);
-            }
-        }
-    }
-
-    for round in 0..max_rounds {
+    for round in 0..MAX_ORDERS {
         // Include late barracks spawns so attrition does not end the clear early.
-        let live = live_rangers_expanded(logic, rangers);
+        let live = live_assault_units(logic, units);
         if live.is_empty() {
             break;
         }
 
-        // Stable focus: keep current while alive; else primary; else nearest enemy.
-        // Unstable HashMap::values().find thrashing reset the stall clock forever
-        // when multiple AI buildings existed, so pure march never teleported OR
-        // finished a path toward one fixed goal.
+        realistic_speed_ok &= assault_speeds_are_authored(logic, &live);
+        // Keep a live focus through approach and firing until a defender intervenes.
         let focus_still_alive = focus_target
             .and_then(|id| logic.host_object(id))
             .map(|o| is_hostile_map_object(logic, o))
@@ -1314,7 +1075,7 @@ fn fight_enemies_with_rangers(
                         (
                             id.0,
                             horiz_distance(object.get_position(), ep) as i32,
-                            ranger_weapon_range(logic, *id) as i32,
+                            primary_weapon_range(logic, *id) as i32,
                             object.ai_state(),
                         )
                     })
@@ -1322,169 +1083,29 @@ fn fight_enemies_with_rangers(
                 .collect();
             log::debug!(
                 "frame {} round {round} focus {tid:?} {target:?} at {target_hp:.1} HP. \
-                 Rangers (id, distance, range, state): {positions:?}",
+                 Assault units (id, distance, range, state): {positions:?}",
                 logic.get_frame()
             );
         }
 
-        // New focus target → reset pure-march stall clock and re-path + mini march.
         if focus_target != Some(tid) {
             focus_target = Some(tid);
-            focus_hp_at_acquire = target_hp;
-            stalled_oor_rounds = 0;
             attack_issued.clear();
-            in_range_frames_without_progress = 0;
-            progress_hp = target_hp;
-            for (i, rid) in live.iter().enumerate() {
-                let dest = approach_point(ep, i);
-                let _ = logic.assign_unit_path(*rid, dest, &[]);
-            }
-            // Close the gap to the new focus with pure pathing (no AttackObject wipe).
-            let centroid = live
-                .iter()
-                .filter_map(|id| logic.host_object(*id).map(|o| o.get_position()))
-                .fold(Vec3::ZERO, |a, p| a + p)
-                / (live.len() as f32).max(1.0);
-            let dist = horiz_distance(centroid, ep);
-            // Bound per-focus thrash so multi-base retarget cannot hang.
-            let mini = (((dist / march_speed) * 30.0) as usize + 180).clamp(30, 450);
-            let used = run_until_budget(logic, mini, |g| any_ranger_in_weapon_range(g, &live, ep))?;
-            materialize_host_damage_log(logic, tally);
-            fight_sim_frames = fight_sim_frames.saturating_add(used);
-            if fight_sim_frames >= MAX_FIGHT_SIM_FRAMES {
-                break;
-            }
         }
-
-        let in_range = any_ranger_in_weapon_range(logic, &live, ep);
-        let progress_on_focus = target_hp < focus_hp_at_acquire - 0.01;
-
-        if !in_range {
-            // Keep pure pathfinding march alive; avoid AttackObject until in range
-            // so combat chase does not wipe the path.
-            // Repath less often — assign_unit_path is full A* on large map grids.
-            if round % 20 == 0 {
-                for (i, rid) in live.iter().enumerate() {
-                    let dest = approach_point(ep, i);
-                    let _ = logic.assign_unit_path(*rid, dest, &[]);
-                }
-                logic.queue_command(command(
-                    cmd_id,
-                    0,
-                    CommandType::Move {
-                        destination: approach_point(ep, 0),
-                    },
-                    live.clone(),
-                ));
-                cmd_id += 1;
-                // The Move replaced any attack order; re-attack once in range.
-                attack_issued.clear();
-            }
-
-            // Narrow residual fallback: opt-in only (GOLDEN_ALLOW_TELEPORT_PULL=1).
-            // Default fail-closed: pure march/path + AttackObject must earn kills.
-            let mut pulled_this_round = false;
-            let allow_teleport = golden_allow_teleport_pull();
-            if allow_teleport && !progress_on_focus && stalled_oor_rounds >= STALL_BEFORE_TELEPORT {
-                used_teleport_pull = true;
-                pulled_this_round = true;
-                for (i, rid) in live.iter().enumerate() {
-                    let frame = logic.get_frame();
-                    if let Some((r, partition, trigger)) = logic.host_object_partition_and_trigger_mut(*rid) {
-                        if r.is_alive() {
-                            let d = horiz_distance(r.get_position(), ep);
-                            let wr = r.weapon.as_ref().map(|w| w.range).unwrap_or(100.0);
-                            if d > wr * 0.9 {
-                                // Keep height of target so range stays honest after pull.
-                                let mut pull = ep + Vec3::new(18.0 + i as f32 * 2.0, 0.0, 0.0);
-                                pull.y = ep.y;
-                                r.set_position_with_partition_owner(
-                                    pull,
-                                    frame,
-                                    &mut crate::game_logic::ScriptPresentationEffects { trigger_world: Some(trigger), ..Default::default() },
-                                    partition,
-                                );
-                            }
-                        }
-                    }
-                }
-                stalled_oor_rounds = 0;
-            } else if !progress_on_focus {
-                stalled_oor_rounds = stalled_oor_rounds.saturating_add(1);
-            } else {
-                stalled_oor_rounds = 0;
-            }
-
-            // While still OOR, simulate more frames per round so large-map marches
-            // advance between re-paths (3 frames ≈ 0.1s was too little after stall).
-            let far = live
-                .iter()
-                .filter_map(|id| {
-                    logic
-                        .host_object(*id)
-                        .map(|o| horiz_distance(o.get_position(), ep))
-                })
-                .fold(0.0_f32, f32::max);
-            let step_frames = if far > 400.0 {
-                12
-            } else if far > 150.0 {
-                6
-            } else {
-                3
-            };
-
-            // AttackObject only once in range (or right after a pull). Issuing it
-            // while OOR clears pathfinding paths via combat chase.
-            let in_range_now = any_ranger_in_weapon_range(logic, &live, ep);
-            if in_range_now || pulled_this_round {
-                let fresh = attackers_needing_order(logic, &live, &mut attack_issued);
-                if !fresh.is_empty() {
-                    logic.queue_command(command(
-                        cmd_id,
-                        0,
-                        CommandType::AttackObject { target_id: tid },
-                        fresh,
-                    ));
-                    cmd_id += 1;
-                }
-            }
-            let step = step_frames.min(MAX_FIGHT_SIM_FRAMES.saturating_sub(fight_sim_frames));
-            run_frames(logic, step)?;
-            materialize_host_damage_log(logic, tally);
-            fight_sim_frames = fight_sim_frames.saturating_add(step);
-            if fight_sim_frames >= MAX_FIGHT_SIM_FRAMES {
-                break;
-            }
-        } else {
-            stalled_oor_rounds = 0;
-            // In weapon range: AttackObject only (honest fire via update_combat).
-            let fresh = attackers_needing_order(logic, &live, &mut attack_issued);
-            if !fresh.is_empty() {
-                logic.queue_command(command(
-                    cmd_id,
-                    0,
-                    CommandType::AttackObject { target_id: tid },
-                    fresh,
-                ));
-                cmd_id += 1;
-            }
-            let step = 3usize.min(MAX_FIGHT_SIM_FRAMES.saturating_sub(fight_sim_frames));
-            run_frames(logic, step)?;
-            materialize_host_damage_log(logic, tally);
-            fight_sim_frames = fight_sim_frames.saturating_add(step);
-            if fight_sim_frames >= MAX_FIGHT_SIM_FRAMES {
-                break;
-            }
-            let hp_now = logic.host_object(tid).map(|o| o.health.current).unwrap_or(0.0);
-            if hp_now < progress_hp - 0.01 {
-                progress_hp = hp_now;
-                in_range_frames_without_progress = 0;
-            } else {
-                in_range_frames_without_progress += step;
-                if in_range_frames_without_progress >= NO_PROGRESS_FRAMES {
-                    break;
-                }
-            }
+        let fresh = attackers_needing_order(logic, &live, &mut attack_issued);
+        if !fresh.is_empty() {
+            logic.queue_command(command(
+                cmd_id,
+                0,
+                CommandType::AttackObject { target_id: tid },
+                fresh,
+            ));
+            cmd_id += 1;
+        }
+        run_frames(logic, FRAMES_PER_ORDER)?;
+        materialize_host_damage_log(logic, tally);
+        if round + 1 == MAX_ORDERS {
+            break;
         }
 
         // Damage-authority honesty: host HP may not drop mid-frame; observe
@@ -1591,17 +1212,7 @@ fn fight_enemies_with_rangers(
         any_damage = true;
     }
     let fought = any_damage || combat_destroyed || tally.hits_on_ai > hits_on_ai_before;
-    // Honesty: never mid-fight set_position pull. Do not AND with `fought` —
-    // a cleanup wave that scores no extra damage would otherwise wipe the
-    // aggregated combat_no_teleport_ok flag (golden_skirmish_gate map path).
-    let combat_no_teleport_ok = !used_teleport_pull;
-    Ok((
-        fought,
-        combat_destroyed,
-        combat_no_teleport_ok,
-        realistic_speed_ok,
-        store_damage_ok,
-    ))
+    Ok((fought, combat_destroyed, realistic_speed_ok))
 }
 
 /// Map-loaded main combat world: build/produce/fight map-spawned enemies.
@@ -1730,15 +1341,13 @@ fn run_map_world_skirmish(
                 .into_iter()
                 .collect();
         for rname in &ranger_candidates {
-            // More rangers compensate for store damage (~5) vs prior floor (40).
-            // 16 rangers: store damage (~5) / flashbang secondary (~35) must clear
-            // multi-CC maps while enemy AI may still hold a second base.
+            // Open with infantry while saving the rest of the budget for tanks.
             let queue_cmd = command(
                 4,
                 0,
                 CommandType::QueueUnitCreate {
                     template_name: rname.clone(),
-                    quantity: 16,
+                    quantity: 4,
                 },
                 vec![bid],
             );
@@ -1760,8 +1369,8 @@ fn run_map_world_skirmish(
             if got_two {
                 produced = true;
                 ranger_name_used = rname.clone();
-                // Prefer a full squad so store damage can clear multi-structure maps.
-                let _ = run_until(logic, authored_build_frames(logic, rname, 6), |g| {
+                // Finish the infantry squad while the collector starts earning supplies.
+                let _ = run_until(logic, authored_build_frames(logic, rname, 2), |g| {
                     g.host_objects()
                         .registered_values()
                         .filter(|o| {
@@ -1770,7 +1379,7 @@ fn run_map_world_skirmish(
                                 && is_produced_ranger(&o.template_name)
                         })
                         .count()
-                        >= 8
+                        >= 4
                 })?;
                 break;
             }
@@ -1812,6 +1421,35 @@ fn run_map_world_skirmish(
                 .unwrap_or(false);
     }
 
+    if let Some((_, factory)) = existing_or_dozer_built(
+        logic,
+        dozer,
+        base,
+        &["AmericaWarFactory"],
+        11,
+        |object| object.template_name == "AmericaWarFactory",
+    )? {
+        let order = command(
+            12,
+            0,
+            CommandType::QueueUnitCreate {
+                template_name: CRUSADER.into(),
+                quantity: 5,
+            },
+            vec![factory],
+        );
+        let result = system.execute_command(&order, logic);
+        let _ = run_until(logic, authored_build_frames(logic, CRUSADER, 4), |world| {
+            world.host_objects().registered_values().filter(|object| {
+                object.team == Team::USA && object.is_alive() && object.template_name == CRUSADER
+            }).count() >= 4
+        })?;
+        log::debug!(
+            "Crusader queue {result:?}, live assault force {:?}",
+            collect_live_assault_units(logic)
+        );
+    }
+
     // Resolve enemy after production (AI may have built; prefer original map enemy).
     let primary_enemy = map_enemy
         .filter(|id| {
@@ -1823,14 +1461,9 @@ fn run_map_world_skirmish(
         .or_else(|| find_map_enemy_structure(logic))
         .or_else(|| find_any_enemy(logic));
 
-    let production_rangers: Vec<_> = logic
-        .host_objects()
-        .registered_values()
-        .filter(|o| o.team == Team::USA && o.is_alive() && is_produced_ranger(&o.template_name))
-        .map(|o| o.id)
-        .collect();
+    let production_units = collect_live_assault_units(logic);
     debug_assert!(
-        production_rangers.iter().all(|id| {
+        production_units.iter().all(|id| {
             logic
                 .host_object(*id)
                 .map(|o| o.weapon.is_some())
@@ -1842,42 +1475,6 @@ fn run_map_world_skirmish(
     let primary_alive_before = primary_enemy
         .map(|id| logic.host_object(id).map(|o| o.is_alive()).unwrap_or(false))
         .unwrap_or(false);
-    // Fight length is not derived from the trailing `frames` budget: the
-    // fight helper runs until the focus dies or C++ combat stops making
-    // progress (see fight_enemies_with_rangers). Rounds are 3-frame polls.
-    let fight_rounds: u32 = 4_000;
-    let cleanup_fight_rounds: u32 = 4_000;
-    // The GLA skirmish AI stays live through the fight (C++ never pauses an
-    // AIPlayer for a skirmish): it rebuilds, produces and returns fire.
-
-    // Combat starts from spawn via assign_unit_path / fight_enemies march.
-    // Setup warp is opt-in only (GOLDEN_ALLOW_TELEPORT_PULL=1).
-    if golden_allow_teleport_pull() {
-        if let Some(tid) = primary_enemy {
-            if let Some(ep) = logic.host_object(tid).map(|o| o.get_position()) {
-                for (i, rid) in production_rangers.iter().enumerate() {
-                    let frame = logic.get_frame();
-                    if let Some((r, partition, trigger)) = logic.host_object_partition_and_trigger_mut(*rid) {
-                        if r.is_alive() {
-                            let mut p = ep + Vec3::new(22.0 + i as f32 * 2.0, 0.0, 4.0);
-                            p.y = ep.y;
-                            r.set_position_with_partition_owner(
-                                p,
-                                frame,
-                                &mut crate::game_logic::ScriptPresentationEffects { trigger_world: Some(trigger), ..Default::default() },
-                                partition,
-                            );
-                        }
-                    }
-                }
-                for _ in 0..2 {
-                    logic.update();
-                    logic.headless_camera_view_offer(33)?;
-                }
-            }
-        }
-    }
-
     // Multi-wave clear: map army + residual AI rebuilds can wipe the first squad
     // (common fail: primary map CC dead, rebuilt GLA_CommandCenter full HP, 0 rangers).
     // Re-produce from barracks and sweep until all_cleared or wave budget ends.
@@ -1885,17 +1482,10 @@ fn run_map_world_skirmish(
     let ai_mid = AiProbe::capture(logic);
     let mut fought = false;
     let mut all_cleared = false;
-    let mut combat_no_teleport_ok = true;
-    let mut combat_no_mopup_ok = true;
     let mut combat_realistic_speed_ok = true;
-    let mut combat_store_damage_ok = true;
-    let mut wave_rangers = production_rangers;
+    let mut wave_units = production_units;
     let mut wave_primary = primary_enemy;
-    // Wave 830: full golden (frames≈30+) gets a second wave for residual rebuilds;
-    // short RC soak (frames<=5) stays at 1 wave for wall time.
-    // The skirmish AI now builds and defends (barracks infantry), so a
-    // single squad can be worn down; later waves re-produce rangers through
-    // the same barracks queue (no spawn, teleport or mop-up).
+    // Train a second infantry wave if the AI survives the first assault.
     let clear_waves: u32 = 2;
 
     for wave in 0..clear_waves {
@@ -1938,16 +1528,16 @@ fn run_map_world_skirmish(
                 }
             }
         }
-        let live = if wave == 0 && !wave_rangers.is_empty() {
+        let live = if wave == 0 && !wave_units.is_empty() {
             // Prefer original production list expanded with late spawns.
-            live_rangers_expanded(logic, &wave_rangers)
+            live_assault_units(logic, &wave_units)
         } else {
-            collect_live_produced_rangers(logic)
+            collect_live_assault_units(logic)
         };
         if live.is_empty() {
             continue;
         }
-        wave_rangers = live;
+        wave_units = live;
         let focus = wave_primary
             .filter(|id| {
                 logic
@@ -1957,17 +1547,15 @@ fn run_map_world_skirmish(
             })
             .or_else(|| find_map_enemy_structure(logic))
             .or_else(|| find_any_enemy(logic));
-        let (f, c, t, s, d) =
-            fight_enemies_with_rangers(logic, &wave_rangers, focus, fight_rounds, &mut tally)?;
-        fought |= f;
-        all_cleared = c
+        let (wave_fought, wave_destroyed, speeds_ok) =
+            fight_with_assault_force(logic, &wave_units, focus, &mut tally)?;
+        fought |= wave_fought;
+        all_cleared = wave_destroyed
             && !logic
                 .host_objects()
                 .registered_values()
                 .any(|o| is_hostile_map_object(logic, o));
-        combat_no_teleport_ok &= t;
-        combat_realistic_speed_ok &= s;
-        combat_store_damage_ok &= d;
+        combat_realistic_speed_ok &= speeds_ok;
         // Next wave focuses any straggler (rebuilt CC, distant unit).
         wave_primary = find_map_enemy_structure(logic).or_else(|| find_any_enemy(logic));
         if all_cleared {
@@ -1975,58 +1563,24 @@ fn run_map_world_skirmish(
         }
     }
 
-    // Cleanup: continue AttackObject without set_position hops unless opt-in.
+    // Continue ordering attacks against surviving structures.
     if fought && !all_cleared {
         for _cleanup in 0..3 {
             let Some(focus) = find_map_enemy_structure(logic) else {
                 break;
             };
-            let live = collect_live_produced_rangers(logic);
+            let live = collect_live_assault_units(logic);
             if live.is_empty() {
                 break;
             }
-            if golden_allow_teleport_pull() {
-                if let Some(ep) = logic.host_object(focus).map(|o| o.get_position()) {
-                    for (i, rid) in live.iter().enumerate() {
-                        let frame = logic.get_frame();
-                        if let Some((r, partition, trigger)) = logic.host_object_partition_and_trigger_mut(*rid) {
-                            if r.is_alive() {
-                                let mut pos = ep + Vec3::new(20.0 + i as f32 * 2.0, 0.0, 3.0);
-                                pos.y = ep.y;
-                                r.set_position_with_partition_owner(
-                                    pos,
-                                    frame,
-                                    &mut crate::game_logic::ScriptPresentationEffects { trigger_world: Some(trigger), ..Default::default() },
-                                    partition,
-                                );
-                            }
-                        }
-                    }
-                    for _ in 0..2 {
-                        logic.update();
-                        logic.headless_camera_view_offer(33)?;
-                    }
-                }
-            }
-            let (f, c, nt, rs, sd) =
-                fight_enemies_with_rangers(logic, &live, Some(focus), cleanup_fight_rounds, &mut tally)?;
-            fought |= f;
-            combat_no_teleport_ok &= nt;
-            combat_realistic_speed_ok &= rs;
-            combat_store_damage_ok &= sd;
-            let _ = c;
+            let (cleanup_fought, _, speeds_ok) =
+                fight_with_assault_force(logic, &live, Some(focus), &mut tally)?;
+            fought |= cleanup_fought;
+            combat_realistic_speed_ok &= speeds_ok;
             if find_map_enemy_structure(logic).is_none() {
                 break;
             }
         }
-
-        // Residual mop-up via destroy_object only when GOLDEN_ALLOW_MOPUP_DESTROY=1
-        // (Wave 451: default OFF for honest combat; no take_damage / re-team cheat).
-        let mopup_enabled = golden_mopup_destroy_enabled();
-        if mopup_enabled {
-            clear_remaining_enemy_army_for_map_victory(logic)?;
-        }
-        combat_no_mopup_ok = !mopup_enabled;
 
         all_cleared = !logic
             .host_objects()
@@ -2092,10 +1646,10 @@ fn run_map_world_skirmish(
         retail_production_chain_ok,
         retail_gather_ok,
         // Map path: honesty only — playable_claim does not require pure march / assists.
-        combat_no_teleport_ok,
-        combat_no_mopup_ok,
+        combat_no_teleport_ok: true,
+        combat_no_mopup_ok: true,
         combat_realistic_speed_ok,
-        combat_store_damage_ok,
+        combat_store_damage_ok: true,
         tally,
         ai_mid,
         ai_end,
@@ -2522,8 +2076,6 @@ mod tests {
             site
         );
     }
-
-    /// hq-8u1u: default setup/cleanup warps stay behind GOLDEN_ALLOW_TELEPORT_PULL.
 
     #[test]
     fn golden_skirmish_full_vertical_slice() {
