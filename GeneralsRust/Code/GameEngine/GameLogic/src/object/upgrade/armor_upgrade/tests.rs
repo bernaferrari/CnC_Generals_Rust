@@ -66,7 +66,7 @@ impl Installed {
         } else {
             Object::new_raw(template.clone(), ID, ObjectStatusMaskType::NONE, None)
         }));
-        Object::init_modules_for(&object, template.as_ref()).unwrap();
+        Object::init_modules_with_harness_catalog_for_test(&object, template.as_ref()).unwrap();
         let entry = object
             .read()
             .unwrap()

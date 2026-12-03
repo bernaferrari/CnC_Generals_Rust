@@ -140,7 +140,7 @@ fn initial_rubble_installed_same_id_owners_use_their_own_footprints() {
         pf.read().unwrap().get_cell_type_at(&first_pos),
         Some(PathfindCellType::Clear)
     );
-    Object::init_modules_for(&first, first_template.as_ref()).unwrap();
+    Object::init_modules_with_harness_catalog_for_test(&first, first_template.as_ref()).unwrap();
     assert_rubble(&first);
     assert_eq!(
         pf.read().unwrap().get_cell_type_at(&first_pos),
@@ -150,7 +150,7 @@ fn initial_rubble_installed_same_id_owners_use_their_own_footprints() {
         pf.read().unwrap().get_cell_type_at(&second_pos),
         Some(PathfindCellType::Clear)
     );
-    Object::init_modules_for(&second, second_template.as_ref()).unwrap();
+    Object::init_modules_with_harness_catalog_for_test(&second, second_template.as_ref()).unwrap();
     assert_rubble(&second);
     assert_eq!(
         pf.read().unwrap().get_cell_type_at(&second_pos),
@@ -218,7 +218,7 @@ fn initial_rubble_ignores_foreign_same_id_admitted_owner_footprint() {
     let driving_pos = Coord3D::new(75.0, 75.0, 0.0);
     let driving = raw(template.clone(), id, driving_pos);
     admissions.unadmitted.push(Arc::clone(&driving));
-    Object::init_modules_for(&driving, template.as_ref()).unwrap();
+    Object::init_modules_with_harness_catalog_for_test(&driving, template.as_ref()).unwrap();
     assert_rubble(&driving);
     assert_eq!(
         pf.read().unwrap().get_cell_type_at(&driving_pos),

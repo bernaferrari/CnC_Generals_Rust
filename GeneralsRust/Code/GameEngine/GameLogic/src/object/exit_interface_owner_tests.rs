@@ -71,7 +71,7 @@ fn installed(name: &str, production_exit: bool) -> Arc<RwLock<Object>> {
         crate::common::ObjectStatusMaskType::NONE,
         None,
     )));
-    Object::init_modules_for(&owner, template.as_ref()).unwrap();
+    Object::init_modules_with_harness_catalog_for_test(&owner, template.as_ref()).unwrap();
     assert!(
         owner
             .read()

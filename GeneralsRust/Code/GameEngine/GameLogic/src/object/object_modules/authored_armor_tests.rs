@@ -345,7 +345,17 @@ impl Installed {
                 .lock()
                 .unwrap() = Some((owner.clone(), if side == "A" { 25.0 } else { 80.0 }));
         }
-        Object::init_modules_for(&owner, template.as_ref()).unwrap();
+        let mut catalog = Object::harness_module_catalog_for_test();
+        if probe {
+            catalog.add_module_internal(
+                Some(probe_factory),
+                Some(probe_data_factory),
+                ModuleType::Behavior,
+                PROBE,
+                ModuleInterfaceType::NONE,
+            );
+        }
+        Object::init_modules_with_catalog_for_test(&owner, template.as_ref(), &catalog).unwrap();
         Self::from_owner(owner, kind)
     }
     fn from_owner(owner: Arc<RwLock<Object>>, kind: &str) -> Self {
@@ -647,7 +657,7 @@ fn authored_missing_named_armor_errors_before_cache_or_callbacks() {
         ObjectStatusMaskType::NONE,
         None,
     )));
-    let error = Object::init_modules_for(&owner, definition.as_ref()).unwrap_err();
+    let error = Object::init_modules_with_harness_catalog_for_test(&owner, definition.as_ref()).unwrap_err();
     assert!(
         error.to_string().contains("AuthoredArmMissing_Base"),
         "retain the actual missing reference: {error}"

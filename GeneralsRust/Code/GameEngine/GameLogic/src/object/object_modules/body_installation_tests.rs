@@ -275,7 +275,15 @@ impl Installed {
             .owner
             .lock()
             .unwrap() = Some(owner.clone());
-        Object::init_modules_for(&owner, template.as_ref()).unwrap();
+        let mut catalog = Object::harness_module_catalog_for_test();
+        catalog.add_module_internal(
+            Some(probe_factory),
+            Some(probe_data_factory),
+            ModuleType::Behavior,
+            PROBE,
+            ModuleInterfaceType::NONE,
+        );
+        Object::init_modules_with_catalog_for_test(&owner, template.as_ref(), &catalog).unwrap();
         let (entry, body) = {
             let object = owner.read().unwrap();
             (
@@ -488,7 +496,7 @@ fn inactive_construction_is_inert_and_installation_mutates_exact_same_id_owner()
         ObjectStatusMaskType::NONE,
         None,
     )));
-    Object::init_modules_for(&owner, authored.as_ref()).unwrap();
+    Object::init_modules_with_harness_catalog_for_test(&owner, authored.as_ref()).unwrap();
     assert!(owner.read().unwrap().is_effectively_dead());
     assert!(
         !published.read().unwrap().is_effectively_dead(),

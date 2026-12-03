@@ -89,7 +89,7 @@ fn installed(name: &str) -> (Arc<RwLock<Object>>, Vec<Arc<ModuleEntry>>) {
         ObjectStatusMaskType::NONE,
         None,
     )));
-    Object::init_modules_for(&owner, template.as_ref()).unwrap();
+    Object::init_modules_with_harness_catalog_for_test(&owner, template.as_ref()).unwrap();
     let entries = MODULES
         .iter()
         .map(|kind| {

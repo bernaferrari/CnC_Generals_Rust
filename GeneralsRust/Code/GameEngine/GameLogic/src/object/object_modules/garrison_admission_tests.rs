@@ -54,7 +54,7 @@ impl Installed {
             None,
         )));
         assert!(owner.read().unwrap().get_contain().is_none());
-        Object::init_modules_for(&owner, template.as_ref()).unwrap();
+        Object::init_modules_with_harness_catalog_for_test(&owner, template.as_ref()).unwrap();
         let (entry, contain) = {
             let owner = owner.read().unwrap();
             (

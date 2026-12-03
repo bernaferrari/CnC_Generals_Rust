@@ -549,7 +549,7 @@ impl Object {
             lifecycle: ObjectLifecycle::Alive,
             pathfinding_owner: None,
             uses_classified_pathfinding_footprint: false,
-            ambient_lifecycle_admitted: true,
+            ambient_lifecycle_admitted: false,
 
             #[cfg(any(debug_assertions, feature = "internal"))]
             has_died_already: false,

@@ -76,7 +76,7 @@ impl Installed {
                 .get_object(ID)
                 .is_none()
         );
-        Object::init_modules_for(&owner, template.as_ref()).unwrap();
+        Object::init_modules_with_harness_catalog_for_test(&owner, template.as_ref()).unwrap();
         let (entry, contain) = {
             let guard = owner.read().unwrap();
             (

@@ -83,7 +83,7 @@ impl Installed {
             ObjectStatusMaskType::NONE,
             None,
         )));
-        Object::init_modules_for(&object, template.as_ref()).unwrap();
+        Object::init_modules_with_harness_catalog_for_test(&object, template.as_ref()).unwrap();
         let entries = {
             let owner = object.read().unwrap();
             modules

@@ -1063,6 +1063,47 @@ impl Object {
     }
 
     // Private helper methods
+    #[cfg(test)]
+    pub(crate) fn harness_module_catalog_for_test() -> ModuleFactory {
+        let mut catalog = ModuleFactory::new();
+        crate::object::object_lifecycle::configure_harness_module_catalog(&mut catalog)
+            .expect("harness module catalog registrations");
+        catalog
+    }
+
+    #[cfg(test)]
+    pub(crate) fn init_modules_with_catalog_for_test(
+        object: &Arc<RwLock<Self>>,
+        thing_template: &dyn ThingTemplate,
+        catalog: &ModuleFactory,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        object
+            .write()
+            .map_err(|_| "object lock poisoned before detached harness module admission")?
+            .ambient_lifecycle_admitted = false;
+        Self::init_modules_preparing_ai_with_lookup(
+            object,
+            thing_template,
+            false,
+            None,
+            None,
+            Some(catalog),
+            None,
+            None,
+            None,
+            None,
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn init_modules_with_harness_catalog_for_test(
+        object: &Arc<RwLock<Self>>,
+        thing_template: &dyn ThingTemplate,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let catalog = Self::harness_module_catalog_for_test();
+        Self::init_modules_with_catalog_for_test(object, thing_template, &catalog)
+    }
+
     pub(super) fn init_modules_for(
         object: &Arc<RwLock<Self>>,
         thing_template: &dyn ThingTemplate,

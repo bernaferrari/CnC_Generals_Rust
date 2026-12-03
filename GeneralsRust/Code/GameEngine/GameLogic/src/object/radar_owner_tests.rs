@@ -72,7 +72,7 @@ fn authored_owner_from(
         assert!(Arc::ptr_eq(&object.get_team().unwrap(), &owned_team));
         assert_eq!(object.get_controlling_player_id(), Some(7));
     }
-    Object::init_modules_for(&owner, template.as_ref()).unwrap();
+    Object::init_modules_with_harness_catalog_for_test(&owner, template.as_ref()).unwrap();
     owner
         .write()
         .unwrap()

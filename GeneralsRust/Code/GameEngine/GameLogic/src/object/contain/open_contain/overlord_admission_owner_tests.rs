@@ -29,7 +29,7 @@ fn raw(name: &str, id: ObjectID) -> Object {
 fn installed(name: &str) -> Arc<RwLock<Object>> {
     let child = Arc::new(RwLock::new(raw(name, 7312)));
     let template = crate::helpers::TheThingFactory::find_template(name).unwrap();
-    Object::init_modules_for(&child, template.as_ref()).unwrap();
+    Object::init_modules_with_harness_catalog_for_test(&child, template.as_ref()).unwrap();
     child.write().unwrap().contained_by_id = 7311;
     child
 }

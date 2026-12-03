@@ -118,7 +118,7 @@ fn owner(name: &str, modules: &str, controlling_player: bool) -> Arc<RwLock<Obje
         ObjectStatusMaskType::NONE,
         None,
     )));
-    Object::init_modules_for(&owner, template.as_ref()).unwrap();
+    Object::init_modules_with_harness_catalog_for_test(&owner, template.as_ref()).unwrap();
     if controlling_player {
         player();
         let team = Arc::new(RwLock::new(Team::new(format!("{name}Team").into(), ID + 5)));
