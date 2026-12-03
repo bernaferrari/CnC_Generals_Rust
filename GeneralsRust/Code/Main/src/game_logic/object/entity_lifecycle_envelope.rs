@@ -64,61 +64,6 @@ impl Object {
     }
 }
 
-/// Opt-in additive snapshot block. Empty / absent bytes load as no envelopes.
-pub fn encode_lifecycle_snapshot_block(envelopes: &[EntityLifecycleEnvelope]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let count = u32::try_from(envelopes.len()).unwrap_or(u32::MAX);
-    out.extend_from_slice(&count.to_le_bytes());
-    for envelope in envelopes.iter().take(count as usize) {
-        let encoded = envelope.encode();
-        let len = u32::try_from(encoded.len()).unwrap_or(u32::MAX);
-        out.extend_from_slice(&len.to_le_bytes());
-        out.extend_from_slice(&encoded[..len as usize]);
-    }
-    out
-}
-
-/// Decode an opt-in block. Absence is a successful empty inventory.
-pub fn decode_lifecycle_snapshot_block(
-    bytes: &[u8],
-) -> Result<Vec<EntityLifecycleEnvelope>, EntityLifecycleCodecError> {
-    if bytes.is_empty() {
-        return Ok(Vec::new());
-    }
-    if bytes.len() < 4 {
-        return Err(EntityLifecycleCodecError::UnexpectedEof {
-            context: "snapshot_count",
-        });
-    }
-    let count = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
-    let mut rest = &bytes[4..];
-    // Every envelope has at least its four-byte length header. Bound the
-    // declared inventory by available bytes before reserving object storage.
-    if count > rest.len() / 4 {
-        return Err(EntityLifecycleCodecError::UnexpectedEof {
-            context: "snapshot_len",
-        });
-    }
-    let mut out = Vec::with_capacity(count);
-    for _ in 0..count {
-        if rest.len() < 4 {
-            return Err(EntityLifecycleCodecError::UnexpectedEof {
-                context: "snapshot_len",
-            });
-        }
-        let len = u32::from_le_bytes([rest[0], rest[1], rest[2], rest[3]]) as usize;
-        rest = &rest[4..];
-        if rest.len() < len {
-            return Err(EntityLifecycleCodecError::UnexpectedEof {
-                context: "snapshot_envelope",
-            });
-        }
-        out.push(EntityLifecycleEnvelope::decode(&rest[..len])?);
-        rest = &rest[len..];
-    }
-    Ok(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::entity_lifecycle_tags::{
@@ -283,39 +228,6 @@ mod tests {
         let life = dst.lifetime_update.expect("lifetime restored");
         assert_eq!(life.expire_at_frame, 5);
         assert!(life.active);
-    }
-
-    #[test]
-    fn impossible_snapshot_count_is_rejected_before_inventory_allocation() {
-        let corrupt = u32::MAX.to_le_bytes();
-        assert!(matches!(
-            decode_lifecycle_snapshot_block(&corrupt),
-            Err(EntityLifecycleCodecError::UnexpectedEof {
-                context: "snapshot_len"
-            })
-        ));
-        let mut truncated = 2u32.to_le_bytes().to_vec();
-        truncated.extend_from_slice(&0u32.to_le_bytes());
-        assert!(decode_lifecycle_snapshot_block(&truncated).is_err());
-        let encoded = encode_lifecycle_snapshot_block(&[test_object()
-            .entity_lifecycle_envelope()
-            .expect("valid lifecycle capture")]);
-        assert_eq!(decode_lifecycle_snapshot_block(&encoded).unwrap().len(), 1);
-    }
-
-    #[test]
-    fn save_absence_loads_empty_inventory() {
-        assert!(
-            decode_lifecycle_snapshot_block(&[])
-                .expect("absent")
-                .is_empty()
-        );
-        let encoded = encode_lifecycle_snapshot_block(&[test_object()
-            .entity_lifecycle_envelope()
-            .expect("valid lifecycle capture")]);
-        let decoded = decode_lifecycle_snapshot_block(&encoded).expect("present");
-        assert_eq!(decoded.len(), 1);
-        assert_eq!(decoded[0].entity_id, 7);
     }
 
     #[test]

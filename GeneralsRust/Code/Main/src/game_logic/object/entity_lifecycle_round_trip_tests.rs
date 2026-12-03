@@ -1,6 +1,7 @@
 //! Native entity lifecycle envelope and attachment round-trip regressions.
 
 use super::Object;
+use crate::save_load::snapshot::lifecycle_envelope::EntityLifecycleEnvelope;
 use super::entity_lifecycle_projectiles::ProjectileFlightResiduals;
 use super::entity_lifecycle_residuals::{
     ActiveBodyCrushResidual, CreateObjectDieTransferResidual, EmoticonSurrenderResidual,
@@ -225,8 +226,8 @@ fn round_trip_lifecycle_snapshot_with_railroad(
         assert!(idx >= prev, "tag order must follow Object field order");
         prev = idx;
     }
-    let bytes = super::encode_lifecycle_snapshot_block(std::slice::from_ref(&envelope));
-    let restored = super::decode_lifecycle_snapshot_block(&bytes).expect("decode saved lifecycle");
+    let bytes = bincode_legacy::serialize(std::slice::from_ref(&envelope)).expect("encode saved lifecycle");
+    let restored: Vec<EntityLifecycleEnvelope> = bincode_legacy::deserialize(&bytes).expect("decode saved lifecycle");
     assert_eq!(restored, [envelope]);
 }
 

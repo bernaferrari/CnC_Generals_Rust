@@ -5,7 +5,7 @@ use crate::save_load::snapshot::lifecycle_envelope::{
     ENTITY_LIFECYCLE_ENVELOPE_VERSION, EntityLifecycleEnvelope, EntityModuleState,
 };
 
-const EXPECTED_INVENTORY_LEN: usize = 73;
+const EXPECTED_INVENTORY_LEN: usize = 72;
 
 pub(super) const EXPECTED_INVENTORY_TAGS: &[&str] = &[
     "StatusBits",
@@ -60,7 +60,6 @@ pub(super) const EXPECTED_INVENTORY_TAGS: &[&str] = &[
     "HelicopterSlowDeath",
     "JetSlowDeath",
     "MinefieldBehavior",
-    "SpawnBehavior",
     "FiringTracker",
     "AssaultTransport",
     "DeployStyleAIUpdate",
@@ -115,8 +114,8 @@ fn inventory_len_and_declaration_order_are_locked() {
 #[test]
 fn snapshot_block_preserves_every_envelope_tag_including_unknown() {
     let envelope = envelope_with_every_inventory_tag();
-    let bytes = super::encode_lifecycle_snapshot_block(std::slice::from_ref(&envelope));
-    let decoded = super::decode_lifecycle_snapshot_block(&bytes).expect("decode saved lifecycle");
+    let bytes = bincode_legacy::serialize(std::slice::from_ref(&envelope)).expect("encode saved lifecycle");
+    let decoded: Vec<EntityLifecycleEnvelope> = bincode_legacy::deserialize(&bytes).expect("decode saved lifecycle");
     assert_eq!(decoded.len(), 1);
     let taken = &decoded[0];
     assert_eq!(

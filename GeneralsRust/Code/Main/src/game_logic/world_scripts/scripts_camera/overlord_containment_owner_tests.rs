@@ -181,15 +181,15 @@ fn overlord_delete_detaches_payload_and_riders_before_physical_removal() {
     assert_eq!(owner.host_object(unit).unwrap().contained_by, None);
 }
 #[test]
-fn overlord_redirection_phase_survives_owned_lifecycle_codec() {
+fn overlord_redirection_phase_survives_typed_lifecycle_record() {
     let (mut owner, _, hull, payload) = world();
     let saved = owner
         .host_object(hull)
         .unwrap()
         .entity_lifecycle_envelope()
         .expect("valid lifecycle capture");
-    let bytes = saved.encode();
-    let decoded = crate::save_load::snapshot::lifecycle_envelope::EntityLifecycleEnvelope::decode(&bytes).unwrap();
+    let bytes = bincode_legacy::serialize(&saved).unwrap();
+    let decoded = bincode_legacy::deserialize(&bytes).unwrap();
     owner
         .host_object_mut(hull)
         .unwrap()

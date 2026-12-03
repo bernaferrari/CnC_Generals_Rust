@@ -2867,9 +2867,6 @@ mod update;
 pub mod visual;
 mod weapons;
 
-pub use entity_lifecycle_envelope::{
-    decode_lifecycle_snapshot_block, encode_lifecycle_snapshot_block,
-};
 pub use entity_lifecycle_tags::INVENTORY_TAGS;
 pub(crate) use panic_runtime::{PanicRuntime, PanicSaveState};
 
