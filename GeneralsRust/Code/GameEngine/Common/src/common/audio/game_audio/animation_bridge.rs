@@ -207,11 +207,14 @@ pub fn load_audio_event_inis() {
     let mut ini = crate::common::ini::INI::new();
     let mut resolver = crate::common::system::install_layout::DataIniResolver::new();
     for virtual_path in AUDIO_INI_FILES {
-        let Some(path) = resolver.resolve(virtual_path) else {
-            continue;
+        let loaded = match resolver.resolve(virtual_path) {
+            Some(path) => ini.load(path, crate::common::ini::INILoadType::Overwrite),
+            // Browser installs have mounted BIG files and no loose paths.
+            None => ini.load_recovering_truncated_head(virtual_path),
         };
-        if let Err(err) = ini.load(&path, crate::common::ini::INILoadType::Overwrite) {
-            eprintln!("Failed to load audio INI '{}': {err}", path.display());
+        match loaded {
+            Ok(()) | Err(crate::common::ini::INIError::CantOpenFile) => {}
+            Err(err) => log::warn!("Failed to load audio INI '{virtual_path}': {err}"),
         }
     }
 

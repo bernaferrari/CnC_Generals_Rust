@@ -125,7 +125,10 @@ impl GameWindow {
         handled
     }
 
-    fn play_pending_gui_sound(&mut self, effects: &crate::gui::game_window::WindowEventEffects<'_>) {
+    fn play_pending_gui_sound(
+        &mut self,
+        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+    ) {
         if let Some(sound) = self.widget.as_mut().and_then(WindowWidget::take_gui_sound) {
             effects.play_gui_sound(sound);
         }

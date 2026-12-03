@@ -715,7 +715,13 @@ impl<'effects> WindowEventEffects<'effects> {
     /// The outer dispatcher cannot inspect it until the callback returns.
     /// C++ `TheAudio->addAudioEvent` of this client's engine for GUI
     /// feedback (clicks), through the client's own audio service.
-    pub(crate) fn play_gui_sound(&self, name: &str) {
+    pub(crate) fn play_gui_sound(&mut self, name: &str) {
+        if let Some(audio) = self.menu_audio.as_deref_mut()
+            && audio.is_bound()
+        {
+            audio.play(name);
+            return;
+        }
         if let Some(owner) = self.window_manager_owner {
             owner.play_gui_sound(name);
         }
