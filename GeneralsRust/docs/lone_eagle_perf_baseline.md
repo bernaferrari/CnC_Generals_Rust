@@ -16,6 +16,12 @@ time was 1.474 ms, including 0.929 ms in the forward stage. The headless frame
 count (284) measures host updates. The release retail save/load gate also passed
 save, reload, and a post-load order on the same executable.
 
+## Reference revision 812bba6f1
+
+The requested release build averaged **32.765 ms/frame windowed** and
+**30.798 ms/tick headless** on the Mac. Each number is the average of one
+run. The other Generals process remained running.
+
 ## Earlier Mac arm64 runs
 
 ## After-fix bench status (2026-11-03, America/Sao_Paulo)
