@@ -54,10 +54,14 @@ fn run() -> Result<(), String> {
                         drop(ready);
 
                         let started = start.read().expect("timing gate").expect("start time");
+                        let cpu_started = thread_cpu_time();
                         for _ in 0..ticks {
                             skirmish.advance();
                         }
                         let elapsed = started.elapsed();
+                        let cpu_elapsed = cpu_started
+                            .zip(thread_cpu_time())
+                            .map(|(start, end)| end.saturating_sub(start));
                         let after = skirmish.frame();
                         if after.wrapping_sub(before) != ticks {
                             return Err(format!(
@@ -66,7 +70,15 @@ fn run() -> Result<(), String> {
                         }
                         let crc = skirmish.logic().with_own_services(|| skirmish.logic_crc());
                         let objects_after = skirmish.object_count();
-                        Ok((before, after, objects_before, objects_after, elapsed, crc))
+                        Ok((
+                            before,
+                            after,
+                            objects_before,
+                            objects_after,
+                            elapsed,
+                            cpu_elapsed,
+                            crc,
+                        ))
                     })
             })
             .collect();
@@ -92,7 +104,7 @@ fn run() -> Result<(), String> {
             .collect();
         let mut max_elapsed = Duration::ZERO;
         for (index, sample) in samples.into_iter().enumerate() {
-            let (before, after, objects_before, objects_after, elapsed, crc) = sample?;
+            let (before, after, objects_before, objects_after, elapsed, cpu_elapsed, crc) = sample?;
             max_elapsed = max_elapsed.max(elapsed);
             let secs = elapsed.as_secs_f64();
             let count = f64::from(ticks);
@@ -101,6 +113,13 @@ fn run() -> Result<(), String> {
                 1000.0 * secs / count,
                 count / secs,
             );
+            if let Some(cpu) = cpu_elapsed.filter(|cpu| !cpu.is_zero()) {
+                println!(
+                    "  World {index} worker CPU: {:.3} ms/tick, {:.1} ticks per CPU second",
+                    1000.0 * cpu.as_secs_f64() / count,
+                    count / cpu.as_secs_f64(),
+                );
+            }
         }
         println!(
             "Aggregate: {:.1} ticks/s across {worlds} world(s)",
@@ -108,6 +127,23 @@ fn run() -> Result<(), String> {
         );
         Ok(())
     })
+}
+
+/// Excludes time lost to other running tasks, along with untimed setup and CRC.
+#[cfg(target_os = "macos")]
+fn thread_cpu_time() -> Option<Duration> {
+    use rustix::time::{ClockId, DynamicClockId, clock_gettime_dynamic};
+
+    let time = clock_gettime_dynamic(DynamicClockId::Known(ClockId::ThreadCPUTime)).ok()?;
+    Some(Duration::new(
+        time.tv_sec.try_into().ok()?,
+        time.tv_nsec.try_into().ok()?,
+    ))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn thread_cpu_time() -> Option<Duration> {
+    None
 }
 
 fn usage() -> String {
