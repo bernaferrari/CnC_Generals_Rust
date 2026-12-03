@@ -907,15 +907,8 @@ impl LifecycleRecordSnapshot {
             LifecycleRecordPayload::SubdualRows(_) => {
                 return Err(corrupted(*b"SUBD", "subdual records require typed snapshots"));
             }
-            LifecycleRecordPayload::SupplyDropZones(record) => {
-                let payload = super::supply_drop_persist::encode_typed_payload(record);
-                let len = u32::try_from(payload.len()).map_err(|_| {
-                    SaveLoadError::Corrupted(
-                        "lifecycle record payload exceeds legacy u32 framing".into(),
-                    )
-                })?;
-                body.extend_from_slice(&len.to_le_bytes());
-                body.extend_from_slice(&payload);
+            LifecycleRecordPayload::SupplyDropZones(_) => {
+                return Err(corrupted(*b"OCLT", "fixture must supply typed records"));
             }
             LifecycleRecordPayload::PlayerGeneralNames(records) => {
                 let payload =
@@ -2540,7 +2533,6 @@ fn is_tagged_record(tag: &[u8]) -> bool {
             | b"DPLS"
             | b"OXFR"
             | b"ADPS"
-            | b"OCLT"
             | b"JTAI"
             | b"CHNK"
             | b"HKIN"

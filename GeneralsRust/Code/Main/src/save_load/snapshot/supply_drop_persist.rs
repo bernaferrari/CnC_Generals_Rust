@@ -6,35 +6,22 @@
 //! `HostSupplyDropZoneRegistry`. Schema 84 stores that registry as typed state.
 
 use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
+use crate::game_logic::GameLogic;
 use crate::game_logic::host_supply_drop_zone::HostSupplyDropZoneRegistry;
-use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use serde::{Deserialize, Serialize};
+pub use generals_sim::supply_drop_zone::{
+    SupplyDropZoneNextDropSnapshot, SupplyDropZoneRegistrySnapshot,
+};
 use std::collections::HashSet;
 
 const OCLT_MAGIC: &[u8; 4] = b"OCLT";
 const OCLT_VERSION: u32 = 1;
-const OCLT_MAX_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
+const MAX_NEXT_DROPS: usize = (16 * 1024 * 1024 - 24) / 8;
 
-/// Schema-84 typed supply-drop registry state. Positional ordering of the
-/// next-drop table is not semantic; rows are canonicalized by object id.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct SupplyDropZoneRegistrySnapshot {
-    pub drops: u32,
-    pub flights_started: u32,
-    pub cash_total: u32,
-    pub supply_lines_boost_cash_total: u32,
-    pub next_drops: Vec<SupplyDropZoneNextDropSnapshot>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SupplyDropZoneNextDropSnapshot {
-    pub zone_id: ObjectId,
-    pub next_drop_frame: u32,
-}
-
-pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
-    let payload = capture(game_logic);
+pub(super) fn capture_record(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+    let payload = game_logic.supply_drop_zones.snapshot();
     if payload.drops == 0
         && payload.flights_started == 0
         && payload.cash_total == 0
@@ -61,126 +48,19 @@ pub(super) fn apply(
     if record.version() != OCLT_VERSION {
         return Err(SaveLoadError::Corrupted("invalid OCLT version".into()));
     }
-    let payload = match record.typed_payload() {
-        Some(LifecycleRecordPayload::SupplyDropZones(payload)) => payload.clone(),
-        Some(_) => return Err(corrupted("invalid typed supply-drop representation")),
-        None => decode_legacy_payload(record.payload())?,
+    let Some(LifecycleRecordPayload::SupplyDropZones(payload)) = record.typed_payload() else {
+        return Err(corrupted("invalid typed supply-drop representation"));
     };
-    validate_typed_payload(&payload)?;
-    game_logic.supply_drop_zones = registry_from_typed(&payload);
+    validate_typed_payload(payload)?;
+    game_logic.supply_drop_zones = HostSupplyDropZoneRegistry::from_snapshot(payload);
     Ok(())
-}
-
-fn capture(game_logic: &GameLogic) -> SupplyDropZoneRegistrySnapshot {
-    typed_from_registry(&game_logic.supply_drop_zones)
-}
-
-fn typed_from_registry(registry: &HostSupplyDropZoneRegistry) -> SupplyDropZoneRegistrySnapshot {
-    let mut next_drops = registry
-        .next_drop_keys()
-        .into_iter()
-        .filter_map(|zone_id| {
-            registry
-                .peek_next_drop(zone_id)
-                .map(|next_drop_frame| SupplyDropZoneNextDropSnapshot {
-                    zone_id,
-                    next_drop_frame,
-                })
-        })
-        .collect::<Vec<_>>();
-    next_drops.sort_by_key(|row| row.zone_id);
-    SupplyDropZoneRegistrySnapshot {
-        drops: registry.drops(),
-        flights_started: registry.flights_started(),
-        cash_total: registry.cash_total(),
-        supply_lines_boost_cash_total: registry.supply_lines_boost_cash_total(),
-        next_drops,
-    }
-}
-
-fn registry_from_typed(payload: &SupplyDropZoneRegistrySnapshot) -> HostSupplyDropZoneRegistry {
-    let mut registry = HostSupplyDropZoneRegistry::new();
-    registry.drops = payload.drops;
-    registry.flights_started = payload.flights_started;
-    registry.cash_total = payload.cash_total;
-    registry.supply_lines_boost_cash_total = payload.supply_lines_boost_cash_total;
-    for row in &payload.next_drops {
-        registry.set_next_drop(row.zone_id, row.next_drop_frame);
-    }
-    registry
-}
-
-/// Re-encode the exact legacy bincode body: four u32 counters, a u64 map
-/// length, then sorted ObjectId/u32 pairs. Legacy HashMap iteration order was
-/// never semantic; the typed migration boundary canonicalizes it.
-pub(super) fn encode_typed_payload(payload: &SupplyDropZoneRegistrySnapshot) -> Vec<u8> {
-    let mut rows = payload.next_drops.clone();
-    rows.sort_by_key(|row| row.zone_id);
-    let mut out = Vec::with_capacity(24 + rows.len() * 8);
-    for value in [
-        payload.drops,
-        payload.flights_started,
-        payload.cash_total,
-        payload.supply_lines_boost_cash_total,
-    ] {
-        out.extend_from_slice(&value.to_le_bytes());
-    }
-    out.extend_from_slice(&(rows.len() as u64).to_le_bytes());
-    for row in rows {
-        out.extend_from_slice(&row.zone_id.0.to_le_bytes());
-        out.extend_from_slice(&row.next_drop_frame.to_le_bytes());
-    }
-    out
-}
-
-/// Decode the exact legacy bincode body and reject duplicate keys that a
-/// direct HashMap decode would silently overwrite. Trailing bytes cannot
-/// belong to OCLT.
-pub(super) fn decode_legacy_payload(
-    payload: &[u8],
-) -> SaveLoadResult<SupplyDropZoneRegistrySnapshot> {
-    if payload.len() > OCLT_MAX_PAYLOAD_BYTES || payload.len() < 24 {
-        return Err(corrupted("invalid OCLT length"));
-    }
-    let count = u64::from_le_bytes(payload[16..24].try_into().unwrap());
-    let count = usize::try_from(count).map_err(|_| corrupted("OCLT row count overflow"))?;
-    if count
-        .checked_mul(8)
-        .and_then(|length| length.checked_add(24))
-        != Some(payload.len())
-    {
-        return Err(corrupted("OCLT row count/length mismatch"));
-    }
-    let mut u32s = payload[..16]
-        .chunks_exact(4)
-        .map(|chunk| u32::from_le_bytes(chunk.try_into().unwrap()));
-    let mut rows = Vec::with_capacity(count);
-    for offset in (24..payload.len()).step_by(8) {
-        rows.push(SupplyDropZoneNextDropSnapshot {
-            zone_id: ObjectId(u32::from_le_bytes(
-                payload[offset..offset + 4].try_into().unwrap(),
-            )),
-            next_drop_frame: u32::from_le_bytes(
-                payload[offset + 4..offset + 8].try_into().unwrap(),
-            ),
-        });
-    }
-    let decoded = SupplyDropZoneRegistrySnapshot {
-        drops: u32s.next().unwrap(),
-        flights_started: u32s.next().unwrap(),
-        cash_total: u32s.next().unwrap(),
-        supply_lines_boost_cash_total: u32s.next().unwrap(),
-        next_drops: rows,
-    };
-    validate_typed_payload(&decoded)?;
-    Ok(decoded)
 }
 
 pub(super) fn validate_typed_payload(
     payload: &SupplyDropZoneRegistrySnapshot,
 ) -> SaveLoadResult<()> {
-    if payload.next_drops.len() > (OCLT_MAX_PAYLOAD_BYTES - 24) / 8 {
-        return Err(corrupted("OCLT row count exceeds legacy payload bound"));
+    if payload.next_drops.len() > MAX_NEXT_DROPS {
+        return Err(corrupted("OCLT row count exceeds save record bound"));
     }
     let mut seen = HashSet::with_capacity(payload.next_drops.len());
     for row in &payload.next_drops {
@@ -215,7 +95,7 @@ mod tests {
                 .unwrap()
                 .get(OCLT_MAGIC)
                 .is_some(),
-            "OCLT suffix must be appended to lifecycle tail"
+            "Supply-drop timers must be captured as typed records"
         );
 
         let mut restored = GameLogic::new();
@@ -233,21 +113,25 @@ mod tests {
             "ControlBar OCL timer must keep remaining seconds"
         );
         assert_eq!(restored.supply_drop_zones.flights_started(), 2);
-        assert!(restored
-            .supply_drop_zones
-            .peek_next_drop(ObjectId(99))
-            .is_none());
+        assert!(
+            restored
+                .supply_drop_zones
+                .peek_next_drop(ObjectId(99))
+                .is_none()
+        );
     }
 
     #[test]
     fn absent_suffix_clears_stale_supply_drop_timer() {
         let mut logic = GameLogic::new();
         logic.supply_drop_zones.set_next_drop(ObjectId(3), 100);
-        apply(&LifecycleRecords::parse(&[]).unwrap(), &mut logic).expect("apply");
-        assert!(logic
-            .supply_drop_zones
-            .peek_next_drop(ObjectId(3))
-            .is_none());
+        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        assert!(
+            logic
+                .supply_drop_zones
+                .peek_next_drop(ObjectId(3))
+                .is_none()
+        );
     }
 
     fn sample_supply_drop() -> SupplyDropZoneRegistrySnapshot {
@@ -261,16 +145,6 @@ mod tests {
                 next_drop_frame: 3630,
             }],
         }
-    }
-
-    #[test]
-    fn typed_oclt_round_trips_exact_legacy_bytes_and_rejects_trailing() {
-        let payload = sample_supply_drop();
-        let bytes = encode_typed_payload(&payload);
-        assert_eq!(decode_legacy_payload(&bytes).unwrap(), payload);
-        let mut trailing = bytes.clone();
-        trailing.push(0);
-        assert!(decode_legacy_payload(&trailing).is_err());
     }
 
     #[test]
