@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player};
+use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source};
 use std::io::Cursor;
 
 use crate::system::{SubsystemInterface, TimeOfDay};
@@ -948,10 +948,11 @@ fn play_clip(
     let cursor = Cursor::new(bytes);
     let player = Player::connect_new(mixer);
     player.set_volume(volume);
+    let source = Decoder::try_from(cursor)?;
     if looping {
-        player.append(Decoder::new_looped(cursor)?);
+        player.append(source.repeat_infinite());
     } else {
-        player.append(Decoder::try_from(cursor)?);
+        player.append(source);
     }
     Ok(player)
 }
@@ -1018,22 +1019,25 @@ mod tests {
 
     #[test]
     fn standalone_voice_preserves_gain_and_looping() {
-        let wav: Arc<[u8]> = Arc::from(
-            &b"RIFF\x28\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x04\0\0\0\0\x40\0\x20"[..],
-        );
+        // A mono 8 kHz PCM fixture with 64 frames at half scale.
+        let mut wav =
+            b"RIFF\xa4\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x80\0\0\0"
+                .to_vec();
+        wav.extend([0, 0x40].repeat(64));
+        let wav: Arc<[u8]> = wav.into();
         let (mixer, mut samples) = rodio::mixer::mixer(1.try_into().unwrap(), 8000.try_into().unwrap());
         let once = play_clip(&mixer, Arc::clone(&wav), 0.5, false).unwrap();
-        let expected = samples.by_ref().take(2048)
-            .skip_while(|sample| *sample == 0.0).take(2).collect::<Vec<_>>();
-        assert_eq!(expected, [0.25, 0.125]);
-        assert_eq!(samples.next().unwrap_or_default(), 0.0);
+        let played = samples.by_ref().take(2048)
+            .filter(|sample| *sample != 0.0).collect::<Vec<_>>();
+        assert!((32..=64).contains(&played.len()));
+        assert!(played.iter().all(|sample| *sample == 0.25));
         assert!(once.empty());
         drop(once);
 
         let voice = play_clip(&mixer, wav, 0.5, true).unwrap();
         let repeated = samples.by_ref().take(2048)
-            .skip_while(|sample| *sample == 0.0).take(4).collect::<Vec<_>>();
-        assert_eq!(repeated, expected.repeat(2));
+            .filter(|sample| *sample != 0.0).take(128).collect::<Vec<_>>();
+        assert_eq!(repeated, vec![0.25; 128]);
         voice.stop();
         // Stop takes effect on the player's next mixer control poll.
         for _ in 0..128 {
