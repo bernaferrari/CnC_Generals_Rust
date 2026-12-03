@@ -1633,11 +1633,6 @@ mod tests {
 
         for version in [4, 5, 6, 7, 8, 9, 13] {
             let sample = schema112_oxfr_sample(version);
-            let expected =
-                crate::save_load::snapshot::object_module_xfer_persist::encode_typed_payload(
-                    version, &sample,
-                )
-                .unwrap();
             let records = round_trip_records(|records| {
                 records.object_module_xfer = Some(
                     LifecycleRecordSnapshot::object_module_xfer(version, sample.clone()),
@@ -1648,13 +1643,7 @@ mod tests {
             let LifecycleRecordPayload::ObjectModuleXfer(payload) = &typed.payload else {
                 panic!("OXFR must lift to typed state")
             };
-            assert_eq!(
-                crate::save_load::snapshot::object_module_xfer_persist::encode_typed_payload(
-                    version, payload,
-                )
-                .unwrap(),
-                expected
-            );
+            assert_eq!(payload, &sample);
         }
     }
 

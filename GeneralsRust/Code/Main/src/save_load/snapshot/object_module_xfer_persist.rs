@@ -37,11 +37,9 @@ use crate::game_logic::host_slow_death::HostSlowDeathData;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use game_engine::common::system::upgrade::{CostModifierUpgradeModuleData, StatusBitsUpgradeModuleData};
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{Deserialize, Serialize};
 
 const OXFR_MAGIC: &[u8; 4] = b"OXFR";
-#[cfg(test)]
-const OXFR_FOOTER: &[u8; 4] = b"OXFE";
 const OXFR_VERSION: u32 = 13;
 
 /// Typed OXFR payload indexed by its exact legacy positional body shape.
@@ -67,21 +65,6 @@ impl PartialEq for ObjectModuleXferRecordSnapshot {
     }
 }
 impl Eq for ObjectModuleXferRecordSnapshot {}
-
-fn decode_exact<T: DeserializeOwned + Serialize>(bytes: &[u8]) -> SaveLoadResult<T> {
-    use bincode_legacy::Options;
-    let value: T = bincode_legacy::DefaultOptions::new()
-        .deserialize(bytes)
-        .map_err(|error| SaveLoadError::Corrupted(format!("invalid OXFR payload: {error}")))?;
-    let encoded = bincode_legacy::serialize(&value)
-        .map_err(|error| SaveLoadError::Corrupted(format!("encoding OXFR payload: {error}")))?;
-    if encoded != bytes {
-        return Err(SaveLoadError::Corrupted(
-            "trailing bytes after OXFR payload".into(),
-        ));
-    }
-    Ok(value)
-}
 
 fn validate_version(version: u32) -> SaveLoadResult<()> {
     if !(4..=OXFR_VERSION).contains(&version) {
@@ -109,24 +92,6 @@ fn correct_shape(version: u32, snapshot: &ObjectModuleXferRecordSnapshot) -> boo
     }
 }
 
-pub(super) fn decode_legacy_payload(
-    version: u32,
-    bytes: &[u8],
-) -> SaveLoadResult<ObjectModuleXferRecordSnapshot> {
-    validate_version(version)?;
-    let snapshot = match version {
-        4 => ObjectModuleXferRecordSnapshot::V4(decode_exact(bytes)?),
-        5 => ObjectModuleXferRecordSnapshot::V5(decode_exact(bytes)?),
-        6 => ObjectModuleXferRecordSnapshot::V6(decode_exact(bytes)?),
-        7 => ObjectModuleXferRecordSnapshot::V7(decode_exact(bytes)?),
-        8 | 9 => ObjectModuleXferRecordSnapshot::V9(decode_exact(bytes)?),
-        OXFR_VERSION => ObjectModuleXferRecordSnapshot::V13(decode_exact(bytes)?),
-        _ => unreachable!("validated OXFR version"),
-    };
-    validate_typed_payload(version, &snapshot)?;
-    Ok(snapshot)
-}
-
 pub(super) fn validate_typed_payload(
     version: u32,
     snapshot: &ObjectModuleXferRecordSnapshot,
@@ -138,22 +103,6 @@ pub(super) fn validate_typed_payload(
         ));
     }
     validate_finite_payload(&typed_to_canonical_payload(version, snapshot))
-}
-
-pub(super) fn encode_typed_payload(
-    version: u32,
-    snapshot: &ObjectModuleXferRecordSnapshot,
-) -> SaveLoadResult<Vec<u8>> {
-    validate_typed_payload(version, snapshot)?;
-    let result = match snapshot {
-        ObjectModuleXferRecordSnapshot::V4(row) => bincode_legacy::serialize(row),
-        ObjectModuleXferRecordSnapshot::V5(row) => bincode_legacy::serialize(row),
-        ObjectModuleXferRecordSnapshot::V6(row) => bincode_legacy::serialize(row),
-        ObjectModuleXferRecordSnapshot::V7(row) => bincode_legacy::serialize(row),
-        ObjectModuleXferRecordSnapshot::V9(row) => bincode_legacy::serialize(row),
-        ObjectModuleXferRecordSnapshot::V13(row) => bincode_legacy::serialize(row),
-    };
-    result.map_err(|error| SaveLoadError::Corrupted(format!("encoding OXFR payload: {error}")))
 }
 
 fn typed_to_canonical_payload(
@@ -647,17 +596,6 @@ fn typed_record(payload: ObjectModuleXferPersistPayload) -> super::LifecycleReco
     )
 }
 
-#[cfg(test)]
-pub fn append_to_lifecycle_tail(bytes: &mut Vec<u8>, game_logic: &GameLogic) -> SaveLoadResult<()> {
-    let payload = capture(game_logic);
-    append_payload_record(bytes, &payload)
-}
-
-#[cfg(test)]
-fn decode_payload(bytes: &[u8]) -> SaveLoadResult<Option<ObjectModuleXferPersistPayload>> {
-    prepare(&LifecycleRecords::parse(bytes)?)
-}
-
 pub(super) fn prepare(
     records: &LifecycleRecords<'_>,
 ) -> SaveLoadResult<Option<ObjectModuleXferPersistPayload>> {
@@ -665,20 +603,23 @@ pub(super) fn prepare(
         return Ok(None);
     };
     let version = record.version();
-    let snapshot = if let Some(LifecycleRecordPayload::ObjectModuleXfer(snapshot)) =
-        record.typed_payload()
-    {
-        validate_typed_payload(version, snapshot)?;
-        snapshot.clone()
-    } else {
-        decode_legacy_payload(version, record.payload())?
+    let Some(LifecycleRecordPayload::ObjectModuleXfer(snapshot)) = record.typed_payload() else {
+        return Err(SaveLoadError::Corrupted("invalid typed module continuation".into()));
     };
-    Ok(Some(typed_to_canonical_payload(version, &snapshot)))
+    validate_typed_payload(version, snapshot)?;
+    Ok(Some(typed_to_canonical_payload(version, snapshot)))
 }
 
 #[cfg(test)]
-fn apply_from_lifecycle_tail(bytes: &[u8], game_logic: &mut GameLogic) -> SaveLoadResult<()> {
-    apply(decode_payload(bytes)?, game_logic)
+fn decode_record(record: Option<super::LifecycleRecordSnapshot>) -> SaveLoadResult<Option<ObjectModuleXferPersistPayload>> {
+    let mut snapshot = super::WorldSnapshot::default();
+    snapshot.lifecycle_records.object_module_xfer = record;
+    prepare(&LifecycleRecords::from_typed(&snapshot.lifecycle_records)?)
+}
+
+#[cfg(test)]
+fn apply_record(record: Option<super::LifecycleRecordSnapshot>, game_logic: &mut GameLogic) -> SaveLoadResult<()> {
+    apply(decode_record(record)?, game_logic)
 }
 
 pub(super) fn apply(
@@ -851,47 +792,6 @@ pub(super) fn validate_transfer_record(records: &super::LifecycleRecordSnapshots
         ));
     }
     Ok(())
-}
-
-#[cfg(test)]
-fn append_payload_record(
-    bytes: &mut Vec<u8>,
-    payload: &ObjectModuleXferPersistPayload,
-) -> SaveLoadResult<()> {
-    let encoded = bincode_legacy::serialize(payload)
-        .map_err(|error| SaveLoadError::Corrupted(format!("encoding OXFR payload: {error}")))?;
-    let mut record = Vec::with_capacity(OXFR_MAGIC.len() + 16 + encoded.len());
-    record.extend_from_slice(OXFR_MAGIC);
-    append_u32(&mut record, OXFR_VERSION);
-    append_u32(&mut record, encoded.len() as u32);
-    record.extend_from_slice(&encoded);
-    append_u32(&mut record, encoded.len() as u32);
-    record.extend_from_slice(OXFR_FOOTER);
-
-    // The v9 end locator keeps `OXFR` inside authored names from looking like a record.
-    let boundary = bytes.len();
-    if let Some((start, end)) = completion_record_range(bytes)? {
-        if end == boundary {
-            bytes.splice(start..end, record);
-        } else {
-            // v4-v8 records were emitted earlier in the legacy extension
-            // prefix. Replace that record and place v9 at the typed boundary.
-            bytes.drain(start..end);
-            bytes.extend_from_slice(&record);
-        }
-    } else {
-        bytes.splice(boundary..boundary, record);
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-fn completion_record_range(bytes: &[u8]) -> SaveLoadResult<Option<(usize, usize)>> {
-    let records = LifecycleRecords::parse(bytes)?;
-    Ok(records.get(OXFR_MAGIC).map(|record| {
-        let range = record.range();
-        (range.start, range.end)
-    }))
 }
 
 /// Detached observations of the exact saved lifecycle flags, independent of HP.
@@ -1529,9 +1429,8 @@ mod object_creation_upgrade_state_tests {
             .unwrap()
             .status_bits_upgrade_executed = vec![true];
 
-        let mut bytes = Vec::new();
-        append_to_lifecycle_tail(&mut bytes, &source);
-        let decoded = decode_payload(&bytes).unwrap().unwrap();
+        let record = capture_record(&source).unwrap();
+        let decoded = decode_record(Some(record.clone())).unwrap().unwrap();
         assert_eq!(decoded.object_creation_upgrade.len(), 1);
         assert_eq!(decoded.object_creation_upgrade[0].executed, [true, false]);
         assert_eq!(
@@ -1541,7 +1440,7 @@ mod object_creation_upgrade_state_tests {
 
         let (mut restored, restored_id) = world_with_creation_modules();
         assert_eq!(restored_id, id);
-        apply_from_lifecycle_tail(&bytes, &mut restored).unwrap();
+        apply_record(Some(record), &mut restored).unwrap();
         assert_eq!(
             restored
                 .host_object(id)
@@ -1622,12 +1521,11 @@ mod object_creation_upgrade_state_tests {
     #[test]
     fn oxfr_v4_payloads_still_decode_without_creation_upgrade_rows() {
         let old = ObjectModuleXferPersistPayloadV4::default();
-        let encoded = bincode_legacy::serialize(&old).unwrap();
-        let mut bytes = OXFR_MAGIC.to_vec();
-        append_u32(&mut bytes, 4);
-        append_u32(&mut bytes, encoded.len() as u32);
-        bytes.extend_from_slice(&encoded);
-        let decoded = decode_payload(&bytes).unwrap().unwrap();
+        let record = super::super::LifecycleRecordSnapshot::object_module_xfer(
+            4,
+            ObjectModuleXferRecordSnapshot::V4(old),
+        );
+        let decoded = decode_record(Some(record)).unwrap().unwrap();
         assert!(decoded.object_creation_upgrade.is_empty());
     }
 }
@@ -1637,7 +1535,7 @@ mod cost_modifier_v6_compat_tests {
     use super::*;
 
     #[test]
-    fn v6_positional_payload_decodes_without_cost_modifier_latches() {
+    fn v6_typed_payload_decodes_without_cost_modifier_latches() {
         let old = ObjectModuleXferPersistPayloadV6 {
             object_creation_upgrade: vec![ObjectCreationUpgradePersistV6 {
                 object_id: 41,
@@ -1647,13 +1545,11 @@ mod cost_modifier_v6_compat_tests {
             status_bits_executed_present: true,
             ..Default::default()
         };
-        let payload_bytes = bincode_legacy::serialize(&old).unwrap();
-        let mut bytes = OXFR_MAGIC.to_vec();
-        append_u32(&mut bytes, 6);
-        append_u32(&mut bytes, payload_bytes.len() as u32);
-        bytes.extend_from_slice(&payload_bytes);
-
-        let decoded = decode_payload(&bytes).unwrap().unwrap();
+        let record = super::super::LifecycleRecordSnapshot::object_module_xfer(
+            6,
+            ObjectModuleXferRecordSnapshot::V6(old),
+        );
+        let decoded = decode_record(Some(record)).unwrap().unwrap();
         assert!(decoded.status_bits_executed_present);
         assert!(!decoded.cost_modifier_executed_present);
         assert_eq!(decoded.object_creation_upgrade[0].executed, [true, false]);
@@ -1696,17 +1592,6 @@ fn apply_radar_bits(object: &mut crate::game_logic::Object) {
 }
 
 #[cfg(test)]
-fn find_oxfr_suffix(bytes: &[u8]) -> Option<&[u8]> {
-    let (start, end) = completion_record_range(bytes).ok().flatten()?;
-    Some(&bytes[start + OXFR_MAGIC.len()..end])
-}
-
-#[cfg(test)]
-fn append_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use crate::game_logic::host_battle_bus::HostBattleBusBodyData;
@@ -1719,10 +1604,10 @@ mod tests {
     use glam::Vec3;
 
     #[test]
-    fn absent_suffix_is_ignored() {
-        assert!(find_oxfr_suffix(b"no-magic-here").is_none());
+    fn absent_record_is_ignored() {
+        assert!(decode_record(None).unwrap().is_none());
         let mut logic = GameLogic::new();
-        apply_from_lifecycle_tail(&[], &mut logic).expect("apply");
+        apply_record(None, &mut logic).expect("apply");
     }
 
     // PhysicsUpdate.cpp:623-663: save after the motive force was applied but

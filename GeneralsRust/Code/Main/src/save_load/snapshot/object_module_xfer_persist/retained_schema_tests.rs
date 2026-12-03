@@ -19,8 +19,7 @@ fn keepobject_oxfr_v5_applies_explicit_false_rows_without_using_latch_or_dead_hp
         !payload.retained_death[0].effectively_dead && !payload.retained_death[0].keep_as_rubble
     );
     assert!(payload.retained_death[0].keep_object_die.is_none());
-    let mut bytes = Vec::new();
-    append_to_lifecycle_tail(&mut bytes, &source);
+    let record = capture_record(&source).unwrap();
     let object = source.host_object_mut(id).unwrap();
     object.status.effectively_dead = true;
     object.status.keep_as_rubble = true;
@@ -28,7 +27,7 @@ fn keepobject_oxfr_v5_applies_explicit_false_rows_without_using_latch_or_dead_hp
     let module = object.keep_object_die.get_or_insert_with(Default::default);
     module.is_rubble = true;
     module.rubble_frame = 88;
-    apply_from_lifecycle_tail(&bytes, &mut source).unwrap();
+    apply_record(Some(record), &mut source).unwrap();
     let object = source.host_object(id).unwrap();
     assert!(!object.status.effectively_dead && !object.status.keep_as_rubble);
     assert!(!object.status.on_die_started);

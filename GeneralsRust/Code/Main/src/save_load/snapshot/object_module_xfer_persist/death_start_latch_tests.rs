@@ -85,30 +85,9 @@ fn oxfr_death_start_exact_bool_survives_snapshot_builder_for_keepobject_and_inac
 #[test]
 fn oxfr_death_start_records_follow_existing_module_vectors_in_sorted_order() {
     let (source, kept, inactive, phase_only) = fixture();
-    let payload = capture(&source);
-    // Four original vectors retain their exact relative wire order and bytes.
-    let prefix = bincode_legacy::serialize(&(
-        &payload.stun,
-        &payload.battle_bus,
-        &payload.slow_death,
-        &payload.radar,
-    ))
-    .unwrap();
-    let mut bytes = Vec::new();
-    append_to_lifecycle_tail(&mut bytes, &source).unwrap();
-    let records = LifecycleRecords::parse(&bytes).unwrap();
-    let record = records.get(OXFR_MAGIC).unwrap();
-    assert_eq!(
-        record.version(),
-        OXFR_VERSION,
-        "Rust lifecycle domain version must describe the appended record"
-    );
-    let encoded = record.payload();
-    assert!(
-        encoded.starts_with(&prefix),
-        "original four module vectors changed"
-    );
-    let decoded: ObjectModuleXferPersistPayload = bincode_legacy::deserialize(encoded).unwrap();
+    let record = capture_record(&source).unwrap();
+    assert_eq!(record.version, OXFR_VERSION);
+    let decoded = decode_record(Some(record.clone())).unwrap().unwrap();
     let records: Vec<_> = decoded
         .death_start
         .iter()
@@ -138,7 +117,7 @@ fn oxfr_death_start_records_follow_existing_module_vectors_in_sorted_order() {
         .unwrap()
         .status
         .on_die_started = true;
-    apply_from_lifecycle_tail(&bytes, &mut restored).unwrap();
+    apply_record(Some(record), &mut restored).unwrap();
     assert!(restored.host_object(kept).unwrap().status.on_die_started);
     assert!(
         !restored
@@ -161,34 +140,15 @@ fn oxfr_previous_versions_rejected_before_domain_state_application() {
     let (source, kept, _, _) = fixture();
     let payload = capture(&source);
     for version in [1, 2] {
-        let legacy = if version == 1 {
-            bincode_legacy::serialize(&(
-                &payload.stun,
-                &payload.battle_bus,
-                &payload.slow_death,
-                &payload.radar,
-            ))
-        } else {
-            bincode_legacy::serialize(&(
-                &payload.stun,
-                &payload.battle_bus,
-                &payload.slow_death,
-                &payload.radar,
-                &payload.death_start,
-            ))
-        }
-        .unwrap();
-        let mut bytes = OXFR_MAGIC.to_vec();
-        append_u32(&mut bytes, version);
-        append_u32(&mut bytes, legacy.len() as u32);
-        bytes.extend_from_slice(&legacy);
+        let mut record = typed_record(payload.clone());
+        record.version = version;
         let mut target = GameLogic::new();
         target.templates = source.templates.clone();
         let id = target
             .create_object("TechOilDerrick", Team::Neutral, Vec3::ZERO)
             .unwrap();
         assert_eq!(id, kept);
-        let error = apply_from_lifecycle_tail(&bytes, &mut target).unwrap_err();
+        let error = apply_record(Some(record), &mut target).unwrap_err();
         assert!(matches!(error, SaveLoadError::Corrupted(ref message)
             if message == &format!("unknown OXFR suffix version {version}")));
         assert!(!target.host_object(id).unwrap().status.on_die_started);
