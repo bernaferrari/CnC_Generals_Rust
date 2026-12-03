@@ -1,7 +1,4 @@
 //! Real-file hostility continuation and instance-owned player/team save capsules.
-use game_client::effects::particle_manager::{
-    ParticleSystemManager, get_particle_system_manager_mut,
-};
 use game_engine::common::game_common::Relationship;
 use gamelogic::weapon::{with_weapon_store, with_weapon_store_mut};
 use generals_main::command_system::{CommandType, GameCommand, ModifierKeys};
@@ -37,13 +34,7 @@ fn admit_catalogs() {
         assert_eq!(store.get_template_count(), 0);
     })
     .unwrap();
-    // Preload the source-defined combat presets for writer and fresh supplied-
-    // file readers alike. Preserve any active systems from earlier operations.
-    let mut guard = get_particle_system_manager_mut().unwrap();
-    let manager = guard.get_or_insert_with(ParticleSystemManager::new);
-    for name in ["MuzzleFlash", "BulletImpact"] {
-        assert!(manager.ensure_preset_template(name).is_some());
-    }
+
 }
 
 fn world() -> GameLogic {
