@@ -1,6 +1,7 @@
 //! Host script team, containment, trigger, and attack behavior.
 #![allow(unused_imports, non_snake_case)]
 use super::*;
+use generals_game_domain::command_options::SpecialPowerCommandOption;
 
 impl GameLogic {
     /// C++ `Object::getSpecialPowerModule(TheSpecialPowerStore->find…)`.
@@ -246,7 +247,6 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::command_executor::CommandExecutor;
-        use gamelogic::object::update::special_power_update::SpecialPowerCommandOption;
 
         let Some((team_id, members)) = self.resolve_owned_script_team(team, calling, condition)?
         else {
@@ -363,8 +363,7 @@ impl GameLogic {
     pub(super) fn leftover_skirmish_command_button_options(
         &self,
         ability: &str,
-    ) -> gamelogic::object::update::special_power_update::SpecialPowerCommandOption {
-        use gamelogic::object::update::special_power_update::SpecialPowerCommandOption;
+    ) -> SpecialPowerCommandOption {
         if let Some(actions) = self
             .receiving_module_content
             .as_ref()
@@ -1468,7 +1467,6 @@ impl GameLogic {
         options_bits: u32,
     ) -> bool {
         use game_engine::common::message_stream::CommandType;
-        use gamelogic::object::update::special_power_update::SpecialPowerCommandOption;
         match command_type {
             CommandType::DoSpecialPower => {
                 if !has_special_power_template {

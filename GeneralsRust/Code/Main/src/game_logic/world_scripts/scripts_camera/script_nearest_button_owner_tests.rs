@@ -3,6 +3,7 @@ use super::*;
 use crate::command_system::SpecialPowerType;
 use game_engine::common::ini::ini_command_button::CommandButton;
 use generals_sim::scripting::command_button_actions::CommandButtonAction as Request;
+use generals_game_domain::command_options::SpecialPowerCommandOption;
 
 const LASER_POWER: &str = "SpecialAbilityMissileDefenderLaserGuidedMissiles";
 
@@ -82,7 +83,7 @@ fn fixture() -> (GameLogic, ObjectId, ObjectId, CommandButton, u32) {
     let mut button = CommandButton::new("OwnedNearestButton".into());
     button.command = "SPECIAL_POWER".into();
     button.special_power_template = Some(LASER_POWER.into());
-    button.options_bits = gamelogic::object::update::special_power_update::SpecialPowerCommandOption::NEED_TARGET_ENEMY_OBJECT.bits();
+    button.options_bits = SpecialPowerCommandOption::NEED_TARGET_ENEMY_OBJECT.bits();
     (world, source, target, button, team_id)
 }
 

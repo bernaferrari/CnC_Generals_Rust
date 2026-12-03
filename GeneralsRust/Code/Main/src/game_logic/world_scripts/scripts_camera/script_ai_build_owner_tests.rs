@@ -3,6 +3,7 @@ use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
 use gamelogic::scripting::engine::ScriptEngine;
+use generals_game_domain::command_options::SpecialPowerCommandOption;
 
 fn world() -> (GameLogic, ObjectId, ObjectId) {
     let mut world = GameLogic::new();
@@ -1023,9 +1024,7 @@ fn partial_button_filters_actual_valid_members_before_percentage_without_readine
             )
             .is_empty()
     );
-    button.options_bits =
-        gamelogic::object::update::special_power_update::SpecialPowerCommandOption::NEED_TARGET_POS
-            .bits();
+    button.options_bits = SpecialPowerCommandOption::NEED_TARGET_POS.bits();
     assert!(
         owner
             .owned_partial_button_members(&roster, &button, 100.0)

@@ -34,7 +34,7 @@ impl GameLogic {
         power: &SpecialPowerType,
     ) -> bool {
         use game_engine::common::game_common::Relationship;
-        use gamelogic::object::update::special_power_update::SpecialPowerCommandOption as Options;
+        use generals_game_domain::command_options::SpecialPowerCommandOption as Options;
         let Some(source) = self.host_object(source) else {
             return false;
         };

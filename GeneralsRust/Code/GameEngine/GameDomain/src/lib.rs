@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod armor_ini;
 pub mod body;
+pub mod command_options;
 pub mod difficulty;
 pub mod indexed_heap;
 pub mod ini;

@@ -261,7 +261,7 @@ impl GameLogic {
         button: &game_engine::common::ini::ini_command_button::CommandButton,
         percentage: f32,
     ) -> Vec<ObjectId> {
-        use gamelogic::object::update::special_power_update::SpecialPowerCommandOption as Options;
+        use generals_game_domain::command_options::SpecialPowerCommandOption as Options;
         let options = Options::from_bits_truncate(button.options_bits);
         let needs_target = options.intersects(
             Options::NEED_TARGET_ENEMY_OBJECT
