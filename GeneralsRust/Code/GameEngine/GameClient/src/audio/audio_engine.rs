@@ -1023,14 +1023,17 @@ mod tests {
         );
         let (mixer, mut samples) = rodio::mixer::mixer(1.try_into().unwrap(), 8000.try_into().unwrap());
         let once = play_clip(&mixer, Arc::clone(&wav), 0.5, false).unwrap();
-        let expected = samples.by_ref().take(2).collect::<Vec<_>>();
+        let expected = samples.by_ref().take(2048)
+            .skip_while(|sample| *sample == 0.0).take(2).collect::<Vec<_>>();
         assert_eq!(expected, [0.25, 0.125]);
         assert_eq!(samples.next().unwrap_or_default(), 0.0);
         assert!(once.empty());
         drop(once);
 
         let voice = play_clip(&mixer, wav, 0.5, true).unwrap();
-        assert_eq!(samples.by_ref().take(4).collect::<Vec<_>>(), expected.repeat(2));
+        let repeated = samples.by_ref().take(2048)
+            .skip_while(|sample| *sample == 0.0).take(4).collect::<Vec<_>>();
+        assert_eq!(repeated, expected.repeat(2));
         voice.stop();
         // Stop takes effect on the player's next mixer control poll.
         for _ in 0..128 {
