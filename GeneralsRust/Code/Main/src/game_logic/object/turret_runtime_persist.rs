@@ -149,6 +149,8 @@ fn validate(p: &Persist) -> Result<(), EntityLifecycleCodecError> {
 
 #[cfg(test)]
 mod tests {
+    use super::{Object, Persist};
+    use crate::game_logic::object::entity_lifecycle_inventory::PathFollowResidual;
     use crate::game_logic::{ObjectId, Team, ThingTemplate};
 
     #[test]
