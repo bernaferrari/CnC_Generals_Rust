@@ -3468,7 +3468,7 @@ fn admit_battle_plan_strategy_center_template(logic: &mut GameLogic) {
 }
 
 #[test]
-fn battle_plan_duplicate_hold_the_line_counts_transition_once_and_invert_at_zero() {
+fn battle_plan_duplicate_hold_the_line_counts_transition_once_and_invert_at_zero_residual() {
     use crate::game_logic::host_strategy_center::{HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR, HostBattlePlan};
 
     let mut logic = GameLogic::new();
@@ -3527,7 +3527,7 @@ fn battle_plan_duplicate_hold_the_line_counts_transition_once_and_invert_at_zero
 }
 
 #[test]
-fn battle_plan_independent_plan_counts_coexist_and_new_object_gets_accumulated_rows() {
+fn battle_plan_independent_plan_counts_coexist_and_new_object_gets_accumulated_rows_residual() {
     use crate::game_logic::host_strategy_center::{HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR, HostBattlePlan};
 
     let mut logic = GameLogic::new();
@@ -3576,7 +3576,7 @@ fn battle_plan_independent_plan_counts_coexist_and_new_object_gets_accumulated_r
 }
 
 #[test]
-fn battle_plan_search_and_destroy_delete_inverts_persistent_sight_not_zeroes() {
+fn battle_plan_search_and_destroy_delete_inverts_persistent_sight_not_zeroes_residual() {
     use crate::game_logic::host_strategy_center::{HostBattlePlan, SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR};
 
     let mut logic = GameLogic::new();
@@ -3623,7 +3623,7 @@ fn battle_plan_search_and_destroy_delete_inverts_persistent_sight_not_zeroes() {
 }
 
 #[test]
-fn battle_plan_team_departure_inverts_and_entry_reapplies_accumulated_bonus() {
+fn battle_plan_team_departure_inverts_and_entry_reapplies_accumulated_bonus_residual() {
     use crate::game_logic::host_strategy_center::{HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR, HostBattlePlan};
 
     let mut logic = GameLogic::new();
