@@ -54,6 +54,21 @@ fn kill(world: &mut GameLogic, id: ObjectId) {
         .unwrap();
 }
 
+fn force_slow_death_lod_scale(world: &mut GameLogic, scale: f32) {
+    use game_engine::common::ini::ini_game_lod::DynamicGameLODLevel;
+
+    let mut lod = world.world_services.common().ini.game_lod.write();
+    let current = lod.get_dynamic_lod_level();
+    let target = if current == DynamicGameLODLevel::Low {
+        DynamicGameLODLevel::High
+    } else {
+        DynamicGameLODLevel::Low
+    };
+    let index = target.to_index().unwrap();
+    lod.dynamic_game_lod_info[index].slow_death_scale = scale;
+    assert!(lod.set_dynamic_lod_level(target));
+}
+
 #[test]
 fn authored_object_death_consumes_force_draws_on_the_receiving_world() {
     let death = "Behavior = CreateObjectDie DeathTag\nCreationList = WreckToss\nEnd";
@@ -360,6 +375,109 @@ End";
     assert_eq!(wreck.get_position(), -Vec3::Y);
     assert!(wreck.status.disabled_held);
     assert_eq!(wreck.slow_death.as_ref().unwrap().sink_offset, 0.0);
+}
+
+#[test]
+fn authored_slow_death_scales_begin_deadlines_by_receiving_lod() {
+    let death = "Behavior = SlowDeathBehavior DeathTag\nSinkDelay = 500\nSinkRate = 1\nDestructionDelay = 1000\nEnd";
+    let mut world = force_world(50, false, death);
+    force_slow_death_lod_scale(&mut world, 0.5);
+    world.frame = 40;
+    let id = world
+        .create_object("AuthoredWreck", Team::GLA, Vec3::ZERO)
+        .unwrap();
+
+    kill(&mut world, id);
+
+    let wreck = &world.objects[&id];
+    let timer = wreck.slow_death.as_ref().unwrap();
+    assert_eq!(timer.sink_at_frame, 47); // 40 + trunc(0.5 * 15)
+    assert_eq!(timer.destroy_at_frame, 55); // 40 + trunc(0.5 * 30)
+    assert_eq!(timer.accelerated_time_scale, 0.5);
+    let midpoint = wreck.native_die_runtime.slow_death.unwrap().midpoint_frame;
+    assert!((45..=49).contains(&midpoint));
+}
+
+#[test]
+fn authored_slow_death_scale_zero_skips_lod_effects_free_death_before_clocks() {
+    let death = "Behavior = SlowDeathBehavior DeathTag\nSinkDelay = 500\nDestructionDelay = 1000\nFX = INITIAL MissingFx\nEnd";
+    let mut world = force_world(50, false, death);
+    force_slow_death_lod_scale(&mut world, 0.0);
+    world.frame = 40;
+    let id = world
+        .create_object("AuthoredWreck", Team::GLA, Vec3::ZERO)
+        .unwrap();
+
+    kill(&mut world, id);
+
+    let wreck = &world.objects[&id];
+    assert!(wreck.slow_death.is_none());
+    assert!(wreck.native_die_runtime.slow_death.is_none());
+    assert!(world.objects_to_destroy.iter().any(|event| event.id == id));
+}
+
+#[test]
+fn authored_slow_death_scale_zero_keeps_non_lod_effects_on_zero_clock() {
+    let death = "Behavior = SlowDeathBehavior DeathTag\nDestructionDelay = 1000\nOCL = INITIAL WreckToss\nEnd";
+    let mut world = force_world(50, false, death);
+    force_slow_death_lod_scale(&mut world, 0.0);
+    world.frame = 40;
+    let id = world
+        .create_object("AuthoredWreck", Team::GLA, Vec3::ZERO)
+        .unwrap();
+
+    kill(&mut world, id);
+
+    let wreck = &world.objects[&id];
+    let timer = wreck.slow_death.as_ref().unwrap();
+    assert_eq!(timer.destroy_at_frame, 40);
+    assert_eq!(timer.accelerated_time_scale, 0.0);
+    assert!(!world.objects_to_destroy.iter().any(|event| event.id == id));
+    assert!(
+        world
+            .tick_authored_slow_death_base(id, &mut Default::default())
+            .unwrap()
+    );
+    assert!(world.objects_to_destroy.iter().any(|event| event.id == id));
+}
+
+#[test]
+fn authored_slow_death_update_acceleration_scales_absolute_frames_once() {
+    let death = "Behavior = SlowDeathBehavior DeathTag\nSinkDelay = 500\nSinkRate = 1\nDestructionDelay = 1000\nEnd";
+    let mut world = force_world(50, false, death);
+    world.frame = 40;
+    let id = world
+        .create_object("AuthoredWreck", Team::GLA, Vec3::ZERO)
+        .unwrap();
+    kill(&mut world, id);
+    let (sink, midpoint, destruction) = {
+        let wreck = &world.objects[&id];
+        (
+            wreck.slow_death.as_ref().unwrap().sink_at_frame,
+            wreck.native_die_runtime.slow_death.unwrap().midpoint_frame,
+            wreck.slow_death.as_ref().unwrap().destroy_at_frame,
+        )
+    };
+    assert_eq!((sink, destruction), (55, 70));
+
+    force_slow_death_lod_scale(&mut world, 0.5);
+    world.frame = 41;
+    assert!(
+        world
+            .tick_authored_slow_death_base(id, &mut Default::default())
+            .unwrap()
+    );
+
+    let wreck = &world.objects[&id];
+    let timer = wreck.slow_death.as_ref().unwrap();
+    assert_eq!(timer.sink_at_frame, (sink as f32 * 0.5) as u32);
+    assert_eq!(
+        wreck.native_die_runtime.slow_death.unwrap().midpoint_frame,
+        (midpoint as f32 * 0.5) as u32
+    );
+    assert_eq!(timer.destroy_at_frame, (destruction as f32 * 0.5) as u32);
+    assert_eq!(timer.accelerated_time_scale, 0.5);
+    assert!(world.objects_to_destroy.iter().any(|event| event.id == id));
 }
 
 const SINKING_VISUAL_DEATH: &str = r"Shadow = SHADOW_DECAL
