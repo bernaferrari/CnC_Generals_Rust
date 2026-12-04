@@ -1,4 +1,3 @@
-use super::super::Snapshot;
 use super::*;
 use crate::game_logic::{CombatParticleKind, Team, ThingTemplate};
 use crate::save_load::SnapshotBuilder;
@@ -138,18 +137,12 @@ fn combat_particle_attachment_rejects_duplicate_records() {
 
 #[test]
 fn combat_particle_attachment_positional_xfer_preserves_tail_descriptor_not_runtime_handle() {
-    use crate::save_load::{XferLoad, XferSave};
-    use std::io::Cursor;
     let (world, id, expected) = fixture();
     let mut snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&world)
         .unwrap();
-    let mut bytes = Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut restored = WorldSnapshot::default();
-    restored
-        .xfer(&mut XferLoad::new(Cursor::new(bytes.into_inner())))
-        .unwrap();
+    let bytes = snapshot.to_bytes().unwrap();
+    let mut restored = crate::save_load::WorldSnapshot::from_bytes(&bytes).unwrap();
     assert_eq!(decode_and_validate(&restored).unwrap()[&id], expected);
     assert!(
         restored

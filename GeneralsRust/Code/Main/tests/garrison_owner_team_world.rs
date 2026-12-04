@@ -11,8 +11,8 @@ use generals_main::command_executor::CommandExecutor;
 use generals_main::command_system::{CommandResult, CommandType, GameCommand, ModifierKeys};
 use generals_main::game_logic::{AIState, GameLogic, GameMode, ObjectId, Player, Team};
 use generals_main::save_load::{
-    ObjectGarrisonOriginalTeamSnapshot, SaveLoadError, Snapshot, SnapshotBuilder,
-    WORLD_SNAPSHOT_DIRECT_XFER_VERSION, WorldSnapshot, XferLoad, XferSave,
+    ObjectGarrisonOriginalTeamSnapshot, SaveLoadError, SnapshotBuilder,
+    WORLD_SNAPSHOT_BINCODE_VERSION, WorldSnapshot,
 };
 use glam::Vec3;
 
@@ -799,12 +799,8 @@ fn unregistered_cave_preserves_its_index_across_snapshot() {
     let builder = SnapshotBuilder::new();
     let snapshot = clone_bincode_snapshot(&builder.create_world_snapshot(&game).unwrap());
     let mut direct_source = clone_bincode_snapshot(&snapshot);
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    direct_source.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut direct = WorldSnapshot::default();
-    direct
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(bytes.into_inner())))
-        .unwrap();
+    let bytes = direct_source.to_bytes().unwrap();
+    let mut direct = WorldSnapshot::from_bytes(&bytes).unwrap();
     let (mut restored, _, _) = world(&map, false);
     builder
         .restore_from_snapshot(&direct, &mut restored)
@@ -1410,7 +1406,7 @@ fn collision_garrison_rejects_invalid_rider_and_reports_missing_owner() {
 }
 
 #[test]
-fn transport_exit_door_continues_across_bincode_and_direct_xfer() {
+fn transport_exit_door_continues_across_bincode_and_typed_world() {
     use generals_main::game_logic::host_enum_table_residual::door_1_closing_model_bit;
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
@@ -1466,12 +1462,8 @@ fn transport_exit_door_continues_across_bincode_and_direct_xfer() {
     );
     let binary = clone_bincode_snapshot(&snapshot);
     let mut source = clone_bincode_snapshot(&snapshot);
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    source.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut direct = WorldSnapshot::default();
-    direct
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(bytes.into_inner())))
-        .unwrap();
+    let bytes = source.to_bytes().unwrap();
+    let mut direct = WorldSnapshot::from_bytes(&bytes).unwrap();
     let (mut first, _, _) = world(&map, false);
     let (mut second, _, _) = world(&map, false);
     builder.restore_from_snapshot(&binary, &mut first).unwrap();
@@ -1817,36 +1809,22 @@ fn clone_bincode_snapshot(snapshot: &WorldSnapshot) -> WorldSnapshot {
 }
 
 #[test]
-fn legacy_garrison_versions_follow_direct_xfer_envelope_validation() {
-    let mut version_35 = WorldSnapshot::default();
-    version_35.version = 35;
-    let bincode_bytes = bincode_legacy::serialize(&version_35).unwrap();
-    let bincode_decoded: WorldSnapshot = bincode_legacy::deserialize(&bincode_bytes).unwrap();
-    assert_eq!(bincode_decoded.version, 35);
-    assert!(gots_rows(&bincode_decoded).is_empty());
-
+fn typed_world_rejects_legacy_garrison_versions() {
     for legacy_version in [34u32, 35] {
         let mut source = WorldSnapshot::default();
         source.version = legacy_version;
-        let mut bytes = std::io::Cursor::new(Vec::new());
-        assert!(matches!(
-            source.xfer(&mut XferSave::new(&mut bytes)),
-            Err(SaveLoadError::VersionMismatch {
-                expected: WORLD_SNAPSHOT_DIRECT_XFER_VERSION,
-                actual,
-            }) if actual == legacy_version
-        ));
-        assert!(bytes.into_inner().is_empty());
-
-        let mut receiver = WorldSnapshot::default();
-        let mut reader = XferLoad::new(std::io::Cursor::new(legacy_version.to_le_bytes()));
-        assert!(matches!(
-            receiver.xfer(&mut reader),
-            Err(SaveLoadError::VersionMismatch {
-                expected: WORLD_SNAPSHOT_DIRECT_XFER_VERSION,
-                actual,
-            }) if actual == legacy_version
-        ));
+        for error in [
+            source.to_bytes().unwrap_err(),
+            WorldSnapshot::from_bytes(&legacy_version.to_le_bytes()).unwrap_err(),
+        ] {
+            assert!(matches!(
+                error,
+                SaveLoadError::VersionMismatch {
+                    expected: WORLD_SNAPSHOT_BINCODE_VERSION,
+                    actual,
+                } if actual == legacy_version
+            ));
+        }
     }
 }
 
@@ -1868,17 +1846,11 @@ fn current_default_snapshot_roundtrips_and_restores() {
         .expect("valid current default snapshot restores");
 
     let mut direct_source = WorldSnapshot::default();
-    let mut direct_bytes = std::io::Cursor::new(Vec::new());
-    direct_source
-        .xfer(&mut XferSave::new(&mut direct_bytes))
-        .expect("current default snapshot writes as direct Xfer");
-    assert_eq!(direct_source.version, WORLD_SNAPSHOT_DIRECT_XFER_VERSION);
+    let direct_bytes = direct_source.to_bytes().expect("current default snapshot writes as direct Xfer");
+    assert_eq!(direct_source.version, WORLD_SNAPSHOT_BINCODE_VERSION);
     direct_bytes.set_position(0);
-    let mut direct_decoded = WorldSnapshot::default();
-    direct_decoded
-        .xfer(&mut XferLoad::new(direct_bytes))
-        .expect("current default snapshot reads as direct Xfer");
-    assert_eq!(direct_decoded.version, WORLD_SNAPSHOT_DIRECT_XFER_VERSION);
+    let mut direct_decoded = WorldSnapshot::from_bytes(&direct_bytes).expect("current default snapshot reads as direct Xfer");
+    assert_eq!(direct_decoded.version, WORLD_SNAPSHOT_BINCODE_VERSION);
     assert!(
         direct_decoded
             .lifecycle_footers
@@ -2058,39 +2030,19 @@ fn garrison_owner_switch_uses_each_receiving_default_team_and_restores_exact_tea
 
     let encoded = bincode_legacy::serialize(&snapshot).expect("encode Garrison snapshot");
     let decoded: WorldSnapshot = bincode_legacy::deserialize(&encoded).expect("decode snapshot");
-    let mut xfer_bytes = std::io::Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut xfer_bytes);
-        let mut direct_source = clone_bincode_snapshot(&snapshot);
-        direct_source
-            .xfer(&mut writer)
-            .expect("write direct Xfer snapshot");
-    }
-    xfer_bytes.set_position(0);
-    let mut direct_decoded = WorldSnapshot::default();
-    {
-        let mut reader = XferLoad::new(xfer_bytes);
-        direct_decoded
-            .xfer(&mut reader)
-            .expect("read direct Xfer snapshot");
-    }
+    let bytes = snapshot.to_bytes().unwrap();
+    let direct_decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
     assert_eq!(
         gots_rows(&direct_decoded), gots_rows(&snapshot),
         "direct Xfer keeps the same exact original Team rows"
     );
 
-    // The current direct transfer carries exactly one typed world body.
-    // A duplicate companion must fail before replacing the receiving snapshot.
-    let typed_rows = gots_rows(&snapshot);
-    let payload = bincode_legacy::serialize(&(&snapshot, typed_rows)).unwrap();
-    let mut bytes = snapshot.version.to_le_bytes().to_vec();
-    bytes.extend_from_slice(b"WSNP");
-    bytes.extend_from_slice(&u32::try_from(payload.len()).unwrap().to_le_bytes());
-    bytes.extend_from_slice(&payload);
-    let mut receiving = WorldSnapshot::default();
-    let result = receiving.xfer(&mut XferLoad::new(std::io::Cursor::new(bytes)));
-    assert!(matches!(result, Err(SaveLoadError::Serialization(_))));
-    assert!(gots_rows(&receiving).is_empty());
+    // A duplicate companion must fail instead of becoming a second world record.
+    let payload = bincode_legacy::serialize(&(&snapshot, gots_rows(&snapshot))).unwrap();
+    assert!(matches!(
+        WorldSnapshot::from_bytes(&payload),
+        Err(SaveLoadError::Serialization(_))
+    ));
 
     let (mut restored, _, _) = world(&map_a, false);
     builder
@@ -2183,7 +2135,7 @@ fn empty_uninitialized_garrison_keeps_its_current_team_after_last_rider_exit() {
 }
 
 #[test]
-fn entrant_pulse_survives_bincode_and_direct_xfer_then_clears() {
+fn entrant_pulse_survives_bincode_and_typed_world_then_clears() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
     let (mut original, host, rider) = world(&map, false);
@@ -2288,12 +2240,8 @@ fn entrant_pulse_survives_bincode_and_direct_xfer_then_clears() {
     let bytes = bincode_legacy::serialize(&snapshot).unwrap();
     let binary: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
     let mut direct_source = clone_bincode_snapshot(&snapshot);
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    direct_source.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut direct = WorldSnapshot::default();
-    direct
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(bytes.into_inner())))
-        .unwrap();
+    let bytes = direct_source.to_bytes().unwrap();
+    let mut direct = WorldSnapshot::from_bytes(&bytes).unwrap();
 
     let (mut first, first_host, _) = world(&map, false);
     let (mut second, second_host, _) = world(&map, false);

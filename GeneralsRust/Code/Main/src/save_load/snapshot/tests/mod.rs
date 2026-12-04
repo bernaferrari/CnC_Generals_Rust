@@ -105,45 +105,9 @@ mod legacy_and_timer_snapshots;
 /// The renderer companion enters `.sav` only through the explicit host-aware
 /// SaveFileManager API; logic-only callers retain the default empty payload.
 
-/// Direct Common Xfer is positional: pre-HDB world version 2 objects end at
-/// `ObjectType`, so the current reader must not consume the following world
-/// fields as an HDB option discriminator.  This deliberately uses the direct
-/// Xfer route rather than bincode, whose v2->v3 mirror has separate coverage.
-
-/// Direct Xfer v3 already contains the HDB Object tail even after bincode
-/// advances to v4. A following player and raw sentinel prove the object gate
-/// is tied to the direct envelope version, not the bincode constant.
-
-/// Direct v4 appends the logical Object/world tails in one explicit order.
-/// The sentinel proves client Drawable Xfer data does not steal bytes from
-/// subsequent records.
-
-/// V5 appends exact offline PlayerTemplate bindings after the v4 client
-/// Drawable tail. The sentinel proves this new world-owned identity extension
-/// cannot steal bytes from a following direct-Xfer record.
-
-/// V6 appends exact raw PartitionManager shroud counters and pending reveal
-/// expiry records after the v5 PlayerTemplate tail. The sentinel proves the
-/// full grid payload remains bounded by the world tail.
-
-/// V7 appends the per-object C++ `Weapon::m_suspendFXFrame` values after the
-/// v5 collector tail.  Keep the vector aligned with the serialized weapon
-/// slots and prove a following world record is not consumed by the new tail.
-
-/// V8 appends the source-keyed temporary Weapon behavior bundle after the v7
-/// suspend-FX tail.  Its damaged roles are independent PRIMARY allocations;
-/// the following player record proves the new tail consumes exactly its own
-/// bytes and does not steal the next direct-Xfer record.
-
-/// A direct v6 stream has no v7 parallel tail.  The current reader must clear
-/// any pre-seeded value and leave the trailing sentinel aligned.
-
 /// Bincode v6 had the collector/shroud tails but no per-object suspend-FX
 /// vector.  Decode an exact predecessor record and verify migration produces
 /// the current schema with a fail-closed empty vector.
-
-/// Direct Xfer must reject a future envelope before it consumes timestamp or
-/// any body byte. Marker labels are no-ops, so this is the actual boundary.
 
 /// The Rust outer envelope accepts only the current schema; original CPP
 /// module version contracts remain independently tested.
@@ -157,10 +121,6 @@ mod legacy_and_timer_snapshots;
 
 /// Pre-v10 streams have no rank tail. Restore must keep the fail-closed
 /// rank 1 / 0 / 0 defaults instead of inventing mid-game progress.
-
-/// V10 appends the rank tail after the v9 lifecycle envelope. The sentinel
-/// proves the new world-owned residual cannot steal bytes from a following
-/// direct-Xfer record.
 
 /// Bincode v9 had the lifecycle tail but no Player rank residual. Decode
 /// an exact predecessor record and verify migration produces the current
@@ -182,10 +142,6 @@ mod legacy_and_timer_snapshots;
 /// Pre-v11 streams have no instance-name / guard tail. Restore must keep
 /// constructor defaults instead of inventing a template name or a guard
 /// anchor at the unit's current position.
-
-/// V11 appends the instance-name / guard tail after the v10 rank tail.
-/// The sentinel proves the new world-owned residual cannot steal bytes
-/// from a following direct-Xfer record.
 
 /// Bincode v10 had the rank tail but no instance-name / guard residual.
 /// Decode an exact predecessor record and verify migration produces the

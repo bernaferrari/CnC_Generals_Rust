@@ -88,7 +88,7 @@ impl SnapshotBuilder {
         snapshot: &WorldSnapshot,
         candidate: &mut GameLogic,
     ) -> SaveLoadResult<()> {
-        validate_direct_world_snapshot_version(snapshot.version)?;
+        validate_world_snapshot_version(snapshot.version)?;
         validate_world_path_links(snapshot)?;
         snapshot
             .object_sightings
@@ -427,7 +427,7 @@ impl SnapshotBuilder {
         snapshot: &WorldSnapshot,
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
-        validate_direct_world_snapshot_version(snapshot.version)?;
+        validate_world_snapshot_version(snapshot.version)?;
         validate_world_path_links(snapshot)?;
         snapshot
             .object_sightings

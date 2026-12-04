@@ -36,7 +36,7 @@ fn resolve(world: &mut GameLogic) {
 fn queued_attack_fallback_uses_receiver_ignore_after_snapshot() {
     use game_engine::common::{ini::ini_locomotor::LocomotorStore, system::DataChunkOutput};
     use crate::game_logic::{GameMode, Player};
-    use crate::save_load::{Snapshot, SnapshotBuilder, WorldSnapshot, XferLoad, XferSave};
+    use crate::save_load::{ SnapshotBuilder, WorldSnapshot};
     // AIUpdate.cpp:435-437 adjusts before replacing the ignored obstacle with
     // the victim. A reservation belonging to another ally exposes that order.
     let directory = tempfile::tempdir().unwrap();
@@ -94,10 +94,8 @@ fn queued_attack_fallback_uses_receiver_ignore_after_snapshot() {
     }
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&worlds[0]).unwrap();
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut snapshot = WorldSnapshot::default();
-    snapshot.xfer(&mut XferLoad::new(std::io::Cursor::new(bytes.into_inner()))).unwrap();
+    let bytes = snapshot.to_bytes().unwrap();
+    let mut snapshot = WorldSnapshot::from_bytes(&bytes).unwrap();
     let mut restored = make_world(&map);
     builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
     let [owner, peer] = &mut worlds;

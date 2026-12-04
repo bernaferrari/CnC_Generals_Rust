@@ -247,15 +247,13 @@ fn companion_aware_save_preserves_client_drawable_snapshot() {
 }
 
 #[test]
-fn direct_xfer_current_preserves_hacker_disable_tail_and_following_record() {
+fn typed_world_preserves_hacker_disable_tail() {
     use super::super::test_snapshot_defaults::{default_object_snapshot, default_player_snapshot};
     use crate::game_logic::{HackerDisableChannelPhase, HackerDisableChannelState};
-    use crate::save_load::{Xfer, XferLoad, XferSave};
-    use std::io::Cursor;
 
     let object_id = ObjectId(93);
     let mut world = WorldSnapshot::default();
-    world.version = WORLD_SNAPSHOT_DIRECT_XFER_VERSION;
+    world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
     let mut object = default_object_snapshot();
     object.id = object_id;
     object.template_name = "V3HdbDirectXferObject".to_string();
@@ -270,23 +268,10 @@ fn direct_xfer_current_preserves_hacker_disable_tail_and_following_record() {
     player.name = "V3PostObjectAlignment".to_string();
     world.players.push(player);
 
-    let mut bytes = Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut bytes);
-        world.xfer(&mut writer).expect("write direct v3 world");
-        let mut sentinel = 0xA3B4_C5D6u32;
-        writer.xfer_u32(&mut sentinel).expect("write sentinel");
-    }
+    let bytes = world.to_bytes().unwrap();
+    let restored = WorldSnapshot::from_bytes(&bytes).unwrap();
 
-    let mut restored = WorldSnapshot::default();
-    let mut sentinel = 0u32;
-    {
-        let mut reader = XferLoad::new(Cursor::new(bytes.into_inner()));
-        restored.xfer(&mut reader).expect("read direct v3 world");
-        reader.xfer_u32(&mut sentinel).expect("read sentinel");
-    }
-
-    assert_eq!(restored.version, WORLD_SNAPSHOT_DIRECT_XFER_VERSION);
+    assert_eq!(restored.version, WORLD_SNAPSHOT_BINCODE_VERSION);
     assert_eq!(restored.players[0].name, "V3PostObjectAlignment");
     assert_eq!(
         restored
@@ -310,18 +295,16 @@ fn direct_xfer_current_preserves_hacker_disable_tail_and_following_record() {
     assert_eq!(object.last_weapon_discharge_sequence, 0);
     assert_eq!(restored.next_weapon_discharge_sequence, 1);
     assert!(restored.client_drawables.drawables.is_empty());
-    assert_eq!(sentinel, 0xA3B4_C5D6);
+
 }
 
 #[test]
-fn direct_xfer_current_round_trips_logical_and_client_drawable_tails() {
+fn typed_world_round_trips_logical_and_client_drawable_tails() {
     use super::super::test_snapshot_defaults::{default_object_snapshot, default_player_snapshot};
-    use crate::save_load::{Xfer, XferLoad, XferSave};
-    use std::io::Cursor;
 
     let object_id = ObjectId(95);
     let mut world = WorldSnapshot::default();
-    world.version = WORLD_SNAPSHOT_DIRECT_XFER_VERSION;
+    world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
     world.next_weapon_discharge_sequence = 43;
     let mut object = default_object_snapshot();
     object.id = object_id;
@@ -375,21 +358,8 @@ fn direct_xfer_current_round_trips_logical_and_client_drawable_tails() {
             ],
         });
 
-    let mut bytes = Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut bytes);
-        world.xfer(&mut writer).expect("write direct v4 world");
-        let mut sentinel = 0xD4E5_F607u32;
-        writer.xfer_u32(&mut sentinel).expect("write sentinel");
-    }
-
-    let mut restored = WorldSnapshot::default();
-    let mut sentinel = 0u32;
-    {
-        let mut reader = XferLoad::new(Cursor::new(bytes.into_inner()));
-        restored.xfer(&mut reader).expect("read direct v4 world");
-        reader.xfer_u32(&mut sentinel).expect("read sentinel");
-    }
+    let bytes = world.to_bytes().unwrap();
+    let restored = WorldSnapshot::from_bytes(&bytes).unwrap();
 
     let object = restored
         .objects
@@ -426,18 +396,16 @@ fn direct_xfer_current_round_trips_logical_and_client_drawable_tails() {
         drawable.recoil_slots[0][0].phase,
         ClientDrawableRecoilPhase::Recoil
     );
-    assert_eq!(sentinel, 0xD4E5_F607);
+
 }
 
 #[test]
-fn direct_xfer_current_round_trips_exact_player_template_binding_tail() {
+fn typed_world_round_trips_exact_player_template_binding_tail() {
     use super::super::test_snapshot_defaults::default_object_snapshot;
     use crate::game_logic::SupplyTruckState;
-    use crate::save_load::{Xfer, XferLoad, XferSave};
-    use std::io::Cursor;
 
     let mut world = WorldSnapshot::default();
-    world.version = WORLD_SNAPSHOT_DIRECT_XFER_VERSION;
+    world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
     world
         .player_template_bindings
         .push(PlayerTemplateBindingSnapshot {
@@ -462,21 +430,8 @@ fn direct_xfer_current_round_trips_exact_player_template_binding_tail() {
     });
     world.objects.insert(collector.id, collector);
 
-    let mut bytes = Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut bytes);
-        world.xfer(&mut writer).expect("write direct v5 world");
-        let mut sentinel = 0xB7C8_D9EAu32;
-        writer.xfer_u32(&mut sentinel).expect("write sentinel");
-    }
-
-    let mut restored = WorldSnapshot::default();
-    let mut sentinel = 0u32;
-    {
-        let mut reader = XferLoad::new(Cursor::new(bytes.into_inner()));
-        restored.xfer(&mut reader).expect("read direct v5 world");
-        reader.xfer_u32(&mut sentinel).expect("read sentinel");
-    }
+    let bytes = world.to_bytes().unwrap();
+    let restored = WorldSnapshot::from_bytes(&bytes).unwrap();
 
     assert_eq!(
         restored.player_template_bindings,
@@ -506,19 +461,17 @@ fn direct_xfer_current_round_trips_exact_player_template_binding_tail() {
             generic_stored_supplies: 37,
         }
     );
-    assert_eq!(sentinel, 0xB7C8_D9EA);
+
 }
 
 #[test]
-fn direct_xfer_current_round_trips_exact_shroud_tail() {
-    use crate::save_load::{Xfer, XferLoad, XferSave};
+fn typed_world_round_trips_exact_shroud_tail() {
     use gamelogic::system::shroud_manager::{
         ShroudCellSnapshot, ShroudGridSnapshot, ShroudPendingUndoRevealSnapshot, ShroudSnapshot,
     };
-    use std::io::Cursor;
 
     let mut world = WorldSnapshot::default();
-    world.version = WORLD_SNAPSHOT_DIRECT_XFER_VERSION;
+    world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
     world.shroud = ShroudSnapshot {
         grid: Some(ShroudGridSnapshot {
             width: 2,
@@ -554,35 +507,20 @@ fn direct_xfer_current_round_trips_exact_shroud_tail() {
         pending_permanent_reveal_players: vec![3],
     };
 
-    let mut bytes = Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut bytes);
-        world.xfer(&mut writer).expect("write direct v6 world");
-        let mut sentinel = 0xC8D9_EAFB_u32;
-        writer.xfer_u32(&mut sentinel).expect("write sentinel");
-    }
-
-    let mut restored = WorldSnapshot::default();
-    let mut sentinel = 0u32;
-    {
-        let mut reader = XferLoad::new(Cursor::new(bytes.into_inner()));
-        restored.xfer(&mut reader).expect("read direct v6 world");
-        reader.xfer_u32(&mut sentinel).expect("read sentinel");
-    }
+    let bytes = world.to_bytes().unwrap();
+    let restored = WorldSnapshot::from_bytes(&bytes).unwrap();
 
     assert_eq!(restored.shroud, world.shroud);
-    assert_eq!(sentinel, 0xC8D9_EAFB);
+
 }
 
 #[test]
-fn direct_xfer_current_round_trips_weapon_suspend_fx_tail_and_keeps_alignment() {
+fn typed_world_round_trips_weapon_suspend_fx_tail() {
     use super::super::test_snapshot_defaults::default_player_snapshot;
-    use crate::save_load::{Xfer, XferLoad, XferSave};
-    use std::io::Cursor;
 
     let object_id = ObjectId(96);
     let mut world = WorldSnapshot::default();
-    world.version = WORLD_SNAPSHOT_DIRECT_XFER_VERSION;
+    world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
     let mut object = ObjectSnapshot {
         id: object_id,
         ..super::super::test_snapshot_defaults::default_object_snapshot()
@@ -598,21 +536,8 @@ fn direct_xfer_current_round_trips_weapon_suspend_fx_tail_and_keeps_alignment() 
     player.name = "V7PostSuspendFxAlignment".to_string();
     world.players.push(player);
 
-    let mut bytes = Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut bytes);
-        world.xfer(&mut writer).expect("write direct v7 world");
-        let mut sentinel = 0xE9FA_0B1Cu32;
-        writer.xfer_u32(&mut sentinel).expect("write sentinel");
-    }
-
-    let mut restored = WorldSnapshot::default();
-    let mut sentinel = 0u32;
-    {
-        let mut reader = XferLoad::new(Cursor::new(bytes.into_inner()));
-        restored.xfer(&mut reader).expect("read direct v7 world");
-        reader.xfer_u32(&mut sentinel).expect("read sentinel");
-    }
+    let bytes = world.to_bytes().unwrap();
+    let restored = WorldSnapshot::from_bytes(&bytes).unwrap();
 
     let restored_object = restored
         .objects
@@ -625,11 +550,11 @@ fn direct_xfer_current_round_trips_weapon_suspend_fx_tail_and_keeps_alignment() 
         vec![1_234, 0, 5_678]
     );
     assert_eq!(restored.players[0].name, "V7PostSuspendFxAlignment");
-    assert_eq!(sentinel, 0xE9FA_0B1C);
+
 }
 
 #[test]
-fn direct_xfer_current_round_trips_temporary_weapon_tail_and_keeps_alignment() {
+fn typed_world_round_trips_temporary_weapon_tail() {
     use super::super::test_snapshot_defaults::{default_object_snapshot, default_player_snapshot};
     use crate::game_logic::host_temporary_weapon_behavior::{
         FireWeaponWhenDamagedRuntimeState, FireWeaponWhenDamagedWeaponRole,
@@ -637,8 +562,6 @@ fn direct_xfer_current_round_trips_temporary_weapon_tail_and_keeps_alignment() {
         TemporaryWeaponRuntimeBundle, TemporaryWeaponRuntimeKey, TemporaryWeaponRuntimeSpec,
         TemporaryWeaponRuntimeState, TemporaryWeaponSlot,
     };
-    use crate::save_load::{Xfer, XferLoad, XferSave};
-    use std::io::Cursor;
 
     let object_id = ObjectId(99);
     let key = TemporaryWeaponRuntimeKey {
@@ -687,7 +610,7 @@ fn direct_xfer_current_round_trips_temporary_weapon_tail_and_keeps_alignment() {
     };
 
     let mut world = WorldSnapshot::default();
-    world.version = WORLD_SNAPSHOT_DIRECT_XFER_VERSION;
+    world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
     let mut object = default_object_snapshot();
     object.id = object_id;
     object.temporary_weapon_runtime = Some(runtime.clone());
@@ -697,21 +620,8 @@ fn direct_xfer_current_round_trips_temporary_weapon_tail_and_keeps_alignment() {
     player.name = "V8PostTemporaryWeaponAlignment".to_string();
     world.players.push(player);
 
-    let mut bytes = Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut bytes);
-        world.xfer(&mut writer).expect("write direct v8 world");
-        let mut sentinel = 0xABCD_0123_u32;
-        writer.xfer_u32(&mut sentinel).expect("write sentinel");
-    }
-
-    let mut restored = WorldSnapshot::default();
-    let mut sentinel = 0u32;
-    {
-        let mut reader = XferLoad::new(Cursor::new(bytes.into_inner()));
-        restored.xfer(&mut reader).expect("read direct v8 world");
-        reader.xfer_u32(&mut sentinel).expect("read sentinel");
-    }
+    let bytes = world.to_bytes().unwrap();
+    let restored = WorldSnapshot::from_bytes(&bytes).unwrap();
 
     assert_eq!(
         restored
@@ -722,102 +632,27 @@ fn direct_xfer_current_round_trips_temporary_weapon_tail_and_keeps_alignment() {
         Some(runtime)
     );
     assert_eq!(restored.players[0].name, "V8PostTemporaryWeaponAlignment");
-    assert_eq!(sentinel, 0xABCD_0123);
+
 }
 
 #[test]
 fn old_world_weapon_layout_is_rejected_before_decoding() {
-    use crate::save_load::{SaveLoadError, Xfer, XferLoad};
-    use std::io::Cursor;
+    use crate::save_load::{SaveLoadError};
 
-    let old_version = WORLD_SNAPSHOT_DIRECT_XFER_VERSION - 1;
+    let old_version = WORLD_SNAPSHOT_BINCODE_VERSION - 1;
     let bytes = old_version.to_le_bytes();
     assert!(matches!(
         crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes),
         Err(SaveLoadError::VersionMismatch { actual, .. }) if actual == old_version
     ));
-    let mut reader = XferLoad::new(Cursor::new(bytes.to_vec()));
-    let mut restored = WorldSnapshot::default();
-    assert!(matches!(
-        restored.xfer(&mut reader),
-        Err(SaveLoadError::VersionMismatch { actual, .. }) if actual == old_version
-    ));
+
 }
 
 #[test]
-fn direct_xfer_rejects_future_outer_version_before_body_consumption() {
-    use crate::save_load::{SaveLoadError, Xfer, XferLoad, XferSave};
-    use std::io::Cursor;
-
-    let mut bytes = Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut bytes);
-        let mut future_version = WORLD_SNAPSHOT_DIRECT_XFER_VERSION + 1;
-        let mut seconds = 0x1122_3344_5566_7788u64;
-        let mut nanos = 0xA1B2_C3D4u32;
-        let mut frame = 0x1020_3040_5060_7080u64;
-        writer.xfer_u32(&mut future_version).expect("write version");
-        writer
-            .xfer_u64(&mut seconds)
-            .expect("write timestamp seconds");
-        writer.xfer_u32(&mut nanos).expect("write timestamp nanos");
-        writer.xfer_u64(&mut frame).expect("write frame sentinel");
-    }
-
-    let mut reader = XferLoad::new(Cursor::new(bytes.into_inner()));
-    let mut restored = WorldSnapshot::default();
-    assert!(matches!(
-        restored.xfer(&mut reader),
-        Err(SaveLoadError::VersionMismatch {
-            expected: WORLD_SNAPSHOT_DIRECT_XFER_VERSION,
-            actual,
-        }) if actual == WORLD_SNAPSHOT_DIRECT_XFER_VERSION + 1
-    ));
-
-    let mut seconds = 0u64;
-    let mut nanos = 0u32;
-    let mut frame = 0u64;
-    reader
-        .xfer_u64(&mut seconds)
-        .expect("timestamp bytes remain");
-    reader.xfer_u32(&mut nanos).expect("nanoseconds remain");
-    reader.xfer_u64(&mut frame).expect("frame bytes remain");
-    assert_eq!(seconds, 0x1122_3344_5566_7788);
-    assert_eq!(nanos, 0xA1B2_C3D4);
-    assert_eq!(frame, 0x1020_3040_5060_7080);
-}
-
-#[test]
-fn direct_xfer_rejects_future_writer_before_emitting_any_record_bytes() {
-    use crate::save_load::{SaveLoadError, XferSave};
-    use std::io::Cursor;
-
-    let mut future = WorldSnapshot::default();
-    future.version = WORLD_SNAPSHOT_DIRECT_XFER_VERSION + 1;
-    let mut bytes = Cursor::new(Vec::new());
-    let err = {
-        let mut writer = XferSave::new(&mut bytes);
-        future
-            .xfer(&mut writer)
-            .expect_err("future direct writer must fail closed")
-    };
-    assert!(matches!(
-        err,
-        SaveLoadError::VersionMismatch {
-            expected: WORLD_SNAPSHOT_DIRECT_XFER_VERSION,
-            actual,
-        } if actual == WORLD_SNAPSHOT_DIRECT_XFER_VERSION + 1
-    ));
-    assert!(bytes.into_inner().is_empty());
-}
-
-#[test]
-fn direct_xfer_current_appends_weapon_clip_residual_and_keeps_alignment() {
+fn typed_world_appends_weapon_clip_residual() {
     use super::super::test_snapshot_defaults::{default_object_snapshot, default_player_snapshot};
     use crate::game_logic::object::WeaponFireStatus;
     use crate::game_logic::Weapon;
-    use crate::save_load::{Xfer, XferLoad, XferSave};
-    use std::io::Cursor;
 
     let clip_residual = |clip_size: u32,
                          clip_reload_time: f32,
@@ -858,26 +693,10 @@ fn direct_xfer_current_appends_weapon_clip_residual_and_keeps_alignment() {
         world
     };
 
-    // v21: the clip/splash/reload residual rides along and the reader stays
-    // aligned for the fields after the object map.
-    let mut bytes = Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut bytes);
-        build_world(WORLD_SNAPSHOT_DIRECT_XFER_VERSION)
-            .xfer(&mut writer)
-            .expect("write v21 world");
-        let mut sentinel = 0xC0DE_CAFEu32;
-        writer.xfer_u32(&mut sentinel).expect("write sentinel");
-    }
-    let mut restored = WorldSnapshot::default();
-    let mut sentinel = 0u32;
-    {
-        let mut reader = XferLoad::new(Cursor::new(bytes.into_inner()));
-        restored.xfer(&mut reader).expect("read v21 world");
-        reader.xfer_u32(&mut sentinel).expect("read sentinel");
-    }
+    let bytes = build_world(WORLD_SNAPSHOT_BINCODE_VERSION).to_bytes().unwrap();
+    let restored = WorldSnapshot::from_bytes(&bytes).unwrap();
     assert_eq!(restored.players[0].name, "PostWeaponAlignment");
-    assert_eq!(sentinel, 0xC0DE_CAFE);
+
     let weapon = &restored
         .objects
         .get(&ObjectId(404))

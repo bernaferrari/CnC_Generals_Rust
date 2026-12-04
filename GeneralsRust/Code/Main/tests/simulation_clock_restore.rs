@@ -1,6 +1,5 @@
 use generals_main::game_logic::GameLogic;
-use generals_main::save_load::{Snapshot, SnapshotBuilder, WorldSnapshot, XferLoad, XferSave};
-use std::io::Cursor;
+use generals_main::save_load::{ SnapshotBuilder, WorldSnapshot};
 
 #[test]
 fn snapshot_restores_session_clock_and_partial_fixed_step() {
@@ -11,12 +10,8 @@ fn snapshot_restores_session_clock_and_partial_fixed_step() {
     let saved_time = original.get_total_play_time();
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&original).unwrap();
-    let mut bytes = Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut snapshot = WorldSnapshot::default();
-    snapshot
-        .xfer(&mut XferLoad::new(Cursor::new(bytes.into_inner())))
-        .unwrap();
+    let bytes = snapshot.to_bytes().unwrap();
+    let mut snapshot = WorldSnapshot::from_bytes(&bytes).unwrap();
 
     let deltas = [0.01, 0.015, 0.025, 0.04, 0.005];
     let mut expected = Vec::new();
@@ -223,12 +218,8 @@ fn simulation_clock_follows_logic_steps_not_presentation_timestamps() {
 
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&first).unwrap();
-    let mut bytes = Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut snapshot = WorldSnapshot::default();
-    snapshot
-        .xfer(&mut XferLoad::new(Cursor::new(bytes.into_inner())))
-        .unwrap();
+    let bytes = snapshot.to_bytes().unwrap();
+    let mut snapshot = WorldSnapshot::from_bytes(&bytes).unwrap();
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(0, Team::USA, "Human", true));
     restored.add_player(Player::new(1, Team::GLA, "AI", false));

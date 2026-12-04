@@ -28,10 +28,9 @@ Rules:
 - **Archive schema**: bump `VERSIONED_SAVE_ARCHIVE_VERSION` when the archive's
   serialized layout changes. The reader checks the version before decoding
   the rest of the archive and returns `VersionMismatch` for older versions.
-- **World schema**: bump `WORLD_SNAPSHOT_BINCODE_VERSION` /
-  `WORLD_SNAPSHOT_DIRECT_XFER_VERSION` when `WorldSnapshot` fields change in a
-  way older readers cannot interpret. `validate_direct_world_snapshot_version`
-  gates decode.
+- **World schema**: bump `WORLD_SNAPSHOT_BINCODE_VERSION` when `WorldSnapshot`
+  fields change in a way older readers cannot interpret. The reader checks the
+  schema before decoding the world body.
 - **Module capsules**: each record has a module version and a typed payload.
   The original `LengthPrefixed` and `CountedTables` variants reserve their
   archive discriminants. The reader rejects both. Schema-62 through schema-66
@@ -234,7 +233,7 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break. `validate_direct_world_snapshot_version` accepts exactly world schema 132.
+break. `validate_world_snapshot_version` accepts exactly world schema 135.
 Archive readers reject archive versions older than 7 before decoding the
 world body, and the world decoder rejects trailing positional bytes.
 The world builder collects lifecycle records directly from their typed
@@ -299,7 +298,7 @@ counts directly. Original ScoreKeeper Xfer still uses the C++ layout. Terrain,
 scripts, radar, and presentation use the typed world runtime snapshot.
 
 Schema 130 stores all gameplay continuations as direct typed fields. Archive
-and direct Xfer saves share the same validation and use the world schema as
+and standalone world records use the world schema as
 the version boundary.
 
 Schema 129 stores owned vision, effects, income, and garrison continuations
@@ -342,10 +341,10 @@ Missile motion is stored directly as typed fields.
 
 1. The world builder creates typed lifecycle records directly. Dynamic dock
    queues preserve the C++ `-1` approach sentinel and their active reservations.
-2. `load_post_process.rs` implements the `Snapshot` trait on `WorldSnapshot`.
-   Direct world transfers carry the schema version, a `WSNP` marker, a
-   length and a typed Serde payload. Live archive restore continues through
-   `SnapshotBuilder`. Current saves still use some module-level Xfer codecs.
+2. `WorldSnapshot::to_bytes` and `WorldSnapshot::from_bytes` transfer one typed
+   Serde record. The schema is the record's first field, and the reader rejects
+   trailing bytes. Archive restore applies typed continuations through
+   `SnapshotBuilder`. Original module-level Xfer codecs remain in use.
 3. `bincode_legacy` is the serde encoding implementation used by current
    versioned Rust archive/replay/campaign/module state. Its name does not by
    itself mean old-format compatibility; each call site must be classified

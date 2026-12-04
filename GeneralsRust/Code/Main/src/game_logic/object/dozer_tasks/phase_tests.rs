@@ -3,7 +3,6 @@
 use super::super::*;
 use crate::command_executor::CommandExecutor;
 use crate::command_system::{CommandResult, CommandType, GameCommand, ModifierKeys};
-use crate::save_load::snapshot::Snapshot;
 use game_engine::common::thing::update_module::DisabledType;
 use generals_sim::dozer::{ActionState, DozerTask};
 
@@ -283,7 +282,6 @@ fn supplied_build_request_does_not_interrupt_busy_motion_but_repair_invalid_curr
 }
 #[test]
 fn native32_entered_repair_continues_on_the_next_tick() {
-    use crate::save_load::{XferLoad, XferSave};
 
     let (mut source, id, target) = world();
     assert!(
@@ -295,12 +293,8 @@ fn native32_entered_repair_continues_on_the_next_tick() {
     let mut snapshot = builder
         .create_world_snapshot(&source)
         .expect("save entered action");
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut bytes)).expect("encode");
-    let mut decoded = crate::save_load::snapshot::WorldSnapshot::default();
-    decoded
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(bytes.into_inner())))
-        .expect("decode");
+    let bytes = snapshot.to_bytes().expect("encode");
+    let mut decoded = crate::save_load::WorldSnapshot::from_bytes(&bytes).expect("decode");
     let (mut restored, _, _) = world();
     builder
         .restore_from_snapshot(&decoded, &mut restored)
@@ -410,7 +404,6 @@ fn admitted_same_name_worker_kind_and_dock_end_are_receiving_world_values() {
 
 #[test]
 fn untouched_admitted_dozer_initial_primary_roundtrips_typed_world() {
-    use crate::save_load::{XferData, XferLoad, XferSave};
     let (source, id, target) = world();
     let actor = source.host_object(id).unwrap();
     assert!(actor.dozer_tasks.primary.control.initialized);
@@ -421,16 +414,8 @@ fn untouched_admitted_dozer_initial_primary_roundtrips_typed_world() {
     let mut snapshot = builder
         .create_world_snapshot(&source)
         .expect("untouched source save");
-    let mut encoded = std::io::Cursor::new(Vec::new());
-    snapshot
-        .xfer(&mut XferSave::new(&mut encoded))
-        .expect("typed world save");
-    let mut decoded = crate::save_load::snapshot::WorldSnapshot::default();
-    decoded
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(
-            encoded.into_inner(),
-        )))
-        .expect("typed world load");
+    let encoded = snapshot.to_bytes().expect("typed world save");
+    let mut decoded = crate::save_load::WorldSnapshot::from_bytes(&encoded).expect("typed world load");
     let (mut restored, _, _) = world();
     builder
         .restore_from_snapshot(&decoded, &mut restored)
@@ -513,7 +498,6 @@ fn actual_player_move_cancels_only_the_receiving_dozer_same_id_task() {
 
 #[test]
 fn request_cancel_preserves_invalid_dock_raw_coordinates_through_native_wire() {
-    use crate::save_load::{XferData, XferLoad, XferSave};
     let (mut source, id, _) = world();
     let target = source
         .create_object_for_player_with_effects_checked(
@@ -540,14 +524,8 @@ fn request_cancel_preserves_invalid_dock_raw_coordinates_through_native_wire() {
     let mut snapshot = builder
         .create_world_snapshot(&source)
         .expect("cancelled source save");
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    snapshot
-        .xfer(&mut XferSave::new(&mut bytes))
-        .expect("native cancelled dock save");
-    let mut decoded = crate::save_load::snapshot::WorldSnapshot::default();
-    decoded
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(bytes.into_inner())))
-        .expect("native cancelled dock load");
+    let bytes = snapshot.to_bytes().expect("native cancelled dock save");
+    let mut decoded = crate::save_load::WorldSnapshot::from_bytes(&bytes).expect("native cancelled dock load");
     let (mut restored, _, _) = world();
     builder
         .restore_from_snapshot(&decoded, &mut restored)
@@ -830,7 +808,6 @@ fn owned_dozer_phase_completes_structure_without_ready_writeback() {
 
 #[test]
 fn actual_build_native_mid_action_resumes_progress_without_production_timer_contribution() {
-    use crate::save_load::{XferData, XferLoad, XferSave};
     let (mut source, builder, site) = action_build_world();
     action_build_first_piece(&mut source, builder, site, 0.);
     let before = source.host_object(site).unwrap().construction_percent;
@@ -898,14 +875,11 @@ fn scheduled_build_restore_and_same_id_peer_remain_world_owned() {
 #[test]
 fn actual_construct_latch_is_builder_owned_survives_resume_and_is_omitted_from_original_native_wire()
  {
-    use crate::save_load::{XferLoad, XferSave};
     fn bytes(world: &GameLogic) -> Vec<u8> {
         let mut snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(world)
             .unwrap();
-        let mut out = std::io::Cursor::new(Vec::new());
-        snapshot.xfer(&mut XferSave::new(&mut out)).unwrap();
-        out.into_inner()
+        snapshot.to_bytes().unwrap()
     }
     fn dozer_bytes(world: &GameLogic, builder: ObjectId) -> Vec<u8> {
         let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
@@ -991,10 +965,7 @@ fn actual_construct_latch_is_builder_owned_survives_resume_and_is_omitted_from_o
             .construct_is_rebuild,
         "next fresh construct entry resets false before factory"
     );
-    let mut decoded = crate::save_load::snapshot::WorldSnapshot::default();
-    decoded
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(original)))
-        .unwrap();
+    let mut decoded = crate::save_load::WorldSnapshot::from_bytes(&original).unwrap();
     let (mut receiving, _, _) = action_build_world();
     crate::save_load::snapshot::SnapshotBuilder::new()
         .restore_from_snapshot(&decoded, &mut receiving)

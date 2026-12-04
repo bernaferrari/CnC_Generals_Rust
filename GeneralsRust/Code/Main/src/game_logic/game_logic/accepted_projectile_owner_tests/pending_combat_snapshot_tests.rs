@@ -3,7 +3,7 @@
 use super::*;
 use crate::game_logic::combat::live_projectileless_delayed_count_for_test;
 use crate::save_load::snapshot::{
-    SnapshotBuilder, WORLD_SNAPSHOT_BINCODE_VERSION, WORLD_SNAPSHOT_DIRECT_XFER_VERSION,
+    SnapshotBuilder, WORLD_SNAPSHOT_BINCODE_VERSION,
     WorldSnapshot,
 };
 
@@ -71,13 +71,9 @@ fn encoded_pending_missile_keeps_accepted_launch_pose_after_shooter_is_destroyed
     let mut original = SnapshotBuilder::new().create_world_snapshot(&source_world).unwrap();
     let expected_pending = bincode_legacy::serialize(&original.pending_combat).unwrap();
     let captured = encoded_snapshot(&source_world);
-    use crate::save_load::{Snapshot, XferLoad, XferSave};
-    use std::io::Cursor;
-    let mut bytes = Cursor::new(Vec::new());
-    original.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut direct = WorldSnapshot::default();
-    direct.xfer(&mut XferLoad::new(Cursor::new(bytes.into_inner()))).unwrap();
-    assert_eq!(direct.version, WORLD_SNAPSHOT_DIRECT_XFER_VERSION);
+    let bytes = original.to_bytes().unwrap();
+    let mut direct = WorldSnapshot::from_bytes(&bytes).unwrap();
+    assert_eq!(direct.version, WORLD_SNAPSHOT_BINCODE_VERSION);
     for saved in [&captured, &direct] {
         assert_eq!(bincode_legacy::serialize(&saved.pending_combat).unwrap(), expected_pending);
         let (mut destination, _, _) = world(FLIGHT_FIRST);
@@ -112,9 +108,7 @@ fn nonfinite_queued_launch_is_rejected_before_encoded_or_world_restore() {
     captured.pending_combat = source_world.combat_system.pending_combat_snapshot();
     let wire = bincode_legacy::serialize(&captured).unwrap();
     assert!(crate::save_load::snapshot::decode_bincode_world_snapshot(&wire).is_err());
-    use crate::save_load::{Snapshot, XferSave};
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    assert!(captured.xfer(&mut XferSave::new(&mut bytes)).is_err());
+    assert!(captured.to_bytes().is_err());
     let (mut destination, receiver, _) = world(FLIGHT_FIRST);
     let position = destination.objects[&receiver].get_position();
     assert!(SnapshotBuilder::new().restore_from_snapshot(&captured, &mut destination).is_err());
@@ -335,7 +329,7 @@ fn pending_combat_snapshot_rejects_old_schema_before_mutating_live_owner() {
     assert!(matches!(
         result,
         Err(crate::save_load::SaveLoadError::VersionMismatch {
-            expected: WORLD_SNAPSHOT_DIRECT_XFER_VERSION,
+            expected: WORLD_SNAPSHOT_BINCODE_VERSION,
             actual: 22
         })
     ));
@@ -462,31 +456,15 @@ fn pending_combat_snapshot_common_save_load_continues_both_real_queues() {
 }
 
 #[test]
-fn pending_combat_snapshot_direct_xfer_continues_real_queue_and_following_record() {
-    use crate::save_load::{Snapshot, Xfer, XferLoad, XferSave};
-    use std::io::Cursor;
+fn pending_combat_snapshot_typed_world_continues_real_queue() {
     let (mut source, shooter, target) = world(SLOW_FIRST);
     accept(&mut source, shooter, target, 10.0);
     let mut captured = SnapshotBuilder::new()
         .create_world_snapshot(&source)
         .unwrap();
-    let mut wire = Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut wire);
-        captured
-            .xfer(&mut writer)
-            .expect("actual direct world writer");
-        let mut following = 0xF19E_0711u32;
-        writer.xfer_u32(&mut following).unwrap();
-    }
-    let mut decoded = WorldSnapshot::default();
-    let mut reader = XferLoad::new(Cursor::new(wire.into_inner()));
-    decoded
-        .xfer(&mut reader)
-        .expect("actual direct world reader");
-    let mut following = 0;
-    reader.xfer_u32(&mut following).unwrap();
-    assert_eq!(following, 0xF19E_0711);
+    let wire = captured.to_bytes().unwrap();
+    let decoded = WorldSnapshot::from_bytes(&wire).unwrap();
+
     let mut restored = new_owned_world();
     restored.templates = source.templates.clone();
     SnapshotBuilder::new()
@@ -531,7 +509,7 @@ fn pending_combat_snapshot_current_wire_has_exact_schema_and_end_boundary() {
     assert_eq!(snapshot.version, WORLD_SNAPSHOT_BINCODE_VERSION);
     let wire = bincode_legacy::serialize(&snapshot).unwrap();
     // Only the current envelope is readable; older Rust-only envelopes are
-    // rejected before the body (types.rs validate_direct_world_snapshot_version).
+    // rejected before the body (types.rs validate_world_snapshot_version).
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&wire).unwrap();
     assert_eq!(decoded.version, WORLD_SNAPSHOT_BINCODE_VERSION);
     let mut decoded_combat = crate::game_logic::combat::CombatSystem::new();
@@ -570,7 +548,7 @@ fn pending_combat_snapshot_current_wire_has_exact_schema_and_end_boundary() {
         assert!(matches!(
             crate::save_load::snapshot::decode_bincode_world_snapshot(&incompatible),
             Err(crate::save_load::SaveLoadError::VersionMismatch {
-                expected: WORLD_SNAPSHOT_DIRECT_XFER_VERSION,
+                expected: WORLD_SNAPSHOT_BINCODE_VERSION,
                 actual
             }) if actual == version
         ));
@@ -587,44 +565,4 @@ fn pending_combat_snapshot_current_wire_has_exact_schema_and_end_boundary() {
         live_projectileless_delayed_count_for_test(&source.combat_system),
         0
     );
-}
-
-#[test]
-fn pending_combat_snapshot_old_direct_reader_and_writer_stop_before_body() {
-    use crate::save_load::{SaveLoadError, Snapshot, Xfer, XferLoad, XferSave};
-    use std::io::Cursor;
-    let mut old = WorldSnapshot::default();
-    old.version = 22;
-    let mut output = Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut output);
-        assert!(matches!(
-            old.xfer(&mut writer),
-            Err(SaveLoadError::VersionMismatch {
-                expected: WORLD_SNAPSHOT_DIRECT_XFER_VERSION,
-                actual: 22
-            })
-        ));
-    }
-    assert!(output.into_inner().is_empty());
-    let mut bytes = Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut bytes);
-        let mut version = 22;
-        writer.xfer_u32(&mut version).unwrap();
-        let mut following = 0xAF17_0815u32;
-        writer.xfer_u32(&mut following).unwrap();
-    }
-    let mut reader = XferLoad::new(Cursor::new(bytes.into_inner()));
-    let mut target = WorldSnapshot::default();
-    assert!(matches!(
-        target.xfer(&mut reader),
-        Err(SaveLoadError::VersionMismatch {
-            expected: WORLD_SNAPSHOT_DIRECT_XFER_VERSION,
-            actual: 22
-        })
-    ));
-    let mut following = 0;
-    reader.xfer_u32(&mut following).unwrap();
-    assert_eq!(following, 0xAF17_0815);
 }

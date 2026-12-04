@@ -2,43 +2,9 @@
 use super::*;
 
 #[test]
-fn direct_xfer_rejects_old_rust_outer_versions() {
-    use crate::save_load::{SaveLoadError, Xfer, XferLoad, XferSave};
-    use std::io::Cursor;
-    for version in 1..crate::save_load::snapshot::WORLD_SNAPSHOT_BINCODE_VERSION {
-        let mut source = WorldSnapshot::default();
-        source.version = version;
-        let mut output = Cursor::new(Vec::new());
-        let mut writer = XferSave::new(&mut output);
-        assert!(
-            matches!(source.xfer(&mut writer), Err(SaveLoadError::VersionMismatch { actual, .. }) if actual == version)
-        );
-        drop(writer);
-        assert!(output.into_inner().is_empty());
-        let mut bytes = Cursor::new(Vec::new());
-        let mut writer = XferSave::new(&mut bytes);
-        let mut old_version = version;
-        writer.xfer_u32(&mut old_version).unwrap();
-        let mut sentinel = 0x71AF_91C0u32;
-        writer.xfer_u32(&mut sentinel).unwrap();
-        drop(writer);
-        let mut reader = XferLoad::new(Cursor::new(bytes.into_inner()));
-        let mut destination = WorldSnapshot::default();
-        assert!(
-            matches!(destination.xfer(&mut reader), Err(SaveLoadError::VersionMismatch { actual, .. }) if actual == version)
-        );
-        let mut following = 0;
-        reader.xfer_u32(&mut following).unwrap();
-        assert_eq!(following, sentinel);
-    }
-}
-
-#[test]
-fn direct_xfer_current_nonempty_body_stops_at_following_sentinel() {
-    use crate::save_load::{Snapshot, Xfer, XferLoad, XferSave};
-    use std::io::Cursor;
+fn typed_world_preserves_player_and_object_ids() {
     let mut source = WorldSnapshot::default();
-    source.version = crate::save_load::snapshot::WORLD_SNAPSHOT_DIRECT_XFER_VERSION;
+    source.version = crate::save_load::snapshot::WORLD_SNAPSHOT_BINCODE_VERSION;
     let mut player = super::super::test_snapshot_defaults::default_player_snapshot();
     player.id = 7;
     player.name = "LegacyHost".into();
@@ -46,21 +12,12 @@ fn direct_xfer_current_nonempty_body_stops_at_following_sentinel() {
     let mut object = super::super::test_snapshot_defaults::default_object_snapshot();
     object.id = ObjectId(17);
     source.objects.insert(object.id, object);
-    let mut bytes = Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut bytes);
-        source.xfer(&mut writer).unwrap();
-        writer.xfer_u32(&mut 0x71AF_91C0).unwrap();
-    }
-    let mut reader = XferLoad::new(Cursor::new(bytes.into_inner()));
-    let mut destination = WorldSnapshot::default();
-    destination.xfer(&mut reader).unwrap();
-    let mut following = 0;
-    reader.xfer_u32(&mut following).unwrap();
-    assert_eq!(following, 0x71AF_91C0);
+    let bytes = source.to_bytes().unwrap();
+    let destination = WorldSnapshot::from_bytes(&bytes).unwrap();
+
     assert_eq!(
         destination.version,
-        crate::save_load::snapshot::WORLD_SNAPSHOT_DIRECT_XFER_VERSION
+        crate::save_load::snapshot::WORLD_SNAPSHOT_BINCODE_VERSION
     );
     assert_eq!(destination.players.len(), 1);
     assert_eq!(destination.players[0].id, 7);
@@ -309,12 +266,10 @@ fn snapshot_round_trips_power_sabotaged_till_frame() {
 }
 
 #[test]
-fn direct_xfer_current_round_trips_player_rank_tail() {
-    use crate::save_load::{Xfer, XferLoad, XferSave};
-    use std::io::Cursor;
+fn typed_world_round_trips_player_rank_tail() {
 
     let mut world = WorldSnapshot::default();
-    world.version = WORLD_SNAPSHOT_DIRECT_XFER_VERSION;
+    world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
     world.player_ranks.push(PlayerRankSnapshot {
         player_id: 11,
         rank_level: 3,
@@ -322,21 +277,8 @@ fn direct_xfer_current_round_trips_player_rank_tail() {
         science_purchase_points: 2,
     });
 
-    let mut bytes = Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut bytes);
-        world.xfer(&mut writer).expect("write direct v10 world");
-        let mut sentinel = 0xC0DE_F00Du32;
-        writer.xfer_u32(&mut sentinel).expect("write sentinel");
-    }
-
-    let mut restored = WorldSnapshot::default();
-    let mut sentinel = 0u32;
-    {
-        let mut reader = XferLoad::new(Cursor::new(bytes.into_inner()));
-        restored.xfer(&mut reader).expect("read direct v10 world");
-        reader.xfer_u32(&mut sentinel).expect("read sentinel");
-    }
+    let bytes = world.to_bytes().unwrap();
+    let restored = WorldSnapshot::from_bytes(&bytes).unwrap();
 
     assert_eq!(
         restored.player_ranks,
@@ -347,7 +289,7 @@ fn direct_xfer_current_round_trips_player_rank_tail() {
             science_purchase_points: 2,
         }]
     );
-    assert_eq!(sentinel, 0xC0DE_F00D);
+
 }
 
 #[test]
@@ -478,12 +420,10 @@ fn snapshot_round_trips_guard_anchors() {
 }
 
 #[test]
-fn direct_xfer_current_round_trips_instance_name_and_guard_tail() {
-    use crate::save_load::{Xfer, XferLoad, XferSave};
-    use std::io::Cursor;
+fn typed_world_round_trips_instance_name_and_guard_tail() {
 
     let mut world = WorldSnapshot::default();
-    world.version = WORLD_SNAPSHOT_DIRECT_XFER_VERSION;
+    world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
     world
         .object_instance_guards
         .push(ObjectInstanceGuardSnapshot {
@@ -495,21 +435,8 @@ fn direct_xfer_current_round_trips_instance_name_and_guard_tail() {
             guard_mode: GuardMode::FlyingUnitsOnly,
         });
 
-    let mut bytes = Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut bytes);
-        world.xfer(&mut writer).expect("write direct v11 world");
-        let mut sentinel = 0xC0DE_F00Du32;
-        writer.xfer_u32(&mut sentinel).expect("write sentinel");
-    }
-
-    let mut restored = WorldSnapshot::default();
-    let mut sentinel = 0u32;
-    {
-        let mut reader = XferLoad::new(Cursor::new(bytes.into_inner()));
-        restored.xfer(&mut reader).expect("read direct v11 world");
-        reader.xfer_u32(&mut sentinel).expect("read sentinel");
-    }
+    let bytes = world.to_bytes().unwrap();
+    let restored = WorldSnapshot::from_bytes(&bytes).unwrap();
 
     assert_eq!(
         restored.object_instance_guards,
@@ -522,7 +449,7 @@ fn direct_xfer_current_round_trips_instance_name_and_guard_tail() {
             guard_mode: GuardMode::FlyingUnitsOnly,
         }]
     );
-    assert_eq!(sentinel, 0xC0DE_F00D);
+
 }
 
 #[test]
@@ -581,7 +508,6 @@ fn snapshot_round_trips_cia_vision_spied_and_registry() {
 
 #[test]
 fn snapshot_round_trips_builder_id_and_dozer_build_task() {
-    use crate::save_load::{XferData, XferLoad, XferSave};
     let (mut source, dozer, scaffold) = admitted_builder_native_world();
     source.frame = 77;
     source.dozer_new_task_build(dozer, scaffold).unwrap();
@@ -601,12 +527,8 @@ fn snapshot_round_trips_builder_id_and_dozer_build_task() {
             .iter()
             .any(|entry| entry.object_id == scaffold && entry.builder_id == Some(dozer))
     );
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut decoded = WorldSnapshot::default();
-    decoded
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(bytes.into_inner())))
-        .unwrap();
+    let bytes = snapshot.to_bytes().unwrap();
+    let mut decoded = crate::save_load::WorldSnapshot::from_bytes(&bytes).unwrap();
     let (mut restored, rd, rs) = admitted_builder_native_world();
     assert_eq!((dozer, scaffold), (rd, rs));
     builder
@@ -679,9 +601,7 @@ fn snapshot_round_trips_sell_list_mid_sell() {
 }
 
 #[test]
-fn direct_xfer_current_round_trips_cia_builder_sell_tail() {
-    use crate::save_load::{Xfer, XferLoad, XferSave};
-    use std::io::Cursor;
+fn typed_world_round_trips_cia_builder_sell_tail() {
 
     let (mut source, dozer, scaffold) = admitted_builder_native_world();
     source.frame = 12;
@@ -690,7 +610,7 @@ fn direct_xfer_current_round_trips_cia_builder_sell_tail() {
         .create_world_snapshot(&source)
         .unwrap();
     world.builder_tasks.clear();
-    world.version = WORLD_SNAPSHOT_DIRECT_XFER_VERSION;
+    world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
     world.vision_spied.push(ObjectVisionSpiedSnapshot {
         object_id: ObjectId(7),
         vision_spied_mask: 1,
@@ -705,21 +625,8 @@ fn direct_xfer_current_round_trips_cia_builder_sell_tail() {
         sell_frame: 33,
     });
 
-    let mut bytes = Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut bytes);
-        world.xfer(&mut writer).expect("write direct v13 world");
-        let mut sentinel = 0xC0DE_F00Du32;
-        writer.xfer_u32(&mut sentinel).expect("write sentinel");
-    }
-
-    let mut restored = WorldSnapshot::default();
-    let mut sentinel = 0u32;
-    {
-        let mut reader = XferLoad::new(Cursor::new(bytes.into_inner()));
-        restored.xfer(&mut reader).expect("read direct v13 world");
-        reader.xfer_u32(&mut sentinel).expect("read sentinel");
-    }
+    let bytes = world.to_bytes().unwrap();
+    let restored = WorldSnapshot::from_bytes(&bytes).unwrap();
 
     assert_eq!(
         restored.vision_spied,
@@ -743,7 +650,7 @@ fn direct_xfer_current_round_trips_cia_builder_sell_tail() {
             sell_frame: 33,
         }]
     );
-    assert_eq!(sentinel, 0xC0DE_F00D);
+
     let dozer_snapshot = restored
         .objects
         .get(&dozer)

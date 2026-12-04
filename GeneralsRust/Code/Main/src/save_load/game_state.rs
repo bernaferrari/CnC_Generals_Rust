@@ -15,9 +15,6 @@ pub struct GameStateManager {
     command_system: Option<CommandSystem>,
     ai_system: Option<AIManager>,
 
-    // Snapshot management
-    post_process_snapshots: Vec<Box<dyn Snapshot + Send + Sync>>,
-
     // State tracking
     in_load_operation: bool,
     last_save_info: Option<SaveGameInfo>,
@@ -41,8 +38,6 @@ impl GameStateManager {
             game_logic: None,
             command_system: None,
             ai_system: None,
-
-            post_process_snapshots: Vec::new(),
 
             in_load_operation: false,
             last_save_info: None,
@@ -78,11 +73,6 @@ impl GameStateManager {
             .initialize_admitted_replay_controls_owned();
         self.command_system = Some(command_system);
         self.ai_system = Some(ai_system);
-    }
-
-    /// Add a snapshot component for post-processing
-    pub fn add_post_process_snapshot(&mut self, snapshot: Box<dyn Snapshot + Send + Sync>) {
-        self.post_process_snapshots.push(snapshot);
     }
 
     /// Save game to named slot
@@ -377,9 +367,6 @@ impl GameStateManager {
         // Load from file
         let save_info = self.save_file_manager.load_game(slot_name, game_logic)?;
 
-        // Run post-processing on all registered snapshots
-        self.run_post_process_load()?;
-
         // Update AI system if needed
         if let Some(ai) = self.ai_system.as_mut() {
             ai.on_game_loaded();
@@ -393,13 +380,6 @@ impl GameStateManager {
         self.last_save_info = Some(save_info);
 
         log::info!("Game loaded from slot: {}", slot_name);
-        Ok(())
-    }
-
-    fn run_post_process_load(&mut self) -> SaveLoadResult<()> {
-        for snapshot in &mut self.post_process_snapshots {
-            snapshot.load_post_process()?;
-        }
         Ok(())
     }
 

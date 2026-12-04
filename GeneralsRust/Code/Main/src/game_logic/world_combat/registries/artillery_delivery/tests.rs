@@ -1,8 +1,8 @@
 use super::*;
 use crate::command_system::SpecialPowerType;
 use crate::game_logic::special_power_strikes::HostStrikePhase;
-use crate::save_load::snapshot::{Snapshot, WorldSnapshot};
-use crate::save_load::{SnapshotBuilder, Xfer, XferLoad, XferSave};
+use crate::save_load::snapshot::{ WorldSnapshot};
+use crate::save_load::{SnapshotBuilder};
 
 fn world() -> GameLogic {
     world_with_delays(0, 0)
@@ -231,18 +231,9 @@ fn authored_artillery_release_follows_carrier_through_save_load_and_destruction(
     world.update_artillery_barrage_flights().unwrap();
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&world).unwrap();
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut bytes);
-        snapshot.xfer(&mut writer).unwrap();
-        writer.xfer_u32(&mut 0x4137_11e0).unwrap();
-    }
-    let mut decoded = WorldSnapshot::default();
-    let mut reader = XferLoad::new(std::io::Cursor::new(bytes.into_inner()));
-    decoded.xfer(&mut reader).unwrap();
-    let mut sentinel = 0;
-    reader.xfer_u32(&mut sentinel).unwrap();
-    assert_eq!(sentinel, 0x4137_11e0);
+    let bytes = snapshot.to_bytes().unwrap();
+    let decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
+
     let mut restored = self::world();
     builder
         .restore_from_snapshot(&decoded, &mut restored)
@@ -338,12 +329,8 @@ fn authored_delivery_waits_for_the_door_and_drop_interval_across_save() {
     source.update_artillery_barrage_flights().unwrap();
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut saved = WorldSnapshot::default();
-    saved
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(bytes.into_inner())))
-        .unwrap();
+    let bytes = snapshot.to_bytes().unwrap();
+    let mut saved = WorldSnapshot::from_bytes(&bytes).unwrap();
     let mut restored = world_with_delays(70, 170);
     builder
         .restore_from_snapshot(&saved, &mut restored)
@@ -769,12 +756,8 @@ fn authored_artillery_retries_after_the_base_ai_crosses_its_flight_segment() {
 
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&world).unwrap();
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut decoded = WorldSnapshot::default();
-    decoded
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(bytes.into_inner())))
-        .unwrap();
+    let bytes = snapshot.to_bytes().unwrap();
+    let mut decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
     let mut restored = world_with_carrier(0, 0, Some(true));
     builder
         .restore_from_snapshot(&decoded, &mut restored)
@@ -1118,12 +1101,8 @@ fn authored_artillery_carrier_has_one_physics_step_with_the_authored_launch_forc
     assert_eq!(peer_acceleration, Vec3::ZERO);
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&boosted).unwrap();
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut decoded = WorldSnapshot::default();
-    decoded
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(bytes.into_inner())))
-        .unwrap();
+    let bytes = snapshot.to_bytes().unwrap();
+    let mut decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
     let mut restored = world_with_carrier(0, 0, Some(true));
     builder
         .restore_from_snapshot(&decoded, &mut restored)

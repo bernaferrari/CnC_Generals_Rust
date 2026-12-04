@@ -1,9 +1,7 @@
 use super::*;
 use crate::game_logic::host_upgrade_rules::register_test_upgrade;
 use crate::save_load::snapshot::{SnapshotBuilder, WorldSnapshot, decode_bincode_world_snapshot};
-use crate::save_load::{Snapshot, XferLoad, XferSave};
 use glam::Vec3;
-use std::io::Cursor;
 
 const TARGET: &str = "VisualUpgradeFixture";
 const GRANT: &str = "Upgrade_VisualFixture";
@@ -114,12 +112,8 @@ fn issued_subobject_overrides_survive_encoded_restore_without_the_trigger() {
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     let bytes = bincode_legacy::serialize(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
-    let mut wire = Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut wire)).unwrap();
-    let mut direct = WorldSnapshot::default();
-    direct
-        .xfer(&mut XferLoad::new(Cursor::new(wire.into_inner())))
-        .unwrap();
+    let wire = snapshot.to_bytes().unwrap();
+    let mut direct = WorldSnapshot::from_bytes(&wire).unwrap();
     for snapshot in [decoded, direct] {
         let mut restored = world(&behaviors, "OBJECT");
         builder

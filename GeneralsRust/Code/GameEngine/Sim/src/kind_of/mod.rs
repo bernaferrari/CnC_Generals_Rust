@@ -250,11 +250,6 @@ pub enum KindOf {
 
 impl KindOf {
     /// All host `KindOf` variants in declaration order.
-    ///
-    /// The save/load xfer ordinal bijection test
-    /// (`save_load::xfer::every_kind_of_xfer_ordinal_round_trips`) walks this
-    /// census: when adding a variant, add it here AND to both
-    /// `write_kind_of_variant` / `read_kind_of_variant` arms.
     pub const ALL_KIND_OF: &'static [KindOf] = &[
         KindOf::Structure,
         KindOf::Infantry,

@@ -341,7 +341,7 @@ fn decode_versioned_save_payload(payload: &[u8]) -> SaveLoadResult<SaveArchive> 
             .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
     validate_archive_version(version)?;
     let mut archive: SaveArchive = generals_save::deserialize_plain(payload)?;
-    validate_direct_world_snapshot_version(archive.snapshot.version)?;
+    validate_world_snapshot_version(archive.snapshot.version)?;
     if let Some(map) = &archive.map {
         archived_map_filename(map)?;
     }
@@ -1060,7 +1060,7 @@ impl SaveFileManager {
             empty_snapshot = WorldSnapshot::default();
             &empty_snapshot
         } else {
-            validate_direct_world_snapshot_version(world_snapshot.version)?;
+            validate_world_snapshot_version(world_snapshot.version)?;
             crate::save_load::snapshot::validate_world_path_links(world_snapshot)?;
             if let Some(ghosts) = world_snapshot.w3d_ghost_archive.as_ref() {
                 decode_w3d_ghost_archive(ghosts)?;

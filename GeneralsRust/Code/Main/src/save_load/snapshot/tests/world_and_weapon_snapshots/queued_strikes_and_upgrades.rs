@@ -802,7 +802,6 @@ fn save_file_roundtrip_preserves_pending_host_upgrade() {
 
 #[test]
 fn registry_owned_strikes_restore_out_of_order_deliveries_through_world_xfer() {
-    use crate::save_load::{Xfer, XferData, XferLoad, XferSave};
 
     for kind in [HostSuperweaponKind::ArtilleryBarrage, HostSuperweaponKind::ScudStorm, HostSuperweaponKind::CarpetBomb] {
     let mut source = GameLogic::new();
@@ -834,18 +833,9 @@ fn registry_owned_strikes_restore_out_of_order_deliveries_through_world_xfer() {
 
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut bytes);
-        snapshot.xfer(&mut writer).unwrap();
-        writer.xfer_u32(&mut 0x51a7_cafe).unwrap();
-    }
-    let mut decoded = WorldSnapshot::default();
-    let mut reader = XferLoad::new(std::io::Cursor::new(bytes.into_inner()));
-    decoded.xfer(&mut reader).unwrap();
-    let mut sentinel = 0;
-    reader.xfer_u32(&mut sentinel).unwrap();
-    assert_eq!(sentinel, 0x51a7_cafe);
+    let bytes = snapshot.to_bytes().unwrap();
+    let decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
+
     let mut restored = GameLogic::new();
     restored.templates = source.templates.clone();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
@@ -869,7 +859,6 @@ fn registry_owned_strikes_restore_out_of_order_deliveries_through_world_xfer() {
 #[test]
 fn overlapping_registry_owned_deliveries_survive_world_restore() {
     use crate::game_logic::special_power_strikes::ARTILLERY_BARRAGE_DAMAGE;
-    use crate::save_load::{Xfer, XferData, XferLoad, XferSave};
 
     let mut source = GameLogic::new();
     ensure_strike_test_tank(&mut source);
@@ -894,10 +883,8 @@ fn overlapping_registry_owned_deliveries_survive_world_restore() {
 
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut decoded = WorldSnapshot::default();
-    decoded.xfer(&mut XferLoad::new(std::io::Cursor::new(bytes.into_inner()))).unwrap();
+    let bytes = snapshot.to_bytes().unwrap();
+    let mut decoded = crate::save_load::WorldSnapshot::from_bytes(&bytes).unwrap();
     let mut restored = GameLogic::new();
     restored.templates = source.templates.clone();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();

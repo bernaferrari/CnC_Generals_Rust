@@ -13,7 +13,7 @@ use super::{
     TerrainSnapshot, WeatherSnapshot,
 };
 use crate::game_logic::*;
-use crate::save_load::{SaveLoadResult, Xfer};
+use crate::save_load::SaveLoadResult;
 use generals_sim::shroud::{ObjectSightingsSnapshot, ShroudSnapshot};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -114,7 +114,7 @@ use std::time::SystemTime;
 /// template iterator / initial-burst countdown state. Version119 adds the
 /// tertiary weapon leech-range latch to typed WLCH rows. Version 120 saves
 /// applied object sightings and the pending shot's launch Team and weapon
-/// details inside the same typed world record used by archives and direct Xfer.
+/// details inside the same typed world record used by archives and standalone transfers.
 /// Version 121 uses the four door hold flags without serializing door 1 twice.
 /// Version 122 puts compatibility damage reaction and its pending shot in
 /// the object row. The authored temporary Weapon runtime has one saved copy.
@@ -132,15 +132,14 @@ use std::time::SystemTime;
 /// Version 134 stores Object body, physics, rail dock, path and Overlord state directly.
 /// Version 135 stores all remaining Object module continuations as typed fields.
 pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 135;
-pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = WORLD_SNAPSHOT_BINCODE_VERSION;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
-pub(crate) fn validate_direct_world_snapshot_version(version: u32) -> SaveLoadResult<()> {
-    if version == WORLD_SNAPSHOT_DIRECT_XFER_VERSION {
+pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {
+    if version == WORLD_SNAPSHOT_BINCODE_VERSION {
         Ok(())
     } else {
         Err(crate::save_load::SaveLoadError::VersionMismatch {
-            expected: WORLD_SNAPSHOT_DIRECT_XFER_VERSION,
+            expected: WORLD_SNAPSHOT_BINCODE_VERSION,
             actual: version,
         })
     }
@@ -215,18 +214,6 @@ pub(crate) fn validate_world_path_links(snapshot: &WorldSnapshot) -> SaveLoadRes
         validate_movement_path(&object.movement)?;
     }
     Ok(())
-}
-
-/// Trait for objects that can be included in game snapshots
-pub trait Snapshot {
-    /// Perform light CRC check on this data structure
-    fn crc(&mut self, xfer: &mut dyn Xfer) -> SaveLoadResult<()>;
-
-    /// Run save, load, or deep CRC check on this data structure
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> SaveLoadResult<()>;
-
-    /// Post-process phase for loading save games
-    fn load_post_process(&mut self) -> SaveLoadResult<()>;
 }
 
 /// Game world snapshot containing all persistent game state
@@ -467,7 +454,7 @@ pub struct WorldSnapshot {
     pub lifecycle_footers: LifecycleFooterSnapshots,
 
     /// Typed GhostObject continuation travels with this decoded save. It is
-    /// outside the unchanged v23-29 GameLogic positional body and direct Xfer stream.
+    /// an archive companion outside the typed world record.
     #[serde(skip)]
     pub(crate) w3d_ghost_archive: Option<super::w3d_ghost_save::W3DGhostObjectManagerArchive>,
     /// Typed ParticleSystem continuation owned by this load/save candidate, never

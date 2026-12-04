@@ -310,8 +310,7 @@ mod tests {
 fn cave_saved_world_continues_in_receiving_capacity_without_touching_same_id_peer() {
     use crate::game_logic::{AIState, GameLogic, ObjectAudio, Player};
     use crate::save_load::snapshot::{ClientDrawableWorldSnapshot, SnapshotBuilder, WorldSnapshot};
-    use crate::save_load::{GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo, Snapshot, Xfer, XferLoad, XferSave};
-    use std::io::Cursor;
+    use crate::save_load::{GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo};
     use glam::Vec3;
     use std::time::{Duration, SystemTime};
 
@@ -391,20 +390,10 @@ fn cave_saved_world_continues_in_receiving_capacity_without_touching_same_id_pee
             assert_eq!(snapshot.cave_system.cave_ids_for_index(5), vec![first, second]);
             assert_eq!(snapshot.cave_system.contained_for_index(5), vec![b, a]);
             assert!(snapshot.cave_system.network(4).is_none());
-            // The separate direct-Xfer route has the same host cave blob but
-            // different outer framing from the named-chunk .sav route.
-            let mut bytes = Cursor::new(Vec::new());
-            {
-                let mut writer = XferSave::new(&mut bytes);
-                snapshot.xfer(&mut writer).unwrap();
-                writer.xfer_u32(&mut 0xcafe_babe).unwrap();
-            }
-            let mut direct = WorldSnapshot::default();
-            let mut reader = XferLoad::new(Cursor::new(bytes.into_inner()));
-            direct.xfer(&mut reader).unwrap();
-            let mut following = 0;
-            reader.xfer_u32(&mut following).unwrap();
-            assert_eq!(following, 0xcafe_babe);
+            // The standalone typed record also preserves cave membership.
+            let bytes = snapshot.to_bytes().unwrap();
+            let direct = WorldSnapshot::from_bytes(&bytes).unwrap();
+
             assert_eq!(direct.cave_system.cave_ids_for_index(5), vec![first, second]);
             assert_eq!(direct.cave_system.contained_for_index(5), vec![b, a]);
             SnapshotBuilder::new().restore_from_snapshot(&snapshot, &mut receiving).unwrap();

@@ -40,10 +40,49 @@ pub(crate) fn decode_bincode_world_snapshot(payload: &[u8]) -> SaveLoadResult<Wo
     let (version, _): (u32, usize) =
         bincode::serde::decode_from_slice(payload, bincode::config::legacy())
             .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
-    validate_direct_world_snapshot_version(version)?;
+    validate_world_snapshot_version(version)?;
     let snapshot: WorldSnapshot = decode_exact(payload)?;
     validate_decoded_world_snapshot(&snapshot)?;
     Ok(snapshot)
+}
+
+impl WorldSnapshot {
+    /// Encode a single typed world record for a standalone transfer.
+    pub fn to_bytes(&self) -> SaveLoadResult<Vec<u8>> {
+        validate_world_snapshot_version(self.version)?;
+        validate_standalone_world(self)?;
+        validate_decoded_world_snapshot(self)?;
+        let bytes = bincode_legacy::serialize(self)
+            .map_err(|error| SaveLoadError::Serialization(error.to_string()))?;
+        validate_size(bytes.len())?;
+        Ok(bytes)
+    }
+
+    /// Decode a single typed world record before admitting it to a world.
+    pub fn from_bytes(bytes: &[u8]) -> SaveLoadResult<Self> {
+        validate_size(bytes.len())?;
+        let snapshot = decode_bincode_world_snapshot(bytes)?;
+        validate_standalone_world(&snapshot)?;
+        Ok(snapshot)
+    }
+}
+
+fn validate_standalone_world(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
+    if snapshot.lifecycle_footers.garrison_team_identity.is_none() {
+        return Err(SaveLoadError::Corrupted(
+            "world record is missing its original Garrison Team identity continuation".into(),
+        ));
+    }
+    snapshot.audio_policy.validate()
+}
+
+fn validate_size(length: usize) -> SaveLoadResult<()> {
+    if length > generals_save::MAX_SAVE_BYTES {
+        return Err(SaveLoadError::Corrupted(
+            "typed world record exceeds maximum save size".into(),
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -57,12 +96,47 @@ mod tests {
     }
 
     #[test]
-    fn typed_prefix_round_trips() {
-        let snapshot = WorldSnapshot::default();
-        let typed = snapshot.lifecycle_records.clone();
-        let snapshot = round_trip(&snapshot);
+    fn typed_world_rejects_schema_before_decoding_the_body() {
+        for version in [
+            1,
+            WORLD_SNAPSHOT_BINCODE_VERSION - 1,
+            WORLD_SNAPSHOT_BINCODE_VERSION + 1,
+        ] {
+            let snapshot = WorldSnapshot {
+                version,
+                ..WorldSnapshot::default()
+            };
+            for error in [
+                snapshot.to_bytes().unwrap_err(),
+                WorldSnapshot::from_bytes(&version.to_le_bytes()).unwrap_err(),
+            ] {
+                assert!(matches!(
+                    error,
+                    SaveLoadError::VersionMismatch { actual, .. } if actual == version
+                ));
+            }
+        }
+    }
 
-        assert_eq!(snapshot.lifecycle_records, typed);
+    #[test]
+    fn typed_world_payload_size_is_bounded() {
+        assert!(validate_size(generals_save::MAX_SAVE_BYTES).is_ok());
+        assert!(validate_size(generals_save::MAX_SAVE_BYTES + 1).is_err());
+    }
+
+    #[test]
+    fn standalone_transfer_is_exactly_one_typed_world_record() {
+        let snapshot = WorldSnapshot::default();
+        let bytes = snapshot.to_bytes().unwrap();
+        assert_eq!(bytes, bincode_legacy::serialize(&snapshot).unwrap());
+        let decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
+        assert_eq!(decoded.lifecycle_records, snapshot.lifecycle_records);
+        let mut trailing = bytes;
+        trailing.extend_from_slice(&[0x71, 0xaf, 0x91, 0xc0]);
+        assert!(matches!(
+            WorldSnapshot::from_bytes(&trailing),
+            Err(SaveLoadError::Serialization(_))
+        ));
     }
 
     #[test]

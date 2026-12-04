@@ -6,7 +6,6 @@ mod map_paths;
 pub mod replay;
 pub mod save_file;
 pub mod snapshot;
-pub mod xfer;
 
 // Re-export core functionality
 pub use campaign::*;
@@ -15,7 +14,6 @@ pub use game_state::*;
 pub use replay::*;
 pub use save_file::*;
 pub use snapshot::*;
-pub use xfer::*;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;

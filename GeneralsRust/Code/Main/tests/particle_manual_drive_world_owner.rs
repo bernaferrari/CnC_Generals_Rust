@@ -1,11 +1,10 @@
 use generals_main::command_system::SpecialPowerType;
 use generals_main::game_logic::{GameLogic, GameMode, ObjectId, Player, Team};
 use generals_main::save_load::{
-    SaveLoadError, Snapshot, SnapshotBuilder, WorldSnapshot, XferLoad, XferSave,
-    WORLD_SNAPSHOT_BINCODE_VERSION, WORLD_SNAPSHOT_DIRECT_XFER_VERSION,
+    SaveLoadError, SnapshotBuilder, WorldSnapshot,
+    WORLD_SNAPSHOT_BINCODE_VERSION,
 };
 use glam::Vec3;
-use std::io::Cursor;
 
 const SOURCE: &str = "ParticleSettingsSource";
 
@@ -54,12 +53,8 @@ fn bincode_roundtrip(snapshot: &WorldSnapshot) -> WorldSnapshot {
 }
 
 fn xfer_roundtrip(snapshot: &mut WorldSnapshot) -> WorldSnapshot {
-    let mut bytes = Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut decoded = WorldSnapshot::default();
-    decoded
-        .xfer(&mut XferLoad::new(Cursor::new(bytes.into_inner())))
-        .unwrap();
+    let bytes = snapshot.to_bytes().unwrap();
+    let mut decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
     decoded
 }
 
@@ -121,9 +116,8 @@ fn authored_settings_are_instance_owned_and_survive_queued_and_active_save_paths
         builder.restore_from_snapshot(&bincode_roundtrip(&obsolete), &mut receiving),
         Err(SaveLoadError::VersionMismatch { actual: 37, .. })
     ));
-    let mut reader = XferLoad::new(Cursor::new(37_u32.to_le_bytes()));
     assert!(matches!(
-        WorldSnapshot::default().xfer(&mut reader),
+        WorldSnapshot::from_bytes(&37_u32.to_le_bytes()),
         Err(SaveLoadError::VersionMismatch { actual: 37, .. })
     ));
 
@@ -136,7 +130,7 @@ fn authored_settings_are_instance_owned_and_survive_queued_and_active_save_paths
     assert_strike(&queued_bincode_world, first_strike, 90.0, 240.0, 3);
 
     let queued_direct = xfer_roundtrip(&mut queued);
-    assert_eq!(queued_direct.version, WORLD_SNAPSHOT_DIRECT_XFER_VERSION);
+    assert_eq!(queued_direct.version, WORLD_SNAPSHOT_BINCODE_VERSION);
     let mut queued_direct_world = world(90, 240, "100ms").0;
     builder
         .restore_from_snapshot(&queued_direct, &mut queued_direct_world)

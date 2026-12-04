@@ -330,19 +330,13 @@ fn ground_attack_uses_firing_sessions_weapon_rof() {
         .unwrap()
         .last_fire_time;
     assert!(boost_first > 0.0 && plain_first > 0.0);
-    use generals_main::save_load::{Snapshot, WorldSnapshot, XferLoad, XferSave};
+    use generals_main::save_load::{ WorldSnapshot};
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&boosted).unwrap();
     let bytes = bincode_legacy::serialize(&snapshot).unwrap();
     let bincode_snapshot: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
-    let mut stream = std::io::Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut stream)).unwrap();
-    let mut xfer_snapshot = WorldSnapshot::default();
-    xfer_snapshot
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(
-            stream.into_inner(),
-        )))
-        .unwrap();
+    let stream = snapshot.to_bytes().unwrap();
+    let mut xfer_snapshot = WorldSnapshot::from_bytes(&stream).unwrap();
     let mut restored = Vec::new();
     for saved in [&snapshot, &bincode_snapshot, &xfer_snapshot] {
         let (mut world, _, _) =
@@ -519,7 +513,7 @@ fn autonomous_aiming_status_survives_save_and_continuation() {
 
 #[test]
 fn weapon_activity_roundtrips_bincode_and_xfer() {
-    use generals_main::save_load::{Snapshot, WorldSnapshot, XferLoad, XferSave};
+    use generals_main::save_load::{ WorldSnapshot};
     let (mut source, attacker, _) =
         contained_weapon_world_with_human_rof(false, false, None, 0, 0, 30, 200);
     source
@@ -531,14 +525,8 @@ fn weapon_activity_roundtrips_bincode_and_xfer() {
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     let bytes = bincode_legacy::serialize(&snapshot).unwrap();
     let bincode_snapshot: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
-    let mut stream = std::io::Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut stream)).unwrap();
-    let mut xfer_snapshot = WorldSnapshot::default();
-    xfer_snapshot
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(
-            stream.into_inner(),
-        )))
-        .unwrap();
+    let stream = snapshot.to_bytes().unwrap();
+    let mut xfer_snapshot = WorldSnapshot::from_bytes(&stream).unwrap();
     for saved in [&bincode_snapshot, &xfer_snapshot] {
         let (mut restored, _, _) =
             contained_weapon_world_with_human_rof(false, false, None, 0, 0, 30, 200);
@@ -1305,7 +1293,7 @@ fn boarding_save_and_evacuation_preserve_session_bonus_ownership() {
 
 #[test]
 fn passenger_fire_runtime_override_survives_save_formats_and_peer_interleaving() {
-    use generals_main::save_load::{Snapshot, SnapshotBuilder, WorldSnapshot, XferLoad, XferSave};
+    use generals_main::save_load::{ SnapshotBuilder, WorldSnapshot};
     for (authored, changed) in [(false, true), (true, false)] {
         let (mut source, passenger, carrier) =
             contained_weapon_world_with_fire(true, false, Some(authored));
@@ -1336,14 +1324,8 @@ fn passenger_fire_runtime_override_survives_save_formats_and_peer_interleaving()
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
         let bytes = bincode_legacy::serialize(&snapshot).unwrap();
         let bincode_snapshot: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
-        let mut stream = std::io::Cursor::new(Vec::new());
-        snapshot.xfer(&mut XferSave::new(&mut stream)).unwrap();
-        let mut xfer_snapshot = WorldSnapshot::default();
-        xfer_snapshot
-            .xfer(&mut XferLoad::new(std::io::Cursor::new(
-                stream.into_inner(),
-            )))
-            .unwrap();
+        let stream = snapshot.to_bytes().unwrap();
+        let mut xfer_snapshot = WorldSnapshot::from_bytes(&stream).unwrap();
         for decoded in [&bincode_snapshot, &xfer_snapshot] {
             let (mut restored, _, _) =
                 contained_weapon_world_with_fire(true, false, Some(authored));

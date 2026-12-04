@@ -1,15 +1,7 @@
 //! Actual retained player identities, including same-faction enemies.
 use super::*;
-fn wire_roundtrip(mut snapshot: WorldSnapshot) -> WorldSnapshot {
-    use crate::save_load::{XferData, XferLoad, XferSave};
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    let mut save = XferSave::new(&mut bytes);
-    snapshot.xfer(&mut save).unwrap();
-    drop(save);
-    let mut load = XferLoad::new(std::io::Cursor::new(bytes.into_inner()));
-    let mut restored = WorldSnapshot::default();
-    restored.xfer(&mut load).unwrap();
-    restored
+fn wire_roundtrip(snapshot: WorldSnapshot) -> WorldSnapshot {
+    WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap()
 }
 /// The loading game: the same definitions and map sides (C++ loads the map's
 /// players and team prototypes before TeamFactory/Object xfer), no Objects.
@@ -119,16 +111,12 @@ fn exact_original_garrison_player_roundtrips_independent_of_faction() {
 }
 
 #[test]
-fn schema33_rejects_previous_incomplete_identity_body_before_write() {
-    use crate::save_load::{SaveLoadError, XferData, XferSave};
+fn typed_world_rejects_previous_incomplete_identity_body_before_write() {
+    use crate::save_load::SaveLoadError;
     let mut snapshot = WorldSnapshot::default();
     snapshot.version = 32;
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    let mut output = XferSave::new(&mut bytes);
     assert!(matches!(
-        snapshot.xfer(&mut output),
+        snapshot.to_bytes(),
         Err(SaveLoadError::VersionMismatch { actual: 32, .. })
     ));
-    drop(output);
-    assert!(bytes.into_inner().is_empty());
 }

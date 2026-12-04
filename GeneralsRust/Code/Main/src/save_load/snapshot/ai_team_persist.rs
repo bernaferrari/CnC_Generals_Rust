@@ -1055,11 +1055,9 @@ mod tests {
         }
         // Exercise both supported world encodings before restoring; neither may
         // flatten the skipped raw node or discard its layer and optimized link.
-        use crate::save_load::{Snapshot, WorldSnapshot, XferLoad, XferSave};
-        let mut encoded = std::io::Cursor::new(Vec::new());
-        snapshot.xfer(&mut XferSave::new(&mut encoded)).unwrap();
-        let mut decoded = WorldSnapshot::default();
-        decoded.xfer(&mut XferLoad::new(std::io::Cursor::new(encoded.into_inner()))).unwrap();
+        use crate::save_load::{ WorldSnapshot};
+        let encoded = snapshot.to_bytes().unwrap();
+        let mut decoded = WorldSnapshot::from_bytes(&encoded).unwrap();
         let bytes = bincode_legacy::serialize(&snapshot).unwrap();
         let binary: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
         let original_route = &source.host_object(id).unwrap().movement.path;
@@ -1176,7 +1174,6 @@ mod tests {
     #[test]
     fn invalid_raw_cursor_rejects_world_before_receiver_mutation() {
         use crate::game_logic::pathfinding::{PathRoute, PathRouteNode};
-        use crate::save_load::{Snapshot, XferSave};
         let mut source = ranger_logic();
         let id = source.create_object("Ranger", Team::USA, Vec3::ZERO).unwrap();
         let object = source.host_object_mut(id).unwrap();
@@ -1197,9 +1194,7 @@ mod tests {
             malformed.objects.get_mut(&id).unwrap().movement.path_cursor = flat.cursor_at_ordinal(ordinal);
             let bytes = bincode_legacy::serialize(&malformed).unwrap();
             assert!(super::super::decode_bincode_world_snapshot(&bytes).is_err());
-            let mut direct = std::io::Cursor::new(Vec::new());
-            assert!(malformed.xfer(&mut XferSave::new(&mut direct)).is_err());
-            assert!(direct.into_inner().is_empty());
+            assert!(malformed.to_bytes().is_err());
 
             let mut receiver = ranger_logic();
             let receiver_id = receiver.create_object("Ranger", Team::USA, Vec3::ZERO).unwrap();

@@ -107,8 +107,7 @@ fn malformed_typed_rows_leave_every_receiving_flag_unchanged() {
 
 #[test]
 fn direct_world_xfer_restores_owned_status_without_sale_queue_or_peer_callbacks() {
-    use crate::save_load::{Snapshot, SnapshotBuilder, WorldSnapshot, XferLoad, XferSave};
-    use std::io::Cursor;
+    use crate::save_load::{ SnapshotBuilder, WorldSnapshot};
 
     let (mut source, id, control) = world();
     let (mut receiving, receiving_id, receiving_control) = world();
@@ -146,12 +145,8 @@ fn direct_world_xfer_restores_owned_status_without_sale_queue_or_peer_callbacks(
         .object_count_changed_frame();
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let mut encoded = Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut encoded)).unwrap();
-    let mut decoded = WorldSnapshot::default();
-    decoded
-        .xfer(&mut XferLoad::new(Cursor::new(encoded.into_inner())))
-        .unwrap();
+    let encoded = snapshot.to_bytes().unwrap();
+    let mut decoded = WorldSnapshot::from_bytes(&encoded).unwrap();
     builder
         .restore_from_snapshot(&decoded, &mut receiving)
         .unwrap();

@@ -95,8 +95,7 @@ fn first_waypoint_starts_on_the_first_path_segment() {
 fn append_while_waiting_survives_the_pending_path_result() {
     use game_engine::common::{ini::ini_locomotor::LocomotorStore, system::DataChunkOutput};
     use generals_main::game_logic::GameMode;
-    use generals_main::save_load::{Snapshot, WorldSnapshot, XferLoad, XferSave};
-    use std::io::Cursor;
+    use generals_main::save_load::{ WorldSnapshot};
 
     let directory = tempfile::tempdir().unwrap();
     let map = directory.path().join("QueuedWaypoint.map");
@@ -139,12 +138,8 @@ fn append_while_waiting_survives_the_pending_path_result() {
     assert!(world.append_unit_waypoint(id, second));
     assert!(world.append_unit_waypoint(id, third));
     let mut snapshot = builder.create_world_snapshot(&world).unwrap();
-    let mut bytes = Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut snapshot = WorldSnapshot::default();
-    snapshot
-        .xfer(&mut XferLoad::new(Cursor::new(bytes.into_inner())))
-        .unwrap();
+    let bytes = snapshot.to_bytes().unwrap();
+    let mut snapshot = WorldSnapshot::from_bytes(&bytes).unwrap();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
@@ -368,8 +363,7 @@ fn waypoints_are_traversed_in_order_by_the_owning_world() {
     use game_engine::common::ini::ini_locomotor::LocomotorStore;
     use game_engine::common::system::DataChunkOutput;
     use generals_main::game_logic::GameMode;
-    use generals_main::save_load::{Snapshot, WorldSnapshot, XferLoad, XferSave};
-    use std::io::Cursor;
+    use generals_main::save_load::{ WorldSnapshot};
 
     let directory = tempfile::tempdir().unwrap();
     let map = directory.path().join("WaypointWalk.map");
@@ -415,14 +409,8 @@ fn waypoints_are_traversed_in_order_by_the_owning_world() {
     let mut snapshot = builder
         .create_world_snapshot(&world)
         .expect("capture route");
-    let mut bytes = Cursor::new(Vec::new());
-    snapshot
-        .xfer(&mut XferSave::new(&mut bytes))
-        .expect("write route");
-    let mut snapshot = WorldSnapshot::default();
-    snapshot
-        .xfer(&mut XferLoad::new(Cursor::new(bytes.into_inner())))
-        .expect("read route");
+    let bytes = snapshot.to_bytes().expect("write route");
+    let mut snapshot = WorldSnapshot::from_bytes(&bytes).expect("read route");
     let unit = world.host_object(id).unwrap();
     let saved_motion = (
         unit.get_position(),

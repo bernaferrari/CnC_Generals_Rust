@@ -229,8 +229,7 @@ fn actual_nested_attack_completion_resumes_existing_guard_body_and_goals() {
 
 #[test]
 fn expired_but_unobserved_actual_overlay_saves_and_resumes_on_receiving_owner() {
-    use crate::save_load::{XferData, XferLoad, XferSave};
-    let (mut source, id, _) = world();
+        let (mut source, id, _) = world();
     let (mut receiving, receiving_id, _) = world();
     let (peer, peer_id, _) = world();
     assert_eq!((id, id), (receiving_id, peer_id));

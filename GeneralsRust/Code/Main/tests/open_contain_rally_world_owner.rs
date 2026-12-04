@@ -1,9 +1,8 @@
 use generals_main::command_executor::CommandExecutor;
 use generals_main::command_system::{CommandResult, CommandType, GameCommand, ModifierKeys};
 use generals_main::game_logic::{GameLogic, ObjectId, Player, Team};
-use generals_main::save_load::{Snapshot, SnapshotBuilder, WorldSnapshot, XferLoad, XferSave};
+use generals_main::save_load::{ SnapshotBuilder, WorldSnapshot};
 use glam::Vec3;
-use std::io::Cursor;
 use std::time::SystemTime;
 
 fn world() -> GameLogic {
@@ -139,12 +138,8 @@ fn open_contain_rally_is_owned_by_same_id_receivers_and_restores_exit_continuati
     let mut saved = builder
         .create_world_snapshot(&first)
         .expect("capture first owner's container state");
-    let mut bytes = Cursor::new(Vec::new());
-    saved.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut decoded = WorldSnapshot::default();
-    decoded
-        .xfer(&mut XferLoad::new(Cursor::new(bytes.into_inner())))
-        .unwrap();
+    let bytes = saved.to_bytes().unwrap();
+    let mut decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
     let mut restored = world();
     builder
         .restore_from_snapshot(&decoded, &mut restored)

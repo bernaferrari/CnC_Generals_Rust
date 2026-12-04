@@ -127,13 +127,8 @@ fn queued_ordinary_path_uses_controller_type_and_survives_save_load() {
     // Save before the queued search executes and resume it in another session.
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let mut saved = builder.create_world_snapshot(&no_controller).unwrap();
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    use generals_main::save_load::{Snapshot, XferLoad, XferSave};
-    saved.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut saved = generals_main::save_load::WorldSnapshot::default();
-    saved
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(bytes.into_inner())))
-        .unwrap();
+    let bytes = saved.to_bytes().unwrap();
+    let saved = generals_main::save_load::WorldSnapshot::from_bytes(&bytes).unwrap();
     let (mut restored, restored_id) = world(&map, true);
     assert_eq!(no_controller_id, restored_id);
     builder
@@ -256,7 +251,6 @@ fn start_occupant_move_before_queued_search(
 #[test]
 fn queued_ordinary_path_with_moving_occupant_survives_save_and_peer_interleaving() {
     use generals_main::game_logic::pathfinding::GridPos;
-    use generals_main::save_load::{Snapshot, XferLoad, XferSave};
     let root = tempfile::tempdir().unwrap();
     let map = write_map(root.path());
     let (mut owner, mover, occupant) =
@@ -293,12 +287,8 @@ fn queued_ordinary_path_with_moving_occupant_survives_save_and_peer_interleaving
 
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&owner).unwrap();
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut decoded = generals_main::save_load::WorldSnapshot::default();
-    decoded
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(bytes.into_inner())))
-        .unwrap();
+    let bytes = snapshot.to_bytes().unwrap();
+    let decoded = generals_main::save_load::WorldSnapshot::from_bytes(&bytes).unwrap();
     let (mut restored, restored_mover) = world(&map, false);
     assert_eq!(mover, restored_mover);
     builder
@@ -343,7 +333,6 @@ fn queued_ordinary_path_with_moving_occupant_survives_save_and_peer_interleaving
 #[test]
 fn queued_ordinary_path_with_crushable_fixed_occupant_survives_save_and_peer_interleaving() {
     use generals_main::game_logic::pathfinding::GridPos;
-    use generals_main::save_load::{Snapshot, XferLoad, XferSave};
     let root = tempfile::tempdir().unwrap();
     let map = write_map(root.path());
     let (mut owner, mover, occupant) =
@@ -371,12 +360,8 @@ fn queued_ordinary_path_with_crushable_fixed_occupant_survives_save_and_peer_int
 
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&owner).unwrap();
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut decoded = generals_main::save_load::WorldSnapshot::default();
-    decoded
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(bytes.into_inner())))
-        .unwrap();
+    let bytes = snapshot.to_bytes().unwrap();
+    let decoded = generals_main::save_load::WorldSnapshot::from_bytes(&bytes).unwrap();
     let (mut restored, restored_mover) = world(&map, false);
     assert_eq!(mover, restored_mover);
     builder

@@ -3,7 +3,6 @@ use crate::game_logic::combat::DamageType;
 use crate::game_logic::host_battlemaster::{TERRAIN_DECAL_CHEMSUIT, TERRAIN_DECAL_NONE};
 use crate::game_logic::host_upgrade_rules::register_test_upgrade;
 use crate::save_load::snapshot::{SnapshotBuilder, WorldSnapshot, decode_bincode_world_snapshot};
-use crate::save_load::{Snapshot, XferLoad, XferSave};
 use glam::Vec3;
 use std::{io::Cursor, sync::Arc};
 
@@ -76,12 +75,8 @@ fn applied_armor_survives_trigger_removal_and_encoded_restore() {
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     let bytes = bincode_legacy::serialize(&snapshot).unwrap();
     let bincode_snapshot = decode_bincode_world_snapshot(&bytes).unwrap();
-    let mut wire = Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut wire)).unwrap();
-    let mut xfer_snapshot = WorldSnapshot::default();
-    xfer_snapshot
-        .xfer(&mut XferLoad::new(Cursor::new(wire.into_inner())))
-        .unwrap();
+    let wire = snapshot.to_bytes().unwrap();
+    let mut xfer_snapshot = WorldSnapshot::from_bytes(&wire).unwrap();
     for snapshot in [bincode_snapshot, xfer_snapshot] {
         let mut restored = world(&behavior, 25);
         builder

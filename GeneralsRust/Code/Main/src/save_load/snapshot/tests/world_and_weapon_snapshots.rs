@@ -1776,5 +1776,5 @@ End
     );
 }
 
-mod drawable_and_direct_xfer;
+mod drawable_and_typed_world;
 mod queued_strikes_and_upgrades;

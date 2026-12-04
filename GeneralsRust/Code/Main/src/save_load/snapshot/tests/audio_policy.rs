@@ -1,17 +1,8 @@
-//! Actual World capture/Xfer/restore, with no device or process mixer publication.
+//! Actual World capture, encode, and restore, with no device or process mixer publication.
 use super::*;
 use game_engine::common::audio::game_audio::AudioAffect;
-fn wire(mut snapshot: WorldSnapshot) -> WorldSnapshot {
-    use crate::save_load::{XferData, XferLoad, XferSave};
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    let mut save = XferSave::new(&mut bytes);
-    snapshot.xfer(&mut save).unwrap();
-    drop(save);
-    let mut restored = WorldSnapshot::default();
-    restored
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(bytes.into_inner())))
-        .unwrap();
-    restored
+fn wire(snapshot: WorldSnapshot) -> WorldSnapshot {
+    WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap()
 }
 #[test]
 fn script_audio_policy_roundtrip_continues_new_admission_and_peer_reset_is_independent() {

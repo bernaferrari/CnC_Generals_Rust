@@ -8,7 +8,6 @@ use generals_sim::w3d_ghost::{
     Matrix3x4, OBJECTSHROUD_FOGGED, ParentGeometrySnapshot, RenderObjectClass, RenderObjectState,
     RenderSubObjectSnapshot, W3DDrawableInfo,
 };
-use std::io::Cursor;
 use std::time::{Duration, SystemTime};
 
 fn ghost_owner(name: &str, parent: Option<u32>, local: usize) -> W3DGhostObjectManager {
@@ -357,18 +356,11 @@ fn presentation_freezes_the_driving_ghost_owner_and_retains_its_snapshot() {
 }
 
 #[test]
-fn direct_gamelogic_xfer_clears_any_prior_named_ghost_companion() {
-    use crate::save_load::{Snapshot, XferLoad, XferSave};
+fn typed_world_record_leaves_the_named_ghost_companion_in_the_archive() {
     let mut source = WorldSnapshot::default();
-    let mut bytes = Vec::new();
-    source
-        .xfer(&mut XferSave::new(Cursor::new(&mut bytes)))
-        .unwrap();
-    let mut destination = WorldSnapshot::default();
-    destination.w3d_ghost_archive =
+    source.w3d_ghost_archive =
         Some(capture_w3d_ghost_archive(&ghost_owner("PreviousNamedLoad", Some(42), 0)).unwrap());
-    destination
-        .xfer(&mut XferLoad::new(Cursor::new(bytes)))
-        .unwrap();
+    let bytes = source.to_bytes().unwrap();
+    let destination = WorldSnapshot::from_bytes(&bytes).unwrap();
     assert!(destination.w3d_ghost_archive.is_none());
 }

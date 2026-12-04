@@ -2,12 +2,10 @@
 use game_engine::common::ini::ini_locomotor::LocomotorStore;
 use generals_main::game_logic::{GameLogic, GameMode, ObjectId, Player, Team};
 use generals_main::save_load::{
-    AIUpdateModuleSnapshot, ModuleSnapshot, Snapshot, SnapshotBuilder, WorldSnapshot, XferLoad,
-    XferSave,
+    AIUpdateModuleSnapshot, ModuleSnapshot, SnapshotBuilder, WorldSnapshot,
 };
 use glam::Vec3;
 use std::collections::BTreeMap;
-use std::io::Cursor;
 
 fn world() -> GameLogic {
     let mut world = GameLogic::new();
@@ -48,12 +46,8 @@ fn live_ai_continuation_round_trips_without_touching_a_peer() {
         native.len() > 255,
         "this witness exercises the former one-byte limit"
     );
-    let mut bytes = Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut decoded = WorldSnapshot::default();
-    decoded
-        .xfer(&mut XferLoad::new(Cursor::new(bytes.into_inner())))
-        .unwrap();
+    let bytes = snapshot.to_bytes().unwrap();
+    let mut decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
     let mut restored = world();
     builder
         .restore_from_snapshot(&decoded, &mut restored)

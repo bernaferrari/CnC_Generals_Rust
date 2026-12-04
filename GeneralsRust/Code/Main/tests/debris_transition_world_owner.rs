@@ -142,25 +142,13 @@ fn debris_generation_save_continuation_is_owned_by_the_restored_world() {
 }
 
 #[test]
-fn direct_xfer_preserves_debris_counter_and_following_record() {
-    use generals_main::save_load::{Snapshot, WorldSnapshot, Xfer, XferLoad, XferSave};
-    use std::io::Cursor;
+fn typed_world_preserves_debris_counter() {
+    use generals_main::save_load::{ WorldSnapshot};
 
     let mut snapshot = WorldSnapshot::default();
     snapshot.dynamic_debris_generations = 17;
-    let mut bytes = Cursor::new(Vec::new());
-    {
-        let mut writer = XferSave::new(&mut bytes);
-        snapshot.xfer(&mut writer).unwrap();
-        writer.xfer_u32(&mut 0xA3B4_C5D6).unwrap();
-    }
-    let mut restored = WorldSnapshot::default();
-    let mut sentinel = 0;
-    {
-        let mut reader = XferLoad::new(Cursor::new(bytes.into_inner()));
-        restored.xfer(&mut reader).unwrap();
-        reader.xfer_u32(&mut sentinel).unwrap();
-    }
+    let bytes = snapshot.to_bytes().unwrap();
+    let restored = WorldSnapshot::from_bytes(&bytes).unwrap();
     assert_eq!(restored.dynamic_debris_generations, 17);
-    assert_eq!(sentinel, 0xA3B4_C5D6);
+
 }

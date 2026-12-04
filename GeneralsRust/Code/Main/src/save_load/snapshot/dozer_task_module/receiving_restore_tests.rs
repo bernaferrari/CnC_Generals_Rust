@@ -1,6 +1,5 @@
 //! Actual admitted repair request and sole native module continuation.
 use crate::game_logic::{GameLogic, ObjectId, Player, Team};
-use crate::save_load::{XferData, XferLoad, XferSave};
 use generals_sim::dozer::DozerTask;
 use glam::Vec3;
 

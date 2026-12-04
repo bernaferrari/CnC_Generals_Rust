@@ -3,7 +3,7 @@
 use super::*;
 use crate::game_logic::pathfinding::PathPositionFootprint;
 use crate::game_logic::*;
-use crate::save_load::{SaveLoadError, SaveLoadResult, Xfer, XferData, XferMode};
+use crate::save_load::{SaveLoadError, SaveLoadResult};
 use game_engine::base_type::real_to_int;
 use generals_sim::pathfinding::PathfindLayerEnum;
 use glam::Vec3;

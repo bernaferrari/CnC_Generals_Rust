@@ -209,20 +209,15 @@ mod tests {
     }
 
     #[test]
-    fn hold_on_a_nonprimary_door_survives_direct_xfer_with_no_active_phase() {
-        use crate::save_load::{Snapshot, WorldSnapshot, XferLoad, XferSave};
-        use std::io::Cursor;
+    fn hold_on_a_nonprimary_door_survives_typed_world_with_no_active_phase() {
+        use crate::save_load::{ WorldSnapshot};
 
         let (mut source, factory) = world_with_factory();
         source.host_object_mut(factory).unwrap().production_doors.hold_opens[2] = true;
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let mut encoded = Cursor::new(Vec::new());
-        snapshot.xfer(&mut XferSave::new(&mut encoded)).unwrap();
-        let mut snapshot = WorldSnapshot::default();
-        snapshot
-            .xfer(&mut XferLoad::new(Cursor::new(encoded.into_inner())))
-            .unwrap();
+        let encoded = snapshot.to_bytes().unwrap();
+        let mut snapshot = WorldSnapshot::from_bytes(&encoded).unwrap();
 
         let mut restored = GameLogic::new();
         restored.add_player(Player::new(0, Team::USA, "USA", true));

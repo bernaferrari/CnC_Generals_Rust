@@ -180,12 +180,10 @@ fn mark_unit_moving(world: &mut GameLogic, id: ObjectId) {
 }
 
 fn xfer_world_snapshot(world: &GameLogic) -> generals_main::save_load::WorldSnapshot {
-    use generals_main::save_load::{Snapshot, WorldSnapshot, XferLoad, XferSave};
+    use generals_main::save_load::{ WorldSnapshot};
     let mut snapshot = SnapshotBuilder::new().create_world_snapshot(world).unwrap();
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut loaded = WorldSnapshot::default();
-    loaded.xfer(&mut XferLoad::new(std::io::Cursor::new(bytes.into_inner()))).unwrap();
+    let bytes = snapshot.to_bytes().unwrap();
+    let mut loaded = WorldSnapshot::from_bytes(&bytes).unwrap();
     loaded
 }
 
@@ -1655,14 +1653,10 @@ fn queued_search_uses_the_current_owners_locomotor_surfaces() {
     // C++ findPath fails on the invalid surface, then findClosestPath enters
     // tunneling from the invalid start and may reach the requested goal.
     let builder = generals_main::save_load::SnapshotBuilder::new();
-    use generals_main::save_load::{Snapshot, WorldSnapshot, XferLoad, XferSave};
+    use generals_main::save_load::{ WorldSnapshot};
     let mut snapshot = builder.create_world_snapshot(&changed).unwrap();
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    snapshot.xfer(&mut XferSave::new(&mut bytes)).unwrap();
-    let mut snapshot = WorldSnapshot::default();
-    snapshot
-        .xfer(&mut XferLoad::new(std::io::Cursor::new(bytes.into_inner())))
-        .unwrap();
+    let bytes = snapshot.to_bytes().unwrap();
+    let mut snapshot = WorldSnapshot::from_bytes(&bytes).unwrap();
     let mut restored = world(&map);
     builder
         .restore_from_snapshot(&snapshot, &mut restored)

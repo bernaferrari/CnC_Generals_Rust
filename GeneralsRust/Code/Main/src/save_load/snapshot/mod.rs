@@ -83,7 +83,6 @@ pub mod lifecycle_envelope;
 mod lifecycle_footers;
 mod lifecycle_records;
 mod lifecycle_tail;
-mod load_post_process;
 mod object;
 pub(crate) mod world_runtime_persist;
 mod player;
