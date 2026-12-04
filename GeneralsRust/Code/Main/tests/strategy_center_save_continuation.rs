@@ -3,9 +3,6 @@
 //! then calls SaveFileManager::load_game followed only by ordinary updates.
 //! C++ references and the bounded host fixture are in strategy_center_aim.rs.
 //! This is Rust continuation evidence, not C++ save-byte compatibility.
-use game_client::effects::particle_manager::{
-    ParticleSystemManager, get_particle_system_manager, get_particle_system_manager_mut,
-};
 use game_engine::common::ini::ini_locomotor::LocomotorStore;
 use game_engine::common::game_common::Relationship;
 use gamelogic::object::armor::{TheArmorStore, load_armor_templates_from_str};
@@ -157,15 +154,6 @@ fn catalog_world() -> GameLogic {
     let mut locomotors = LocomotorStore::new_owned();
     assert_eq!(locomotors.apply_source(LOCOMOTOR_INI).unwrap(), 2);
     assert_eq!(locomotors.get_template_names().len(), 2);
-    {
-        let mut guard = get_particle_system_manager_mut().unwrap();
-        assert!(guard.is_none());
-        let manager = guard.get_or_insert_with(ParticleSystemManager::new);
-        for name in ["MuzzleFlash", "BulletImpact"] {
-            assert!(manager.ensure_preset_template(name).is_some());
-        }
-        assert_eq!(manager.active_system_count(), 0);
-    }
     let mut logic = GameLogic::new();
     logic.admit_locomotor_definitions(locomotors).unwrap();
     assert!(logic.templates.is_empty());
@@ -240,10 +228,7 @@ fn assert_catalog(logic: &GameLogic) {
         );
     }
     assert_eq!(fs::read_to_string(LOCOMOTOR_PATH).unwrap(), LOCOMOTOR_INI);
-    let manager = get_particle_system_manager().unwrap();
-    for name in ["MuzzleFlash", "BulletImpact"] {
-        assert!(manager.as_ref().unwrap().find_template(name).is_some());
-    }
+    assert_eq!(logic.combat_particles().active_count(), 0);
 }
 
 fn template_value(template: &ThingTemplate) -> Value {
@@ -273,11 +258,7 @@ fn inputs(logic: &GameLogic, case: Case) -> Value {
         names.sort_unstable();
         names.into_iter().map(|name| json!({"name":name,"definition":format!("{:?}",store.find_template(name).unwrap())})).collect::<Vec<_>>()
     };
-    let particles = {
-        let guard = get_particle_system_manager().unwrap();
-        let manager = guard.as_ref().unwrap();
-        ["MuzzleFlash", "BulletImpact"].into_iter().map(|name| {
-            json!({"name":name,"definition":format!("{:?}",manager.find_template(name).unwrap())})
+    json!({"name":name,"definition":format!("{:?}",manager.find_template(name).unwrap())})
         }).collect::<Vec<_>>()
     };
     json!({
@@ -287,7 +268,7 @@ fn inputs(logic: &GameLogic, case: Case) -> Value {
         "armor_ini_crc32":crc32fast::hash(ARMOR_INI.as_bytes()),
         "locomotor_input":{"relative_path":LOCOMOTOR_PATH,"ini":LOCOMOTOR_INI,
             "parser_count":2,"crc32":crc32fast::hash(LOCOMOTOR_INI.as_bytes())},
-        "locomotor_catalog":locomotors,"particle_catalog":particles,
+        "locomotor_catalog":locomotors,
         "source_crc32":crc32fast::hash(include_bytes!("strategy_center_save_continuation.rs")),
         "players":[{"id":0,"team":"USA","alliance":31},{"id":1,"team":"GLA","alliance":45}],
         "positions":{"center":[0.0,0.0,0.0],"target":[150.0,0.0,0.0],"anchor":[2000.0,0.0,0.0]},
@@ -717,7 +698,7 @@ fn strategy_save_process() {
         &json!({
             "host_ai_player_count":logic.host_ai_player_count(),"objects":logic.host_objects().registered_len(),
             "players":logic.get_players().len(),"locomotor_file_parse_count":2,
-            "particle_system_count":get_particle_system_manager().unwrap().as_ref().unwrap().active_system_count()
+            "particle_system_count":logic.combat_particles().active_count()
         }),
     );
     let mut manager = SaveFileManager::with_save_directory(dir.join("saves"));

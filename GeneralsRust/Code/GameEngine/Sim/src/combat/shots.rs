@@ -198,22 +198,6 @@ impl DelayedDamage {
     }
 }
 
-impl PendingProjectile {
-    /// Travel time for WeaponTemplate's projectileless impact, in logic frames.
-    ///
-    /// Weapon.cpp:1002-1006 unconditionally evaluates Euclidean distance /
-    /// weapon speed. The constructor's 999999 value is only an ordinary large
-    /// divisor, not an instant sentinel, and signed INI values keep their sign:
-    /// negative delays take the `< 1.0` immediate branch. Zero divisors retain
-    /// IEEE infinity/NaN here; the scheduling conversion below reproduces the
-    /// x87 integer-indefinite result instead of inventing immediate damage.
-    pub fn damage_delay_frames(&self, victim_position: Vec3) -> f32 {
-        let source = self.self_damage_position.unwrap_or(self.shooter_pos);
-        let speed_per_frame = self.speed_unit.distance_per_logic_frame(self.speed);
-            source.distance(victim_position) / speed_per_frame
-    }
-}
-
 /// Accepted and materialized deliveries for one receiving combat instance.
 #[derive(Debug, Default)]
 pub struct ShotQueue {
@@ -245,29 +229,6 @@ impl ShotQueue {
 
     pub fn defer(&mut self, shot: DelayedDamage) {
         self.delayed.push(shot);
-    }
-
-    /// WeaponTemplate::fireWeaponTemplate delivers sub-frame travel now and
-    /// queues longer travel at the rounded-up logic frame.
-    pub fn schedule_projectileless(
-        &mut self,
-        frame: u32,
-        travel_frames: f32,
-        shot: PendingProjectile,
-        damage_pos: Vec3,
-        damage_id: Option<ObjectId>,
-    ) -> Option<DelayedDamage> {
-        if travel_frames < 1.0 {
-            return Some(DelayedDamage::new(frame, shot, damage_pos, damage_id));
-        }
-        let delay = game_engine::base_type::real_to_int_ceil(travel_frames) as u32;
-        self.defer(DelayedDamage::new(
-            frame.wrapping_add(delay),
-            shot,
-            damage_pos,
-            damage_id,
-        ));
-        None
     }
 
     pub fn delayed(&self) -> &[DelayedDamage] {
@@ -363,88 +324,5 @@ impl PendingCombatSnapshot {
             }
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::damage::{CombatDamage, DeathOutcome};
-    use crate::object::VeterancyLevel;
-
-    fn pending(speed: f32) -> PendingProjectile {
-        PendingProjectile {
-            shooter_id: ObjectId(1),
-            shooter_pos: Vec3::ZERO,
-            source_context: None,
-            target_id: None,
-            target_pos: None,
-            self_damage_position: None,
-            selected_weapon_is_laser: None,
-            damage: 1.0,
-            speed,
-            speed_unit: ProjectileSpeedUnit::DistancePerLogicFrame,
-            splash_radius: 0.0,
-            is_homing: false,
-            damage_type: CombatDamage::Explosive,
-            death_type: DeathOutcome::Normal,
-            projectile_object_name: String::new(),
-            projectile_lifecycle: None,
-            fire_fx_name: String::new(),
-            fire_ocl_name: String::new(),
-            detonation_fx_name: String::new(),
-            detonation_ocl_name: String::new(),
-            exhaust_name: String::new(),
-            secondary_damage: 0.0,
-            secondary_damage_radius: 0.0,
-            shock_wave_amount: 0.0,
-            shock_wave_radius: 0.0,
-            shock_wave_taper_off: 0.0,
-            radius_damage_affects: 0,
-            projectile_collides: 0,
-            scatter_radius: 0.0,
-            scatter_table_offset: None,
-            min_weapon_speed: speed,
-            scale_weapon_speed: false,
-            attack_range: 0.0,
-            min_attack_range: 0.0,
-            historic_weapon_key: String::new(),
-            damage_status_type: None,
-            historic_bonus_time_frames: 0,
-            historic_bonus_count: 0,
-            historic_bonus_radius: 0.0,
-            historic_bonus_weapon: String::new(),
-            die_on_detonate: false,
-        }
-    }
-
-    #[test]
-    fn damage_delay_preserves_cpp_division_for_speed_edge_values() {
-        // 999999 is merely the constructor default divisor (Weapon.cpp:251),
-        // not an instant sentinel: a two-frame shot remains a two-frame shot.
-        let shot = pending(999_999.0);
-        assert_eq!(
-            shot.damage_delay_frames(Vec3::new(1_999_998.0, 0.0, 0.0)),
-            2.0
-        );
-
-        // Negative parsed speed produces a negative delay, so Weapon.cpp's
-        // `< 1.0` branch is immediate rather than clamped or delayed.
-        let shot = pending(-10.0);
-        assert_eq!(shot.damage_delay_frames(Vec3::new(100.0, 0.0, 0.0)), -10.0);
-    }
-
-    #[test]
-    fn zero_speed_division_schedules_x87_integer_indefinite_frame() {
-        let shot = pending(0.0);
-        let delay = shot.damage_delay_frames(Vec3::new(1.0, 0.0, 0.0));
-        assert!(delay.is_infinite() && delay.is_sign_positive());
-        let mut queue = ShotQueue::default();
-        assert!(
-            queue
-                .schedule_projectileless(10, delay, shot, Vec3::ZERO, None)
-                .is_none()
-        );
-        assert_eq!(queue.delayed()[0].frame(), 10u32.wrapping_add(0x8000_0000));
     }
 }

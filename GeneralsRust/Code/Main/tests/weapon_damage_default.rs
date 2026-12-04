@@ -3,15 +3,23 @@
 //! Armor.ini or full original-game shot parity. Frame CRCs are diagnostic only.
 
 use generals_sim::damage::{DamageType as NativeDamageType, DeathType as NativeDeathType};
-use generals_main::assets::ini_template_loader::register_weapons_from_ini_text;
+use generals_sim::weapon::{WeaponCatalog, WeaponDefinitionLoadType};
 use generals_main::command_system::{CommandType, GameCommand, ModifierKeys};
 use generals_main::deterministic_trace::FrameTrace;
 use generals_main::game_logic::{
-    DamageType, GameLogic, KindOf, Player, Team, ThingTemplate, Weapon,
+    DamageType, GameLogic, KindOf, Player, Team, Weapon,
 };
 use generals_main::save_load::SnapshotBuilder;
 use glam::Vec3;
 use std::time::{Duration, UNIX_EPOCH};
+
+// Weapon.cpp initializes WeaponSpeed independently of the damage/death types.
+const DEFAULT_SPEED: f32 = 999_999.0;
+// Ten units at two units/frame is exactly five frames before REAL_TO_INT_CEIL.
+// BaseType.h adds the largest f32 below one before truncation.
+const FINITE_ARRIVAL_DELAY: u32 = 6;
+// x87 FISTP's integer-indefinite result for a positive distance divided by zero.
+const ZERO_SPEED_DELAY: u32 = 0x8000_0000;
 
 #[derive(Clone, Copy)]
 enum Binding {
@@ -31,13 +39,14 @@ struct Observation {
 fn run_case(
     label: &str,
     binding: Binding,
-    speed: f32,
+    authored_speed: Option<f32>,
     radius: f32,
     vehicle: bool,
     frames: u32,
     arrival_delay: u32,
     armor_coefficient: f32,
 ) {
+    let speed = authored_speed.unwrap_or(DEFAULT_SPEED);
     let mut world = GameLogic::new();
     // Declare opposing skirmish alliances before admission. Distinct faction
     // enums alone do not make two owner-admitted players enemies.
@@ -75,28 +84,20 @@ fn run_case(
     let mut admitted_named_weapon = None;
     let reload_time = match binding {
         Binding::Named(authored_type) => {
-            gamelogic::initialize_weapon_store().unwrap();
-            let field = authored_type
+            let damage_field = authored_type
                 .map(|(token, _)| format!("  DamageType = {token}\n"))
                 .unwrap_or_default();
-            assert!(
-                gamelogic::weapon::with_weapon_store(|store| store
-                    .find_weapon_template(&rule_name)
-                    .is_none())
-                .unwrap(),
-                "named rule must be fresh before real loader registration"
+            let speed_field = authored_speed
+                .map(|speed| format!("  WeaponSpeed = {}\n", speed * 30.0))
+                .unwrap_or_default();
+            let source = format!(
+                "Weapon {rule_name}\n  PrimaryDamage = 25\n  AttackRange = 100\n  DelayBetweenShots = 100\n{speed_field}  PrimaryDamageRadius = {radius}\n  AntiGround = Yes\n  ProjectileObject = NONE\n{damage_field}End\n"
             );
-            assert_eq!(
-                register_weapons_from_ini_text(&format!(
-                    "Weapon {rule_name}\n  PrimaryDamage = 25\n  AttackRange = 100\n  DelayBetweenShots = 100\n  WeaponSpeed = {}\n  PrimaryDamageRadius = {radius}\n  AntiGround = Yes\n  ProjectileObject = NONE\n{field}End\n",
-                    speed * 30.0
-                )),
-                1
-            );
-            let parsed = gamelogic::weapon::with_weapon_store(|store| {
-                store.find_weapon_template(&rule_name).unwrap().clone()
-            })
+            let catalog = WeaponCatalog::from_ini_sources([
+                (source.as_str(), WeaponDefinitionLoadType::Normal),
+            ])
             .unwrap();
+            let parsed = catalog.get_by_name(&rule_name).expect("authored weapon parsed");
             assert_eq!(
                 parsed.damage_type,
                 authored_type
@@ -109,7 +110,7 @@ fn run_case(
             assert_eq!(parsed.min_delay_between_shots, 3);
             assert_eq!(parsed.max_delay_between_shots, 3);
             attacker.set_primary_weapon_name(&rule_name);
-            admitted_named_weapon = Some((**parsed).clone());
+            admitted_named_weapon = Some(parsed.clone());
             3.0 / 30.0
         }
         Binding::Unnamed | Binding::Missing => {
@@ -123,7 +124,6 @@ fn run_case(
             });
             if matches!(binding, Binding::Missing) {
                 attacker.set_primary_weapon_name(&rule_name);
-                assert!(ThingTemplate::weapon_from_store(&rule_name).is_none());
             }
             0.0
         }
@@ -138,9 +138,7 @@ fn run_case(
         target.add_kind_of(KindOf::Vehicle);
     }
     if let Some(definition) = admitted_named_weapon {
-        // Weapon content belongs to this receiving world. The process-global
-        // loader above is retained only as the parser/oracle for the fresh row;
-        // spawn must not depend on ambient store admission.
+        // Bind the parsed definition to the receiving world's Object catalog.
         world
             .admit_receiving_weapon_snapshot(vec![(rule_name.clone(), definition)])
             .unwrap();
@@ -336,7 +334,7 @@ fn run_case(
             "primary two-frame witness must actually fire"
         );
     }
-    if let Some((damage_type, death_type)) = pending_pair {
+    if let Some((damage_type, death_type)) = pending_pair.as_ref() {
         let expected = match binding {
             Binding::Unnamed => ("Explosive", "Normal"),
             // An unresolved name contributes no template, so the shot keeps
@@ -386,22 +384,27 @@ fn run_case(
             observation.frame, observation.shots
         );
     }
-    assert!(
-        discharge_frames[0] + arrival_delay <= frames,
-        "must observe real arrival"
-    );
+    if arrival_delay == ZERO_SPEED_DELAY {
+        assert!(pending_pair.is_some(), "a zero-speed shot must remain queued");
+        assert!(discharge_frames[0] + arrival_delay > frames);
+    } else {
+        assert!(
+            discharge_frames[0] + arrival_delay <= frames,
+            "must observe real arrival"
+        );
+    }
 }
 
 #[test]
-fn unnamed_zero_speed_defaults_to_explosion_after_admission() {
-    run_case("unnamed_zero", Binding::Unnamed, 0.0, 0.0, true, 2, 0, 1.0);
+fn unnamed_constructor_speed_defaults_to_explosion_after_admission() {
+    run_case("unnamed_default_speed", Binding::Unnamed, None, 0.0, true, 2, 0, 1.0);
 }
 #[test]
 fn unnamed_instant_speed_defaults_to_explosion() {
     run_case(
         "unnamed_instant",
         Binding::Unnamed,
-        999_999.0,
+        Some(DEFAULT_SPEED),
         0.0,
         true,
         2,
@@ -414,20 +417,20 @@ fn unnamed_finite_speed_defaults_to_explosion_with_real_arrival() {
     run_case(
         "unnamed_finite",
         Binding::Unnamed,
-        2.0,
+        Some(2.0),
         0.0,
         true,
         8,
-        5,
+        FINITE_ARRIVAL_DELAY,
         1.0,
     );
 }
 #[test]
-fn unnamed_zero_speed_radius_keeps_explosion_default() {
+fn unnamed_constructor_speed_radius_keeps_explosion_default() {
     run_case(
-        "unnamed_zero_radius",
+        "unnamed_default_speed_radius",
         Binding::Unnamed,
-        0.0,
+        None,
         4.0,
         true,
         2,
@@ -440,20 +443,20 @@ fn unnamed_finite_speed_radius_keeps_delivery_delay() {
     run_case(
         "unnamed_finite_radius",
         Binding::Unnamed,
-        2.0,
+        Some(2.0),
         4.0,
         true,
         8,
-        5,
+        FINITE_ARRIVAL_DELAY,
         1.0,
     );
 }
 #[test]
-fn unnamed_zero_speed_neutral_armor_control() {
+fn unnamed_constructor_speed_neutral_armor_control() {
     run_case(
         "unnamed_neutral",
         Binding::Unnamed,
-        0.0,
+        None,
         0.0,
         false,
         2,
@@ -462,11 +465,25 @@ fn unnamed_zero_speed_neutral_armor_control() {
     );
 }
 #[test]
+fn authored_zero_speed_stays_queued_without_immediate_damage() {
+    run_case(
+        "named_zero_speed",
+        Binding::Named(None),
+        Some(0.0),
+        0.0,
+        true,
+        3,
+        ZERO_SPEED_DELAY,
+        1.0,
+    );
+}
+
+#[test]
 fn fresh_named_omitted_damage_type_defaults_to_explosion() {
     run_case(
         "named_default",
         Binding::Named(None),
-        0.0,
+        None,
         0.0,
         true,
         8,
@@ -479,7 +496,7 @@ fn fresh_named_laser_remains_laser() {
     run_case(
         "named_laser",
         Binding::Named(Some(("LASER", NativeDamageType::Laser))),
-        0.0,
+        None,
         0.0,
         false,
         8,
@@ -492,7 +509,7 @@ fn fresh_named_small_arms_remains_small_arms() {
     run_case(
         "named_small_arms",
         Binding::Named(Some(("SMALL_ARMS", NativeDamageType::SmallArms))),
-        0.0,
+        None,
         0.0,
         true,
         8,
@@ -505,7 +522,7 @@ fn fresh_named_gattling_remains_gattling() {
     run_case(
         "named_gattling",
         Binding::Named(Some(("GATTLING", NativeDamageType::Gattling))),
-        0.0,
+        None,
         0.0,
         true,
         8,
@@ -514,19 +531,19 @@ fn fresh_named_gattling_remains_gattling() {
     );
 }
 #[test]
-fn named_unresolved_zero_speed_keeps_existing_laser_policy() {
-    run_case("missing_zero", Binding::Missing, 0.0, 0.0, true, 2, 0, 1.0);
+fn unresolved_named_weapon_uses_instantiated_immediate_damage() {
+    run_case("missing_default_speed", Binding::Missing, None, 0.0, true, 2, 0, 1.0);
 }
 #[test]
-fn named_unresolved_finite_speed_keeps_existing_bullet_policy() {
+fn unresolved_named_weapon_uses_instantiated_delayed_damage() {
     run_case(
         "missing_finite",
         Binding::Missing,
-        2.0,
+        Some(2.0),
         0.0,
         true,
         8,
-        5,
+        FINITE_ARRIVAL_DELAY,
         1.0,
     );
 }
@@ -535,11 +552,11 @@ fn named_unresolved_radius_keeps_existing_explosion_policy() {
     run_case(
         "missing_radius",
         Binding::Missing,
-        2.0,
+        Some(2.0),
         4.0,
         true,
         8,
-        5,
+        FINITE_ARRIVAL_DELAY,
         1.0,
     );
 }
@@ -549,11 +566,11 @@ fn fresh_named_default_keeps_existing_deferred_death_policy() {
     run_case(
         "named_default_finite",
         Binding::Named(None),
-        2.0,
+        Some(2.0),
         0.0,
         true,
         10,
-        5,
+        FINITE_ARRIVAL_DELAY,
         1.0,
     );
 }
@@ -562,11 +579,11 @@ fn fresh_named_laser_keeps_existing_deferred_death_policy() {
     run_case(
         "named_laser_finite",
         Binding::Named(Some(("LASER", NativeDamageType::Laser))),
-        2.0,
+        Some(2.0),
         0.0,
         false,
         10,
-        5,
+        FINITE_ARRIVAL_DELAY,
         1.0,
     );
 }

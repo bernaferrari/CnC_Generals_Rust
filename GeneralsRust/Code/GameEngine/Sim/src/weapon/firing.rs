@@ -647,6 +647,22 @@ mod tests {
     }
 
     #[test]
+    fn projectileless_zero_speed_uses_x87_integer_indefinite_delay() {
+        let mut facts = delivery();
+        facts.source_victim_distance = 10.0;
+        facts.weapon_speed = 0.0;
+        assert_eq!(
+            evaluate_weapon_delivery(facts),
+            WeaponDeliveryDecision::DelayedDamage {
+                whole_frames: 0x8000_0000,
+                damage_frame: facts.current_frame.wrapping_add(0x8000_0000),
+                damage_at_source: false,
+                damage_id_is_victim: true,
+            },
+        );
+    }
+
+    #[test]
     fn laser_scatter_radius_selects_direct_or_ground_hit() {
         let mut facts = delivery();
         facts.is_laser = true;

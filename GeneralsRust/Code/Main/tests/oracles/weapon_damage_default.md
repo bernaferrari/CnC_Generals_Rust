@@ -20,39 +20,22 @@ c++ -std=c++17 -O0 -g0 /tmp/weapon-default-oracle/weapon_default_original.cpp -o
 /tmp/weapon-default-oracle/oracle
 ```
 
-The extractor's default root records the original cloud checkout; use `--root`
-for another checkout. The generated C++ substitutes the surrounding structs and
-changes speed/radius fields in the harness. This is not the complete constructor,
-original INI parser, original engine, armor table, delivery, or save protocol.
-In particular, speed zero's immediate delivery is the current Rust convention;
-it is not validated against the original C++ division-by-speed path.
+The extractor's default root records the original cloud checkout. Use
+\`--root\` for another checkout. The C++ harness checks the independent damage
+and death defaults from Weapon.cpp. It substitutes the surrounding structs
+and supplies speed and radius values itself.
 
-The Rust controls use unique fresh definitions in Main's real INI loader and
-verify parsed types before ordinary admission. All roster relationships and
-weapon stats are declared before admission. Named LASER uses neutral armor,
-since the current named target-legality check rejects zero-coefficient vehicle
-armor. The unnamed speed-zero vehicle witness retains that armor and records
-an actual discharge before checking damage.
+The Rust integration fixture now parses a fresh Weapon.ini row into the
+receiving world's catalog and fires through an ordinary AttackObject order.
+The omitted WeaponSpeed cases exercise the constructor's 999999-unit
+divisor, which is effectively immediate for this encounter. The zero-speed
+case asserts that the shot stays queued at the x87 integer-indefinite frame
+offset and that the victim's health and damage type stay unchanged during
+the observed updates.
 
-The named finite controls deliberately retain the existing resolver policy:
-omitted named DeathType becomes Exploded for Explosion and Lasered for LASER.
-Those outcomes are scope-preservation guards, not original death-default parity;
-the original defaults DeathType to NORMAL independently for named definitions too.
-The queued-shot snapshot proves the sampled pending fields, not save restoration
-or lethal callback behavior.
-
-## Recorded verification
-
-On the unchanged production tree of bridge `9fdc511d5f18` (byte-identical to
-accepted `b7b3b4456dbf`), the frozen public regression has 9 passing controls
-and 6 intended unnamed-default failures. The paired-default repair passes all
-15 tests with the exact same regression SHA-256:
-`6226dcb733e462046f2ebf7f8bb67daec7db6f07ec5a49d7d0982bfbef90ce8e`.
-The real speed-zero vehicle shot has the same durable discharge marker but
-240 HP before versus 215 HP after in post-update trace frame 2.
-
-The existing unchanged deterministic-frame-trace suite remains 6/8 both before
-and after; this repair does not fix those two HP assertions. Historical smoke
-results receive no repair credit. Targeted Rustfmt, whitespace, LOC and unsafe
-ratchets pass, with zero ratchet violations and no allowlist edits. These are
-focused native public-integration checks, not whole-game or whole-package parity.
+The finite shots travel ten units at two units per logic frame. C++
+Weapon.cpp:998–1063 computes the fractional quotient. BaseType.h:204–225
+adds the largest f32 below one before truncation. At five frames the addition
+rounds to six as f32, so the fixture checks both that exact queued deadline
+and the health and damage type on arrival. The queued snapshot also checks
+source and victim identity and the independent damage and death types.
