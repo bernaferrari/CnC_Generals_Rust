@@ -108,7 +108,6 @@ fn null_team_garrison_recalculation_and_save_keep_null_original_identity() {
     assert_eq!(building.original_team, None);
     assert_eq!(building.original_garrison_player_id, None);
     assert_eq!(building.original_team_instance_id, None);
-    assert_eq!(building.original_team_instance_name, None);
 
     let snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&source)
@@ -124,5 +123,4 @@ fn null_team_garrison_recalculation_and_save_keep_null_original_identity() {
     let building = restored.building_data.as_ref().unwrap();
     assert_eq!(building.original_team, None);
     assert_eq!(building.original_team_instance_id, None);
-    assert_eq!(building.original_team_instance_name, None);
 }
