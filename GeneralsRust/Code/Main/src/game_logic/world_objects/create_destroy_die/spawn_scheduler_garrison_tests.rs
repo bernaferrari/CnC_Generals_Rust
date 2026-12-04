@@ -136,13 +136,11 @@ mod hive_roster {
             .collect()
     }
 fn retail_bones() -> std::sync::Mutex<generals_main::assets::AssetManager> {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../windows_game");
     let mut assets = generals_main::assets::AssetManager::new().unwrap();
     for archive in [
-        root.join("Command & Conquer Generals/W3D.big"),
-        root.join("Command & Conquer Generals Zero Hour/Data/W3DZH.big"),
+        crate::fixture_content::retail_base_w3d_archive(),
+        crate::fixture_content::retail_zero_hour_big_archive("W3DZH.big"),
     ] {
-        assert!(archive.exists(), "retail W3D fixture missing: {}", archive.display());
         assets.load_user_mods("", archive.to_str().unwrap()).unwrap();
     }
     std::sync::Mutex::new(assets)

@@ -12,6 +12,9 @@ fn garrison_world(
 ) {
     let mut logic = GameLogic::new();
     AuthoredRules::parse().admit(&mut logic);
+    logic
+        .admit_combat_bonus_ini_sources(["GameData\n WeaponBonus = GARRISONED RANGE 133%\nEnd\n"])
+        .unwrap();
     logic.add_player(Player::new(0, Team::USA, "USA", true));
     logic.add_player(Player::new(1, Team::GLA, "GLA", true));
     let mut bunker = ThingTemplate::new("AuthoredRangeBunker");
@@ -84,7 +87,7 @@ fn garrison_world(
     );
     assert_eq!(logic.objects[&source].weapon_slot(0).unwrap().damage, 13.0);
     assert_eq!(
-        logic.objects[&source].weapon_bonus_fields().1,
+        logic.receiving_weapon_bonus_fields_for_slot(&logic.objects[&source], 0).1,
         1.33,
         "actual garrison condition activates RANGE 133%"
     );
@@ -244,7 +247,7 @@ fn base_defense_world(
         Some("AuthoredRangeBonus")
     );
     assert_eq!(logic.objects[&source].weapon_slot(0).unwrap().damage, 13.0);
-    assert_eq!(logic.objects[&source].weapon_bonus_fields().1, 1.0);
+    assert_eq!(logic.receiving_weapon_bonus_fields_for_slot(&logic.objects[&source], 0).1, 1.0);
     assert!(
         !logic.objects[&source].turret_ai.turret_enabled,
         "no authored turret: existing direct acquisition/fire lane"
