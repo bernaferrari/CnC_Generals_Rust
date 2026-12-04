@@ -18,12 +18,11 @@ use generals_main::{
 fn garrison_rows(
     snapshot: &WorldSnapshot,
 ) -> &[generals_main::save_load::snapshot::ObjectGarrisonOriginalTeamSnapshot] {
-    &snapshot
+    snapshot
         .lifecycle_footers
         .garrison_team_identity
-        .as_ref()
+        .as_deref()
         .expect("saved Garrison Team identity")
-        .payload
 }
 
 const OBJECT_GRANT: &str = "Upgrade_OXFR_ObjectGrantedPlayerTyped";
@@ -111,7 +110,6 @@ fn world(root: &std::path::Path, label: &str) -> (GameLogic, ObjectId, String) {
         let building_object = game.host_object_mut(building_id).unwrap();
         let mut building = BuildingData::new(BuildingType::Bunker);
         building.original_team_instance_id = building_object.team_instance_identity();
-        building.original_team_instance_name = Some(building_object.team_instance_name.clone());
         building_object.building_data = Some(building);
     }
     let master_id = game

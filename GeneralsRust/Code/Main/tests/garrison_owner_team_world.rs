@@ -562,7 +562,7 @@ fn cave_enter_queries_use_shared_capacity_and_occupants() {
                 .install_cave_contain_residual(7, 10);
             world
                 .cave_system_residual_mut()
-                .register_cave(cave, 7, Team::USA);
+                .register_cave(cave, 7);
         }
         let outsider = world
             .create_object_for_player("OwnedGarrisonRider", 1, Vec3::new(70., 0., 50.))
@@ -728,7 +728,7 @@ fn reset_retires_only_the_receiving_worlds_cave_trackers() {
             .install_cave_contain_residual(7, 10);
         world
             .cave_system_residual_mut()
-            .register_cave(cave, 7, Team::USA);
+            .register_cave(cave, 7);
         cave
     };
     let cave = make_cave(&mut game);
@@ -750,7 +750,7 @@ fn reset_retires_only_the_receiving_worlds_cave_trackers() {
     game.reset();
     assert!(game.cave_system_residual().network(7).is_none());
     assert_eq!(game.cave_system_residual().index_of(cave), None);
-    assert_eq!(game.cave_system_residual().original_team_of(cave), None);
+    assert!(game.host_object(cave).is_none());
     assert_eq!(
         peer.cave_system_residual().contained_for_index(7),
         vec![peer_rider]
@@ -924,7 +924,7 @@ fn connected_caves_transfer_and_restore_exact_player_team_across_save() {
                 .install_cave_contain_residual(7, 10);
             world
                 .cave_system_residual_mut()
-                .register_cave(cave, 7, Team::USA);
+                .register_cave(cave, 7);
         }
         (a, b)
     };
@@ -1010,7 +1010,7 @@ fn connected_caves_restore_the_exiting_entrances_original_team() {
             .unwrap()
             .install_cave_contain_residual(7, 10);
         game.cave_system_residual_mut()
-            .register_cave(cave, 7, Team::USA);
+            .register_cave(cave, 7);
     }
     let rider = game
         .create_object_for_player("OwnedGarrisonRider", 1, Vec3::new(50., 0., 50.))
@@ -1068,7 +1068,7 @@ fn connected_caves_read_the_receiving_worlds_shared_inventory() {
                 .install_cave_contain_residual(7, 10);
             world
                 .cave_system_residual_mut()
-                .register_cave(cave, 7, Team::USA);
+                .register_cave(cave, 7);
         }
         (a, b)
     };
@@ -1811,21 +1811,15 @@ fn named_garrison_uses_entering_player_identity_not_display_name() {
 }
 
 fn gots_rows(snapshot: &WorldSnapshot) -> &[ObjectGarrisonOriginalTeamSnapshot] {
-    &snapshot
-        .lifecycle_footers
-        .garrison_team_identity
-        .as_ref()
-        .expect("typed GOTS continuation")
-        .payload
-}
-
-fn replace_gots_rows(snapshot: &mut WorldSnapshot, rows: &[ObjectGarrisonOriginalTeamSnapshot]) {
     snapshot
         .lifecycle_footers
         .garrison_team_identity
-        .as_mut()
+        .as_deref()
         .expect("typed GOTS continuation")
-        .payload = rows.to_vec();
+}
+
+fn replace_gots_rows(snapshot: &mut WorldSnapshot, rows: &[ObjectGarrisonOriginalTeamSnapshot]) {
+    snapshot.lifecycle_footers.garrison_team_identity = Some(rows.to_vec());
 }
 
 fn clone_bincode_snapshot(snapshot: &WorldSnapshot) -> WorldSnapshot {
@@ -1997,24 +1991,23 @@ fn garrison_owner_switch_uses_each_receiving_default_team_and_restores_exact_tea
     );
 
     let builder = SnapshotBuilder::new();
-    let original_name = first
+    let original_team_id = first
         .host_object(first_host)
         .unwrap()
         .building_data
         .as_ref()
         .unwrap()
-        .original_team_instance_name
-        .clone();
+        .original_team_instance_id;
     first
         .host_object_mut(first_host)
         .unwrap()
         .building_data
         .as_mut()
         .unwrap()
-        .original_team_instance_name = None;
+        .original_team_instance_id = Some(u32::MAX);
     assert!(
         builder.create_world_snapshot(&first).is_err(),
-        "saving cannot silently drop a half-present original Team identity"
+        "saving rejects an original Team ID absent from the receiving TeamFactory"
     );
     first
         .host_object_mut(first_host)
@@ -2022,7 +2015,7 @@ fn garrison_owner_switch_uses_each_receiving_default_team_and_restores_exact_tea
         .building_data
         .as_mut()
         .unwrap()
-        .original_team_instance_name = original_name;
+        .original_team_instance_id = original_team_id;
     let snapshot = builder
         .create_world_snapshot(&first)
         .expect("snapshot occupied Garrison");
@@ -2035,18 +2028,8 @@ fn garrison_owner_switch_uses_each_receiving_default_team_and_restores_exact_tea
     let mut foreign_team = clone_bincode_snapshot(&snapshot);
     let mut foreign_row = row.clone();
     foreign_row.team_instance_id = u32::MAX;
-    foreign_row.team_instance_name = "ForeignGarrisonTeam".into();
     replace_gots_rows(&mut foreign_team, &[foreign_row]);
     assert_bad_gots_is_preflighted(&foreign_team, &map_a, "foreign GOTS Team identity");
-
-    let mut unsupported = clone_bincode_snapshot(&snapshot);
-    unsupported
-        .lifecycle_footers
-        .garrison_team_identity
-        .as_mut()
-        .expect("typed GOTS continuation")
-        .frame_version = u32::MAX;
-    assert_bad_gots_is_preflighted(&unsupported, &map_a, "unsupported GOTS frame version");
 
     let mut erased = clone_bincode_snapshot(&snapshot);
     erased.lifecycle_footers.garrison_team_identity = None;
@@ -2142,7 +2125,6 @@ fn empty_uninitialized_garrison_keeps_its_current_team_after_last_rider_exit() {
     building.original_team = None;
     building.original_garrison_player_id = None;
     building.original_team_instance_id = None;
-    building.original_team_instance_name = None;
 
     assert!(world.unit_command_remove_occupant(host, rider).unwrap());
     assert_eq!(
@@ -2306,7 +2288,7 @@ fn authored_tunnel_capacity_is_session_owned_and_retained_by_restore() {
             .install_cave_contain_residual(7, 10);
         world
             .cave_system_residual_mut()
-            .register_cave(cave, 7, Team::USA);
+            .register_cave(cave, 7);
         (tunnel, cave)
     };
     let (tunnel, cave) = setup(&mut one);
@@ -2597,7 +2579,7 @@ fn full_shared_cave_rejects_docking_before_touching_local_roster() {
         .unwrap()
         .install_cave_contain_residual(7, 10);
     game.cave_system_residual_mut()
-        .register_cave(cave, 7, Team::USA);
+        .register_cave(cave, 7);
     assert!(
         game.cave_system_residual_mut()
             .record_enter(7, ObjectId(99_999), cave, Team::USA)
@@ -2649,7 +2631,7 @@ fn presentation_uses_receiving_shared_cave_and_tunnel_inventories() {
                 .unwrap()
                 .install_cave_contain_residual(7, 10);
             game.cave_system_residual_mut()
-                .register_cave(cave, 7, Team::USA);
+                .register_cave(cave, 7);
         }
         let ta = game
             .create_object_for_player("OwnedTunnel", 2, Vec3::new(50., 0., 70.))
@@ -2881,7 +2863,7 @@ fn full_shared_pools_do_not_readmit_a_contained_passenger_at_another_entrance() 
                     .unwrap()
                     .install_cave_contain_residual(7, 10);
                 game.cave_system_residual_mut()
-                    .register_cave(entrance, 7, Team::USA);
+                    .register_cave(entrance, 7);
             } else {
                 game.host_object_mut(entrance)
                     .unwrap()
@@ -2960,7 +2942,7 @@ fn cave_and_tunnel_entry_eligibility_matches_shared_tracker() {
             .unwrap()
             .install_cave_contain_residual(index, 10);
         game.cave_system_residual_mut()
-            .register_cave(id, index, Team::USA);
+            .register_cave(id, index);
     }
     for id in [tunnel, faction_tunnel] {
         game.host_object_mut(id)
