@@ -1,4 +1,4 @@
-use super::tests::{owned_a10_world, rewrite_capsule};
+use super::tests::{owned_a10_world, edit_flight_snapshot};
 use super::*;
 use crate::save_load::snapshot::SnapshotBuilder;
 
@@ -64,11 +64,11 @@ fn malformed_lighting_capsule_rejects_before_objects_audio_or_lighting_change() 
     let mut exact_bits = source.capture_lighting_continuation().to_exact_bits();
     exact_bits.terrain[0][0][0] = (-0.0f32).to_bits();
     exact_bits.objects[1][2][3] = 1; // minimum positive subnormal bit pattern
-    let exact_runtime = crate::game_logic::lighting_rules::LightingContinuationV1::from_exact_bits(
+    let exact_runtime = crate::game_logic::lighting_rules::LightingContinuation::from_exact_bits(
         &exact_bits,
     );
     assert_eq!(exact_runtime.to_exact_bits(), exact_bits);
-    rewrite_capsule(&mut snapshot, |payload| {
+    edit_flight_snapshot(&mut snapshot, |payload| {
         payload.lighting.infantry_override = f32::NAN.to_bits();
     });
 

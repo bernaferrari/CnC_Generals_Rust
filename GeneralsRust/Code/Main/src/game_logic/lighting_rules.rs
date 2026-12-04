@@ -219,46 +219,42 @@ mod map_tree_lod_tests {
     }
 }
 
-/// Data-only payload for the shared snapshot coordinator's versioned LITE slot.
+/// Effective lighting captured for world restore.
 /// The application baseline remains admitted from content; this is current state.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub(crate) struct LightingContinuationV1 {
-    pub(crate) version: u32,
+pub(crate) struct LightingContinuation {
     time_of_day: u8,
     terrain: [[[f32; 9]; 3]; 5],
     objects: [[[f32; 9]; 3]; 5],
     num_global_lights: i32,
     infantry_light_scale: [f32; 5],
     infantry_override: f32,
-    #[serde(default)]
-    force_models_to_follow_time_of_day: Option<bool>,
+    force_models_to_follow_time_of_day: bool,
     force_models_to_follow_weather: bool,
     use_draw_module_lod: bool,
     use_tree_sway: bool,
 }
 
-/// Exact serde representation of `LightingContinuationV1` used by typed save
+/// Exact serde representation of `LightingContinuation` used by typed save
 /// state. Every float is stored as its IEEE binary32 bits so `-0.0`,
 /// subnormals, and NaN payloads remain distinguishable until validation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(crate) struct LightingContinuationBitsV1 {
-    pub(crate) version: u32,
+pub(crate) struct LightingContinuationBits {
     pub(crate) time_of_day: u8,
     pub(crate) terrain: [[[u32; 9]; 3]; 5],
     pub(crate) objects: [[[u32; 9]; 3]; 5],
     pub(crate) num_global_lights: i32,
     pub(crate) infantry_light_scale: [u32; 5],
     pub(crate) infantry_override: u32,
-    pub(crate) force_models_to_follow_time_of_day: Option<bool>,
+    pub(crate) force_models_to_follow_time_of_day: bool,
     pub(crate) force_models_to_follow_weather: bool,
     pub(crate) use_draw_module_lod: bool,
     pub(crate) use_tree_sway: bool,
 }
 
-impl LightingContinuationV1 {
-    pub(crate) fn to_exact_bits(&self) -> LightingContinuationBitsV1 {
-        LightingContinuationBitsV1 {
-            version: self.version,
+impl LightingContinuation {
+    pub(crate) fn to_exact_bits(&self) -> LightingContinuationBits {
+        LightingContinuationBits {
             time_of_day: self.time_of_day,
             terrain: std::array::from_fn(|tod| {
                 std::array::from_fn(|i| self.terrain[tod][i].map(f32::to_bits))
@@ -276,9 +272,8 @@ impl LightingContinuationV1 {
         }
     }
 
-    pub(crate) fn from_exact_bits(bits: &LightingContinuationBitsV1) -> Self {
+    pub(crate) fn from_exact_bits(bits: &LightingContinuationBits) -> Self {
         Self {
-            version: bits.version,
             time_of_day: bits.time_of_day,
             terrain: std::array::from_fn(|tod| {
                 std::array::from_fn(|i| bits.terrain[tod][i].map(f32::from_bits))
@@ -310,10 +305,9 @@ fn row(light: &TerrainLighting) -> [f32; 9] {
     ]
 }
 impl super::GameLogic {
-    pub(crate) fn capture_lighting_continuation(&self) -> LightingContinuationV1 {
+    pub(crate) fn capture_lighting_continuation(&self) -> LightingContinuation {
         let rules = self.lighting_rules();
-        LightingContinuationV1 {
-            version: 1,
+        LightingContinuation {
             time_of_day: rules.time_of_day as u8,
             terrain: std::array::from_fn(|tod| {
                 std::array::from_fn(|i| row(&rules.terrain[tod][i]))
@@ -324,7 +318,7 @@ impl super::GameLogic {
             num_global_lights: rules.num_global_lights,
             infantry_light_scale: rules.infantry_light_scale,
             infantry_override: rules.infantry_override,
-            force_models_to_follow_time_of_day: Some(rules.force_models_to_follow_time_of_day),
+            force_models_to_follow_time_of_day: rules.force_models_to_follow_time_of_day,
             force_models_to_follow_weather: rules.force_models_to_follow_weather,
             use_draw_module_lod: rules.use_draw_module_lod,
             use_tree_sway: rules.use_tree_sway,
@@ -332,11 +326,8 @@ impl super::GameLogic {
     }
     pub(crate) fn validate_lighting_continuation(
         &self,
-        saved: &LightingContinuationV1,
+        saved: &LightingContinuation,
     ) -> Result<LightingContentRules, String> {
-        if saved.version != 1 {
-            return Err("unsupported receiving lighting continuation version".into());
-        }
         let time = match saved.time_of_day {
             0 => TimeOfDay::Invalid,
             1 => TimeOfDay::Morning,
@@ -366,9 +357,7 @@ impl super::GameLogic {
         rules.num_global_lights = saved.num_global_lights;
         rules.infantry_light_scale = saved.infantry_light_scale;
         rules.infantry_override = saved.infantry_override;
-        rules.force_models_to_follow_time_of_day = saved
-            .force_models_to_follow_time_of_day
-            .unwrap_or(rules.force_models_to_follow_time_of_day);
+        rules.force_models_to_follow_time_of_day = saved.force_models_to_follow_time_of_day;
         rules.force_models_to_follow_weather = saved.force_models_to_follow_weather;
         rules.use_draw_module_lod = saved.use_draw_module_lod;
         rules.use_tree_sway = saved.use_tree_sway;
@@ -376,7 +365,7 @@ impl super::GameLogic {
     }
     pub(crate) fn restore_lighting_continuation(
         &mut self,
-        saved: &LightingContinuationV1,
+        saved: &LightingContinuation,
     ) -> Result<(), String> {
         let rules = self.validate_lighting_continuation(saved)?;
         self.lighting_definitions.effective = rules;

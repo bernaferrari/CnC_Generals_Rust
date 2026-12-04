@@ -133,7 +133,8 @@ use std::time::SystemTime;
 /// Version 135 stores all remaining Object module continuations as typed fields.
 /// Version 136 stores OpenContain's exit cursor at its original signed width.
 /// Version 137 stores a single AI queue record per receiving controller.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 137;
+/// Version 138 stores A10 flight, Body rules, and Garrison Team identity directly.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 138;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {
@@ -762,10 +763,8 @@ impl Default for WorldSnapshot {
                 ..Default::default()
             },
             lifecycle_footers: LifecycleFooterSnapshots {
-                body_rules: Some(super::body_rules_persist::policy_footer(
-                    crate::game_logic::body_damage_rules::BodyDamagePolicy::StandaloneRetail,
-                )),
-                garrison_team_identity: Some(super::garrison_team_identity_persist::empty_typed_capsule()),
+                body_rules: Some(super::BodyRulesSnapshot::StandaloneRetail),
+                garrison_team_identity: Some(Vec::new()),
                 ..Default::default()
             },
             w3d_ghost_archive: None,

@@ -8,14 +8,13 @@ of `.sav` bytes needs before touching `Code/Main/src/save_load/**` or
 
 ## Layers and their versions
 
-Four version numbers exist; they are independent and must not be conflated.
+The archive and world schemas version different records. The envelope uses a magic value.
 
 | Layer | Owner | Field | Current |
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
 | Archive schema | `Main::save_file` | `SaveArchive.version` | 7 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 137 |
-| Module capsules | each `*_persist.rs` | per-record/footer `u32` | per module |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 138 |
 
 Rules:
 
@@ -31,14 +30,14 @@ Rules:
 - **World schema**: bump `WORLD_SNAPSHOT_BINCODE_VERSION` when `WorldSnapshot`
   fields change in a way older readers cannot interpret. The reader checks the
   schema before decoding the world body.
-- **Module capsules**: each record has a module version and a typed payload.
-  The original `LengthPrefixed` and `CountedTables` variants reserve their
-  archive discriminants. The reader rejects both. Schema-62 through schema-66
-  typed footer fields apply the same principle to every lifecycle footer: the
-  module-owned frame version (where the legacy frame had one) plus the
-  module-owned payload bytes are explicit serde fields, while footer tags,
-  trailer lengths, hex escaping, and byte positions are no longer wire state.
-  Schema-67 begins decoding those footer payload bytes: BDRF stores semantic
+- **Lifecycle continuations**. The world schema versions typed lifecycle fields.
+  Validation checks saved values and receiving owners before restore.
+  Schemas 62 through 66 first moved the positional footer fields into the
+  typed record. Later schemas replaced the remaining payload bytes.
+
+## Earlier lifecycle migrations
+
+Schema 67 began decoding those footer payload bytes: BDRF stores semantic
   Body rules state (standalone/receiving plus exact finite f32 threshold bits)
   instead of its nine-byte positional body. Schema-69 begins decoding typed
   lifecycle-record payload contents: BDKD stores typed
@@ -130,10 +129,9 @@ archive must iterate in a deterministic order:
 
 ## Explicit IDs
 
-Entity identity is positional-free: objects key by `ObjectId`, module
-continuations by explicit four-byte tags, footer chains by their own magic.
-When converting a positional capsule, keep the tag constants — they are the
-stable IDs external fixtures and docs refer to.
+Objects are identified by `ObjectId`. Each typed lifecycle continuation is a
+named field of the world snapshot. The four-byte tags cited in the historical
+notes identify the former positional records.
 
 ## Error model
 
@@ -155,7 +153,7 @@ payload exactly.
   records through v7 for a drawable with its object and modules already
   attached. The Drawable snapshot trait reads Rust positional records, which
   reuse the version numbers with a different layout.
-- Archive 7 and world schema 132 are the supported save versions. Schema 117
+- Archive 7 and world schema 138 are the supported save versions. Schema 117
   removed positional lifecycle bytes. Schema 118 records SpawnBehavior
   continuation separately from constructor-owned state. Schema 119 includes
   the tertiary weapon leech-range latch in typed WLCH rows. Schema 120
@@ -233,7 +231,7 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break. `validate_world_snapshot_version` accepts exactly world schema 137.
+break. `validate_world_snapshot_version` accepts exactly world schema 138.
 Archive readers reject archive versions older than 7 before decoding the
 world body, and the world decoder rejects trailing positional bytes.
 The world builder collects lifecycle records directly from their typed
@@ -269,6 +267,9 @@ restore. Save tests exercise typed capture, archive round trips, and restore.
   keeps owner validation. Schema 117 drops the SINI capsule and hex codec.
 
 ### Legacy compatibility inventory
+
+Schema 138 stores A10 flight and lighting, Body damage rules, and Garrison Team
+identity directly under the world schema. Lighting retains exact IEEE float bits.
 
 Schema 137 stores the team queues, authored BuildList, production conditions,
 and map initialization in one typed row per AI controller. The world schema

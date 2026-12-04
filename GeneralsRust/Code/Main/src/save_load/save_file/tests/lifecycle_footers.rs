@@ -20,8 +20,8 @@ fn versioned_archive_roundtrip_preserves_typed_body_rules_footer() {
         .clone()
         .expect("typed BDRF continuation must be captured");
     assert!(matches!(
-        typed.payload,
-        crate::save_load::snapshot::BodyRulesPayloadSnapshot::Receiving {
+        typed,
+        crate::save_load::snapshot::BodyRulesSnapshot::Receiving {
             damaged_bits,
             really_damaged_bits,
         } if damaged_bits == 0.8f32.to_bits() && really_damaged_bits == 0.4f32.to_bits()
@@ -804,28 +804,45 @@ fn versioned_archive_roundtrip_preserves_typed_gps_scrambler_record() {
 }
 
 #[test]
-fn versioned_archive_roundtrip_preserves_typed_garrison_team_identity_footer() {
-    let source = GameLogic::new();
+fn versioned_archive_roundtrip_restores_exact_original_garrison_team() {
+    let mut source = GameLogic::new();
+    source.add_player(Player::new(1, Team::USA, "Garrison owner", true));
+    let mut template = ThingTemplate::new("GarrisonArchive");
+    template.add_kind_of(KindOf::Structure).set_health(1000.0);
+    source.templates.insert(template.name.clone(), template);
+    let object_id = source
+        .create_object_for_player("GarrisonArchive", 1, Vec3::ZERO)
+        .unwrap();
+    let object = source.host_object_mut(object_id).unwrap();
+    let team_id = object.team_instance_id.unwrap();
+    let team_name = object.team_instance_name.clone();
+    let building = object.building_data.as_mut().unwrap();
+    building.original_team_instance_id = Some(team_id);
+    building.original_team_instance_name = Some(team_name.clone());
+
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let typed = snapshot
-        .lifecycle_footers
-        .garrison_team_identity
-        .clone()
-        .expect("typed GOTS continuation must be captured");
-
-    let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
-    let archive = decode_versioned_archive(&encoded);
+    let rows = snapshot.lifecycle_footers.garrison_team_identity.as_ref().unwrap();
     assert_eq!(
-        archive
-            .snapshot
-            .lifecycle_footers
-            .garrison_team_identity
-            .as_ref(),
-        Some(&typed),
-        "typed GOTS state must survive compressed archive encoding"
+        rows.as_slice(),
+        [crate::save_load::snapshot::ObjectGarrisonOriginalTeamSnapshot {
+            object_id,
+            team_instance_id: team_id,
+            team_instance_name: team_name.clone(),
+        }]
     );
-    assert_eq!(encode_versioned_archive(&archive), encoded);
+
+    let bytes = encode_snapshot_archive(&snapshot, &fixture_save_info());
+    let archive = decode_versioned_archive(&bytes);
+    assert_eq!(archive.snapshot.lifecycle_footers.garrison_team_identity.as_ref(), Some(rows));
+    assert_eq!(encode_versioned_archive(&archive), bytes);
+
+    let mut receiver = GameLogic::new();
+    receiver.templates = source.templates.clone();
+    builder.restore_from_snapshot(&archive.snapshot, &mut receiver).unwrap();
+    let restored = receiver.host_object(object_id).unwrap().building_data.as_ref().unwrap();
+    assert_eq!(restored.original_team_instance_id, Some(team_id));
+    assert_eq!(restored.original_team_instance_name.as_deref(), Some(team_name.as_str()));
 }
 
 #[test]

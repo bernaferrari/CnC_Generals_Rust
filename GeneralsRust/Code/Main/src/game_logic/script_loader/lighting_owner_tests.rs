@@ -105,7 +105,7 @@ fn application_and_companion_time_of_day_are_explicit_ordered_and_reset_owned() 
     assert_eq!(first.lighting_rules().num_global_lights, 3);
 }
 #[test]
-fn versioned_lighting_continuation_preserves_effective_scene_and_rejects_before_mutation() {
+fn lighting_continuation_preserves_effective_scene_and_rejects_before_mutation() {
     let mut source = GameLogic::new();
     let mut force_rules = LightingContentRules::default();
     force_rules.force_models_to_follow_time_of_day = false;
@@ -114,7 +114,7 @@ fn versioned_lighting_continuation_preserves_effective_scene_and_rejects_before_
     source.apply_map_lighting(parsed(3, 4, 0.1).lighting.as_ref().unwrap());
     let bytes = bincode_legacy::serialize(&source.capture_lighting_continuation()).unwrap();
     let saved = bincode_legacy::deserialize::<
-        crate::game_logic::lighting_rules::LightingContinuationV1,
+        crate::game_logic::lighting_rules::LightingContinuation,
     >(&bytes)
     .unwrap();
     let mut restored = GameLogic::new();
@@ -127,8 +127,9 @@ fn versioned_lighting_continuation_preserves_effective_scene_and_rejects_before_
         source.lighting_rules().objects[4][0].ambient.r
     );
     assert!(crate::presentation_frame::PresentationWorldEnv::from_logic(&restored).is_night);
-    let mut malformed = saved.clone();
-    malformed.version = 99;
+    let mut invalid = saved.to_exact_bits();
+    invalid.time_of_day = u8::MAX;
+    let malformed = crate::game_logic::lighting_rules::LightingContinuation::from_exact_bits(&invalid);
     assert!(restored.restore_lighting_continuation(&malformed).is_err());
     assert_eq!(restored.lighting_rules().time_of_day, TimeOfDay::Night);
     restored.reset();

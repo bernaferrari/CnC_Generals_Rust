@@ -392,7 +392,16 @@ fn successful_restore_clears_only_transient_victory_observation() {
         Some(VictoryCondition::Winner(0))
     );
     let before_rejection = gameplay_observation(&receiver);
-    snapshot.lifecycle_footers.garrison_team_identity.as_mut().unwrap().frame_version = 0;
+    snapshot
+        .lifecycle_footers
+        .garrison_team_identity
+        .as_mut()
+        .unwrap()
+        .push(crate::save_load::snapshot::ObjectGarrisonOriginalTeamSnapshot {
+            object_id: crate::game_logic::ObjectId(0),
+            team_instance_id: 1,
+            team_instance_name: "InvalidOwner".into(),
+        });
     assert!(
         builder
             .restore_from_snapshot(&snapshot, &mut receiver)

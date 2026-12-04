@@ -10,7 +10,6 @@ use generals_sim::a10_delivery::{A10Delivery, A10DeliveryId, A10DeliveryRegistry
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-const VERSION: u32 = 2;
 const MAX_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
 
 /// Schema-116 semantic A10F payload. The registry rows are explicit save
@@ -18,9 +17,9 @@ const MAX_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
 /// IEEE binary32 bits until validation converts them back to the runtime
 /// continuation shape.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct A10FlightPayloadSnapshot {
+pub struct A10FlightSnapshot {
     pub(crate) registry: A10FlightRegistrySnapshot,
-    pub(crate) lighting: crate::game_logic::lighting_rules::LightingContinuationBitsV1,
+    pub(crate) lighting: crate::game_logic::lighting_rules::LightingContinuationBits,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -206,23 +205,23 @@ pub(super) struct Decoded {
     pub lighting: Option<crate::game_logic::lighting_rules::LightingContentRules>,
 }
 
-pub(super) fn capture_footer(world: &GameLogic) -> SaveLoadResult<super::A10FlightFooterSnapshot> {
+pub(super) fn capture(world: &GameLogic) -> SaveLoadResult<A10FlightSnapshot> {
     let registry = &world.a10_strike_flight_reg;
     if registry.deliveries.values().any(|row| !row.launch_complete) {
         return Err(corrupted(
             "cannot snapshot during A10 delivery launch callbacks",
         ));
     }
-    let payload = A10FlightPayloadSnapshot {
+    let payload = A10FlightSnapshot {
         registry: A10FlightRegistrySnapshot::from_registry(registry, world),
         lighting: world.capture_lighting_continuation().to_exact_bits(),
     };
-    validate_typed_capsule(VERSION, &payload)?;
-    Ok(super::A10FlightFooterSnapshot { frame_version: VERSION, payload })
+    validate(&payload)?;
+    Ok(payload)
 }
 
 fn lighting_bits_are_finite(
-    lighting: &crate::game_logic::lighting_rules::LightingContinuationBitsV1,
+    lighting: &crate::game_logic::lighting_rules::LightingContinuationBits,
 ) -> bool {
     lighting
         .terrain
@@ -235,10 +234,7 @@ fn lighting_bits_are_finite(
         .all(|bits| f32::from_bits(*bits).is_finite())
 }
 
-fn validate_typed_payload(payload: &A10FlightPayloadSnapshot) -> SaveLoadResult<()> {
-    if payload.lighting.version != 1 {
-        return Err(corrupted("unsupported typed A10 lighting continuation version"));
-    }
+fn validate_typed_payload(payload: &A10FlightSnapshot) -> SaveLoadResult<()> {
     if payload.lighting.time_of_day > 4 {
         return Err(corrupted("invalid typed A10 lighting time-of-day"));
     }
@@ -268,10 +264,10 @@ pub(super) fn decode_and_validate(
                 && strike.live_a10_delivery
         })
         .collect();
-    let Some(typed) = snapshot.lifecycle_footers.a10_flight.as_ref() else {
+    let Some(payload) = snapshot.lifecycle_footers.a10_flight.as_ref() else {
         if !active_saved.is_empty() || snapshot_has_a10_actor(lifecycle) {
             return Err(corrupted(
-                "saved A10 actor or live strike lacks its registry capsule",
+                "saved A10 actor or live strike lacks its flight continuation",
             ));
         }
         return Ok(Decoded {
@@ -281,10 +277,9 @@ pub(super) fn decode_and_validate(
             lighting: None,
         });
     };
-    super::lifecycle_footers::validate_a10_flight(typed)?;
-    let payload = &typed.payload;
+    validate(payload)?;
     let lighting_continuation =
-        crate::game_logic::lighting_rules::LightingContinuationV1::from_exact_bits(&payload.lighting);
+        crate::game_logic::lighting_rules::LightingContinuation::from_exact_bits(&payload.lighting);
     let lighting = receiving_world
         .validate_lighting_continuation(&lighting_continuation)
         .map_err(|error| corrupted(format!("invalid lighting continuation: {error}")))?;
@@ -326,21 +321,13 @@ pub(super) fn decode_and_validate(
     })
 }
 
-pub(super) fn validate_typed_capsule(
-    frame_version: u32,
-    payload: &A10FlightPayloadSnapshot,
-) -> SaveLoadResult<()> {
-    if frame_version != VERSION {
-        return Err(corrupted(format!(
-            "unsupported A10 capsule version {frame_version}"
-        )));
-    }
+pub(super) fn validate(payload: &A10FlightSnapshot) -> SaveLoadResult<()> {
     validate_typed_payload(payload)?;
     // Fixed-int bincode stores the lighting bit fields at the same widths as their floats.
     let size = bincode::serde::encode_into_std_write(payload, &mut std::io::sink(), bincode::config::legacy())
         .map_err(|error| corrupted(format!("A10 payload size: {error}")))?;
     if size > MAX_PAYLOAD_BYTES {
-        return Err(corrupted("A10 capsule exceeds size limit"));
+        return Err(corrupted("A10 flight continuation exceeds size limit"));
     }
     Ok(())
 }
@@ -586,16 +573,16 @@ mod tests {
         world
     }
 
-    pub(super) fn rewrite_capsule(
+    pub(super) fn edit_flight_snapshot(
         snapshot: &mut super::super::WorldSnapshot,
-        edit: impl FnOnce(&mut A10FlightPayloadSnapshot),
+        edit: impl FnOnce(&mut A10FlightSnapshot),
     ) {
         let typed = snapshot
             .lifecycle_footers
             .a10_flight
             .as_mut()
             .expect("typed A10F footer");
-        edit(&mut typed.payload);
+        edit(typed);
     }
 
     #[test]
@@ -612,7 +599,7 @@ mod tests {
         source.a10_strike_flight_reg.finish_delivery_launch(id);
         source.a10_strike_flight_reg.complete_delivery_if_final(id);
         let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_footers.a10_flight = Some(capture_footer(&source).unwrap());
+        snapshot.lifecycle_footers.a10_flight = Some(capture(&source).unwrap());
         let bytes = bincode_legacy::serialize(&snapshot).unwrap();
         let snapshot = bincode_legacy::deserialize(&bytes).unwrap();
         let decoded = decode_and_validate(
@@ -674,13 +661,13 @@ mod tests {
             .a10_flight
             .as_ref()
             .expect("empty registry still has typed A10F lighting continuation");
-        assert!(empty_footer.payload.registry.deliveries.is_empty());
+        assert!(empty_footer.registry.deliveries.is_empty());
         assert_eq!(
-            empty_footer.payload.lighting,
+            empty_footer.lighting,
             source.capture_lighting_continuation().to_exact_bits()
         );
         assert_eq!(
-            empty_footer.payload.lighting.time_of_day,
+            empty_footer.lighting.time_of_day,
             TimeOfDay::Night as u8
         );
         let empty_encoded = bincode_legacy::serialize(&empty_snapshot).unwrap();
@@ -719,7 +706,7 @@ mod tests {
                 .a10_flight
                 .as_ref()
                 .is_some_and(|footer| {
-                    footer.frame_version == 2 && !footer.payload.registry.deliveries.is_empty()
+                    !footer.registry.deliveries.is_empty()
                 }),
             "typed A10F continuation must be captured"
         );
@@ -826,7 +813,7 @@ mod tests {
         let builder = SnapshotBuilder::new();
         for corruption in 0..3 {
             let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-            rewrite_capsule(&mut snapshot, |payload| {
+            edit_flight_snapshot(&mut snapshot, |payload| {
                 if corruption == 1 {
                     payload.registry.deliveries[0].1.strike_id = Some(u32::MAX);
                 } else if corruption == 2 {

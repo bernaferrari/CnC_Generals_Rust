@@ -48,13 +48,7 @@ fn encoded_body_rules_restore_before_receiving_objects_and_reset_to_receiver_con
             .lifecycle_footers
             .body_rules
             .as_ref()
-            .is_some_and(|footer| {
-                footer.frame_version == 1
-                    && matches!(
-                        footer.payload,
-                        super::super::lifecycle_footers::BodyRulesPayloadSnapshot::Receiving { .. }
-                    )
-            }),
+            .is_some_and(|rules| matches!(rules, BodyRulesSnapshot::Receiving { .. })),
         "typed schema-67 BDRF continuation must be captured"
     );
     let wire = bincode_legacy::serialize(&snapshot).unwrap();
@@ -81,7 +75,7 @@ fn encoded_body_rules_restore_before_receiving_objects_and_reset_to_receiver_con
     );
 }
 #[test]
-fn malformed_body_frame_fails_full_restore_before_old_actor_frame_or_policy_changes() {
+fn malformed_body_rules_fail_full_restore_before_old_actor_frame_or_policy_changes() {
     let mut source = world(0.8, 0.4);
     source
         .create_object_for_player("FlightSource", 1, glam::Vec3::ZERO)
@@ -94,40 +88,20 @@ fn malformed_body_frame_fails_full_restore_before_old_actor_frame_or_policy_chan
     receiving.set_current_frame(77);
     let token = receiving.objects[&old].visual_draw_identity_token.clone();
     let policy = receiving.body_damage_policy();
-    for mode in 0..4 {
+    let invalid_rules = [
+        Some(BodyRulesSnapshot::Receiving {
+            damaged_bits: f32::NAN.to_bits(),
+            really_damaged_bits: 0.4f32.to_bits(),
+        }),
+        None,
+        Some(BodyRulesSnapshot::Receiving {
+            damaged_bits: 0.8f32.to_bits(),
+            really_damaged_bits: f32::INFINITY.to_bits(),
+        }),
+    ];
+    for rules in invalid_rules {
         let mut bad = builder.create_world_snapshot(&source).unwrap();
-        match mode {
-            0 => {
-                bad.lifecycle_footers
-                    .body_rules
-                    .as_mut()
-                    .unwrap()
-                    .payload = super::super::lifecycle_footers::BodyRulesPayloadSnapshot::Receiving {
-                    damaged_bits: f32::NAN.to_bits(),
-                    really_damaged_bits: 0.4f32.to_bits(),
-                };
-            }
-            1 => {
-                bad.lifecycle_footers
-                    .body_rules
-                    .as_mut()
-                    .unwrap()
-                    .frame_version = 9;
-            }
-            2 => {
-                bad.lifecycle_footers.body_rules = None;
-            }
-            _ => {
-                bad.lifecycle_footers
-                    .body_rules
-                    .as_mut()
-                    .unwrap()
-                    .payload = super::super::lifecycle_footers::BodyRulesPayloadSnapshot::Receiving {
-                    damaged_bits: 0.8f32.to_bits(),
-                    really_damaged_bits: f32::INFINITY.to_bits(),
-                };
-            }
-        }
+        bad.lifecycle_footers.body_rules = rules;
         assert!(builder.restore_from_snapshot(&bad, &mut receiving).is_err());
         assert_eq!(receiving.get_current_frame(), 77);
         assert_eq!(receiving.body_damage_policy(), policy);
@@ -190,13 +164,13 @@ fn authored_thresholds_round_trip_without_changing_bits() {
     let scalar = f32::from_le_bytes(*b"BDRF");
     assert!(scalar.is_finite());
     let source = world(scalar, 0.4);
-    let footer = capture_footer(&source).unwrap();
+    let footer = capture(&source);
     let bytes = bincode_legacy::serialize(&footer).unwrap();
-    let decoded: super::super::BodyRulesFooterSnapshot =
+    let decoded: BodyRulesSnapshot =
         bincode_legacy::deserialize(&bytes).unwrap();
     assert_eq!(decoded, footer);
     assert_eq!(
-        decode_typed_policy(&decoded.payload).unwrap(),
+        decode_policy(&decoded).unwrap(),
         source.body_damage_policy(),
     );
 }
