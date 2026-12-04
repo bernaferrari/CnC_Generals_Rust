@@ -20,7 +20,6 @@ impl GameLogic {
             attacker_id,
             attacker_team,
             current_time,
-            overcharge,
             ..
         } = input;
         // A restored GuardRetaliate attack child is recreated from the
@@ -471,7 +470,7 @@ impl GameLogic {
                 return self.fire_authored_object_shot_with_effects(input, target_id, slot, effects);
             }
 
-            let mut weapon_damage = self
+            let weapon_damage = self
                 .objects
                 .get(&attacker_id)
                 .map(|attacker| {
@@ -483,10 +482,6 @@ impl GameLogic {
                     base * self.receiving_weapon_bonus_fields_for_slot(attacker, slot).0
                 })
                 .unwrap_or(0.0);
-            if overcharge {
-                weapon_damage *= 1.1;
-            }
-
             let origin = self
                 .objects
                 .get(&attacker_id)

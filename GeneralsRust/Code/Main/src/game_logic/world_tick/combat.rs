@@ -22,7 +22,6 @@ struct CombatAttackInput {
     attacker_team: Team,
     target_id: Option<ObjectId>,
     target_location: Option<Vec3>,
-    overcharge: bool,
 }
 
 /// A yielded attacker and an approach-only update both skip shot commit.
