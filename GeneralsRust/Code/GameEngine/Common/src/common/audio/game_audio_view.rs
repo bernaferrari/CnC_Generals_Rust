@@ -11,6 +11,11 @@ pub struct AudioViewObservation {
     pub ground_height: Real,
 }
 
+struct ReceivingAudioPlayback<'a> {
+    instance: &'a AudioInstance,
+    shroud_clear: &'a mut dyn FnMut(&Coord3D) -> bool,
+}
+
 fn legacy_audio_visibility(position: &Coord3D) -> bool {
     audio_view_resolver()
         .map(|resolver| resolver.is_world_position_on_screen(position))
@@ -33,14 +38,14 @@ impl AudioManager {
         #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
         if self.browser_audio_content.is_some() {
             // An unobserved view uses the last explicitly supplied pose.
-            self.update_after_listener(&mut |_| true);
+            self.update_after_listener(&mut |_| true, None);
             return;
         }
         // C++ MilesAudioManager::update (MilesAudioManager.cpp:460-468):
         // AudioManager::update (listener/zoom) → setDeviceListenerPosition →
         // processRequestList → processPlayingList → processFadingList → processStoppedList.
         self.update_listener_from_view();
-        self.update_after_listener(&mut legacy_audio_visibility);
+        self.update_after_listener(&mut legacy_audio_visibility, None);
     }
 
     /// Native owner supplies its completed camera and receiving terrain sample.
@@ -50,11 +55,30 @@ impl AudioManager {
         visible: &mut dyn FnMut(&Coord3D) -> bool,
     ) {
         self.update_listener_with_view(observation);
-        self.update_after_listener(visible);
+        self.update_after_listener(visible, None);
     }
 
-    fn update_after_listener(&mut self, visible: &mut dyn FnMut(&Coord3D) -> bool) {
-        self.process_request_list_with_visibility(visible);
+    /// Drive pending samples with the current shroud of the receiving session.
+    pub fn update_with_receiving_view(
+        &mut self,
+        observation: AudioViewObservation,
+        visible: &mut dyn FnMut(&Coord3D) -> bool,
+        instance: &AudioInstance,
+        shroud_clear: &mut dyn FnMut(&Coord3D) -> bool,
+    ) {
+        self.update_listener_with_view(observation);
+        self.update_after_listener(
+            visible,
+            Some(ReceivingAudioPlayback { instance, shroud_clear }),
+        );
+    }
+
+    fn update_after_listener(
+        &mut self,
+        visible: &mut dyn FnMut(&Coord3D) -> bool,
+        receiving: Option<ReceivingAudioPlayback<'_>>,
+    ) {
+        self.process_request_list_with_visibility(visible, receiving);
         self.process_playing_list(visible);
         self.process_fading_list();
         if let Some(sound_mgr) = &mut self.sound_manager {

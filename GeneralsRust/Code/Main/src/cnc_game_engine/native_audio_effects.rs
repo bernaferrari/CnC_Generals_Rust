@@ -119,19 +119,35 @@ impl<'a> NativeAudioService<'a> {
 
     pub(super) fn update_with_view(
         &mut self,
+        world: &crate::game_logic::GameLogic,
         observation: game_engine::common::audio::game_audio::AudioViewObservation,
         visible: &mut dyn FnMut(&game_engine::common::audio::audio_event_rts::Coord3D) -> bool,
-        lookup: impl FnMut(
-            u32,
-            &std::sync::Weak<()>,
-        ) -> Option<(
-            game_engine::common::audio::audio_event_rts::Coord3D,
-            i32,
-        )>,
     ) {
         if let Ok(mut device) = self.device.lock() {
-            device.refresh_receiving_object_audio_positions(self.receipts, lookup);
-            device.update_with_view(observation, visible);
+            device.refresh_receiving_object_audio_positions(self.receipts, |id, identity| {
+                let object = world.host_object(crate::game_logic::ObjectId(id))?;
+                if identity.as_ptr() != Arc::as_ptr(&object.visual_draw_identity_token) {
+                    return None;
+                }
+                let position = object.get_position();
+                Some((
+                    game_engine::common::audio::audio_event_rts::Coord3D {
+                        x: position.x,
+                        y: position.z,
+                        z: position.y,
+                    },
+                    object.owner_player_id.map_or(-1, |player| player as i32),
+                ))
+            });
+            let local_player = world.local_player_id();
+            device.update_with_receiving_view(observation, visible, self.instance, &mut |position| {
+                local_player.is_none_or(|player| {
+                    world.receiving_audio_cell_shroud_clear(
+                        player as i32,
+                        glam::Vec3::new(position.x, position.z, position.y),
+                    )
+                })
+            });
         }
     }
 }
@@ -669,6 +685,98 @@ mod music_completion_tests {
             });
         }
         (Arc::new(Mutex::new(manager)), playback)
+    }
+
+    #[test]
+    fn authored_delay_checks_current_shroud_on_its_receiving_world() {
+        use crate::game_logic::{GameLogic, NativeAudioEffects, Player, Team};
+        use game_engine::common::audio::audio_event_rts::{AudioSelectionStreams, Coord3D};
+        use game_engine::common::audio::game_audio::AudioViewObservation;
+        use game_engine::common::audio::{ST_SHROUDED, ST_WORLD};
+
+        let player = 1;
+        let cell = glam::Vec3::new(12., 18., 4.);
+        let host_position = glam::Vec3::new(cell.x, cell.z, cell.y);
+        let make_world = || {
+            let mut world = GameLogic::new();
+            world.add_player(Player::new(player, Team::USA, "Local", true));
+            assert!(world.select_local_player(Some(player)));
+            let mut shroud = world.world_services.shroud().lock().unwrap();
+            shroud.init_shroud_grid(128., 128.);
+            shroud.do_shroud_reveal(&cell, 32., 1 << player);
+            drop(shroud);
+            world
+        };
+        let first = make_world();
+        let peer = make_world();
+        let (mut manager, playback) = recording_manager();
+        manager.register_audio_event_info(AudioEventInfo {
+            audio_name: "DelayedWorldCue".into(),
+            type_field: ST_WORLD | ST_SHROUDED,
+            sounds: vec!["DelayedWorldCue.wav".into()],
+            volume: 1.,
+            max_distance: 100.,
+            delay_min: 40.,
+            delay_max: 40.,
+            ..Default::default()
+        });
+        let device = Arc::new(Mutex::new(manager));
+        let first_instance = AudioInstance::default();
+        let peer_instance = AudioInstance::default();
+        let (mut first_receipts, mut peer_receipts) = (Vec::new(), Vec::new());
+        let (mut first_queued, mut peer_queued) = (Vec::new(), Vec::new());
+        let mut first_audio = NativeAudioService {
+            device: &device,
+            instance: &first_instance,
+            receipts: &mut first_receipts,
+            queued_events: &mut first_queued,
+        };
+        let mut peer_audio = NativeAudioService {
+            device: &device,
+            instance: &peer_instance,
+            receipts: &mut peer_receipts,
+            queued_events: &mut peer_queued,
+        };
+        let mut cue = AudioEventRts::with_event_name("DelayedWorldCue");
+        cue.set_position(&Coord3D { x: cell.x, y: cell.y, z: cell.z });
+        let submit = |world: &GameLogic, audio: &mut NativeAudioService<'_>| {
+            let clear = world.receiving_audio_cell_shroud_clear(player as i32, host_position);
+            assert!(clear);
+            let locality = world.receiving_audio_locality_for_player(player as i32)
+                .with_position_shroud_clear(Some(clear));
+            let mut selection = AudioSelectionStreams {
+                logic: &mut Default::default(),
+                audio: &mut Default::default(),
+            };
+            audio.submit_selected_audio(&cue, &locality, &mut selection, &ScriptAudioPolicy::default())
+                .unwrap()
+        };
+        let first_handle = submit(&first, &mut first_audio);
+        let peer_handle = submit(&peer, &mut peer_audio);
+        assert_ne!(first_handle, peer_handle);
+        assert_eq!(device.lock().unwrap().pending_play_request_count(), 2);
+        let observation = AudioViewObservation {
+            ground_position: Coord3D::default(),
+            heading: 0.,
+            camera_position: Coord3D::default(),
+            ground_height: 0.,
+        };
+
+        first_audio.update_with_view(&first, observation, &mut |_| true);
+        assert!(playback.lock().unwrap().starts.is_empty());
+        first.world_services.shroud().lock().unwrap().undo_shroud_reveal(&cell, 32., 1 << player);
+        assert!(!first.receiving_audio_cell_shroud_clear(player as i32, host_position));
+        assert!(peer.receiving_audio_cell_shroud_clear(player as i32, host_position));
+
+        first_audio.update_with_view(&first, observation, &mut |_| true);
+        assert!(playback.lock().unwrap().starts.is_empty(), "the now-hidden world must not play");
+        assert!(!device.lock().unwrap().contains_audio_handle(first_handle));
+        assert!(device.lock().unwrap().contains_audio_handle(peer_handle));
+
+        peer_audio.update_with_view(&peer, observation, &mut |_| true);
+        assert!(playback.lock().unwrap().starts.is_empty(), "the peer keeps its own deadline");
+        peer_audio.update_with_view(&peer, observation, &mut |_| true);
+        assert_eq!(playback.lock().unwrap().starts, [peer_handle]);
     }
 
     fn submit_music_fixture(service: &mut NativeAudioService<'_>, name: &str, fade_in: bool) -> u32 {

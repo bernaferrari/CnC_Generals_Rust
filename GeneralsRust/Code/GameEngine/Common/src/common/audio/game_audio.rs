@@ -689,6 +689,7 @@ pub trait SoundManager: Send + Sync {
         event: &mut AudioEventRts,
         queries: &PlayNowAudioQueries,
         violates_limit: &mut dyn FnMut(&mut AudioEventRts) -> bool,
+        _shroud_clear: Option<&mut dyn FnMut(&Coord3D) -> bool>,
     ) -> bool {
         let mut queries = *queries;
         queries.violates_limit = violates_limit(event);
@@ -1332,9 +1333,12 @@ impl AudioManager {
         if sound_type != AudioType::Music {
             let queries = self.play_now_queries(&audio_event, false);
             let allowed = if let Some(sound_mgr) = &self.sound_manager {
-                sound_mgr.can_play_now_checked_lazy(&mut audio_event, &queries, &mut |event| {
-                    self.does_violate_limit(event)
-                })
+                sound_mgr.can_play_now_checked_lazy(
+                    &mut audio_event,
+                    &queries,
+                    &mut |event| self.does_violate_limit(event),
+                    None,
+                )
             } else {
                 !self.does_violate_limit(&mut audio_event)
             };
@@ -1667,11 +1671,26 @@ impl AudioManager {
 
     /// C++ `MilesAudioManager::processRequestList` (MilesAudioManager.cpp:2218-2238).
     pub fn process_request_list(&mut self) {
-        self.process_request_list_with_visibility(&mut legacy_audio_visibility);
+        self.process_request_list_with_visibility(&mut legacy_audio_visibility, None);
     }
-    fn process_request_list_with_visibility(&mut self, visible: &mut dyn FnMut(&Coord3D) -> bool) {
+
+    fn process_request_list_with_visibility(
+        &mut self,
+        visible: &mut dyn FnMut(&Coord3D) -> bool,
+        mut receiving: Option<ReceivingAudioPlayback<'_>>,
+    ) {
         let mut i = 0;
         while i < self.audio_requests.len() {
+            // The device can serve several sessions. Only the receiving session
+            // can advance the delay and provide its current listener and shroud.
+            if receiving.as_ref().is_some_and(|receiver| {
+                self.audio_requests[i].get_pending_event().is_some_and(|event| {
+                    event.receiving_instance.is_some() && !event.belongs_to_instance(receiver.instance)
+                })
+            }) {
+                i += 1;
+                continue;
+            }
             if !self.should_process_request_this_frame(&self.audio_requests[i]) {
                 self.adjust_request(i);
                 i += 1;
@@ -1696,7 +1715,10 @@ impl AudioManager {
             if self.audio_requests[i].requires_check_for_sample() {
                 let mut probe = self.audio_requests[i].get_pending_event().cloned();
                 if let Some(probe) = &mut probe {
-                    if !self.check_event_can_play_now(probe) {
+                    let shroud_clear = receiving.as_mut()
+                        .filter(|receiver| probe.belongs_to_instance(receiver.instance))
+                        .map(|receiver| &mut *receiver.shroud_clear);
+                    if !self.check_event_can_play_now(probe, shroud_clear) {
                         self.audio_requests.remove(i);
                         continue;
                     }
@@ -1744,10 +1766,14 @@ impl AudioManager {
             return true;
         };
         let mut probe = event.clone();
-        self.check_event_can_play_now(&mut probe)
+        self.check_event_can_play_now(&mut probe, None)
     }
 
-    fn check_event_can_play_now(&self, event: &mut AudioEventRts) -> bool {
+    fn check_event_can_play_now(
+        &self,
+        event: &mut AudioEventRts,
+        shroud_clear: Option<&mut dyn FnMut(&Coord3D) -> bool>,
+    ) -> bool {
         let Some(info) = event.get_audio_event_info() else {
             return true;
         };
@@ -1756,9 +1782,12 @@ impl AudioManager {
         }
         let queries = self.play_now_queries(event, false);
         if let Some(sound_mgr) = &self.sound_manager {
-            sound_mgr.can_play_now_checked_lazy(event, &queries, &mut |event| {
-                self.does_violate_limit(event)
-            })
+            sound_mgr.can_play_now_checked_lazy(
+                event,
+                &queries,
+                &mut |event| self.does_violate_limit(event),
+                shroud_clear,
+            )
         } else {
             self.does_violate_limit(event);
             true

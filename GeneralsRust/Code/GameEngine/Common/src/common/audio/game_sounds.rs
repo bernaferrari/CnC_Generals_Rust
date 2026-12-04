@@ -251,7 +251,7 @@ impl SoundManagerImpl {
         event: &mut AudioEventRts,
         queries: &PlayNowAudioQueries,
     ) -> Bool {
-        self.can_play_now_checked_lazy(event, queries, &mut |_| queries.violates_limit)
+        self.can_play_now_checked_lazy(event, queries, &mut |_| queries.violates_limit, None)
     }
 
     /// Evaluate the limit only after positional and same-object voice checks.
@@ -260,6 +260,7 @@ impl SoundManagerImpl {
         event: &mut AudioEventRts,
         queries: &PlayNowAudioQueries,
         violates_limit: &mut dyn FnMut(&mut AudioEventRts) -> bool,
+        shroud_clear: Option<&mut dyn FnMut(&Coord3D) -> bool>,
     ) -> Bool {
         let event_info = match event.get_audio_event_info() {
             Some(info) => info,
@@ -284,12 +285,15 @@ impl SoundManagerImpl {
                         event_info.type_field,
                         true,
                         event_info.priority == AP_CRITICAL,
-                        receiving_shroud_clear.unwrap_or_else(|| {
-                            with_audio_shroud_resolver(|resolver| {
-                                resolver.is_position_visible_to_local_player(pos)
-                            })
-                            .unwrap_or(true)
-                        }),
+                        match shroud_clear {
+                            Some(query) => query(pos),
+                            None => receiving_shroud_clear.unwrap_or_else(|| {
+                                with_audio_shroud_resolver(|resolver| {
+                                    resolver.is_position_visible_to_local_player(pos)
+                                })
+                                .unwrap_or(true)
+                            }),
+                        },
                     )
                 {
                     return false;
@@ -583,8 +587,9 @@ impl super::game_audio::SoundManager for SoundManagerImpl {
         event: &mut AudioEventRts,
         queries: &PlayNowAudioQueries,
         violates_limit: &mut dyn FnMut(&mut AudioEventRts) -> bool,
+        shroud_clear: Option<&mut dyn FnMut(&Coord3D) -> bool>,
     ) -> bool {
-        SoundManagerImpl::can_play_now_checked_lazy(self, event, queries, violates_limit)
+        SoundManagerImpl::can_play_now_checked_lazy(self, event, queries, violates_limit, shroud_clear)
     }
 
     fn post_process_load(&mut self) {

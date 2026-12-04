@@ -262,25 +262,7 @@ impl CnCGameEngine {
         if let Some(mut audio) =
             super::native_audio_effects::NativeAudioService::receiving(&mut self.subsystem_manager)
         {
-            audio.update_with_view(
-                view.listener,
-                &mut |position| view.is_on_screen(position),
-                |id, identity| {
-                    let object = logic.host_object(crate::game_logic::ObjectId(id))?;
-                    if identity.as_ptr() != std::sync::Arc::as_ptr(&object.visual_draw_identity_token) {
-                        return None;
-                    }
-                    let position = object.get_position();
-                    Some((
-                        game_engine::common::audio::audio_event_rts::Coord3D {
-                            x: position.x,
-                            y: position.z,
-                            z: position.y,
-                        },
-                        object.owner_player_id.map_or(-1, |player| player as i32),
-                    ))
-                },
-            );
+            audio.update_with_view(logic, view.listener, &mut |position| view.is_on_screen(position));
         }
         // C++ GameEngine.cpp:738 TheGameClient->UPDATE() includes Eva::update
         // after TheAudio. Publish host frame first so Eva.cpp:271 is not 0.
