@@ -295,7 +295,6 @@ impl GameLogic {
             sub_objects_upgrades: crate::game_logic::host_sub_objects_upgrade::HostSubObjectsUpgradeLog::default(),
             frenzies: crate::game_logic::host_frenzy::HostFrenzyRegistry::new(),
             battle_plans: crate::game_logic::host_strategy_center::HostBattlePlanRegistry::new(),
-            strategy_center_gun_scatter_applied: 0,
             strategy_center_gun_scatter_misses: 0,
             emergency_repairs:
                 crate::game_logic::host_emergency_repair::HostEmergencyRepairRegistry::new(),
@@ -304,7 +303,6 @@ impl GameLogic {
             base_defense_residual_fires: 0,
             point_defense_residual_intercepts: 0,
             ecm_missiles_jammed: 0,
-            ecm_laser_beams_spawned: 0,
             point_defense_laser_beams_spawned: 0,
             avenger: crate::game_logic::host_avenger::HostAvengerRegistry::new(),
             neutron_shell_residual_blasts: 0,
@@ -314,11 +312,9 @@ impl GameLogic {
             comanche_rocket_pod_residual_area_attacks: 0,
             comanche_rocket_pod_residual_units_hit: 0,
             comanche_rocket_pod_shot_index: std::collections::HashMap::new(),
-            comanche_rocket_pod_projectiles_spawned: 0,
             sentry_drone_residual_auto_fires: 0,
             sentry_drone_residual_detects: 0,
             pathfinder_residual_detects: 0,
-            pathfinder_residual_sniper_fires: 0,
             scout_drone_residual_detects: 0,
             scout_drone_residual_attaches: 0,
             hellfire_drone_residual_auto_fires: 0,
@@ -387,7 +383,6 @@ impl GameLogic {
             scorpion_residual_units_hit: 0,
             scorpion_residual_rocket_upgrades: 0,
             scorpion_residual_salvage_upgrades: 0,
-            scorpion_residual_missile_fires: 0,
             raptor_residual_fires: 0,
             raptor_residual_units_hit: 0,
             raptor_residual_laser_missiles_upgrades: 0,
@@ -397,53 +392,8 @@ impl GameLogic {
             mig_residual_tactical_nuke_upgrades: 0,
             mig_residual_fire_fields: 0,
             mig_residual_radiation_fields: 0,
-            mig_scatter_applied: 0,
-            mig_scatter_misses: 0,
             stealth_fighter_residual_fires: 0,
             stealth_fighter_residual_units_hit: 0,
-            stealth_jet_missiles_spawned: 0,
-            stealth_jet_scatter_applied: 0,
-            stealth_jet_scatter_misses: 0,
-            scud_missiles_spawned: 0,
-            rocket_buggy_missiles_spawned: 0,
-            rocket_buggy_scatter_applied: 0,
-            scud_launcher_scatter_applied: 0,
-            scud_launcher_scatter_misses: 0,
-            rpg_trooper_missiles_spawned: 0,
-            rpg_trooper_scatter_applied: 0,
-            rpg_trooper_scatter_misses: 0,
-            tank_hunter_missiles_spawned: 0,
-            tank_hunter_scatter_applied: 0,
-            tank_hunter_scatter_misses: 0,
-            missile_defender_missiles_spawned: 0,
-            missile_defender_scatter_applied: 0,
-            missile_defender_scatter_misses: 0,
-            scorpion_shells_spawned: 0,
-            scorpion_scatter_applied: 0,
-            scorpion_scatter_misses: 0,
-            scorpion_missiles_spawned: 0,
-            nuke_cannon_shells_spawned: 0,
-            nuke_cannon_scatter_applied: 0,
-            nuke_cannon_scatter_misses: 0,
-            usa_tank_shells_spawned: 0,
-            usa_tank_scatter_applied: 0,
-            usa_tank_scatter_misses: 0,
-            battlemaster_shells_spawned: 0,
-            battlemaster_scatter_applied: 0,
-            battlemaster_scatter_misses: 0,
-            overlord_shells_spawned: 0,
-            overlord_scatter_applied: 0,
-            overlord_scatter_misses: 0,
-            inferno_shells_spawned: 0,
-            inferno_scatter_applied: 0,
-            inferno_scatter_misses: 0,
-            marauder_shells_spawned: 0,
-            marauder_scatter_applied: 0,
-            marauder_scatter_misses: 0,
-            raptor_missiles_spawned: 0,
-            raptor_scatter_applied: 0,
-            raptor_scatter_misses: 0,
-            mig_missiles_spawned: 0,
             humvee_tow_residual_fires: 0,
             cleanup_stream_missiles_spawned: 0,
             angry_mob_projectiles_spawned: 0,
@@ -451,8 +401,6 @@ impl GameLogic {
             comanche_cannon_residual_units_hit: 0,
             comanche_antitank_residual_fires: 0,
             comanche_antitank_residual_units_hit: 0,
-            comanche_at_scatter_applied: 0,
-            comanche_at_scatter_misses: 0,
             helix_minigun_residual_fires: 0,
             helix_minigun_residual_units_hit: 0,
             inferno_black_napalm_residual_upgrades: 0,
@@ -541,8 +489,6 @@ impl GameLogic {
             supw_patriot_emp_residual_grants: 0,
             supw_patriot_emp_spheroids_spawned: 0,
             supw_patriot_emp_sparks_spawned: 0,
-            supw_emp_scatter_applied: 0,
-            supw_emp_scatter_misses: 0,
             patriot_assist_residual_requests: 0,
             patriot_assist_residual_fires: 0,
             patriot_assist_residual_accepts: 0,
@@ -1161,7 +1107,6 @@ impl GameLogic {
         self.base_defense_residual_fires = 0;
         self.point_defense_residual_intercepts = 0;
         self.ecm_missiles_jammed = 0;
-        self.ecm_laser_beams_spawned = 0;
         self.point_defense_laser_beams_spawned = 0;
         self.avenger.clear();
         self.neutron_shell_residual_blasts = 0;
@@ -1171,11 +1116,9 @@ impl GameLogic {
         self.comanche_rocket_pod_residual_area_attacks = 0;
         self.comanche_rocket_pod_residual_units_hit = 0;
         self.comanche_rocket_pod_shot_index.clear();
-        self.comanche_rocket_pod_projectiles_spawned = 0;
         self.sentry_drone_residual_auto_fires = 0;
         self.sentry_drone_residual_detects = 0;
         self.pathfinder_residual_detects = 0;
-        self.pathfinder_residual_sniper_fires = 0;
         self.scout_drone_residual_detects = 0;
         self.scout_drone_residual_attaches = 0;
         self.hellfire_drone_residual_auto_fires = 0;
@@ -1236,7 +1179,6 @@ impl GameLogic {
         self.scorpion_residual_units_hit = 0;
         self.scorpion_residual_rocket_upgrades = 0;
         self.scorpion_residual_salvage_upgrades = 0;
-        self.scorpion_residual_missile_fires = 0;
         self.raptor_residual_fires = 0;
         self.raptor_residual_units_hit = 0;
         self.raptor_residual_laser_missiles_upgrades = 0;
@@ -1246,60 +1188,12 @@ impl GameLogic {
         self.mig_residual_tactical_nuke_upgrades = 0;
         self.mig_residual_fire_fields = 0;
         self.mig_residual_radiation_fields = 0;
-        self.mig_scatter_applied = 0;
-        self.mig_scatter_misses = 0;
         self.stealth_fighter_residual_fires = 0;
         self.stealth_fighter_residual_units_hit = 0;
-        self.stealth_jet_missiles_spawned = 0;
-        self.stealth_jet_scatter_applied = 0;
-        self.stealth_jet_scatter_misses = 0;
-        self.scud_missiles_spawned = 0;
-        self.rocket_buggy_missiles_spawned = 0;
-        self.rocket_buggy_scatter_applied = 0;
-        self.scud_launcher_scatter_applied = 0;
-        self.scud_launcher_scatter_misses = 0;
-        self.rpg_trooper_missiles_spawned = 0;
-        self.rpg_trooper_scatter_applied = 0;
-        self.rpg_trooper_scatter_misses = 0;
-        self.tank_hunter_missiles_spawned = 0;
-        self.tank_hunter_scatter_applied = 0;
-        self.tank_hunter_scatter_misses = 0;
-        self.missile_defender_missiles_spawned = 0;
-        self.missile_defender_scatter_applied = 0;
-        self.missile_defender_scatter_misses = 0;
-        self.scorpion_shells_spawned = 0;
-        self.scorpion_scatter_applied = 0;
-        self.scorpion_scatter_misses = 0;
-        self.scorpion_missiles_spawned = 0;
-        self.nuke_cannon_shells_spawned = 0;
-        self.nuke_cannon_scatter_applied = 0;
-        self.nuke_cannon_scatter_misses = 0;
-        self.usa_tank_shells_spawned = 0;
-        self.usa_tank_scatter_applied = 0;
-        self.usa_tank_scatter_misses = 0;
-        self.battlemaster_shells_spawned = 0;
-        self.battlemaster_scatter_applied = 0;
-        self.battlemaster_scatter_misses = 0;
-        self.overlord_shells_spawned = 0;
-        self.overlord_scatter_applied = 0;
-        self.overlord_scatter_misses = 0;
-        self.inferno_shells_spawned = 0;
-        self.inferno_scatter_applied = 0;
-        self.inferno_scatter_misses = 0;
-        self.marauder_shells_spawned = 0;
-        self.marauder_scatter_applied = 0;
-        self.marauder_scatter_misses = 0;
-        self.raptor_missiles_spawned = 0;
-        self.raptor_scatter_applied = 0;
-        self.raptor_scatter_misses = 0;
-        self.mig_missiles_spawned = 0;
         self.comanche_cannon_residual_fires = 0;
         self.comanche_cannon_residual_units_hit = 0;
         self.comanche_antitank_residual_fires = 0;
         self.comanche_antitank_residual_units_hit = 0;
-        self.comanche_at_scatter_applied = 0;
-        self.comanche_at_scatter_misses = 0;
-        self.strategy_center_gun_scatter_applied = 0;
         self.strategy_center_gun_scatter_misses = 0;
         self.helix_minigun_residual_fires = 0;
         self.helix_minigun_residual_units_hit = 0;
@@ -1389,8 +1283,6 @@ impl GameLogic {
         self.supw_patriot_emp_residual_grants = 0;
         self.supw_patriot_emp_spheroids_spawned = 0;
         self.supw_patriot_emp_sparks_spawned = 0;
-        self.supw_emp_scatter_applied = 0;
-        self.supw_emp_scatter_misses = 0;
         self.patriot_assist_residual_requests = 0;
         self.patriot_assist_residual_fires = 0;
         self.patriot_assist_residual_accepts = 0;

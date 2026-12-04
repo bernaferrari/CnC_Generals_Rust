@@ -537,8 +537,6 @@ pub struct GameLogic {
     /// Host USA Strategy Center battle-plan residual (Bombardment / HoldTheLine / S&D).
     /// Fail-closed: not full BattlePlanUpdate pack/unpack / paralyze / turret matrix.
     pub(super) battle_plans: crate::game_logic::host_strategy_center::HostBattlePlanRegistry,
-    /// Honesty: StrategyCenterGun ScatterRadius peels applied.
-    pub(super) strategy_center_gun_scatter_applied: u32,
     /// Honesty: StrategyCenterGun scatter residual misses.
     pub(super) strategy_center_gun_scatter_misses: u32,
 
@@ -564,8 +562,6 @@ pub struct GameLogic {
     pub(super) point_defense_residual_intercepts: u32,
     /// Honesty: ECMTankMissileJammer missiles jammed/scattered residual.
     pub(super) ecm_missiles_jammed: u32,
-    /// Honesty: ECMDisableStream laser beams spawned residual.
-    pub(super) ecm_laser_beams_spawned: u32,
     /// Honesty: PointDefenseLaserBeam objects spawned on intercept residual.
     pub(super) point_defense_laser_beams_spawned: u32,
 
@@ -589,7 +585,6 @@ pub struct GameLogic {
     pub(super) comanche_rocket_pod_residual_area_attacks: u32,
     pub(super) comanche_rocket_pod_residual_units_hit: u32,
     pub(super) comanche_rocket_pod_shot_index: std::collections::HashMap<ObjectId, u32>,
-    pub(super) comanche_rocket_pod_projectiles_spawned: u32,
 
     /// Host Sentry Drone residual honesty (auto-detect spawn + gun auto-fire).
     /// Fail-closed: not full DeployStyleAIUpdate pack/unpack matrix.
@@ -599,7 +594,6 @@ pub struct GameLogic {
     /// Host Pathfinder residual honesty (innate stealth detector + sniper).
     /// Fail-closed: not full StealthUpdate pulse / SCIENCE_Pathfinder gate.
     pub(super) pathfinder_residual_detects: u32,
-    pub(super) pathfinder_residual_sniper_fires: u32,
 
     /// Host Scout / Hellfire slave-drone residual honesty.
     /// SlavedUpdate follow/guard/2x GuardMaxRange recall is ticked in update_ai.
@@ -768,7 +762,6 @@ pub struct GameLogic {
     pub(super) scorpion_residual_units_hit: u32,
     pub(super) scorpion_residual_rocket_upgrades: u32,
     pub(super) scorpion_residual_salvage_upgrades: u32,
-    pub(super) scorpion_residual_missile_fires: u32,
 
 
     /// Host residual: USA Raptor jet missiles + Laser Missiles honesty.
@@ -783,101 +776,11 @@ pub struct GameLogic {
     pub(super) mig_residual_tactical_nuke_upgrades: u32,
     pub(super) mig_residual_fire_fields: u32,
     pub(super) mig_residual_radiation_fields: u32,
-    /// Honesty: MiG NapalmMissile ScatterRadiusVsInfantry peels applied.
-    pub(super) mig_scatter_applied: u32,
-    /// Honesty: MiG ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) mig_scatter_misses: u32,
 
     /// Host Stealth Fighter residual honesty (missile fire + splash).
     /// Fail-closed: not full RETURN_TO_BASE ClipReload / science production matrix.
     pub(super) stealth_fighter_residual_fires: u32,
     pub(super) stealth_fighter_residual_units_hit: u32,
-    /// Honesty: StealthJetMissile projectiles spawned residual.
-    pub(super) stealth_jet_missiles_spawned: u32,
-    /// Honesty: Stealth Jet ScatterRadiusVsInfantry aim offsets applied.
-    pub(super) stealth_jet_scatter_applied: u32,
-    /// Honesty: Stealth Jet ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) stealth_jet_scatter_misses: u32,
-    /// Honesty: SCUDMissile projectiles spawned residual.
-    pub(super) scud_missiles_spawned: u32,
-    /// Honesty: RocketBuggyMissile projectiles spawned residual.
-    pub(super) rocket_buggy_missiles_spawned: u32,
-    /// Honesty: Rocket Buggy ScatterRadiusVsInfantry aim offsets applied.
-    pub(super) rocket_buggy_scatter_applied: u32,
-    /// Honesty: SCUD Launcher ScatterRadiusVsInfantry aim offsets applied.
-    pub(super) scud_launcher_scatter_applied: u32,
-    /// Honesty: SCUD launcher ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) scud_launcher_scatter_misses: u32,
-    /// Honesty: TunnelDefenderMissile / RPG projectiles spawned residual.
-    pub(super) rpg_trooper_missiles_spawned: u32,
-    /// Honesty: RPG Trooper ScatterRadiusVsInfantry aim offsets applied.
-    pub(super) rpg_trooper_scatter_applied: u32,
-    /// Honesty: RPG Trooper ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) rpg_trooper_scatter_misses: u32,
-    /// Honesty: TankHunterMissile projectiles spawned residual.
-    pub(super) tank_hunter_missiles_spawned: u32,
-    /// Honesty: Tank Hunter ScatterRadiusVsInfantry aim offsets applied.
-    pub(super) tank_hunter_scatter_applied: u32,
-    /// Honesty: Tank Hunter ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) tank_hunter_scatter_misses: u32,
-    /// Honesty: MissileDefenderMissile projectiles spawned residual.
-    pub(super) missile_defender_missiles_spawned: u32,
-    /// Honesty: Missile Defender ScatterRadiusVsInfantry aim offsets applied.
-    pub(super) missile_defender_scatter_applied: u32,
-    /// Honesty: Missile Defender ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) missile_defender_scatter_misses: u32,
-    /// Honesty: ScorpionTankShell projectiles spawned residual.
-    pub(super) scorpion_shells_spawned: u32,
-    /// Honesty: Scorpion ScatterRadiusVsInfantry aim offsets applied.
-    pub(super) scorpion_scatter_applied: u32,
-    /// Honesty: Scorpion ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) scorpion_scatter_misses: u32,
-    /// Honesty: ScorpionMissile projectiles spawned residual.
-    pub(super) scorpion_missiles_spawned: u32,
-    /// Honesty: NukeCannonShell projectiles spawned residual.
-    pub(super) nuke_cannon_shells_spawned: u32,
-    /// Honesty: NukeCannon ScatterRadiusVsInfantry aim offsets applied.
-    pub(super) nuke_cannon_scatter_applied: u32,
-    /// Honesty: Nuke Cannon ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) nuke_cannon_scatter_misses: u32,
-    /// Honesty: GenericTankShell (USA Crusader/Paladin) projectiles spawned residual.
-    pub(super) usa_tank_shells_spawned: u32,
-    /// Honesty: USA tank ScatterRadiusVsInfantry aim offsets applied.
-    pub(super) usa_tank_scatter_applied: u32,
-    /// Honesty: USA tank ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) usa_tank_scatter_misses: u32,
-    /// Honesty: BattleMasterTankShell projectiles spawned residual.
-    pub(super) battlemaster_shells_spawned: u32,
-    /// Honesty: Battlemaster ScatterRadiusVsInfantry aim offsets applied.
-    pub(super) battlemaster_scatter_applied: u32,
-    /// Honesty: Battlemaster ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) battlemaster_scatter_misses: u32,
-    /// Honesty: OverlordTankShell projectiles spawned residual.
-    pub(super) overlord_shells_spawned: u32,
-    /// Honesty: Overlord ScatterRadiusVsInfantry aim offsets applied.
-    pub(super) overlord_scatter_applied: u32,
-    /// Honesty: Overlord ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) overlord_scatter_misses: u32,
-    /// Honesty: InfernoTankShell projectiles spawned residual.
-    pub(super) inferno_shells_spawned: u32,
-    /// Honesty: Inferno Cannon ScatterRadiusVsInfantry aim offsets applied.
-    pub(super) inferno_scatter_applied: u32,
-    /// Honesty: Inferno Cannon ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) inferno_scatter_misses: u32,
-    /// Honesty: MarauderTankShell projectiles spawned residual.
-    pub(super) marauder_shells_spawned: u32,
-    /// Honesty: Marauder ScatterRadiusVsInfantry aim offsets applied.
-    pub(super) marauder_scatter_applied: u32,
-    /// Honesty: Marauder ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) marauder_scatter_misses: u32,
-    /// Honesty: RaptorJetMissile projectiles spawned residual.
-    pub(super) raptor_missiles_spawned: u32,
-    /// Honesty: Raptor ScatterRadiusVsInfantry aim offsets applied.
-    pub(super) raptor_scatter_applied: u32,
-    /// Honesty: Raptor ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) raptor_scatter_misses: u32,
-    /// Honesty: NapalmMissile / MiG projectiles spawned residual.
-    pub(super) mig_missiles_spawned: u32,
     /// Honesty: Humvee TOW residual fires (spawn or instant fallback).
     pub(super) humvee_tow_residual_fires: u32,
     /// Honesty: CleanupStreamProjectile spawned residual.
@@ -891,10 +794,6 @@ pub struct GameLogic {
     pub(super) comanche_cannon_residual_units_hit: u32,
     pub(super) comanche_antitank_residual_fires: u32,
     pub(super) comanche_antitank_residual_units_hit: u32,
-    /// Honesty: Comanche AT ScatterRadiusVsInfantry peels applied.
-    pub(super) comanche_at_scatter_applied: u32,
-    /// Honesty: Comanche AT ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) comanche_at_scatter_misses: u32,
 
     /// Host Helix PRIMARY minigun residual honesty.
     /// Fail-closed: not full ChinookAIUpdate / COMANCHE_VULCAN Stinger matrix.
@@ -1062,10 +961,6 @@ pub struct GameLogic {
     pub(super) supw_patriot_emp_spheroids_spawned: u32,
     /// Honesty: EMPSparks particle systems spawned on EMP victims.
     pub(super) supw_patriot_emp_sparks_spawned: u32,
-    /// Honesty: SupW EMPBlast ScatterRadiusVsInfantry peels applied.
-    pub(super) supw_emp_scatter_applied: u32,
-    /// Honesty: SupW EMPBlast scatter residual misses vs infantry.
-    pub(super) supw_emp_scatter_misses: u32,
     /// AssistedTargetingUpdate residual: RequestAssistRange requests issued.
     pub(super) patriot_assist_residual_requests: u32,
     /// AssistedTargetingUpdate residual: assist weapon shots fired.
