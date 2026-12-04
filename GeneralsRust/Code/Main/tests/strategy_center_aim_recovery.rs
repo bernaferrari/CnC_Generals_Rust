@@ -58,7 +58,7 @@ fn live_goal_becoming_stealthed_clears_mood_and_reacquires() {
     assert_eq!(source.owner_player_id, Some(0));
     assert!(source.is_constructed() && source.turret_ai.turret_enabled && source.can_attack());
     assert_eq!(source.weapon.as_ref().unwrap().damage, 200.0);
-    assert!(!source.is_detector);
+    assert!(!source.detector.enabled);
     let hidden = logic
         .create_object_for_player("RecoveryVictim", 1, Vec3::new(150.0, 0.0, 0.0))
         .unwrap();
