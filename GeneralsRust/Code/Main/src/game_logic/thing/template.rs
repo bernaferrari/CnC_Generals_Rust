@@ -937,6 +937,11 @@ pub struct ThingTemplate {
     /// Authored DockUpdate family.  Never infer this from a template name.
     #[serde(default)]
     pub dock_kind: DockKind,
+    /// `DockUpdateModuleData::m_numberApproachPositionsData` from the
+    /// receiving dock module. `None` means a test-built template with no
+    /// authored module; admission always stores the effective C++ value.
+    #[serde(default)]
+    pub dock_number_approach_positions: Option<i32>,
     /// SupplyCenterDockUpdate::m_grantTemporaryStealthFrames.
     pub dock_temporary_stealth_frames: u32,
     /// `SupplyWarehouseDockUpdate::StartingBoxes`, when authored.  `Some(0)`
@@ -1706,6 +1711,7 @@ impl ThingTemplate {
             texture_name: None,
             asset_scale: default_asset_scale(),
             dock_kind: DockKind::None,
+            dock_number_approach_positions: None,
             dock_temporary_stealth_frames: 0,
             dock_starting_boxes: None,
             repair_dock_frames_for_full_heal: None,

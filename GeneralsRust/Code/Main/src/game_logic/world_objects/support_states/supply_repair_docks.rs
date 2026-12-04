@@ -358,6 +358,7 @@ impl GameLogic {
             dock_major,
             ignore_bones,
             dock_crippled,
+            authored_approach_positions,
         ) = match self.objects.get(&dock_id) {
             Some(dock) => {
                 let warehouse = dock.thing().template.dock_kind
@@ -388,6 +389,7 @@ impl GameLogic {
                     },
                     false,
                     crippled,
+                    dock.thing().template.dock_number_approach_positions,
                 )
             }
             None => return Ok(false),
@@ -415,9 +417,11 @@ impl GameLogic {
                     "railed dock requires receiving RailedTransportDockUpdate module data".into()
                 ))?.0
         } else {
-            crate::game_logic::host_supply_gather::number_approach_positions_for_dock(
-                &template_name, dock_kind, is_repair, delete_when_empty,
-            )
+            authored_approach_positions.unwrap_or_else(|| {
+                crate::game_logic::host_supply_gather::number_approach_positions_for_dock(
+                    &template_name, dock_kind, is_repair, delete_when_empty,
+                )
+            })
         };
         let waiting_bones = if let Some(waiting) = rail_waiting.as_ref() {
             waiting.clone()

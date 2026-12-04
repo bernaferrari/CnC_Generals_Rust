@@ -1567,6 +1567,55 @@ fn supply_wanting_falls_back_when_preferred_warehouse_approach_is_full() {
 }
 
 #[test]
+fn authored_number_approach_positions_limits_supply_dock_queue() {
+    let mut logic = GameLogic::new();
+    logic
+        .admit_object_ini_sources([(
+            "OneSlotSupplyQueue.ini".into(),
+            "Object OneSlotWarehouse\n KindOf = SUPPLY_SOURCE\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = SupplyWarehouseDockUpdate DockTag\n  StartingBoxes = 10\n  NumberApproachPositions = 1\n End\nEnd\nObject QueueTruck\n KindOf = VEHICLE HARVESTER SELECTABLE\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = SupplyTruckAIUpdate TruckAI\n  MaxBoxes = 2\n End\nEnd\n".into(),
+        )])
+        .expect("authored one-slot supply fixture");
+    logic.add_player(Player::new(0, Team::USA, "Collector", true));
+    let dock = logic
+        .create_object("OneSlotWarehouse", Team::Neutral, Vec3::ZERO)
+        .expect("warehouse");
+    let first = logic
+        .create_object_for_player("QueueTruck", 0, Vec3::new(100.0, 0.0, 0.0))
+        .expect("first docker");
+    let second = logic
+        .create_object_for_player("QueueTruck", 0, Vec3::new(200.0, 0.0, 0.0))
+        .expect("second docker");
+    for docker in [first, second] {
+        let (object, attack_events) = logic
+            .host_object_and_attack_events_mut(docker)
+            .expect("docker mutable");
+        object.set_target(
+            Some(dock),
+            0,
+            attack_events,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+        object.set_ai_state(
+            AIState::Gathering,
+            0,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+    }
+
+    assert!(!logic.try_claim_dock_for_test(dock, first).expect("first result"));
+    assert!(!logic.try_claim_dock_for_test(dock, second).expect("second result"));
+
+    let (_, queue) = logic
+        .host_dock_approach_queue_snapshot()
+        .into_iter()
+        .find(|(id, _)| *id == dock)
+        .expect("dock queue");
+    assert_eq!(queue.number_approach_positions, 1);
+    assert_eq!(queue.owners, vec![Some(first)]);
+    assert!(queue.index_of(second).is_none());
+}
+
+#[test]
 fn admitted_supply_dock_still_transfers_if_relationship_changes_in_transit() {
     use crate::game_logic::{DockKind, SupplyTruckMetadata, SupplyTruckState};
     use game_engine::common::game_common::Relationship;

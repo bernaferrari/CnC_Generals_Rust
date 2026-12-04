@@ -510,11 +510,18 @@ impl GameLogic {
                 // malformed/custom combinations rather than guessing priority.
                 if dock_kind != DockKind::None && dock_kind != candidate {
                     template.dock_kind = DockKind::None;
+                    template.dock_number_approach_positions = None;
                     template.dock_temporary_stealth_frames = 0;
                     template.dock_starting_boxes = None;
                     return;
                 }
                 dock_kind = candidate;
+                // Retail dock modules author this base field explicitly. Keep
+                // test-built / reduced fixtures on the host residual fallback
+                // when it is absent; an authored value is exact module data.
+                template.dock_number_approach_positions = module
+                    .attribute("NumberApproachPositions")
+                    .and_then(|value| value.trim().parse::<i32>().ok());
                 if candidate == DockKind::SupplyCenter {
                     template.dock_temporary_stealth_frames = module
                         .attribute("GrantTemporaryStealth")
