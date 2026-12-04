@@ -81,7 +81,7 @@ fn team_attack_named_forwards_owned_passengers_then_locked_hive_in_near_to_far_o
     let slaves: Vec<ObjectId> = owner
         .host_object(hive)
         .unwrap()
-        .spawn_behavior_children()
+        .spawn_behavior.child_births()
         .into_iter()
         .map(|(slave, _)| slave)
         .collect();
@@ -187,7 +187,7 @@ fn team_stop_idles_admitted_spawn_child_with_script_source() {
     owner
         .update_spawn_behavior_with_effects(&mut Default::default())
         .unwrap();
-    let children = owner.host_object(hive).unwrap().spawn_behavior_children();
+    let children = owner.host_object(hive).unwrap().spawn_behavior.child_births();
     assert_eq!(children.len(), 1, "the site spawned its slave");
     let child = children[0].0;
     let victim = owner

@@ -225,7 +225,7 @@ impl GameLogic {
         if obj.is_kind_of(KindOf::SpawnsAreTheWeapons)
             && Self::supports_spawn_behavior_child_roster(obj)
         {
-            let children = obj.spawn_behavior_children();
+            let children = obj.spawn_behavior.child_births();
             let mut all_allowed = true;
             for (child_id, birth) in &children {
                 let Some((parent, child)) = self.objects.get(&id).zip(self.objects.get(child_id)) else {

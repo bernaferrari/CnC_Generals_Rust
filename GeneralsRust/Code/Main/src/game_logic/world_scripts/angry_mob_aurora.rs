@@ -1136,7 +1136,7 @@ impl GameLogic {
     ) {
         let is_mob_slave = self.objects.lookup(&child_id).is_some_and(|child| {
             self.objects.lookup(&parent_id).is_some_and(|parent| {
-                parent.spawn_behavior_children().iter().any(|(id, birth)| {
+                parent.spawn_behavior.child_births().iter().any(|(id, birth)| {
                     *id == child_id && parent.spawn_behavior_child_birth_matches(*id, birth, child)
                 })
             }) && child.get_template().receiving_client_template.as_ref().is_some_and(|template| {
@@ -1163,7 +1163,7 @@ impl GameLogic {
                 let spec = Self::resolve_host_spawn_behavior_spec(parent)?;
                 parent.spawn_behavior.aggregate_health.then(|| (
                     parent.visual_object_generation,
-                    parent.spawn_behavior_children(),
+                    parent.spawn_behavior.child_births(),
                     parent.experience.level,
                     spec.spawn_number,
                 ))
@@ -1371,7 +1371,7 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, obj)| {
-                if !obj.is_alive() || !obj.spawn_behavior_children().into_iter().any(|(child_id, birth)| {
+                if !obj.is_alive() || !obj.spawn_behavior.child_births().into_iter().any(|(child_id, birth)| {
                     self.objects.lookup(&child_id).is_some_and(|child| {
                         obj.spawn_behavior_child_birth_matches(child_id, &birth, child)
                             && child.angry_mob_member
@@ -1472,7 +1472,7 @@ impl GameLogic {
             },
             |mob_id| {
                 let Some(parent) = objects.lookup(&mob_id) else { return Vec::new(); };
-                parent.spawn_behavior_children().into_iter().filter_map(|(id, birth)| {
+                parent.spawn_behavior.child_births().into_iter().filter_map(|(id, birth)| {
                     let child = objects.lookup(&id)?;
                     (parent.spawn_behavior_child_birth_matches(id, &birth, child)
                         && child.angry_mob_member && child.is_alive()
@@ -2249,7 +2249,7 @@ mod spawn_behavior_parity {
 
     fn live_members(logic: &GameLogic, nid: ObjectId) -> Vec<ObjectId> {
         let Some(parent) = logic.host_object(nid) else { return Vec::new(); };
-        parent.spawn_behavior_children().into_iter().filter_map(|(id, birth)| {
+        parent.spawn_behavior.child_births().into_iter().filter_map(|(id, birth)| {
             let child = logic.host_object(id)?;
             (parent.spawn_behavior_child_birth_matches(id, &birth, child)
                 && child.angry_mob_member && child.is_alive() && !child.status.destroyed)
@@ -2456,7 +2456,7 @@ mod spawn_behavior_parity {
         replacement.construction_percent = 1.0;
         replacement.status.under_construction = false;
         assert_ne!(replacement.visual_object_generation, old_generation);
-        assert!(replacement.spawn_behavior_children().is_empty());
+        assert!(replacement.spawn_behavior.child_births().is_empty());
         owner.frame = frame + 1;
         tick_spawn_modules(&mut owner, nid);
         assert_eq!(live_members(&owner, nid).len() as u32, ANGRY_MOB_INITIAL_MEMBERS);

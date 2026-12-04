@@ -24,7 +24,7 @@ fn session() -> (GameLogic, ObjectId, Vec<ObjectId>) {
     let children: Vec<ObjectId> = world
         .host_object(parent)
         .unwrap()
-        .spawn_behavior_children()
+        .spawn_behavior.child_births()
         .into_iter()
         .map(|(id, _)| id)
         .collect();

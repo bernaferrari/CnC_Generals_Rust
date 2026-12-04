@@ -51,7 +51,7 @@ impl GameLogic {
         if !object.is_kind_of(KindOf::SpawnsAreTheWeapons) {
             return;
         }
-        for (child_id, birth) in object.spawn_behavior_children() {
+        for (child_id, birth) in object.spawn_behavior.child_births() {
             if let Some(child) = self.objects.get_mut(&child_id).filter(|child| {
                 birth != 0 && child.visual_object_generation == birth
             }) {

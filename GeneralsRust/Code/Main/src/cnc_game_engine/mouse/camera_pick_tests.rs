@@ -774,7 +774,7 @@ fn force_attack_hint_uses_only_admitted_spawn_children() {
     world
         .update_spawn_behavior_with_effects(&mut Default::default())
         .unwrap();
-    let child = world.host_object(nest).unwrap().spawn_behavior_children()[0].0;
+    let child = world.host_object(nest).unwrap().spawn_behavior.child_births()[0].0;
     assert_ne!(child, bystander);
     world.set_fixture_object_position(child, Vec3::new(5.0, 0.0, 0.0));
 

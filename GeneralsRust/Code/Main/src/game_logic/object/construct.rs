@@ -259,7 +259,7 @@ impl Object {
         }
 
         let special_power_cooldown = template.special_power_cooldown;
-        let spawn_behavior_constructor = spawn_behavior_constructor_state(&template);
+        let spawn_behavior = initial_spawn_behavior(&template);
         let subdual_damage_cap = template.subdual_damage_cap.max(0.0);
         let subdual_heal_rate_frames = template.subdual_heal_rate_frames;
         let subdual_heal_amount = template.subdual_heal_amount.max(0.0);
@@ -875,15 +875,8 @@ impl Object {
             visual_object_generation: 0,
             visual_draw_identity_token: std::sync::Arc::new(()),
             has_drawable: true,
-            spawn_behavior_children: Vec::new(),
             spawn_point_world_poses: None,
-            spawn_point_occupants: Vec::new(),
-            spawn_behavior: generals_sim::object::spawn_behavior::SpawnBehaviorState::new(
-                spawn_behavior_constructor.template_name,
-                spawn_behavior_constructor.aggregate_health,
-                spawn_behavior_constructor.one_shot_countdown,
-                spawn_behavior_constructor.initial_burst_countdown,
-            ),
+            spawn_behavior,
             partition_namespace: Default::default(),
             visual_draw_state_revision: 1,
             native_pose_revision: 1,
@@ -1110,7 +1103,7 @@ impl Object {
         let locomotor_set_names = template.locomotor_set_names.clone();
         let locomotor_name = template.locomotor_name.clone();
         let temporary_weapon_runtime = crate::game_logic::host_temporary_weapon_behavior::standalone_temporary_weapon_runtime(&template, 0);
-        let spawn_behavior_constructor = spawn_behavior_constructor_state(&template);
+        let spawn_behavior = initial_spawn_behavior(&template);
         let selection_radius = template.geometry_info.bounding_circle_radius();
         let turret = turret_spawn_for_thing_template(&template);
         let alt_turret = super::turret_spawn::turret_spawn_alt_for_thing_template(&template);
@@ -1684,15 +1677,8 @@ impl Object {
             visual_object_generation: 0,
             visual_draw_identity_token: std::sync::Arc::new(()),
             has_drawable: true,
-            spawn_behavior_children: Vec::new(),
             spawn_point_world_poses: None,
-            spawn_point_occupants: Vec::new(),
-            spawn_behavior: generals_sim::object::spawn_behavior::SpawnBehaviorState::new(
-                spawn_behavior_constructor.template_name,
-                spawn_behavior_constructor.aggregate_health,
-                spawn_behavior_constructor.one_shot_countdown,
-                spawn_behavior_constructor.initial_burst_countdown,
-            ),
+            spawn_behavior,
             partition_namespace: Default::default(),
             visual_draw_state_revision: 1,
             native_pose_revision: 1,

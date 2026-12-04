@@ -334,8 +334,8 @@ fn stealth_upgrade_grants_only_current_weapon_spawn_roster() {
         world.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
     }
     spawn_pass(&mut world);
-    let child = world.host_object(nest).unwrap().spawn_behavior_children()[0].0;
-    let ordinary_child = world.host_object(ordinary).unwrap().spawn_behavior_children()[0].0;
+    let child = world.host_object(nest).unwrap().spawn_behavior.child_births()[0].0;
+    let ordinary_child = world.host_object(ordinary).unwrap().spawn_behavior.child_births()[0].0;
     assert!(!world.host_object(child).unwrap().innate_stealth);
 
     crate::game_logic::host_upgrade_rules::register_test_upgrade(
@@ -355,7 +355,7 @@ fn stealth_upgrade_grants_only_current_weapon_spawn_roster() {
     // the parent's already-completed upgrade ran before this child existed.
     let late = world.create_object_for_player("UpgradeNest", 0, Vec3::Z).unwrap();
     spawn_pass(&mut world);
-    let late_child = world.host_object(late).unwrap().spawn_behavior_children()[0].0;
+    let late_child = world.host_object(late).unwrap().spawn_behavior.child_births()[0].0;
     assert!(world.host_object(late).unwrap().innate_stealth);
     assert!(!world.host_object(late_child).unwrap().innate_stealth);
 }
@@ -401,7 +401,7 @@ fn spawn_pack_upgrade_world() -> (GameLogic, ObjectId, ObjectId) {
         .create_object_for_player("PackUpgradeNest", 0, Vec3::ZERO)
         .unwrap();
     spawn_behavior_and_stealth_pass(&mut world);
-    let child = world.host_object(parent).unwrap().spawn_behavior_children()[0].0;
+    let child = world.host_object(parent).unwrap().spawn_behavior.child_births()[0].0;
     (world, parent, child)
 }
 
@@ -503,7 +503,7 @@ fn spawn_pack_fire_world() -> (GameLogic, ObjectId, Vec<ObjectId>, ObjectId, Obj
     let strict_children: Vec<ObjectId> = world
         .host_object(strict_parent)
         .unwrap()
-        .spawn_behavior_children()
+        .spawn_behavior.child_births()
         .into_iter()
         .map(|(id, _)| id)
         .collect();
@@ -511,7 +511,7 @@ fn spawn_pack_fire_world() -> (GameLogic, ObjectId, Vec<ObjectId>, ObjectId, Obj
     let lenient_child = world
         .host_object(lenient_parent)
         .unwrap()
-        .spawn_behavior_children()[0]
+        .spawn_behavior.child_births()[0]
         .0;
     (
         world,
@@ -626,7 +626,7 @@ fn spawn_pack_child_without_stealth_update_blocks_spawner_cloak() {
         .create_object_for_player("NoModulePackNest", 0, Vec3::ZERO)
         .unwrap();
     spawn_behavior_and_stealth_pass(&mut world);
-    let child = world.host_object(parent).unwrap().spawn_behavior_children()[0].0;
+    let child = world.host_object(parent).unwrap().spawn_behavior.child_births()[0].0;
     assert!(
         world
             .host_object(child)

@@ -1628,7 +1628,7 @@ impl GameLogic {
         let children = if spawn_roster {
             self.objects
                 .get(&victim_id)
-                .map(|parent| parent.spawn_behavior_children())
+                .map(|parent| parent.spawn_behavior.child_births())
                 .unwrap_or_default()
         } else {
             Vec::new()

@@ -94,16 +94,14 @@ impl GameLogic {
                 let Some(owner) = self.host_object(exit_owner) else { return Ok(false) };
                 let Some(bones) = owner.spawn_point_world_poses.as_deref() else { return Ok(false) };
                 let Some((slot, &(position, orientation))) = bones.iter().enumerate()
-                    .find(|(slot, _)| owner.spawn_point_occupants.get(*slot).and_then(Option::as_ref).is_none())
+                    .find(|(slot, _)| owner.spawn_behavior.spawn_point_occupants().get(*slot).and_then(Option::as_ref).is_none())
                 else { return Ok(false) };
                 let layer = owner_layer;
                 let Some(child) = self.host_object(child_id) else { return Ok(false) };
                 let generation = child.visual_object_generation;
                 if generation == 0 { return Ok(false); }
                 if let Some(owner) = self.host_object_mut(exit_owner) {
-                    owner.spawn_point_occupants.resize_with(HOST_MAX_SPAWN_POINTS, || None);
-                    owner.spawn_point_occupants[slot] = Some((child_id, generation));
-                    owner.set_spawn_behavior_child_slot_for_birth(child_id, generation, slot as u8);
+                    owner.spawn_behavior.occupy_spawn_point(slot, child_id, generation);
                 }
                 let pos = self.snap_spawn_point_to_terrain(position, layer);
                 if !self.set_owned_object_position_with_effects(child_id, pos, self.frame, effects)
@@ -297,7 +295,7 @@ impl GameLogic {
             return Err(generals_sim::GameLogicError::InvalidObject(parent_id.0));
         }
         let admitted = self.host_object_mut(parent_id).is_some_and(|parent| {
-            parent.remember_spawn_behavior_child(orphan_id, orphan_birth, slot)
+            parent.spawn_behavior.remember_child(orphan_id, orphan_birth, slot)
         });
         if !admitted {
             return Err(generals_sim::GameLogicError::InvalidObject(parent_id.0));
@@ -389,9 +387,10 @@ impl GameLogic {
                         let dz = position.z - origin.z;
                         dx * dx + dz * dz
                     };
-                    let nearest = parent.spawn_behavior_children.iter()
+                    let nearest = parent.spawn_behavior.children().iter()
                         .filter_map(|entry| (entry.id != child_id).then(|| self.host_object(entry.id)).flatten())
-                        .filter(|child| parent.contains_current_spawn_behavior_child(child))
+                        .filter(|child| child.visual_object_generation != 0
+                            && parent.spawn_behavior.contains_child(child.id, &child.visual_object_generation))
                         .min_by(|a, b| planar_distance(a).total_cmp(&planar_distance(b)));
                     let (position, orientation, layer) = nearest.map(|bud| (bud.get_position(), bud.get_orientation(), bud.pathfind_layer))
                         .unwrap_or((origin, parent.get_orientation(), parent.pathfind_layer));
@@ -460,7 +459,9 @@ impl GameLogic {
         for &(id, generation) in &actors {
             if !self.spawn_identity_matches(id, generation, epoch) { continue; }
             let Some(parent) = self.host_object(id) else { continue };
-            let Some(spec) = Self::authored_spawn_behavior_data(parent.get_template()) else { continue };
+            let Some(spec) = crate::game_logic::object::authored_spawn_behavior_data(parent.get_template()) else {
+                continue;
+            };
             if let Some(reason) = Self::unsupported_spawn_exit(parent.get_template()) {
                 return Err(generals_sim::GameLogicError::Configuration(format!(
                     "Object '{}': SpawnBehavior exit unsupported: {reason}", parent.template_name
@@ -597,7 +598,7 @@ End
             };
             world.update_spawn_behavior_with_effects(&mut effects).unwrap();
             let parent_object = world.host_object(parent).unwrap();
-            let children = parent_object.spawn_behavior_children();
+            let children = parent_object.spawn_behavior.child_births();
             assert_eq!(children.len(), 1);
             assert_eq!(parent_object.spawn_behavior.initial_burst_remaining, 0);
             assert_eq!(parent_object.spawn_behavior.spawn_count, 1);
@@ -611,7 +612,7 @@ End
             assert_eq!(world.host_object(first).unwrap().contained_by, None);
             assert_eq!(world.host_object(second).unwrap().contained_by, Some(rail));
             assert_eq!(peer.host_object(peer_rail).unwrap().contained_unit_ids(), &[peer_first, peer_second]);
-            assert!(peer.host_object(peer_parent).unwrap().spawn_behavior_children().is_empty());
+            assert!(peer.host_object(peer_parent).unwrap().spawn_behavior.child_births().is_empty());
             assert!(!peer.host_object(peer_parent).unwrap().spawn_behavior.initial_times_inited);
         }
     }
@@ -639,13 +640,13 @@ End
         let low_far = world.create_object("PlanarBuddingChild", Team::GLA, Vec3::new(10.0, 0.0, 0.0)).unwrap();
         for id in [high_near, low_far] {
             let birth = world.host_object(id).unwrap().visual_object_generation;
-            world.host_object_mut(parent).unwrap().remember_spawn_behavior_child(id, birth, None);
+            world.host_object_mut(parent).unwrap().spawn_behavior.remember_child(id, birth, None);
         }
         world.set_current_frame(2);
 
         world.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
 
-        let children = world.host_object(parent).unwrap().spawn_behavior_children();
+        let children = world.host_object(parent).unwrap().spawn_behavior.child_births();
         assert_eq!(children.len(), 3);
         let spawned = children.iter().map(|(id, _)| *id)
             .find(|id| ![high_near, low_far].contains(id))
@@ -687,13 +688,13 @@ End
 
         world.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
 
-        let children = world.host_object(parent).unwrap().spawn_behavior_children();
+        let children = world.host_object(parent).unwrap().spawn_behavior.child_births();
         assert_eq!(children.len(), 1);
         assert_eq!(world.host_object(parent).unwrap().spawn_behavior.spawn_count, 1);
         assert_ne!(children[0].0, orphan, "written C++ strcmp/continue scan must not reach duplicate nonempty names");
         assert!(world.host_object(orphan).unwrap().producer_id.is_none());
         assert!(world.host_object(children[0].0).unwrap().producer_id == Some(parent));
-        assert!(peer.host_object(peer_parent).unwrap().spawn_behavior_children().is_empty());
+        assert!(peer.host_object(peer_parent).unwrap().spawn_behavior.child_births().is_empty());
         assert!(peer.host_object(peer_orphan).unwrap().producer_id.is_none());
     }
 

@@ -1440,22 +1440,22 @@ End
         world.update_spawn_behavior_with_effects(&mut crate::game_logic::ScriptPresentationEffects {
             pristine_bones: Some(&assets), ..Default::default()
         }).unwrap();
-        let children = world.host_object(owner).unwrap().spawn_behavior_children();
+        let children = world.host_object(owner).unwrap().spawn_behavior.child_births();
         assert_eq!(children.len(), 1);
         let child = children[0].0;
         let position = world.host_object(child).unwrap().get_position();
         assert_ne!(position, Vec3::ZERO);
-        assert!(peer.host_object(peer_owner).unwrap().spawn_behavior_children().is_empty());
+        assert!(peer.host_object(peer_owner).unwrap().spawn_behavior.child_births().is_empty());
         let snapshot = crate::save_load::SnapshotBuilder::new().create_world_snapshot(&world).unwrap();
         let (mut restored, _) = authored_spawn_deck();
         crate::save_load::SnapshotBuilder::new().restore_from_snapshot(&snapshot, &mut restored).unwrap();
-        assert_eq!(restored.host_object(owner).unwrap().spawn_behavior_children()[0].0, child);
+        assert_eq!(restored.host_object(owner).unwrap().spawn_behavior.child_births()[0].0, child);
         assert_eq!(restored.host_object(child).unwrap().get_position(), position);
         peer.set_current_frame(1);
         peer.update_spawn_behavior_with_effects(&mut crate::game_logic::ScriptPresentationEffects {
             pristine_bones: Some(&peer_assets), ..Default::default()
         }).unwrap();
-        let peer_child = peer.host_object(peer_owner).unwrap().spawn_behavior_children()[0].0;
+        let peer_child = peer.host_object(peer_owner).unwrap().spawn_behavior.child_births()[0].0;
         assert_eq!(child, peer_child);
         assert_ne!(peer.host_object(peer_child).unwrap().get_position(), position);
     }

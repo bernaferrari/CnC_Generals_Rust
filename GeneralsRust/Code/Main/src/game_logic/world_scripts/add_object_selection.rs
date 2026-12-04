@@ -243,12 +243,11 @@ impl GameLogic {
         // cannot carry them into a new lifetime, even when IDs and generations
         // happen to coincide. Snapshot restoration rebinds the saved roster
         // after all objects have been admitted.
-        object.spawn_behavior_children.clear();
+        object.spawn_behavior.clear_admission_identities();
         // A newly admitted lifetime must not inherit another producer's
         // cached world poses or its receiving world's door occupants. Snapshot
         // restoration rebinds occupants after all saved objects are admitted.
         object.spawn_point_world_poses = None;
-        object.spawn_point_occupants.clear();
         object.partition_namespace = Default::default();
         let idle_bits = object
             .thing()
@@ -2040,11 +2039,11 @@ mod admission_lifetime_tests {
         let birth = owner.objects[&child_id].visual_object_generation;
         assert_eq!(birth, peer.objects[&child_id].visual_object_generation);
         assert!(owner.objects.get_mut(&parent_id).unwrap()
-            .remember_spawn_behavior_child(child_id, birth, Some(2)));
+            .spawn_behavior.remember_child(child_id, birth, Some(2)));
         let cloned_parent = owner.objects[&parent_id].clone();
         peer.try_admit_host_object(cloned_parent).unwrap();
-        assert!(peer.objects[&parent_id].spawn_behavior_children().is_empty());
-        assert!(owner.objects[&parent_id].contains_spawn_behavior_child(child_id, &birth));
+        assert!(peer.objects[&parent_id].spawn_behavior.child_births().is_empty());
+        assert!(owner.objects[&parent_id].spawn_behavior.contains_child(child_id, &birth));
     }
 
     #[test]

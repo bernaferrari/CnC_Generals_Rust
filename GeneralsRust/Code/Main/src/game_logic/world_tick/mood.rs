@@ -1456,7 +1456,7 @@ impl GameLogic {
                 }
                 Some(
                     source
-                        .spawn_behavior_children()
+                        .spawn_behavior.child_births()
                         .into_iter()
                         .filter(|(sid, birth)| {
                             let still_same_child = self
@@ -1650,7 +1650,7 @@ impl GameLogic {
         if !source.is_spawns_are_the_weapons() {
             return false;
         }
-        let slaves = source.spawn_behavior_children();
+        let slaves = source.spawn_behavior.child_births();
         for (sid, birth) in slaves {
             let still_same_child = self
                 .objects
@@ -2767,7 +2767,7 @@ mod get_able_weapon_parity {
         logic
             .update_spawn_behavior_with_effects(&mut Default::default())
             .unwrap();
-        let slaves = logic.host_object(site).unwrap().spawn_behavior_children();
+        let slaves = logic.host_object(site).unwrap().spawn_behavior.child_births();
         assert_eq!(slaves.len(), 1, "the site spawned its slave");
         crate::fixture_content::arm_with_stats(
             logic.objects.get_mut(&slaves[0].0).unwrap(),

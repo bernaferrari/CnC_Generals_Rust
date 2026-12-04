@@ -3,7 +3,9 @@
 use super::ObjectSnapshot;
 use crate::game_logic::{GameLogic, Object, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use generals_sim::object::spawn_behavior::{SpawnBehaviorContinuation, SpawnBehaviorState};
+use generals_sim::object::spawn_behavior::{
+    MAX_SPAWN_POINTS, SpawnBehaviorContinuation, SpawnBehaviorState,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -29,7 +31,7 @@ pub(super) fn capture(
     game_logic: &GameLogic,
     object: &Object,
 ) -> Option<Box<SpawnBehaviorSnapshot>> {
-    let child_entries = object.spawn_behavior_children_with_slots();
+    let child_entries = object.spawn_behavior.children();
     if child_entries.is_empty() && !GameLogic::supports_spawn_behavior_child_roster(object) {
         return None;
     }
@@ -38,21 +40,22 @@ pub(super) fn capture(
     // explicit tombstone rather than binding an ID-reused birth.
     let children = child_entries
         .iter()
-        .map(|(child_id, birth, slot)| {
-            let live_birth = game_logic.host_object(*child_id).is_some_and(|child| {
-                object.spawn_behavior_child_birth_matches(*child_id, birth, child)
+        .map(|entry| {
+            let live_birth = game_logic.host_object(entry.id).is_some_and(|child| {
+                object.spawn_behavior_child_birth_matches(entry.id, &entry.birth, child)
             });
             SpawnBehaviorChildSnapshot {
-                child_id: *child_id,
+                child_id: entry.id,
                 tombstone: !live_birth,
-                slot: *slot,
+                slot: entry.slot,
             }
         })
         .collect();
     Some(Box::new(SpawnBehaviorSnapshot {
         runtime: object.spawn_behavior.capture_continuation(),
         door_state: object
-            .spawn_point_occupants
+            .spawn_behavior
+            .spawn_point_occupants()
             .iter()
             .map(|entry| {
                 entry.as_ref().and_then(|(id, generation)| {
@@ -113,7 +116,7 @@ pub(super) fn preflight(
             )));
         }
         let occupants = &roster.door_state;
-        if runtime.frames_to_wait > 15 || occupants.len() > 10 {
+        if runtime.frames_to_wait > 15 || occupants.len() > MAX_SPAWN_POINTS {
             return Err(SaveLoadError::Corrupted(
                 "invalid SpawnPoint door state".into(),
             ));
@@ -142,7 +145,7 @@ pub(super) fn preflight(
                         parent_id.0, child_id.0
                     )));
                 };
-                if slot >= 10
+                if usize::from(slot) >= MAX_SPAWN_POINTS
                     || !live_stinger_slots.insert(slot)
                     || occupants.get(slot as usize).copied().flatten() != Some(child_id)
                 {
@@ -316,8 +319,10 @@ pub(super) fn restore(
     for (index, children, occupants, state) in resolved {
         let candidate = &mut candidates[index].1;
         candidate.spawn_behavior = state;
-        candidate.restore_spawn_behavior_children(children);
-        candidate.spawn_point_occupants = occupants;
+        candidate.spawn_behavior.restore_children(children);
+        candidate
+            .spawn_behavior
+            .restore_spawn_point_occupants(occupants);
         candidate.spawn_point_world_poses = None;
     }
     Ok(())

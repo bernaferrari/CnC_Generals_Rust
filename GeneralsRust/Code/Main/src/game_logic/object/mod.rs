@@ -427,18 +427,10 @@ pub struct Object {
     /// Team ownership
     pub team: Team,
 
-    /// Ordered SpawnBehavior children admitted by this producer. Weak birth
-    /// tokens make callbacks safe when numeric ObjectIds are reused.
-    #[serde(skip, default)]
-    pub(crate) spawn_behavior_children: Vec<SpawnBehaviorChildIdentity>,
     /// Lazily initialized world-space SpawnPoint poses; C++ reconstructs these
     /// from the receiving Drawable after loading rather than serializing them.
     #[serde(skip, default)]
     pub(crate) spawn_point_world_poses: Option<Vec<(Vec3, f32)>>,
-    /// Door occupants retain the receiving world's object-admission generation
-    /// until the actual object is removed, independently of the spawn roster.
-    #[serde(skip, default)]
-    pub(crate) spawn_point_occupants: Vec<Option<(ObjectId, u64)>>,
     /// Saved through the SpawnBehavior roster continuation.
     #[serde(skip)]
     pub(crate) spawn_behavior: generals_sim::object::spawn_behavior::SpawnBehaviorState,
@@ -2839,48 +2831,28 @@ mod healing_state_callback_owner_tests;
 
 pub use generals_sim::object::ai::{BaseAiContinuation, GuardTargetType, TemporaryAiMove};
 
-#[derive(Debug, Clone)]
-pub(crate) struct SpawnBehaviorChildIdentity {
-    pub(crate) id: ObjectId,
-    birth: u64,
-    /// Stinger's authored SpawnPoint bone occupied by this exact child birth.
-    /// Other SpawnBehavior templates do not have a fixed slot.
-    pub(crate) slot: Option<u8>,
-}
-
-
-/// Constructor-owned SpawnBehavior state copied from the authored module
-/// before the first update or Xfer continuation can run.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct SpawnBehaviorConstructorState {
-    pub(crate) template_name: String,
-    pub(crate) one_shot_countdown: i32,
-    pub(crate) initial_burst_countdown: u32,
-    pub(crate) aggregate_health: bool,
-}
-
-pub(crate) fn spawn_behavior_constructor_state(template: &ThingTemplate) -> SpawnBehaviorConstructorState {
-    let no_module = || SpawnBehaviorConstructorState {
-        one_shot_countdown: -1,
-        ..Default::default()
-    };
-    let Some(receiving) = template.receiving_client_template.as_ref() else {
-        return no_module();
-    };
-    let Some(module) = receiving.behavior_modules().iter().find(|entry| {
+pub(crate) fn authored_spawn_behavior_data(template: &ThingTemplate)
+    -> Option<parking_lot::MappedRwLockReadGuard<'_, gamelogic::object::behavior::spawn_behavior::SpawnBehaviorModuleData>>
+{
+    let receiving = template.receiving_client_template.as_ref()?;
+    let module = receiving.behavior_modules().iter().find(|entry| {
         entry.name.as_str().eq_ignore_ascii_case("SpawnBehavior")
-    }) else {
-        return no_module();
+    })?;
+    module.data.read().into_downcast()
+}
+
+pub(crate) fn initial_spawn_behavior(
+    template: &ThingTemplate,
+) -> generals_sim::object::spawn_behavior::SpawnBehaviorState {
+    let Some(data) = authored_spawn_behavior_data(template) else {
+        return Default::default();
     };
-    let Some(data) = module.data.read().into_downcast::<gamelogic::object::behavior::spawn_behavior::SpawnBehaviorModuleData>() else {
-        return no_module();
-    };
-    SpawnBehaviorConstructorState {
-        template_name: data.spawn_template_name_data.first().map(|name| name.as_str().to_owned()).unwrap_or_default(),
-        one_shot_countdown: if data.is_one_shot_data { data.spawn_number_data } else { -1 },
-        initial_burst_countdown: data.initial_burst as u32,
-        aggregate_health: data.aggregate_health,
-    }
+    generals_sim::object::spawn_behavior::SpawnBehaviorState::new(
+        data.spawn_template_name_data.first().map(|name| name.as_str().to_owned()).unwrap_or_default(),
+        data.aggregate_health,
+        if data.is_one_shot_data { data.spawn_number_data } else { -1 },
+        data.initial_burst as u32,
+    )
 }
 
 impl Object {
@@ -2910,102 +2882,6 @@ impl Object {
 }
 
 impl Object {
-    pub(crate) fn remember_spawn_behavior_child(
-        &mut self,
-        child_id: ObjectId,
-        birth: u64,
-        slot: Option<u8>,
-    ) -> bool {
-        if self
-            .spawn_behavior_children
-            .iter()
-            .any(|entry| entry.id == child_id && entry.birth == birth)
-        {
-            return false;
-        }
-        self.spawn_behavior_children
-            .push(SpawnBehaviorChildIdentity {
-                id: child_id,
-                birth,
-                slot,
-            });
-        true
-    }
-
-    pub(crate) fn forget_spawn_behavior_child(
-        &mut self,
-        id: ObjectId,
-        birth: &u64,
-    ) -> bool {
-        let Some(index) = self
-            .spawn_behavior_children
-            .iter()
-            .position(|entry| entry.id == id && entry.birth == *birth)
-        else {
-            return false;
-        };
-        self.spawn_behavior_children.remove(index);
-        true
-    }
-
-    pub(crate) fn contains_spawn_behavior_child(
-        &self,
-        id: ObjectId,
-        birth: &u64,
-    ) -> bool {
-        self.spawn_behavior_children
-            .iter()
-            .any(|entry| entry.id == id && entry.birth == *birth)
-    }
-
-    /// Match the stored birth without creating another identity handle.
-    pub(crate) fn contains_current_spawn_behavior_child(&self, child: &Object) -> bool {
-        self.spawn_behavior_children.iter().any(|entry| {
-            entry.id == child.id
-                && entry.birth != 0 && entry.birth == child.visual_object_generation
-        })
-    }
-
-    pub(crate) fn set_spawn_behavior_child_slot_for_birth(
-        &mut self,
-        id: ObjectId,
-        birth: u64,
-        slot: u8,
-    ) {
-        if let Some(entry) = self.spawn_behavior_children.iter_mut()
-            .find(|entry| entry.id == id && entry.birth == birth)
-        {
-            entry.slot = Some(slot);
-        }
-    }
-
-    pub(crate) fn spawn_behavior_children(&self) -> Vec<(ObjectId, u64)> {
-        self.spawn_behavior_children
-            .iter()
-            .map(|entry| (entry.id, entry.birth))
-            .collect()
-    }
-
-    pub(crate) fn spawn_behavior_child_slot(
-        &self,
-        child_id: ObjectId,
-        birth: &u64,
-    ) -> Option<Option<u8>> {
-        self.spawn_behavior_children
-            .iter()
-            .find(|entry| entry.id == child_id && entry.birth == *birth)
-            .map(|entry| entry.slot)
-    }
-
-    pub(crate) fn spawn_behavior_children_with_slots(
-        &self,
-    ) -> Vec<(ObjectId, u64, Option<u8>)> {
-        self.spawn_behavior_children
-            .iter()
-            .map(|entry| (entry.id, entry.birth, entry.slot))
-            .collect()
-    }
-
     pub(crate) fn spawn_behavior_child_birth_matches(
         &self,
         child_id: ObjectId,
@@ -3014,20 +2890,6 @@ impl Object {
     ) -> bool {
         child.id == child_id
             && *birth != 0 && *birth == child.visual_object_generation
-    }
-
-    pub(crate) fn restore_spawn_behavior_children(
-        &mut self,
-        children: Vec<(ObjectId, Option<u64>, Option<u8>)>,
-    ) {
-        self.spawn_behavior_children = children
-            .into_iter()
-            .map(|(id, birth, slot)| SpawnBehaviorChildIdentity {
-                id,
-                birth: birth.unwrap_or_default(),
-                slot,
-            })
-            .collect();
     }
 }
 

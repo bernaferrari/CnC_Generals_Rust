@@ -165,7 +165,7 @@ impl GameLogic {
             Self::spawn_behavior_requires_spawner(parent).then(|| {
                 (
                     parent.visual_object_generation,
-                    parent.spawn_behavior_children(),
+                    parent.spawn_behavior.child_births(),
                 )
             })
         });
@@ -175,7 +175,7 @@ impl GameLogic {
                 if self.visual_world_epoch != epoch
                     || !self.objects.get(&id).is_some_and(|parent| {
                         parent.visual_object_generation == parent_birth
-                            && parent.contains_spawn_behavior_child(child_id, &birth)
+                            && parent.spawn_behavior.contains_child(child_id, &birth)
                     })
                 {
                     continue;

@@ -76,8 +76,7 @@ End
         let child_template = world.templates["GenerationChild"].clone();
         let child = world.add_object(Object::new(child_template, ObjectId(702), Team::GLA));
         let generation = world.host_object(child).unwrap().visual_object_generation;
-        world.host_object_mut(parent).unwrap().spawn_point_occupants =
-            vec![Some((child, generation))];
+        world.host_object_mut(parent).unwrap().spawn_behavior.restore_spawn_point_occupants(vec![Some((child, generation))]);
         (world, parent, child)
     }
     let (mut world, parent, child) = owner();
@@ -111,15 +110,15 @@ End
     let source = world.host_object(parent).unwrap();
     let mut foreign = Object::new(peer.templates["GenerationHive"].clone(), parent, Team::GLA);
     foreign.spawn_point_world_poses = source.spawn_point_world_poses.clone();
-    foreign.spawn_point_occupants = source.spawn_point_occupants.clone();
+    foreign.spawn_behavior.restore_spawn_point_occupants(source.spawn_behavior.spawn_point_occupants().to_vec());
     foreign.visual_object_generation = source.visual_object_generation;
-    assert!(foreign.spawn_point_world_poses.is_some() && !foreign.spawn_point_occupants.is_empty());
+    assert!(foreign.spawn_point_world_poses.is_some() && !foreign.spawn_behavior.spawn_point_occupants().is_empty());
     peer.destroy_object(peer_parent).unwrap();
     peer.process_destroy_list();
     peer.try_add_object(foreign).unwrap();
     let admitted = peer.host_object(peer_parent).unwrap();
     assert!(admitted.spawn_point_world_poses.is_none());
-    assert!(admitted.spawn_point_occupants.is_empty());
+    assert!(admitted.spawn_behavior.spawn_point_occupants().is_empty());
     assert_eq!(peer.reserve_spawn_point_exit(peer_parent, &bones).unwrap().2, Some(0));
     assert!(peer.host_object(peer_child).is_some());
     let tail = crate::save_load::SnapshotBuilder::new().create_world_snapshot(&world).unwrap();

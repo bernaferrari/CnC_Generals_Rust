@@ -72,7 +72,7 @@ fn activate(world: &mut GameLogic) -> (ObjectId, ObjectId, ObjectId) {
     for _ in 0..32 {
         world.update();
     }
-    let roster = world.host_object(parent).unwrap().spawn_behavior_children();
+    let roster = world.host_object(parent).unwrap().spawn_behavior.child_births();
     let [(spawn, _)] = roster.as_slice() else {
         panic!("the authored spawner created exactly one dependent child");
     };

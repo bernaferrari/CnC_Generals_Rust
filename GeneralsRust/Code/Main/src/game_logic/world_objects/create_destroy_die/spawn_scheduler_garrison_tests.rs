@@ -34,12 +34,12 @@ fn authored_garrison_spawn_uses_door_in_independent_worlds() {
     assert!(world.reserve_garrison_spawn_exit(owner, &mut Default::default()));
     world.set_current_frame(1);
     world.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
-    let children = world.host_object(owner).unwrap().spawn_behavior_children();
+    let children = world.host_object(owner).unwrap().spawn_behavior.child_births();
     assert_eq!(children.len(), 1);
-    assert!(peer.host_object(peer_owner).unwrap().spawn_behavior_children().is_empty());
+    assert!(peer.host_object(peer_owner).unwrap().spawn_behavior.child_births().is_empty());
     peer.set_current_frame(1);
     peer.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
-    let peer_children = peer.host_object(peer_owner).unwrap().spawn_behavior_children();
+    let peer_children = peer.host_object(peer_owner).unwrap().spawn_behavior.child_births();
     assert_eq!(peer_children.len(), 1);
     assert_eq!(children[0].0, peer_children[0].0);
     assert_eq!(world.host_object(children[0].0).unwrap().get_position(),
@@ -80,7 +80,7 @@ End
     assert!(!world.reserve_garrison_spawn_exit(owner, &mut Default::default()));
     world.set_current_frame(1);
     world.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
-    assert!(world.host_object(owner).unwrap().spawn_behavior_children().is_empty());
+    assert!(world.host_object(owner).unwrap().spawn_behavior.child_births().is_empty());
 }
 
 
@@ -91,7 +91,7 @@ fn pending_authored_spawn_survives_snapshot_and_stays_session_owned() {
     assert_eq!(owner, peer_owner);
     source.set_current_frame(0);
     source.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
-    assert!(source.host_object(owner).unwrap().spawn_behavior_children().is_empty());
+    assert!(source.host_object(owner).unwrap().spawn_behavior.child_births().is_empty());
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let bytes = bincode_legacy::serialize(&snapshot).unwrap();
@@ -105,14 +105,14 @@ fn pending_authored_spawn_survives_snapshot_and_stays_session_owned() {
         source.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
         restored.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
     }
-    let source_children = source.host_object(owner).unwrap().spawn_behavior_children();
-    let restored_children = restored.host_object(owner).unwrap().spawn_behavior_children();
+    let source_children = source.host_object(owner).unwrap().spawn_behavior.child_births();
+    let restored_children = restored.host_object(owner).unwrap().spawn_behavior.child_births();
     assert_eq!(source_children.len(), 1);
     assert_eq!(restored_children.len(), 1);
     assert_eq!(source_children[0].0, restored_children[0].0);
     assert_eq!(source.host_object(source_children[0].0).unwrap().get_position(),
         restored.host_object(restored_children[0].0).unwrap().get_position());
-    assert!(peer.host_object(peer_owner).unwrap().spawn_behavior_children().is_empty());
+    assert!(peer.host_object(peer_owner).unwrap().spawn_behavior.child_births().is_empty());
 }
 
 mod hive_roster {

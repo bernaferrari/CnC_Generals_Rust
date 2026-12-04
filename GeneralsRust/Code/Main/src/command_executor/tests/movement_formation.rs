@@ -1441,7 +1441,7 @@ End
             .update_spawn_behavior_with_effects(&mut Default::default())
             .unwrap();
         let child = |world: &GameLogic, parent| {
-            world.host_object(parent).unwrap().spawn_behavior_children()[0].0
+            world.host_object(parent).unwrap().spawn_behavior.child_births()[0].0
         };
         let children = [child(&world, locked), child(&world, free)];
         for id in [children[0], children[1], locked, free] {

@@ -298,7 +298,7 @@ impl GameLogic {
         }
         if let Some(children) = self.host_object(id)
             .filter(|object| object.is_spawns_are_the_weapons())
-            .map(Object::spawn_behavior_children)
+            .map(|object| object.spawn_behavior.child_births())
             .filter(|children| !children.is_empty())
         {
             self.apply_owned_spawn_children_disabled_until(
@@ -383,7 +383,7 @@ impl GameLogic {
             let still_exact_child = |world: &Self| {
                 world.spawn_identity_matches(child_id, child_birth, epoch)
                     && world.host_object(parent_id).is_some_and(|parent| {
-                        parent.contains_spawn_behavior_child(child_id, &child_birth)
+                        parent.spawn_behavior.contains_child(child_id, &child_birth)
                     })
             };
             if !still_exact_child(self) {
@@ -926,10 +926,10 @@ End
             world.set_current_frame(frame);
             world.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
         }
-        let [child] = world.host_object(parent).unwrap().spawn_behavior_children()[..] else {
+        let [child] = world.host_object(parent).unwrap().spawn_behavior.child_births()[..] else {
             panic!("SpawnBehavior must create the radar child");
         };
-        let [grandchild] = world.host_object(child.0).unwrap().spawn_behavior_children()[..] else {
+        let [grandchild] = world.host_object(child.0).unwrap().spawn_behavior.child_births()[..] else {
             panic!("the child SpawnBehavior must create the grandchild");
         };
         // Only the parent is in range of the EMP. Other actors can only
@@ -1106,7 +1106,7 @@ End
         let [child] = world
             .host_object(parent)
             .unwrap()
-            .spawn_behavior_children()[..]
+            .spawn_behavior.child_births()[..]
         else {
             panic!("SpawnBehavior must create the roster child");
         };

@@ -97,14 +97,14 @@ fn authored_spawn_scheduler_uses_tunnel_exit_in_receiving_world() {
     let mut effects = ScriptPresentationEffects { pristine_bones: Some(&bones), ..Default::default() };
     world.set_current_frame(1);
     world.update_spawn_behavior_with_effects(&mut effects).unwrap();
-    let children: Vec<_> = world.host_object(parent).unwrap().spawn_behavior_children().into_iter().map(|(id, _)| id).collect();
+    let children: Vec<_> = world.host_object(parent).unwrap().spawn_behavior.child_births().into_iter().map(|(id, _)| id).collect();
     assert_eq!(children.len(), 1);
     assert_eq!(world.host_object(children[0]).unwrap().get_position(), Vec3::new(12.0, 7.0, 20.0));
     assert_eq!(world.host_object(parent).unwrap().exit_path_cursor.saved(), 2);
-    assert!(peer.host_object(peer_parent).unwrap().spawn_behavior_children().is_empty());
+    assert!(peer.host_object(peer_parent).unwrap().spawn_behavior.child_births().is_empty());
     peer.set_current_frame(1);
     peer.update_spawn_behavior_with_effects(&mut effects).unwrap();
-    let peer_children: Vec<_> = peer.host_object(peer_parent).unwrap().spawn_behavior_children().into_iter().map(|(id, _)| id).collect();
+    let peer_children: Vec<_> = peer.host_object(peer_parent).unwrap().spawn_behavior.child_births().into_iter().map(|(id, _)| id).collect();
     assert_eq!(peer_children, children);
 }
 
@@ -118,7 +118,7 @@ fn authored_spawn_accepts_the_cpp_exit_count_above_byte_range() {
     };
     world.set_current_frame(1);
     world.update_spawn_behavior_with_effects(&mut effects).unwrap();
-    let children = world.host_object(parent).unwrap().spawn_behavior_children();
+    let children = world.host_object(parent).unwrap().spawn_behavior.child_births();
     assert_eq!(children.len(), 1, "the authored exit count is a signed integer");
     let child = world.host_object(children[0].0).unwrap();
     assert_eq!(child.get_position(), Vec3::new(12.0, 7.0, 20.0));

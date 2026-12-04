@@ -98,7 +98,7 @@ impl GameLogic {
         if is_stinger {
             let has_live_spawn =
                 attacker
-                    .spawn_behavior_children()
+                    .spawn_behavior.child_births()
                     .into_iter()
                     .any(|(child_id, birth)| {
                         self.objects.get(&child_id).is_some_and(|child| {

@@ -400,7 +400,7 @@ impl GameLogic {
         };
         let epoch = self.visual_world_epoch;
         let owner_birth = owner.visual_object_generation;
-        let children = owner.spawn_behavior_children();
+        let children = owner.spawn_behavior.child_births();
         let mut ordered = 0;
         for (child_id, child_birth) in children {
             if !self.spawn_identity_matches(owner_id, owner_birth, epoch) {
@@ -410,7 +410,7 @@ impl GameLogic {
                 .host_object(owner_id)
                 .zip(self.host_object(child_id))
                 .is_some_and(|(owner, child)| {
-                    owner.contains_spawn_behavior_child(child_id, &child_birth)
+                    owner.spawn_behavior.contains_child(child_id, &child_birth)
                         && owner.spawn_behavior_child_birth_matches(
                             child_id,
                             &child_birth,
@@ -749,7 +749,7 @@ impl GameLogic {
         }
         let children = self
             .host_object(id)
-            .map(Object::spawn_behavior_children)
+            .map(|object| object.spawn_behavior.child_births())
             .unwrap_or_default();
         for (child_id, child_birth) in children {
             if !self.spawn_identity_matches(id, birth, epoch) {
@@ -759,7 +759,7 @@ impl GameLogic {
                 .host_object(id)
                 .zip(self.host_object(child_id))
                 .is_some_and(|(member, child)| {
-                    member.contains_spawn_behavior_child(child_id, &child_birth)
+                    member.spawn_behavior.contains_child(child_id, &child_birth)
                         && member.spawn_behavior_child_birth_matches(
                             child_id,
                             &child_birth,

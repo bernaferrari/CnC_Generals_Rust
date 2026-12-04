@@ -254,7 +254,7 @@ mod tests {
         // though the source had advanced/consumed them.
         assert_eq!(restored.spawn_behavior.template_index, 0);
         assert_eq!(restored.spawn_behavior.initial_burst_remaining, 1);
-        assert_eq!(restored.spawn_behavior_children().len(), 1);
+        assert_eq!(restored.spawn_behavior.child_births().len(), 1);
 
         let mut missing_snapshot = builder.create_world_snapshot(&source).unwrap();
         missing_snapshot.objects.get_mut(&parent).unwrap().spawn_behavior.as_deref_mut().unwrap()

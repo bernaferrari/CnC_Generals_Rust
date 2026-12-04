@@ -56,7 +56,7 @@ fn spawn(world: &mut GameLogic) -> (ObjectId, ObjectId) {
     world
         .update_spawn_behavior_with_effects(&mut Default::default())
         .unwrap();
-    let children = world.host_object(parent).unwrap().spawn_behavior_children();
+    let children = world.host_object(parent).unwrap().spawn_behavior.child_births();
     assert_eq!(children.len(), 1);
     (parent, children[0].0)
 }
@@ -150,7 +150,7 @@ fn stealth_capability_restores_after_trigger_removal() {
         restored
             .host_object(parent)
             .unwrap()
-            .spawn_behavior_children()[0]
+            .spawn_behavior.child_births()[0]
             .0,
         child
     );

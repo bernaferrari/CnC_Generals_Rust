@@ -3530,7 +3530,7 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
     // Retail SpawnBehavior (WeaponObjects.ini GLAInfantryAngryMobNexus
     // ModuleTag_05): SpawnNumber 10, InitialBurst 5 — the first 5 members
     // spawn immediately, the rest replace one per ExitDelay 5000ms.
-    assert_eq!(game_logic.host_object(mob_id).unwrap().spawn_behavior_children().len(), ANGRY_MOB_INITIAL_MEMBERS as usize);
+    assert_eq!(game_logic.host_object(mob_id).unwrap().spawn_behavior.child_births().len(), ANGRY_MOB_INITIAL_MEMBERS as usize);
 
     let hp_after_first = game_logic.host_object(enemy_id).unwrap().health.current;
     assert!(
@@ -3591,7 +3591,7 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
         tick_nexus_spawn_modules(&mut game_logic, mob_id);
     }
     game_logic.update_angry_mobs();
-    assert_eq!(game_logic.host_object(mob_id).unwrap().spawn_behavior_children().len(), ANGRY_MOB_MAX_MEMBERS as usize);
+    assert_eq!(game_logic.host_object(mob_id).unwrap().spawn_behavior.child_births().len(), ANGRY_MOB_MAX_MEMBERS as usize);
     // C++ SpawnBehavior::computeAggregateStates sets OBJECT_STATUS_MASKED on
     // the nexus every update (SpawnBehavior.cpp:992-995) so enemies cannot
     // shoot the aggregate nexus.
@@ -3616,7 +3616,7 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
         game_logic.apply_host_damage(*first, 1000.0).unwrap();
     }
     game_logic.update_angry_mobs();
-    assert_eq!(game_logic.host_object(mob_id).unwrap().spawn_behavior_children().len(), (ANGRY_MOB_MAX_MEMBERS - 1) as usize);
+    assert_eq!(game_logic.host_object(mob_id).unwrap().spawn_behavior.child_births().len(), (ANGRY_MOB_MAX_MEMBERS - 1) as usize);
     let _ = ANGRY_MOB_INITIAL_MEMBERS;
 
     // ArmTheMob upgrade residual multiplies damage.

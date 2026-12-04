@@ -194,7 +194,7 @@ pub(super) fn freeze_sticky_bomb_overlay(obj: &crate::game_logic::Object, now: u
 pub(super) fn freeze_spawn_children(logic: &GameLogic, owner: &Object) -> Option<Vec<ObjectId>> {
     owner.authors_behavior_module("SpawnBehavior").then(|| {
         owner
-            .spawn_behavior_children()
+            .spawn_behavior.child_births()
             .into_iter()
             .filter_map(|(id, birth)| {
                 let child = logic.host_object(id)?;

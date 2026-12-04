@@ -549,7 +549,7 @@ impl<'a> CommandExecutor<'a> {
                 .game_logic
                 .host_object(unit_id)
                 .filter(|owner| GameLogic::spawn_behavior_orders_slaves(owner))
-                .map(|owner| owner.spawn_behavior_children())
+                .map(|owner| owner.spawn_behavior.child_births())
                 .unwrap_or_default();
             for (child_id, birth) in children {
                 if !owner_birth.is_some_and(|birth| self.game_logic.spawn_identity_matches(unit_id, birth, epoch)) { break; }
@@ -559,7 +559,7 @@ impl<'a> CommandExecutor<'a> {
                     .zip(self.game_logic.host_object(child_id))
                     .is_some_and(|(owner, child)| {
                         owner.spawn_behavior_child_birth_matches(child_id, &birth, child)
-                            && owner.contains_spawn_behavior_child(child_id, &birth)
+                            && owner.spawn_behavior.contains_child(child_id, &birth)
                             && child.has_ai_update_interface()
                     });
                 if admitted

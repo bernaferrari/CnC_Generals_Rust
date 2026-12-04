@@ -44,7 +44,7 @@ impl GameLogic {
         }
         let Some(children) = self.objects.get(&parent_id).and_then(|parent| {
             GameLogic::supports_spawn_behavior_child_roster(parent)
-                .then(|| parent.spawn_behavior_children())
+                .then(|| parent.spawn_behavior.child_births())
         }) else {
             return;
         };

@@ -68,8 +68,7 @@ pub(crate) struct HostSpawnBehaviorSpec {
     die_mux: gamelogic::object::die::DieMuxData,
 }
 
-/// C++ `MAX_SPAWN_POINTS` (`SpawnPointProductionExitUpdate.h:20`).
-const HOST_MAX_SPAWN_POINTS: usize = 10;
+use generals_sim::object::spawn_behavior::MAX_SPAWN_POINTS;
 
 
 /// The actual Object's admitted `SpawnPointProductionExitUpdate` data.
@@ -157,7 +156,7 @@ fn collect_world_spawn_point_bones(
     }
     let prefix = authored_spawn_point_bone_name(parent)?;
     match world.query_pristine_world_bone_poses(
-        parent, assets, &prefix, 1, HOST_MAX_SPAWN_POINTS, 0, 0,
+        parent, assets, &prefix, 1, MAX_SPAWN_POINTS, 0, 0,
     ) {
         Ok(poses) => Some(poses),
         Err(error) => {
@@ -486,19 +485,8 @@ impl GameLogic {
         spec.spawn_templates.iter().any(|name| name.eq_ignore_ascii_case(&child.template_name))
     }
 
-    fn authored_spawn_behavior_data(template: &ThingTemplate)
-        -> Option<parking_lot::MappedRwLockReadGuard<'_, gamelogic::object::behavior::spawn_behavior::SpawnBehaviorModuleData>>
-    {
-        let receiving = template.receiving_client_template.as_ref()?;
-        let module = receiving
-            .behavior_modules()
-            .iter()
-            .find(|entry| entry.name.as_str().eq_ignore_ascii_case("SpawnBehavior"))?;
-        module.data.read().into_downcast()
-    }
-
     fn authored_spawn_behavior_template(template: &ThingTemplate) -> Option<HostSpawnBehaviorSpec> {
-        let data = Self::authored_spawn_behavior_data(template)?;
+        let data = crate::game_logic::object::authored_spawn_behavior_data(template)?;
         let spawn_templates: Vec<String> = data.spawn_template_name_data.iter()
             .map(|name| name.as_str().to_owned()).collect();
         let spawn_template = spawn_templates.first()?.clone();
@@ -645,7 +633,7 @@ impl GameLogic {
         // C++ SpawnBehavior::createSpawn appends the child ID after assigning
         // its producer/slaved state and before the exit callback can observe it.
         let admitted = self.host_object_mut(parent_id).is_some_and(|parent| {
-            parent.remember_spawn_behavior_child(spawned_id, child_birth.0, slot)
+            parent.spawn_behavior.remember_child(spawned_id, child_birth.0, slot)
         });
         if !admitted {
             // Never leave an admitted child whose producer cannot own its
@@ -675,7 +663,7 @@ impl GameLogic {
         let parent = self.host_object(parent_id)?;
         let layer = parent.pathfind_layer;
         for (slot, &(world, yaw)) in bones.iter().enumerate() {
-            let occupied = parent.spawn_point_occupants.get(slot).and_then(Option::as_ref)
+            let occupied = parent.spawn_behavior.spawn_point_occupants().get(slot).and_then(Option::as_ref)
                 .is_some_and(|(id, generation)| *generation != 0
                     && self.host_object(*id).is_some_and(|object| object.visual_object_generation == *generation));
             if !occupied {
@@ -687,15 +675,13 @@ impl GameLogic {
     /// C++ revalidateOccupiers runs during reservation, not during exit.
     fn revalidate_spawn_point_occupiers(&mut self, parent_id: ObjectId) {
         let Some(parent) = self.host_object(parent_id) else { return };
-        let stale: [bool; HOST_MAX_SPAWN_POINTS] = std::array::from_fn(|slot| {
-            parent.spawn_point_occupants.get(slot).and_then(Option::as_ref)
+        let stale: [bool; MAX_SPAWN_POINTS] = std::array::from_fn(|slot| {
+            parent.spawn_behavior.spawn_point_occupants().get(slot).and_then(Option::as_ref)
                 .is_some_and(|(id, generation)| *generation == 0
                     || !self.host_object(*id).is_some_and(|object| object.visual_object_generation == *generation))
         });
         if let Some(parent) = self.host_object_mut(parent_id) {
-            for (entry, stale) in parent.spawn_point_occupants.iter_mut().zip(stale) {
-                if stale { *entry = None; }
-            }
+            parent.spawn_behavior.clear_stale_spawn_points(stale);
         }
     }
 
@@ -716,7 +702,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         let Some((children, spec)) = self.host_object(parent_id).map(|parent| {
             (
-                parent.spawn_behavior_children(),
+                parent.spawn_behavior.child_births(),
                 Self::resolve_host_spawn_behavior_spec(parent),
             )
         }) else {

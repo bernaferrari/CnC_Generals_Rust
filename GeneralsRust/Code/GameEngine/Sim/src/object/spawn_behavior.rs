@@ -1,5 +1,19 @@
 //! Per-producer continuation for the SpawnBehavior module.
 
+use generals_game_domain::ObjectId;
+
+/// C++ `MAX_SPAWN_POINTS` (SpawnPointProductionExitUpdate.h).
+pub const MAX_SPAWN_POINTS: usize = 10;
+
+/// A child born into this producer's roster. Generation zero denotes a stale
+/// saved ID and cannot match a newly admitted object.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpawnBehaviorChild {
+    pub id: ObjectId,
+    pub birth: u64,
+    pub slot: Option<u8>,
+}
+
 /// Scheduler state transferred by SpawnBehavior::xfer (SpawnBehavior.cpp:1071–1125).
 /// The host persists child and door identities alongside this record.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -16,8 +30,8 @@ pub struct SpawnBehaviorContinuation {
     pub self_tasking_spawn_count: u32,
 }
 
-/// Simulation and scheduler state owned by a single producer. The host retains the
-/// ordered child roster and resolves template names against its own catalog.
+/// Runtime state of one producer. The receiving world resolves template names
+/// and supplies the admission generations that identify its own children.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpawnBehaviorState {
     pub template_name: String,
@@ -36,6 +50,8 @@ pub struct SpawnBehaviorState {
     pub oneshot_remaining: i32,
     pub template_index: u32,
     pub initial_burst_remaining: u32,
+    children: Vec<SpawnBehaviorChild>,
+    spawn_point_occupants: Vec<Option<(ObjectId, u64)>>,
 }
 
 impl Default for SpawnBehaviorState {
@@ -53,6 +69,8 @@ impl Default for SpawnBehaviorState {
             oneshot_remaining: -1,
             template_index: 0,
             initial_burst_remaining: 0,
+            children: Vec::new(),
+            spawn_point_occupants: Vec::new(),
         }
     }
 }
@@ -71,6 +89,96 @@ impl SpawnBehaviorState {
             initial_burst_remaining,
             ..Self::default()
         }
+    }
+
+    pub fn remember_child(&mut self, child_id: ObjectId, birth: u64, slot: Option<u8>) -> bool {
+        if self
+            .children
+            .iter()
+            .any(|entry| entry.id == child_id && entry.birth == birth)
+        {
+            return false;
+        }
+        self.children.push(SpawnBehaviorChild {
+            id: child_id,
+            birth,
+            slot,
+        });
+        true
+    }
+
+    pub fn forget_child(&mut self, id: ObjectId, birth: &u64) -> bool {
+        let Some(index) = self
+            .children
+            .iter()
+            .position(|entry| entry.id == id && entry.birth == *birth)
+        else {
+            return false;
+        };
+        self.children.remove(index);
+        true
+    }
+
+    pub fn contains_child(&self, id: ObjectId, birth: &u64) -> bool {
+        self.children
+            .iter()
+            .any(|entry| entry.id == id && entry.birth == *birth)
+    }
+
+    pub fn child_births(&self) -> Vec<(ObjectId, u64)> {
+        self.children
+            .iter()
+            .map(|entry| (entry.id, entry.birth))
+            .collect()
+    }
+
+    pub fn restore_children(&mut self, children: Vec<(ObjectId, Option<u64>, Option<u8>)>) {
+        self.children = children
+            .into_iter()
+            .map(|(id, birth, slot)| SpawnBehaviorChild {
+                id,
+                birth: birth.unwrap_or_default(),
+                slot,
+            })
+            .collect();
+    }
+
+    pub fn children(&self) -> &[SpawnBehaviorChild] {
+        &self.children
+    }
+
+    pub fn spawn_point_occupants(&self) -> &[Option<(ObjectId, u64)>] {
+        &self.spawn_point_occupants
+    }
+
+    pub fn occupy_spawn_point(&mut self, slot: usize, child: ObjectId, birth: u64) {
+        self.spawn_point_occupants.resize(MAX_SPAWN_POINTS, None);
+        self.spawn_point_occupants[slot] = Some((child, birth));
+        if let Some(entry) = self
+            .children
+            .iter_mut()
+            .find(|entry| entry.id == child && entry.birth == birth)
+        {
+            entry.slot = Some(slot as u8);
+        }
+    }
+
+    pub fn clear_stale_spawn_points(&mut self, stale: [bool; MAX_SPAWN_POINTS]) {
+        for (occupant, is_stale) in self.spawn_point_occupants.iter_mut().zip(stale) {
+            if is_stale {
+                *occupant = None;
+            }
+        }
+    }
+
+    pub fn restore_spawn_point_occupants(&mut self, occupants: Vec<Option<(ObjectId, u64)>>) {
+        self.spawn_point_occupants = occupants;
+    }
+
+    /// A fresh admission cannot inherit another lifetime's child identities.
+    pub fn clear_admission_identities(&mut self) {
+        self.children.clear();
+        self.spawn_point_occupants.clear();
     }
 
     pub fn enqueue_replacement(&mut self, due_frame: u32) {
@@ -114,6 +222,8 @@ impl SpawnBehaviorState {
             // C++ omits the template iterator and initial-burst countdown.
             template_index: 0,
             initial_burst_remaining: authored_initial_burst,
+            children: Vec::new(),
+            spawn_point_occupants: Vec::new(),
         }
     }
 

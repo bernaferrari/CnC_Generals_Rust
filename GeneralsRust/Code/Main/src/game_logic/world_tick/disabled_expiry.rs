@@ -117,7 +117,7 @@ impl GameLogic {
             .objects
             .get(&id)
             .filter(|object| object.is_spawns_are_the_weapons())
-            .map(Object::spawn_behavior_children)
+            .map(|object| object.spawn_behavior.child_births())
             .unwrap_or_default();
         if !children.is_empty() {
             clearing.push(key);
@@ -126,7 +126,7 @@ impl GameLogic {
                     break;
                 }
                 let still_child = self.host_object(id).is_some_and(|parent| {
-                    parent.contains_spawn_behavior_child(child, &child_birth)
+                    parent.spawn_behavior.contains_child(child, &child_birth)
                 });
                 if still_child && self.spawn_identity_matches(child, child_birth, epoch) {
                     self.clear_owned_timed_disable(child, effect, clearing);
