@@ -1095,12 +1095,11 @@ impl W3DTreeBuffer {
         } else if self.tree_types.len() >= MAX_TYPES {
             0
         } else if let Some((mesh, offset, shadow_size)) = load_model(&data.model_name) {
-            let points: Vec<_> = mesh.positions.iter()
-                .map(|&[x, y, z]| wwmath::Vector3::new(x, y, z))
-                .collect();
-            let sphere = wwmath::Sphere::from_points(&points);
+            let sphere = ww3d_core::BoundingSphere::from_ordered_points(
+                mesh.positions.iter().copied().map(Vec3::from_array),
+            );
             let bounds = TreeSphere {
-                center: offset + Vec3::new(sphere.center.x, sphere.center.y, sphere.center.z),
+                center: offset + sphere.center,
                 radius: sphere.radius,
             };
             let index = self.add_tree_type(data.clone(), bounds)?;
@@ -2647,6 +2646,40 @@ impl TreeRandom for DeterministicTreeRandom {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn authored_tree_model_fits_the_ordered_sphere_then_applies_mesh_offset() {
+        crate::test_support::ensure_ambient_host();
+        let mut buffer = W3DTreeBuffer::new();
+        let data = TreeModuleData {
+            model_name: "FixtureOak".into(),
+            ..TreeModuleData::default()
+        };
+        let offset = Vec3::new(7.0, -3.0, 4.0);
+        let mesh = TreeTypeMesh {
+            positions: vec![[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [2.0, 3.0, 0.0]],
+            ..TreeTypeMesh::default()
+        };
+        let index = buffer
+            .add_tree_from_model(
+                1,
+                Vec3::ZERO,
+                1.0,
+                0.0,
+                data,
+                |_| Some((mesh, offset, None)),
+                &mut DeterministicTreeRandom,
+            )
+            .expect("admit authored tree mesh");
+        assert_eq!(index, 0);
+        assert_eq!(
+            buffer.tree_types[0].bounds,
+            TreeSphere {
+                center: Vec3::new(9.0, -2.5, 4.0),
+                radius: 2.5,
+            }
+        );
+    }
 
     #[test]
     fn tree_gpu_upload_preserves_native_sway_and_darken_registers() {

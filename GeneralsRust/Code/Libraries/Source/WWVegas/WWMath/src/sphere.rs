@@ -37,87 +37,8 @@ impl Sphere {
     /// Create a bounding sphere using the original Graphics Gems I algorithm.
     /// An empty slice returns the default sphere.
     pub fn from_points(points: &[Vector3]) -> Self {
-        if points.is_empty() {
-            return Self::default();
-        }
-
-        // Find the 6 minima and maxima points
-        let mut x_min = points[0];
-        let mut x_max = points[0];
-        let mut y_min = points[0];
-        let mut y_max = points[0];
-        let mut z_min = points[0];
-        let mut z_max = points[0];
-
-        for &point in points.iter().skip(1) {
-            if point.x < x_min.x {
-                x_min = point;
-            }
-            if point.x > x_max.x {
-                x_max = point;
-            }
-            if point.y < y_min.y {
-                y_min = point;
-            }
-            if point.y > y_max.y {
-                y_max = point;
-            }
-            if point.z < z_min.z {
-                z_min = point;
-            }
-            if point.z > z_max.z {
-                z_max = point;
-            }
-        }
-
-        // C++ subtracts float coordinates first, then squares in double precision.
-        let distance_squared = |a: Vector3, b: Vector3| {
-            let dx = (a.x - b.x) as f64;
-            let dy = (a.y - b.y) as f64;
-            let dz = (a.z - b.z) as f64;
-            dx * dx + dy * dy + dz * dz
-        };
-        let x_span = distance_squared(x_max, x_min);
-        let y_span = distance_squared(y_max, y_min);
-        let z_span = distance_squared(z_max, z_min);
-
-        let (mut dia1, mut dia2, mut max_span) = (x_min, x_max, x_span);
-        if y_span > max_span {
-            max_span = y_span;
-            dia1 = y_min;
-            dia2 = y_max;
-        }
-        if z_span > max_span {
-            dia1 = z_min;
-            dia2 = z_max;
-        }
-
-        // Compute initial center and radius
-        let mut center = (dia1 + dia2) * 0.5;
-        let mut radius_squared = distance_squared(dia2, center);
-        let mut radius = radius_squared.sqrt();
-
-        // Second pass: expand sphere to include any points outside
-        for &point in points {
-            let dist_squared = distance_squared(point, center);
-
-            if dist_squared > radius_squared {
-                let dist = dist_squared.sqrt();
-
-                // Adjust radius and center
-                radius = (radius + dist) * 0.5;
-                radius_squared = radius * radius;
-
-                let old_to_new = dist - radius;
-                center = Vector3::new(
-                    ((radius * center.x as f64 + old_to_new * point.x as f64) / dist) as f32,
-                    ((radius * center.y as f64 + old_to_new * point.y as f64) / dist) as f32,
-                    ((radius * center.z as f64 + old_to_new * point.z as f64) / dist) as f32,
-                );
-            }
-        }
-
-        Self::new(center, radius as f32)
+        let bounds = ww3d_core::BoundingSphere::from_ordered_points(points.iter().copied());
+        Self::new(bounds.center, bounds.radius)
     }
 
     /// Create a sphere that encloses another sphere when moved to a new center

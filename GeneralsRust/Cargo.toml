@@ -236,7 +236,6 @@ gpui = "0.2.2"
 png = "0.18.1"
 
 # Internal workspace crates
-wwmath = { path = "Code/Libraries/Source/WWVegas/WWMath", package = "math_utilities" }
 ww3d-core = { path = "Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-core" }
 generals_compression = { path = "Code/Libraries/Source/Compression" }
 bincode_legacy = { path = "Code/Libraries/Source/bincode_legacy" }

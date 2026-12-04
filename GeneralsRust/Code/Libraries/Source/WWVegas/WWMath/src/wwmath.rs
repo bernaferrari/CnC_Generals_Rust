@@ -22,13 +22,12 @@ pub const DEG_TO_RAD: f32 = PI / 180.0f32;
 
 /// Table sizes for fast trigonometry functions
 pub const ARC_TABLE_SIZE: usize = 1024;
-pub const SIN_TABLE_SIZE: usize = 1024;
+pub use ww3d_core::trig::SIN_TABLE_SIZE;
 
 /// Lookup tables for fast trigonometry (immutable after first init).
 struct TrigTables {
     acos: Vec<f32>,
     asin: Vec<f32>,
-    sin: Vec<f32>,
 }
 
 static TRIG_TABLES: OnceLock<TrigTables> = OnceLock::new();
@@ -70,6 +69,7 @@ impl WWMath {
     /// Initialize the WWMath subsystem and precompute lookup tables
     pub fn init() {
         let _ = Self::trig_tables();
+        let _ = ww3d_core::trig::fast_sin(0.0);
     }
 
     fn build_trig_tables() -> TrigTables {
@@ -82,17 +82,7 @@ impl WWMath {
             asin[a] = cv.asin();
         }
 
-        let mut sin = vec![0.0; SIN_TABLE_SIZE];
-        for (a, sample) in sin.iter_mut().enumerate() {
-            let cv = a as f32 * 2.0 * PI / SIN_TABLE_SIZE as f32;
-            *sample = cv.sin();
-        }
-
-        TrigTables {
-            acos,
-            asin,
-            sin,
-        }
+        TrigTables { acos, asin }
     }
 
     fn trig_tables() -> &'static TrigTables {
@@ -105,10 +95,6 @@ impl WWMath {
 
     fn asin_table() -> &'static [f32] {
         Self::trig_tables().asin.as_slice()
-    }
-
-    fn sin_table() -> &'static [f32] {
-        Self::trig_tables().sin.as_slice()
     }
 
     /// Shutdown the WWMath subsystem
@@ -390,15 +376,7 @@ impl WWMath {
 
     /// Interpolate the original periodic sine table at an angle in radians.
     pub fn fast_sin(val: f32) -> f32 {
-        let index = val * (SIN_TABLE_SIZE as f32 / (2.0 * PI));
-        let base = Self::float_to_int_floor(index);
-        // Compute the fraction while the floor index is still signed.
-        let frac = index - base as f32;
-        let idx0 = base as usize & (SIN_TABLE_SIZE - 1);
-        let idx1 = (idx0 + 1) & (SIN_TABLE_SIZE - 1);
-
-        let sin_table = Self::sin_table();
-        (1.0 - frac) * sin_table[idx0] + frac * sin_table[idx1]
+        ww3d_core::trig::fast_sin(val)
     }
 
     /// Interpolate the same table with the original quarter-turn offset.

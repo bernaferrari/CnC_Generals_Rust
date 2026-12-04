@@ -7,7 +7,7 @@ use super::*;
 
 use crate::system::smudge::get_smudge_manager;
 use game_engine::map_object::MAP_XY_FACTOR as MAP_XY;
-use wwmath::wwmath::WWMath;
+use ww3d_core::trig::fast_sin;
 
 const NUM_BUMP_FRAMES: i32 = 32;
 const WATER_GRID_DAMP: f32 = 0.93;
@@ -1494,8 +1494,8 @@ fn bake_trapezoid_water(
                 )
             } else {
                 (
-                    vertex.x * oo_water + const_a * WWMath::fast_sin(const_c + vertex.x * const_d),
-                    vertex.z * oo_water + const_b * WWMath::fast_sin(const_c + vertex.z * const_d),
+                    vertex.x * oo_water + const_a * fast_sin(const_c + vertex.x * const_d),
+                    vertex.z * oo_water + const_b * fast_sin(const_c + vertex.z * const_d),
                     vertex.y,
                 )
             };
@@ -1572,7 +1572,7 @@ fn bake_river_strip(
             outer = 0;
         }
         let v = v_scale * i as f32;
-        let wobble = -v_origin + v + WWMath::fast_sin(2.0 * std::f32::consts::PI * v - const_a) / 22.0;
+        let wobble = -v_origin + v + fast_sin(2.0 * std::f32::consts::PI * v - const_a) / 22.0;
         verts.push(crate::terrain::SeaPatchVertex {
             x: inner_pt[0],
             y: inner_pt[1],

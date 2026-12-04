@@ -28,6 +28,92 @@ impl BoundingSphere {
         }
     }
 
+    /// Create a bounding sphere using the original Graphics Gems I algorithm.
+    /// Ordered vertices preserve the original tie and expansion behavior.
+    pub fn from_ordered_points(points: impl Iterator<Item = Vec3> + Clone) -> Self {
+        let mut initial = points.clone();
+        let Some(first) = initial.next() else {
+            return Self::zero();
+        };
+
+        let mut x_min = first;
+        let mut x_max = first;
+        let mut y_min = first;
+        let mut y_max = first;
+        let mut z_min = first;
+        let mut z_max = first;
+
+        for point in initial {
+            if point.x < x_min.x {
+                x_min = point;
+            }
+            if point.x > x_max.x {
+                x_max = point;
+            }
+            if point.y < y_min.y {
+                y_min = point;
+            }
+            if point.y > y_max.y {
+                y_max = point;
+            }
+            if point.z < z_min.z {
+                z_min = point;
+            }
+            if point.z > z_max.z {
+                z_max = point;
+            }
+        }
+
+        // C++ subtracts float coordinates first, then squares in double precision.
+        let distance_squared = |a: Vec3, b: Vec3| {
+            let dx = (a.x - b.x) as f64;
+            let dy = (a.y - b.y) as f64;
+            let dz = (a.z - b.z) as f64;
+            dx * dx + dy * dy + dz * dz
+        };
+        let x_span = distance_squared(x_max, x_min);
+        let y_span = distance_squared(y_max, y_min);
+        let z_span = distance_squared(z_max, z_min);
+
+        let (mut dia1, mut dia2, mut max_span) = (x_min, x_max, x_span);
+        if y_span > max_span {
+            max_span = y_span;
+            dia1 = y_min;
+            dia2 = y_max;
+        }
+        if z_span > max_span {
+            dia1 = z_min;
+            dia2 = z_max;
+        }
+
+        // Compute initial center and radius
+        let mut center = (dia1 + dia2) * 0.5;
+        let mut radius_squared = distance_squared(dia2, center);
+        let mut radius = radius_squared.sqrt();
+
+        // Second pass: expand sphere to include any points outside
+        for point in points {
+            let dist_squared = distance_squared(point, center);
+
+            if dist_squared > radius_squared {
+                let dist = dist_squared.sqrt();
+
+                // Adjust radius and center
+                radius = (radius + dist) * 0.5;
+                radius_squared = radius * radius;
+
+                let old_to_new = dist - radius;
+                center = Vec3::new(
+                    ((radius * center.x as f64 + old_to_new * point.x as f64) / dist) as f32,
+                    ((radius * center.y as f64 + old_to_new * point.y as f64) / dist) as f32,
+                    ((radius * center.z as f64 + old_to_new * point.z as f64) / dist) as f32,
+                );
+            }
+        }
+
+        Self::new(center, radius as f32)
+    }
+
     pub fn merge(&self, other: &BoundingSphere) -> BoundingSphere {
         let delta = other.center - self.center;
         let dist = delta.length();
