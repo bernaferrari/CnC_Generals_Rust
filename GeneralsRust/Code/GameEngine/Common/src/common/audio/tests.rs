@@ -182,7 +182,7 @@ fn receiving_shroud_controls_positional_playback_for_each_instance() {
     let _services = crate::common::common_services::CommonServicesScope::new();
     let mut mixer = AudioManager::with_playback_hook(Box::new(VoiceOrderPlayback::default()));
     mixer.init();
-    let mut info = test_info("ScopedWorldCue", AudioType::SoundEffect, 0, 1);
+    let mut info = test_info("ScopedWorldCue", AudioType::SoundEffect, 0, 0);
     info.type_field = ST_WORLD | ST_SHROUDED;
     info.delay_min = 40.0;
     info.delay_max = 40.0;

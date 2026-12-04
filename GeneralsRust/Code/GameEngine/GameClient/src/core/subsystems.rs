@@ -3335,6 +3335,7 @@ mod client_audio_diagnostic_owner_tests {
     fn gui_cues_use_no_player_locality_on_their_receiving_mixer() {
         use game_engine::common::audio::{AudioEventInfo, ST_PLAYER, ST_UI};
 
+        crate::test_support::ensure_ambient_host();
         let receipts = Arc::new(Mutex::new(Vec::new()));
         let device = receiving_audio(0.4, Arc::clone(&receipts));
         {
