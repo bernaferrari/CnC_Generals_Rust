@@ -1168,8 +1168,21 @@ fn strategy_center_battle_plan_door_animation_residual() {
         "PACKING residual must clear army buffs (setBattlePlan NONE)"
     );
 
-    // Pack complete (TransitionIdleTime 0) → unpack HoldTheLine DOOR_2 OPENING.
+    // Pack complete enters IDLE for that update; with TransitionIdleTime 0
+    // the next update begins unpacking HoldTheLine DOOR_2 OPENING.
     game_logic.frame = pack_frame.saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
+    game_logic
+        .tick_battle_plan_door_residuals()
+        .expect("valid battle-plan test state");
+    {
+        let state = game_logic
+            .battle_plans()
+            .door_state_for_center(sc_id)
+            .expect("door state");
+        assert_eq!(state.status, HostBattlePlanTransition::Idle);
+        assert_eq!(state.door, HostBattlePlanDoor::None);
+    }
+    game_logic.frame = game_logic.frame.saturating_add(1);
     game_logic
         .tick_battle_plan_door_residuals()
         .expect("valid battle-plan test state");
@@ -1208,6 +1221,18 @@ fn strategy_center_battle_plan_door_animation_residual() {
     game_logic.frame = game_logic
         .frame
         .saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
+    game_logic
+        .tick_battle_plan_door_residuals()
+        .expect("valid battle-plan test state");
+    {
+        let state = game_logic
+            .battle_plans()
+            .door_state_for_center(sc_id)
+            .expect("door state");
+        assert_eq!(state.status, HostBattlePlanTransition::Idle);
+        assert_eq!(state.door, HostBattlePlanDoor::None);
+    }
+    game_logic.frame = game_logic.frame.saturating_add(1);
     game_logic
         .tick_battle_plan_door_residuals()
         .expect("valid battle-plan test state");
@@ -1406,10 +1431,15 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter_residual() {
         "PACKING residual must paralyze army (setBattlePlan NONE)"
     );
 
-    // Pack+unpack → HoldTheLine ACTIVE.
+    // Pack completes to IDLE; the next update starts unpack, then unpack
+    // completes to HoldTheLine ACTIVE.
     game_logic.frame = game_logic
         .frame
         .saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
+    game_logic
+        .tick_battle_plan_door_residuals()
+        .expect("valid battle-plan test state");
+    game_logic.frame = game_logic.frame.saturating_add(1);
     game_logic
         .tick_battle_plan_door_residuals()
         .expect("valid battle-plan test state");
@@ -3162,4 +3192,194 @@ fn anthrax_bomb_queue_spawns_one_cargo_plane() {
         "Anthrax must not also run generic execute_ocl (got {planes} cargo planes)"
     );
     assert!(logic.anthrax_bomb_flight_reg.transports_spawned >= 1);
+}
+
+#[test]
+fn battle_plan_membership_cpp_kindof_bits_not_weapon_runtime() {
+    use crate::game_logic::host_strategy_center::{
+        BATTLE_PLAN_INVALID_MEMBER_KINDOF_MASK, BATTLE_PLAN_VALID_MEMBER_KINDOF_MASK,
+        HostBattlePlan, is_legal_battle_plan_member_cpp_mask,
+    };
+    use game_engine::common::system::kind_of::KindOfMask as M;
+
+    assert_eq!(
+        BATTLE_PLAN_VALID_MEMBER_KINDOF_MASK,
+        M::INFANTRY.bits() | M::CAN_ATTACK.bits() | M::VEHICLE.bits()
+    );
+    assert_eq!(
+        BATTLE_PLAN_INVALID_MEMBER_KINDOF_MASK,
+        M::DOZER.bits() | M::STRUCTURE.bits() | M::AIRCRAFT.bits() | M::DRONE.bits()
+    );
+    assert!(is_legal_battle_plan_member_cpp_mask(M::CAN_ATTACK.bits()));
+    assert!(is_legal_battle_plan_member_cpp_mask(M::VEHICLE.bits()));
+    assert!(!is_legal_battle_plan_member_cpp_mask(
+        M::CAN_ATTACK.bits() | M::STRUCTURE.bits()
+    ));
+    assert!(!is_legal_battle_plan_member_cpp_mask(
+        M::VEHICLE.bits() | M::DOZER.bits()
+    ));
+    assert!(!is_legal_battle_plan_member_cpp_mask(M::STRUCTURE.bits()));
+
+    let mut logic = GameLogic::new();
+    ensure_test_player_for_team(&mut logic, Team::USA);
+    let mut center_template = ThingTemplate::new("AmericaStrategyCenter");
+    center_template
+        .add_kind_of(KindOf::Structure)
+        .add_kind_of(KindOf::Selectable)
+        .set_health(1500.0);
+    logic
+        .templates
+        .insert("AmericaStrategyCenter".to_string(), center_template);
+
+    // C++ membership is ThingTemplate KindOf only. CAN_ATTACK alone qualifies;
+    // a live weapon runtime is not part of the predicate.
+    let mut can_attack_only = ThingTemplate::new("BattlePlanCanAttackOnly");
+    can_attack_only
+        .add_kind_of(KindOf::Attackable)
+        .set_health(100.0);
+    logic
+        .templates
+        .insert("BattlePlanCanAttackOnly".to_string(), can_attack_only);
+    let center = logic
+        .create_object("AmericaStrategyCenter", Team::USA, Vec3::ZERO)
+        .expect("center");
+    let member = logic
+        .create_object(
+            "BattlePlanCanAttackOnly",
+            Team::USA,
+            Vec3::new(100.0, 0.0, 0.0),
+        )
+        .expect("can-attack-only member");
+
+    assert!(logic.activate_battle_plan(0, HostBattlePlan::Bombardment, Some(center)));
+    advance_battle_plan_door_to_active(&mut logic);
+    assert!(
+        logic
+            .host_object(member)
+            .expect("member")
+            .weapon_bonus_battle_plan_bombardment,
+        "CAN_ATTACK KindOf alone is valid membership even without a live weapon"
+    );
+}
+
+#[test]
+fn battle_plan_mid_unpack_reselect_waits_for_active_and_idle_update_boundaries() {
+    use crate::game_logic::host_strategy_center::{
+        BATTLE_PLAN_ANIMATION_FRAMES, HostBattlePlan, HostBattlePlanTransition,
+    };
+
+    let mut logic = GameLogic::new();
+    ensure_test_tank_template(&mut logic);
+    ensure_test_player_for_team(&mut logic, Team::USA);
+    let mut center_template = ThingTemplate::new("AmericaStrategyCenter");
+    center_template
+        .add_kind_of(KindOf::Structure)
+        .add_kind_of(KindOf::Selectable)
+        .set_health(1500.0);
+    logic
+        .templates
+        .insert("AmericaStrategyCenter".to_string(), center_template);
+    let center = logic
+        .create_object("AmericaStrategyCenter", Team::USA, Vec3::ZERO)
+        .expect("center");
+    let member = logic
+        .create_object("TestTank", Team::USA, Vec3::new(100.0, 0.0, 0.0))
+        .expect("member");
+
+    assert!(logic.activate_battle_plan(0, HostBattlePlan::Bombardment, Some(center)));
+    assert_eq!(
+        logic
+            .battle_plans()
+            .door_state_for_center(center)
+            .expect("door")
+            .status,
+        HostBattlePlanTransition::Unpacking
+    );
+
+    // C++ initiateIntent only writes m_desiredPlan during UNPACKING. It does
+    // not restart the door, enter PACKING, or paralyze the army.
+    assert!(logic.activate_battle_plan(0, HostBattlePlan::HoldTheLine, Some(center)));
+    {
+        let state = logic
+            .battle_plans()
+            .door_state_for_center(center)
+            .expect("door");
+        assert_eq!(state.status, HostBattlePlanTransition::Unpacking);
+        assert_eq!(state.door_plan, Some(HostBattlePlan::Bombardment));
+        assert_eq!(state.desired_plan, Some(HostBattlePlan::HoldTheLine));
+    }
+    assert!(!logic.host_object(member).expect("member").is_paralyzed_disabled());
+
+    // The current Bombardment unpack completes and applies Bombardment first.
+    logic.frame = logic.frame.saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
+    logic
+        .tick_battle_plan_door_residuals()
+        .expect("valid battle-plan state");
+    assert!(
+        logic
+            .host_object(member)
+            .expect("member")
+            .weapon_bonus_battle_plan_bombardment
+    );
+    assert_eq!(
+        logic.battle_plans().active_plan_for_player(0),
+        Some(HostBattlePlan::Bombardment)
+    );
+
+    // On the next ACTIVE update C++ observes current != desired and packs.
+    logic.frame = logic.frame.saturating_add(1);
+    logic
+        .tick_battle_plan_door_residuals()
+        .expect("valid battle-plan state");
+    assert_eq!(
+        logic
+            .battle_plans()
+            .door_state_for_center(center)
+            .expect("door")
+            .status,
+        HostBattlePlanTransition::Packing
+    );
+    assert!(!logic.host_object(member).expect("member").has_battle_plan_bonus());
+
+    // PACKING completion enters IDLE only; IDLE consumes desired on a later
+    // update even when TransitionIdleTime is zero.
+    logic.frame = logic.frame.saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
+    logic
+        .tick_battle_plan_door_residuals()
+        .expect("valid battle-plan state");
+    assert_eq!(
+        logic
+            .battle_plans()
+            .door_state_for_center(center)
+            .expect("door")
+            .status,
+        HostBattlePlanTransition::Idle
+    );
+    logic.frame = logic.frame.saturating_add(1);
+    logic
+        .tick_battle_plan_door_residuals()
+        .expect("valid battle-plan state");
+    assert_eq!(
+        logic
+            .battle_plans()
+            .door_state_for_center(center)
+            .expect("door")
+            .status,
+        HostBattlePlanTransition::Unpacking
+    );
+
+    logic.frame = logic.frame.saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
+    logic
+        .tick_battle_plan_door_residuals()
+        .expect("valid battle-plan state");
+    assert!(
+        logic
+            .host_object(member)
+            .expect("member")
+            .weapon_bonus_battle_plan_hold_the_line
+    );
+    assert_eq!(
+        logic.battle_plans().active_plan_for_player(0),
+        Some(HostBattlePlan::HoldTheLine)
+    );
 }

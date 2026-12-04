@@ -717,15 +717,11 @@ impl HostBattlePlanDoorState {
                 self.door = HostBattlePlanDoor::None;
                 self.door_plan = None;
                 self.next_ready_frame = frame.saturating_add(BATTLE_PLAN_TRANSITION_IDLE_FRAMES);
-                // Immediately start unpack of desired if present (idle time 0).
-                if let Some(desired) = self.desired_plan {
-                    let audio = desired.unpack_audio();
-                    self.begin_unpack(desired, frame);
-                    events.push(HostBattlePlanDoorEvent::Audio {
-                        center_id: self.center_id,
-                        event: audio,
-                    });
-                }
+                // C++ setStatus(PACKING) ends in TRANSITIONSTATUS_IDLE for this
+                // update. Even with TransitionIdleTime 0 the next update frame
+                // is what copies desired→current and begins UNPACKING; do not
+                // cascade both transitions in one tick.
+
             }
             HostBattlePlanTransition::Idle => {
                 if let Some(desired) = self.desired_plan {
@@ -1368,6 +1364,29 @@ pub fn is_legal_battle_plan_member(
     is_infantry || is_vehicle || can_attack
 }
 
+/// C++ retail `ValidMemberKindOf = INFANTRY CAN_ATTACK VEHICLE`
+/// (`FactionBuilding.ini` BattlePlanUpdate) as exact `KindOf.h` bits.
+pub const BATTLE_PLAN_VALID_MEMBER_KINDOF_MASK: u128 =
+    game_engine::common::system::kind_of::KindOfMask::INFANTRY.bits()
+        | game_engine::common::system::kind_of::KindOfMask::CAN_ATTACK.bits()
+        | game_engine::common::system::kind_of::KindOfMask::VEHICLE.bits();
+
+/// C++ retail `InvalidMemberKindOf = DOZER STRUCTURE AIRCRAFT DRONE` as exact
+/// `KindOf.h` bits.
+pub const BATTLE_PLAN_INVALID_MEMBER_KINDOF_MASK: u128 =
+    game_engine::common::system::kind_of::KindOfMask::DOZER.bits()
+        | game_engine::common::system::kind_of::KindOfMask::STRUCTURE.bits()
+        | game_engine::common::system::kind_of::KindOfMask::AIRCRAFT.bits()
+        | game_engine::common::system::kind_of::KindOfMask::DRONE.bits();
+
+/// C++ `paralyzeTroop` / battle-plan membership mask test
+/// (`BattlePlanUpdate.cpp:696-705`): any valid bit and no invalid bit.
+/// There is no alive, constructed, weapon-runtime, or range predicate here.
+pub fn is_legal_battle_plan_member_cpp_mask(mask: u128) -> bool {
+    (mask & BATTLE_PLAN_VALID_MEMBER_KINDOF_MASK) != 0
+        && (mask & BATTLE_PLAN_INVALID_MEMBER_KINDOF_MASK) == 0
+}
+
 /// Residual dozer name filter (InvalidMemberKindOf DOZER).
 pub fn is_dozer_template_name(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
@@ -1686,7 +1705,11 @@ impl HostBattlePlanRegistry {
         match existing {
             Some(idx) => {
                 let state = &mut self.door_states[idx];
-                if state.status == HostBattlePlanTransition::Active
+                if state.centering_turret {
+                    // C++ initiateIntent only writes m_desiredPlan. The ACTIVE
+                    // update already driving the recenter owns what happens next.
+                    state.desired_plan = Some(plan);
+                } else if state.status == HostBattlePlanTransition::Active
                     && state.door_plan.is_some()
                     && state.door_plan != Some(plan)
                 {
@@ -1699,7 +1722,8 @@ impl HostBattlePlanRegistry {
                             player_id,
                         });
                     } else {
-                        // Pack current door residual, then unpack desired after 210 frames.
+                        // Pack current door residual; IDLE/UNPACKING happen on
+                        // later update frames (no same-tick cascade).
                         let pack_audio = state.door_plan.map(|p| p.pack_audio());
                         if state.begin_pack(frame, Some(plan)) {
                             self.door_transition_count =
@@ -1717,17 +1741,11 @@ impl HostBattlePlanRegistry {
                     && state.door_plan == Some(plan)
                 {
                     // Same plan re-select residual: no door change.
-                } else if state.centering_turret {
-                    // Mid-recenter: update desired plan residual only.
                     state.desired_plan = Some(plan);
                 } else {
-                    // Idle / mid-transition fail-closed: begin unpack of plan.
-                    state.begin_unpack(plan, frame);
-                    self.door_transition_count = self.door_transition_count.saturating_add(1);
-                    events.push(HostBattlePlanDoorEvent::Audio {
-                        center_id,
-                        event: plan.unpack_audio(),
-                    });
+                    // IDLE/UNPACKING/PACKING: C++ records only the desired plan.
+                    // The ordinary transition machine consumes it when ready.
+                    state.desired_plan = Some(plan);
                 }
             }
             None => {
@@ -2272,8 +2290,14 @@ mod tests {
         let state = reg.door_state_for_center(cid).unwrap();
         assert_eq!(state.status, HostBattlePlanTransition::Packing);
         assert_eq!(state.door, HostBattlePlanDoor::Door1Closing);
-        // Pack complete → idle → unpack HoldTheLine (TransitionIdleTime 0).
+        // Pack complete enters IDLE on that update; the next update unpacks
+        // HoldTheLine even when TransitionIdleTime is zero.
         let events = reg.tick_door_residuals(300 + BATTLE_PLAN_ANIMATION_FRAMES);
+        assert!(events.is_empty());
+        let state = reg.door_state_for_center(cid).unwrap();
+        assert_eq!(state.status, HostBattlePlanTransition::Idle);
+        assert_eq!(state.door, HostBattlePlanDoor::None);
+        let events = reg.tick_door_residuals(301 + BATTLE_PLAN_ANIMATION_FRAMES);
         assert!(events.iter().any(|e| matches!(
             e,
             HostBattlePlanDoorEvent::Audio {
