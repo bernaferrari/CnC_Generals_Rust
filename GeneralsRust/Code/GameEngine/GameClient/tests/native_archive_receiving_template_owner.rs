@@ -1,7 +1,7 @@
 mod support;
-use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::{GameClient, ReceivingDrawablePolicy};
 use game_client_rust::drawable::BasicDrawable;
+use game_engine::common::common_services::CommonServicesScope;
 use game_engine::common::{
     ini::INILoadType,
     name_key_generator::NameKeyNamespace,
@@ -70,7 +70,7 @@ fn restored_tank_module_key(
     module.get_module_tag_name_key()
 }
 
-fn public_xfer_restore_uses_each_receiving_map_override_and_module_factory() {
+fn public_archive_restore_uses_each_receiving_map_override_and_module_factory() {
     let base_a = content("");
     let base_b = content("PeerNamespacePrefix");
     let source_factory = base_a.compatibility_template_view();
@@ -84,9 +84,7 @@ fn public_xfer_restore_uses_each_receiving_map_override_and_module_factory() {
     let drawable_id = source
         .create_drawable_from_template(&source_template)
         .unwrap();
-    let bytes = source
-        .capture_xfer_bytes_with_owned_auxiliaries(&[])
-        .unwrap();
+    let archive = source.capture_archive_with_owned_auxiliaries(&[]).unwrap();
     *game_engine::common::thing::get_thing_factory().unwrap() = previous_factory;
 
     let mut world_a_content = override_build_cost(&base_a, 101);
@@ -120,10 +118,10 @@ fn public_xfer_restore_uses_each_receiving_map_override_and_module_factory() {
     let mut world_a = GameClient::new().unwrap();
     let mut world_b = GameClient::new().unwrap();
     world_a
-        .restore_from_xfer_bytes_with_receiving_content(&bytes, &mut world_a_content, policy())
+        .restore_from_archive_with_receiving_content(&archive, &mut world_a_content, policy())
         .unwrap();
     world_b
-        .restore_from_xfer_bytes_with_receiving_content(&bytes, &mut world_b_content, policy())
+        .restore_from_archive_with_receiving_content(&archive, &mut world_b_content, policy())
         .unwrap();
     assert_eq!(
         restored_tank_module_key(&mut world_a, drawable_id),
@@ -141,7 +139,7 @@ fn public_native_restore_uses_receiving_color_and_does_not_import_same_id_regist
     let _world_services = support::EngineStoresScope::new();
     // Both source fixtures temporarily install the compatibility ThingFactory.
     // Keep them in one test process without a shared test lock.
-    public_xfer_restore_uses_each_receiving_map_override_and_module_factory();
+    public_archive_restore_uses_each_receiving_map_override_and_module_factory();
     use gamelogic::object::drawable::DrawableExt as _;
     const OBJECT_ID: u32 = 840_219;
     const FOREIGN_DRAWABLE_ID: u32 = 991;
@@ -160,9 +158,7 @@ fn public_native_restore_uses_receiving_color_and_does_not_import_same_id_regist
     source
         .bind_drawable_to_object(drawable_id, OBJECT_ID)
         .unwrap();
-    let bytes = source
-        .capture_xfer_bytes_with_owned_auxiliaries(&[])
-        .unwrap();
+    let archive = source.capture_archive_with_owned_auxiliaries(&[]).unwrap();
     *game_engine::common::thing::get_thing_factory().unwrap() = previous_factory;
 
     let foreign_template: std::sync::Arc<dyn gamelogic::thing_template::ThingTemplate> =
@@ -190,8 +186,8 @@ fn public_native_restore_uses_receiving_color_and_does_not_import_same_id_regist
     let mut receiving_content = admitted.clone();
     let mut receiver = GameClient::new().unwrap();
     receiver
-        .restore_from_xfer_bytes_with_receiving_content_and_indicator_colors(
-            &bytes,
+        .restore_from_archive_with_receiving_content_and_indicator_colors(
+            &archive,
             Some(&mut receiving_content),
             policy(),
             |id| {
@@ -220,11 +216,8 @@ fn public_native_restore_uses_receiving_color_and_does_not_import_same_id_regist
     missing_template
         .register_drawable_with_template(Box::new(unnamed), Some(String::new()))
         .unwrap();
-    // The standalone adapter can still discover the foreign registry name;
-    // native capture must not use that compatibility route.
-    assert!(missing_template.capture_xfer_bytes().is_ok());
     let error = missing_template
-        .capture_xfer_bytes_with_owned_auxiliaries(&[])
+        .capture_archive_with_owned_auxiliaries(&[])
         .unwrap_err();
     assert!(error.contains("missing its receiving template name"));
 
@@ -232,32 +225,24 @@ fn public_native_restore_uses_receiving_color_and_does_not_import_same_id_regist
 
     // The record and Drawable payload each encode the object ID. C++ rejects
     // an archive that tries to attach the payload to a different object.
-    let mut mismatched = bytes.clone();
-    let encoded_id = OBJECT_ID.to_le_bytes();
-    let offsets: Vec<_> = mismatched
-        .windows(encoded_id.len())
-        .enumerate()
-        .filter_map(|(offset, window)| (window == encoded_id).then_some(offset))
-        .collect();
-    assert_eq!(offsets.len(), 2, "expected outer and inner object IDs");
-    mismatched[offsets[1]..offsets[1] + encoded_id.len()]
-        .copy_from_slice(&(OBJECT_ID + 1).to_le_bytes());
+    let mut mismatched = archive.clone();
+    mismatched.drawables[0].drawable.object_id = OBJECT_ID + 1;
     let mut mismatched_content = admitted.clone();
     let mut mismatched_receiver = GameClient::new().unwrap();
     let error = mismatched_receiver
-        .restore_from_xfer_bytes_with_receiving_content_and_indicator_colors(
+        .restore_from_archive_with_receiving_content_and_indicator_colors(
             &mismatched,
             Some(&mut mismatched_content),
             policy(),
             |_| Ok((17, 34, 51)),
         )
         .unwrap_err();
-    assert!(error.contains("snapshot object does not match"));
+    assert!(error.contains("object binding is split"));
 
     let mut no_resolver_content = admitted.clone();
     let mut no_resolver = GameClient::new().unwrap();
     let error = no_resolver
-        .restore_from_xfer_bytes_with_receiving_content(&bytes, &mut no_resolver_content, policy())
+        .restore_from_archive_with_receiving_content(&archive, &mut no_resolver_content, policy())
         .unwrap_err();
     assert!(error.contains("receiving object resolver is required"));
 
@@ -268,8 +253,8 @@ fn public_native_restore_uses_receiving_color_and_does_not_import_same_id_regist
         )))
         .unwrap();
     let error = no_catalog
-        .restore_from_xfer_bytes_with_receiving_content_and_indicator_colors(
-            &bytes,
+        .restore_from_archive_with_receiving_content_and_indicator_colors(
+            &archive,
             None,
             policy(),
             |_| Ok((17, 34, 51)),
@@ -278,11 +263,11 @@ fn public_native_restore_uses_receiving_color_and_does_not_import_same_id_regist
     assert!(error.contains("receiving Drawable template catalog was not admitted"));
     assert!(no_catalog.find_drawable_by_id(retained).is_some());
 
-    let empty_bytes = GameClient::new().unwrap().capture_xfer_bytes().unwrap();
+    let empty_archive = GameClient::new().unwrap().capture_archive().unwrap();
     let mut empty_receiver = GameClient::new().unwrap();
     empty_receiver
-        .restore_from_xfer_bytes_with_receiving_content_and_indicator_colors(
-            &empty_bytes,
+        .restore_from_archive_with_receiving_content_and_indicator_colors(
+            &empty_archive,
             None,
             policy(),
             |_| panic!("an empty archive has no attached object"),
@@ -292,8 +277,8 @@ fn public_native_restore_uses_receiving_color_and_does_not_import_same_id_regist
     let mut missing_receiver_content = admitted;
     let mut missing_receiver = GameClient::new().unwrap();
     let error = missing_receiver
-        .restore_from_xfer_bytes_with_receiving_content_and_indicator_colors(
-            &bytes,
+        .restore_from_archive_with_receiving_content_and_indicator_colors(
+            &archive,
             Some(&mut missing_receiver_content),
             policy(),
             |object_id| Err(format!("missing receiving Object {object_id}")),

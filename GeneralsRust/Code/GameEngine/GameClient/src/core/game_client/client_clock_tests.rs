@@ -42,24 +42,13 @@ fn actual_presentation_shell_preserves_the_admitted_client_frame() {
     client.set_frame(38);
     client.update_presentation_shell(0.0, 0, 0).unwrap();
     assert_eq!(client.get_frame(), 38);
-    let mut saved = Vec::new();
-    client
-        .xfer(&mut game_engine::common::system::xfer_save::XferSave::new(
-            Cursor::new(&mut saved),
-            3,
-        ))
-        .unwrap();
+    let archive = client.capture_archive().unwrap();
     let mut restored = GameClient::new().unwrap();
     restored.subsystem_manager.in_game_ui =
         Some(crate::core::subsystems::InGameUISubsystem::default());
     restored.initialized = true;
     restored.set_frame(901);
-    restored
-        .xfer(&mut game_engine::common::system::xfer_load::XferLoad::new(
-            Cursor::new(saved),
-            3,
-        ))
-        .unwrap();
+    restored.restore_from_archive(&archive).unwrap();
     assert_eq!(restored.get_frame(), 38);
     restored.update_presentation_shell(0.0, 0, 0).unwrap();
     assert_eq!(
@@ -78,7 +67,6 @@ fn actual_presentation_shell_preserves_the_admitted_client_frame() {
         Some(crate::core::subsystems::InGameUISubsystem::default());
     no_companion.initialized = true;
     no_companion.set_frame(902);
-    no_companion.restore_from_xfer_bytes(&[]).unwrap();
     assert_eq!(no_companion.get_frame(), 902);
     no_companion.update_presentation_shell(0.0, 0, 0).unwrap();
     assert_eq!(

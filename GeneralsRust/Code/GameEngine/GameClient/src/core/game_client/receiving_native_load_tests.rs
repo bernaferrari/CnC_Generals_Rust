@@ -1,92 +1,91 @@
 use super::*;
-use game_engine::common::system::{
-    xfer_load::XferLoad as CommonLoad, xfer_save::XferSave as CommonSave,
+use game_engine::common::{
+    ini::INILoadType,
+    name_key_generator::NameKeyNamespace,
+    thing::{
+        module::StaticGameLodLevel, module_factory::ModuleFactory,
+        receiving_module_content::ReceivingModuleContent,
+    },
 };
-use std::io::Cursor;
 
 #[test]
-fn receiving_native_failed_drawable_decode_leaves_no_live_roster_node() {
+fn receiving_native_failed_drawable_restore_leaves_no_live_roster_node() {
+    use crate::drawable::drawable::{BasicDrawableArchive, DrawableModuleArchive};
+    use generals_presentation::drawable_state::{DrawableModuleState, ModelDrawContinuation};
+
     crate::test_support::ensure_ambient_host();
-    if crate::core::game_client::global_boundary_fixture::run_in_private_child(
-        module_path!(),
-        "receiving_native_failed_drawable_decode_leaves_no_live_roster_node",
-    ) {
-        return;
-    }
-    let mut factory = game_engine::common::thing::ThingFactory::new();
-    let template = factory.new_template("NativeRosterMalformedDecode");
-    let mut source = GameClient::new().unwrap();
-    source.set_frame(37);
-    source.create_drawable_from_template(&template).unwrap();
-    let mut bytes = Vec::new();
-    source
-        .xfer(&mut CommonSave::new(Cursor::new(&mut bytes), 3))
+    let mut modules = ModuleFactory::new_receiving(NameKeyNamespace::new());
+    gamelogic::contain_module_overrides::register_native_module_overrides(&mut modules).unwrap();
+    let mut content = ReceivingModuleContent::new(modules);
+    let name = "NativeRosterMalformedDecode";
+    content
+        .load_ini_text(
+            &format!("Object {name}\nDraw = W3DDefaultDraw DrawTag\nEnd\nEnd"),
+            INILoadType::Overwrite,
+        )
         .unwrap();
-    // Locate the actual Drawable payload with the native envelope operations,
-    // then retain only its version byte. Both real readers must reach the
-    // extracted receiver and fail during its own payload, not earlier TOC I/O.
-    let mut probe = CommonLoad::new(Cursor::new(&bytes), 3);
-    let mut version = 3;
-    probe.xfer_version(&mut version, 3).unwrap();
-    let mut frame = 0;
-    probe.xfer_unsigned_int(&mut frame).unwrap();
-    let mut envelope = GameClient::new().unwrap();
-    envelope.xfer_drawable_toc(&mut probe).unwrap();
-    let mut count = 0;
-    probe.xfer_unsigned_short(&mut count).unwrap();
-    assert_eq!(count, 1);
-    let mut toc = 0;
-    probe.xfer_unsigned_short(&mut toc).unwrap();
-    probe.begin_block().unwrap();
-    let mut object_id = 0;
-    probe.xfer_unsigned_int(&mut object_id).unwrap();
-    bytes.truncate(probe.bytes_read() as usize + 1);
-    let old_factory = game_engine::common::thing::get_thing_factory()
-        .unwrap()
-        .replace(factory);
-    let file = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(file.path(), &bytes).unwrap();
-    let mut observations = Vec::new();
-    for runtime_reader in [false, true] {
-        let mut receiving = GameClient::new().unwrap();
-        let failed = if runtime_reader {
-            let mut reader = game_engine::System::xfer_load::XferLoad::new();
-            reader
-                .open(file.path().to_string_lossy().into_owned())
-                .unwrap();
-            let result = xfer_game_client_state(&mut receiving, &mut reader);
-            reader.close().unwrap();
-            result.is_err()
-        } else {
-            receiving
-                .xfer(&mut CommonLoad::new(Cursor::new(&bytes), 3))
-                .is_err()
-        };
-        let no_live_node = receiving.drawables.native_drawable_order.is_empty()
-            && receiving.drawables.drawable_map.is_empty();
-        let mut particles = crate::effects::particle_manager::ParticleSystemManager::new();
-        let draw_models = receiving.admit_native_draw_frame(false);
-        let receiving_frame = receiving.get_frame();
-        let next_draw = receiving
-            .run_native_draw_particle_phase_with_services(
-                &mut particles,
-                None,
-                &[],
-                NativeParticleFrames {
-                    logic_frame: 1,
-                    client_frame: receiving_frame,
-                },
-                draw_models,
-                true,
-            )
-            .is_ok();
-        let reset = receiving.reset().is_ok();
-        let next = receiving.create_drawable_from_template(&template).unwrap();
-        let reused = receiving.drawables.native_drawable_order == [next];
-        observations.push((failed, no_live_node, next_draw, reset, reused));
-    }
-    *game_engine::common::thing::get_thing_factory().unwrap() = old_factory;
-    assert_eq!(observations, [(true, true, true, true, true); 2]);
+    let saved = GameClientArchive {
+        frame: 37,
+        drawables: vec![GameClientDrawableArchive {
+            template_name: name.into(),
+            object_id: INVALID_ID,
+            drawable: BasicDrawableArchive {
+                drawable_id: 1,
+                // W3DDefaultDraw has a valid bucket and tag but cannot receive
+                // model continuation state. The detached owner must discard it.
+                modules: vec![DrawableModuleArchive {
+                    identifier: "DrawTag".into(),
+                    state: DrawableModuleState::Model(ModelDrawContinuation {
+                        recoil: Default::default(),
+                        sub_objects: Vec::new(),
+                        animation_percent: None,
+                    }),
+                }],
+                ..Default::default()
+            },
+        }],
+        briefing_history: Vec::new(),
+    };
+    saved.validate().unwrap();
+    let mut receiving = GameClient::new().unwrap();
+    let policy = ReceivingDrawablePolicy {
+        time_of_day: None,
+        use_draw_module_lod: true,
+        static_game_lod: StaticGameLodLevel::High,
+        use_tree_sway: true,
+    };
+    let error = receiving
+        .restore_from_archive_with_receiving_content(&saved, &mut content, policy)
+        .unwrap_err();
+    assert!(
+        error.contains("unregistered drawable module continuation"),
+        "{error}"
+    );
+    assert!(receiving.drawables.native_drawable_order.is_empty());
+    assert!(receiving.drawables.drawable_map.is_empty());
+
+    let mut particles = crate::effects::particle_manager::ParticleSystemManager::new();
+    let draw_models = receiving.admit_native_draw_frame(false);
+    let receiving_frame = receiving.get_frame();
+    receiving
+        .run_native_draw_particle_phase_with_services(
+            &mut particles,
+            None,
+            &[],
+            NativeParticleFrames {
+                logic_frame: 1,
+                client_frame: receiving_frame,
+            },
+            draw_models,
+            true,
+        )
+        .unwrap();
+    receiving.reset().unwrap();
+    let template = content.resolve_template(name).unwrap();
+    let next = receiving
+        .create_drawable_from_template(template.effective_admission().template())
+        .unwrap();
+    assert_eq!(receiving.drawables.native_drawable_order, [next]);
 }
 
 #[test]
@@ -126,16 +125,20 @@ fn failed_new_restore_clears_stale_drawable_postprocess_order() {
     crate::test_support::ensure_ambient_host();
     let mut client = GameClient::new().unwrap();
     client.pending_drawable_post_process_order = Some(vec![DrawableId(77)]);
-    assert!(client.restore_from_xfer_bytes(&[0]).is_err());
+    assert!(
+        client
+            .restore_from_archive(&invalid_drawable_archive())
+            .is_err()
+    );
     assert!(client.pending_drawable_post_process_order.is_none());
 }
 
 #[test]
-fn drawable_load_postprocess_uses_xfer_order_when_final_roster_is_reversed() {
+fn drawable_load_postprocess_uses_archive_order_when_final_roster_is_reversed() {
     crate::test_support::ensure_ambient_host();
     if crate::core::game_client::global_boundary_fixture::run_in_private_child(
         module_path!(),
-        "drawable_load_postprocess_uses_xfer_order_when_final_roster_is_reversed",
+        "drawable_load_postprocess_uses_archive_order_when_final_roster_is_reversed",
     ) {
         return;
     }
@@ -177,23 +180,17 @@ fn drawable_load_postprocess_uses_xfer_order_when_final_roster_is_reversed() {
         .unwrap()
         .set_object_id(Some(202));
 
-    let mut bytes = Vec::new();
-    source
-        .xfer(&mut CommonSave::new(Cursor::new(&mut bytes), 3))
-        .unwrap();
-
+    let archive = source.capture_archive().unwrap();
     let old_factory = game_engine::common::thing::get_thing_factory()
         .unwrap()
         .replace(factory);
     let mut receiving = GameClient::new().unwrap();
-    receiving
-        .xfer(&mut CommonLoad::new(Cursor::new(&bytes), 3))
-        .unwrap();
+    receiving.restore_from_archive(&archive).unwrap();
     let final_roster = receiving.drawables.native_drawable_order.clone();
     let pending_order = receiving
         .pending_drawable_post_process_order
         .clone()
-        .expect("successful Xfer load records its postprocess order");
+        .expect("successful archive restore records its postprocess order");
     let locality =
         game_engine::common::audio::AudioSubmissionLocality::from_resolver(-1, &LocalPlayers);
     let mut visited = Vec::new();
@@ -212,7 +209,7 @@ fn drawable_load_postprocess_uses_xfer_order_when_final_roster_is_reversed() {
 
     // Save walks the live prepend roster (newest first). Load create+restore
     // re-prepends each decoded node, so the final roster is the reverse of the
-    // Xfer/postprocess order (C++ Drawable list push_front on birth).
+    // archive postprocess order (C++ Drawable list push_front on birth).
     assert_eq!(pending_order, [second, first]);
     assert_eq!(final_roster, [first, second]);
     assert_eq!(visited, [Some(202), Some(101)]);

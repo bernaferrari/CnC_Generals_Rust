@@ -1,13 +1,6 @@
-// GameClient struct, TOC entry, loaded-map handle, and translator IDs.
+// GameClient struct, loaded-map handle, and translator IDs.
 // Split from `core/game_client.rs` dump. Included by `game_client/mod.rs`
 // so this stays one logical `game_client` module (public API identical).
-
-/// Drawable table of contents entry for save/load operations
-#[derive(Debug, Clone)]
-struct DrawableTOCEntry {
-    name: String,
-    id: u16,
-}
 
 /// Tracks the currently loaded map asset
 #[derive(Debug, Clone)]
@@ -160,11 +153,10 @@ pub struct GameClient {
 
     // Drawable management
     pub(crate) drawables: drawable_world::DrawableWorld,
-    /// Drawable snapshot IDs in successful native Xfer visitation order.
+    /// Drawable snapshot IDs in successful archive visitation order.
     /// `None` means no completed restore is awaiting Drawable postprocessing.
     pub(crate) pending_drawable_post_process_order:
         Option<Vec<crate::drawable::drawable::DrawableId>>,
-    drawable_toc: Vec<DrawableTOCEntry>,
     loaded_map: Option<LoadedMap>,
 
     // Message system

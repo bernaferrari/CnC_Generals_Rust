@@ -606,11 +606,8 @@ fn client_chunk_replacement_retires_actual_manager_before_roster_clear() {
     ) {
         return;
     }
-    let bytes = GameClient::new().unwrap().capture_xfer_bytes().unwrap();
-    assert!(
-        !bytes.is_empty(),
-        "exercise real nonempty empty-roster Client chunk"
-    );
+    let archive = GameClient::new().unwrap().capture_archive().unwrap();
+    assert!(archive.drawables.is_empty());
     let assets = static_asset();
     let mut client = GameClient::new().unwrap();
     let id = authored(&mut client, Vector3::new(0., 0., 0.), false);
@@ -642,7 +639,7 @@ fn client_chunk_replacement_retires_actual_manager_before_roster_clear() {
     // must reject restore before roster unlink (same gate as map-attempt clear).
     let held = client.drawables.particles.take();
     assert!(
-        client.restore_from_xfer_bytes(&bytes).is_err(),
+        client.restore_from_archive(&archive).is_err(),
         "missing actual receiving manager rejects before unlink"
     );
     assert!(client.find_drawable_by_id(id).is_some());
@@ -655,7 +652,7 @@ fn client_chunk_replacement_retires_actual_manager_before_roster_clear() {
     // Install the manager that actually owns the admitted emitters.
     drop(held);
     client.drawables.particles = Some(manager);
-    client.restore_from_xfer_bytes(&bytes).unwrap();
+    client.restore_from_archive(&archive).unwrap();
     assert!(client.find_drawable_by_id(id).is_none());
     let installed = client
         .drawables

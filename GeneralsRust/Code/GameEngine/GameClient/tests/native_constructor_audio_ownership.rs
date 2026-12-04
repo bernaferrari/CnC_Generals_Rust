@@ -1694,7 +1694,7 @@ fn native_xfer_restore_defers_constructor_audio_and_restarts_only_permanent_ambi
             |_| {},
         )
         .unwrap();
-    let bytes = source_client.capture_xfer_bytes().unwrap();
+    let archive = source_client.capture_archive().unwrap();
 
     let make_target = || {
         let events = Arc::new(Mutex::new(Vec::new()));
@@ -1714,16 +1714,16 @@ fn native_xfer_restore_defers_constructor_audio_and_restarts_only_permanent_ambi
     };
 
     current
-        .restore_from_xfer_bytes_with_receiving_content_and_indicator_colors(
-            &bytes,
+        .restore_from_archive_with_receiving_content_and_indicator_colors(
+            &archive,
             Some(&mut current_content),
             policy,
             |_| Ok((255, 255, 255)),
         )
         .unwrap();
     candidate
-        .restore_from_xfer_bytes_with_receiving_content_and_indicator_colors(
-            &bytes,
+        .restore_from_archive_with_receiving_content_and_indicator_colors(
+            &archive,
             Some(&mut candidate_content),
             policy,
             |_| Ok((255, 255, 255)),

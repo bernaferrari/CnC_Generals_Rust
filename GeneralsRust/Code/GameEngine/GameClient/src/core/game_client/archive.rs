@@ -103,28 +103,6 @@ impl GameClient {
         owned: &[NativeAuxiliaryReceipt],
     ) -> Result<GameClientArchive, String> {
         self.import_objectless_from_logic_client();
-        // A native Drawable must carry the template admitted by its own
-        // client. Do not resolve a missing name through another world's
-        // compatibility object registry while writing this session's save.
-        for &id in &self.drawables.native_drawable_order {
-            if owned.iter().any(|receipt| receipt.drawable_id() == id) {
-                continue;
-            }
-            let drawable = self
-                .drawables
-                .drawable_map
-                .get(&id)
-                .ok_or_else(|| format!("native Drawable roster ID {} is absent", id.0))?;
-            if Self::should_save_drawable(drawable.as_ref())
-                && drawable.get_template_name().is_none_or(str::is_empty)
-            {
-                return Err(format!(
-                    "native Drawable '{}' missing its receiving template name for save",
-                    id.0
-                ));
-            }
-        }
-
         let save_entries = self.collect_saveable_drawables_excluding_owned(owned)?;
         let mut drawables = Vec::with_capacity(save_entries.len());
         for (drawable_id, template_name) in save_entries {
@@ -171,7 +149,7 @@ impl GameClient {
     }
 
     pub fn restore_from_archive(&mut self, archive: &GameClientArchive) -> Result<(), String> {
-        self.restore_from_archive_with_parts(archive, None, None, None)
+        self.restore_from_archive_impl(archive, None, None, None)
     }
 
     pub fn restore_from_archive_with_receiving_content(
@@ -180,29 +158,7 @@ impl GameClient {
         content: &mut game_engine::common::thing::receiving_module_content::ReceivingModuleContent,
         policy: ReceivingDrawablePolicy,
     ) -> Result<(), String> {
-        self.restore_from_archive_with_parts(archive, Some(content), Some(policy), None)
-    }
-
-    /// Restore using the receiving world's color for each bound object. The
-    /// lookup occurs in archive order before that Drawable's modules apply,
-    /// matching the positional stream's object-binding position.
-    fn restore_from_archive_with_parts(
-        &mut self,
-        archive: &GameClientArchive,
-        mut receiving_content: Option<
-            &mut game_engine::common::thing::receiving_module_content::ReceivingModuleContent,
-        >,
-        receiving_policy: Option<ReceivingDrawablePolicy>,
-        mut receiving_indicator_color: Option<
-            &mut dyn FnMut(ObjectID) -> Result<(u8, u8, u8), String>,
-        >,
-    ) -> Result<(), String> {
-        self.restore_from_archive_impl(
-            archive,
-            receiving_content.as_deref_mut(),
-            receiving_policy,
-            receiving_indicator_color,
-        )
+        self.restore_from_archive_impl(archive, Some(content), Some(policy), None)
     }
 
     /// Restore using the receiving world's color for each bound object. The
@@ -217,7 +173,7 @@ impl GameClient {
         policy: ReceivingDrawablePolicy,
         mut indicator_color_for_object: impl FnMut(ObjectID) -> Result<(u8, u8, u8), String>,
     ) -> Result<(), String> {
-        self.restore_from_archive_with_parts(
+        self.restore_from_archive_impl(
             archive,
             content,
             Some(policy),
@@ -236,9 +192,9 @@ impl GameClient {
             &mut dyn FnMut(ObjectID) -> Result<(u8, u8, u8), String>,
         >,
     ) -> Result<(), String> {
+        self.pending_drawable_post_process_order = None;
         archive.validate()?;
         let native_receiving = receiving_policy.is_some();
-        self.pending_drawable_post_process_order = None;
         self.invalidate_presentation_shell();
         self.frame = archive.frame;
 
@@ -261,7 +217,7 @@ impl GameClient {
                     .as_deref()
                     .ok_or("receiving Drawable template catalog was not admitted")?
                     .resolve_template(&entry.template_name)
-                    .map(XferDrawableTemplate::Receiving)
+                    .map(ArchiveDrawableTemplate::Receiving)
             } else {
                 let template = {
                     let guard = get_thing_factory().map_err(|_| "ThingFactory lock failed")?;
@@ -270,7 +226,7 @@ impl GameClient {
                         .ok_or_else(|| "ThingFactory not initialized".to_string())?;
                     factory.find_template(&entry.template_name, false)
                 };
-                template.map(XferDrawableTemplate::Compatibility)
+                template.map(ArchiveDrawableTemplate::Compatibility)
             };
             // The positional loader skips a Drawable whose template is absent
             // from the receiving catalog. Preserve that admission behavior.

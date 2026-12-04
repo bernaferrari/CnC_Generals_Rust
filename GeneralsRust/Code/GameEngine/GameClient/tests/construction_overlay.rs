@@ -547,7 +547,7 @@ fn verify_disabled_playback(startup: Option<(&OwnedAnim2DTemplates, &OwnedMapped
     );
 
     let save = first
-        .capture_xfer_bytes_with_owned_auxiliaries(&[])
+        .capture_archive_with_owned_auxiliaries(&[])
         .unwrap();
     let mut content =
         ReceivingModuleContent::new(ModuleFactory::new_receiving(NameKeyNamespace::new()));
@@ -559,7 +559,7 @@ fn verify_disabled_playback(startup: Option<(&OwnedAnim2DTemplates, &OwnedMapped
         .unwrap();
     let mut restored = new_client();
     restored
-        .restore_from_xfer_bytes_with_receiving_content(
+        .restore_from_archive_with_receiving_content(
             &save,
             &mut content,
             ReceivingDrawablePolicy {

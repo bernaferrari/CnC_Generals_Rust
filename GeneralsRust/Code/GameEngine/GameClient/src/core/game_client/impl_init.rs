@@ -194,7 +194,6 @@ impl GameClient {
             audio_random: game_engine::common::random_value::RandomState::default(),
             drawables: drawable_world::DrawableWorld::new(),
             pending_drawable_post_process_order: None,
-            drawable_toc: Vec::new(),
             loaded_map: None,
             translators: [TRANSLATOR_ID_INVALID; super::MAX_CLIENT_TRANSLATORS],
             num_translators: 0,
@@ -669,7 +668,6 @@ impl GameClient {
         self.snow.reset();
 
         // Clear TOC
-        self.drawable_toc.clear();
 
         log::info!("GameClient reset completed");
         Ok(())

@@ -19,8 +19,6 @@ mod tests {
 use crate::message_stream::game_message::GameMessageType;
     use crate::network::is_network_command_message;
     use crate::system::{Coord3D, GameMessageResult};
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
     use game_engine::common::thing::{
         ThingFactory as CommonThingFactory, get_thing_factory, init_thing_factory,
     };
@@ -31,7 +29,6 @@ use crate::message_stream::game_message::GameMessageType;
     };
     use generals_sim::object::{ObjectShroudStatus, ObjectStatusMaskType};
     use gamelogic::thing_template::DefaultThingTemplate as LogicDefaultThingTemplate;
-    use std::io::Cursor;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
@@ -252,25 +249,13 @@ use crate::message_stream::game_message::GameMessageType;
         }
     }
 
-    fn serialize_client(client: &mut GameClient) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        {
-            let cursor = Cursor::new(&mut bytes);
-            let mut xfer = XferSave::new(cursor, 3);
-            client
-                .xfer(&mut xfer)
-                .expect("game client serialization should succeed");
-        }
-        bytes
+    fn capture_client(client: &mut GameClient) -> GameClientArchive {
+        client.capture_archive().expect("capture GameClient archive")
     }
 
-    fn deserialize_client(bytes: &[u8]) -> GameClient {
-        let mut loaded = GameClient::new().expect("game client creation should succeed");
-        let cursor = Cursor::new(bytes.to_vec());
-        let mut xfer = XferLoad::new(cursor, 3);
-        loaded
-            .xfer(&mut xfer)
-            .expect("game client deserialization should succeed");
+    fn restore_client(archive: &GameClientArchive) -> GameClient {
+        let mut loaded = GameClient::new().expect("create receiving GameClient");
+        loaded.restore_from_archive(archive).expect("restore GameClient archive");
         loaded
     }
 
@@ -2252,8 +2237,8 @@ use crate::message_stream::game_message::GameMessageType;
         skipped.set_status(status);
         client.register_drawable(Box::new(skipped)).unwrap();
 
-        let first_save = serialize_client(&mut client);
-        let second_save = serialize_client(&mut client);
+        let first_save = capture_client(&mut client);
+        let second_save = capture_client(&mut client);
         assert_eq!(first_save, second_save);
     }
 
@@ -2276,8 +2261,8 @@ use crate::message_stream::game_message::GameMessageType;
         insert_basic_drawable_for_test(&mut client_b, 10, "Jeep", Vector3::new(-2.0, 3.0, 0.0));
         insert_basic_drawable_for_test(&mut client_b, 55, "Humvee", Vector3::new(1.0, 9.0, 0.0));
 
-        let bytes_a = serialize_client(&mut client_a);
-        let bytes_b = serialize_client(&mut client_b);
+        let bytes_a = capture_client(&mut client_a);
+        let bytes_b = capture_client(&mut client_b);
         assert_eq!(bytes_a, bytes_b);
     }
 
@@ -2312,9 +2297,9 @@ use crate::message_stream::game_message::GameMessageType;
             Vector3::new(9.0, -3.0, 0.0),
         );
 
-        let first_save = serialize_client(&mut original);
-        let mut loaded = deserialize_client(&first_save);
-        let second_save = serialize_client(&mut loaded);
+        let first_save = capture_client(&mut original);
+        let mut loaded = restore_client(&first_save);
+        let second_save = capture_client(&mut loaded);
 
         let mut reversed_roster = GameClient::new().unwrap();
         insert_basic_drawable_for_test(
@@ -2335,7 +2320,7 @@ use crate::message_stream::game_message::GameMessageType;
             "RoundTripAlpha",
             Vector3::new(1.0, 2.0, 0.0),
         );
-        assert_eq!(second_save, serialize_client(&mut reversed_roster));
+        assert_eq!(second_save, capture_client(&mut reversed_roster));
         assert_ne!(first_save, second_save);
     }
 
@@ -2363,21 +2348,21 @@ use crate::message_stream::game_message::GameMessageType;
         for (id, name, pos) in &fixtures {
             insert_basic_drawable_for_test(&mut baseline_client, *id, name, *pos);
         }
-        let baseline = serialize_client(&mut baseline_client);
+        let baseline = capture_client(&mut baseline_client);
         let mut same_roster = GameClient::new().unwrap();
         for (id, name, pos) in &fixtures {
             insert_basic_drawable_for_test(&mut same_roster, *id, name, *pos);
         }
-        assert_eq!(serialize_client(&mut same_roster), baseline);
+        assert_eq!(capture_client(&mut same_roster), baseline);
 
         let mut reverse_roster = GameClient::new().unwrap();
         for (id, name, pos) in fixtures.iter().rev() {
             insert_basic_drawable_for_test(&mut reverse_roster, *id, name, *pos);
         }
-        let reverse_bytes = serialize_client(&mut reverse_roster);
+        let reverse_bytes = capture_client(&mut reverse_roster);
         assert_ne!(reverse_bytes, baseline);
         let ids: Vec<_> = reverse_roster
-            .collect_saveable_drawables_in_list_order()
+            .collect_saveable_drawables_excluding_owned(&[])
             .unwrap()
             .into_iter()
             .map(|(id, _)| id.0)
@@ -2406,7 +2391,7 @@ use crate::message_stream::game_message::GameMessageType;
             .drawables
             .admit_native_drawable(DrawableId(4), Box::new(skipped));
 
-        let saveable = client.collect_saveable_drawables_in_list_order().unwrap();
+        let saveable = client.collect_saveable_drawables_excluding_owned(&[]).unwrap();
         let ids: Vec<u32> = saveable.iter().map(|(id, _)| id.0).collect();
         let names: Vec<&str> = saveable.iter().map(|(_, name)| name.as_str()).collect();
         assert_eq!(ids, vec![5, 2, 7]);
@@ -2440,8 +2425,8 @@ use crate::message_stream::game_message::GameMessageType;
         drawable.set_object_id(Some(object_id));
         let drawable_id = client.register_drawable(Box::new(drawable)).unwrap();
 
-        let bytes = serialize_client(&mut client);
-        assert!(!bytes.is_empty());
+        let bytes = capture_client(&mut client);
+        assert!(!bytes.drawables.is_empty());
         assert_eq!(
             client
                 .find_drawable_by_id(drawable_id)
@@ -2449,10 +2434,10 @@ use crate::message_stream::game_message::GameMessageType;
             Some("FallbackTemplate")
         );
         assert!(
-            client
-                .drawable_toc
+            bytes
+                .drawables
                 .iter()
-                .any(|entry| entry.name == "FallbackTemplate")
+                .any(|entry| entry.template_name == "FallbackTemplate")
         );
 
         OBJECT_REGISTRY.unregister_object(object_id);
@@ -2506,13 +2491,13 @@ use crate::message_stream::game_message::GameMessageType;
         persisted.set_position(Vector3::new(2.0, 3.0, 0.0));
         client.register_drawable(Box::new(persisted)).unwrap();
 
-        let first_save = serialize_client(&mut client);
-        let mut loaded = deserialize_client(&first_save);
-        let second_save = serialize_client(&mut loaded);
+        let first_save = capture_client(&mut client);
+        let mut loaded = restore_client(&first_save);
+        let second_save = capture_client(&mut loaded);
         // C++ push_front on Xfer create reverses roster relative to the prior
         // save walk; a further load/save oscillates (same as unbound prepend).
         assert_ne!(first_save, second_save);
-        let mut loaded = deserialize_client(&second_save);
+        let mut loaded = restore_client(&second_save);
 
         let loaded_bound_id = loaded
             .get_drawable_for_object(object_id)
@@ -2564,20 +2549,20 @@ use crate::message_stream::game_message::GameMessageType;
         drawable.set_object_id(Some(object_id));
         client.register_drawable(Box::new(drawable)).unwrap();
 
-        let bytes = serialize_client(&mut client);
-        let loaded = deserialize_client(&bytes);
+        let bytes = capture_client(&mut client);
+        let loaded = restore_client(&bytes);
         assert!(loaded.get_drawable_for_object(object_id).is_some());
         OBJECT_REGISTRY.unregister_object(object_id);
     }
 
     #[test]
-    fn xfer_load_reseeds_presentation_bindings_for_module_continuation() {
+    fn archive_load_reseeds_presentation_bindings_for_module_continuation() {
         // hq-0f6bh: load_post_process must re-seed direct bindings so the next
-        // host sync retains_binding instead of reconstructing Xfer modules.
+        // host sync retains_binding instead of reconstructing restored modules.
         crate::test_support::ensure_ambient_host();
         if crate::core::game_client::global_boundary_fixture::run_in_private_child(
             module_path!(),
-            "xfer_load_reseeds_presentation_bindings_for_module_continuation",
+            "archive_load_reseeds_presentation_bindings_for_module_continuation",
         ) {
             return;
         }
@@ -2600,16 +2585,16 @@ use crate::message_stream::game_message::GameMessageType;
         drawable.set_object_id(Some(object_id));
         let drawable_id = client.register_drawable(Box::new(drawable)).unwrap();
 
-        let bytes = serialize_client(&mut client);
-        let loaded = deserialize_client(&bytes);
+        let bytes = capture_client(&mut client);
+        let loaded = restore_client(&bytes);
         let loaded_id = loaded
             .get_drawable_for_object(object_id)
-            .expect("object-bound drawable survives Xfer");
+            .expect("object-bound drawable survives archive restore");
         let binding = loaded
             .drawables
             .presentation_direct_drawable_bindings
             .get(&loaded_id)
-            .expect("hq-0f6bh: Xfer load must re-seed presentation binding");
+            .expect("hq-0f6bh: archive load must re-seed presentation binding");
         assert_eq!(binding.binding_key.host_epoch, 0, "pending host-epoch adopt");
         assert_eq!(binding.binding_key.object_id, object_id);
         assert_eq!(binding.binding_key.drawable_id, loaded_id);
@@ -2647,8 +2632,8 @@ use crate::message_stream::game_message::GameMessageType;
         drawable.set_template_name(Some("ExplicitTemplate".to_string()));
         let drawable_id = client.register_drawable(Box::new(drawable)).unwrap();
 
-        let bytes = serialize_client(&mut client);
-        assert!(!bytes.is_empty());
+        let bytes = capture_client(&mut client);
+        assert!(!bytes.drawables.is_empty());
         assert_eq!(
             client
                 .find_drawable_by_id(drawable_id)
@@ -2656,16 +2641,16 @@ use crate::message_stream::game_message::GameMessageType;
             Some("ExplicitTemplate")
         );
         assert!(
-            client
-                .drawable_toc
+            bytes
+                .drawables
                 .iter()
-                .any(|entry| entry.name == "ExplicitTemplate")
+                .any(|entry| entry.template_name == "ExplicitTemplate")
         );
         assert!(
-            !client
-                .drawable_toc
+            !bytes
+                .drawables
                 .iter()
-                .any(|entry| entry.name == "FallbackTemplate")
+                .any(|entry| entry.template_name == "FallbackTemplate")
         );
 
         OBJECT_REGISTRY.unregister_object(object_id);

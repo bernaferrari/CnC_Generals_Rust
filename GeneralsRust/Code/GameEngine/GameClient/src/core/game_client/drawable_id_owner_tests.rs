@@ -40,14 +40,14 @@ fn detached_empty_save_and_failed_load_cannot_change_running_allocation() {
     // A detached empty archive starts at one; neither its creation nor its
     // loadPostProcess reserves IDs in the running client.
     let mut empty = GameClient::new().unwrap();
-    let bytes = serialize_client(&mut empty);
-    let mut candidate = deserialize_client(&bytes);
+    let archive = empty.capture_archive().unwrap();
+    let mut candidate = GameClient::new().unwrap();
+    candidate.restore_from_archive(&archive).unwrap();
     assert_eq!(register(&mut candidate), DrawableId(1));
     assert_eq!(register(&mut candidate), DrawableId(2));
 
     let mut malformed = GameClient::new().unwrap();
-    let mut load = XferLoad::new(Cursor::new(vec![3]), 3);
-    assert!(malformed.xfer(&mut load).is_err());
+    assert!(malformed.restore_from_archive(&invalid_drawable_archive()).is_err());
     drop(malformed);
     drop(candidate);
     assert_eq!(register(&mut running), DrawableId(2));

@@ -1,48 +1,25 @@
 use super::*;
 
 #[test]
-fn actual_client_xfer_preserves_separate_receiving_clock_and_wire() {
+fn actual_client_archive_preserves_separate_receiving_clock() {
     crate::test_support::ensure_ambient_host();
     if crate::core::game_client::global_boundary_fixture::run_in_private_child(
         module_path!(),
-        "actual_client_xfer_preserves_separate_receiving_clock_and_wire",
+        "actual_client_archive_preserves_separate_receiving_clock",
     ) {
         return;
     }
-    use game_engine::ClientFrameContext;
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
     let mut source = GameClient::new().unwrap();
     source.set_frame(37);
-    let mut bytes = Vec::new();
-    source
-        .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 3))
-        .unwrap();
-    let before = bytes.clone();
+    let saved = source.capture_archive().unwrap();
     let mut receiving = GameClient::new().unwrap();
     receiving.set_frame(900);
     let mut peer = GameClient::new().unwrap();
     peer.set_frame(1234);
-    let mut load = XferLoad::new(Cursor::new(bytes), 3);
-    assert_eq!(
-        load.client_frame_context(),
-        Err(CommonXferStatus::InvalidData)
-    );
-    receiving.xfer(&mut load).unwrap();
+    receiving.restore_from_archive(&saved).unwrap();
     assert_eq!(receiving.get_frame(), 37);
-    assert_eq!(
-        load.client_frame_context(),
-        Ok(ClientFrameContext::Frame(37))
-    );
     assert_eq!(peer.get_frame(), 1234);
-    let mut after = Vec::new();
-    receiving
-        .xfer(&mut XferSave::new(Cursor::new(&mut after), 3))
-        .unwrap();
-    assert_eq!(
-        after, before,
-        "operation metadata never changes native wire bytes"
-    );
+    assert_eq!(receiving.capture_archive().unwrap(), saved);
 }
 
 #[test]

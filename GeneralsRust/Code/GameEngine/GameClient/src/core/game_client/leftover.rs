@@ -1,13 +1,13 @@
-// Remaining GameClient drawable/xfer/snapshot/drop implementation.
+// Remaining GameClient Drawable ownership and lifecycle implementation.
 // Split from `core/game_client.rs` dump. Included by `game_client/mod.rs`
 // so this stays one logical `game_client` module (public API identical).
 
-pub(super) enum XferDrawableTemplate {
+pub(super) enum ArchiveDrawableTemplate {
     Receiving(game_engine::common::thing::receiving_module_content::ReceivingTemplateResolution),
     Compatibility(Arc<ThingTemplate>),
 }
 
-impl XferDrawableTemplate {
+impl ArchiveDrawableTemplate {
     pub(super) fn template(&self) -> &ThingTemplate {
         match self {
             Self::Receiving(resolution) => resolution.effective_admission().template(),
@@ -154,39 +154,6 @@ impl GameClient {
         if name.is_empty() { None } else { Some(name) }
     }
 
-    fn collect_saveable_drawables_in_list_order(
-        &self,
-    ) -> Result<Vec<(DrawableId, String)>, String> {
-        let order = &self.drawables.native_drawable_order;
-        if order.len() != self.drawables.drawable_map.len() {
-            return Err("native Drawable roster does not match the Drawable map".into());
-        }
-        let mut seen = std::collections::HashSet::with_capacity(order.len());
-        let mut entries = Vec::with_capacity(order.len());
-        for &id in order {
-            if !seen.insert(id) {
-                return Err(format!(
-                    "native Drawable roster contains duplicate ID {}",
-                    id.0
-                ));
-            }
-            let drawable = self
-                .drawables
-                .drawable_map
-                .get(&id)
-                .ok_or_else(|| format!("native Drawable roster ID {} is absent", id.0))?;
-            if !Self::should_save_drawable(drawable.as_ref()) {
-                continue;
-            }
-
-            let template_name = Self::resolve_drawable_template_name(drawable.as_ref())
-                .ok_or_else(|| format!("Drawable '{}' missing template name for save", id.0))?;
-            entries.push((id, template_name));
-        }
-
-        Ok(entries)
-    }
-
     fn collect_saveable_drawables_excluding_owned(
         &self,
         owned: &[NativeAuxiliaryReceipt],
@@ -210,106 +177,39 @@ impl GameClient {
                 return Err("owned auxiliary save receipt belongs to another lifetime".into());
             }
         }
-        Ok(self
-            .collect_saveable_drawables_in_list_order()?
-            .into_iter()
-            .filter(|(id, _)| !owned.iter().any(|receipt| receipt.drawable_id() == *id))
-            .collect())
-    }
 
-    fn add_toc_entry(&mut self, name: String, id: u16) {
-        self.drawable_toc.push(DrawableTOCEntry { name, id });
-    }
-
-    fn find_toc_entry_by_name(&self, name: &str) -> Option<&DrawableTOCEntry> {
-        self.drawable_toc.iter().find(|entry| entry.name == name)
-    }
-
-    fn find_toc_entry_by_id(&self, id: u16) -> Option<&DrawableTOCEntry> {
-        self.drawable_toc.iter().find(|entry| entry.id == id)
-    }
-
-    /// Generic runtime Client archives own no module-companion exclusion list.
-    /// Main's Rust save path supplies exact claimed receipts separately.
-    fn xfer_drawable_toc(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.xfer_drawable_toc_with_owned_auxiliaries(xfer, &[])
-    }
-
-    fn xfer_drawable_toc_with_owned_auxiliaries(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        owned: &[NativeAuxiliaryReceipt],
-    ) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-
-        self.drawable_toc.clear();
-
-        let mut toc_count: u32 = 0;
-        if xfer.is_writing() {
-            let save_entries = self.collect_saveable_drawables_excluding_owned(owned)?;
-            let mut toc_names: Vec<String> = Vec::new();
-            for (_, template_name) in save_entries {
-                if toc_names.iter().any(|name| name == &template_name) {
-                    continue;
-                }
-                toc_names.push(template_name);
+        let order = &self.drawables.native_drawable_order;
+        if order.len() != self.drawables.drawable_map.len() {
+            return Err("native Drawable roster does not match the Drawable map".into());
+        }
+        let mut seen = std::collections::HashSet::with_capacity(order.len());
+        let mut entries = Vec::with_capacity(order.len());
+        for &id in order {
+            if !seen.insert(id) {
+                return Err(format!(
+                    "native Drawable roster contains duplicate ID {}",
+                    id.0
+                ));
+            }
+            let drawable = self
+                .drawables
+                .drawable_map
+                .get(&id)
+                .ok_or_else(|| format!("native Drawable roster ID {} is absent", id.0))?;
+            if owned.iter().any(|receipt| receipt.drawable_id() == id)
+                || !Self::should_save_drawable(drawable.as_ref())
+            {
+                continue;
             }
 
-            for name in toc_names {
-                toc_count = toc_count.saturating_add(1);
-                self.add_toc_entry(name, toc_count as u16);
-            }
-
-            xfer.xfer_unsigned_int(&mut toc_count)
-                .map_err(|e| e.to_string())?;
-
-            for entry in &mut self.drawable_toc {
-                let mut name = entry.name.clone();
-                xfer.xfer_ascii_string(&mut name)
-                    .map_err(|e| e.to_string())?;
-                entry.name = name;
-
-                let mut id = entry.id;
-                xfer.xfer_unsigned_short(&mut id)
-                    .map_err(|e| e.to_string())?;
-                entry.id = id;
-            }
-        } else {
-            xfer.xfer_unsigned_int(&mut toc_count)
-                .map_err(|e| e.to_string())?;
-
-            for _ in 0..toc_count {
-                let mut name = String::new();
-                xfer.xfer_ascii_string(&mut name)
-                    .map_err(|e| e.to_string())?;
-                let mut id: u16 = 0;
-                xfer.xfer_unsigned_short(&mut id)
-                    .map_err(|e| e.to_string())?;
-                self.add_toc_entry(name, id);
-            }
+            let template_name = drawable
+                .get_template_name()
+                .filter(|name| !name.is_empty())
+                .ok_or_else(|| format!("native Drawable '{}' missing its receiving template name for save", id.0))?;
+            entries.push((id, template_name.to_owned()));
         }
 
-        Ok(())
-    }
-
-    fn xfer_drawable_snapshot(
-        drawable: &mut dyn Drawable,
-        xfer: &mut dyn Xfer,
-        audio_device: Option<
-            &std::sync::Arc<std::sync::Mutex<game_engine::common::audio::AudioManager>>,
-        >,
-        disabled_content: DisabledIconContent<'_>,
-    ) -> Result<(), String> {
-        if xfer.get_xfer_mode() == CommonXferMode::Load {
-            if let Some(basic) = drawable.downcast_mut::<BasicDrawable>() {
-                return basic.xfer_with_audio(xfer, audio_device, true, disabled_content);
-            }
-            return drawable.xfer_snapshot_for_native_load(xfer, audio_device);
-        }
-        drawable.xfer_snapshot(xfer)
+        Ok(entries)
     }
 
     fn drawable_matches_saved_template(
@@ -1455,7 +1355,7 @@ impl GameClient {
         {
             candidate = candidate.wrapping_add(1);
             if candidate == start {
-                return Err("no vacant Drawable ID available while restoring Xfer".into());
+                return Err("no vacant Drawable ID available while restoring an archive".into());
             }
         }
         self.drawables.next_drawable_id = DrawableId(candidate);
@@ -1569,86 +1469,13 @@ fn log_startup_shell_mapped_images() {
     }
 }
 
-impl Snapshotable for GameClient {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 3;
-        xfer.xfer_version(&mut version, 3)
-            .map_err(|e| e.to_string())?;
-
-        let mut frame = self.frame;
-        xfer.xfer_unsigned_int(&mut frame)
-            .map_err(|e| e.to_string())?;
-
-        // Drawable TOC — inlined from xfer_drawable_toc (version 1)
-        let mut toc_version: XferVersion = 1;
-        xfer.xfer_version(&mut toc_version, 1)
-            .map_err(|e| e.to_string())?;
-
-        let mut toc_count: u32 = self.drawable_toc.len() as u32;
-        xfer.xfer_unsigned_int(&mut toc_count)
-            .map_err(|e| e.to_string())?;
-
-        for entry in &self.drawable_toc {
-            let mut name = entry.name.clone();
-            xfer.xfer_ascii_string(&mut name)
-                .map_err(|e| e.to_string())?;
-            let mut id = entry.id;
-            xfer.xfer_unsigned_short(&mut id)
-                .map_err(|e| e.to_string())?;
-        }
-
-        let save_entries = self.collect_saveable_drawables_in_list_order()?;
-        let mut drawable_count: u16 = save_entries
-            .len()
-            .try_into()
-            .map_err(|_| "Too many drawables to CRC".to_string())?;
-        xfer.xfer_unsigned_short(&mut drawable_count)
-            .map_err(|e| e.to_string())?;
-
-        let toc_lookup: HashMap<String, u16> = self
-            .drawable_toc
-            .iter()
-            .map(|entry| (entry.name.clone(), entry.id))
-            .collect();
-
-        for (drawable_id, template_name) in &save_entries {
-            let mut toc_id = toc_lookup
-                .get(template_name)
-                .copied()
-                .ok_or_else(|| "TOC entry not found during CRC".to_string())?;
-            xfer.xfer_unsigned_short(&mut toc_id)
-                .map_err(|e| e.to_string())?;
-
-            xfer.begin_block().map_err(|e| format!("{:?}", e))?;
-
-            if let Some(drawable) = self.drawables.drawable_map.get(drawable_id) {
-                let mut object_id: ObjectID = drawable.get_object_id().unwrap_or(INVALID_ID);
-                xfer.xfer_unsigned_int(&mut object_id)
-                    .map_err(|e| e.to_string())?;
-            }
-
-            xfer.end_block().map_err(|e| format!("{:?}", e))?;
-        }
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.xfer_with_owned_auxiliaries(xfer, &[], None, None, None)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.load_post_process_with_registry(true)
-    }
-}
-
 impl GameClient {
     fn load_post_process_with_registry(
         &mut self,
         include_compatibility_registry: bool,
     ) -> Result<(), String> {
         // Binding keys are not serialized. Clear pre-load runtime keys, then
-        // hq-0f6bh: re-seed Xfer-restored object associations so the next host
+        // hq-0f6bh: re-seed restored object associations so the next host
         // sync retains typed module continuation (retains_binding) instead of
         // reconstructing decoded modules. host_epoch=0 means "adopt on sync".
         self.drawables.presentation_direct_drawable_bindings.clear();
@@ -1766,185 +1593,7 @@ impl Drop for GameClient {
     }
 }
 
-/// C++ `GameClient::xfer` v2+ (`GameClient.cpp:1531-1560`): persist
-/// `GetBriefingTextList` and restore via `UpdateDiplomacyBriefingText`.
-fn xfer_diplomacy_briefing_history(
-    xfer: &mut dyn Xfer,
-    version: XferVersion,
-    owner: &crate::gui::window_manager::WindowManagerOwner,
-    diplomacy: &mut crate::gui::callbacks::diplomacy::DiplomacyCallbacks,
-) -> Result<(), String> {
-    if version < 2 {
-        return Ok(());
-    }
-
-    if xfer.is_writing() {
-        let list = crate::gui::callbacks::diplomacy::get_briefing_text_list(diplomacy);
-        let mut num_entries = i32::try_from(list.len()).unwrap_or(i32::MAX);
-        xfer.xfer_int(&mut num_entries).map_err(|e| e.to_string())?;
-        for mut temp_str in list {
-            xfer.xfer_ascii_string(&mut temp_str)
-                .map_err(|e| e.to_string())?;
-        }
-    } else {
-        let mut num_entries = 0i32;
-        xfer.xfer_int(&mut num_entries).map_err(|e| e.to_string())?;
-        // Decode the complete companion before mutating the receiving UI.
-        // A truncated Xfer must not clear history or publish a partial prefix.
-        let mut entries = Vec::new();
-        for _ in 0..num_entries.max(0) {
-            let mut temp_str = String::new();
-            xfer.xfer_ascii_string(&mut temp_str)
-                .map_err(|e| e.to_string())?;
-            entries.push(temp_str);
-        }
-        owner.with_manager(|manager| {
-            crate::gui::callbacks::diplomacy::update_diplomacy_briefing_text(
-                "", true, manager, diplomacy,
-            )
-        });
-        for temp_str in entries {
-            owner.with_manager(|manager| {
-                crate::gui::callbacks::diplomacy::update_diplomacy_briefing_text(
-                    &temp_str, false, manager, diplomacy,
-                )
-            });
-        }
-    }
-    Ok(())
-}
-
-fn write_game_client_xfer_bytes(client: &mut GameClient) -> Result<Vec<u8>, String> {
-    client.import_objectless_from_logic_client();
-    let mut bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut bytes);
-        let mut xfer = game_engine::common::system::xfer_save::XferSave::new(cursor, 3);
-        client.xfer(&mut xfer)?;
-    }
-    Ok(bytes)
-}
-
-fn read_game_client_xfer_bytes(client: &mut GameClient, bytes: &[u8]) -> Result<(), String> {
-    read_game_client_xfer_bytes_with_receiving_content(client, bytes, None, None, None)
-}
-
-fn read_game_client_xfer_bytes_with_receiving_content(
-    client: &mut GameClient,
-    bytes: &[u8],
-    receiving_content: Option<
-        &mut game_engine::common::thing::receiving_module_content::ReceivingModuleContent,
-    >,
-    receiving_policy: Option<ReceivingDrawablePolicy>,
-    receiving_indicator_color: Option<&mut dyn FnMut(ObjectID) -> Result<(u8, u8, u8), String>>,
-) -> Result<(), String> {
-    let cursor = Cursor::new(bytes.to_vec());
-    let mut xfer = game_engine::common::system::xfer_load::XferLoad::new(cursor, 3);
-    client.xfer_with_owned_auxiliaries(
-        &mut xfer,
-        &[],
-        receiving_content,
-        receiving_policy,
-        receiving_indicator_color,
-    )?;
-    client.export_objectless_to_logic_client();
-    Ok(())
-}
-
 impl GameClient {
-    /// Serialize this client's C++ `CHUNK_GameClient` payload.
-    pub fn capture_xfer_bytes_with_owned_auxiliaries(
-        &mut self,
-        owned: &[NativeAuxiliaryReceipt],
-    ) -> Result<Vec<u8>, String> {
-        self.import_objectless_from_logic_client();
-        // A native Drawable must carry the template admitted by its own
-        // client. Do not resolve a missing name through another world's
-        // compatibility object registry while writing this session's save.
-        for &id in &self.drawables.native_drawable_order {
-            if owned.iter().any(|receipt| receipt.drawable_id() == id) {
-                continue;
-            }
-            let drawable = self
-                .drawables
-                .drawable_map
-                .get(&id)
-                .ok_or_else(|| format!("native Drawable roster ID {} is absent", id.0))?;
-            if Self::should_save_drawable(drawable.as_ref())
-                && drawable.get_template_name().is_none_or(str::is_empty)
-            {
-                return Err(format!(
-                    "native Drawable '{}' missing its receiving template name for save",
-                    id.0
-                ));
-            }
-        }
-        let mut bytes = Vec::new();
-        let mut xfer =
-            game_engine::common::system::xfer_save::XferSave::new(Cursor::new(&mut bytes), 3);
-        self.xfer_with_owned_auxiliaries(&mut xfer, owned, None, None, None)?;
-        drop(xfer);
-        Ok(bytes)
-    }
-
-    pub fn capture_xfer_bytes(&mut self) -> Result<Vec<u8>, String> {
-        write_game_client_xfer_bytes(self)
-    }
-
-    /// Restore a C++ `CHUNK_GameClient` payload onto this client.
-    pub fn restore_from_xfer_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
-        // Clear before byte validation too: a malformed new load must not
-        // leave a previous session's post-process order available to Main.
-        self.pending_drawable_post_process_order = None;
-        if bytes.is_empty() {
-            return Ok(());
-        }
-        read_game_client_xfer_bytes(self, bytes)
-    }
-
-    pub fn restore_from_xfer_bytes_with_receiving_content(
-        &mut self,
-        bytes: &[u8],
-        content: &mut game_engine::common::thing::receiving_module_content::ReceivingModuleContent,
-        policy: ReceivingDrawablePolicy,
-    ) -> Result<(), String> {
-        self.pending_drawable_post_process_order = None;
-        if bytes.is_empty() {
-            return Ok(());
-        }
-        read_game_client_xfer_bytes_with_receiving_content(
-            self,
-            bytes,
-            Some(content),
-            Some(policy),
-            None,
-        )
-    }
-
-    /// Restore using the receiving world's color for each bound object.
-    /// The lookup runs in archive order before its Drawable modules xfer.
-    pub fn restore_from_xfer_bytes_with_receiving_content_and_indicator_colors(
-        &mut self,
-        bytes: &[u8],
-        content: Option<
-            &mut game_engine::common::thing::receiving_module_content::ReceivingModuleContent,
-        >,
-        policy: ReceivingDrawablePolicy,
-        mut indicator_color_for_object: impl FnMut(ObjectID) -> Result<(u8, u8, u8), String>,
-    ) -> Result<(), String> {
-        self.pending_drawable_post_process_order = None;
-        if bytes.is_empty() {
-            return Ok(());
-        }
-        read_game_client_xfer_bytes_with_receiving_content(
-            self,
-            bytes,
-            content,
-            Some(policy),
-            Some(&mut indicator_color_for_object),
-        )
-    }
-
     /// Complete the C++ Drawable::loadPostProcess audio phase using the
     /// receiving application's audio service and frozen receiving facts.
     pub fn load_drawable_post_process_with_native_audio(
@@ -1969,7 +1618,7 @@ impl GameClient {
     }
 
     /// Explicit-order counterpart for callers restoring Drawable snapshots
-    /// outside a GameClient Xfer stream.
+    /// outside a GameClient archive.
     pub fn load_drawable_post_process_with_native_audio_in_order(
         &mut self,
         order: &[DrawableId],
@@ -1984,13 +1633,13 @@ impl GameClient {
         for (index, id) in order.iter().enumerate() {
             if order[..index].contains(id) {
                 return Err(format!(
-                    "Drawable post-load Xfer order contains duplicate ID {}",
+                    "Drawable post-load archive order contains duplicate ID {}",
                     id.0
                 ));
             }
             if !self.drawables.drawable_map.contains_key(id) {
                 return Err(format!(
-                    "Drawable post-load Xfer entry {} is missing from drawable map",
+                    "Drawable post-load archive entry {} is missing from drawable map",
                     id.0
                 ));
             }
@@ -2001,7 +1650,7 @@ impl GameClient {
                 .drawables
                 .drawable_map
                 .get_mut(&id)
-                .ok_or_else(|| format!("Drawable post-load Xfer entry {} disappeared", id.0))?;
+                .ok_or_else(|| format!("Drawable post-load archive entry {} disappeared", id.0))?;
             let object_id = drawable.get_object_id();
             let locality = locality_for_object(object_id);
             let transform = transform_for_object(object_id);
@@ -2019,339 +1668,6 @@ impl GameClient {
                 drawable.load_post_process_with_audio(time_of_day, &locality, None, transform)?;
             }
         }
-        Ok(())
-    }
-}
-
-impl GameClient {
-    fn xfer_with_owned_auxiliaries(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        owned: &[NativeAuxiliaryReceipt],
-        mut receiving_content: Option<
-            &mut game_engine::common::thing::receiving_module_content::ReceivingModuleContent,
-        >,
-        receiving_policy: Option<ReceivingDrawablePolicy>,
-        mut receiving_indicator_color: Option<
-            &mut dyn FnMut(ObjectID) -> Result<(u8, u8, u8), String>,
-        >,
-    ) -> Result<(), String> {
-        // A receiving policy identifies a native restore even when no
-        // template catalog was admitted. Never select the compatibility
-        // factory or registry for that session.
-        let native_receiving = receiving_policy.is_some();
-        if xfer.get_xfer_mode() == CommonXferMode::Load {
-            self.pending_drawable_post_process_order = None;
-            self.invalidate_presentation_shell();
-            xfer.set_client_frame_context(game_engine::ClientFrameContext::Frame(self.frame))
-                .map_err(|e| format!("client frame context: {e:?}"))?;
-        }
-        let current_version: XferVersion = 3;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-
-        let mut frame = self.frame;
-        xfer.xfer_unsigned_int(&mut frame)
-            .map_err(|e| e.to_string())?;
-        self.frame = frame;
-        if xfer.get_xfer_mode() == CommonXferMode::Load {
-            // C++ GameClient.cpp1347: the own Client header precedes TOC births.
-            self.pending_drawable_post_process_order = None;
-            xfer.set_client_frame_context(game_engine::ClientFrameContext::Frame(frame))
-                .map_err(|e| format!("client frame context: {e:?}"))?;
-        }
-
-        self.xfer_drawable_toc_with_owned_auxiliaries(xfer, owned)?;
-
-        let save_entries = if xfer.is_writing() {
-            self.collect_saveable_drawables_excluding_owned(owned)?
-        } else {
-            Vec::new()
-        };
-
-        let mut drawable_count: u16 = save_entries
-            .len()
-            .try_into()
-            .map_err(|_| "Too many drawables to serialize".to_string())?;
-
-        xfer.xfer_unsigned_short(&mut drawable_count)
-            .map_err(|e| e.to_string())?;
-
-        if xfer.is_reading() {
-            if native_receiving && drawable_count > 0 && receiving_content.is_none() {
-                return Err("receiving Drawable template catalog was not admitted".into());
-            }
-            // Retire prior native resources only after the receiving catalog
-            // needed by this archive has been admitted.
-            self.try_invalidate_presentation_drawable_world()
-                .map_err(|error| error.to_string())?;
-        }
-
-        let mut decoded_drawable_order = Vec::new();
-        let mut decoded_drawable_ids = std::collections::HashSet::new();
-
-        if xfer.is_writing() {
-            let toc_lookup: HashMap<String, u16> = self
-                .drawable_toc
-                .iter()
-                .map(|entry| (entry.name.clone(), entry.id))
-                .collect();
-
-            for (drawable_id, template_name) in save_entries {
-                let Some(drawable) = self.drawables.drawable_map.get_mut(&drawable_id) else {
-                    return Err(format!(
-                        "Drawable '{}' disappeared during save serialization",
-                        drawable_id.0
-                    ));
-                };
-
-                let mut toc_id = toc_lookup
-                    .get(&template_name)
-                    .copied()
-                    .ok_or_else(|| "Drawable TOC entry not found".to_string())?;
-                xfer.xfer_unsigned_short(&mut toc_id)
-                    .map_err(|e| e.to_string())?;
-
-                xfer.begin_block().map_err(|e| format!("{:?}", e))?;
-
-                let mut object_id: ObjectID = drawable.get_object_id().unwrap_or(INVALID_ID);
-                xfer.xfer_unsigned_int(&mut object_id)
-                    .map_err(|e| e.to_string())?;
-
-                Self::xfer_drawable_snapshot(
-                    drawable.as_mut(),
-                    xfer,
-                    self.native_audio_device.as_ref(),
-                    DisabledIconContent::Compatibility,
-                )?;
-
-                xfer.end_block().map_err(|e| format!("{:?}", e))?;
-            }
-        } else if drawable_count > 0 {
-            // Logic-only in-match saves (headless host, unit tests) carry
-            // drawable_count == 0; C++ Drawable::xfer assumes TheThingFactory
-            // always exists, but demanding it here failed those loads before
-            // a single drawable was even decoded. Require it only when there
-            // is actually a drawable to resolve a template for.
-            for _ in 0..drawable_count {
-                let mut toc_id: u16 = 0;
-                xfer.xfer_unsigned_short(&mut toc_id)
-                    .map_err(|e| e.to_string())?;
-
-                let toc_name = self
-                    .find_toc_entry_by_id(toc_id)
-                    .map(|entry| entry.name.clone())
-                    .ok_or_else(|| "Drawable TOC entry not found for id".to_string())?;
-
-                let data_size = xfer.begin_block().map_err(|e| format!("{:?}", e))?;
-
-                // Native restore resolves the authored TOC name in the
-                // receiving world's admitted catalog. The compatibility
-                // reader retains the standalone ThingFactory behavior.
-                let template = if native_receiving {
-                    receiving_content
-                        .as_deref()
-                        .ok_or("receiving Drawable template catalog was not admitted")?
-                        .resolve_template(&toc_name)
-                        .map(XferDrawableTemplate::Receiving)
-                } else {
-                    let template = {
-                        let guard = get_thing_factory().map_err(|_| "ThingFactory lock failed")?;
-                        let factory = guard
-                            .as_ref()
-                            .ok_or_else(|| "ThingFactory not initialized".to_string())?;
-                        factory.find_template(&toc_name, false)
-                    };
-                    template.map(XferDrawableTemplate::Compatibility)
-                };
-                let Some(template) = template else {
-                    xfer.skip(data_size).map_err(|e| format!("{:?}", e))?;
-                    continue;
-                };
-
-                let mut object_id: ObjectID = INVALID_ID;
-                xfer.xfer_unsigned_int(&mut object_id)
-                    .map_err(|e| e.to_string())?;
-
-                // The C++ loader requires attached objects to exist in its
-                // GameLogic before binding or loading their Drawable.
-                let receiving_color = if native_receiving && object_id != INVALID_ID {
-                    let resolve = receiving_indicator_color.as_deref_mut().ok_or_else(|| {
-                        format!(
-                            "receiving object resolver is required for Drawable object {object_id}"
-                        )
-                    })?;
-                    Some(resolve(object_id)?)
-                } else {
-                    None
-                };
-
-                // Host/presentation path: allow drawable load without dual-world registry.
-                // object_id stays on the drawable; bind only when registry is populated.
-
-                let mut reuse_id = None;
-                if object_id != INVALID_ID {
-                    if let Some(existing_id) = self.get_drawable_for_object(object_id) {
-                        reuse_id = Some(existing_id);
-                    }
-                }
-
-                let mut drawable = if let Some(existing_id) = reuse_id {
-                    let needs_replace =
-                        if let Some(existing) = self.drawables.drawable_map.get(&existing_id) {
-                            !template.matches_existing(existing.as_ref())?
-                        } else {
-                            true
-                        };
-                    if needs_replace {
-                        self.destroy_drawable(existing_id)
-                            .map_err(|e| e.to_string())?;
-                        None
-                    } else {
-                        self.drawables.take_native_drawable_for_load(existing_id)
-                    }
-                } else {
-                    None
-                };
-
-                if drawable.is_none() {
-                    self.advance_drawable_id_past_live_nodes()?;
-                    let created_id = match template.receiving_admission() {
-                        Some(admission) => match receiving_content.as_deref_mut() {
-                            Some(content) => self.create_drawable_from_receiving_template(
-                                admission,
-                                content,
-                                receiving_policy.ok_or_else(|| {
-                                    "receiving template restore requires Drawable policy".to_owned()
-                                })?,
-                            ),
-                            None => Err(GameClientError::InvalidOperation(
-                                "receiving template resolution lost its ModuleFactory owner".into(),
-                            )),
-                        },
-                        None => self.create_drawable_from_template(template.template()),
-                    }
-                    .map_err(|e| {
-                        format!(
-                            "GameClient::xfer - Unable to create drawable for '{}': {}",
-                            template.template().get_name(),
-                            e
-                        )
-                    })?;
-                    let (mut created, receiving_position) = self
-                        .drawables
-                        .take_native_drawable_for_load(created_id)
-                        .ok_or_else(|| {
-                            format!(
-                                "GameClient::xfer - Created drawable '{}' was not registered",
-                                created_id.0
-                            )
-                        })?;
-                    self.drawables
-                        .owned_laser_order
-                        .retain(|owner| *owner != created_id);
-                    if object_id != INVALID_ID && !native_receiving {
-                        created.set_object_id(Some(object_id));
-                    }
-                    drawable = Some((created, receiving_position));
-                }
-
-                let (mut drawable, receiving_position) = drawable.expect("drawable exists");
-                if let Some(color) = receiving_color
-                    && drawable.get_object_id() != Some(object_id)
-                {
-                    let Some(basic) = drawable.as_any_mut().downcast_mut::<BasicDrawable>() else {
-                        return Err(format!(
-                            "receiving drawable '{}' is not a BasicDrawable",
-                            toc_name
-                        ));
-                    };
-                    basic.friend_bind_to_object_with_receiving_color(object_id, color);
-                }
-                if let Some(admission) = template.receiving_admission() {
-                    let basic = drawable
-                        .as_any_mut()
-                        .downcast_mut::<BasicDrawable>()
-                        .ok_or_else(|| {
-                            format!("receiving drawable '{}' is not a BasicDrawable", toc_name)
-                        })?;
-                    basic.initialize_native_constructor_template(
-                        Some(toc_name.clone()),
-                        Some(admission),
-                    );
-                }
-                Self::xfer_drawable_snapshot(
-                    drawable.as_mut(),
-                    xfer,
-                    self.native_audio_device.as_ref(),
-                    self.owned_world_animations.disabled_icon_content(self.input_authority),
-                )?;
-
-                if native_receiving {
-                    let expected_object = (object_id != INVALID_ID).then_some(object_id);
-                    if drawable.get_object_id() != expected_object {
-                        return Err(format!(
-                            "Drawable '{}' snapshot object does not match its receiving binding",
-                            toc_name
-                        ));
-                    }
-                }
-                let id = drawable.get_id();
-                if !decoded_drawable_ids.insert(id) {
-                    return Err(format!(
-                        "duplicate Drawable ID {} in native Xfer stream",
-                        id.0
-                    ));
-                }
-                if self.drawables.drawable_map.contains_key(&id) {
-                    return Err(format!(
-                        "Drawable ID {} in native Xfer stream collides with a live receiver",
-                        id.0
-                    ));
-                }
-                if let Some(object_id) = drawable.get_object_id() {
-                    self.drawables.drawable_object_map.insert(object_id, id);
-                }
-                let native_lasers = Self::owned_laser_count(drawable.as_mut());
-                if native_lasers > 1 {
-                    return Err("multiple owned LaserUpdate callbacks in restored drawable".into());
-                }
-                Self::bind_owned_laser_module(drawable.as_mut(), id);
-                self.drawables
-                    .owned_laser_order
-                    .retain(|owner| *owner != id);
-                if native_lasers == 1 {
-                    self.drawables.owned_laser_order.insert(0, id);
-                }
-                self.drawables
-                    .restore_native_drawable_after_load(id, drawable, receiving_position);
-
-                xfer.end_block().map_err(|e| format!("{:?}", e))?;
-                decoded_drawable_order.push(id);
-
-                if !native_receiving && object_id != INVALID_ID {
-                    // Dual-world residual bind only; host uses drawable_object_map.
-                    if OBJECT_REGISTRY.get_object(object_id).is_some() {
-                        let _ = self.bind_drawable_to_object(id, object_id);
-                    }
-                }
-            }
-        }
-
-        // C++ GameClient::xfer v2+ briefing history (GameClient.cpp:1531-1560).
-        xfer_diplomacy_briefing_history(
-            xfer,
-            version,
-            &self.window_manager_owner,
-            self.menu_manager.diplomacy_mut(),
-        )?;
-
-        if xfer.is_reading() {
-            self.load_post_process_with_registry(!native_receiving)?;
-            self.pending_drawable_post_process_order = Some(decoded_drawable_order);
-        }
-
         Ok(())
     }
 }

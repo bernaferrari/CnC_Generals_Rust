@@ -156,28 +156,6 @@ fn equal_native_ids_keep_actual_modules_pose_and_retirement_in_the_receiving_own
     assert!(!owner.auxiliary_is_live(&first_receipt));
 }
 
-fn saved_drawable_count(bytes: &[u8]) -> u16 {
-    use game_engine::common::system::Xfer;
-    let mut xfer =
-        game_engine::common::system::xfer_load::XferLoad::new(std::io::Cursor::new(bytes), 3);
-    let mut version = 0;
-    xfer.xfer_version(&mut version, 3).unwrap();
-    let mut frame = 0;
-    xfer.xfer_unsigned_int(&mut frame).unwrap();
-    let mut toc_version = 0;
-    xfer.xfer_version(&mut toc_version, 1).unwrap();
-    let mut count = 0;
-    xfer.xfer_unsigned_int(&mut count).unwrap();
-    for _ in 0..count {
-        let mut name = String::new();
-        let mut id = 0;
-        xfer.xfer_ascii_string(&mut name).unwrap();
-        xfer.xfer_unsigned_short(&mut id).unwrap();
-    }
-    let mut drawables = 0;
-    xfer.xfer_unsigned_short(&mut drawables).unwrap();
-    drawables
-}
 #[test]
 fn rust_save_excludes_only_exact_claimed_auxiliary_receipts() {
     let _common_services = CommonServicesScope::new();
@@ -186,25 +164,14 @@ fn rust_save_excludes_only_exact_claimed_auxiliary_receipts() {
     let claimed = create(&mut first, "ArrowA", 0.5);
     let retained = create(&mut first, "ArrowA", 0.5);
     let foreign = create(&mut peer, "ArrowA", 0.5);
-    assert_eq!(
-        saved_drawable_count(
-            &first
-                .capture_xfer_bytes_with_owned_auxiliaries(&[])
-                .unwrap()
-        ),
-        2
-    );
-    assert_eq!(
-        saved_drawable_count(
-            &first
-                .capture_xfer_bytes_with_owned_auxiliaries(&[claimed.clone()])
-                .unwrap()
-        ),
-        1
-    );
+    let all = first.capture_archive_with_owned_auxiliaries(&[]).unwrap();
+    assert_eq!(all.drawables.len(), 2);
+    let saved = first.capture_archive_with_owned_auxiliaries(&[claimed.clone()]).unwrap();
+    assert_eq!(saved.drawables.len(), 1);
+    assert_eq!(saved.drawables[0].drawable.drawable_id, retained.drawable_id().0);
     assert!(
         first
-            .capture_xfer_bytes_with_owned_auxiliaries(&[foreign])
+            .capture_archive_with_owned_auxiliaries(&[foreign])
             .is_err()
     );
     let (_, owner, ..) = first.split_render_bridge_drawables_and_ui_renderer();

@@ -100,7 +100,7 @@ use game_engine::common::ini::{INI, INILoadType, get_global_data, get_global_lan
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::recorder::{init_recorder, with_recorder_mut};
 use game_engine::common::system::{
-    Snapshotable, Xfer, XferMode as CommonXferMode, XferStatus as CommonXferStatus, XferVersion,
+    Snapshotable, Xfer, XferMode as CommonXferMode, XferStatus as CommonXferStatus,
     geometry::Matrix3D,
 };
 use game_engine::common::thing::{ThingTemplate, get_thing_factory};
@@ -152,6 +152,22 @@ pub(crate) use native_projected_resources::{
 #[cfg(test)]
 pub(crate) use native_projected_resources::reset_test_projected_decals;
 pub use archive::{GameClientArchive, GameClientDrawableArchive};
+
+#[cfg(test)]
+fn invalid_drawable_archive() -> GameClientArchive {
+    GameClientArchive {
+        frame: 0,
+        drawables: vec![GameClientDrawableArchive {
+            template_name: "InvalidSavedDrawable".into(),
+            object_id: INVALID_ID,
+            drawable: crate::drawable::drawable::BasicDrawableArchive {
+                drawable_id: 0,
+                ..Default::default()
+            },
+        }],
+        briefing_history: Vec::new(),
+    }
+}
 pub use drawable_world::DrawableWorld as NativeDrawableWorld;
 include!("semantic_admission.rs");
 mod native_auxiliary;

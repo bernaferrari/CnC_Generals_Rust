@@ -33,6 +33,8 @@ Rules:
 - **Drawable module continuations**. Archive 8 stores typed module state keyed
   by Drawable bucket and receiving template tag. Modules whose positional
   blocks carried version bytes alone have no saved record.
+  GameClient captures and restores this archive directly. The positional
+  GameClient stream and its Drawable template table are retired.
 - **Lifecycle continuations**. The world schema versions typed lifecycle fields.
   Validation checks saved values and receiving owners before restore.
   Schemas 62 through 66 first moved the positional footer fields into the

@@ -403,7 +403,7 @@ fn receiving_native_draw_phase_and_retirement_use_equal_id_local_owners() {
     assert!(first.admit_native_draw_frame(false));
     let before = particles.capture_xfer_bytes().unwrap();
     let mut failed_candidate = GameClient::new().unwrap();
-    assert!(failed_candidate.restore_from_xfer_bytes(&[255]).is_err());
+    assert!(failed_candidate.restore_from_archive(&invalid_drawable_archive()).is_err());
     drop(failed_candidate);
     assert_eq!(particles.capture_xfer_bytes().unwrap(), before);
     peer.retire_native_drawable_particles_with_services(None, &mut peer_particles);

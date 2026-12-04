@@ -17,7 +17,7 @@ fn roster(client: &GameClient) -> Vec<DrawableId> {
 }
 
 #[test]
-fn xfer_follows_the_client_list_and_rebuilds_it_by_constructor_prepend() {
+fn archive_follows_the_client_list_and_rebuilds_it_by_constructor_prepend() {
     let _common_services = CommonServicesScope::new();
     let mut source = GameClient::new().unwrap();
     for _ in 0..3 {
@@ -32,7 +32,7 @@ fn xfer_follows_the_client_list_and_rebuilds_it_by_constructor_prepend() {
         roster(&source),
         [DrawableId(3), DrawableId(2), DrawableId(1)]
     );
-    let bytes = source.capture_xfer_bytes().unwrap();
+    let archive = source.capture_archive().unwrap();
 
     let factory = ModuleFactory::new_receiving(NameKeyNamespace::new());
     let mut content = ReceivingModuleContent::new(factory);
@@ -41,8 +41,8 @@ fn xfer_follows_the_client_list_and_rebuilds_it_by_constructor_prepend() {
         .unwrap();
     let mut target = GameClient::new().unwrap();
     target
-        .restore_from_xfer_bytes_with_receiving_content(
-            &bytes,
+        .restore_from_archive_with_receiving_content(
+            &archive,
             &mut content,
             ReceivingDrawablePolicy {
                 time_of_day: None,
@@ -71,10 +71,10 @@ fn xfer_follows_the_client_list_and_rebuilds_it_by_constructor_prepend() {
         roster(&target),
         [id, DrawableId(1), DrawableId(2), DrawableId(3)]
     );
-    let bytes = target.capture_xfer_bytes().unwrap();
+    let archive = target.capture_archive().unwrap();
     let mut next = GameClient::new().unwrap();
-    next.restore_from_xfer_bytes_with_receiving_content(
-        &bytes,
+    next.restore_from_archive_with_receiving_content(
+        &archive,
         &mut content,
         ReceivingDrawablePolicy {
             time_of_day: None,

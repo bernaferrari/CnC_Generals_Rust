@@ -2692,7 +2692,7 @@ fn mounted_supply_draw_latches_stock_pristine_children_only_at_real_status() {
             // binding and leaves the next key unadopted until postprocess.
             assert_eq!(read(&pipelines[0]).0, None);
             assert!(read(&pipelines[0]).2.is_empty());
-            let bytes = receiver.capture_xfer_bytes_with_owned_auxiliaries(&[]).unwrap();
+            let archive = receiver.capture_archive_with_owned_auxiliaries(&[]).unwrap();
             let pre_xfer = receiver
                 .presentation_direct_drawable_state(EPOCH, id.0)
                 .unwrap()
@@ -2700,8 +2700,8 @@ fn mounted_supply_draw_latches_stock_pristine_children_only_at_real_status() {
             let policy = super::native_view_effects::receiving_native_drawable_policy_for(&staged);
             let (content, colors) = staged.drawable_restore_inputs(false);
             receiver
-                .restore_from_xfer_bytes_with_receiving_content_and_indicator_colors(
-                    &bytes, content, policy, colors,
+                .restore_from_archive_with_receiving_content_and_indicator_colors(
+                    &archive, content, policy, colors,
                 )
                 .unwrap();
             assert!(receiver.presentation_direct_drawable_state(EPOCH, id.0).is_none());
