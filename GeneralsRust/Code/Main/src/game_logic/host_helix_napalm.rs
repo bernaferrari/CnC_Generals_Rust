@@ -24,9 +24,9 @@ impl GameLogic {
         &mut self,
         effects: &mut ScriptPresentationEffects<'_>,
     ) {
-        self.helix_napalm.advance_geometry(self.frame);
         for index in 0..self.helix_napalm.active_count() {
-            let zone = &self.helix_napalm.active_zones()[index];
+            let zone = &mut self.helix_napalm.active_zones_mut()[index];
+            zone.advance_geometry(self.frame);
             let mut ids = zone.leftover_particle_system_ids;
             let mut fired = zone.leftover_effects_fired;
             let position = zone.position;
@@ -53,11 +53,12 @@ impl GameLogic {
 
     fn helix_firestorm_visual_definition(&self, black_napalm: bool) -> FirestormVisualDefinition {
         let name = if black_napalm { "BlackNapalmFirestormSmall" } else { "FirestormSmall" };
-        if let Some(template) = self.templates.get(name)
-            .and_then(|template| template.receiving_client_template.as_ref())
-            && let Some(definition) = firestorm_module_visuals(template.behavior_modules())
+        // FirestormSmall is excluded from ordinary map Object spawning, but
+        // its authored behavior is present in the full receiving catalog.
+        if let Some(template) = self.receiving_module_content.as_ref()
+            .and_then(|content| content.admitted_template(name))
         {
-            return definition;
+            return firestorm_module_visuals(template.behavior_modules()).unwrap_or_default();
         }
         let factory = self.world_services.common().thing_factory.lock();
         factory.as_ref()

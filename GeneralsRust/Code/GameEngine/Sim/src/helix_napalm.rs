@@ -259,6 +259,16 @@ pub struct HostHelixFirestormZone {
 }
 
 impl HostHelixFirestormZone {
+    /// Advance the geometry before this zone updates its particle radius.
+    pub fn advance_geometry(&mut self, current_frame: u32) {
+        let elapsed = current_frame.saturating_sub(self.activate_frame);
+        self.radius = firestorm_major_radius_at(elapsed);
+        if firestorm_switched_directions(elapsed) {
+            self.switched_directions = true;
+            self.scorch_placed = true;
+        }
+    }
+
     pub fn is_expired(&self, current_frame: u32) -> bool {
         current_frame >= self.expires_frame
     }
@@ -505,20 +515,6 @@ impl HostHelixNapalmRegistry {
             let dz = pos.z - z.position.z;
             dx * dx + dz * dz <= r * r
         })
-    }
-
-    /// Sync stored radius / reverse-scorch flags to `current_frame`.
-    pub fn advance_geometry(&mut self, current_frame: u32) {
-        for zone in &mut self.active {
-            let elapsed = current_frame.saturating_sub(zone.activate_frame);
-            zone.radius = firestorm_major_radius_at(elapsed);
-            if firestorm_switched_directions(elapsed) {
-                zone.switched_directions = true;
-                if !zone.scorch_placed {
-                    zone.scorch_placed = true;
-                }
-            }
-        }
     }
 }
 
