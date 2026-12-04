@@ -176,6 +176,47 @@ impl SoundPlaybackHook for VoiceOrderPlayback {
 }
 
 #[test]
+fn explicitly_empty_authored_sound_does_not_request_a_voice() {
+    use crate::common::ini::ini::INI;
+
+    let _services = crate::common::common_services::CommonServicesScope::new();
+    let mut mixer = AudioManager::with_playback_hook(Box::new(VoiceOrderPlayback::default()));
+    mixer.init();
+    INI::new()
+        .with_inline_source(
+            "\
+AudioEvent Silent
+  Sounds =
+End
+AudioEvent NamedSample
+  Sounds = actual_sample
+End
+AudioEvent AttackOnly
+  Sounds =
+  Attack = attack_sample
+End
+",
+            |ini| ini.parse_current_file_into_audio(&mut mixer),
+        )
+        .expect("parse authored audio definitions");
+
+    let silent = mixer.add_audio_event(&AudioEventRts::with_event_name("Silent"));
+    let named = mixer.add_audio_event(&AudioEventRts::with_event_name("NamedSample"));
+    let attack = mixer.add_audio_event(&AudioEventRts::with_event_name("AttackOnly"));
+
+    assert_eq!(silent, AHSV_NO_SOUND);
+    assert_eq!(mixer.pending_play_request_count(), 2);
+    mixer.process_request_list();
+    assert!(!mixer.is_currently_playing(silent));
+    assert!(mixer.is_currently_playing(named));
+    assert!(mixer.is_currently_playing(attack));
+
+    let silent_event = AudioEventRts::with_event_name("Silent");
+    mixer.friend_force_play_audio_event_rts(&silent_event);
+    assert_eq!(mixer.force_played_count(), 0);
+}
+
+#[test]
 fn receiving_shroud_controls_positional_playback_for_each_instance() {
     use crate::common::audio::{ST_SHROUDED, ST_WORLD};
 

@@ -162,6 +162,7 @@ fn engine_info_to_ini(info: &EngineAudioEventInfo) -> AudioEventInfo {
         audio_type: info.type_field,
         control: bits_to_control_flags(info.control),
         sounds: info.sounds.clone(),
+        sounds_authored: info.sounds_authored,
         sounds_night: info.sounds_night.clone(),
         sounds_evening: info.sounds_evening.clone(),
         sounds_morning: info.sounds_morning.clone(),
@@ -274,6 +275,7 @@ pub struct AudioEventInfo {
     pub audio_type: u32, // Bit flags for sound types
     pub control: AudioControlFlags,
     pub sounds: Vec<String>,
+    sounds_authored: bool,
     pub sounds_night: Vec<String>,
     pub sounds_evening: Vec<String>,
     pub sounds_morning: Vec<String>,
@@ -303,6 +305,7 @@ impl Default for AudioEventInfo {
             audio_type: 0,
             control: AudioControlFlags::default(),
             sounds: Vec::new(),
+            sounds_authored: false,
             sounds_night: Vec::new(),
             sounds_evening: Vec::new(),
             sounds_morning: Vec::new(),
@@ -433,6 +436,7 @@ impl AudioEventInfo {
             max_distance: self.max_distance,
             low_pass_freq: self.low_pass_freq,
             is_level_specific: false,
+            sounds_authored: self.sounds_authored,
         }
     }
 }
@@ -545,6 +549,7 @@ fn parse_control_bits(_ini: &mut INI, info: &mut AudioEventInfo, args: &[&str]) 
 
 fn parse_sounds(_ini: &mut INI, info: &mut AudioEventInfo, args: &[&str]) -> INIResult<()> {
     info.sounds = AudioEventInfo::parse_sounds_list(args);
+    info.sounds_authored = true;
     Ok(())
 }
 

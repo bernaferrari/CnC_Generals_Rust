@@ -1242,8 +1242,10 @@ impl AudioManager {
             return AHSV_ERROR;
         };
         let sound_type = resolved_info.sound_type;
+        let authored_silence = resolved_info.is_authored_silence();
         #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
         if self.browser_audio_content.is_some()
+            && !authored_silence
             && audio_event.receiving_shroud_clear.is_none()
             && audio_event.is_positional_audio()
             && (resolved_info.type_field & super::audio_event_rts::ST_SHROUDED) != 0
@@ -1286,6 +1288,11 @@ impl AudioManager {
             // C++ GameAudio.cpp:424 writes the chosen index back onto the caller's event.
             event_to_add.set_playing_audio_index(audio_event.get_playing_audio_index());
             audio_event.generate_play_info_with_selection(&paths, selection);
+        }
+
+        // Match Miles' empty-filename handling, after consuming the event's play-info draws.
+        if authored_silence {
+            return AHSV_NO_SOUND;
         }
 
         if let Some(policy) = policy {
@@ -2143,6 +2150,9 @@ impl AudioManager {
         let paths = self.audio_paths();
         event.generate_filename_with_settings(&paths, &mut self.audio_random);
         event.generate_play_info_with_settings(&paths, &mut self.audio_random);
+        if info.is_authored_silence() {
+            return;
+        }
         for (name, volume) in &self.adjusted_volumes {
             if *name == event.get_event_name() {
                 event.set_volume(*volume);

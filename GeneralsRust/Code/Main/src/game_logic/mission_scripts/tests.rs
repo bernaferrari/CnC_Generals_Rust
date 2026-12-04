@@ -568,6 +568,7 @@ mod tests {
                     max_distance: 1000.0,
                     low_pass_freq: 1.0,
                     is_level_specific: false,
+                    sounds_authored: false,
                 });
             }
         }

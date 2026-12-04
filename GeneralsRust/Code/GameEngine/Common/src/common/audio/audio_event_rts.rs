@@ -65,9 +65,24 @@ pub struct AudioEventInfo {
     /// C++ `AudioEventInfo::m_isLevelSpecific` — map-authored overrides purged on reset.
     #[serde(default)]
     pub is_level_specific: bool,
+    /// The INI explicitly supplied a Sounds list, which may be empty.
+    #[serde(default)]
+    pub sounds_authored: bool,
 }
 
 impl AudioEventInfo {
+    pub(crate) fn is_authored_silence(&self) -> bool {
+        self.sound_type == AudioType::SoundEffect
+            && self.sounds_authored
+            && self.filename.is_empty()
+            && self.sounds.is_empty()
+            && self.sounds_morning.is_empty()
+            && self.sounds_evening.is_empty()
+            && self.sounds_night.is_empty()
+            && self.attack_sounds.is_empty()
+            && self.decay_sounds.is_empty()
+    }
+
     /// C++ `AudioEventInfo::isLevelSpecific`.
     #[must_use]
     pub fn is_level_specific(&self) -> bool {
@@ -114,6 +129,7 @@ impl Default for AudioEventInfo {
             max_distance: 100.0,
             low_pass_freq: 1.0,
             is_level_specific: false,
+            sounds_authored: false,
         }
     }
 }
