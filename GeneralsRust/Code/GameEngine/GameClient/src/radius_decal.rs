@@ -6,7 +6,7 @@ use crate::effects::decals::DecalRenderItem;
 use game_engine::common::game_lod;
 
 use game_engine::common::ini::{FieldParse, INI, INIError, INIResult};
-use game_engine::common::system::{Coord3D, Xfer, XferMode, XferVersion};
+use game_engine::common::system::Coord3D;
 use game_engine::common::ascii_string::AsciiString;
 use generals_game_domain::primitives::{Bool, LOGICFRAMES_PER_SECOND, Real, UnsignedInt};
 use game_engine::common::thing::radius_decal_data::{
@@ -489,32 +489,6 @@ impl RadiusDecalTemplate {
         template
     }
 
-    pub fn xfer_radius_decal_template(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("xfer version failed: {e}"))?;
-
-        let mut name = self.name.as_str().to_string();
-        xfer.xfer_ascii_string(&mut name)
-            .map_err(|e| format!("xfer name failed: {e}"))?;
-        self.name.set(&name);
-
-        xfer.xfer_unsigned_int(&mut self.shadow_type)
-            .map_err(|e| format!("xfer shadow_type failed: {e}"))?;
-        xfer.xfer_real(&mut self.min_opacity)
-            .map_err(|e| format!("xfer min_opacity failed: {e}"))?;
-        xfer.xfer_real(&mut self.max_opacity)
-            .map_err(|e| format!("xfer max_opacity failed: {e}"))?;
-        xfer.xfer_unsigned_int(&mut self.opacity_throb_time)
-            .map_err(|e| format!("xfer opacity_throb_time failed: {e}"))?;
-        xfer.xfer_unsigned_int(&mut self.color)
-            .map_err(|e| format!("xfer color failed: {e}"))?;
-        xfer.xfer_bool(&mut self.only_visible_to_owning_player)
-            .map_err(|e| format!("xfer only_visible_to_owning_player failed: {e}"))?;
-
-        Ok(())
-    }
-
     pub fn min_opacity(&self) -> Real {
         self.min_opacity
     }
@@ -864,13 +838,6 @@ impl RadiusDecal {
         self.empty
     }
 
-    pub fn xfer_radius_decal(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        if xfer.get_xfer_mode() == XferMode::Load {
-            self.clear();
-        }
-        Ok(())
-    }
-
     pub fn clear(&mut self) {
         self.template = None;
         if let Some(decal) = &self.decal {
@@ -920,10 +887,6 @@ impl RadiusDecal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
-
     fn test_shadow_handle() -> ShadowHandle {
         ShadowHandle(Arc::new(Mutex::new(ShadowDecal::new(ShadowTypeInfo {
             allow_updates: false,
@@ -1069,28 +1032,7 @@ mod tests {
     }
 
     #[test]
-    fn xfer_radius_decal_save_writes_no_bytes_like_cpp_todo() {
-        crate::test_support::ensure_ambient_host();
-        let handle = test_shadow_handle();
-        let mut radius_decal = RadiusDecal {
-            template: None,
-            decal: Some(handle),
-            empty: false,
-        };
-        let mut bytes = Vec::new();
-        {
-            let cursor = Cursor::new(&mut bytes);
-            let mut xfer = XferSave::new(cursor, 0);
-            radius_decal.xfer_radius_decal(&mut xfer).unwrap();
-        }
-
-        assert!(bytes.is_empty());
-        assert!(!radius_decal.empty);
-        assert!(radius_decal.decal.is_some());
-    }
-
-    #[test]
-    fn xfer_radius_decal_load_clears_without_reading_like_cpp_todo() {
+    fn clearing_radius_decal_releases_its_projected_shadow() {
         crate::test_support::ensure_ambient_host();
         let handle = test_shadow_handle();
         let mut radius_decal = RadiusDecal {
@@ -1098,11 +1040,7 @@ mod tests {
             decal: Some(handle.clone()),
             empty: false,
         };
-        let cursor = Cursor::new(Vec::<u8>::new());
-        let mut xfer = XferLoad::new(cursor, 0);
-
-        radius_decal.xfer_radius_decal(&mut xfer).unwrap();
-
+        radius_decal.clear();
         assert!(radius_decal.empty);
         assert!(radius_decal.template.is_none());
         assert!(radius_decal.decal.is_none());

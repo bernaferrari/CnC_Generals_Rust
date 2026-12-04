@@ -88,8 +88,7 @@ fn receiving_client_update_uses_installed_modules_with_empty_core_registry() {
 fn receiving_client_update_local_manager_kernel_preserves_native_life_semantics() {
     crate::test_support::ensure_ambient_host();
     use crate::effects::particle_manager::ParticleSystemManager;
-    use game_engine::common::system::{Snapshotable, xfer_load::XferLoad, xfer_save::XferSave};
-    use std::io::Cursor;
+    use crate::drawable::drawable::DisabledIconContent;
     let mut first = GameClient::new().unwrap();
     let mut peer = GameClient::new().unwrap();
     let template = template();
@@ -143,34 +142,22 @@ fn receiving_client_update_local_manager_kernel_preserves_native_life_semantics(
     );
     assert_eq!(lives(&mut first, id), [2, 2]);
     assert_eq!(lives(&mut peer, peer_id), [1, 1]);
-    let mut saved = Vec::new();
-    let drawable = first
+    let saved = first
         .find_drawable_by_id_mut(id)
         .unwrap()
         .as_any_mut()
         .downcast_mut::<BasicDrawable>()
+        .unwrap()
+        .capture_archive()
         .unwrap();
-    let module = drawable.get_draw_modules_mut()[0]
-        .logic_module_mut()
-        .unwrap();
-    module
-        .xfer(&mut XferSave::new(Cursor::new(&mut saved), 1))
-        .unwrap();
-    assert_eq!(
-        saved,
-        [1, 1, 1],
-        "C++ Animated/ClientUpdate/DrawableModule versions only; life is not serialized"
-    );
-    let drawable = peer
-        .find_drawable_by_id_mut(peer_id)
+    assert!(saved.modules.is_empty(), "Animated bone life has no saved state");
+    assert_eq!(id, peer_id);
+    peer.find_drawable_by_id_mut(peer_id)
         .unwrap()
         .as_any_mut()
         .downcast_mut::<BasicDrawable>()
-        .unwrap();
-    drawable.get_draw_modules_mut()[0]
-        .logic_module_mut()
         .unwrap()
-        .xfer(&mut XferLoad::new(Cursor::new(saved), 1))
+        .apply_archive(&saved, None, true, DisabledIconContent::Compatibility)
         .unwrap();
     assert_eq!(
         lives(&mut peer, peer_id),
