@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 // ------------------------------------------------------------------------------------------------
 // Constants
 // ------------------------------------------------------------------------------------------------
+const GAME_STATE_BLOCK_STRING: &str = "CHUNK_GameState";
+const CAMPAIGN_BLOCK_STRING: &str = "CHUNK_Campaign";
+
 const PORTABLE_SAVE: &str = "Save\\";
 const PORTABLE_MAPS: &str = "Maps\\";
 const PORTABLE_USER_MAPS: &str = "UserData\\Maps\\";
@@ -677,7 +680,8 @@ mod tests {
     #[test]
     fn post_process_load_invokes_partition_manager_update() {
         use crate::common::common_services::{CommonServices, with_common_services};
-        use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
 
         let services = Arc::new(CommonServices::new());
         let calls = Arc::new(AtomicUsize::new(0));
