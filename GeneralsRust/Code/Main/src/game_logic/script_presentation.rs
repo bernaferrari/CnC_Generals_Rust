@@ -808,10 +808,8 @@ pub(crate) struct ScriptPresentationEffects<'a> {
     /// Present only around an Object operation after split borrowing the
     /// driving GameLogic fields; never retained across an &mut GameLogic call.
     pub(crate) partition: Option<&'a mut crate::game_logic::partition_manager::PartitionManager>,
-    /// The driving world's trigger-edge state, lent for the same operation as
-    /// `partition` (Object pose changes report trigger edges here; Objects hold
-    /// no handle to their world).
-    pub(crate) trigger_world: Option<&'a std::sync::Mutex<crate::game_logic::ScriptTriggerWorld>>,
+    /// The driving world's trigger history and its Team edge recipient.
+    pub(crate) pose_triggers: Option<generals_sim::scripting::context::ObjectTriggerEdges<'a>>,
 }
 impl<'session> ScriptPresentationEffects<'session> {
     pub(crate) fn script_interpreter(
@@ -886,16 +884,17 @@ impl<'session> ScriptPresentationEffects<'session> {
         &'a mut self,
         partition: &'a mut crate::game_logic::partition_manager::PartitionManager,
         trigger_world: &'a std::sync::Mutex<crate::game_logic::ScriptTriggerWorld>,
+        team_edges: &'a dyn generals_sim::scripting::context::TeamTriggerEdges,
     ) -> ScriptPresentationEffects<'a> {
         let mut local = self.reborrow();
         local.partition = Some(partition);
-        local.trigger_world = Some(trigger_world);
+        local.pose_triggers = Some(generals_sim::scripting::context::ObjectTriggerEdges::new(trigger_world, team_edges));
         local
     }
 
     pub(crate) fn reborrow(&mut self) -> ScriptPresentationEffects<'_> {
         ScriptPresentationEffects {
-            trigger_world: self.trigger_world,
+            pose_triggers: self.pose_triggers,
             script_events: self.script_events,
             pristine_bones: self.pristine_bones,
             #[cfg(feature = "game_client")]

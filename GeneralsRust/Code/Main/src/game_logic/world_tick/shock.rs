@@ -531,7 +531,7 @@ impl GameLogic {
                     force,
                     self.frame,
                     &mut crate::game_logic::ScriptPresentationEffects::default()
-                        .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+                        .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 ) {
                     n = n.saturating_add(1);
                 }
@@ -864,7 +864,7 @@ impl GameLogic {
                         self.frame,
                         &mut effects.reborrow_for_world(
                             &mut self.partition_manager,
-                            &self.host_trigger_world,
+                            &self.host_trigger_world, &self.team_factory,
                         ),
                     );
                 }

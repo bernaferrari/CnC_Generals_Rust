@@ -448,7 +448,7 @@ impl GameLogic {
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 self.frame,
                 &mut presentation_effects
-                    .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+                    .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
             let entered_attack = !matches!(
                 attacker.ai_state(),

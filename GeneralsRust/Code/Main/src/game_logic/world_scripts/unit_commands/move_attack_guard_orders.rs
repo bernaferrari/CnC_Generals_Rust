@@ -358,7 +358,7 @@ impl GameLogic {
                     &mut self.attack_events,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     self.frame,
-                    &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+                    &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 );
                 if unit.selected_weapon_slot().is_some() {
                     unit.set_max_shots_to_fire(max_shots);
@@ -501,7 +501,7 @@ impl GameLogic {
             &mut self.attack_events,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             self.frame,
-            &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+            &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
         );
         unit.set_force_attack(true);
         if unit.selected_weapon_slot().is_some() {
@@ -570,7 +570,7 @@ impl GameLogic {
             &mut self.attack_events,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             self.frame,
-            &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+            &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
         );
         unit.set_force_attack(true);
         drop(unit);

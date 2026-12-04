@@ -171,7 +171,7 @@ impl GameLogic {
                     ground_slot,
                     max_step,
                     self.frame,
-                    &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+                    &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 )
             } else {
                 true

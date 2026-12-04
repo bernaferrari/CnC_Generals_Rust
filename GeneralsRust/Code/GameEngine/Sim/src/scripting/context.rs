@@ -7,6 +7,37 @@ use std::sync::{Arc, Mutex};
 /// Trigger history for the receiving simulation and its authored map polygons.
 pub type ScriptTriggerWorld = TriggerWorld<PolygonTrigger>;
 
+/// The receiving team's area-condition state, without a TeamFactory dependency.
+pub trait TeamTriggerEdges {
+    fn mark_team_trigger_edge(&self, team_id: u32);
+}
+
+/// Both owners for the synchronous trigger reaction to one Object movement.
+#[derive(Clone, Copy)]
+pub struct ObjectTriggerEdges<'a> {
+    world: &'a Mutex<ScriptTriggerWorld>,
+    teams: &'a dyn TeamTriggerEdges,
+}
+
+impl<'a> ObjectTriggerEdges<'a> {
+    pub fn new(world: &'a Mutex<ScriptTriggerWorld>, teams: &'a dyn TeamTriggerEdges) -> Self {
+        Self { world, teams }
+    }
+
+    pub fn moved(self, object_id: u32, x: f32, y: f32, team_name: Option<&str>, team_id: Option<u32>) {
+        let crossed = {
+            let mut world = self.world.lock().unwrap_or_else(|error| error.into_inner());
+            let frame = world.current_frame();
+            world.update_object_flags_and_report(
+                object_id, x, y, frame, false, team_name,
+            )
+        };
+        if crossed && let Some(team_id) = team_id {
+            self.teams.mark_team_trigger_edge(team_id);
+        }
+    }
+}
+
 /// A program frame supplied by the caller, with its map's trigger history
 /// when the dispatch belongs to a receiving match.
 #[derive(Clone)]

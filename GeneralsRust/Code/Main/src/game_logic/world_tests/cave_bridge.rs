@@ -484,10 +484,6 @@ fn bridge_scaffold_pose_uses_receiving_world_after_same_id_attachment_mismatch()
         foreign.host_object(scaffold_id).unwrap().get_position(),
         "same-ID bridge scaffolds start at matching poses"
     );
-    receiving
-        .host_object_mut(scaffold_id)
-        .unwrap()
-        .attach_team_factory(&foreign.team_factory);
 
     for _ in 0..300 {
         receiving.sync_host_bridge_rubble_and_scaffolds();

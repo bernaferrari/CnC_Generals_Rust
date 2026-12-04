@@ -1077,7 +1077,7 @@ impl CnCGameEngine {
                     pristine_bones: Some(self.application_assets.as_ref()),
                     script_events: None,
                     partition: None,
-                    trigger_world: None,
+                    pose_triggers: None,
                     audio: None,
                     ui: None,
                     #[cfg(feature = "game_client")]

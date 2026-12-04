@@ -452,3 +452,9 @@ mod published_world_factory_tests {
         }
     }
 }
+
+impl generals_sim::scripting::context::TeamTriggerEdges for TeamFactoryHandle {
+    fn mark_team_trigger_edge(&self, team_id: TeamID) {
+        self.mark_team_entered_exited(team_id);
+    }
+}

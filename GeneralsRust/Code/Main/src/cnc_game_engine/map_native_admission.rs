@@ -217,7 +217,7 @@ impl crate::game_logic::NativeMapAdmission for NativeMapCandidate {
             pristine_bones: None,
             script_events: None,
             partition: None,
-            trigger_world: None,
+            pose_triggers: None,
             audio: Some(&mut self.audio),
             ui: None,
             #[cfg(feature = "game_client")]
@@ -607,7 +607,7 @@ impl crate::game_logic::NativeMapAdmission for NativeMapAttempt<'_> {
             pristine_bones: self.pristine_bones,
             script_events: None,
             partition: None,
-            trigger_world: None,
+            pose_triggers: None,
             audio: Some(self.audio),
             ui: None,
             #[cfg(feature = "game_client")]

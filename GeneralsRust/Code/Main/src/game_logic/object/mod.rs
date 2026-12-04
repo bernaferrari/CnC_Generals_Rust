@@ -408,11 +408,6 @@ pub struct Object {
     /// Unique identifier
     pub id: ObjectId,
 
-    /// Explicit receiving team factory used at the synchronous trigger-edge
-    /// callback. Observation clones are detached until world admission.
-    #[serde(skip)]
-    pub(super) team_factory: runtime_attachment::TeamFactoryRuntimeAttachment,
-
     /// Team ownership
     pub team: Team,
 

@@ -3752,12 +3752,6 @@ fn a10_transport_pose_uses_the_receiving_world_after_id_collision() {
         "world-local actor IDs intentionally collide"
     );
 
-    // Simulate a stale cloned Object attachment. The actual production A10
-    // update must use the driving GameLogic's trigger world instead.
-    receiving
-        .host_object_mut(receiving_jet)
-        .expect("receiving transport")
-        .attach_team_factory(&peer.team_factory);
 
     let launch = receiving
         .host_object(receiving_jet)

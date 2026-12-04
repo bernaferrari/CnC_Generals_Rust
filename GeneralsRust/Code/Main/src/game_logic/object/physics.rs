@@ -478,28 +478,11 @@ impl Object {
         frame: u32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> (PhysicsTurningType, f32) {
-        self.rotate_towards_position_with_team_factory_context(goal, dt, frame, effects, None, None)
-    }
-    fn rotate_towards_position_with_team_factory_context(
-        &mut self,
-        goal: glam::Vec3,
-        dt: f32,
-        frame: u32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        trigger_world: Option<
-            &std::sync::Mutex<crate::game_logic::ScriptTriggerWorld>,
-        >,
-        team_factory: Option<&gamelogic::team::TeamFactoryHandle>,
-    ) -> (PhysicsTurningType, f32) {
-        self.rotate_obj_around_loco_pivot_with_team_factory_context(
-            goal,
-            self.maximum_towards_turn(dt),
-            frame,
-            effects,
-            trigger_world,
-            team_factory,
+        self.rotate_obj_around_loco_pivot_with_effects(
+            goal, self.maximum_towards_turn(dt), frame, effects,
         )
     }
+
     fn maximum_towards_turn(&self, dt: f32) -> f32 {
         let mut max_turn = self.effective_turn_rate() * dt;
         if matches!(
@@ -577,48 +560,9 @@ impl Object {
         frame: u32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> (PhysicsTurningType, f32) {
-        self.rotate_obj_around_loco_pivot_with_team_factory_context(
-            goal,
-            max_turn_rate,
-            frame,
-            effects,
-            None,
-            None,
-        )
-    }
-    fn rotate_obj_around_loco_pivot_with_team_factory_context(
-        &mut self,
-        goal: glam::Vec3,
-        max_turn_rate: f32,
-        frame: u32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        trigger_world: Option<
-            &std::sync::Mutex<crate::game_logic::ScriptTriggerWorld>,
-        >,
-        team_factory: Option<&gamelogic::team::TeamFactoryHandle>,
-    ) -> (PhysicsTurningType, f32) {
         let plan = self.plan_loco_pivot(goal, max_turn_rate);
         if let Some(transform) = plan.transform {
-            if let Some(team_factory) = team_factory {
-                if let Some(trigger_world) = trigger_world {
-                    self.set_transform_matrix_with_effects_and_pose_owners(
-                        transform,
-                        frame,
-                        effects,
-                        trigger_world,
-                        team_factory,
-                    );
-                } else {
-                    self.set_transform_matrix_with_effects_and_team_factory(
-                        transform,
-                        frame,
-                        effects,
-                        team_factory,
-                    );
-                }
-            } else {
-                self.set_transform_matrix_with_effects(transform, frame, effects);
-            }
+            self.set_transform_matrix_with_effects(transform, frame, effects);
         }
         if let Some(angle) = plan.orientation {
             self.set_orientation_with_effects(angle, effects);
@@ -861,39 +805,6 @@ impl Object {
         surface_y: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        self.loco_maintain_appearance_with_team_factory_context(
-            dt, frame, surface_y, effects, None, None,
-        )
-    }
-    pub(crate) fn loco_maintain_appearance_with_team_factory(
-        &mut self,
-        dt: f32,
-        frame: u32,
-        surface_y: f32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        trigger_world: &std::sync::Mutex<crate::game_logic::ScriptTriggerWorld>,
-        team_factory: &gamelogic::team::TeamFactoryHandle,
-    ) -> bool {
-        self.loco_maintain_appearance_with_team_factory_context(
-            dt,
-            frame,
-            surface_y,
-            effects,
-            Some(trigger_world),
-            Some(team_factory),
-        )
-    }
-    fn loco_maintain_appearance_with_team_factory_context(
-        &mut self,
-        dt: f32,
-        frame: u32,
-        surface_y: f32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        trigger_world: Option<
-            &std::sync::Mutex<crate::game_logic::ScriptTriggerWorld>,
-        >,
-        team_factory: Option<&gamelogic::team::TeamFactoryHandle>,
-    ) -> bool {
         self.begin_loco_maintain_appearance(frame);
 
         // Appearance-specific maintain residual.
@@ -901,13 +812,7 @@ impl Object {
             LocomotorAppearance::Wings => {
                 // 2D circle only. C++ handleBehaviorZ runs after with
                 // getSurfaceHtAtPt (hq-xlays) — not own altitude.
-                self.maintain_position_wings_with_team_factory_context(
-                    dt.max(1.0 / 30.0),
-                    frame,
-                    effects,
-                    trigger_world,
-                    team_factory,
-                );
+                self.maintain_position_wings_with_effects(dt.max(1.0 / 30.0), frame, effects);
                 return true;
             }
             LocomotorAppearance::Thrust => {
@@ -1733,46 +1638,15 @@ impl Object {
         frame: u32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        self.maintain_position_wings_with_team_factory_context(dt, frame, effects, None, None);
-    }
-    fn maintain_position_wings_with_team_factory_context(
-        &mut self,
-        dt: f32,
-        frame: u32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        trigger_world: Option<
-            &std::sync::Mutex<crate::game_logic::ScriptTriggerWorld>,
-        >,
-        team_factory: Option<&gamelogic::team::TeamFactoryHandle>,
-    ) {
         let Some((desired, spd)) = self.prepare_wings_maintain(frame) else {
             return;
         };
-        let (_t, _rel) = self.rotate_towards_position_with_team_factory_context(
-            desired,
-            dt,
-            frame,
-            effects,
-            trigger_world,
-            team_factory,
-        );
+        self.rotate_towards_position_with_effects(desired, dt, frame, effects);
         self.apply_forward_speed_force(spd, dt, frame);
         let mut p = self.get_position();
         p.x += self.movement.velocity.x * dt;
         p.z += self.movement.velocity.z * dt;
-        if let (Some(trigger_world), Some(team_factory)) = (trigger_world, team_factory) {
-            self.set_position_with_effects_and_pose_owners(
-                p,
-                frame,
-                effects,
-                trigger_world,
-                team_factory,
-            );
-        } else if let Some(team_factory) = team_factory {
-            self.set_position_with_effects_and_team_factory(p, frame, effects, team_factory);
-        } else {
-            self.set_position_with_effects(p, frame, effects);
-        }
+        self.set_position_with_effects(p, frame, effects);
         self.movement.target_position = None;
         // C++ maintainCurrentPositionWings is 2D circling only
         // (Locomotor.cpp:2488-2524). handleBehaviorZ uses terrain.
@@ -1846,7 +1720,7 @@ impl Object {
                 !reaction.has_tree_fx(),
                 "registered Thrust orientation requires its receiving World"
             );
-            self.finish_position_reaction_with_team_factory(reaction, None, effects.trigger_world);
+            self.finish_position_reaction_with_triggers(reaction, effects.pose_triggers);
         }
         self.finish_thrust_force(step.force, frame);
     }
@@ -2410,7 +2284,7 @@ impl crate::game_logic::GameLogic {
             let reaction = self.objects.get_mut(&id)?.prepare_owned_transform_tree_reaction(
                 transform,
                 frame,
-                &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+                &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 trigger_position,
             );
             if !self.complete_owned_position_reaction(id, reaction, effects) {

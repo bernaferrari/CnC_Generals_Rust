@@ -25,12 +25,9 @@ impl PositionReaction {
 }
 
 use super::*;
+use generals_sim::scripting::context::ObjectTriggerEdges;
 
 impl Object {
-    pub(crate) fn attach_team_factory(&mut self, teams: &gamelogic::team::TeamFactoryHandle) {
-        self.team_factory.bind(teams);
-    }
-
     pub(crate) fn validate_partition_namespace(&self, namespace: &std::sync::Arc<()>) {
         assert!(
             !self.partition_namespace.is_detached_clone(),
@@ -61,7 +58,6 @@ impl Object {
             return Err("lifecycle attachment transfer changed Object lifetime");
         }
         self.partition_namespace = std::mem::take(&mut original.partition_namespace);
-        self.team_factory.take_from(&mut original.team_factory);
         Ok(())
     }
 
@@ -101,43 +97,8 @@ impl Object {
         frame: u32,
         effects: &mut crate::game_logic::script_presentation::ScriptPresentationEffects<'_>,
     ) {
-        self.set_position_with_partition_context(position, frame, effects, None, None);
-    }
-
-    pub(crate) fn set_position_with_effects_and_team_factory(
-        &mut self,
-        position: Vec3,
-        frame: u32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        team_factory: &gamelogic::team::TeamFactoryHandle,
-    ) {
-        self.set_position_with_partition_context(
-            position,
-            frame,
-            effects,
-            None,
-            Some(team_factory),
-        );
-    }
-
-    /// Synchronous registered pose callback with both receiving runtime
-    /// owners supplied by the driving GameLogic. This avoids discovering the
-    /// trigger world and team factory through Object attachments.
-    pub(crate) fn set_position_with_effects_and_pose_owners(
-        &mut self,
-        position: Vec3,
-        frame: u32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        trigger_world: &std::sync::Mutex<crate::game_logic::ScriptTriggerWorld>,
-        team_factory: &gamelogic::team::TeamFactoryHandle,
-    ) {
         let old_position = self.install_position_with_partition_context(position, effects, None);
-        let reaction = self.prepare_position_reaction(old_position, frame, effects, false);
-        if let Some(team_id) =
-            self.finish_position_reaction_with_trigger_world(reaction, trigger_world)
-        {
-            team_factory.mark_team_entered_exited(team_id);
-        }
+        self.react_to_position_change(old_position, frame, effects);
     }
 
     pub(crate) fn set_position_with_partition_owner(
@@ -154,18 +115,6 @@ impl Object {
         );
     }
 
-    fn set_position_with_partition_context(
-        &mut self,
-        position: Vec3,
-        frame: u32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        partition: Option<&mut crate::game_logic::partition_manager::PartitionManager>,
-        team_factory: Option<&gamelogic::team::TeamFactoryHandle>,
-    ) {
-        let old_position =
-            self.install_position_with_partition_context(position, effects, partition);
-        self.react_to_position_change(old_position, frame, effects, team_factory);
-    }
     fn install_position_with_partition_context(
         &mut self,
         position: Vec3,
@@ -226,41 +175,9 @@ impl Object {
         frame: u32,
         effects: &mut crate::game_logic::script_presentation::ScriptPresentationEffects<'_>,
     ) {
-        self.set_transform_matrix_with_partition_context(transform, frame, effects, None, None);
-    }
-
-    pub(crate) fn set_transform_matrix_with_effects_and_team_factory(
-        &mut self,
-        transform: Mat4,
-        frame: u32,
-        effects: &mut crate::game_logic::script_presentation::ScriptPresentationEffects<'_>,
-        team_factory: &gamelogic::team::TeamFactoryHandle,
-    ) {
-        self.set_transform_matrix_with_partition_context(
-            transform,
-            frame,
-            effects,
-            None,
-            Some(team_factory),
-        );
-    }
-
-    pub(crate) fn set_transform_matrix_with_effects_and_pose_owners(
-        &mut self,
-        transform: Mat4,
-        frame: u32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        trigger_world: &std::sync::Mutex<crate::game_logic::ScriptTriggerWorld>,
-        team_factory: &gamelogic::team::TeamFactoryHandle,
-    ) {
         let old_position =
             self.install_transform_matrix_with_partition_context(transform, effects, None);
-        let reaction = self.prepare_position_reaction(old_position, frame, effects, false);
-        if let Some(team_id) =
-            self.finish_position_reaction_with_trigger_world(reaction, trigger_world)
-        {
-            team_factory.mark_team_entered_exited(team_id);
-        }
+        self.react_to_position_change(old_position, frame, effects);
     }
 
     pub(crate) fn set_transform_matrix_with_partition_owner(
@@ -275,19 +192,6 @@ impl Object {
             frame,
             &mut effects.reborrow_for_object(partition),
         );
-    }
-
-    fn set_transform_matrix_with_partition_context(
-        &mut self,
-        transform: Mat4,
-        frame: u32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        partition: Option<&mut crate::game_logic::partition_manager::PartitionManager>,
-        team_factory: Option<&gamelogic::team::TeamFactoryHandle>,
-    ) {
-        let old_position =
-            self.install_transform_matrix_with_partition_context(transform, effects, partition);
-        self.react_to_position_change(old_position, frame, effects, team_factory);
     }
 
     fn install_transform_matrix_with_partition_context(
@@ -314,11 +218,9 @@ impl Object {
         old_position: Vec3,
         frame: u32,
         effects: &mut crate::game_logic::script_presentation::ScriptPresentationEffects<'_>,
-        team_factory: Option<&gamelogic::team::TeamFactoryHandle>,
     ) {
         let reaction = self.prepare_position_reaction(old_position, frame, effects, false);
-        let trigger_world = effects.trigger_world;
-        self.finish_position_reaction_with_team_factory(reaction, team_factory, trigger_world);
+        self.finish_position_reaction_with_triggers(reaction, effects.pose_triggers);
     }
 
     fn prepare_position_reaction(
@@ -383,63 +285,29 @@ impl Object {
     }
 
     pub(in crate::game_logic) fn finish_position_reaction(&mut self, reaction: PositionReaction) {
-        self.finish_position_reaction_with_team_factory(reaction, None, None);
+        self.finish_position_reaction_with_triggers(reaction, None);
     }
 
-    pub(in crate::game_logic) fn finish_position_reaction_with_team_factory(
+    pub(in crate::game_logic) fn finish_position_reaction_with_triggers(
         &mut self,
         reaction: PositionReaction,
-        team_factory: Option<&gamelogic::team::TeamFactoryHandle>,
-        trigger_world: Option<&std::sync::Mutex<crate::game_logic::ScriptTriggerWorld>>,
+        triggers: Option<ObjectTriggerEdges<'_>>,
     ) {
-        if let Some(team_id) = self.finish_position_reaction_with_trigger_owner(reaction, trigger_world) {
-            if let Some(team_factory) = team_factory {
-                team_factory.mark_team_entered_exited(team_id);
-            } else {
-                self.team_factory.mark_entered_exited(Some(team_id));
-            }
-        }
-    }
-
-    fn finish_position_reaction_with_trigger_world(
-        &mut self,
-        reaction: PositionReaction,
-        trigger_world: &std::sync::Mutex<crate::game_logic::ScriptTriggerWorld>,
-    ) -> Option<u32> {
-        self.finish_position_reaction_with_trigger_owner(reaction, Some(trigger_world))
-    }
-
-    fn finish_position_reaction_with_trigger_owner(
-        &mut self,
-        reaction: PositionReaction,
-        trigger_owner: Option<
-            &std::sync::Mutex<crate::game_logic::ScriptTriggerWorld>,
-        >,
-    ) -> Option<u32> {
         assert!(
             reaction.still_applies(self),
             "position continuation requires same registered lifetime"
         );
-        if !reaction.trigger {
-            return None;
-        }
-        let team =
-            (!self.team_instance_name.is_empty()).then_some(self.team_instance_name.as_str());
-        let edge = if let Some(world) = trigger_owner {
-            let mut world = world.lock().unwrap_or_else(|error| error.into_inner());
-            let frame = world.current_frame();
-            world.update_object_flags_and_report(
+        if reaction.trigger && let Some(triggers) = triggers {
+            let team =
+                (!self.team_instance_name.is_empty()).then_some(self.team_instance_name.as_str());
+            triggers.moved(
                 self.id.0,
                 reaction.position.x,
                 reaction.position.z,
-                frame,
-                false,
                 team,
-            )
-        } else {
-            false
-        };
-        if edge { self.team_instance_id } else { None }
+                self.team_instance_id,
+            );
+        }
     }
 
     /// The Object remains installed while only this source-position continuation
@@ -1645,7 +1513,7 @@ impl crate::game_logic::GameLogic {
             object.prepare_owned_transform_tree_reaction(
                 transform,
                 frame,
-                &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+                &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 trigger_position,
             )
         };
@@ -1733,21 +1601,14 @@ impl crate::game_logic::GameLogic {
         {
             self.update_owned_pathfinder_position(id);
         }
-        let team_id = {
-            let Some(object) = self.objects.get_mut(&id) else {
-                return false;
-            };
-            if !reaction.still_applies(object) {
-                return false;
-            }
-            object.finish_position_reaction_with_trigger_world(reaction, &self.host_trigger_world)
+        let Some(object) = self.objects.get_mut(&id) else {
+            return false;
         };
-        // C++ sets the Team edge bit immediately after the object trigger
-        // notification. The reentrant tree FX continuation has completed and
-        // the Object loan is released before borrowing its receiving owner.
-        if let Some(team_id) = team_id {
-            self.team_factory.mark_team_entered_exited(team_id);
+        if !reaction.still_applies(object) {
+            return false;
         }
+        let triggers = ObjectTriggerEdges::new(&self.host_trigger_world, &self.team_factory);
+        object.finish_position_reaction_with_triggers(reaction, Some(triggers));
         true
     }
 }
@@ -1830,7 +1691,7 @@ impl crate::game_logic::GameLogic {
             object.prepare_owned_position_tree_reaction(
                 position,
                 frame,
-                &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+                &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 trigger_position,
             )
         };

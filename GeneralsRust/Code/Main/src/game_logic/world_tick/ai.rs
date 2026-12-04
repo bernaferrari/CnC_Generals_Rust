@@ -472,7 +472,7 @@ impl GameLogic {
                             continue;
                         }
                         let Some(obj) = self.objects.get_mut(&object_id) else { continue };
-                        obj.set_orientation_with_effects(ori + d_roll, &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world));
+                        obj.set_orientation_with_effects(ori + d_roll, &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory));
                         obj.apply_jet_death_phase(event);
                         topple_kill = done;
                         final_death_destroy = done;
@@ -513,7 +513,7 @@ impl GameLogic {
                             continue;
                         }
                         let Some(obj) = self.objects.get_mut(&object_id) else { continue };
-                        obj.set_orientation_with_effects(ori + dori, &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world));
+                        obj.set_orientation_with_effects(ori + dori, &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory));
                         let obj = if std::mem::take(&mut event.held) {
                             self.set_owned_passenger_held(object_id, true, presentation_effects);
                             if !self.spawn_identity_matches(object_id, birth, epoch) {

@@ -1033,14 +1033,14 @@ impl GameLogic {
     #[cfg(test)]
     pub(crate) fn set_fixture_object_position(&mut self, id: ObjectId, position: Vec3) {
         let frame = self.frame;
-        let (object, partition, trigger) = self
+        let (object, partition, triggers) = self
             .host_object_partition_and_trigger_mut(id)
             .expect("fixture Object");
         object.set_position_with_partition_owner(
             position,
             frame,
             &mut crate::game_logic::ScriptPresentationEffects {
-                trigger_world: Some(trigger),
+                pose_triggers: Some(triggers),
                 ..Default::default()
             },
             partition,
@@ -1101,7 +1101,7 @@ impl GameLogic {
             &mut self.attack_events,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             self.frame,
-            &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+            &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
         );
         if object.selected_weapon_slot().is_some() {
             object.set_max_shots_to_fire(max_shots);
@@ -1167,13 +1167,16 @@ impl GameLogic {
     ) -> Option<(
         &mut Object,
         &mut crate::game_logic::partition_manager::PartitionManager,
-        &std::sync::Mutex<crate::game_logic::ScriptTriggerWorld>,
+        generals_sim::scripting::context::ObjectTriggerEdges<'_>,
     )> {
         let _ = self.host_object_mut(id)?;
         Some((
             self.objects.get_mut(&id)?,
             &mut self.partition_manager,
-            &*self.host_trigger_world,
+            generals_sim::scripting::context::ObjectTriggerEdges::new(
+                &self.host_trigger_world,
+                &self.team_factory,
+            ),
         ))
     }
 
@@ -1418,7 +1421,7 @@ impl GameLogic {
                         &mut self.attack_events,
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                         self.frame,
-                        &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+                        &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                     );
                 }
                 // AIGroup issues the attack order; locomotion advances on later updates.

@@ -697,7 +697,7 @@ impl GameLogic {
                     },
                     self.frame,
                     &mut crate::game_logic::ScriptPresentationEffects::default()
-                        .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+                        .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                     true,
                 )
             },
@@ -746,7 +746,7 @@ impl GameLogic {
                     },
                     self.frame,
                     &mut crate::game_logic::ScriptPresentationEffects::default()
-                        .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+                        .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                     true,
                 )
         };
@@ -1702,7 +1702,7 @@ impl GameLogic {
                 let _ = child.apply_shock_wave_impulse_with_operation(
                     force,
                     self.frame,
-                    &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+                    &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 );
             }
             self.combat_system.queue_under_attack_if_dealt(
@@ -2743,7 +2743,7 @@ impl GameLogic {
                     let _ = victim.apply_shock_wave_impulse_with_operation(
                         force,
                         self.frame,
-                        &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+                        &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                     );
                 }
             }

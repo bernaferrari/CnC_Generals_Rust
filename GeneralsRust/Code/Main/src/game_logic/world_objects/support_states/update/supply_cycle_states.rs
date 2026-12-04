@@ -585,7 +585,7 @@ impl GameLogic {
                                 &mut self.queued_audio_events,
                             ),
                             self.frame,
-                            &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+                            &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                         );
                         obj.supply_truck_state = SupplyTruckState::Wanting;
                         obj.supply_truck_next_dock_action_frame = 0;

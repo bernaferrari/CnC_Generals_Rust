@@ -2078,9 +2078,9 @@ mod tests {
         let dozer = find_human_dozer(&logic).expect("starting dozer");
         // Dozer spawn after load needs one vision push for its new position.
         let frame = logic.get_frame();
-        if let Some((d, partition, trigger)) = logic.host_object_partition_and_trigger_mut(dozer) {
+        if let Some((d, partition, triggers)) = logic.host_object_partition_and_trigger_mut(dozer) {
             let p = d.get_position();
-            d.set_position_with_partition_owner(p, frame, &mut crate::game_logic::ScriptPresentationEffects { trigger_world: Some(trigger), ..Default::default() }, partition);
+            d.set_position_with_partition_owner(p, frame, &mut crate::game_logic::ScriptPresentationEffects { pose_triggers: Some(triggers), ..Default::default() }, partition);
         }
         logic.update();
         logic.headless_camera_view_offer(33).unwrap(); // apply vision for post-load spawned dozer

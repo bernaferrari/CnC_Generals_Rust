@@ -136,7 +136,7 @@ impl GameLogic {
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     self.frame,
                     &mut crate::game_logic::ScriptPresentationEffects::default()
-                        .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+                        .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 );
                 if let Some(runtime) = pilot.status.pilot_find_vehicle.as_mut() {
                     runtime.did_move_to_base = false;
@@ -947,7 +947,7 @@ impl GameLogic {
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 self.frame,
                 &mut crate::game_logic::ScriptPresentationEffects::default()
-                    .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+                    .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
         }
         self.path_approach_with_state(unit_id, pad_pos, AIState::SeekingHealing);
@@ -1195,7 +1195,7 @@ impl GameLogic {
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 self.frame,
                 &mut crate::game_logic::ScriptPresentationEffects::default()
-                    .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+                    .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
             obj.target_location = None;
         }

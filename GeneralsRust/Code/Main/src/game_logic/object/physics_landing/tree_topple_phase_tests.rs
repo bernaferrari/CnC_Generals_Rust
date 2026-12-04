@@ -31,7 +31,6 @@ fn world() -> GameLogic {
     object.selection_radius = 8.0;
     object.crusher_level = 2;
     object.movement.velocity = glam::Vec3::new(4.0, 0.0, 0.0);
-    object.attach_team_factory(&world.team_factory);
     world.objects.insert(object.id, object);
     world.frame = 37;
     world
@@ -175,9 +174,6 @@ fn no_tree_motion_contact_marks_team_through_receiving_world_after_object_loan()
         let mut object = world.objects.get_mut(&ObjectId(41)).unwrap();
         object.team_instance_name = "NoTreeContactTeam".into();
         object.team_instance_id = Some(team_id);
-        // The registered contact receives GameLogic explicitly below. Prove
-        // it does not need the Object-held team-factory fallback.
-        object.team_factory.clear();
     }
     world
         .host_trigger_world

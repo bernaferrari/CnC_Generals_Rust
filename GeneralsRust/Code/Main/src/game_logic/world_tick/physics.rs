@@ -1409,7 +1409,7 @@ impl GameLogic {
                 position,
                 frame,
                 &mut effects
-                    .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+                    .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 trigger_position,
             )
         });
@@ -1447,7 +1447,7 @@ impl GameLogic {
             braking,
             surface_y,
             Some(trigger_position),
-            &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+            &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
         );
         if let Some(reaction) = step.reaction.take() {
             if !self.complete_owned_position_reaction(id, reaction, effects) {
@@ -1506,14 +1506,15 @@ impl GameLogic {
             return true;
         }
         if object.loco_appearance != LocomotorAppearance::Thrust {
-            object.loco_maintain_appearance_with_team_factory(
+            object.loco_maintain_appearance_with_effects(
                 dt,
                 frame,
                 surface_y,
-                &mut effects
-                    .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
-                &self.host_trigger_world,
-                &self.team_factory,
+                &mut effects.reborrow_for_world(
+                    &mut self.partition_manager,
+                    &self.host_trigger_world,
+                    &self.team_factory,
+                ),
             );
             return true;
         }

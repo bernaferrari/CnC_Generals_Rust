@@ -531,7 +531,7 @@ impl GameLogic {
                             ),
                             self.frame,
                             &mut presentation_effects
-                                .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+                                .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                         );
                     }
                     p.set_ai_state(
@@ -575,7 +575,7 @@ impl GameLogic {
                         &mut self.movement_events.writer(self.frame),
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                         self.frame,
-                        &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world),
+                        &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                     );
                     p.set_ai_state(
                         AIState::Moving,

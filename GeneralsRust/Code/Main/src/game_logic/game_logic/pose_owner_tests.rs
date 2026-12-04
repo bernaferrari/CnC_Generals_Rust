@@ -136,7 +136,7 @@ fn pose_physics_translation_notifies_own_trigger_before_census_case() {
     assert_eq!((saved.i_x, saved.i_y), trigger_pose(&a, aid));
 }
 
-fn explicit_pose_owner_ignores_stale_object_attachments_case() {
+fn explicit_pose_uses_receiving_trigger_and_team_owners_case() {
     let area_a = trigger(27111, "PoseOwnerReceivingArea");
     let area_b = PolygonTrigger::new(
         27112,
@@ -152,12 +152,6 @@ fn explicit_pose_owner_ignores_stale_object_attachments_case() {
     let (foreign, foreign_id) = fixture(&area_b);
     assert_eq!(id, foreign_id, "world-local IDs collide by construction");
 
-    // A stale/foreign Object attachment must not choose the callback owner.
-    receiving
-        .objects
-        .get_mut(&id)
-        .unwrap()
-        .attach_team_factory(&foreign.team_factory);
     let mut effects = crate::game_logic::ScriptPresentationEffects::default();
     {
         let GameLogic {
@@ -170,12 +164,10 @@ fn explicit_pose_owner_ignores_stale_object_attachments_case() {
         objects
             .get_mut(&id)
             .unwrap()
-            .set_position_with_effects_and_pose_owners(
+            .set_position_with_effects(
                 Vec3::new(110.0, 0.0, 10.0),
                 37,
-                &mut effects.reborrow_for_object(partition_manager),
-                host_trigger_world,
-                team_factory,
+                &mut effects.reborrow_for_world(partition_manager, host_trigger_world, team_factory),
             );
     }
     assert!(receiving
@@ -208,11 +200,6 @@ fn owned_position_completion_uses_receiving_trigger_world_case() {
     let (mut receiving, id) = fixture(&area_a);
     let (foreign, foreign_id) = fixture(&area_b);
     assert_eq!(id, foreign_id, "world-local IDs collide by construction");
-    receiving
-        .objects
-        .get_mut(&id)
-        .unwrap()
-        .attach_team_factory(&foreign.team_factory);
 
     assert!(receiving.set_owned_object_position_with_effects(
         id,
@@ -305,15 +292,15 @@ fn owned_position_marks_same_id_teams_case() {
 }
 
 #[test]
-fn direct_position_borrow_marks_same_id_team_without_object_attachment() {
+fn borrowed_pose_marks_same_id_team_in_receiving_world() {
     isolated_at(
         module_path!(),
-        "direct_position_borrow_marks_same_id_team_without_object_attachment",
-        direct_position_borrow_marks_same_id_team_without_object_attachment_case,
+        "borrowed_pose_marks_same_id_team_in_receiving_world",
+        borrowed_pose_marks_same_id_team_in_receiving_world_case,
     );
 }
 
-fn direct_position_borrow_marks_same_id_team_without_object_attachment_case() {
+fn borrowed_pose_marks_same_id_team_in_receiving_world_case() {
     use game_engine::common::dict::Dict;
     use game_engine::common::well_known_keys::{
         key_team_is_singleton, key_team_name, key_team_owner,
@@ -351,22 +338,20 @@ fn direct_position_borrow_marks_same_id_team_without_object_attachment_case() {
         object.team_instance_name = "DirectBorrowedEdgeTeam".into();
         object.team_instance_id = Some(team_id);
     }
-    world_a
-        .host_object_mut(id_a)
-        .expect("admitted object")
-        .team_factory
-        .clear();
-
-    assert!(world_a.set_registered_object_position_with_effects(
-        id_a,
+    let mut effects = crate::game_logic::ScriptPresentationEffects::default();
+    world_a.objects.get_mut(&id_a).expect("admitted object").set_position_with_effects(
         Vec3::new(110.0, 0.0, 10.0),
         37,
-        &mut Default::default(),
-    ));
+        &mut effects.reborrow_for_world(
+            &mut world_a.partition_manager,
+            &world_a.host_trigger_world,
+            &world_a.team_factory,
+        ),
+    );
     assert_eq!(
         world_a.team_factory.team_entered_or_exited(team_a).unwrap(),
         true,
-        "the direct borrowed owner marks the Team even when the Object attachment is cleared"
+        "the driving world marks its Team immediately after crossing the trigger"
     );
     assert_eq!(
         world_b.team_factory.team_entered_or_exited(team_b).unwrap(),
@@ -476,11 +461,11 @@ fn pose_default_public_update_keeps_transform_and_saved_geometry_coherent() {
 }
 
 #[test]
-fn explicit_pose_uses_receiving_trigger_and_team_owners_not_object_attachments() {
+fn explicit_pose_uses_receiving_trigger_and_team_owners() {
     isolated_at(
         module_path!(),
-        "explicit_pose_uses_receiving_trigger_and_team_owners_not_object_attachments",
-        explicit_pose_owner_ignores_stale_object_attachments_case,
+        "explicit_pose_uses_receiving_trigger_and_team_owners",
+        explicit_pose_uses_receiving_trigger_and_team_owners_case,
     );
 }
 
