@@ -1072,10 +1072,6 @@ pub struct GameLogic {
     pub(super) patriot_assist_residual_fires: u32,
     /// AssistedTargetingUpdate residual: assistants that accepted a request.
     pub(super) patriot_assist_residual_accepts: u32,
-    /// BinaryDataStream residual: LaserFromAssisted beams spawned.
-    pub(super) patriot_assist_laser_from_assisted: u32,
-    /// BinaryDataStream residual: LaserToTarget beams spawned.
-    pub(super) patriot_assist_laser_to_target: u32,
     /// Active residual BinaryDataStream assist lasers (DeletionUpdate lifetime).
     pub(crate) patriot_assist_lasers:
         Vec<crate::game_logic::host_base_defense::ResidualPatriotAssistLaser>,

@@ -399,14 +399,6 @@ impl GameLogic {
         self.patriot_assist_residual_accepts
     }
 
-    pub fn patriot_assist_laser_from_assisted(&self) -> u32 {
-        self.patriot_assist_laser_from_assisted
-    }
-
-    pub fn patriot_assist_laser_to_target(&self) -> u32 {
-        self.patriot_assist_laser_to_target
-    }
-
     pub fn active_patriot_assist_lasers(
         &self,
     ) -> &[crate::game_logic::host_base_defense::ResidualPatriotAssistLaser] {
@@ -468,19 +460,7 @@ impl GameLogic {
             Item = crate::game_logic::host_base_defense::ResidualPatriotAssistLaser,
         >,
     ) {
-        for laser in lasers {
-            match laser.kind {
-                crate::game_logic::host_base_defense::PatriotAssistLaserKind::FromAssisted => {
-                    self.patriot_assist_laser_from_assisted =
-                        self.patriot_assist_laser_from_assisted.saturating_add(1);
-                }
-                crate::game_logic::host_base_defense::PatriotAssistLaserKind::ToTarget => {
-                    self.patriot_assist_laser_to_target =
-                        self.patriot_assist_laser_to_target.saturating_add(1);
-                }
-            }
-            self.patriot_assist_lasers.push(laser);
-        }
+        self.patriot_assist_lasers.extend(lasers);
     }
 
     /// Clear residual assist lasers (presentation dual-tick freeze test helper).

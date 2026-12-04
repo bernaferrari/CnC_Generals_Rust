@@ -202,8 +202,6 @@ pub const PATRIOT_ASSIST_WEAPON_CLIP_SIZE: u32 = 4;
 pub const PATRIOT_ASSIST_WEAPON: &str = "PatriotMissileAssistWeapon";
 pub const LAZR_PATRIOT_ASSIST_WEAPON: &str = "Lazr_PatriotMissileAssistWeapon";
 pub const SUPW_PATRIOT_ASSIST_WEAPON: &str = "SupW_PatriotMissileAssistWeapon";
-/// Residual BinaryDataStream laser honesty cue (not full LaserUpdate drawable).
-pub const PATRIOT_ASSIST_LASER_AUDIO: &str = "PatriotBinaryDataStream";
 /// Retail `LaserFromAssisted` / `LaserToTarget` ThingTemplate name.
 pub const PATRIOT_BINARY_DATA_STREAM: &str = "PatriotBinaryDataStream";
 /// Retail PatriotBinaryDataStream DeletionUpdate Min/MaxLifetime **600**ms → **18** frames @ 30 FPS.

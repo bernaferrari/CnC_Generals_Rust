@@ -63,9 +63,10 @@ fn patriot_assist_binary_data_stream_laser_residual() {
     );
 
     assert!(
-        game_logic.patriot_assist_laser_from_assisted() >= 1
-            && game_logic.patriot_assist_laser_to_target() >= 1,
-        "BinaryDataStream laser residual pair must spawn on assist accept"
+        game_logic.queued_audio_events.iter().all(|event| {
+            event.event_type != PATRIOT_BINARY_DATA_STREAM
+        }),
+        "feedback lasers must not submit their ThingTemplate as an audio event"
     );
     let lasers = game_logic.active_patriot_assist_lasers();
     assert!(
@@ -181,9 +182,6 @@ fn patriot_assist_binary_data_stream_laser_residual() {
         game_logic.active_patriot_assist_lasers().is_empty(),
         "BinaryDataStream residual beams must expire after 18 frames"
     );
-    // Laser counters persist after beam expiry.
-    assert!(game_logic.patriot_assist_laser_from_assisted() >= 1);
-    assert!(game_logic.patriot_assist_laser_to_target() >= 1);
 }
 
 #[test]

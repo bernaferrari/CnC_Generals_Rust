@@ -546,8 +546,6 @@ impl GameLogic {
             patriot_assist_residual_requests: 0,
             patriot_assist_residual_fires: 0,
             patriot_assist_residual_accepts: 0,
-            patriot_assist_laser_from_assisted: 0,
-            patriot_assist_laser_to_target: 0,
             patriot_assist_lasers: Vec::new(),
             weapon_lasers: Vec::new(),
             weapon_laser_beams_spawned: 0,
@@ -1396,8 +1394,6 @@ impl GameLogic {
         self.patriot_assist_residual_requests = 0;
         self.patriot_assist_residual_fires = 0;
         self.patriot_assist_residual_accepts = 0;
-        self.patriot_assist_laser_from_assisted = 0;
-        self.patriot_assist_laser_to_target = 0;
         self.patriot_assist_lasers.clear();
         self.pending_patriot_assists.clear();
         self.stealth_detector_rate_scans = 0;

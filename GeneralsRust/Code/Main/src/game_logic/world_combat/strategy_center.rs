@@ -601,7 +601,7 @@ impl GameLogic {
         slot: u8,
     ) {
         use crate::game_logic::host_base_defense::{
-            PATRIOT_ASSIST_LASER_AUDIO, PatriotAssistLaserKind, PendingPatriotAssist,
+            PendingPatriotAssist,
             is_patriot_free_to_assist, is_within_patriot_request_assist_range,
             make_patriot_assist_lasers, patriot_request_assist_range_for_template,
         };
@@ -746,26 +746,7 @@ impl GameLogic {
                 (victim_pos.x, victim_pos.y, victim_pos.z),
                 self.frame,
             );
-            for beam in beams {
-                match beam.kind {
-                    PatriotAssistLaserKind::FromAssisted => {
-                        self.patriot_assist_laser_from_assisted =
-                            self.patriot_assist_laser_from_assisted.saturating_add(1);
-                    }
-                    PatriotAssistLaserKind::ToTarget => {
-                        self.patriot_assist_laser_to_target =
-                            self.patriot_assist_laser_to_target.saturating_add(1);
-                    }
-                }
-                self.patriot_assist_lasers.push(beam);
-            }
-            // Residual BinaryDataStream laser honesty audio cue.
-            self.queue_audio_event(
-                AudioEventRequest::new(PATRIOT_ASSIST_LASER_AUDIO)
-                    .with_object(assistant_id)
-                    .with_position(assistant_pos)
-                    .with_priority(140),
-            );
+            self.patriot_assist_lasers.extend(beams);
         }
     }
 
