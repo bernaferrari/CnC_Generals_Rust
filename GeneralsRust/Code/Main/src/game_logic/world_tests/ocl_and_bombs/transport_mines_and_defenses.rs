@@ -1023,6 +1023,42 @@ fn authored_demo_trap_proximity_scan_obeys_friends_veto_and_ignore_kinds() {
 }
 
 #[test]
+fn authored_demo_trap_proximity_trigger_boundary_is_inclusive() {
+    // C++ DemoTrapUpdate.cpp:214-216 accepts fDist <= range^2. The exact
+    // boundary is a trigger, while any positive excess is outside the scan.
+    for (distance, expect_detonation) in [(20.0f32, true), (20.01f32, false)] {
+        let (mut world, trap, enemy) = authored_demo_trap_world(
+            "Behavior = DemoTrapUpdate TrapModule\n    DetonationWeapon = AuthoredTrapBlast\n    DetonateWhenKilled = No\n    DefaultProximityMode = Yes\n    TriggerDetonationRange = 20\n    AutoDetonationWithFriendsInvolved = Yes\n  End",
+            "",
+            AUTHORED_TRAP_BLAST_INI,
+            "",
+        );
+        assert!(world.set_registered_object_position(enemy, Vec3::new(distance, 0.0, 0.0)));
+        world
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
+        world.frame = 1;
+        world.update_mines_and_demo_traps().unwrap();
+        assert_eq!(
+            world
+                .host_object(trap)
+                .unwrap()
+                .mine_data
+                .as_ref()
+                .unwrap()
+                .detonated,
+            expect_detonation,
+            "enemy at center distance {distance}"
+        );
+        assert_eq!(
+            world.host_object(enemy).unwrap().health.current,
+            if expect_detonation { 969.0 } else { 1000.0 },
+            "enemy health at center distance {distance}"
+        );
+    }
+}
+
+#[test]
 fn authored_demo_trap_scan_rate_counts_down_before_next_scan() {
     let blast_ini = AUTHORED_TRAP_BLAST_INI;
     let modules = "Behavior = DemoTrapUpdate TrapModule\n    DetonationWeapon = AuthoredTrapBlast\n    DetonateWhenKilled = No\n    DefaultProximityMode = Yes\n    TriggerDetonationRange = 20\n    AutoDetonationWithFriendsInvolved = Yes\n    ScanRate = 100\n  End";

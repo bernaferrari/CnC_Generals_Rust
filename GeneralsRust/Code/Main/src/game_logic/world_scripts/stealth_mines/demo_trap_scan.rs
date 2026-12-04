@@ -126,7 +126,7 @@ impl GameLogic {
                     .get_registered(&ObjectId(raw))
                     .is_some_and(|candidate| {
                         let delta = candidate.get_position() - pos;
-                        delta.x * delta.x + delta.z * delta.z < range_squared
+                        delta.x * delta.x + delta.z * delta.z <= range_squared
                     })
             },
         );
