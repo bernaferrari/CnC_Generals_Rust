@@ -196,12 +196,10 @@ impl Object {
         self.apply_shock_random_rotation_with_operation(seed, operation_frame, operation_effects);
         self.shock_grounded_once = false;
         self.ensure_locomotor_surfaces();
-        // Strong upward impulse residual: freefall model bit while airborne from shock.
-        if self.movement.velocity.y > 8.0 {
-            use crate::game_logic::host_enum_table_residual::MC_BIT_FREEFALL;
-            self.model_condition_bits |= 1u128 << MC_BIT_FREEFALL;
-            self.shock_was_airborne = true;
-        }
+        // C++ never sets MODELCONDITION_FREEFALL from shock: IS_IN_FREEFALL is
+        // raised only through PhysicsBehavior::setIsInFreeFall by non-shock
+        // systems (PhysicsUpdate.h:164), and PhysicsUpdate.cpp:774-778 publishes
+        // the bit only while that flag is set airborne.
         // C++ setStunned(true) — no duration. Clear when |vel|<0.5 or
         // !isSignificantlyAboveTerrain (PhysicsUpdate.cpp:671-682).
         self.shock_stun_frames = u32::MAX;

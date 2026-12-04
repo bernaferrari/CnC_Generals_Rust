@@ -635,7 +635,9 @@ mod tests {
                         ) > 0
                     );
                 }
-                assert!(owner.objects[&victim].movement.velocity.length_squared() > 0.);
+                // C++ PhysicsBehavior::applyForce accumulates acceleration for the
+                // next Euler step; velocity is unchanged until integration runs.
+                assert!(owner.objects[&victim].physics_accel.length_squared() > 0.);
                 assert!(
                     owner
                         .partition_manager
@@ -659,7 +661,10 @@ mod tests {
                         && object.battle_bus_body.as_ref().unwrap().is_second_life
                 );
                 assert_eq!(object.health.current, 650.);
-                assert!(object.movement.velocity.y > 0.);
+                // C++ BattleBusSlowDeathBehavior::beginSlowDeath tosses the hulk through
+                // PhysicsBehavior::applyShock, which accumulates acceleration for the
+                // next Euler step (Weapon.cpp ordering); velocity follows integration.
+                assert!(object.physics_accel.y > 0.);
                 assert!(
                     owner
                         .partition_manager

@@ -1824,10 +1824,15 @@ fn shock_bounce_settles_freefall_and_switches_to_stunned() {
     // landing + first-ground-hit latch (PhysicsUpdate.cpp:765); driving
     // tick_shock_stun alone freezes the fall at the relief band.
     for i in 0..2000 {
+        // Production order (post_command_update integrate_owned_physics_motion
+        // then tick_shock_stun_all): the motion step integrates acceleration
+        // into velocity before the stun relief check evaluates it, matching
+        // the C++ PhysicsBehavior::update layout where the relief test follows
+        // integration inside the same update.
+        let _ = o.tick_physics_motion_step(0, 0.0, &mut health_events);
         if o.shock_stun_frames > 0 || o.bounce_audio_pending > 0 {
             o.tick_shock_stun(0, &mut health_events);
         }
-        let _ = o.tick_physics_motion_step(0, 0.0, &mut health_events);
         let y = o.get_position().y;
         max_y = max_y.max(y);
         if y > 0.5 {
@@ -1885,13 +1890,13 @@ fn shock_applies_random_rotation_and_optional_freefall_bit() {
         || o.shock_yaw_rate.abs() > 1e-6
         || o.shock_pitch_rate.abs() > 1e-6;
     assert!(rotated, "shock applies rotation residual");
-    // Strong up velocity may set FREEFALL while stunned.
-    if o.movement.velocity.y > 8.0 {
-        assert!(host_model_condition_has(
-            o.model_condition_bits,
-            MC_BIT_FREEFALL
-        ));
-    }
+    // C++ never sets MODELCONDITION_FREEFALL from shock: IS_IN_FREEFALL is only
+    // raised through PhysicsBehavior::setIsInFreeFall by non-shock systems
+    // (PhysicsUpdate.h:164), so even a strong upward toss must not show it.
+    assert!(
+        !host_model_condition_has(o.model_condition_bits, MC_BIT_FREEFALL),
+        "shock never authors FREEFALL (PhysicsUpdate.cpp:774-778 reads a flag shock never sets)"
+    );
     // C++ applyRandomRotation: only STICK_TO_GROUND skips tumble.
     let mut st = ThingTemplate::new("RotStruct");
     st.add_kind_of(KindOf::Structure);
