@@ -100,7 +100,6 @@ tracing-opentelemetry = "0.33.0"
 
 # Identifiers & time
 uuid = { version = "1.26.1", features = ["v4", "serde"] }
-web-time = "1.1"
 chrono = { version = "0.4.45", features = ["serde"] }
 
 # Async
