@@ -18,6 +18,8 @@ pub(crate) struct SlowDeathDeadlines {
     pub(crate) sink: u32,
     pub(crate) midpoint: u32,
     pub(crate) destruction: u32,
+    /// C++ `m_acceleratedTimeScale` captured by `beginSlowDeath`.
+    pub(crate) accelerated_time_scale: f32,
 }
 
 impl SlowDeathDeadlines {
@@ -28,18 +30,30 @@ impl SlowDeathDeadlines {
             sink: frame.wrapping_add(1),
             midpoint: frame.wrapping_add(LOGICFRAMES_PER_SECOND / 2 + 1),
             destruction: frame.wrapping_add(LOGICFRAMES_PER_SECOND + 1),
+            accelerated_time_scale: 1.0,
         }
     }
 
     pub(crate) fn draw(
         frame: u32,
         ini: &HostSlowDeathIni,
+        accelerated_time_scale: f32,
         mut random: impl FnMut(i32, i32) -> i32,
     ) -> Self {
-        let sink = msec_to_logic_frames(ini.sink_delay_ms)
-            .wrapping_add(random(0, msec_to_logic_frames(ini.sink_delay_variance_ms) as i32) as u32);
-        let destruction = msec_to_logic_frames(ini.destruction_delay_ms)
-            .wrapping_add(random(0, msec_to_logic_frames(ini.destruction_delay_variance_ms) as i32) as u32);
+        let sink_unscaled = msec_to_logic_frames(ini.sink_delay_ms)
+            .wrapping_add(
+                random(0, msec_to_logic_frames(ini.sink_delay_variance_ms) as i32) as u32,
+            );
+        let destruction_unscaled =
+            msec_to_logic_frames(ini.destruction_delay_ms).wrapping_add(random(
+                0,
+                msec_to_logic_frames(ini.destruction_delay_variance_ms) as i32,
+            ) as u32);
+        // C++ scales the drawn delays before converting the Real result back
+        // to an UnsignedInt frame offset. The midpoint bounds then use the
+        // already-scaled destruction offset.
+        let sink = (accelerated_time_scale * sink_unscaled as f32) as u32;
+        let destruction = (accelerated_time_scale * destruction_unscaled as f32) as u32;
         let delay = destruction as f32;
         let midpoint = random(
             (BEGIN_MIDPOINT_RATIO * delay) as i32,
@@ -49,6 +63,7 @@ impl SlowDeathDeadlines {
             sink: frame.wrapping_add(sink),
             midpoint: frame.wrapping_add(midpoint),
             destruction: frame.wrapping_add(destruction),
+            accelerated_time_scale,
         }
     }
 }
@@ -179,8 +194,11 @@ impl HostSlowDeathIni {
     /// `max(ProbabilityModifier + Int(overkillFraction * bonus), 1)` where
     /// overkillFraction = (actualDealt - actualClipped) / maxHealth.
     pub fn probability_modifier_for(&self, overkill_fraction: f32) -> i32 {
-        let overkill_modifier = (overkill_fraction * self.modifier_bonus_per_overkill_percent) as i32;
-        self.probability_modifier.wrapping_add(overkill_modifier).max(1)
+        let overkill_modifier =
+            (overkill_fraction * self.modifier_bonus_per_overkill_percent) as i32;
+        self.probability_modifier
+            .wrapping_add(overkill_modifier)
+            .max(1)
     }
 
     /// Retail AmericaInfantry* SlowDeathBehavior peel (SinkDelay 3000 / SinkRate 0.5 / DestructionDelay 8000).
@@ -219,6 +237,12 @@ pub struct HostSlowDeathData {
     pub sink_offset: f32,
     /// C++ destructionAltitude residual (stop sinking around this altitude).
     pub destruction_altitude: f32,
+    /// C++ `m_acceleratedTimeScale`. This is live module state here; the
+    /// positional save wire is deliberately unchanged by this slice, so a
+    /// restored wreck starts at the C++ normal-speed latch until a wire-version
+    /// lane can persist the accelerated value.
+    #[serde(skip, default = "normal_accelerated_time_scale")]
+    pub accelerated_time_scale: f32,
     /// C++ FlingForce residual (applied once on begin as horizontal kick).
     pub fling_vx: f32,
     pub fling_vz: f32,
@@ -242,6 +266,10 @@ pub struct HostSlowDeathData {
     pub final_played: bool,
 }
 
+fn normal_accelerated_time_scale() -> f32 {
+    1.0
+}
+
 impl Default for HostSlowDeathData {
     fn default() -> Self {
         Self {
@@ -252,6 +280,7 @@ impl Default for HostSlowDeathData {
             sink_rate_per_frame: 0.0,
             sink_offset: 0.0,
             destruction_altitude: -10.0,
+            accelerated_time_scale: normal_accelerated_time_scale(),
             fling_vx: 0.0,
             fling_vz: 0.0,
             fling_vy: 0.0,
@@ -291,10 +320,12 @@ impl HostSlowDeathData {
         authored: Option<&SlowDeathDeadlines>,
     ) -> Self {
         let (sink_at_frame, destroy_at_frame) = authored.map_or_else(
-            || (
-                current_frame.saturating_add(msec_to_logic_frames(ini.sink_delay_ms)),
-                current_frame.saturating_add(msec_to_logic_frames(ini.destruction_delay_ms)),
-            ),
+            || {
+                (
+                    current_frame.saturating_add(msec_to_logic_frames(ini.sink_delay_ms)),
+                    current_frame.saturating_add(msec_to_logic_frames(ini.destruction_delay_ms)),
+                )
+            },
             |deadlines| (deadlines.sink, deadlines.destruction),
         );
         let legacy_effects = authored.is_none().then_some(ini);
@@ -313,6 +344,9 @@ impl HostSlowDeathData {
             sink_rate_per_frame,
             sink_offset: 0.0,
             destruction_altitude: ini.destruction_altitude,
+            accelerated_time_scale: authored
+                .map(|deadlines| deadlines.accelerated_time_scale)
+                .unwrap_or_else(normal_accelerated_time_scale),
             fling_vx: 0.0,
             fling_vz: 0.0,
             fling_vy: 0.0,
@@ -615,7 +649,8 @@ pub fn slow_death_ini_from_behavior_attrs(attrs: &[(&str, &str)]) -> HostSlowDea
         fx_initial,
         fx_midpoint,
         fx_final,
-        weapon_final: attrs.iter()
+        weapon_final: attrs
+            .iter()
             .filter(|(key, _)| key.eq_ignore_ascii_case("Weapon"))
             .flat_map(|(_, value)| value.lines())
             .find_map(|line| {
@@ -657,7 +692,11 @@ pub fn slow_death_ini_from_behavior_attrs(attrs: &[(&str, &str)]) -> HostSlowDea
         modifier_bonus_per_overkill_percent: get("ModifierBonusPerOverkillPercent")
             .and_then(|raw| {
                 let t = raw.split(';').next().unwrap_or_default().trim();
-                t.trim_end_matches('%').trim().parse::<f32>().ok().map(|v| v / 100.0)
+                t.trim_end_matches('%')
+                    .trim()
+                    .parse::<f32>()
+                    .ok()
+                    .map(|v| v / 100.0)
             })
             .unwrap_or(0.0),
     }

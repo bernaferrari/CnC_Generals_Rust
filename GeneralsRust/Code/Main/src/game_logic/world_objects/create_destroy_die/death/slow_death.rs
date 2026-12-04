@@ -35,6 +35,33 @@ impl GameLogic {
         })
     }
 
+    /// Live per-receiving-world copy of `TheGameLODManager->getSlowDeathScale()`.
+    fn slow_death_lod_scale(&self) -> f32 {
+        self.world_services
+            .common()
+            .ini
+            .game_lod
+            .read()
+            .get_slow_death_scale()
+    }
+
+    /// C++ `hasNonLodEffects`: loaded OCLs and weapons protect a death from
+    /// LOD skipping; FX alone does not.
+    fn authored_slow_death_has_non_lod_effects(&self, base: &NativeSlowDeathBase) -> bool {
+        base.phases.iter().any(|phase| {
+            phase
+                .ocls
+                .iter()
+                .any(|name| self.weapon_effect_definitions.has_ocl(name))
+                || self.weapon_definitions.as_ref().is_some_and(|definitions| {
+                    phase
+                        .weapons
+                        .iter()
+                        .any(|name| definitions.contains_key(&name.to_ascii_lowercase()))
+                })
+        })
+    }
+
     /// Start the authored base before any derived beginSlowDeath callback.
     pub(super) fn begin_authored_slow_death_base(
         &mut self,
@@ -45,22 +72,37 @@ impl GameLogic {
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
+        let time_scale = self.slow_death_lod_scale();
+        let (birth, deletion_queued, scripted_hulk) = {
+            let Some(object) = self.objects.get(&id) else {
+                return Ok(false);
+            };
+            if object.slow_death.is_some() || object.ai_death_pending() {
+                return Ok(false);
+            }
+            (
+                (object.visual_object_generation, self.visual_world_epoch),
+                self.objects_to_destroy.iter().any(|event| event.id == id),
+                self.native_hulk_max_lifetime_override != -1 && object.is_kind_of(KindOf::Hulk),
+            )
+        };
+        if time_scale == 0.0 && !self.authored_slow_death_has_non_lod_effects(base) {
+            // C++ beginSlowDeath returns before drawing clocks or running the
+            // INITIAL phase when a scale-zero LOD can skip this death.
+            let credit = self.objects[&id].deferred_destruction_credit;
+            self.request_object_destruction_with_effects(id, credit, effects)?;
+            return Ok(self.spawn_identity_matches(id, birth.0, birth.1));
+        }
+        let deadlines = if scripted_hulk {
+            SlowDeathDeadlines::scripted_hulk(self.frame)
+        } else {
+            SlowDeathDeadlines::draw(self.frame, config, time_scale, |lo, hi| {
+                self.logic_random.next_int(lo, hi)
+            })
+        };
         let Some(object) = self.objects.get_mut(&id) else {
             return Ok(false);
         };
-        if object.slow_death.is_some() || object.ai_death_pending() {
-            return Ok(false);
-        }
-        let birth = (object.visual_object_generation, self.visual_world_epoch);
-        let deletion_queued = self.objects_to_destroy.iter().any(|event| event.id == id);
-        let deadlines =
-            if self.native_hulk_max_lifetime_override != -1 && object.is_kind_of(KindOf::Hulk) {
-                SlowDeathDeadlines::scripted_hulk(self.frame)
-            } else {
-                SlowDeathDeadlines::draw(self.frame, config, |lo, hi| {
-                    self.logic_random.next_int(lo, hi)
-                })
-            };
         if !object.begin_slow_death_with_deadlines(
             self.frame,
             config,
@@ -317,6 +359,44 @@ impl GameLogic {
         id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
+        // C++ reads the LOD scale on every update. A death that began at
+        // normal speed is accelerated at most once; deaths carrying OCL or
+        // weapon effects are exempt from this update-time acceleration.
+        let time_scale = self.slow_death_lod_scale();
+        let scale_state = self.objects.get(&id).and_then(|object| {
+            let receipt = object.native_die_runtime.slow_death?;
+            let timer = object.slow_death.as_ref()?;
+            let base = object
+                .thing()
+                .template
+                .native_die_declarations
+                .as_deref()
+                .and_then(|slots| receipt.family_in(slots))
+                .map(|family| family.base().clone());
+            Some((timer.accelerated_time_scale, base))
+        });
+        if let Some((accelerated_time_scale, base)) = scale_state {
+            let has_non_lod_effects = base
+                .as_ref()
+                .is_some_and(|base| self.authored_slow_death_has_non_lod_effects(base));
+            if time_scale != 1.0 && accelerated_time_scale == 1.0 && !has_non_lod_effects {
+                if time_scale == 0.0 {
+                    let credit = self.objects[&id].deferred_destruction_credit;
+                    self.request_object_destruction_with_effects(id, credit, effects)?;
+                    return Ok(true);
+                }
+                let scale_frame = |frame: u32| (frame as f32 * time_scale) as u32;
+                let object = self.objects.get_mut(&id).unwrap();
+                let timer = object.slow_death.as_mut().unwrap();
+                timer.sink_at_frame = scale_frame(timer.sink_at_frame);
+                timer.destroy_at_frame = scale_frame(timer.destroy_at_frame);
+                timer.accelerated_time_scale = time_scale;
+                if let Some(receipt) = object.native_die_runtime.slow_death.as_mut() {
+                    receipt.midpoint_frame = scale_frame(receipt.midpoint_frame);
+                }
+            }
+        }
+
         let Some(object) = self.objects.get_mut(&id) else {
             return Ok(false);
         };
@@ -347,8 +427,9 @@ impl GameLogic {
             }
             // The flight update may have postponed the sink deadline.
             let timer = self.objects[&id].slow_death.as_ref().unwrap();
-            let sink_rate = timer.sink_rate_per_frame;
-            let sinking = self.frame >= timer.sink_at_frame && sink_rate > 0.0;
+            // C++ divides the authored sink rate by m_acceleratedTimeScale.
+            let sink_rate = timer.sink_rate_per_frame / timer.accelerated_time_scale;
+            let sinking = self.frame >= timer.sink_at_frame && timer.sink_rate_per_frame > 0.0;
             if sinking && !self.sink_authored_slow_death(id, birth, sink_rate, effects) {
                 return Ok(false);
             }

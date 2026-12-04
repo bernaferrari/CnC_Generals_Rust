@@ -41,12 +41,12 @@ impl GameLogic {
             retired: false,
         };
         let object = self.objects.get_mut(&id).unwrap();
-        object
-            .native_die_runtime
-            .slow_death
-            .as_mut()
-            .unwrap()
-            .helicopter = Some(flight);
+        // A scale-zero LOD skip in the base begin callback can queue removal
+        // before installing the base receipt; the derived begin still runs in
+        // C++ dispatch order, but there is no continuation left to annotate.
+        if let Some(receipt) = object.native_die_runtime.slow_death.as_mut() {
+            receipt.helicopter = Some(flight);
+        }
         if !object.has_ai_update_interface() {
             return Ok(());
         }
