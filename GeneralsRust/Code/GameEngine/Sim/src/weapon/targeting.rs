@@ -333,7 +333,10 @@ mod tests {
         }
     }
 
-    fn admit(facts: AttackTargetAdmissionFacts, host: &mut Host) -> CanAttackResult {
+    fn admit(
+        facts: AttackTargetAdmissionFacts,
+        host: &mut Host,
+    ) -> CanAttackResult {
         admit_attack_target(
             facts,
             AbleToAttackType::NewTarget,
@@ -376,10 +379,7 @@ mod tests {
             }),
             WeaponAntiMask::AIRBORNE_VEHICLE
         );
-        assert_eq!(
-            victim_anti_mask(VictimAntiMaskFacts::default()),
-            WeaponAntiMask::GROUND
-        );
+        assert_eq!(victim_anti_mask(VictimAntiMaskFacts::default()), WeaponAntiMask::GROUND);
     }
 
     #[test]
@@ -436,7 +436,10 @@ mod tests {
         assert!(host.events.is_empty());
 
         let mut host = Host::new();
-        assert_eq!(admit(facts, &mut host), CanAttackResult::Possible);
+        assert_eq!(
+            admit(facts, &mut host),
+            CanAttackResult::Possible
+        );
         assert_eq!(
             host.events,
             [Event::Relationship, Event::Enclosure, Event::Apparent]
