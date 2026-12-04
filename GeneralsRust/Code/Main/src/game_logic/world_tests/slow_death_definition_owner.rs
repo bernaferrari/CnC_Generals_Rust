@@ -1,5 +1,5 @@
-use generals_main::game_logic::host_slow_death::HostSlowDeathIni;
-use generals_main::game_logic::{GameLogic, ObjectAudio, ObjectId, Player, SessionAudio, Team};
+use crate::game_logic::host_slow_death::HostSlowDeathIni;
+use crate::game_logic::{GameLogic, ObjectId, Player, Team};
 use glam::Vec3;
 
 const UNIT: &str = "SharedSlowDeathUnit";
@@ -34,11 +34,13 @@ fn world(delay_ms: Option<u32>, stale_delay_ms: Option<u32>) -> (GameLogic, Obje
 }
 
 fn begin(world: &mut GameLogic, id: ObjectId) -> Option<u32> {
-    let mut audio = SessionAudio::default();
-    let object = world.host_object_mut(id).unwrap();
-    object
-        .begin_slow_death(10, None, &mut ObjectAudio::queue(&mut audio))
-        .then(|| object.slow_death.as_ref().unwrap().destroy_at_frame)
+    world.frame = 10;
+    world.mark_object_for_destruction(id, None).unwrap();
+    world
+        .host_object(id)
+        .and_then(|object| object.slow_death.as_ref())
+        .filter(|death| death.is_active())
+        .map(|death| death.destroy_at_frame)
 }
 
 #[test]

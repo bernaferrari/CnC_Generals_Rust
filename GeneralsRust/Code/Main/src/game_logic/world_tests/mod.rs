@@ -40,6 +40,7 @@ mod sale_and_refund_tests;
 mod upgrade_completion_owner;
 mod ordinary_frame_tests;
 mod shells_and_missiles;
+mod slow_death_definition_owner;
 mod strategy_and_stealth;
 mod special_power_timer_tests;
 mod superweapon_initiate_at_location;
