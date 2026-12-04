@@ -235,10 +235,12 @@ fn archive_cannot_extract_its_map_over_another_save() {
 
 #[test]
 fn previous_archive_version_is_rejected_before_decoding_its_body() {
-    let encoded = generals_save::encode(&6_u32).unwrap();
+    let previous = VERSIONED_SAVE_ARCHIVE_VERSION - 1;
+    let encoded = generals_save::encode(&previous).unwrap();
     assert!(matches!(
         decode_versioned_save_archive(&encoded),
-        Err(SaveLoadError::VersionMismatch { expected: 7, actual: 6 })
+        Err(SaveLoadError::VersionMismatch { expected, actual })
+            if expected == VERSIONED_SAVE_ARCHIVE_VERSION && actual == previous
     ));
 }
 
