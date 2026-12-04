@@ -396,11 +396,20 @@ impl GameLogic {
             .map(|w| (w.dir_x, w.dir_z))
             .unwrap_or((1.0, 0.0));
         let expires = self.frame.saturating_add(FIREWALL_DURATION_FRAMES);
+        // ObjectCreationList.cpp:917 gives each spawned segment the source
+        // object as producer; the segment also inherits the live controlling
+        // player so kill scoring can resolve the owning Player even though the
+        // damage source is the segment itself.
+        let source_owner_player_id = self
+            .objects
+            .get(&source_object)
+            .and_then(|source| self.player_owner_for_host_object(source));
         let mut spawned = 0u32;
         for pos in positions {
-            if let Some(sid) = self.create_object_with_script_effects(
+            if let Some(sid) = self.create_object_for_owner_or_team_with_effects(
                 template,
                 source_team,
+                source_owner_player_id,
                 pos,
                 None,
                 presentation_effects,

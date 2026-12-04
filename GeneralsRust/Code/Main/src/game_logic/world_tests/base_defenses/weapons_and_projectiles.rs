@@ -1784,3 +1784,121 @@ End
     assert_eq!(health(&peer, peer_infantry, peer_vehicle), (969.0, 963.0));
     assert_eq!(health(&restored, infantry, vehicle), (980.0, 960.0));
 }
+
+fn install_fire_attribution_fixture(world: &mut GameLogic) {
+    let mut source_tpl = crate::game_logic::ThingTemplate::new("FireAttributionSource");
+    source_tpl
+        .add_kind_of(KindOf::Vehicle)
+        .add_kind_of(KindOf::Score)
+        .set_health(100.0);
+    source_tpl.experience_value = 25.0;
+    source_tpl.experience_values = [25.0; 4];
+    world
+        .templates
+        .insert("FireAttributionSource".to_string(), source_tpl);
+
+    let mut victim_tpl = crate::game_logic::ThingTemplate::new("FireAttributionVictim");
+    victim_tpl
+        .add_kind_of(KindOf::Vehicle)
+        .add_kind_of(KindOf::Score)
+        .set_health(1.0);
+    victim_tpl.experience_value = 25.0;
+    victim_tpl.experience_values = [25.0; 4];
+    world
+        .templates
+        .insert("FireAttributionVictim".to_string(), victim_tpl);
+
+    let mut china = Player::new(0, Team::China, "ChinaOwner", true);
+    china.alliance_team = 1;
+    world.add_player(china);
+    let mut gla = Player::new(2, Team::GLA, "GlaOwner", true);
+    gla.alliance_team = 2;
+    world.add_player(gla);
+}
+
+fn assert_fire_object_player_credit(world: &GameLogic, victim: ObjectId) {
+    assert_eq!(world.players[&0].statistics.units_destroyed(), 1);
+    assert_eq!(world.players[&2].statistics.units_destroyed(), 0);
+    assert_eq!(world.players[&2].statistics.units_lost(), 1);
+    assert_eq!(world.players[&0].statistics.units_lost(), 0);
+    assert!(
+        world.objects[&victim].status.on_die_started,
+        "the lethal flame tick must enter the normal death path"
+    );
+}
+
+#[test]
+fn firewall_segment_residual_kill_is_sourced_by_segment_not_caster() {
+    let mut world = GameLogic::new();
+    install_fire_attribution_fixture(&mut world);
+    let caster = world
+        .create_object_for_player("FireAttributionSource", 0, Vec3::ZERO)
+        .expect("caster");
+    let victim = world
+        .create_object_for_player(
+            "FireAttributionVictim",
+            2,
+            Vec3::new(crate::game_logic::host_firewall::FIREWALL_START_OFFSET, 0.0, 0.0),
+        )
+        .expect("victim");
+
+    let wall_id = world
+        .activate_firewall(caster, Vec3::new(80.0, 0.0, 0.0))
+        .expect("firewall");
+    assert!(world.objects.registered_values().any(|object| {
+        object.firewall_segment && object.firewall_segment_wall_id == Some(wall_id)
+    }));
+
+    world.update_firewalls().expect("firewall tick");
+
+    let segment = world.objects[&victim]
+        .last_damage_source
+        .expect("lethal firewall tick records its DamageInfo source");
+    assert_ne!(segment, caster);
+    {
+        let segment_object = &world.objects[&segment];
+        assert!(segment_object.firewall_segment);
+        assert_eq!(segment_object.firewall_segment_wall_id, Some(wall_id));
+        assert_eq!(segment_object.producer_id, Some(caster));
+        assert_eq!(segment_object.owner_player_id, Some(0));
+    }
+    assert_fire_object_player_credit(&world, victim);
+    assert_eq!(world.objects[&caster].experience.current, 0.0);
+    assert_eq!(world.objects[&segment].experience.current, 0.0);
+}
+
+#[test]
+fn inferno_fire_field_residual_kill_is_sourced_by_field_not_caster() {
+    let mut world = GameLogic::new();
+    install_fire_attribution_fixture(&mut world);
+    let caster = world
+        .create_object_for_player("FireAttributionSource", 0, Vec3::ZERO)
+        .expect("caster");
+    let impact = Vec3::new(50.0, 0.0, 0.0);
+    let victim = world
+        .create_object_for_player("FireAttributionVictim", 2, impact)
+        .expect("victim");
+
+    let zone_id = world.spawn_inferno_fire_zone(caster, Team::China, impact, false);
+    let field = world
+        .objects
+        .registered()
+        .find_map(|(id, object)| {
+            (object.inferno_fire_field && object.inferno_fire_field_zone_id == Some(zone_id))
+                .then_some(*id)
+        })
+        .expect("spawned FireFieldSmall object");
+    {
+        let field_object = &world.objects[&field];
+        assert_eq!(field_object.producer_id, Some(caster));
+        assert_eq!(field_object.owner_player_id, Some(0));
+    }
+
+    world.update_inferno_fire_zones().expect("inferno fire tick");
+
+    assert_eq!(world.objects[&victim].last_damage_source, Some(field));
+    assert_ne!(world.objects[&victim].last_damage_source, Some(caster));
+    assert_fire_object_player_credit(&world, victim);
+    assert_eq!(world.objects[&caster].experience.current, 0.0);
+    assert_eq!(world.objects[&field].experience.current, 0.0);
+}

@@ -469,12 +469,9 @@ impl FlammableUpdate {
     /// host path models this via take_damage_from_typed_death Flame/Burned).
     ///
     /// C++ sources the packet from the burning object itself
-    /// (`info.in.m_sourceID = getObject()->getID()`), but the live pipeline
-    /// takes the source object's registry read-lock during attemptDamage while
-    /// this module already holds the victim's write-lock (same RwLock), so
-    /// self-sourcing would self-deadlock. `INVALID_ID` is the codebase's
-    /// established source for self-applied pipeline damage
-    /// (`Object::kill_with_type`); armor, death, and onDamage are unaffected.
+    /// (`info.in.m_sourceID = getObject()->getID()`). The Rust object pipeline
+    /// recognizes that same-object source and routes lethal scoring through
+    /// `score_self_kill` instead of re-locking the victim as a separate attacker.
     fn do_aflame_damage(&self) {
         // A retired constructor owner cannot receive a burn hit.
         if self.object_arc().is_none() {
@@ -1355,6 +1352,14 @@ mod tests {
                 "lethal burn tick must kill through the damage pipeline"
             );
             assert_eq!(obj.get_last_death_type(), Some(DeathType::Burned));
+            assert_eq!(
+                obj.get_last_damage_info()
+                    .expect("lethal burn tick must record the damage packet")
+                    .input
+                    .source_id,
+                object_id,
+                "C++ FlammableUpdate.cpp:208 sources burn DOT from the burning object"
+            );
         }
         crate::object::registry::OBJECT_REGISTRY.unregister_object(object_id);
 
@@ -1381,6 +1386,7 @@ mod tests {
             let last = obj
                 .get_last_damage_info()
                 .expect("non-lethal burn tick must record the damage packet");
+            assert_eq!(last.input.source_id, survivor_id);
             assert_eq!(last.input.damage_type, DamageType::Flame);
             assert_eq!(last.input.death_type, DeathType::Burned);
         }

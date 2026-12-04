@@ -637,6 +637,42 @@ impl GameLogic {
         Some(id)
     }
 
+    /// Resolve the retail damage source for a wall victim. FireWallSegment
+    /// objects fire their own weapons; the caster is producer/owner lineage,
+    /// not the DamageInfo source. Legacy saves or failed spawns keep the older
+    /// caster fallback.
+    fn firewall_segment_damage_source(&self, wall_id: u32, target_pos: Vec3) -> Option<ObjectId> {
+        self.objects
+            .registered()
+            .filter(|(_, segment)| {
+                segment.firewall_segment
+                    && !segment.status.destroyed
+                    && segment.firewall_segment_wall_id == Some(wall_id)
+            })
+            .filter_map(|(id, segment)| {
+                let pos = segment.get_position();
+                let dx = target_pos.x - pos.x;
+                let dz = target_pos.z - pos.z;
+                let distance_squared = dx * dx + dz * dz;
+                (distance_squared
+                    <= crate::game_logic::host_firewall::FIREWALL_SEGMENT_RADIUS
+                        * crate::game_logic::host_firewall::FIREWALL_SEGMENT_RADIUS)
+                    .then_some((distance_squared, *id))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, id)| id)
+    }
+
+    /// Resolve the FireFieldSmall object that owns this zone's weapon damage.
+    fn inferno_fire_field_damage_source(&self, zone_id: u32) -> Option<ObjectId> {
+        self.objects.registered().find_map(|(id, field)| {
+            (field.inferno_fire_field
+                && !field.status.destroyed
+                && field.inferno_fire_field_zone_id == Some(zone_id))
+            .then_some(*id)
+        })
+    }
+
     /// Advance FireWall residual: apply periodic flame damage along active segments.
     pub(in super::super) fn update_firewalls(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_firewalls_with_effects(&mut Default::default())
@@ -661,6 +697,12 @@ impl GameLogic {
             let mut destroy_ids: Vec<(ObjectId, Team)> = Vec::new();
 
             for hit in &plan.hits {
+                let damage_source = self
+                    .objects
+                    .get(&hit.target_id)
+                    .map(|target| target.get_position())
+                    .and_then(|target_pos| self.firewall_segment_damage_source(plan.wall_id, target_pos))
+                    .unwrap_or(plan.source_object);
                 if let Some(target) = self.objects.get_mut(&hit.target_id) {
                     if !target.is_alive() {
                         continue;
@@ -671,7 +713,7 @@ impl GameLogic {
                         self.apply_residual_damage_owned_with_effects(
                             owned_victim_id,
                             hit.damage,
-                            Some(plan.source_object),
+                            Some(damage_source),
                             owned_damage_type,
                             crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(
                                 owned_damage_type,
@@ -906,6 +948,7 @@ impl GameLogic {
             impact,
             upgraded,
             source_team,
+            Some(source_object),
             effects,
         );
 
@@ -925,6 +968,7 @@ impl GameLogic {
             impact,
             upgraded,
             team,
+            None,
             &mut Default::default(),
         )
     }
@@ -935,6 +979,7 @@ impl GameLogic {
         impact: Vec3,
         upgraded: bool,
         team: Team,
+        source_object: Option<ObjectId>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         use crate::game_logic::host_inferno_cannon::{
@@ -957,11 +1002,30 @@ impl GameLogic {
         }
         let mut pos = impact;
         pos.y = 0.0; // ON_GROUND_ALIGNED residual
-        let pid = self.create_object_with_script_effects(name, team, pos, None, effects)?;
+        // ObjectCreationList.cpp:917 attaches the spawning source as producer;
+        // preserve its live controller on the field object. Damage itself is
+        // still sourced by this FireField object, matching the owning weapon
+        // update rather than the launcher.
+        let source_owner_player_id = source_object.and_then(|source| {
+            self.objects
+                .get(&source)
+                .and_then(|object| self.player_owner_for_host_object(object))
+        });
+        let pid = self.create_object_for_owner_or_team_with_effects(
+            name,
+            team,
+            source_owner_player_id,
+            pos,
+            None,
+            effects,
+        )?;
         let expires = self
             .frame
             .saturating_add(INFERNO_FIRE_DURATION_FRAMES.max(1));
         if let Some(o) = self.objects.get_mut(&pid) {
+            if let Some(source_object) = source_object {
+                o.note_producer(source_object);
+            }
             o.inferno_fire_field = true;
             o.inferno_fire_field_upgraded = upgraded;
             o.inferno_fire_field_expires_frame = Some(expires);
@@ -1004,6 +1068,9 @@ impl GameLogic {
             let mut destroy_ids: Vec<(ObjectId, Team)> = Vec::new();
 
             for hit in &plan.hits {
+                let damage_source = self
+                    .inferno_fire_field_damage_source(plan.zone_id)
+                    .unwrap_or(plan.source_object);
                 if let Some(target) = self.objects.get_mut(&hit.target_id) {
                     if !target.is_alive() {
                         continue;
@@ -1014,7 +1081,7 @@ impl GameLogic {
                         self.apply_residual_damage_owned_with_effects(
                             owned_victim_id,
                             hit.damage,
-                            Some(plan.source_object),
+                            Some(damage_source),
                             owned_damage_type,
                             crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(
                                 owned_damage_type,
