@@ -106,8 +106,20 @@ impl GameLogic {
         let max_r = splash.primary_radius.max(splash.secondary_radius);
 
         let is_helix_napalm_bomb = obj.helix_napalm_bomb_projectile;
-        let napalm_source = obj.producer_id;
         let black_napalm_bomb = obj.template_name.to_ascii_lowercase().contains("black");
+        // Weapon.cpp:1463-1475 redirects a projectile-fired weapon to the
+        // ProjectileUpdateInterface launcher. In this owner the materialized
+        // projectile carries that launcher as producer_id; without a launcher
+        // the C++ input is INVALID_ID, not the projectile itself.
+        let projectile_has_launcher_interface = obj.is_kind_of(KindOf::Projectile)
+            && (obj.authors_behavior_module("DumbProjectileBehavior")
+                || obj.authors_behavior_module("MissileAIUpdate")
+                || obj.authors_behavior_module("NeutronMissileUpdate"));
+        let death_weapon_source = if projectile_has_launcher_interface {
+            obj.producer_id
+        } else {
+            Some(dying_id)
+        };
 
         // Mark fired
         if let Some(obj) = self.objects.get_mut(&dying_id) {
@@ -146,7 +158,7 @@ impl GameLogic {
             let destroyed = self.apply_residual_damage_owned_with_effects(
                 receiving_damage_target_id,
                 dmg,
-                Some(dying_id),
+                death_weapon_source,
                 crate::game_logic::combat::DamageType::Unresistable,
                 crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(
                     crate::game_logic::combat::DamageType::Unresistable,
@@ -172,7 +184,7 @@ impl GameLogic {
                 .helix_napalm
                 .blast_hits
                 .saturating_add(destroy_ids.len() as u32);
-            let _ = (napalm_source, black_napalm_bomb);
+            let _ = black_napalm_bomb;
         }
         let _ = team;
         for id in destroy_ids {
@@ -645,6 +657,10 @@ impl GameLogic {
         self.cancel_all_production(id);
         // C++ SpecialPowerCompletionDie::onDie residual.
         self.maybe_notify_special_power_completion(id, presentation_effects);
+        // C++ LeafletDropBehavior::onDie follows SpecialPowerCompletionDie in
+        // retail LeafletContainer module order. The fallback path covers host
+        // payload objects whose bare template has no native die declaration list.
+        self.apply_leaflet_drop_die_with_effects(id, presentation_effects);
         // C++ DamDie::onDie residual fires with other die modules at death start.
         self.maybe_apply_dam_die(id);
         // C++ FireWeaponWhenDeadBehavior::onDie is synchronous at death
@@ -1863,5 +1879,98 @@ impl GameLogic {
             self.dispatch_owned_structure_topple_fx_with_effects(id, presentation_effects);
         }
         prepared
+    }
+}
+
+#[cfg(test)]
+mod fire_death_attribution_tests {
+    use super::*;
+    use glam::Vec3;
+
+    fn attribution_world() -> GameLogic {
+        let source = "Object LauncherWitness\nKindOf = VEHICLE SCORE\nIsTrainable = Yes\nBody = ActiveBody LauncherBody\nMaxHealth = 100\nInitialHealth = 100\nEnd\nEnd\nObject NapalmBomb\nKindOf = PROJECTILE\nBody = ActiveBody BombBody\nMaxHealth = 10\nInitialHealth = 10\nEnd\nBehavior = DumbProjectileBehavior Flight\nEnd\nEnd\nObject VictimWitness\nKindOf = VEHICLE SCORE\nBuildCost = 500\nExperienceValue = 25 25 25 25\nSkillPointValue = 25 25 25 25\nBody = ActiveBody VictimBody\nMaxHealth = 2\nInitialHealth = 2\nEnd\nEnd\n";
+        let mut world = GameLogic::new();
+        world
+            .admit_receiving_module_content(
+                crate::assets::ReceivingObjectContent::from_sources([(
+                    "fire-attribution.ini".into(),
+                    source.into(),
+                )])
+                .unwrap(),
+            )
+            .unwrap();
+        for (id, team, alliance) in [(0, Team::USA, 1), (2, Team::GLA, 2)] {
+            let mut player = Player::new(id, team, &format!("Owner{id}"), id == 0);
+            player.alliance_team = alliance;
+            world.add_player(player);
+        }
+        for template in world.get_templates_mut().values_mut() {
+            if template.name.eq_ignore_ascii_case("NapalmBomb") {
+                template.native_die_declarations = None;
+            }
+        }
+        world.frame = 10;
+        world
+    }
+
+    #[test]
+    fn projectile_death_weapon_kill_experience_belongs_to_launcher_not_bomb() {
+        let mut world = attribution_world();
+        let launcher = world
+            .create_object_for_player("LauncherWitness", 0, Vec3::new(-100.0, 0.0, 0.0))
+            .unwrap();
+        let bomb = world
+            .create_object_for_player("NapalmBomb", 0, Vec3::ZERO)
+            .unwrap();
+        let victim = world
+            .create_object_for_player("VictimWitness", 2, Vec3::ZERO)
+            .unwrap();
+        for id in [launcher, bomb, victim] {
+            let object = world.host_object_mut(id).unwrap();
+            object.status.under_construction = false;
+            object.construction_percent = 1.0;
+        }
+        world.host_object_mut(bomb).unwrap().producer_id = Some(launcher);
+
+        world
+            .apply_fire_weapon_when_dead_with_effects(
+                bomb,
+                &mut crate::game_logic::ScriptPresentationEffects::default(),
+            )
+            .unwrap();
+
+        assert!(!world.host_object(victim).unwrap().is_alive());
+        assert_eq!(world.host_object(launcher).unwrap().experience.current, 25.0);
+        assert_eq!(world.host_object(bomb).unwrap().experience.current, 0.0);
+        assert_eq!(world.players[&0].statistics.units_destroyed(), 1);
+        assert_eq!(world.players[&2].statistics.units_lost(), 1);
+    }
+
+    #[test]
+    fn projectile_death_weapon_without_launcher_has_no_damage_source() {
+        let mut world = attribution_world();
+        let bomb = world
+            .create_object_for_player("NapalmBomb", 0, Vec3::ZERO)
+            .unwrap();
+        let victim = world
+            .create_object_for_player("VictimWitness", 2, Vec3::ZERO)
+            .unwrap();
+        for id in [bomb, victim] {
+            let object = world.host_object_mut(id).unwrap();
+            object.status.under_construction = false;
+            object.construction_percent = 1.0;
+        }
+
+        world
+            .apply_fire_weapon_when_dead_with_effects(
+                bomb,
+                &mut crate::game_logic::ScriptPresentationEffects::default(),
+            )
+            .unwrap();
+
+        assert!(!world.host_object(victim).unwrap().is_alive());
+        assert_eq!(world.players[&0].statistics.units_destroyed(), 0);
+        assert_eq!(world.players[&2].statistics.units_lost(), 0);
+        assert_eq!(world.host_object(bomb).unwrap().experience.current, 0.0);
     }
 }

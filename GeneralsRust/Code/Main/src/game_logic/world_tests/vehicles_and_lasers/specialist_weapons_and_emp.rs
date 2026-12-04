@@ -131,6 +131,12 @@ fn supw_patriot_emp_residual_dual_slot_and_disable() {
             assert!(spheroids.next().is_none(), "one detonation creates one effect");
             effect
         };
+        assert!(world.objects[&effect].producer_id.is_some(), "spheroid keeps its projectile producer");
+        assert_eq!(
+            world.objects[&effect].target,
+            Some(target),
+            "the EMP spheroid captures the producer missile's current victim before that actor retires"
+        );
         // A completed tick exposes the next frame to execute.
         let spawn_frame = world.frame - 1;
         let position = world.objects[&effect].get_position();
@@ -145,6 +151,10 @@ fn supw_patriot_emp_residual_dual_slot_and_disable() {
         } else {
             None
         };
+        // Positive control in both aim modes: this non-airborne victim is inside
+        // the same radius. Ground aim must disable it; airborne aim must skip it.
+        let ground_bystander = world.create_object_for_player("RetailPatriotTarget", 1, position).unwrap();
+        assert!(!world.objects[&ground_bystander].status.airborne_target);
         let builder = crate::save_load::SnapshotBuilder::new();
         let mut restored = None;
 
@@ -212,6 +222,19 @@ fn supw_patriot_emp_residual_dual_slot_and_disable() {
             if let Some(hardened) = hardened {
                 let immune = receiving.host_object(hardened).expect("hardened airframe survives");
                 assert!(immune.is_alive() && !immune.is_emp_disabled() && immune.status.airborne_target);
+            }
+            let bystander = receiving.host_object(ground_bystander).expect("ground-mode bystander survives");
+            if airborne {
+                assert!(
+                    !bystander.is_emp_disabled() && !bystander.status.disabled_emp,
+                    "EMPUpdate.cpp:198-201 skips non-airborne victims when the intended victim is airborne"
+                );
+            } else {
+                assert!(
+                    bystander.is_emp_disabled() || bystander.status.disabled_emp,
+                    "positive control: the same non-airborne victim is disabled when the intended victim is not airborne"
+                );
+                assert_eq!(bystander.status.disabled_emp_until_frame, spawn_frame + 3 + 300);
             }
             assert!(
                 receiving.host_object(effect).is_none_or(|pulse| !pulse.is_alive()),

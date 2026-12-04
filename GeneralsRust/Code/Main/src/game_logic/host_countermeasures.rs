@@ -15,7 +15,7 @@
 //! - VolleyArcAngle **90°**, VolleyVelocityFactor **2.0**.
 
 use super::ObjectId;
-use crate::game_logic::host_rng_residual::HostRandomState;
+use game_engine::common::random_value::SessionRandom;
 use crate::game_logic::host_upgrades::UPGRADE_AMERICA_COUNTERMEASURES;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -125,15 +125,13 @@ impl HostCountermeasuresState {
         VOLLEY_SIZE.saturating_mul(self.number_of_volleys.max(1))
     }
 
-    /// Airfield reload residual (ReloadTime = 0 → only via this path).
+    /// C++ `reloadCountermeasures` (CountermeasuresBehavior.cpp:265-270).
+    /// It replenishes only the unlaunched inventory and clears the reload timer;
+    /// already-launched flares remain valid diversion objects until their own
+    /// objects expire. Host `volleys_fired` is diagnostic bookkeeping, not a
+    /// launch authorization counter, so it is intentionally not reset here.
     pub fn reload_at_airfield(&mut self) {
         self.available = self.full_load_count();
-        self.active = 0;
-        self.volleys_fired = 0;
-        self.reaction_frame = 0;
-        self.reaction_armed = false;
-        self.next_volley_frame = 0;
-        self.flare_ids.clear();
     }
 
     /// True when any flares remain (available or currently active residual).
@@ -155,9 +153,9 @@ pub fn number_of_volleys_for_template(template_name: &str) -> u32 {
 
 /// C++ `LOCOMOTORSET_SUPERSONIC` gate (Weapon.cpp:1148-1149).
 pub fn victim_locomotor_is_supersonic(locomotor_set: Option<&str>) -> bool {
-    locomotor_set
-        .map(|s| s.to_ascii_uppercase().contains("SUPERSONIC"))
-        .unwrap_or(false)
+    // Weapon.cpp compares the current locomotor set enum to
+    // LOCOMOTORSET_SUPERSONIC; the host token is that exact enum residual.
+    locomotor_set == Some("SET_SUPERSONIC")
 }
 
 /// Host registry of countermeasures residual by aircraft ObjectId.
@@ -216,13 +214,43 @@ impl HostCountermeasuresRegistry {
         }
     }
 
+    /// C++ update-time `m_counterMeasures` validation
+    /// (CountermeasuresBehavior.cpp:199-212). Missing objects are erased and
+    /// each removal decrements active flare bookkeeping; objects that still
+    /// exist are not screened by health or death state.
+    pub fn validate_countermeasure_objects(
+        &mut self,
+        aircraft_id: ObjectId,
+        mut object_exists: impl FnMut(ObjectId) -> bool,
+    ) {
+        let Some(st) = self.states.get_mut(&aircraft_id.0) else {
+            return;
+        };
+        let mut missing = 0u32;
+        st.flare_ids.retain(|flare_id| {
+            if object_exists(*flare_id) {
+                true
+            } else {
+                missing = missing.saturating_add(1);
+                false
+            }
+        });
+        st.active = st.active.saturating_sub(missing);
+    }
+
     /// Record a spawned flare id (C++ `m_counterMeasures.push_back`).
     pub fn record_flare_id(&mut self, aircraft_id: ObjectId, flare_id: ObjectId) {
         self.ensure(aircraft_id).flare_ids.push(flare_id);
     }
 
     pub fn aircraft_ids(&self) -> Vec<ObjectId> {
-        self.states.keys().copied().map(ObjectId).collect()
+        // C++ CountermeasuresBehavior runs from each object's update in stable
+        // object order. HashMap iteration would make same-frame volley/object-ID
+        // allocation order process-random, so expose the deterministic object-id
+        // order used by the host flush.
+        let mut ids: Vec<_> = self.states.keys().copied().collect();
+        ids.sort_unstable();
+        ids.into_iter().map(ObjectId).collect()
     }
 
     /// Snapshot remaining same-frame flare spawns (host queues; C++ creates inline).
@@ -283,10 +311,12 @@ impl HostCountermeasuresRegistry {
 pub fn aircraft_has_countermeasures_upgrade(
     applied_upgrades: &std::collections::HashSet<String>,
 ) -> bool {
-    applied_upgrades.iter().any(|u| {
-        let n = u.to_ascii_lowercase();
-        n.contains("countermeasure") || u == UPGRADE_AMERICA_COUNTERMEASURES
-    })
+    // CountermeasuresBehavior is upgrade-muxed by the authored TriggeredBy
+    // upgrade identity. A substring match would incorrectly activate the module
+    // for unrelated or non-retail upgrade names.
+    applied_upgrades
+        .iter()
+        .any(|u| u == UPGRADE_AMERICA_COUNTERMEASURES)
 }
 
 /// C++ `reportMissileForCountermeasures`: increment incoming, roll evasion,
@@ -300,6 +330,7 @@ pub fn report_missile_for_countermeasures(
     projectile_id: ObjectId,
     frame: u32,
     has_upgrade: bool,
+    random: &SessionRandom,
 ) -> bool {
     report_missile_for_countermeasures_named(
         reg,
@@ -308,6 +339,7 @@ pub fn report_missile_for_countermeasures(
         frame,
         has_upgrade,
         None,
+        random,
     )
 }
 
@@ -318,6 +350,7 @@ pub fn report_missile_for_countermeasures_named(
     frame: u32,
     has_upgrade: bool,
     template_name: Option<&str>,
+    random: &SessionRandom,
 ) -> bool {
     if !has_upgrade {
         return false;
@@ -331,13 +364,12 @@ pub fn report_missile_for_countermeasures_named(
     if !st.has_flares() {
         return false;
     }
-    let seed = aircraft_id
-        .0
-        .wrapping_mul(0x9E37_79B9)
-        .wrapping_add(projectile_id.0)
-        .wrapping_add(frame.wrapping_mul(0x85EB_CA6B));
-    let mut rng = HostRandomState::seeded(seed);
-    let roll = rng.next_real(0.0, 1.0);
+    // CountermeasuresBehavior.cpp:102 consumes exactly one logic-stream real
+    // for every admitted missile while any flare remains, whether the roll
+    // diverts or not. The draw must come from the firing match's session
+    // stream in Weapon.cpp launch order; object/frame reseeding is not replay
+    // compatible and does not perturb later logic draws.
+    let roll = random.next_real(0.0, 1.0);
     if roll >= EVASION_RATE {
         return false;
     }
@@ -358,8 +390,16 @@ pub fn try_divert_missile(
     projectile_id: ObjectId,
     frame: u32,
     has_upgrade: bool,
+    random: &SessionRandom,
 ) -> bool {
-    report_missile_for_countermeasures(reg, aircraft_id, projectile_id, frame, has_upgrade)
+    report_missile_for_countermeasures(
+        reg,
+        aircraft_id,
+        projectile_id,
+        frame,
+        has_upgrade,
+        random,
+    )
 }
 
 /// C++ `CountermeasuresBehavior::launchVolley` — queue `VolleySize` flare spawns.
@@ -505,14 +545,15 @@ mod tests {
 
     #[test]
     fn diversion_requires_upgrade_and_flares() {
+        let random = SessionRandom::default();
         let mut reg = HostCountermeasuresRegistry::new();
         let air = ObjectId(1);
         let proj = ObjectId(99);
-        assert!(!try_divert_missile(&mut reg, air, proj, 1, false));
+        assert!(!try_divert_missile(&mut reg, air, proj, 1, false, &random));
         // With upgrade: some frames divert (30%). Exhaust flares.
         let mut any = false;
         for f in 0..200u32 {
-            if try_divert_missile(&mut reg, air, ObjectId(100 + f), f, true) {
+            if try_divert_missile(&mut reg, air, ObjectId(100 + f), f, true, &random) {
                 any = true;
             }
         }
@@ -529,8 +570,126 @@ mod tests {
             air,
             ObjectId(9999),
             999,
-            true
+            true,
+            &random,
         ));
+    }
+
+    #[test]
+    fn countermeasures_residual_missing_flare_cleanup_erases_id_and_decrements_active() {
+        let mut reg = HostCountermeasuresRegistry::new();
+        let air = ObjectId(21);
+        {
+            let st = reg.ensure(air);
+            st.active = 2;
+            st.flare_ids = vec![ObjectId(91), ObjectId(92), ObjectId(93)];
+        }
+        reg.validate_countermeasure_objects(air, |id| id != ObjectId(92));
+        let st = reg.get(air).unwrap();
+        assert_eq!(st.flare_ids, vec![ObjectId(91), ObjectId(93)]);
+        assert_eq!(st.active, 1);
+    }
+
+    #[test]
+    fn countermeasures_residual_aircraft_update_ids_are_deterministic_object_order() {
+        let mut reg = HostCountermeasuresRegistry::new();
+        reg.ensure(ObjectId(30));
+        reg.ensure(ObjectId(10));
+        reg.ensure(ObjectId(20));
+        assert_eq!(
+            reg.aircraft_ids(),
+            vec![ObjectId(10), ObjectId(20), ObjectId(30)]
+        );
+    }
+
+    #[test]
+    fn countermeasures_residual_evasion_roll_consumes_session_logic_stream_in_launch_order() {
+        let random = SessionRandom::default();
+        let mut reg = HostCountermeasuresRegistry::new();
+        let air = ObjectId(11);
+
+        for projectile in [ObjectId(50), ObjectId(51)] {
+            let mut expected_stream = random.snapshot();
+            let expected_roll = expected_stream.next_real(0.0, 1.0);
+            let diverted = report_missile_for_countermeasures(
+                &mut reg,
+                air,
+                projectile,
+                70,
+                true,
+                &random,
+            );
+            assert_eq!(diverted, expected_roll < EVASION_RATE);
+            assert_eq!(random.seed_words(), expected_stream.seed_words());
+        }
+    }
+
+    #[test]
+    fn countermeasures_residual_evasion_roll_exact_probability_boundary_uses_less_than() {
+        let random = SessionRandom::default();
+        // For retail EvasionRate=30% in the C++ ADC/f32 pipeline, raw draw
+        // 0x4cccccbf maps just below 0.3 while 0x4cccccc0 maps exactly to the
+        // same f32 as INI parsePercentToReal(30%). C++ uses `<`, not `<=`.
+        random.script_raw([0x4ccc_ccbf, 0x4ccc_ccc0]);
+        let mut reg = HostCountermeasuresRegistry::new();
+        let air = ObjectId(12);
+        assert!(report_missile_for_countermeasures(
+            &mut reg,
+            air,
+            ObjectId(60),
+            70,
+            true,
+            &random,
+        ));
+        assert!(!report_missile_for_countermeasures(
+            &mut reg,
+            air,
+            ObjectId(61),
+            70,
+            true,
+            &random,
+        ));
+    }
+
+    #[test]
+    fn countermeasures_residual_evasion_roll_is_not_consumed_without_upgrade_or_flares() {
+        let random = SessionRandom::default();
+        let mut reg = HostCountermeasuresRegistry::new();
+        let air = ObjectId(13);
+        let before = random.seed_words();
+        assert!(!report_missile_for_countermeasures(
+            &mut reg,
+            air,
+            ObjectId(70),
+            70,
+            false,
+            &random,
+        ));
+        assert_eq!(random.seed_words(), before);
+
+        let mut expected_after_one = random.snapshot();
+        let _ = expected_after_one.next_real(0.0, 1.0);
+        let _ = report_missile_for_countermeasures(
+            &mut reg,
+            air,
+            ObjectId(71),
+            70,
+            true,
+            &random,
+        );
+        let after_first = random.seed_words();
+        assert_eq!(after_first, expected_after_one.seed_words());
+        reg.states.get_mut(&air.0).unwrap().available = 0;
+        reg.states.get_mut(&air.0).unwrap().active = 0;
+        assert!(!report_missile_for_countermeasures(
+            &mut reg,
+            air,
+            ObjectId(72),
+            71,
+            true,
+            &random,
+        ));
+        assert_eq!(random.seed_words(), after_first);
     }
 
     #[test]
@@ -543,10 +702,18 @@ mod tests {
             st.volleys_fired = 5;
         }
         assert_eq!(reg.get(air).map(|s| s.available), Some(0));
+        reg.states.get_mut(&air.0).unwrap().active = 2;
+        reg.states.get_mut(&air.0).unwrap().flare_ids = vec![ObjectId(80), ObjectId(81)];
         reg.reload_at_airfield(air);
         assert_eq!(
             reg.get(air).map(|s| s.available),
             Some(FULL_LOAD_COUNTERMEASURES)
+        );
+        assert_eq!(reg.get(air).map(|s| s.active), Some(2));
+        assert_eq!(
+            reg.get(air).map(|s| s.flare_ids.as_slice()),
+            Some(&[ObjectId(80), ObjectId(81)][..]),
+            "reloadCountermeasures must not invalidate live flare objects"
         );
         assert_eq!(reg.total_reloads(), 1);
     }
@@ -555,17 +722,28 @@ mod tests {
     fn upgrade_tag_detects_countermeasures() {
         let mut s = HashSet::new();
         assert!(!aircraft_has_countermeasures_upgrade(&s));
+        s.insert("Upgrade_NotCountermeasuresButSimilar".to_string());
+        assert!(!aircraft_has_countermeasures_upgrade(&s));
+        s.clear();
         s.insert(UPGRADE_AMERICA_COUNTERMEASURES.to_string());
         assert!(aircraft_has_countermeasures_upgrade(&s));
     }
 
     #[test]
     fn report_does_not_consume_flares() {
+        let random = SessionRandom::default();
         let mut reg = HostCountermeasuresRegistry::new();
         let air = ObjectId(1);
         let mut diverted = 0u32;
         for f in 0..80u32 {
-            if report_missile_for_countermeasures(&mut reg, air, ObjectId(200 + f), f, true) {
+            if report_missile_for_countermeasures(
+                &mut reg,
+                air,
+                ObjectId(200 + f),
+                f,
+                true,
+                &random,
+            ) {
                 diverted += 1;
             }
         }
@@ -580,13 +758,21 @@ mod tests {
 
     #[test]
     fn airborne_update_launches_timed_volleys() {
+        let random = SessionRandom::default();
         let mut reg = HostCountermeasuresRegistry::new();
         let air = ObjectId(3);
         // Force a diverted report at frame 10.
         let mut frame = 10u32;
         let mut ok = false;
         for i in 0..64u32 {
-            if report_missile_for_countermeasures(&mut reg, air, ObjectId(300 + i), frame, true) {
+            if report_missile_for_countermeasures(
+                &mut reg,
+                air,
+                ObjectId(300 + i),
+                frame,
+                true,
+                &random,
+            ) {
                 ok = true;
                 break;
             }
@@ -596,7 +782,14 @@ mod tests {
         let reaction = reg.get(air).unwrap().reaction_frame;
         assert_eq!(reaction, frame);
         // Extra evaded missiles must not dump extra volleys.
-        let _ = report_missile_for_countermeasures(&mut reg, air, ObjectId(400), frame, true);
+        let _ = report_missile_for_countermeasures(
+            &mut reg,
+            air,
+            ObjectId(400),
+            frame,
+            true,
+            &random,
+        );
         update_countermeasures(&mut reg, air, reaction, false);
         assert!(reg.take_pending_flare_spawns().is_empty());
         update_countermeasures(&mut reg, air, reaction, true);
@@ -687,6 +880,7 @@ mod tests {
     fn supersonic_gate_matches_set_token() {
         assert!(victim_locomotor_is_supersonic(Some("SET_SUPERSONIC")));
         assert!(!victim_locomotor_is_supersonic(Some("SET_NORMAL")));
+        assert!(!victim_locomotor_is_supersonic(Some("SET_NOT_SUPERSONIC")));
         assert!(!victim_locomotor_is_supersonic(None));
     }
 }

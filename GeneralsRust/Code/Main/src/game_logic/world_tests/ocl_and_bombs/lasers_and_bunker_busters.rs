@@ -1254,6 +1254,144 @@ fn kill_garrisoned_residual_microwave_clears_occupants() {
 }
 
 #[test]
+fn residual_clear_estimate_host_facts_respect_container_kind_and_immunity() {
+    use crate::game_logic::weapon_bootstrap::{
+        HostEstimateWeapon, estimate_weapon_template_damage, host_estimate_victim_from_object,
+    };
+
+    let clearing = HostEstimateWeapon {
+        damage_type_sniper: false,
+        damage_type_surrender: true,
+        damage_type_disarm: false,
+        damage_type_deploy: false,
+        damage_type_kill_garrisoned: false,
+        death_type_burned: false,
+        allow_attack_garrisoned_bldgs: true,
+        primary_damage: 100.0,
+    };
+    let victim_for = |kind: crate::game_logic::ContainModuleKind, immune: bool| {
+        let mut template = ThingTemplate::new("EstimateClearVictim");
+        template.add_kind_of(KindOf::Structure).set_health(500.0);
+        template.contain_module = ContainModuleMetadata {
+            kind,
+            slots: Some(1),
+            immune_to_clear_building_attacks: immune,
+            ..ContainModuleMetadata::default()
+        };
+        let object = crate::game_logic::Object::new(template, ObjectId(9101), Team::GLA);
+        host_estimate_victim_from_object(&object, 1, 0.0)
+    };
+
+    // Weapon.cpp:592-596 admits only an occupied, non-immune garrison container.
+    assert_eq!(
+        estimate_weapon_template_damage(
+            &clearing,
+            Some(&victim_for(crate::game_logic::ContainModuleKind::Garrison, false)),
+        ),
+        1.0
+    );
+    assert_eq!(
+        estimate_weapon_template_damage(
+            &clearing,
+            Some(&victim_for(crate::game_logic::ContainModuleKind::Garrison, true)),
+        ),
+        0.0
+    );
+    assert_eq!(
+        estimate_weapon_template_damage(
+            &clearing,
+            Some(&victim_for(crate::game_logic::ContainModuleKind::Transport, false)),
+        ),
+        0.0
+    );
+}
+
+#[test]
+fn kill_garrisoned_residual_prescores_but_death_has_no_damage_source() {
+    let mut logic = GameLogic::new();
+
+    let mut clearer_tpl = ThingTemplate::new("ClearAttributionTank");
+    clearer_tpl
+        .add_kind_of(KindOf::Vehicle)
+        .add_kind_of(KindOf::Selectable)
+        .add_kind_of(KindOf::Attackable)
+        .set_health(400.0);
+    clearer_tpl.is_trainable = true;
+    logic
+        .templates
+        .insert("ClearAttributionTank".to_string(), clearer_tpl);
+
+    let mut occupant_tpl = ThingTemplate::new("ClearAttributionInfantry");
+    occupant_tpl
+        .add_kind_of(KindOf::Infantry)
+        .add_kind_of(KindOf::Selectable)
+        .add_kind_of(KindOf::Attackable)
+        .set_health(100.0)
+        .set_cost(100, 25);
+    occupant_tpl.experience_value = 25.0;
+    logic
+        .templates
+        .insert("ClearAttributionInfantry".to_string(), occupant_tpl);
+
+    let mut bunker_tpl = ThingTemplate::new("ClearAttributionBunker");
+    bunker_tpl
+        .add_kind_of(KindOf::Structure)
+        .add_kind_of(KindOf::Selectable)
+        .add_kind_of(KindOf::Attackable)
+        .set_health(1000.0);
+    bunker_tpl.contain_module = ContainModuleMetadata {
+        kind: ContainModuleKind::Garrison,
+        slots: Some(2),
+        admission: ContainAdmission::InfantryOnly,
+        ..ContainModuleMetadata::default()
+    };
+    logic
+        .templates
+        .insert("ClearAttributionBunker".to_string(), bunker_tpl);
+
+    for (id, team, alliance) in [(0, Team::USA, 1), (1, Team::GLA, 2)] {
+        let mut player = crate::game_logic::Player::new(id, team, &format!("Owner{id}"), id == 0);
+        player.alliance_team = alliance;
+        logic.add_player(player);
+    }
+    let clearer = logic
+        .create_object_for_player("ClearAttributionTank", 0, Vec3::ZERO)
+        .expect("clearer");
+    let bunker = logic
+        .create_object_for_player("ClearAttributionBunker", 1, Vec3::new(20.0, 0.0, 0.0))
+        .expect("bunker");
+    let occupant = logic
+        .create_object_for_player(
+            "ClearAttributionInfantry",
+            1,
+            Vec3::new(25.0, 0.0, 0.0),
+        )
+        .expect("occupant");
+    assert!(logic.host_object_mut(bunker).unwrap().add_occupant(occupant));
+    if let Some((r, fixture_partition_r)) = logic.host_object_and_partition_mut(occupant) {
+        r.set_contained_by_with_partition_owner(Some(bunker), true, fixture_partition_r);
+    }
+
+    let killed = logic
+        .apply_kill_garrisoned_to_target(bunker, Team::USA, 1.0, Some(clearer))
+        .expect("kill garrisoned");
+    assert_eq!(killed, 1);
+
+    // ActiveBody.cpp:449-454 scores through the clearer, then victim->kill()
+    // passes no damager; the death pipeline must not reattribute the corpse.
+    assert_eq!(
+        logic.host_object(clearer).unwrap().experience.current,
+        25.0,
+        "explicit pre-kill scoreTheKill still awards the victim's XP"
+    );
+    assert_eq!(
+        logic.host_object(occupant).unwrap().last_damage_source,
+        None,
+        "victim->kill(nullptr) has no damage source in C++"
+    );
+}
+
+#[test]
 fn ordinary_weapon_leftover_damages_garrisoned_structure() {
     use crate::game_logic::weapon_bootstrap::{RANGER_PRIMARY_WEAPON, ensure_host_weapon_store};
 

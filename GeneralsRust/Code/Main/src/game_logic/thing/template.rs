@@ -949,6 +949,11 @@ pub struct ThingTemplate {
     /// Authored DockUpdate family.  Never infer this from a template name.
     #[serde(default)]
     pub dock_kind: DockKind,
+    /// `DockUpdateModuleData::m_numberApproachPositionsData` from the
+    /// receiving dock module. `None` means a test-built template with no
+    /// authored module; admission always stores the effective C++ value.
+    #[serde(default)]
+    pub dock_number_approach_positions: Option<i32>,
     /// SupplyCenterDockUpdate::m_grantTemporaryStealthFrames.
     pub dock_temporary_stealth_frames: u32,
     /// `SupplyWarehouseDockUpdate::StartingBoxes`, when authored.  `Some(0)`
@@ -1362,6 +1367,15 @@ pub struct ThingTemplate {
     /// C++ PhysicsBehaviorModuleData::m_shockResistance from `ShockResistance`.
     #[serde(default)]
     pub shock_resistance: f32,
+    /// C++ PhysicsBehaviorModuleData::m_shockMaxYaw (PhysicsUpdate.cpp:149).
+    #[serde(default = "default_template_shock_max_yaw")]
+    pub shock_max_yaw: f32,
+    /// C++ PhysicsBehaviorModuleData::m_shockMaxPitch (PhysicsUpdate.cpp:150).
+    #[serde(default = "default_template_shock_max_pitch")]
+    pub shock_max_pitch: f32,
+    /// C++ PhysicsBehaviorModuleData::m_shockMaxRoll (PhysicsUpdate.cpp:151).
+    #[serde(default = "default_template_shock_max_roll")]
+    pub shock_max_roll: f32,
     /// C++ PhysicsBehaviorModuleData::m_pitchRollYawFactor (default 2.0).
     #[serde(default = "default_template_pitch_roll_yaw_factor")]
     pub pitch_roll_yaw_factor: f32,
@@ -1477,6 +1491,9 @@ pub struct ThingTemplate {
     /// C++ `AIUpdateModuleData::m_forbidPlayerCommands` (Spectre gunship).
     #[serde(default)]
     pub forbid_player_commands: bool,
+    /// C++ `AIUpdateModuleData::m_moodAttackCheckRate`, already converted to logic frames.
+    #[serde(skip, default = "crate::game_logic::object::default_mood_attack_check_rate")]
+    pub mood_attack_check_rate: u32,
     /// Leftover `ThingTemplate::m_prereqInfo` from Object INI `Prerequisites`.
     /// Template data, not instance state — re-parsed from leftover factory / INI.
     #[serde(skip)]
@@ -1706,6 +1723,7 @@ impl ThingTemplate {
             texture_name: None,
             asset_scale: default_asset_scale(),
             dock_kind: DockKind::None,
+            dock_number_approach_positions: None,
             dock_temporary_stealth_frames: 0,
             dock_starting_boxes: None,
             repair_dock_frames_for_full_heal: None,
@@ -1823,6 +1841,9 @@ impl ThingTemplate {
             subdual_heal_amount: 0.0,
             physics_mass: 1.0,
             shock_resistance: 0.0,
+            shock_max_yaw: 0.05,
+            shock_max_pitch: 0.025,
+            shock_max_roll: 0.025,
             pitch_roll_yaw_factor: 2.0,
             forward_friction: 0.15,
             lateral_friction: 0.15,
@@ -1862,6 +1883,7 @@ impl ThingTemplate {
             auto_acquire_enemies_when_idle: 0,
             authored_ai_update_interface: None,
             forbid_player_commands: false,
+            mood_attack_check_rate: crate::game_logic::object::default_mood_attack_check_rate(),
             production_prerequisites: Vec::new(),
             prerequisite_definitions: Default::default(),
             reskinned_from: None,

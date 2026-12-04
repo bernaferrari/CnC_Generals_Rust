@@ -220,13 +220,15 @@ impl GameLogic {
             }
         }
 
-        // Hijack: C++ isValidToExecute — ImmuneToCapture, boat, drone,
-        // already hijacked, occupied KINDOF_TRANSPORT.
+        // Hijack: the crate-collide gates are re-evaluated at contact —
+        // enemy relationship, vehicle KindOf, ImmuneToCapture, boat, drone,
+        // already hijacked, and occupied KINDOF_TRANSPORT. Fog is deliberately
+        // not re-tested here; it is only part of issue-time admission.
         if matches!(ability, PendingSpecialAbility::Hijack { .. }) {
             let reject = self
                 .objects
                 .get(&special_target_id)
-                .map(crate::game_logic::host_car_bomb::hijack_target_rejected)
+                .map(|target| self.hijack_execution_target_rejected(object_id, target))
                 .unwrap_or(true);
             if reject {
                 self.release_rejected_special(object_id, effects)?;
@@ -360,7 +362,9 @@ impl GameLogic {
         match ability {
             PendingSpecialAbility::Hijack { .. } => {
                 let is_hijacker = self.objects.get(&object_id).is_some_and(|unit| {
-                    unit.template_name.to_ascii_lowercase().contains("hijacker")
+                    unit.thing()
+                        .template
+                        .authors_behavior_module("ConvertToHijackedVehicleCrateCollide")
                 });
                 if !is_hijacker {
                     self.release_rejected_special(object_id, effects)?;

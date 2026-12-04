@@ -1168,8 +1168,21 @@ fn strategy_center_battle_plan_door_animation_residual() {
         "PACKING residual must clear army buffs (setBattlePlan NONE)"
     );
 
-    // Pack complete (TransitionIdleTime 0) → unpack HoldTheLine DOOR_2 OPENING.
+    // Pack complete enters IDLE for that update; with TransitionIdleTime 0
+    // the next update begins unpacking HoldTheLine DOOR_2 OPENING.
     game_logic.frame = pack_frame.saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
+    game_logic
+        .tick_battle_plan_door_residuals()
+        .expect("valid battle-plan test state");
+    {
+        let state = game_logic
+            .battle_plans()
+            .door_state_for_center(sc_id)
+            .expect("door state");
+        assert_eq!(state.status, HostBattlePlanTransition::Idle);
+        assert_eq!(state.door, HostBattlePlanDoor::None);
+    }
+    game_logic.frame = game_logic.frame.saturating_add(1);
     game_logic
         .tick_battle_plan_door_residuals()
         .expect("valid battle-plan test state");
@@ -1208,6 +1221,18 @@ fn strategy_center_battle_plan_door_animation_residual() {
     game_logic.frame = game_logic
         .frame
         .saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
+    game_logic
+        .tick_battle_plan_door_residuals()
+        .expect("valid battle-plan test state");
+    {
+        let state = game_logic
+            .battle_plans()
+            .door_state_for_center(sc_id)
+            .expect("door state");
+        assert_eq!(state.status, HostBattlePlanTransition::Idle);
+        assert_eq!(state.door, HostBattlePlanDoor::None);
+    }
+    game_logic.frame = game_logic.frame.saturating_add(1);
     game_logic
         .tick_battle_plan_door_residuals()
         .expect("valid battle-plan test state");
@@ -1406,10 +1431,15 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter_residual() {
         "PACKING residual must paralyze army (setBattlePlan NONE)"
     );
 
-    // Pack+unpack → HoldTheLine ACTIVE.
+    // Pack completes to IDLE; the next update starts unpack, then unpack
+    // completes to HoldTheLine ACTIVE.
     game_logic.frame = game_logic
         .frame
         .saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
+    game_logic
+        .tick_battle_plan_door_residuals()
+        .expect("valid battle-plan test state");
+    game_logic.frame = game_logic.frame.saturating_add(1);
     game_logic
         .tick_battle_plan_door_residuals()
         .expect("valid battle-plan test state");
@@ -1971,7 +2001,7 @@ fn gps_scrambler_does_not_queue_superweapon_strike() {
 fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use crate::game_logic::host_leaflet_drop::{
-        HOST_LEAFLET_RADIUS, HostLeafletDropKind, HostLeafletDropPhase, LEAFLET_DELAY_FRAMES,
+        HostLeafletDropKind, HostLeafletDropPhase, HOST_LEAFLET_RADIUS, LEAFLET_DELAY_FRAMES,
         LEAFLET_DISABLED_DURATION_FRAMES,
     };
 
@@ -2024,6 +2054,19 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
     let enemy_infantry_id = game_logic
         .create_object("TestInfantry", Team::GLA, Vec3::new(15.0, 0.0, 0.0))
         .expect("enemy infantry");
+    let construction_infantry_id = game_logic
+        .create_object("TestInfantry", Team::GLA, Vec3::new(25.0, 0.0, 0.0))
+        .expect("under-construction infantry");
+    // Default Geometry is a radius-1 sphere: planar 110.5 is outside the raw
+    // radius, but its boundary is 109.5 from the point query and must be hit.
+    let sphere_slack_vehicle_id = game_logic
+        .create_object("TestTank", Team::GLA, Vec3::new(110.5, 0.0, 0.0))
+        .expect("bounding-sphere edge vehicle");
+    // At height 111, center distance 111 minus radius 1 equals AffectRadius
+    // exactly; PartitionManager's strict `<` must exclude this victim.
+    let vertical_edge_vehicle_id = game_logic
+        .create_object("TestTank", Team::GLA, Vec3::new(0.0, 111.0, 0.0))
+        .expect("vertical strict-edge vehicle");
     let far_vehicle_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(300.0, 0.0, 0.0))
         .expect("far vehicle");
@@ -2031,10 +2074,21 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
         .create_object("TestTank", Team::USA, Vec3::new(20.0, 0.0, 0.0))
         .expect("ally vehicle");
     let barracks_id = game_logic
-        .create_object("TestBarracks", Team::GLA, Vec3::new(25.0, 0.0, 0.0))
+        .create_object("TestBarracks", Team::GLA, Vec3::new(30.0, 0.0, 0.0))
         .expect("enemy barracks");
+    game_logic
+        .host_object_mut(construction_infantry_id)
+        .expect("construction infantry")
+        .status
+        .under_construction = true;
 
-    for id in [enemy_vehicle_id, far_vehicle_id, ally_vehicle_id] {
+    for id in [
+        enemy_vehicle_id,
+        sphere_slack_vehicle_id,
+        vertical_edge_vehicle_id,
+        far_vehicle_id,
+        ally_vehicle_id,
+    ] {
         let unit = game_logic.host_object_mut(id).expect("unit");
         crate::fixture_content::arm_with_stats(
             unit,
@@ -2088,7 +2142,7 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
     assert_eq!(
         game_logic.host_leaflet_drops().pending_count(),
         1,
-        "LeafletDrop must be pending during Delay residual"
+        "LeafletDrop starts as a queued delivery mission"
     );
     assert!(
         game_logic
@@ -2103,30 +2157,47 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
         "LeafletDrop must not enqueue superweapon residual strikes"
     );
 
-    // Before delay: no disables yet.
+    // Retail LeafletContainer dies by HeightDie long before the behavior's
+    // authored Delay start frame. Calling the mission tick across Delay must
+    // not manufacture the old Rust timed cloud.
+    for frame in [
+        LEAFLET_DELAY_FRAMES - 1,
+        LEAFLET_DELAY_FRAMES,
+        LEAFLET_DELAY_FRAMES + 20,
+    ] {
+        game_logic.frame = frame;
+        game_logic.update_leaflet_drops();
+        assert!(
+            !game_logic
+                .host_object(enemy_vehicle_id)
+                .unwrap()
+                .is_emp_disabled(),
+            "Delay frame {frame} must not apply a timed leaflet disable"
+        );
+    }
+    assert_eq!(game_logic.host_leaflet_drops().disable_count(), 0);
+    assert_eq!(game_logic.host_leaflet_drops().pending_count(), 1);
+
+    // Fly the DeliverPayload B52, drop LeafletContainer, and let the falling
+    // payload cross HeightDie TargetHeight 5. The only area pulse is onDie.
+    let mut death_frame = None;
+    for frame in (LEAFLET_DELAY_FRAMES + 21)..=600 {
+        game_logic.frame = frame;
+        game_logic.update_leaflet_b52_flights();
+        if game_logic.host_leaflet_drops().pending_count() == 0 {
+            death_frame = Some(frame);
+            break;
+        }
+    }
+    let death_frame = death_frame.expect("LeafletContainer must die by HeightDie");
     assert!(
-        !game_logic
-            .host_object(enemy_vehicle_id)
-            .unwrap()
-            .is_emp_disabled()
+        game_logic.host_leaflet_drops().containers_dropped >= 1,
+        "B52 must drop the LeafletContainer payload"
     );
-
-    game_logic.frame = LEAFLET_DELAY_FRAMES - 1;
-    game_logic.update_leaflet_drops();
-    assert!(
-        !game_logic
-            .host_object(enemy_vehicle_id)
-            .unwrap()
-            .is_emp_disabled(),
-        "still no disable one frame before Delay"
-    );
-
-    game_logic.frame = LEAFLET_DELAY_FRAMES;
-    game_logic.update_leaflet_drops();
-
-    assert!(
-        game_logic.host_leaflet_drops().disable_count() >= 2,
-        "LeafletDrop residual must record applied disables"
+    assert_eq!(
+        game_logic.host_leaflet_drops().disable_count(),
+        4,
+        "one onDie pulse must hit vehicle, infantry, construction infantry, and bounding-sphere edge"
     );
     assert_eq!(game_logic.host_leaflet_drops().activation_count(), 1);
     let completed = game_logic
@@ -2138,11 +2209,7 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
         (completed[0].target_position.x - impact.x).abs() < 0.01
             && (completed[0].target_position.z - impact.z).abs() < 0.01
     );
-    assert!(
-        completed[0].disables >= 2,
-        "must disable at least enemy infantry + vehicle (got {})",
-        completed[0].disables
-    );
+    assert_eq!(completed[0].disables, 4);
 
     // In-radius enemy vehicle: DISABLED_EMP, no HP damage.
     let vehicle = game_logic
@@ -2161,7 +2228,7 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
     );
     assert_eq!(
         vehicle.status.disabled_emp_until_frame,
-        game_logic.frame + LEAFLET_DISABLED_DURATION_FRAMES
+        death_frame + LEAFLET_DISABLED_DURATION_FRAMES
     );
 
     // In-radius enemy infantry: DISABLED_EMP (unlike EMP Pulse residual).
@@ -2171,6 +2238,31 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
     assert!(
         infantry.is_emp_disabled(),
         "in-radius enemy infantry must be DISABLED_EMP leaflet residual"
+    );
+
+    // EMPUpdate.cpp:486-503 has no under-construction rejection.
+    let construction = game_logic
+        .host_object(construction_infantry_id)
+        .expect("construction infantry");
+    assert!(
+        construction.is_emp_disabled(),
+        "under-construction infantry is still a legal LeafletDrop victim in C++"
+    );
+
+    // FROM_BOUNDINGSPHERE_3D subtracts victim radius and is a strict compare.
+    let sphere_edge = game_logic
+        .host_object(sphere_slack_vehicle_id)
+        .expect("sphere edge");
+    assert!(
+        sphere_edge.is_emp_disabled(),
+        "victim bounding-sphere slack must count even when the position is beyond AffectRadius"
+    );
+    let vertical_edge = game_logic
+        .host_object(vertical_edge_vehicle_id)
+        .expect("vertical edge");
+    assert!(
+        !vertical_edge.is_emp_disabled(),
+        "3D center distance equal to AffectRadius after radius subtraction must fail the strict query"
     );
 
     // Out-of-radius enemy vehicle: unaffected.
@@ -2195,19 +2287,22 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
         "structures must not receive leaflet DISABLED_EMP residual"
     );
 
-    // Impact audio residual.
-    assert!(
+    // Impact audio residual belongs to the single death pulse.
+    assert_eq!(
         game_logic
             .queued_audio_events
             .iter()
-            .any(|e| e.event_type == "LeafletDropEffect"),
-        "impact must queue LeafletDropEffect audio"
+            .filter(|e| e.event_type == "LeafletDropEffect")
+            .count(),
+        1,
+        "exactly one impact pulse must queue LeafletDropEffect audio"
     );
 
     // Radius residual honesty.
     assert!((HOST_LEAFLET_RADIUS - 110.0).abs() < 0.01);
 
-    // Leftover update_simple after start_frame: walk-in still disabled.
+    // A unit entering the area after the container's death is not hit: C++
+    // never reaches the post-start per-frame update in the retail object.
     {
         let (far, fixture_partition_far) = game_logic
             .host_object_and_partition_mut(far_vehicle_id)
@@ -2219,26 +2314,29 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
             fixture_partition_far,
         );
     }
-    game_logic.frame = LEAFLET_DELAY_FRAMES + 1;
+    game_logic.frame = death_frame + 1;
     game_logic.update_leaflet_drops();
+    game_logic.update_leaflet_b52_flights();
     let walked_in = game_logic.host_object(far_vehicle_id).expect("walk-in");
     assert!(
-        walked_in.is_emp_disabled(),
-        "walk-in after first pulse must receive leftover DISABLED_EMP"
+        !walked_in.is_emp_disabled(),
+        "walk-in after container death must not receive a leaflet pulse"
     );
     assert_eq!(
-        walked_in.status.disabled_emp_until_frame,
-        game_logic.frame + LEAFLET_DISABLED_DURATION_FRAMES
+        game_logic.host_leaflet_drops().disable_count(),
+        4,
+        "the completed onDie pulse must not repeat"
     );
-    let impact_audio = game_logic
-        .queued_audio_events
-        .iter()
-        .filter(|e| e.event_type == "LeafletDropEffect")
-        .count();
     assert_eq!(
-        impact_audio, 1,
-        "later leftover pulses must not re-queue impact audio"
+        game_logic
+            .queued_audio_events
+            .iter()
+            .filter(|e| e.event_type == "LeafletDropEffect")
+            .count(),
+        1,
+        "no later pulse may re-queue impact audio"
     );
+
     // Expire residual timer → vehicle recovers.
     let until = game_logic
         .host_object(enemy_vehicle_id)
@@ -2246,8 +2344,6 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
         .status
         .disabled_emp_until_frame;
     assert!(until > game_logic.frame);
-    // EMPUpdate.cpp:467-506 refreshes the deadline every frame inside the
-    // cloud. Leave its radius before testing expiration of the last pulse.
     game_logic.set_fixture_object_position(
         enemy_vehicle_id,
         Vec3::new(HOST_LEAFLET_RADIUS + 50.0, 0.0, 0.0),
@@ -2255,20 +2351,16 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
     // Object.cpp:2317-2335 observes the current frame, before GameLogic.cpp:
     // 3798-3802 increments it. Check both sides of that phase boundary.
     game_logic.frame = until - 1;
-    assert!(
-        game_logic
-            .host_object(enemy_vehicle_id)
-            .unwrap()
-            .is_emp_disabled()
-    );
+    assert!(game_logic
+        .host_object(enemy_vehicle_id)
+        .unwrap()
+        .is_emp_disabled());
     game_logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
     assert_eq!(game_logic.frame, until, "finish the pre-deadline frame");
-    assert!(
-        game_logic
-            .host_object(enemy_vehicle_id)
-            .unwrap()
-            .is_emp_disabled()
-    );
+    assert!(game_logic
+        .host_object(enemy_vehicle_id)
+        .unwrap()
+        .is_emp_disabled());
     game_logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
     assert_eq!(
         game_logic.frame,
@@ -3162,4 +3254,194 @@ fn anthrax_bomb_queue_spawns_one_cargo_plane() {
         "Anthrax must not also run generic execute_ocl (got {planes} cargo planes)"
     );
     assert!(logic.anthrax_bomb_flight_reg.transports_spawned >= 1);
+}
+
+#[test]
+fn battle_plan_membership_cpp_kindof_bits_not_weapon_runtime() {
+    use crate::game_logic::host_strategy_center::{
+        BATTLE_PLAN_INVALID_MEMBER_KINDOF_MASK, BATTLE_PLAN_VALID_MEMBER_KINDOF_MASK,
+        HostBattlePlan, is_legal_battle_plan_member_cpp_mask,
+    };
+    use game_engine::common::system::kind_of::KindOfMask as M;
+
+    assert_eq!(
+        BATTLE_PLAN_VALID_MEMBER_KINDOF_MASK,
+        M::INFANTRY.bits() | M::CAN_ATTACK.bits() | M::VEHICLE.bits()
+    );
+    assert_eq!(
+        BATTLE_PLAN_INVALID_MEMBER_KINDOF_MASK,
+        M::DOZER.bits() | M::STRUCTURE.bits() | M::AIRCRAFT.bits() | M::DRONE.bits()
+    );
+    assert!(is_legal_battle_plan_member_cpp_mask(M::CAN_ATTACK.bits()));
+    assert!(is_legal_battle_plan_member_cpp_mask(M::VEHICLE.bits()));
+    assert!(!is_legal_battle_plan_member_cpp_mask(
+        M::CAN_ATTACK.bits() | M::STRUCTURE.bits()
+    ));
+    assert!(!is_legal_battle_plan_member_cpp_mask(
+        M::VEHICLE.bits() | M::DOZER.bits()
+    ));
+    assert!(!is_legal_battle_plan_member_cpp_mask(M::STRUCTURE.bits()));
+
+    let mut logic = GameLogic::new();
+    ensure_test_player_for_team(&mut logic, Team::USA);
+    let mut center_template = ThingTemplate::new("AmericaStrategyCenter");
+    center_template
+        .add_kind_of(KindOf::Structure)
+        .add_kind_of(KindOf::Selectable)
+        .set_health(1500.0);
+    logic
+        .templates
+        .insert("AmericaStrategyCenter".to_string(), center_template);
+
+    // C++ membership is ThingTemplate KindOf only. CAN_ATTACK alone qualifies;
+    // a live weapon runtime is not part of the predicate.
+    let mut can_attack_only = ThingTemplate::new("BattlePlanCanAttackOnly");
+    can_attack_only
+        .add_kind_of(KindOf::Attackable)
+        .set_health(100.0);
+    logic
+        .templates
+        .insert("BattlePlanCanAttackOnly".to_string(), can_attack_only);
+    let center = logic
+        .create_object("AmericaStrategyCenter", Team::USA, Vec3::ZERO)
+        .expect("center");
+    let member = logic
+        .create_object(
+            "BattlePlanCanAttackOnly",
+            Team::USA,
+            Vec3::new(100.0, 0.0, 0.0),
+        )
+        .expect("can-attack-only member");
+
+    assert!(logic.activate_battle_plan(0, HostBattlePlan::Bombardment, Some(center)));
+    advance_battle_plan_door_to_active(&mut logic);
+    assert!(
+        logic
+            .host_object(member)
+            .expect("member")
+            .weapon_bonus_battle_plan_bombardment,
+        "CAN_ATTACK KindOf alone is valid membership even without a live weapon"
+    );
+}
+
+#[test]
+fn battle_plan_mid_unpack_reselect_waits_for_active_and_idle_update_boundaries() {
+    use crate::game_logic::host_strategy_center::{
+        BATTLE_PLAN_ANIMATION_FRAMES, HostBattlePlan, HostBattlePlanTransition,
+    };
+
+    let mut logic = GameLogic::new();
+    ensure_test_tank_template(&mut logic);
+    ensure_test_player_for_team(&mut logic, Team::USA);
+    let mut center_template = ThingTemplate::new("AmericaStrategyCenter");
+    center_template
+        .add_kind_of(KindOf::Structure)
+        .add_kind_of(KindOf::Selectable)
+        .set_health(1500.0);
+    logic
+        .templates
+        .insert("AmericaStrategyCenter".to_string(), center_template);
+    let center = logic
+        .create_object("AmericaStrategyCenter", Team::USA, Vec3::ZERO)
+        .expect("center");
+    let member = logic
+        .create_object("TestTank", Team::USA, Vec3::new(100.0, 0.0, 0.0))
+        .expect("member");
+
+    assert!(logic.activate_battle_plan(0, HostBattlePlan::Bombardment, Some(center)));
+    assert_eq!(
+        logic
+            .battle_plans()
+            .door_state_for_center(center)
+            .expect("door")
+            .status,
+        HostBattlePlanTransition::Unpacking
+    );
+
+    // C++ initiateIntent only writes m_desiredPlan during UNPACKING. It does
+    // not restart the door, enter PACKING, or paralyze the army.
+    assert!(logic.activate_battle_plan(0, HostBattlePlan::HoldTheLine, Some(center)));
+    {
+        let state = logic
+            .battle_plans()
+            .door_state_for_center(center)
+            .expect("door");
+        assert_eq!(state.status, HostBattlePlanTransition::Unpacking);
+        assert_eq!(state.door_plan, Some(HostBattlePlan::Bombardment));
+        assert_eq!(state.desired_plan, Some(HostBattlePlan::HoldTheLine));
+    }
+    assert!(!logic.host_object(member).expect("member").is_paralyzed_disabled());
+
+    // The current Bombardment unpack completes and applies Bombardment first.
+    logic.frame = logic.frame.saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
+    logic
+        .tick_battle_plan_door_residuals()
+        .expect("valid battle-plan state");
+    assert!(
+        logic
+            .host_object(member)
+            .expect("member")
+            .weapon_bonus_battle_plan_bombardment
+    );
+    assert_eq!(
+        logic.battle_plans().active_plan_for_player(0),
+        Some(HostBattlePlan::Bombardment)
+    );
+
+    // On the next ACTIVE update C++ observes current != desired and packs.
+    logic.frame = logic.frame.saturating_add(1);
+    logic
+        .tick_battle_plan_door_residuals()
+        .expect("valid battle-plan state");
+    assert_eq!(
+        logic
+            .battle_plans()
+            .door_state_for_center(center)
+            .expect("door")
+            .status,
+        HostBattlePlanTransition::Packing
+    );
+    assert!(!logic.host_object(member).expect("member").has_battle_plan_bonus());
+
+    // PACKING completion enters IDLE only; IDLE consumes desired on a later
+    // update even when TransitionIdleTime is zero.
+    logic.frame = logic.frame.saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
+    logic
+        .tick_battle_plan_door_residuals()
+        .expect("valid battle-plan state");
+    assert_eq!(
+        logic
+            .battle_plans()
+            .door_state_for_center(center)
+            .expect("door")
+            .status,
+        HostBattlePlanTransition::Idle
+    );
+    logic.frame = logic.frame.saturating_add(1);
+    logic
+        .tick_battle_plan_door_residuals()
+        .expect("valid battle-plan state");
+    assert_eq!(
+        logic
+            .battle_plans()
+            .door_state_for_center(center)
+            .expect("door")
+            .status,
+        HostBattlePlanTransition::Unpacking
+    );
+
+    logic.frame = logic.frame.saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
+    logic
+        .tick_battle_plan_door_residuals()
+        .expect("valid battle-plan state");
+    assert!(
+        logic
+            .host_object(member)
+            .expect("member")
+            .weapon_bonus_battle_plan_hold_the_line
+    );
+    assert_eq!(
+        logic.battle_plans().active_plan_for_player(0),
+        Some(HostBattlePlan::HoldTheLine)
+    );
 }

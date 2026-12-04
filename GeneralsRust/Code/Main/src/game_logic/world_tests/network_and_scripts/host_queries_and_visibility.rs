@@ -3019,6 +3019,7 @@ fn physical_rmb_dock_uses_exact_controller_not_same_faction_friendliness() {
                 has_authored_supply: collector.authored_carried_boxes.is_some_and(|boxes| boxes != 0),
                 is_controlled_by_local: frame.is_owned_by_local(collector),
                 capture_power: crate::game_logic::CapturePowerKind::None,
+                authors_hijacked_vehicle_crate_collide: false,
                 capture_power_ready: false,
                 is_salvager: false,
                 can_override_special_power_destination: false,

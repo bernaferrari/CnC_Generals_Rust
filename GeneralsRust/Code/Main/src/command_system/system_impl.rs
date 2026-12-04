@@ -1513,10 +1513,6 @@ fn selected_unit_template_names(
         .unwrap_or_default()
 }
 
-fn is_hijacker_unit_template(name: &str) -> bool {
-    name.to_ascii_lowercase().contains("hijacker")
-}
-
 fn target_is_hijackable_vehicle(hint: &PresentationTargetHint) -> bool {
     hint.is_alive
         && !hint.sold
@@ -1551,9 +1547,23 @@ fn selection_can_hijack_target(
     if !target_is_hijackable_vehicle(hint) {
         return false;
     }
-    selected_unit_template_names(selected_presentation, units, game_logic)
-        .iter()
-        .any(|name| is_hijacker_unit_template(name))
+    if !selected_presentation.is_empty() {
+        return selected_presentation.iter().any(|unit| {
+            unit.is_alive && unit.authors_hijacked_vehicle_crate_collide
+        });
+    }
+    let Some(game_logic) = game_logic else {
+        return false;
+    };
+    units.iter().copied().any(|unit_id| {
+        game_logic.host_object(unit_id).is_some_and(|unit| {
+            unit.is_alive()
+                && unit
+                    .thing()
+                    .template
+                    .authors_behavior_module("ConvertToHijackedVehicleCrateCollide")
+        })
+    })
 }
 
 fn selection_can_convert_to_carbomb_target(

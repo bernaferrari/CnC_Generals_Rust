@@ -63,6 +63,53 @@ fn world_with_prefire(damage: f32, damage_type: &str, delay: u32, prefire: &str)
     (world, source, target)
 }
 
+
+fn legacy_fallback_world() -> (GameLogic, ObjectId, ObjectId) {
+    let mut world = GameLogic::new();
+    for (id, team, name) in [(1, Team::USA, "Owner"), (2, Team::GLA, "Victim")] {
+        let mut player = Player::new(id, team, name, id == 1);
+        player.alliance_team = id as i32;
+        world.add_player(player);
+    }
+    world
+        .admit_object_ini_sources([(
+            "overcharge-legacy-fallback.ini".to_string(),
+            "Object OverchargeFallbackShooter\nKindOf = INFANTRY\nBody = ActiveBody ModuleTag_Body\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = AIUpdateInterface ModuleTag_AI\nEnd\nBehavior = OverchargeBehavior ModuleTag_Overcharge\nHealthPercentToDrainPerSecond = 0%\nEnd\nEnd\nObject OverchargeFallbackVictim\nBody = ActiveBody ModuleTag_Body\nMaxHealth = 1000\nInitialHealth = 1000\nEnd\nEnd\n"
+                .to_string(),
+        )])
+        .expect("authored fallback fixture admits");
+    let mut source = world.templates["OverchargeFallbackShooter"].clone();
+    source.add_kind_of(KindOf::Attackable);
+    source.set_primary_weapon_name(crate::game_logic::weapon_bootstrap::RANGER_PRIMARY_WEAPON);
+    let mut target = world.templates["OverchargeFallbackVictim"].clone();
+    target.set_health(1000.0).add_kind_of(KindOf::Attackable);
+    world.templates.insert(source.name.clone(), source);
+    world.templates.insert(target.name.clone(), target);
+    world.frame = 100;
+    let source = world
+        .create_object_for_player("OverchargeFallbackShooter", 1, Vec3::ZERO)
+        .unwrap();
+    let target = world
+        .create_object_for_player("OverchargeFallbackVictim", 2, Vec3::new(40.0, 0.0, 0.0))
+        .unwrap();
+    let object = world.host_object_mut(source).unwrap();
+    object.restore_ai_state(AIState::Attacking);
+    object.target = Some(target);
+    (world, source, target)
+}
+
+/// C++ OverchargeBehavior.cpp:153-190 applies only Energy::addPowerBonus /
+/// removePowerBonus and PowerPlantUpdate rod extension. It never adds a
+/// WeaponBonusType bit or a weapon damage scalar, so the host fallback shot
+/// must stay at the seeded weapon's exact damage while overcharge is active.
+#[test]
+fn active_overcharge_does_not_increase_fallback_weapon_damage() {
+    let (mut game, source, target) = legacy_fallback_world();
+    assert!(game.toggle_overcharge_object(source));
+    game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
+    assert_eq!(game.host_object(target).unwrap().health.current, 995.0);
+}
+
 #[test]
 fn authored_ground_prefire_waits_before_each_shot_and_is_owner_local() {
     for prefire in ["PER_SHOT", "PER_ATTACK", "PER_CLIP"] {
@@ -1017,7 +1064,6 @@ End
                 attacker_team: Team::USA,
                 target_id: Some(victim),
                 target_location: None,
-                overcharge: false,
             },
             victim,
         );

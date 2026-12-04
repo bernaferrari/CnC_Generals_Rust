@@ -215,6 +215,9 @@ fn poisoned_behavior_dots_after_toxin() {
     let mut o = Object::new(t, ObjectId(201), Team::USA);
     o.health.current = 100.0;
     o.health.maximum = 100.0;
+    // Synthetic Object fixtures have no receiving definition, so install the
+    // module continuation a real PoisonedBehavior owner would already have.
+    o.poisoned_behavior = Some(crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default());
 
     let _ = o.take_damage_from_typed(20.0, None, DamageType::Toxin, 10, &mut health_events);
     // HP reduced by initial hit
@@ -257,6 +260,7 @@ fn healing_clears_poison() {
     let mut o = Object::new(t, ObjectId(202), Team::USA);
     o.health.current = 80.0;
     o.health.maximum = 100.0;
+    o.poisoned_behavior = Some(crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default());
 
     let _ = o.take_damage_from_typed(10.0, None, DamageType::Toxin, 5, &mut health_events);
     assert!(o.is_poison_tinted());

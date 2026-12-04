@@ -637,6 +637,53 @@ fn attitude_is_isolated_across_publication_restore_and_peer_reset() {
     assert_eq!(actor(&foreign, peer_id).ai_attitude, -2);
 }
 
+
+fn admit_mood_rate_actor(world: &mut GameLogic, name: &str, ai_body: &str) -> ObjectId {
+    world.add_player(crate::game_logic::Player::new(0, Team::USA, "AI owner", true));
+    let ini = format!(
+        "Object {name}\nKindOf = VEHICLE SELECTABLE\nBody = ActiveBody Body\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = AIUpdateInterface ModuleTag_AI\nAutoAcquireEnemiesWhenIdle = Yes\n{ai_body}End\nEnd\n"
+    );
+    world
+        .admit_receiving_module_content(
+            crate::assets::ReceivingObjectContent::from_sources([(
+                "mood-rate-ai.ini".into(),
+                ini,
+            )])
+            .unwrap(),
+        )
+        .unwrap();
+    world
+        .create_object_for_player(name, 0, glam::Vec3::ZERO)
+        .expect("mood-rate actor")
+}
+
+#[test]
+fn authored_mood_attack_check_rate_controls_idle_scan_frame_schedule() {
+    let mut world = GameLogic::new();
+    let id = admit_mood_rate_actor(&mut world, "MoodRate250", "MoodAttackCheckRate = 250\n");
+
+    // INI durations are milliseconds rounded up to logic frames: 250ms * 30fps = 7.5 -> 8.
+    assert_eq!(world.host_object(id).unwrap().mood_attack_check_rate, 8);
+    world.frame = 10;
+    world.host_object_mut(id).unwrap().randomly_offset_mood_check = false;
+    assert!(world.get_next_mood_target(id, true, true).is_none());
+    assert_eq!(world.host_object(id).unwrap().next_mood_check_time, 18);
+}
+
+#[test]
+fn default_mood_attack_check_rate_is_cpp_two_seconds_before_scan_scheduling() {
+    let mut world = GameLogic::new();
+    let id = admit_mood_rate_actor(&mut world, "MoodRateDefault", "");
+
+    // AIUpdateModuleData's constructor default is LOGICFRAMES_PER_SECOND * 2 (60),
+    // not the legacy one-second host residual.
+    assert_eq!(world.host_object(id).unwrap().mood_attack_check_rate, 60);
+    world.frame = 4;
+    world.host_object_mut(id).unwrap().randomly_offset_mood_check = false;
+    assert!(world.get_next_mood_target(id, true, true).is_none());
+    assert_eq!(world.host_object(id).unwrap().next_mood_check_time, 64);
+}
+
 #[test]
 fn publication_preserves_the_owners_mood_configuration() {
     let mut logic = GameLogic::new();

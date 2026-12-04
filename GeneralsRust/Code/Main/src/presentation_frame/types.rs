@@ -404,6 +404,11 @@ pub struct RenderableObject {
     /// ordinary Enter/transport capacity for capture legality.
     #[serde(default)]
     pub capture_garrisonable: bool,
+    /// Exact authored ConvertToHijackedVehicleCrateCollide presence. This is
+    /// C++ ActionManager's actor-capability fact and is deliberately separate
+    /// from the object/template spelling.
+    #[serde(default)]
+    pub authors_hijacked_vehicle_crate_collide: bool,
     /// Exact source capture SpecialPower module, if one is authored.
     #[serde(default)]
     pub capture_power: crate::game_logic::CapturePowerKind,

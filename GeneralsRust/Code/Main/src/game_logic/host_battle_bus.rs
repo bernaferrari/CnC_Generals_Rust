@@ -251,27 +251,15 @@ impl HostBattleBusBodyData {
         self.landed_hulk = false;
     }
 
-    /// C++ first-death land residual when ground check elapsed and not above terrain.
+    /// C++ first-death landing is only `groundCheckFrame < frame && !isAboveTerrain()`.
     /// Returns true when landing transitions this tick.
-    ///
-    /// Host residual: also land once throw apex passed (`throw_vz <= 0`) even if the
-    /// simplified ballistic peel still reports a small Z, matching “hit ground after delay”.
     pub fn try_land_first_death(&mut self, current_frame: u32, above_terrain: bool) -> bool {
         if !self.is_in_first_death {
             return false;
         }
-        if current_frame <= self.ground_check_frame {
+        if current_frame <= self.ground_check_frame || above_terrain {
             return false;
         }
-        // Still rising: wait (C++ isAboveTerrain while going up).
-        if self.throw_vz > 0.0 {
-            return false;
-        }
-        if above_terrain && self.throw_vz < -0.01 {
-            // Falling but still high — allow a few more frames; force land near ground.
-            // Host peel: treat Z residual as ground once descending past check delay.
-        }
-        let _ = above_terrain;
         self.is_in_first_death = false;
         self.throw_vz = 0.0;
         self.landed_hulk = true;
@@ -301,7 +289,7 @@ impl HostBattleBusBodyData {
             }
             return false;
         }
-        current_frame >= self.penalty_death_frame
+        current_frame > self.penalty_death_frame
     }
 
     pub fn mark_real_death(&mut self) {
@@ -520,7 +508,8 @@ mod tests {
         // Still rising: no land.
         body.throw_vz = 1.0;
         assert!(!body.try_land_first_death(111, true));
-        body.throw_vz = 0.0;
+        // C++ does not consult vertical velocity: ground contact after the
+        // delay lands even while the ballistic velocity is still positive.
         assert!(body.try_land_first_death(111, false));
         assert!(body.landed_hulk && !body.is_in_first_death);
         // Occupied: no empty kill.
@@ -530,7 +519,30 @@ mod tests {
         let due = body.penalty_death_frame;
         assert!(due > 200);
         assert!(!body.tick_empty_hulk(0, due - 1));
-        assert!(body.tick_empty_hulk(0, due));
+        // BattleBusSlowDeathBehavior.cpp:232 kills only after the strict
+        // `frame > penaltyDeathFrame` boundary, not on the due frame itself.
+        assert!(!body.tick_empty_hulk(0, due));
+        assert!(body.tick_empty_hulk(0, due + 1));
+    }
+
+    #[test]
+    fn battle_bus_hulk_ground_contact_and_empty_penalty_use_strict_cpp_frames() {
+        let mut airborne = HostBattleBusBodyData::new();
+        airborne.begin_first_life_undeath(100);
+        airborne.throw_vz = -4.0;
+        assert!(!airborne.try_land_first_death(111, true));
+        assert!(airborne.is_in_first_death && !airborne.landed_hulk);
+
+        let mut contact = HostBattleBusBodyData::new();
+        contact.begin_first_life_undeath(100);
+        contact.throw_vz = 3.0;
+        assert!(!contact.try_land_first_death(110, false));
+        assert!(contact.try_land_first_death(111, false));
+
+        assert!(!contact.tick_empty_hulk(0, 200));
+        let due = contact.penalty_death_frame;
+        assert!(!contact.tick_empty_hulk(0, due));
+        assert!(contact.tick_empty_hulk(0, due + 1));
     }
 
     #[test]

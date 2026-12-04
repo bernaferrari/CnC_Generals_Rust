@@ -2781,6 +2781,173 @@ fn stealth_detector_uses_horizontal_range() {
     );
 }
 
+
+
+#[test]
+fn riders_attacking_forbidden_requires_exact_attacking_status_not_ai_attack_state() {
+    let mut logic = GameLogic::new();
+    logic.add_player(Player::new(0, Team::USA, "USA", true));
+    ensure_test_transport_template(&mut logic);
+    ensure_test_infantry_template(&mut logic);
+    if let Some(tpl) = logic.templates.get_mut("TestTransport") {
+        tpl.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+            stealth_delay_frames: 0,
+            forbidden_conditions:
+                crate::game_logic::object::StealthForbiddenConditions::RIDERS_ATTACKING,
+            ..Default::default()
+        });
+    }
+
+    let transport = logic
+        .create_object("TestTransport", Team::USA, Vec3::ZERO)
+        .expect("transport");
+    let rider = logic
+        .create_object("TestInfantry", Team::USA, Vec3::ZERO)
+        .expect("rider");
+    assert!(logic.host_object_mut(transport).unwrap().add_occupant(rider));
+    {
+        let frame = logic.frame;
+        let r = logic.host_object_mut(rider).unwrap();
+        r.set_ai_state(
+            AIState::Attacking,
+            frame,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+        // C++ StealthUpdate.cpp:277-286 reads only OBJECT_STATUS_IS_ATTACKING.
+        // Leave the AI machine in Attacking while the exact status bit is clear.
+        r.set_status_attacking(false);
+    }
+    {
+        let t = logic.host_object_mut(transport).unwrap();
+        t.passengers_allowed_to_fire = true;
+        t.innate_stealth = true;
+        t.stealth_allowed_frame = 0;
+        t.set_status_stealthed(false);
+    }
+
+    logic.frame = 1;
+    logic.update_stealth_and_detection().unwrap();
+    assert!(
+        logic.host_object(transport).unwrap().status.stealthed,
+        "AIState::Attacking alone must not trip RIDERS_ATTACKING"
+    );
+
+    logic.host_object_mut(rider).unwrap().set_status_attacking(true);
+    logic.frame = 2;
+    logic.update_stealth_and_detection().unwrap();
+    assert!(
+        !logic.host_object(transport).unwrap().status.stealthed,
+        "the exact IS_ATTACKING status bit must trip RIDERS_ATTACKING"
+    );
+}
+
+#[test]
+fn detector_direct_scan_requires_target_stealth_update_module() {
+    use crate::game_logic::host_radar_stealth_vision_residual::{
+        DETECTOR_IR_LOUD_PING_SOUND, DETECTOR_IR_PING_SOUND,
+    };
+    let mut logic = GameLogic::new();
+    logic.add_player(Player::new(0, Team::USA, "USA", true));
+    logic.add_player(Player::new(2, Team::GLA, "GLA", false));
+    ensure_test_infantry_template(&mut logic);
+
+    let bare_stealth = logic
+        .create_object("TestInfantry", Team::GLA, Vec3::new(10.0, 0.0, 0.0))
+        .expect("bare stealth target");
+    logic
+        .host_object_mut(bare_stealth)
+        .unwrap()
+        .set_status_stealthed(true);
+    assert!(
+        logic
+            .host_object(bare_stealth)
+            .unwrap()
+            .stealth_update_data()
+            .is_none(),
+        "fixture must expose the bare status-bit/no-module case"
+    );
+
+    let detector = logic
+        .create_object("TestInfantry", Team::USA, Vec3::ZERO)
+        .expect("detector");
+    if let Some(o) = logic.host_object_mut(detector) {
+        o.detector.enabled = true;
+        o.detector.range = 80.0;
+        o.detector.rate_frames = 0;
+    }
+
+    logic.queued_audio_events.clear();
+    logic.frame = 1;
+    logic.update_stealth_and_detection().unwrap();
+    let target = logic.host_object(bare_stealth).unwrap();
+    assert_eq!(target.detection_expires_frame, 0);
+    assert!(
+        logic
+            .queued_audio_events
+            .iter()
+            .any(|e| e.event_type == DETECTOR_IR_PING_SOUND),
+        "an empty scan still uses the normal ping"
+    );
+    assert!(
+        !logic
+            .queued_audio_events
+            .iter()
+            .any(|e| e.event_type == DETECTOR_IR_LOUD_PING_SOUND),
+        "a bare STEALTHED bit without StealthUpdate is not foundSomeone in C++"
+    );
+}
+
+#[test]
+fn detector_scans_stealth_module_riders_even_when_currently_unstealthed() {
+    let mut logic = GameLogic::new();
+    logic.add_player(Player::new(0, Team::USA, "USA", true));
+    logic.add_player(Player::new(2, Team::GLA, "GLA", false));
+    ensure_test_garrison_template(&mut logic);
+    ensure_test_infantry_template(&mut logic);
+
+    let mut rider_tpl = ThingTemplate::new("GLAInfantryRebelStealthModule");
+    rider_tpl
+        .add_kind_of(KindOf::Infantry)
+        .add_kind_of(KindOf::Selectable)
+        .add_kind_of(KindOf::StealthGarrison)
+        .set_health(100.0);
+    rider_tpl.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+        innate_stealth: false,
+        ..Default::default()
+    });
+    logic
+        .templates
+        .insert("GLAInfantryRebelStealthModule".into(), rider_tpl);
+
+    let bunker = logic
+        .create_object("TestBunker", Team::Neutral, Vec3::ZERO)
+        .expect("bunker");
+    let rider = logic
+        .create_object("GLAInfantryRebelStealthModule", Team::USA, Vec3::ZERO)
+        .expect("stealth-module rider");
+    assert!(logic.host_object_mut(bunker).unwrap().add_occupant(rider));
+    assert!(
+        !logic.host_object(rider).unwrap().status.stealthed,
+        "fixture rider owns StealthUpdate but is not currently STEALTHED"
+    );
+
+    let detector = logic
+        .create_object("TestInfantry", Team::GLA, Vec3::new(5.0, 0.0, 0.0))
+        .expect("detector");
+    if let Some(o) = logic.host_object_mut(detector) {
+        o.detector.enabled = true;
+        o.detector.range = 80.0;
+        o.detector.rate_frames = 15;
+    }
+
+    logic.frame = 1;
+    logic.update_stealth_and_detection().unwrap();
+    assert!(
+        logic.host_object(rider).unwrap().detection_expires_frame > logic.frame,
+        "C++ scans contained riders by StealthUpdate ownership, not current STEALTHED state"
+    );
+}
+
 #[test]
 fn detector_scan_queues_ir_ping_and_heat_vision() {
     use crate::game_logic::host_radar_stealth_vision_residual::{

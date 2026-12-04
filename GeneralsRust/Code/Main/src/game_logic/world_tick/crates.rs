@@ -419,17 +419,25 @@ impl GameLogic {
                 continue;
             }
             let rel = self.hunt_relationship(hunter_id, tid);
-            let ok = hunt_enter_action_ok(
-                mode,
-                rel == Relationship::Enemies,
-                rel == Relationship::Neutral,
-                t.is_kind_of(KindOf::Vehicle),
-                t.is_kind_of(KindOf::Structure),
-                t.is_kind_of(KindOf::Aircraft) || t.status.airborne_target,
-                t.is_kind_of(KindOf::Drone),
-                hijack_target_rejected(t),
-                t.status.is_carbomb || t.test_weapon_condition(7),
-            );
+            let ok = if mode == crate::game_logic::host_command_button_hunt::HostCommandButtonHuntMode::HijackVehicle {
+                // C++ CommandButtonHuntUpdate.cpp:355 delegates the whole
+                // decision to ActionManager::canHijackVehicle. That includes
+                // the hunter's authored HijackedVehicleCrateCollide module,
+                // not merely target-side legality.
+                self.can_hijack_vehicle(hunter_id, t)
+            } else {
+                hunt_enter_action_ok(
+                    mode,
+                    rel == Relationship::Enemies,
+                    rel == Relationship::Neutral,
+                    t.is_kind_of(KindOf::Vehicle),
+                    t.is_kind_of(KindOf::Structure),
+                    t.is_kind_of(KindOf::Aircraft) || t.status.airborne_target,
+                    t.is_kind_of(KindOf::Drone),
+                    hijack_target_rejected(t),
+                    t.status.is_carbomb || t.test_weapon_condition(7),
+                )
+            };
             if ok {
                 return Some(tid);
             }
@@ -1565,7 +1573,7 @@ impl GameLogic {
                 continue;
             };
             let throw = bus.battle_bus_body.as_ref().and_then(|body| {
-                if !body.is_in_first_death || body.throw_vz.abs() <= 0.001 {
+                if !body.is_in_first_death {
                     return None;
                 }
                 let pos = bus.get_position();
@@ -1989,8 +1997,12 @@ impl GameLogic {
             return 0;
         }
 
-        let (team, origin, picker_player) = match self.objects.get(&picker_id) {
-            Some(p) if p.is_alive() => (p.team, p.get_position(), p.owner_player_id),
+        let (origin, picker_player, picker_off_map) = match self.objects.get(&picker_id) {
+            Some(p) if p.is_alive() => (
+                p.get_position(),
+                self.player_owner_for_host_object(p),
+                p.status.off_map,
+            ),
             _ => return 0,
         };
         // C++ getLevelsToGain: Regular + AddsOwnerVeterancy is 0 → crate invalid.
@@ -2004,25 +2016,20 @@ impl GameLogic {
             self.objects
                 .registered()
                 .filter(|(_, o)| {
-                    o.team == team
-                        && o.is_alive()
-                        && !o.status.destroyed
-                        && !o.status.under_construction
-                        && !o.is_kind_of(KindOf::Structure)
-                        && o.is_trainable()
-                        && !matches!(
-                            o.experience.level,
-                            crate::game_logic::VeterancyLevel::Heroic
-                        )
+                    // C++ VeterancyCrateCollide.cpp:125-135 composes exactly
+                    // PartitionFilterSamePlayer + PartitionFilterSameMapStatus.
+                    // Controlling-player identity is not faction/team equality,
+                    // and the scan has no structure/under-construction/rank
+                    // prefilter: gainExpForLevel itself rejects untrainable or
+                    // max-rank objects.
+                    self.player_owner_for_host_object(o) == picker_player
+                        && o.status.off_map == picker_off_map
                         && {
                             let p = o.get_position();
                             let dx = p.x - origin.x;
                             let dz = p.z - origin.z;
                             dx * dx + dz * dz <= range_sq
                         }
-                        && picker_player
-                            .map(|pid| o.owner_player_id == Some(pid))
-                            .unwrap_or(true)
                 })
                 .map(|(id, _)| *id)
                 .collect()

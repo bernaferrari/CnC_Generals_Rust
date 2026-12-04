@@ -23,6 +23,8 @@ Object GLAInfantryHijacker
  Behavior = HijackerUpdate ModuleTag_Hijack
   ParachuteName = AmericaParachute
  End
+ Behavior = ConvertToHijackedVehicleCrateCollide ModuleTag_HijackCollide
+ End
 End
 Object AmericaParachute
  KindOf = PRELOAD PARACHUTE UNATTACKABLE
@@ -919,7 +921,8 @@ pub(super) fn advance_battle_plan_door_to_active(game_logic: &mut GameLogic) {
 
 /// Advance pack (210) then unpack (210) for a plan switch residual.
 pub(super) fn advance_battle_plan_switch_to_active(game_logic: &mut GameLogic) {
-    advance_battle_plan_door_to_active(game_logic); // pack complete → unpack
+    advance_battle_plan_door_to_active(game_logic); // pack complete → IDLE
+    advance_battle_plan_door_to_active(game_logic); // IDLE update → unpack
     advance_battle_plan_door_to_active(game_logic); // unpack complete → ACTIVE
 }
 

@@ -982,7 +982,14 @@ fn countermeasures_divert_spawns_flare_objects() {
     let mut diverted = false;
     let mut diverted_frame = 0u32;
     for f in 0..64u32 {
-        if try_divert_missile(&mut logic.countermeasures, air, ObjectId(900 + f), f, true) {
+        if try_divert_missile(
+            &mut logic.countermeasures,
+            air,
+            ObjectId(900 + f),
+            f,
+            true,
+            &logic.logic_random,
+        ) {
             diverted = true;
             diverted_frame = f;
             break;

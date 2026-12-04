@@ -782,15 +782,35 @@ impl BattlePlanUpdate {
         });
         self.next_ready_frame = now + frames;
 
+        // C++ BattlePlanUpdate.cpp:618-641 deliberately gates each pack sound
+        // on the corresponding *unpack* event name, then plays the pack event.
         match self.current_plan {
             BattlePlanStatus::Bombardment => {
-                play_object_audio(self.audio.as_ref(), &mut self.bombardment_pack, object_id);
+                if !self.bombardment_unpack.get_event_name().is_empty() {
+                    self.bombardment_pack.set_object_id(object_id);
+                    if let Some(audio) = self.audio.as_ref() {
+                        let handle = audio.add_audio_event(&mut self.bombardment_pack);
+                        self.bombardment_pack.set_playing_handle(handle);
+                    }
+                }
             }
             BattlePlanStatus::HoldTheLine => {
-                play_object_audio(self.audio.as_ref(), &mut self.hold_the_line_pack, object_id);
+                if !self.hold_the_line_unpack.get_event_name().is_empty() {
+                    self.hold_the_line_pack.set_object_id(object_id);
+                    if let Some(audio) = self.audio.as_ref() {
+                        let handle = audio.add_audio_event(&mut self.hold_the_line_pack);
+                        self.hold_the_line_pack.set_playing_handle(handle);
+                    }
+                }
             }
             BattlePlanStatus::SearchAndDestroy => {
-                play_object_audio(self.audio.as_ref(), &mut self.search_and_destroy_pack, object_id);
+                if !self.search_and_destroy_unpack.get_event_name().is_empty() {
+                    self.search_and_destroy_pack.set_object_id(object_id);
+                    if let Some(audio) = self.audio.as_ref() {
+                        let handle = audio.add_audio_event(&mut self.search_and_destroy_pack);
+                        self.search_and_destroy_pack.set_playing_handle(handle);
+                    }
+                }
             }
             BattlePlanStatus::None => {}
         }
@@ -930,7 +950,11 @@ impl BattlePlanUpdate {
     fn apply_hold_the_line_bonuses(&self) {
         let guard = self.module_data.read();
         let data = guard.downcast_ref::<BattlePlanUpdateModuleData>().expect("invalid battle plan module data");
-        if data.strategy_center_hold_the_line_max_health_scalar == 1.0 {
+        // C++ BattlePlanUpdate.cpp:791 tests the scalar as a boolean: every
+        // non-zero scalar is applied, including exactly 1.0. This matters for
+        // FULLY_HEAL, where application can raise current health even when max
+        // health is numerically unchanged.
+        if data.strategy_center_hold_the_line_max_health_scalar == 0.0 {
             return;
         }
 
@@ -1062,28 +1086,24 @@ impl BattlePlanUpdate {
                 TransitionStatus::Active => {
                     if self.current_plan != self.desired_plan {
                         if self.current_plan == BattlePlanStatus::Bombardment {
-                            let should_pack = self.with_object(|object| {
-                                if let Some(ai) = object.get_ai() {
-                                    if self.is_turret_in_natural_position() {
-                                        true
-                                    } else if !self.centering_turret {
-                                        ai.ai_idle(CommandSourceType::FromAI);
-                                        false
-                                    } else {
-                                        false
-                                    }
-                                } else {
-                                    true
+                            // C++ BattlePlanUpdate.cpp:346-363 does nothing at
+                            // all when the object has no AI; absence of an AI is
+                            // not treated as a natural turret.
+                            let ai_present = self.with_object(|object| object.get_ai().is_some()).unwrap_or(false);
+                            if ai_present {
+                                if self.is_turret_in_natural_position() {
+                                    self.set_status(TransitionStatus::Packing, context);
+                                    self.centering_turret = false;
+                                    self.enable_turret(false);
+                                } else if !self.centering_turret {
+                                    self.with_object(|object| {
+                                        if let Some(ai) = object.get_ai() {
+                                            ai.ai_idle(CommandSourceType::FromAI);
+                                        }
+                                    });
+                                    self.recenter_turret();
+                                    self.centering_turret = true;
                                 }
-                            });
-
-                            if should_pack.unwrap_or(true) {
-                                self.set_status(TransitionStatus::Packing, context);
-                                self.centering_turret = false;
-                                self.enable_turret(false);
-                            } else if !self.centering_turret {
-                                self.recenter_turret();
-                                self.centering_turret = true;
                             }
                         } else {
                             self.set_status(TransitionStatus::Packing, context);
@@ -1161,7 +1181,9 @@ impl SpecialPowerUpdateInterface for BattlePlanUpdate {
     }
 
     fn is_active(&self) -> bool {
-        self.get_active_battle_plan() != BattlePlanStatus::None
+        // C++ BattlePlanUpdate.h:119: active for every non-IDLE transition,
+        // including UNPACKING and PACKING.
+        self.status != TransitionStatus::Idle
     }
     fn get_command_option(&self) -> crate::modules::SpecialPowerCommandOption {
         match self.desired_plan {
@@ -1638,6 +1660,101 @@ mod tests {
         );
 
         OBJECT_REGISTRY.unregister_object(id);
+        OBJECT_REGISTRY.clear();
+    }
+
+    struct DirectSchedule {
+        frame: u32,
+    }
+
+    impl UpdateScheduleContext for DirectSchedule {
+        fn frame(&self) -> u32 {
+            self.frame
+        }
+
+        fn awaken(&mut self, _module: &UpdateModulePtr, _wake_frame: u32) {}
+
+        fn unregister(&mut self, _module: &UpdateModulePtr) {}
+    }
+
+    #[test]
+    fn special_power_active_means_non_idle_transition_like_cpp() {
+        // C++ BattlePlanUpdate.h:119: isActive is `m_status != TRANSITIONSTATUS_IDLE`.
+        let object = Arc::new(RwLock::new(GameObject::new_test(0x00B0_7301, 100.0)));
+        let mut module = make_module(object, Some(1));
+        assert!(!SpecialPowerUpdateInterface::is_active(&module.behavior));
+        for status in [
+            TransitionStatus::Unpacking,
+            TransitionStatus::Active,
+            TransitionStatus::Packing,
+        ] {
+            module.behavior.status = status;
+            assert!(
+                SpecialPowerUpdateInterface::is_active(&module.behavior),
+                "{status:?} is an active non-IDLE transition in C++"
+            );
+            assert_eq!(
+                module.behavior.get_active_battle_plan(),
+                BattlePlanStatus::None,
+                "getActiveBattlePlan separately remains NONE during transitions"
+            );
+        }
+    }
+
+    #[test]
+    fn bombardment_without_ai_does_not_pack_like_cpp() {
+        // C++ BattlePlanUpdate.cpp:346-363 nests every Bombardment pack decision
+        // under `if (ai)`. Absence of AI leaves ACTIVE unchanged; it is not a
+        // natural-turret success.
+        let object = Arc::new(RwLock::new(GameObject::new_test(0x00B0_7302, 100.0)));
+        OBJECT_REGISTRY.register_object(0x00B0_7302, &object);
+        assert!(object.read().unwrap().get_ai().is_none());
+        let mut module = make_module(object, Some(1));
+        module.behavior.status = TransitionStatus::Active;
+        module.behavior.current_plan = BattlePlanStatus::Bombardment;
+        module.behavior.desired_plan = BattlePlanStatus::HoldTheLine;
+        module.behavior.next_ready_frame = 0;
+        let mut schedule = DirectSchedule { frame: 10 };
+
+        let sleep = module.behavior.update_with_schedule(&mut schedule);
+
+        assert_eq!(sleep, UpdateSleepTime::None);
+        assert_eq!(module.behavior.status, TransitionStatus::Active);
+        assert!(!module.behavior.centering_turret);
+        OBJECT_REGISTRY.unregister_object(0x00B0_7302);
+        OBJECT_REGISTRY.clear();
+    }
+
+    #[test]
+    fn hold_the_line_scalar_one_fully_heals_on_apply_like_cpp() {
+        // C++ BattlePlanUpdate.cpp:791 uses the scalar as a boolean, so 1.0 is
+        // still applied. With FULLY_HEAL the unchanged max health nevertheless
+        // restores current health; removal uses the distinct `!= 1.0f` gate.
+        let object = Arc::new(RwLock::new(GameObject::new_test(0x00B0_7303, 100.0)));
+        OBJECT_REGISTRY.register_object(0x00B0_7303, &object);
+        {
+            let body = object.read().unwrap().get_body_module().expect("test body");
+            let mut body = body.lock().unwrap();
+            body.set_health(40.0).unwrap();
+            assert_eq!(body.get_health(), 40.0);
+        }
+        let mut data = BattlePlanUpdateModuleData::default();
+        data.special_power_template = Some(1);
+        data.strategy_center_hold_the_line_max_health_scalar = 1.0;
+        data.strategy_center_hold_the_line_max_health_change_type = MaxHealthChangeType::FullyHeal;
+        let data = game_engine::common::thing::module::ModuleDataHandle::new(data);
+        let behavior = BattlePlanUpdate::new_with_module_data(object.clone(), data.clone()).unwrap();
+        let module = BattlePlanUpdateModule::new(behavior, &AsciiString::from("BattlePlanUpdate"), data);
+
+        module.behavior.apply_hold_the_line_bonuses();
+
+        let body = object.read().unwrap().get_body_module().expect("test body");
+        assert_eq!(
+            body.lock().unwrap().get_health(),
+            100.0,
+            "scalar 1.0 + FULLY_HEAL must still execute the building health effect"
+        );
+        OBJECT_REGISTRY.unregister_object(0x00B0_7303);
         OBJECT_REGISTRY.clear();
     }
 }

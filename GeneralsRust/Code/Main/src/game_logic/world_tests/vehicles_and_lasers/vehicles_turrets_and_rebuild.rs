@@ -1988,20 +1988,39 @@ fn hijacker_hill_tank_uses_height_above_terrain_not_world_y() {
 fn mixed_selection_hijack_skips_rebel() {
     use crate::command_executor::CommandExecutor;
     use crate::command_system::CommandResult;
-    use crate::game_logic::{KindOf, PendingSpecialAbility, Team, ThingTemplate};
+    use crate::game_logic::{PendingSpecialAbility, Team};
     let mut logic = GameLogic::new();
-    let mut hijacker_t = ThingTemplate::new("GLAInfantryHijacker");
-    hijacker_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    let mut rebel_t = ThingTemplate::new("GLAInfantryRebel");
-    rebel_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    let mut tank_t = ThingTemplate::new("AmericaTankCrusader");
-    tank_t
-        .add_kind_of(KindOf::Vehicle)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(400.0);
-    for template in [hijacker_t, rebel_t, tank_t] {
-        logic.templates.insert(template.name.clone(), template);
-    }
+    logic
+        .admit_object_ini_sources([(
+            "mixed-selection-hijack.ini".to_string(),
+            r#"
+Object GLAInfantryHijacker
+ KindOf = INFANTRY
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 100
+  InitialHealth = 100
+ End
+ Behavior = ConvertToHijackedVehicleCrateCollide ModuleTag_HijackCollide
+ End
+End
+Object GLAInfantryRebel
+ KindOf = INFANTRY
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 100
+  InitialHealth = 100
+ End
+End
+Object AmericaTankCrusader
+ KindOf = VEHICLE
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 400
+  InitialHealth = 400
+ End
+End
+"#
+            .to_string(),
+        )])
+        .expect("mixed-selection hijack fixture admitted");
     let hijacker = logic
         .create_object("GLAInfantryHijacker", Team::GLA, glam::Vec3::ZERO)
         .expect("hijacker");

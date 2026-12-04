@@ -24,7 +24,6 @@ impl GameLogic {
             attacker_id,
             attacker_team,
             current_time,
-            overcharge,
             ..
         } = input;
         let mut shot = CombatShotResult::NoShot;
@@ -233,7 +232,7 @@ impl GameLogic {
             // Weapon::isWithinTargetPitch(source, victim) is only reached
             // for Object victims (WeaponSet.cpp:414 isAnyWithinTargetPitch,
             // :842 chooseBestWeaponForTarget). hq-2qedt.49.
-            let mut weapon_damage = self
+            let weapon_damage = self
                 .objects
                 .get(&attacker_id)
                 .map(|attacker| {
@@ -247,10 +246,6 @@ impl GameLogic {
                     base * self.receiving_weapon_bonus_fields_for_slot(attacker, ground_slot).0
                 })
                 .unwrap_or(0.0);
-            if overcharge {
-                weapon_damage *= 1.1;
-            }
-
             let origin = self
                 .objects
                 .get(&attacker_id)

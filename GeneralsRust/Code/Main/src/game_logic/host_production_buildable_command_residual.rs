@@ -55,6 +55,61 @@ pub const PRODUCTION_TYPE_NAME_TABLE_RESIDUAL: &[&str] = &[
 /// C++ ProductionUpdateModuleData default MaxQueueEntries residual.
 pub const PRODUCTION_MAX_QUEUE_ENTRIES_DEEPEN: usize = 9;
 
+/// First authored `ProductionUpdate` behavior module on a receiving Object
+/// definition. C++ `getProductionUpdateInterfaceFromObject` also takes the
+/// first module exposing that interface in authored module order.
+pub(crate) fn first_production_update_module<'a>(
+    definition: &'a crate::assets::ObjectDefinition,
+) -> Option<&'a crate::assets::BehaviorModuleDefinition> {
+    definition
+        .behavior_modules
+        .iter()
+        .find(|module| module.class_name.eq_ignore_ascii_case("ProductionUpdate"))
+}
+
+/// Authored `ProductionUpdateModuleData::m_maxQueueEntries`, preserving the
+/// C++ signed-to-unsigned comparison domain. Omitted data uses the C++
+/// constructor default of 9.
+pub(crate) fn authored_production_max_queue_entries(
+    definition: Option<&crate::assets::ObjectDefinition>,
+) -> u32 {
+    const DEFAULT: u32 = PRODUCTION_MAX_QUEUE_ENTRIES_DEEPEN as u32;
+    let Some(module) = definition.and_then(first_production_update_module) else {
+        return DEFAULT;
+    };
+    module
+        .attribute("MaxQueueEntries")
+        .and_then(|value| value.split_whitespace().next())
+        .and_then(|token| token.parse::<i32>().ok())
+        .map(|value| value as u32)
+        .unwrap_or(DEFAULT)
+}
+
+/// Repeated authored `QuantityModifier` rows in source order. C++
+/// `parseAppendQuantityModifier` reads a template token and defaults a missing
+/// count token to 1.
+pub(crate) fn authored_production_quantity_modifiers(
+    definition: Option<&crate::assets::ObjectDefinition>,
+) -> Vec<(String, u32)> {
+    let Some(module) = definition.and_then(first_production_update_module) else {
+        return Vec::new();
+    };
+    let Some(raw) = module.attribute("QuantityModifier") else {
+        return Vec::new();
+    };
+    raw.lines()
+        .filter_map(|row| {
+            let mut tokens = row.split_whitespace();
+            let template = tokens.next()?.to_string();
+            let quantity = tokens
+                .next()
+                .and_then(|token| token.parse::<i32>().ok())
+                .unwrap_or(QUANTITY_MODIFIER_DEFAULT_COUNT);
+            (quantity > 0).then(|| (template, quantity as u32))
+        })
+        .collect()
+}
+
 /// C++ ProductionUpdateModuleData default NumDoorAnimations residual.
 pub const PRODUCTION_NUM_DOOR_ANIMATIONS_DEFAULT: i32 = 0;
 /// C++ door open/wait/close / construction-complete duration defaults residual (frames).

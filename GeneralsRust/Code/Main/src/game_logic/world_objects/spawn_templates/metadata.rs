@@ -510,11 +510,18 @@ impl GameLogic {
                 // malformed/custom combinations rather than guessing priority.
                 if dock_kind != DockKind::None && dock_kind != candidate {
                     template.dock_kind = DockKind::None;
+                    template.dock_number_approach_positions = None;
                     template.dock_temporary_stealth_frames = 0;
                     template.dock_starting_boxes = None;
                     return;
                 }
                 dock_kind = candidate;
+                // Retail dock modules author this base field explicitly. Keep
+                // test-built / reduced fixtures on the host residual fallback
+                // when it is absent; an authored value is exact module data.
+                template.dock_number_approach_positions = module
+                    .attribute("NumberApproachPositions")
+                    .and_then(|value| value.trim().parse::<i32>().ok());
                 if candidate == DockKind::SupplyCenter {
                     template.dock_temporary_stealth_frames = module
                         .attribute("GrantTemporaryStealth")
@@ -1110,12 +1117,19 @@ impl GameLogic {
         };
         let mut bits = 0u32;
         let mut forbid = false;
+        let mut mood_attack_check_rate = crate::game_logic::object::default_mood_attack_check_rate();
         let mut found = false;
         for module in &definition.behavior_modules {
             if !is_ai_update(&module.class_name) {
                 continue;
             }
             found = true;
+            mood_attack_check_rate = module
+                .attribute("MoodAttackCheckRate")
+                .and_then(|value| {
+                    game_engine::common::ini::ini::INI::parse_duration_unsigned_int(value).ok()
+                })
+                .unwrap_or(crate::game_logic::object::default_mood_attack_check_rate());
             if let Some(text) = module.attribute("AutoAcquireEnemiesWhenIdle") {
                 bits |= parse_auto_acquire_idle_bits_from_ini(text);
             }
@@ -1128,6 +1142,7 @@ impl GameLogic {
         if found {
             template.auto_acquire_enemies_when_idle = bits;
             template.forbid_player_commands = forbid;
+            template.mood_attack_check_rate = mood_attack_check_rate;
         }
     }
 
@@ -2756,6 +2771,16 @@ impl GameLogic {
         if let Some(res) = module.attribute("ShockResistance").and_then(parse_positive) {
             template.shock_resistance = res;
         }
+        // C++ PhysicsUpdate.cpp:149-151: INI::parsePositiveNonZeroReal each.
+        if let Some(v) = module.attribute("ShockMaxYaw").and_then(parse_positive) {
+            template.shock_max_yaw = v;
+        }
+        if let Some(v) = module.attribute("ShockMaxPitch").and_then(parse_positive) {
+            template.shock_max_pitch = v;
+        }
+        if let Some(v) = module.attribute("ShockMaxRoll").and_then(parse_positive) {
+            template.shock_max_roll = v;
+        }
         if let Some(factor) = module.attribute("PitchRollYawFactor").and_then(parse_real) {
             template.pitch_roll_yaw_factor = factor;
         }
@@ -3115,14 +3140,9 @@ impl GameLogic {
             let int = |key: &str| module.attribute(key).unwrap_or("0").parse::<i32>().ok();
             let duration = |key: &str| -> Option<i32> {
                 let value = module.attribute(key).unwrap_or("0");
-                let digits: String = value.chars().take_while(|c| c.is_ascii_digit()).collect();
-                let frames = digits
-                    .parse::<u64>()
-                    .ok()?
-                    .checked_mul(30)?
-                    .checked_add(999)?
-                    / 1000;
-                i32::try_from(frames).ok()
+                let msecs = game_engine::common::ini::INI::parse_unsigned_int(value).ok()?;
+                let frames = game_engine::common::system::game_common::convert_duration_from_msecs_to_frames(msecs as f32).ceil();
+                i32::try_from(frames as u32).ok()
             };
             let data = SlavedUpdateMetadata {
                 guard_max_range: int("GuardMaxRange")? as f32,

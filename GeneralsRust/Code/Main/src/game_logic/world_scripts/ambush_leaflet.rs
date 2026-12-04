@@ -566,118 +566,138 @@ impl GameLogic {
         Some(id)
     }
 
-    /// Advance leaflet clouds past Delay and pulse leftover disable every frame.
-    ///
-    /// Matches leftover LeafletDropBehavior::update_simple / do_disable_attack:
-    /// - Delay residual 2500 ms → 75 frames (`start_frame`)
-    /// - After start, pulse every frame (walk-ins get DISABLED_EMP)
-    /// - AffectRadius residual 110
-    /// - DisabledDuration 20000 ms → 600 frames (DISABLED_EMP, now+dur overwrite)
-    /// - ENEMIES infantry + vehicles only (player relationship, not faction Team)
-    ///
-    /// Fail-closed: not full OCL B52 / LeafletContainer drawable / LeafletFX path.
-    pub fn update_leaflet_drops(&mut self) {
+    /// C++ `LeafletDropBehavior::onDie`: apply exactly one area disable pulse
+    /// from the dying LeafletContainer. This runs for HeightDie ground contact
+    /// and for any other damage death; direct object deletion is not a death.
+    pub(crate) fn apply_leaflet_drop_die_with_effects(
+        &mut self,
+        id: ObjectId,
+        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) {
         use crate::game_logic::host_leaflet_drop::{
-            in_leaflet_radius_2d, is_legal_leaflet_disable_target,
+            in_leaflet_radius_bounding_sphere_3d, is_legal_leaflet_disable_target,
+            leaflet_behavior_tuning, retail_leaflet_container_tuning,
         };
 
-        self.host_leaflet_drops.clear_frame_events();
-
-        let plans = self.host_leaflet_drops.plan_due_impacts(self.frame);
-        for plan in plans {
-            let center = (plan.target_position.x, plan.target_position.z);
-            // C++ LeafletDropBehavior::doDisableAttack:
-            //   if (curVictim->getRelationship(object) != ENEMIES) continue;
-            // Borrow the live source so both directed Team IDs and Object's
-            // undetected-defector rules are observed in the receiving world.
-            let source = self.objects.get(&plan.source_object);
-            let fallback_source_owner = self.unique_player_id_for_team(plan.source_team);
-            let candidates: Vec<(ObjectId, bool, bool, bool, bool)> = self
-                .objects
-                .registered()
-                .filter_map(|(id, obj)| {
-                    if !obj.is_alive() {
-                        return None;
-                    }
-                    // Residual: never leaflet the caster object itself.
-                    if *id == plan.source_object {
-                        return None;
-                    }
-                    let pos = obj.get_position();
-                    if !in_leaflet_radius_2d(center, (pos.x, pos.z), plan.radius) {
-                        return None;
-                    }
-                    let is_infantry = obj.is_kind_of(KindOf::Infantry);
-                    let is_vehicle = obj.is_kind_of(KindOf::Vehicle);
-                    let relationship = if let Some(source) = source {
-                        self.object_relationship(obj, source)
-                    } else {
-                        Self::object_relationship_from_identities(
-                            &self.team_factory,
-                            &self.players,
-                            self.player_owner_for_host_object(obj),
-                            obj.team_instance_id,
-                            &obj.team_instance_name,
-                            fallback_source_owner,
-                            None,
-                            "",
-                        )
-                    };
-                    let is_enemy = relationship == game_engine::common::game_common::Relationship::Enemies;
-                    let under_construction =
-                        obj.status.under_construction || obj.construction_percent + 0.001 < 1.0;
-                    Some((*id, is_infantry, is_vehicle, is_enemy, under_construction))
-                })
-                .collect();
-
-            let mut disables: u32 = 0;
-            for (id, is_infantry, is_vehicle, is_enemy, under_construction) in candidates {
-                if !is_legal_leaflet_disable_target(
-                    is_infantry,
-                    is_vehicle,
-                    true,
-                    is_enemy,
-                    under_construction,
-                ) {
-                    continue;
-                }
-                if !self
-                    .objects
-                    .get(&id)
-                    .is_some_and(|target| target.is_alive())
-                {
-                    continue;
-                }
-                self.apply_owned_emp_disabled(id, plan.disable_until_frame);
-                disables = disables.saturating_add(1);
-            }
-
-            if plan.initial_impact {
-                self.queue_audio_event(
-                    AudioEventRequest::new(plan.kind.impact_audio())
-                        .with_object(plan.source_object)
-                        .with_position(plan.target_position)
-                        .with_priority(190),
-                );
-                let _ = self.combat_particles.spawn(
-                    CombatParticleKind::WeaponImpact,
-                    plan.target_position,
-                    self.frame,
-                    Some(plan.source_object),
-                    None,
-                );
-                log::info!(
-                    "Host leaflet drop {} mission {} completed at {:?} (disables={})",
-                    plan.kind.label(),
-                    plan.mission_id,
-                    plan.target_position,
-                    disables
-                );
-            }
-
-            self.host_leaflet_drops
-                .record_impact_complete(plan.mission_id, disables);
+        let Some(container) = self.objects.get(&id) else {
+            return;
+        };
+        let authored_tuning = leaflet_behavior_tuning(&container.thing().template);
+        if !container.leaflet_container && authored_tuning.is_none() {
+            return;
         }
+        let tuning = authored_tuning.unwrap_or_else(retail_leaflet_container_tuning);
+        if tuning.radius <= 0.0 {
+            return;
+        }
+        let center = container.get_position();
+        let producer = container.producer_id;
+
+        // C++ doDisableAttack asks the partition for victims around the
+        // container position using FROM_BOUNDINGSPHERE_3D, then checks only
+        // self / INFANTRY|VEHICLE / victim.getRelationship(container)==ENEMIES.
+        let candidates: Vec<ObjectId> = {
+            let Some(source) = self.objects.get(&id) else {
+                return;
+            };
+            self.objects
+                .registered()
+                .filter_map(|(victim_id, victim)| {
+                    if *victim_id == id {
+                        return None;
+                    }
+                    let geometry = victim.geometry_info();
+                    if !in_leaflet_radius_bounding_sphere_3d(
+                        center,
+                        victim.get_position(),
+                        geometry.center_height(),
+                        geometry.bounding_sphere_radius(),
+                        tuning.radius,
+                    ) {
+                        return None;
+                    }
+                    let legal = is_legal_leaflet_disable_target(
+                        victim.is_kind_of(KindOf::Infantry),
+                        victim.is_kind_of(KindOf::Vehicle),
+                        self.object_relationship(victim, source)
+                            == game_engine::common::game_common::Relationship::Enemies,
+                    );
+                    legal.then_some(*victim_id)
+                })
+                .collect()
+        };
+
+        let disable_until_frame = self.frame.saturating_add(tuning.disabled_duration_frames);
+        let mut disables = 0_u32;
+        for victim_id in candidates {
+            self.apply_owned_emp_disabled(victim_id, disable_until_frame);
+            disables = disables.saturating_add(1);
+        }
+
+        // The behavior itself is object-local. Complete the host power mission
+        // only as bookkeeping/presentation; gameplay does not depend on it.
+        let mission = self
+            .host_leaflet_drops
+            .missions_snapshot()
+            .into_iter()
+            .filter(|mission| {
+                mission.phase == crate::game_logic::host_leaflet_drop::HostLeafletDropPhase::Queued
+            })
+            .filter(|mission| Some(mission.source_object) == producer)
+            .min_by_key(|mission| mission.id)
+            .or_else(|| {
+                self.host_leaflet_drops
+                    .missions_snapshot()
+                    .into_iter()
+                    .filter(|mission| {
+                        mission.phase
+                            == crate::game_logic::host_leaflet_drop::HostLeafletDropPhase::Queued
+                            && mission.source_team
+                                == self
+                                    .objects
+                                    .get(&id)
+                                    .map(|object| object.team)
+                                    .unwrap_or(Team::Neutral)
+                            && (mission.target_position.x - center.x).powi(2)
+                                + (mission.target_position.z - center.z).powi(2)
+                                < 4.0
+                    })
+                    .min_by_key(|mission| mission.id)
+            });
+        if let Some(mission) = mission {
+            self.queue_audio_event(
+                AudioEventRequest::new(mission.kind.impact_audio())
+                    .with_object(mission.source_object)
+                    .with_position(center)
+                    .with_priority(190),
+            );
+            let _ = self.combat_particles.spawn(
+                CombatParticleKind::WeaponImpact,
+                center,
+                self.frame,
+                Some(id),
+                None,
+            );
+            log::info!(
+                "Host leaflet drop {} mission {} completed at {:?} (disables={})",
+                mission.kind.label(),
+                mission.id,
+                center,
+                disables
+            );
+            self.host_leaflet_drops
+                .record_impact_complete(mission.id, disables);
+        }
+    }
+
+    /// Leaflet missions do not emit time-based clouds. Retail LeafletContainer
+    /// dies through HeightDieUpdate, and LeafletDropBehavior's only reachable
+    /// area effect is its synchronous `onDie` pulse. The behavior's pre-start
+    /// update returns `UPDATE_SLEEP_FOREVER` (EMPUpdate.cpp:440-447), so Delay
+    /// never creates a later walk-in cloud. Keep this tick only as the frame
+    /// event boundary for the mission registry used by command/save code.
+    pub fn update_leaflet_drops(&mut self) {
+        self.host_leaflet_drops.clear_frame_events();
     }
 
     /// Queue a host residual GLA Sneak Attack mission from DoSpecialPower.

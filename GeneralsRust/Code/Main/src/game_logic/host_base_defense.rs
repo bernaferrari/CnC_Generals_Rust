@@ -1641,7 +1641,9 @@ pub fn is_patriot_free_to_assist(
 /// (C++ default `m_requestAssistRange`).
 pub fn leftover_request_assist_range(weapon_name: &str) -> f32 {
     crate::game_logic::weapon_bootstrap::read_legacy_weapon_definition(weapon_name, |rule| {
-        rule.map(|wt| wt.get_request_assist_range().max(0.0))
+        // C++ preserves the authored signed Real. A negative nonzero range
+        // still requests assistance and acquires a positive squared radius.
+        rule.map(|wt| wt.get_request_assist_range())
     })
     .ok()
     .flatten()
@@ -1668,7 +1670,14 @@ pub fn patriot_request_assist_range_for_template(
 
 /// Whether assistant is within leftover RequestAssistRange of the requesting Patriot.
 pub fn is_within_patriot_request_assist_range(dist_2d: f32, request_assist_range: f32) -> bool {
-    request_assist_range > 0.0 && dist_2d <= request_assist_range
+    // C++ Weapon.cpp:2906-2909 compares squared 2D center distance with the
+    // signed authored range squared. Squaring makes negative nonzero ranges
+    // positive; the `>`/early-out form also admits NaN distances just as the
+    // C++ branch does. Zero is retained here for exact comparison semantics;
+    // the fire-time nonzero gate decides whether a scan occurs at all.
+    let dist_sq = dist_2d * dist_2d;
+    let range_sq = request_assist_range * request_assist_range;
+    !(dist_sq > range_sq)
 }
 
 /// Whether victim is within assist weapon AttackRange from the assistant.
@@ -1682,6 +1691,7 @@ pub fn is_within_patriot_assist_weapon_range(dist_2d: f32) -> bool {
 /// AssistedTargetingUpdate.cpp:74-75 locks `m_weaponSlot` and attacks with `m_clipSize`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct HostAssistedTargetingData {
+    /// Bit-preserved C++ signed Int clip size in the existing u32 storage shape.
     pub clip_size: u32,
     /// 0 = PRIMARY, 1 = SECONDARY, 2 = TERTIARY.
     pub weapon_slot: u8,
@@ -1712,7 +1722,10 @@ impl HostAssistedTargetingData {
             .attribute("AssistingClipSize")
             .and_then(|v| v.trim().parse::<i32>().ok())
         {
-            data.clip_size = v.max(0) as u32;
+            // C++ INI::parseInt preserves a signed negative clip. Keep the
+            // existing u32 storage/wire shape as the bit pattern of that Int;
+            // consumers cast back to i32 when issuing aiAttackObject.
+            data.clip_size = v as u32;
         }
         if let Some(v) = module.attribute("AssistingWeaponSlot") {
             data.weapon_slot = match v.trim().to_ascii_uppercase().as_str() {

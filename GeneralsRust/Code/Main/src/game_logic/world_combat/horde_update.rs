@@ -6,7 +6,7 @@
 use super::super::*;
 use crate::game_logic::HordeUpdateRules;
 use crate::game_logic::host_battlemaster::{
-    LeftoverHordeScanUnit, evaluate_leftover_horde_blob_scan,
+    LeftoverHordeScanUnit, distance_2d, leftover_from_bounding_sphere_3d,
     leftover_horde_bounding_sphere_radius, leftover_horde_take_wake,
 };
 
@@ -20,6 +20,7 @@ struct HordeMember {
     is_infantry: bool,
     rules: HordeUpdateRules,
     scan: LeftoverHordeScanUnit,
+    true_horde_member: bool,
 }
 
 impl GameLogic {
@@ -44,9 +45,13 @@ impl GameLogic {
                     off_map: object.status.off_map,
                     is_infantry: object.is_kind_of(KindOf::Infantry),
                     rules,
+                    true_horde_member: object.horde_true_member && object.weapon_bonus_horde,
                     scan: LeftoverHordeScanUnit {
                         x: position.x,
-                        y: position.y,
+                        // distCalcProc_BoundaryAndBoundary_3D compares geometry
+                        // centers: spheres are centered on the Object position;
+                        // boxes/cylinders rise height/2 above it.
+                        y: position.y + geometry.center_height(),
                         z: position.z,
                         sphere_radius: leftover_horde_bounding_sphere_radius(
                             geometry.authored,
@@ -62,14 +67,24 @@ impl GameLogic {
             return;
         }
 
-        let units: Vec<LeftoverHordeScanUnit> = members.iter().map(|m| m.scan).collect();
-        let membership = evaluate_leftover_horde_blob_scan(
-            &units,
-            |i| (members[i].rules.min_count, members[i].rules.rub_off_radius),
-            |i, j, dist| {
+        // C++ scans each Object when that module updates; it does not compute
+        // one synchronized blob-wide membership generation. Precompute only the
+        // immutable geometry/filter candidate lists, then resolve true/honorary
+        // state in object-update order below. A rub-off source therefore uses
+        // the source's freshly updated state when it updated earlier this frame
+        // and its prior state when it has not scanned yet, exactly like reading
+        // the other Object's HordeUpdateInterface during the C++ scan.
+        let mut scan_candidates: Vec<Vec<(usize, f32)>> = vec![Vec::new(); members.len()];
+        for i in 0..members.len() {
+            for j in 0..members.len() {
+                if i == j {
+                    continue;
+                }
                 let (me, other) = (&members[i], &members[j]);
-                // PartitionFilterHordeMember::allow (HordeUpdate.cpp:62-84).
-                dist <= me.rules.min_dist
+                let dist = leftover_from_bounding_sphere_3d(&me.scan, &other.scan);
+                // PartitionManager.cpp:910-929 compares squared distances with
+                // strict `<`; a boundary exactly at Radius is outside the scan.
+                if dist < me.rules.min_dist
                     && (!me.rules.exact_match || me.template_name == other.template_name)
                     && generals_sim::stealth_detector::detector_accepts_kindof(
                         other.kind_of,
@@ -79,36 +94,61 @@ impl GameLogic {
                     && (!me.rules.allies_only
                         || self.horde_allies_only(me.owner, me.team, other.owner, other.team))
                     && me.off_map == other.off_map
-            },
-        );
+                {
+                    scan_candidates[i].push((
+                        j,
+                        distance_2d(me.scan.x, me.scan.z, other.scan.x, other.scan.z),
+                    ));
+                }
+            }
+        }
+        let mut true_states: Vec<bool> = members.iter().map(|m| m.true_horde_member).collect();
 
         let draw_icon = self.get_draw_icon_ui();
         let frame = self.frame;
         let mut vehicle_grants = 0u32;
-        for (member, scanned) in members.iter().zip(membership) {
+        for (member_index, member) in members.iter().enumerate() {
             let morale = self.owner_morale_upgrades(member.owner);
-            let Some(object) = self.objects.get_mut(&member.id) else {
-                continue;
+            let (_awake, due, was, now, true_member) = {
+                let Some(object) = self.objects.get_mut(&member.id) else {
+                    continue;
+                };
+                let (awake, due, initialized, last, next) = leftover_horde_take_wake(
+                    object.horde_wake_initialized,
+                    member.is_infantry,
+                    frame,
+                    object.last_horde_refresh_frame,
+                    object.horde_next_wake_frame,
+                    member.rules.update_rate_frames,
+                );
+                object.horde_wake_initialized = initialized;
+                object.last_horde_refresh_frame = last;
+                object.horde_next_wake_frame = next;
+                if !awake {
+                    continue;
+                }
+                let was = object.weapon_bonus_horde;
+                let mut now = was;
+                let mut true_member = object.horde_true_member;
+                if due {
+                    let candidates = &scan_candidates[member_index];
+                    // iter->getCount() >= m_minCount - 1. Negative/zero counts
+                    // therefore join without requiring any neighbor (C++).
+                    if candidates.len() as i64 >= i64::from(member.rules.min_count) - 1 {
+                        now = true;
+                        true_member = true;
+                    } else {
+                        now = candidates.iter().any(|(other_index, center_dist)| {
+                            true_states[*other_index] && *center_dist <= member.rules.rub_off_radius
+                        });
+                        true_member = false;
+                    }
+                    object.horde_true_member = true_member;
+                }
+                (awake, due, was, now, true_member)
             };
-            let (due, initialized, last, next) = leftover_horde_take_wake(
-                object.horde_wake_initialized,
-                member.is_infantry,
-                frame,
-                object.last_horde_refresh_frame,
-                object.horde_next_wake_frame,
-                member.rules.update_rate_frames,
-            );
-            object.horde_wake_initialized = initialized;
-            object.last_horde_refresh_frame = last;
-            object.horde_next_wake_frame = next;
-            // Infantry sleep UpdateRate (UPDATE_SLEEP); vehicles run every
-            // frame for the decal but rescan only when the rate elapsed.
-            if !due && member.is_infantry {
-                continue;
-            }
-            let was = object.weapon_bonus_horde;
-            let now = if due { scanned.in_horde } else { was };
             if due {
+                true_states[member_index] = now && true_member;
                 if now && !was && !member.is_infantry {
                     vehicle_grants = vehicle_grants.saturating_add(1);
                 }
@@ -234,9 +274,19 @@ mod tests {
     fn spawn(world: &mut GameLogic, name: &str, player: u32, xs: &[f32]) -> Vec<ObjectId> {
         xs.iter()
             .map(|&x| {
-                world
+                let id = world
                     .create_object_for_player(name, player, Vec3::new(x, 0.0, 0.0))
-                    .unwrap()
+                    .unwrap();
+                // Membership tests below exercise the scan/filter semantics, not
+                // the constructor's random first wake. Wake them deterministically;
+                // dedicated scheduling tests cover the constructor stagger.
+                let object = world.objects.get_mut(&id).unwrap();
+                if object.thing().template.horde_update.is_some() {
+                    object.horde_wake_initialized = true;
+                    object.last_horde_refresh_frame = 0;
+                    object.horde_next_wake_frame = 0;
+                }
+                id
             })
             .collect()
     }
@@ -414,8 +464,13 @@ mod tests {
             let mut world = world(&[object_ini("PlainRifleman", "INFANTRY", &modules)]);
             let core = spawn(&mut world, "PlainRifleman", 0, &[0.0, 5.0, 10.0, 15.0, 20.0]);
             let straggler = spawn(&mut world, "PlainRifleman", 0, &[45.0])[0];
+            // Reverse-linked object order means the later-spawned straggler
+            // scans before the core has become true on frame zero. At the next
+            // infantry wake the core's persisted true-member state is visible.
             world.update_horde_modules();
             assert!(core.iter().all(|&id| in_horde(&world, id)));
+            world.frame = 30;
+            world.update_horde_modules();
             assert_eq!(in_horde(&world, straggler), expected, "RubOffRadius {rub_off}");
         }
     }
@@ -510,4 +565,189 @@ mod tests {
         assert!(a_more.iter().all(|&id| in_horde(&world, id)));
         assert!(!in_horde(&world, b_ids[0]));
     }
+    /// HordeUpdate ctor random-sleeps the first wake by 1..UpdateRate frames
+    /// instead of scanning every horde object in lockstep on the spawn frame.
+    #[test]
+    fn constructor_stagger_delays_the_first_scan() {
+        let modules = "Behavior = HordeUpdate HordeTag
+UpdateRate = 1000
+Radius = 30
+Count = 2
+KindOf = INFANTRY
+End
+";
+        let ini = object_ini("PlainRifleman", "INFANTRY", modules);
+        let mut world = world(&[ini]);
+        let a = world.create_object_for_player("PlainRifleman", 0, Vec3::new(0.0, 0.0, 0.0)).unwrap();
+        let b = world.create_object_for_player("PlainRifleman", 0, Vec3::new(10.0, 0.0, 0.0)).unwrap();
+        for id in [a, b] {
+            let object = world.objects.get(&id).unwrap();
+            assert!(!object.horde_wake_initialized);
+            assert!((1..=30).contains(&object.horde_next_wake_frame));
+        }
+        world.update_horde_modules();
+        assert!(!in_horde(&world, a));
+        assert!(!in_horde(&world, b));
+        world.frame = 30;
+        world.update_horde_modules();
+        assert!(in_horde(&world, a));
+        assert!(in_horde(&world, b));
+    }
+
+    /// PartitionManager strict squared-distance iteration: edge distance exactly
+    /// equal to Radius is outside; just inside Radius counts.
+    #[test]
+    fn radius_boundary_is_strictly_outside() {
+        for (separation, expected) in [(32.0, false), (31.9, true)] {
+            let modules = "Behavior = HordeUpdate HordeTag
+Radius = 30
+Count = 2
+KindOf = INFANTRY
+End
+";
+            let ini = object_ini("PlainRifleman", "INFANTRY", modules);
+            let mut world = world(&[ini]);
+            let ids = spawn(&mut world, "PlainRifleman", 0, &[0.0, separation]);
+            world.update_horde_modules();
+            assert_eq!(in_horde(&world, ids[0]), expected, "separation {separation}");
+            assert_eq!(in_horde(&world, ids[1]), expected, "separation {separation}");
+        }
+    }
+
+    /// Infantry UPDATE_SLEEP(UpdateRate): scattering is not observed until the
+    /// object's next wake, then membership is removed on that scan.
+    #[test]
+    fn infantry_rescans_only_at_update_rate_wake() {
+        let modules = "Behavior = HordeUpdate HordeTag
+UpdateRate = 1000
+Radius = 30
+Count = 2
+KindOf = INFANTRY
+End
+";
+        let ini = object_ini("PlainRifleman", "INFANTRY", modules);
+        let mut world = world(&[ini]);
+        let ids = spawn(&mut world, "PlainRifleman", 0, &[0.0, 10.0]);
+        world.frame = 10;
+        for &id in &ids {
+            let object = world.objects.get_mut(&id).unwrap();
+            object.horde_next_wake_frame = 10;
+        }
+        world.update_horde_modules();
+        assert!(ids.iter().all(|&id| in_horde(&world, id)));
+        let frame = world.frame;
+        let (object, partition) = world.host_object_and_partition_mut(ids[1]).unwrap();
+        object.set_position_with_partition_owner(
+            Vec3::new(200.0, 0.0, 0.0),
+            frame,
+            &mut Default::default(),
+            partition,
+        );
+        world.frame = 39;
+        world.update_horde_modules();
+        assert!(ids.iter().all(|&id| in_horde(&world, id)), "still asleep before frame 40");
+        world.frame = 40;
+        world.update_horde_modules();
+        assert!(ids.iter().all(|&id| !in_horde(&world, id)));
+    }
+
+    /// Vehicles rescan only when frame > last + UpdateRate. At exact equality
+    /// they keep the prior membership; the next frame observes the scatter.
+    #[test]
+    fn vehicle_membership_gate_is_strictly_after_update_rate() {
+        let modules = "Behavior = HordeUpdate HordeTag
+UpdateRate = 1000
+Radius = 30
+Count = 2
+KindOf = VEHICLE
+End
+";
+        let ini = object_ini("PlainTank", "VEHICLE", modules);
+        let mut world = world(&[ini]);
+        let ids = spawn(&mut world, "PlainTank", 0, &[0.0, 10.0]);
+        world.frame = 41;
+        world.update_horde_modules();
+        assert!(ids.iter().all(|&id| in_horde(&world, id)));
+        let frame = world.frame;
+        let (object, partition) = world.host_object_and_partition_mut(ids[1]).unwrap();
+        object.set_position_with_partition_owner(
+            Vec3::new(200.0, 0.0, 0.0),
+            frame,
+            &mut Default::default(),
+            partition,
+        );
+        world.frame = 71;
+        world.update_horde_modules();
+        assert!(ids.iter().all(|&id| in_horde(&world, id)), "frame == last + rate is not due");
+        world.frame = 72;
+        world.update_horde_modules();
+        assert!(ids.iter().all(|&id| !in_horde(&world, id)));
+    }
+
+    /// C++ rub-off reads each neighbour's current HordeUpdateInterface state
+    /// when that module runs; it is not a synchronized two-generation blob scan.
+    /// This pins sensitivity to the host pass order. Exact retail tie ordering
+    /// inside the sleepy-update heap is a scheduler boundary documented in the
+    /// slice audit.
+    #[test]
+    fn rub_off_propagation_follows_object_update_order() {
+        let modules = "Behavior = HordeUpdate HordeTag
+Radius = 20
+Count = 3
+RubOffRadius = 30
+KindOf = INFANTRY
+End
+";
+        let ini = object_ini("PlainRifleman", "INFANTRY", modules);
+
+        // The host roster prepends new Objects, so the latest spawn updates
+        // first in this pass. Spawn the recipient last to make it scan before
+        // its source becomes true.
+        let mut recipient_first = world(&[ini.clone()]);
+        let s1 = spawn(&mut recipient_first, "PlainRifleman", 0, &[0.0])[0];
+        let n1 = spawn(&mut recipient_first, "PlainRifleman", 0, &[10.0])[0];
+        let r1 = spawn(&mut recipient_first, "PlainRifleman", 0, &[-15.0])[0];
+        recipient_first.update_horde_modules();
+        assert!(!in_horde(&recipient_first, r1), "recipient scanned before its source became true");
+        assert!(in_horde(&recipient_first, s1));
+        assert!(!in_horde(&recipient_first, n1), "the middle object also scanned before that source");
+
+        // Spawn the source last so it updates first and is freshly true when
+        // the recipient scans later in the same frame.
+        let mut source_first = world(&[ini]);
+        let r2 = spawn(&mut source_first, "PlainRifleman", 0, &[-15.0])[0];
+        let n2 = spawn(&mut source_first, "PlainRifleman", 0, &[10.0])[0];
+        let s2 = spawn(&mut source_first, "PlainRifleman", 0, &[0.0])[0];
+        source_first.update_horde_modules();
+        assert!(in_horde(&source_first, s2));
+        assert!(in_horde(&source_first, r2), "recipient scanned after its freshly true source");
+        assert!(in_horde(&source_first, n2));
+    }
+
+    /// Death removes the dead object from subsequent scans, so the survivor's
+    /// bonus is removed at its next infantry wake.
+    #[test]
+    fn horde_bonus_disappears_when_a_member_dies() {
+        let modules = "Behavior = HordeUpdate HordeTag
+UpdateRate = 1000
+Radius = 30
+Count = 2
+KindOf = INFANTRY
+End
+";
+        let ini = object_ini("PlainRifleman", "INFANTRY", modules);
+        let mut world = world(&[ini]);
+        let ids = spawn(&mut world, "PlainRifleman", 0, &[0.0, 10.0]);
+        world.frame = 10;
+        for &id in &ids {
+            world.objects.get_mut(&id).unwrap().horde_next_wake_frame = 10;
+        }
+        world.update_horde_modules();
+        assert!(ids.iter().all(|&id| in_horde(&world, id)));
+        world.objects.get_mut(&ids[1]).unwrap().health.current = 0.0;
+        world.frame = 40;
+        world.update_horde_modules();
+        assert!(!in_horde(&world, ids[0]));
+    }
+
 }

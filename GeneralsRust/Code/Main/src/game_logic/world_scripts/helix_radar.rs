@@ -2571,10 +2571,27 @@ impl GameLogic {
         let frame = self.frame;
         let ids = self.countermeasures.aircraft_ids();
         for id in ids {
-            let airborne = self
-                .objects
-                .get(&id)
-                .is_some_and(|o| o.is_alive() && o.status.airborne_target);
+            // CountermeasuresBehavior.cpp:190-197 leaves the entire update —
+            // including flare-list validation — asleep for dead or inactive
+            // modules. Validation itself is lines 199-212.
+            let behavior_update_active = self.objects.get(&id).is_some_and(|o| {
+                o.is_alive()
+                    && crate::game_logic::host_countermeasures::aircraft_has_countermeasures_upgrade(
+                        &o.applied_upgrades,
+                    )
+            });
+            if behavior_update_active {
+                let objects = &self.objects;
+                self.countermeasures
+                    .validate_countermeasure_objects(id, |flare_id| {
+                        objects.get(&flare_id).is_some()
+                    });
+            }
+            let airborne = behavior_update_active
+                && self
+                    .objects
+                    .get(&id)
+                    .is_some_and(|o| o.status.airborne_target);
             update_countermeasures(&mut self.countermeasures, id, frame, airborne);
         }
     }

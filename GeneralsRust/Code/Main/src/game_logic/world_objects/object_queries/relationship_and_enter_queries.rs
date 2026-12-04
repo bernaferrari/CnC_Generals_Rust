@@ -574,7 +574,6 @@ impl GameLogic {
         vehicle.is_kind_of(KindOf::Vehicle)
             && !vehicle.is_kind_of(KindOf::Dozer)
             && vehicle.is_alive()
-            && !vehicle.status.under_construction
             && vehicle.is_trainable()
             && vehicle.experience.level != crate::game_logic::VeterancyLevel::Heroic
             && !vehicle.selected_locomotor_is_airborne()
@@ -602,17 +601,21 @@ impl GameLogic {
         &self,
         vehicle: &Object,
     ) -> Option<u32> {
+        // VeterancyCrateCollide::isValidToExecute does not reject
+        // DISABLED_UNMANNED/UNDER_CONSTRUCTION/SOLD/SUBDUED targets. Those
+        // are ActionManager Enter gates, not scan or collision gates. Neutral
+        // control follows the controlling Player, not the Team faction label.
         if !Self::can_receive_pilot_veterancy(vehicle)
-            || vehicle.is_unmanned()
-            || vehicle.team == Team::Neutral
-            || vehicle.status.sold
-            || vehicle.is_subdued_disabled()
             || vehicle.is_kind_of(KindOf::Parachute)
             || !vehicle.has_ai_update_interface()
         {
             return None;
         }
-        self.player_owner_for_host_object(vehicle)
+        let owner = self.player_owner_for_host_object(vehicle)?;
+        if self.players.get(&owner).is_some_and(crate::game_logic::Player::is_reserved_neutral) {
+            return None;
+        }
+        Some(owner)
     }
 
     pub(crate) fn pilot_promotion_target_owner(
@@ -875,12 +878,54 @@ impl GameLogic {
         self.is_object_shrouded_for_action(source, target)
     }
 
-    /// C++ `ActionManager::canHijackVehicle` (`ActionManager.cpp:829-887`).
-    /// Guard HijackGuard inner scan installs `PartitionFilterPossibleToHijack`
-    /// which calls this. Relationship `ENEMIES` is applied by the scan
-    /// (`ALLOW_ENEMIES` / leftover `relationship_to`); this gate is live,
-    /// unshrouded, KINDOF_VEHICLE, not AIRCRAFT, not DRONE, plus
-    /// `HijackedVehicleCrateCollide::wouldLikeToCollideWith`.
+    /// Relationship used by the legacy hunt residual for ownerless fixtures.
+    /// Live owned objects use the full Player/Team override chain through
+    /// `object_relationship`; ownerless synthetic objects retain the historical
+    /// faction-team fallback (same non-neutral team = allies, neutral = neutral,
+    /// otherwise enemies).
+    fn hijack_actor_target_relationship(
+        &self,
+        hijacker: &Object,
+        target: &Object,
+    ) -> game_engine::common::game_common::Relationship {
+        use game_engine::common::game_common::Relationship;
+        if hijacker.owner_player_id.is_some() && target.owner_player_id.is_some() {
+            return self.object_relationship(hijacker, target);
+        }
+        if hijacker.team == target.team && hijacker.team != Team::Neutral {
+            Relationship::Allies
+        } else if hijacker.team == Team::Neutral || target.team == Team::Neutral {
+            Relationship::Neutral
+        } else {
+            Relationship::Enemies
+        }
+    }
+
+    /// Crate-collide execution gates that must still hold when the hijacker
+    /// reaches the target. Unlike `canHijackVehicle`, the C++ collide path does
+    /// not re-test fog/shroud here; visibility is an issue-time admission gate.
+    pub(crate) fn hijack_execution_target_rejected(
+        &self,
+        hijacker_id: ObjectId,
+        target: &Object,
+    ) -> bool {
+        let Some(hijacker) = self.objects.get(&hijacker_id) else {
+            return true;
+        };
+        if !target.is_kind_of(KindOf::Vehicle) {
+            return true;
+        }
+        if self.hijack_actor_target_relationship(hijacker, target)
+            != game_engine::common::game_common::Relationship::Enemies
+        {
+            return true;
+        }
+        crate::game_logic::host_car_bomb::hijack_target_rejected(target)
+    }
+
+    /// C++ `ActionManager::canHijackVehicle` (`ActionManager.cpp:829-887`):
+    /// live, unshrouded, ENEMIES, KINDOF_VEHICLE, not AIRCRAFT/DRONE, and the
+    /// `HijackedVehicleCrateCollide::wouldLikeToCollideWith` target vetoes.
     pub(crate) fn can_hijack_vehicle(&self, hijacker_id: ObjectId, target: &Object) -> bool {
         if !target.is_alive() {
             return false;
@@ -888,20 +933,20 @@ impl GameLogic {
         let Some(hijacker) = self.objects.get(&hijacker_id) else {
             return false;
         };
+        // C++ ActionManager scans the actor's behavior modules for the
+        // ConvertToHijackedVehicleCrateCollide collide module; the template
+        // name is not part of the capability decision.
+        if !hijacker
+            .thing()
+            .template
+            .authors_behavior_module("ConvertToHijackedVehicleCrateCollide")
+        {
+            return false;
+        }
         if self.is_object_shrouded_for_action(hijacker, target) {
             return false;
         }
-        if !target.is_kind_of(KindOf::Vehicle) {
-            return false;
-        }
-        if target.is_kind_of(KindOf::Aircraft) {
-            return false;
-        }
-        if target.is_kind_of(KindOf::Drone) {
-            return false;
-        }
-        // C++ wouldLikeToCollideWith → isValidToExecute extra gates.
-        !crate::game_logic::host_car_bomb::hijack_target_rejected(target)
+        !self.hijack_execution_target_rejected(hijacker_id, target)
     }
 
     /// Authoritative C++ `ActionManager::canEnterObject(..., CHECK_CAPACITY)`

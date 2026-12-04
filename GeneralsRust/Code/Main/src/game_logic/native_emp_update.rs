@@ -106,14 +106,14 @@ impl GameLogic {
         let position = spheroid.get_position();
         let source_owner = spheroid.owner_player_id;
         let intended = spheroid
-            .producer_id
-            .and_then(|producer| {
+            .target
+            .or_else(|| spheroid.producer_id.and_then(|producer| {
                 let object = self.objects.get_registered(&producer)?;
                 self.combat_system
                     .get_projectiles()
                     .get(&producer)
                     .map_or(object.target, |projectile| projectile.target_id)
-            })
+            }))
             .and_then(|target| {
                 let object = self.objects.get_registered(&target)?;
                 Some((

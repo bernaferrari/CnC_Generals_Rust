@@ -261,7 +261,21 @@ impl GameLogic {
                 return Ok(());
             }
             if matches!(entry, OclObject::Child) {
-                self.objects.get_mut(&created_id).unwrap().producer_id = Some(source_id);
+                // EMPUpdate.cpp:164-175 reads the producer missile AI's current
+                // victim at the pulse frame. The host may retire that missile
+                // actor before the authored fade frame, so an EMP child captures
+                // the same victim identity while its producer is still live.
+                let source_victim = self
+                    .combat_system
+                    .get_projectiles()
+                    .get(&source_id)
+                    .and_then(|projectile| projectile.target_id)
+                    .or_else(|| self.objects.get(&source_id).and_then(|source| source.target));
+                let child = self.objects.get_mut(&created_id).unwrap();
+                child.producer_id = Some(source_id);
+                if child.has_native_emp_update() {
+                    child.target = source_victim;
+                }
                 if let Some((chute, (generation, epoch))) = container
                     && self.spawn_identity_matches(chute, generation, epoch)
                     && self.parachute_can_contain(chute, created_id)

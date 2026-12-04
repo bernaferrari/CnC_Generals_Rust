@@ -439,4 +439,45 @@ mod tests {
             "a due damage clock applies aflame damage"
         );
     }
+
+    /// FlammableUpdate.cpp:202-213 sources burn DOT from the burning object
+    /// itself. That self-hit still enters scoreTheKill, so the victim owner
+    /// records the loss, while the same-side/self relationship prevents any
+    /// enemy kill credit or attacker XP.
+    #[test]
+    fn aflame_dot_self_source_records_victim_loss_without_attacker_credit() {
+        let source = "Object FlamingScoreVictim\nKindOf = VEHICLE SCORE\nBuildCost = 500\nExperienceValue = 25 25 25 25\nSkillPointValue = 25 25 25 25\nBody = ActiveBody BodyTag\nMaxHealth = 5\nInitialHealth = 5\nEnd\nBehavior = FlammableUpdate BurnTag\nFlameDamageLimit = 2\nFlameDamageExpiration = 2000\nBurnedDelay = 0\nAflameDuration = 3500\nAflameDamageDelay = 500\nAflameDamageAmount = 5\nBurningSoundName = GenericFireMediumLoop\nEnd\nEnd\n";
+        let mut world = GameLogic::new();
+        world
+            .admit_object_ini_sources([("fire-self-attribution.ini".into(), source.into())])
+            .expect("self-attribution fixture admitted");
+        for (id, team, alliance) in [(0, crate::game_logic::Team::China, 1), (2, crate::game_logic::Team::GLA, 2)] {
+            let mut player = crate::game_logic::Player::new(id, team, &format!("Owner{id}"), id == 0);
+            player.alliance_team = alliance;
+            world.add_player(player);
+        }
+        let victim = world
+            .create_object_for_player("FlamingScoreVictim", 2, glam::Vec3::ZERO)
+            .expect("victim");
+        assert!(world.ignite_object_fire_spread(
+            victim,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        ));
+        let damage_frame = world.objects[&victim]
+            .fire_spread
+            .as_ref()
+            .expect("fire data")
+            .damage_end_frame;
+        world.set_current_frame(damage_frame as u64);
+        world.update_fire_spread().expect("burn tick");
+
+        assert_eq!(world.objects[&victim].last_damage_source, Some(victim));
+        assert!(world.objects[&victim].status.on_die_started);
+        assert_eq!(world.players[&2].statistics.units_lost(), 1);
+        assert_eq!(world.players[&2].statistics.units_destroyed(), 0);
+        assert_eq!(world.players[&0].statistics.units_destroyed(), 0);
+        assert_eq!(world.players[&0].skill_points, 0);
+        assert_eq!(world.objects[&victim].experience.current, 0.0);
+    }
+
 }

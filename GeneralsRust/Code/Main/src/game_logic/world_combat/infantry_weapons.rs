@@ -921,6 +921,17 @@ impl GameLogic {
             t.set_health(100.0)
                 .add_kind_of(KindOf::Projectile)
                 .add_kind_of(KindOf::Aircraft);
+            if crate::game_logic::host_neutron_missile_update::is_neutron_missile_flight_template(
+                &plan.projectile_template,
+            ) {
+                // Retail WeaponObjects.ini NeutronMissile geometry. This is the
+                // geometry whose bounding sphere the intermediate snap reads.
+                t.geometry_info.geom_type = crate::game_logic::HostGeometryType::Cylinder;
+                t.geometry_info.is_small = true;
+                t.geometry_info.major_radius = 7.0;
+                t.geometry_info.height = 60.0;
+                t.geometry_info.authored = true;
+            }
             self.templates.insert(plan.projectile_template.clone(), t);
         }
         // Spawn at primary (launcher) residual; smart-bomb course toward secondary.
@@ -936,22 +947,40 @@ impl GameLogic {
                 .get(&id)
                 .and_then(|object| object.owner_player_id),
         );
+        let source_velocity = self
+            .objects
+            .get(&source_id)
+            .map(|source| source.movement.velocity)
+            .unwrap_or(Vec3::ZERO);
         if let Some(o) = self.objects.get_mut(&id) {
             o.note_producer(source_id);
             let yaw = (secondary.z - primary.z).atan2(secondary.x - primary.x);
             o.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
             // C++ NeutronMissileUpdate loft residual (preferred over flat smart-bomb).
             o.ensure_neutron_missile_update(secondary, Some(source_id), self.frame);
+            if let Some(data) = o.neutron_missile_update.as_mut() {
+                // projectileLaunchAtObjectOrPosition copies launcher physics velocity
+                // before the first LAUNCH drift frame.
+                data.vel = source_velocity;
+            }
             if o.neutron_missile_update.is_some() {
                 self.neutron_missile_update_reg.record_launch();
-                // C++ NeutronMissileUpdate DeliveryDecal residual on launcher/missile.
-                let _ = o.create_delivery_radius_decal_with_player_view_and_effects(
+                // C++ NeutronMissileUpdate DeliveryDecal residual on the missile itself.
+                let created = o.create_delivery_radius_decal_with_player_view_and_effects(
                     secondary,
                     self.frame,
                     0.0,
                     decal_players,
                     presentation_effects,
                 );
+                if created {
+                    // NeutronMissileUpdate owns its delivery decal directly; it is
+                    // not RadiusDecalUpdate's killWhenNoLongerAttacking decal.
+                    if let Some(rd) = o.radius_decal_update.as_mut() {
+                        rd.set_kill_when_no_longer_attacking(false);
+                    }
+                    self.radius_decal_update_reg.record_create();
+                }
             } else {
                 // Non-neutron projectiles: smart-bomb course residual.
                 let mut p = o.get_position();
@@ -969,20 +998,6 @@ impl GameLogic {
             }
         }
         self.ocl_fire_weapon_attack_reg.record_projectile();
-        // DeliveryDecal also on launcher residual (RadiusDecalUpdate on SW building).
-        if self
-            .objects
-            .get(&id)
-            .and_then(|o| o.neutron_missile_update.as_ref())
-            .is_some()
-        {
-            let _ = self.create_delivery_radius_decal_with_effects(
-                source_id,
-                secondary,
-                0.0,
-                presentation_effects,
-            );
-        }
         Some(id)
     }
 

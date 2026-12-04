@@ -20,7 +20,7 @@
 //! C++ gates now on the live host pulse:
 //! - OBJECT_STATUS_SOLD → removeAllInfluence
 //! - Scan delay 2000ms for enter/leave membership (`m_lastScanFrame`)
-//! - Double-contain / Emperor-in-container suppress
+//! - Double-contain strips influence; single-contained vehicle sources suppress scan/FX but keep existing influence
 //! - PartitionFilterRelationship ALLOW_ALLIES
 //! - SCORE kinds + hasAnyDamageWeapon for weapon bonus
 //! - Stealthed PulseFX suppress for non-local owners
@@ -71,6 +71,115 @@ pub const WEAPON_BONUS_SUBLIMINAL: u8 = 15;
 pub const ENTHUSIASTIC_CONDITION_NAME: &str = "ENTHUSIASTIC";
 pub const SUBLIMINAL_CONDITION_NAME: &str = "SUBLIMINAL";
 
+/// Exact per-module data for one authored `PropagandaTowerBehavior`.
+///
+/// C++ `PropagandaTowerBehaviorModuleData` defaults (ctor lines 57-69) are
+/// deliberately tiny/inert; retail objects override them in INI. The host
+/// residual constants above remain only as the legacy fallback for fixture
+/// templates that do not carry a receiving Object definition.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PropagandaTowerRules {
+    pub radius: f32,
+    pub scan_delay_frames: u32,
+    pub heal_percent_per_second: f32,
+    pub upgraded_heal_percent_per_second: f32,
+    pub upgrade_required: String,
+    pub pulse_fx: String,
+    pub upgraded_pulse_fx: String,
+    pub affects_self: bool,
+}
+
+impl PropagandaTowerRules {
+    /// C++ constructor defaults, not retail speaker-tower values.
+    pub fn cpp_defaults() -> Self {
+        Self {
+            radius: 1.0,
+            scan_delay_frames: 100,
+            heal_percent_per_second: 0.01,
+            upgraded_heal_percent_per_second: 0.02,
+            upgrade_required: String::new(),
+            pulse_fx: String::new(),
+            upgraded_pulse_fx: String::new(),
+            affects_self: false,
+        }
+    }
+
+    /// Legacy fixture fallback for the retail speaker tower.
+    pub fn speaker_residual() -> Self {
+        Self {
+            radius: HOST_PROPAGANDA_TOWER_RADIUS,
+            scan_delay_frames: HOST_PROPAGANDA_DELAY_BETWEEN_UPDATES_FRAMES,
+            heal_percent_per_second: HOST_PROPAGANDA_HEAL_PERCENT_PER_SEC,
+            upgraded_heal_percent_per_second: HOST_PROPAGANDA_UPGRADED_HEAL_PERCENT_PER_SEC,
+            upgrade_required: UPGRADE_CHINA_SUBLIMINAL_MESSAGING.to_string(),
+            pulse_fx: PROPAGANDA_PULSE_FX.to_string(),
+            upgraded_pulse_fx: PROPAGANDA_UPGRADED_PULSE_FX.to_string(),
+            affects_self: false,
+        }
+    }
+
+    /// Legacy fixture fallback for portable/innate Overlord-style towers.
+    pub fn overlord_residual() -> Self {
+        let mut rules = Self::speaker_residual();
+        rules.heal_percent_per_second = 0.01;
+        rules.upgraded_heal_percent_per_second = 0.02;
+        rules
+    }
+
+    /// Parse the authored module fields in C++ `buildFieldParse` order and
+    /// keep constructor defaults for absent fields.
+    pub fn from_module(module: &crate::assets::BehaviorModuleDefinition) -> Self {
+        use game_engine::common::ini::INI;
+        let mut rules = Self::cpp_defaults();
+        if let Some(value) = module.attribute("Radius") {
+            if let Ok(parsed) = INI::parse_real(value.trim()) {
+                rules.radius = parsed;
+            }
+        }
+        if let Some(value) = module.attribute("DelayBetweenUpdates") {
+            if let Ok(parsed) = INI::parse_duration_unsigned_int(value.trim()) {
+                rules.scan_delay_frames = parsed;
+            }
+        }
+        if let Some(value) = module.attribute("HealPercentEachSecond") {
+            if let Ok(parsed) = INI::parse_percent_to_real(value.trim()) {
+                rules.heal_percent_per_second = parsed;
+            }
+        }
+        if let Some(value) = module.attribute("UpgradedHealPercentEachSecond") {
+            if let Ok(parsed) = INI::parse_percent_to_real(value.trim()) {
+                rules.upgraded_heal_percent_per_second = parsed;
+            }
+        }
+        if let Some(value) = module.attribute("UpgradeRequired") {
+            rules.upgrade_required = value.trim().to_string();
+        }
+        if let Some(value) = module.attribute("PulseFX") {
+            rules.pulse_fx = value.trim().to_string();
+        }
+        if let Some(value) = module.attribute("UpgradedPulseFX") {
+            rules.upgraded_pulse_fx = value.trim().to_string();
+        }
+        if let Some(value) = module.attribute("AffectsSelf") {
+            if let Ok(parsed) = INI::parse_bool(value.trim()) {
+                rules.affects_self = parsed;
+            }
+        }
+        rules
+    }
+
+    /// Retail name residual used only when no receiving Object definition is
+    /// available (older fixture/programmatic templates).
+    pub fn fixture_residual(template_name: &str, overlord_style: bool) -> Self {
+        let _ = template_name;
+        if overlord_style {
+            Self::overlord_residual()
+        } else {
+            Self::speaker_residual()
+        }
+    }
+}
+
 /// Convert msec residual → logic frames @ 30 FPS (C++ parseDurationUnsignedInt ceil).
 pub fn propaganda_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
@@ -101,23 +210,21 @@ pub fn is_portable_propaganda_structure(template_name: &str) -> bool {
     n.contains("propagandatower")
 }
 
-/// C++ `update` / `doScan` nested-contain + Emperor-in-container suppress.
-///
-/// Portable tower on an Overlord still pulses. That Overlord inside a Helix,
-/// or an Emperor (vehicle, not portable) inside a Helix, does not.
-pub fn propaganda_source_suppressed(
+/// C++ `update` double-contain check (`PropagandaTowerBehavior.cpp:190-198`).
+/// This is the only containment state that calls removeAllInfluence.
+pub fn propaganda_double_contained(contained: bool, container_is_contained: bool) -> bool {
+    contained && container_is_contained
+}
+
+/// C++ `doScan` Emperor-in-container early return
+/// (`PropagandaTowerBehavior.cpp:413-437`). The scan and pulse FX stop, but
+/// unlike double-contain this path does not remove existing influence.
+pub fn propaganda_scan_suppressed_in_container(
     contained: bool,
-    container_is_contained: bool,
     is_vehicle: bool,
     is_portable_structure: bool,
 ) -> bool {
-    if !contained {
-        return false;
-    }
-    if container_is_contained {
-        return true;
-    }
-    is_vehicle && !is_portable_structure
+    contained && is_vehicle && !is_portable_structure
 }
 
 /// Whether residual target can receive propaganda heal/buff.
@@ -129,9 +236,8 @@ pub fn is_legal_propaganda_target(
     is_alive: bool,
     is_ally: bool,
     is_self: bool,
-    under_construction: bool,
 ) -> bool {
-    !is_structure && is_alive && is_ally && !is_self && !under_construction
+    !is_structure && is_alive && is_ally && !is_self
 }
 
 /// C++ `update` effectLogic gate: SCORE | SCORE_CREATE | SCORE_DESTROY | MP_COUNT_FOR_VICTORY.
@@ -280,7 +386,6 @@ impl HostPropagandaHealExclusivity {
     pub fn claimed_tower(&self, target: ObjectId) -> Option<ObjectId> {
         self.beneficiaries.get(&target).copied()
     }
-
 }
 
 /// Per-tower `m_lastScanFrame` + `m_insideList` (C++ PropagandaTowerBehavior).
@@ -304,10 +409,12 @@ impl HostPropagandaScanState {
         self.last_scan_frame.is_empty() && self.inside.is_empty()
     }
 
-    /// First scan is immediate; later membership updates wait `delay` frames.
+    /// C++ constructor zeroes `m_lastScanFrame`; therefore a pre-existing
+    /// module waits until frame `delay`, while a module first encountered
+    /// after that time scans on its first update.
     pub fn should_scan(&self, tower: ObjectId, frame: u32, delay: u32) -> bool {
         match self.last_scan_frame.get(&tower) {
-            None => true,
+            None => frame >= delay,
             Some(last) => frame.saturating_sub(*last) >= delay,
         }
     }
@@ -339,6 +446,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn authored_rules_parse_module_data_over_cpp_defaults() {
+        let module = crate::assets::ini_parser::BehaviorModuleDefinition {
+            class_name: "PropagandaTowerBehavior".into(),
+            module_tag: Some("Tower".into()),
+            attributes: [
+                ("Radius".to_string(), "175.5".to_string()),
+                ("DelayBetweenUpdates".to_string(), "900".to_string()),
+                ("HealPercentEachSecond".to_string(), "3%".to_string()),
+                (
+                    "UpgradedHealPercentEachSecond".to_string(),
+                    "6%".to_string(),
+                ),
+                ("UpgradeRequired".to_string(), "Upgrade_Test".to_string()),
+                ("PulseFX".to_string(), "FX_Base".to_string()),
+                ("UpgradedPulseFX".to_string(), "FX_Upgraded".to_string()),
+                ("AffectsSelf".to_string(), "Yes".to_string()),
+            ]
+            .into_iter()
+            .collect(),
+        };
+        let rules = PropagandaTowerRules::from_module(&module);
+        assert!((rules.radius - 175.5).abs() < f32::EPSILON);
+        assert_eq!(rules.scan_delay_frames, 27);
+        assert!((rules.heal_percent_per_second - 0.03).abs() < f32::EPSILON);
+        assert!((rules.upgraded_heal_percent_per_second - 0.06).abs() < f32::EPSILON);
+        assert_eq!(rules.upgrade_required, "Upgrade_Test");
+        assert_eq!(rules.pulse_fx, "FX_Base");
+        assert_eq!(rules.upgraded_pulse_fx, "FX_Upgraded");
+        assert!(rules.affects_self);
+
+        let empty = crate::assets::ini_parser::BehaviorModuleDefinition {
+            class_name: "PropagandaTowerBehavior".into(),
+            module_tag: None,
+            attributes: Default::default(),
+        };
+        let defaults = PropagandaTowerRules::from_module(&empty);
+        assert!((defaults.radius - 1.0).abs() < f32::EPSILON);
+        assert_eq!(defaults.scan_delay_frames, 100);
+        assert!((defaults.heal_percent_per_second - 0.01).abs() < f32::EPSILON);
+        assert!((defaults.upgraded_heal_percent_per_second - 0.02).abs() < f32::EPSILON);
+        assert!(defaults.upgrade_required.is_empty());
+        assert!(!defaults.affects_self);
+    }
+
+    #[test]
     fn propaganda_tower_name_matrix() {
         assert!(is_propaganda_tower("ChinaSpeakerTower"));
         assert!(is_propaganda_tower("Tank_ChinaSpeakerTower"));
@@ -362,16 +514,11 @@ mod tests {
 
     #[test]
     fn legal_propaganda_target_matrix() {
-        assert!(is_legal_propaganda_target(false, true, true, false, false));
-        assert!(!is_legal_propaganda_target(true, true, true, false, false));
-        assert!(!is_legal_propaganda_target(
-            false, false, true, false, false
-        ));
-        assert!(!is_legal_propaganda_target(
-            false, true, false, false, false
-        ));
-        assert!(!is_legal_propaganda_target(false, true, true, true, false));
-        assert!(!is_legal_propaganda_target(false, true, true, false, true));
+        assert!(is_legal_propaganda_target(false, true, true, false));
+        assert!(!is_legal_propaganda_target(true, true, true, false));
+        assert!(!is_legal_propaganda_target(false, false, true, false));
+        assert!(!is_legal_propaganda_target(false, true, false, false));
+        assert!(!is_legal_propaganda_target(false, true, true, true));
     }
 
     #[test]
@@ -484,12 +631,17 @@ mod tests {
     }
 
     #[test]
-    fn double_contain_and_emperor_in_container_suppress() {
-        assert!(!propaganda_source_suppressed(false, false, true, false));
-        assert!(!propaganda_source_suppressed(true, false, false, true));
-        assert!(propaganda_source_suppressed(true, true, false, true));
-        assert!(propaganda_source_suppressed(true, false, true, false));
-        assert!(!propaganda_source_suppressed(true, false, true, true));
+    fn containment_suppression_matches_update_and_scan_paths() {
+        assert!(!propaganda_double_contained(false, false));
+        assert!(!propaganda_double_contained(true, false));
+        assert!(propaganda_double_contained(true, true));
+
+        // A portable tower on an Overlord scans; a vehicle source carried in a
+        // transport returns from doScan; double-contain is the removal path.
+        assert!(!propaganda_scan_suppressed_in_container(false, true, false));
+        assert!(!propaganda_scan_suppressed_in_container(true, false, true));
+        assert!(propaganda_scan_suppressed_in_container(true, true, false));
+        assert!(!propaganda_scan_suppressed_in_container(true, true, true));
     }
 
     #[test]
@@ -497,15 +649,17 @@ mod tests {
         let mut scan = HostPropagandaScanState::new();
         let tower = ObjectId(1);
         let unit = ObjectId(2);
-        assert!(scan.should_scan(tower, 0, 60));
-        scan.set_inside(tower, vec![unit]);
-        scan.mark_scanned(tower, 0);
         assert!(!scan.should_scan(tower, 0, 60));
         assert!(!scan.should_scan(tower, 59, 60));
         assert!(scan.should_scan(tower, 60, 60));
+        scan.set_inside(tower, vec![unit]);
+        scan.mark_scanned(tower, 60);
+        assert!(!scan.should_scan(tower, 60, 60));
+        assert!(!scan.should_scan(tower, 119, 60));
+        assert!(scan.should_scan(tower, 120, 60));
         assert_eq!(scan.inside(tower), &[unit]);
         let dropped = scan.take_tower(tower);
         assert_eq!(dropped, vec![unit]);
-        assert!(scan.should_scan(tower, 60, 60));
+        assert!(scan.should_scan(tower, 120, 60));
     }
 }

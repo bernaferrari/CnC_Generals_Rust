@@ -269,14 +269,14 @@ impl GameLogic {
             self.update_ambushes_with_effects(ui);
         }
 
-        // Host USA Leaflet Drop residual: disable enemy infantry/vehicles after Delay.
-        // Fail-closed vs full OCL B52 / LeafletContainer / LeafletFX particle path.
+        // Host USA Leaflet Drop residual: the B52 payload falls, HeightDie
+        // kills the LeafletContainer, and LeafletDropBehavior::onDie applies
+        // one enemy infantry/vehicle disable pulse at that death position.
         {
             self.update_leaflet_b52_flights_with_effects(ui);
         }
-        // Gate: zero leaflet missions -> the per-plan world radius scan never
-        // runs (plan_due_impacts includes Completed missions for walk-in
-        // re-pulse, so mission_count — any phase — is the only safe test).
+        // Zero leaflet missions means there is no registry frame-event state to
+        // clear. Area disabling itself is object-death-driven, not time-driven.
         if self.host_leaflet_drops.mission_count() > 0 {
             self.update_leaflet_drops();
         }

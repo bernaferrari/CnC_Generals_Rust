@@ -6,7 +6,7 @@
 //! INI blocks, instead of inserting programmatic ThingTemplates afterwards
 //! (an admitted world builds bodies, AI and locomotors from the INI only).
 
-use crate::game_logic::{GameLogic, ObjectId};
+use crate::game_logic::{GameLogic, ObjectId, ThingTemplate};
 
 #[path = "fixture_content/bridge_art.rs"]
 pub(crate) mod bridge_art;
@@ -14,6 +14,35 @@ pub(crate) mod bridge_art;
 #[cfg(feature = "game_client")]
 #[path = "fixture_content/supply_status.rs"]
 pub(crate) mod supply_status;
+
+
+/// Attach one authored behavior-module fact to a synthetic fixture template.
+///
+/// Most legacy behavior tests insert `Object`s directly instead of admitting a
+/// complete startup world. When such a fixture needs a module-presence gate,
+/// the module still has to live in the template's receiving definition: the
+/// production behavior must never recover capability from the object name.
+pub(crate) fn attach_fixture_behavior_module(template: &mut ThingTemplate, class_name: &str) {
+    let mut definition = template
+        .receiving_object_definition
+        .as_deref()
+        .cloned()
+        .unwrap_or_else(|| crate::assets::ObjectDefinition::new(template.name.clone()));
+    if !definition
+        .behavior_modules
+        .iter()
+        .any(|module| module.class_name.eq_ignore_ascii_case(class_name))
+    {
+        definition
+            .behavior_modules
+            .push(crate::assets::ini_parser::BehaviorModuleDefinition {
+                class_name: class_name.to_owned(),
+                module_tag: Some(format!("Fixture{class_name}")),
+                attributes: Default::default(),
+            });
+    }
+    template.receiving_object_definition = Some(std::sync::Arc::new(definition));
+}
 
 pub(crate) fn retail_content_root() -> std::path::PathBuf {
     std::env::var_os("GENERALS_RETAIL_CONTENT_ROOT")

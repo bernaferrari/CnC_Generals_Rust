@@ -675,18 +675,24 @@ impl GameLogic {
             return;
         }
 
+        let max_queue_entries = self
+            .objects
+            .get(&carrier_id)
+            .map(|carrier| self.production_max_queue_entries_for_object(carrier))
+            .unwrap_or(crate::game_logic::buildings::DEFAULT_PRODUCTION_QUEUE_LIMIT as u32);
         if let Some(building) = self
             .objects
             .get_mut(&carrier_id)
             .and_then(|c| c.building_data.as_mut())
         {
             if let Some(template) = self.templates.get(&metadata.payload_template).cloned() {
-                let _ = building.add_to_queue_with_quantity_and_terms(
+                let _ = building.add_to_queue_with_quantity_terms_and_limit(
                     metadata.payload_template.clone(),
                     &template,
                     1,
                     0.0,
                     crate::game_logic::Resources::default(),
+                    max_queue_entries,
                 );
             }
         }

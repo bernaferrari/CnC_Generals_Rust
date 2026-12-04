@@ -15,8 +15,29 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_neutron_missile_update::{
-            NEUTRON_DEFAULT_BOUNDING_SPHERE, NeutronMissileFlightPhase, NeutronMissileWorld,
+            NeutronMissileFlightPhase, NeutronMissileWorld,
         };
+
+        // C++ NeutronMissileUpdate::onDie clears the delivery decal even when
+        // the missile is killed before its collision/detonation path. Dead
+        // neutron bodies no longer reach module update, so sweep them here
+        // before the living-flight tick (and before the next rendered frame).
+        let dead_neutron: Vec<ObjectId> = self
+            .objects
+            .registered()
+            .filter(|(_, o)| o.neutron_missile_update.is_some() && !o.is_alive())
+            .map(|(id, _)| *id)
+            .collect();
+        for id in dead_neutron {
+            if let Some(o) = self.objects.get_mut(&id) {
+                if let Some(rd) = o.radius_decal_update.as_mut() {
+                    if !rd.delivery_decal.is_empty() {
+                        rd.kill_radius_decal();
+                        self.radius_decal_update_reg.record_kill(false);
+                    }
+                }
+            }
+        }
 
         let ids: Vec<ObjectId> = self
             .objects
@@ -28,43 +49,53 @@ impl GameLogic {
             return Ok(());
         }
 
-        let others: Vec<(ObjectId, glam::Vec3)> = self
+        let others: Vec<ObjectId> = self
             .objects
             .registered()
             .filter(|(_, o)| o.is_alive())
-            .map(|(id, o)| (*id, o.get_position()))
+            .map(|(id, _)| *id)
             .collect();
+        let logic_random = self.logic_random.clone();
         let mut destroy = Vec::new();
         let mut intermediate_hits = 0u32;
         for id in ids {
-            let (pos, producer, launcher, sphere) = {
+            let (pos, producer, launcher, sphere, current_transform, launch_transform, launcher_missing, target) = {
                 let Some(o) = self.objects.get(&id) else {
                     continue;
                 };
                 let data = o.neutron_missile_update.as_ref();
+                let launcher = data.and_then(|d| d.launcher_id);
+                let launcher_object = launcher.and_then(|lid| self.objects.get(&ObjectId(lid)));
+                let launch_transform = launcher_object.map(|launcher_obj| {
+                    launcher_obj
+                        .projectile_launch_transform(0, 0, presentation_effects.pristine_bones)
+                        .unwrap_or_else(|| launcher_obj.get_transform_matrix())
+                });
                 (
                     o.get_position(),
                     o.producer_id,
-                    data.and_then(|d| d.launcher_id),
-                    data.map(|d| d.bounding_sphere_radius)
-                        .unwrap_or(NEUTRON_DEFAULT_BOUNDING_SPHERE),
+                    launcher,
+                    o.geometry_info().bounding_sphere_radius(),
+                    o.get_transform_matrix(),
+                    launch_transform,
+                    launcher
+                        .map(|lid| !self.objects.contains_key(&ObjectId(lid)))
+                        .unwrap_or(true),
+                    data.map(|d| d.target).unwrap_or(Vec3::ZERO),
                 )
             };
-            let terrain_y = self.terrain_height_at(pos);
-            let colliding_other = others.iter().find_map(|(oid, opos)| {
-                if *oid == id {
-                    return None;
-                }
-                if launcher == Some(oid.0) {
-                    return None;
-                }
-                if (*opos - pos).length() <= sphere.max(0.0) {
-                    Some(oid.0)
-                } else {
-                    None
-                }
-            });
-            let (grounded, phase, is_cruise, producer, launch_fx, ignition_fx) = {
+            let (
+                mut grounded,
+                mut phase,
+                is_cruise,
+                producer,
+                launch_fx,
+                ignition_fx,
+                instance_jitter,
+                clear_instance_jitter,
+                missing_launcher_destroy,
+                new_pos,
+            ) = {
                 let Some(o) = self.objects.get_mut(&id) else {
                     continue;
                 };
@@ -74,14 +105,23 @@ impl GameLogic {
                 };
                 let was_inter = data.reached_intermediate;
                 let is_cruise = data.is_cruise;
-                let tick = data.tick_world(
+                let tick = data.tick_world_with_rng(
                     pos,
                     self.frame,
                     NeutronMissileWorld {
-                        terrain_height_y: terrain_y,
+                        // C++ isAboveTerrain is evaluated after movement; sample
+                        // the resulting position below rather than the old XY.
+                        terrain_height_y: None,
                         bounding_sphere_radius: Some(sphere),
-                        colliding_other,
+                        // Collision is evaluated at the post-move position below,
+                        // matching the engine collision callback timing.
+                        colliding_other: None,
+                        current_transform: Some(current_transform),
+                        launch_transform,
+                        launcher_missing,
+                        defer_terrain_check: true,
                     },
+                    &mut || logic_random.next_real(-1.0, 1.0),
                 );
                 if !was_inter && data.reached_intermediate {
                     intermediate_hits += 1;
@@ -92,19 +132,122 @@ impl GameLogic {
                 let vel = tick.vel;
                 let launch_fx = tick.launch_fx;
                 let ignition_fx = tick.ignition_fx;
+                let transform = tick.transform;
+                let instance_jitter = tick.instance_jitter;
+                let clear_instance_jitter = tick.clear_instance_jitter;
+                let missing_launcher_destroy = tick.destroyed_missing_launcher;
                 drop(data);
+                if launch_fx {
+                    o.set_drawable_hidden(false);
+                }
+                // C++ installs `mx` with the pre-move translation first, then
+                // setPosition writes the post-move translation into that pose.
+                if let Some(transform) = transform {
+                    o.set_transform_matrix_with_partition_owner(
+                        transform,
+                        self.frame,
+                        presentation_effects,
+                        &mut self.partition_manager,
+                    );
+                }
                 let _ = o;
                 if !self.set_owned_object_position_with_effects(id, new_pos, self.frame, presentation_effects) {
                     continue;
                 }
                 let Some(o) = self.objects.get_mut(&id) else { continue };
                 o.movement.velocity = vel;
-                if vel.length_squared() > 1e-6 {
-                    let yaw = vel.z.atan2(vel.x);
-                    o.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
-                }
-                (grounded, phase, is_cruise, producer, launch_fx, ignition_fx)
+                (
+                    grounded,
+                    phase,
+                    is_cruise,
+                    producer,
+                    launch_fx,
+                    ignition_fx,
+                    instance_jitter,
+                    clear_instance_jitter,
+                    missing_launcher_destroy,
+                    new_pos,
+                )
             };
+            if !grounded && !missing_launcher_destroy {
+                // C++ collision callbacks are generated after movement, not at
+                // the frame-start position. Terrain is the same post-move test
+                // (`!isAboveTerrain` → onCollide(NULL)).
+                // C++ PartitionData::collidesWith performs the authored
+                // GeometryInfo narrow phase (vertical interval + type-pair
+                // collision), then PartitionContactList drops either side with
+                // OBJECT_STATUS_NO_COLLISIONS. Do that at the post-move pose.
+                let post_collision = others.iter().find_map(|oid| {
+                    if *oid == id || launcher == Some(oid.0) {
+                        return None;
+                    }
+                    let projectile = self.objects.get(&id)?;
+                    let other = self.objects.get(oid)?;
+                    if projectile.status.no_collisions || other.status.no_collisions {
+                        return None;
+                    }
+                    host_geom_collides(projectile, other)
+                        .map(|_| oid.0)
+                });
+                let terrain_y = self
+                    .terrain_height_at(new_pos)
+                    .unwrap_or_else(|| target.y.max(0.0));
+                let mut detonate = false;
+                if let Some(o) = self.objects.get_mut(&id) {
+                    if let Some(data) = o.neutron_missile_update.as_mut() {
+                        if post_collision.is_some() {
+                            let _ = data.projectile_handle_collision(post_collision);
+                        }
+                        if data.is_armed
+                            && (matches!(data.phase, NeutronMissileFlightPhase::Dead)
+                                || new_pos.y <= terrain_y)
+                        {
+                            data.phase = NeutronMissileFlightPhase::Dead;
+                            detonate = true;
+                        }
+                    }
+                    if detonate {
+                        o.movement.velocity = Vec3::ZERO;
+                    }
+                }
+                if detonate {
+                    grounded = true;
+                    phase = NeutronMissileFlightPhase::Dead;
+                }
+            }
+            if clear_instance_jitter || instance_jitter.is_some() {
+                if let Some(view) = presentation_effects.view.as_deref_mut() {
+                    let source = self
+                        .current_native_slave_source(id, view.local_player_id())
+                        .map_err(|error| {
+                            generals_sim::GameLogicError::Configuration(format!(
+                                "NeutronMissileUpdate receiving source: {error}"
+                            ))
+                        })?;
+                    if clear_instance_jitter {
+                        view.set_drawable_instance_transform(&source, None)
+                            .map_err(generals_sim::GameLogicError::Configuration)?;
+                    }
+                    if let Some(jitter) = instance_jitter {
+                        view.set_drawable_instance_transform(
+                            &source,
+                            Some(glam::Mat4::from_translation(jitter)),
+                        )
+                        .map_err(generals_sim::GameLogicError::Configuration)?;
+                    }
+                }
+            }
+            if missing_launcher_destroy {
+                // C++ destroyObject on a missing launcher: no kill, no Die modules.
+                if let Some(o) = self.objects.get_mut(&id) {
+                    if let Some(rd) = o.radius_decal_update.as_mut() {
+                        rd.kill_radius_decal();
+                        self.radius_decal_update_reg.record_kill(false);
+                    }
+                }
+                destroy.push(id);
+                continue;
+            }
             if launch_fx || ignition_fx {
                 // C++ NeutronMissileUpdate.cpp:226/241 FXList::doFXObj after
                 // the tilted transform is set. No invented DeathExplosion.
@@ -126,6 +269,10 @@ impl GameLogic {
                 }
             }
             if grounded || matches!(phase, NeutronMissileFlightPhase::Dead) {
+                if let Some(o) = self.objects.get_mut(&id) {
+                    // C++ detonate hides the projectile drawable before kill.
+                    o.set_drawable_hidden(true);
+                }
                 // Impact residuals: neutron SlowDeath vs cruise MOAB detonation.
                 let (pos, team, producer) = self
                     .objects
@@ -133,16 +280,11 @@ impl GameLogic {
                     .map(|o| (o.get_position(), o.team, o.producer_id.or(producer)))
                     .unwrap_or((Vec3::ZERO, Team::Neutral, producer));
                 let source = producer.unwrap_or(id);
-                // Kill delivery decals on missile + launcher.
+                // C++ detonate() clears only the missile module's decal; the
+                // launcher never owns a second delivery decal.
                 if let Some(o) = self.objects.get_mut(&id) {
                     if let Some(rd) = o.radius_decal_update.as_mut() {
-                        rd.kill_radius_decal();
-                        self.radius_decal_update_reg.record_kill(false);
-                    }
-                }
-                if let Some(lid) = producer {
-                    if let Some(o) = self.objects.get_mut(&lid) {
-                        if let Some(rd) = o.radius_decal_update.as_mut() {
+                        if !rd.delivery_decal.is_empty() {
                             rd.kill_radius_decal();
                             self.radius_decal_update_reg.record_kill(false);
                         }

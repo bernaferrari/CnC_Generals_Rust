@@ -1577,9 +1577,7 @@ impl GameLogic {
         attacker_id: Option<ObjectId>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<u32> {
-        use crate::game_logic::host_bunker_buster::{
-            BUNKER_BUSTER_OCCUPANT_DAMAGE, kill_garrisoned_count,
-        };
+        use crate::game_logic::host_bunker_buster::kill_garrisoned_count;
 
         let immune = self
             .objects
@@ -1606,7 +1604,6 @@ impl GameLogic {
 
         let mut kills = 0u32;
         let mut destroy_ids: Vec<(ObjectId, std::sync::Weak<()>)> = Vec::new();
-        let mut score_pairs: Vec<(ObjectId, ObjectId, std::sync::Weak<()>)> = Vec::new();
         for occ_id in to_kill {
             let Some(occ) = self.objects.get_mut(&occ_id) else {
                 continue;
@@ -1615,43 +1612,27 @@ impl GameLogic {
                 continue;
             }
             let occ_birth = std::sync::Arc::downgrade(&occ.visual_draw_identity_token);
-            let receiving_damage_id = occ.id;
-            let receiving_damage_argument_1 =
-                BUNKER_BUSTER_OCCUPANT_DAMAGE.max(occ.health.current * 10.0);
-            self.apply_residual_damage_owned_with_effects(
-                receiving_damage_id,
-                receiving_damage_argument_1,
-                attacker_id,
+            // C++ ActiveBody.cpp:445-448 invokes scoreTheKill before victim->kill().
+            // Object.cpp:1930-1940 carries an invalid source, UNRESISTABLE/NORMAL,
+            // max-health amount, and the unconditional kill bit.
+            if let Some(aid) = attacker_id {
+                self.score_the_kill_experience_with_effects_and_interpreter(
+                    aid,
+                    occ_id,
+                    None,
+                    presentation_effects,
+                )?;
+            }
+            self.apply_owned_kill_with_effects(
+                occ_id,
                 crate::game_logic::combat::DamageType::Unresistable,
-                crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(
-                    crate::game_logic::combat::DamageType::Unresistable,
-                ),
-                None,
+                crate::game_logic::host_usa_pilot::HostDeathType::Normal,
                 presentation_effects,
             )?;
             if !self.objects.get(&occ_id).is_some_and(|occ| {
                 occ_birth.ptr_eq(&std::sync::Arc::downgrade(&occ.visual_draw_identity_token))
             }) {
                 continue;
-            }
-            let occ = self
-                .objects
-                .get_mut(&receiving_damage_id)
-                .expect("bounded residual victim remains installed");
-            let dead = !occ.is_alive() || occ.health.current <= 0.0 || occ.status.destroyed;
-            if !dead {
-                let receiving_damage_id = occ.id;
-                self.apply_residual_damage_owned_with_effects(
-                    receiving_damage_id,
-                    999_999.0,
-                    attacker_id,
-                    crate::game_logic::combat::DamageType::Unresistable,
-                    crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(
-                        crate::game_logic::combat::DamageType::Unresistable,
-                    ),
-                    None,
-                    presentation_effects,
-                )?;
             }
             let (dead, owner_pid) = {
                 let occ = self
@@ -1692,27 +1673,8 @@ impl GameLogic {
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             {}
-            if let Some(aid) = attacker_id {
-                score_pairs.push((aid, occ_id, occ_birth.clone()));
-            }
             kills = kills.saturating_add(1);
             destroy_ids.push((occ_id, occ_birth));
-        }
-        for (killer, victim, victim_birth) in score_pairs {
-            if !self.objects.get(&victim).is_some_and(|victim| {
-                victim_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &victim.visual_draw_identity_token,
-                ))
-            }) {
-                continue;
-            }
-            self.award_score_the_kill_experience_with_effects_and_interpreter(
-                killer,
-                victim,
-                None,
-                presentation_effects,
-            )
-            ?;
         }
         for (id, victim_birth) in destroy_ids {
             if !self.objects.get(&id).is_some_and(|victim| {

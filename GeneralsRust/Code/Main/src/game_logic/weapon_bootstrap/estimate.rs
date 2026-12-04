@@ -80,8 +80,8 @@ pub fn host_estimate_victim_from_object(
         under_construction: v.status.under_construction,
         contain_count: (v.thing().template.contain_module.kind != crate::game_logic::ContainModuleKind::None)
             .then_some(contain_count),
-        garrisonable: v.thing().template.contain_module.slots.unwrap_or(0) > 0,
-        immune_to_clear_building: false,
+        garrisonable: v.is_garrison_contain(),
+        immune_to_clear_building: v.is_immune_to_clear_building_attacks(),
         airborne_target: v.status.airborne_target,
         armor_coeff,
     }

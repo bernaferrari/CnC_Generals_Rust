@@ -2546,6 +2546,20 @@ impl GameLogic {
                 );
             }
 
+            // HordeUpdate ctor: UPDATE_SLEEP(GameLogicRandomValue(1, UpdateRate)).
+            // The first wake is therefore staggered per object rather than every
+            // horde scanning in lockstep on the spawn frame.
+            if let Some(rules) = object.thing().template.horde_update.as_ref() {
+                let delay = self
+                    .logic_random
+                    .next_int(1, rules.update_rate_frames.max(1) as i32)
+                    .max(1) as u32;
+                object.last_horde_refresh_frame = self.frame;
+                object.horde_next_wake_frame = self.frame.saturating_add(delay);
+                object.horde_wake_initialized = false;
+                object.horde_true_member = false;
+            }
+
             object.ensure_fire_weapon_when_damaged_at(self.frame);
             object.ensure_transition_damage_fx();
             object.ensure_fx_list_die();

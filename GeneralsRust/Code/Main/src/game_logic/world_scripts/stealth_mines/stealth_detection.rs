@@ -307,11 +307,18 @@ impl GameLogic {
             self.clear_detector_ir_grids_for(&scanning, effects);
         }
 
-        // Collect stealthed targets first to avoid borrow conflicts.
+        // Collect stealthed targets first to avoid borrow conflicts. C++
+        // StealthDetectorUpdate.cpp:175-190 requires `them->getStealth()` before
+        // a STEALTHED object can count as a found direct target. (DISGUISED is
+        // the existing disguise residual boundary and remains untouched here.)
         let stealthed_ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.is_alive() && (o.status.stealthed || o.status.disguised))
+            .filter(|(_, o)| {
+                o.is_alive()
+                    && ((o.status.stealthed && o.stealth_update_data().is_some())
+                        || o.status.disguised)
+            })
             .map(|(id, _)| *id)
             .collect();
         let mut spotted_detectors: std::collections::HashSet<ObjectId> =
@@ -436,12 +443,27 @@ impl GameLogic {
                 else {
                     continue;
                 };
+                // C++ PartitionFilterStealthedOrStealthGarrisoned admits the
+                // container through OpenContain::m_stealthUnitsContained, which
+                // counts KINDOF_STEALTH_GARRISON riders rather than the riders'
+                // current STEALTHED bits (OpenContain.cpp:342-350). The scan
+                // then tests every contained rider with a StealthUpdate module
+                // (StealthDetectorUpdate.cpp:311-333), again without checking
+                // the rider's current STEALTHED bit.
+                let has_stealth_garrison_rider = occupants.iter().any(|id| {
+                    self.objects
+                        .get(id)
+                        .is_some_and(|o| o.is_kind_of(KindOf::StealthGarrison))
+                });
+                if !has_stealth_garrison_rider {
+                    continue;
+                }
                 let stealth_riders: Vec<ObjectId> = occupants
                     .into_iter()
                     .filter(|id| {
                         self.objects
                             .get(id)
-                            .is_some_and(|o| o.is_alive() && o.status.stealthed)
+                            .is_some_and(|o| o.is_alive() && o.stealth_update_data().is_some())
                     })
                     .collect();
                 if stealth_riders.is_empty() {
@@ -461,6 +483,9 @@ impl GameLogic {
                         return;
                     }
 
+                    // C++ sets foundSomeone as soon as any rider owns
+                    // StealthUpdate, before the rider-specific relationship gate.
+                    spotted_detectors.insert(*_id);
                     let hold = spotter_mark_detected_garrison_rider_frames_residual(*rate);
                     for rid in &stealth_riders {
                         let Some((r_team, r_owner)) =

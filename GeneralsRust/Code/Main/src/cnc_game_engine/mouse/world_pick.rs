@@ -203,6 +203,8 @@ impl CnCGameEngine {
                 stored_supplies: o.stored_supplies,
                 has_authored_supply: o.authored_carried_boxes.is_some_and(|boxes| boxes != 0),
                 is_controlled_by_local: frame.is_owned_by_local(o),
+                authors_hijacked_vehicle_crate_collide: o
+                    .authors_hijacked_vehicle_crate_collide,
                 capture_power,
                 capture_power_ready,
                 is_salvager: crate::presentation_frame::PresentationFrame::object_has_kind(

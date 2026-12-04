@@ -396,6 +396,108 @@ fn production_world(identity: &str) -> (GameLogic, ObjectId) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn authored_production_module_world(module_body: &str) -> (GameLogic, ObjectId) {
+    let source = format!(
+        "Object TestBarracks\nKindOf = STRUCTURE FS_BARRACKS SELECTABLE\nBuildCost = 600\nBody = ActiveBody BarracksBody\nMaxHealth = 1000\nInitialHealth = 1000\nEnd\nBehavior = ProductionUpdate FixtureProduction\n{module_body}\nEnd\nEnd\nObject TestInfantry\nKindOf = INFANTRY SELECTABLE SCORE\nBuildCost = 100\nBuildTime = 0.1\nBody = ActiveBody InfantryBody\nMaxHealth = 80\nInitialHealth = 80\nEnd\nEnd\n"
+    );
+    let mut world = GameLogic::new();
+    world
+        .admit_receiving_module_content(
+            crate::assets::ReceivingObjectContent::from_sources([(
+                "authored-production-module.ini".into(),
+                source,
+            )])
+            .unwrap(),
+        )
+        .unwrap();
+    let mut player = Player::new(0, Team::USA, "production owner", true);
+    player.resources.supplies = 10_000;
+    player.power_produced = 10;
+    world.add_player(player);
+    let producer = world
+        .create_object_for_player("TestBarracks", 0, glam::Vec3::ZERO)
+        .unwrap();
+    assert!(world.host_object(producer).unwrap().building_data.is_some());
+    (world, producer)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn authored_max_queue_entries_gates_unit_admission_residual() {
+    // C++ ProductionUpdate.cpp:229-230 compares m_productionCount with the
+    // producer module's authored MaxQueueEntries (INI parse at :110-114),
+    // not with the constructor default after an override is present.
+    let (mut world, producer) = authored_production_module_world(" MaxQueueEntries = 1");
+    assert!(world.enqueue_production(producer, "TestInfantry".into()));
+    assert!(!world.enqueue_production(producer, "TestInfantry".into()));
+    let building = world
+        .host_object(producer)
+        .unwrap()
+        .building_data
+        .as_ref()
+        .unwrap();
+    assert_eq!(building.production_queue.len(), 1);
+    assert!(
+        world.producer_upgrade_queue_is_full(producer),
+        "m_productionCount is shared by unit and upgrade admission in C++"
+    );
+    assert_eq!(
+        world.players[&0].effective_supplies(),
+        9_900,
+        "the rejected second click must not charge another 100"
+    );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn authored_quantity_modifier_releases_the_authored_batch_residual() {
+    // C++ ProductionUpdate.cpp:415-425 resolves the producer's authored
+    // QuantityModifier row as a template and stores that quantity on the
+    // production entry; completion releases the remaining batch (:722-854).
+    let (mut world, producer) = authored_production_module_world(" QuantityModifier = TestInfantry 3\n QuantityModifier = TestInfantry 9");
+    assert!(world.enqueue_production(producer, "TestInfantry".into()));
+    {
+        let building = world
+            .host_object(producer)
+            .unwrap()
+            .building_data
+            .as_ref()
+            .unwrap();
+        assert_eq!(building.production_queue.len(), 1);
+        assert_eq!(building.production_queue[0].quantity_total, 3);
+        assert_eq!(building.production_queue[0].quantity_produced, 0);
+    }
+    assert_eq!(
+        world.players[&0].effective_supplies(),
+        9_900,
+        "C++ charges calcCostToBuild once per queue entry, not once per batch member"
+    );
+
+    // BuildTime 0.1s is exactly three 30Hz production frames.
+    for _ in 0..3 {
+        world.update_production(1.0 / 30.0);
+    }
+    assert!(
+        world
+            .host_object(producer)
+            .unwrap()
+            .building_data
+            .as_ref()
+            .unwrap()
+            .production_queue
+            .is_empty()
+    );
+    assert_eq!(
+        world
+            .objects
+            .registered_values()
+            .filter(|object| object.template_name == "TestInfantry")
+            .count(),
+        3
+    );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn queued_production_frames(world: &GameLogic, producer: ObjectId) -> u32 {
     let item = &world
         .host_object(producer)

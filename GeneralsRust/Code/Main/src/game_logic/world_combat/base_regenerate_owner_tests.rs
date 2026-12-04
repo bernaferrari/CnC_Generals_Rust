@@ -22,12 +22,16 @@ fn world(frame: u32) -> (GameLogic, ObjectId) {
     regen.pending_damage = false;
     // Install the real poison module's already-active continuation. Healing's
     // callback must clear it; numeric-only HP writes do not.
-    object.notify_poisoned_on_damage(
-        frame,
-        crate::game_logic::combat::DamageType::Toxin,
-        1.0,
-        crate::game_logic::host_usa_pilot::HostDeathType::Poisoned,
-    );
+    object.poisoned_behavior = Some(crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default());
+    object
+        .poisoned_behavior
+        .as_mut()
+        .unwrap()
+        .start_poisoned_effects(
+            frame,
+            1.0,
+            crate::game_logic::host_usa_pilot::HostDeathType::Poisoned,
+        );
     (world, id)
 }
 

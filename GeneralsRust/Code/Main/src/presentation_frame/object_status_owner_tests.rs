@@ -388,7 +388,7 @@ fn camouflage_and_disguise_use_the_receiving_actor() {
 }
 
 #[test]
-fn faerie_fire_keeps_the_later_deadline_until_cleared() {
+fn faerie_fire_repaint_resets_the_deadline_until_cleared() {
     let mut world = world_with_player();
     let id = spawn(&mut world, "INFANTRY SELECTABLE");
     world.host_object_mut(id).unwrap().apply_faerie_fire(1234);
@@ -397,7 +397,7 @@ fn faerie_fire_keeps_the_later_deadline_until_cleared() {
 
     let object = world.host_object_mut(id).unwrap();
     object.apply_faerie_fire(99);
-    assert_eq!(object.faerie_fire_until_frame, 1234);
+    assert_eq!(object.faerie_fire_until_frame, 99);
     assert!(object.is_faerie_fire());
     object.clear_faerie_fire();
     object.apply_faerie_fire(99);

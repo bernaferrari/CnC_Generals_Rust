@@ -314,10 +314,11 @@ impl GameLogic {
     }
 
     pub(in super::super) fn find_nearest_supply_center(
-        &self,
+        &mut self,
         team: Team,
         owner_player_id: Option<u32>,
         from_position: Vec3,
+        query_id: ObjectId,
     ) -> Option<ObjectId> {
         let manager_ids: Vec<ObjectId> = owner_player_id
             .and_then(|pid| self.players.get(&pid))
@@ -362,11 +363,23 @@ impl GameLogic {
                 )
             })
             .collect();
+        // C++ computeRelativeCost rejects a supply center whose DockUpdate
+        // approach vector is full before distance ordering. Reconciling queue
+        // cancellations is mutable, so filter after candidate snapshotting.
+        let mut clear_candidates = Vec::with_capacity(candidates.len());
+        for candidate in candidates {
+            let center_id = candidate.id;
+            if self.supply_center_accepts_deposit(center_id, team, owner_player_id)
+                && self.supply_center_clear_to_approach(center_id, query_id)
+            {
+                clear_candidates.push(candidate);
+            }
+        }
         generals_sim::target_acquisition::pick_nearest_target(
             ObjectId(u32::MAX),
             team,
             from_position,
-            candidates,
+            clear_candidates,
             |_| f32::MAX,
             |_| true,
         )
@@ -379,7 +392,7 @@ impl GameLogic {
     /// still a live, constructed friendly SupplyCenter; a destroyed or
     /// repurposed dock falls back to the normal closest-center behavior.
     pub(in super::super) fn preferred_supply_center_or_nearest(
-        &self,
+        &mut self,
         collector_id: ObjectId,
         team: Team,
         owner_player_id: Option<u32>,
@@ -390,21 +403,15 @@ impl GameLogic {
             .get(&collector_id)
             .and_then(|collector| collector.preferred_dock_id);
         if let Some(center_id) = preferred {
-            let valid_preferred_center = self.objects.get(&center_id).is_some_and(|center| {
-                center.team == team
-                    && self.player_owner_for_host_object(center) == owner_player_id
-                    && center.is_alive()
-                    && center.is_constructed()
-                    && (center.thing().template.dock_kind
-                        == crate::game_logic::DockKind::SupplyCenter
-                        || center.is_kind_of(KindOf::SupplyCenter))
-            });
+            let valid_preferred_center = self
+                .supply_center_accepts_deposit(center_id, team, owner_player_id)
+                && self.supply_center_clear_to_approach(center_id, collector_id);
             if valid_preferred_center {
                 return Some(center_id);
             }
         }
 
-        self.find_nearest_supply_center(team, owner_player_id, from_position)
+        self.find_nearest_supply_center(team, owner_player_id, from_position, collector_id)
     }
 
     /// Wave 958: legacy alias — prefer [`Self::host_objects`].

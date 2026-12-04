@@ -78,6 +78,30 @@ fn tunnel_contain_capacity_comes_from_the_session_not_a_constant() {
 }
 
 #[test]
+fn authored_detector_constructor_consumes_one_world_logic_random_draw() {
+    let mut plain = GameLogic::new();
+    plain.set_logic_random_seed(0x51EA17);
+    admit(&mut plain, "PlainScoutCar", "");
+    create(&mut plain, "PlainScoutCar");
+    let baseline_without_detector = plain.logic_random.snapshot();
+
+    let mut detector_world = GameLogic::new();
+    detector_world.set_logic_random_seed(0x51EA17);
+    admit(&mut detector_world, "PlainScoutCar", DETECTOR);
+    create(&mut detector_world, "PlainScoutCar");
+
+    let expected = game_engine::common::random_value::SessionRandom::from_state(
+        baseline_without_detector,
+    );
+    expected.next_int(1, 27);
+    assert_eq!(
+        detector_world.logic_random.seed_words(),
+        expected.seed_words(),
+        "StealthDetectorUpdate ctor must advance the owning world's logic stream exactly once"
+    );
+}
+
+#[test]
 fn authored_detector_constructor_staggers_first_scan() {
     let mut world = GameLogic::new();
     admit(&mut world, "PlainScoutCar", DETECTOR);

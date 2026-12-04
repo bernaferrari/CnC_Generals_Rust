@@ -36,6 +36,29 @@ impl GameLogic {
             object.on_owned_weapon_bonus_change(self.frame, &rates, &self.logic_random);
         }
     }
+    /// Exact object scope for C++ `Player::iterateObjects` as represented by
+    /// the host. `owner_player_id` is the current controlling owner when known;
+    /// legacy hand-built fixtures fall back to their team.
+    fn battle_plan_object_in_player_scope(
+        object: &crate::game_logic::Object,
+        player_id: u32,
+        fallback_team: Team,
+    ) -> bool {
+        object
+            .owner_player_id
+            .map_or(object.team == fallback_team, |owner| owner == player_id)
+    }
+
+    /// Exact template `ThingTemplate::m_kindof` bits when the receiving object
+    /// definition is bound; hand-built fixtures use their typed projection.
+    fn battle_plan_object_kind_mask(object: &crate::game_logic::Object) -> u128 {
+        if let Some(receiving) = object.thing().template.receiving_client_template.as_ref() {
+            receiving.authored_kind_of_bits()
+        } else {
+            object.kind_of_cpp_mask()
+        }
+    }
+
     /// Player.cpp changes BOMBARDMENT, HOLDTHELINE, SEARCHANDDESTROY in
     /// that order; each changed bit restarts busy weapons before the next bit.
     pub(in crate::game_logic) fn set_owned_battle_plan_bonus(
@@ -643,6 +666,40 @@ impl GameLogic {
         self.queue_audio_event(req);
     }
 
+    /// Turret facts used by the ACTIVE Bombardment pack gate.
+    fn battle_plan_turret_pack_facts(&self, center_id: ObjectId) -> (bool, u32) {
+        use crate::game_logic::host_strategy_center::{
+            BATTLE_PLAN_TURRET_RECENTER_FRAMES, strategy_center_turret_is_natural_with_angles,
+            strategy_center_turret_recenter_frames,
+        };
+        let Some(c) = self.objects.get(&center_id) else {
+            return (true, BATTLE_PLAN_TURRET_RECENTER_FRAMES);
+        };
+        let is_attacking = c.status.attacking || matches!(c.ai_state(), AIState::Attacking);
+        let has_target = c.target.is_some();
+        let now_secs = self.frame as f32 * LOGIC_FRAME_TIMESTEP;
+        let last_fire_age = c.weapon.as_ref().map(|w| {
+            let age_secs = (now_secs - w.last_fire_time).max(0.0);
+            (age_secs * 30.0).floor() as u32
+        });
+        let natural = strategy_center_turret_is_natural_with_angles(
+            is_attacking,
+            has_target,
+            last_fire_age,
+            c.turret_ai.turret_angle_deg,
+            c.turret_ai.turret_pitch_deg,
+        );
+        let busy = is_attacking
+            || has_target
+            || last_fire_age.is_some_and(|a| a < BATTLE_PLAN_TURRET_RECENTER_FRAMES);
+        let frames = strategy_center_turret_recenter_frames(
+            busy,
+            c.turret_ai.turret_angle_deg,
+            c.turret_ai.turret_pitch_deg,
+        );
+        (natural, frames)
+    }
+
     /// Tick BattlePlanUpdate pack/unpack door residual (AnimationTime frames).
     ///
     /// Advances OPENING → WAITING_TO_CLOSE (BecameActive → setBattlePlan) and
@@ -693,7 +750,35 @@ impl GameLogic {
         self.tick_strategy_center_turret_mood_target(presentation_effects)?;
 
         let frame = self.frame;
-        let events = self.battle_plans.tick_door_residuals(frame);
+        // C++ ACTIVE update checks `m_currentPlan != m_desiredPlan` every
+        // frame. Selections made during UNPACKING therefore pack only after
+        // the newly activated plan has had one ACTIVE update boundary, not by
+        // restarting or replacing the opening door animation.
+        let switch_requests: Vec<(ObjectId, u32, crate::game_logic::host_strategy_center::HostBattlePlan)> = self
+            .battle_plans
+            .door_states()
+            .iter()
+            .filter_map(|state| {
+                let desired = state.desired_plan?;
+                (state.status == crate::game_logic::host_strategy_center::HostBattlePlanTransition::Active
+                    && !state.centering_turret
+                    && state.door_plan != Some(desired))
+                .then_some((state.center_id, state.player_id, desired))
+            })
+            .collect();
+        let mut events = Vec::new();
+        for (center_id, player_id, desired) in switch_requests {
+            let (turret_natural, recenter_frames) = self.battle_plan_turret_pack_facts(center_id);
+            events.extend(self.battle_plans.begin_door_residual(
+                center_id,
+                player_id,
+                desired,
+                frame,
+                turret_natural,
+                recenter_frames,
+            ));
+        }
+        events.extend(self.battle_plans.tick_door_residuals(frame));
         for event in events {
             match event {
                 HostBattlePlanDoorEvent::Audio { center_id, event } => {
@@ -844,7 +929,9 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, obj)| {
-                if obj.team == team && obj.has_battle_plan_bonus() {
+                if Self::battle_plan_object_in_player_scope(obj, player_id, team)
+                    && obj.has_battle_plan_bonus()
+                {
                     Some(*id)
                 } else {
                     None
@@ -930,51 +1017,18 @@ impl GameLogic {
                     .objects
                     .registered()
                     .filter_map(|(id, obj)| {
-                        if !obj.is_alive() {
+                        if !Self::battle_plan_object_in_player_scope(obj, player_id, team) {
                             return None;
                         }
-                        let is_structure = obj.is_kind_of(KindOf::Structure)
-                            || obj.object_type == ObjectType::Building;
-                        let is_infantry = obj.is_kind_of(KindOf::Infantry)
-                            || obj.object_type == ObjectType::Infantry;
-                        let is_vehicle = obj.is_kind_of(KindOf::Vehicle)
-                            || obj.object_type == ObjectType::Vehicle;
-                        let is_aircraft = obj.is_kind_of(KindOf::Aircraft)
-                            || obj.object_type == ObjectType::Aircraft;
-                        let is_dozer =
-                            is_dozer_template_name(&obj.template_name) || obj.is_worker();
-                        let is_drone = is_drone_template_name(&obj.template_name);
-                        let can_attack = obj.can_attack()
-                            || obj.weapon.is_some()
-                            || obj.secondary_weapon.is_some();
-                        let under_construction =
-                            obj.status.under_construction || obj.construction_percent + 0.001 < 1.0;
-                        let same_team = obj.team == team;
-                        if !is_legal_battle_plan_member(
-                            is_infantry,
-                            is_vehicle,
-                            can_attack,
-                            is_structure,
-                            is_aircraft,
-                            is_dozer,
-                            is_drone,
-                            true,
-                            same_team,
-                            under_construction,
-                        ) {
-                            return None;
-                        }
-                        Some(*id)
+                        crate::game_logic::host_strategy_center::is_legal_battle_plan_member_cpp_mask(
+                            Self::battle_plan_object_kind_mask(obj),
+                        )
+                        .then_some(*id)
                     })
                     .collect();
                 let mut paralyzed: u32 = 0;
                 for id in candidates {
-                    if self
-                        .objects
-                        .get(&id)
-                        .is_some_and(|target| target.is_alive())
-                        && self.apply_owned_paralyzed_disabled(id, paralyze_until)
-                    {
+                    if self.apply_owned_paralyzed_disabled(id, paralyze_until) {
                         paralyzed = paralyzed.saturating_add(1);
                     }
                 }
@@ -996,50 +1050,20 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, obj)| {
-                if !obj.is_alive() {
+                if !Self::battle_plan_object_in_player_scope(obj, player_id, team) {
                     return None;
                 }
-                let is_structure =
-                    obj.is_kind_of(KindOf::Structure) || obj.object_type == ObjectType::Building;
-                let is_infantry =
-                    obj.is_kind_of(KindOf::Infantry) || obj.object_type == ObjectType::Infantry;
-                let is_vehicle =
-                    obj.is_kind_of(KindOf::Vehicle) || obj.object_type == ObjectType::Vehicle;
-                let is_aircraft =
-                    obj.is_kind_of(KindOf::Aircraft) || obj.object_type == ObjectType::Aircraft;
-                let is_dozer = is_dozer_template_name(&obj.template_name) || obj.is_worker();
-                let is_drone = is_drone_template_name(&obj.template_name);
-                let can_attack = obj.can_attack()
-                    || obj.weapon.is_some()
-                    || obj.secondary_weapon.is_some()
-                    || obj.tertiary_weapon.is_some();
-                let under_construction =
-                    obj.status.under_construction || obj.construction_percent + 0.001 < 1.0;
-                let same_team = obj.team == team;
-                if !is_legal_battle_plan_member(
-                    is_infantry,
-                    is_vehicle,
-                    can_attack,
-                    is_structure,
-                    is_aircraft,
-                    is_dozer,
-                    is_drone,
-                    true,
-                    same_team,
-                    under_construction,
-                ) {
-                    return None;
-                }
-                Some(*id)
+                crate::game_logic::host_strategy_center::is_legal_battle_plan_member_cpp_mask(
+                    Self::battle_plan_object_kind_mask(obj),
+                )
+                .then_some(*id)
             })
             .collect();
 
         let mut buffs: u32 = 0;
         for id in candidates {
-            if self.objects.get(&id).is_some_and(|target| target.is_alive()) {
-                self.set_owned_battle_plan_bonus(id, Some(plan));
-                buffs = buffs.saturating_add(1);
-            }
+            self.set_owned_battle_plan_bonus(id, Some(plan));
+            buffs = buffs.saturating_add(1);
         }
 
         // Strategy Center building residual bonuses.
@@ -1373,8 +1397,7 @@ impl GameLogic {
         strategy_center_id: Option<ObjectId>,
     ) -> bool {
         use crate::game_logic::host_strategy_center::{
-            BATTLE_PLAN_TURRET_RECENTER_FRAMES, HostBattlePlanDoorEvent, HostBattlePlanSelection,
-            strategy_center_turret_is_natural_with_angles, strategy_center_turret_recenter_frames,
+            HostBattlePlanDoorEvent, HostBattlePlanSelection,
         };
 
         let frame = self.frame;
@@ -1409,39 +1432,7 @@ impl GameLogic {
         };
 
         // Turret natural residual for Bombardment pack gate (pitch/yaw + busy).
-        let (turret_natural, recenter_frames) = {
-            let center = self.objects.get(&center_id);
-            match center {
-                Some(c) => {
-                    let is_attacking =
-                        c.status.attacking || matches!(c.ai_state(), AIState::Attacking);
-                    let has_target = c.target.is_some();
-                    let now_secs = self.frame as f32 * LOGIC_FRAME_TIMESTEP;
-                    let last_fire_age = c.weapon.as_ref().map(|w| {
-                        // last_fire_time is seconds residual; convert to frames @ 30 FPS.
-                        let age_secs = (now_secs - w.last_fire_time).max(0.0);
-                        (age_secs * 30.0).floor() as u32
-                    });
-                    let natural = strategy_center_turret_is_natural_with_angles(
-                        is_attacking,
-                        has_target,
-                        last_fire_age,
-                        c.turret_ai.turret_angle_deg,
-                        c.turret_ai.turret_pitch_deg,
-                    );
-                    let busy = is_attacking
-                        || has_target
-                        || last_fire_age.is_some_and(|a| a < BATTLE_PLAN_TURRET_RECENTER_FRAMES);
-                    let frames = strategy_center_turret_recenter_frames(
-                        busy,
-                        c.turret_ai.turret_angle_deg,
-                        c.turret_ai.turret_pitch_deg,
-                    );
-                    (natural, frames)
-                }
-                None => (true, BATTLE_PLAN_TURRET_RECENTER_FRAMES),
-            }
-        };
+        let (turret_natural, recenter_frames) = self.battle_plan_turret_pack_facts(center_id);
 
         // Record selection intent (buffs deferred until BecameActive).
         let selection_id = self.battle_plans.alloc_id();

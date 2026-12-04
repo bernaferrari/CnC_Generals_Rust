@@ -181,6 +181,15 @@ impl Object {
         let auto_acquire_when_idle = (auto_acquire_idle_bits
             & game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE)
             != 0;
+        let mood_attack_check_rate = template
+            .receiving_client_template
+            .as_ref()
+            .and_then(|definition| {
+                definition
+                    .receiving_ai_base_data()
+                    .map(|data| data.mood_attack_check_rate())
+            })
+            .unwrap_or(template.mood_attack_check_rate);
 
         let locomotor_set_names = template.locomotor_set_names.clone();
         let cur_locomotor_name = template.locomotor_name.clone();
@@ -262,6 +271,10 @@ impl Object {
             };
         let physics_mass = template.physics_mass.max(1.0e-4);
         let shock_resistance = template.shock_resistance.max(0.0);
+        // C++ PhysicsBehaviorModuleData: authored positive-nonzero shock rotation scales.
+        let shock_max_yaw = template.shock_max_yaw;
+        let shock_max_pitch = template.shock_max_pitch;
+        let shock_max_roll = template.shock_max_roll;
         let forward_friction = template.forward_friction;
         let lateral_friction = template.lateral_friction;
         let z_friction = template.z_friction;
@@ -595,6 +608,9 @@ impl Object {
             physics_mass,
             contained_items_mass: 0.0,
             shock_resistance,
+            shock_max_yaw,
+            shock_max_pitch,
+            shock_max_roll,
             physics_accel: glam::Vec3::ZERO,
             physics_previous_accel: glam::Vec3::ZERO,
             motive_force_expires: 0,
@@ -926,6 +942,7 @@ impl Object {
             last_horde_refresh_frame: 0,
             horde_next_wake_frame: 0,
             horde_wake_initialized: false,
+            horde_true_member: false,
 
             weapon_bonus_frenzy: false,
             weapon_bonus_frenzy_until_frame: 0,
@@ -1016,7 +1033,7 @@ impl Object {
             next_mood_check_time: 0,
             randomly_offset_mood_check: false,
             idle_mood_reset_pending: true,
-            mood_attack_check_rate: default_mood_attack_check_rate(),
+            mood_attack_check_rate,
             vision_range,
             shroud_clearing_range,
             shroud_range: 0.0,
@@ -1081,6 +1098,15 @@ impl Object {
         let auto_acquire_when_idle = (auto_acquire_idle_bits
             & game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE)
             != 0;
+        let mood_attack_check_rate = template
+            .receiving_client_template
+            .as_ref()
+            .and_then(|definition| {
+                definition
+                    .receiving_ai_base_data()
+                    .map(|data| data.mood_attack_check_rate())
+            })
+            .unwrap_or(template.mood_attack_check_rate);
 
         let locomotor_set_names = template.locomotor_set_names.clone();
         let locomotor_name = template.locomotor_name.clone();
@@ -1098,6 +1124,10 @@ impl Object {
             };
         let physics_mass = template.physics_mass.max(1.0e-4);
         let shock_resistance = template.shock_resistance.max(0.0);
+        // C++ PhysicsBehaviorModuleData: authored positive-nonzero shock rotation scales.
+        let shock_max_yaw = template.shock_max_yaw;
+        let shock_max_pitch = template.shock_max_pitch;
+        let shock_max_roll = template.shock_max_roll;
         let forward_friction = template.forward_friction;
         let lateral_friction = template.lateral_friction;
         let z_friction = template.z_friction;
@@ -1394,6 +1424,9 @@ impl Object {
             physics_mass,
             contained_items_mass: 0.0,
             shock_resistance,
+            shock_max_yaw,
+            shock_max_pitch,
+            shock_max_roll,
             physics_accel: glam::Vec3::ZERO,
             physics_previous_accel: glam::Vec3::ZERO,
             motive_force_expires: 0,
@@ -1719,6 +1752,7 @@ impl Object {
             last_horde_refresh_frame: 0,
             horde_next_wake_frame: 0,
             horde_wake_initialized: false,
+            horde_true_member: false,
 
             weapon_bonus_frenzy: false,
             weapon_bonus_frenzy_until_frame: 0,
@@ -1809,7 +1843,7 @@ impl Object {
             next_mood_check_time: 0,
             randomly_offset_mood_check: false,
             idle_mood_reset_pending: true,
-            mood_attack_check_rate: default_mood_attack_check_rate(),
+            mood_attack_check_rate,
             vision_range: default_vision_range(),
             shroud_clearing_range: default_vision_range(),
             shroud_range: 0.0,
@@ -1904,16 +1938,33 @@ impl Object {
         death_type: crate::game_logic::host_usa_pilot::HostDeathType,
     ) {
         use crate::game_logic::host_poisoned_behavior::{
-            HostPoisonedBehaviorData, is_poison_damage_type,
+            HostPoisonedBehaviorData, is_poison_damage_type, legacy_retail_timing,
+            timing_from_object_definition,
         };
         if !is_poison_damage_type(damage_type) || damage_dealt <= 0.0 {
             return;
         }
+        let authored_timing = self
+            .thing
+            .template
+            .receiving_object_definition
+            .as_deref()
+            .and_then(timing_from_object_definition);
         if self.poisoned_behavior.is_none() {
+            // C++ Object::onDamage only reaches modules actually instantiated
+            // from the template. DAMAGE_POISON alone does not create one.
+            if authored_timing.is_none() {
+                return;
+            }
             self.poisoned_behavior = Some(HostPoisonedBehaviorData::default());
         }
         if let Some(p) = self.poisoned_behavior.as_mut() {
-            p.start_poisoned_effects(current_frame, damage_dealt, death_type);
+            p.start_poisoned_effects_with_timing(
+                current_frame,
+                damage_dealt,
+                death_type,
+                authored_timing.unwrap_or_else(legacy_retail_timing),
+            );
         }
     }
 
@@ -1936,7 +1987,14 @@ impl Object {
         let Some(p) = self.poisoned_behavior.as_mut() else {
             return None;
         };
-        let dmg = p.tick(current_frame);
+        let timing = self
+            .thing
+            .template
+            .receiving_object_definition
+            .as_deref()
+            .and_then(crate::game_logic::host_poisoned_behavior::timing_from_object_definition)
+            .unwrap_or_else(crate::game_logic::host_poisoned_behavior::legacy_retail_timing);
+        let dmg = p.tick_with_timing(current_frame, timing);
         if p.should_stop(current_frame) && alive {
             p.stop_poisoned_effects();
         }

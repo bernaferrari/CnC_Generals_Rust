@@ -131,9 +131,12 @@ impl Object {
         let yaw_m = pure_logic_random_real(seed, 10, -1.0, 1.0);
         let pitch_m = pure_logic_random_real(seed, 11, -1.0, 1.0);
         let roll_m = pure_logic_random_real(seed, 12, -1.0, 1.0);
-        let dyaw = Self::SHOCK_MAX_YAW * yaw_m;
-        let dpitch = Self::SHOCK_MAX_PITCH * pitch_m;
-        let droll = Self::SHOCK_MAX_ROLL * roll_m;
+        // C++ PhysicsUpdate.cpp:366-372: rates scale by the authored module
+        // data m_shockMaxYaw/Pitch/Roll, not the retail defaults — objects
+        // with INI overrides tumble at their own angular rates.
+        let dyaw = self.shock_max_yaw * yaw_m;
+        let dpitch = self.shock_max_pitch * pitch_m;
+        let droll = self.shock_max_roll * roll_m;
         self.shock_yaw_rate += dyaw;
         self.shock_pitch_rate += dpitch;
         self.shock_roll_rate += droll;

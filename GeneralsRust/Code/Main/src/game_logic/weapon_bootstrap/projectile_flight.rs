@@ -2,7 +2,6 @@
 
 use crate::game_logic::ObjectId;
 use crate::game_logic::object::Object;
-use generals_sim::combat::projectile_impact::garrison_hit_casualties;
 use glam::Vec3;
 use std::collections::HashMap;
 
@@ -28,47 +27,106 @@ pub(in crate::game_logic) fn host_projectile_flight_for_object_name(
         .map(|profile| profile.flight.clone())
 }
 
-fn is_garrisonable_container(obj: &Object) -> bool {
-    if obj.thing().template.garrison_contain_max.is_some() {
-        return true;
-    }
-    obj.building_data
-        .as_ref()
-        .is_some_and(|building| building.max_garrison > 0)
+/// C++ DumbProjectileBehavior.cpp:458-494 / MissileAIUpdate.cpp:316-350 victim
+/// selection snapshot. The owned impact path defers execution so each victim
+/// enters the real Object::kill pipeline with launcher scoreTheKill in front.
+pub(crate) struct GarrisonHitKillPlan {
+    pub container_id: ObjectId,
+    pub launcher_id: ObjectId,
+    /// ContainedItemsList order at contact; eligibility is re-checked per
+    /// victim at execution time exactly like the retail loop.
+    pub occupants: Vec<ObjectId>,
+    pub kill_count: usize,
+    pub required: Vec<crate::game_logic::KindOf>,
+    pub forbidden: Vec<crate::game_logic::KindOf>,
+    pub fx_name: String,
+    /// DumbProjectileBehavior.cpp:488 records the academy stat;
+    /// MissileAIUpdate.cpp:341-349 deliberately does not.
+    pub dumb_flavor: bool,
 }
 
-/// C++ GarrisonHitKillCount collide path. Returns the building center when the
-/// grenade/missile consumed itself without a normal detonation weapon.
+impl GarrisonHitKillPlan {
+    /// C++ `!thingToKill->isEffectivelyDead() && thingToKill->isKindOfMulti(...)`.
+    /// BitFlags.h:223-237 testSetAndClear is ALL-required + NO-forbidden.
+    pub(crate) fn admits(&self, occupant: &Object) -> bool {
+        !occupant.status.effectively_dead
+            && self.required.iter().copied().all(|kind| occupant.is_kind_of(kind))
+            && self
+                .forbidden
+                .iter()
+                .copied()
+                .all(|kind| !occupant.is_kind_of(kind))
+    }
+}
+
+/// C++ projectileHandleCollision admission (DumbProjectileBehavior.cpp:458-467,
+/// MissileAIUpdate.cpp:316-325): authored count > 0, a garrisonable contain with
+/// occupants, not immune to clear-building attacks. Retail does not test the
+/// container's own health here. Returns None when no occupant can die, because
+/// numKilled == 0 falls through to the normal detonation.
+pub(crate) fn plan_garrison_hit_kill(
+    objects: &crate::game_logic::HostObjectStore,
+    container_id: ObjectId,
+    launcher_id: ObjectId,
+    flight: &HostProjectileFlight,
+) -> Option<GarrisonHitKillPlan> {
+    let count = flight.garrison_hit_kill_count();
+    if count <= 0 {
+        return None;
+    }
+    let container = objects.get(&container_id)?;
+    if !container.is_garrison_contain() || container.is_immune_to_clear_building_attacks() {
+        return None;
+    }
+    let occupants = container.contained_units();
+    if occupants.is_empty() {
+        return None;
+    }
+    let plan = GarrisonHitKillPlan {
+        container_id,
+        launcher_id,
+        occupants,
+        kill_count: count as usize,
+        required: flight.garrison_required().to_vec(),
+        forbidden: flight.garrison_forbidden().to_vec(),
+        fx_name: flight.garrison_hit_kill_fx().to_string(),
+        dumb_flavor: matches!(flight, HostProjectileFlight::Dumb(_)),
+    };
+    let any_victim = plan
+        .occupants
+        .iter()
+        .filter_map(|id| objects.get(id))
+        .any(|occupant| plan.admits(occupant));
+    any_victim.then_some(plan)
+}
+
+/// Standalone fixture path for the same collision admission. The owned
+/// production path defers into the real kill pipeline instead; this immediate
+/// form only serves low-level combat fixtures without a GameLogic owner.
 pub fn apply_garrison_hit_kill(
     objects: &mut crate::game_logic::HostObjectStore,
     container_id: ObjectId,
-    _launcher_id: ObjectId,
+    launcher_id: ObjectId,
     flight: &HostProjectileFlight,
     ownership_events: &mut crate::game_logic::host_owner_log::OwnershipEvents,
 ) -> Option<Vec3> {
-    let occupants = |objects: &crate::game_logic::HostObjectStore| {
-        let container = objects.get(&container_id)?;
-        if !container.is_alive()
-            || !is_garrisonable_container(container)
-            || container.is_immune_to_clear_building_attacks()
-        {
-            return None;
+    let plan = plan_garrison_hit_kill(objects, container_id, launcher_id, flight)?;
+    let mut killed = Vec::new();
+    for occupant_id in plan.occupants.iter().copied() {
+        if killed.len() >= plan.kill_count {
+            break;
         }
-        Some(container.contained_units())
-    };
-    let killed =
-        garrison_hit_casualties(flight, objects, occupants, |objects, occupant_id, hit| {
-            let Some(occupant) = objects.get_mut(&occupant_id) else {
-                return false;
-            };
-            if !hit.hits_occupant(occupant.is_alive(), |kind| occupant.is_kind_of(kind)) {
-                return false;
-            }
-            occupant.internal_change_health(-occupant.health.current);
-            occupant.status.destroyed = true;
-            occupant.status.effectively_dead = true;
-            true
-        });
+        let Some(occupant) = objects.get_mut(&occupant_id) else {
+            continue;
+        };
+        if !plan.admits(occupant) {
+            continue;
+        }
+        occupant.internal_change_health(-occupant.health.current);
+        occupant.status.destroyed = true;
+        occupant.status.effectively_dead = true;
+        killed.push(occupant_id);
+    }
     if killed.is_empty() {
         return None;
     }

@@ -258,7 +258,6 @@ impl GameLogic {
             let attacker_team = attacker.team;
             let target_id = attacker.target;
             let target_location = attacker.target_location;
-            let overcharge = attacker.overcharge_enabled;
             drop(attacker);
             Some(CombatAttackInput {
                 attacker_id,
@@ -266,7 +265,6 @@ impl GameLogic {
                 attacker_team,
                 target_id,
                 target_location,
-                overcharge,
             })
         })
     }

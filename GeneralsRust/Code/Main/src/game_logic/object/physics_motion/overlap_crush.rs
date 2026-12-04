@@ -81,7 +81,7 @@ impl Object {
                         should_skip_squish_for_goal_ability, squish_geom_collides_with,
                         template_has_hijacker_update, velocity_toward_victim,
                     };
-                    let has_hijacker = template_has_hijacker_update(&other.template_name);
+                    let has_hijacker = template_has_hijacker_update(&other.thing().template);
                     let tnt_active = crate::game_logic::host_tank_hunter::is_tank_hunter_template(
                         &other.template_name,
                     ) && other.ai_state()

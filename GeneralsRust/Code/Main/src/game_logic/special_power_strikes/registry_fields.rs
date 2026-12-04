@@ -2,6 +2,28 @@
 use super::types::*;
 use super::*;
 impl HostSpecialPowerStrikeRegistry {
+    /// C++ PartitionManager `FROM_BOUNDINGSPHERE_3D` point query
+    /// (`PartitionManager.cpp:853-908`): a position-only query has no source
+    /// radius, the candidate center is raised by its geometry center height,
+    /// its bounding-sphere radius is subtracted, and admission is strictly
+    /// `< maxDist^2` (not center-only, planar, or inclusive).
+    fn bounding_sphere_3d_contains(
+        query_position: Vec3,
+        victim_position: Vec3,
+        victim_center_height: f32,
+        victim_bounding_sphere_radius: f32,
+        radius: f32,
+    ) -> bool {
+        let dx = victim_position.x - query_position.x;
+        let dy = victim_position.z - query_position.z;
+        let dz = victim_position.y + victim_center_height - query_position.y;
+        let center_distance_squared = dx * dx + dy * dy + dz * dz;
+        generals_sim::object::sphere_edge_distance_squared(
+            center_distance_squared,
+            victim_bounding_sphere_radius,
+        ) < radius * radius
+    }
+
     /// Spawn a residual radiation field at `position` (NuclearMissile impact).
 
     /// C++ NeutronMissileSlowDeathBehavior activation residual at impact.
@@ -239,6 +261,57 @@ impl HostSpecialPowerStrikeRegistry {
         plans
     }
 
+    /// Geometry-aware retail victim admission for due radiation ticks.
+    ///
+    /// `object_positions`: (id, bottom-center position, team, alive,
+    /// geometry center height, bounding-sphere radius). Unlike the legacy
+    /// center-only planner above, this is the Weapon.cpp/PartitionManager
+    /// `FROM_BOUNDINGSPHERE_3D` admission volume used by radius damage.
+    pub fn plan_due_radiation_ticks_with_geometry(
+        &self,
+        current_frame: u32,
+        object_positions: &[(ObjectId, Vec3, crate::game_logic::Team, bool, f32, f32)],
+    ) -> Vec<HostRadiationTickPlan> {
+        let mut plans = Vec::new();
+        for field in &self.radiation_fields {
+            if !field.is_due_tick(current_frame) {
+                continue;
+            }
+            let damage_source = field.object_id.unwrap_or(field.source_object);
+            let mut hits = Vec::new();
+            for &(id, pos, _team, alive, center_height, sphere_radius) in object_positions {
+                if !alive || id == damage_source || id == field.source_object {
+                    continue;
+                }
+                if field.object_id == Some(id) {
+                    continue;
+                }
+                if Self::bounding_sphere_3d_contains(
+                    field.position,
+                    pos,
+                    center_height,
+                    sphere_radius,
+                    NUKE_RADIATION_RADIUS,
+                ) {
+                    hits.push(HostRadiationDamageHit {
+                        target_id: id,
+                        damage: NUKE_RADIATION_DAMAGE_PER_TICK,
+                        field_id: field.id,
+                    });
+                }
+            }
+            plans.push(HostRadiationTickPlan {
+                field_id: field.id,
+                source_object: damage_source,
+                source_team: field.source_team,
+                position: field.position,
+                hits,
+            });
+        }
+        plans.sort_by_key(|p| p.field_id);
+        plans
+    }
+
     /// Record radiation tick results and advance next_tick_frame.
     pub fn record_radiation_tick_complete(
         &mut self,
@@ -412,9 +485,15 @@ impl HostSpecialPowerStrikeRegistry {
                 continue;
             }
             let death_type = toxin_field_death_type_for_template(&field.object_template);
+            // FireWeaponUpdate.cpp:83 forceFireWeapon(getObject(), …) — the
+            // residual poison-field Object is the damage source once bound.
+            // The original launcher remains excluded because retail OCL
+            // creation sets it as the field object's producer
+            // (ObjectCreationList.cpp:917; Weapon.cpp:1333).
+            let damage_source = field.object_id.unwrap_or(field.source_object);
             let mut hits = Vec::new();
             for &(id, pos, _team, alive, airborne) in object_positions.as_ref() {
-                if !alive || id == field.source_object || airborne {
+                if !alive || id == damage_source || id == field.source_object || airborne {
                     continue;
                 }
                 let dist = horizontal_distance(pos, field.position);
@@ -428,7 +507,59 @@ impl HostSpecialPowerStrikeRegistry {
             }
             plans.push(HostToxinTickPlan {
                 field_id: field.id,
-                source_object: field.source_object,
+                source_object: damage_source,
+                source_team: field.source_team,
+                position: field.position,
+                hits,
+                death_type,
+            });
+        }
+        plans.sort_by_key(|p| p.field_id);
+        plans
+    }
+
+    /// Geometry-aware retail victim admission for due toxin ticks.
+    ///
+    /// `object_positions`: (id, bottom-center position, team, alive, airborne,
+    /// geometry center height, bounding-sphere radius). Uses retail
+    /// `FROM_BOUNDINGSPHERE_3D` radius admission rather than planar center distance.
+    pub fn plan_due_toxin_ticks_with_geometry(
+        &self,
+        current_frame: u32,
+        object_positions: &[(ObjectId, Vec3, crate::game_logic::Team, bool, bool, f32, f32)],
+    ) -> Vec<HostToxinTickPlan> {
+        let mut plans = Vec::new();
+        for field in &self.toxin_fields {
+            if !field.is_due_tick(current_frame) {
+                continue;
+            }
+            let death_type = toxin_field_death_type_for_template(&field.object_template);
+            let damage_source = field.object_id.unwrap_or(field.source_object);
+            let mut hits = Vec::new();
+            for &(id, pos, _team, alive, airborne, center_height, sphere_radius) in object_positions {
+                if !alive || id == damage_source || id == field.source_object || airborne {
+                    continue;
+                }
+                if field.object_id == Some(id) {
+                    continue;
+                }
+                if Self::bounding_sphere_3d_contains(
+                    field.position,
+                    pos,
+                    center_height,
+                    sphere_radius,
+                    field.radius,
+                ) {
+                    hits.push(HostToxinDamageHit {
+                        target_id: id,
+                        damage: field.damage_per_tick,
+                        field_id: field.id,
+                    });
+                }
+            }
+            plans.push(HostToxinTickPlan {
+                field_id: field.id,
+                source_object: damage_source,
                 source_team: field.source_team,
                 position: field.position,
                 hits,

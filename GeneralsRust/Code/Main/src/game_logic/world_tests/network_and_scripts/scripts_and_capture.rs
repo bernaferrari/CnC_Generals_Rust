@@ -1,6 +1,40 @@
 //! Behavior suite extracted from `network_and_scripts`.
 use super::*;
 
+fn admit_test_infiltrator(game_logic: &mut GameLogic) {
+    game_logic.admit_default_locomotors_if_unadmitted();
+    let source = r#"
+Object TestInfiltrator
+ KindOf = INFANTRY SELECTABLE
+ Locomotor = SET_NORMAL BasicHumanLocomotor
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 100
+  InitialHealth = 100
+ End
+ Behavior = HijackerUpdate ModuleTag_HijackerUpdate
+ End
+ Behavior = ConvertToHijackedVehicleCrateCollide ModuleTag_HijackCollide
+ End
+End
+Object TestTank
+ KindOf = VEHICLE SELECTABLE
+ Locomotor = SET_NORMAL CrusaderLocomotor
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 250
+  InitialHealth = 250
+ End
+End
+"#;
+    let content = crate::assets::ReceivingObjectContent::from_sources([(
+        "hijack-chain-infiltrator.ini".into(),
+        source.to_owned(),
+    )])
+    .expect("hijack chain infantry parses");
+    game_logic
+        .admit_receiving_module_content(content)
+        .expect("hijack chain infantry admitted");
+}
+
 #[test]
 fn capturing_state_does_not_transfer_under_construction_building() {
     let mut game_logic = GameLogic::new();
@@ -781,8 +815,9 @@ fn propaganda_tower_residual_recovers_hp_and_sets_enthusiastic() {
         && game_logic.propaganda_residual_buffs() == 0);
 
     // Several logic frames of residual pulse (no command — continuous AoE).
-    // C++ attemptHealingFromSoleBenefactor needs now > expiration (0) to claim.
-    game_logic.frame = 1;
+    // C++ attemptHealingFromSoleBenefactor needs now > expiration (0) to claim;
+    // frame 60 is also the first scan for a tower present since frame zero.
+    game_logic.frame = 60;
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     for _ in 0..30 {
         game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
@@ -856,8 +891,9 @@ fn propaganda_two_towers_heal_through_sole_benefactor_claim() {
         let _ = unit.take_damage(60.0, 0, health_events);
     }
     let before = game_logic.host_object(unit_id).unwrap().health.current;
-    // C++ attemptHealingFromSoleBenefactor needs now > expiration (0) to claim.
-    game_logic.frame = 1;
+    // C++ attemptHealingFromSoleBenefactor needs now > expiration (0) to claim;
+    // frame 60 is also the first scan for a tower present since frame zero.
+    game_logic.frame = 60;
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     let unit = game_logic.host_object(unit_id).unwrap();
@@ -926,6 +962,7 @@ fn propaganda_tower_residual_out_of_range_then_in_range() {
         .current;
 
     // Out of residual radius (150): no heal / no buff.
+    game_logic.frame = 60;
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     for _ in 0..15 {
         game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
@@ -1047,6 +1084,7 @@ fn propaganda_tower_residual_skips_enemy_units() {
         .health
         .current;
 
+    game_logic.frame = 60;
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     for _ in 0..30 {
         game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
@@ -1192,8 +1230,9 @@ fn propaganda_tower_name_residual_helix_propaganda_heals() {
         .health
         .current;
 
-    // C++ attemptHealingFromSoleBenefactor needs now > expiration (0) to claim.
-    game_logic.frame = 1;
+    // C++ attemptHealingFromSoleBenefactor needs now > expiration (0) to claim;
+    // frame 60 is also the first scan for a tower present since frame zero.
+    game_logic.frame = 60;
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     for _ in 0..30 {
         game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
@@ -1355,6 +1394,7 @@ fn physical_service_commands_use_player_relationship_and_revalidate_owner_change
         has_authored_supply: false,
         is_controlled_by_local: true,
         capture_power: CapturePowerKind::None,
+        authors_hijacked_vehicle_crate_collide: false,
         capture_power_ready: false,
         is_salvager: false,
         can_override_special_power_destination: false,
@@ -2020,26 +2060,15 @@ fn dozer_line_ordinary_scaffolds_use_one_constructor_in_selection_order() {
 #[test]
 fn hijack_transfers_vehicle_and_updates_team_color() {
     let mut game_logic = GameLogic::new();
+
+    // C++ hijack authority keys on the authored
+    // ConvertToHijackedVehicleCrateCollide module, never the object name.  This
+    // chain fixture deliberately uses a non-hijacker template spelling.
+    admit_test_infiltrator(&mut game_logic);
     ensure_test_tank_template(&mut game_logic);
 
-    // C++ hijack authority keys on the GLAInfantryHijacker/HijackerUpdate
-    // module owner, not an arbitrary vehicle: the executor and the pending
-    // ability drain both require the hijacker basename (abilities.rs
-    // execute_hijack / update.rs drain gate), so the fixture must author one.
-    let mut hijacker_tpl = crate::game_logic::ThingTemplate::new("TestHijacker");
-    hijacker_tpl
-        .add_kind_of(KindOf::Infantry)
-        .add_kind_of(KindOf::Selectable)
-        .set_health(100.0);
-    game_logic.admit_default_locomotors_if_unadmitted();
-    hijacker_tpl
-        .set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
-    game_logic
-        .templates
-        .insert("TestHijacker".to_string(), hijacker_tpl);
-
     let hijacker_id = game_logic
-        .create_object("TestHijacker", Team::USA, Vec3::new(0.0, 0.0, 0.0))
+        .create_object("TestInfiltrator", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("hijacker should be created");
     let target_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(4.0, 0.0, 0.0))
@@ -2100,9 +2129,10 @@ fn hijack_transfers_vehicle_and_updates_team_color() {
 fn hijack_rejects_already_hijacked_vehicle() {
     let mut game_logic = GameLogic::new();
     ensure_test_tank_template(&mut game_logic);
+    ensure_slice78_hijacker_template(&mut game_logic);
 
     let hijacker_id = game_logic
-        .create_object("TestTank", Team::USA, Vec3::new(0.0, 0.0, 0.0))
+        .create_object("Slice78Hijacker", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("hijacker should be created");
     let target_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(4.0, 0.0, 0.0))
@@ -2154,21 +2184,11 @@ fn hijack_rejects_already_hijacked_vehicle() {
 #[test]
 fn hijack_command_applies_only_after_unit_reaches_target() {
     let mut game_logic = GameLogic::new();
+
+    admit_test_infiltrator(&mut game_logic);
     ensure_test_tank_template(&mut game_logic);
-
-    // Same hijacker-basename residual as the transfers test: the executor
-    // refuses an arbitrary vehicle as the hijacking unit.
-    let mut hijacker_tpl = crate::game_logic::ThingTemplate::new("TestHijacker");
-    hijacker_tpl
-        .add_kind_of(KindOf::Infantry)
-        .add_kind_of(KindOf::Selectable)
-        .set_health(100.0);
-    game_logic
-        .templates
-        .insert("TestHijacker".to_string(), hijacker_tpl);
-
     let hijacker_id = game_logic
-        .create_object("TestHijacker", Team::USA, Vec3::new(150.0, 0.0, 0.0))
+        .create_object("TestInfiltrator", Team::USA, Vec3::new(150.0, 0.0, 0.0))
         .expect("hijacker should be created");
     let target_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
@@ -3541,4 +3561,260 @@ fn live_team_garrison_nearest_preserves_roster_order_for_membership() {
         "Team roster order chooses the first unit for the only garrison slot"
     );
     assert!(logic.host_object(first_by_id).unwrap().target.is_none());
+}
+
+
+fn ensure_slice78_hijacker_template(game_logic: &mut GameLogic) {
+    if game_logic
+        .templates
+        .get("Slice78Hijacker")
+        .is_some_and(|template| {
+            template.authors_behavior_module("ConvertToHijackedVehicleCrateCollide")
+        })
+    {
+        return;
+    }
+    game_logic.admit_default_locomotors_if_unadmitted();
+    let source = r#"
+Object Slice78Hijacker
+ KindOf = INFANTRY SELECTABLE
+ Locomotor = SET_NORMAL BasicHumanLocomotor
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 100
+  InitialHealth = 100
+ End
+ Behavior = ConvertToHijackedVehicleCrateCollide ModuleTag_HijackCollide
+ End
+End
+Object TestTank
+ KindOf = VEHICLE SELECTABLE
+ Locomotor = SET_NORMAL CrusaderLocomotor
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 250
+  InitialHealth = 250
+ End
+End
+Object Slice78OccupiedCargoVehicle
+ KindOf = VEHICLE SELECTABLE
+ Locomotor = SET_NORMAL CrusaderLocomotor
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 200
+  InitialHealth = 200
+ End
+End
+Object Slice78OccupiedTransportVehicle
+ KindOf = VEHICLE TRANSPORT SELECTABLE
+ Locomotor = SET_NORMAL CrusaderLocomotor
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 200
+  InitialHealth = 200
+ End
+End
+"#;
+    let content = crate::assets::ReceivingObjectContent::from_sources([(
+        "slice78-hijack-contact.ini".into(),
+        source.to_owned(),
+    )])
+    .expect("slice78 hijack contact fixture parses");
+    game_logic
+        .admit_receiving_module_content(content)
+        .expect("slice78 hijack contact fixture admitted");
+}
+
+fn queue_slice78_hijack_command(
+    game_logic: &mut GameLogic,
+    hijacker_id: crate::game_logic::ObjectId,
+    target_id: crate::game_logic::ObjectId,
+) {
+    game_logic.queue_command(crate::command_system::GameCommand {
+        command_type: crate::command_system::CommandType::Hijack { target_id },
+        player_id: 0,
+        command_id: 78,
+        timestamp: std::time::SystemTime::now(),
+        selected_units: vec![hijacker_id],
+        modifier_keys: crate::command_system::ModifierKeys::default(),
+    });
+    game_logic.process_commands();
+}
+
+#[test]
+fn hijack_command_rejects_allied_vehicle_before_movement() {
+    let mut game_logic = GameLogic::new();
+    ensure_test_tank_template(&mut game_logic);
+    ensure_slice78_hijacker_template(&mut game_logic);
+    game_logic.admit_default_locomotors_if_unadmitted();
+    game_logic
+        .templates
+        .get_mut("Slice78Hijacker")
+        .expect("hijacker template")
+        .set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
+
+    let mut source_player = Player::new(0, Team::USA, "source", true);
+    source_player.alliance_team = 7;
+    let mut target_player = Player::new(1, Team::GLA, "target", false);
+    target_player.alliance_team = 7;
+    game_logic.add_player(source_player);
+    game_logic.add_player(target_player);
+
+    let hijacker_id = game_logic
+        .create_object_for_player("Slice78Hijacker", 0, Vec3::ZERO)
+        .expect("hijacker should be created");
+    let target_id = game_logic
+        .create_object_for_player("TestTank", 1, Vec3::new(3.0, 0.0, 0.0))
+        .expect("target should be created");
+
+    queue_slice78_hijack_command(&mut game_logic, hijacker_id, target_id);
+
+    let hijacker = game_logic
+        .host_object(hijacker_id)
+        .expect("hijacker should exist");
+    assert_eq!(hijacker.ai_state(), AIState::Idle);
+    assert_eq!(hijacker.target, None);
+    assert!(
+        !game_logic
+            .pending_special_abilities
+            .contains_key(&hijacker_id),
+        "C++ ActionManager.cpp:849-854 rejects non-ENEMIES before aiEnter"
+    );
+    let target = game_logic
+        .host_object(target_id)
+        .expect("target should exist");
+    assert_eq!(target.owner_player_id, Some(1));
+    assert!(!target.status.hijacked);
+}
+
+#[test]
+fn hijack_contact_revalidates_enemy_relationship() {
+    let mut game_logic = GameLogic::new();
+    ensure_test_tank_template(&mut game_logic);
+    ensure_slice78_hijacker_template(&mut game_logic);
+
+    let mut source_player = Player::new(0, Team::USA, "source", true);
+    source_player.alliance_team = 0;
+    let mut target_player = Player::new(1, Team::GLA, "target", false);
+    target_player.alliance_team = 1;
+    game_logic.add_player(source_player);
+    game_logic.add_player(target_player);
+
+    let hijacker_id = game_logic
+        .create_object_for_player("Slice78Hijacker", 0, Vec3::ZERO)
+        .expect("hijacker should be created");
+    let target_id = game_logic
+        .create_object_for_player("TestTank", 1, Vec3::ZERO)
+        .expect("target should be created");
+    game_logic.pending_special_abilities.insert(
+        hijacker_id,
+        crate::game_logic::PendingSpecialAbility::Hijack { target_id },
+    );
+    {
+        let frame = game_logic.frame;
+        let hijacker = game_logic
+            .host_object_mut(hijacker_id)
+            .expect("hijacker should exist");
+        hijacker.target = Some(target_id);
+        hijacker.set_ai_state(
+            AIState::SpecialAbility,
+            frame,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+    }
+
+    // Diplomacy changes after the order but before contact. C++ evaluates the
+    // crate's ENEMIES gate at execution, so the collision must now refuse.
+    for player in game_logic.get_players_mut().values_mut() {
+        player.alliance_team = 7;
+    }
+    game_logic
+        .update_ai(&[hijacker_id, target_id], 1.0 / 30.0)
+        .expect("receiving AI operation succeeds");
+
+    let target = game_logic
+        .host_object(target_id)
+        .expect("target should exist");
+    assert!(!target.status.hijacked);
+    assert_eq!(target.owner_player_id, Some(1));
+    let hijacker = game_logic
+        .host_object(hijacker_id)
+        .expect("rejected hijacker is not consumed");
+    assert!(!hijacker.status.destroyed);
+    assert_eq!(hijacker.ai_state(), AIState::Idle);
+    assert!(
+        !game_logic
+            .pending_special_abilities
+            .contains_key(&hijacker_id)
+    );
+}
+
+fn run_slice78_contact_hijack(template_name: &str, transport_kind: bool) -> (GameLogic, crate::game_logic::ObjectId, crate::game_logic::ObjectId) {
+    let mut game_logic = GameLogic::new();
+    ensure_slice78_hijacker_template(&mut game_logic);
+    assert_eq!(
+        transport_kind,
+        template_name == "Slice78OccupiedTransportVehicle",
+        "fixture selector must match the admitted transport KindOf"
+    );
+    let hijacker_id = game_logic
+        .create_object("Slice78Hijacker", Team::USA, Vec3::ZERO)
+        .expect("hijacker should be created");
+    let target_id = game_logic
+        .create_object(template_name, Team::GLA, Vec3::ZERO)
+        .expect("target should be created");
+    game_logic
+        .host_object_mut(target_id)
+        .expect("target should exist")
+        .occupants
+        .push(crate::game_logic::ObjectId(999_999));
+    game_logic.pending_special_abilities.insert(
+        hijacker_id,
+        crate::game_logic::PendingSpecialAbility::Hijack { target_id },
+    );
+    {
+        let frame = game_logic.frame;
+        let hijacker = game_logic
+            .host_object_mut(hijacker_id)
+            .expect("hijacker should exist");
+        hijacker.target = Some(target_id);
+        hijacker.set_ai_state(
+            AIState::SpecialAbility,
+            frame,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+    }
+    game_logic
+        .update_ai(&[hijacker_id, target_id], 1.0 / 30.0)
+        .expect("receiving AI operation succeeds");
+    (game_logic, hijacker_id, target_id)
+}
+
+#[test]
+fn hijack_transport_occupancy_gate_is_kindof_exact() {
+    let (ordinary_logic, _, ordinary_target) =
+        run_slice78_contact_hijack("Slice78OccupiedCargoVehicle", false);
+    assert!(
+        ordinary_logic
+            .host_object(ordinary_target)
+            .expect("ordinary cargo vehicle")
+            .status
+            .hijacked,
+        "C++ only vetoes passengers on KINDOF_TRANSPORT, not every container-like vehicle"
+    );
+
+    let (transport_logic, transport_hijacker, transport_target) =
+        run_slice78_contact_hijack("Slice78OccupiedTransportVehicle", true);
+    assert!(
+        !transport_logic
+            .host_object(transport_target)
+            .expect("transport vehicle")
+            .status
+            .hijacked,
+        "occupied KINDOF_TRANSPORT remains vetoed"
+    );
+    assert!(
+        !transport_logic
+            .host_object(transport_hijacker)
+            .expect("transport hijacker")
+            .status
+            .destroyed,
+        "a vetoed hijack must not consume the hijacker"
+    );
 }

@@ -469,12 +469,9 @@ impl FlammableUpdate {
     /// host path models this via take_damage_from_typed_death Flame/Burned).
     ///
     /// C++ sources the packet from the burning object itself
-    /// (`info.in.m_sourceID = getObject()->getID()`), but the live pipeline
-    /// takes the source object's registry read-lock during attemptDamage while
-    /// this module already holds the victim's write-lock (same RwLock), so
-    /// self-sourcing would self-deadlock. `INVALID_ID` is the codebase's
-    /// established source for self-applied pipeline damage
-    /// (`Object::kill_with_type`); armor, death, and onDamage are unaffected.
+    /// (`info.in.m_sourceID = getObject()->getID()`). The Rust object pipeline
+    /// recognizes that same-object source and routes lethal scoring through
+    /// `score_self_kill` instead of re-locking the victim as a separate attacker.
     fn do_aflame_damage(&self) {
         // A retired constructor owner cannot receive a burn hit.
         if self.object_arc().is_none() {
@@ -552,10 +549,11 @@ impl FlammableUpdate {
         }
         self.needs_aflame_side_effects = false;
     }
-}
 
-impl UpdateModuleInterface for FlammableUpdate {
-    fn update_simple(&mut self) -> UpdateSleepTime {
+    /// C++ FlammableUpdate::update at an explicit logic frame. The scheduled
+    /// trait entry supplies the driving frame; tests can exercise exact due
+    /// frames without publishing ambient game state.
+    fn update_at(&mut self, current_frame: UnsignedInt) -> UpdateSleepTime {
         // Missing/retired owners have no runnable burn state.
         if self.object_arc().is_none() {
             return UpdateSleepTime::Forever;
@@ -568,7 +566,6 @@ impl UpdateModuleInterface for FlammableUpdate {
             return UpdateSleepTime::Forever;
         }
 
-        let current_frame = crate::helpers::TheGameLogic::get_frame();
         let aflame_damage_delay = self.module_data.read().downcast_ref::<FlammableUpdateModuleData>()
             .expect("Invalid module data").aflame_damage_delay;
 
@@ -581,7 +578,9 @@ impl UpdateModuleInterface for FlammableUpdate {
             }
         }
 
-        // Check burned timer (sets permanent burned status)
+        // Check burned timer (sets permanent burned status). C++ leaves the
+        // deadline intact after it fires, so every later module wake reasserts
+        // BURNED/SMOLDERING and the original deadline is preserved in xfer.
         if self.burned_end_frame > 0 && current_frame >= self.burned_end_frame {
             if let Some(object_arc) = (if self.object_id == crate::common::INVALID_ID {
                 None
@@ -591,7 +590,6 @@ impl UpdateModuleInterface for FlammableUpdate {
                 if let Ok(mut obj) = object_arc.write() {
                     obj.set_status(crate::common::ObjectStatusMaskType::BURNED, true);
                     obj.set_model_condition_state(crate::common::ModelConditionFlags::SMOLDERING);
-                    self.burned_end_frame = 0;
                 }
             }
         }
@@ -603,7 +601,7 @@ impl UpdateModuleInterface for FlammableUpdate {
                 self.object_arc()
             }) {
                 let Ok(mut obj) = object_arc.write() else {
-                    return self.calc_sleep_time();
+                    return self.calc_sleep_time_at(current_frame);
                 };
                 let is_burned = obj
                     .get_status_bits()
@@ -613,19 +611,26 @@ impl UpdateModuleInterface for FlammableUpdate {
                 } else {
                     FlammabilityStatus::Normal
                 };
+                // FlammableUpdate.cpp:139-142 stops the loop before clearing
+                // Object AFLAME; Body::setAflame precedes the model clear.
+                self.stop_burning_sound();
                 obj.set_status(crate::common::ObjectStatusMaskType::AFLAME, false);
-                obj.clear_model_condition_state(crate::common::ModelConditionFlags::Aflame);
                 if let Some(body) = obj.get_body_module() {
                     if let Ok(mut body_guard) = body.lock() {
                         let _ = body_guard.set_aflame(false);
                     }
                 }
-                drop(obj);
-                self.stop_burning_sound();
+                obj.clear_model_condition_state(crate::common::ModelConditionFlags::Aflame);
             }
         }
 
-        self.calc_sleep_time()
+        self.calc_sleep_time_at(current_frame)
+    }
+}
+
+impl UpdateModuleInterface for FlammableUpdate {
+    fn update_simple(&mut self) -> UpdateSleepTime {
+        self.update_at(crate::helpers::TheGameLogic::get_frame())
     }
 
     fn record_scheduled_wake(
@@ -1347,6 +1352,14 @@ mod tests {
                 "lethal burn tick must kill through the damage pipeline"
             );
             assert_eq!(obj.get_last_death_type(), Some(DeathType::Burned));
+            assert_eq!(
+                obj.get_last_damage_info()
+                    .expect("lethal burn tick must record the damage packet")
+                    .input
+                    .source_id,
+                object_id,
+                "C++ FlammableUpdate.cpp:208 sources burn DOT from the burning object"
+            );
         }
         crate::object::registry::OBJECT_REGISTRY.unregister_object(object_id);
 
@@ -1373,9 +1386,73 @@ mod tests {
             let last = obj
                 .get_last_damage_info()
                 .expect("non-lethal burn tick must record the damage packet");
+            assert_eq!(last.input.source_id, survivor_id);
             assert_eq!(last.input.damage_type, DamageType::Flame);
             assert_eq!(last.input.death_type, DeathType::Burned);
         }
         crate::object::registry::OBJECT_REGISTRY.unregister_object(survivor_id);
+    }
+
+    #[test]
+    fn expired_burned_deadline_reasserts_on_later_wake_like_cpp() {
+        // C++ FlammableUpdate.cpp:119-123 does not clear m_burnedEndFrame
+        // when the burned transition fires. If an outside system clears the
+        // Object bit, the next unrelated module wake reasserts it; xfer also
+        // continues to carry the authored absolute deadline.
+        let object = Arc::new(RwLock::new(GameObject::new_test(9210, 100.0)));
+        let mut flammable = FlammableUpdate::new_with_module_data(
+            Arc::clone(&object),
+            game_engine::common::thing::module::ModuleDataHandle::new(FlammableUpdateModuleData {
+                burned_delay: 1,
+                aflame_duration: 10,
+                aflame_damage_delay: 3,
+                ..Default::default()
+            }),
+        )
+        .expect("flammable");
+        let mut audio = |_event: &crate::common::audio::AudioEventRts| 0;
+        let mut spread = |_object: &GameObject| Ok::<Option<UnsignedInt>, String>(None);
+        flammable
+            .try_to_ignite_with_services_at(0, &mut audio, &mut spread)
+            .expect("silent ignition");
+        assert_eq!(flammable.burned_end_frame, 1);
+        assert_eq!(flammable.damage_end_frame, 3);
+        assert_eq!(flammable.aflame_end_frame, 10);
+
+        assert_eq!(flammable.update_at(1), UpdateSleepTime::Frames(2));
+        assert!(
+            object
+                .read()
+                .unwrap()
+                .get_status_bits()
+                .contains(crate::common::ObjectStatusMaskType::BURNED)
+        );
+        assert_eq!(
+            flammable.burned_end_frame, 1,
+            "the fired deadline remains the serialized C++ deadline"
+        );
+
+        object
+            .write()
+            .unwrap()
+            .set_status(crate::common::ObjectStatusMaskType::BURNED, false);
+        assert!(
+            !object
+                .read()
+                .unwrap()
+                .get_status_bits()
+                .contains(crate::common::ObjectStatusMaskType::BURNED)
+        );
+
+        assert_eq!(flammable.update_at(3), UpdateSleepTime::Frames(3));
+        assert!(
+            object
+                .read()
+                .unwrap()
+                .get_status_bits()
+                .contains(crate::common::ObjectStatusMaskType::BURNED),
+            "the DOT wake must re-run the still-expired burned branch"
+        );
+        assert_eq!(flammable.burned_end_frame, 1);
     }
 }

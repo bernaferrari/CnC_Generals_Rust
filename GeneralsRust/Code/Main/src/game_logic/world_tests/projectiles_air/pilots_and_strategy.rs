@@ -635,6 +635,152 @@ fn pilot_find_vehicle_same_player_partition_filter_residual() {
 }
 
 #[test]
+fn pilot_find_vehicle_scan_radius_and_min_health_boundaries_residual() {
+    let _env_guard = host_state_residual_test_env_lock();
+    use crate::game_logic::host_usa_pilot::{
+        PILOT_FIND_VEHICLE_MIN_HEALTH, PILOT_FIND_VEHICLE_SCAN_FRAMES,
+        PILOT_FIND_VEHICLE_SCAN_RANGE,
+    };
+
+    let (mut world, pilot) = pilot_find_vehicle_test_world(false);
+    let exact_edge = world
+        .create_object_for_player(
+            "TestTank",
+            0,
+            Vec3::new(PILOT_FIND_VEHICLE_SCAN_RANGE, 0.0, 0.0),
+        )
+        .unwrap();
+    let inside = world
+        .create_object_for_player(
+            "TestTank",
+            0,
+            Vec3::new(100.0, 0.0, 0.0),
+        )
+        .unwrap();
+    {
+        let target = world.host_object_mut(inside).unwrap();
+        target.health.current = target.health.maximum * PILOT_FIND_VEHICLE_MIN_HEALTH;
+    }
+    world
+        .update_owned_partition_with_effects(&mut Default::default())
+        .unwrap();
+
+    world.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
+    world.try_pilot_find_vehicle_residual(pilot);
+
+    assert_eq!(world.host_object(pilot).unwrap().target, Some(inside));
+    assert_ne!(world.host_object(pilot).unwrap().target, Some(exact_edge));
+    assert_eq!(world.usa_pilot_residual().find_vehicle_orders, 1);
+}
+
+#[test]
+fn pilot_find_vehicle_scan_recrews_same_team_unmanned_residual() {
+    let _env_guard = host_state_residual_test_env_lock();
+    use crate::game_logic::host_usa_pilot::PILOT_FIND_VEHICLE_SCAN_FRAMES;
+
+    let (mut world, pilot) = pilot_find_vehicle_test_world(false);
+    let husk = world
+        .create_object_for_player("TestTank", 0, Vec3::new(20.0, 0.0, 0.0))
+        .unwrap();
+    // Script-actions can set DISABLED_UNMANNED without the kill-pilot Neutral
+    // team transfer.  That same-controller husk remains a valid scan target.
+    world
+        .host_object_mut(husk)
+        .unwrap()
+        .status
+        .disabled_unmanned = true;
+    world
+        .update_owned_partition_with_effects(&mut Default::default())
+        .unwrap();
+
+    world.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
+    world.update_ai(&[pilot, husk], 1.0 / 30.0).unwrap();
+    assert_eq!(world.host_object(pilot).unwrap().target, Some(husk));
+    assert_eq!(
+        world.host_object(pilot).unwrap().ai_state(),
+        AIState::Entering
+    );
+
+    drive_pilot_to_vehicle(&mut world, pilot, husk);
+    let vehicle = world.host_object(husk).unwrap();
+    assert!(!vehicle.is_unmanned());
+    assert_eq!(vehicle.owner_player_id, Some(0));
+    assert_eq!(vehicle.experience.level, VeterancyLevel::Veteran);
+    assert!(
+        world
+            .host_object(pilot)
+            .is_none_or(|pilot| !pilot.is_alive())
+    );
+}
+
+#[test]
+fn pilot_find_vehicle_ignores_neutral_unmanned_original_owner_residual() {
+    let _env_guard = host_state_residual_test_env_lock();
+    use crate::game_logic::host_usa_pilot::PILOT_FIND_VEHICLE_SCAN_FRAMES;
+
+    let (mut world, pilot) = pilot_find_vehicle_test_world(false);
+    let neutral_husk = world
+        .create_object_for_player("TestTank", 0, Vec3::new(10.0, 0.0, 0.0))
+        .unwrap();
+    let manned = world
+        .create_object_for_player("TestTank", 0, Vec3::new(30.0, 0.0, 0.0))
+        .unwrap();
+    {
+        let husk = world.host_object_mut(neutral_husk).unwrap();
+        husk.status.disabled_unmanned = true;
+        husk.status.unmanned_owner_team = Some(Team::USA);
+        husk.status.unmanned_owner_player_id = Some(0);
+        husk.team = Team::Neutral;
+        husk.owner_player_id = None;
+    }
+    world
+        .update_owned_partition_with_effects(&mut Default::default())
+        .unwrap();
+
+    world.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
+    world
+        .update_ai(&[pilot, neutral_husk, manned], 1.0 / 30.0)
+        .unwrap();
+
+    assert_eq!(world.host_object(pilot).unwrap().target, Some(manned));
+    assert_ne!(world.host_object(pilot).unwrap().target, Some(neutral_husk));
+}
+
+#[test]
+fn pilot_find_vehicle_scan_selects_sold_target_then_enter_fails_residual() {
+    let _env_guard = host_state_residual_test_env_lock();
+    use crate::game_logic::host_usa_pilot::PILOT_FIND_VEHICLE_SCAN_FRAMES;
+
+    let (mut world, pilot) = pilot_find_vehicle_test_world(false);
+    let sold = world
+        .create_object_for_player("TestTank", 0, Vec3::new(10.0, 0.0, 0.0))
+        .unwrap();
+    let valid = world
+        .create_object_for_player("TestTank", 0, Vec3::new(30.0, 0.0, 0.0))
+        .unwrap();
+    world.host_object_mut(sold).unwrap().status.sold = true;
+    world
+        .update_owned_partition_with_effects(&mut Default::default())
+        .unwrap();
+
+    world.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
+    world.try_pilot_find_vehicle_residual(pilot);
+    // scanClosestTarget only asks the collision predicate; SOLD is an
+    // ActionManager Enter admission rejection, not a scan rejection.
+    assert_eq!(world.host_object(pilot).unwrap().target, Some(sold));
+
+    world
+        .update_support_states(&[pilot, sold, valid], 1.0 / 30.0)
+        .unwrap();
+    assert_eq!(world.host_object(pilot).unwrap().ai_state(), AIState::Idle);
+    assert_eq!(world.host_object(pilot).unwrap().target, None);
+    assert_eq!(
+        world.host_object(sold).unwrap().experience.level,
+        VeterancyLevel::Rookie
+    );
+}
+
+#[test]
 fn eject_pilot_parachute_open_fudge_and_free_fall_damage_residual() {
     use crate::game_logic::host_usa_pilot::{
         EJECT_PILOT_TEMPLATE, FREE_FALL_DAMAGE_PERCENT, PARACHUTE_OPEN_DIST,

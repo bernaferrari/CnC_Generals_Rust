@@ -1,13 +1,13 @@
 //! Host USA Leaflet Drop special-power residual — temporary enemy disable.
 //!
 //! Residual slice (playability):
-//! - `DoSpecialPower(LeafletDrop)` at a world location queues a delayed disable
-//!   residual (retail SuperweaponLeafletDrop → SUPERWEAPON_LeafletDrop B52
-//!   payload → LeafletContainer LeafletDropBehavior).
-//! - After Delay (2500 ms), leftover LeafletDropBehavior::update calls
-//!   do_disable_attack every frame (UPDATE_SLEEP_NONE) so walk-ins in
-//!   AffectRadius receive DISABLED_EMP for DisabledDuration (20000 ms).
-//!   Live pulses the same leftover disable every frame after impact_frame.
+//! - `DoSpecialPower(LeafletDrop)` at a world location queues the retail
+//!   SuperweaponLeafletDrop → SUPERWEAPON_LeafletDrop B52 delivery residual;
+//!   LeafletContainer LeafletDropBehavior disables enemies when the container dies.
+//! - Retail LeafletContainer also authors HeightDieUpdate TargetHeight 5.
+//!   C++ LeafletDropBehavior::onDie applies one doDisableAttack pulse at the
+//!   container death position. Its pre-start update returns UPDATE_SLEEP_FOREVER,
+//!   so the Delay field never produces a later cloud or walk-in pulse in retail.
 //!
 //! Wave 70 residual pack (retail SpecialPower.ini / WeaponObjects.ini / OCL):
 //! - Special power residual: SuperweaponLeafletDrop ReloadTime **300000**ms → **9000**f,
@@ -125,6 +125,68 @@ pub(crate) fn leaflet_fx_particle_name(
 
 /// Activate audio residual (SoundEffects.ini LeafletDrop).
 pub const LEAFLET_ACTIVATE_AUDIO: &str = "LeafletDrop";
+
+/// Runtime tuning read from the admitted LeafletDropBehavior module.
+///
+/// Frames are already converted by the INI duration parser for typed module
+/// data. This is behavior data, not a power-system cooldown constant.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct LeafletDropBehaviorTuning {
+    pub delay_frames: u32,
+    pub disabled_duration_frames: u32,
+    pub radius: f32,
+}
+
+/// Retail LeafletContainer values, used only when the host residual constructs
+/// the missing transport payload fallback without admitted INI module data.
+pub(crate) fn retail_leaflet_container_tuning() -> LeafletDropBehaviorTuning {
+    LeafletDropBehaviorTuning {
+        delay_frames: LEAFLET_DELAY_FRAMES,
+        disabled_duration_frames: LEAFLET_DISABLED_DURATION_FRAMES,
+        radius: HOST_LEAFLET_RADIUS,
+    }
+}
+
+/// Resolve LeafletDropBehavior gameplay data from this Object's admitted
+/// behavior declaration. A missing module means the object has no behavior.
+pub(crate) fn leaflet_behavior_tuning(
+    template: &crate::game_logic::ThingTemplate,
+) -> Option<LeafletDropBehaviorTuning> {
+    let receiving = template.receiving_client_template.as_ref()?;
+    let entry = receiving.behavior_modules().iter().find(|entry| {
+        entry
+            .name
+            .as_str()
+            .eq_ignore_ascii_case("LeafletDropBehavior")
+    })?;
+    let module_data = entry.data.read();
+    if let Some(data) = module_data
+        .downcast_ref::<gamelogic::object::behavior::LeafletDropBehaviorModuleData>()
+    {
+        return Some(LeafletDropBehaviorTuning {
+            delay_frames: data.delay_frames,
+            disabled_duration_frames: data.disabled_duration,
+            radius: data.radius,
+        });
+    }
+
+    let duration = |key, default_ms| {
+        module_data
+            .get_ini_field(key)
+            .and_then(|value| game_engine::common::ini::INI::parse_duration_unsigned_int(value).ok())
+            .unwrap_or_else(|| leaflet_ms_to_frames(default_ms))
+    };
+    let radius = module_data
+        .get_ini_field("AffectRadius")
+        .and_then(|value| game_engine::common::ini::INI::parse_real(value).ok())
+        .unwrap_or(60.0);
+    Some(LeafletDropBehaviorTuning {
+        delay_frames: duration("Delay", 0),
+        disabled_duration_frames: duration("DisabledDuration", 0),
+        radius,
+    })
+}
+
 /// Impact / disable audio residual (SoundEffects.ini LeafletDropEffect).
 pub const LEAFLET_IMPACT_AUDIO: &str = "LeafletDropEffect";
 
@@ -201,9 +263,11 @@ impl HostLeafletDropKind {
 /// Lifecycle of a queued host leaflet drop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HostLeafletDropPhase {
-    /// Queued after DoSpecialPower; waiting for delay frame.
+    /// Queued after DoSpecialPower; the behavior start frame is retained for
+    /// save compatibility even though retail HeightDie normally fires first.
     Queued,
-    /// First disable pulse recorded; leftover still pulses every later frame.
+    /// The single `onDie` disable pulse has been recorded. There is no later
+    /// cloud or repeated pulse.
     Completed,
     /// Cancelled (source died / invalid) before impact.
     Cancelled,
@@ -224,47 +288,39 @@ pub struct HostLeafletDropMission {
     pub disables: u32,
 }
 
-/// Disable pulse for one leaflet cloud (computed before mutable disable).
+/// Whether a victim passes the explicit LeafletDropBehavior target gates.
 ///
-/// Leftover `do_disable_attack` runs every frame after `start_frame`;
-/// `initial_impact` is only the first pulse (audio / FX / honesty complete).
-#[derive(Debug, Clone)]
-pub struct HostLeafletDropImpactPlan {
-    pub mission_id: u32,
-    pub kind: HostLeafletDropKind,
-    pub source_object: ObjectId,
-    pub source_team: super::Team,
-    pub target_position: Vec3,
-    pub radius: f32,
-    pub disable_until_frame: u32,
-    /// True only while the mission is still Queued (first leftover pulse).
-    pub initial_impact: bool,
-}
-
-/// Whether residual target can receive Leaflet disable.
-///
-/// Retail LeafletDropBehavior::doDisableAttack:
-/// - KINDOF_INFANTRY or KINDOF_VEHICLE
-/// - relationship ENEMIES only
-/// - not self
+/// Retail `LeafletDropBehavior::doDisableAttack` has exactly three victim
+/// gates after the partition query: not self, INFANTRY or VEHICLE, and
+/// relationship ENEMIES. It has no alive/dead test and no under-construction
+/// test (EMPUpdate.cpp:486-503).
 pub fn is_legal_leaflet_disable_target(
     is_infantry: bool,
     is_vehicle: bool,
-    is_alive: bool,
     is_enemy: bool,
-    under_construction: bool,
 ) -> bool {
-    if !is_alive || under_construction || !is_enemy {
-        return false;
-    }
-    is_infantry || is_vehicle
+    is_enemy && (is_infantry || is_vehicle)
 }
 
-/// 2D distance check residual (host gameplay x/z plane).
-pub fn in_leaflet_radius_2d(center: (f32, f32), target: (f32, f32), radius: f32) -> bool {
-    let dx = center.0 - target.0;
-    let dz = center.1 - target.1;
-    dx * dx + dz * dz <= radius * radius
+/// C++ `FROM_BOUNDINGSPHERE_3D` for a point query against one victim.
+///
+/// `center` is the LeafletContainer Object position (a point, so no source
+/// radius). The victim position is lifted to its geometry center and the
+/// victim bounding-sphere radius is subtracted. C++ accepts only strictly
+/// smaller than the squared query radius (`PartitionManager.cpp:825-918`).
+pub fn in_leaflet_radius_bounding_sphere_3d(
+    center: Vec3,
+    victim_position: Vec3,
+    victim_center_height: f32,
+    victim_bounding_sphere_radius: f32,
+    radius: f32,
+) -> bool {
+    let dx = victim_position.x - center.x;
+    let dy = (victim_position.y + victim_center_height) - center.y;
+    let dz = victim_position.z - center.z;
+    let center_distance = (dx * dx + dy * dy + dz * dz).sqrt();
+    let boundary_distance = (center_distance - victim_bounding_sphere_radius.max(0.0)).max(0.0);
+    boundary_distance * boundary_distance < radius * radius
 }
 
 /// Host residual registry for LeafletDrop special power missions.
@@ -408,37 +464,6 @@ impl HostLeafletDropRegistry {
         id
     }
 
-    /// Build leftover-style disable pulses after Delay (`start_frame`).
-    ///
-    /// C++ / leftover `LeafletDropBehavior::update` after `m_startFrame` calls
-    /// `doDisableAttack()` every frame (`UPDATE_SLEEP_NONE`). Completed missions
-    /// keep emitting so walk-ins still get `setDisabledUntil(DISABLED_EMP, now+dur)`.
-    pub fn plan_due_impacts(&self, current_frame: u32) -> Vec<HostLeafletDropImpactPlan> {
-        let mut plans = Vec::new();
-        for mission in self.missions.values() {
-            if current_frame < mission.impact_frame {
-                continue;
-            }
-            match mission.phase {
-                HostLeafletDropPhase::Queued | HostLeafletDropPhase::Completed => {}
-                HostLeafletDropPhase::Cancelled => continue,
-            }
-            plans.push(HostLeafletDropImpactPlan {
-                mission_id: mission.id,
-                kind: mission.kind,
-                source_object: mission.source_object,
-                source_team: mission.source_team,
-                target_position: mission.target_position,
-                radius: mission.kind.radius(),
-                disable_until_frame: current_frame
-                    .saturating_add(mission.kind.disabled_duration_frames()),
-                initial_impact: mission.phase == HostLeafletDropPhase::Queued,
-            });
-        }
-        plans.sort_by_key(|p| p.mission_id);
-        plans
-    }
-
     /// Record impact results after GameLogic applied disables.
     pub fn record_impact_complete(&mut self, mission_id: u32, disables: u32) {
         if let Some(mission) = self.missions.get_mut(&mission_id) {
@@ -500,29 +525,14 @@ mod tests {
 
     #[test]
     fn legal_leaflet_disable_target_matrix() {
-        // infantry, vehicle, alive, enemy, under_construction
-        assert!(is_legal_leaflet_disable_target(
-            true, false, true, true, false
-        ));
-        assert!(is_legal_leaflet_disable_target(
-            false, true, true, true, false
-        ));
-        assert!(!is_legal_leaflet_disable_target(
-            false, false, true, true, false
-        )); // structure residual
-        assert!(!is_legal_leaflet_disable_target(
-            true, false, true, false, false
-        )); // ally/neutral residual
-        assert!(!is_legal_leaflet_disable_target(
-            true, false, false, true, false
-        ));
-        assert!(!is_legal_leaflet_disable_target(
-            true, false, true, true, true
-        ));
+        assert!(is_legal_leaflet_disable_target(true, false, true));
+        assert!(is_legal_leaflet_disable_target(false, true, true));
+        assert!(!is_legal_leaflet_disable_target(false, false, true));
+        assert!(!is_legal_leaflet_disable_target(true, false, false));
     }
 
     #[test]
-    fn queue_and_complete_leaflet_impact_plan() {
+    fn queue_and_complete_leaflet_mission_bookkeeping() {
         let mut reg = HostLeafletDropRegistry::new();
         let id = reg.queue(
             HostLeafletDropKind::UsaLeafletDrop,
@@ -536,18 +546,14 @@ mod tests {
         assert_eq!(reg.pending_count(), 1);
         assert_eq!(reg.get(id).unwrap().impact_frame, LEAFLET_DELAY_FRAMES);
 
-        assert!(reg.plan_due_impacts(LEAFLET_DELAY_FRAMES - 1).is_empty());
-        let plans = reg.plan_due_impacts(LEAFLET_DELAY_FRAMES);
-        assert_eq!(plans.len(), 1);
-        assert!((plans[0].radius - HOST_LEAFLET_RADIUS).abs() < 0.01);
-
         reg.record_impact_complete(id, 3);
         assert_eq!(reg.disable_count(), 3);
         assert_eq!(reg.pending_count(), 0);
+        assert_eq!(reg.get(id).unwrap().phase, HostLeafletDropPhase::Completed);
     }
 
     #[test]
-    fn leaflet_pulses_every_frame_after_start_for_walk_ins() {
+    fn leaflet_completion_is_bookkept_once_without_repeating_events() {
         let mut reg = HostLeafletDropRegistry::new();
         let id = reg.queue(
             HostLeafletDropKind::UsaLeafletDrop,
@@ -556,32 +562,72 @@ mod tests {
             Vec3::new(100.0, 0.0, 50.0),
             0,
         );
-        assert!(reg.plan_due_impacts(LEAFLET_DELAY_FRAMES - 1).is_empty());
-        let first = reg.plan_due_impacts(LEAFLET_DELAY_FRAMES);
-        assert_eq!(first.len(), 1);
-        assert!(first[0].initial_impact);
-        assert_eq!(
-            first[0].disable_until_frame,
-            LEAFLET_DELAY_FRAMES + LEAFLET_DISABLED_DURATION_FRAMES
-        );
-
+        reg.clear_frame_events();
         reg.record_impact_complete(id, 1);
         assert_eq!(reg.pending_count(), 0);
         assert_eq!(reg.get(id).unwrap().phase, HostLeafletDropPhase::Completed);
-
-        let later = reg.plan_due_impacts(LEAFLET_DELAY_FRAMES + 10);
-        assert_eq!(later.len(), 1, "leftover update pulses after start_frame");
-        assert!(!later[0].initial_impact);
-        assert_eq!(
-            later[0].disable_until_frame,
-            LEAFLET_DELAY_FRAMES + 10 + LEAFLET_DISABLED_DURATION_FRAMES
-        );
+        reg.record_impact_complete(id, 99);
+        assert_eq!(reg.disable_count(), 1, "one onDie pulse is recorded once");
     }
 
     #[test]
-    fn radius_filter() {
-        assert!(in_leaflet_radius_2d((0.0, 0.0), (110.0, 0.0), 110.0));
-        assert!(!in_leaflet_radius_2d((0.0, 0.0), (111.0, 0.0), 110.0));
+    fn radius_filter_uses_bounding_sphere_slack() {
+        assert!(in_leaflet_radius_bounding_sphere_3d(
+            Vec3::ZERO,
+            Vec3::new(110.0, 0.0, 0.0),
+            0.0,
+            1.0,
+            110.0,
+        ));
+        assert!(!in_leaflet_radius_bounding_sphere_3d(
+            Vec3::ZERO,
+            Vec3::new(111.0, 0.0, 0.0),
+            0.0,
+            0.0,
+            110.0,
+        ));
+    }
+
+    #[test]
+    fn leaflet_radius_uses_bounding_sphere_3d_strictly() {
+        assert!(in_leaflet_radius_bounding_sphere_3d(
+            Vec3::ZERO,
+            Vec3::new(0.0, 109.0, 0.0),
+            0.0,
+            0.0,
+            110.0,
+        ));
+        assert!(!in_leaflet_radius_bounding_sphere_3d(
+            Vec3::ZERO,
+            Vec3::new(0.0, 110.0, 0.0),
+            0.0,
+            0.0,
+            110.0,
+        ));
+        assert!(in_leaflet_radius_bounding_sphere_3d(
+            Vec3::ZERO,
+            Vec3::new(0.0, 110.5, 0.0),
+            0.0,
+            1.0,
+            110.0,
+        ));
+        // The victim center-height lift counts toward the 3D distance: 108+2
+        // lands exactly on AffectRadius, and strict `<` excludes the edge.
+        assert!(!in_leaflet_radius_bounding_sphere_3d(
+            Vec3::ZERO,
+            Vec3::new(0.0, 108.0, 0.0),
+            2.0,
+            0.0,
+            110.0,
+        ));
+        // One unit inside that same lifted edge is admitted.
+        assert!(in_leaflet_radius_bounding_sphere_3d(
+            Vec3::ZERO,
+            Vec3::new(0.0, 107.9, 0.0),
+            2.0,
+            0.0,
+            110.0,
+        ));
     }
 
     #[test]

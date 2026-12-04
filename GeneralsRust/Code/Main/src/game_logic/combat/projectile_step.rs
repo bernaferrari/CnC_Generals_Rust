@@ -12,6 +12,10 @@ pub(in crate::game_logic) struct PreparedProjectileImpact {
     pub retired: Vec<ObjectId>,
     pub detonation_pose: Option<Vec3>,
     pub virtual_death: Option<VirtualProjectileDeath>,
+    /// C++ garrison clearing subverts the normal detonation. The owned path
+    /// defers victim scoring/killing/FX so each occupant enters the real
+    /// Object::kill pipeline from the GameLogic owner.
+    pub garrison_hit_kill: Option<crate::game_logic::weapon_bootstrap::GarrisonHitKillPlan>,
 }
 
 /// Check the already-confirmed partition contact in the receiving world.
@@ -238,6 +242,42 @@ impl CombatSystem {
         proj_id: ObjectId,
         callback: ProjectileCallback,
         objects: &mut crate::game_logic::HostObjectStore,
+        countermeasures: Option<
+            &mut crate::game_logic::host_countermeasures::HostCountermeasuresRegistry,
+        >,
+        frame: u32,
+        terrain: Option<&crate::game_logic::game_logic::FlightTerrainView<'_>>,
+        partition: Option<&mut crate::game_logic::partition_manager::PartitionManager>,
+        ownership_events: &mut crate::game_logic::host_owner_log::OwnershipEvents,
+        historic_damage_limit: u32,
+        receiving_objects: Option<&crate::assets::ReceivingObjectDefinitions>,
+        runtime: &mut dyn ProjectilePresentationRuntime,
+    ) -> PreparedProjectileImpact {
+        self.prepare_projectile_impact_with_runtime_garrison_mode(
+            proj_id,
+            callback,
+            objects,
+            countermeasures,
+            frame,
+            terrain,
+            partition,
+            ownership_events,
+            historic_damage_limit,
+            receiving_objects,
+            false,
+            runtime,
+        )
+    }
+
+    /// `defer_garrison_hit_kill` selects the owned production behavior: victim
+    /// selection is planned here but scored/killed by the GameLogic owner so
+    /// every occupant enters the real Object::kill pipeline. The standalone
+    /// immediate form only serves low-level fixtures.
+    pub(in crate::game_logic) fn prepare_projectile_impact_with_runtime_garrison_mode(
+        &mut self,
+        proj_id: ObjectId,
+        callback: ProjectileCallback,
+        objects: &mut crate::game_logic::HostObjectStore,
         mut countermeasures: Option<
             &mut crate::game_logic::host_countermeasures::HostCountermeasuresRegistry,
         >,
@@ -247,6 +287,7 @@ impl CombatSystem {
         ownership_events: &mut crate::game_logic::host_owner_log::OwnershipEvents,
         historic_damage_limit: u32,
         receiving_objects: Option<&crate::assets::ReceivingObjectDefinitions>,
+        defer_garrison_hit_kill: bool,
         runtime: &mut dyn ProjectilePresentationRuntime,
     ) -> PreparedProjectileImpact {
         let mut result = PreparedProjectileImpact::default();
@@ -388,7 +429,26 @@ impl CombatSystem {
             let contact = impact.contacted_object();
             if let Some(target_id) = contact {
                 if let Some(flight) = projectile.flight.as_ref() {
-                    if crate::game_logic::weapon_bootstrap::apply_garrison_hit_kill(
+                    if defer_garrison_hit_kill {
+                        // C++ DumbProjectileBehavior.cpp:483-494 /
+                        // MissileAIUpdate.cpp:341-350: clearing occupants
+                        // subverts the normal explosion; the projectile is
+                        // destroyed without detonating. The GameLogic owner
+                        // executes the victim kills, building FX, and the
+                        // dumb-only academy stat.
+                        if let Some(plan) =
+                            crate::game_logic::weapon_bootstrap::plan_garrison_hit_kill(
+                                objects,
+                                target_id,
+                                projectile.shooter_id,
+                                flight,
+                            )
+                        {
+                            result.garrison_hit_kill = Some(plan);
+                            result.retired.push(proj_id);
+                            return result;
+                        }
+                    } else if crate::game_logic::weapon_bootstrap::apply_garrison_hit_kill(
                         objects,
                         target_id,
                         projectile.shooter_id,

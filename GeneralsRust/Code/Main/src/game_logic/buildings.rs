@@ -355,8 +355,30 @@ impl BuildingData {
         total_time: f32,
         cost: Resources,
     ) -> bool {
+        self.add_to_queue_with_quantity_terms_and_limit(
+            template_name,
+            template,
+            quantity,
+            total_time,
+            cost,
+            DEFAULT_PRODUCTION_QUEUE_LIMIT as u32,
+        )
+    }
+
+    /// Same admission with the producer's authored ProductionUpdate capacity.
+    /// GameLogic passes the module-data value; detached legacy callers use the
+    /// C++ constructor default through `add_to_queue_with_quantity_and_terms`.
+    pub(crate) fn add_to_queue_with_quantity_terms_and_limit(
+        &mut self,
+        template_name: String,
+        template: &ThingTemplate,
+        quantity: u32,
+        total_time: f32,
+        cost: Resources,
+        max_queue_entries: u32,
+    ) -> bool {
         if self.can_produce(template)
-            && self.production_queue.len() < DEFAULT_PRODUCTION_QUEUE_LIMIT
+            && (self.production_queue.len() as u32) < max_queue_entries
         {
             self.push_authorized_unit(template_name, quantity, total_time, cost);
             true
@@ -401,7 +423,25 @@ impl BuildingData {
         total_time_secs: f32,
         cost: Resources,
     ) -> bool {
-        if self.production_queue.len() >= DEFAULT_PRODUCTION_QUEUE_LIMIT {
+        self.add_upgrade_to_queue_with_limit(
+            upgrade_name,
+            total_time_secs,
+            cost,
+            DEFAULT_PRODUCTION_QUEUE_LIMIT as u32,
+        )
+    }
+
+    /// Same admission with the producer's authored ProductionUpdate capacity.
+    /// GameLogic passes the module-data value; detached legacy callers use the
+    /// C++ constructor default through `add_upgrade_to_queue`.
+    pub(crate) fn add_upgrade_to_queue_with_limit(
+        &mut self,
+        upgrade_name: String,
+        total_time_secs: f32,
+        cost: Resources,
+        max_queue_entries: u32,
+    ) -> bool {
+        if (self.production_queue.len() as u32) >= max_queue_entries {
             return false;
         }
         // C++ isUpgradeInQueue: refuse duplicate upgrade entries.

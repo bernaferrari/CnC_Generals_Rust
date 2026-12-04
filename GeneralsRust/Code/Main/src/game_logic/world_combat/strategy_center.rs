@@ -593,7 +593,8 @@ impl GameLogic {
     ///
     /// Same-team equivalent Patriots within leftover `getRequestAssistRange()` that
     /// are free to assist accept a clip of **4** assist-weapon shots (range **450**).
-    /// Range ≤ 0 skips the request (C++ `if (getRequestAssistRange() && victimObj)`).
+    /// Zero skips the request; signed negative nonzero ranges still scan and
+    /// square to a positive radius (C++ `if (getRequestAssistRange() && victimObj)`).
     pub(in super::super) fn process_patriot_assist_request(
         &mut self,
         requester_id: ObjectId,
@@ -601,9 +602,8 @@ impl GameLogic {
         slot: u8,
     ) {
         use crate::game_logic::host_base_defense::{
-            PendingPatriotAssist,
-            is_patriot_free_to_assist, is_within_patriot_request_assist_range,
-            make_patriot_assist_lasers, patriot_request_assist_range_for_template,
+            PendingPatriotAssist, is_patriot_free_to_assist, make_patriot_assist_lasers,
+            patriot_request_assist_range_for_template,
         };
 
         let Some(requester) = self.objects.get(&requester_id) else {
@@ -622,9 +622,10 @@ impl GameLogic {
         let Some(victim) = self.objects.get(&victim_id) else {
             return;
         };
-        if !victim.is_alive() {
-            return;
-        }
+        // C++ Weapon::processRequestAssistance (Weapon.cpp:2896-2910) receives
+        // the victim pointer from privateFireWeapon and does not re-check its
+        // body/aliveness before scanning assistants. A still-registered dying
+        // victim therefore recruits exactly like a live one.
         let victim_pos = victim.get_position();
 
         // Weapon.cpp:2477 reads the fired WeaponTemplate, not a process store
@@ -651,8 +652,9 @@ impl GameLogic {
         self.patriot_assist_residual_requests =
             self.patriot_assist_residual_requests.saturating_add(1);
 
-        // Pure residual acquire: all free equivalent Patriots in leftover
-        // RequestAssistRange that can still weapon-range the victim (nearest-first).
+        // Pure residual acquire: free equivalent Patriots in leftover
+        // RequestAssistRange, in controlling-player object iteration order.
+        // C++ does not sort nearest-first or test helper-to-victim weapon range.
         let current_time = self.frame as f32 * LOGIC_FRAME_TIMESTEP;
         let cand_snap: Vec<_> = self
             .objects
@@ -1140,6 +1142,13 @@ impl GameLogic {
         }
     }
 
+    /// C++ WeaponTemplate::getAttackRange with the module's blank bonus:
+    /// RATIONALIZE_ATTACK_RANGE undersizes the authored range by one quarter
+    /// pathfind cell and clamps at zero (Weapon.cpp:437-445).
+    fn point_defense_blank_attack_range(weapon: &generals_sim::weapon::WeaponDefinition) -> f32 {
+        (weapon.attack_range - generals_sim::pathfinding::PATHFIND_CELL_SIZE_F * 0.25).max(0.0)
+    }
+
     /// One scan only. Callers decide whether the acquired target may be fired
     /// upon this update; C++ immediate rescans never recurse into fireWhenReady.
     fn scan_point_defense_target(
@@ -1176,8 +1185,9 @@ impl GameLogic {
             if distance > config.scan_range * config.scan_range {
                 continue;
             }
+            let scan_fire_range = Self::point_defense_blank_attack_range(weapon);
             let band = priority
-                + if distance <= weapon.attack_range * weapon.attack_range {
+                + if distance <= scan_fire_range * scan_fire_range {
                     0
                 } else {
                     2
@@ -1242,6 +1252,7 @@ impl GameLogic {
                 }
                 let mut state = carrier.point_defense_states[index].clone();
                 let origin = carrier.get_position();
+                let carrier_radius = (*carrier.geometry_info()).bounding_circle_radius();
                 let scan = state.next_scan == 0;
                 if scan {
                     state.next_scan = config.scan_frames;
@@ -1256,11 +1267,19 @@ impl GameLogic {
                     let mut target = state.target.and_then(|id| {
                         self.objects
                             .get(&id)
-                            .map(|o| (id, o.get_position(), !o.status.effectively_dead))
+                            .map(|o| {
+                                (
+                                    id,
+                                    o.get_position(),
+                                    !o.status.effectively_dead,
+                                    (*o.geometry_info()).bounding_circle_radius(),
+                                )
+                            })
                     });
-                    if let Some((_, pos, _)) = target {
+                    if let Some((_, pos, _, _)) = target {
                         let distance = (pos.x - origin.x).powi(2) + (pos.z - origin.z).powi(2);
-                        if distance < weapon.attack_range * weapon.attack_range {
+                        let track_fire_range = Self::point_defense_blank_attack_range(&weapon);
+                        if distance < track_fire_range * track_fire_range {
                             state.in_range = true;
                         } else if state.in_range {
                             state.target = None;
@@ -1275,7 +1294,7 @@ impl GameLogic {
                     }
                     if state.next_shot > 0 {
                         state.next_shot -= 1;
-                    } else if let Some((target_id, impact, alive)) =
+                    } else if let Some((target_id, impact, alive, target_radius)) =
                         target.filter(|_| state.in_range)
                     {
                         if alive {
@@ -1287,33 +1306,43 @@ impl GameLogic {
                                 weapon_template_name: config.weapon.clone(),
                                 weapon_slot: TemporaryWeaponSlot::Tertiary,
                             };
-                            if self
-                                .fire_named_temporary_with_owned_state(
-                                    carrier_id,
-                                    &spec,
-                                    None,
-                                    Some(target_id),
-                                    presentation_effects,
-                                )?
-                                .is_some()
-                            {
-                                if !weapon.laser_name.is_empty()
-                                    && !weapon.laser_name.eq_ignore_ascii_case("NONE")
-                                {
-                                    self.weapon_lasers.push(crate::game_logic::host_weapon_laser::ResidualWeaponLaser::with_bone(
-                                        weapon.laser_name.clone(), weapon.laser_bone_name.clone(), carrier_id,
-                                        Some(target_id), (origin.x, origin.y, origin.z),
-                                        (impact.x, impact.y, impact.z), self.frame,
-                                    ));
-                                    self.spawn_weapon_laser_beam_object_with_effects(
-                                        &weapon.laser_name,
+                            // Weapon.cpp:850-883 still gate even a direct fireWeapon call.
+                            // The module's own tracking check is center-to-center
+                            // (PointDefenseLaserUpdate.cpp:144-148), but the weapon
+                            // template revalidates FROM_BOUNDINGSPHERE_2D before any
+                            // laser, sound, damage, or projectile effect is emitted.
+                            let (range_bonus, minimum_range) = self
+                                .objects
+                                .get(&carrier_id)
+                                .map(|carrier| {
+                                    (self.receiving_weapon_bonus_fields(carrier, Some(&weapon)).1,
+                                     weapon.minimum_attack_range)
+                                })
+                                .unwrap_or((1.0, weapon.minimum_attack_range));
+                            let center_distance = ((impact.x - origin.x).powi(2)
+                                + (impact.z - origin.z).powi(2))
+                            .sqrt();
+                            let boundary_distance =
+                                (center_distance - carrier_radius - target_radius).max(0.0);
+                            let range_undersize =
+                                generals_sim::pathfinding::PATHFIND_CELL_SIZE_F * 0.25;
+                            let attack_range =
+                                (weapon.attack_range * range_bonus - range_undersize).max(0.0);
+                            let minimum_range = (minimum_range - range_undersize).max(0.0);
+                            let weapon_admits_shot = (weapon.is_leech_range_weapon()
+                                || boundary_distance <= attack_range)
+                                && boundary_distance >= minimum_range;
+                            if weapon_admits_shot
+                                && self
+                                    .fire_named_temporary_with_owned_state(
                                         carrier_id,
+                                        &spec,
+                                        None,
                                         Some(target_id),
-                                        origin,
-                                        impact,
                                         presentation_effects,
-                                    );
-                                }
+                                    )?
+                                    .is_some()
+                            {
                                 let sound = weapon.fire_sound.name();
                                 if !sound.is_empty() {
                                     self.queue_audio_event(
@@ -1323,20 +1352,23 @@ impl GameLogic {
                                             .with_priority(160),
                                     );
                                 }
-                                state.next_shot = if weapon.min_delay_between_shots
-                                    == weapon.max_delay_between_shots
-                                {
-                                    weapon.min_delay_between_shots
-                                } else {
-                                    self.logic_random.next_int(
-                                        weapon.min_delay_between_shots,
-                                        weapon.max_delay_between_shots,
-                                    )
-                                }
-                                .max(0) as u32;
                                 self.point_defense_residual_intercepts =
                                     self.point_defense_residual_intercepts.saturating_add(1);
                             }
+                            // PointDefenseLaserUpdate.cpp:192-198 assigns the reload
+                            // after fireWeapon even when WeaponTemplate::fireWeaponTemplate
+                            // rejects the shot in its own range gate.
+                            state.next_shot = if weapon.min_delay_between_shots
+                                == weapon.max_delay_between_shots
+                            {
+                                weapon.min_delay_between_shots
+                            } else {
+                                self.logic_random.next_int(
+                                    weapon.min_delay_between_shots,
+                                    weapon.max_delay_between_shots,
+                                )
+                            }
+                            .max(0) as u32;
                         }
                         if self
                             .objects

@@ -1,6 +1,116 @@
 //! Movement order transitions and obstacle ownership fixtures.
 use super::*;
 
+fn admit_hijack_detection_objects(logic: &mut GameLogic) {
+    logic.admit_default_locomotors_if_unadmitted();
+    let source = r#"
+Object HijackInf
+ KindOf = INFANTRY SELECTABLE
+ Locomotor = SET_NORMAL BasicHumanLocomotor
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 100
+  InitialHealth = 100
+ End
+ Behavior = ConvertToHijackedVehicleCrateCollide ModuleTag_HijackCollide
+ End
+End
+Object HijackFollow
+ KindOf = INFANTRY SELECTABLE
+ Locomotor = SET_NORMAL BasicHumanLocomotor
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 100
+  InitialHealth = 100
+ End
+ Behavior = ConvertToHijackedVehicleCrateCollide ModuleTag_HijackCollide
+ End
+End
+Object PlainInfiltrator
+ KindOf = INFANTRY SELECTABLE
+ Locomotor = SET_NORMAL BasicHumanLocomotor
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 100
+  InitialHealth = 100
+ End
+ Behavior = ConvertToHijackedVehicleCrateCollide ModuleTag_HijackCollide
+ End
+End
+Object NameOnlyHijacker
+ KindOf = INFANTRY SELECTABLE
+ Locomotor = SET_NORMAL BasicHumanLocomotor
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 100
+  InitialHealth = 100
+ End
+End
+Object HijackTruck
+ KindOf = VEHICLE SELECTABLE
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 200
+  InitialHealth = 200
+ End
+End
+Object HijackFollowTruck
+ KindOf = VEHICLE SELECTABLE
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 200
+  InitialHealth = 200
+ End
+End
+Object DetectionTank
+ KindOf = VEHICLE SELECTABLE
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 200
+  InitialHealth = 200
+ End
+End
+"#;
+    let content = crate::assets::ReceivingObjectContent::from_sources([(
+        "hijack-detection-fixture.ini".into(),
+        source.to_owned(),
+    )])
+    .expect("hijack detection fixture parses");
+    logic
+        .admit_receiving_module_content(content)
+        .expect("hijack detection fixture admitted");
+}
+
+#[test]
+fn hijack_capability_residual_follows_crate_collide_module_not_template_name() {
+    use crate::game_logic::Player;
+    let mut logic = GameLogic::new();
+    logic.add_player(Player::new(0, Team::USA, "P0", true));
+    logic.add_player(Player::new(1, Team::GLA, "P1", false));
+    logic.players.get_mut(&0).unwrap().set_map_relationship(
+        1,
+        game_engine::common::game_common::Relationship::Enemies,
+    );
+    logic.players.get_mut(&1).unwrap().set_map_relationship(
+        0,
+        game_engine::common::game_common::Relationship::Enemies,
+    );
+    admit_hijack_detection_objects(&mut logic);
+    let module_actor = logic
+        .create_object_for_player("PlainInfiltrator", 0, Vec3::ZERO)
+        .expect("module actor");
+    let named_actor = logic
+        .create_object_for_player("NameOnlyHijacker", 0, Vec3::ZERO)
+        .expect("name-only actor");
+    let tank = logic
+        .create_object_for_player("DetectionTank", 1, Vec3::new(20.0, 0.0, 0.0))
+        .expect("tank");
+    assert!(logic.templates["PlainInfiltrator"].authors_behavior_module("ConvertToHijackedVehicleCrateCollide"));
+    assert!(!logic.templates["NameOnlyHijacker"].authors_behavior_module("ConvertToHijackedVehicleCrateCollide"));
+    let target = logic.host_object(tank).expect("tank object");
+    assert!(
+        logic.can_hijack_vehicle(module_actor, target),
+        "the authored collide module must confer capability without a hijacker name"
+    );
+    assert!(
+        !logic.can_hijack_vehicle(named_actor, target),
+        "a hijacker-like name without the authored collide module must not confer capability"
+    );
+}
+
 #[test]
 fn repair_action_after_filling_the_vehicle_leaves_for_the_rally() {
     use crate::game_logic::{BuildingData, BuildingType, KindOf, Player, ThingTemplate};
@@ -1375,15 +1485,7 @@ fn hijack_paths_through_the_vehicle() {
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     logic.add_player(Player::new(1, Team::GLA, "P1", false));
-    let mut inf_t = ThingTemplate::new("HijackInf");
-    inf_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("HijackInf".into(), inf_t);
-    let mut veh_t = ThingTemplate::new("HijackTruck");
-    veh_t
-        .add_kind_of(KindOf::Vehicle)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(200.0);
-    logic.templates.insert("HijackTruck".into(), veh_t);
+    admit_hijack_detection_objects(&mut logic);
     let vehicle = logic
         .create_object_for_player("HijackTruck", 1, Vec3::new(90.0, 0.0, 0.0))
         .expect("vehicle");
@@ -1647,15 +1749,7 @@ fn hijack_followup_tick_still_crosses_the_vehicle() {
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     logic.add_player(Player::new(1, Team::GLA, "P1", false));
-    let mut inf_t = ThingTemplate::new("HijackFollow");
-    inf_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("HijackFollow".into(), inf_t);
-    let mut veh_t = ThingTemplate::new("HijackFollowTruck");
-    veh_t
-        .add_kind_of(KindOf::Vehicle)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(200.0);
-    logic.templates.insert("HijackFollowTruck".into(), veh_t);
+    admit_hijack_detection_objects(&mut logic);
     let vehicle = logic
         .create_object_for_player("HijackFollowTruck", 1, Vec3::new(120.0, 0.0, 0.0))
         .expect("vehicle");

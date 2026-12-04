@@ -849,8 +849,8 @@ fn overlord_propaganda_addon_residual_heals_allies() {
         a.health.current = a.health.maximum * 0.5;
     }
     let hp_before = game_logic.host_object(ally_id).unwrap().health.current;
-    // Pulse residual for 1 second (30 frames @ 1/30).
-    game_logic.frame = 1;
+    // Pulse residual for 1 second (30 frames @ 1/30); frame 60 is first scan.
+    game_logic.frame = 60;
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     for _ in 0..30 {
         game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
@@ -982,7 +982,7 @@ fn emperor_innate_propaganda_and_helix_transport_residual() {
     }
     let hp_before = game_logic.host_object(ally_id).unwrap().health.current;
     // C++ attemptHealingFromSoleBenefactor needs now > expiration (0) to claim.
-    game_logic.frame = 1;
+    game_logic.frame = 60;
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     for _ in 0..30 {
         game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
@@ -1464,7 +1464,7 @@ fn battle_bus_undead_body_first_life_converts_to_second_life() {
     let body = bus.battle_bus_body.as_ref().expect("body");
     assert!(body.is_second_life);
     // Tick drains pending passenger damage + progresses air time / land.
-    for f in 1..25 {
+    for f in 1..40 {
         game_logic.frame = f;
         game_logic.tick_battle_bus_slow_deaths_with_effects(&mut Default::default())
             .expect("battle bus slow death tick");
@@ -2712,6 +2712,10 @@ fn command_button_hunt_hijack_issues_nearest_enemy_vehicle() {
         let ai_entry_frame = logic.frame;
         let h = logic.host_object_mut(hijacker).unwrap();
         h.template_name = "GLAInfantryHijacker".into();
+        crate::fixture_content::attach_fixture_behavior_module(
+            h.template_mut(),
+            "ConvertToHijackedVehicleCrateCollide",
+        );
         h.set_ai_state(
             AIState::Idle,
             ai_entry_frame,
@@ -2900,6 +2904,10 @@ fn command_button_hunt_quits_after_player_move() {
         let ai_entry_frame = logic.frame;
         let h = logic.host_object_mut(hijacker).unwrap();
         h.template_name = "GLAInfantryHijacker".into();
+        crate::fixture_content::attach_fixture_behavior_module(
+            h.template_mut(),
+            "ConvertToHijackedVehicleCrateCollide",
+        );
         h.set_ai_state(
             AIState::Idle,
             ai_entry_frame,
@@ -2961,6 +2969,10 @@ fn command_button_hunt_enter_skips_stealth_ally_and_drone() {
         let ai_entry_frame = logic.frame;
         let h = logic.host_object_mut(hijacker).unwrap();
         h.template_name = "GLAInfantryHijacker".into();
+        crate::fixture_content::attach_fixture_behavior_module(
+            h.template_mut(),
+            "ConvertToHijackedVehicleCrateCollide",
+        );
         h.owner_player_id = Some(2);
         h.set_ai_state(
             AIState::Idle,
@@ -2990,6 +3002,10 @@ fn command_button_hunt_enter_skips_stealth_ally_and_drone() {
         let ai_entry_frame = logic.frame;
         let h = logic.host_object_mut(usa_hunter).unwrap();
         h.template_name = "GLAInfantryHijacker".into();
+        crate::fixture_content::attach_fixture_behavior_module(
+            h.template_mut(),
+            "ConvertToHijackedVehicleCrateCollide",
+        );
         h.owner_player_id = Some(0);
         h.set_ai_state(
             AIState::Idle,
@@ -3186,6 +3202,10 @@ fn command_button_hunt_script_drain_requires_module_not_mobile() {
     {
         let u = logic.host_object_mut(hijacker).unwrap();
         u.template_name = "GLAInfantryHijacker".into();
+        crate::fixture_content::attach_fixture_behavior_module(
+            u.template_mut(),
+            "ConvertToHijackedVehicleCrateCollide",
+        );
         u.status.disabled_held = true;
         assert!(!u.can_move(), "HELD hijacker cannot walk");
     }

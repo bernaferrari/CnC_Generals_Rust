@@ -216,7 +216,6 @@ fn commit(world: &mut GameLogic, source: ObjectId, target: ObjectId, frame: u32)
             attacker_team: Team::USA,
             target_id: Some(target),
             target_location: None,
-            overcharge: false,
         },
         0,
         None,

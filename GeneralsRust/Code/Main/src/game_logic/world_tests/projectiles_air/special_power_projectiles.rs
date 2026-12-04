@@ -723,6 +723,92 @@ fn nuclear_missile_spawns_radiation_field_object() {
     );
 }
 
+
+
+#[test]
+fn live_toxin_tick_damages_landed_aircraft() {
+    // Weapon.cpp:1351 excludes only victims that are significantly above
+    // terrain; AIRCRAFT KindOf alone must not make a landed aircraft immune.
+    use crate::game_logic::KindOf;
+    let mut logic = GameLogic::new();
+    ensure_test_tank_template(&mut logic);
+    logic
+        .templates
+        .get_mut("TestTank")
+        .unwrap()
+        .add_kind_of(KindOf::Aircraft);
+    let caster = logic
+        .create_object("TestTank", Team::GLA, Vec3::new(-1000.0, 0.0, 0.0))
+        .unwrap();
+    let victim = logic
+        .create_object("TestTank", Team::USA, Vec3::ZERO)
+        .unwrap();
+    logic.special_power_strikes.spawn_toxin_field(
+        caster,
+        Team::GLA,
+        Vec3::ZERO,
+        logic.frame,
+        1,
+    );
+    let before = logic.objects[&victim].health.current;
+    logic.update_anthrax_toxin_fields().unwrap();
+    let after = logic.objects[&victim].health.current;
+    assert!(
+        after < before,
+        "landed aircraft must remain a toxin victim: before={before} after={after}"
+    );
+    let field_object = logic.special_power_strikes.toxin_fields()[0].object_id.unwrap();
+    assert_eq!(
+        logic.objects[&victim].last_damage_source,
+        Some(field_object),
+        "even the spawn-frame tick is sourced by the residual field object"
+    );
+}
+
+#[test]
+fn live_radiation_tick_admits_victim_by_bounding_sphere_not_center() {
+    use crate::game_logic::HostGeometryType;
+    let mut logic = GameLogic::new();
+    ensure_test_tank_template(&mut logic);
+    {
+        let geometry = &mut logic
+            .templates
+            .get_mut("TestTank")
+            .unwrap()
+            .geometry_info;
+        geometry.geom_type = HostGeometryType::Sphere;
+        geometry.major_radius = 15.0;
+        geometry.minor_radius = 15.0;
+        geometry.height = 15.0;
+    }
+    let caster = logic
+        .create_object("TestTank", Team::China, Vec3::new(-1000.0, 0.0, 0.0))
+        .unwrap();
+    let victim = logic
+        .create_object("TestTank", Team::USA, Vec3::new(210.0, 0.0, 0.0))
+        .unwrap();
+    logic.special_power_strikes.spawn_radiation_field(
+        caster,
+        Team::China,
+        Vec3::ZERO,
+        logic.frame,
+        1,
+    );
+    let before = logic.objects[&victim].health.current;
+    logic.update_nuclear_radiation_fields().unwrap();
+    let after = logic.objects[&victim].health.current;
+    assert!(
+        after < before,
+        "bounding-sphere edge must admit the victim: before={before} after={after}"
+    );
+    let field_object = logic.special_power_strikes.radiation_fields()[0].object_id.unwrap();
+    assert_eq!(
+        logic.objects[&victim].last_damage_source,
+        Some(field_object),
+        "even the spawn-frame tick is sourced by the residual field object"
+    );
+}
+
 #[test]
 fn radiation_field_object_carries_cleanup_hazard_kindof_and_hazardous_armor() {
     use crate::game_logic::KindOf;

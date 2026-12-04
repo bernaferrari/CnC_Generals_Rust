@@ -5,7 +5,7 @@
 use crate::common::DisabledType;
 use crate::common::xfer::XferExt;
 use crate::common::{
-    AsciiString, Bool, ModuleData, ObjectID, Real, Relationship, UnsignedInt, XferVersion,
+    AsciiString, Bool, Coord3D, ModuleData, ObjectID, Real, Relationship, UnsignedInt, XferVersion,
 };
 use crate::helpers::{TheGameLogic, TheParticleSystemManager, ThePartitionManager};
 use crate::modules::{
@@ -116,6 +116,25 @@ const LEAFLET_DROP_BEHAVIOR_FIELDS: &[FieldParse<LeafletDropBehaviorModuleData>]
     },
 ];
 
+/// C++ `distCalcProc_BoundaryAndBoundary_3D` for LeafletDropBehavior's point
+/// query: the source Object is passed as a raw position, so only the victim is
+/// center-lifted and only the victim bounding-sphere radius is subtracted.
+/// Admission is strictly below the squared radius (PartitionManager.cpp:908).
+fn point_query_within_bounding_sphere_3d_strictly(
+    source_pos: &Coord3D,
+    target_pos: &Coord3D,
+    target_center_z_delta: Real,
+    target_bounding_sphere_radius: Real,
+    radius: Real,
+) -> bool {
+    let dx = target_pos.x - source_pos.x;
+    let dy = target_pos.y - source_pos.y;
+    let dz = (target_pos.z + target_center_z_delta) - source_pos.z;
+    let center_distance = (dx * dx + dy * dy + dz * dz).sqrt();
+    let boundary_distance = (center_distance - target_bounding_sphere_radius.max(0.0)).max(0.0);
+    boundary_distance * boundary_distance < radius * radius
+}
+
 #[derive(Debug)]
 pub struct LeafletDropBehavior {
     object_id: ObjectID,
@@ -156,6 +175,10 @@ impl LeafletDropBehavior {
         if radius <= 0.0 {
             return;
         }
+        let source_pos = *obj.get_position();
+        // The shared bridge is an inclusive superset. LeafletDropBehavior must
+        // retain PartitionManager's strict `<` admission exactly, so re-check
+        // each candidate before applying the behavior effect.
         let candidates = partition.get_objects_in_range_boundary_3d(obj.get_position(), radius);
 
         for id in candidates {
@@ -165,6 +188,17 @@ impl LeafletDropBehavior {
 
             let duration = data.disabled_duration;
             let _ = OBJECT_REGISTRY.with_object_mut(id, |target| {
+                let target_pos = *target.get_position();
+                let geometry = target.get_geometry_info();
+                if !point_query_within_bounding_sphere_3d_strictly(
+                    &source_pos,
+                    &target_pos,
+                    geometry.get_z_delta_to_center_position(),
+                    geometry.get_bounding_sphere_radius(),
+                    radius,
+                ) {
+                    return;
+                }
                 if !(target.is_kind_of(crate::common::KindOf::Infantry)
                     || target.is_kind_of(crate::common::KindOf::Vehicle))
                 {
@@ -331,5 +365,38 @@ mod tests {
         data.leaflet_fx_particle_system = Some(AsciiString::from("LeafletFX"));
         parse_leaflet_fx_particle_system(&mut ini, &mut data, &["=", "NONE"]).expect("none");
         assert!(data.leaflet_fx_particle_system.is_none());
+    }
+
+    #[test]
+    fn leaflet_point_query_uses_bounding_sphere_3d_strictly() {
+        let source = Coord3D::new(0.0, 0.0, 0.0);
+        assert!(point_query_within_bounding_sphere_3d_strictly(
+            &source,
+            &Coord3D::new(0.0, 0.0, 109.0),
+            0.0,
+            0.0,
+            110.0,
+        ));
+        assert!(!point_query_within_bounding_sphere_3d_strictly(
+            &source,
+            &Coord3D::new(0.0, 0.0, 110.0),
+            0.0,
+            0.0,
+            110.0,
+        ));
+        assert!(!point_query_within_bounding_sphere_3d_strictly(
+            &source,
+            &Coord3D::new(0.0, 0.0, 105.0),
+            5.0,
+            0.0,
+            110.0,
+        ));
+        assert!(point_query_within_bounding_sphere_3d_strictly(
+            &source,
+            &Coord3D::new(0.0, 0.0, 110.5),
+            0.0,
+            1.0,
+            110.0,
+        ));
     }
 }

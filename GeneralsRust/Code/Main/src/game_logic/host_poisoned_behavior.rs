@@ -37,6 +37,46 @@ pub fn poison_duration_frames() -> u32 {
     ms_to_frames(POISON_DURATION_MS)
 }
 
+/// Immutable C++ PoisonedBehaviorModuleData timing in logic frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HostPoisonedBehaviorTiming {
+    pub damage_interval_frames: u32,
+    pub duration_frames: u32,
+}
+
+/// Compatibility timing used by residual tests and pre-module instances.
+pub fn legacy_retail_timing() -> HostPoisonedBehaviorTiming {
+    HostPoisonedBehaviorTiming {
+        damage_interval_frames: poison_interval_frames(),
+        duration_frames: poison_duration_frames(),
+    }
+}
+
+fn authored_duration_frames(
+    module: &crate::assets::BehaviorModuleDefinition,
+    field: &str,
+) -> u32 {
+    module
+        .attribute(field)
+        .and_then(|value| game_engine::common::ini::INI::parse_duration_unsigned_int(value.trim()).ok())
+        .unwrap_or(0)
+}
+
+/// First authored PoisonedBehavior module on this effective Object definition.
+/// C++ module data defaults both durations to zero when fields are omitted.
+pub fn timing_from_object_definition(
+    definition: &crate::assets::ObjectDefinition,
+) -> Option<HostPoisonedBehaviorTiming> {
+    definition
+        .behavior_modules
+        .iter()
+        .find(|module| module.class_name.eq_ignore_ascii_case("PoisonedBehavior"))
+        .map(|module| HostPoisonedBehaviorTiming {
+            damage_interval_frames: authored_duration_frames(module, "PoisonDamageInterval"),
+            duration_frames: authored_duration_frames(module, "PoisonDuration"),
+        })
+}
+
 /// True if damage type should start PoisonedBehavior residual.
 /// C++ `DAMAGE_POISON` maps to host Toxin / Anthrax. Field ticks must
 /// apply Toxin (not Unresistable) so this matches and infects.
@@ -107,15 +147,31 @@ impl HostPoisonedBehaviorData {
         self.poison_overall_stop_frame != 0 || self.needs_frame_sync
     }
 
-    /// C++ startPoisonedEffects residual.
+    /// C++ startPoisonedEffects residual using the compatibility retail timing.
     pub fn start_poisoned_effects(
         &mut self,
         now: u32,
         damage_dealt: f32,
         death_type: HostDeathType,
     ) {
-        let interval = poison_interval_frames();
-        let duration = poison_duration_frames();
+        self.start_poisoned_effects_with_timing(
+            now,
+            damage_dealt,
+            death_type,
+            legacy_retail_timing(),
+        );
+    }
+
+    /// C++ startPoisonedEffects with this module's immutable authored timing.
+    pub fn start_poisoned_effects_with_timing(
+        &mut self,
+        now: u32,
+        damage_dealt: f32,
+        death_type: HostDeathType,
+        timing: HostPoisonedBehaviorTiming,
+    ) {
+        let interval = timing.damage_interval_frames;
+        let duration = timing.duration_frames;
         self.poison_damage_amount = damage_dealt.max(0.0);
         self.death_type = death_type;
         self.tint_poisoned = true;
@@ -140,14 +196,16 @@ impl HostPoisonedBehaviorData {
         }
     }
 
-    fn sync_frames_if_needed(&mut self, now: u32) {
+    fn sync_frames_if_needed_with_timing(
+        &mut self,
+        now: u32,
+        timing: HostPoisonedBehaviorTiming,
+    ) {
         if !self.needs_frame_sync || now == 0 {
             return;
         }
-        let interval = poison_interval_frames();
-        let duration = poison_duration_frames();
-        self.poison_overall_stop_frame = now.saturating_add(duration);
-        self.poison_damage_frame = now.saturating_add(interval);
+        self.poison_overall_stop_frame = now.saturating_add(timing.duration_frames);
+        self.poison_damage_frame = now.saturating_add(timing.damage_interval_frames);
         self.needs_frame_sync = false;
     }
 
@@ -160,12 +218,21 @@ impl HostPoisonedBehaviorData {
         self.needs_frame_sync = false;
     }
 
-    /// C++ update residual. Returns Some(damage) when a DoT tick fires.
+    /// C++ update residual using compatibility retail timing.
     pub fn tick(&mut self, now: u32) -> Option<(f32, HostDeathType)> {
+        self.tick_with_timing(now, legacy_retail_timing())
+    }
+
+    /// C++ update residual. Returns Some(damage) when a DoT tick fires.
+    pub fn tick_with_timing(
+        &mut self,
+        now: u32,
+        timing: HostPoisonedBehaviorTiming,
+    ) -> Option<(f32, HostDeathType)> {
         if self.poison_overall_stop_frame == 0 && !self.needs_frame_sync {
             return None;
         }
-        self.sync_frames_if_needed(now);
+        self.sync_frames_if_needed_with_timing(now, timing);
         if self.poison_overall_stop_frame == 0 {
             return None;
         }
@@ -177,7 +244,7 @@ impl HostPoisonedBehaviorData {
                 self.tick_count = self.tick_count.saturating_add(1);
                 self.total_dot_damage += amount;
             }
-            self.poison_damage_frame = now.saturating_add(poison_interval_frames());
+            self.poison_damage_frame = now.saturating_add(timing.damage_interval_frames);
         }
         if now >= self.poison_overall_stop_frame {
             // Stop only if not effectively dead — caller decides; we clear when alive path.

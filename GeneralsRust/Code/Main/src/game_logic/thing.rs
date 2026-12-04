@@ -152,6 +152,21 @@ fn default_template_pitch_roll_yaw_factor() -> f32 {
     2.0
 }
 
+/// C++ DEFAULT_SHOCK_YAW (PhysicsUpdate.cpp:27).
+fn default_template_shock_max_yaw() -> f32 {
+    0.05
+}
+
+/// C++ DEFAULT_SHOCK_PITCH (PhysicsUpdate.cpp:28).
+fn default_template_shock_max_pitch() -> f32 {
+    0.025
+}
+
+/// C++ DEFAULT_SHOCK_ROLL (PhysicsUpdate.cpp:29).
+fn default_template_shock_max_roll() -> f32 {
+    0.025
+}
+
 fn default_template_forward_friction() -> f32 {
     0.15
 }
