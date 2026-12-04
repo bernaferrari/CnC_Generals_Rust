@@ -107,41 +107,8 @@ fn factory_admitted_microwave_draw_creates_real_attached_particle_rows() {
         particle_ini.display()
     );
 
-    if game_engine::common::thing::thing_factory::get_thing_factory()
-        .expect("ThingFactory lock")
-        .is_none()
-    {
-        game_engine::common::thing::thing_factory::init_thing_factory()
-            .expect("initialize actual ThingFactory");
-    }
-    if game_engine::common::thing::module_factory::get_module_factory()
-        .expect("ModuleFactory lock")
-        .is_none()
-    {
-        game_engine::common::thing::module_factory::init_module_factory()
-            .expect("initialize actual ModuleFactory");
-    }
-    gamelogic::contain_module_overrides::ensure_module_overrides_installed()
-        .expect("register real GameLogic draw/module implementations");
-
     let vehicle_source = std::fs::read_to_string(&vehicle_ini).expect("read retail vehicle INI");
-    {
-        let mut things = game_engine::common::thing::thing_factory::get_thing_factory()
-            .expect("ThingFactory lock");
-        let count = things
-            .as_mut()
-            .expect("ThingFactory initialized")
-            .load_ini_text(&vehicle_source);
-        assert!(count > 0, "retail object INI parsed actual definitions");
-        assert!(
-            things
-                .as_ref()
-                .unwrap()
-                .find_template("AmericaTankMicrowave", false)
-                .is_some(),
-            "retail AmericaTankMicrowave template was loaded"
-        );
-    }
+    load_microwave_definition(&vehicle_source);
 
     let mut particle_manager = ParticleSystemManager::new();
     let parsed = crate::effects::particle_ini_loader::ParticleSystemINIParser::default()
@@ -323,7 +290,44 @@ fn factory_admitted_microwave_draw_creates_real_attached_particle_rows() {
     };
     assert_eq!(second_ids, first_ids);
 
-    particle_owner_controls(&mut object_factory, object_id, &drawable);
+    particle_owner_controls(&mut object_factory, object_id, &drawable, &vehicle_source);
+}
+
+fn load_microwave_definition(vehicle_source: &str) {
+    if game_engine::common::thing::thing_factory::get_thing_factory()
+        .expect("ThingFactory lock")
+        .is_none()
+    {
+        game_engine::common::thing::thing_factory::init_thing_factory()
+            .expect("initialize actual ThingFactory");
+    }
+    if game_engine::common::thing::module_factory::get_module_factory()
+        .expect("ModuleFactory lock")
+        .is_none()
+    {
+        game_engine::common::thing::module_factory::init_module_factory()
+            .expect("initialize actual ModuleFactory");
+    }
+    gamelogic::contain_module_overrides::ensure_module_overrides_installed()
+        .expect("register real GameLogic draw/module implementations");
+
+    {
+        let mut things = game_engine::common::thing::thing_factory::get_thing_factory()
+            .expect("ThingFactory lock");
+        let count = things
+            .as_mut()
+            .expect("ThingFactory initialized")
+            .load_ini_text(vehicle_source);
+        assert!(count > 0, "retail object INI parsed actual definitions");
+        assert!(
+            things
+                .as_ref()
+                .unwrap()
+                .find_template("AmericaTankMicrowave", false)
+                .is_some(),
+            "retail AmericaTankMicrowave template was loaded"
+        );
+    }
 }
 
 type LogicDrawableHandle = std::sync::Arc<std::sync::RwLock<gamelogic::object::drawable::Drawable>>;
@@ -435,26 +439,29 @@ fn particle_owner_controls(
     factory_a: &mut gamelogic::object::object_factory::ObjectFactory,
     original_object_id: u32,
     drawable_a: &LogicDrawableHandle,
+    vehicle_source: &str,
 ) {
     use game_engine::common::model_condition::ModelConditionFlags;
-    use generals_game_domain::primitives::ObjectCreationFlags;
     use gamelogic::object::object_factory::ObjectFactory;
+    use gamelogic::system::engine_stores::{new_world_services, with_world_services};
+
     // The authored damaged/rubble condition has the same two particle rows.
     const DAMAGED_STATE: ModelConditionFlags =
         ModelConditionFlags::REALLYDAMAGED.union(ModelConditionFlags::RUBBLE);
     // CPP DrawableStatus bit; GameLogic's internal draw constant is private.
     const NO_STATE_PARTICLES: u32 = 0x0000_0008;
 
+    let world_b = new_world_services();
     let mut factory_b = ObjectFactory::new();
-    factory_b
-        .create_object(
-            "AmericaTankMicrowave",
-            glam::Vec3::ZERO,
-            None,
-            ObjectCreationFlags::NO_DRAWABLE,
-        )
-        .unwrap();
-    let b = admit_microwave(&mut factory_b);
+    let b = with_world_services(&world_b, || {
+        load_microwave_definition(vehicle_source);
+        register_particle_system_manager_bridge();
+        // Both worlds create one object before the target. In B, the first
+        // object also consumes a Drawable ID so the shared particle probe
+        // can distinguish the two target Drawables.
+        admit_microwave(&mut factory_b);
+        admit_microwave(&mut factory_b)
+    });
     assert_eq!(
         b.object_id, original_object_id,
         "independent factories reuse ObjectID"
@@ -463,8 +470,8 @@ fn particle_owner_controls(
         b.drawable.read().unwrap().get_drawable_id(),
         drawable_a.read().unwrap().get_drawable_id()
     );
-    // ID-based registry lookup now names B. Interleave both driving Drawables.
-    assert_created_rows(&b.drawable, false);
+    // Interleave the callbacks with each Drawable's receiving world active.
+    with_world_services(&world_b, || assert_created_rows(&b.drawable, false));
     let after_b = system_ids();
     ordinary_draw(drawable_a);
     assert_eq!(
@@ -478,7 +485,7 @@ fn particle_owner_controls(
         .set_model_condition_state(DAMAGED_STATE);
     assert_created_rows(drawable_a, false);
     let after_a = system_ids();
-    ordinary_draw(&b.drawable);
+    with_world_services(&world_b, || ordinary_draw(&b.drawable));
     assert_eq!(system_ids(), after_a, "B retains its original systems");
 
     let no_state = admit_microwave(factory_a);
