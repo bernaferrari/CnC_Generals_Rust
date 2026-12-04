@@ -2316,6 +2316,188 @@ fn detector_scan_uses_player_relationship_not_team_enum() {
 }
 
 #[test]
+fn detector_scan_requires_same_map_status_for_direct_targets() {
+    let mut logic = GameLogic::new();
+    logic.override_world_size(512.0, 512.0);
+    logic.add_player(Player::new(0, Team::USA, "USA", true));
+    logic.add_player(Player::new(2, Team::GLA, "GLA", false));
+    ensure_test_infantry_template(&mut logic);
+    logic
+        .templates
+        .get_mut("TestInfantry")
+        .unwrap()
+        .stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+        innate_stealth: false,
+        granted_by_special_power: true,
+        ..Default::default()
+    });
+
+    let detector = logic
+        .create_object_for_player("TestInfantry", 0, Vec3::ZERO)
+        .expect("detector");
+    if let Some(o) = logic.host_object_mut(detector) {
+        o.detector.enabled = true;
+        o.detector.range = 400.0;
+        o.detector.rate_frames = 0;
+    }
+
+    let on_map = logic
+        .create_object_for_player("TestInfantry", 2, Vec3::new(10.0, 0.0, 0.0))
+        .expect("on-map stealth");
+    let boundary = logic
+        .create_object_for_player("TestInfantry", 2, Vec3::new(256.0, 0.0, 0.0))
+        .expect("strict-boundary stealth");
+    let off_map = logic
+        .create_object_for_player("TestInfantry", 2, Vec3::new(300.0, 0.0, 0.0))
+        .expect("off-map stealth");
+    for id in [on_map, boundary, off_map] {
+        logic.host_object_mut(id).unwrap().apply_grant_stealth(0);
+    }
+    assert!(!logic.host_object(on_map).unwrap().status.off_map);
+    assert!(logic.host_object(boundary).unwrap().status.off_map);
+    assert!(logic.host_object(off_map).unwrap().status.off_map);
+
+    logic.frame = 1;
+    logic.update_stealth_and_detection().unwrap();
+    logic.frame = 2;
+    logic.update_stealth_and_detection().unwrap();
+
+    assert!(
+        logic.host_object(on_map).unwrap().status.detected,
+        "same-map stealth inside range must be detected"
+    );
+    assert!(
+        !logic.host_object(boundary).unwrap().status.detected,
+        "strict-boundary stealth is off-map and must not match an on-map detector"
+    );
+    assert!(
+        !logic.host_object(off_map).unwrap().status.detected,
+        "off-map stealth must not match an on-map detector"
+    );
+}
+
+#[test]
+fn detector_scan_same_map_status_is_equality_not_on_map_only() {
+    let mut logic = GameLogic::new();
+    logic.override_world_size(512.0, 512.0);
+    logic.add_player(Player::new(0, Team::USA, "USA", true));
+    logic.add_player(Player::new(2, Team::GLA, "GLA", false));
+    ensure_test_infantry_template(&mut logic);
+    logic
+        .templates
+        .get_mut("TestInfantry")
+        .unwrap()
+        .stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+        innate_stealth: false,
+        granted_by_special_power: true,
+        ..Default::default()
+    });
+
+    let detector = logic
+        .create_object_for_player("TestInfantry", 0, Vec3::new(300.0, 0.0, 0.0))
+        .expect("off-map detector");
+    if let Some(o) = logic.host_object_mut(detector) {
+        assert!(o.status.off_map, "fixture detector must start off-map");
+        o.detector.enabled = true;
+        o.detector.range = 50.0;
+        o.detector.rate_frames = 0;
+    }
+
+    let off_map = logic
+        .create_object_for_player("TestInfantry", 2, Vec3::new(310.0, 0.0, 0.0))
+        .expect("off-map stealth");
+    let on_map = logic
+        .create_object_for_player("TestInfantry", 2, Vec3::new(251.0, 0.0, 0.0))
+        .expect("on-map stealth");
+    for id in [off_map, on_map] {
+        logic.host_object_mut(id).unwrap().apply_grant_stealth(0);
+    }
+    assert!(logic.host_object(off_map).unwrap().status.off_map);
+    assert!(!logic.host_object(on_map).unwrap().status.off_map);
+
+    logic.frame = 1;
+    logic.update_stealth_and_detection().unwrap();
+    logic.frame = 2;
+    logic.update_stealth_and_detection().unwrap();
+
+    assert!(
+        logic.host_object(off_map).unwrap().status.detected,
+        "SameMapStatus admits two off-map objects; it is not PartitionFilterOnMap"
+    );
+    assert!(
+        !logic.host_object(on_map).unwrap().status.detected,
+        "an off-map detector must reject an on-map target"
+    );
+}
+
+#[test]
+fn detector_scan_applies_same_map_status_to_garrison_container_not_rider() {
+    let mut logic = GameLogic::new();
+    logic.override_world_size(512.0, 512.0);
+    logic.add_player(Player::new(0, Team::USA, "USA", true));
+    logic.add_player(Player::new(2, Team::GLA, "GLA", false));
+    ensure_test_garrison_template(&mut logic);
+    ensure_test_infantry_template(&mut logic);
+
+    let mut rider_tpl = ThingTemplate::new("GLAInfantryRebelStealthModule");
+    rider_tpl
+        .add_kind_of(KindOf::Infantry)
+        .add_kind_of(KindOf::Selectable)
+        .add_kind_of(KindOf::StealthGarrison)
+        .set_health(100.0);
+    rider_tpl.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+        innate_stealth: false,
+        ..Default::default()
+    });
+    logic
+        .templates
+        .insert("GLAInfantryRebelStealthModule".into(), rider_tpl);
+
+    let detector = logic
+        .create_object_for_player("TestInfantry", 2, Vec3::ZERO)
+        .expect("detector");
+    if let Some(o) = logic.host_object_mut(detector) {
+        o.detector.enabled = true;
+        o.detector.range = 400.0;
+        o.detector.rate_frames = 15;
+    }
+
+    let make_garrison = |logic: &mut GameLogic, x: f32| {
+        let bunker = logic
+            .create_object("TestBunker", Team::Neutral, Vec3::new(x, 0.0, 0.0))
+            .expect("garrison container");
+        let rider = logic
+            .create_object_for_player("GLAInfantryRebelStealthModule", 0, Vec3::ZERO)
+            .expect("stealth-module rider");
+        assert!(logic.host_object_mut(bunker).unwrap().add_occupant(rider));
+        // An occupant can retain a stale in-world OFF_MAP bit while enclosed;
+        // C++ nevertheless applies SameMapStatus only to the container candidate.
+        logic.host_object_mut(rider).unwrap().status.off_map = false;
+        (bunker, rider)
+    };
+    let (on_bunker, on_rider) = make_garrison(&mut logic, 10.0);
+    let (off_bunker, off_rider) = make_garrison(&mut logic, 300.0);
+    assert!(!logic.host_object(on_bunker).unwrap().status.off_map);
+    assert!(logic.host_object(off_bunker).unwrap().status.off_map);
+
+    logic.frame = 1;
+    logic.update_stealth_and_detection().unwrap();
+
+    assert!(
+        logic.host_object(on_rider).unwrap().detection_expires_frame > logic.frame,
+        "same-map container must admit its stealth-module riders"
+    );
+    assert_eq!(
+        logic
+            .host_object(off_rider)
+            .unwrap()
+            .detection_expires_frame,
+        0,
+        "off-map container must be rejected before C++ inspects its riders"
+    );
+}
+
+#[test]
 fn overlapping_detectors_each_refresh_detection() {
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "USA", true));
