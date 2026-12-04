@@ -1478,34 +1478,16 @@ fn guard_keeps_parent_after_real_aggressor_hit() {
         peer.host_object(actor).unwrap().clearable_last_attacker(),
         None
     );
-    // OXOB v23 ends with the sorted set of owners whose attacker was cleared.
-    // Corrupting that owner must reject the load before it changes the peer.
-    let mut cleared: Vec<u32> = snapshot
-        .objects
-        .keys()
-        .filter_map(|id| {
-            let object = world.host_object(*id).unwrap();
-            (object.last_damage_source.is_some() && object.clearable_last_attacker().is_none())
-                .then_some(id.0)
-        })
-        .collect();
-    cleared.sort_unstable();
-    let encoded = bincode_legacy::serialize(&cleared).unwrap();
-    assert!(cleared.contains(&actor.0));
+    // An invalid cleared-attacker owner must reject the save before replacing the peer.
     let mut invalid = generals_main::save_load::SnapshotBuilder::new()
         .create_world_snapshot(&world)
         .unwrap();
     let record = invalid.lifecycle_records.object_xfer.as_mut().unwrap();
-    let mut typed_payload = bincode_legacy::serialize(&record.payload).unwrap();
-    let encoded_pos = typed_payload
-        .windows(encoded.len())
-        .position(|window| window == encoded)
-        .expect("typed object continuation contains the cleared-attacker vector");
-    let pos = cleared.iter().position(|id| *id == actor.0).unwrap();
-    cleared[pos] = 0;
-    let malformed = bincode_legacy::serialize(&cleared).unwrap();
-    typed_payload[encoded_pos..encoded_pos + malformed.len()].copy_from_slice(&malformed);
-    record.payload = bincode_legacy::deserialize(&typed_payload).unwrap();
+    let mut value = serde_json::to_value(&*record).unwrap();
+    let cleared = value["prior"]["cleared_last_attackers"].as_array_mut().unwrap();
+    let owner = cleared.iter_mut().find(|id| **id == actor.0).unwrap();
+    *owner = serde_json::json!(0);
+    *record = serde_json::from_value(value).unwrap();
     let before_frame = peer.get_current_frame();
     assert!(
         generals_main::save_load::SnapshotBuilder::new()
@@ -1522,15 +1504,15 @@ fn guard_keeps_parent_after_real_aggressor_hit() {
         None
     );
 
-    let mut v22 = generals_main::save_load::SnapshotBuilder::new()
+    let mut previous_schema = generals_main::save_load::SnapshotBuilder::new()
         .create_world_snapshot(&world)
         .unwrap();
-    v22.lifecycle_records.object_xfer.as_mut().unwrap().version = 22;
-    let v22_result = generals_main::save_load::SnapshotBuilder::new()
-        .restore_from_snapshot(&v22, &mut peer);
+    previous_schema.version = 126;
+    let previous_result = generals_main::save_load::SnapshotBuilder::new()
+        .restore_from_snapshot(&previous_schema, &mut peer);
     assert!(
-        matches!(&v22_result, Err(generals_main::save_load::SaveLoadError::Corrupted(message)) if message == "unknown OXOB suffix version 22"),
-        "unexpected v22 restore result: {v22_result:?}"
+        matches!(&previous_result, Err(generals_main::save_load::SaveLoadError::VersionMismatch { actual: 126, .. })),
+        "unexpected previous-schema restore result: {previous_result:?}"
     );
     assert_eq!(peer.get_current_frame(), before_frame);
     assert_eq!(

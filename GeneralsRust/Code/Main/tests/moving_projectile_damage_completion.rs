@@ -269,15 +269,12 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
     assert_eq!(loaded.next_damage_fx_time, original.next_damage_fx_time);
     let deadline = original.next_damage_fx_time;
 
-    // A malformed current Object Xfer continuation must leave the existing
-    // throttle intact. Schema-typed OXOB state no longer has a positional
-    // length field, so corrupt the owner version directly.
+    // The current snapshot must cover the owners of saved Body FX throttles.
     let mut bad = builder.create_world_snapshot(&running.world).unwrap();
-    bad.lifecycle_records
-        .object_xfer
-        .as_mut()
-        .expect("typed OXOB continuation")
-        .version = 18;
+    let record = bad.lifecycle_records.object_xfer.as_mut().unwrap();
+    let mut value = serde_json::to_value(&*record).unwrap();
+    value["prior"]["body_fx_throttles"].as_array_mut().unwrap().clear();
+    *record = serde_json::from_value(value).unwrap();
     assert!(
         builder
             .restore_from_snapshot(&bad, &mut after_load.world)

@@ -139,10 +139,6 @@ fn assert_typed_continuations(snapshot: &WorldSnapshot) {
         "typed GOTS continuation must be captured"
     );
     assert!(
-        snapshot.lifecycle_records.object_module_xfer.is_some(),
-        "typed OXFR continuation must be captured"
-    );
-    assert!(
         snapshot
             .lifecycle_footers
             .player_team_chunks

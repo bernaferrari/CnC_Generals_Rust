@@ -561,7 +561,7 @@ fn weapon_activity_roundtrips_bincode_and_xfer() {
 }
 
 #[test]
-fn obsolete_oxob_versions_leave_the_receiving_world_untouched() {
+fn obsolete_world_versions_leave_the_receiving_world_untouched() {
     use generals_main::save_load::{SaveLoadError, SnapshotBuilder};
 
     let (mut source, attacker, carrier) =
@@ -577,8 +577,8 @@ fn obsolete_oxob_versions_leave_the_receiving_world_untouched() {
         .is_aiming_weapon = true;
     let builder = SnapshotBuilder::new();
     let mut rejected = builder.create_world_snapshot(&source).unwrap();
-    for version in [18_u32, 19, 20] {
-        rejected.lifecycle_records.object_xfer.as_mut().unwrap().version = version;
+    for version in [18_u32, 19, 20, 126] {
+        rejected.version = version;
         let (mut receiving, receiver, receiver_carrier) =
             contained_weapon_world_with_fire(true, false, Some(false));
         let target = glam::Vec3::new(70.0, 0.0, 30.0);
@@ -589,8 +589,7 @@ fn obsolete_oxob_versions_leave_the_receiving_world_untouched() {
             .unwrap_err();
         assert!(matches!(
             error,
-            SaveLoadError::Corrupted(message)
-                if message == format!("unknown OXOB suffix version {version}")
+            SaveLoadError::VersionMismatch { actual, .. } if actual == version
         ));
         assert!(
             !receiving
@@ -605,14 +604,13 @@ fn obsolete_oxob_versions_leave_the_receiving_world_untouched() {
 }
 
 #[test]
-fn rejected_oxob_payload_kind_leaves_the_receiving_world_untouched() {
+fn missing_object_runtime_record_leaves_the_receiving_world_untouched() {
     use generals_main::save_load::{SaveLoadError, SnapshotBuilder};
 
     let (source, _, _) = contained_weapon_world_with_fire(true, false, Some(false));
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    snapshot.lifecycle_records.object_xfer.as_mut().unwrap().payload =
-        generals_main::save_load::LifecycleRecordPayload::LengthPrefixed(Vec::new());
+    snapshot.lifecycle_records.object_xfer = None;
 
     let (mut receiving, receiver, _) = contained_weapon_world_with_fire(true, false, Some(false));
     let target = glam::Vec3::new(70.0, 0.0, 30.0);
@@ -620,7 +618,7 @@ fn rejected_oxob_payload_kind_leaves_the_receiving_world_untouched() {
     let result = builder.restore_from_snapshot(&snapshot, &mut receiving);
     assert!(
         matches!(&result, Err(SaveLoadError::Corrupted(message))
-            if message.contains("OXOB") || message.contains("typed lifecycle")),
+            if message.contains("missing passenger-fire continuation")),
         "unexpected restore result: {result:?}"
     );
     assert_eq!(
@@ -637,11 +635,11 @@ fn rejected_nonfinite_target_position_leaves_session_unchanged() {
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     let record = snapshot.lifecycle_records.object_xfer.as_mut().unwrap();
-    let mut body = bincode_legacy::serialize(&record.payload).unwrap();
+    let mut body = bincode_legacy::serialize(record).unwrap();
     let position_bytes: Vec<_> = position.to_array().into_iter().flat_map(f32::to_le_bytes).collect();
     let x = body.windows(position_bytes.len()).position(|bytes| bytes == position_bytes).unwrap();
     body[x..x + 4].copy_from_slice(&f32::NAN.to_le_bytes());
-    record.payload = bincode_legacy::deserialize(&body).unwrap();
+    *record = bincode_legacy::deserialize(&body).unwrap();
     for version in [snapshot.version, 38] {
         snapshot.version = version;
         let (mut running, attacker, _) = contained_weapon_world_with_fire(true, false, Some(false));
@@ -1398,7 +1396,12 @@ fn rejected_passenger_fire_continuation_preserves_running_session() {
         .passengers_allowed_to_fire = true;
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    snapshot.lifecycle_records.object_xfer.as_mut().unwrap().version = 18;
+    let record = snapshot.lifecycle_records.object_xfer.as_mut().unwrap();
+    let mut value = serde_json::to_value(&*record).unwrap();
+    let permissions = value["prior"]["passenger_fire_permissions"].as_array_mut().unwrap();
+    let index = permissions.iter().position(|row| row[0] == carrier.0).unwrap();
+    permissions.remove(index);
+    *record = serde_json::from_value(value).unwrap();
     let (mut running, _, _) = contained_weapon_world_with_fire(true, false, Some(false));
     let before = running.weapon_cursor_radii(passenger, Primary).unwrap();
     assert!(
