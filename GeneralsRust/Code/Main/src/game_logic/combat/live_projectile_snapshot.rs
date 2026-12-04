@@ -164,11 +164,12 @@ mod tests {
         invalid.projectiles[0].flight_runtime.path_segments = 3;
         assert!(invalid.validate().is_err());
         let mut invalid = canonical;
-        if let Some(crate::game_logic::weapon_bootstrap::HostProjectileFlight::Dumb(f)) =
-            &mut invalid.projectiles[0].flight
-        {
-            f.second_height = f32::INFINITY;
-        }
+        let Some(crate::game_logic::weapon_bootstrap::HostProjectileFlight::Dumb(flight)) =
+            &mut invalid.projectiles[1].flight
+        else {
+            panic!("the second sorted record must contain the authored DumbProjectile flight");
+        };
+        flight.second_height = f32::INFINITY;
         assert!(invalid.validate().is_err());
     }
 }

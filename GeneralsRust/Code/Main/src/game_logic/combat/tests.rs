@@ -15,15 +15,7 @@ pub(in crate::game_logic) mod tests {
         COMBAT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    // Standalone combat fixtures admit a real flat logical map and its grid;
-    // authored DumbProjectile paths cannot be built without a partition owner.
-    fn drain_pending_projectiles(
-        combat: &mut CombatSystem,
-        objects: crate::game_logic::HostObjectRead<'_>,
-        frame: u32,
-        definitions: &crate::game_logic::projectile_definitions::ProjectileDefinitions,
-    ) {
-        let mut world = crate::game_logic::GameLogic::new();
+    pub(super) fn admit_flat_projectile_terrain(world: &mut crate::game_logic::GameLogic) {
         let mut map = game_engine::map_data::MapData::new();
         map.width = 32;
         map.height = 32;
@@ -31,6 +23,18 @@ pub(in crate::game_logic) mod tests {
         map.boundaries = vec![glam::IVec2::new(32, 32)];
         world.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
         world.initialize_receiving_partition_grid().unwrap();
+    }
+
+    // Standalone combat fixtures admit a real flat logical map and its grid;
+    // authored DumbProjectile paths require a partition owner.
+    pub(super) fn drain_pending_projectiles(
+        combat: &mut CombatSystem,
+        objects: crate::game_logic::HostObjectRead<'_>,
+        frame: u32,
+        definitions: &crate::game_logic::projectile_definitions::ProjectileDefinitions,
+    ) {
+        let mut world = crate::game_logic::GameLogic::new();
+        admit_flat_projectile_terrain(&mut world);
         let mut next = combat.projectiles.take_fixture_cursor();
         drain_pending_projectiles_with_partition(
             combat, objects, frame, definitions, Some(&world.partition_manager), &mut next,
@@ -2694,7 +2698,7 @@ pub(in crate::game_logic) mod tests {
     }
 
     #[test]
-    fn parsed_weapon_speed_advances_one_cpp_logic_frame_distance() {
+    fn parsed_weapon_speed_controls_linear_dumb_projectile_samples() {
         let mut _ownership_output = crate::game_logic::host_owner_log::OwnershipEvents::default();
 
         let mut health_events = crate::game_logic::HostHealthEvents::default();
@@ -2737,22 +2741,24 @@ pub(in crate::game_logic) mod tests {
             "frame speed is converted back to runtime units/second"
         );
 
-        let _ = combat.update_projectiles(
-            1.0 / 30.0,
-            &mut objects,
-            &mut health_events,
-            &mut _ownership_output,
-        );
-        let projectile = combat
-            .projectiles_snapshot()
-            .into_iter()
-            .next()
-            .expect("projectile remains in flight");
-        assert!(
-            (projectile.position.x - expected_speed_per_frame).abs() < 1e-4,
-            "C++ advances its parsed frame speed at one logic frame; got {}",
-            projectile.position.x
-        );
+        // DumbProjectileBehavior.cpp:428 and BezFwdIterator.cpp:29–49:
+        // ceil(length / speed) total samples, starting at the muzzle and
+        // including the endpoint. This fixture authors a straight curve.
+        let segments = (destination.x / expected_speed_per_frame).ceil() as usize;
+        assert_eq!(projectile.flight_runtime.path_segments, segments);
+        for expected_x in [0.0, destination.x / (segments - 1) as f32] {
+            let _ = combat.update_projectiles(
+                1.0 / 30.0,
+                &mut objects,
+                &mut health_events,
+                &mut _ownership_output,
+            );
+            let projectile = combat
+                .projectiles_snapshot()
+                .pop()
+                .expect("projectile remains in flight");
+            assert!((projectile.position.x - expected_x).abs() < 1e-4);
+        }
     }
 
     #[test]
@@ -2853,7 +2859,9 @@ pub(in crate::game_logic) mod tests {
         parsed.range = 375.0;
         parsed.min_range = 50.0;
 
-        let destination = Vec3::new(50.0, 0.0, 0.0);
+        // Weapon.cpp:454 subtracts a quarter of the 10-unit pathfind cell
+        // before DumbProjectileBehavior.cpp:351 uses the minimum range.
+        let destination = Vec3::new(47.5, 0.0, 0.0);
         let mut pending = lifecycle_test_pending_projectile(
             parsed.effects.projectile_object.as_str(),
             None,

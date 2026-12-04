@@ -68,15 +68,35 @@ fn shell(id: ObjectId, source: ObjectId) -> Projectile {
 const DETONATION_CHILD: &str = "DetonationBasisChild";
 
 #[test]
-fn standalone_impact_ocl_uses_launch_controller_and_shell_after_launcher_changes() {
+fn admitted_impact_ocl_uses_launch_controller_and_shell_after_launcher_changes() {
     const LIST: &str = "StandaloneImpact";
     let fixture = |child: &str| {
         let mut world = configured_world();
         // Same faction on purpose. Faction defaults cannot identify the owner.
         world.add_player(Player::new(2, Team::USA, "CapturingPlayer", false));
         world
-            .templates
-            .insert(child.into(), ThingTemplate::new(child));
+            .admit_object_ini_sources([(
+                "impact-ocl-shell.ini".into(),
+                format!(
+                    r"
+Object CallbackSource
+ KindOf = INFANTRY
+End
+Object ImpactOclShell
+ KindOf = PROJECTILE
+ Behavior = DumbProjectileBehavior Flight
+  MaxLifespan = 1
+  OrientToFlightPath = No
+ End
+End
+Object {child}
+ KindOf = INFANTRY
+End
+"
+                ),
+            )])
+            .unwrap();
+        super::tests::admit_flat_projectile_terrain(&mut world);
         world
             .admit_object_creation_list_sources([format!(
                 "ObjectCreationList {LIST}
@@ -95,7 +115,7 @@ End"
             .unwrap();
 
         let mut shot = super::tests::lifecycle_test_pending_projectile(
-            "StandaloneTestShell",
+            "ImpactOclShell",
             None,
             muzzle + 40.0 * Vec3::Z,
         );
@@ -106,10 +126,6 @@ End"
         shot.splash_radius = 0.0;
         shot.detonation_fx_name.clear();
         shot.detonation_ocl_name = LIST.into();
-        shot.projectile_lifecycle = Some(HostProjectileLifecycle::DumbProjectile {
-            max_lifespan_frames: 1,
-            detonate_calls_kill: false,
-        });
         queue_projectile(&mut world.combat_system, shot);
         world
             .materialize_owned_queued_projectiles_with_effects(&mut Default::default())
@@ -121,7 +137,10 @@ End"
             .next()
             .unwrap();
         assert_eq!(projectile.source_owner_player_id, Some(1));
-        assert!(projectile.projectile_actor_birth.is_none());
+        assert!(projectile.projectile_actor_birth.is_some());
+        let actor = world.host_object(projectile.id).unwrap();
+        assert_eq!(actor.producer_id, Some(launcher));
+        assert_eq!(actor.owner_player_id, Some(1));
         let id = projectile.id;
         (world, launcher, id)
     };
@@ -143,7 +162,11 @@ End"
     assert!(restored.host_object(peer_launcher).is_none());
 
     let check = |world: &mut GameLogic, child_name: &str| {
-        let projectile_position = world.combat_system.get_projectiles()[&shell].position;
+        let expected = world
+            .host_object(shell)
+            .unwrap()
+            .get_transform_matrix()
+            .transform_point3(Vec3::X * 2.0);
         world.frame += 1;
         assert_eq!(
             world.update_owned_projectile_impacts(1.0 / 30.0).unwrap(),
@@ -156,8 +179,7 @@ End"
             .expect("the shell's impact creates an object even after the launcher changed");
         assert_eq!(child.owner_player_id, Some(1));
         assert_eq!(child.producer_id, Some(shell));
-        assert!((child.get_position().x - projectile_position.x).abs() < 1.0e-5);
-        assert!(child.get_position().z >= projectile_position.z + 2.0);
+        assert!(child.get_position().abs_diff_eq(expected, 1.0e-5));
     };
     check(&mut captured, "CapturedLauncherChild");
     assert!(
@@ -172,7 +194,7 @@ End"
 
 #[cfg(feature = "game_client")]
 #[test]
-fn standalone_projectile_die_follows_warhead_body_and_retains_its_producer() {
+fn admitted_projectile_die_follows_warhead_body_and_retains_its_producer() {
     use crate::game_logic::{NativeAudioEffects, ScriptPresentationEffects};
     use game_engine::common::audio::{AudioEventRts, AudioSubmissionLocality};
 
@@ -210,8 +232,12 @@ Object ImpactVictim
   DeathFX = FX_VictimDied
  End
 End
-Object StandaloneDieShell
+Object ImpactDieShell
  KindOf = PROJECTILE
+ Behavior = DumbProjectileBehavior Flight
+  MaxLifespan = 1
+  DetonateCallsKill = Yes
+ End
  Behavior = FXListDie ShellDie
   DeathFX = FX_ShellDied
  End
@@ -226,6 +252,7 @@ End
             .into(),
         )])
         .unwrap();
+    super::tests::admit_flat_projectile_terrain(&mut world);
     world
         .admit_object_creation_list_sources([r"
 ObjectCreationList StandaloneDieObjects
@@ -246,7 +273,7 @@ End
         .create_object_for_player("ImpactVictim", 2, impact)
         .unwrap();
     let mut shot =
-        super::tests::lifecycle_test_pending_projectile("StandaloneDieShell", Some(victim), impact);
+        super::tests::lifecycle_test_pending_projectile("ImpactDieShell", Some(victim), impact);
     shot.shooter_id = launcher;
     shot.shooter_pos = muzzle;
     shot.source_context = None;
@@ -257,10 +284,6 @@ End
     shot.damage_type = DamageType::Unresistable;
     shot.detonation_fx_name = "FX_WarheadImpact".into();
     shot.die_on_detonate = true;
-    shot.projectile_lifecycle = Some(HostProjectileLifecycle::DumbProjectile {
-        max_lifespan_frames: 1,
-        detonate_calls_kill: false,
-    });
     queue_projectile(&mut world.combat_system, shot);
     world
         .materialize_owned_queued_projectiles_with_effects(&mut Default::default())
@@ -783,7 +806,8 @@ fn registered_dead_target_is_not_missile_target_disappearance() {
 
 #[test]
 fn authored_projectile_vertical_extent_controls_intervening_structure_collision_per_world() {
-    let text = "Object VerticalShell\n Geometry = SPHERE\n GeometryMajorRadius = 2\n End";
+    let text = "Object VerticalShell\n Geometry = SPHERE\n GeometryMajorRadius = 2\n \
+                Behavior = DumbProjectileBehavior Flight\n End\nEnd\n";
     let mut parser = crate::assets::ini_parser::IniParser::new();
     parser.parse_ini_content(text, "vertical-shell.ini").unwrap();
     let definitions = crate::game_logic::projectile_definitions::ProjectileDefinitions::from_effective_definitions(
@@ -802,10 +826,13 @@ fn authored_projectile_vertical_extent_controls_intervening_structure_collision_
         pending.shooter_pos = Vec3::new(-1.0, height, 0.0);
         pending.speed = 30.0;
         pending.damage_type = DamageType::Unresistable;
-        pending.splash_radius = 0.0;
+        // DumbProjectileBehavior detonates at its current position. A zero
+        // radius would retire the projectile without damaging the contact.
+        pending.splash_radius = 20.0;
+        pending.radius_damage_affects |= generals_sim::weapon::WeaponAffectsMask::ALLIES;
         pending.projectile_collides = crate::game_logic::weapon_bootstrap::PROJECTILE_COLLIDE_STRUCTURES;
         queue_projectile(&mut owner.combat_system, pending);
-        drain_pending_projectiles(
+        super::tests::drain_pending_projectiles(
             &mut owner.combat_system, owner.objects.read(), owner.frame, &definitions,
         );
         let id = owner.combat_system.projectiles.as_map().keys().copied().next().unwrap();

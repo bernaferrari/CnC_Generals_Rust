@@ -962,6 +962,20 @@ Object GenericTankShell
  MaxLifespan = 10000
  End
 End
+Object TestProjectile
+ KindOf = PROJECTILE
+ Behavior = DumbProjectileBehavior TestFlight
+  MaxLifespan = 1
+ End
+End
+Object FrameSpeedTestProjectile
+ KindOf = PROJECTILE
+ Behavior = DumbProjectileBehavior FrameSpeedTestFlight
+  FirstPercentIndent = 33.333333%
+  SecondPercentIndent = 66.666667%
+  MaxLifespan = 20000
+ End
+End
 Object StrategyCenterArtilleryShell
  Behavior = PhysicsBehavior AuthoredPhys
  Mass = 1
