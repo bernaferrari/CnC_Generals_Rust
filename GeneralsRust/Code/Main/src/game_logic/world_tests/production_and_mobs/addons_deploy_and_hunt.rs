@@ -1464,7 +1464,7 @@ fn battle_bus_undead_body_first_life_converts_to_second_life() {
     let body = bus.battle_bus_body.as_ref().expect("body");
     assert!(body.is_second_life);
     // Tick drains pending passenger damage + progresses air time / land.
-    for f in 1..25 {
+    for f in 1..40 {
         game_logic.frame = f;
         game_logic.tick_battle_bus_slow_deaths_with_effects(&mut Default::default())
             .expect("battle bus slow death tick");

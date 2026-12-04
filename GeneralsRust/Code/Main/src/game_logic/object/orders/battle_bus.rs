@@ -193,7 +193,7 @@ impl Object {
             .as_ref()
             .map(|b| (b.is_in_first_death, b.throw_vz))
             .unwrap_or((false, 0.0));
-        if in_first && throw_vz.abs() > 0.001 {
+        if in_first {
             let pos = self.get_position();
             let ground = self.ground_height;
             let mut y = pos.y + throw_vz;
@@ -226,7 +226,8 @@ impl Object {
         if self.battle_bus_body.is_none() {
             return (false, false);
         }
-        let above = self.get_position().y - self.ground_height > 0.5;
+        // C++ Thing::isAboveTerrain is strict `heightAboveTerrain > 0`.
+        let above = self.get_position().y - self.ground_height > 0.0;
         let landed = self
             .battle_bus_body
             .as_mut()

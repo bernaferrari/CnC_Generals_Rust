@@ -1573,7 +1573,7 @@ impl GameLogic {
                 continue;
             };
             let throw = bus.battle_bus_body.as_ref().and_then(|body| {
-                if !body.is_in_first_death || body.throw_vz.abs() <= 0.001 {
+                if !body.is_in_first_death {
                     return None;
                 }
                 let pos = bus.get_position();
