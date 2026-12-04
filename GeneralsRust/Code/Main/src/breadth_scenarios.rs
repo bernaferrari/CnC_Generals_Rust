@@ -801,6 +801,17 @@ pub fn breadth_saveload_multipoint() -> BreadthCategoryResult {
     if let Err(error) = crate::cnc_game_engine::start_standalone_game(&mut logic, GameMode::Skirmish) {
         return BreadthCategoryResult { category: "saveload_multipoint".into(), ok: false, detail: format!("startup: {error}") };
     }
+    // The real skirmish menu flow establishes the initial SkirmishGameInfo
+    // admission before start; this bare headless boot must seed it explicitly
+    // or restore validation rejects the skirmish-mode snapshot.
+    logic.initial_skirmish_admission = Some(Box::new(
+        crate::skirmish_config::saved_admission::SavedSkirmishAdmission {
+            config: crate::skirmish_config::golden_skirmish_config("BreadthSaveload"),
+            source: None,
+            local_slot: Some(0),
+            local_slot_from_client: false,
+        },
+    ));
     // Retail boot admits the full receiving catalog; custom templates inserted
     // directly into `templates` are bypassed by the receiving route, so spawn a
     // real admitted object.
