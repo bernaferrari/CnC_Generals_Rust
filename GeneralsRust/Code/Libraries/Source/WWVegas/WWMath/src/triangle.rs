@@ -55,76 +55,17 @@ impl Triangle {
 
     /// Compute and update the normal vector from the vertices
     pub fn compute_normal(&mut self) {
-        let edge1 = self.vertices[1] - self.vertices[0];
-        let edge2 = self.vertices[2] - self.vertices[0];
-        let normal = edge1.cross(edge2);
-        let squared = (normal.x * normal.x + normal.y * normal.y) + normal.z * normal.z;
-        // Vector3::Normalize leaves a zero normal unchanged. This is the
-        // original portable Inv_Sqrt branch, not the unrelated Quake helper.
-        self.normal = if squared != 0.0 {
-            normal * (1.0 / (f64::from(squared).sqrt() as f32))
-        } else {
-            normal
-        };
+        self.normal = ww3d_collision::segment_cast::triangle_normal(&self.vertices);
     }
 
-    /// Test if a point is contained within the triangle
-    /// Assumes the point is in the plane of the triangle
+    /// Test if a point is contained within the triangle's plane.
     pub fn contains_point(&self, point: Vector3) -> bool {
-        // Find the dominant plane to project onto for 2D test
-        let (axis1, axis2) = self.find_dominant_plane();
-
-        // Use optimized 2D point-in-triangle test
-        self.point_in_triangle_2d_optimized(point, axis1, axis2)
+        ww3d_collision::segment_cast::triangle_contains_point(&self.vertices, self.normal, point)
     }
 
-    /// Find the dominant plane (the plane most perpendicular to the normal)
-    /// Returns the two axes to use for 2D projection
+    /// Find the two axes of the dominant projection plane.
     pub fn find_dominant_plane(&self) -> (usize, usize) {
-        let abs_normal = Vector3::new(
-            self.normal.x.abs(),
-            self.normal.y.abs(),
-            self.normal.z.abs(),
-        );
-
-        // tri.cpp uses strict greater-than updates starting with X, so
-        // equal magnitudes preserve X before Y before Z.
-        let mut dominant = 0;
-        let mut value = abs_normal.x;
-        if abs_normal.y > value {
-            dominant = 1;
-            value = abs_normal.y;
-        }
-        if abs_normal.z > value {
-            dominant = 2;
-        }
-        match dominant {
-            0 => (1, 2),
-            1 => (0, 2),
-            _ => (0, 1),
-        }
-    }
-
-    /// Optimized 2D point-in-triangle test using cross products
-    fn point_in_triangle_2d_optimized(&self, point: Vector3, axis1: usize, axis2: usize) -> bool {
-        // Compute 2D cross products to determine which side of each edge the point is on
-        let mut sides = [false; 3];
-
-        for (i, side) in sides.iter_mut().enumerate() {
-            let va = i;
-            let vb = (i + 1) % 3;
-
-            let edge_x = self.vertices[vb][axis1] - self.vertices[va][axis1];
-            let edge_y = self.vertices[vb][axis2] - self.vertices[va][axis2];
-            let dp_x = point[axis1] - self.vertices[va][axis1];
-            let dp_y = point[axis2] - self.vertices[va][axis2];
-
-            let cross = edge_x * dp_y - edge_y * dp_x;
-            *side = cross >= 0.0;
-        }
-
-        // Point is inside if it's on the same side of all three edges
-        sides[0] == sides[1] && sides[1] == sides[2]
+        ww3d_collision::segment_cast::triangle_projection_axes(self.normal)
     }
 
     /// Get the area of the triangle

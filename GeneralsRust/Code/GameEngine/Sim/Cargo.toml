@@ -21,7 +21,7 @@ generals_game_domain = { path = "../GameDomain" }
 generals_map = { path = "../Map" }
 log = { workspace = true }
 glam = { workspace = true }
-math_utilities = { path = "../../Libraries/Source/WWVegas/WWMath" }
+ww3d-collision = { path = "../../Libraries/Source/WWVegas/WW3D2/crates/ww3d-collision" }
 rustc-hash = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 thiserror = { workspace = true }

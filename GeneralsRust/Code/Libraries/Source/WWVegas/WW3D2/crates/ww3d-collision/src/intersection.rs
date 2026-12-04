@@ -34,13 +34,21 @@ impl Default for IntersectionResult {
     }
 }
 
-/// Cast result for sweeping tests
-#[derive(Clone, Debug)]
+/// Result of a volume or ray casting operation
+#[derive(Debug, Clone)]
 pub struct CastResult {
+    /// Was the initial configuration interpenetrating something?
     pub start_bad: bool,
+    /// Fraction of the move up until collision (0.0 to 1.0)
     pub fraction: f32,
+    /// Surface normal at the collision point
     pub normal: Vec3,
+    /// Surface type identifier at collision point
     pub surface_type: u32,
+    /// Should the collision code compute the contact point?
+    pub compute_contact_point: bool,
+    /// Point of collision (only valid if compute_contact_point is true)
+    pub contact_point: Vec3,
 }
 
 impl Default for CastResult {
@@ -50,7 +58,19 @@ impl Default for CastResult {
             fraction: 1.0,
             normal: Vec3::ZERO,
             surface_type: 0,
+            compute_contact_point: false,
+            contact_point: Vec3::ZERO,
         }
+    }
+}
+
+impl CastResult {
+    pub fn new() -> Self {
+        Default::default()
+    }
+
+    pub fn reset(&mut self) {
+        *self = Self::default();
     }
 }
 

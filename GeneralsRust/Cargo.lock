@@ -3686,11 +3686,11 @@ dependencies = [
  "generals_map",
  "glam",
  "log",
- "math_utilities",
  "rustc-hash 2.1.2",
  "serde",
  "serde_json",
  "thiserror 2.0.20",
+ "ww3d-collision",
 ]
 
 [[package]]
@@ -5744,6 +5744,7 @@ dependencies = [
  "glam",
  "rand 0.10.2",
  "thiserror 2.0.20",
+ "ww3d-collision",
  "ww3d-core",
 ]
 

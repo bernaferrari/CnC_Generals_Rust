@@ -1,7 +1,7 @@
 //! Receiving world's logical height samples and derived cliff data.
 
 use glam::Vec3;
-use math_utilities::{CastResult, Vector3};
+use ww3d_collision::intersection::CastResult;
 
 use crate::terrain::{
     CliffBitfield, MAP_HEIGHT_SCALE, MAP_XY_FACTOR, is_cliff_cell, triangle_height,
@@ -380,7 +380,7 @@ impl TerrainHeightMap {
     }
 
     /// Cast against current logical terrain in original XYZ space. An unloaded map misses.
-    pub fn cast_terrain_ray(&self, start: Vector3, end: Vector3) -> Result<TerrainRayCast, String> {
+    pub fn cast_terrain_ray(&self, start: Vec3, end: Vec3) -> Result<TerrainRayCast, String> {
         if self.map_dx == 0 && self.map_dy == 0 && self.map_data.is_empty() {
             return Ok(TerrainRayCast {
                 hit: false,

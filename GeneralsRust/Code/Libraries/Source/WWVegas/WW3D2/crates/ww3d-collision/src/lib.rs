@@ -19,6 +19,7 @@ pub mod collision_tests;
 pub mod intersection;
 pub mod physics_integration;
 pub mod screen_picking;
+pub mod segment_cast;
 pub mod spatial_hash;
 pub mod w3d_io;
 

@@ -1,7 +1,12 @@
 //! Original BaseHeightMap::Cast_Ray over a receiving world's borrowed bytes.
 //! Inputs and outputs use original XYZ (height Z), never Main's Y-up layout.
 use crate::terrain::{MAP_HEIGHT_SCALE, MAP_XY_FACTOR};
-use math_utilities::{AABox, CastResult, CollisionMath, LineSegment, Triangle, Vector3};
+use glam::Vec3;
+use ww3d_collision::{
+    AABoxClass,
+    intersection::CastResult,
+    segment_cast::{cast_aabox, cast_triangle, triangle_normal},
+};
 
 /// No allocation, owner publication, or alternate height buffer.
 #[derive(Clone, Copy)]
@@ -60,20 +65,20 @@ impl<'a> TerrainHeightSamples<'a> {
 
     /// The finite source Cast_Ray operation. A malformed grid/ray is an error,
     /// distinct from a valid ray that misses the receiving terrain.
-    pub fn cast_ray(self, start: Vector3, end: Vector3) -> Result<TerrainRayCast, String> {
-        if !start.is_finite() || !end.is_finite() || !(end - start).is_finite() {
+    pub fn cast_ray(self, start: Vec3, end: Vec3) -> Result<TerrainRayCast, String> {
+        let displacement = end - start;
+        if !start.is_finite() || !end.is_finite() || !displacement.is_finite() {
             return Err("nonfinite terrain ray segment".into());
         }
-        let ray = LineSegment::new(start, end);
-        let mut reverse_ray = None;
+        let reverse_displacement = start - end;
         let overhang = 64 + self.border;
-        let mut bounds = AABox::from_min_max(
-            Vector3::new(
+        let mut bounds = AABoxClass::from_min_max(
+            Vec3::new(
                 -MAP_XY_FACTOR * overhang as f32,
                 -MAP_XY_FACTOR * overhang as f32,
                 -MAP_XY_FACTOR,
             ),
-            Vector3::new(
+            Vec3::new(
                 MAP_XY_FACTOR * (self.width + overhang) as f32,
                 MAP_XY_FACTOR * (self.height + overhang) as f32,
                 MAP_HEIGHT_SCALE * 255. + MAP_XY_FACTOR,
@@ -87,15 +92,25 @@ impl<'a> TerrainHeightSamples<'a> {
                 compute_contact_point: true,
                 ..Default::default()
             };
-            if CollisionMath::collide_line_aabox(&ray, &bounds, &mut clipping) {
+            if cast_aabox(
+                start,
+                displacement,
+                bounds.center,
+                bounds.extent,
+                &mut clipping,
+            ) {
                 if !clipping.start_bad {
                     p0 = clipping.contact_point;
                 }
                 clipping.fraction = 1.;
                 clipping.start_bad = false;
-                let reverse = reverse_ray.get_or_insert_with(|| LineSegment::new(end, start));
-                if CollisionMath::collide_line_aabox(reverse, &bounds, &mut clipping)
-                    && !clipping.start_bad
+                if cast_aabox(
+                    end,
+                    reverse_displacement,
+                    bounds.center,
+                    bounds.extent,
+                    &mut clipping,
+                ) && !clipping.start_bad
                 {
                     p1 = clipping.contact_point;
                 }
@@ -134,13 +149,13 @@ impl<'a> TerrainHeightSamples<'a> {
                     maximum = maximum.max(value);
                 }
             }
-            bounds = AABox::from_min_max(
-                Vector3::new(
+            bounds = AABoxClass::from_min_max(
+                Vec3::new(
                     MAP_XY_FACTOR * (sx - 1) as f32,
                     MAP_XY_FACTOR * (sy - 1) as f32,
                     MAP_HEIGHT_SCALE * (minimum - 1) as f32,
                 ),
-                Vector3::new(
+                Vec3::new(
                     MAP_XY_FACTOR * (ex + 1) as f32,
                     MAP_XY_FACTOR * (ey + 1) as f32,
                     MAP_HEIGHT_SCALE * (maximum + 1) as f32,
@@ -157,7 +172,7 @@ impl<'a> TerrainHeightSamples<'a> {
             for y in (sy - offset)..=(ey + offset) {
                 for x in (sx - offset)..=(ex + offset) {
                     let point = |x: i32, y: i32| {
-                        Vector3::new(
+                        Vec3::new(
                             MAP_XY_FACTOR * (x - self.border) as f32,
                             MAP_XY_FACTOR * (y - self.border) as f32,
                             MAP_HEIGHT_SCALE * self.clipped_height(x, y) as f32,
@@ -170,13 +185,27 @@ impl<'a> TerrainHeightSamples<'a> {
                     // Preserve the source logical OR: after the first hit no
                     // later triangle collision is called, despite the comment
                     // in C++ suggesting that a closer hit might be considered.
-                    let bottom = Triangle::new(p0, p1, p2);
-                    hit = hit || CollisionMath::collide_line_triangle(&ray, &bottom, &mut result);
+                    let bottom = [p0, p1, p2];
+                    hit = hit
+                        || cast_triangle(
+                            start,
+                            displacement,
+                            &bottom,
+                            triangle_normal(&bottom),
+                            &mut result,
+                        );
                     if result.start_bad {
                         return Ok(TerrainRayCast { hit: true, result });
                     }
-                    let top = Triangle::new(p2, p3, p0);
-                    hit = hit || CollisionMath::collide_line_triangle(&ray, &top, &mut result);
+                    let top = [p2, p3, p0];
+                    hit = hit
+                        || cast_triangle(
+                            start,
+                            displacement,
+                            &top,
+                            triangle_normal(&top),
+                            &mut result,
+                        );
                     if hit {
                         result.surface_type = 13;
                     }

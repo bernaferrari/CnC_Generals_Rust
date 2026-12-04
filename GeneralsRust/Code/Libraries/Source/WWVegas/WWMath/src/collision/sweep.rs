@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::EPSILON;
+use ww3d_collision::segment_cast::{self, AlignedBoxHit};
 
 impl CollisionMath {
     // ========================================================================================
@@ -94,37 +95,13 @@ impl CollisionMath {
         tri: &Triangle,
         result: &mut CastResult,
     ) -> bool {
-        // colmathline.cpp155-205 uses the supplied TriClass normal. A
-        // non-unit normal is valid; PlaneClass does not normalize it.
-        let normal = tri.normal;
-        let dot = |a: Vector3, b: Vector3| (a.x * b.x + a.y * b.y) + a.z * b.z;
-        let plane = Plane::new(normal, dot(normal, tri.vertices[0]));
-        let dir = line.get_dp();
-        let den = dot(plane.normal, dir);
-        if den == 0.0 {
-            return false;
-        }
-        let num = -(dot(plane.normal, line.get_p0()) - plane.distance);
-        let t = num / den;
-        if t < 0.0 || t > 1.0 {
-            return false;
-        }
-        let intersection_point = line.get_p0() + t * dir;
-        if !tri.contains_point(intersection_point) {
-            return false;
-        }
-
-        if t < result.fraction {
-            result.fraction = t;
-            result.normal = plane.normal;
-
-            if result.compute_contact_point {
-                result.contact_point = intersection_point;
-            }
-            return true;
-        }
-
-        false
+        segment_cast::cast_triangle(
+            line.get_p0(),
+            line.get_dp(),
+            &tri.vertices,
+            tri.normal,
+            result,
+        )
     }
 
     /// Collide line segment with sphere
@@ -297,25 +274,13 @@ impl CollisionMath {
         box_ref: &AABox,
         result: &mut CastResult,
     ) -> bool {
-        let mut test = AlignedBoxRayTest::new(box_ref, line.get_p0(), line.get_dp());
-        if !test.run() {
-            return false;
-        }
-        if test.inside {
-            // Source marks StartBad only, retaining the caller's fraction,
-            // contact and normal for the enclosing clipping continuation.
-            result.start_bad = true;
-            return true;
-        }
-        if test.fraction < result.fraction {
-            result.fraction = test.fraction;
-            result.normal = BOX_FACE_NORMALS[test.axis][test.side];
-            if result.compute_contact_point {
-                result.contact_point = line.get_p0() + result.fraction * line.get_dp();
-            }
-            return true;
-        }
-        false
+        segment_cast::cast_aabox(
+            line.get_p0(),
+            line.get_dp(),
+            box_ref.center,
+            box_ref.extent,
+            result,
+        )
     }
 
     /// Collide line with OBBox — C++ CollisionMath::Collide(LineSeg, OBBox)
@@ -330,34 +295,26 @@ impl CollisionMath {
             .transpose_rotate_vector(line.get_p0() - box_ref.center)
             + box_ref.center;
         let local_dp = box_ref.basis.transpose_rotate_vector(line.get_dp());
-        let aligned = AABox::new(box_ref.center, box_ref.extent);
-        let mut test = AlignedBoxRayTest::new(&aligned, local_p0, local_dp);
-        if !test.run() {
-            return false;
-        }
-        if test.inside {
-            // colmathline.cpp290: preserve the caller's remaining result.
-            result.start_bad = true;
-            return true;
-        }
-        if test.fraction < result.fraction {
-            result.fraction = test.fraction;
-            let axis = test.axis;
-            let mut normal = Vector3::new(
-                box_ref.basis.row[0][axis],
-                box_ref.basis.row[1][axis],
-                box_ref.basis.row[2][axis],
-            );
-            if test.side == BOX_SIDE_NEGATIVE {
-                normal = -normal;
+        match segment_cast::aligned_box_hit(local_p0, local_dp, box_ref.center, box_ref.extent) {
+            Some(AlignedBoxHit::StartsInside) => {
+                result.start_bad = true;
+                true
             }
-            result.normal = normal;
-            if result.compute_contact_point {
-                result.contact_point = line.get_p0() + result.fraction * line.get_dp();
+            Some(AlignedBoxHit::Face { fraction, axis, negative }) if fraction < result.fraction => {
+                let normal = Vector3::new(
+                    box_ref.basis.row[0][axis],
+                    box_ref.basis.row[1][axis],
+                    box_ref.basis.row[2][axis],
+                );
+                result.fraction = fraction;
+                result.normal = if negative { -normal } else { normal };
+                if result.compute_contact_point {
+                    result.contact_point = line.get_p0() + fraction * line.get_dp();
+                }
+                true
             }
-            return true;
+            _ => false,
         }
-        false
     }
 
     /// Collide moving AABox into OBBox — C++ CollisionMath::Collide(AABox, move, OBBox, move2)
@@ -588,15 +545,6 @@ const AXIS_A0: i32 = 2;
 const AXIS_A1: i32 = 3;
 const AXIS_A2: i32 = 4;
 const AXIS_A0E0: i32 = 5;
-
-const BOX_SIDE_NEGATIVE: usize = 0;
-const BOX_SIDE_POSITIVE: usize = 1;
-
-const BOX_FACE_NORMALS: [[Vector3; 2]; 3] = [
-    [Vector3::new(-1.0, 0.0, 0.0), Vector3::new(1.0, 0.0, 0.0)],
-    [Vector3::new(0.0, -1.0, 0.0), Vector3::new(0.0, 1.0, 0.0)],
-    [Vector3::new(0.0, 0.0, -1.0), Vector3::new(0.0, 0.0, 1.0)],
-];
 
 /// C++ colmathaabtri.cpp BTCollisionStruct + axis tests.
 struct AABTriCollisionContext {
@@ -953,97 +901,6 @@ impl AABCollisionContext {
         }
 
         false
-    }
-}
-
-/// C++ colmathline.cpp Test_Aligned_Box
-struct AlignedBoxRayTest {
-    min: Vector3,
-    max: Vector3,
-    p0: Vector3,
-    dp: Vector3,
-    fraction: f32,
-    inside: bool,
-    axis: usize,
-    side: usize,
-}
-
-impl AlignedBoxRayTest {
-    fn new(box_ref: &AABox, p0: Vector3, dp: Vector3) -> Self {
-        Self {
-            min: box_ref.center - box_ref.extent,
-            max: box_ref.center + box_ref.extent,
-            p0,
-            dp,
-            fraction: 0.0,
-            inside: false,
-            axis: 0,
-            side: BOX_SIDE_POSITIVE,
-        }
-    }
-
-    fn run(&mut self) -> bool {
-        let p0 = [self.p0.x, self.p0.y, self.p0.z];
-        let dp = [self.dp.x, self.dp.y, self.dp.z];
-        let min = [self.min.x, self.min.y, self.min.z];
-        let max = [self.max.x, self.max.y, self.max.z];
-        let mut candidate = [0.0f32; 3];
-        let mut maxt = [0.0f32; 3];
-        let mut quadrant = [0usize; 3];
-        let mut inside = true;
-
-        for i in 0..3 {
-            if p0[i] < min[i] {
-                quadrant[i] = BOX_SIDE_NEGATIVE;
-                candidate[i] = min[i];
-                inside = false;
-            } else if p0[i] > max[i] {
-                quadrant[i] = BOX_SIDE_POSITIVE;
-                candidate[i] = max[i];
-                inside = false;
-            } else {
-                quadrant[i] = 2; // BOX_SIDE_MIDDLE
-            }
-        }
-
-        if inside {
-            self.fraction = 0.0;
-            self.inside = true;
-            return true;
-        }
-
-        for i in 0..3 {
-            if quadrant[i] != 2 && dp[i] != 0.0 {
-                maxt[i] = (candidate[i] - p0[i]) / dp[i];
-            } else {
-                maxt[i] = -1.0;
-            }
-        }
-
-        let mut plane = 0usize;
-        for i in 1..3 {
-            if maxt[i] > maxt[plane] {
-                plane = i;
-            }
-        }
-        if maxt[plane] < 0.0 {
-            return false;
-        }
-
-        for i in 0..3 {
-            if plane != i {
-                let coord = p0[i] + maxt[plane] * dp[i];
-                if coord < min[i] || coord > max[i] {
-                    return false;
-                }
-            }
-        }
-
-        self.fraction = maxt[plane];
-        self.inside = false;
-        self.axis = plane;
-        self.side = quadrant[plane];
-        true
     }
 }
 

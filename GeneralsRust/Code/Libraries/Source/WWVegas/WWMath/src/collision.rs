@@ -44,45 +44,7 @@ impl OverlapType {
     pub const BACK: Self = Self::Negative;
 }
 
-/// Result of a volume or ray casting operation
-#[derive(Debug, Clone)]
-pub struct CastResult {
-    /// Was the initial configuration interpenetrating something?
-    pub start_bad: bool,
-    /// Fraction of the move up until collision (0.0 to 1.0)
-    pub fraction: f32,
-    /// Surface normal at the collision point
-    pub normal: Vector3,
-    /// Surface type identifier at collision point
-    pub surface_type: u32,
-    /// Should the collision code compute the contact point?
-    pub compute_contact_point: bool,
-    /// Point of collision (only valid if compute_contact_point is true)
-    pub contact_point: Vector3,
-}
-
-impl Default for CastResult {
-    fn default() -> Self {
-        Self {
-            start_bad: false,
-            fraction: 1.0,
-            normal: Vector3::ZERO,
-            surface_type: 0,
-            compute_contact_point: false,
-            contact_point: Vector3::ZERO,
-        }
-    }
-}
-
-impl CastResult {
-    pub fn new() -> Self {
-        Default::default()
-    }
-
-    pub fn reset(&mut self) {
-        *self = Self::default();
-    }
-}
+pub use ww3d_collision::intersection::CastResult;
 
 /// Optional statistics tracking for collision detection performance
 #[derive(Debug, Default, Clone)]

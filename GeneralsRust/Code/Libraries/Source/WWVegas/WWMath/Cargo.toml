@@ -13,6 +13,7 @@ thiserror = {workspace = true}
 anyhow = {workspace = true}
 glam = {workspace = true}
 ww3d-core.workspace = true
+ww3d-collision = { path = "../WW3D2/crates/ww3d-collision" }
 
 [features]
 collision-stats = []
