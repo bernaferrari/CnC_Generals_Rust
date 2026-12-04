@@ -14,7 +14,7 @@ Four version numbers exist; they are independent and must not be conflated.
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
 | Archive schema | `Main::save_file` | `SaveArchive.version` | 7 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 136 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 137 |
 | Module capsules | each `*_persist.rs` | per-record/footer `u32` | per module |
 
 Rules:
@@ -233,7 +233,7 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break. `validate_world_snapshot_version` accepts exactly world schema 136.
+break. `validate_world_snapshot_version` accepts exactly world schema 137.
 Archive readers reject archive versions older than 7 before decoding the
 world body, and the world decoder rejects trailing positional bytes.
 The world builder collects lifecycle records directly from their typed
@@ -269,6 +269,10 @@ restore. Save tests exercise typed capture, archive round trips, and restore.
   keeps owner validation. Schema 117 drops the SINI capsule and hex codec.
 
 ### Legacy compatibility inventory
+
+Schema 137 stores the team queues, authored BuildList, production conditions,
+and map initialization in one typed row per AI controller. The world schema
+versions those rows.
 
 Schema 136 stores the OpenContain exit cursor as a signed 32-bit value. This
 matches the original Xfer width and preserves numbered exit paths above 255.

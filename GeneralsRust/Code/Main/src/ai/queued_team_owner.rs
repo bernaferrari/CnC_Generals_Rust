@@ -1752,7 +1752,7 @@ mod tests {
         );
         let mut snapshot = crate::save_load::WorldSnapshot::default();
         snapshot.lifecycle_footers.ai_player_queue = Some(
-            crate::save_load::snapshot::ai_player_queue_persist::capture_footer(&world).unwrap(),
+            crate::save_load::snapshot::ai_player_queue_persist::capture(&world).unwrap(),
         );
         world
             .ai_manager

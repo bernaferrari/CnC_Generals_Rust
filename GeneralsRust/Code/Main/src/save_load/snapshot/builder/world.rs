@@ -267,7 +267,7 @@ impl SnapshotBuilder {
             ..Default::default()
         };
         let lifecycle_footers = snapshot::LifecycleFooterSnapshots {
-            ai_player_queue: Some(snapshot::ai_player_queue_persist::capture_footer(game_logic)?),
+            ai_player_queue: Some(snapshot::ai_player_queue_persist::capture(game_logic)?),
             a10_flight: Some(snapshot::a10_flight_persist::capture_footer(game_logic)?),
             body_rules: Some(snapshot::body_rules_persist::capture_footer(game_logic)?),
             garrison_team_identity: Some(

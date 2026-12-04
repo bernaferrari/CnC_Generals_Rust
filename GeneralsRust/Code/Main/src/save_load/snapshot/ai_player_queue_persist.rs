@@ -13,112 +13,49 @@
 //! rows also keep the original raw frame and solo BuildList state, along with
 //! the controller's signed countdowns and readiness flags.
 //!
-//! Append an EOF-located owner frame after historical tagged extensions
-//! so older decoders ignore the extra bytes. No WorldSnapshot version bump.
-//! Restore writes queues/clocks, remaining rebuild counts, rebuild-delay
-//! timestamps, and pad object bindings; it never re-runs selectTeamToBuild or
-//! rebuilds the INI layout.
+//! The world schema versions one typed continuation per AI controller.
+//! Restore installs the saved queue order, clocks and build-list state without
+//! rerunning team selection or the authored layout.
 
-use crate::ai::{AITeamQueue, AIWorkOrder, OrdinaryAiTiming, OrdinaryBuildListFields};
+use crate::ai::{
+    AIBuildingInfo, AITeamQueue, AIWorkOrder, OrdinaryAiTiming, OrdinaryBuildListFields,
+    OwnedProductionConditionState,
+};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashSet};
 
-const AITQ_VERSION: u32 = 9;
-const AITQ_VERSION_V8: u32 = 8;
-const AITQ_VERSION_V7: u32 = 7;
-const AITQ_VERSION_V6: u32 = 6;
-const AITQ_VERSION_V4: u32 = 4;
-const AITQ_VERSION_V3: u32 = 3;
-const AITQ_VERSION_V2: u32 = 2;
-const AITQ_VERSION_V1: u32 = 1;
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub(crate) struct AIPlayerQueuePersistPayload {
-    players: Vec<AIPlayerQueuePersist>,
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiPlayerQueueSnapshot {
+    owners: Vec<AiPlayerQueueOwnerSnapshot>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct AIPlayerQueuePersistPayloadV6 {
-    queues: AIPlayerQueuePersistPayload,
-    // Complete owned pads, including authored callback and supply continuation.
-    buildings: Vec<(u32, Vec<crate::ai::AIBuildingInfo>)>,
+struct AiPlayerQueueOwnerSnapshot {
+    queue: AIPlayerQueuePersist,
+    buildings: Vec<AIBuildingInfo>,
+    production_conditions: BTreeMap<String, OwnedProductionConditionState>,
+    ordinary: Option<OrdinaryAiContinuation>,
+    initialized_on_map: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct AIPlayerQueuePersistPayloadV7 {
-    queues: AIPlayerQueuePersistPayload,
-    buildings: Vec<(u32, Vec<crate::ai::AIBuildingInfo>)>,
-    production_conditions: Vec<(
-        u32,
-        std::collections::BTreeMap<String, crate::ai::OwnedProductionConditionState>,
-    )>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct AIPlayerQueuePersistPayloadV8 {
-    shared: AIPlayerQueuePersistPayloadV7,
-    ordinary: Vec<(u32, OrdinaryAiContinuation)>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct AIPlayerQueuePersistPayloadV9 {
-    queues: AIPlayerQueuePersistPayloadV8,
-    // Saved-map foundation skips Player::newMap. A live AI must keep its
-    // completed initialization so the next tick cannot recreate its base.
-    initialized_on_map: Vec<u32>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct OrdinaryAiContinuation {
+struct OrdinaryAiContinuation {
     timing: OrdinaryAiTiming,
-    // Indexed by the complete saved owner list above, including IDs
-    // that the ordinary base-building pass has not observed missing yet.
+    // AIBuildingInfo does not serialize runtime ordinary fields. Their
+    // positions here match the ordered BuildList, including missing objects.
     rows: Vec<Option<Box<OrdinaryBuildListFields>>>,
 }
 
-/// Schema-114 semantic AITQ payload. Variants preserve the exact v1-v9 legacy
-/// body shapes so detached legacy migration can re-encode byte-for-byte; the
-/// AITQ tag, payload length, and bincode framing are compatibility details,
-/// not typed wire state. Floating-point values remain exact IEEE binary32
-/// values in serde and are rejected when non-finite before restore.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) enum AiPlayerQueuePayloadSnapshot {
-    V1(AIPlayerQueuePersistPayloadV1),
-    V2(AIPlayerQueuePersistPayloadV2),
-    V3(AIPlayerQueuePersistPayloadV3),
-    V4(AIPlayerQueuePersistPayloadV4),
-    V5(AIPlayerQueuePersistPayload),
-    V6(AIPlayerQueuePersistPayloadV6),
-    V7(AIPlayerQueuePersistPayloadV7),
-    V8(AIPlayerQueuePersistPayloadV8),
-    V9(AIPlayerQueuePersistPayloadV9),
-}
-
-// Lifecycle equality is bit equality, not partial floating-point equality.
-// Compare exact serde encodings so -0.0 and subnormals remain distinct.
-impl PartialEq for AiPlayerQueuePayloadSnapshot {
+impl PartialEq for AiPlayerQueueSnapshot {
     fn eq(&self, other: &Self) -> bool {
+        // Save equality distinguishes negative zero from positive zero.
         bincode_legacy::serialize(self).ok() == bincode_legacy::serialize(other).ok()
     }
 }
-impl Eq for AiPlayerQueuePayloadSnapshot {}
 
-impl AiPlayerQueuePayloadSnapshot {
-    fn version(&self) -> u32 {
-        match self {
-            Self::V1(_) => AITQ_VERSION_V1,
-            Self::V2(_) => AITQ_VERSION_V2,
-            Self::V3(_) => AITQ_VERSION_V3,
-            Self::V4(_) => AITQ_VERSION_V4,
-            Self::V5(_) => 5,
-            Self::V6(_) => AITQ_VERSION_V6,
-            Self::V7(_) => AITQ_VERSION_V7,
-            Self::V8(_) => AITQ_VERSION_V8,
-            Self::V9(_) => AITQ_VERSION,
-        }
-    }
-}
+impl Eq for AiPlayerQueueSnapshot {}
 
 fn finite_player_row(row: &AIPlayerQueuePersist) -> bool {
     [
@@ -147,218 +84,43 @@ fn finite_player_row(row: &AIPlayerQueuePersist) -> bool {
             .all(|time| time.is_none_or(|time| time.is_finite()))
 }
 
-fn validate_players(rows: &[AIPlayerQueuePersist]) -> SaveLoadResult<()> {
-    if !rows.iter().all(finite_player_row) {
-        return Err(SaveLoadError::Corrupted(
-            "non-finite AI queue scalar".into(),
-        ));
-    }
-    let mut seen = std::collections::HashSet::new();
-    if !rows.iter().all(|row| seen.insert(row.player_id)) {
-        return Err(SaveLoadError::Corrupted(
-            "duplicate AI queue player row".into(),
-        ));
-    }
-    Ok(())
-}
-
-fn validate_owned_pads(
-    players: &[AIPlayerQueuePersist],
-    buildings: &[(u32, Vec<crate::ai::AIBuildingInfo>)],
-) -> SaveLoadResult<()> {
-    let queue_ids: std::collections::HashSet<_> =
-        players.iter().map(|player| player.player_id).collect();
-    if buildings.len() != queue_ids.len() {
-        return Err(SaveLoadError::Corrupted(
-            "incomplete AITQ v6 owned pads".into(),
-        ));
-    }
-    let mut ids = std::collections::HashSet::new();
-    for (id, pads) in buildings {
-        if !ids.insert(*id)
-            || !queue_ids.contains(id)
-            || pads.iter().any(|pad| {
-                !pad.position.is_finite()
-                    || pad.destroyed_at_time.is_some_and(|time| !time.is_finite())
-            })
-        {
-            return Err(SaveLoadError::Corrupted(
-                "invalid AITQ v6 owned pads".into(),
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn validate_v7_conditions(
-    players: &[AIPlayerQueuePersist],
-    conditions: &[(
-        u32,
-        std::collections::BTreeMap<String, crate::ai::OwnedProductionConditionState>,
-    )],
-) -> SaveLoadResult<()> {
-    let ids: std::collections::HashSet<_> = players.iter().map(|player| player.player_id).collect();
-    let mut seen = std::collections::HashSet::new();
-    if conditions.len() != ids.len()
-        || conditions
-            .iter()
-            .any(|(id, _)| !ids.contains(id) || !seen.insert(*id))
-    {
-        return Err(SaveLoadError::Corrupted(
-            "invalid AITQ v7 condition owners".into(),
-        ));
-    }
-    Ok(())
-}
-
-fn validate_ordinary_rows(
-    buildings: &[(u32, Vec<crate::ai::AIBuildingInfo>)],
-    ordinary: &[(u32, OrdinaryAiContinuation)],
-) -> SaveLoadResult<()> {
-    let mut seen = std::collections::HashSet::new();
-    for (id, continuation) in ordinary {
-        let Some((_, pads)) = buildings.iter().find(|(owner, _)| owner == id) else {
-            return Err(SaveLoadError::Corrupted(format!(
-                "missing AITQ ordinary BuildList owner {id}"
-            )));
-        };
-        if !seen.insert(*id)
-            || continuation.rows.len() != pads.len()
-            || continuation.rows.iter().flatten().any(|row| {
-                !row.angle.is_finite() || row.rally_point_offset.iter().any(|v| !v.is_finite())
-            })
-        {
-            return Err(SaveLoadError::Corrupted(format!(
-                "invalid AITQ ordinary BuildList continuation for {id}"
-            )));
-        }
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-pub(crate) fn invalid_initialized_owner_payload_for_tests() -> AiPlayerQueuePayloadSnapshot {
-    AiPlayerQueuePayloadSnapshot::V9(AIPlayerQueuePersistPayloadV9 {
-        queues: AIPlayerQueuePersistPayloadV8 {
-            shared: AIPlayerQueuePersistPayloadV7 {
-                queues: AIPlayerQueuePersistPayload::default(),
-                buildings: Vec::new(),
-                production_conditions: Vec::new(),
-            },
-            ordinary: Vec::new(),
-        },
-        initialized_on_map: vec![1],
-    })
-}
-
-/// Validate receiver-independent typed semantics before a restore can mutate
-/// the receiving world. Ownership against the receiving world remains checked
-/// at the existing no-mutation boundary in the apply path.
-pub(crate) fn validate_typed_payload(payload: &AiPlayerQueuePayloadSnapshot) -> SaveLoadResult<()> {
-    match payload {
-        AiPlayerQueuePayloadSnapshot::V1(rows) => validate_players(
-            &rows
-                .players
-                .iter()
-                .cloned()
-                .map(AIPlayerQueuePersist::from)
-                .collect::<Vec<_>>(),
-        ),
-        AiPlayerQueuePayloadSnapshot::V2(rows) => validate_players(
-            &rows
-                .players
-                .iter()
-                .cloned()
-                .map(AIPlayerQueuePersist::from)
-                .collect::<Vec<_>>(),
-        ),
-        AiPlayerQueuePayloadSnapshot::V3(rows) => validate_players(
-            &rows
-                .players
-                .iter()
-                .cloned()
-                .map(AIPlayerQueuePersist::from)
-                .collect::<Vec<_>>(),
-        ),
-        AiPlayerQueuePayloadSnapshot::V4(rows) => validate_players(
-            &rows
-                .players
-                .iter()
-                .cloned()
-                .map(AIPlayerQueuePersist::from)
-                .collect::<Vec<_>>(),
-        ),
-        AiPlayerQueuePayloadSnapshot::V5(rows) => validate_players(&rows.players),
-        AiPlayerQueuePayloadSnapshot::V6(rows) => {
-            validate_players(&rows.queues.players)?;
-            validate_owned_pads(&rows.queues.players, &rows.buildings)
-        }
-        AiPlayerQueuePayloadSnapshot::V7(rows) => {
-            validate_players(&rows.queues.players)?;
-            validate_owned_pads(&rows.queues.players, &rows.buildings)?;
-            validate_v7_conditions(&rows.queues.players, &rows.production_conditions)
-        }
-        AiPlayerQueuePayloadSnapshot::V8(rows) => {
-            validate_players(&rows.shared.queues.players)?;
-            validate_owned_pads(&rows.shared.queues.players, &rows.shared.buildings)?;
-            validate_v7_conditions(
-                &rows.shared.queues.players,
-                &rows.shared.production_conditions,
-            )?;
-            validate_ordinary_rows(&rows.shared.buildings, &rows.ordinary)
-        }
-        AiPlayerQueuePayloadSnapshot::V9(rows) => {
-            validate_players(&rows.queues.shared.queues.players)?;
-            validate_owned_pads(
-                &rows.queues.shared.queues.players,
-                &rows.queues.shared.buildings,
-            )?;
-            validate_v7_conditions(
-                &rows.queues.shared.queues.players,
-                &rows.queues.shared.production_conditions,
-            )?;
-            validate_ordinary_rows(&rows.queues.shared.buildings, &rows.queues.ordinary)?;
-            let player_ids: std::collections::HashSet<_> = rows
-                .queues
-                .shared
-                .queues
-                .players
-                .iter()
-                .map(|player| player.player_id)
-                .collect();
-            let mut initialized = std::collections::HashSet::new();
-            if rows
-                .initialized_on_map
-                .iter()
-                .any(|id| !player_ids.contains(id) || !initialized.insert(*id))
-            {
+impl AiPlayerQueueSnapshot {
+    pub(super) fn validate(&self) -> SaveLoadResult<()> {
+        let mut ids = HashSet::new();
+        for owner in &self.owners {
+            let id = owner.queue.player_id;
+            if !ids.insert(id) {
                 return Err(SaveLoadError::Corrupted(
-                    "invalid AITQ map initialization owners".into(),
+                    "duplicate AI queue player row".into(),
                 ));
             }
-            Ok(())
+            if !finite_player_row(&owner.queue) {
+                return Err(SaveLoadError::Corrupted(
+                    "non-finite AI queue scalar".into(),
+                ));
+            }
+            if owner.buildings.iter().any(|pad| {
+                !pad.position.is_finite()
+                    || pad.destroyed_at_time.is_some_and(|time| !time.is_finite())
+            }) {
+                return Err(SaveLoadError::Corrupted(format!(
+                    "invalid AI BuildList for {id}"
+                )));
+            }
+            if owner.ordinary.as_ref().is_some_and(|ordinary| {
+                ordinary.rows.len() != owner.buildings.len()
+                    || ordinary.rows.iter().flatten().any(|row| {
+                        !row.angle.is_finite()
+                            || row.rally_point_offset.iter().any(|v| !v.is_finite())
+                    })
+            }) {
+                return Err(SaveLoadError::Corrupted(format!(
+                    "invalid ordinary AI BuildList continuation for {id}"
+                )));
+            }
         }
+        Ok(())
     }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub(crate) struct AIPlayerQueuePersistPayloadV1 {
-    players: Vec<AIPlayerQueuePersistV1>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub(crate) struct AIPlayerQueuePersistPayloadV2 {
-    players: Vec<AIPlayerQueuePersistV2>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub(crate) struct AIPlayerQueuePersistPayloadV3 {
-    players: Vec<AIPlayerQueuePersistV3>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub(crate) struct AIPlayerQueuePersistPayloadV4 {
-    players: Vec<AIPlayerQueuePersistV4>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -397,257 +159,6 @@ pub struct AIPlayerQueuePersist {
     pub building_is_built: Vec<bool>,
     /// Live `AIBuildingInfo.is_priority` per pad, leftover `priority_build`.
     pub building_is_priority: Vec<bool>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct AIPlayerQueuePersistV1 {
-    player_id: u32,
-    team_queue: Vec<AITeamQueuePersist>,
-    team_ready_queue: Vec<AITeamQueuePersist>,
-    next_building_time: f32,
-    next_team_queue_time: f32,
-    next_team_time: f32,
-    team_seconds: f32,
-    last_update_time: f32,
-    current_warehouse_id: Option<u32>,
-    repair_dozer: Option<u32>,
-    repair_dozer_origin: [f32; 3],
-    structures_to_repair: Vec<u32>,
-    dozer_queued_for_repair: bool,
-    dozer_is_repairing: bool,
-    last_bridge_repair_time: f32,
-    skillset_selector: i32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct AIPlayerQueuePersistV2 {
-    player_id: u32,
-    team_queue: Vec<AITeamQueuePersist>,
-    team_ready_queue: Vec<AITeamQueuePersist>,
-    next_building_time: f32,
-    next_team_queue_time: f32,
-    next_team_time: f32,
-    team_seconds: f32,
-    last_update_time: f32,
-    current_warehouse_id: Option<u32>,
-    repair_dozer: Option<u32>,
-    repair_dozer_origin: [f32; 3],
-    structures_to_repair: Vec<u32>,
-    dozer_queued_for_repair: bool,
-    dozer_is_repairing: bool,
-    last_bridge_repair_time: f32,
-    skillset_selector: i32,
-    cur_front_base_defense: i32,
-    cur_flank_base_defense: i32,
-    cur_front_left_defense_angle: f32,
-    cur_front_right_defense_angle: f32,
-    cur_left_flank_left_defense_angle: f32,
-    cur_left_flank_right_defense_angle: f32,
-    cur_right_flank_left_defense_angle: f32,
-    cur_right_flank_right_defense_angle: f32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct AIPlayerQueuePersistV3 {
-    player_id: u32,
-    team_queue: Vec<AITeamQueuePersist>,
-    team_ready_queue: Vec<AITeamQueuePersist>,
-    next_building_time: f32,
-    next_team_queue_time: f32,
-    next_team_time: f32,
-    team_seconds: f32,
-    last_update_time: f32,
-    current_warehouse_id: Option<u32>,
-    repair_dozer: Option<u32>,
-    repair_dozer_origin: [f32; 3],
-    structures_to_repair: Vec<u32>,
-    dozer_queued_for_repair: bool,
-    dozer_is_repairing: bool,
-    last_bridge_repair_time: f32,
-    skillset_selector: i32,
-    cur_front_base_defense: i32,
-    cur_flank_base_defense: i32,
-    cur_front_left_defense_angle: f32,
-    cur_front_right_defense_angle: f32,
-    cur_left_flank_left_defense_angle: f32,
-    cur_left_flank_right_defense_angle: f32,
-    cur_right_flank_left_defense_angle: f32,
-    cur_right_flank_right_defense_angle: f32,
-    building_rebuild_counts: Vec<u32>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct AIPlayerQueuePersistV4 {
-    player_id: u32,
-    team_queue: Vec<AITeamQueuePersist>,
-    team_ready_queue: Vec<AITeamQueuePersist>,
-    next_building_time: f32,
-    next_team_queue_time: f32,
-    next_team_time: f32,
-    team_seconds: f32,
-    last_update_time: f32,
-    current_warehouse_id: Option<u32>,
-    repair_dozer: Option<u32>,
-    repair_dozer_origin: [f32; 3],
-    structures_to_repair: Vec<u32>,
-    dozer_queued_for_repair: bool,
-    dozer_is_repairing: bool,
-    last_bridge_repair_time: f32,
-    skillset_selector: i32,
-    cur_front_base_defense: i32,
-    cur_flank_base_defense: i32,
-    cur_front_left_defense_angle: f32,
-    cur_front_right_defense_angle: f32,
-    cur_left_flank_left_defense_angle: f32,
-    cur_left_flank_right_defense_angle: f32,
-    cur_right_flank_left_defense_angle: f32,
-    cur_right_flank_right_defense_angle: f32,
-    building_rebuild_counts: Vec<u32>,
-    building_destroyed_at_times: Vec<Option<f32>>,
-}
-
-impl From<AIPlayerQueuePersistV1> for AIPlayerQueuePersist {
-    fn from(old: AIPlayerQueuePersistV1) -> Self {
-        Self {
-            player_id: old.player_id,
-            team_queue: old.team_queue,
-            team_ready_queue: old.team_ready_queue,
-            next_building_time: old.next_building_time,
-            next_team_queue_time: old.next_team_queue_time,
-            next_team_time: old.next_team_time,
-            team_seconds: old.team_seconds,
-            last_update_time: old.last_update_time,
-            current_warehouse_id: old.current_warehouse_id,
-            repair_dozer: old.repair_dozer,
-            repair_dozer_origin: old.repair_dozer_origin,
-            structures_to_repair: old.structures_to_repair,
-            dozer_queued_for_repair: old.dozer_queued_for_repair,
-            dozer_is_repairing: old.dozer_is_repairing,
-            last_bridge_repair_time: old.last_bridge_repair_time,
-            skillset_selector: old.skillset_selector,
-            cur_front_base_defense: 0,
-            cur_flank_base_defense: 0,
-            cur_front_left_defense_angle: 0.0,
-            cur_front_right_defense_angle: 0.0,
-            cur_left_flank_left_defense_angle: 0.0,
-            cur_left_flank_right_defense_angle: 0.0,
-            cur_right_flank_left_defense_angle: 0.0,
-            cur_right_flank_right_defense_angle: 0.0,
-            building_rebuild_counts: Vec::new(),
-            building_destroyed_at_times: Vec::new(),
-            building_object_ids: Vec::new(),
-            building_is_built: Vec::new(),
-            building_is_priority: Vec::new(),
-        }
-    }
-}
-
-impl From<AIPlayerQueuePersistV2> for AIPlayerQueuePersist {
-    fn from(old: AIPlayerQueuePersistV2) -> Self {
-        Self {
-            player_id: old.player_id,
-            team_queue: old.team_queue,
-            team_ready_queue: old.team_ready_queue,
-            next_building_time: old.next_building_time,
-            next_team_queue_time: old.next_team_queue_time,
-            next_team_time: old.next_team_time,
-            team_seconds: old.team_seconds,
-            last_update_time: old.last_update_time,
-            current_warehouse_id: old.current_warehouse_id,
-            repair_dozer: old.repair_dozer,
-            repair_dozer_origin: old.repair_dozer_origin,
-            structures_to_repair: old.structures_to_repair,
-            dozer_queued_for_repair: old.dozer_queued_for_repair,
-            dozer_is_repairing: old.dozer_is_repairing,
-            last_bridge_repair_time: old.last_bridge_repair_time,
-            skillset_selector: old.skillset_selector,
-            cur_front_base_defense: old.cur_front_base_defense,
-            cur_flank_base_defense: old.cur_flank_base_defense,
-            cur_front_left_defense_angle: old.cur_front_left_defense_angle,
-            cur_front_right_defense_angle: old.cur_front_right_defense_angle,
-            cur_left_flank_left_defense_angle: old.cur_left_flank_left_defense_angle,
-            cur_left_flank_right_defense_angle: old.cur_left_flank_right_defense_angle,
-            cur_right_flank_left_defense_angle: old.cur_right_flank_left_defense_angle,
-            cur_right_flank_right_defense_angle: old.cur_right_flank_right_defense_angle,
-            building_rebuild_counts: Vec::new(),
-            building_destroyed_at_times: Vec::new(),
-            building_object_ids: Vec::new(),
-            building_is_built: Vec::new(),
-            building_is_priority: Vec::new(),
-        }
-    }
-}
-
-impl From<AIPlayerQueuePersistV3> for AIPlayerQueuePersist {
-    fn from(old: AIPlayerQueuePersistV3) -> Self {
-        Self {
-            player_id: old.player_id,
-            team_queue: old.team_queue,
-            team_ready_queue: old.team_ready_queue,
-            next_building_time: old.next_building_time,
-            next_team_queue_time: old.next_team_queue_time,
-            next_team_time: old.next_team_time,
-            team_seconds: old.team_seconds,
-            last_update_time: old.last_update_time,
-            current_warehouse_id: old.current_warehouse_id,
-            repair_dozer: old.repair_dozer,
-            repair_dozer_origin: old.repair_dozer_origin,
-            structures_to_repair: old.structures_to_repair,
-            dozer_queued_for_repair: old.dozer_queued_for_repair,
-            dozer_is_repairing: old.dozer_is_repairing,
-            last_bridge_repair_time: old.last_bridge_repair_time,
-            skillset_selector: old.skillset_selector,
-            cur_front_base_defense: old.cur_front_base_defense,
-            cur_flank_base_defense: old.cur_flank_base_defense,
-            cur_front_left_defense_angle: old.cur_front_left_defense_angle,
-            cur_front_right_defense_angle: old.cur_front_right_defense_angle,
-            cur_left_flank_left_defense_angle: old.cur_left_flank_left_defense_angle,
-            cur_left_flank_right_defense_angle: old.cur_left_flank_right_defense_angle,
-            cur_right_flank_left_defense_angle: old.cur_right_flank_left_defense_angle,
-            cur_right_flank_right_defense_angle: old.cur_right_flank_right_defense_angle,
-            building_rebuild_counts: old.building_rebuild_counts,
-            building_destroyed_at_times: Vec::new(),
-            building_object_ids: Vec::new(),
-            building_is_built: Vec::new(),
-            building_is_priority: Vec::new(),
-        }
-    }
-}
-
-impl From<AIPlayerQueuePersistV4> for AIPlayerQueuePersist {
-    fn from(old: AIPlayerQueuePersistV4) -> Self {
-        Self {
-            player_id: old.player_id,
-            team_queue: old.team_queue,
-            team_ready_queue: old.team_ready_queue,
-            next_building_time: old.next_building_time,
-            next_team_queue_time: old.next_team_queue_time,
-            next_team_time: old.next_team_time,
-            team_seconds: old.team_seconds,
-            last_update_time: old.last_update_time,
-            current_warehouse_id: old.current_warehouse_id,
-            repair_dozer: old.repair_dozer,
-            repair_dozer_origin: old.repair_dozer_origin,
-            structures_to_repair: old.structures_to_repair,
-            dozer_queued_for_repair: old.dozer_queued_for_repair,
-            dozer_is_repairing: old.dozer_is_repairing,
-            last_bridge_repair_time: old.last_bridge_repair_time,
-            skillset_selector: old.skillset_selector,
-            cur_front_base_defense: old.cur_front_base_defense,
-            cur_flank_base_defense: old.cur_flank_base_defense,
-            cur_front_left_defense_angle: old.cur_front_left_defense_angle,
-            cur_front_right_defense_angle: old.cur_front_right_defense_angle,
-            cur_left_flank_left_defense_angle: old.cur_left_flank_left_defense_angle,
-            cur_left_flank_right_defense_angle: old.cur_left_flank_right_defense_angle,
-            cur_right_flank_left_defense_angle: old.cur_right_flank_left_defense_angle,
-            cur_right_flank_right_defense_angle: old.cur_right_flank_right_defense_angle,
-            building_rebuild_counts: old.building_rebuild_counts,
-            building_destroyed_at_times: old.building_destroyed_at_times,
-            building_object_ids: Vec::new(),
-            building_is_built: Vec::new(),
-            building_is_priority: Vec::new(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -754,252 +265,101 @@ impl AIWorkOrderPersist {
     }
 }
 
-fn capture_v9(game_logic: &GameLogic) -> AIPlayerQueuePersistPayloadV9 {
-    let payload = capture(game_logic);
-    let shared = AIPlayerQueuePersistPayloadV7 {
-        queues: payload,
-        buildings: game_logic
-            .ai_manager
-            .ai_players
-            .iter()
-            .map(|(&id, ai)| (id, ai.building_queue.clone()))
-            .collect(),
-        production_conditions: game_logic
-            .ai_manager
-            .ai_players
-            .iter()
-            .map(|(&id, ai)| (id, ai.production_condition_states.clone()))
-            .collect(),
-    };
-    let ordinary: Vec<_> = game_logic
-        .ai_manager
-        .ai_players
-        .iter()
-        .filter_map(|(&id, ai)| {
-            Some((
-                id,
-                OrdinaryAiContinuation {
-                    timing: ai.ordinary_timing?,
-                    rows: ai
-                        .building_queue
-                        .iter()
-                        .map(|row| row.ordinary.clone())
-                        .collect(),
-                },
-            ))
-        })
-        .collect();
-    let initialized_on_map = game_logic
-        .ai_manager
-        .ai_players
-        .iter()
-        .filter_map(|(&id, ai)| ai.initialized_on_map().then_some(id))
-        .collect();
-    AIPlayerQueuePersistPayloadV9 {
-        queues: AIPlayerQueuePersistPayloadV8 { shared, ordinary },
-        initialized_on_map,
+pub(crate) fn capture(world: &GameLogic) -> SaveLoadResult<AiPlayerQueueSnapshot> {
+    let controllers = &world.ai_manager.ai_players;
+    let mut owners = Vec::with_capacity(controllers.len());
+    for (&id, ai) in controllers {
+        if id != ai.player_id {
+            return Err(SaveLoadError::Corrupted(format!(
+                "AI controller {id} reports owner {}",
+                ai.player_id
+            )));
+        }
+        owners.push(AiPlayerQueueOwnerSnapshot {
+            queue: ai.capture_queue_persist(),
+            buildings: ai.building_queue.clone(),
+            production_conditions: ai.production_condition_states.clone(),
+            ordinary: ai.ordinary_timing.map(|timing| OrdinaryAiContinuation {
+                timing,
+                rows: ai
+                    .building_queue
+                    .iter()
+                    .map(|pad| pad.ordinary.clone())
+                    .collect(),
+            }),
+            initialized_on_map: ai.initialized_on_map(),
+        });
     }
+    let snapshot = AiPlayerQueueSnapshot { owners };
+    snapshot.validate()?;
+    Ok(snapshot)
 }
 
-pub(crate) fn capture_footer(world: &GameLogic) -> SaveLoadResult<super::AiPlayerQueueFooterSnapshot> {
-    let aitq = AiPlayerQueuePayloadSnapshot::V9(capture_v9(world));
-    validate_typed_payload(&aitq)?;
-    Ok(super::AiPlayerQueueFooterSnapshot { frame_version: 1, aitq })
-}
-
-/// Restore the typed AI queue continuation without reconstructing Xfer bytes.
 pub fn apply_from_snapshot(
     snapshot: &super::WorldSnapshot,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(typed) = snapshot.lifecycle_footers.ai_player_queue.as_ref() else {
+    let Some(queues) = snapshot.lifecycle_footers.ai_player_queue.as_ref() else {
         return Ok(());
     };
-    super::lifecycle_footers::validate_ai_player_queue(typed)?;
-    apply_typed_payload(typed.aitq.clone(), game_logic)
-}
+    queues.validate()?;
 
-fn apply_typed_payload(
-    snapshot: AiPlayerQueuePayloadSnapshot,
-    game_logic: &mut GameLogic,
-) -> SaveLoadResult<()> {
-    use AiPlayerQueuePayloadSnapshot as Queue;
-    let version = snapshot.version();
-    let (snapshot, ordinary, initialized_on_map) = match snapshot {
-        Queue::V9(current) => (
-            Queue::V7(current.queues.shared),
-            current.queues.ordinary,
-            Some(current.initialized_on_map),
-        ),
-        Queue::V8(current) => (Queue::V7(current.shared), current.ordinary, None),
-        snapshot => (snapshot, Vec::new(), None),
-    };
-    let (payload, mut buildings, conditions) = match snapshot {
-        Queue::V1(old) => (
-            AIPlayerQueuePersistPayload {
-                players: old
-                    .players
-                    .into_iter()
-                    .map(AIPlayerQueuePersist::from)
-                    .collect(),
-            },
-            None,
-            None,
-        ),
-        Queue::V2(old) => (
-            AIPlayerQueuePersistPayload {
-                players: old
-                    .players
-                    .into_iter()
-                    .map(AIPlayerQueuePersist::from)
-                    .collect(),
-            },
-            None,
-            None,
-        ),
-        Queue::V3(old) => (
-            AIPlayerQueuePersistPayload {
-                players: old
-                    .players
-                    .into_iter()
-                    .map(AIPlayerQueuePersist::from)
-                    .collect(),
-            },
-            None,
-            None,
-        ),
-        Queue::V4(old) => (
-            AIPlayerQueuePersistPayload {
-                players: old
-                    .players
-                    .into_iter()
-                    .map(AIPlayerQueuePersist::from)
-                    .collect(),
-            },
-            None,
-            None,
-        ),
-        Queue::V5(current) => (current, None, None),
-        Queue::V6(current) => (current.queues, Some(current.buildings), None),
-        Queue::V7(current) => (
-            current.queues,
-            Some(current.buildings),
-            Some(current.production_conditions),
-        ),
-        Queue::V8(_) | Queue::V9(_) => unreachable!("newer queue variants were unpacked above"),
-    };
-    let mut ordinary_timing = std::collections::HashMap::new();
-    if let Some(pads_by_owner) = &mut buildings {
-        let queue_ids: std::collections::HashSet<_> = payload
-            .players
-            .iter()
-            .map(|player| player.player_id)
-            .collect();
-        if let Some(conditions) = &conditions {
-            let mut seen = std::collections::HashSet::new();
-            if conditions.len() != queue_ids.len()
-                || conditions
-                    .iter()
-                    .any(|(id, _)| !queue_ids.contains(id) || !seen.insert(*id))
-            {
-                return Err(SaveLoadError::Corrupted(
-                    "invalid AITQ v7 condition owners".into(),
-                ));
-            }
-        }
-        if queue_ids.len() != payload.players.len() || pads_by_owner.len() != queue_ids.len() {
-            return Err(SaveLoadError::Corrupted(
-                "incomplete AITQ v6 owned pads".into(),
-            ));
-        }
-        let mut ids = std::collections::HashSet::new();
-        for (id, pads) in pads_by_owner.iter() {
-            if !ids.insert(*id)
-                || !queue_ids.contains(id)
-                || pads.iter().any(|pad| {
-                    !pad.position.is_finite()
-                        || pad.destroyed_at_time.is_some_and(|time| !time.is_finite())
-                })
-            {
-                return Err(SaveLoadError::Corrupted(
-                    "invalid AITQ v6 owned pads".into(),
-                ));
-            }
-        }
-        for (id, continuation) in ordinary {
-            let Some((_, pads)) = pads_by_owner.iter_mut().find(|(owner, _)| *owner == id) else {
-                return Err(SaveLoadError::Corrupted(format!(
-                    "missing AITQ ordinary BuildList owner {id}"
-                )));
-            };
-            if !game_logic.ai_manager.ai_players.contains_key(&id)
+    let mut initialized = HashSet::new();
+    for owner in &queues.owners {
+        let id = owner.queue.player_id;
+        let has_controller = game_logic.ai_manager.ai_players.contains_key(&id);
+        if owner.ordinary.is_some()
+            && (!has_controller
                 || game_logic
                     .get_player(id)
-                    .is_none_or(|player| player.map_side.is_skirmish_ai)
-                || ordinary_timing.insert(id, continuation.timing).is_some()
-                || continuation.rows.len() != pads.len()
-                || continuation.rows.iter().flatten().any(|row| {
-                    !row.angle.is_finite() || row.rally_point_offset.iter().any(|v| !v.is_finite())
-                })
-            {
+                    .is_none_or(|player| player.map_side.is_skirmish_ai))
+        {
+            return Err(SaveLoadError::Corrupted(format!(
+                "invalid receiving ordinary AI controller {id}"
+            )));
+        }
+        if owner.initialized_on_map {
+            if !has_controller {
                 return Err(SaveLoadError::Corrupted(format!(
-                    "invalid AITQ ordinary BuildList continuation for {id}"
+                    "missing initialized AI controller {id}"
                 )));
             }
-            for (pad, fields) in pads.iter_mut().zip(continuation.rows) {
-                pad.ordinary = fields;
-            }
-        }
-    }
-    let mut initialized = std::collections::HashSet::new();
-    if initialized_on_map.is_some_and(|players| {
-        players.into_iter().any(|id| {
-            !payload.players.iter().any(|entry| entry.player_id == id)
-                || !game_logic.ai_manager.ai_players.contains_key(&id)
-                || !initialized.insert(id)
-        })
-    }) {
-        return Err(SaveLoadError::Corrupted(
-            "invalid AITQ map initialization owners".into(),
-        ));
-    }
-    if version == AITQ_VERSION {
-        for (&id, ai) in &mut game_logic.ai_manager.ai_players {
-            ai.restore_map_initialization(initialized.contains(&id));
+            initialized.insert(id);
         }
     }
 
-    // Older versions have no continuation evidence for this cache. Clear it
-    // only after every supplied owner row has been decoded and validated.
-    for ai in game_logic.ai_manager.ai_players.values_mut() {
+    for (&id, ai) in &mut game_logic.ai_manager.ai_players {
+        ai.restore_map_initialization(initialized.contains(&id));
         ai.production_condition_states.clear();
     }
     game_logic.clear_ai_player_queue_persist();
-    game_logic.apply_ai_player_queue_persist(payload.players);
-    if let Some(buildings) = buildings {
-        for (id, pads) in buildings {
-            if let Some(ai) = game_logic.ai_manager.ai_players.get_mut(&id) {
-                // Player::xfer replaces the ordered list. An ordinary
-                // missing object still needs its first base-building visit.
-                ai.building_queue = pads;
-                ai.ordinary_timing = ordinary_timing.remove(&id);
-            }
-        }
-    }
-    if let Some(conditions) = conditions {
-        for (id, state) in conditions {
-            if let Some(ai) = game_logic.ai_manager.ai_players.get_mut(&id) {
-                ai.production_condition_states = state;
-            }
+    game_logic.apply_ai_player_queue_persist(
+        queues
+            .owners
+            .iter()
+            .map(|owner| owner.queue.clone())
+            .collect(),
+    );
+    for owner in &queues.owners {
+        if let Some(ai) = game_logic
+            .ai_manager
+            .ai_players
+            .get_mut(&owner.queue.player_id)
+        {
+            // Player::xfer replaces the ordered list. An ordinary missing
+            // object still needs its first base-building visit.
+            ai.building_queue.clone_from(&owner.buildings);
+            ai.ordinary_timing = owner.ordinary.as_ref().map(|ordinary| {
+                for (pad, fields) in ai.building_queue.iter_mut().zip(&ordinary.rows) {
+                    pad.ordinary.clone_from(fields);
+                }
+                ordinary.timing
+            });
+            ai.production_condition_states
+                .clone_from(&owner.production_conditions);
         }
     }
     Ok(())
-}
-
-fn capture(game_logic: &GameLogic) -> AIPlayerQueuePersistPayload {
-    AIPlayerQueuePersistPayload {
-        players: game_logic.capture_ai_player_queue_persist(),
-    }
 }
 
 #[cfg(test)]
@@ -1010,10 +370,9 @@ mod tests {
     use crate::save_load::snapshot::SnapshotBuilder;
     use glam::Vec3;
 
-    fn queue_snapshot(aitq: AiPlayerQueuePayloadSnapshot) -> super::super::WorldSnapshot {
+    fn queue_snapshot(queue: AiPlayerQueueSnapshot) -> super::super::WorldSnapshot {
         let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_footers.ai_player_queue =
-            Some(super::super::AiPlayerQueueFooterSnapshot { frame_version: 1, aitq });
+        snapshot.lifecycle_footers.ai_player_queue = Some(queue);
         let encoded = bincode_legacy::serialize(&snapshot).expect("encode typed queue");
         bincode_legacy::deserialize(&encoded).expect("decode typed queue")
     }
@@ -1068,8 +427,8 @@ mod tests {
         player.can_build_units = false;
         source.add_player(player);
         let civilian = || {
-            let mut player =
-                Player::new(2, Team::Neutral, "Civilian", false).with_script_identity("PlyrCivilian");
+            let mut player = Player::new(2, Team::Neutral, "Civilian", false)
+                .with_script_identity("PlyrCivilian");
             player.map_side.role = crate::game_logic::PlayerSideRole::Participant;
             player
         };
@@ -1214,7 +573,7 @@ mod tests {
         pad.desired_gatherers = 8;
         ai.building_queue.push(pad);
         ai.restore_map_initialization(true);
-        let snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V9(capture_v9(&source)));
+        let snapshot = queue_snapshot(capture(&source).unwrap());
         let mut target = china_ai_logic();
         apply_from_snapshot(&snapshot, &mut target).unwrap();
         assert!(target.ai_manager.ai_players[&1].initialized_on_map());
@@ -1230,28 +589,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_typed_queue_version_leaves_receiving_timers_unchanged() {
-        let source = china_ai_logic();
-        let mut snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V9(capture_v9(&source)));
-        let mut target = china_ai_logic();
-        apply_from_snapshot(&snapshot, &mut target).unwrap();
-        target
-            .ai_manager
-            .ai_players
-            .get_mut(&1)
-            .unwrap()
-            .next_building_time = 987.0;
-        let before = bincode_legacy::serialize(&capture(&target)).unwrap();
-        snapshot.lifecycle_footers.ai_player_queue.as_mut().unwrap().frame_version = u32::MAX;
-        assert!(apply_from_snapshot(&snapshot, &mut target).is_err());
-        assert_eq!(
-            before,
-            bincode_legacy::serialize(&capture(&target)).unwrap()
-        );
-    }
-
-    #[test]
-    fn v7_restores_owned_condition_delay_and_v6_clears_unproven_cache() {
+    fn restores_owned_production_condition_delay() {
         let mut source = china_ai_logic();
         let mut script = generals_sim::scripting::program::Script::new();
         script.frame_to_evaluate_at = 600;
@@ -1270,130 +608,42 @@ mod tests {
                     script: Some(script),
                 },
             );
-        let snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V9(capture_v9(&source)));
+        let snapshot = queue_snapshot(capture(&source).unwrap());
         let mut target = china_ai_logic();
         apply_from_snapshot(&snapshot, &mut target).unwrap();
         let state = &target.ai_manager.ai_players[&1].production_condition_states["CachedTeam"];
         assert_eq!(state.condition_name, "AITQCondition");
         assert_eq!(state.script.as_ref().unwrap().frame_to_evaluate_at, 600);
         assert_eq!(state.script.as_ref().unwrap().delay_evaluation_seconds, 2);
-        let v6 = AIPlayerQueuePersistPayloadV6 {
-            queues: capture(&source),
-            buildings: vec![(1, source.ai_manager.ai_players[&1].building_queue.clone())],
-        };
-        let snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V6(v6));
-        apply_from_snapshot(&snapshot, &mut target).unwrap();
-        assert!(
-            target.ai_manager.ai_players[&1]
-                .production_condition_states
-                .is_empty()
-        );
     }
 
     #[test]
-    fn invalid_v7_condition_owners_leave_the_live_cache_and_queues_unchanged() {
-        let source = china_ai_logic();
-        for rows in [
-            Vec::new(),
-            vec![(1, Default::default()), (1, Default::default())],
-        ] {
-            let payload = AIPlayerQueuePersistPayloadV7 {
-                queues: capture(&source),
-                buildings: vec![(1, source.ai_manager.ai_players[&1].building_queue.clone())],
-                production_conditions: rows,
-            };
-            let snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V7(payload));
-            let mut target = china_ai_logic();
-            target
-                .ai_manager
-                .ai_players
-                .get_mut(&1)
-                .unwrap()
-                .production_condition_states
-                .insert(
-                    "Retained".into(),
-                    crate::ai::OwnedProductionConditionState {
-                        condition_name: "Before".into(),
-                        always_false: true,
-                        script: None,
-                    },
-                );
-            let before = bincode_legacy::serialize(&capture(&target)).unwrap();
-            let cache = bincode_legacy::serialize(
-                &target.ai_manager.ai_players[&1].production_condition_states,
-            )
-            .unwrap();
-            assert!(apply_from_snapshot(&snapshot, &mut target).is_err());
-            assert_eq!(
-                before,
-                bincode_legacy::serialize(&capture(&target)).unwrap()
-            );
-            assert_eq!(
-                cache,
-                bincode_legacy::serialize(
-                    &target.ai_manager.ai_players[&1].production_condition_states
-                )
-                .unwrap()
-            );
-        }
+    fn capture_rejects_controller_with_mismatched_player_identity() {
+        let mut source = china_ai_logic();
+        source.ai_manager.ai_players.get_mut(&1).unwrap().player_id = 2;
+        assert!(capture(&source).is_err());
     }
 
     #[test]
-    fn v6_incomplete_or_duplicate_owner_rows_do_not_mutate_live_state() {
-        let source = china_ai_logic();
-        for duplicate in [false, true] {
-            let mut queues = capture(&source);
-            if duplicate {
-                queues.players.push(queues.players[0].clone());
-            }
-            let payload = AIPlayerQueuePersistPayloadV6 {
-                queues,
-                buildings: if duplicate {
-                    vec![(1, source.ai_manager.ai_players[&1].building_queue.clone())]
-                } else {
-                    Vec::new()
-                },
-            };
-            let snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V6(payload));
-            let mut target = china_ai_logic();
-            target
-                .ai_manager
-                .ai_players
-                .get_mut(&1)
-                .unwrap()
-                .next_building_time = 987.0;
-            let before = bincode_legacy::serialize(&capture(&target)).unwrap();
-            let pads = bincode_legacy::serialize(&target.ai_manager.ai_players[&1].building_queue)
-                .unwrap();
-            assert!(apply_from_snapshot(&snapshot, &mut target).is_err());
-            assert_eq!(
-                before,
-                bincode_legacy::serialize(&capture(&target)).unwrap()
-            );
-            assert_eq!(
-                pads,
-                bincode_legacy::serialize(&target.ai_manager.ai_players[&1].building_queue)
-                    .unwrap()
-            );
-        }
-    }
-
-    #[test]
-    fn v5_queue_encoding_remains_decodable_without_inventing_metadata() {
-        let source = china_ai_logic();
-        let snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V5(capture(&source)));
+    fn duplicate_saved_owner_preserves_receiving_queue_and_cache() {
+        let mut queue = capture(&china_ai_logic()).unwrap();
+        queue.owners.push(queue.owners[0].clone());
+        let snapshot = queue_snapshot(queue);
+        assert!(snapshot.to_bytes().is_err());
         let mut target = china_ai_logic();
-        apply_from_snapshot(&snapshot, &mut target).unwrap();
-        assert_eq!(
-            target.ai_manager.ai_players[&1].next_building_time,
-            source.ai_manager.ai_players[&1].next_building_time
+        let ai = target.ai_manager.ai_players.get_mut(&1).unwrap();
+        ai.next_building_time = 987.0;
+        ai.production_condition_states.insert(
+            "Retained".into(),
+            OwnedProductionConditionState {
+                condition_name: "Before".into(),
+                always_false: true,
+                script: None,
+            },
         );
-        assert!(
-            target.ai_manager.ai_players[&1]
-                .building_queue
-                .iter()
-                .all(|pad| pad.completion.is_none())
-        );
+        let before = capture(&target).unwrap();
+        assert!(apply_from_snapshot(&snapshot, &mut target).is_err());
+        assert_eq!(before, capture(&target).unwrap());
     }
 
     #[test]
@@ -1401,9 +651,12 @@ mod tests {
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.lifecycle_footers.ai_player_queue = None;
         let mut target = china_ai_logic();
-        let before = bincode_legacy::serialize(&capture(&target)).unwrap();
+        let before = bincode_legacy::serialize(&capture(&target).unwrap()).unwrap();
         apply_from_snapshot(&snapshot, &mut target).unwrap();
-        assert_eq!(before, bincode_legacy::serialize(&capture(&target)).unwrap());
+        assert_eq!(
+            before,
+            bincode_legacy::serialize(&capture(&target).unwrap()).unwrap()
+        );
     }
 
     #[test]
@@ -1511,8 +764,7 @@ mod tests {
                 .lifecycle_footers
                 .ai_player_queue
                 .as_ref()
-                .is_some_and(|footer| matches!(&footer.aitq,
-                    AiPlayerQueuePayloadSnapshot::V9(payload) if !payload.queues.shared.queues.players.is_empty())),
+                .is_some_and(|queue| !queue.owners.is_empty()),
             "typed AITQ continuation must be captured when AI queues are live"
         );
 
@@ -1572,54 +824,6 @@ mod tests {
         assert_eq!(&row.building_is_built[..3], &[true, false, false]);
         assert!(row.building_is_priority.len() >= 3);
         assert_eq!(&row.building_is_priority[..3], &[false, true, false]);
-    }
-
-    #[test]
-    fn typed_v1_loads_queues_and_leaves_defense_fan_at_zero() {
-        let mut logic = china_ai_logic();
-        let v1 = AIPlayerQueuePersistPayloadV1 {
-            players: vec![AIPlayerQueuePersistV1 {
-                player_id: 1,
-                team_queue: vec![AITeamQueuePersist {
-                    name: "LegacyTeam".into(),
-                    team_id: Some(4),
-                    work_orders: Vec::new(),
-                    priority_build: false,
-                    frame_started: 0,
-                    completed: false,
-                    execute_actions: false,
-                    sent_to_start_location: false,
-                    activated: false,
-                    reinforcement: false,
-                    reinforcement_id: None,
-                }],
-                team_ready_queue: Vec::new(),
-                next_building_time: 4.0,
-                next_team_queue_time: 1.0,
-                next_team_time: 2.0,
-                team_seconds: 10.0,
-                last_update_time: 0.0,
-                current_warehouse_id: None,
-                repair_dozer: None,
-                repair_dozer_origin: [0.0, 0.0, 0.0],
-                structures_to_repair: Vec::new(),
-                dozer_queued_for_repair: false,
-                dozer_is_repairing: false,
-                last_bridge_repair_time: -1.0,
-                skillset_selector: 0,
-            }],
-        };
-        let snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V1(v1));
-        apply_from_snapshot(&snapshot, &mut logic).expect("apply typed v1");
-        let row = logic
-            .capture_ai_player_queue_persist()
-            .into_iter()
-            .find(|row| row.player_id == 1)
-            .expect("row");
-        assert_eq!(row.team_queue[0].name, "LegacyTeam");
-        assert!((row.next_building_time - 4.0).abs() < 1e-4);
-        assert_eq!(row.cur_front_base_defense, 0);
-        assert_eq!(row.cur_flank_base_defense, 0);
     }
 
     #[test]
@@ -1707,139 +911,6 @@ mod tests {
     }
 
     #[test]
-    fn typed_v2_loads_queues_and_leaves_rebuild_counts_empty() {
-        let mut logic = china_ai_logic();
-        let v2 = AIPlayerQueuePersistPayloadV2 {
-            players: vec![AIPlayerQueuePersistV2 {
-                player_id: 1,
-                team_queue: vec![AITeamQueuePersist {
-                    name: "LegacyV2".into(),
-                    team_id: Some(5),
-                    work_orders: Vec::new(),
-                    priority_build: false,
-                    frame_started: 0,
-                    completed: false,
-                    execute_actions: false,
-                    sent_to_start_location: false,
-                    activated: false,
-                    reinforcement: false,
-                    reinforcement_id: None,
-                }],
-                team_ready_queue: Vec::new(),
-                next_building_time: 4.0,
-                next_team_queue_time: 1.0,
-                next_team_time: 2.0,
-                team_seconds: 10.0,
-                last_update_time: 0.0,
-                current_warehouse_id: None,
-                repair_dozer: None,
-                repair_dozer_origin: [0.0, 0.0, 0.0],
-                structures_to_repair: Vec::new(),
-                dozer_queued_for_repair: false,
-                dozer_is_repairing: false,
-                last_bridge_repair_time: -1.0,
-                skillset_selector: 0,
-                cur_front_base_defense: 1,
-                cur_flank_base_defense: 0,
-                cur_front_left_defense_angle: 0.0,
-                cur_front_right_defense_angle: 0.0,
-                cur_left_flank_left_defense_angle: 0.0,
-                cur_left_flank_right_defense_angle: 0.0,
-                cur_right_flank_left_defense_angle: 0.0,
-                cur_right_flank_right_defense_angle: 0.0,
-            }],
-        };
-        let snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V2(v2));
-        apply_from_snapshot(&snapshot, &mut logic).expect("apply typed v2");
-        let row = logic
-            .capture_ai_player_queue_persist()
-            .into_iter()
-            .find(|row| row.player_id == 1)
-            .expect("row");
-        assert_eq!(row.team_queue[0].name, "LegacyV2");
-        assert_eq!(row.cur_front_base_defense, 1);
-        assert!(
-            row.building_rebuild_counts.iter().all(|count| *count == 0),
-            "v2 saves have no remaining-rebuild table"
-        );
-        assert!(
-            row.building_destroyed_at_times
-                .iter()
-                .all(|stamp| stamp.is_none()),
-            "v2 saves have no rebuild-delay clock table"
-        );
-        assert!(
-            row.building_object_ids.iter().all(|id| id.is_none()),
-            "v2 saves have no pad object-id table"
-        );
-    }
-
-    #[test]
-    fn typed_v3_loads_rebuild_counts_and_leaves_timestamps_empty() {
-        let mut logic = china_ai_logic();
-        let v3 = AIPlayerQueuePersistPayloadV3 {
-            players: vec![AIPlayerQueuePersistV3 {
-                player_id: 1,
-                team_queue: vec![AITeamQueuePersist {
-                    name: "LegacyV3".into(),
-                    team_id: Some(6),
-                    work_orders: Vec::new(),
-                    priority_build: false,
-                    frame_started: 0,
-                    completed: false,
-                    execute_actions: false,
-                    sent_to_start_location: false,
-                    activated: false,
-                    reinforcement: false,
-                    reinforcement_id: None,
-                }],
-                team_ready_queue: Vec::new(),
-                next_building_time: 4.0,
-                next_team_queue_time: 1.0,
-                next_team_time: 2.0,
-                team_seconds: 10.0,
-                last_update_time: 0.0,
-                current_warehouse_id: None,
-                repair_dozer: None,
-                repair_dozer_origin: [0.0, 0.0, 0.0],
-                structures_to_repair: Vec::new(),
-                dozer_queued_for_repair: false,
-                dozer_is_repairing: false,
-                last_bridge_repair_time: -1.0,
-                skillset_selector: 0,
-                cur_front_base_defense: 1,
-                cur_flank_base_defense: 0,
-                cur_front_left_defense_angle: 0.0,
-                cur_front_right_defense_angle: 0.0,
-                cur_left_flank_left_defense_angle: 0.0,
-                cur_left_flank_right_defense_angle: 0.0,
-                cur_right_flank_left_defense_angle: 0.0,
-                cur_right_flank_right_defense_angle: 0.0,
-                building_rebuild_counts: vec![2, 1],
-            }],
-        };
-        let snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V3(v3));
-        apply_from_snapshot(&snapshot, &mut logic).expect("apply typed v3");
-        let row = logic
-            .capture_ai_player_queue_persist()
-            .into_iter()
-            .find(|row| row.player_id == 1)
-            .expect("row");
-        assert_eq!(row.team_queue[0].name, "LegacyV3");
-        assert_eq!(&row.building_rebuild_counts[..2], &[2, 1]);
-        assert!(
-            row.building_destroyed_at_times
-                .iter()
-                .all(|stamp| stamp.is_none()),
-            "v3 saves have no rebuild-delay clock table"
-        );
-        assert!(
-            row.building_object_ids.iter().all(|id| id.is_none()),
-            "v3 saves have no pad object-id table"
-        );
-    }
-
-    #[test]
     fn snapshot_round_trips_build_list_object_binding() {
         let mut source = china_ai_logic();
         source.templates.insert(
@@ -1892,75 +963,6 @@ mod tests {
                 .host_object(plant)
                 .is_some_and(|object| object.status.under_construction),
             "scaffold status must survive so resume_interrupted_construction can find it"
-        );
-    }
-
-    #[test]
-    fn typed_v4_loads_timestamps_and_leaves_bindings_empty() {
-        let mut logic = china_ai_logic();
-        let v4 = AIPlayerQueuePersistPayloadV4 {
-            players: vec![AIPlayerQueuePersistV4 {
-                player_id: 1,
-                team_queue: vec![AITeamQueuePersist {
-                    name: "LegacyV4".into(),
-                    team_id: Some(7),
-                    work_orders: Vec::new(),
-                    priority_build: false,
-                    frame_started: 0,
-                    completed: false,
-                    execute_actions: false,
-                    sent_to_start_location: false,
-                    activated: false,
-                    reinforcement: false,
-                    reinforcement_id: None,
-                }],
-                team_ready_queue: Vec::new(),
-                next_building_time: 4.0,
-                next_team_queue_time: 1.0,
-                next_team_time: 2.0,
-                team_seconds: 10.0,
-                last_update_time: 0.0,
-                current_warehouse_id: None,
-                repair_dozer: None,
-                repair_dozer_origin: [0.0, 0.0, 0.0],
-                structures_to_repair: Vec::new(),
-                dozer_queued_for_repair: false,
-                dozer_is_repairing: false,
-                last_bridge_repair_time: -1.0,
-                skillset_selector: 0,
-                cur_front_base_defense: 1,
-                cur_flank_base_defense: 0,
-                cur_front_left_defense_angle: 0.0,
-                cur_front_right_defense_angle: 0.0,
-                cur_left_flank_left_defense_angle: 0.0,
-                cur_left_flank_right_defense_angle: 0.0,
-                cur_right_flank_left_defense_angle: 0.0,
-                cur_right_flank_right_defense_angle: 0.0,
-                building_rebuild_counts: vec![2, 1],
-                building_destroyed_at_times: vec![Some(9.0), None],
-            }],
-        };
-        let snapshot = queue_snapshot(AiPlayerQueuePayloadSnapshot::V4(v4));
-        apply_from_snapshot(&snapshot, &mut logic).expect("apply typed v4");
-        let row = logic
-            .capture_ai_player_queue_persist()
-            .into_iter()
-            .find(|row| row.player_id == 1)
-            .expect("row");
-        assert_eq!(row.team_queue[0].name, "LegacyV4");
-        assert_eq!(&row.building_rebuild_counts[..2], &[2, 1]);
-        assert_eq!(row.building_destroyed_at_times[0], Some(9.0));
-        assert!(
-            row.building_object_ids.iter().all(|id| id.is_none()),
-            "v4 saves have no pad object-id table"
-        );
-        assert!(
-            row.building_is_built.iter().all(|built| !*built),
-            "v4 saves have no is_built table"
-        );
-        assert!(
-            row.building_is_priority.iter().all(|priority| !*priority),
-            "v4 saves have no priority stamp table"
         );
     }
 

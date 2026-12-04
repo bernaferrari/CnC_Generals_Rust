@@ -200,8 +200,9 @@ pub use supply_drop_persist::{
 pub use special_power_cooldown_persist::PlayerGeneralNameSnapshot;
 pub use combat_particle_attachment_persist::CombatParticleAttachmentRow;
 pub use construction_completion_persist::ConstructionCompletionRow;
+pub use ai_player_queue_persist::AiPlayerQueueSnapshot;
 pub use lifecycle_footers::{
-    A10FlightFooterSnapshot, AiPlayerQueueFooterSnapshot, BodyRulesFooterSnapshot,
+    A10FlightFooterSnapshot, BodyRulesFooterSnapshot,
     BodyRulesPayloadSnapshot, CombatParticleAttachmentsFooterSnapshot,
     ConstructionCompletionFooterSnapshot, GarrisonTeamIdentityFooterSnapshot,
     LifecycleFooterSnapshots,

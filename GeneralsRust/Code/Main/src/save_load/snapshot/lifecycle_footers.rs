@@ -8,12 +8,11 @@
 //! types the embedded AITQ record framing. Typed values keep
 //! owner capsule versions and semantic payload state, while footer tags,
 //! trailer lengths, byte positions, and positional escaping cease to be wire
-//! state. Since schema 114 the embedded AITQ tag, length, and bincode framing
-//! are redundant in typed storage: `aitq` is the decoded semantic v1-v9 payload.
-//! Schema 116 likewise removes the A10F bincode capsule: registry rows are
-//! semantic save state and lighting floats are exact IEEE bit rows.
+//! state. Schema 116 removes the A10F bincode capsule: registry rows are
+//! semantic save state and lighting floats are exact IEEE bit rows. Schema 137
+//! stores the AI queue as a single typed row per controller.
 
-use super::ai_player_queue_persist::AiPlayerQueuePayloadSnapshot;
+use super::ai_player_queue_persist::AiPlayerQueueSnapshot;
 use super::combat_particle_attachment_persist::CombatParticleAttachmentRow;
 use super::construction_completion_persist::ConstructionCompletionRow;
 use super::initial_skirmish::InitialAdmissionRecord;
@@ -22,15 +21,6 @@ use crate::save_load::{SaveLoadError, SaveLoadResult};
 use game_engine::common::rts::academy_stats::AcademyStats;
 use generals_sim::scripting::side_scripts::SideScriptContinuation;
 use serde::{Deserialize, Serialize};
-
-/// AIQF footer continuation without its positional frame. `frame_version` is
-/// the AIQF trailer version (currently 1); `aitq` owns the decoded semantic
-/// AITQ payload shape after its redundant tag, length, and bincode framing.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AiPlayerQueueFooterSnapshot {
-    pub frame_version: u32,
-    pub(crate) aitq: AiPlayerQueuePayloadSnapshot,
-}
 
 /// A10F footer continuation without its positional frame. `frame_version` is
 /// the A10F trailer version (currently 2); `payload` is the decoded semantic
@@ -98,7 +88,7 @@ pub struct ConstructionCompletionFooterSnapshot {
 pub struct LifecycleFooterSnapshots {
     /// Schema-62 typed AIQF/AITQ continuation.
     #[serde(default)]
-    pub ai_player_queue: Option<AiPlayerQueueFooterSnapshot>,
+    pub ai_player_queue: Option<AiPlayerQueueSnapshot>,
     /// Schema-63 typed A10F flight registry continuation.
     #[serde(default)]
     pub a10_flight: Option<A10FlightFooterSnapshot>,
@@ -132,7 +122,7 @@ impl LifecycleFooterSnapshots {
     /// Validate typed capsule framing before restore can mutate a receiver.
     pub(super) fn validate(&self) -> SaveLoadResult<()> {
         if let Some(ai) = &self.ai_player_queue {
-            validate_ai_player_queue(ai)?;
+            ai.validate()?;
         }
         if let Some(a10) = &self.a10_flight {
             validate_a10_flight(a10)?;
@@ -162,15 +152,6 @@ impl LifecycleFooterSnapshots {
     }
 }
 
-pub(super) fn validate_ai_player_queue(
-    ai: &AiPlayerQueueFooterSnapshot,
-) -> SaveLoadResult<()> {
-    if ai.frame_version != 1 {
-        return Err(SaveLoadError::Corrupted("invalid AIQF footer".into()));
-    }
-    super::ai_player_queue_persist::validate_typed_payload(&ai.aitq)
-}
-
 pub(super) fn validate_a10_flight(a10: &A10FlightFooterSnapshot) -> SaveLoadResult<()> {
     super::a10_flight_persist::validate_typed_capsule(a10.frame_version, &a10.payload)
 }
@@ -194,20 +175,6 @@ pub(super) fn validate_garrison_team_identity(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn malformed_typed_aitq_body_is_rejected_before_restore() {
-        let logic = crate::game_logic::GameLogic::new();
-        let mut typed = LifecycleFooterSnapshots {
-            ai_player_queue: Some(
-                super::super::ai_player_queue_persist::capture_footer(&logic).unwrap(),
-            ),
-            ..Default::default()
-        };
-        typed.ai_player_queue.as_mut().unwrap().aitq =
-            super::super::ai_player_queue_persist::invalid_initialized_owner_payload_for_tests();
-        assert!(typed.validate().is_err());
-    }
 
     #[test]
     fn malformed_typed_a10_payload_is_rejected_before_restore() {
