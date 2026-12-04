@@ -2775,29 +2775,29 @@ impl INI {
         Self::parse_percent_to_real(&token)
     }
 
-    /// Parse duration string into frames (unsigned int).
-    /// Accepts raw milliseconds or suffixes "ms" / "s".
+    /// Parse unsigned milliseconds into rounded-up logic frames.
+    /// Positive values may also use the "ms" or "s" suffix.
     pub fn parse_duration_unsigned_int(token: &str) -> INIResult<u32> {
         let trimmed = token.trim();
         if trimmed.is_empty() {
             return Err(INIError::InvalidData);
         }
 
-        let lower = trimmed.to_ascii_lowercase();
-        let (value_str, multiplier) = if let Some(stripped) = lower.strip_suffix("ms") {
-            (stripped, 1.0)
-        } else if let Some(stripped) = lower.strip_suffix('s') {
-            (stripped, 1000.0)
+        let msecs = if trimmed.starts_with('-') {
+            // INI.cpp:1693 scans with %u before converting to REAL. Retail
+            // campaign overrides use -1 milliseconds for DeletionUpdate.
+            Self::parse_unsigned_int(trimmed)? as f32
         } else {
-            (lower.as_str(), 1.0)
+            let lower = trimmed.to_ascii_lowercase();
+            let (value, multiplier) = if let Some(stripped) = lower.strip_suffix("ms") {
+                (stripped, 1.0)
+            } else if let Some(stripped) = lower.strip_suffix('s') {
+                (stripped, 1000.0)
+            } else {
+                (lower.as_str(), 1.0)
+            };
+            Self::parse_real(value)? * multiplier
         };
-
-        let value = Self::parse_real(value_str)?;
-        if value.is_sign_negative() {
-            return Err(INIError::InvalidData);
-        }
-
-        let msecs = value * multiplier;
         let frames = Self::convert_duration_msecs_to_frames(msecs);
         Ok(frames.ceil().max(0.0) as u32)
     }
@@ -2922,6 +2922,15 @@ mod tests {
     use crate::common::rts::special_power::{
         SpecialPowerType, get_special_power_store, reset_special_power_store,
     };
+
+    #[test]
+    fn unsigned_duration_wraps_the_retail_deletion_lifetime() {
+        assert_eq!(INI::parse_duration_unsigned_int("-1").unwrap(), 128_849_016);
+        assert_eq!(INI::parse_duration_unsigned_int("-0").unwrap(), 0);
+        assert_eq!(INI::parse_duration_unsigned_int("1000").unwrap(), 30);
+        assert_eq!(INI::parse_duration_unsigned_int("1s").unwrap(), 30);
+        assert!(INI::parse_duration_unsigned_int("-").is_err());
+    }
 
     #[test]
     fn unsigned_scan_matches_cpp_decimal_prefix_and_sign_cases() {
