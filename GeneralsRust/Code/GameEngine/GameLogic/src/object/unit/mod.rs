@@ -51,7 +51,6 @@ pub(crate) struct UnitAiStateRuntime<'runtime, 'world> {
     command_target: Option<crate::modules::AiCommandTarget<'world>>,
 }
 pub use ai_path::{
-    leftover_compute_quick_path_coords, leftover_is_in_region_no_z,
     leftover_should_force_direct_path_for_off_map_start,
     leftover_should_use_direct_path_for_line_passable_non_final_goal,
 };

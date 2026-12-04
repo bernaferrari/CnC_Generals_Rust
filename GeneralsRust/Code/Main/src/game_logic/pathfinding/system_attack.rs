@@ -733,33 +733,18 @@ impl PathfindingSystem {
         dest: Vec3,
         ground_source: &PathfindingGround<'_>,
     ) -> bool {
-        if let Some(extent) = ground_source
+        let extent = ground_source
             .maximum_pathfind_extent()
             .filter(|extent| extent.hi.x > extent.lo.x && extent.hi.y > extent.lo.y)
-        {
-            let inside = |point| {
-                gamelogic::object::unit::leftover_is_in_region_no_z(
-                    &extent,
-                    &Self::leftover_coord_from_host(point),
-                )
-            };
-            return !inside(dest) && !inside(start);
-        }
-        !self.leftover_in_live_world_extent(dest) && !self.leftover_in_live_world_extent(start)
-    }
-
-    /// Leftover `Region3D::isInRegionNoZ` on live `PathfindingGrid` world bounds.
-    pub(super) fn leftover_in_live_world_extent(&self, pos: Vec3) -> bool {
-        let lo_x = self.grid.origin.x;
-        let lo_z = self.grid.origin.z;
-        let hi_x = lo_x + self.grid.world_extent_w;
-        let hi_z = lo_z + self.grid.world_extent_h;
-        gamelogic::object::unit::leftover_is_in_region_no_z(
-            &generals_game_domain::primitives::Region3D::new(
-                glam::Vec3::new(lo_x, lo_z, 0.0),
-                glam::Vec3::new(hi_x, hi_z, 0.0),
-            ),
-            &Self::leftover_coord_from_host(pos),
+            .unwrap_or_else(|| {
+                let lo = Vec3::new(self.grid.origin.x, self.grid.origin.z, 0.0);
+                let hi = lo + Vec3::new(self.grid.world_extent_w, self.grid.world_extent_h, 0.0);
+                generals_game_domain::primitives::Region3D::new(lo, hi)
+            });
+        generals_sim::pathfinding::off_map_quick_path(
+            &extent,
+            Self::leftover_coord_from_host(start),
+            Self::leftover_coord_from_host(dest),
         )
     }
 
@@ -801,13 +786,10 @@ impl PathfindingSystem {
     }
     /// C++ `computeQuickPath` two-node start+dest leftover-installed on host Y-up.
     pub fn leftover_compute_quick_path_nodes(start: Vec3, dest: Vec3) -> Vec<Vec3> {
-        let [a, b] = gamelogic::object::unit::leftover_compute_quick_path_coords(
-            &Self::leftover_coord_from_host(start),
-            &Self::leftover_coord_from_host(dest),
+        let points = generals_sim::pathfinding::quick_path_points(
+            Self::leftover_coord_from_host(start),
+            Self::leftover_coord_from_host(dest),
         );
-        vec![
-            Self::leftover_host_from_coord(a),
-            Self::leftover_host_from_coord(b),
-        ]
+        points.map(Self::leftover_host_from_coord).to_vec()
     }
 }

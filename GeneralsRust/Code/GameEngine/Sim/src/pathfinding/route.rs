@@ -1,7 +1,20 @@
 //! C++ Path and PathNode state after a search accepts or composes a route.
 use super::PathfindLayerEnum;
+use generals_game_domain::primitives::Region3D;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
+
+/// C++ AIUpdate.cpp:1663–1671 takes a quick path when both points are
+/// outside the receiving terrain's horizontal bounds (world Z is up).
+pub fn off_map_quick_path(extent: &Region3D, start: Vec3, destination: Vec3) -> bool {
+    !extent.is_in_region_no_z(&destination) && !extent.is_in_region_no_z(&start)
+}
+
+/// C++ AIUpdate.cpp:1624–1630 starts the two-point route at destination height.
+pub fn quick_path_points(mut start: Vec3, destination: Vec3) -> [Vec3; 2] {
+    start.z = destination.z;
+    [start, destination]
+}
 
 /// One owned C++ PathNode. Raw predecessor/successor are adjacent in `nodes`;
 /// optimized links skip raw nodes without discarding them.

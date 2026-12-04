@@ -3155,8 +3155,8 @@ impl UnitAiRuntime {
         let Ok(owner) = owner.read() else {
             return false;
         };
-        let mut start = *owner.get_position();
-        start.z = destination.z;
+        let points =
+            generals_sim::pathfinding::quick_path_points(*owner.get_position(), *destination);
         drop(owner);
         self.data.blocked_frames = 0;
         self.data.blocked_and_stuck = false;
@@ -3167,7 +3167,7 @@ impl UnitAiRuntime {
         self.data.requested_destination = *destination;
         self.data.locomotor_goal_type = 1;
         self.data.locomotor_goal_data = Coord3D::ZERO;
-        self.set_current_path_snapshot_from_coords(&[start, *destination]);
+        self.set_current_path_snapshot_from_coords(&points);
         true
     }
     pub(super) fn build_classic_path_request(

@@ -59,7 +59,7 @@ pub use cell::{
 };
 pub use find_position_sampling::find_position_around_candidates;
 pub use line_traversal::visit_cell_line;
-pub use route::{PathCursor, PathRoute, PathRouteNode};
+pub use route::{PathCursor, PathRoute, PathRouteNode, off_map_quick_path, quick_path_points};
 pub use schedule::{
     MAX_PENDING_PATH_REQUESTS, PATHFIND_CELLS_PER_FRAME, PATHFIND_QUEUE_LEN, PathRequest,
     PathSchedule, QueuedPath,

@@ -9,11 +9,6 @@ use super::imports::*;
 use super::registry::{dual_world_registry_unavailable, get_unit_arc};
 use super::types::*;
 
-/// C++ `Region3D::isInRegionNoZ` used by leftover `computePath` off-map gate.
-pub fn leftover_is_in_region_no_z(region: &Region3D, position: &Coord3D) -> bool {
-    region.is_in_region_no_z(position)
-}
-
 /// Leftover `UnitAIUpdate::should_force_direct_path_for_off_map_start`
 /// (C++ `AIUpdateInterface::computePath` AIUpdate.cpp:1663-1671).
 pub fn leftover_should_force_direct_path_for_off_map_start(
@@ -25,10 +20,7 @@ pub fn leftover_should_force_direct_path_for_off_map_start(
         return false;
     };
     let extent = terrain.get_maximum_pathfind_extent();
-    if leftover_is_in_region_no_z(&extent, destination) {
-        return false;
-    }
-    !leftover_is_in_region_no_z(&extent, start)
+    generals_sim::pathfinding::off_map_quick_path(&extent, *start, *destination)
 }
 
 /// Leftover `UnitAIUpdate::should_use_direct_path_for_line_passable_non_final_goal`
@@ -59,14 +51,6 @@ pub fn leftover_should_use_direct_path_for_line_passable_non_final_goal(
     pf_guard.is_line_passable_for_surfaces(start, destination, surfaces, ignore_obstacle_id)
 }
 
-/// C++ `AIUpdateInterface::computeQuickPath` two-node start+dest
-/// (AIUpdate.cpp:1624-1630). Start Z is lifted to dest Z.
-pub fn leftover_compute_quick_path_coords(start: &Coord3D, destination: &Coord3D) -> [Coord3D; 2] {
-    let mut pos = *start;
-    pos.z = destination.z;
-    [pos, *destination]
-}
-
 impl UnitAIUpdate {
     pub(super) fn set_current_path_snapshot_from_coords(&mut self, path: &[Coord3D]) {
         self.runtime.set_current_path_snapshot_from_coords(path)
@@ -90,9 +74,6 @@ impl UnitAIUpdate {
             return false;
         };
         leftover_should_force_direct_path_for_off_map_start(&guard.get_position(), destination)
-    }
-    pub(super) fn is_in_region_no_z(region: &Region3D, position: &Coord3D) -> bool {
-        leftover_is_in_region_no_z(region, position)
     }
     pub(super) fn should_use_direct_path_for_line_passable_non_final_goal(
         &self,
@@ -652,8 +633,11 @@ impl UnitAIUpdate {
             return false;
         };
         if let Some(extent) = extent {
-            !extent.is_in_region_no_z(destination)
-                && !extent.is_in_region_no_z(owner.get_position())
+            generals_sim::pathfinding::off_map_quick_path(
+                &extent,
+                *owner.get_position(),
+                *destination,
+            )
         } else {
             leftover_should_force_direct_path_for_off_map_start(owner.get_position(), destination)
         }
