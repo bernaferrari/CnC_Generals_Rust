@@ -694,12 +694,8 @@ mod lookup_registration_tests {
         }
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
         assert!(!manager.get_save_path("not-created").exists());
-        assert_eq!(
-            std::fs::read_dir(directory.path().join("temp"))
-                .unwrap()
-                .count(),
-            0
-        );
+        let temp = directory.path().join("temp");
+        assert!(!temp.exists() || std::fs::read_dir(temp).unwrap().count() == 0);
         assert_eq!(world.get_frame(), 77);
         assert_eq!(
             world

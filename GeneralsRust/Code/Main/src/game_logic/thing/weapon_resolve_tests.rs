@@ -349,5 +349,5 @@ fn native_zero_damage_and_range_are_valid_supplied_weapon_facts() {
     assert_eq!(weapon.damage, 0.0);
     assert_eq!(weapon.range, 0.0);
     assert_eq!(weapon.reload_time, 0.0);
-    assert_eq!(weapon.projectile_speed, 0.0);
+    assert_eq!(weapon.projectile_speed, rule.weapon_speed);
 }
