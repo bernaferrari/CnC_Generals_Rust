@@ -386,6 +386,49 @@ impl RopeDrawInterface for W3DRopeDraw {
     }
 }
 
+use super::drawable_archive::DrawableContinuation;
+use generals_presentation::drawable_state::{DrawableModuleState, RopeDrawState};
+
+impl DrawableContinuation for W3DRopeDraw {
+    fn capture(&self) -> Result<DrawableModuleState, String> {
+        Ok(DrawableModuleState::Rope(RopeDrawState {
+            cur_len: self.cur_len,
+            max_len: self.max_len,
+            width: self.width,
+            cur_speed: self.cur_speed,
+            max_speed: self.max_speed,
+            accel: self.accel,
+            wobble_len: self.wobble_len,
+            wobble_amp: self.wobble_amp,
+            wobble_rate: self.wobble_rate,
+            cur_wobble_phase: self.cur_wobble_phase,
+            cur_z_offset: self.cur_z_offset,
+            color: [self.color.r, self.color.g, self.color.b],
+        }))
+    }
+
+    fn restore(&mut self, state: &DrawableModuleState) -> Result<(), String> {
+        let DrawableModuleState::Rope(state) = state else {
+            return Err("expected rope continuation".to_owned());
+        };
+        self.cur_len = state.cur_len;
+        self.max_len = state.max_len;
+        self.width = state.width;
+        self.cur_speed = state.cur_speed;
+        self.max_speed = state.max_speed;
+        self.accel = state.accel;
+        self.wobble_len = state.wobble_len;
+        self.wobble_amp = state.wobble_amp;
+        self.wobble_rate = state.wobble_rate;
+        self.cur_wobble_phase = state.cur_wobble_phase;
+        self.cur_z_offset = state.cur_z_offset;
+        let [r, g, b] = state.color;
+        self.color = RGBColor::new(r, g, b);
+        self.toss_segments();
+        Ok(())
+    }
+}
+
 impl Snapshotable for W3DRopeDraw {
     fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
         // W3DRopeDraw::crc only calls DrawModule::crc, which writes nothing.

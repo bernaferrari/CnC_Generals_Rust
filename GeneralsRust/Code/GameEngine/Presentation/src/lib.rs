@@ -7,6 +7,7 @@
 
 pub mod command;
 pub mod draw;
+pub mod drawable_state;
 pub mod events;
 pub mod fx;
 pub mod hooks;

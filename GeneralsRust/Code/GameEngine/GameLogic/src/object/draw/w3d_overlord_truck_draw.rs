@@ -223,6 +223,8 @@ impl DrawModule for W3DOverlordTruckDraw {
         self.base.get_object_draw_interface_mut()
     }
 }
+super::drawable_archive::delegate_model_continuation!(W3DOverlordTruckDraw);
+
 impl Snapshotable for W3DOverlordTruckDraw {
     fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
         self.base.crc(xfer)

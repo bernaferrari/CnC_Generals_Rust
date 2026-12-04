@@ -3,21 +3,22 @@
 //!
 //! The positional Drawable stream interleaves value state, template lookups,
 //! module callbacks, and audio side effects. This archive keeps the value
-//! domain explicit while preserving the original application order. Nested
-//! logic-module continuations are still explicit byte capsules: their payloads
-//! belong to the broader lifecycle/module conversion and are not opaque at the
-//! archive boundary — each is identified by module bucket and module tag.
+//! domain explicit while preserving the original application order. Receiving
+//! modules restore their own typed continuation by bucket and template tag.
 
 use super::*;
 use game_engine::common::audio::audio_event_rts::AudioPriority;
 use game_engine::common::audio::dynamic_audio_event_info::DynamicAudioEventInfo;
 use game_engine::common::audio::game_audio::get_global_audio_manager;
 use game_engine::common::bit_flags::create_model_condition_flags;
+#[cfg(test)]
 use game_engine::common::system::xfer_load::XferLoad;
+#[cfg(test)]
 use game_engine::common::system::xfer_save::XferSave;
-use game_engine::common::system::Xfer;
+use generals_presentation::drawable_state::DrawableModuleState;
 use serde::{Deserialize, Serialize};
 use super::icons::DrawableIconArchive;
+#[cfg(test)]
 use std::io::Cursor;
 
 pub type Matrix3x4Archive = [[f32; 4]; 3];
@@ -117,14 +118,11 @@ pub enum CustomAmbientArchive {
     },
 }
 
-/// Identified continuation for one drawable module. The payload is the exact
-/// module-owned continuation bytes for now; unlike the former top-level opaque
-/// companion, ownership, ordering, bucket, and identity are explicit here.
+/// Continuation keyed by its receiving template module.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DrawableModuleArchive {
-    pub module_type_index: u16,
     pub identifier: String,
-    pub payload: Vec<u8>,
+    pub state: DrawableModuleState,
 }
 
 /// Semantic BasicDrawable continuation. Fields whose wire representation is
@@ -214,26 +212,25 @@ impl BasicDrawable {
     /// Capture the state owned by C++ Drawable::xfer v7. Runtime-only native
     /// resources, receiving-template ownership, presentation residuals, and
     /// live audio objects are deliberately outside this continuation.
-    pub fn capture_archive(&mut self) -> Result<BasicDrawableArchive, String> {
+    pub fn capture_archive(&self) -> Result<BasicDrawableArchive, String> {
         let mut modules = Vec::new();
         for module_type in 0..2u16 {
-            for module in &mut self.draw_modules {
+            for module in &self.draw_modules {
                 if module.drawable_module_type_index() != module_type as usize {
                     continue;
                 }
-                let Some(identifier) = module.snapshot_module_identifier().map(str::to_owned) else {
+                let Some(identifier) = module.snapshot_module_identifier() else {
                     continue;
                 };
-                let mut payload = Vec::new();
-                {
-                    let cursor = Cursor::new(&mut payload);
-                    let mut xfer = XferSave::new(cursor, 1);
-                    module.xfer_snapshot(&mut xfer)?;
+                let Some(state) = module.capture_module_state()? else {
+                    continue;
+                };
+                if state.module_type_index() != module_type || !state.is_valid() {
+                    return Err(format!("invalid drawable module continuation for {identifier}"));
                 }
                 modules.push(DrawableModuleArchive {
-                    module_type_index: module_type,
-                    identifier,
-                    payload,
+                    identifier: identifier.to_owned(),
+                    state,
                 });
             }
         }
@@ -305,12 +302,9 @@ impl BasicDrawable {
     }
 
     /// Apply a typed continuation in the same order as `Drawable::xfer` v7.
-    /// `client_frame` reproduces the frame context supplied to nested module
-    /// continuations by the outer GameClient positional stream.
     pub fn apply_archive(
         &mut self,
         archive: &BasicDrawableArchive,
-        client_frame: u32,
         receiving_audio_device: Option<
             &std::sync::Arc<std::sync::Mutex<game_engine::common::audio::AudioManager>>,
         >,
@@ -365,7 +359,7 @@ impl BasicDrawable {
             for module_archive in archive
                 .modules
                 .iter()
-                .filter(|module| module.module_type_index == module_type)
+                .filter(|module| module.state.module_type_index() == module_type)
             {
                 let Some(module) = self.draw_modules.iter_mut().find(|module| {
                     module.drawable_module_type_index() == module_type as usize
@@ -373,11 +367,7 @@ impl BasicDrawable {
                 }) else {
                     continue;
                 };
-                let cursor = Cursor::new(module_archive.payload.clone());
-                let mut xfer = XferLoad::new(cursor, 1);
-                xfer.set_client_frame_context(game_engine::ClientFrameContext::Frame(client_frame))
-                    .map_err(|error| format!("module client frame context: {error:?}"))?;
-                module.xfer_snapshot(&mut xfer)?;
+                module.restore_module_state(&module_archive.state)?;
             }
         }
 
@@ -565,6 +555,81 @@ mod tests {
         drawable
     }
 
+    fn attach_module_fixture(drawable: &mut BasicDrawable) {
+        use game_engine::common::thing::module::{BaseModuleData, ModuleDataHandle};
+        use gamelogic::object::draw::{
+            W3DDefaultDraw, W3DDefaultDrawModuleData, W3DRopeDraw, W3DRopeDrawModuleData,
+        };
+        use gamelogic::object::update::sway_client_update::SwayClientUpdateModule;
+
+        drawable.add_draw_module(Box::new(LogicDrawModuleSnapshotAdapter::draw_module(
+            "ModuleTag_Default",
+            Box::new(W3DDefaultDraw::new(W3DDefaultDrawModuleData::new())),
+        )));
+        drawable.add_draw_module(Box::new(LogicDrawModuleSnapshotAdapter::draw_module(
+            "ModuleTag_Rope",
+            Box::new(W3DRopeDraw::new(W3DRopeDrawModuleData::new())),
+        )));
+        drawable.add_draw_module(Box::new(LogicDrawModuleSnapshotAdapter::client_update_module(
+            "ModuleTag_Sway",
+            Box::new(SwayClientUpdateModule::new_with_module_data(
+                11,
+                ModuleDataHandle::new(BaseModuleData::new()),
+                73,
+            )),
+        )));
+    }
+
+    #[test]
+    fn typed_module_archive_matches_native_restore_across_drawable_buckets() {
+        use generals_presentation::drawable_state::{RopeDrawState, SwayUpdateState};
+
+        let mut source = populated_source();
+        attach_module_fixture(&mut source);
+        let default_archive = source.capture_archive().unwrap();
+        assert_eq!(default_archive.modules.len(), 2);
+        assert_eq!(default_archive.modules[0].identifier, "ModuleTag_Rope");
+        assert_eq!(default_archive.modules[1].identifier, "ModuleTag_Sway");
+
+        let mut expected = default_archive;
+        expected.modules[0].state = DrawableModuleState::Rope(RopeDrawState {
+            cur_len: 7.5,
+            max_len: 23.0,
+            width: 0.75,
+            cur_speed: 1.5,
+            max_speed: 2.5,
+            accel: 0.35,
+            wobble_len: 1.25,
+            wobble_amp: 0.5,
+            wobble_rate: 0.25,
+            cur_wobble_phase: 0.75,
+            cur_z_offset: 4.25,
+            color: [17, 73, 230],
+        });
+        expected.modules[1].state = DrawableModuleState::Sway(SwayUpdateState {
+            cur_value: 1.25,
+            cur_angle: -0.5,
+            cur_delta: 0.125,
+            cur_angle_limit: 0.75,
+            lean_angle: -0.25,
+            cur_version: 7,
+            swaying: true,
+        });
+        source
+            .apply_archive(&expected, None, false, DisabledIconContent::Compatibility)
+            .unwrap();
+        assert_eq!(source.capture_archive().unwrap(), expected);
+
+        let bytes = legacy_bytes(&mut source);
+        let mut restored = BasicDrawable::new(DrawableId(1));
+        attach_module_fixture(&mut restored);
+        let mut xfer = XferLoad::new(Cursor::new(bytes), 1);
+        restored
+            .xfer_with_audio(&mut xfer, None, false, DisabledIconContent::Compatibility)
+            .unwrap();
+        assert_eq!(restored.capture_archive().unwrap(), expected);
+    }
+
     #[test]
     fn typed_archive_application_recreates_legacy_drawable_bytes() {
         let mut source = populated_source();
@@ -573,7 +638,7 @@ mod tests {
 
         let mut restored = BasicDrawable::new(DrawableId(1));
         restored
-            .apply_archive(&archive, 900, None, false, DisabledIconContent::Compatibility)
+            .apply_archive(&archive, None, false, DisabledIconContent::Compatibility)
             .unwrap();
         assert_eq!(legacy_bytes(&mut restored), expected);
     }
@@ -602,7 +667,7 @@ mod tests {
 
         let mut restored = BasicDrawable::new(DrawableId(1));
         restored
-            .apply_archive(&archive, 0, None, false, DisabledIconContent::Compatibility)
+            .apply_archive(&archive, None, false, DisabledIconContent::Compatibility)
             .unwrap();
         assert!(restored.custom_sound_ambient_off);
         assert_eq!(

@@ -5,6 +5,10 @@ use game_engine::common::bit_flags::ModelConditionBitFlags;
 use game_engine::common::system::Xfer;
 use game_engine::common::system::game_common::WhichTurretType;
 use game_engine::common::thing::module::Module;
+use gamelogic::object::draw::drawable_archive::{
+    capture_drawable_module_state, restore_drawable_module_state,
+};
+use generals_presentation::drawable_state::DrawableModuleState;
 use generals_sim::weapon::WeaponSlotType;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -49,6 +53,14 @@ pub trait DrawModule: std::fmt::Debug + Send + Sync {
     /// Save/load this module's C++ snapshot block.
     fn xfer_snapshot(&mut self, _xfer: &mut dyn Xfer) -> Result<(), String> {
         Ok(())
+    }
+
+    fn capture_module_state(&self) -> Result<Option<DrawableModuleState>, String> {
+        Ok(None)
+    }
+
+    fn restore_module_state(&mut self, _state: &DrawableModuleState) -> Result<(), String> {
+        Err("stateless drawable module received a continuation".to_owned())
     }
 
     /// C++ drawable module bucket: 0 = draw, 1 = client update.
@@ -239,6 +251,16 @@ impl DrawModule for LogicDrawModuleSnapshotAdapter {
 
     fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
         self.module.xfer(xfer)
+    }
+
+    fn capture_module_state(&self) -> Result<Option<DrawableModuleState>, String> {
+        capture_drawable_module_state(self.module.as_ref())
+            .map_err(|error| format!("{}: {error}", self.module_identifier))
+    }
+
+    fn restore_module_state(&mut self, state: &DrawableModuleState) -> Result<(), String> {
+        restore_drawable_module_state(self.module.as_mut(), state)
+            .map_err(|error| format!("{}: {error}", self.module_identifier))
     }
 
     fn drawable_module_type_index(&self) -> usize {

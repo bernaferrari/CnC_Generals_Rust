@@ -458,6 +458,44 @@ impl DebrisDrawInterface for W3DDebrisDraw {
     }
 }
 
+use super::drawable_archive::DrawableContinuation;
+use generals_presentation::drawable_state::{DrawableModuleState, DebrisDrawState};
+
+impl DrawableContinuation for W3DDebrisDraw {
+    fn capture(&self) -> Result<DrawableModuleState, String> {
+        Ok(DrawableModuleState::Debris(DebrisDrawState {
+            model_name: self.model_name.as_str().to_owned(),
+            model_color: color_to_packed_i32(self.model_color),
+            anim_initial: self.anim_initial.as_str().to_owned(),
+            anim_flying: self.anim_flying.as_str().to_owned(),
+            anim_final: self.anim_final.as_str().to_owned(),
+            state: debris_state_to_i32(self.current_state) as u8,
+            state_frame_count: (self.state_frame_count as i32).max(0) as u32,
+            final_stopped: self.final_stopped,
+        }))
+    }
+
+    fn restore(&mut self, state: &DrawableModuleState) -> Result<(), String> {
+        let DrawableModuleState::Debris(state) = state else {
+            return Err("expected debris continuation".to_owned());
+        };
+        self.model_name = AsciiString::from(state.model_name.as_str());
+        self.model_color = color_from_packed_i32(state.model_color);
+        self.model_created = false;
+        self.set_model_name(self.model_name.clone(), self.model_color, ShadowType::None);
+        self.set_anim_names(
+            AsciiString::from(state.anim_initial.as_str()),
+            AsciiString::from(state.anim_flying.as_str()),
+            AsciiString::from(state.anim_final.as_str()),
+            None,
+        );
+        self.current_state = debris_state_from_i32(i32::from(state.state));
+        self.state_frame_count = state.state_frame_count;
+        self.final_stopped = state.final_stopped;
+        Ok(())
+    }
+}
+
 impl Snapshotable for W3DDebrisDraw {
     fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
         // W3DDebrisDraw::crc only calls DrawModule::crc, which writes nothing.

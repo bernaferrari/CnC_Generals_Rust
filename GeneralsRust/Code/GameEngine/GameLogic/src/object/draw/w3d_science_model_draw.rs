@@ -293,6 +293,8 @@ impl DrawModule for W3DScienceModelDraw {
         Some(&mut self.base)
     }
 }
+super::drawable_archive::delegate_model_continuation!(W3DScienceModelDraw);
+
 impl Snapshotable for W3DScienceModelDraw {
     fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
         self.base.crc(xfer)

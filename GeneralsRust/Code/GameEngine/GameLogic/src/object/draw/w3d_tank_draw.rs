@@ -859,6 +859,8 @@ impl DrawModule for W3DTankDraw {
     }
 }
 
+super::drawable_archive::delegate_model_continuation!(W3DTankDraw);
+
 impl Snapshotable for W3DTankDraw {
     fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
         self.base.crc(xfer)

@@ -1053,6 +1053,8 @@ impl DrawModule for W3DTruckDraw {
     }
 }
 
+super::drawable_archive::delegate_model_continuation!(W3DTruckDraw);
+
 impl Snapshotable for W3DTruckDraw {
     fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
         self.base.crc(xfer)

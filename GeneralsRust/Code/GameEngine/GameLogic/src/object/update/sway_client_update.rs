@@ -157,6 +157,37 @@ impl ClientUpdateInterface for SwayClientUpdateModule {
     }
 }
 
+use crate::object::draw::drawable_archive::DrawableContinuation;
+use generals_presentation::drawable_state::{DrawableModuleState, SwayUpdateState};
+
+impl DrawableContinuation for SwayClientUpdateModule {
+    fn capture(&self) -> Result<DrawableModuleState, String> {
+        Ok(DrawableModuleState::Sway(SwayUpdateState {
+            cur_value: self.cur_value,
+            cur_angle: self.cur_angle,
+            cur_delta: self.cur_delta,
+            cur_angle_limit: self.cur_angle_limit,
+            lean_angle: self.lean_angle,
+            cur_version: self.cur_version,
+            swaying: self.swaying,
+        }))
+    }
+
+    fn restore(&mut self, state: &DrawableModuleState) -> Result<(), String> {
+        let DrawableModuleState::Sway(state) = state else {
+            return Err("expected sway continuation".to_owned());
+        };
+        self.cur_value = state.cur_value;
+        self.cur_angle = state.cur_angle;
+        self.cur_delta = state.cur_delta;
+        self.cur_angle_limit = state.cur_angle_limit;
+        self.lean_angle = state.lean_angle;
+        self.cur_version = state.cur_version;
+        self.swaying = state.swaying;
+        Ok(())
+    }
+}
+
 impl Snapshotable for SwayClientUpdateModule {
     fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
         let _ = xfer;

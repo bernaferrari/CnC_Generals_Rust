@@ -67,17 +67,25 @@ impl GameClientArchive {
                     ));
                 }
             }
+            let mut module_tags =
+                std::collections::HashSet::with_capacity(entry.drawable.modules.len());
             for module in &entry.drawable.modules {
-                if module.module_type_index >= 2 {
-                    return Err(format!(
-                        "GameClient Drawable '{}' contains module bucket {}",
-                        entry.template_name, module.module_type_index
-                    ));
-                }
                 if module.identifier.trim().is_empty() {
                     return Err(format!(
                         "GameClient Drawable '{}' contains an unnamed module continuation",
                         entry.template_name
+                    ));
+                }
+                if !module_tags.insert(module.identifier.as_str()) {
+                    return Err(format!(
+                        "GameClient Drawable '{}' contains duplicate module tag '{}'",
+                        entry.template_name, module.identifier
+                    ));
+                }
+                if !module.state.is_valid() {
+                    return Err(format!(
+                        "GameClient Drawable '{}' contains invalid module state for '{}'",
+                        entry.template_name, module.identifier
                     ));
                 }
             }
@@ -377,7 +385,6 @@ impl GameClient {
             };
             basic.apply_archive(
                 &entry.drawable,
-                archive.frame,
                 self.native_audio_device.as_ref(),
                 native_receiving,
                 self.owned_world_animations.disabled_icon_content(self.input_authority),

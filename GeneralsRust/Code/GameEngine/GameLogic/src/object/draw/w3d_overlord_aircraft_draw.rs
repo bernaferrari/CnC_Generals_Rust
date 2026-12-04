@@ -188,6 +188,8 @@ impl DrawModule for W3DOverlordAircraftDraw {
         Some(&mut self.base)
     }
 }
+super::drawable_archive::delegate_model_continuation!(W3DOverlordAircraftDraw);
+
 impl Snapshotable for W3DOverlordAircraftDraw {
     fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
         self.base.crc(xfer)

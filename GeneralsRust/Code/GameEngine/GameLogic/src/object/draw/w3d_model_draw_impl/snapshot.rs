@@ -1,3 +1,105 @@
+use crate::object::draw::drawable_archive::DrawableContinuation;
+use generals_presentation::drawable_state::{
+    BarrelRecoilState, DrawableModuleState, ModelDrawContinuation, SubObjectVisibility,
+};
+
+impl W3DModelDraw {
+    pub(crate) fn capture_model_draw_state(&self) -> Result<ModelDrawContinuation, String> {
+        if let Some(error) = &self.native_state_particle_failure {
+            return Err(format!(
+                "cannot save failed native state-particle admission: {error}"
+            ));
+        }
+
+        let recoil = std::array::from_fn(|slot| {
+            self.weapon_recoil_info
+                .get(slot)
+                .into_iter()
+                .flatten()
+                .take(usize::from(u8::MAX))
+                .map(|entry| BarrelRecoilState {
+                    phase: entry.phase as u8,
+                    shift: entry.shift,
+                    recoil_rate: entry.recoil_rate,
+                })
+                .collect()
+        });
+        let sub_objects = self
+            .sub_object_vec
+            .iter()
+            .take(usize::from(u8::MAX))
+            .map(|entry| SubObjectVisibility {
+                name: entry.sub_obj_name.as_str().to_owned(),
+                hide: entry.hide,
+            })
+            .collect();
+        let animation_percent =
+            (self.which_anim_in_cur_state >= 0 && !self.is_current_transition_state()).then(|| {
+                if self.current_anim_num_frames > 1 {
+                    self.current_anim_frame as Real / (self.current_anim_num_frames - 1) as Real
+                } else {
+                    0.0
+                }
+            });
+
+        Ok(ModelDrawContinuation {
+            recoil,
+            sub_objects,
+            animation_percent,
+        })
+    }
+
+    pub(crate) fn restore_model_draw_state(&mut self, state: &ModelDrawContinuation) {
+        for (entries, saved) in self.weapon_recoil_info.iter_mut().zip(&state.recoil) {
+            entries.clear();
+            entries.extend(saved.iter().map(|entry| WeaponRecoilInfo {
+                phase: RecoilState::from_wire(i32::from(entry.phase)).unwrap_or_default(),
+                shift: entry.shift,
+                recoil_rate: entry.recoil_rate,
+            }));
+        }
+        self.sub_object_vec.clear();
+        self.sub_object_vec
+            .extend(state.sub_objects.iter().map(|entry| HideShowSubObjInfo {
+                sub_obj_name: AsciiString::from(entry.name.as_str()),
+                hide: entry.hide,
+            }));
+
+        if let Some(percent) = state.animation_percent {
+            self.apply_saved_animation_percent(percent);
+        }
+        if !self.sub_object_vec.is_empty() {
+            self.update_sub_objects();
+        }
+    }
+
+    fn apply_saved_animation_percent(&mut self, percent: f32) {
+        self.current_anim_frame = if self.current_anim_num_frames > 1 {
+            let last = self.current_anim_num_frames - 1;
+            let frame = (percent * last as Real).round() as i32;
+            frame.clamp(0, last)
+        } else {
+            0
+        };
+        self.current_anim_complete = false;
+    }
+}
+
+impl DrawableContinuation for W3DModelDraw {
+    fn capture(&self) -> Result<DrawableModuleState, String> {
+        self.capture_model_draw_state()
+            .map(DrawableModuleState::Model)
+    }
+
+    fn restore(&mut self, state: &DrawableModuleState) -> Result<(), String> {
+        let DrawableModuleState::Model(state) = state else {
+            return Err("expected model draw continuation".to_owned());
+        };
+        self.restore_model_draw_state(state);
+        Ok(())
+    }
+}
+
 impl Snapshotable for W3DModelDraw {
     fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
         let _ = xfer;
@@ -132,14 +234,7 @@ impl Snapshotable for W3DModelDraw {
                         .map_err(|e| e.to_string())?;
                     let mut percent = 0.0f32;
                     xfer.xfer_real(&mut percent).map_err(|e| e.to_string())?;
-                    if self.current_anim_num_frames > 1 {
-                        let frame =
-                            (percent * (self.current_anim_num_frames - 1) as Real).round() as i32;
-                        self.current_anim_frame = frame.clamp(0, self.current_anim_num_frames - 1);
-                    } else {
-                        self.current_anim_frame = 0;
-                    }
-                    self.current_anim_complete = false;
+                    self.apply_saved_animation_percent(percent);
                 }
             }
         }
@@ -157,4 +252,53 @@ impl Snapshotable for W3DModelDraw {
         }
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn typed_model_snapshot_matches_native_recoil_visibility_and_animation_restore() {
+    use game_engine::common::system::xfer_load::XferLoad;
+    use game_engine::common::system::xfer_save::XferSave;
+    use std::io::Cursor;
+
+    let mut source = W3DModelDraw::new(W3DModelDrawModuleData::new());
+    source.weapon_recoil_info[1].push(WeaponRecoilInfo {
+        phase: RecoilState::from_wire(2).unwrap(),
+        shift: 2.5,
+        recoil_rate: 0.25,
+    });
+    source.sub_object_vec.push(HideShowSubObjInfo {
+        sub_obj_name: AsciiString::from("BARREL"),
+        hide: true,
+    });
+    source.which_anim_in_cur_state = 0;
+    source.current_anim_num_frames = 9;
+    source.current_anim_frame = 3;
+    let archive = source.capture_model_draw_state().unwrap();
+    assert_eq!(archive.animation_percent, Some(0.375));
+
+    let mut bytes = Vec::new();
+    source
+        .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
+        .unwrap();
+
+    let mut typed = W3DModelDraw::new(W3DModelDrawModuleData::new());
+    let mut native = W3DModelDraw::new(W3DModelDrawModuleData::new());
+    for receiving in [&mut typed, &mut native] {
+        receiving.which_anim_in_cur_state = 0;
+        receiving.current_anim_num_frames = 13;
+        receiving.current_anim_complete = true;
+    }
+    typed.restore_model_draw_state(&archive);
+    native
+        .xfer(&mut XferLoad::new(Cursor::new(bytes), 1))
+        .unwrap();
+
+    assert_eq!(typed.current_anim_frame, 5);
+    assert_eq!(typed.current_anim_frame, native.current_anim_frame);
+    assert!(!typed.current_anim_complete);
+    assert_eq!(
+        typed.capture_model_draw_state().unwrap(),
+        native.capture_model_draw_state().unwrap()
+    );
 }

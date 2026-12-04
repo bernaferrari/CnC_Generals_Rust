@@ -527,6 +527,27 @@ impl ObjectDrawInterface for W3DDependencyModelDraw {
         self.base.get_barrel_count(weapon_slot)
     }
 }
+use super::drawable_archive::DrawableContinuation;
+use generals_presentation::drawable_state::DrawableModuleState;
+
+impl DrawableContinuation for W3DDependencyModelDraw {
+    fn capture(&self) -> Result<DrawableModuleState, String> {
+        Ok(DrawableModuleState::DependencyModel {
+            model: self.base.capture_model_draw_state()?,
+            dependency_cleared: self.dependency_cleared,
+        })
+    }
+
+    fn restore(&mut self, state: &DrawableModuleState) -> Result<(), String> {
+        let DrawableModuleState::DependencyModel { model, dependency_cleared } = state else {
+            return Err("expected dependency model draw continuation".to_owned());
+        };
+        self.base.restore_model_draw_state(model);
+        self.dependency_cleared = *dependency_cleared;
+        Ok(())
+    }
+}
+
 impl Snapshotable for W3DDependencyModelDraw {
     fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
         self.base.crc(xfer)

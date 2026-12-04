@@ -297,6 +297,8 @@ impl DrawModule for W3DPoliceCarDraw {
         self.base.get_object_draw_interface_mut()
     }
 }
+super::drawable_archive::delegate_model_continuation!(W3DPoliceCarDraw);
+
 impl Snapshotable for W3DPoliceCarDraw {
     fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
         self.base.crc(xfer)

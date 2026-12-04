@@ -330,6 +330,27 @@ impl ClientUpdateInterface for BeaconClientUpdateModule {
     }
 }
 
+use crate::object::draw::drawable_archive::DrawableContinuation;
+use generals_presentation::drawable_state::{DrawableModuleState, BeaconUpdateState};
+
+impl DrawableContinuation for BeaconClientUpdateModule {
+    fn capture(&self) -> Result<DrawableModuleState, String> {
+        Ok(DrawableModuleState::Beacon(BeaconUpdateState {
+            particle_system_id: self.particle_system_id.filter(|&id| id != 0),
+            last_radar_pulse: self.last_radar_pulse,
+        }))
+    }
+
+    fn restore(&mut self, state: &DrawableModuleState) -> Result<(), String> {
+        let DrawableModuleState::Beacon(state) = state else {
+            return Err("expected beacon continuation".to_owned());
+        };
+        self.particle_system_id = state.particle_system_id.filter(|&id| id != 0);
+        self.last_radar_pulse = state.last_radar_pulse;
+        Ok(())
+    }
+}
+
 impl Snapshotable for BeaconClientUpdateModule {
     fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
         let _ = xfer;

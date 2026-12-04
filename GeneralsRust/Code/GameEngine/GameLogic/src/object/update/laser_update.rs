@@ -313,6 +313,57 @@ impl LaserUpdateInterface for LaserUpdateModule {
     }
 }
 
+use crate::object::draw::drawable_archive::DrawableContinuation;
+use generals_presentation::drawable_state::{DrawableModuleState, LaserUpdateState};
+
+impl DrawableContinuation for LaserUpdateModule {
+    fn capture(&self) -> Result<DrawableModuleState, String> {
+        let update = &self.update;
+        Ok(DrawableModuleState::Laser(LaserUpdateState {
+            start_pos: [update.start_pos.x, update.start_pos.y, update.start_pos.z],
+            end_pos: [update.end_pos.x, update.end_pos.y, update.end_pos.z],
+            dirty: update.dirty,
+            particle_system_id: update.particle_system_id.filter(|&id| id != 0),
+            target_particle_system_id: update.target_particle_system_id.filter(|&id| id != 0),
+            widening: update.widening,
+            widen_start_frame: update.widen_start_frame,
+            widen_finish_frame: update.widen_finish_frame,
+            current_width_scalar: update.current_width_scalar,
+            decaying: update.decaying,
+            decay_start_frame: update.decay_start_frame,
+            decay_finish_frame: update.decay_finish_frame,
+            parent_id: update.parent_id.filter(|&id| id != 0),
+            target_id: update.target_id.filter(|&id| id != 0),
+            parent_bone_name: update.parent_bone_name.clone(),
+        }))
+    }
+
+    fn restore(&mut self, state: &DrawableModuleState) -> Result<(), String> {
+        let DrawableModuleState::Laser(state) = state else {
+            return Err("expected laser continuation".to_owned());
+        };
+        let update = &mut self.update;
+        let [x, y, z] = state.start_pos;
+        update.start_pos = Coord3D::new(x, y, z);
+        let [x, y, z] = state.end_pos;
+        update.end_pos = Coord3D::new(x, y, z);
+        update.dirty = state.dirty;
+        update.particle_system_id = state.particle_system_id.filter(|&id| id != 0);
+        update.target_particle_system_id = state.target_particle_system_id.filter(|&id| id != 0);
+        update.widening = state.widening;
+        update.widen_start_frame = state.widen_start_frame;
+        update.widen_finish_frame = state.widen_finish_frame;
+        update.current_width_scalar = state.current_width_scalar;
+        update.decaying = state.decaying;
+        update.decay_start_frame = state.decay_start_frame;
+        update.decay_finish_frame = state.decay_finish_frame;
+        update.parent_id = state.parent_id.filter(|&id| id != 0);
+        update.target_id = state.target_id.filter(|&id| id != 0);
+        update.parent_bone_name.clone_from(&state.parent_bone_name);
+        Ok(())
+    }
+}
+
 impl Snapshotable for LaserUpdateModule {
     fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
         // LaserUpdate::crc only calls ClientUpdateModule::crc, which writes nothing.

@@ -451,6 +451,8 @@ impl ObjectDrawInterface for W3DSupplyDraw {
         self.base.get_barrel_count(weapon_slot)
     }
 }
+super::drawable_archive::delegate_model_continuation!(W3DSupplyDraw);
+
 impl Snapshotable for W3DSupplyDraw {
     fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
         self.base.crc(xfer)

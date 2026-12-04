@@ -250,6 +250,8 @@ impl DrawModule for W3DOverlordTankDraw {
     }
 }
 
+super::drawable_archive::delegate_model_continuation!(W3DOverlordTankDraw);
+
 impl Snapshotable for W3DOverlordTankDraw {
     fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
         self.base.crc(xfer)

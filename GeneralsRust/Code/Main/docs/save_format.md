@@ -13,7 +13,7 @@ The archive and world schemas version different records. The envelope uses a mag
 | Layer | Owner | Field | Current |
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
-| Archive schema | `Main::save_file` | `SaveArchive.version` | 7 |
+| Archive schema | `Main::save_file` | `SaveArchive.version` | 8 |
 | World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 139 |
 
 Rules:
@@ -30,6 +30,9 @@ Rules:
 - **World schema**: bump `WORLD_SNAPSHOT_BINCODE_VERSION` when `WorldSnapshot`
   fields change in a way older readers cannot interpret. The reader checks the
   schema before decoding the world body.
+- **Drawable module continuations**. Archive 8 stores typed module state keyed
+  by Drawable bucket and receiving template tag. Modules whose positional
+  blocks carried version bytes alone have no saved record.
 - **Lifecycle continuations**. The world schema versions typed lifecycle fields.
   Validation checks saved values and receiving owners before restore.
   Schemas 62 through 66 first moved the positional footer fields into the
@@ -153,7 +156,7 @@ payload exactly.
   records through v7 for a drawable with its object and modules already
   attached. The Drawable snapshot trait reads Rust positional records, which
   reuse the version numbers with a different layout.
-- Archive 7 and world schema 139 are the supported save versions. Schema 117
+- Archive 8 and world schema 139 are the supported save versions. Schema 117
   removed positional lifecycle bytes. Schema 118 records SpawnBehavior
   continuation separately from constructor-owned state. Schema 119 includes
   the tertiary weapon leech-range latch in typed WLCH rows. Schema 120
@@ -232,7 +235,7 @@ schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
 break. `validate_world_snapshot_version` accepts exactly world schema 139.
-Archive readers reject archive versions older than 7 before decoding the
+Archive readers reject archive versions older than 8 before decoding the
 world body, and the world decoder rejects trailing positional bytes.
 The world builder collects lifecycle records directly from their typed
 capture functions. AI queue, A10 flight, and construction completion
