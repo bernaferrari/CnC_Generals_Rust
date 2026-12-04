@@ -231,6 +231,7 @@ fn malformed_client_chunk_rejects_candidate_before_touching_live_client() {
                     drawable: malformed_drawable,
                 }],
                 briefing_history: Vec::new(),
+                named_timer_flash: None,
             };
             let err = CnCGameEngine::stage_decoded_saved_world_for_restore(
                 &crate::save_load::WorldSnapshot::default(),
@@ -2492,6 +2493,7 @@ End
                     drawable: unknown_drawable,
                 }],
                 briefing_history: Vec::new(),
+                named_timer_flash: None,
             };
             crate::save_load::snapshot::validate_game_client_archive(&invalid_drawable).unwrap();
             let stage = |native: &mut super::super::map_native_admission::NativeMapCandidate,

@@ -13,8 +13,8 @@ The archive and world schemas version different records. The envelope uses a mag
 | Layer | Owner | Field | Current |
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
-| Archive schema | `Main::save_file` | `SaveArchive.version` | 8 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 139 |
+| Archive schema | `Main::save_file` | `SaveArchive.version` | 9 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 140 |
 
 Rules:
 
@@ -30,7 +30,7 @@ Rules:
 - **World schema**: bump `WORLD_SNAPSHOT_BINCODE_VERSION` when `WorldSnapshot`
   fields change in a way older readers cannot interpret. The reader checks the
   schema before decoding the world body.
-- **Drawable module continuations**. Archive 8 stores typed module state keyed
+- **Drawable module continuations**. Archive 8 introduced typed module state keyed
   by Drawable bucket and receiving template tag. Modules whose positional
   blocks carried version bytes alone have no saved record.
   GameClient captures and restores this archive directly. The positional
@@ -157,7 +157,7 @@ payload exactly.
 - GameClient restores typed Drawable records from the GeneralsRust archive.
   Hosted post-load processing applies the receiving Object transform and
   restarts eligible ambient audio on the receiving mixer.
-- Archive 8 and world schema 139 are the supported save versions. Schema 117
+- Archive 9 and world schema 140 are the supported save versions. Schema 117
   removed positional lifecycle bytes. Schema 118 records SpawnBehavior
   continuation separately from constructor-owned state. Schema 119 includes
   the tertiary weapon leech-range latch in typed WLCH rows. Schema 120
@@ -241,7 +241,7 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break. `validate_world_snapshot_version` accepts exactly world schema 139.
+break. `validate_world_snapshot_version` accepts exactly world schema 140.
 Archive readers reject archive versions older than 8 before decoding the
 world body, and the world decoder rejects trailing positional bytes.
 The world builder collects lifecycle records directly from their typed
@@ -277,6 +277,11 @@ restore. Save tests exercise typed capture, archive round trips, and restore.
   keeps owner validation. Schema 117 drops the SINI capsule and hex codec.
 
 ### Legacy compatibility inventory
+
+Schema 140 removes unused named-timer flash and superweapon display mirrors
+from world state. Archive 9 stores the named-timer flash phase from the live
+HUD in the client companion. Timer definitions and visibility remain owned by
+the script world.
 
 Schema 139 stores the original Garrison and Cave Team references as IDs.
 Names come from the saved TeamFactory.

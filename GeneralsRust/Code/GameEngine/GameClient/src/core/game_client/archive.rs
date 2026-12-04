@@ -25,6 +25,7 @@ pub struct GameClientArchive {
     /// Saveable drawables in the native roster order used by C++.
     pub drawables: Vec<GameClientDrawableArchive>,
     pub briefing_history: Vec<String>,
+    pub named_timer_flash: Option<crate::gui::ingame_ui::NamedTimerFlashState>,
 }
 
 impl GameClientArchive {
@@ -136,6 +137,9 @@ impl GameClient {
         let archive = GameClientArchive {
             frame: self.frame,
             drawables,
+            named_timer_flash: self
+                .in_game_ui_subsystem()
+                .map(|ui| ui.live_hud.named_timer_flash),
             briefing_history: crate::gui::callbacks::diplomacy::get_briefing_text_list(
                 self.menu_manager.diplomacy_mut(),
             ),
@@ -411,6 +415,11 @@ impl GameClient {
         }
 
         self.load_post_process_with_registry(!native_receiving)?;
+        if let Some(ui) = self.in_game_ui_subsystem_mut()
+            && let Some(flash) = archive.named_timer_flash
+        {
+            ui.live_hud.named_timer_flash = flash;
+        }
         self.pending_drawable_post_process_order = Some(decoded_drawable_order);
         self.export_objectless_to_logic_client();
         Ok(())

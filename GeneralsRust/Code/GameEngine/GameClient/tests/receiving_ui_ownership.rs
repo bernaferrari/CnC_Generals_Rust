@@ -1,11 +1,10 @@
-//! Actual client ownership and original UI/Radar snapshot field continuations.
+//! Client input ownership and receiving HUD behavior.
 mod support;
 use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::GameClient;
 use game_client_rust::core::subsystems::{InGameUISubsystem, RadarPingEvent, RadarPingKind};
 use game_client_rust::helpers::PendingCommand;
 use game_client_rust::message_stream::game_message::ICoord2D;
-use game_engine::{Snapshot, Xfer};
 use game_engine::common::message_stream::CommandType;
 
 fn client(template: &str, message: &str) -> GameClient {
@@ -76,15 +75,16 @@ fn clients_keep_pending_input_and_messages_across_peer_reset_and_drop() {
 }
 
 #[test]
-fn ui_and_radar_snapshots_restore_only_the_borrowed_client_and_continue() {
+fn client_archive_load_keeps_receiving_input_and_radar_pings_local() {
     let _common_services = CommonServicesScope::new();
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("receiving-ui.bin");
-    let path = path.to_string_lossy().into_owned();
-    let mut source = client("SavedFactory", "not part of the original UI chunk");
-    let mut peer = client("PeerFactory", "peer remains");
+    let mut source = client("SavedFactory", "source HUD");
+    let mut peer = client("PeerFactory", "peer HUD");
+    source.set_frame(12);
+    let archive = source.capture_archive().unwrap();
+
+    let mut receiving = client("ReceivingFactory", "receiving HUD");
     {
-        let ui = source.in_game_ui_subsystem_mut().unwrap();
+        let ui = receiving.in_game_ui_subsystem_mut().unwrap();
         ui.set_placement_start(Some(ICoord2D::new(5, 8)));
         ui.set_placement_end(Some(ICoord2D::new(13, 21)));
         ui.set_placement_angle(0.75);
@@ -102,72 +102,35 @@ fn ui_and_radar_snapshots_restore_only_the_borrowed_client_and_continue() {
             kind: RadarPingKind::Attack,
             age_seconds: 1.25,
         });
-        let (mut ui_chunk, mut radar_chunk) = ui.snapshot_parts();
-        let mut writer = game_engine::System::XferSave::new();
-        writer.open(path.clone()).unwrap();
-        ui_chunk.xfer(&mut writer).unwrap();
-        radar_chunk.xfer(&mut writer).unwrap();
-        writer.close().unwrap();
     }
-    let mut restored = client("ReplacedFactory", "restored local HUD");
-    {
-        let ui = restored.in_game_ui_subsystem_mut().unwrap();
-        let (mut ui_chunk, mut radar_chunk) = ui.snapshot_parts();
-        let mut reader = game_engine::System::XferLoad::new();
-        reader.open(path).unwrap();
-        ui_chunk.xfer(&mut reader).unwrap();
-        radar_chunk.xfer(&mut reader).unwrap();
-        reader.close().unwrap();
-    }
-    let restored_ui = restored.in_game_ui_subsystem_mut().unwrap();
-    assert_eq!(
-        restored_ui.get_pending_place_template().as_deref(),
-        Some("SavedFactory")
-    );
-    assert_eq!(restored_ui.get_pending_place_source_object_id(), 42);
-    let (start, end) = restored_ui.get_placement_points().unwrap();
+    receiving.restore_from_archive(&archive).unwrap();
+    assert_eq!(receiving.get_frame(), 12);
+    let ui = receiving.in_game_ui_subsystem_mut().unwrap();
+    assert_eq!(ui.get_pending_place_template().as_deref(), Some("ReceivingFactory"));
+    assert_eq!(ui.get_pending_place_source_object_id(), 42);
+    let (start, end) = ui.get_placement_points().unwrap();
     assert_eq!((start.x, start.y, end.x, end.y), (5, 8, 13, 21));
-    assert_eq!(restored_ui.get_placement_angle(), 0.75);
-    assert!(restored_ui.is_in_force_move_to_mode());
-    let command = restored_ui.get_pending_command().unwrap();
+    assert_eq!(ui.get_placement_angle(), 0.75);
+    assert!(ui.is_in_force_move_to_mode());
+    let command = ui.get_pending_command().unwrap();
     assert_eq!(command.command_type, CommandType::DoMoveTo);
     assert_eq!(command.source_object_id, 42);
     assert_eq!(command.radius_cursor_type, "GUARD_AREA");
-    let pings = restored_ui.drain_radar_pings();
+    let pings = ui.drain_radar_pings();
     assert_eq!(pings.len(), 1);
     assert!(matches!(pings[0].kind, RadarPingKind::Attack));
-    assert_eq!(
-        (
-            pings[0].position.x,
-            pings[0].position.y,
-            pings[0].position.z
-        ),
-        (3.0, 4.0, 5.0)
-    );
+    assert_eq!((pings[0].position.x, pings[0].position.y, pings[0].position.z), (3., 4., 5.));
     assert_eq!(pings[0].age_seconds, 1.25);
-    // Original chunks do not contain the HUD messages; loading cannot adopt a peer's HUD.
-    assert_eq!(restored_ui.drain_hud_messages(), ["restored local HUD"]);
-    restored_ui.clear_pending_command();
-    restored_ui.set_placement_angle(1.5);
-    assert!(restored_ui.get_pending_command().is_none());
-    assert_eq!(restored_ui.get_placement_angle(), 1.5);
+    assert_eq!(ui.drain_hud_messages(), ["receiving HUD"]);
+    ui.clear_pending_command();
+    assert!(ui.get_pending_command().is_none());
+
     assert_eq!(
-        source.in_game_ui_subsystem().unwrap().get_placement_angle(),
-        0.75
-    );
-    assert_eq!(
-        peer.in_game_ui_subsystem()
-            .unwrap()
-            .get_pending_place_template()
-            .as_deref(),
+        peer.in_game_ui_subsystem().unwrap().get_pending_place_template().as_deref(),
         Some("PeerFactory")
     );
-    assert_eq!(
-        peer.in_game_ui_subsystem_mut()
-            .unwrap()
-            .drain_hud_messages(),
-        ["peer remains"]
-    );
+    assert_eq!(peer.in_game_ui_subsystem_mut().unwrap().drain_hud_messages(), ["peer HUD"]);
+    assert_eq!(source.in_game_ui_subsystem_mut().unwrap().drain_hud_messages(), ["source HUD"]);
 }
 
 #[test]

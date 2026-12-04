@@ -12,6 +12,7 @@ use crate::gui::{
     font::{FontDesc, GameFont},
     ui_renderer::{UIRect, UIRenderer},
 };
+use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, sync::Arc};
 
 /// C++ `MAX_SUBTITLE_LINES` (InGameUI.h:235).
@@ -42,6 +43,22 @@ struct LiveMilitarySubtitle {
     display_lines: Vec<DisplayString>,
 }
 
+/// C++ InGameUI::xfer stores this phase so a ready timer resumes flashing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamedTimerFlashState {
+    used_flash_color: bool,
+    last_flash_frame: i32,
+}
+
+impl Default for NamedTimerFlashState {
+    fn default() -> Self {
+        Self {
+            used_flash_color: true,
+            last_flash_frame: 0,
+        }
+    }
+}
+
 pub struct LiveHud {
     counter_values: HashMap<String, i32>,
     /// Typed caption characters whose C++ `MilitarySubtitlesTyping` sound
@@ -55,8 +72,7 @@ pub struct LiveHud {
     caption_color: u32,
     named_timers: Vec<NamedTimerData>,
     show_named_timers: bool,
-    named_timer_used_flash_color: bool,
-    named_timer_last_flash_frame: i32,
+    pub(crate) named_timer_flash: NamedTimerFlashState,
     named_timer_flash_duration: i32,
     named_timer_normal_color: u32,
     named_timer_flash_color: u32,
@@ -82,8 +98,7 @@ impl LiveHud {
             caption_color: INI_CAPTION_COLOR,
             named_timers: Vec::new(),
             show_named_timers: true,
-            named_timer_used_flash_color: true,
-            named_timer_last_flash_frame: 0,
+            named_timer_flash: NamedTimerFlashState::default(),
             named_timer_flash_duration: 1,
             named_timer_normal_color: DEFAULT_NAMED_TIMER_NORMAL,
             named_timer_flash_color: DEFAULT_NAMED_TIMER_FLASH,
@@ -114,8 +129,7 @@ pub fn reset_live_hud(hud: &mut LiveHud) {
     hud.named_timers.clear();
     hud.counter_values.clear();
     hud.show_named_timers = true;
-    hud.named_timer_used_flash_color = true;
-    hud.named_timer_last_flash_frame = 0;
+    hud.named_timer_flash = NamedTimerFlashState::default();
     hud.superweapon_used_flash_color = true;
     hud.superweapon_last_flash_frame = 0;
     hud.last_step_frame = 0;
@@ -260,8 +274,8 @@ fn step_named_timers(hud: &mut LiveHud, frame: u32) {
     if !hud.show_named_timers {
         return;
     }
-    let mut used_flash = hud.named_timer_used_flash_color;
-    let mut last_flash = hud.named_timer_last_flash_frame;
+    let mut used_flash = hud.named_timer_flash.used_flash_color;
+    let mut last_flash = hud.named_timer_flash.last_flash_frame;
     let flash_duration = hud.named_timer_flash_duration;
     for timer in &mut hud.named_timers {
         let script_frames = hud.counter_values.get(&timer.name).copied();
@@ -295,7 +309,8 @@ fn step_named_timers(hud: &mut LiveHud, frame: u32) {
             format!("{} {frames_left}", timer.text)
         };
         if timer.is_countdown && ready_secs == 0 && flash_duration != 0 {
-            if frame as i32 >= last_flash + flash_duration {
+            let next_flash = i64::from(last_flash) + i64::from(flash_duration);
+            if i64::from(frame as i32) >= next_flash {
                 used_flash = !used_flash;
                 last_flash = frame as i32;
             }
@@ -312,8 +327,8 @@ fn step_named_timers(hud: &mut LiveHud, frame: u32) {
             };
         }
     }
-    hud.named_timer_used_flash_color = used_flash;
-    hud.named_timer_last_flash_frame = last_flash;
+    hud.named_timer_flash.used_flash_color = used_flash;
+    hud.named_timer_flash.last_flash_frame = last_flash;
 }
 
 fn step_to_frame(hud: &mut LiveHud, frame: u32) {
@@ -442,4 +457,17 @@ pub fn live_superweapon_draw_style(hud: &mut LiveHud, frame: u32, ready: bool) -
 
 pub fn step_live_hud(hud: &mut LiveHud, frame: u32) {
     (|hud: &mut LiveHud| step_to_frame(hud, frame))(hud);
+}
+
+
+#[cfg(test)]
+#[test]
+fn archived_named_timer_flash_deadline_can_exceed_signed_frame_range() {
+    let mut hud = LiveHud::new();
+    add_named_timer(&mut hud, "Ready", "Ready", true);
+    hud.named_timer_flash.last_flash_frame = i32::MAX;
+    let saved = hud.named_timer_flash;
+
+    assert_eq!(live_named_timer_draw(&mut hud, 1).len(), 1);
+    assert_eq!(hud.named_timer_flash, saved);
 }

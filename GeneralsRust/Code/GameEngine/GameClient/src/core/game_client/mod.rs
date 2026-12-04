@@ -156,6 +156,7 @@ fn invalid_drawable_archive() -> GameClientArchive {
             },
         }],
         briefing_history: Vec::new(),
+        named_timer_flash: None,
     }
 }
 pub use drawable_world::DrawableWorld as NativeDrawableWorld;

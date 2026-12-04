@@ -18,7 +18,6 @@ use std::time::Duration;
 use crate::ClientInstant as Instant;
 
 use game_engine::common::recorder::with_recorder;
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use glam::{Vec2, Vec3};
 use thiserror::Error;
 use wgpu::TextureView;
@@ -79,7 +78,6 @@ include!("minimap.rs");
 include!("world_anim.rs");
 include!("impl_update.rs");
 include!("impl_input.rs");
-include!("snapshot.rs");
 include!("leftover.rs");
 include!("place_icons.rs");
 include!("radar_map.rs");

@@ -45,6 +45,7 @@ fn receiving_native_failed_drawable_restore_leaves_no_live_roster_node() {
             },
         }],
         briefing_history: Vec::new(),
+        named_timer_flash: None,
     };
     saved.validate().unwrap();
     let mut receiving = GameClient::new().unwrap();

@@ -1,9 +1,12 @@
 //! Typed CHUNK_GameClient data belongs to the archive that decoded it, not a pending slot.
 use super::*;
 
-fn client_archive(frame: u32) -> GameClientArchive {
+fn client_archive(frame: u32, with_hud: bool) -> GameClientArchive {
     let mut client = game_client::core::game_client::GameClient::new().unwrap();
     client.set_frame(frame);
+    if with_hud {
+        client.set_in_game_ui_subsystem(game_client::core::subsystems::InGameUISubsystem::default());
+    }
     capture_game_client_archive(&mut client).unwrap()
 }
 
@@ -45,8 +48,10 @@ fn decoded_client_archives_survive_interleaved_files_failures_and_absent_payload
             let mut b_manager = SaveFileManager::with_save_directory(b_dir.path());
             a_manager.init().unwrap();
             b_manager.init().unwrap();
-            let a_client = client_archive(41);
-            let b_client = client_archive(82);
+            let a_client = client_archive(41, true);
+            assert!(a_client.named_timer_flash.is_some());
+            let b_client = client_archive(82, false);
+            assert!(b_client.named_timer_flash.is_none());
             assert_ne!(a_client, b_client);
             let a_archive = archive(Some(&a_client), "client owner A", a_dir.path());
             let b_archive = archive(Some(&b_client), "client owner B", b_dir.path());

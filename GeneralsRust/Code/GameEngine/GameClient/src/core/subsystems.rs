@@ -8,7 +8,6 @@ mod ingame_money;
 mod font_library_tests;
 
 use std::collections::{HashMap, VecDeque};
-use std::convert::TryFrom;
 use std::sync::{Arc, Mutex};
 use crate::ClientInstant as Instant;
 
@@ -27,13 +26,10 @@ use crate::{
     },
     video_player::{VideoPlayerHandle, VideoPlayerInterface as GlobalVideoPlayerInterface},
 };
-use game_engine::System::XferVersion;
 #[cfg(test)]
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::audio::{AudioInstance, AudioManager};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::{Snapshot as XferSnapshotTrait, Xfer, XferMode, XferStatus};
-use game_engine::common::message_stream::CommandType;
 use gamelogic::helpers::{
     TerrainTreeRegistration, TheFXList, TheGameLogic, TheScriptEngine,
 };
@@ -42,44 +38,6 @@ use glam::{Mat4, Vec3};
 
 use crate::core::game_client::{InGameUI, VideoPlayerInterface};
 use crate::gui::ingame_ui::MessageText;
-
-fn xfer_bool_flag(xfer: &mut dyn Xfer, value: &mut bool) -> Result<(), XferStatus> {
-    xfer.xfer_bool(value)
-}
-
-fn xfer_string_value(xfer: &mut dyn Xfer, value: &mut String) -> Result<(), XferStatus> {
-    xfer.xfer_string(value)
-}
-
-fn xfer_option_coord2d(
-    xfer: &mut dyn Xfer,
-    value: &mut Option<ICoord2D>,
-) -> Result<(), XferStatus> {
-    let mut present = value.is_some();
-    xfer.xfer_bool(&mut present)?;
-    if present {
-        let mut coord = value.clone().unwrap_or_default();
-        xfer.xfer_int(&mut coord.x)?;
-        xfer.xfer_int(&mut coord.y)?;
-        *value = Some(coord);
-    } else {
-        *value = None;
-    }
-    Ok(())
-}
-
-fn xfer_option_string(xfer: &mut dyn Xfer, value: &mut Option<String>) -> Result<(), XferStatus> {
-    let mut present = value.is_some();
-    xfer.xfer_bool(&mut present)?;
-    if present {
-        let mut text = value.clone().unwrap_or_default();
-        xfer.xfer_string(&mut text)?;
-        *value = Some(text);
-    } else {
-        *value = None;
-    }
-    Ok(())
-}
 
 pub(crate) fn tree_module_data_from_w3d(data: &W3DTreeDrawModuleData) -> TreeModuleData {
     TreeModuleData {
@@ -154,86 +112,6 @@ fn registration_to_tree_save_record(tree: &TerrainTreeRegistration) -> TreeSaveR
     }
 }
 
-fn xfer_pending_special_power(
-    xfer: &mut dyn Xfer,
-    value: &mut Option<PendingSpecialPower>,
-) -> Result<(), XferStatus> {
-    let mut present = value.is_some();
-    xfer.xfer_bool(&mut present)?;
-    if present {
-        let mut power = value.clone().unwrap_or(PendingSpecialPower {
-            power_id: 0,
-            options: 0,
-            source_object_id: 0,
-        });
-        xfer.xfer_unsigned_int(&mut power.power_id)?;
-        xfer.xfer_unsigned_int(&mut power.options)?;
-        xfer.xfer_unsigned_int(&mut power.source_object_id)?;
-        *value = Some(power);
-    } else {
-        *value = None;
-    }
-    Ok(())
-}
-
-fn xfer_pending_command(
-    xfer: &mut dyn Xfer,
-    value: &mut Option<PendingCommand>,
-) -> Result<(), XferStatus> {
-    let mut present = value.is_some();
-    xfer.xfer_bool(&mut present)?;
-    if present {
-        let mut command = value.clone().unwrap_or(PendingCommand {
-            command_type: CommandType::Invalid,
-            options: 0,
-            source_object_id: 0,
-            cursor_name: String::new(),
-            invalid_cursor_name: String::new(),
-            radius_cursor_type: String::new(),
-        });
-
-        let mut command_type = command.command_type as u16;
-        xfer.xfer_unsigned_short(&mut command_type)?;
-        command.command_type = CommandType::try_from(command_type).unwrap_or(CommandType::Invalid);
-        xfer.xfer_unsigned_int(&mut command.options)?;
-        xfer.xfer_unsigned_int(&mut command.source_object_id)?;
-        xfer.xfer_string(&mut command.cursor_name)?;
-        xfer.xfer_string(&mut command.invalid_cursor_name)?;
-        xfer.xfer_string(&mut command.radius_cursor_type)?;
-        *value = Some(command);
-    } else {
-        *value = None;
-    }
-    Ok(())
-}
-
-/// Field-disjoint receivers for the two C++ UI chunks. These loans never
-/// enter GameState's retained registry or outlive their save/load operation.
-pub struct InGameUISnapshot<'a> {
-    pending_place_template: &'a mut Option<String>,
-    pending_place_source_object_id: &'a mut ObjectID,
-    placement_start: &'a mut Option<ICoord2D>,
-    placement_end: &'a mut Option<ICoord2D>,
-    placement_angle: &'a mut f32,
-    radius_cursor_active: &'a mut bool,
-    radius_cursor_type: &'a mut String,
-    attack_move_to_mode: &'a mut bool,
-    force_attack_mode: &'a mut bool,
-    force_move_to_mode: &'a mut bool,
-    prefer_selection_mode: &'a mut bool,
-    waypoint_mode: &'a mut bool,
-    camera_rotating_left: &'a mut bool,
-    camera_rotating_right: &'a mut bool,
-    camera_zooming_in: &'a mut bool,
-    camera_zooming_out: &'a mut bool,
-    camera_tracking_drawable: &'a mut bool,
-    prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click: &'a mut bool,
-    pending_special_power: &'a mut Option<PendingSpecialPower>,
-    pending_command: &'a mut Option<PendingCommand>,
-}
-pub struct RadarSnapshot<'a> {
-    pings: &'a mut VecDeque<RadarPingEvent>,
-}
 impl InGameUISubsystem {
     pub fn local_player_id(&self) -> i32 {
         self.local_player_id
@@ -242,152 +120,8 @@ impl InGameUISubsystem {
     pub fn set_local_player_id(&mut self, player_id: i32) {
         self.local_player_id = player_id;
     }
-
-    pub fn snapshot_parts(&mut self) -> (InGameUISnapshot<'_>, RadarSnapshot<'_>) {
-        (
-            InGameUISnapshot {
-                pending_place_template: &mut self.pending_place_template,
-                pending_place_source_object_id: &mut self.pending_place_source_object_id,
-                placement_start: &mut self.placement_start,
-                placement_end: &mut self.placement_end,
-                placement_angle: &mut self.placement_angle,
-                radius_cursor_active: &mut self.radius_cursor_active,
-                radius_cursor_type: &mut self.radius_cursor_type,
-                attack_move_to_mode: &mut self.attack_move_to_mode,
-                force_attack_mode: &mut self.force_attack_mode,
-                force_move_to_mode: &mut self.force_move_to_mode,
-                prefer_selection_mode: &mut self.prefer_selection_mode,
-                waypoint_mode: &mut self.waypoint_mode,
-                camera_rotating_left: &mut self.camera_rotating_left,
-                camera_rotating_right: &mut self.camera_rotating_right,
-                camera_zooming_in: &mut self.camera_zooming_in,
-                camera_zooming_out: &mut self.camera_zooming_out,
-                camera_tracking_drawable: &mut self.camera_tracking_drawable,
-                prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click: &mut self
-                    .prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click,
-                pending_special_power: &mut self.pending_special_power,
-                pending_command: &mut self.pending_command,
-            },
-            RadarSnapshot {
-                pings: &mut self.radar_pings,
-            },
-        )
-    }
-}
-impl XferSnapshotTrait for InGameUISnapshot<'_> {
-    fn crc(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-        self.xfer(xfer)
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)?;
-
-        xfer_option_string(xfer, self.pending_place_template)?;
-        xfer.xfer_unsigned_int(self.pending_place_source_object_id)?;
-        xfer_option_coord2d(xfer, self.placement_start)?;
-        xfer_option_coord2d(xfer, self.placement_end)?;
-        xfer.xfer_real(self.placement_angle)?;
-        xfer_bool_flag(xfer, self.radius_cursor_active)?;
-        xfer_string_value(xfer, self.radius_cursor_type)?;
-        xfer_bool_flag(xfer, self.attack_move_to_mode)?;
-        xfer_bool_flag(xfer, self.force_attack_mode)?;
-        xfer_bool_flag(xfer, self.force_move_to_mode)?;
-        xfer_bool_flag(xfer, self.prefer_selection_mode)?;
-        xfer_bool_flag(xfer, self.waypoint_mode)?;
-        xfer_bool_flag(xfer, self.camera_rotating_left)?;
-        xfer_bool_flag(xfer, self.camera_rotating_right)?;
-        xfer_bool_flag(xfer, self.camera_zooming_in)?;
-        xfer_bool_flag(xfer, self.camera_zooming_out)?;
-        xfer_bool_flag(xfer, self.camera_tracking_drawable)?;
-        xfer_bool_flag(
-            xfer,
-            self.prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click,
-        )?;
-        xfer_pending_special_power(xfer, self.pending_special_power)?;
-        xfer_pending_command(xfer, self.pending_command)?;
-
-        if xfer.get_xfer_mode() == XferMode::Load && !*self.radius_cursor_active {
-            self.radius_cursor_type.clear();
-        }
-
-        Ok(())
-    }
-    fn load_post_process(&mut self) -> Result<(), XferStatus> {
-        Ok(())
-    }
-}
-fn radar_ping_kind_to_u8(kind: RadarPingKind) -> u8 {
-    match kind {
-        RadarPingKind::Generic => 0,
-        RadarPingKind::Attack => 1,
-        RadarPingKind::Ally => 2,
-    }
 }
 
-fn radar_ping_kind_from_u8(value: u8) -> RadarPingKind {
-    match value {
-        1 => RadarPingKind::Attack,
-        2 => RadarPingKind::Ally,
-        _ => RadarPingKind::Generic,
-    }
-}
-
-impl XferSnapshotTrait for RadarSnapshot<'_> {
-    fn crc(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-        self.xfer(xfer)
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)?;
-
-        let mut pings: Vec<RadarPingEvent> = if xfer.get_xfer_mode() == XferMode::Save {
-            self.pings.iter().cloned().collect()
-        } else {
-            Vec::new()
-        };
-
-        let mut ping_count = pings.len() as u32;
-        xfer.xfer_unsigned_int(&mut ping_count)?;
-
-        if xfer.get_xfer_mode() == XferMode::Load {
-            pings.clear();
-            pings.reserve(ping_count as usize);
-            for _ in 0..ping_count {
-                let mut ping = RadarPingEvent {
-                    position: Coord3D::new(0.0, 0.0, 0.0),
-                    kind: RadarPingKind::Generic,
-                    age_seconds: 0.0,
-                };
-                xfer.xfer_real(&mut ping.position.x)?;
-                xfer.xfer_real(&mut ping.position.y)?;
-                xfer.xfer_real(&mut ping.position.z)?;
-                let mut kind_value = 0u8;
-                xfer.xfer_unsigned_byte(&mut kind_value)?;
-                ping.kind = radar_ping_kind_from_u8(kind_value);
-                xfer.xfer_real(&mut ping.age_seconds)?;
-                pings.push(ping);
-            }
-            *self.pings = pings.into_iter().collect();
-        } else {
-            for ping in &mut pings {
-                xfer.xfer_real(&mut ping.position.x)?;
-                xfer.xfer_real(&mut ping.position.y)?;
-                xfer.xfer_real(&mut ping.position.z)?;
-                let mut kind_value = radar_ping_kind_to_u8(ping.kind);
-                xfer.xfer_unsigned_byte(&mut kind_value)?;
-                xfer.xfer_real(&mut ping.age_seconds)?;
-                ping.kind = radar_ping_kind_from_u8(kind_value);
-            }
-        }
-
-        Ok(())
-    }
-    fn load_post_process(&mut self) -> Result<(), XferStatus> {
-        Ok(())
-    }
-}
 /// Thin wrapper around the existing font library module.
 #[derive(Default)]
 pub struct FontLibrarySubsystem {

@@ -17,19 +17,6 @@ pub struct NamedTimerPersist {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct SuperweaponDisplayPersist {
-    pub player_index: i32,
-    pub template_name: String,
-    pub power_name: String,
-    pub object_id: u32,
-    pub timestamp: u32,
-    pub hidden_by_script: bool,
-    pub hidden_by_science: bool,
-    pub ready: bool,
-    pub eva_ready_played: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ScriptCounterPersist {
     pub name: String,
     pub value: i32,
@@ -200,12 +187,9 @@ pub struct WorldRuntimeSnapshot {
     pub show_dynamic_lod: bool,
     pub control_bar_overrides: Vec<(String, String)>,
     pub rank_points_to_add_at_game_start: i32,
-    pub named_timer_last_flash_frame: i32,
-    pub named_timer_used_flash_color: bool,
     pub named_timer_display_shown: bool,
     pub named_timers: Vec<NamedTimerPersist>,
     pub superweapon_hidden_by_script: bool,
-    pub superweapon_entries: Vec<SuperweaponDisplayPersist>,
     pub superweapon_hidden_objects: Vec<u32>,
     #[serde(default)]
     pub script_sequential: Vec<SequentialScriptPersist>,
@@ -248,12 +232,9 @@ impl Default for WorldRuntimeSnapshot {
             show_dynamic_lod: true,
             control_bar_overrides: Vec::new(),
             rank_points_to_add_at_game_start: 0,
-            named_timer_last_flash_frame: 0,
-            named_timer_used_flash_color: false,
             named_timer_display_shown: true,
             named_timers: Vec::new(),
             superweapon_hidden_by_script: false,
-            superweapon_entries: Vec::new(),
             superweapon_hidden_objects: Vec::new(),
             script_sequential: Vec::new(),
 
