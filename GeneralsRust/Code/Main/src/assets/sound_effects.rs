@@ -32,6 +32,41 @@ impl SoundEffectsTable {
                 }
             }
         }
+
+        // C++ reads this INI through TheFileSystem: an authoritative loose
+        // file wins, otherwise the mounted INIZH.big member is the source.
+        // Loose extraction trees on developer machines can contain a pasted
+        // catalog-shaped artifact under this name; install_layout correctly
+        // refuses it as an override, so the archive fallback is part of the
+        // same lookup rather than a test convenience.
+        fn read_archived(
+            files: &mut crate::assets::ArchiveFileSystem,
+        ) -> Option<SoundEffectsTable> {
+            for name in [
+                "Data/INI/SoundEffects.ini",
+                "Data/INI/Default/SoundEffects.ini",
+            ] {
+                if let Ok(Some(bytes)) = files.read_optional_definition_source(name) {
+                    if let Ok(text) = String::from_utf8(bytes) {
+                        let table = SoundEffectsTable::from_text(&text);
+                        if !table.events.is_empty() {
+                            return Some(table);
+                        }
+                    }
+                }
+            }
+            None
+        }
+        if let Some(archive) = crate::assets::archive::get_archive_file_system() {
+            let mut files = archive.lock().unwrap_or_else(|error| error.into_inner());
+            if let Some(table) = read_archived(&mut files) {
+                return Some(table);
+            }
+        }
+        let mut files = crate::assets::ArchiveFileSystem::new();
+        if futures::executor::block_on(files.init()).is_ok() {
+            return read_archived(&mut files);
+        }
         None
     }
 
