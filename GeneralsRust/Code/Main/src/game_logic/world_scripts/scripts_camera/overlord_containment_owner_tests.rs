@@ -384,12 +384,18 @@ fn malformed_overlord_phase_restore_keeps_running_owner_and_same_id_peer() {
         .find(|entry| entry.entity_id == hull.0)
         .unwrap();
     let phase = envelope
-        .module_states
-        .iter_mut()
-        .find(|entry| entry.tag == "OverlordAddon")
-        .expect("live codec captures actual phase");
-    phase.payload = vec![0xFF];
-    assert!(apply_lifecycle_tail_to_host(&tail, &mut owner).is_err());
+        .components
+        .overlord_addon
+        .as_mut()
+        .expect("capture records the active Overlord phase");
+    assert!(phase.redirection_active);
+    assert_eq!(phase.portable_occupant, Some(payload));
+    // A Helix portable is separate from the passenger roster. This payload
+    // is still listed as a direct containment link from the Overlord.
+    phase.helix_transport = true;
+    let error = apply_lifecycle_tail_to_host(&tail, &mut owner)
+        .expect_err("reject an authored containment role with incompatible saved links");
+    assert!(error.to_string().contains("has invalid portable structure ID"));
     assert_eq!(owner.redirected_containment_owner(hull), payload);
     assert_eq!(owner.host_object(unit).unwrap().contained_by, Some(payload));
     assert_eq!(peer.redirected_containment_owner(peer_hull), peer_payload);
