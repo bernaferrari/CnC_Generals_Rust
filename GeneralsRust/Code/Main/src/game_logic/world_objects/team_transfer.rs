@@ -151,6 +151,16 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
     fn becoming_team_member(&mut self, object_id: u32, entering: bool) {
         self.world
             .adjust_object_team_energy(ObjectId(object_id), entering);
+        // C++ Player::becomingTeamMember (Player.cpp:1050-1061): power is
+        // adjusted first, then active battle-plan bonuses are added on entry
+        // or inverted/removed on departure.
+        if entering {
+            self.world
+                .apply_battle_plan_bonuses_for_object(ObjectId(object_id));
+        } else {
+            self.world
+                .remove_battle_plan_bonuses_for_object(ObjectId(object_id));
+        }
     }
 
     fn bind_object_team(

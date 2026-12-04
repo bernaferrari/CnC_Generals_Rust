@@ -59,50 +59,234 @@ impl GameLogic {
         }
     }
 
-    /// Player.cpp changes BOMBARDMENT, HOLDTHELINE, SEARCHANDDESTROY in
-    /// that order; each changed bit restarts busy weapons before the next bit.
-    pub(in crate::game_logic) fn set_owned_battle_plan_bonus(
+    /// C++ `localApplyBattlePlanBonusesToObject` (Player.cpp:3486-3560).
+    ///
+    /// The delta row is exactly the row passed by `changeBattlePlan`: zero
+    /// integer fields clear their weapon-bonus bit, while scalars multiply
+    /// persistent body/sight state. Projectiles validate their producer but
+    /// never receive armor or sight scalar mutation.
+    pub(in crate::game_logic) fn apply_battle_plan_bonus_delta_to_object(
         &mut self,
         id: ObjectId,
-        plan: Option<crate::game_logic::host_strategy_center::HostBattlePlan>,
-    ) {
+        bonus: crate::game_logic::host_strategy_center::HostBattlePlanBonuses,
+    ) -> bool {
         use crate::game_logic::host_strategy_center::HostBattlePlan;
-        let Some(object) = self.objects.get_mut(&id) else { return };
-        if (object.battle_plan_sight_scalar_applied - 1.0).abs() > f32::EPSILON
-            && object.battle_plan_sight_scalar_applied > f32::EPSILON
+
+        let Some(object) = self.objects.get(&id) else {
+            return false;
+        };
+        let is_projectile = object.is_kind_of(KindOf::Projectile);
+        let validation_mask = if is_projectile {
+            object
+                .producer_id
+                .and_then(|producer| self.objects.get(&producer))
+                .map(Self::battle_plan_object_kind_mask)
+        } else {
+            Some(Self::battle_plan_object_kind_mask(object))
+        };
+        let Some(kind_mask) = validation_mask else {
+            return false;
+        };
+        if (kind_mask & bonus.valid_kind_of) == 0
+            || (kind_mask & bonus.invalid_kind_of) != 0
         {
-            object.detector.range /=
-                object.battle_plan_sight_scalar_applied.max(0.01);
-            let base = object.get_template().sight_range;
-            if (object.detector.range - base).abs() < 0.5 {
-                object.detector.range = 0.0;
+            return false;
+        }
+
+        if !is_projectile {
+            if bonus.armor_scalar != 1.0 {
+                let object = self.objects.get_mut(&id).expect("validated object");
+                object.body_damage_scalar *= bonus.armor_scalar;
+            }
+            if bonus.sight_range_scalar != 1.0 {
+                let object = self.objects.get_mut(&id).expect("validated object");
+                object.vision_range *= bonus.sight_range_scalar;
+                let shroud = object.shroud_clearing_range * bonus.sight_range_scalar;
+                object.set_shroud_clearing_range_with_partition_owner(
+                    shroud,
+                    &mut self.partition_manager,
+                );
+                let object = self.objects.get_mut(&id).expect("validated object");
+                object.battle_plan_sight_scalar_applied *= bonus.sight_range_scalar;
+                if (object.battle_plan_sight_scalar_applied - 1.0).abs() < 0.0001 {
+                    object.battle_plan_sight_scalar_applied = 1.0;
+                }
             }
         }
-        object.battle_plan_sight_scalar_applied = 1.0;
-        if plan == Some(HostBattlePlan::SearchAndDestroy) {
-            let scalar = HostBattlePlan::SearchAndDestroy.army_sight_range_scalar();
-            if (scalar - 1.0).abs() > f32::EPSILON {
-                object.detector.range = object.effective_detection_range() * scalar;
-                object.battle_plan_sight_scalar_applied = scalar;
-            }
-        }
+
+        // Player.cpp changes BOMBARDMENT, HOLDTHELINE, SEARCHANDDESTROY in
+        // that order; each changed bit restarts busy weapons before the next bit.
         for condition in [
             HostBattlePlan::Bombardment,
             HostBattlePlan::HoldTheLine,
             HostBattlePlan::SearchAndDestroy,
         ] {
-            let object = self.objects.get_mut(&id).unwrap();
-            let flag = match condition {
-                HostBattlePlan::Bombardment => &mut object.weapon_bonus_battle_plan_bombardment,
-                HostBattlePlan::HoldTheLine => &mut object.weapon_bonus_battle_plan_hold_the_line,
-                HostBattlePlan::SearchAndDestroy => &mut object.weapon_bonus_battle_plan_search_and_destroy,
+            let enabled = match condition {
+                HostBattlePlan::Bombardment => bonus.bombardment > 0,
+                HostBattlePlan::HoldTheLine => bonus.hold_the_line > 0,
+                HostBattlePlan::SearchAndDestroy => bonus.search_and_destroy > 0,
             };
-            let enabled = plan == Some(condition);
-            if *flag != enabled {
-                *flag = enabled;
+            let changed = {
+                let object = self.objects.get_mut(&id).expect("validated object");
+                let flag = match condition {
+                    HostBattlePlan::Bombardment => &mut object.weapon_bonus_battle_plan_bombardment,
+                    HostBattlePlan::HoldTheLine => &mut object.weapon_bonus_battle_plan_hold_the_line,
+                    HostBattlePlan::SearchAndDestroy => {
+                        &mut object.weapon_bonus_battle_plan_search_and_destroy
+                    }
+                };
+                if *flag == enabled {
+                    false
+                } else {
+                    *flag = enabled;
+                    true
+                }
+            };
+            if changed {
                 self.notify_owned_weapon_bonus_change(id);
             }
         }
+        true
+    }
+
+    /// C++ Player::applyBattlePlanBonusesForObject for a newly created object
+    /// or an object entering this player's team (Player.cpp:3565-3568).
+    pub(in crate::game_logic) fn apply_battle_plan_bonuses_for_object(
+        &mut self,
+        id: ObjectId,
+    ) -> bool {
+        let Some(object) = self.objects.get(&id) else {
+            return false;
+        };
+        let Some(player_id) = self.player_owner_for_host_object(object) else {
+            return false;
+        };
+        if self
+            .battle_plans
+            .num_battle_plans_active_for_player(player_id)
+            <= 0
+        {
+            return false;
+        }
+        let Some(bonus) = self
+            .battle_plans
+            .current_battle_plan_bonuses_for_player(player_id)
+        else {
+            return false;
+        };
+        self.apply_battle_plan_bonus_delta_to_object(id, bonus)
+    }
+
+    /// C++ Player::removeBattlePlanBonusesForObject for team departure
+    /// (Player.cpp:3573-3588): invert the player's accumulated scalars and
+    /// clear all three plan weapon-bonus bits.
+    pub(in crate::game_logic) fn remove_battle_plan_bonuses_for_object(
+        &mut self,
+        id: ObjectId,
+    ) -> bool {
+        let Some(object) = self.objects.get(&id) else {
+            return false;
+        };
+        let Some(player_id) = self.player_owner_for_host_object(object) else {
+            return false;
+        };
+        if self
+            .battle_plans
+            .num_battle_plans_active_for_player(player_id)
+            <= 0
+        {
+            return false;
+        }
+        let Some(bonus) = self
+            .battle_plans
+            .current_battle_plan_bonuses_for_player(player_id)
+            .map(|bonus| bonus.inverted_for_team_departure())
+        else {
+            return false;
+        };
+        self.apply_battle_plan_bonus_delta_to_object(id, bonus)
+    }
+
+    /// C++ BattlePlanUpdate::onDelete (BattlePlanUpdate.cpp:184-189): a
+    /// deleted center decrements only the plan still affecting the army. No
+    /// paralyze or building restoration occurs because the building itself is
+    /// being deleted.
+    pub(in crate::game_logic) fn apply_battle_plan_update_on_delete(
+        &mut self,
+        center_id: ObjectId,
+    ) {
+        use crate::game_logic::host_strategy_center::{
+            HostBattlePlanBonuses, HostBattlePlanTransition,
+        };
+        let Some((player_id, plan)) = self
+            .battle_plans
+            .door_state_for_center(center_id)
+            .and_then(|state| {
+                (state.status == HostBattlePlanTransition::Active)
+                    .then_some((state.player_id, state.door_plan?))
+            })
+        else {
+            self.battle_plans.clear_door_for_center(center_id);
+            return;
+        };
+        let team = self
+            .objects
+            .get(&center_id)
+            .map(|object| object.team)
+            .unwrap_or(crate::game_logic::Team::USA);
+        // This ACTIVE center was necessarily inside the pre-delete count.
+        // Capture that count before removing its row: after the final row is
+        // gone the legacy no-center fallback must not make the count look
+        // unchanged and suppress the retail 1→0 inversion.
+        let count_before_delete = self
+            .battle_plans
+            .active_center_battle_plan_count_for_player(player_id, plan);
+        self.battle_plans.clear_door_for_center(center_id);
+        if count_before_delete == 1 {
+            let inverted = HostBattlePlanBonuses::for_plan(plan).inverted_for_removal();
+            self.apply_battle_plan_delta_to_player_objects(player_id, team, inverted);
+        }
+        if self.battle_plans.active_plan_for_player(player_id) == Some(plan) {
+            let replacement = self
+                .battle_plans
+                .door_states()
+                .iter()
+                .filter(|state| {
+                    state.player_id == player_id
+                        && state.status == HostBattlePlanTransition::Active
+                })
+                .find_map(|state| state.door_plan);
+            if let Some(replacement) = replacement {
+                self.battle_plans.set_active_plan(player_id, replacement);
+            } else {
+                self.battle_plans.clear_active_plan(player_id);
+            }
+        }
+    }
+
+    /// Apply one retail 0→1 or 1→0 transition delta to every object controlled
+    /// by `player_id`. Returns the number of objects that qualified for the row.
+    fn apply_battle_plan_delta_to_player_objects(
+        &mut self,
+        player_id: u32,
+        fallback_team: Team,
+        bonus: crate::game_logic::host_strategy_center::HostBattlePlanBonuses,
+    ) -> u32 {
+        let candidates: Vec<ObjectId> = self
+            .objects
+            .registered()
+            .filter_map(|(id, obj)| {
+                Self::battle_plan_object_in_player_scope(obj, player_id, fallback_team)
+                    .then_some(*id)
+            })
+            .collect();
+        let mut applied = 0u32;
+        for id in candidates {
+            if self.apply_battle_plan_bonus_delta_to_object(id, bonus) {
+                applied = applied.saturating_add(1);
+            }
+        }
+        applied
     }
 
 
@@ -892,8 +1076,10 @@ impl GameLogic {
 
     /// C++ BattlePlanUpdate::setBattlePlan residual (army + building effects).
     ///
-    /// `plan = None` → PLANSTATUS_NONE (clear previous + optional paralyze).
-    /// `plan = Some(...)` → apply army/building residuals for that plan.
+    /// Army bonuses now follow retail Player::changeBattlePlan: each plan has
+    /// an independent per-player count, only 0→1 applies the positive delta,
+    /// and only 1→0 applies the inverted delta. Building effects remain scoped
+    /// to the Strategy Center whose BattlePlanUpdate changed state.
     pub(in super::super) fn apply_battle_plan_set_battle_plan(
         &mut self,
         player_id: u32,
@@ -902,9 +1088,9 @@ impl GameLogic {
         paralyze_on_none: bool,
     ) {
         use crate::game_logic::host_strategy_center::{
-            HostBattlePlan, STRATEGY_CENTER_HOLD_THE_LINE_MAX_HEALTH_SCALAR,
+            HostBattlePlan, HostBattlePlanBonuses, HostBattlePlanTransition,
+            STRATEGY_CENTER_HOLD_THE_LINE_MAX_HEALTH_SCALAR,
             apply_strategy_center_search_and_destroy_sight, battle_plan_paralyze_until_frame,
-            is_dozer_template_name, is_drone_template_name, is_legal_battle_plan_member,
             is_strategy_center_template, remove_strategy_center_search_and_destroy_sight,
             strategy_center_stealth_detection_range_when_enabled,
             strategy_center_stealth_detector_enabled_for_plan,
@@ -922,29 +1108,69 @@ impl GameLogic {
                 _ => Team::Neutral,
             });
 
-        let prev_plan = self.battle_plans.active_plan_for_player(player_id);
-
-        // --- Clear previous army residual bonuses ---
-        let previous_ids: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter_map(|(id, obj)| {
-                if Self::battle_plan_object_in_player_scope(obj, player_id, team)
-                    && obj.has_battle_plan_bonus()
-                {
-                    Some(*id)
-                } else {
-                    None
+        // The no-center immediate path is a host/test convenience rather than a
+        // retail BattlePlanUpdate object. Preserve its historical exclusive-plan
+        // behavior, but route removal through the same inverted scalar mechanics.
+        let Some(center_id) = strategy_center_id else {
+            if let Some(prev) = self.battle_plans.active_plan_for_player(player_id) {
+                let inverted = HostBattlePlanBonuses::for_plan(prev).inverted_for_removal();
+                self.apply_battle_plan_delta_to_player_objects(player_id, team, inverted);
+            }
+            if plan.is_none() {
+                self.battle_plans.clear_active_plan(player_id);
+                if paralyze_on_none {
+                    let candidates: Vec<ObjectId> = self
+                        .objects
+                        .registered()
+                        .filter_map(|(id, obj)| {
+                            if !Self::battle_plan_object_in_player_scope(obj, player_id, team) {
+                                return None;
+                            }
+                            crate::game_logic::host_strategy_center::is_legal_battle_plan_member_cpp_mask(
+                                Self::battle_plan_object_kind_mask(obj),
+                            )
+                            .then_some(*id)
+                        })
+                        .collect();
+                    let mut paralyzed: u32 = 0;
+                    for id in candidates {
+                        if self.apply_owned_paralyzed_disabled(id, paralyze_until) {
+                            paralyzed = paralyzed.saturating_add(1);
+                        }
+                    }
+                    if paralyzed > 0 {
+                        self.battle_plans
+                            .record_effect_application(0, false, paralyzed);
+                    }
                 }
-            })
-            .collect();
-        for id in previous_ids {
-            self.set_owned_battle_plan_bonus(id, None);
-        }
+                return;
+            }
+            let Some(new_plan) = plan else { return };
+            let bonus = HostBattlePlanBonuses::for_plan(new_plan);
+            let buffs = self.apply_battle_plan_delta_to_player_objects(player_id, team, bonus);
+            self.battle_plans.set_active_plan(player_id, new_plan);
+            self.battle_plans
+                .record_effect_application(buffs, false, 0);
+            return;
+        };
 
-        // Reverse previous Strategy Center building residual from active plan.
+        // The center that started PACKING still carries its old `door_plan` as
+        // animation bookkeeping, while its status no longer counts as ACTIVE.
+        // That is exactly the host projection of m_planAffectingArmy becoming
+        // NONE before the door closes.
+        let previous_plan = if plan.is_none() {
+            self.battle_plans
+                .door_state_for_center(center_id)
+                .and_then(|state| state.door_plan)
+        } else {
+            None
+        };
+
+        // Reverse the previous center-local building residual, then apply the
+        // independent player-level 1→0 army inversion when this was the last
+        // ACTIVE center contributing that plan.
         let mut disabled_stealth_detector = false;
-        if let (Some(prev), Some(center_id)) = (prev_plan, strategy_center_id) {
+        if let Some(prev) = previous_plan {
             if let Some(center) = self.objects.get_mut(&center_id) {
                 match prev {
                     HostBattlePlan::HoldTheLine => {
@@ -993,7 +1219,6 @@ impl GameLogic {
                         ));
                         // C++ enableTurret(false) when leaving Bombardment.
                         center.turret_ai.turret_enabled = false;
-                        // Cancel TurretAI idle-scan / Hold residual when gun unequips.
                         center.turret_ai.turret_idle_scanning = false;
                         center.turret_ai.turret_holding = false;
                         center.turret_ai.turret_hold_until_frame = 0;
@@ -1002,13 +1227,38 @@ impl GameLogic {
                     }
                 }
             }
+            if self
+                .battle_plans
+                .active_center_battle_plan_count_for_player(player_id, prev)
+                == 0
+            {
+                let inverted = HostBattlePlanBonuses::for_plan(prev).inverted_for_removal();
+                self.apply_battle_plan_delta_to_player_objects(player_id, team, inverted);
+            }
+
+            // active_by_player is legacy single-plan presentation/bookkeeping.
+            // Replace it with any still-active center plan rather than treating
+            // it as the authority for independent plan membership.
+            if self.battle_plans.active_plan_for_player(player_id) == Some(prev) {
+                let replacement = self
+                    .battle_plans
+                    .door_states()
+                    .iter()
+                    .filter(|state| {
+                        state.player_id == player_id
+                            && state.status == HostBattlePlanTransition::Active
+                    })
+                    .find_map(|state| state.door_plan);
+                if let Some(replacement) = replacement {
+                    self.battle_plans.set_active_plan(player_id, replacement);
+                } else {
+                    self.battle_plans.clear_active_plan(player_id);
+                }
+            }
         }
         if disabled_stealth_detector {
             self.battle_plans.record_stealth_detector_disable();
         }
-
-        // Clear plan-affecting-army bookkeeping.
-        self.battle_plans.clear_active_plan(player_id);
 
         // PLANSTATUS_NONE: paralyze troops residual (C++ setBattlePlan NONE).
         if plan.is_none() {
@@ -1045,56 +1295,36 @@ impl GameLogic {
             None => return,
         };
 
-        // Apply army residual bonuses.
-        let candidates: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter_map(|(id, obj)| {
-                if !Self::battle_plan_object_in_player_scope(obj, player_id, team) {
-                    return None;
-                }
-                crate::game_logic::host_strategy_center::is_legal_battle_plan_member_cpp_mask(
-                    Self::battle_plan_object_kind_mask(obj),
-                )
-                .then_some(*id)
-            })
-            .collect();
-
-        let mut buffs: u32 = 0;
-        for id in candidates {
-            self.set_owned_battle_plan_bonus(id, Some(plan));
-            buffs = buffs.saturating_add(1);
-        }
-
-        // Strategy Center building residual bonuses.
+        // Strategy Center building residual bonuses. These are center-local and
+        // therefore apply for every center even when another center already
+        // contributes the same army plan count.
         let mut building_bonus = false;
         let mut enabled_stealth_detector = false;
-        if let Some(center_id) = strategy_center_id {
-            if let Some(center) = self.objects.get_mut(&center_id) {
-                let is_center = is_strategy_center_template(&center.template_name)
-                    || center.is_kind_of(KindOf::FSStrategyCenter);
-                if is_center && center.is_alive() {
-                    match plan {
-                        HostBattlePlan::HoldTheLine => {
-                            let ratio = if center.max_health > 0.0 {
-                                center.health.current / center.max_health
-                            } else {
-                                1.0
-                            };
-                            center.max_health *= STRATEGY_CENTER_HOLD_THE_LINE_MAX_HEALTH_SCALAR;
-                            center.health.maximum = center.max_health;
-                            {
-                                let new_hp =
-                                    (center.max_health * ratio).clamp(0.0, center.max_health);
-                                Self::write_object_health_authority_aware(
-                                    center,
-                                    new_hp,
-                                    &mut self.health_events,
-                                );
-                            }
-                            building_bonus = true;
+        if let Some(center) = self.objects.get_mut(&center_id) {
+            let is_center = is_strategy_center_template(&center.template_name)
+                || center.is_kind_of(KindOf::FSStrategyCenter);
+            if is_center && center.is_alive() {
+                match plan {
+                    HostBattlePlan::HoldTheLine => {
+                        let ratio = if center.max_health > 0.0 {
+                            center.health.current / center.max_health
+                        } else {
+                            1.0
+                        };
+                        center.max_health *= STRATEGY_CENTER_HOLD_THE_LINE_MAX_HEALTH_SCALAR;
+                        center.health.maximum = center.max_health;
+                        {
+                            let new_hp =
+                                (center.max_health * ratio).clamp(0.0, center.max_health);
+                            Self::write_object_health_authority_aware(
+                                center,
+                                new_hp,
+                                &mut self.health_events,
+                            );
                         }
-                        HostBattlePlan::SearchAndDestroy => {
+                        building_bonus = true;
+                    }
+                    HostBattlePlan::SearchAndDestroy => {
                             if strategy_center_stealth_detector_enabled_for_plan(plan) {
                                 center.detector.range =
                                     strategy_center_stealth_detection_range_when_enabled();
@@ -1168,9 +1398,21 @@ impl GameLogic {
                     }
                 }
             }
-        }
         if enabled_stealth_detector {
             self.battle_plans.record_stealth_detector_enable();
+        }
+
+        // Apply the army delta only when this center caused the exact retail
+        // 0→1 transition for this plan. A second same-plan center raises the
+        // count to 2 without re-multiplying persistent scalar state.
+        let mut buffs = 0;
+        if self
+            .battle_plans
+            .active_center_battle_plan_count_for_player(player_id, plan)
+            == 1
+        {
+            let bonus = HostBattlePlanBonuses::for_plan(plan);
+            buffs = self.apply_battle_plan_delta_to_player_objects(player_id, team, bonus);
         }
 
         self.battle_plans.set_active_plan(player_id, plan);

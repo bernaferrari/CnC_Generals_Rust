@@ -1042,9 +1042,8 @@ impl Object {
         let typed = crate::game_logic::armor::adjust_damage(self, damage_type, incoming);
         let battle_plan_armor = self.battle_plan_armor_damage_scalar();
         // CPP ActiveBody497–515 owns scalar treatment, kill substitution, and
-        // ordinary-hit admission. ArmorTemplate is a lazy host fact. Main has no
-        // separate mutable BodyModule damage-scalar runtime yet; preserve the
-        // existing adapter's use of battle-plan armor in that scalar slot.
+        // ordinary-hit admission. ArmorTemplate is a lazy host fact; the
+        // mutable object body scalar carries the persistent battle-plan product.
         let ordinary_decision = generals_sim::object::body_damage::evaluate_ordinary_body_damage(
             generals_sim::object::body_damage::OrdinaryBodyDamageFacts {
                 unresistable: matches!(

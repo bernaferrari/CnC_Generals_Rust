@@ -191,6 +191,7 @@ fn clear_battle_plan_state(game_logic: &mut GameLogic) {
         object.weapon_bonus_battle_plan_hold_the_line = false;
         object.weapon_bonus_battle_plan_search_and_destroy = false;
         object.battle_plan_sight_scalar_applied = 1.0;
+        object.body_damage_scalar = 1.0;
     }
 }
 
@@ -204,6 +205,14 @@ fn apply_payload(game_logic: &mut GameLogic, payload: &BattlePlanRecordSnapshot)
         object.weapon_bonus_battle_plan_hold_the_line = bonus.hold_the_line;
         object.weapon_bonus_battle_plan_search_and_destroy = bonus.search_and_destroy;
         object.battle_plan_sight_scalar_applied = f32::from_bits(bonus.sight_scalar_applied_bits);
+        // HoldTheLine is the only battle-plan armor-scalar source in retail,
+        // so the legacy object-bonus row losslessly reconstructs the persistent
+        // BodyModule scalar without changing the wire format.
+        object.body_damage_scalar = if bonus.hold_the_line {
+            crate::game_logic::host_strategy_center::HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR
+        } else {
+            1.0
+        };
     }
 }
 

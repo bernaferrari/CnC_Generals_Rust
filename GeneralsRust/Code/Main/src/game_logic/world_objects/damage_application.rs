@@ -2064,6 +2064,9 @@ impl GameLogic {
                 if self.spawn_identity_matches(id, birth.0, birth.1) {
                     let actor = self.objects.get_mut(&id).expect("receiving projectile birth");
                     actor.producer_id = Some(shooter_id);
+                    // C++ Weapon.cpp:1080-1088: producer binding precedes
+                    // Player::applyBattlePlanBonusesForObject(projectile).
+                    self.apply_battle_plan_bonuses_for_object(id);
                     self.bind_weapon_projectile_completion(shooter_id, id, effects);
                     let actor = self.objects.get_mut(&id).expect("receiving projectile birth");
                     actor.set_position_with_partition_owner(
@@ -2081,6 +2084,9 @@ impl GameLogic {
                 // the launch pose and flight callbacks.
                 let actor = self.objects.get_mut(&id).expect("receiving projectile birth");
                 actor.producer_id = Some(shooter_id);
+                // C++ Weapon.cpp:1080-1088: producer binding precedes
+                // Player::applyBattlePlanBonusesForObject(projectile).
+                self.apply_battle_plan_bonuses_for_object(id);
                 self.bind_weapon_projectile_completion(shooter_id, id, effects);
             }
             if !missile && valid {

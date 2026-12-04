@@ -2226,6 +2226,10 @@ pub struct Object {
     /// Residual sight-range scale currently applied for SearchAndDestroy (1.0 = none).
     #[serde(default = "default_one_f32")]
     pub battle_plan_sight_scalar_applied: f32,
+    /// C++ BodyModule::m_damageScalar (BodyModule.h:278). Runtime-only in the
+    /// legacy host wire; BattlePlan object rows reconstruct the owning plan contribution.
+    #[serde(skip, default = "default_one_f32")]
+    pub body_damage_scalar: f32,
     /// 0=base/slow, 1=mean (200% RoF), 2=fast (300% RoF).
     #[serde(default)]
     pub continuous_fire_level: u8,

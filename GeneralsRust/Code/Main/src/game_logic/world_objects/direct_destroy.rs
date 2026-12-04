@@ -80,6 +80,12 @@ impl GameLogic {
         if !self.object_birth_matches(id, &birth) {
             return Ok(());
         }
+        // BattlePlanUpdate::onDelete decrements the center's plan still
+        // affecting the army before the module is destroyed.
+        self.apply_battle_plan_update_on_delete(id);
+        if !self.object_birth_matches(id, &birth) {
+            return Ok(());
+        }
         if callbacks.is_declared() {
             let mut cost_index = 0;
             let mut radar_index = 0;

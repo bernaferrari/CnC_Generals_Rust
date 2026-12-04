@@ -953,6 +953,7 @@ impl Object {
             is_receiving_difficulty_bonus: false,
 
             battle_plan_sight_scalar_applied: 1.0,
+            body_damage_scalar: 1.0,
 
             continuous_fire_level: 0,
             continuous_fire_one_shots: tracker.continuous_fire_one_shots,
@@ -1761,6 +1762,7 @@ impl Object {
             is_receiving_difficulty_bonus: false,
 
             battle_plan_sight_scalar_applied: 1.0,
+            body_damage_scalar: 1.0,
 
             continuous_fire_level: 0,
             continuous_fire_one_shots: tracker.continuous_fire_one_shots,

@@ -150,13 +150,10 @@ impl Object {
         }
     }
 
-    /// Retail HoldTheLine armor damage scalar (incoming damage mult; 1.0 when clear).
+    /// C++ BodyModule::getDamageScalar. Battle-plan armor is persistent body
+    /// state, not a dynamic projection of the current weapon-bonus bit.
     pub fn battle_plan_armor_damage_scalar(&self) -> f32 {
-        if self.weapon_bonus_battle_plan_hold_the_line {
-            crate::game_logic::host_strategy_center::HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR
-        } else {
-            1.0
-        }
+        self.body_damage_scalar
     }
 
     /// Retail BATTLEPLAN_SEARCHANDDESTROY RANGE multiplier (1.0 when clear).

@@ -1356,6 +1356,80 @@ pub fn is_drone_template_name(template_name: &str) -> bool {
     n.contains("drone") || n.contains("spyplane")
 }
 
+/// C++ BattlePlanBonuses delta/state row (Player.h). Scalars multiply into
+/// persistent object state; integer fields drive the three weapon-bonus bits.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct HostBattlePlanBonuses {
+    pub armor_scalar: f32,
+    pub sight_range_scalar: f32,
+    pub bombardment: i32,
+    pub hold_the_line: i32,
+    pub search_and_destroy: i32,
+    pub valid_kind_of: u128,
+    pub invalid_kind_of: u128,
+}
+
+impl HostBattlePlanBonuses {
+    /// C++ BattlePlanUpdate::setBattlePlan reset row before the selected plan
+    /// writes only its own fields (BattlePlanUpdate.cpp:766-828).
+    pub(crate) fn neutral() -> Self {
+        Self {
+            armor_scalar: 1.0,
+            sight_range_scalar: 1.0,
+            bombardment: 0,
+            hold_the_line: 0,
+            search_and_destroy: 0,
+            valid_kind_of: BATTLE_PLAN_VALID_MEMBER_KINDOF_MASK,
+            invalid_kind_of: BATTLE_PLAN_INVALID_MEMBER_KINDOF_MASK,
+        }
+    }
+
+    pub(crate) fn for_plan(plan: HostBattlePlan) -> Self {
+        let mut bonus = Self::neutral();
+        match plan {
+            HostBattlePlan::Bombardment => {
+                bonus.bombardment = 1;
+            }
+            HostBattlePlan::HoldTheLine => {
+                bonus.armor_scalar = HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR;
+                bonus.hold_the_line = 1;
+            }
+            HostBattlePlan::SearchAndDestroy => {
+                bonus.search_and_destroy = 1;
+                bonus.sight_range_scalar = SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR;
+            }
+        }
+        bonus
+    }
+
+    /// C++ Player::changeBattlePlan removal inversion (Player.cpp:3444-3458).
+    pub(crate) fn inverted_for_removal(self) -> Self {
+        let mut inverted = self;
+        inverted.armor_scalar = 1.0 / inverted.armor_scalar.max(0.01);
+        inverted.sight_range_scalar = 1.0 / inverted.sight_range_scalar.max(0.01);
+        if inverted.bombardment > 0 {
+            inverted.bombardment = -1;
+        }
+        if inverted.hold_the_line > 0 {
+            inverted.hold_the_line = -1;
+        }
+        if inverted.search_and_destroy > 0 {
+            inverted.search_and_destroy = -1;
+        }
+        inverted
+    }
+
+    /// C++ Player::removeBattlePlanBonusesForObject team-departure inversion
+    /// (Player.cpp:3575-3582).
+    pub(crate) fn inverted_for_team_departure(self) -> Self {
+        let mut inverted = self.inverted_for_removal();
+        inverted.bombardment = inverted.bombardment.min(-1);
+        inverted.hold_the_line = inverted.hold_the_line.min(-1);
+        inverted.search_and_destroy = inverted.search_and_destroy.min(-1);
+        inverted
+    }
+}
+
 /// One active residual battle-plan selection bookkeeping entry.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HostBattlePlanSelection {
@@ -1756,6 +1830,75 @@ impl HostBattlePlanRegistry {
             events.extend(tick_events);
         }
         events
+    }
+
+    /// ACTIVE door states are the host's per-center
+    /// `m_planAffectingArmy != NONE` rows. Unlike the legacy compatibility
+    /// projection below, this never consults `active_by_player`; center-driven
+    /// transition logic uses it even when the final center row has just been
+    /// removed for BattlePlanUpdate::onDelete.
+    pub fn active_center_battle_plan_count_for_player(
+        &self,
+        player_id: u32,
+        plan: HostBattlePlan,
+    ) -> i32 {
+        self.door_states
+            .iter()
+            .filter(|state| {
+                state.player_id == player_id
+                    && state.status == HostBattlePlanTransition::Active
+                    && state.door_plan == Some(plan)
+            })
+            .count() as i32
+    }
+
+    /// C++ Player::getBattlePlansActiveSpecific. Duplicate centers count
+    /// independently. The legacy no-center immediate path is represented only
+    /// when the player has no center state at all.
+    pub fn battle_plan_count_for_player(&self, player_id: u32, plan: HostBattlePlan) -> i32 {
+        let has_center_state = self
+            .door_states
+            .iter()
+            .any(|state| state.player_id == player_id);
+        if has_center_state {
+            self.active_center_battle_plan_count_for_player(player_id, plan)
+        } else if self.active_plan_for_player(player_id) == Some(plan) {
+            1
+        } else {
+            0
+        }
+    }
+
+    /// C++ Player::getNumBattlePlansActive.
+    pub fn num_battle_plans_active_for_player(&self, player_id: u32) -> i32 {
+        self.battle_plan_count_for_player(player_id, HostBattlePlan::Bombardment)
+            + self.battle_plan_count_for_player(player_id, HostBattlePlan::HoldTheLine)
+            + self.battle_plan_count_for_player(player_id, HostBattlePlan::SearchAndDestroy)
+    }
+
+    /// C++ Player::m_battlePlanBonuses projection for newly created or
+    /// transferred objects. Duplicate same-plan centers do not multiply the
+    /// scalar again because Player::changeBattlePlan applies only at 0→1.
+    pub(crate) fn current_battle_plan_bonuses_for_player(
+        &self,
+        player_id: u32,
+    ) -> Option<HostBattlePlanBonuses> {
+        if self.num_battle_plans_active_for_player(player_id) <= 0 {
+            return None;
+        }
+        let mut bonus = HostBattlePlanBonuses::neutral();
+        if self.battle_plan_count_for_player(player_id, HostBattlePlan::Bombardment) > 0 {
+            bonus.bombardment = 1;
+        }
+        if self.battle_plan_count_for_player(player_id, HostBattlePlan::HoldTheLine) > 0 {
+            bonus.armor_scalar = HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR;
+            bonus.hold_the_line = 1;
+        }
+        if self.battle_plan_count_for_player(player_id, HostBattlePlan::SearchAndDestroy) > 0 {
+            bonus.sight_range_scalar = SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR;
+            bonus.search_and_destroy = 1;
+        }
+        Some(bonus)
     }
 
     pub fn active_plan_for_player(&self, player_id: u32) -> Option<HostBattlePlan> {

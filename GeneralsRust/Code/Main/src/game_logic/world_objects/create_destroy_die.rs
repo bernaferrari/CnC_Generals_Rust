@@ -2743,6 +2743,11 @@ impl GameLogic {
 
             self.apply_difficulty_bonuses_for_object_with_effects(id, ui);
             self.verify_factory_birth(id, birth)?;
+            // C++ Object::initObject (Object.cpp:516-529): after difficulty
+            // bonus admission, a controller with active battle plans applies
+            // its accumulated bonuses to this new object.
+            self.apply_battle_plan_bonuses_for_object(id);
+            self.verify_factory_birth(id, birth)?;
             // Object.cpp:560–566 invalidates the census at initObject, before
             // returning the Object to the factory caller for placement.
             if self
