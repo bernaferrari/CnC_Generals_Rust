@@ -770,6 +770,229 @@ fn authored_fire_weapon_update_suppresses_for_real_weapon_exclusive_delay() {
 
 
 #[test]
+fn fire_weapon_update_initial_delay_and_shot_interval_are_frame_exact() {
+    use crate::game_logic::native_lifecycle_definition::{
+        FireWeaponUpdateDefinition, NativeLifecycleDefinition, NativeLifecycleKind,
+    };
+    let mut logic = GameLogic::new();
+    let mut pulse = generals_sim::weapon::WeaponDefinition::new("ExactPulseWeapon".into());
+    pulse.primary_damage = 7.0;
+    pulse.primary_damage_radius = 5.0;
+    pulse.projectile_name = "NONE".into();
+    pulse.min_delay_between_shots = 3;
+    pulse.max_delay_between_shots = 3;
+    logic.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
+        ("exactpulseweapon".into(), std::sync::Arc::new(pulse)),
+    ]).unwrap());
+    let mut field = ThingTemplate::new("ExactPulseField");
+    field.native_lifecycle_definitions = Some(vec![NativeLifecycleDefinition {
+        module_tag: Some("Pulse".into()),
+        kind: NativeLifecycleKind::FireWeapon(FireWeaponUpdateDefinition {
+            weapon_name: "ExactPulseWeapon".into(),
+            initial_delay: 10,
+            exclusive_delay: 0,
+        }),
+    }].into_boxed_slice());
+    logic.templates.insert(field.name.clone(), field);
+    let mut victim_template = ThingTemplate::new("ExactPulseVictim");
+    victim_template.set_health(100.0);
+    logic.templates.insert(victim_template.name.clone(), victim_template);
+    logic.frame = 5;
+    let source = logic.create_object("ExactPulseField", Team::GLA, glam::Vec3::ZERO).unwrap();
+    let victim = logic.create_object("ExactPulseVictim", Team::USA, glam::Vec3::ZERO).unwrap();
+
+    logic.frame = 14;
+    logic.tick_native_lifecycle(source).unwrap();
+    assert_eq!(logic.objects[&victim].health.current, 100.0);
+    logic.frame = 15;
+    logic.tick_native_lifecycle(source).unwrap();
+    assert_eq!(logic.objects[&victim].health.current, 93.0);
+    logic.frame = 17;
+    logic.tick_native_lifecycle(source).unwrap();
+    assert_eq!(logic.objects[&victim].health.current, 93.0);
+    logic.frame = 18;
+    logic.tick_native_lifecycle(source).unwrap();
+    assert_eq!(logic.objects[&victim].health.current, 86.0);
+}
+
+#[test]
+fn fire_weapon_update_disabled_status_retries_without_consuming_fire() {
+    use crate::game_logic::native_lifecycle_definition::{
+        FireWeaponUpdateDefinition, NativeLifecycleDefinition, NativeLifecycleKind,
+    };
+    let mut logic = GameLogic::new();
+    let mut pulse = generals_sim::weapon::WeaponDefinition::new("DisabledPulseWeapon".into());
+    pulse.primary_damage = 11.0;
+    pulse.primary_damage_radius = 5.0;
+    pulse.projectile_name = "NONE".into();
+    logic.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
+        ("disabledpulseweapon".into(), std::sync::Arc::new(pulse)),
+    ]).unwrap());
+    let mut field = ThingTemplate::new("DisabledPulseField");
+    field.native_lifecycle_definitions = Some(vec![NativeLifecycleDefinition {
+        module_tag: Some("Pulse".into()),
+        kind: NativeLifecycleKind::FireWeapon(FireWeaponUpdateDefinition {
+            weapon_name: "DisabledPulseWeapon".into(),
+            initial_delay: 0,
+            exclusive_delay: 0,
+        }),
+    }].into_boxed_slice());
+    logic.templates.insert(field.name.clone(), field);
+    let mut victim_template = ThingTemplate::new("DisabledPulseVictim");
+    victim_template.set_health(100.0);
+    logic.templates.insert(victim_template.name.clone(), victim_template);
+    let source = logic.create_object("DisabledPulseField", Team::GLA, glam::Vec3::ZERO).unwrap();
+    let victim = logic.create_object("DisabledPulseVictim", Team::USA, glam::Vec3::ZERO).unwrap();
+    logic.objects.get_mut(&source).unwrap().status.disabled_emp = true;
+
+    logic.frame = 10;
+    logic.tick_native_lifecycle(source).unwrap();
+    assert_eq!(logic.objects[&victim].health.current, 100.0);
+    logic.objects.get_mut(&source).unwrap().status.disabled_emp = false;
+    logic.tick_native_lifecycle(source).unwrap();
+    assert_eq!(logic.objects[&victim].health.current, 89.0);
+}
+
+#[test]
+fn fire_weapon_update_scatter_table_offsets_self_position_until_entries_are_used() {
+    use crate::game_logic::native_lifecycle::NativeLifecycleState;
+    use crate::game_logic::native_lifecycle_definition::{
+        FireWeaponUpdateDefinition, NativeLifecycleDefinition, NativeLifecycleKind,
+    };
+    let mut logic = GameLogic::new();
+    let mut pulse = generals_sim::weapon::WeaponDefinition::new("ScatterTablePulseWeapon".into());
+    pulse.primary_damage = 10.0;
+    pulse.primary_damage_radius = 4.0;
+    pulse.projectile_name = "NONE".into();
+    pulse.clip_size = 2;
+    pulse.clip_reload_time = 100;
+    pulse.min_delay_between_shots = 1;
+    pulse.max_delay_between_shots = 1;
+    pulse.scatter_target_scalar = 1.0;
+    pulse.scatter_targets = vec![generals_sim::weapon::Coord2D { x: 0.0, y: 50.0 }];
+    logic.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
+        ("scattertablepulseweapon".into(), std::sync::Arc::new(pulse)),
+    ]).unwrap());
+    let mut field = ThingTemplate::new("ScatterTablePulseField");
+    field.native_lifecycle_definitions = Some(vec![NativeLifecycleDefinition {
+        module_tag: Some("Pulse".into()),
+        kind: NativeLifecycleKind::FireWeapon(FireWeaponUpdateDefinition {
+            weapon_name: "ScatterTablePulseWeapon".into(),
+            initial_delay: 0,
+            exclusive_delay: 0,
+        }),
+    }].into_boxed_slice());
+    logic.templates.insert(field.name.clone(), field);
+    for name in ["ScatterTableCenterVictim", "ScatterTableOffsetVictim"] {
+        let mut victim_template = ThingTemplate::new(name);
+        victim_template.set_health(100.0);
+        logic.templates.insert(victim_template.name.clone(), victim_template);
+    }
+    let source = logic.create_object("ScatterTablePulseField", Team::GLA, glam::Vec3::ZERO).unwrap();
+    let center = logic.create_object("ScatterTableCenterVictim", Team::USA, glam::Vec3::ZERO).unwrap();
+    let offset = logic.create_object(
+        "ScatterTableOffsetVictim", Team::USA, glam::Vec3::new(0.0, 0.0, 50.0),
+    ).unwrap();
+
+    logic.frame = 15;
+    logic.tick_native_lifecycle(source).unwrap();
+    assert_eq!(logic.objects[&offset].health.current, 90.0);
+    assert_eq!(logic.objects[&center].health.current, 100.0);
+    let object = logic.objects.get(&source).expect("source");
+    assert!(object.native_lifecycle.as_ref().is_some_and(|runtime| {
+        runtime.states.iter().any(|state| matches!(
+            state,
+            NativeLifecycleState::FireWeapon { weapon: Some(weapon), .. }
+                if weapon.scatter_targets_unused.is_empty()
+        ))
+    }));
+
+    logic.frame = 16;
+    logic.tick_native_lifecycle(source).unwrap();
+    assert_eq!(logic.objects[&center].health.current, 90.0);
+    assert_eq!(logic.objects[&offset].health.current, 90.0);
+    let object = logic.objects.get(&source).expect("source");
+    assert!(object.native_lifecycle.as_ref().is_some_and(|runtime| {
+        runtime.states.iter().any(|state| matches!(
+            state,
+            NativeLifecycleState::FireWeapon { weapon: Some(weapon), .. }
+                if weapon.scatter_targets_unused == vec![0]
+        ))
+    }));
+}
+
+#[test]
+fn fire_weapon_update_barrel_cursor_resets_against_primary_topology() {
+    use crate::game_logic::native_lifecycle_definition::{
+        FireWeaponUpdateDefinition, NativeLifecycleDefinition, NativeLifecycleKind,
+    };
+    let mut logic = GameLogic::new();
+    let mut pulse = generals_sim::weapon::WeaponDefinition::new("BarrelPulseWeapon".into());
+    pulse.primary_damage = 1.0;
+    pulse.projectile_name = "NONE".into();
+    pulse.shots_per_barrel = 1;
+    pulse.min_delay_between_shots = 1;
+    pulse.max_delay_between_shots = 1;
+    logic.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
+        ("barrelpulseweapon".into(), std::sync::Arc::new(pulse)),
+    ]).unwrap());
+    let mut field = ThingTemplate::new("BarrelPulseField");
+    field.native_lifecycle_definitions = Some(vec![NativeLifecycleDefinition {
+        module_tag: Some("Pulse".into()),
+        kind: NativeLifecycleKind::FireWeapon(FireWeaponUpdateDefinition {
+            weapon_name: "BarrelPulseWeapon".into(),
+            initial_delay: 0,
+            exclusive_delay: 0,
+        }),
+    }].into_boxed_slice());
+    logic.templates.insert(field.name.clone(), field);
+    let source = logic.create_object("BarrelPulseField", Team::GLA, glam::Vec3::ZERO).unwrap();
+
+    logic.frame = 15;
+    logic.tick_native_lifecycle(source).unwrap();
+    logic.frame = 16;
+    logic.tick_native_lifecycle(source).unwrap();
+    assert_eq!(logic.objects[&source].last_weapon_discharge_barrel, 0);
+}
+
+#[test]
+fn fire_weapon_update_share_reload_pushes_private_cooldown_to_real_slots() {
+    use crate::game_logic::native_lifecycle_definition::{
+        FireWeaponUpdateDefinition, NativeLifecycleDefinition, NativeLifecycleKind,
+    };
+    let mut logic = GameLogic::new();
+    let mut pulse = generals_sim::weapon::WeaponDefinition::new("SharedPulseWeapon".into());
+    pulse.primary_damage = 1.0;
+    pulse.projectile_name = "NONE".into();
+    pulse.clip_size = 2;
+    pulse.min_delay_between_shots = 5;
+    pulse.max_delay_between_shots = 5;
+    logic.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions([
+        ("sharedpulseweapon".into(), std::sync::Arc::new(pulse)),
+    ]).unwrap());
+    let mut field = ThingTemplate::new("SharedPulseField");
+    field.share_weapon_reload_time = true;
+    field.native_lifecycle_definitions = Some(vec![NativeLifecycleDefinition {
+        module_tag: Some("Pulse".into()),
+        kind: NativeLifecycleKind::FireWeapon(FireWeaponUpdateDefinition {
+            weapon_name: "SharedPulseWeapon".into(),
+            initial_delay: 0,
+            exclusive_delay: 0,
+        }),
+    }].into_boxed_slice());
+    logic.templates.insert(field.name.clone(), field);
+    let source = logic.create_object("SharedPulseField", Team::GLA, glam::Vec3::ZERO).unwrap();
+    logic.objects.get_mut(&source).unwrap().weapon = Some(Weapon::default());
+
+    logic.frame = 15;
+    logic.tick_native_lifecycle(source).unwrap();
+    let weapon = logic.objects[&source].weapon.as_ref().expect("primary slot");
+    assert_eq!(weapon.next_fire_frame, 20);
+    assert_eq!(weapon.frame_clock_status, generals_sim::weapon::WeaponFireStatus::BetweenFiringShots);
+    assert!(!weapon.reloading_clip);
+}
+
+#[test]
 fn damaged_reaction_rejects_non_matching_damage_type() {
     let mut logic = GameLogic::new();
     logic.frame = 10;

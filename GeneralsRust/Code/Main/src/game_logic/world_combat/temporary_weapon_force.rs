@@ -255,7 +255,7 @@ impl GameLogic {
         }
     }
 
-    fn fire_named_temporary_at_with_owned_state(
+    pub(in crate::game_logic) fn fire_named_temporary_at_with_owned_state(
         &mut self,
         source: ObjectId,
         spec: &crate::game_logic::host_temporary_weapon_behavior::FireWeaponWhenDeadEphemeralWeaponSpec,
