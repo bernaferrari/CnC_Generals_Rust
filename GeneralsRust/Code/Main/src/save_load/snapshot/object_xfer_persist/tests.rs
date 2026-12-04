@@ -22,26 +22,21 @@ fn malformed_turret_state_rejects_before_replacing_receiving_objects() {
     let id = world.create_object("TurretOwner", Team::USA, Vec3::ZERO).unwrap();
     world.host_object_mut(id).unwrap().turret_ai.turret_angle_deg = 34.0;
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
-    let valid = builder.create_world_snapshot(&world).unwrap();
-
-    for (mutate, expected) in [
-        (
-            (|rows: &mut Vec<ObjectXferPersist>| rows.clear()) as fn(&mut Vec<ObjectXferPersist>),
-            "invalid or incomplete object runtime continuation owners",
-        ),
-        (
-            |rows| rows[0].turret_angle_deg = f32::NAN,
-            "non-finite runtime scalar",
-        ),
-    ] {
-        let mut snapshot = valid.clone();
+    for missing_owner in [true, false] {
+        let mut snapshot = builder.create_world_snapshot(&world).unwrap();
         let record = snapshot.lifecycle_records.object_xfer.as_mut().unwrap();
         let LifecycleRecordPayload::ObjectXfer(ObjectXferRecordSnapshot::V28(wire)) =
             &mut record.payload
         else {
             panic!("expected the current object runtime record");
         };
-        mutate(&mut wire.prior.objects);
+        let expected = if missing_owner {
+            wire.prior.objects.clear();
+            "invalid or incomplete object runtime continuation owners"
+        } else {
+            wire.prior.objects[0].turret_angle_deg = f32::NAN;
+            "non-finite runtime scalar"
+        };
         let error = builder.restore_from_snapshot(&snapshot, &mut world).unwrap_err();
         assert!(error.to_string().contains(expected), "{error}");
         assert_eq!(world.host_object(id).unwrap().turret_ai.turret_angle_deg, 34.0);
