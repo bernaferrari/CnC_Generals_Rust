@@ -550,7 +550,7 @@ fn live_host_script_unmanned_radar_stealth_apply() {
     {
         let hero = logic.host_object(hero_id).expect("hero");
         assert!(
-            hero.script_unstealthed,
+            hero.core.script_unstealthed,
             "SET_STEALTH false stamps SCRIPT_UNSTEALTHED"
         );
     }
@@ -572,6 +572,7 @@ fn live_host_script_unmanned_radar_stealth_apply() {
         !logic
             .host_object(hero_id)
             .expect("hero re-enable")
+            .core
             .script_unstealthed
     );
 

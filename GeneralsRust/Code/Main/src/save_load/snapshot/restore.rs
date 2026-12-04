@@ -710,7 +710,7 @@ impl SnapshotBuilder {
             let projected = crate::game_logic::host_status_bits_upgrade::object_status_mask_from_names(
                 &["STEALTHED", "DETECTED", "BOOBY_TRAPPED"],
             );
-            object.object_status_bits = bits & !projected;
+            object.core.object_status_bits = bits & !projected;
         }
         if let Some(flag) = script_status_disabled {
             object.status.script_status_disabled = flag;
@@ -979,8 +979,8 @@ impl SnapshotBuilder {
         object.status.script_status_disabled = status.disabled_script_disabled;
         object.status.disabled_script_underpowered = status.disabled_script_underpowered;
         object.status.script_status_underpowered = status.disabled_script_underpowered;
-        object.script_unsellable = status.script_unsellable;
-        object.script_unstealthed = status.script_unstealthed;
+        object.core.script_unsellable = status.script_unsellable;
+        object.core.script_unstealthed = status.script_unstealthed;
         // Wave 79 Drawable residual: restore StealthLook ordinal.
         object.camo_stealth_look = status.camo_stealth_look;
         // C++ StealthUpdate::xfer (`StealthUpdate.cpp:1127-1130`) persists

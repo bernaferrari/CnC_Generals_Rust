@@ -209,7 +209,7 @@ mod tests {
         );
         assert!(loaded.has_object_status_bit("BOOBY_TRAPPED"));
         assert_eq!(
-            loaded.object_status_bits
+            loaded.core.object_status_bits
                 & crate::game_logic::host_status_bits_upgrade::object_status_mask_from_names(&[
                     "BOOBY_TRAPPED",
                 ]),

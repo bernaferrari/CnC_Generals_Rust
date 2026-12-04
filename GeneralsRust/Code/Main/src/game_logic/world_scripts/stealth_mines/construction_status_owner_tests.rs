@@ -250,7 +250,7 @@ fn effective_uc_edges_normalize_bool_and_raw_bits_without_duplicate_callback_or_
             let id = mine(&mut owner, 1);
             let object = owner.host_object_mut(site).unwrap();
             object.status.under_construction = boolean;
-            object.object_status_bits = if raw { bit } else { 0 };
+            object.core.object_status_bits = if raw { bit } else { 0 };
             object.construction_power_admitted = true;
             resident_partition_phase(&mut owner);
             if via_masks {
@@ -280,7 +280,7 @@ fn effective_uc_edges_normalize_bool_and_raw_bits_without_duplicate_callback_or_
             let object = owner.host_object(site).unwrap();
             assert_eq!(object.status.under_construction, effective);
             assert_eq!(
-                status_bits_has(object.object_status_bits, "UNDER_CONSTRUCTION"),
+                status_bits_has(object.core.object_status_bits, "UNDER_CONSTRUCTION"),
                 effective
             );
             assert!(
@@ -314,7 +314,7 @@ fn effective_uc_edges_normalize_bool_and_raw_bits_without_duplicate_callback_or_
             let object = owner.host_object(site).unwrap();
             assert_eq!(object.status.under_construction, !effective);
             assert_eq!(
-                status_bits_has(object.object_status_bits, "UNDER_CONSTRUCTION"),
+                status_bits_has(object.core.object_status_bits, "UNDER_CONSTRUCTION"),
                 !effective
             );
             assert_eq!(
@@ -371,7 +371,7 @@ fn authored_status_bits_upgrade_uses_receiving_module_and_inline_set_then_clear(
     assert!(object.has_upgrade_tag(UPGRADE));
     assert!(!object.status.under_construction);
     assert!(!status_bits_has(
-        object.object_status_bits,
+        object.core.object_status_bits,
         "UNDER_CONSTRUCTION"
     ));
     assert!(
@@ -402,7 +402,7 @@ fn authored_status_bits_upgrade_uses_receiving_module_and_inline_set_then_clear(
     assert_live(&peer, [peer_id]);
     let object = peer.host_object(peer_site).unwrap();
     assert!(object.has_upgrade_tag(UPGRADE));
-    assert!(status_bits_has(object.object_status_bits, "NO_ATTACK"));
+    assert!(status_bits_has(object.core.object_status_bits, "NO_ATTACK"));
     assert!(!object.status.under_construction);
     assert_killed(&owner, id);
 }

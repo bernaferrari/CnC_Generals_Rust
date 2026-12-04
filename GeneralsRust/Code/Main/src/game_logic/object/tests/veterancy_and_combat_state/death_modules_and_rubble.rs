@@ -794,7 +794,7 @@ fn fx_list_die_exempt_status_skips_burned_object() {
     t.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(t, ObjectId(3), Team::USA);
     o.fx_list_die = Some(fx_list_die_from_behavior_attrs_for_test());
-    o.object_status_bits = object_status_mask_from_names(&["BURNED"]);
+    o.core.object_status_bits = object_status_mask_from_names(&["BURNED"]);
     o.fire_fx_list_die();
     let (fx, _) = o.take_pending_death_fx_audio();
     assert!(fx.is_none(), "ExemptStatus BURNED must skip FXListDie");

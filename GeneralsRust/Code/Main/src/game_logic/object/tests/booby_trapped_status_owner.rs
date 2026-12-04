@@ -17,7 +17,7 @@ fn booby_trapped_mask_updates_canonical_status_and_query_projection() {
         "BOOBY_TRAPPED"
     ));
     assert_eq!(
-        object.object_status_bits & bit,
+        object.core.object_status_bits & bit,
         0,
         "no writable duplicate bit"
     );
@@ -29,7 +29,7 @@ fn booby_trapped_mask_updates_canonical_status_and_query_projection() {
         !object.status.booby_trapped,
         "C++ StatusBitsUpgrade sets before clearing"
     );
-    assert_eq!(object.object_status_bits & bit, 0);
+    assert_eq!(object.core.object_status_bits & bit, 0);
     assert_eq!(object.object_status_mask_for_queries() & bit, 0);
 }
 

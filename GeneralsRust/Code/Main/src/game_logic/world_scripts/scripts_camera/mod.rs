@@ -137,7 +137,7 @@ mod booby_status_observation_tests {
             crate::game_logic::Team::GLA,
         );
         let raw = object_status_mask_from_names(&["STATUS_RIDER4", "NO_ATTACK"]);
-        object.object_status_bits = raw | object_status_mask_from_names(&["STEALTHED"]);
+        object.core.object_status_bits = raw | object_status_mask_from_names(&["STEALTHED"]);
         object.status.stealthed = false;
         object.status.detected = true;
         object.status.under_construction = true;

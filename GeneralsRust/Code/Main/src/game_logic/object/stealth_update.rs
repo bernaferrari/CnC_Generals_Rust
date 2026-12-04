@@ -408,7 +408,7 @@ impl Object {
         {
             return false;
         }
-        !self.script_unstealthed
+        !self.core.script_unstealthed
     }
 
     /// C++ `StealthUpdate::update` cloak branch (StealthUpdate.cpp:717-752):

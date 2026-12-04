@@ -96,7 +96,7 @@ impl Object {
     /// Visibility and BOOBY_TRAPPED remain stored only in ObjectStatus; the
     /// mask bit is retained at the Xfer boundary for C++ wire parity.
     pub(crate) fn object_status_mask_for_queries(&self) -> u64 {
-        let mut bits = self.object_status_bits & !PROJECTED_STATUS_MASK;
+        let mut bits = self.core.object_status_bits & !PROJECTED_STATUS_MASK;
         if self.status.stealthed {
             bits |= Mask::STEALTHED.bits();
         }
@@ -113,7 +113,7 @@ impl Object {
         self.status.stealthed |= mask & Mask::STEALTHED.bits() != 0;
         self.status.detected |= mask & Mask::DETECTED.bits() != 0;
         self.status.booby_trapped |= mask & Mask::BOOBY_TRAPPED.bits() != 0;
-        self.object_status_bits |= mask & !PROJECTED_STATUS_MASK;
+        self.core.object_status_bits |= mask & !PROJECTED_STATUS_MASK;
     }
 
     pub(crate) fn clear_object_status_mask_bits(&mut self, mask: u64) {
@@ -126,7 +126,7 @@ impl Object {
         if mask & Mask::BOOBY_TRAPPED.bits() != 0 {
             self.status.booby_trapped = false;
         }
-        self.object_status_bits &= !mask;
+        self.core.object_status_bits &= !mask;
     }
 
     /// Host EMP disable residual + status channel log.
@@ -286,19 +286,19 @@ impl Object {
         self.status.stealthed = after & Mask::STEALTHED.bits() != 0;
         self.status.detected = after & Mask::DETECTED.bits() != 0;
         self.status.booby_trapped = after & Mask::BOOBY_TRAPPED.bits() != 0;
-        self.object_status_bits = after & !PROJECTED_STATUS_MASK;
-        if status_bits_has(self.object_status_bits, "DESTROYED") {
+        self.core.object_status_bits = after & !PROJECTED_STATUS_MASK;
+        if status_bits_has(self.core.object_status_bits, "DESTROYED") {
             self.status.destroyed = true;
         }
-        let uc_after = status_bits_has(self.object_status_bits, "UNDER_CONSTRUCTION");
+        let uc_after = status_bits_has(self.core.object_status_bits, "UNDER_CONSTRUCTION");
         self.status.under_construction = uc_after;
         if uc_after && !uc_before {
             self.construction_power_admitted = false;
         }
-        if status_bits_has(self.object_status_bits, "REPULSOR") {
+        if status_bits_has(self.core.object_status_bits, "REPULSOR") {
             self.status.repulsor = true;
         }
-        if status_bits_has(self.object_status_bits, "SOLD") {
+        if status_bits_has(self.core.object_status_bits, "SOLD") {
             // best-effort: sold residual if field exists
             let _ = self.status.sold;
             self.status.sold = true;
@@ -321,7 +321,7 @@ impl Object {
             return self.status.booby_trapped;
         }
         // The three projected bits are handled above. All remaining bits use the stored mask.
-        crate::game_logic::host_status_bits_upgrade::status_bits_has(self.object_status_bits, name)
+        crate::game_logic::host_status_bits_upgrade::status_bits_has(self.core.object_status_bits, name)
     }
 
     fn set_flammable_model_condition(&mut self, bit: u32, active: bool) {
@@ -399,42 +399,42 @@ impl Object {
 
     /// C++ `Object::isScriptUnsellable`.
     pub fn is_script_unsellable(&self) -> bool {
-        self.script_unsellable
+        self.core.script_unsellable
     }
 
     /// C++ `setScriptStatus(OBJECT_STATUS_SCRIPT_UNSELLABLE)`.
     pub fn set_script_unsellable(&mut self, v: bool) {
-        self.script_unsellable = v;
+        self.core.script_unsellable = v;
     }
 
     /// C++ `Object::hasSingleUseCommandBeenUsed`.
     pub fn has_single_use_command_been_used(&self) -> bool {
-        self.single_use_command_used
+        self.core.single_use_command_used
     }
 
     /// C++ `Object::markSingleUseCommandUsed`.
     pub fn mark_single_use_command_used(&mut self) {
-        self.single_use_command_used = true;
+        self.core.single_use_command_used = true;
     }
 
     /// C++ `OBJECT_STATUS_SCRIPT_UNSTEALTHED`.
     pub fn is_script_unstealthed(&self) -> bool {
-        self.script_unstealthed
+        self.core.script_unstealthed
     }
 
     /// C++ `setScriptStatus(OBJECT_STATUS_SCRIPT_UNSTEALTHED, !enabled)`.
     pub fn set_script_unstealthed(&mut self, v: bool) {
-        self.script_unstealthed = v;
+        self.core.script_unstealthed = v;
     }
 
     /// C++ `OBJECT_STATUS_SCRIPT_TARGETABLE` (map `objectTargetable`).
     pub fn is_script_targetable(&self) -> bool {
-        self.script_targetable
+        self.core.script_targetable
     }
 
     /// C++ `setScriptStatus(OBJECT_STATUS_SCRIPT_TARGETABLE)`.
     pub fn set_script_targetable(&mut self, v: bool) {
-        self.script_targetable = v;
+        self.core.script_targetable = v;
     }
 
     /// C++ `ActiveBody::isIndestructible`.
@@ -687,7 +687,7 @@ impl Object {
         if self.is_selectable() == value {
             return false;
         }
-        self.selectable = value;
+        self.core.selectable = value;
         if !value {
             // Drawable::setSelectable(false) drops the local selection immediately.
             self.deselect();
@@ -769,10 +769,10 @@ impl Object {
         let mask = crate::game_logic::host_status_bits_upgrade::object_status_mask_from_names(&[
             "UNDER_CONSTRUCTION",
         ]);
-        self.object_status_bits = if v {
-            self.object_status_bits | mask
+        self.core.object_status_bits = if v {
+            self.core.object_status_bits | mask
         } else {
-            self.object_status_bits & !mask
+            self.core.object_status_bits & !mask
         };
         self.status.under_construction = v;
     }

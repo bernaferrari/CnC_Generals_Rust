@@ -272,7 +272,7 @@ pub(super) fn capture_record(
             object_id: id.0,
             nationalism: object.weapon_bonus_nationalism,
             fanaticism: object.weapon_bonus_fanaticism,
-            selectable: object.selectable,
+            selectable: object.core.selectable,
         })
         .collect();
     let payload = ObjectXferRecordSnapshot {
@@ -564,7 +564,7 @@ pub(super) fn apply(
             .expect("validated object flags owner");
         object.weapon_bonus_nationalism = entry.nationalism;
         object.weapon_bonus_fanaticism = entry.fanaticism;
-        object.selectable = entry.selectable;
+        object.core.selectable = entry.selectable;
     }
     Ok(AppliedTransportProjection(transport))
 }
@@ -579,7 +579,7 @@ fn capture(game_logic: &GameLogic) -> ObjectXferPersistPayload {
             object_id: id.0,
             pilot_find_vehicle: object.status.pilot_find_vehicle,
             disabled_held: object.status.disabled_held,
-            single_use_command_used: object.single_use_command_used,
+            single_use_command_used: object.core.single_use_command_used,
             ai_attitude: object.ai_attitude,
             custom_indicator_color: object.custom_indicator_color,
             vision_range: object.vision_range,
@@ -649,7 +649,7 @@ fn capture(game_logic: &GameLogic) -> ObjectXferPersistPayload {
         .registered()
         .map(|(id, object)| ObjectScriptStatusPersist {
             object_id: id.0,
-            script_targetable: object.script_targetable,
+            script_targetable: object.core.script_targetable,
             masked: object.status.masked,
         })
         .collect();
@@ -849,14 +849,14 @@ fn reset_object_xfer(game_logic: &mut GameLogic) {
         let Some(object) = game_logic.host_objects_mut().get_mut(&id) else {
             continue;
         };
-        object.script_targetable = false;
+        object.core.script_targetable = false;
         object.status.masked = false;
         object.structure_topple_data = None;
         object.last_damage_info_type = None;
         object.last_damage_fx_done = None;
         object.next_damage_fx_time = 0;
         object.set_held_mask_without_callbacks(false);
-        object.single_use_command_used = false;
+        object.core.single_use_command_used = false;
         object.ai_attitude = 0;
         object.custom_indicator_color = None;
         object.pre_attack_ready_at = 0.0;
@@ -889,7 +889,7 @@ fn reset_object_xfer(game_logic: &mut GameLogic) {
         object.health_box_offset = [0.0; 3];
         object.last_fire_frame = 0;
         object.is_recruitable = true;
-        object.selectable = object.is_kind_of(KindOf::Selectable);
+        object.core.selectable = object.is_kind_of(KindOf::Selectable);
         object.ignore_collisions_until_frame = 0;
         object.do_final_position = false;
         object.final_position = glam::Vec3::ZERO;
@@ -980,7 +980,7 @@ fn apply_payload(
             .host_objects_mut()
             .get_mut(&ObjectId(entry.object_id))
         {
-            object.script_targetable = entry.script_targetable;
+            object.core.script_targetable = entry.script_targetable;
             object.status.masked = entry.masked;
         }
     }
@@ -993,7 +993,7 @@ fn apply_payload(
         if let Some(object) = game_logic.objects.get_mut(&id) {
             object.status.pilot_find_vehicle = entry.pilot_find_vehicle;
             object.set_held_mask_without_callbacks(entry.disabled_held);
-            object.single_use_command_used = entry.single_use_command_used;
+            object.core.single_use_command_used = entry.single_use_command_used;
             object.ai_attitude = entry.ai_attitude;
             object.custom_indicator_color = entry.custom_indicator_color;
             object.vision_range = entry.vision_range;

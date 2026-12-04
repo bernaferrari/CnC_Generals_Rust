@@ -345,7 +345,7 @@ impl Object {
             crate::game_logic::host_bone_fx_damage::HostBoneFxDamageData::from_object_template(&template)
                 .map(Box::new);
         Self {
-            selectable: template.is_kind_of(KindOf::Selectable),
+            core: generals_sim::object::ObjectCore::new(template.is_kind_of(KindOf::Selectable)),
             thing: Thing::new(template),
             id,
             team_factory: Default::default(),
@@ -357,11 +357,6 @@ impl Object {
             name: String::new(),
             debris_draw: None,
             status: initial_status,
-            object_status_bits: 0,
-            script_unsellable: false,
-            single_use_command_used: false,
-            script_unstealthed: false,
-            script_targetable: false,
             indestructible: false,
 
             eject_pilot_die_applied: false,
@@ -1158,7 +1153,7 @@ impl Object {
             crate::game_logic::host_bone_fx_damage::HostBoneFxDamageData::from_object_template(&template)
                 .map(Box::new);
         Self {
-            selectable: template.is_kind_of(KindOf::Selectable),
+            core: generals_sim::object::ObjectCore::new(template.is_kind_of(KindOf::Selectable)),
             thing: Thing::new(template),
             id,
             team_factory: Default::default(),
@@ -1170,11 +1165,6 @@ impl Object {
             name: String::new(),
             debris_draw: None,
             status: ObjectStatus::default(),
-            object_status_bits: 0,
-            script_unsellable: false,
-            single_use_command_used: false,
-            script_unstealthed: false,
-            script_targetable: false,
             indestructible: false,
 
             eject_pilot_die_applied: false,
@@ -2185,7 +2175,7 @@ impl Object {
         if self.is_kind_of(KindOf::AlwaysSelectable) {
             return true;
         }
-        self.is_alive() && self.selectable && !self.status.unselectable
+        self.is_alive() && self.core.selectable && !self.status.unselectable
     }
 
     pub fn is_worker(&self) -> bool {

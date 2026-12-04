@@ -295,7 +295,7 @@ fn object_status_bits_survive_snapshot_restore() {
     assert!(loaded.status.booby_trapped);
     assert!(loaded.has_object_status_bit("BOOBY_TRAPPED"));
     assert_eq!(
-        loaded.object_status_bits
+        loaded.core.object_status_bits
             & crate::game_logic::host_status_bits_upgrade::object_status_mask_from_names(&[
                 "BOOBY_TRAPPED",
             ]),
@@ -372,7 +372,7 @@ fn object_snapshot_visibility_wins_over_legacy_status_bits_residual() {
         assert!(loaded.has_object_status_bit("STEALTHED"));
         assert!(!loaded.has_object_status_bit("DETECTED"));
         assert!(!crate::game_logic::host_status_bits_upgrade::status_bits_has(
-            loaded.object_status_bits,
+            loaded.core.object_status_bits,
             "STEALTHED"
         ));
     }

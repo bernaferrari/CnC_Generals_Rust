@@ -67,7 +67,7 @@ impl StatusBitsResidual {
             self.bits,
             "BOOBY_TRAPPED",
         );
-        object.object_status_bits = self.bits & !projected_mask;
+        object.core.object_status_bits = self.bits & !projected_mask;
     }
 }
 

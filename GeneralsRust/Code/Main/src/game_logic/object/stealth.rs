@@ -1119,12 +1119,12 @@ mod stealth_grant_tests {
         assert!(!unit.allowed_to_stealth(&data, facts, 10));
         facts.contained_by_non_garrisonable = false;
         assert!(unit.allowed_to_stealth(&data, facts, 10));
-        unit.script_unstealthed = true;
+        unit.core.script_unstealthed = true;
         assert!(!unit.allowed_to_stealth(&data, facts, 10));
         unit.set_status_stealthed(true);
         unit.apply_stealth_allowed(10, false, 0);
         assert!(!unit.status.stealthed);
-        unit.script_unstealthed = false;
+        unit.core.script_unstealthed = false;
         facts.flags = C::FIRING_PRIMARY;
         unit.set_status_firing_weapon(true);
         unit.secondary_weapon = Some(crate::game_logic::Weapon {

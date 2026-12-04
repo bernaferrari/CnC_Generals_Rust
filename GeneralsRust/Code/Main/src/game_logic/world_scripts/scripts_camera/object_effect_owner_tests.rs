@@ -62,8 +62,8 @@ fn supplied_script_object_effects_are_synchronous_and_same_id_isolated() {
         &name,
         Some(0),
     );
-    assert!(owner.host_object(id).unwrap().script_unstealthed);
-    assert!(!peer.host_object(id).unwrap().script_unstealthed);
+    assert!(owner.host_object(id).unwrap().core.script_unstealthed);
+    assert!(!peer.host_object(id).unwrap().core.script_unstealthed);
     execute(
         &mut owner,
         ScriptActionType::ObjectCreateRadarEvent,

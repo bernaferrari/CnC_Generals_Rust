@@ -93,7 +93,7 @@ fn malformed_structure_matrix_rejects_before_receiving_state_changes() {
                 &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
             )
     );
-    receiving.host_object_mut(id).unwrap().script_targetable = true;
+    receiving.host_object_mut(id).unwrap().core.script_targetable = true;
     let before = receiving.host_object(id).unwrap().get_transform_matrix();
     let mut payload = capture(&receiving);
     assert_eq!(payload.structures.len(), 1);
@@ -113,7 +113,7 @@ fn malformed_structure_matrix_rejects_before_receiving_state_changes() {
         Err(SaveLoadError::Corrupted(message)) if message == "invalid saved StructureTopple state or receiving module"
     ));
     let object = receiving.host_object(id).unwrap();
-    assert!(object.script_targetable);
+    assert!(object.core.script_targetable);
     assert!(object.structure_topple_data.is_some());
     assert_eq!(object.get_transform_matrix(), before);
 }
@@ -131,9 +131,9 @@ fn malformed_object_payload_preserves_receiving_script_flags_and_clocks() {
         )
         .unwrap();
     let object = receiving.host_object_mut(id).unwrap();
-    object.script_targetable = true;
+    object.core.script_targetable = true;
     object.status.masked = true;
-    object.single_use_command_used = true;
+    object.core.single_use_command_used = true;
     object.pre_attack_ready_at = 19.0;
     object.last_fire_frame = 223;
 
@@ -141,9 +141,9 @@ fn malformed_object_payload_preserves_receiving_script_flags_and_clocks() {
     record.prior.objects[0].vision_range = f32::NAN;
     assert!(restore_test_record(Some(record), &mut receiving).is_err());
     let object = receiving.host_object(id).unwrap();
-    assert!(object.script_targetable);
+    assert!(object.core.script_targetable);
     assert!(object.status.masked);
-    assert!(object.single_use_command_used);
+    assert!(object.core.single_use_command_used);
     assert_eq!(object.pre_attack_ready_at, 19.0);
     assert_eq!(object.last_fire_frame, 223);
 }
@@ -180,7 +180,7 @@ fn snapshot_round_trips_object_xfer_clocks() {
     {
         let object = source.host_object_mut(id).expect("unit obj");
         object.status.disabled_held = true;
-        object.single_use_command_used = true;
+        object.core.single_use_command_used = true;
         object.ai_attitude = -1;
         object.custom_indicator_color = Some(0xFFFF_0000);
         object.vision_range = 220.0;
@@ -238,7 +238,7 @@ fn snapshot_round_trips_object_xfer_clocks() {
 
     let loaded = restored.host_object(id).expect("restored unit");
     assert!(loaded.status.disabled_held);
-    assert!(loaded.single_use_command_used);
+    assert!(loaded.core.single_use_command_used);
     assert_eq!(loaded.ai_attitude, -1);
     assert_eq!(loaded.custom_indicator_color, Some(0xFFFF_0000));
     assert_eq!(loaded.vision_range, 220.0);
@@ -357,7 +357,7 @@ fn absent_suffix_clears_stale_object_xfer() {
     {
         let object = logic.host_object_mut(id).expect("unit");
         object.status.disabled_held = true;
-        object.single_use_command_used = true;
+        object.core.single_use_command_used = true;
         object.custom_indicator_color = Some(0xFF00_FF00);
         object.pre_attack_ready_at = 4.0;
         object.pre_attack_target = Some(ObjectId(2));
@@ -393,7 +393,7 @@ fn absent_suffix_clears_stale_object_xfer() {
     restore_test_record(None, &mut logic).expect("apply");
     let object = logic.host_object(id).expect("unit");
     assert!(!object.status.disabled_held);
-    assert!(!object.single_use_command_used);
+    assert!(!object.core.single_use_command_used);
     assert!(!object.is_receiving_difficulty_bonus);
     assert_eq!(object.custom_indicator_color, None);
     assert_eq!(object.pre_attack_ready_at, 0.0);
@@ -454,7 +454,7 @@ fn oxob_round_trips_indicator_vision_single_use_preattack() {
         .expect("unit");
     {
         let object = source.host_object_mut(id).expect("unit");
-        object.single_use_command_used = true;
+        object.core.single_use_command_used = true;
         object.custom_indicator_color = Some(0xFFFF_0000);
         object.vision_range = 220.0;
         object.shroud_clearing_range = 240.0;
@@ -490,7 +490,7 @@ fn oxob_round_trips_indicator_vision_single_use_preattack() {
     restore_test_record(record, &mut dest).expect("apply");
 
     let loaded = dest.host_object(dest_id).expect("loaded");
-    assert!(loaded.single_use_command_used);
+    assert!(loaded.core.single_use_command_used);
     assert_eq!(loaded.custom_indicator_color, Some(0xFFFF_0000));
     assert_eq!(loaded.vision_range, 220.0);
     assert_eq!(loaded.shroud_clearing_range, 240.0);

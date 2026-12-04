@@ -64,7 +64,7 @@ impl GameLogic {
                 locally_controlled,
                 selectable: object.contained_by.is_none()
                     && object.is_selectable()
-                    && object.selectable,
+                    && object.core.selectable,
                 force_attackable: object.is_kind_of(KindOf::ForceAttackable),
                 mine: object.is_kind_of(KindOf::Mine),
                 shrubbery: object.is_kind_of(KindOf::Shrubbery),

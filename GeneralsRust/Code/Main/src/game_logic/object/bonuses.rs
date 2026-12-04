@@ -1085,7 +1085,7 @@ impl Object {
         self.weapon.is_some()
             || self.secondary_weapon.is_some()
             || self.tertiary_weapon.is_some()
-            || self.object_status_bits & generals_sim::object::ObjectStatusMaskType::CAN_ATTACK.bits() != 0
+            || self.core.object_status_bits & generals_sim::object::ObjectStatusMaskType::CAN_ATTACK.bits() != 0
     }
 
     /// Authoritative container for docked/garrisoned units.

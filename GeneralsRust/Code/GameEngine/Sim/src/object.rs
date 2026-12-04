@@ -7,6 +7,8 @@ pub mod body;
 pub mod body_damage;
 pub mod collision_avoidance;
 pub mod collision_weapon;
+mod core;
+pub use self::core::{ObjectCore, ObjectStatus, PilotFindVehicleState};
 pub mod dynamic_shroud;
 mod geometry;
 pub mod group_movement;

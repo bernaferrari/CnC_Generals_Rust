@@ -62,7 +62,7 @@ fn owned_die_mux_rejection_precedes_topple_selection_ai_and_effect_mutation() {
                 object.status.selected = true;
                 object.restore_ai_state(AIState::Moving);
                 object.status.hijacked = hijacked;
-                object.object_status_bits = if raw_hijacked {
+                object.core.object_status_bits = if raw_hijacked {
                     crate::game_logic::host_status_bits_upgrade::object_status_mask_from_names(&[
                         "HIJACKED",
                     ])

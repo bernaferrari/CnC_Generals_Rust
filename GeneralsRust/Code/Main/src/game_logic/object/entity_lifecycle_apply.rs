@@ -135,7 +135,7 @@ fn apply_one(
             let projected = crate::game_logic::host_status_bits_upgrade::object_status_mask_from_names(
                 &["STEALTHED", "DETECTED", "BOOBY_TRAPPED"],
             );
-            object.object_status_bits = bits & !projected;
+            object.core.object_status_bits = bits & !projected;
         }
         TAG_WEAPON_SLOTS => super::entity_lifecycle_weapon_slots::decode(payload)?.apply(object),
         TAG_TURRET_RUNTIME => super::turret_runtime_persist::decode(payload)?.apply(object)?,

@@ -359,10 +359,10 @@ fn leftover_sa_player_targetable_sets_script_targetable() {
     let mut obj = make_test_object();
     assert!(!obj.is_script_targetable());
     obj.apply_object_panel_flag("Player Targetable", true);
-    assert!(obj.script_targetable);
+    assert!(obj.core.script_targetable);
     assert!(obj.is_script_targetable());
     obj.apply_object_panel_flag("PlayerTargetable", false);
-    assert!(!obj.script_targetable);
+    assert!(!obj.core.script_targetable);
 }
 
 #[test]

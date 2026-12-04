@@ -401,9 +401,9 @@ pub struct Object {
     // All pose mutation runs through Object operations; readers receive an immutable view.
     thing: Thing,
 
-    /// C++ Object::m_isSelectable, initialized from KINDOF_SELECTABLE.
+    /// Authoritative flags updated by construction, script and command execution.
     #[serde(default)]
-    pub(crate) selectable: bool,
+    pub(crate) core: generals_sim::object::ObjectCore,
 
     /// Unique identifier
     pub id: ObjectId,
@@ -460,23 +460,6 @@ pub struct Object {
 
     /// Object status
     pub status: ObjectStatus,
-    /// C++ ObjectStatusMaskType residual bits (StatusBitsUpgrade set/clear).
-    #[serde(default)]
-    pub(crate) object_status_bits: u64,
-    /// C++ `OBJECT_STATUS_SCRIPT_UNSELLABLE` / `Object::isScriptUnsellable`.
-    #[serde(default)]
-    pub script_unsellable: bool,
-    /// C++ `Object::m_singleUseCommandUsed` — whole command strip Restricted.
-    #[serde(default)]
-    pub single_use_command_used: bool,
-    /// C++ `OBJECT_STATUS_SCRIPT_UNSTEALTHED` — `NAMED/TEAM_SET_STEALTH_ENABLED`.
-    #[serde(default)]
-    pub script_unstealthed: bool,
-    /// C++ `OBJECT_STATUS_SCRIPT_TARGETABLE` / map `objectTargetable` /
-    /// leftover_sa `Player Targetable`.
-    #[serde(default)]
-    pub script_targetable: bool,
-
     /// C++ ActiveBody::m_indestructible (map objectIndestructible / UNIT INDESTRUCTIBLE).
     #[serde(default)]
     pub indestructible: bool,
