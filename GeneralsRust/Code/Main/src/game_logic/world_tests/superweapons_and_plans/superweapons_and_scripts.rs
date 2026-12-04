@@ -3764,6 +3764,31 @@ fn script_team_nearest_and_partial_command_button_live() {
     let far = logic
         .create_object_for_player("GLAInfantryHijacker", 0, glam::Vec3::new(200.0, 0.0, 0.0))
         .expect("far");
+    // C++ ActionManager::canHijackVehicle scans the actor's authored behavior
+    // modules for ConvertToHijackedVehicleCrateCollide; the retail GLA hijacker
+    // authors it in object INI. Attached after creation as in the combat-chinook
+    // fixture: creation uses the programmatic template, then the receiving
+    // definition carries the authored module roster.
+    let mut hijack_parser = crate::assets::IniParser::new();
+    hijack_parser
+        .parse_ini_content(
+            "Object GLAInfantryHijacker\n  Behavior = ConvertToHijackedVehicleCrateCollide ModuleTag_Hijack\n  End\nEnd\n",
+            "fixture-hijacker.ini",
+        )
+        .unwrap();
+    let hijack_definition = std::sync::Arc::new(
+        hijack_parser
+            .get_definition("GLAInfantryHijacker")
+            .unwrap()
+            .clone(),
+    );
+    for id in [near, far] {
+        logic
+            .host_object_mut(id)
+            .unwrap()
+            .template_mut()
+            .receiving_object_definition = Some(hijack_definition.clone());
+    }
     register_owned_fixture_team(&mut logic, "teamAmerica", &[near, far]);
     let _ = logic.unit_command_move_to(near, glam::Vec3::new(300.0, 0.0, 0.0));
     let _ = logic.unit_command_move_to(far, glam::Vec3::new(400.0, 0.0, 0.0));
