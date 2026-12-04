@@ -729,23 +729,6 @@ impl InGameUISubsystem {
             },
         )
     }
-    pub fn with_borrowed_ui_snapshots<R>(
-        &mut self,
-        operation: impl FnOnce(&mut [game_engine::System::SaveGame::BorrowedSnapshotBlock<'_>]) -> R,
-    ) -> R {
-        use game_engine::System::SaveGame::BorrowedSnapshotBlock;
-        let (mut ui, mut radar) = self.snapshot_parts();
-        operation(&mut [
-            BorrowedSnapshotBlock {
-                block_name: "CHUNK_InGameUI",
-                snapshot: &mut ui,
-            },
-            BorrowedSnapshotBlock {
-                block_name: "CHUNK_Radar",
-                snapshot: &mut radar,
-            },
-        ])
-    }
 }
 impl XferSnapshotTrait for InGameUISnapshot<'_> {
     fn crc(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
@@ -3181,75 +3164,6 @@ mod radar_presentation_tests {
 #[cfg(test)]
 mod missing_client_snapshot_tests {
     use super::*;
-    #[test]
-    fn real_client_snapshot_named_dispatch_uses_loan_not_registered_peer() {
-        crate::test_support::ensure_ambient_host();
-        if let crate::test_process::TestProcess::ParentVerified = crate::test_process::run_bounded(
-            module_path!(),
-            "real_client_snapshot_named_dispatch_uses_loan_not_registered_peer",
-        ) {
-            return;
-        }
-        use crate::core::game_client::GameClient;
-        use game_engine::System::SaveGame::{
-            AvailableGameInfo, BorrowedSnapshotBlock, GameState, SaveCode, SaveFileType,
-            SaveGameInfo, SnapshotType,
-        };
-        fn state(path: &std::path::Path) -> GameState {
-            let mut state = GameState::new(path.to_owned());
-            state.add_snapshot_block(
-                "CHUNK_GameClient".into(),
-                Box::new(GameClientSnapshotBridge),
-                SnapshotType::SaveLoad,
-            );
-            state
-        }
-        let directory = tempfile::tempdir().unwrap();
-        let mut source = GameClient::new().unwrap();
-        let mut peer = GameClient::new().unwrap();
-        source.set_frame(37);
-        peer.set_frame(91);
-        let mut writer = state(directory.path());
-        {
-            let mut snapshot = source.snapshot();
-            assert_eq!(
-                writer.save_game_with_snapshots(
-                    "owned.sav".into(),
-                    "owned".into(),
-                    SaveFileType::Normal,
-                    SnapshotType::SaveLoad,
-                    &mut [BorrowedSnapshotBlock {
-                        block_name: "CHUNK_GameClient",
-                        snapshot: &mut snapshot
-                    }]
-                ),
-                Ok(SaveCode::Ok)
-            );
-        }
-        let mut receiving = GameClient::new().unwrap();
-        receiving.set_frame(777);
-        let mut reader = state(directory.path());
-        {
-            let mut snapshot = receiving.snapshot();
-            assert_eq!(
-                reader.load_game_with_snapshots(
-                    AvailableGameInfo {
-                        filename: "owned.sav".into(),
-                        save_game_info: SaveGameInfo::default()
-                    },
-                    &mut [BorrowedSnapshotBlock {
-                        block_name: "CHUNK_GameClient",
-                        snapshot: &mut snapshot
-                    }]
-                ),
-                Ok(SaveCode::Ok)
-            );
-        }
-        assert_eq!(receiving.get_frame(), 37);
-        assert_eq!(source.get_frame(), 37);
-        assert_eq!(peer.get_frame(), 91);
-    }
-
     #[test]
     fn game_client_snapshot_marker_rejects_missing_receiver() {
         crate::test_support::ensure_ambient_host();

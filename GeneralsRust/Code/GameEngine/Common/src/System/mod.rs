@@ -42,7 +42,7 @@ pub use xfer_load::XferLoad;
 pub use xfer_save::XferSave;
 
 pub use SaveGame::{
-    AvailableGameInfo, CHALLENGE_MAX_SLOTS, CampaignManagerXferState, ChallengeGameInfoXfer,
+    CHALLENGE_MAX_SLOTS, CampaignManagerXferState, ChallengeGameInfoXfer,
     ChallengeSlotXfer, GameState, GameStateMap, SaveCode, SaveDate, SaveFileType, SaveGameInfo,
     SaveLoadLayoutType, SnapshotType, get_game_state, get_runtime_drawable_id_counter,
     get_runtime_object_id_counter, init_game_state, register_drawable_id_counter_hooks,

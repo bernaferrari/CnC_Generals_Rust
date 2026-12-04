@@ -66,7 +66,6 @@ pub use common::*;
 
 // Re-export System components for convenience
 pub use System::{
-    AvailableGameInfo,
     // Save/Load system
     GameState,
     GameStateMap,
