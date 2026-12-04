@@ -519,6 +519,33 @@ fn crushing_point(
 }
 
 #[test]
+fn same_id_structure_topple_captures_each_receiving_crush_weapon() {
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+        module_path!(),
+        "same_id_structure_topple_captures_each_receiving_crush_weapon",
+        || {
+            let mut first_weapon = crushing_weapon("OwnedCrushAdmissionWeapon", 17.0);
+            first_weapon.primary_damage_radius = 23.0;
+            let mut second_weapon = crushing_weapon(&first_weapon.name, 29.0);
+            second_weapon.primary_damage_radius = 31.0;
+            let (mut first, first_id) = world_with_crushing(0, 10.0, Some(&first_weapon));
+            let (mut second, second_id) = world_with_crushing(7, 100.0, Some(&second_weapon));
+            assert_eq!(first_id, second_id);
+
+            kill(&mut second, second_id);
+            kill(&mut first, first_id);
+
+            let runtime = |world: &GameLogic, id| {
+                let state = world.host_object(id).unwrap().structure_topple_data.as_ref().unwrap();
+                (state.crush_damage, state.crush_radius)
+            };
+            assert_eq!(runtime(&first, first_id), (17.0, 23.0));
+            assert_eq!(runtime(&second, second_id), (29.0, 31.0));
+        },
+    );
+}
+
+#[test]
 fn same_id_structure_topple_uses_each_receiving_solo_bonus_set() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),

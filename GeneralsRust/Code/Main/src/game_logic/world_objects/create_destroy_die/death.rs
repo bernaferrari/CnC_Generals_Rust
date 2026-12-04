@@ -1855,7 +1855,7 @@ impl GameLogic {
                 direction,
                 delay,
                 Some(burst),
-                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+                self.weapon_definitions.as_ref(),
             )
         });
         if prepared {

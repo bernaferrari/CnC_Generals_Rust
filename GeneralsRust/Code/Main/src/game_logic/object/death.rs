@@ -218,25 +218,15 @@ impl Object {
         &mut self,
         current_frame: u32,
         attacker_pos: Option<(f32, f32)>,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-    ) -> bool {
-        self.begin_structure_topple_with_direction(current_frame, attacker_pos, None, audio)
-    }
-
-    pub(crate) fn begin_structure_topple_with_direction(
-        &mut self,
-        current_frame: u32,
-        attacker_pos: Option<(f32, f32)>,
-        override_direction: Option<(f32, f32)>,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
+        _audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) -> bool {
         let prepared = self.prepare_structure_topple_with_direction(
             current_frame,
             attacker_pos,
-            override_direction,
+            None,
             0,
             None,
-            audio,
+            None,
         );
         if prepared {
             self.dispatch_pending_structure_topple_fx();
@@ -251,7 +241,7 @@ impl Object {
         override_direction: Option<(f32, f32)>,
         delay: u32,
         burst_location: Option<glam::Vec3>,
-        _audio: &mut crate::game_logic::ObjectAudio<'_>,
+        weapon_catalog: Option<&generals_sim::weapon::WeaponCatalog>,
     ) -> bool {
         if !self.is_kind_of(crate::game_logic::KindOf::Structure) {
             return false;
@@ -301,7 +291,10 @@ impl Object {
             None => &default_definition,
         };
         let (damage, radius) =
-            crate::game_logic::host_structure_topple::resolve_crushing_weapon(&definition.fx.weapon);
+            crate::game_logic::host_structure_topple::resolve_crushing_weapon(
+                weapon_catalog,
+                &definition.fx.weapon,
+            );
         data.bind_crushing_weapon(&definition.fx.weapon, damage, radius);
         data.crushing_fx = definition.fx.fx.clone();
         data.bind_topple_fx(&definition.fx);

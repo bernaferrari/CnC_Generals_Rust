@@ -16,9 +16,19 @@ pub use generals_sim::structure_topple::{
 
 /// Resolve CrushingWeaponName PrimaryDamage / PrimaryDamageRadius.
 /// Store miss on the retail name uses Weapon.ini residuals; empty name is a no-op.
-pub fn resolve_crushing_weapon(name: &str) -> (f32, f32) {
+pub(crate) fn resolve_crushing_weapon(
+    catalog: Option<&generals_sim::weapon::WeaponCatalog>,
+    name: &str,
+) -> (f32, f32) {
     if name.trim().is_empty() {
         return (0.0, 0.0);
+    }
+    if let Some(catalog) = catalog {
+        return catalog
+            .get(&name.trim().to_ascii_lowercase())
+            .map_or((0.0, 0.0), |weapon| {
+                (weapon.primary_damage, weapon.primary_damage_radius.max(0.0))
+            });
     }
     let from_store = gamelogic::weapon::with_weapon_store(|store| {
         store
