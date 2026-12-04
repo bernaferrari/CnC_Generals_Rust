@@ -1680,9 +1680,9 @@ pub(in crate::game_logic) mod tests {
         );
         assert_eq!(objects[&target].health.current, 175.0);
         assert_eq!(objects[&outer].health.current, 195.0);
-        assert!((objects[&outer].movement.velocity - Vec3::new(40.0, 40.0, 0.0)).length() < 0.001);
+        assert!((objects[&outer].physics_accel - Vec3::new(40.0, 40.0, 0.0)).length() < 0.001);
         assert_eq!(objects[&outside].health.current, 200.0);
-        assert_eq!(objects[&outside].movement.velocity, Vec3::ZERO);
+        assert_eq!(objects[&outside].physics_accel, Vec3::ZERO);
     }
 
     #[test]
@@ -1740,8 +1740,13 @@ pub(in crate::game_logic) mod tests {
             "C++ attemptDamage must stun / STUNNED_FLAILING"
         );
         assert!(
-            victim.movement.velocity.length() > 0.0,
-            "shockwave must toss via apply_shock_wave_impulse"
+            victim.physics_accel.length() > 0.0,
+            "shockwave must enter applyForce's acceleration accumulator"
+        );
+        assert_eq!(
+            victim.movement.velocity,
+            Vec3::ZERO,
+            "shock admission itself must not mutate velocity"
         );
         assert!(
             (victim.get_position() - pos0).length() < 0.01,

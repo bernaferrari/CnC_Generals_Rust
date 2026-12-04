@@ -437,7 +437,8 @@ fn shock_wave_impulse_knocks_ground_units() {
     let mut o = Object::new(tmpl, ObjectId(1), Team::USA);
     o.movement.velocity = glam::Vec3::ZERO;
     assert!(o.apply_shock_wave_impulse(glam::Vec3::new(20.0, 10.0, 0.0)));
-    assert!(o.movement.velocity.length() > 0.0);
+    assert!(o.physics_accel.length() > 0.0);
+    assert_eq!(o.movement.velocity, glam::Vec3::ZERO);
     assert!(o.is_shock_stunned());
     assert!(host_model_condition_has(
         o.model_condition_bits,
@@ -460,6 +461,91 @@ fn shock_wave_impulse_knocks_ground_units() {
     let mut a = Object::new(at, ObjectId(2), Team::USA);
     a.status.airborne_target = true;
     assert!(!a.apply_shock_wave_impulse(glam::Vec3::new(20.0, 10.0, 0.0)));
+}
+
+#[test]
+fn shock_force_mass_resistance_and_euler_witness() {
+    let mut tmpl = ThingTemplate::new("ShockMassWitness");
+    tmpl.add_kind_of(KindOf::Vehicle);
+    let mut o = Object::new(tmpl, ObjectId(934110), Team::USA);
+    o.physics_mass = 4.0;
+    o.contained_items_mass = 1.0;
+    o.shock_resistance = 0.25;
+    o.status.airborne_target = false;
+    o.set_position(Vec3::new(0.0, 10.0, 0.0));
+    o.ground_height = 0.0;
+    o.movement.velocity = Vec3::new(1.0, 0.0, 0.0);
+
+    assert!(o.apply_shock_wave_impulse(Vec3::new(100.0, 50.0, 0.0)));
+    // PhysicsUpdate.cpp:344-348 resistance first, then 304-319 F/m into
+    // pending acceleration. Velocity is not replaced or mutated at admission.
+    let expected_accel = Vec3::new(75.0, 37.5, 0.0) / 5.0;
+    assert!(o.physics_accel.abs_diff_eq(expected_accel, 1.0e-5));
+    assert_eq!(o.movement.velocity, Vec3::new(1.0, 0.0, 0.0));
+
+    o.integrate_physics_force_phase(0);
+    // High above the 3-frame ground band with zero aero drag, this Euler step
+    // is exactly existing velocity + resisted force / mass.
+    assert!(o
+        .movement
+        .velocity
+        .abs_diff_eq(Vec3::new(16.0, 7.5, 0.0), 1.0e-5));
+}
+
+#[test]
+fn shock_force_motive_lateral_filter_witness() {
+    let mut tmpl = ThingTemplate::new("ShockMotiveWitness");
+    tmpl.add_kind_of(KindOf::Vehicle);
+    let mut o = Object::new(tmpl, ObjectId(934111), Team::USA);
+    o.physics_mass = 2.0;
+    o.shock_resistance = 0.0;
+    o.status.airborne_target = false;
+    o.motive_force_expires = 10;
+
+    assert!(o.apply_shock_wave_impulse(Vec3::new(40.0, 20.0, 30.0)));
+    // At orientation zero the host facing is +X. PhysicsUpdate.cpp:307-314
+    // keeps only the lateral XZ component while motive; vertical force is unchanged.
+    assert!(o
+        .physics_accel
+        .abs_diff_eq(Vec3::new(0.0, 10.0, 15.0), 1.0e-5));
+}
+
+#[test]
+fn physics_force_euler_trajectory_matches_retail_witness() {
+    let mut health_events = crate::game_logic::HostHealthEvents::default();
+    let mut tmpl = ThingTemplate::new("PhysicsTrajectoryWitness");
+    tmpl.add_kind_of(KindOf::Vehicle);
+    let mut o = Object::new(tmpl, ObjectId(934112), Team::USA);
+    o.physics_mass = 2.0;
+    o.set_position(Vec3::new(0.0, 1.0, 0.0));
+    o.ground_height = 0.0;
+    o.movement.velocity = Vec3::ZERO;
+    o.allow_to_fall = true;
+    o.immune_to_falling_damage = true;
+
+    // Pending slow-death-style force: F/m = (2, 4, 0). Retail gravity is
+    // GameData -64 dist/sec^2 converted to -64/900 per logic frame^2.
+    o.apply_physics_force(Vec3::new(4.0, 8.0, 0.0), 0);
+    let g = -64.0_f32 / 900.0;
+    let expected = [
+        (Vec3::new(2.0, 4.0 + g, 0.0), Vec3::new(2.0, 5.0 + g, 0.0)),
+        (Vec3::new(2.0, 4.0 + 2.0 * g, 0.0), Vec3::new(4.0, 9.0 + 3.0 * g, 0.0)),
+        (Vec3::new(2.0, 4.0 + 3.0 * g, 0.0), Vec3::new(6.0, 13.0 + 6.0 * g, 0.0)),
+    ];
+    for (frame, (velocity, position)) in expected.into_iter().enumerate() {
+        let _ = o.tick_physics_motion_step(frame as u32, 0.0, &mut health_events);
+        assert!(
+            o.movement.velocity.abs_diff_eq(velocity, 1.0e-5),
+            "frame {frame}: velocity {} != {velocity}",
+            o.movement.velocity
+        );
+        assert!(
+            o.get_position().abs_diff_eq(position, 1.0e-5),
+            "frame {frame}: position {} != {position}",
+            o.get_position()
+        );
+        assert_eq!(o.physics_accel, Vec3::ZERO);
+    }
 }
 
 #[test]
@@ -1146,6 +1232,7 @@ fn physics_wave10_held_wreck_friction_stun_shock() {
     tossed.status.airborne_target = false;
     let applied = tossed.apply_shock_wave_impulse(Vec3::new(200.0, 20.0, 0.0));
     assert!(applied);
+    tossed.integrate_physics_force_phase(0);
     assert!(
         tossed.movement.velocity.length() > 80.0,
         "shock must not cap |v| at 80; |v|={}",
@@ -1617,6 +1704,7 @@ fn stunned_upside_down_bounce_kills_and_freefall_disables() {
     t2.add_kind_of(KindOf::Vehicle);
     let mut a = Object::new(t2, ObjectId(22), Team::USA);
     assert!(a.apply_shock_wave_impulse(glam::Vec3::new(0.0, 50.0, 0.0)));
+    a.integrate_physics_force_phase(0);
     a.set_position(glam::Vec3::ZERO);
     // Climb a few frames.
     for _ in 0..5 {
@@ -1791,6 +1879,7 @@ fn shock_applies_random_rotation_and_optional_freefall_bit() {
     let ori0 = o.get_orientation();
     o.shock_yaw_rate = 0.0;
     assert!(o.apply_shock_wave_impulse(glam::Vec3::new(30.0, 20.0, 10.0)));
+    o.integrate_physics_force_phase(0);
     // Random rotation residual should change rates and/or orientation.
     let rotated = (o.get_orientation() - ori0).abs() > 1e-6
         || o.shock_yaw_rate.abs() > 1e-6

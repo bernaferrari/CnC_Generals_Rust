@@ -309,6 +309,31 @@ End";
 }
 
 #[test]
+fn authored_slow_death_fling_lift_adds_one_unit_to_current_altitude() {
+    let death = r"Behavior = SlowDeathBehavior DeathTag
+DestructionDelay = 1000
+FlingForce = 8
+FlingPitch = 30
+End";
+    let mut world = force_world(50, true, death);
+    let id = world
+        .create_object("AuthoredWreck", Team::GLA, Vec3::ZERO)
+        .unwrap();
+    let frame = world.frame;
+    assert!(world.set_owned_object_position_with_effects(
+        id,
+        Vec3::new(0.0, 0.25, 0.0),
+        frame,
+        &mut Default::default(),
+    ));
+
+    kill(&mut world, id);
+    // SlowDeathBehavior.cpp:266-274 tests altitude<1 but then executes
+    // pos.z += 1.0; it does not clamp the object to altitude exactly one.
+    assert_eq!(world.objects[&id].get_position().y, 1.25);
+}
+
+#[test]
 fn authored_slow_death_sink_updates_the_world_pose_on_the_deadline() {
     let death = r"Behavior = SlowDeathBehavior DeathTag
 SinkDelay = 100

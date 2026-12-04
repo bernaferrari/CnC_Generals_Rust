@@ -98,9 +98,10 @@ impl Object {
 
     /// C++ PhysicsBehavior::applyShock residual (ground units only).
     ///
-    /// Adds lateral+up velocity impulse and a short stun residual. Airborne
-    /// targets and projectiles are immune (C++ Object.cpp:1808 isAirborneTarget
-    /// / KINDOF_PROJECTILE). Parked aircraft are *not* immune.
+    /// Resists the incoming force, then admits it through applyForce's pending
+    /// acceleration accumulator. Airborne targets and projectiles are immune
+    /// (C++ Object.cpp:1808 isAirborneTarget / KINDOF_PROJECTILE). Parked
+    /// aircraft are *not* immune.
 
     /// C++ PhysicsBehavior defaults for shock random rotation residual.
     pub const SHOCK_MAX_YAW: f32 = 0.05;
@@ -178,14 +179,13 @@ impl Object {
             return false;
         }
         // C++ Object.cpp:1806-1832: no Infantry/Structure skip before applyShock.
-        // C++ applyShock: scale by (1 - clamp(shockResistance, 0, 1)), then
-        // applyForce divides by getMass(). Resistance >= 1 yields zero toss.
+        // PhysicsUpdate.cpp:342-349 scales by (1 - clamp(shockResistance, 0, 1)),
+        // then applyForce divides by getMass() and accumulates acceleration for
+        // the next Physics Euler step. Do not mutate velocity here: resistance,
+        // mass, motive lateral filtering, friction ordering, and integration
+        // timing are all observable parts of the original operation.
         let resisted = force * (1.0 - self.shock_resistance.clamp(0.0, 1.0));
-        if resisted.length_squared() > 0.0 {
-            // C++ applyShock: resist then applyForce (a = F/m). No post-impulse speed cap.
-            self.movement.velocity += resisted / self.physics_get_mass();
-            self.invalidate_velocity_magnitude();
-        }
+        self.apply_physics_force(resisted, operation_frame);
         // C++ applyRandomRotation residual (deterministic seed from id + force).
         let seed = self
             .id
