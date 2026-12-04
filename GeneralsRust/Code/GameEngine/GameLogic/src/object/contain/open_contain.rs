@@ -1863,7 +1863,7 @@ impl OpenContain {
         }
 
         let (start_bone, end_bone) = self.exit_bone_names_for_next_path();
-        let (start_pos, _) = owner.get_single_logical_bone_position(&start_bone);
+        let (_, start_pos, _) = owner.get_single_logical_bone_position(&start_bone);
         let (_, end_pos, _) = owner.get_single_logical_bone_position(&end_bone);
         (start_pos, end_pos)
     }
@@ -1876,7 +1876,7 @@ impl OpenContain {
         }
         let (start_bone, end_bone) = self.exit_bone_names_for_next_path();
         self.with_object(|owner| {
-            let (start_pos, _) = owner.get_single_logical_bone_position(&start_bone);
+            let (_, start_pos, _) = owner.get_single_logical_bone_position(&start_bone);
             let (_, end_pos, _) = owner.get_single_logical_bone_position(&end_bone);
             (
                 start_pos,
