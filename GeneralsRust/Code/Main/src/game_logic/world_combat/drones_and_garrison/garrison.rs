@@ -1296,20 +1296,20 @@ impl GameLogic {
                 } else {
                     10.0
                 };
-                let scalar = if disposition == 1 { 1.0 } else { -1.0 };
-                let rnd = gamelogic::helpers::get_game_logic_random_value_real;
-                let door_x = rnd(-half_length / 4.0, half_length / 4.0);
-                let door_y = rnd(half_width / 2.0, half_width * 2.0) * scalar;
-                let walk_x = rnd(-half_length, half_length);
-                let walk_y = half_width * 10.0 * scalar;
-                let to_world = |local_x: f32, local_y: f32| {
+                let (door, walk) = generals_sim::garrison::side_evacuation_offsets(
+                    half_length,
+                    half_width,
+                    disposition == 1,
+                    |lo, hi| self.logic_random.next_real(lo, hi),
+                );
+                let to_world = |local: glam::Vec2| {
                     glam::Vec3::new(
-                        origin.x + local_x * cos - local_y * sin,
+                        origin.x + local.x * cos - local.y * sin,
                         origin.y,
-                        origin.z + local_x * sin + local_y * cos,
+                        origin.z + local.x * sin + local.y * cos,
                     )
                 };
-                (to_world(door_x, door_y), to_world(walk_x, walk_y), container.exit_path_cursor)
+                (to_world(door), to_world(walk), container.exit_path_cursor)
             } else {
                 let start = if enclosing {
                     origin

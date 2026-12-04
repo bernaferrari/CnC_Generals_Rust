@@ -2068,6 +2068,77 @@ fn garrison_really_damaged_edge_ejects_occupants() {
 }
 
 #[test]
+fn garrison_side_evacuation_consumes_the_driving_world_random_stream() {
+    use game_engine::common::random_value::with_session_random;
+
+    fn world(disposition: u8, seed: u32) -> (GameLogic, ObjectId, ObjectId) {
+        let mut world = GameLogic::new();
+        ensure_test_infantry_template(&mut world);
+        ensure_test_garrison_template(&mut world);
+        let unit = world
+            .create_object("TestInfantry", Team::USA, Vec3::new(2.0, 0.0, 0.0))
+            .unwrap();
+        let bunker = world.create_object("TestBunker", Team::USA, Vec3::ZERO).unwrap();
+        let infantry = world.host_object_mut(unit).unwrap();
+        infantry.target = Some(bunker);
+        infantry.set_ai_state(
+            AIState::Entering,
+            0,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+        world.update_ai(&[unit, bunker], 1.0 / 30.0).unwrap();
+        assert_eq!(world.host_object(unit).unwrap().contained_by, Some(bunker));
+        world.host_object_mut(bunker).unwrap().set_garrison_evac_disposition(disposition);
+        world.set_logic_random_seed(seed);
+        (world, unit, bunker)
+    }
+
+    fn check_exit(
+        world: &mut GameLogic,
+        unit: ObjectId,
+        bunker: ObjectId,
+        ambient: &GameLogic,
+        side: Option<f32>,
+    ) {
+        let mut rng = world.logic_random.snapshot();
+        let ambient_seed = ambient.logic_random.seed_words();
+        let expected = side.map(|sign| {
+            let geometry = world.host_object(bunker).unwrap().geometry_info();
+            let length = if geometry.authored { geometry.major_radius } else { 20.0 };
+            let width = if geometry.authored { geometry.minor_radius } else { 10.0 };
+            // GarrisonContain.cpp:1521-1527 draws door X/Y before walk X.
+            let door = Vec3::new(
+                rng.next_real(-length / 4.0, length / 4.0),
+                0.0,
+                rng.next_real(width / 2.0, 2.0 * width) * sign,
+            );
+            let walk = Vec3::new(rng.next_real(-length, length), 0.0, width * 10.0 * sign);
+            (door, walk)
+        });
+        with_session_random(&ambient.logic_random, || {
+            world.walk_unit_via_open_contain_exit(unit, bunker);
+        });
+        assert_eq!(world.logic_random.seed_words(), rng.seed_words(), "driving RNG");
+        assert_eq!(ambient.logic_random.seed_words(), ambient_seed, "enclosing RNG");
+        let occupant = world.host_object(unit).unwrap();
+        assert_eq!(occupant.contained_by, None);
+        if let Some((door, walk)) = expected {
+            assert_eq!(occupant.get_position(), door);
+            assert_eq!(occupant.movement.target_position, Some(walk));
+        }
+    }
+
+    let (mut left, unit, bunker) = world(1, 17);
+    let (mut right, right_unit, right_bunker) = world(2, 93);
+    assert_eq!((unit, bunker), (right_unit, right_bunker));
+    check_exit(&mut left, unit, bunker, &right, Some(1.0));
+    check_exit(&mut right, unit, bunker, &left, Some(-1.0));
+
+    let (mut center, unit, bunker) = world(3, 41);
+    check_exit(&mut center, unit, bunker, &left, None);
+}
+
+#[test]
 fn garrisonable_until_destroyed_still_allows_occupy_when_really_damaged() {
     use generals_sim::object::BodyDamageType;
 

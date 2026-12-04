@@ -50,6 +50,23 @@ pub fn heal_single_amount(
     }
 }
 
+/// Local ground-plane offsets for a side evacuation (GarrisonContain.cpp:1512–1527).
+/// The door's two samples precede the walk sample on the driving logic stream.
+pub fn side_evacuation_offsets(
+    half_length: f32,
+    half_width: f32,
+    left: bool,
+    mut draw: impl FnMut(f32, f32) -> f32,
+) -> (glam::Vec2, glam::Vec2) {
+    let sign = if left { 1.0 } else { -1.0 };
+    let door = glam::Vec2::new(
+        draw(-half_length / 4.0, half_length / 4.0),
+        draw(half_width / 2.0, half_width * 2.0) * sign,
+    );
+    let walk = glam::Vec2::new(draw(-half_length, half_length), half_width * 10.0 * sign);
+    (door, walk)
+}
+
 /// C++ `GarrisonContain::getApparentControllingPlayer` hide path
 /// (`GarrisonContain.cpp:1171-1175`).
 ///

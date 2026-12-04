@@ -744,27 +744,15 @@ impl GarrisonContain {
                     matches!(evac, EvacDisposition::ToLeft | EvacDisposition::ToRight);
                 let mut end_pos = start_pos;
                 if left_or_right {
-                    let scalar = if matches!(evac, EvacDisposition::ToLeft) {
-                        1.0
-                    } else {
-                        -1.0
-                    };
                     let geom = owner.get_geometry_info();
-                    let half_length = geom.get_major_radius();
-                    let half_width = geom.get_minor_radius();
-                    let door_offset = Coord3D::new(
-                        get_game_logic_random_value_real(-half_length / 4.0, half_length / 4.0),
-                        get_game_logic_random_value_real(half_width / 2.0, half_width * 2.0)
-                            * scalar,
-                        0.0,
+                    let (door, walk) = generals_sim::garrison::side_evacuation_offsets(
+                        geom.get_major_radius(),
+                        geom.get_minor_radius(),
+                        matches!(evac, EvacDisposition::ToLeft),
+                        get_game_logic_random_value_real,
                     );
-                    let walk_offset = Coord3D::new(
-                        get_game_logic_random_value_real(-half_length, half_length),
-                        half_width * 10.0 * scalar,
-                        0.0,
-                    );
-                    start_pos = Self::transform_local(owner, door_offset);
-                    end_pos = Self::transform_local(owner, walk_offset);
+                    start_pos = Self::transform_local(owner, Coord3D::new(door.x, door.y, 0.0));
+                    end_pos = Self::transform_local(owner, Coord3D::new(walk.x, walk.y, 0.0));
                 }
 
                 (start_pos, end_pos, exit_angle, left_or_right)
