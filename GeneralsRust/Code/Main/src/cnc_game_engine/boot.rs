@@ -1428,8 +1428,6 @@ impl CnCGameEngine {
                 warn!("GameClient audio subsystems init failed: {}", e);
             }
 
-            engine.game_client.init_savegame_counter_bridge();
-
             // Native Recorder lives in the receiving GameLogic. Standalone
             // Core owns its separate explicit bridge; do not install it here.
 
