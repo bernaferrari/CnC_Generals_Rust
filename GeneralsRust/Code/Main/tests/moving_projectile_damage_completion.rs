@@ -74,6 +74,7 @@ fn projectile_damage_fx_throttle_belongs_to_the_driving_session() {
 
 #[test]
 fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
+    const THROTTLE_MS: u32 = 2500;
     let make = |time| {
         fixture_custom_with_ai(
             "OwnedArmorFxSave",
@@ -84,22 +85,20 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
             10.0,
             TIGHT_SPLASH_RADIUS,
             "ENEMIES NEUTRALS",
-            "DelayBetweenShots = 100",
+            "DelayBetweenShots = 1200",
             true,
             None,
             Some(time),
         )
     };
-    let mut running = make(1000);
+    let mut running = make(THROTTLE_MS);
     running.accept();
     let builder = generals_main::save_load::SnapshotBuilder::new();
-    let snapshot = builder.create_world_snapshot(&running.world).unwrap();
-    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
-    let decoded = bincode_legacy::deserialize(&encoded).unwrap();
-    let mut restored = make(1000);
-    builder
-        .restore_from_snapshot(&decoded, &mut restored.world)
-        .unwrap();
+    // The next launch comes after the first shell lands but while the FX is
+    // still throttled. Save between discharges to isolate the Body FX state
+    // from the immediate detonation of an in-flight shell on load.
+    advance_to_impact(&mut running, 2000.0);
+    assert!(running.world.combat_system().projectiles_snapshot().is_empty());
 
     let mut peer = make(2000);
     peer.world.reset();
@@ -109,56 +108,31 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
             peer.rows
         ))
         .unwrap();
-    let mut invalid = builder.create_world_snapshot(&running.world).unwrap();
-    invalid.version = u32::MAX;
-    let before = restored.world.get_current_frame();
-    assert!(
-        builder
-            .restore_from_snapshot(&invalid, &mut restored.world)
-            .is_err()
-    );
-    assert_eq!(restored.world.get_current_frame(), before);
-
-    for _ in 0..50 {
-        if running
-            .world
-            .host_object(running.victim)
-            .unwrap()
-            .health
-            .current
-            < 2000.0
-            && restored
-                .world
-                .host_object(restored.victim)
-                .unwrap()
-                .health
-                .current
-                < 2000.0
-        {
-            break;
-        }
-        running.world.update();
-        restored.world.update();
-    }
     let original = running.world.host_object(running.victim).unwrap();
-    let loaded = restored.world.host_object(restored.victim).unwrap();
     assert_eq!(original.health.current, 1900.0);
-    assert_eq!(loaded.health.current, original.health.current);
-    assert_eq!(loaded.next_damage_fx_time, original.next_damage_fx_time);
     assert_ne!(original.next_damage_fx_time, 0);
     let deadline = original.next_damage_fx_time;
     let damage_type = original.last_damage_fx_done;
     let after_impact = builder.create_world_snapshot(&running.world).unwrap();
     let encoded = bincode_legacy::serialize(&after_impact).unwrap();
     let decoded = bincode_legacy::deserialize(&encoded).unwrap();
-    let mut after_load = make(1000);
+    let mut after_load = make(THROTTLE_MS);
     builder
         .restore_from_snapshot(&decoded, &mut after_load.world)
         .unwrap();
     let loaded = after_load.world.host_object(after_load.victim).unwrap();
     assert_eq!(loaded.next_damage_fx_time, deadline);
     assert_eq!(loaded.last_damage_fx_done, damage_type);
-    let mut different_type = make(1000);
+    let mut invalid = builder.create_world_snapshot(&running.world).unwrap();
+    invalid.version = u32::MAX;
+    let before = after_load.world.get_current_frame();
+    assert!(
+        builder
+            .restore_from_snapshot(&invalid, &mut after_load.world)
+            .is_err()
+    );
+    assert_eq!(after_load.world.get_current_frame(), before);
+    let mut different_type = make(THROTTLE_MS);
     builder
         .restore_from_snapshot(&decoded, &mut different_type.world)
         .unwrap();
@@ -199,7 +173,7 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
                 stream.into_inner(),
             )))
             .unwrap();
-        let mut xfer_receiver = make(1000);
+        let mut xfer_receiver = make(THROTTLE_MS);
         builder
             .restore_from_snapshot(&xfer_snapshot, &mut xfer_receiver.world)
             .unwrap();
@@ -210,7 +184,7 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
         assert_eq!(loaded.next_damage_fx_time, deadline);
         assert_eq!(loaded.last_damage_fx_done, damage_type);
     }
-    for _ in 0..20 {
+    for _ in 0..80 {
         if running
             .world
             .host_object(running.victim)
@@ -964,6 +938,13 @@ fn projectile_suicide_applies_to_the_shell_inside_its_blast() {
             )
         };
         let mut f = make();
+        // This ally is in range of the saved pose but outside the impact
+        // radius near the intended victim.
+        let saved_pose_witness = affects.contains("ALLIES").then(|| {
+            f.world
+                .create_object_for_player("QueuedSink", 0, Vec3::new(78.0, 0.0, 120.0))
+                .unwrap()
+        });
         f.accept();
         let shell = f.world.combat_system().projectiles_snapshot()[0].id;
         assert_eq!(f.world.host_object(shell).unwrap().health.current, 100.0);
@@ -1007,8 +988,16 @@ fn projectile_suicide_applies_to_the_shell_inside_its_blast() {
         assert_eq!(restored_shell.get_position(), flight_position);
         assert_eq!(restored_shell.producer_id, Some(restored.shooters[0]));
 
+        advance_to_impact(&mut f, 150.0);
+        // The original Xfer omits the generated path, so the restored
+        // shell detonates at its saved pose on the first update.
+        restored.world.update();
+        assert!(restored.world.combat_system().projectiles_snapshot().is_empty());
+        if let Some(witness) = saved_pose_witness {
+            assert_eq!(f.world.host_objects()[&witness].health.current, 500.0);
+            assert_eq!(restored.world.host_objects()[&witness].health.current, 400.0);
+        }
         for session in [&mut f, &mut restored] {
-            advance_to_impact(session, 150.0);
             let launcher = session.world.host_object(session.shooters[0]).unwrap();
             assert_eq!(
                 launcher.health.current, launcher_hp,
@@ -1412,6 +1401,21 @@ fn moving_area_projectile_default_team_identity_controls_collateral_filter() {
         2, // Allies in the Team relationship wire value.
     );
     f.accept();
+    let shell = f.world.combat_system().projectiles_snapshot()[0].id;
+    // Bring the shell within the collateral actor's blast radius before
+    // saving. C++ exhausts the omitted path at the saved position on load.
+    let collateral_position = f.world.host_objects()[&collateral].get_position();
+    let mut save_pose = None;
+    for _ in 0..40 {
+        f.world.update();
+        let position = f.world.host_objects()[&shell].get_position();
+        if position.distance(collateral_position) < 8.0 {
+            save_pose = Some(position);
+            break;
+        }
+    }
+    let save_pose = save_pose.expect("the intact shell must reach the blast radius");
+    assert_eq!(f.world.host_objects()[&collateral].health.current, 150.0);
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&f.world).unwrap();
     let mut receiver = fixture_custom_with_ai(
@@ -1432,9 +1436,15 @@ fn moving_area_projectile_default_team_identity_controls_collateral_filter() {
     builder
         .restore_from_snapshot(&snapshot, &mut receiver)
         .unwrap();
-    f.world = receiver;
+    assert_eq!(receiver.host_objects()[&shell].get_position(), save_pose);
+    receiver.update();
+    assert!(receiver.combat_system().projectiles_snapshot().is_empty());
+
     advance_to_impact(&mut f, 150.0);
-    assert_eq!(f.world.host_objects()[&collateral].health.current, 50.0);
+    for world in [&f.world, &receiver] {
+        assert_eq!(world.host_objects()[&collateral].health.current, 50.0);
+        assert_eq!(world.host_objects()[&f.victim].health.current, 50.0);
+    }
 }
 
 #[test]
