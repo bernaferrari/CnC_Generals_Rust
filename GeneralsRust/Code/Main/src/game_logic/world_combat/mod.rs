@@ -43,6 +43,8 @@ mod weapon_visual_dispatch_tests;
 mod projectile_body_owner_tests;
 #[cfg(test)]
 mod residual_attribution_tests;
+#[cfg(test)]
+mod contamination_field_parity_tests;
 
 #[cfg(test)]
 mod passive_weapon_fire_tests;

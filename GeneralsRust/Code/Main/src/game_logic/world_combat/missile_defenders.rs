@@ -671,20 +671,77 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let plans = self.toxin_tractor.plan_due_ticks_with_objects(self.frame, || {
-            self.objects
-                .registered()
-                .map(|(id, obj)| {
+        {
+            use crate::game_logic::host_toxin_tractor::{
+                AnthraxResidualTier, TOXIN_MED_FIELD_MAX_HEALTH,
+                TOXIN_MED_FIELD_MAX_HEALTH_UPGRADED, TOXIN_POISON_FIELD_GAMMA_MEDIUM_OBJECT,
+                TOXIN_POISON_FIELD_MEDIUM_OBJECT, TOXIN_POISON_FIELD_UPGRADED_MEDIUM_OBJECT,
+            };
+            use crate::game_logic::world_objects::contamination_field_objects::ContaminationFieldObjectKind;
+
+            let pending: Vec<(u32, ObjectId, Team, Vec3, u32, AnthraxResidualTier)> = self
+                .toxin_tractor
+                .active_zones()
+                .iter()
+                .filter(|zone| zone.object_id.is_none())
+                .map(|zone| {
                     (
-                        *id,
-                        obj.get_position(),
-                        obj.team,
-                        obj.is_alive(),
-                        obj.is_kind_of(KindOf::Aircraft) || obj.status.airborne_target,
+                        zone.id,
+                        zone.source_object,
+                        zone.source_team,
+                        zone.position,
+                        zone.expires_frame,
+                        zone.anthrax_tier,
                     )
                 })
-                .collect::<Vec<_>>()
-        });
+                .collect();
+            for (zone_id, source, team, position, expires_frame, tier) in pending {
+                let (template, max_health) = match tier {
+                    AnthraxResidualTier::None => (
+                        TOXIN_POISON_FIELD_MEDIUM_OBJECT,
+                        TOXIN_MED_FIELD_MAX_HEALTH,
+                    ),
+                    AnthraxResidualTier::Beta => (
+                        TOXIN_POISON_FIELD_UPGRADED_MEDIUM_OBJECT,
+                        TOXIN_MED_FIELD_MAX_HEALTH_UPGRADED,
+                    ),
+                    AnthraxResidualTier::Gamma => (
+                        TOXIN_POISON_FIELD_GAMMA_MEDIUM_OBJECT,
+                        TOXIN_MED_FIELD_MAX_HEALTH_UPGRADED,
+                    ),
+                };
+                if let Some(object_id) = self.spawn_contamination_field_object_with_effects(
+                    ContaminationFieldObjectKind::Toxin,
+                    template,
+                    team,
+                    position,
+                    source,
+                    expires_frame,
+                    max_health,
+                    presentation_effects,
+                ) {
+                    self.toxin_tractor.bind_toxin_object(zone_id, object_id);
+                }
+            }
+        }
+        let object_positions: Vec<(ObjectId, Vec3, Team, bool, f32, f32, bool)> = self
+            .objects
+            .registered()
+            .map(|(id, obj)| {
+                (
+                    *id,
+                    obj.get_position(),
+                    obj.team,
+                    obj.is_alive(),
+                    obj.geometry_info().center_height(),
+                    obj.geometry_info().bounding_sphere_radius(),
+                    obj.is_significantly_above_terrain(),
+                )
+            })
+            .collect();
+        let plans = self
+            .toxin_tractor
+            .plan_due_ticks_with_geometry(self.frame, &object_positions);
         let frame = self.frame;
 
         for plan in plans {

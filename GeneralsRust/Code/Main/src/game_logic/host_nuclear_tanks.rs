@@ -79,6 +79,10 @@ pub const NUCLEAR_TANK_DAMAGE_TYPE: &str = "EXPLOSION";
 pub const NUCLEAR_TANK_DEATH_TYPE: &str = "EXPLODED";
 /// Retail NuclearTankDeathWeapon FireOCL residual.
 pub const NUCLEAR_TANK_FIRE_OCL: &str = "OCL_RadiationFieldSmall";
+/// Retail object spawned by that OCL.
+pub const SMALL_RADIATION_FIELD_OBJECT: &str = "RadiationFieldSmall";
+/// Retail RadiationFieldSmall Body MaxHealth residual.
+pub const SMALL_RADIATION_FIELD_MAX_HEALTH: f32 = 100.0;
 /// Retail NuclearTankDeathWeapon FireFX residual.
 pub const NUCLEAR_TANK_FIRE_FX: &str = "WeaponFX_NapalmMissileDetonation";
 /// Retail NuclearTankDeathWeapon template residual.
@@ -279,6 +283,9 @@ pub struct HostSmallRadiationZone {
     pub activate_frame: u32,
     pub expires_frame: u32,
     pub next_tick_frame: u32,
+    /// Live OCL field object bound before this zone's first tick.
+    #[serde(default)]
+    pub object_id: Option<ObjectId>,
     pub total_damage_applied: f32,
     pub damage_applications: u32,
     pub objects_destroyed: u32,
@@ -385,6 +392,7 @@ impl HostNuclearTanksRegistry {
             activate_frame,
             expires_frame: activate_frame.saturating_add(SMALL_RADIATION_DURATION_FRAMES),
             next_tick_frame: activate_frame,
+            object_id: None,
             total_damage_applied: 0.0,
             damage_applications: 0,
             objects_destroyed: 0,
@@ -392,6 +400,63 @@ impl HostNuclearTanksRegistry {
         self.active.push(zone);
         self.radiation_zones_spawned = self.radiation_zones_spawned.saturating_add(1);
         id
+    }
+
+    pub fn bind_radiation_object(&mut self, zone_id: u32, object_id: ObjectId) -> bool {
+        if let Some(zone) = self.active.iter_mut().find(|z| z.id == zone_id) {
+            if zone.object_id.is_none() {
+                zone.object_id = Some(object_id);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Weapon.cpp FROM_BOUNDINGSPHERE_3D victim admission for one due tick.
+    /// Tuple: id, position, team, alive, victim center height, victim bounding-sphere radius,
+    /// and isSignificantlyAboveTerrain.
+    pub fn plan_due_ticks_with_geometry(
+        &self,
+        current_frame: u32,
+        object_positions: &[(ObjectId, Vec3, super::Team, bool, f32, f32, bool)],
+    ) -> Vec<HostSmallRadiationTickPlan> {
+        let mut plans = Vec::new();
+        for zone in &self.active {
+            if !zone.is_due_tick(current_frame) {
+                continue;
+            }
+            let mut hits = Vec::new();
+            for &(id, pos, _team, alive, center_height, sphere_radius, above_terrain) in
+                object_positions
+            {
+                if !alive
+                    || above_terrain
+                    || id == zone.source_object
+                    || zone.object_id == Some(id)
+                {
+                    continue;
+                }
+                let victim_center = pos + Vec3::Y * center_height;
+                let admitted = generals_sim::object::sphere_edge_distance_squared(
+                    zone.position.distance_squared(victim_center),
+                    sphere_radius,
+                ) < zone.radius * zone.radius;
+                if admitted {
+                    hits.push(HostSmallRadiationDamageHit {
+                        target_id: id,
+                        damage: zone.damage_per_tick,
+                        zone_id: zone.id,
+                    });
+                }
+            }
+            plans.push(HostSmallRadiationTickPlan {
+                zone_id: zone.id,
+                source_object: zone.object_id.unwrap_or(zone.source_object),
+                source_team: zone.source_team,
+                hits,
+            });
+        }
+        plans
     }
 
     pub fn plan_due_ticks(

@@ -11,6 +11,7 @@ mod ai_order_transition_tests;
 pub(crate) mod authored_upgrade_modules;
 mod bridge_body_callbacks;
 mod containment_death;
+pub(crate) mod contamination_field_objects;
 mod crates_radar_power;
 mod create_destroy_die;
 mod damage_application;
