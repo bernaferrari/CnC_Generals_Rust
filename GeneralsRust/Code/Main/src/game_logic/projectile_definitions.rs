@@ -606,21 +606,16 @@ mod tests {
                 ..
             })
         ));
-        // A famous retail name absent from this exact catalog stays unresolved.
+        // Weapon.cpp:397–405 and 998–1075 route an unresolved name through
+        // projectileless delivery. A retail name cannot create a flight here.
         let mut absent =
             lifecycle_test_pending_projectile("PatriotMissile", None, Vec3::new(10000., 0., 0.));
         absent.shooter_id = source;
         queue_projectile(&mut owner.combat_system, absent);
         owner.drain_pending_projectiles_into_combat();
-        let last = owner
-            .combat_system
-            .projectiles_snapshot()
-            .into_iter()
-            .find(|shot| shot.projectile_object_name == "PatriotMissile")
-            .unwrap();
-        assert_eq!(last.projectile_object_name, "PatriotMissile");
-        assert_eq!(last.projectile_lifecycle, None);
-        assert!(last.flight.is_none());
+        let flights = owner.combat_system.projectiles_snapshot();
+        assert_eq!(flights.len(), 1);
+        assert_eq!(flights[0].projectile_object_name, "SameMissile");
     }
 
     #[test]

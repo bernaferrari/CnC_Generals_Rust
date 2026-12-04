@@ -894,7 +894,9 @@ fn eject_pilot_parachute_open_fudge_and_free_fall_damage_residual() {
 #[test]
 fn parachute_loss_falling_damage_observes_defensive_body_scalar() {
     use crate::game_logic::combat::DamageType;
-    use crate::game_logic::host_strategy_center::HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR;
+    use crate::game_logic::host_strategy_center::{
+        HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR, HostBattlePlan, HostBattlePlanBonuses,
+    };
     use crate::game_logic::host_usa_pilot::{
         free_fall_damage_amount, significantly_above_terrain_threshold,
     };
@@ -912,11 +914,14 @@ fn parachute_loss_falling_damage_observes_defensive_body_scalar() {
             Vec3::new(0.0, significantly_above_terrain_threshold() + 50.0, 0.0),
         )
         .unwrap();
+    assert!(logic.apply_battle_plan_bonus_delta_to_object(
+        rider,
+        HostBattlePlanBonuses::for_plan(HostBattlePlan::HoldTheLine),
+    ));
     let expected = {
         let object = logic.host_object_mut(rider).unwrap();
         object.apply_eject_parachuting();
-        object.weapon_bonus_battle_plan_hold_the_line = true;
-        assert!(HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR < 1.0);
+        assert_eq!(object.body_damage_scalar, HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR);
         free_fall_damage_amount(object.health.maximum) * HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR
     };
     logic.frame = 2;
