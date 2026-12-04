@@ -203,44 +203,13 @@ impl CollisionMath {
         tri: &Triangle,
         result: &mut CastResult,
     ) -> bool {
-        #[cfg(feature = "collision-stats")]
-        {
-            // Track statistics if enabled
-        }
-
-        let mut context = AABTriCollisionContext::new(box_ref, movement, tri, &Vector3::ZERO);
-
-        // Test triangle normal
-        if context.check_normal_axis() {
-            return Self::finalize_aabtri_collision(context, result);
-        }
-
-        // Test box axes
-        for axis in 0..3 {
-            if context.check_basis_axis(axis) {
-                return Self::finalize_aabtri_collision(context, result);
-            }
-        }
-
-        // Test cross product axes
-        for box_axis in 0..3 {
-            for edge_idx in 0..3 {
-                if context.check_cross_axis(box_axis, edge_idx) {
-                    return Self::finalize_aabtri_collision(context, result);
-                }
-            }
-        }
-
-        // Test axes based on movement vector
-        if !context.start_bad {
-            for axis in 0..3 {
-                if context.check_move_axis(axis) {
-                    return Self::finalize_aabtri_collision(context, result);
-                }
-            }
-        }
-
-        Self::finalize_aabtri_collision(context, result)
+        ww3d_collision::box_triangle::cast_aabox(
+            &ww3d_collision::AABoxClass::from_center_extent(box_ref.center, box_ref.extent),
+            movement,
+            &tri.vertices,
+            tri.normal,
+            result,
+        )
     }
 
     /// Collide two moving AABoxes
@@ -384,40 +353,18 @@ impl CollisionMath {
         tri_move: &Vector3,
         result: &mut CastResult,
     ) -> bool {
-        let rel_move = *movement - *tri_move;
-        let local_move = box_ref.basis.transpose_rotate_vector(rel_move);
-        let local_v0 = box_ref
-            .basis
-            .transpose_rotate_vector(tri.vertices[0] - box_ref.center);
-        let local_v1 = box_ref
-            .basis
-            .transpose_rotate_vector(tri.vertices[1] - box_ref.center);
-        let local_v2 = box_ref
-            .basis
-            .transpose_rotate_vector(tri.vertices[2] - box_ref.center);
-        let local_box = AABox::new(Vector3::ZERO, box_ref.extent);
-        let local_tri = Triangle::new(local_v0, local_v1, local_v2);
-        let mut local_result = CastResult {
-            start_bad: false,
-            fraction: result.fraction,
-            normal: Vector3::ZERO,
-            surface_type: result.surface_type,
-            compute_contact_point: result.compute_contact_point,
-            contact_point: Vector3::ZERO,
-        };
-        if Self::collide_aabox_triangle(&local_box, &local_move, &local_tri, &mut local_result) {
-            result.start_bad = local_result.start_bad;
-            result.fraction = local_result.fraction;
-            result.normal = box_ref.basis.rotate_vector(local_result.normal);
-            result.surface_type = local_result.surface_type;
-            if result.compute_contact_point {
-                result.contact_point =
-                    box_ref.center + box_ref.basis.rotate_vector(local_result.contact_point);
-            }
-            true
-        } else {
-            false
-        }
+        let basis = [
+            basis_column(&box_ref.basis, 0),
+            basis_column(&box_ref.basis, 1),
+            basis_column(&box_ref.basis, 2),
+        ];
+        ww3d_collision::box_triangle::cast_obbox(
+            &ww3d_collision::OBBoxClass::new(box_ref.center, box_ref.extent, basis),
+            movement,
+            &tri.vertices,
+            tri_move,
+            result,
+        )
     }
 
     /// Collide moving OBBox into AABox — C++ CollisionMath::Collide(OBBox, move, AABox, move2)
@@ -476,42 +423,6 @@ impl CollisionMath {
     // Helper Functions
     // ========================================================================================
 
-    fn finalize_aabtri_collision(
-        mut context: AABTriCollisionContext,
-        result: &mut CastResult,
-    ) -> bool {
-        if context.max_frac < 0.0 {
-            context.max_frac = 0.0;
-        }
-
-        if context.start_bad {
-            result.start_bad = true;
-            result.fraction = 0.0;
-            result.normal = context.triangle.normal;
-            return true;
-        }
-
-        if context.max_frac <= result.fraction && context.max_frac < 1.0 {
-            let normal = context.compute_contact_normal();
-
-            if (context.max_frac - result.fraction).abs() > EPSILON
-                || normal.dot(context.box_move) < result.normal.dot(context.box_move)
-            {
-                result.normal = normal;
-            }
-
-            result.fraction = context.max_frac;
-
-            if result.compute_contact_point {
-                result.contact_point = context.compute_contact_point();
-            }
-
-            return true;
-        }
-
-        false
-    }
-
     fn finalize_aab_collision(context: AABCollisionContext, result: &mut CastResult) -> bool {
         if context.start_bad {
             result.start_bad = true;
@@ -538,295 +449,6 @@ impl CollisionMath {
 // ========================================================================================
 // Context Structures for Complex Collision Tests
 // ========================================================================================
-
-const AXIS_INTERSECTION: i32 = 0;
-const AXIS_N: i32 = 1;
-const AXIS_A0: i32 = 2;
-const AXIS_A1: i32 = 3;
-const AXIS_A2: i32 = 4;
-const AXIS_A0E0: i32 = 5;
-
-/// C++ colmathaabtri.cpp BTCollisionStruct + axis tests.
-struct AABTriCollisionContext {
-    box_ref: AABox,
-    triangle: Triangle,
-    box_move: Vector3,
-    start_bad: bool,
-    max_frac: f32,
-    axis_id: i32,
-    point: i32,
-    side: i32,
-    test_axis_id: i32,
-    test_side: i32,
-    test_point: i32,
-    test_axis: Vector3,
-    d: Vector3,
-    movement: Vector3,
-    edges: [Vector3; 3],
-    normal: Vector3,
-    ae: [[f32; 3]; 3],
-    an: [f32; 3],
-    axe: [[Vector3; 3]; 3],
-}
-
-impl AABTriCollisionContext {
-    fn new(box_ref: &AABox, box_move: &Vector3, tri: &Triangle, tri_move: &Vector3) -> Self {
-        let d = tri.vertices[0] - box_ref.center;
-        let movement = *box_move - *tri_move;
-        let edges = [
-            tri.vertices[1] - tri.vertices[0],
-            tri.vertices[2] - tri.vertices[0],
-            (tri.vertices[2] - tri.vertices[0]) - (tri.vertices[1] - tri.vertices[0]),
-        ];
-        let normal = edges[0].cross(edges[1]);
-        let ae = [
-            [edges[0].x, edges[1].x, edges[2].x],
-            [edges[0].y, edges[1].y, edges[2].y],
-            [edges[0].z, edges[1].z, edges[2].z],
-        ];
-        let an = [normal.x, normal.y, normal.z];
-        Self {
-            box_ref: *box_ref,
-            triangle: tri.clone(),
-            box_move: *box_move,
-            start_bad: true,
-            max_frac: -0.01,
-            axis_id: AXIS_INTERSECTION,
-            point: 0,
-            side: 0,
-            test_axis_id: AXIS_INTERSECTION,
-            test_side: 1,
-            test_point: 0,
-            test_axis: Vector3::ZERO,
-            d,
-            movement,
-            edges,
-            normal,
-            ae,
-            an,
-            axe: [[Vector3::ZERO; 3]; 3],
-        }
-    }
-
-    /// C++ aabtri_separation_test
-    fn separation_test(&mut self, lp: f32, leb0: f32, leb1: f32) -> bool {
-        let mut eps = 0.0;
-        if lp - leb0 <= 0.0 {
-            eps = COLLISION_EPSILON * self.test_axis.length();
-        }
-        if lp - leb0 > -eps {
-            self.start_bad = false;
-            if leb1 - leb0 > 0.0 {
-                let frac = (lp - leb0) / (leb1 - leb0);
-                if frac >= 1.0 {
-                    self.axis_id = self.test_axis_id;
-                    self.max_frac = 1.0;
-                    return true;
-                } else if frac > self.max_frac {
-                    self.max_frac = frac;
-                    self.axis_id = self.test_axis_id;
-                    self.side = self.test_side;
-                    self.point = self.test_point;
-                }
-            } else {
-                self.axis_id = self.test_axis_id;
-                self.max_frac = 1.0;
-                return true;
-            }
-        }
-        false
-    }
-
-    /// C++ aabtri_check_normal_axis
-    fn check_normal_axis(&mut self) -> bool {
-        self.test_axis = self.normal;
-        self.test_axis_id = AXIS_N;
-        let mut dist = self.d.dot(self.test_axis);
-        let mut axismove = self.movement.dot(self.test_axis);
-        if dist < 0.0 {
-            dist = -dist;
-            axismove = -axismove;
-            self.test_axis = -self.test_axis;
-            self.test_side = -1;
-        } else {
-            self.test_side = 1;
-        }
-        let leb0 = self.box_ref.extent.x * self.an[0].abs()
-            + self.box_ref.extent.y * self.an[1].abs()
-            + self.box_ref.extent.z * self.an[2].abs();
-        let leb1 = leb0 + axismove;
-        self.test_point = 0;
-        self.separation_test(dist, leb0, leb1)
-    }
-
-    /// C++ aabtri_check_basis_axis
-    fn check_basis_axis(&mut self, axis: usize) -> bool {
-        self.test_axis = match axis {
-            0 => Vector3::X,
-            1 => Vector3::Y,
-            _ => Vector3::Z,
-        };
-        self.test_axis_id = AXIS_A0 + axis as i32;
-        let mut dist = self.d.dot(self.test_axis);
-        let mut axismove = self.movement.dot(self.test_axis);
-        let mut dp1 = self.ae[axis][0];
-        let mut dp2 = self.ae[axis][1];
-        if dist < 0.0 {
-            dist = -dist;
-            axismove = -axismove;
-            dp1 = -dp1;
-            dp2 = -dp2;
-            self.test_axis = -self.test_axis;
-            self.test_side = -1;
-        } else {
-            self.test_side = 1;
-        }
-        let leb0 = match axis {
-            0 => self.box_ref.extent.x,
-            1 => self.box_ref.extent.y,
-            _ => self.box_ref.extent.z,
-        };
-        let leb1 = leb0 + axismove;
-        let mut lp = 0.0;
-        self.test_point = 0;
-        if dp1 < lp {
-            lp = dp1;
-            self.test_point = 1;
-        }
-        if dp2 < lp {
-            lp = dp2;
-            self.test_point = 2;
-        }
-        self.separation_test(dist + lp, leb0, leb1)
-    }
-
-    /// C++ aabtri_check_cross_axis
-    fn check_cross_axis(&mut self, box_axis: usize, edge_idx: usize) -> bool {
-        let e = self.edges[edge_idx];
-        let axis = match box_axis {
-            0 => Vector3::new(0.0, -e.z, e.y),
-            1 => Vector3::new(e.z, 0.0, -e.x),
-            _ => Vector3::new(-e.y, e.x, 0.0),
-        };
-        self.axe[box_axis][edge_idx] = axis;
-        if axis.length_squared() <= crate::EPSILON2 {
-            return false;
-        }
-        self.test_axis = axis;
-        self.test_axis_id = AXIS_A0E0 + (edge_idx as i32) * 3 + box_axis as i32;
-        let mut dp = if edge_idx == 0 {
-            self.an[box_axis]
-        } else {
-            -self.an[box_axis]
-        };
-        let dpi = if edge_idx == 0 { 2 } else { 1 };
-        let leb0 = match box_axis {
-            0 => {
-                self.box_ref.extent.y * self.ae[2][edge_idx].abs()
-                    + self.box_ref.extent.z * self.ae[1][edge_idx].abs()
-            }
-            1 => {
-                self.box_ref.extent.x * self.ae[2][edge_idx].abs()
-                    + self.box_ref.extent.z * self.ae[0][edge_idx].abs()
-            }
-            _ => {
-                self.box_ref.extent.x * self.ae[1][edge_idx].abs()
-                    + self.box_ref.extent.y * self.ae[0][edge_idx].abs()
-            }
-        };
-        let mut p0 = self.d.dot(self.test_axis);
-        let mut axismove = self.movement.dot(self.test_axis);
-        if p0 < 0.0 {
-            p0 = -p0;
-            axismove = -axismove;
-            dp = -dp;
-            self.test_axis = -self.test_axis;
-            self.test_side = -1;
-        } else {
-            self.test_side = 1;
-        }
-        let leb1 = leb0 + axismove;
-        let mut lp = 0.0;
-        self.test_point = 0;
-        if dp < 0.0 {
-            lp = dp;
-            self.test_point = dpi;
-        }
-        self.separation_test(p0 + lp, leb0, leb1)
-    }
-
-    /// C++ last-ditch A0/A1/A2 × Move axes
-    fn check_move_axis(&mut self, axis: usize) -> bool {
-        self.test_point = self.point;
-        self.test_axis_id = self.axis_id;
-        self.test_axis = match axis {
-            0 => Vector3::new(0.0, -self.movement.z, self.movement.y),
-            1 => Vector3::new(self.movement.z, 0.0, -self.movement.x),
-            _ => Vector3::new(-self.movement.y, self.movement.x, 0.0),
-        };
-        if self.test_axis.length_squared() <= crate::EPSILON2 {
-            return false;
-        }
-        let mut dist = self.d.dot(self.test_axis);
-        let mut axismove = self.movement.dot(self.test_axis);
-        if dist < 0.0 {
-            dist = -dist;
-            axismove = -axismove;
-            self.test_axis = -self.test_axis;
-            self.test_side = -1;
-        } else {
-            self.test_side = 1;
-        }
-        let leb0 = self.box_ref.extent.x * self.test_axis.x.abs()
-            + self.box_ref.extent.y * self.test_axis.y.abs()
-            + self.box_ref.extent.z * self.test_axis.z.abs();
-        let leb1 = leb0 + axismove;
-        let mut lp = 0.0;
-        let tmp0 = self.edges[0].dot(self.test_axis);
-        if tmp0 < lp {
-            lp = tmp0;
-        }
-        let tmp1 = self.edges[1].dot(self.test_axis);
-        if tmp1 < lp {
-            lp = tmp1;
-        }
-        self.separation_test(dist + lp, leb0, leb1)
-    }
-
-    /// C++ aabtri_compute_contact_normal
-    fn compute_contact_normal(&self) -> Vector3 {
-        let side = -(self.side as f32);
-        let n = match self.axis_id {
-            AXIS_N => side * self.normal,
-            AXIS_A0 => side * Vector3::X,
-            AXIS_A1 => side * Vector3::Y,
-            AXIS_A2 => side * Vector3::Z,
-            id if (AXIS_A0E0..=AXIS_A0E0 + 8).contains(&id) => {
-                let idx = (id - AXIS_A0E0) as usize;
-                let box_axis = idx % 3;
-                let edge_idx = idx / 3;
-                side * self.axe[box_axis][edge_idx]
-            }
-            _ => self.normal,
-        };
-        let len = n.length();
-        if len > crate::EPSILON {
-            n / len
-        } else {
-            let fallback = self.normal;
-            let fl = fallback.length();
-            if fl > crate::EPSILON {
-                fallback / fl
-            } else {
-                Vector3::Z
-            }
-        }
-    }
-
-    fn compute_contact_point(&self) -> Vector3 {
-        self.box_ref.center + self.box_move * self.max_frac
-    }
-}
 
 #[allow(dead_code)] // C++ parity
 struct AABCollisionContext {

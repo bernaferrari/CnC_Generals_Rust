@@ -14,6 +14,7 @@ pub mod aabtree;
 pub mod aabtree_builder;
 pub mod aabtree_extended;
 pub mod bounding_volumes;
+pub mod box_triangle;
 pub mod collision_math;
 pub mod collision_tests;
 pub mod intersection;

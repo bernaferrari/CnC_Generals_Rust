@@ -16,7 +16,7 @@
 
 // Placeholder imports
 use crate::texture_system::{SurfaceClass, TextureClass};
-use math_utilities::Vector4;
+use glam::Vec4;
 use std::sync::Arc;
 
 // Placeholder for reference counting
@@ -239,7 +239,7 @@ impl Drop for Font3DDataClass {
 /// This class represents an instance of a 3D font that can be used for rendering text.
 pub struct Font3DInstanceClass {
     pub font_data: Option<Arc<Font3DDataClass>>,
-    pub color: Vector4,
+    pub color: Vec4,
     pub position: Vec3,
     pub scale: f32,
 }
@@ -249,7 +249,7 @@ impl Font3DInstanceClass {
     pub fn new() -> Self {
         Self {
             font_data: None,
-            color: Vector4::new(1.0, 1.0, 1.0, 1.0),
+            color: Vec4::new(1.0, 1.0, 1.0, 1.0),
             position: Vec3::new(0.0, 0.0, 0.0),
             scale: 1.0,
         }
@@ -259,7 +259,7 @@ impl Font3DInstanceClass {
     pub fn with_font_data(font_data: Arc<Font3DDataClass>) -> Self {
         Self {
             font_data: Some(font_data),
-            color: Vector4::new(1.0, 1.0, 1.0, 1.0),
+            color: Vec4::new(1.0, 1.0, 1.0, 1.0),
             position: Vec3::new(0.0, 0.0, 0.0),
             scale: 1.0,
         }
@@ -276,12 +276,12 @@ impl Font3DInstanceClass {
     }
 
     /// Set color
-    pub fn set_color(&mut self, color: Vector4) {
+    pub fn set_color(&mut self, color: Vec4) {
         self.color = color;
     }
 
     /// Get color
-    pub fn get_color(&self) -> &Vector4 {
+    pub fn get_color(&self) -> &Vec4 {
         &self.color
     }
 

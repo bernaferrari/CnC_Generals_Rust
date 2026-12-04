@@ -133,10 +133,6 @@ pub(super) fn w3d_to_vec3(source: &W3dVectorStruct) -> Vec3 {
     Vec3::new(source.x, source.y, source.z)
 }
 
-pub(super) fn w3d_to_mu_vec3(source: &W3dVectorStruct) -> MuVec3 {
-    MuVec3::new(source.x, source.y, source.z)
-}
-
 pub(super) fn triangle_vertices(
     triangle: &W3dTriangleStruct,
     vertices: &[W3dVectorStruct],
@@ -154,66 +150,21 @@ pub(super) fn triangle_vertices(
     ])
 }
 
-pub(super) fn mu_triangle_from_w3d(
+pub(super) fn box_cast_triangle_normal(
     triangle: &W3dTriangleStruct,
-    vertices: &[W3dVectorStruct],
-) -> Option<MuTriangle> {
-    let verts = triangle_vertices(triangle, vertices)?;
-    let stored_normal = Vec3::new(triangle.normal.x, triangle.normal.y, triangle.normal.z);
-    let mu_normal = if stored_normal.length_squared() > RAY_EPSILON {
-        w3d_to_mu_vec3(&triangle.normal).normalize()
+    vertices: &[Vec3; 3],
+) -> Vec3 {
+    let stored = w3d_to_vec3(&triangle.normal);
+    if stored.length_squared() > RAY_EPSILON {
+        return stored.normalize();
+    }
+    let computed = (vertices[1] - vertices[0]).cross(vertices[2] - vertices[0]);
+    if computed.length_squared() > RAY_EPSILON {
+        computed.normalize()
     } else {
-        let computed = (verts[1] - verts[0]).cross(verts[2] - verts[0]);
-        if computed.length_squared() > RAY_EPSILON {
-            MuVec3::new(computed.x, computed.y, computed.z).normalize()
-        } else {
-            MuVec3::new(0.0, 0.0, 1.0)
-        }
-    };
-    Some(MuTriangle::with_normal(
-        MuVec3::new(verts[0].x, verts[0].y, verts[0].z),
-        MuVec3::new(verts[1].x, verts[1].y, verts[1].z),
-        MuVec3::new(verts[2].x, verts[2].y, verts[2].z),
-        mu_normal,
-    ))
+        Vec3::Z
+    }
 }
-
-pub(super) fn mu_aabox_from_class(aabox: &AABoxClass) -> MuAABox {
-    MuAABox::new(
-        MuVec3::new(aabox.center.x, aabox.center.y, aabox.center.z),
-        MuVec3::new(
-            aabox.extent.x.abs(),
-            aabox.extent.y.abs(),
-            aabox.extent.z.abs(),
-        ),
-    )
-}
-
-pub(super) fn mu_obbox_from_class(obbox: &OBBoxClass) -> MuOBBox {
-    let b0 = obbox.basis[0];
-    let b1 = obbox.basis[1];
-    let b2 = obbox.basis[2];
-    let basis = MuMatrix3::from_rows(
-        MuVec3::new(b0.x, b1.x, b2.x),
-        MuVec3::new(b0.y, b1.y, b2.y),
-        MuVec3::new(b0.z, b1.z, b2.z),
-    );
-    MuOBBox::from_center_extent_basis(
-        MuVec3::new(obbox.center.x, obbox.center.y, obbox.center.z),
-        MuVec3::new(
-            obbox.extent.x.abs(),
-            obbox.extent.y.abs(),
-            obbox.extent.z.abs(),
-        ),
-        basis,
-    )
-}
-
-pub(super) use math_utilities::{
-    AABox as MuAABox, CastResult as MuCastResult, CollisionMath as MuCollisionMath,
-    LineSegment as MuLineSegment, Matrix3 as MuMatrix3, OBBox as MuOBBox,
-    Triangle as MuTriangle, Vector3 as MuVec3,
-};
 
 /// Compute index ranges for each material pass
 /// This maps each pass index to its start index and triangle count

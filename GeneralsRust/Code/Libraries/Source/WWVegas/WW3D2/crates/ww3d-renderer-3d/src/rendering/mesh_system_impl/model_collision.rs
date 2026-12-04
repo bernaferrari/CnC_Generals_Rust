@@ -8,26 +8,20 @@
     clippy::all
 )]
 use super::*;
+use ww3d_collision::{box_triangle, intersection::CastResult, segment_cast};
 
 impl MeshModelClass {
     /// MeshGeometryClass::cast_ray_brute_force delegates bounded segments to
     /// WWMath and changes the surface only when a triangle improves the result.
     pub fn cast_ray(&self, ray: &mut RayCollisionTestClass) -> bool {
-        let line = MuLineSegment::new(
-            MuVec3::new(ray.line.start.x, ray.line.start.y, ray.line.start.z),
-            MuVec3::new(ray.line.end.x, ray.line.end.y, ray.line.end.z),
-        );
-        let mut result = MuCastResult {
+        let displacement = ray.line.end - ray.line.start;
+        let mut result = CastResult {
             start_bad: ray.result.start_bad,
             fraction: ray.result.fraction,
-            normal: MuVec3::new(ray.result.normal.x, ray.result.normal.y, ray.result.normal.z),
+            normal: ray.result.normal,
             surface_type: ray.result.surface_type,
             compute_contact_point: ray.result.compute_contact_point,
-            contact_point: MuVec3::new(
-                ray.result.contact_point.x,
-                ray.result.contact_point.y,
-                ray.result.contact_point.z,
-            ),
+            contact_point: ray.result.contact_point,
         };
         let mut hit = false;
         for triangle in &self.triangles {
@@ -36,53 +30,49 @@ impl MeshModelClass {
             };
             // Preserve the supplied polygon normal, including its magnitude;
             // neither meshgeometry.cpp nor colmathline.cpp normalizes it here.
-            let tri = MuTriangle::with_normal(
-                MuVec3::new(verts[0].x, verts[0].y, verts[0].z),
-                MuVec3::new(verts[1].x, verts[1].y, verts[1].z),
-                MuVec3::new(verts[2].x, verts[2].y, verts[2].z),
-                w3d_to_mu_vec3(&triangle.normal),
-            );
-            if MuCollisionMath::collide_line_triangle(&line, &tri, &mut result) {
+            if segment_cast::cast_triangle(
+                ray.line.start,
+                displacement,
+                &verts,
+                w3d_to_vec3(&triangle.normal),
+                &mut result,
+            ) {
                 hit = true;
                 result.surface_type = triangle.attributes;
             }
         }
         if hit {
             ray.result.fraction = result.fraction;
-            ray.result.normal = Vec3::new(result.normal.x, result.normal.y, result.normal.z);
+            ray.result.normal = result.normal;
             ray.result.surface_type = result.surface_type;
             if result.compute_contact_point {
-                ray.result.contact_point = Vec3::new(
-                    result.contact_point.x,
-                    result.contact_point.y,
-                    result.contact_point.z,
-                );
+                ray.result.contact_point = result.contact_point;
             }
         }
         hit
     }
 
     pub fn cast_aabox(&self, boxtest: &mut AABoxCollisionTestClass) -> bool {
-        let mu_box = mu_aabox_from_class(&boxtest.box_obj);
-        let movement = MuVec3::new(
-            boxtest.move_vector.x,
-            boxtest.move_vector.y,
-            boxtest.move_vector.z,
+        let aligned_box = AABoxClass::from_center_extent(
+            boxtest.box_obj.center,
+            boxtest.box_obj.extent.abs(),
         );
+        let movement = boxtest.move_vector;
 
-        let mut best: Option<MuCastResult> = None;
+        let mut best: Option<CastResult> = None;
 
         for triangle in &self.triangles {
-            let Some(mu_triangle) = mu_triangle_from_w3d(triangle, &self.vertices) else {
+            let Some(vertices) = triangle_vertices(triangle, &self.vertices) else {
                 continue;
             };
 
-            let mut result = MuCastResult::new();
+            let mut result = CastResult::new();
             result.compute_contact_point = true;
-            if MuCollisionMath::collide_aabox_triangle(
-                &mu_box,
+            if box_triangle::cast_aabox(
+                &aligned_box,
                 &movement,
-                &mu_triangle,
+                &vertices,
+                box_cast_triangle_normal(triangle, &vertices),
                 &mut result,
             ) {
                 let replace = match &best {
@@ -107,11 +97,7 @@ impl MeshModelClass {
         if let Some(best_hit) = best {
             let mut contact_points = Vec::new();
             if best_hit.compute_contact_point {
-                contact_points.push(Vec3::new(
-                    best_hit.contact_point.x,
-                    best_hit.contact_point.y,
-                    best_hit.contact_point.z,
-                ));
+                contact_points.push(best_hit.contact_point);
             }
 
             boxtest.result = Some(AABoxCollisionResult {
@@ -129,13 +115,16 @@ impl MeshModelClass {
     }
 
     pub fn intersect_aabox(&self, boxtest: &AABoxIntersectionTestClass) -> bool {
-        let mu_box = mu_aabox_from_class(&boxtest.box_obj);
+        let aligned_box = AABoxClass::from_center_extent(
+            boxtest.box_obj.center,
+            boxtest.box_obj.extent.abs(),
+        );
         for triangle in &self.triangles {
-            let Some(mu_triangle) = mu_triangle_from_w3d(triangle, &self.vertices) else {
+            let Some(vertices) = triangle_vertices(triangle, &self.vertices) else {
                 continue;
             };
 
-            if MuCollisionMath::intersection_test_aabox_triangle(&mu_box, &mu_triangle) {
+            if box_triangle::intersects_aabox(&aligned_box, &vertices) {
                 return true;
             }
         }
@@ -144,27 +133,27 @@ impl MeshModelClass {
 
     /// C++ meshgeometry.cpp Cast_OBBox / CollisionMath::Collide(OBBox, move, Tri)
     pub fn cast_obbox(&self, boxtest: &mut OBBoxCollisionTestClass) -> bool {
-        let mu_box = mu_obbox_from_class(&boxtest.box_obj);
-        let movement = MuVec3::new(
-            boxtest.move_vector.x,
-            boxtest.move_vector.y,
-            boxtest.move_vector.z,
+        let oriented_box = OBBoxClass::new(
+            boxtest.box_obj.center,
+            boxtest.box_obj.extent.abs(),
+            boxtest.box_obj.basis,
         );
+        let movement = boxtest.move_vector;
 
-        let mut best: Option<MuCastResult> = None;
+        let mut best: Option<CastResult> = None;
 
         for triangle in &self.triangles {
-            let Some(mu_triangle) = mu_triangle_from_w3d(triangle, &self.vertices) else {
+            let Some(vertices) = triangle_vertices(triangle, &self.vertices) else {
                 continue;
             };
 
-            let mut result = MuCastResult::new();
+            let mut result = CastResult::new();
             result.compute_contact_point = true;
-            if MuCollisionMath::collide_obbox_triangle(
-                &mu_box,
+            if box_triangle::cast_obbox(
+                &oriented_box,
                 &movement,
-                &mu_triangle,
-                &MuVec3::ZERO,
+                &vertices,
+                &Vec3::ZERO,
                 &mut result,
             ) {
                 let replace = match &best {
@@ -189,11 +178,7 @@ impl MeshModelClass {
         if let Some(best_hit) = best {
             let mut contact_points = Vec::new();
             if best_hit.compute_contact_point {
-                contact_points.push(Vec3::new(
-                    best_hit.contact_point.x,
-                    best_hit.contact_point.y,
-                    best_hit.contact_point.z,
-                ));
+                contact_points.push(best_hit.contact_point);
             }
 
             boxtest.result = Some(OBBoxCollisionResult {
@@ -211,60 +196,18 @@ impl MeshModelClass {
     }
 
     pub fn intersect_obbox(&self, boxtest: &OBBoxIntersectionTestClass) -> bool {
-        let center = MuVec3::new(
-            boxtest.box_obj.center.x,
-            boxtest.box_obj.center.y,
-            boxtest.box_obj.center.z,
-        );
-        let axes = [
-            MuVec3::new(
-                boxtest.box_obj.basis[0].x,
-                boxtest.box_obj.basis[0].y,
-                boxtest.box_obj.basis[0].z,
-            )
-            .normalize(),
-            MuVec3::new(
-                boxtest.box_obj.basis[1].x,
-                boxtest.box_obj.basis[1].y,
-                boxtest.box_obj.basis[1].z,
-            )
-            .normalize(),
-            MuVec3::new(
-                boxtest.box_obj.basis[2].x,
-                boxtest.box_obj.basis[2].y,
-                boxtest.box_obj.basis[2].z,
-            )
-            .normalize(),
-        ];
-        let extent = MuVec3::new(
-            boxtest.box_obj.extent.x.abs(),
-            boxtest.box_obj.extent.y.abs(),
-            boxtest.box_obj.extent.z.abs(),
-        );
-        let aligned_box = MuAABox::new(MuVec3::ZERO, extent);
+        let center = boxtest.box_obj.center;
+        let axes = boxtest.box_obj.basis.map(Vec3::normalize);
+        let aligned_box =
+            AABoxClass::from_center_extent(Vec3::ZERO, boxtest.box_obj.extent.abs());
 
         for triangle in &self.triangles {
             let Some(verts) = triangle_vertices(triangle, &self.vertices) else {
                 continue;
             };
 
-            let mut local_vertices = [MuVec3::ZERO; 3];
-            for (idx, vert) in verts.iter().enumerate() {
-                let mu_vert = MuVec3::new(vert.x, vert.y, vert.z) - center;
-                local_vertices[idx] = MuVec3::new(
-                    mu_vert.dot(axes[0]),
-                    mu_vert.dot(axes[1]),
-                    mu_vert.dot(axes[2]),
-                );
-            }
-
-            let mut local_triangle =
-                MuTriangle::new(local_vertices[0], local_vertices[1], local_vertices[2]);
-            if local_triangle.normal.length_squared() <= RAY_EPSILON {
-                local_triangle.compute_normal();
-            }
-
-            if MuCollisionMath::intersection_test_aabox_triangle(&aligned_box, &local_triangle) {
+            let local_vertices = verts.map(|vertex| box_local_vertex(vertex, center, axes));
+            if box_triangle::intersects_aabox(&aligned_box, &local_vertices) {
                 return true;
             }
         }
@@ -286,50 +229,15 @@ impl MeshModelClass {
             normalize_or(volume.basis[1], Vec3::Y),
             normalize_or(volume.basis[2], Vec3::Z),
         ];
-        let mu_box = MuAABox::new(MuVec3::ZERO, MuVec3::new(extents.x, extents.y, extents.z));
+        let aligned_box = AABoxClass::from_center_extent(Vec3::ZERO, extents);
 
         for (index, triangle) in self.triangles.iter().enumerate() {
             let Some(verts) = triangle_vertices(triangle, &self.vertices) else {
                 continue;
             };
 
-            let local_vertices: [Vec3; 3] = verts
-                .iter()
-                .map(|v| {
-                    let offset = *v - center;
-                    Vec3::new(
-                        offset.dot(axes[0]),
-                        offset.dot(axes[1]),
-                        offset.dot(axes[2]),
-                    )
-                })
-                .collect::<Vec<_>>()
-                .try_into()
-                .unwrap_or([Vec3::ZERO; 3]);
-
-            let mut local_triangle = MuTriangle::new(
-                MuVec3::new(
-                    local_vertices[0].x,
-                    local_vertices[0].y,
-                    local_vertices[0].z,
-                ),
-                MuVec3::new(
-                    local_vertices[1].x,
-                    local_vertices[1].y,
-                    local_vertices[1].z,
-                ),
-                MuVec3::new(
-                    local_vertices[2].x,
-                    local_vertices[2].y,
-                    local_vertices[2].z,
-                ),
-            );
-
-            if local_triangle.normal.length_squared() <= RAY_EPSILON {
-                local_triangle.compute_normal();
-            }
-
-            if MuCollisionMath::intersection_test_aabox_triangle(&mu_box, &local_triangle) {
+            let local_vertices = verts.map(|vertex| box_local_vertex(vertex, center, axes));
+            if box_triangle::intersects_aabox(&aligned_box, &local_vertices) {
                 apt.push(index as u32);
             }
         }
@@ -357,7 +265,7 @@ impl MeshModelClass {
             normalize_or(world_box.basis[1], Vec3::Y),
             normalize_or(world_box.basis[2], Vec3::Z),
         ];
-        let mu_box = MuAABox::new(MuVec3::ZERO, MuVec3::new(extents.x, extents.y, extents.z));
+        let aligned_box = AABoxClass::from_center_extent(Vec3::ZERO, extents);
 
         for (index, triangle) in self.triangles.iter().enumerate() {
             let idx0 = triangle.vindex[0] as usize;
@@ -376,33 +284,17 @@ impl MeshModelClass {
                 world_vertices[idx2],
             ];
 
-            let mut local_triangle = MuTriangle::new(
-                MuVec3::new(
-                    (world_positions[0] - center).dot(axes[0]),
-                    (world_positions[0] - center).dot(axes[1]),
-                    (world_positions[0] - center).dot(axes[2]),
-                ),
-                MuVec3::new(
-                    (world_positions[1] - center).dot(axes[0]),
-                    (world_positions[1] - center).dot(axes[1]),
-                    (world_positions[1] - center).dot(axes[2]),
-                ),
-                MuVec3::new(
-                    (world_positions[2] - center).dot(axes[0]),
-                    (world_positions[2] - center).dot(axes[1]),
-                    (world_positions[2] - center).dot(axes[2]),
-                ),
-            );
-
-            if local_triangle.normal.length_squared() <= RAY_EPSILON {
-                local_triangle.compute_normal();
-            }
-
-            if MuCollisionMath::intersection_test_aabox_triangle(&mu_box, &local_triangle) {
+            let local_vertices = world_positions.map(|vertex| box_local_vertex(vertex, center, axes));
+            if box_triangle::intersects_aabox(&aligned_box, &local_vertices) {
                 apt.push(index as u32);
             }
         }
     }
+}
+
+fn box_local_vertex(vertex: Vec3, center: Vec3, axes: [Vec3; 3]) -> Vec3 {
+    let offset = vertex - center;
+    Vec3::new(offset.dot(axes[0]), offset.dot(axes[1]), offset.dot(axes[2]))
 }
 
 #[cfg(test)]
@@ -443,6 +335,50 @@ mod ray_cast_tests {
 
     fn ray(start: Vec3, end: Vec3) -> RayCollisionTestClass {
         RayCollisionTestClass::new(LineSegment::new(start, end), 1)
+    }
+
+    #[test]
+    fn mesh_box_queries_preserve_contact_and_polygon_selection() {
+        let mesh = triangle_mesh();
+        let model = mesh.model.as_deref().unwrap();
+        let extent = Vec3::splat(0.25);
+        let center = Vec3::Z;
+        let movement = -2.0 * Vec3::Z;
+        let basis = [Vec3::Y, Vec3::NEG_X, Vec3::Z];
+        let mut aligned = AABoxCollisionTestClass::new(
+            AABoxClass::from_center_extent(center, extent),
+            movement,
+            1,
+        );
+        let mut oriented = OBBoxCollisionTestClass::new(
+            OBBoxClass::new(center, extent, basis),
+            movement,
+            1,
+        );
+        assert!(model.cast_aabox(&mut aligned));
+        assert!(model.cast_obbox(&mut oriented));
+        assert_eq!(aligned.result.unwrap().contact_points, [Vec3::Z * 0.25]);
+        assert_eq!(oriented.result.unwrap().contact_points, [Vec3::Z * 0.25]);
+
+        let world_vertices: Vec<_> = model.vertices.iter().map(w3d_to_vec3).collect();
+        for (center, intersects) in [(Vec3::ZERO, true), (Vec3::Z * 0.25, false)] {
+            let aligned = AABoxClass::from_center_extent(center, extent);
+            let oriented = OBBoxClass::new(center, extent, basis);
+            assert_eq!(
+                model.intersect_aabox(&AABoxIntersectionTestClass::new(aligned, 1)),
+                intersects
+            );
+            assert_eq!(
+                model.intersect_obbox(&OBBoxIntersectionTestClass::new(oriented, 1)),
+                intersects
+            );
+            let expected: &[u32] = if intersects { &[0] } else { &[] };
+            let mut indices = vec![99];
+            model.generate_rigid_apt(&oriented, &mut indices);
+            assert_eq!(indices, expected);
+            model.generate_skin_apt(&oriented, &mut indices, &world_vertices);
+            assert_eq!(indices, expected);
+        }
     }
 
     #[test]

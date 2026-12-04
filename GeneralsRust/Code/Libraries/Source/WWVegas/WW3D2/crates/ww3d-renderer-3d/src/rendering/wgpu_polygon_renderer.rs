@@ -12,7 +12,7 @@ use crate::rendering::wgpu_renderer::WgpuRenderState;
 use crate::rendering::wgpu_renderer::{WgpuIndexBuffer, WgpuVertexBuffer};
 use crate::rendering::SceneClass;
 use crate::rendering::ShaderManager;
-use math_utilities::{Mat4, Vec3, Vec4};
+use glam::{Mat4, Vec3, Vec4};
 
 use glam::Mat4;
 use std::collections::HashMap;

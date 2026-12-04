@@ -16,7 +16,6 @@ ww3d-engine = { path = "../ww3d-engine" }
 ww3d-geometry = { path = "../ww3d-geometry" }
 ww3d-particles = { path = "../ww3d-particles" }
 ww3d-animation = { path = "../ww3d-animation" }
-math_utilities = { path = "../../../WWMath" }
 glam = {workspace = true, features = ["bytemuck"]}
 wgpu = {workspace = true}
 pollster = {workspace = true}

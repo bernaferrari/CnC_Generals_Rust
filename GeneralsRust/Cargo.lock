@@ -12545,7 +12545,6 @@ dependencies = [
  "glam",
  "image",
  "log",
- "math_utilities",
  "naga 30.0.1",
  "pollster 1.0.1",
  "raw-window-handle",
