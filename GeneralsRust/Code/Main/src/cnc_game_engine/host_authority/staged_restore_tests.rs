@@ -2486,10 +2486,33 @@ End
             let mut unknown_drawable = game_client::drawable::drawable::BasicDrawableArchive::default();
             unknown_drawable.drawable_id = 77;
             unknown_drawable.object_id = 0;
+            // The typed-archive restore skips a Drawable whose object template is
+            // absent from the receiving catalog, preserving the positional
+            // loader's admission behavior, so a missing template can no longer
+            // reject the archive. The genuinely-invalid payload instead names
+            // the admitted template and carries an icon whose Anim2D template
+            // does not exist: archive validation only requires non-empty unique
+            // icon entries, while the real decoder must resolve the template.
+            unknown_drawable.icons.push(
+                game_client::drawable::drawable::DrawableIconArchive {
+                    icon_type: game_client::drawable::drawable::IconType::Demoralized,
+                    keep_till_frame: 0,
+                    template_name: "DefinitelyMissingAnim2DTemplate".into(),
+                    anim: game_client::system::anim2_d::Anim2DArchiveState {
+                        current_frame: 0,
+                        last_update_frame: 0,
+                        status_bits: 0,
+                        min_frame: 0,
+                        max_frame: 0,
+                        frames_between_updates: 0,
+                        alpha: 0.0,
+                    },
+                },
+            );
             let invalid_drawable = game_client::core::game_client::GameClientArchive {
                 frame: 0,
                 drawables: vec![game_client::core::game_client::GameClientDrawableArchive {
-                    template_name: "DefinitelyMissingArchiveTemplate".into(),
+                    template_name: DRAWABLE.into(),
                     object_id: 0,
                     drawable: unknown_drawable,
                 }],

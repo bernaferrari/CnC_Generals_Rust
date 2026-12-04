@@ -64,7 +64,7 @@ pub use types::{
     StealthLook, TintStatus, Vector3, format_under_construction_desc, health_bar_colors,
 };
 
-pub use icons::{Anim2DIcon, Icon, IconInfo, IconType};
+pub use icons::{Anim2DIcon, DrawableIconArchive, Icon, IconInfo, IconType};
 pub(crate) use icons::DisabledIconContent;
 
 pub use tint_envelope::{
