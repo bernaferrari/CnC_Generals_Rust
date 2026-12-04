@@ -60,7 +60,7 @@ struct StagedRestoreWorld {
     terrain_visual: Option<crate::save_load::snapshot::PreparedTerrainVisual>,
     /// Immutable successful source map configuration receipt; not a second owner.
     map_water_configuration: Option<generals_sim::terrain::WaterGridState>,
-    client_persist: crate::save_load::snapshot::WorldPersistV18,
+    client_persist: crate::save_load::snapshot::WorldRuntimeSnapshot,
     camera_continuation: Option<NativeCameraContinuation>,
     owns_session_camera: bool,
     /// Driving-instance C++ ADC RNG state words captured at save time.
@@ -1822,7 +1822,7 @@ impl CnCGameEngine {
             })?;
         }
         #[cfg(feature = "game_client")]
-        crate::save_load::snapshot::persist_v18::apply_drawable_xfer_to_client(
+        crate::save_load::snapshot::world_runtime_persist::apply_drawable_xfer_to_client(
             &client_persist,
             &self.game_logic,
             &mut self.game_client,
@@ -2828,10 +2828,10 @@ impl CnCGameEngine {
             crate::save_load::snapshot::read_owned_session_camera(&snapshot)
                 .map_err(|err| format!("{err}"))?;
         // Validate detached view data before map staging can touch shared services.
-        if let Some(camera) = snapshot.persist_v18.camera() {
+        if let Some(camera) = snapshot.world_runtime.camera() {
             camera.validate().map_err(|err| format!("{err}"))?;
         }
-        if let Some(camera) = snapshot.persist_v18.tactical_view_camera {
+        if let Some(camera) = snapshot.world_runtime.tactical_view_camera {
             camera.validate().map_err(|err| format!("{err}"))?;
         }
         if let Some(archive) = game_client_archive.as_ref() {
@@ -3100,7 +3100,7 @@ impl CnCGameEngine {
             game_client_archive,
             terrain_visual,
             map_water_configuration,
-            client_persist: snapshot.persist_v18.clone(),
+            client_persist: snapshot.world_runtime.clone(),
             camera_continuation,
             owns_session_camera,
             logic_rng_seed_words: snapshot.logic_rng_seed_words,

@@ -884,7 +884,7 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
     let expected_cells =
         u32::try_from(game_engine::base_type::real_to_int_ceil(100.0 / grid.cell_size)).unwrap();
     assert_eq!((grid.width, grid.height), (expected_cells, expected_cells));
-    snapshot.persist_v18.terrain_active_boundary = 1;
+    snapshot.world_runtime.terrain_active_boundary = 1;
     let (mut restored, _, _, _) = world(200.0, "MapBoundaryWeapon");
     assert!(restored.load_map(path.to_str().unwrap()));
     restored
@@ -911,18 +911,18 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
     let after_rejection = builder.create_world_snapshot(&restored).unwrap();
     assert_eq!(before_rejection.shroud, after_rejection.shroud);
     assert_eq!(
-        before_rejection.persist_v18.terrain_active_boundary,
-        after_rejection.persist_v18.terrain_active_boundary
+        before_rejection.world_runtime.terrain_active_boundary,
+        after_rejection.world_runtime.terrain_active_boundary
     );
     assert_eq!(
         builder
             .create_world_snapshot(&session)
             .unwrap()
-            .persist_v18
+            .world_runtime
             .terrain_active_boundary,
         0
     );
-    snapshot.persist_v18.terrain_active_boundary = 0;
+    snapshot.world_runtime.terrain_active_boundary = 0;
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
@@ -930,7 +930,7 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
         builder
             .create_world_snapshot(&restored)
             .unwrap()
-            .persist_v18
+            .world_runtime
             .terrain_active_boundary,
         0
     );
@@ -938,7 +938,7 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
         builder
             .create_world_snapshot(&session)
             .unwrap()
-            .persist_v18
+            .world_runtime
             .terrain_active_boundary,
         0
     );
@@ -1024,7 +1024,7 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
         path_before_switch,
         "re-admission must preserve the existing pathfinder grid"
     );
-    assert_eq!(switched.persist_v18.terrain_active_boundary, 1);
+    assert_eq!(switched.world_runtime.terrain_active_boundary, 1);
     let value = serde_json::to_value(&switched.lifecycle_records.object_module_xfer).unwrap();
     let rows = value["off_map"].as_array().unwrap();
     for object in [candidate, attacker, victim] {
@@ -1044,13 +1044,13 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
         );
     }
     let peer_before_restore = builder.create_world_snapshot(&restored).unwrap();
-    assert_eq!(peer_before_restore.persist_v18.terrain_active_boundary, 0);
+    assert_eq!(peer_before_restore.world_runtime.terrain_active_boundary, 0);
     assert_eq!(peer_before_restore.shroud, peer_shroud_before_switch);
     builder
         .restore_from_snapshot(&switched, &mut restored)
         .unwrap();
     let loaded = builder.create_world_snapshot(&restored).unwrap();
-    assert_eq!(loaded.persist_v18.terrain_active_boundary, 1);
+    assert_eq!(loaded.world_runtime.terrain_active_boundary, 1);
     assert_eq!(loaded.shroud.grid.as_ref().unwrap().width, large_cells);
     (session, restored, attacker, victim, candidate)
 }
@@ -1161,8 +1161,8 @@ fn oversized_boundary_rejection_leaves_the_receiving_session_unchanged() {
     );
     let after = builder.create_world_snapshot(&session).unwrap();
     assert_eq!(
-        after.persist_v18.terrain_active_boundary,
-        before.persist_v18.terrain_active_boundary
+        after.world_runtime.terrain_active_boundary,
+        before.world_runtime.terrain_active_boundary
     );
     assert_eq!(after.shroud, before.shroud);
     assert_eq!(after.objects.len(), before.objects.len());

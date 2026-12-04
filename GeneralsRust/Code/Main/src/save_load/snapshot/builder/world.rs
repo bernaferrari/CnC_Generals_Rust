@@ -345,20 +345,20 @@ impl SnapshotBuilder {
             cave_system: game_logic.cave_system_residual().clone(),
             tunnel_network: game_logic.tunnel_network_residual().clone(),
             airfield_parking: self.snapshot_airfield_parking(game_logic),
-            persist_v18: {
+            world_runtime: {
                 #[cfg(feature = "game_client")]
                 {
                     if let Some(client) = client {
-                        super::super::persist_v18::capture_persist_v18_with_client(
+                        super::super::world_runtime_persist::capture_world_runtime_with_client(
                             game_logic, client,
                         )
                     } else {
-                        super::super::persist_v18::capture_persist_v18(game_logic)
+                        super::super::world_runtime_persist::capture_world_runtime(game_logic)
                     }
                 }
                 #[cfg(not(feature = "game_client"))]
                 {
-                    super::super::persist_v18::capture_persist_v18(game_logic)
+                    super::super::world_runtime_persist::capture_world_runtime(game_logic)
                 }
             },
             object_experience_trackers: self.snapshot_object_experience_trackers(game_logic),
@@ -483,7 +483,7 @@ impl SnapshotBuilder {
             game_logic,
         )?;
         let player_team_chunks = super::super::player_team_chunks::chunks_from_world(snapshot)?;
-        let script_tail = snapshot.persist_v18.script_engine_tail.as_ref();
+        let script_tail = snapshot.world_runtime.script_engine_tail.as_ref();
         let side_scripts =
             super::super::script_lists_persist::prepare_from_snapshot(snapshot, game_logic)?;
         if script_tail.is_none()
@@ -590,7 +590,7 @@ impl SnapshotBuilder {
         game_logic
             .validate_saved_partition_geometry(
                 &snapshot.shroud,
-                snapshot.persist_v18.terrain_active_boundary,
+                snapshot.world_runtime.terrain_active_boundary,
             )
             .map_err(SaveLoadError::Corrupted)?;
         self.validate_receiving_object_templates(&snapshot.objects, game_logic)?;
@@ -1043,7 +1043,7 @@ impl SnapshotBuilder {
             || !snapshot.shroud.pending_permanent_reveal_players.is_empty()
         {
             game_logic
-                .prepare_saved_partition_boundary(snapshot.persist_v18.terrain_active_boundary)
+                .prepare_saved_partition_boundary(snapshot.world_runtime.terrain_active_boundary)
                 .map_err(SaveLoadError::Corrupted)?;
             game_logic
                 .restore_receiving_partition_grid(
@@ -1236,8 +1236,8 @@ impl SnapshotBuilder {
 
         self.sync_all_garrisoned_units_from_occupants(game_logic);
         self.restore_game_logic_persist_tail(snapshot, game_logic);
-        super::super::persist_v18::apply_world_runtime(
-            &snapshot.persist_v18,
+        super::super::world_runtime_persist::apply_world_runtime(
+            &snapshot.world_runtime,
             script_tail,
             game_logic,
         )?;

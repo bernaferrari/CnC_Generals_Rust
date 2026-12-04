@@ -21,30 +21,36 @@ fn score_keeper_serializes_cpp_map_version_and_sixteen_player_slots() {
     keeper.add_object_built("Tank", &unit_mask, false);
     keeper.add_object_destroyed("BossDozer", &unit_mask, 12, false);
 
-    let serialized = keeper.serialize();
+    let mut serialized = Vec::new();
+    {
+        let cursor = Cursor::new(&mut serialized);
+        let mut xfer = XferSave::new(cursor, 1);
+        keeper.xfer(&mut xfer).expect("save score keeper");
+    }
     let scalar_prefix_len =
-        4 + 4 + 4 + (MAX_PLAYER_COUNT * 4) + 4 + 4 + (MAX_PLAYER_COUNT * 4) + 4 + 4 + 4 + 4 + 4 + 4;
+        1 + 4 + 4 + (MAX_PLAYER_COUNT * 4) + 4 + 4 + (MAX_PLAYER_COUNT * 4) + 4 + 4 + 4 + 4 + 4 + 4;
 
     assert_eq!(MAX_PLAYER_COUNT, 16);
     assert_eq!(
-        u32::from_le_bytes(
-            serialized[scalar_prefix_len..scalar_prefix_len + 4]
-                .try_into()
-                .unwrap()
-        ),
+        serialized[scalar_prefix_len],
         1,
         "xferObjectCountMap starts with per-map version"
     );
     assert_eq!(
         u16::from_le_bytes(
-            serialized[scalar_prefix_len + 4..scalar_prefix_len + 6]
+            serialized[scalar_prefix_len + 1..scalar_prefix_len + 3]
                 .try_into()
                 .unwrap()
         ),
         1
     );
 
-    let loaded = ScoreKeeper::deserialize(&serialized).expect("score keeper deserialize");
+    let mut loaded = ScoreKeeper::new();
+    {
+        let cursor = Cursor::new(serialized);
+        let mut xfer = XferLoad::new(cursor, 1);
+        loaded.xfer(&mut xfer).expect("load score keeper");
+    }
     assert_eq!(loaded.get_total_units_built(), 1);
     assert_eq!(loaded.get_total_units_destroyed(), 1);
 }

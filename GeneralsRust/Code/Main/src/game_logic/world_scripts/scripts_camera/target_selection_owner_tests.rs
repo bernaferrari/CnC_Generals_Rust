@@ -294,7 +294,7 @@ fn saved_policy_continues_and_peer_reset_does_not_select_another_interpreter() {
     let saved = builder.create_world_snapshot(&world).unwrap();
     assert!(
         saved
-            .persist_v18
+            .world_runtime
             .script_engine_tail
             .as_ref()
             .unwrap()
@@ -305,7 +305,7 @@ fn saved_policy_continues_and_peer_reset_does_not_select_another_interpreter() {
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
     assert!(
         decoded
-            .persist_v18
+            .world_runtime
             .script_engine_tail
             .as_ref()
             .unwrap()

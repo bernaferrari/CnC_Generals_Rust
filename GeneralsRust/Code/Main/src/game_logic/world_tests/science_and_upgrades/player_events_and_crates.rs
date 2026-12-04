@@ -147,13 +147,13 @@ fn script_rank_caps_stay_with_the_driving_match() {
     assert_eq!(candidate.rank_level_limit(), 1000);
     assert_eq!(first.rank_level_limit(), 2);
     assert_eq!(second.rank_level_limit(), 4);
-    let saved = crate::save_load::snapshot::persist_v18::capture_persist_v18(&first);
+    let saved = crate::save_load::snapshot::world_runtime_persist::capture_world_runtime(&first);
     assert_eq!(saved.rank_level_limit, 2);
     assert_eq!(
-        crate::save_load::snapshot::persist_v18::capture_persist_v18(&second).rank_level_limit,
+        crate::save_load::snapshot::world_runtime_persist::capture_world_runtime(&second).rank_level_limit,
         4
     );
-    crate::save_load::snapshot::persist_v18::restore_persist_v18(&saved, &mut candidate).unwrap();
+    crate::save_load::snapshot::world_runtime_persist::restore_world_runtime(&saved, &mut candidate).unwrap();
     admit_retail_ranks(&candidate);
     candidate.add_player(Player::new(0, Team::USA, "Local", true));
     assert!(candidate.add_player_skill_points(0, 999_999));

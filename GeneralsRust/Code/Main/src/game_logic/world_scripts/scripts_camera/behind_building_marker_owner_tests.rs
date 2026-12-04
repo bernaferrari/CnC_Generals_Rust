@@ -46,7 +46,7 @@ fn behind_building_marker_script_and_save_use_the_receiving_world() {
             );
 
             let saved = builder.create_world_snapshot(&source).unwrap();
-            assert!(!saved.persist_v18.show_behind_building_markers);
+            assert!(!saved.world_runtime.show_behind_building_markers);
             let encoded = bincode_legacy::serialize(&saved).unwrap();
             let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
             peer.with_own_services(|| {
@@ -61,7 +61,7 @@ fn behind_building_marker_script_and_save_use_the_receiving_world() {
             assert!(peer.with_own_services(TheGameLogic::get_show_behind_building_markers));
 
             let saved_flag = |world: &GameLogic| {
-                crate::save_load::snapshot::persist_v18::capture_persist_v18(world)
+                crate::save_load::snapshot::world_runtime_persist::capture_world_runtime(world)
                     .show_behind_building_markers
             };
             assert!(!saved_flag(&restored));

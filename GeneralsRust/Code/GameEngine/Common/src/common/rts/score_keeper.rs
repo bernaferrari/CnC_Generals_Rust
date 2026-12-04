@@ -6,7 +6,7 @@
 //! Based on C++ implementation: /GeneralsMD/Code/GameEngine/Source/Common/RTS/ScoreKeeper.cpp
 
 use crate::common::thing::thing_factory::get_thing_factory;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 pub use crate::common::game_common::MAX_PLAYER_COUNT;
 use crate::common::system::snapshot::Snapshotable;
@@ -971,322 +971,78 @@ impl Snapshotable for ScoreKeeper {
     }
 }
 
+/// Gameplay history shared by native save archives and direct saves.
+/// Template maps are ordered to encode the same state identically.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ScoreKeeperSnapshot {
+    pub player_index: i32,
+    pub current_score: i32,
+    pub total_money_earned: i32,
+    pub total_money_spent: i32,
+    pub total_units_built: i32,
+    pub total_units_lost: i32,
+    pub total_units_destroyed: [i32; MAX_PLAYER_COUNT],
+    pub total_buildings_built: i32,
+    pub total_buildings_lost: i32,
+    pub total_buildings_destroyed: [i32; MAX_PLAYER_COUNT],
+    pub total_tech_buildings_captured: i32,
+    pub total_faction_buildings_captured: i32,
+    pub objects_built: BTreeMap<String, i32>,
+    pub objects_lost: BTreeMap<String, i32>,
+    pub objects_captured: BTreeMap<String, i32>,
+    pub objects_destroyed: [BTreeMap<String, i32>; MAX_PLAYER_COUNT],
+}
+
 impl ScoreKeeper {
-    /// Serialize for save games
-    /// Matches C++ ScoreKeeper.cpp xfer() implementation (lines 465-536, version 1)
-    pub fn serialize(&self) -> Vec<u8> {
-        let mut data = Vec::new();
-
-        // Version
-        data.extend_from_slice(&1u32.to_le_bytes());
-
-        // Money earned and spent
-        data.extend_from_slice(&self.total_money_earned.to_le_bytes());
-        data.extend_from_slice(&self.total_money_spent.to_le_bytes());
-
-        // Units destroyed array
-        for i in 0..MAX_PLAYER_COUNT {
-            data.extend_from_slice(&self.total_units_destroyed[i].to_le_bytes());
+    pub fn snapshot(&self) -> ScoreKeeperSnapshot {
+        fn sorted_counts(counts: &HashMap<String, i32>) -> BTreeMap<String, i32> {
+            counts.iter().map(|(name, count)| (name.clone(), *count)).collect()
         }
 
-        // Units built and lost
-        data.extend_from_slice(&self.total_units_built.to_le_bytes());
-        data.extend_from_slice(&self.total_units_lost.to_le_bytes());
-
-        // Buildings destroyed array
-        for i in 0..MAX_PLAYER_COUNT {
-            data.extend_from_slice(&self.total_buildings_destroyed[i].to_le_bytes());
-        }
-
-        // Buildings built and lost
-        data.extend_from_slice(&self.total_buildings_built.to_le_bytes());
-        data.extend_from_slice(&self.total_buildings_lost.to_le_bytes());
-
-        // Tech and faction buildings captured
-        data.extend_from_slice(&self.total_tech_buildings_captured.to_le_bytes());
-        data.extend_from_slice(&self.total_faction_buildings_captured.to_le_bytes());
-
-        // Current score
-        data.extend_from_slice(&self.current_score.to_le_bytes());
-
-        // Player index
-        data.extend_from_slice(&self.player_index.to_le_bytes());
-
-        // Objects built map
-        Self::serialize_map(&mut data, &self.objects_built);
-
-        // Objects destroyed array of maps
-        data.extend_from_slice(&(MAX_PLAYER_COUNT as u16).to_le_bytes());
-        for i in 0..MAX_PLAYER_COUNT {
-            Self::serialize_map(&mut data, &self.objects_destroyed[i]);
-        }
-
-        // Objects lost map
-        Self::serialize_map(&mut data, &self.objects_lost);
-
-        // Objects captured map
-        Self::serialize_map(&mut data, &self.objects_captured);
-
-        data
-    }
-
-    fn serialize_map(data: &mut Vec<u8>, map: &HashMap<String, i32>) {
-        // C++ xferObjectCountMap writes its own version before every map.
-        data.extend_from_slice(&1u32.to_le_bytes());
-
-        // Map size
-        data.extend_from_slice(&(map.len() as u16).to_le_bytes());
-
-        // Map entries
-        let mut entries: Vec<(&String, &i32)> = map.iter().collect();
-        entries.sort_by(|a, b| a.0.cmp(b.0));
-        for (name, count) in entries {
-            // XferSave::xfer_ascii_string writes a one-byte string length.
-            let name_bytes = name.as_bytes();
-            assert!(
-                name_bytes.len() <= u8::MAX as usize,
-                "ScoreKeeper object template name is too long to xfer"
-            );
-            data.push(name_bytes.len() as u8);
-            data.extend_from_slice(name_bytes);
-
-            // Count
-            data.extend_from_slice(&(*count).to_le_bytes());
+        ScoreKeeperSnapshot {
+            player_index: self.player_index,
+            current_score: self.current_score,
+            total_money_earned: self.total_money_earned,
+            total_money_spent: self.total_money_spent,
+            total_units_built: self.total_units_built,
+            total_units_lost: self.total_units_lost,
+            total_units_destroyed: self.total_units_destroyed,
+            total_buildings_built: self.total_buildings_built,
+            total_buildings_lost: self.total_buildings_lost,
+            total_buildings_destroyed: self.total_buildings_destroyed,
+            total_tech_buildings_captured: self.total_tech_buildings_captured,
+            total_faction_buildings_captured: self.total_faction_buildings_captured,
+            objects_built: sorted_counts(&self.objects_built),
+            objects_lost: sorted_counts(&self.objects_lost),
+            objects_captured: sorted_counts(&self.objects_captured),
+            objects_destroyed: std::array::from_fn(|index| sorted_counts(&self.objects_destroyed[index])),
         }
     }
 
-    /// Deserialize from save game data
-    /// Matches C++ ScoreKeeper.cpp xfer() implementation
-    pub fn deserialize(data: &[u8]) -> Result<Self, &'static str> {
-        let mut offset = 0;
-
-        // Version
-        if offset + 4 > data.len() {
-            return Err("Truncated data");
-        }
-        let version = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
-        if version != 1 {
-            return Err("Unsupported version");
-        }
-        offset += 4;
-
-        let mut keeper = Self::new();
-
-        // Money earned and spent
-        if offset + 8 > data.len() {
-            return Err("Truncated data");
-        }
-        keeper.total_money_earned = i32::from_le_bytes([
-            data[offset],
-            data[offset + 1],
-            data[offset + 2],
-            data[offset + 3],
-        ]);
-        offset += 4;
-        keeper.total_money_spent = i32::from_le_bytes([
-            data[offset],
-            data[offset + 1],
-            data[offset + 2],
-            data[offset + 3],
-        ]);
-        offset += 4;
-
-        // Units destroyed array
-        for i in 0..MAX_PLAYER_COUNT {
-            if offset + 4 > data.len() {
-                return Err("Truncated data");
-            }
-            keeper.total_units_destroyed[i] = i32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            offset += 4;
+    pub fn from_snapshot(snapshot: &ScoreKeeperSnapshot) -> Self {
+        fn counts(sorted: &BTreeMap<String, i32>) -> HashMap<String, i32> {
+            sorted.iter().map(|(name, count)| (name.clone(), *count)).collect()
         }
 
-        // Units built and lost
-        if offset + 8 > data.len() {
-            return Err("Truncated data");
+        Self {
+            player_index: snapshot.player_index,
+            current_score: snapshot.current_score,
+            total_money_earned: snapshot.total_money_earned,
+            total_money_spent: snapshot.total_money_spent,
+            total_units_built: snapshot.total_units_built,
+            total_units_lost: snapshot.total_units_lost,
+            total_units_destroyed: snapshot.total_units_destroyed,
+            total_buildings_built: snapshot.total_buildings_built,
+            total_buildings_lost: snapshot.total_buildings_lost,
+            total_buildings_destroyed: snapshot.total_buildings_destroyed,
+            total_tech_buildings_captured: snapshot.total_tech_buildings_captured,
+            total_faction_buildings_captured: snapshot.total_faction_buildings_captured,
+            objects_built: counts(&snapshot.objects_built),
+            objects_lost: counts(&snapshot.objects_lost),
+            objects_captured: counts(&snapshot.objects_captured),
+            objects_destroyed: std::array::from_fn(|index| counts(&snapshot.objects_destroyed[index])),
+            ..Self::new()
         }
-        keeper.total_units_built = i32::from_le_bytes([
-            data[offset],
-            data[offset + 1],
-            data[offset + 2],
-            data[offset + 3],
-        ]);
-        offset += 4;
-        keeper.total_units_lost = i32::from_le_bytes([
-            data[offset],
-            data[offset + 1],
-            data[offset + 2],
-            data[offset + 3],
-        ]);
-        offset += 4;
-
-        // Buildings destroyed array
-        for i in 0..MAX_PLAYER_COUNT {
-            if offset + 4 > data.len() {
-                return Err("Truncated data");
-            }
-            keeper.total_buildings_destroyed[i] = i32::from_le_bytes([
-                data[offset],
-                data[offset + 1],
-                data[offset + 2],
-                data[offset + 3],
-            ]);
-            offset += 4;
-        }
-
-        // Buildings built and lost
-        if offset + 8 > data.len() {
-            return Err("Truncated data");
-        }
-        keeper.total_buildings_built = i32::from_le_bytes([
-            data[offset],
-            data[offset + 1],
-            data[offset + 2],
-            data[offset + 3],
-        ]);
-        offset += 4;
-        keeper.total_buildings_lost = i32::from_le_bytes([
-            data[offset],
-            data[offset + 1],
-            data[offset + 2],
-            data[offset + 3],
-        ]);
-        offset += 4;
-
-        // Tech and faction buildings captured
-        if offset + 8 > data.len() {
-            return Err("Truncated data");
-        }
-        keeper.total_tech_buildings_captured = i32::from_le_bytes([
-            data[offset],
-            data[offset + 1],
-            data[offset + 2],
-            data[offset + 3],
-        ]);
-        offset += 4;
-        keeper.total_faction_buildings_captured = i32::from_le_bytes([
-            data[offset],
-            data[offset + 1],
-            data[offset + 2],
-            data[offset + 3],
-        ]);
-        offset += 4;
-
-        // Current score
-        if offset + 4 > data.len() {
-            return Err("Truncated data");
-        }
-        keeper.current_score = i32::from_le_bytes([
-            data[offset],
-            data[offset + 1],
-            data[offset + 2],
-            data[offset + 3],
-        ]);
-        offset += 4;
-
-        // Player index
-        if offset + 4 > data.len() {
-            return Err("Truncated data");
-        }
-        keeper.player_index = i32::from_le_bytes([
-            data[offset],
-            data[offset + 1],
-            data[offset + 2],
-            data[offset + 3],
-        ]);
-        offset += 4;
-
-        // Objects built map
-        keeper.objects_built = Self::deserialize_map(data, &mut offset)?;
-
-        // Objects destroyed array of maps
-        if offset + 2 > data.len() {
-            return Err("Truncated data");
-        }
-        let array_size = u16::from_le_bytes([data[offset], data[offset + 1]]) as usize;
-        offset += 2;
-        if array_size != MAX_PLAYER_COUNT {
-            return Err("Objects destroyed array size mismatch");
-        }
-
-        for i in 0..MAX_PLAYER_COUNT {
-            keeper.objects_destroyed[i] = Self::deserialize_map(data, &mut offset)?;
-        }
-
-        // Objects lost map
-        keeper.objects_lost = Self::deserialize_map(data, &mut offset)?;
-
-        // Objects captured map
-        keeper.objects_captured = Self::deserialize_map(data, &mut offset)?;
-        if offset != data.len() {
-            return Err("Trailing ScoreKeeper data");
-        }
-        Ok(keeper)
-    }
-
-    fn deserialize_map(
-        data: &[u8],
-        offset: &mut usize,
-    ) -> Result<HashMap<String, i32>, &'static str> {
-        if *offset + 4 > data.len() {
-            return Err("Truncated map version");
-        }
-        let map_version = u32::from_le_bytes([
-            data[*offset],
-            data[*offset + 1],
-            data[*offset + 2],
-            data[*offset + 3],
-        ]);
-        *offset += 4;
-        if map_version != 1 {
-            return Err("Unsupported map version");
-        }
-
-        if *offset + 2 > data.len() {
-            return Err("Truncated map data");
-        }
-
-        let map_size = u16::from_le_bytes([data[*offset], data[*offset + 1]]) as usize;
-        *offset += 2;
-
-        let mut map = HashMap::new();
-
-        for _ in 0..map_size {
-            // String length
-            if *offset + 1 > data.len() {
-                return Err("Truncated map entry");
-            }
-            let str_len = data[*offset] as usize;
-            *offset += 1;
-
-            // String data
-            if *offset + str_len > data.len() {
-                return Err("Truncated string data");
-            }
-            let name = String::from_utf8(data[*offset..*offset + str_len].to_vec())
-                .map_err(|_| "Invalid UTF-8")?;
-            *offset += str_len;
-
-            // Count
-            if *offset + 4 > data.len() {
-                return Err("Truncated count data");
-            }
-            let count = i32::from_le_bytes([
-                data[*offset],
-                data[*offset + 1],
-                data[*offset + 2],
-                data[*offset + 3],
-            ]);
-            *offset += 4;
-
-            map.insert(name, count);
-        }
-
-        Ok(map)
     }
 
     /// Calculate CRC for network synchronization
@@ -1519,8 +1275,7 @@ mod tests {
     }
 
     #[test]
-    fn test_serialization_round_trip() {
-        // Matches C++ ScoreKeeper.cpp xfer() implementation lines 465-536
+    fn typed_score_history_round_trips() {
         let mut keeper = ScoreKeeper::new();
         keeper.reset(3);
         assert_eq!(MAX_PLAYER_COUNT, 16);
@@ -1538,8 +1293,7 @@ mod tests {
         keeper.add_object_captured("OilDerrick", &building_mask);
         keeper.calculate_score();
 
-        let serialized = keeper.serialize();
-        let deserialized = ScoreKeeper::deserialize(&serialized).expect("Deserialization failed");
+        let deserialized = ScoreKeeper::from_snapshot(&keeper.snapshot());
 
         assert_eq!(
             keeper.get_total_units_built(),
@@ -1637,10 +1391,7 @@ mod receiving_score_fact_tests {
             score.total_units_built_with_facts(&wanted, &none, |_| None),
             0
         );
-        let mut trailing = score.serialize();
-        trailing.push(0);
-        assert!(ScoreKeeper::deserialize(&trailing).is_err());
-        let decoded = ScoreKeeper::deserialize(&score.serialize()).unwrap();
+        let decoded = ScoreKeeper::from_snapshot(&score.snapshot());
         assert_eq!(
             decoded.total_objects_built_matching(|name| matches!(name, "BaseTank" | "ReskinTank")),
             2

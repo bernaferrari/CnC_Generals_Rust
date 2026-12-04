@@ -1290,9 +1290,7 @@ mod tests {
         let sckp = ScoreKeeperRecordSnapshot {
             players: vec![ScoreKeeperPlayerSnapshot {
                 player_id: 0,
-                leftover_bytes: player.statistics.score_keeper().serialize(),
-                money_earned: 1,
-                ..Default::default()
+                history: player.statistics.score_keeper().snapshot(),
             }],
         };
         let records = round_trip_records(|records| {

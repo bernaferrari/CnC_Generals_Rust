@@ -56,11 +56,11 @@ fn nonunit_drawable_constructor_and_presentation_use_one_absolute_scale() {
 #[test]
 fn absolute_drawable_scale_round_trips_without_reapplying_template_scale() {
     let (mut world, id) = world();
-    let absolute = capture_persist_v18(&world);
+    let absolute = capture_world_runtime(&world);
     let encoded = bincode_legacy::serialize(&absolute).unwrap();
     let decoded = bincode_legacy::deserialize(&encoded).unwrap();
     world.host_object_mut(id).unwrap().drawable_instance_scale = 7.0;
-    restore_persist_v18(&decoded, &mut world).unwrap();
+    restore_world_runtime(&decoded, &mut world).unwrap();
     assert_eq!(
         world.host_object(id).unwrap().drawable_instance_scale,
         2.0,
@@ -80,7 +80,7 @@ fn foreign_client_scale_cannot_replace_receiving_absolute_host_scale() {
         .register_drawable(Box::new(BasicDrawable::new(DrawableId(0))))
         .unwrap();
     client.bind_drawable_to_object(drawable, id.0).unwrap();
-    let captured = capture_persist_v18_with_client(&world, &client);
+    let captured = capture_world_runtime_with_client(&world, &client);
     assert_eq!(
         captured
             .drawable_xfer

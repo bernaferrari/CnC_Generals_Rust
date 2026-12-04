@@ -106,8 +106,8 @@ mod tests {
     use super::*;
     use crate::game_logic::{Player, Team};
     use crate::save_load::SnapshotBuilder;
-    use crate::save_load::snapshot::persist_v18::{
-        NamedRevealPersist, WorldPersistV18, restore_persist_v18,
+    use crate::save_load::snapshot::world_runtime_persist::{
+        NamedRevealPersist, WorldRuntimeSnapshot, restore_world_runtime,
     };
     use game_engine::map_data::{MapData, MapWaypoint};
     use gamelogic::scripting::{
@@ -278,7 +278,7 @@ mod tests {
         assert_eq!(active.iter().min(), Some(&-1));
         let builder = SnapshotBuilder::new();
         let saved = builder.create_world_snapshot(&owner).unwrap();
-        assert_eq!(saved.persist_v18.script_named_reveals.len(), 1);
+        assert_eq!(saved.world_runtime.script_named_reveals.len(), 1);
 
         let mut restored = world(32.0);
         install(&mut restored, reveal("Look", AUTHORED_SIDE));
@@ -291,7 +291,7 @@ mod tests {
 
         // The v18 adapter receives definitions without a grid or scalar history.
         let mut recovered = world(32.0);
-        restore_persist_v18(&saved.persist_v18, &mut recovered).unwrap();
+        restore_world_runtime(&saved.world_runtime, &mut recovered).unwrap();
         assert_eq!(counters(&recovered), active);
     }
 
@@ -308,7 +308,7 @@ mod tests {
             radius_to_reveal: 1.0,
             player_name: AUTHORED_SIDE.into(),
         };
-        let persist = WorldPersistV18 {
+        let persist = WorldRuntimeSnapshot {
             script_named_reveals: vec![
                 first.clone(),
                 NamedRevealPersist {
@@ -321,7 +321,7 @@ mod tests {
         let mut receiver = world(32.0);
         let peer = world(208.0);
         let peer_before = counters(&peer);
-        peer.with_own_services(|| restore_persist_v18(&persist, &mut receiver).unwrap());
+        peer.with_own_services(|| restore_world_runtime(&persist, &mut receiver).unwrap());
 
         assert_eq!(counters(&receiver), counters(&expected));
         assert_eq!(counters(&peer), peer_before);

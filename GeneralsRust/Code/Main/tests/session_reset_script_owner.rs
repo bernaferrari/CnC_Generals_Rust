@@ -20,7 +20,7 @@ fn triggered_sources(world: &GameLogic) -> Vec<u32> {
     SnapshotBuilder::new()
         .create_world_snapshot(world)
         .expect("capture receiving session")
-        .persist_v18
+        .world_runtime
         .script_engine_tail
         .expect("session has its own ScriptEngine")
         .triggered_special_powers

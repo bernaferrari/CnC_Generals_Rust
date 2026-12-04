@@ -679,7 +679,7 @@ impl SaveFileManager {
         };
         world_snapshot.client_drawables = client_drawables;
         if let Some(camera) = camera {
-            camera.write_to(&mut world_snapshot.persist_v18);
+            camera.write_to(&mut world_snapshot.world_runtime);
         }
         if let Some(groups) = &state.control_groups {
             world_snapshot.lifecycle_records.hotkey_squads = Some(
@@ -693,9 +693,9 @@ impl SaveFileManager {
             )?;
         }
         if save_info.save_type != SaveFileType::Mission {
-            let persist = &mut world_snapshot.persist_v18;
+            let persist = &mut world_snapshot.world_runtime;
             persist.tactical_view_camera = Some(
-                crate::save_load::snapshot::persist_v18::TacticalViewPersist {
+                crate::save_load::snapshot::world_runtime_persist::TacticalViewPersist {
                     angle: persist.camera_angle,
                     position: [
                         persist.camera_target[0],

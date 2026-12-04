@@ -992,31 +992,31 @@ fn snapshot_round_trips_v18_ui_script_radar_water_drawable() {
 
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
-            assert_eq!(snapshot.persist_v18.rank_level_limit, 8);
-            assert!(!snapshot.persist_v18.draw_icon_ui);
+            assert_eq!(snapshot.world_runtime.rank_level_limit, 8);
+            assert!(!snapshot.world_runtime.draw_icon_ui);
             let lifecycle = snapshot.lifecycle_records.native_lifecycle.as_ref().unwrap();
             assert_eq!(lifecycle.hulk_max_lifetime_override, 42);
-            assert_eq!(snapshot.persist_v18.rank_points_to_add_at_game_start, 15);
-            assert!(!snapshot.persist_v18.named_timer_display_shown);
-            assert_eq!(snapshot.persist_v18.named_timers[0].name, "LaunchClock");
-            assert!(snapshot.persist_v18.superweapon_hidden_by_script);
-            assert!(snapshot.persist_v18.radar_forced);
-            assert!(snapshot.persist_v18.radar_hidden);
-            assert_eq!(snapshot.persist_v18.script_named_reveals.len(), 1);
+            assert_eq!(snapshot.world_runtime.rank_points_to_add_at_game_start, 15);
+            assert!(!snapshot.world_runtime.named_timer_display_shown);
+            assert_eq!(snapshot.world_runtime.named_timers[0].name, "LaunchClock");
+            assert!(snapshot.world_runtime.superweapon_hidden_by_script);
+            assert!(snapshot.world_runtime.radar_forced);
+            assert!(snapshot.world_runtime.radar_hidden);
+            assert_eq!(snapshot.world_runtime.script_named_reveals.len(), 1);
             assert_eq!(
-                snapshot.persist_v18.script_named_reveals[0].reveal_name,
+                snapshot.world_runtime.script_named_reveals[0].reveal_name,
                 "BaseLook"
             );
             assert_eq!(
-                snapshot.persist_v18.script_named_reveals[0].waypoint_name,
+                snapshot.world_runtime.script_named_reveals[0].waypoint_name,
                 "WP_Base"
             );
             assert!(
-                (snapshot.persist_v18.script_named_reveals[0].radius_to_reveal - 250.0).abs()
+                (snapshot.world_runtime.script_named_reveals[0].radius_to_reveal - 250.0).abs()
                     < f32::EPSILON
             );
             assert_eq!(
-                snapshot.persist_v18.script_named_reveals[0].player_name,
+                snapshot.world_runtime.script_named_reveals[0].player_name,
                 "PlyrAmerica"
             );
 

@@ -167,13 +167,13 @@ fn same_template_overrides_follow_actions_eligibility_frame_reset_and_encoded_re
     let snapshot = builder.create_world_snapshot(&owner).unwrap();
     assert!(
         snapshot
-            .persist_v18
+            .world_runtime
             .buildable_overrides
             .contains(&(UNIT.into(), 2))
     );
     assert!(
         snapshot
-            .persist_v18
+            .world_runtime
             .control_bar_overrides
             .contains(&(format!("0{SET}"), String::new()))
     );

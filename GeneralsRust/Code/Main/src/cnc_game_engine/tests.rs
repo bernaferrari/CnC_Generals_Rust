@@ -275,7 +275,7 @@ fn startup_dispatch_keeps_difficulty_and_rank_under_the_receiving_owner() {
         let snapshot = crate::save_load::SnapshotBuilder::new()
             .create_world_snapshot(&owner)
             .unwrap();
-        assert_eq!(snapshot.persist_v18.rank_points_to_add_at_game_start, 77);
+        assert_eq!(snapshot.world_runtime.rank_points_to_add_at_game_start, 77);
         assert_eq!(owner.get_difficulty(), crate::ai::AIDifficulty::Hard);
         assert_eq!(peer.get_difficulty(), crate::ai::AIDifficulty::Medium);
         assert_eq!(

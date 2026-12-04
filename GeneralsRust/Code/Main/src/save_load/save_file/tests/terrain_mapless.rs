@@ -154,7 +154,7 @@ fn mapless_bad_companion_and_late_snapshot_failure_preserve_live_grid_factory_an
                     "bad_mapless_late",
                     {
                         let mut candidate = copy_snapshot(&snapshot);
-                        candidate.persist_v18.radar_next_event = -2;
+                        candidate.world_runtime.radar_next_event = -2;
                         candidate
                     },
                     archive.clone(),

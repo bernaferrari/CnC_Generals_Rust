@@ -376,11 +376,11 @@ fn native_camera_continuation_actual_archives_use_one_canonical_pose() {
             .unwrap()
             .unwrap();
     assert_eq!(
-        saved.persist_v18.camera().unwrap(),
+        saved.world_runtime.camera().unwrap(),
         saved_native.camera_persist()
     );
     assert_eq!(
-        peer.persist_v18.camera().unwrap(),
+        peer.world_runtime.camera().unwrap(),
         peer_native.camera_persist()
     );
     assert_eq!(saved_native.0.camera_zoom_target, Some(0.7));

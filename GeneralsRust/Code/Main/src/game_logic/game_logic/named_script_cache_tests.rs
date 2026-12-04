@@ -202,7 +202,7 @@ mod receiving_tests {
                 let builder = crate::save_load::SnapshotBuilder::new();
                 let mut snapshot = builder.create_world_snapshot(&source).unwrap();
                 snapshot
-                    .persist_v18
+                    .world_runtime
                     .script_engine_tail
                     .as_mut()
                     .unwrap()
@@ -232,7 +232,7 @@ mod initial_and_stage_tests {
                 let snapshot = builder.create_world_snapshot(&source).unwrap();
                 assert!(
                     snapshot
-                        .persist_v18
+                        .world_runtime
                         .script_engine_tail
                         .as_ref()
                         .unwrap()
@@ -376,7 +376,7 @@ mod load_reset_tests {
             || {
                 let (source, _) = world("");
                 let mut persist =
-                    crate::save_load::snapshot::persist_v18::capture_persist_v18(&source);
+                    crate::save_load::snapshot::world_runtime_persist::capture_world_runtime(&source);
                 persist.script_engine_tail = None;
                 let (mut receiver, id) = world("BeforeLoad");
                 let (mut peer, peer_id) = world("Peer");
@@ -390,7 +390,7 @@ mod load_reset_tests {
                         .try_observe_transport_empty(id.0, 40, 1)
                         .unwrap()
                 );
-                crate::save_load::snapshot::persist_v18::restore_persist_v18(
+                crate::save_load::snapshot::world_runtime_persist::restore_world_runtime(
                     &persist,
                     &mut receiver,
                 )
@@ -423,7 +423,7 @@ mod load_reset_tests {
             || {
                 let (mut source, id) = world("SavedKey");
                 first_update(&mut source);
-                let persist = crate::save_load::snapshot::persist_v18::capture_persist_v18(&source);
+                let persist = crate::save_load::snapshot::world_runtime_persist::capture_world_runtime(&source);
                 assert!(!persist.script_engine_tail.as_ref().unwrap().first_update);
                 let (mut receiver, receiving_id) = world("ReceivingField");
                 assert_eq!(id, receiving_id);
@@ -435,7 +435,7 @@ mod load_reset_tests {
                         .try_observe_transport_empty(id.0, 40, 1)
                         .unwrap()
                 );
-                crate::save_load::snapshot::persist_v18::restore_persist_v18(
+                crate::save_load::snapshot::world_runtime_persist::restore_world_runtime(
                     &persist,
                     &mut receiver,
                 )

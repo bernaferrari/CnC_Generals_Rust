@@ -85,7 +85,7 @@ mod lifecycle_records;
 mod lifecycle_tail;
 mod load_post_process;
 mod object;
-pub(crate) mod persist_v18;
+pub(crate) mod world_runtime_persist;
 mod player;
 mod player_upgrade_persist;
 mod production_door_persist;
@@ -217,7 +217,7 @@ pub use particle_system_save::{
     CHUNK_PARTICLE_SYSTEM, ParticleSystemManagerArchive, capture_particle_system_archive,
     restore_particle_system_from_archive,
 };
-pub use persist_v18::{CameraPersist, TacticalViewPersist, WorldPersistV18};
+pub use world_runtime_persist::{CameraPersist, TacticalViewPersist, WorldRuntimeSnapshot};
 pub use player::*;
 pub use player_team_chunks::{
     PlayerTeamChunks, apply_pending as apply_pending_player_team_chunks,

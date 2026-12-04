@@ -124,7 +124,7 @@ fn authored_render_policy_reaches_only_its_draw_owner_and_survives_save() {
 
         let builder = SnapshotBuilder::new();
         let saved = builder.create_world_snapshot(&source).unwrap();
-        assert!(!saved.persist_v18.show_dynamic_lod);
+        assert!(!saved.world_runtime.show_dynamic_lod);
         let encoded = bincode_legacy::serialize(&saved).unwrap();
         let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
         let mut restored = world(SAVED_PLAYER, 1.75);

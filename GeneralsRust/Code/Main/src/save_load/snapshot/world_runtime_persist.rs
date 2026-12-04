@@ -192,7 +192,7 @@ impl Default for DrawableXferPersist {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct WorldPersistV18 {
+pub struct WorldRuntimeSnapshot {
     pub rank_level_limit: i32,
     pub buildable_overrides: Vec<(String, i32)>,
     pub show_behind_building_markers: bool,
@@ -238,7 +238,7 @@ pub struct WorldPersistV18 {
     pub script_engine_tail: Option<ScriptContinuation>,
 }
 
-impl Default for WorldPersistV18 {
+impl Default for WorldRuntimeSnapshot {
     fn default() -> Self {
         Self {
             rank_level_limit: 1000,
@@ -315,7 +315,7 @@ impl CameraPersist {
     }
 
     /// Attach this driving view's immutable save value to one detached record.
-    pub(crate) fn write_to(self, persist: &mut WorldPersistV18) {
+    pub(crate) fn write_to(self, persist: &mut WorldRuntimeSnapshot) {
         persist.camera_valid = true;
         persist.camera_angle = self.angle;
         persist.camera_position = self.position;
@@ -335,7 +335,7 @@ impl TacticalViewPersist {
     }
 }
 
-impl WorldPersistV18 {
+impl WorldRuntimeSnapshot {
     pub(crate) fn camera(&self) -> Option<CameraPersist> {
         self.camera_valid.then_some(CameraPersist {
             angle: self.camera_angle,
@@ -396,30 +396,30 @@ fn restore_radar_event(entry: &RadarEventPersist) -> RadarEvent {
     }
 }
 
-pub fn capture_persist_v18(game_logic: &GameLogic) -> WorldPersistV18 {
+pub fn capture_world_runtime(game_logic: &GameLogic) -> WorldRuntimeSnapshot {
     #[cfg(feature = "game_client")]
     {
-        capture_persist_v18_impl(game_logic, None)
+        capture_world_runtime_impl(game_logic, None)
     }
     #[cfg(not(feature = "game_client"))]
     {
-        capture_persist_v18_impl(game_logic)
+        capture_world_runtime_impl(game_logic)
     }
 }
 
 #[cfg(feature = "game_client")]
-pub fn capture_persist_v18_with_client(
+pub fn capture_world_runtime_with_client(
     game_logic: &GameLogic,
     client: &game_client::core::game_client::GameClient,
-) -> WorldPersistV18 {
-    capture_persist_v18_impl(game_logic, Some(client))
+) -> WorldRuntimeSnapshot {
+    capture_world_runtime_impl(game_logic, Some(client))
 }
 
-fn capture_persist_v18_impl(
+fn capture_world_runtime_impl(
     game_logic: &GameLogic,
     #[cfg(feature = "game_client")] client: Option<&game_client::core::game_client::GameClient>,
-) -> WorldPersistV18 {
-    let mut persist = WorldPersistV18::default();
+) -> WorldRuntimeSnapshot {
+    let mut persist = WorldRuntimeSnapshot::default();
 
     persist.rank_level_limit = game_logic.rank_level_limit();
     persist.show_behind_building_markers = game_logic.show_behind_building_markers();
@@ -690,8 +690,8 @@ fn capture_persist_v18_impl(
     persist
 }
 
-pub fn restore_persist_v18(
-    persist: &WorldPersistV18,
+pub fn restore_world_runtime(
+    persist: &WorldRuntimeSnapshot,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
     apply_world_runtime(
@@ -705,7 +705,7 @@ pub fn restore_persist_v18(
 }
 
 pub(super) fn apply_world_runtime(
-    persist: &WorldPersistV18,
+    persist: &WorldRuntimeSnapshot,
     script_tail: Option<&ScriptContinuation>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
@@ -965,7 +965,7 @@ pub(super) fn apply_world_runtime(
 /// still-playable client's drawable map.
 #[cfg(feature = "game_client")]
 pub fn apply_drawable_xfer_to_client(
-    persist: &WorldPersistV18,
+    persist: &WorldRuntimeSnapshot,
     game_logic: &GameLogic,
     client: &mut game_client::core::game_client::GameClient,
 ) {
@@ -1041,26 +1041,26 @@ mod tests {
             .unwrap()
             .flash_as_selected_with_color(color);
         let _ = PresentationFrame::try_build_from_logic(&mut playing, 0).unwrap().unit_render_inputs();
-        let saved = capture_persist_v18(&playing);
+        let saved = capture_world_runtime(&playing);
         let bytes = serde_json::to_vec(&saved).unwrap();
-        let decoded: WorldPersistV18 = serde_json::from_slice(&bytes).unwrap();
+        let decoded: WorldRuntimeSnapshot = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(serde_json::to_vec(&decoded).unwrap(), bytes);
         playing.frame = 30;
         let _ = PresentationFrame::try_build_from_logic(&mut playing, 0).unwrap().unit_render_inputs();
-        let before = capture_persist_v18(&playing);
+        let before = capture_world_runtime(&playing);
         let (mut candidate, candidate_id) = world();
         assert_eq!(id, candidate_id);
-        restore_persist_v18(&decoded, &mut candidate).unwrap();
+        restore_world_runtime(&decoded, &mut candidate).unwrap();
         let restored = candidate.host_object(id).unwrap();
         assert!(restored.is_selection_flashing());
         assert_eq!(restored.selection_flash_color, Some(color));
-        let after = capture_persist_v18(&playing);
+        let after = capture_world_runtime(&playing);
         assert_eq!(
             before.drawable_xfer[0].tint_envelope, after.drawable_xfer[0].tint_envelope,
             "restoring a staged candidate must not overwrite the playing object's envelope"
         );
         assert_eq!(
-            capture_persist_v18(&candidate).drawable_xfer[0].tint_envelope,
+            capture_world_runtime(&candidate).drawable_xfer[0].tint_envelope,
             saved.drawable_xfer[0].tint_envelope
         );
     }
@@ -1093,7 +1093,7 @@ mod tests {
         let (mut playing, id) = world();
         let live_client = client(id, 0.375);
         assert_eq!(
-            capture_persist_v18_with_client(&playing, &live_client).drawable_xfer[0]
+            capture_world_runtime_with_client(&playing, &live_client).drawable_xfer[0]
                 .heat_vision_opacity,
             0.375
         );
@@ -1101,7 +1101,7 @@ mod tests {
             .host_object_mut(id)
             .unwrap()
             .queue_second_material_pass(0.625);
-        let saved = capture_persist_v18_with_client(&playing, &live_client);
+        let saved = capture_world_runtime_with_client(&playing, &live_client);
         assert_eq!(
             saved.drawable_xfer[0].heat_vision_opacity, 0.625,
             "unadmitted direct write is newer than native residual"
@@ -1123,10 +1123,10 @@ mod tests {
             "capture must not mutate native owner"
         );
         let bytes = serde_json::to_vec(&saved).unwrap();
-        let decoded: WorldPersistV18 = serde_json::from_slice(&bytes).unwrap();
+        let decoded: WorldRuntimeSnapshot = serde_json::from_slice(&bytes).unwrap();
         let (mut candidate, candidate_id) = world();
         assert_eq!(id, candidate_id);
-        restore_persist_v18(&decoded, &mut candidate).unwrap();
+        restore_world_runtime(&decoded, &mut candidate).unwrap();
         assert_eq!(
             candidate
                 .host_object(id)
@@ -1155,7 +1155,7 @@ mod tests {
             None
         );
         assert_eq!(
-            capture_persist_v18_with_client(&candidate, &restored_client).drawable_xfer[0]
+            capture_world_runtime_with_client(&candidate, &restored_client).drawable_xfer[0]
                 .heat_vision_opacity,
             0.625,
             "acknowledged restore keeps canonical saved residual"
@@ -1170,8 +1170,8 @@ mod tests {
     }
 
     #[test]
-    fn persist_v18_defaults_match_cpp_globals() {
-        let persist = WorldPersistV18::default();
+    fn world_runtime_defaults_match_cpp_globals() {
+        let persist = WorldRuntimeSnapshot::default();
         assert_eq!(persist.rank_level_limit, 1000);
         assert!(persist.draw_icon_ui);
         assert!(persist.show_behind_building_markers);
@@ -1187,5 +1187,5 @@ mod tests {
 mod camera_ownership_tests;
 
 #[cfg(test)]
-#[path = "persist_v18/absolute_scale_tests.rs"]
+#[path = "world_runtime_persist/absolute_scale_tests.rs"]
 mod absolute_scale_tests;

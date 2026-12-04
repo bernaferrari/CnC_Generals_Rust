@@ -2243,8 +2243,8 @@ fn msrt_sckp_archive_round_trip_uses_typed_records_without_legacy_frames() {
     let typed = snapshot.lifecycle_records.score_keeper.clone().expect("typed SCKP record");
     let sckp = &typed;
     assert_eq!(sckp.players.len(), 1);
-    assert_eq!(sckp.players[0].money_earned, 500);
-    assert_eq!(sckp.players[0].units_destroyed, 2);
+    assert_eq!(sckp.players[0].history.total_money_earned, 500);
+    assert_eq!(sckp.players[0].history.total_units_destroyed.iter().sum::<i32>(), 2);
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);

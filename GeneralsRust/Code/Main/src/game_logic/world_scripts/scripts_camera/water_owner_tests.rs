@@ -467,8 +467,8 @@ fn actual_snapshot_restore_rejects_unresolved_water_trigger_without_touching_run
             let (running, id) = owner_world();
             let builder = crate::save_load::snapshot::SnapshotBuilder::new();
             let mut saved = builder.create_world_snapshot(&running).unwrap();
-            saved.persist_v18.water_updates.push(
-                crate::save_load::snapshot::persist_v18::WaterUpdatePersist {
+            saved.world_runtime.water_updates.push(
+                crate::save_load::snapshot::world_runtime_persist::WaterUpdatePersist {
                     trigger_id: 999,
                     change_per_frame: 1.0,
                     target_height: 9.0,

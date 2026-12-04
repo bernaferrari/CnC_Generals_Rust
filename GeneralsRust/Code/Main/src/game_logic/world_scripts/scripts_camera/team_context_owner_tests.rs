@@ -654,7 +654,7 @@ fn native_save_resumes_a_waiting_sequence_on_the_same_frame() {
     assert_eq!(tick(&mut source, 100), 0);
     let builder = SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
-    assert_eq!(saved.persist_v18.script_sequential[0].frames_to_wait, 2);
+    assert_eq!(saved.world_runtime.script_sequential[0].frames_to_wait, 2);
 
     let (mut receiver, receiving_object, _) = world();
     assert_eq!(object, receiving_object);
@@ -670,12 +670,12 @@ fn native_save_resumes_a_waiting_sequence_on_the_same_frame() {
 
 #[test]
 fn retained_missing_team_id_rejects_before_persist_tail_mutates_receiver() {
-    use crate::save_load::snapshot::persist_v18::{
-        SequentialScriptPersist, WorldPersistV18, restore_persist_v18,
+    use crate::save_load::snapshot::world_runtime_persist::{
+        SequentialScriptPersist, WorldRuntimeSnapshot, restore_world_runtime,
     };
     let (mut world, id, _) = world();
     let before = world.host_object(id).unwrap().ai_state().clone();
-    let mut persist = WorldPersistV18::default();
+    let mut persist = WorldRuntimeSnapshot::default();
     persist.script_sequential.push(SequentialScriptPersist {
         team_id: u32::MAX,
         object_id: 0,
@@ -685,7 +685,7 @@ fn retained_missing_team_id_rejects_before_persist_tail_mutates_receiver() {
         frames_to_wait: 0,
         dont_advance_instruction: false,
     });
-    let error = restore_persist_v18(&persist, &mut world).unwrap_err();
+    let error = restore_world_runtime(&persist, &mut world).unwrap_err();
     assert!(error.to_string().contains("missing team"));
     assert_eq!(world.host_object(id).unwrap().ai_state(), before);
 }

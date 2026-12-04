@@ -141,14 +141,14 @@ fn native_fade_freezes_actual_authored_receiver_without_global_selection_or_cloc
             // The actual .sav still carries CHUNK_ScriptEngine separately.
             assert_eq!(
                 decoded
-                    .persist_v18
+                    .world_runtime
                     .script_engine_tail
                     .as_ref()
                     .expect("encoded receiving ScriptEngine continuation")
                     .cur_fade_value,
                 before_save.intensity
             );
-            let saved_tail = snapshot.persist_v18.script_engine_tail.as_ref().unwrap();
+            let saved_tail = snapshot.world_runtime.script_engine_tail.as_ref().unwrap();
             assert_eq!(saved_tail.cur_fade_value, before_save.intensity);
             let saves = tempfile::TempDir::new().unwrap();
             let mut manager = crate::save_load::SaveFileManager::with_save_directory(saves.path());
@@ -172,7 +172,7 @@ fn native_fade_freezes_actual_authored_receiver_without_global_selection_or_cloc
                 .unwrap();
             let archived = manager.load_game_snapshot("native_fade_owner").unwrap();
             assert_eq!(
-                archived.snapshot.persist_v18.script_engine_tail.as_ref(),
+                archived.snapshot.world_runtime.script_engine_tail.as_ref(),
                 Some(saved_tail),
                 "the actual archive must restore the exact original ScriptEngine tail"
             );

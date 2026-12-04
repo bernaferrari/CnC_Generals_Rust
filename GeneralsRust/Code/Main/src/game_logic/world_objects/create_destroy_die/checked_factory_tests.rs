@@ -181,8 +181,8 @@ End
             assert_eq!(existing, peer_existing);
             let next = world.next_object_id_for_snapshot();
             assert_eq!(next, peer.next_object_id_for_snapshot());
-            let world_score = world.get_player(1).unwrap().statistics.score_keeper().serialize();
-            let peer_score = peer.get_player(1).unwrap().statistics.score_keeper().serialize();
+            let world_score = world.get_player(1).unwrap().statistics.score_keeper().snapshot();
+            let peer_score = peer.get_player(1).unwrap().statistics.score_keeper().snapshot();
             let error = world.create_map_object_with_effects_checked(
                 "CheckedParkingSpawn", Team::USA, Some(1), Vec3::ZERO,
                 &mut Default::default(),
@@ -198,8 +198,8 @@ End
                 assert_eq!(world.host_object(id).unwrap().template_name, "ExistingPeer");
                 assert!(world.host_object(next).is_none());
             }
-            assert_eq!(world.get_player(1).unwrap().statistics.score_keeper().serialize(), world_score);
-            assert_eq!(peer.get_player(1).unwrap().statistics.score_keeper().serialize(), peer_score);
+            assert_eq!(world.get_player(1).unwrap().statistics.score_keeper().snapshot(), world_score);
+            assert_eq!(peer.get_player(1).unwrap().statistics.score_keeper().snapshot(), peer_score);
 
             let peer_error = peer.create_map_object_with_effects_checked(
                 "CheckedParkingSpawn", Team::USA, Some(1), Vec3::ZERO,
@@ -208,7 +208,7 @@ End
             assert!(peer_error.to_string().contains("ParkingPlaceBehavior"));
             assert_eq!(peer.next_object_id_for_snapshot(), next);
             assert_eq!(peer.host_objects().registered_values().count(), 1);
-            assert_eq!(peer.get_player(1).unwrap().statistics.score_keeper().serialize(), peer_score);
+            assert_eq!(peer.get_player(1).unwrap().statistics.score_keeper().snapshot(), peer_score);
             assert_eq!(world.host_objects().registered_values().count(), 1);
         },
     );

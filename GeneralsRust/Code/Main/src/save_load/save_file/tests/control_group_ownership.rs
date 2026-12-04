@@ -57,8 +57,8 @@ fn owned_control_groups_actual_archives_keep_empty_and_peer_groups_detached() {
     let crate::save_load::DecodedGameSave {
         snapshot: empty, ..
     } = saves.load_game_snapshot("groups_empty").unwrap();
-    assert_eq!(loaded_a.persist_v18.camera().unwrap().angle, 0.25);
-    assert_eq!(loaded_b.persist_v18.camera().unwrap().angle, 1.5);
+    assert_eq!(loaded_a.world_runtime.camera().unwrap().angle, 0.25);
+    assert_eq!(loaded_b.world_runtime.camera().unwrap().angle, 1.5);
     assert_eq!(
         read_typed_control_groups(&loaded_a.lifecycle_records)
             .unwrap()

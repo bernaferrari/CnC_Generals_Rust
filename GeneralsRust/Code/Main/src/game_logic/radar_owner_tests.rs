@@ -1,7 +1,7 @@
 //! C++ Radar.cpp reset, event-ring and update contracts through live Main owners.
 use super::*;
 use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
-use crate::save_load::snapshot::persist_v18::{capture_persist_v18, restore_persist_v18};
+use crate::save_load::snapshot::world_runtime_persist::{capture_world_runtime, restore_world_runtime};
 use game_engine::common::system::radar::{MAX_RADAR_EVENTS, RadarEventType};
 use glam::Vec3;
 
@@ -22,7 +22,7 @@ fn radar_owner_same_ids_maps_events_and_reset_do_not_cross_sessions() {
     let (mut a, a_id) = world(Vec3::new(10.0, 0.0, 20.0));
     a.frame = 7;
     a.host_create_radar_event(Vec3::new(12.0, 3.0, 24.0), RadarEventType::UnderAttack);
-    let before = capture_persist_v18(&a);
+    let before = capture_world_runtime(&a);
     let (mut b, b_id) = world(Vec3::new(90.0, 0.0, 80.0));
     assert_eq!(a_id, b_id);
     b.world_min = Vec3::new(100.0, 0.0, 200.0);
@@ -52,7 +52,7 @@ fn radar_owner_same_ids_maps_events_and_reset_do_not_cross_sessions() {
     assert_ne!(a.radar().map_extent().lo.x, b.radar().map_extent().lo.x);
     b.reset();
     drop(b);
-    let after = capture_persist_v18(&a);
+    let after = capture_world_runtime(&a);
     assert_eq!(
         serde_json::to_value(before.radar_events).unwrap(),
         serde_json::to_value(after.radar_events).unwrap()
@@ -74,17 +74,17 @@ fn radar_owner_v18_restores_only_receiver_and_keeps_ring_order() {
         );
     }
     a.host_create_radar_event_for(Vec3::ZERO, RadarEventType::BeaconPulse, 0.5);
-    let saved = capture_persist_v18(&a);
+    let saved = capture_world_runtime(&a);
     assert_eq!(saved.radar_next_event, 4);
     assert_eq!(saved.radar_last_event, 2);
     let (mut b, _) = world(Vec3::ZERO);
     b.frame = 90;
     b.host_create_radar_event(Vec3::new(99.0, 0.0, 99.0), RadarEventType::UnderAttack);
-    let before = capture_persist_v18(&b);
+    let before = capture_world_runtime(&b);
     a.radar_mut().clear_all_events();
-    restore_persist_v18(&saved, &mut a).unwrap();
-    let restored = capture_persist_v18(&a);
-    let after = capture_persist_v18(&b);
+    restore_world_runtime(&saved, &mut a).unwrap();
+    let restored = capture_world_runtime(&a);
+    let after = capture_world_runtime(&b);
     assert_eq!(
         serde_json::to_value(saved.radar_events).unwrap(),
         serde_json::to_value(restored.radar_events).unwrap()
@@ -136,18 +136,18 @@ fn radar_owner_rejected_v18_load_leaves_both_running_rings_unchanged() {
     b.frame = 20;
     a.host_create_radar_event(Vec3::new(1.0, 2.0, 3.0), RadarEventType::Information);
     b.host_create_radar_event(Vec3::new(4.0, 5.0, 6.0), RadarEventType::Construction);
-    let before_a = capture_persist_v18(&a);
-    let before_b = capture_persist_v18(&b);
+    let before_a = capture_world_runtime(&a);
+    let before_b = capture_world_runtime(&b);
     let mut malformed = before_b.clone();
     malformed.radar_next_event = MAX_RADAR_EVENTS as i32;
-    assert!(restore_persist_v18(&malformed, &mut a).is_err());
+    assert!(restore_world_runtime(&malformed, &mut a).is_err());
     assert_eq!(
         serde_json::to_value(before_a.radar_events).unwrap(),
-        serde_json::to_value(capture_persist_v18(&a).radar_events).unwrap()
+        serde_json::to_value(capture_world_runtime(&a).radar_events).unwrap()
     );
     assert_eq!(
         serde_json::to_value(before_b.radar_events).unwrap(),
-        serde_json::to_value(capture_persist_v18(&b).radar_events).unwrap()
+        serde_json::to_value(capture_world_runtime(&b).radar_events).unwrap()
     );
 }
 

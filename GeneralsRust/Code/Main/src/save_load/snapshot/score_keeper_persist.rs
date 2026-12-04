@@ -1,16 +1,12 @@
-//! Native SCKP capsule for this Player's actual C++-shaped ScoreKeeper table.
-//! Preserve detailed template maps and victim-player arrays from the canonical
-//! receiving value. This capsule is a Rust lifecycle extension, not evidence
-//! that the original C++ archive importer is complete.
+//! Per-player score history and its owner identity.
 
 use crate::game_logic::{GameLogic, Player};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use game_engine::common::rts::score_keeper::ScoreKeeper;
+use game_engine::common::rts::score_keeper::{ScoreKeeper, ScoreKeeperSnapshot};
 use serde::{Deserialize, Serialize};
 
 
-/// Schema-109 typed SCKP continuation. `leftover_bytes` is the nested C++
-/// ScoreKeeper xfer payload owned by Common; the SCKP row itself is typed.
+/// Score history owned by the saved players.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct ScoreKeeperRecordSnapshot {
     pub players: Vec<ScoreKeeperPlayerSnapshot>,
@@ -19,19 +15,7 @@ pub struct ScoreKeeperRecordSnapshot {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct ScoreKeeperPlayerSnapshot {
     pub player_id: u32,
-    pub leftover_bytes: Vec<u8>,
-    pub money_earned: u32,
-    pub money_spent: u32,
-    pub units_destroyed: u32,
-    pub units_destroyed_self: u32,
-    pub units_built: u32,
-    pub units_lost: u32,
-    pub structures_destroyed: u32,
-    pub structures_destroyed_self: u32,
-    pub structures_built: u32,
-    pub structures_lost: u32,
-    pub objects_captured: u32,
-    pub current_score: i32,
+    pub history: ScoreKeeperSnapshot,
 }
 
 pub(crate) fn validate_typed_payload(
@@ -42,9 +26,7 @@ pub(crate) fn validate_typed_payload(
         if !ids.insert(row.player_id) {
             return Err(corrupted("duplicate ScoreKeeper player"));
         }
-        let keeper = ScoreKeeper::deserialize(&row.leftover_bytes)
-            .map_err(|e| corrupted(format!("ScoreKeeper history: {e}")))?;
-        if keeper.player_index() != row.player_id as i32 {
+        if row.history.player_index != row.player_id as i32 {
             return Err(corrupted("ScoreKeeper player identity mismatch"));
         }
     }
@@ -88,28 +70,10 @@ fn capture(game_logic: &GameLogic) -> ScoreKeeperRecordSnapshot {
 }
 
 fn capture_player(player: &Player) -> ScoreKeeperPlayerSnapshot {
-    let leftover_bytes = leftover_bytes_from_live(player);
-    let keeper = player.statistics.score_keeper();
     ScoreKeeperPlayerSnapshot {
         player_id: player.id,
-        leftover_bytes,
-        money_earned: player.statistics.money_earned(),
-        money_spent: player.statistics.resources_spent(),
-        units_destroyed: player.statistics.units_destroyed(),
-        units_destroyed_self: player.statistics.units_destroyed_self(),
-        units_built: player.statistics.units_built(),
-        units_lost: player.statistics.units_lost(),
-        structures_destroyed: player.statistics.structures_destroyed(),
-        structures_destroyed_self: player.statistics.structures_destroyed_self(),
-        structures_built: player.statistics.structures_built(),
-        structures_lost: player.statistics.structures_lost(),
-        objects_captured: player.statistics.objects_captured(),
-        current_score: keeper.get_current_score(),
+        history: player.statistics.score_keeper().snapshot(),
     }
-}
-
-fn leftover_bytes_from_live(player: &Player) -> Vec<u8> {
-    player.statistics.score_keeper().serialize()
 }
 
 fn reset_score_counters(game_logic: &mut GameLogic) {
@@ -124,33 +88,15 @@ fn apply_payload(
     game_logic: &mut GameLogic,
     payload: &ScoreKeeperRecordSnapshot,
 ) -> SaveLoadResult<()> {
-    let mut seen = std::collections::HashSet::new();
-    let prepared = payload
-        .players
-        .iter()
-        .map(|entry| {
-            if !seen.insert(entry.player_id) {
-                return Err(SaveLoadError::Corrupted(
-                    "duplicate ScoreKeeper player".into(),
-                ));
-            }
-            let keeper = ScoreKeeper::deserialize(&entry.leftover_bytes)
-                .map_err(|e| SaveLoadError::Corrupted(format!("ScoreKeeper history: {e}")))?;
-            if keeper.player_index() != entry.player_id as i32 {
-                return Err(SaveLoadError::Corrupted(
-                    "ScoreKeeper player identity mismatch".into(),
-                ));
-            }
-            Ok((entry.player_id, keeper))
-        })
-        .collect::<SaveLoadResult<Vec<_>>>()?;
+    validate_typed_payload(payload)?;
     reset_score_counters(game_logic);
-    for (id, keeper) in prepared {
-        if let Some(player) = game_logic.get_player_mut(id) {
+    for entry in &payload.players {
+        if let Some(player) = game_logic.get_player_mut(entry.player_id) {
+            let keeper = ScoreKeeper::from_snapshot(&entry.history);
             player
                 .statistics
-                .restore_score_keeper(keeper, id)
-                .map_err(|e| SaveLoadError::Corrupted(e.into()))?;
+                .restore_score_keeper(keeper, entry.player_id)
+                .map_err(corrupted)?;
         }
     }
     Ok(())
@@ -230,8 +176,7 @@ mod tests {
         let mut player = Player::new(2, Team::China, "China", true);
         player.add_money_earned(250);
         player.record_test_self_destroyed(false);
-        let bytes = leftover_bytes_from_live(&player);
-        let keeper = ScoreKeeper::deserialize(&bytes).expect("leftover deserialize");
+        let keeper = ScoreKeeper::from_snapshot(&player.statistics.score_keeper().snapshot());
         assert_eq!(keeper.get_total_money_earned(), 250);
         assert_eq!(keeper.get_total_units_destroyed(), 1);
         assert_eq!(keeper.own_units_destroyed() as u32, 1);
@@ -274,22 +219,22 @@ mod receiving_history_tests {
         target.add_player(Player::new(0, Team::USA, "Target", true));
         restore(&mut target, capture(&source)).unwrap();
         assert_eq!(
-            leftover_bytes_from_live(target.get_player(0).unwrap()),
-            leftover_bytes_from_live(source.get_player(0).unwrap()),
+            target.get_player(0).unwrap().statistics.score_keeper().snapshot(),
+            source.get_player(0).unwrap().statistics.score_keeper().snapshot(),
         );
     }
 
     #[test]
     fn invalid_score_history_preserves_the_receiving_player() {
         let mut receiving = world();
-        let before = leftover_bytes_from_live(receiving.get_player(0).unwrap());
+        let before = receiving.get_player(0).unwrap().statistics.score_keeper().snapshot();
         let mut duplicate = capture(&receiving);
         duplicate.players.push(duplicate.players[0].clone());
         let mut malformed = capture(&receiving);
-        malformed.players[0].leftover_bytes.push(0);
+        malformed.players[0].history.player_index += 1;
         for snapshot in [duplicate, malformed] {
             assert!(restore(&mut receiving, snapshot).is_err());
-            assert_eq!(leftover_bytes_from_live(receiving.get_player(0).unwrap()), before);
+            assert_eq!(receiving.get_player(0).unwrap().statistics.score_keeper().snapshot(), before);
         }
     }
 }

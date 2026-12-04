@@ -1,7 +1,7 @@
 //! Real named archives retain the native camera independently of the C++ View sidecar.
 use super::*;
-use crate::save_load::snapshot::persist_v18::{
-    CameraPersist, TacticalViewPersist, capture_persist_v18,
+use crate::save_load::snapshot::world_runtime_persist::{
+    CameraPersist, TacticalViewPersist, capture_world_runtime,
 };
 
 #[test]
@@ -51,9 +51,9 @@ fn camera_owned_save_manager_interleaved_archives_preserve_full_native_pose() {
         (&loaded_a, camera_a, [10.0, 20.0, 30.0]),
         (&loaded_b, camera_b, [-10.0, 70.0, 50.0]),
     ] {
-        assert_eq!(loaded.persist_v18.camera(), Some(expected));
+        assert_eq!(loaded.world_runtime.camera(), Some(expected));
         assert_eq!(
-            loaded.persist_v18.tactical_view_camera,
+            loaded.world_runtime.tactical_view_camera,
             Some(TacticalViewPersist {
                 angle: expected.angle,
                 position: source_position,
@@ -61,13 +61,13 @@ fn camera_owned_save_manager_interleaved_archives_preserve_full_native_pose() {
         );
         let mut restored = GameLogic::new();
         saves.restore_game_snapshot(loaded, &mut restored).unwrap();
-        assert_eq!(capture_persist_v18(&restored).camera(), None);
+        assert_eq!(capture_world_runtime(&restored).camera(), None);
         let native = bincode_legacy::serialize(loaded).unwrap();
         let decoded: WorldSnapshot = bincode_legacy::deserialize(&native).unwrap();
-        assert_eq!(decoded.persist_v18.camera(), Some(expected));
+        assert_eq!(decoded.world_runtime.camera(), Some(expected));
         assert_eq!(
-            decoded.persist_v18.tactical_view_camera,
-            loaded.persist_v18.tactical_view_camera
+            decoded.world_runtime.tactical_view_camera,
+            loaded.world_runtime.tactical_view_camera
         );
     }
     // Invalid detached input is rejected before snapshot/client capture or any
@@ -108,7 +108,7 @@ fn camera_owned_save_manager_interleaved_archives_preserve_full_native_pose() {
                 .load_game_snapshot("camera_a")
                 .unwrap()
                 .snapshot
-                .persist_v18
+                .world_runtime
                 .camera(),
             Some(camera_a)
         );
@@ -117,7 +117,7 @@ fn camera_owned_save_manager_interleaved_archives_preserve_full_native_pose() {
                 .load_game_snapshot("camera_b")
                 .unwrap()
                 .snapshot
-                .persist_v18
+                .world_runtime
                 .camera(),
             Some(camera_b)
         );
@@ -125,11 +125,11 @@ fn camera_owned_save_manager_interleaved_archives_preserve_full_native_pose() {
     // Reading a peer archive is a pure decode, never a pending camera write.
     assert_eq!(
         loaded_b
-            .persist_v18
+            .world_runtime
             .tactical_view_camera
             .map(|view| view.position),
         Some([-10.0, 70.0, 50.0])
     );
-    assert_eq!(capture_persist_v18(&a).camera(), None);
-    assert_eq!(loaded_a.persist_v18.camera(), Some(camera_a));
+    assert_eq!(capture_world_runtime(&a).camera(), None);
+    assert_eq!(loaded_a.world_runtime.camera(), Some(camera_a));
 }

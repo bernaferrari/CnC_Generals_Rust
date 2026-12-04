@@ -126,7 +126,8 @@ use std::time::SystemTime;
 /// Version 128 stores AI orders and native Die continuations directly.
 /// Version 129 stores twelve gameplay continuations without record framing.
 /// Version 130 stores all lifecycle continuations directly without record tags.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 130;
+/// Version 131 stores ScoreKeeper history as typed counters and template maps.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 131;
 pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = WORLD_SNAPSHOT_BINCODE_VERSION;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
@@ -408,7 +409,7 @@ pub struct WorldSnapshot {
     /// Radar / remaining Drawable::xfer residuals. World tail so v1-v17
     /// nested records stay aligned.
     #[serde(default)]
-    pub persist_v18: super::persist_v18::WorldPersistV18,
+    pub world_runtime: super::world_runtime_persist::WorldRuntimeSnapshot,
 
     /// Reserved v18 sibling for FixW1805Vet experience_sink/scalar persist.
     #[serde(default)]
@@ -754,7 +755,7 @@ impl Default for WorldSnapshot {
             cave_system: crate::game_logic::HostCaveSystem::new(),
             tunnel_network: crate::game_logic::HostTunnelNetworkRegistry::new(),
             airfield_parking: AirfieldParkingWorldSnapshot::default(),
-            persist_v18: super::persist_v18::WorldPersistV18::default(),
+            world_runtime: super::world_runtime_persist::WorldRuntimeSnapshot::default(),
             object_experience_trackers: Vec::new(),
             object_command_sets: Vec::new(),
             object_disguises: Vec::new(),
