@@ -1835,8 +1835,8 @@ impl Object {
         self.passengers_allowed_to_fire = true;
         self.armed_riders_upgrade_weapon_set = true;
         // Detector residual (DetectionRange = 300).
-        self.is_detector = true;
-        self.detection_range =
+        self.detector.enabled = true;
+        self.detector.range =
             crate::game_logic::host_listening_outpost::LISTENING_OUTPOST_DETECTION_RANGE;
         // Retail WeaponSet Conditions=None has PRIMARY NONE until PLAYER_UPGRADE.
         self.set_weapon_condition_at_frame(3, false, frame);

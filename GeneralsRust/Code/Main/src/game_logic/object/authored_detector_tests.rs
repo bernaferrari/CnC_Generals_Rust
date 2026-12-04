@@ -34,10 +34,10 @@ fn authored_stealth_detector_module_makes_any_template_a_detector() {
     admit(&mut world, "PlainScoutCar", DETECTOR);
     let id = create(&mut world, "PlainScoutCar");
     let object = world.host_object(id).unwrap();
-    assert!(object.is_detector);
-    assert!((object.detection_range - 123.0).abs() < 1e-4);
+    assert!(object.detector.enabled);
+    assert!((object.detector.range - 123.0).abs() < 1e-4);
     // 900 ms -> 27 logic frames (parseDurationUnsignedInt).
-    assert_eq!(object.detection_rate_frames, 27);
+    assert_eq!(object.detector.rate_frames, 27);
 }
 
 #[test]
@@ -45,7 +45,7 @@ fn detector_named_template_without_module_does_not_detect() {
     let mut world = GameLogic::new();
     admit(&mut world, "AmericaInfantryPathfinder", "");
     let id = create(&mut world, "AmericaInfantryPathfinder");
-    assert!(!world.host_object(id).unwrap().is_detector);
+    assert!(!world.host_object(id).unwrap().detector.enabled);
 }
 
 #[test]
@@ -56,8 +56,10 @@ fn initially_disabled_detector_does_not_scan() {
         "DormantSensor",
         "Behavior = StealthDetectorUpdate DetectorTag\nDetectionRange = 50\nInitiallyDisabled = Yes\nEnd\n",
     );
+    let seed = world.logic_random.seed_words();
     let id = create(&mut world, "DormantSensor");
-    assert!(!world.host_object(id).unwrap().is_detector);
+    assert!(!world.host_object(id).unwrap().detector.enabled);
+    assert_eq!(world.logic_random.seed_words(), seed);
 }
 
 #[test]
@@ -77,18 +79,20 @@ fn tunnel_contain_capacity_comes_from_the_session_not_a_constant() {
 
 #[test]
 fn authored_detector_constructor_staggers_first_scan() {
-    use crate::game_logic::host_strategy_center::stealth_detector_scan_due;
     let mut world = GameLogic::new();
     admit(&mut world, "PlainScoutCar", DETECTOR);
     let a = create(&mut world, "PlainScoutCar");
     let b = create(&mut world, "PlainScoutCar");
     for id in [a, b] {
         let object = world.host_object(id).unwrap();
-        let (next, rate) = (object.next_detection_scan_frame, object.detection_rate_frames);
+        let (next, rate) = (object.detector.next_scan_frame, object.detector.rate_frames);
         assert_eq!(rate, 27);
         // StealthDetectorUpdate ctor: GameLogicRandomValue(1, DetectionRate).
-        assert!((1..=rate).contains(&next), "first scan {next} outside 1..={rate}");
-        assert!(!stealth_detector_scan_due(rate, next, 0));
+        assert!(
+            (1..=rate).contains(&next),
+            "first scan {next} outside 1..={rate}"
+        );
+        assert!(!object.detector.scan_due(0));
     }
 }
 
@@ -121,8 +125,15 @@ fn authored_can_detect_while_contained_controls_transport_scanning() {
             .create_object("HiddenInfantry", Team::GLA, glam::Vec3::new(20.0, 0.0, 0.0))
             .unwrap();
         world.host_object_mut(detector).unwrap().contained_by = Some(carrier);
-        world.host_object_mut(detector).unwrap().next_detection_scan_frame = 0;
-        world.host_object_mut(target).unwrap().set_status_stealthed(true);
+        world
+            .host_object_mut(detector)
+            .unwrap()
+            .detector
+            .next_scan_frame = 0;
+        world
+            .host_object_mut(target)
+            .unwrap()
+            .set_status_stealthed(true);
         // C++ markAsDetected only arms m_detectionExpiresFrame; the DETECTED
         // status bit is applied by the object's own StealthUpdate on its next
         // pass (StealthUpdate.cpp:783-811), so the second scan frame is the
@@ -133,6 +144,52 @@ fn authored_can_detect_while_contained_controls_transport_scanning() {
         world.host_object(target).unwrap().status.detected
     }
 
-    assert!(run(true), "CanDetectWhileContained = Yes must scan from a transport");
-    assert!(!run(false), "CanDetectWhileContained = No must sleep in a transport");
+    assert!(
+        run(true),
+        "CanDetectWhileContained = Yes must scan from a transport"
+    );
+    assert!(
+        !run(false),
+        "CanDetectWhileContained = No must sleep in a transport"
+    );
+}
+
+#[test]
+fn authored_detector_creation_draws_once_from_the_receiving_world() {
+    let mut first = GameLogic::new();
+    let mut peer = GameLogic::new();
+    admit(&mut first, "PlainScoutCar", DETECTOR);
+    admit(&mut peer, "PlainScoutCar", DETECTOR);
+    first.logic_random.seed_random(73);
+    peer.logic_random.seed_random(149);
+    let mut expected_first = first.logic_random.snapshot();
+    let mut expected_peer = peer.logic_random.snapshot();
+    let first_wake = expected_first.next_int(1, 27) as u32;
+    let peer_wake = expected_peer.next_int(1, 27) as u32;
+    let peer_before = peer.logic_random.seed_words();
+
+    // Publish the peer stream in the receiving Common scope. Constructor
+    // jitter must still follow the world doing the actual Object creation.
+    let common = first.world_services.common().clone();
+    let first_id = common.with_logic_rng_owner(peer.logic_random.clone(), || {
+        create(&mut first, "PlainScoutCar")
+    });
+    assert_eq!(peer.logic_random.seed_words(), peer_before);
+    assert_eq!(first.logic_random.seed_words(), expected_first.seed_words());
+    assert_eq!(
+        first
+            .host_object(first_id)
+            .unwrap()
+            .detector
+            .next_scan_frame,
+        first_wake
+    );
+
+    let peer_id = create(&mut peer, "PlainScoutCar");
+    assert_eq!(first_id, peer_id);
+    assert_eq!(peer.logic_random.seed_words(), expected_peer.seed_words());
+    assert_eq!(
+        peer.host_object(peer_id).unwrap().detector.next_scan_frame,
+        peer_wake
+    );
 }

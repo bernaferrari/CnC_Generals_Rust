@@ -2283,9 +2283,9 @@ fn detector_scan_uses_player_relationship_not_team_enum() {
         .expect("enemy stealth");
 
     if let Some(o) = logic.host_object_mut(det) {
-        o.is_detector = true;
-        o.detection_range = 50.0;
-        o.detection_rate_frames = 0;
+        o.detector.enabled = true;
+        o.detector.range = 50.0;
+        o.detector.rate_frames = 0;
     }
     for id in [ally, enemy] {
         if let Some(o) = logic.host_object_mut(id) {
@@ -2333,10 +2333,10 @@ fn overlapping_detectors_each_refresh_detection() {
     for rate in [5, 20] {
         let detector = logic.create_object("TestInfantry", Team::USA, Vec3::ZERO).unwrap();
         let detector = logic.host_object_mut(detector).unwrap();
-        detector.is_detector = true;
-        detector.detection_range = 80.0;
-        detector.detection_rate_frames = rate;
-        detector.next_detection_scan_frame = 0;
+        detector.detector.enabled = true;
+        detector.detector.range = 80.0;
+        detector.detector.rate_frames = rate;
+        detector.detector.next_scan_frame = 0;
     }
 
     logic.frame = 1;
@@ -2384,9 +2384,9 @@ fn detected_hero_wakes_idle_enemies() {
         .create_object("TestInfantry", Team::GLA, Vec3::new(8.0, 0.0, 0.0))
         .expect("detector");
     if let Some(o) = logic.host_object_mut(detector) {
-        o.is_detector = true;
-        o.detection_range = 80.0;
-        o.detection_rate_frames = 0;
+        o.detector.enabled = true;
+        o.detector.range = 80.0;
+        o.detector.rate_frames = 0;
     }
 
     let tank = logic
@@ -2416,7 +2416,7 @@ fn detected_hero_wakes_idle_enemies() {
     logic.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     assert!(!logic.host_object(burton).unwrap().status.detected);
-    logic.host_object_mut(detector).unwrap().is_detector = false;
+    logic.host_object_mut(detector).unwrap().detector.enabled = false;
     logic.frame = 2;
     logic.update_stealth_and_detection().unwrap();
     assert!(
@@ -2493,15 +2493,15 @@ fn detected_stealth_garrison_unhides_building() {
         .create_object("TestInfantry", Team::GLA, Vec3::new(5.0, 0.0, 0.0))
         .expect("detector");
     if let Some(o) = logic.host_object_mut(detector) {
-        o.is_detector = true;
-        o.detection_range = 80.0;
-        o.detection_rate_frames = 0;
+        o.detector.enabled = true;
+        o.detector.range = 80.0;
+        o.detector.rate_frames = 0;
     }
 
     logic.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     assert!(!logic.host_object(burton).unwrap().status.detected);
-    logic.host_object_mut(detector).unwrap().is_detector = false;
+    logic.host_object_mut(detector).unwrap().detector.enabled = false;
     logic.frame = 2;
     logic.update_stealth_and_detection().unwrap();
     assert!(logic.host_object(burton).unwrap().status.detected);
@@ -2626,15 +2626,15 @@ fn cloak_and_detect_play_stealth_on_off() {
         .create_object("TestInfantry", Team::GLA, Vec3::new(6.0, 0.0, 0.0))
         .expect("detector");
     if let Some(o) = logic.host_object_mut(detector) {
-        o.is_detector = true;
-        o.detection_range = 80.0;
-        o.detection_rate_frames = 0;
+        o.detector.enabled = true;
+        o.detector.range = 80.0;
+        o.detector.rate_frames = 0;
     }
     logic.queued_audio_events.clear();
     logic.frame = BURTON_STEALTH_DELAY_FRAMES.saturating_add(1);
     logic.update_stealth_and_detection().unwrap();
     assert!(!logic.host_object(burton).unwrap().status.detected);
-    logic.host_object_mut(detector).unwrap().is_detector = false;
+    logic.host_object_mut(detector).unwrap().detector.enabled = false;
     logic.frame = BURTON_STEALTH_DELAY_FRAMES.saturating_add(2);
     logic.update_stealth_and_detection().unwrap();
     assert!(logic.host_object(burton).unwrap().status.detected);
@@ -2659,9 +2659,9 @@ fn sold_detector_stops_scanning() {
         .create_object("TestInfantry", Team::USA, Vec3::ZERO)
         .expect("detector");
     if let Some(o) = logic.host_object_mut(detector) {
-        o.is_detector = true;
-        o.detection_range = 80.0;
-        o.detection_rate_frames = 0;
+        o.detector.enabled = true;
+        o.detector.range = 80.0;
+        o.detector.rate_frames = 0;
         o.set_status_sold(true);
     }
 
@@ -2755,9 +2755,9 @@ fn stealth_detector_uses_horizontal_range() {
         .create_object("TestInfantry", Team::USA, Vec3::ZERO)
         .expect("detector");
     if let Some(o) = logic.host_object_mut(detector) {
-        o.is_detector = true;
-        o.detection_range = 80.0;
-        o.detection_rate_frames = 0;
+        o.detector.enabled = true;
+        o.detector.range = 80.0;
+        o.detector.rate_frames = 0;
     }
 
     let stealth = logic
@@ -2772,7 +2772,7 @@ fn stealth_detector_uses_horizontal_range() {
     logic.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     assert!(!logic.host_object(stealth).unwrap().status.detected);
-    logic.host_object_mut(detector).unwrap().is_detector = false;
+    logic.host_object_mut(detector).unwrap().detector.enabled = false;
     logic.frame = 2;
     logic.update_stealth_and_detection().unwrap();
     assert!(
@@ -2822,9 +2822,9 @@ fn detector_scan_queues_ir_ping_and_heat_vision() {
         .create_object("TestInfantry", Team::USA, Vec3::ZERO)
         .expect("detector");
     if let Some(o) = logic.host_object_mut(detector) {
-        o.is_detector = true;
-        o.detection_range = 80.0;
-        o.detection_rate_frames = 0;
+        o.detector.enabled = true;
+        o.detector.range = 80.0;
+        o.detector.rate_frames = 0;
     }
 
     logic.queued_audio_events.clear();
@@ -3047,9 +3047,9 @@ fn detector_ir_grid_refreshes_on_already_detected_scan() {
         .create_object("TestInfantry", Team::USA, Vec3::new(0.0, 5.0, 0.0))
         .expect("detector");
     if let Some(o) = logic.host_object_mut(detector) {
-        o.is_detector = true;
-        o.detection_range = 80.0;
-        o.detection_rate_frames = 0;
+        o.detector.enabled = true;
+        o.detector.range = 80.0;
+        o.detector.rate_frames = 0;
     }
 
     logic.frame = 1;

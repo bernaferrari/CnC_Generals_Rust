@@ -823,30 +823,22 @@ impl Object {
         detection_range: f32,
         detection_rate_frames: u32,
     ) {
-        let detection_range = detection_range.max(0.0);
-        if self.is_detector != is_detector
-            || (self.detection_range - detection_range).abs() > 1e-5
-            || self.detection_rate_frames != detection_rate_frames
-        {
-            self.is_detector = is_detector;
-            self.detection_range = detection_range;
-            self.detection_rate_frames = detection_rate_frames;
-        }
-        if self.is_detector {
-            self.apply_leftover_extra_detect_kindof();
+        self.detector.configure(is_detector, detection_range, detection_rate_frames);
+        if self.detector.enabled {
+            self.refresh_detector_filters();
         }
     }
 
     /// C++ `StealthDetectorUpdateModuleData` ExtraRequired/ForbiddenKindOf
     /// (StealthDetectorUpdate.cpp:53-54, :168) from this template's authored
     /// module; an object without the module keeps its explicit filters.
-    pub fn apply_leftover_extra_detect_kindof(&mut self) {
+    fn refresh_detector_filters(&mut self) {
         let filters = self.authored_stealth_detector().map(|data| {
             (data.extra_detect_kindof, data.extra_detect_kindof_not)
         });
         if let Some((required, forbidden)) = filters {
-            self.extra_detect_kindof = required;
-            self.extra_detect_kindof_not = forbidden;
+            self.detector.required_kinds = required;
+            self.detector.forbidden_kinds = forbidden;
         }
     }
 
@@ -880,11 +872,11 @@ impl Object {
         else {
             return false;
         };
-        self.is_detector = enabled;
-        self.detection_range = range.max(0.0);
-        self.detection_rate_frames = rate;
-        self.extra_detect_kindof = required;
-        self.extra_detect_kindof_not = forbidden;
+        self.detector.enabled = enabled;
+        self.detector.range = range.max(0.0);
+        self.detector.rate_frames = rate;
+        self.detector.required_kinds = required;
+        self.detector.forbidden_kinds = forbidden;
         true
     }
 
@@ -892,22 +884,22 @@ impl Object {
     /// all scan / IR-ping on the same frame.
     ///
     /// `setSDEnabled(true)` stays `next_detection_scan_frame = 0` (immediate).
-    pub fn apply_stealth_detector_ctor_stagger(&mut self, frame: u32) {
-        if !self.is_detector {
+    pub fn apply_stealth_detector_ctor_stagger(
+        &mut self,
+        frame: u32,
+        random: &game_engine::common::random_value::SessionRandom,
+    ) {
+        if !self.detector.enabled {
             return;
         }
-        if self.detection_rate_frames == 0 {
+        if self.detector.rate_frames == 0 {
             // StealthDetectorUpdateModuleData ctor: m_updateRate = 1 unless authored.
             let rate = self.authored_stealth_detector()
                 .map_or(1, |data| data.update_rate.max(1));
-            self.detection_rate_frames = rate;
+            self.detector.rate_frames = rate;
         }
-        self.apply_leftover_extra_detect_kindof();
-        self.next_detection_scan_frame =
-            crate::game_logic::host_strategy_center::stealth_detector_ctor_next_scan_frame(
-                self.detection_rate_frames,
-                frame,
-            );
+        self.refresh_detector_filters();
+        self.detector.stagger_first_scan(frame, random);
     }
 
     pub fn set_entity_power(&mut self, provided: i32, consumed: i32) {

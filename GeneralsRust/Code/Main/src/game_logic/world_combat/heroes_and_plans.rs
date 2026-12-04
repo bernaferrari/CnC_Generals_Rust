@@ -48,18 +48,18 @@ impl GameLogic {
         if (object.battle_plan_sight_scalar_applied - 1.0).abs() > f32::EPSILON
             && object.battle_plan_sight_scalar_applied > f32::EPSILON
         {
-            object.detection_range /=
+            object.detector.range /=
                 object.battle_plan_sight_scalar_applied.max(0.01);
             let base = object.get_template().sight_range;
-            if (object.detection_range - base).abs() < 0.5 {
-                object.detection_range = 0.0;
+            if (object.detector.range - base).abs() < 0.5 {
+                object.detector.range = 0.0;
             }
         }
         object.battle_plan_sight_scalar_applied = 1.0;
         if plan == Some(HostBattlePlan::SearchAndDestroy) {
             let scalar = HostBattlePlan::SearchAndDestroy.army_sight_range_scalar();
             if (scalar - 1.0).abs() > f32::EPSILON {
-                object.detection_range = object.effective_detection_range() * scalar;
+                object.detector.range = object.effective_detection_range() * scalar;
                 object.battle_plan_sight_scalar_applied = scalar;
             }
         }
@@ -879,13 +879,13 @@ impl GameLogic {
                         }
                     }
                     HostBattlePlan::SearchAndDestroy => {
-                        center.detection_range = 0.0;
+                        center.detector.range = 0.0;
 
-                        center.is_detector = false;
+                        center.detector.enabled = false;
 
-                        center.detection_rate_frames = 0;
+                        center.detector.rate_frames = 0;
 
-                        center.next_detection_scan_frame = 0;
+                        center.detector.next_scan_frame = 0;
                         disabled_stealth_detector = true;
                         // C++ BattlePlanUpdate.cpp:745-749 divide vision/shroud by scalar.
                         let (vision, shroud) = remove_strategy_center_search_and_destroy_sight(
@@ -1072,15 +1072,15 @@ impl GameLogic {
                         }
                         HostBattlePlan::SearchAndDestroy => {
                             if strategy_center_stealth_detector_enabled_for_plan(plan) {
-                                center.detection_range =
+                                center.detector.range =
                                     strategy_center_stealth_detection_range_when_enabled();
-                                center.is_detector = true;
+                                center.detector.enabled = true;
 
                                 // DetectionRate residual: 500ms → 15 frames.
                                 // setSDEnabled(true) → first scan immediate (next=0).
-                                center.detection_rate_frames =
+                                center.detector.rate_frames =
                                     crate::game_logic::host_strategy_center::STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES;
-                                center.next_detection_scan_frame = 0;
+                                center.detector.next_scan_frame = 0;
                                 enabled_stealth_detector = true;
                             }
                             // C++ BattlePlanUpdate.cpp:804-810 multiply vision/shroud by 2.0.

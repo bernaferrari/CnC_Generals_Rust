@@ -439,11 +439,11 @@ fn troop_crawler_residual_capacity_detect_and_payload() {
     assert!(crawler.can_contain());
     assert_eq!(crawler.transport_capacity(), TROOP_CRAWLER_TRANSPORT_SLOTS);
     assert!(!crawler.passengers_allowed_to_fire);
-    assert!(crawler.is_detector, "troop crawler detector residual");
+    assert!(crawler.detector.enabled, "troop crawler detector residual");
     assert!(
-        (crawler.detection_range - TROOP_CRAWLER_DETECTION_RANGE).abs() < 0.1,
+        (crawler.detector.range - TROOP_CRAWLER_DETECTION_RANGE).abs() < 0.1,
         "detection range residual 175, got {}",
-        crawler.detection_range
+        crawler.detector.range
     );
     let prim = crawler
         .weapon

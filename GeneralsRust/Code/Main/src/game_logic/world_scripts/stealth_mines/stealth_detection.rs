@@ -205,10 +205,7 @@ impl GameLogic {
 
         // Collect active detectors (alive, not under construction) that are due
         // for a StealthDetectorUpdate DetectionRate scan.
-        use crate::game_logic::host_strategy_center::{
-            stealth_detector_hold_frames, stealth_detector_next_scan_frame,
-            stealth_detector_scan_due,
-        };
+        use generals_sim::stealth_detector::{detector_can_scan_while_contained, detection_hold_frames};
         #[derive(Clone, Copy)]
         struct DetFlags {
             extra_required: u128,
@@ -218,7 +215,7 @@ impl GameLogic {
             Vec::new();
         let mut scanned_detector_ids: Vec<ObjectId> = Vec::new();
         for (id, o) in self.objects.registered() {
-            if !(o.is_detector
+            if !(o.detector.enabled
                 && o.is_alive()
                 && !o.status.under_construction
                 && !o.status.destroyed
@@ -233,11 +230,7 @@ impl GameLogic {
             if range <= 0.0 {
                 continue;
             }
-            if !stealth_detector_scan_due(
-                o.detection_rate_frames,
-                o.next_detection_scan_frame,
-                frame,
-            ) {
+            if !o.detector.scan_due(frame) {
                 continue;
             }
             // C++ StealthDetectorUpdate.cpp:139-166 — contained detectors
@@ -246,7 +239,6 @@ impl GameLogic {
                 use crate::game_logic::host_radar_stealth_vision_residual::{
                     DETECTOR_CAN_DETECT_WHILE_GARRISONED_CTOR_DEFAULT_RESIDUAL,
                     DETECTOR_CAN_DETECT_WHILE_TRANSPORTED_CTOR_DEFAULT_RESIDUAL,
-                    detector_can_scan_while_contained_residual,
                 };
                 let garrisonable = o
                     .contained_by
@@ -266,7 +258,7 @@ impl GameLogic {
                         DETECTOR_CAN_DETECT_WHILE_GARRISONED_CTOR_DEFAULT_RESIDUAL,
                         DETECTOR_CAN_DETECT_WHILE_TRANSPORTED_CTOR_DEFAULT_RESIDUAL,
                     ));
-                if !detector_can_scan_while_contained_residual(
+                if !detector_can_scan_while_contained(
                     true,
                     garrisonable,
                     can_garrison,
@@ -277,8 +269,8 @@ impl GameLogic {
                 }
             }
             let flags = DetFlags {
-                extra_required: o.extra_detect_kindof,
-                extra_forbidden: o.extra_detect_kindof_not,
+                extra_required: o.detector.required_kinds,
+                extra_forbidden: o.detector.forbidden_kinds,
             };
             detectors.push((
                 *id,
@@ -287,7 +279,7 @@ impl GameLogic {
                 o.get_position(),
                 range,
                 flags,
-                o.detection_rate_frames,
+                o.detector.rate_frames,
             ));
             scanned_detector_ids.push(*id);
         }
@@ -295,13 +287,11 @@ impl GameLogic {
         // Advance DetectionRate residual sleep for every detector that scanned
         // this tick (C++ returns UPDATE_SLEEP(m_updateRate) after each wake).
         for det_id in &scanned_detector_ids {
-            if let Some(obj) = self.objects.get_mut(det_id) {
-                if obj.detection_rate_frames > 0 {
-                    obj.next_detection_scan_frame =
-                        stealth_detector_next_scan_frame(obj.detection_rate_frames, frame);
-                    self.stealth_detector_rate_scans =
-                        self.stealth_detector_rate_scans.saturating_add(1);
-                }
+            if self.objects.get_mut(det_id)
+                .is_some_and(|obj| obj.detector.complete_scan(frame))
+            {
+                self.stealth_detector_rate_scans =
+                    self.stealth_detector_rate_scans.saturating_add(1);
             }
         }
 
@@ -370,14 +360,14 @@ impl GameLogic {
                     _ => *det_team != s_team,
                 };
                 // C++ PartitionFilterAcceptByKindOf ExtraRequired/ForbiddenKindOf.
-                let kind_ok = crate::game_logic::host_radar_stealth_vision_residual::detector_accepts_kindof_residual(
+                let kind_ok = generals_sim::stealth_detector::detector_accepts_kindof(
                     s_kind,
                     flags.extra_required,
                     flags.extra_forbidden,
                 );
                 if rel_ok && kind_ok {
                     spotting_detectors.push(*id);
-                    let hold = stealth_detector_hold_frames(*rate);
+                    let hold = detection_hold_frames(*rate);
                     best_expires = best_expires.max(frame.saturating_add(hold));
                 }
             });
@@ -463,7 +453,7 @@ impl GameLogic {
                         return;
                     }
                     // C++ applies PartitionFilterAcceptByKindOf to the container `them`.
-                    if !crate::game_logic::host_radar_stealth_vision_residual::detector_accepts_kindof_residual(
+                    if !generals_sim::stealth_detector::detector_accepts_kindof(
                         b_kind,
                         flags.extra_required,
                         flags.extra_forbidden,

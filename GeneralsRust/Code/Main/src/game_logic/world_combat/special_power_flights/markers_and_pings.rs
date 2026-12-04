@@ -535,7 +535,7 @@ impl GameLogic {
             RADAR_SCAN_DURATION_FRAMES, RADAR_SCAN_STEALTH_DETECTION_RANGE,
             RADAR_SCAN_STEALTH_DETECTION_RATE_FRAMES, RADAR_VAN_PING_TEMPLATE,
         };
-        use crate::game_logic::host_strategy_center::stealth_detector_hold_frames;
+        use generals_sim::stealth_detector::detection_hold_frames;
         use crate::game_logic::{KindOf, ThingTemplate};
 
         if !self.templates.contains_key(RADAR_VAN_PING_TEMPLATE) {
@@ -569,10 +569,10 @@ impl GameLogic {
         let (extra_required, extra_forbidden) = self
             .objects
             .get(&pid)
-            .map(|o| (o.extra_detect_kindof, o.extra_detect_kindof_not))
+            .map(|o| (o.detector.required_kinds, o.detector.forbidden_kinds))
             .unwrap_or((0, 0));
         // First DetectionRate scan is immediate (C++ UPDATE_SLEEP_NONE).
-        let hold = stealth_detector_hold_frames(RADAR_SCAN_STEALTH_DETECTION_RATE_FRAMES);
+        let hold = detection_hold_frames(RADAR_SCAN_STEALTH_DETECTION_RATE_FRAMES);
         let range_sq = RADAR_SCAN_STEALTH_DETECTION_RANGE * RADAR_SCAN_STEALTH_DETECTION_RANGE;
         let stealthed: Vec<ObjectId> = self
             .objects
@@ -582,7 +582,7 @@ impl GameLogic {
                     && o.is_alive()
                     && o.team != team
                     && (o.status.stealthed || o.status.disguised)
-                    && crate::game_logic::host_radar_stealth_vision_residual::detector_accepts_kindof_residual(
+                    && generals_sim::stealth_detector::detector_accepts_kindof(
                         o.kind_of_cpp_mask(),
                         extra_required,
                         extra_forbidden,
@@ -678,7 +678,7 @@ impl GameLogic {
             SPY_SATELLITE_DURATION_FRAMES, SPY_SATELLITE_PING_TEMPLATE,
             SPY_SATELLITE_STEALTH_DETECTION_RANGE, SPY_SATELLITE_STEALTH_DETECTION_RATE_FRAMES,
         };
-        use crate::game_logic::host_strategy_center::stealth_detector_hold_frames;
+        use generals_sim::stealth_detector::detection_hold_frames;
         use crate::game_logic::{KindOf, ThingTemplate};
 
         if !self.templates.contains_key(SPY_SATELLITE_PING_TEMPLATE) {
@@ -719,10 +719,10 @@ impl GameLogic {
         let (extra_required, extra_forbidden) = self
             .objects
             .get(&pid)
-            .map(|o| (o.extra_detect_kindof, o.extra_detect_kindof_not))
+            .map(|o| (o.detector.required_kinds, o.detector.forbidden_kinds))
             .unwrap_or((0, 0));
         // First DetectionRate scan is immediate (C++ UPDATE_SLEEP_NONE).
-        let hold = stealth_detector_hold_frames(SPY_SATELLITE_STEALTH_DETECTION_RATE_FRAMES);
+        let hold = detection_hold_frames(SPY_SATELLITE_STEALTH_DETECTION_RATE_FRAMES);
         let range_sq =
             SPY_SATELLITE_STEALTH_DETECTION_RANGE * SPY_SATELLITE_STEALTH_DETECTION_RANGE;
         let stealthed: Vec<ObjectId> = self
@@ -733,7 +733,7 @@ impl GameLogic {
                     && o.is_alive()
                     && o.team != team
                     && (o.status.stealthed || o.status.disguised)
-                    && crate::game_logic::host_radar_stealth_vision_residual::detector_accepts_kindof_residual(
+                    && generals_sim::stealth_detector::detector_accepts_kindof(
                         o.kind_of_cpp_mask(),
                         extra_required,
                         extra_forbidden,

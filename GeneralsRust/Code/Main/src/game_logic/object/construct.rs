@@ -906,12 +906,7 @@ impl Object {
             special_power_override_type: None,
             mine_data: None,
             assisted_targeting: None,
-            is_detector: false,
-            detection_range: 0.0,
-            detection_rate_frames: 0,
-            extra_detect_kindof: 0,
-            extra_detect_kindof_not: 0,
-            next_detection_scan_frame: 0,
+            detector: Default::default(),
             detection_expires_frame: 0,
             innate_stealth: false,
             stealth_update_enabled: false,
@@ -1707,12 +1702,7 @@ impl Object {
             special_power_override_type: None,
             mine_data: None,
             assisted_targeting: None,
-            is_detector: false,
-            detection_range: 0.0,
-            detection_rate_frames: 0,
-            extra_detect_kindof: 0,
-            extra_detect_kindof_not: 0,
-            next_detection_scan_frame: 0,
+            detector: Default::default(),
             detection_expires_frame: 0,
             innate_stealth: false,
             stealth_update_enabled: false,
@@ -1902,9 +1892,9 @@ impl Object {
         )
     }
 
-    /// C++ `Thing::isKindOfMulti` / leftover `stealth_detector_kindof_allows`.
+    /// C++ `Thing::isKindOfMulti`.
     pub fn is_kind_of_multi(&self, required: u128, forbidden: u128) -> bool {
-        crate::game_logic::host_radar_stealth_vision_residual::detector_accepts_kindof_residual(
+        generals_sim::stealth_detector::detector_accepts_kindof(
             self.kind_of_cpp_mask(),
             required,
             forbidden,

@@ -412,7 +412,7 @@ mod tests {
             .unwrap();
         let object = source.host_object_mut(detector).unwrap();
         object.set_detector_state(true, 500.0, 15);
-        object.next_detection_scan_frame = 42;
+        object.detector.next_scan_frame = 42;
         crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap()

@@ -71,7 +71,7 @@ impl GameLogic {
                 // PartitionFilterHordeMember::allow (HordeUpdate.cpp:62-84).
                 dist <= me.rules.min_dist
                     && (!me.rules.exact_match || me.template_name == other.template_name)
-                    && crate::game_logic::host_radar_stealth_vision_residual::detector_accepts_kindof_residual(
+                    && generals_sim::stealth_detector::detector_accepts_kindof(
                         other.kind_of,
                         me.rules.kind_of_mask,
                         0,

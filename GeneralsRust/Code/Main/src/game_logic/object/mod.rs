@@ -2102,25 +2102,9 @@ pub struct Object {
     pub assisted_targeting:
         Option<crate::game_logic::host_base_defense::HostAssistedTargetingData>,
 
-    /// Host residual: unit can detect stealthed enemies (C++ StealthDetectorUpdate).
-    pub is_detector: bool,
-    /// Detection range in world units. `0` => use template `sight_range`
-    /// (matches C++ when DetectionRange is unset/0).
-    pub detection_range: f32,
-    /// StealthDetectorUpdate DetectionRate residual in logic frames.
-    /// `0` = continuous every-frame scan (legacy host residual detectors).
-    /// Strategy Center S&D residual sets **15** (500ms @ 30 FPS).
-    pub detection_rate_frames: u32,
-    /// C++ `StealthDetectorUpdateModuleData::m_extraDetectKindof` (ExtraRequiredKindOf).
-    /// Empty (0) is C++ ctor `KINDOFMASK_NONE` — accept every kind.
+    /// StealthDetectorUpdate configuration and current scan deadline.
     #[serde(default)]
-    pub extra_detect_kindof: u128,
-    /// C++ `StealthDetectorUpdateModuleData::m_extraDetectKindofNot` (ExtraForbiddenKindOf).
-    #[serde(default)]
-    pub extra_detect_kindof_not: u128,
-    /// Absolute frame when the next DetectionRate residual scan may fire.
-    /// `0` means scan is due immediately (setSDEnabled → UPDATE_SLEEP_NONE).
-    pub next_detection_scan_frame: u32,
+    pub detector: generals_sim::stealth_detector::DetectorState,
     /// Logic frame when OBJECT_STATUS_DETECTED expires (0 = no timer).
     /// C++ StealthUpdate::m_detectionExpiresFrame residual.
     pub detection_expires_frame: u32,

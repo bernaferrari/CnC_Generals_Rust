@@ -267,26 +267,6 @@ pub const MINE_STEALTH_DELAY_FRAMES_RESIDUAL: u32 = 0;
 /// C++ StealthUpdate::update mine special-case `setEffectiveOpacity(0, 0)`.
 pub const MINE_STEALTH_OPACITY_RESIDUAL: f32 = 0.0;
 
-/// C++ StealthDetectorUpdate.cpp:139-166 containment gate.
-/// Garrisonable container uses CanDetectWhileGarrisoned; any other container
-/// uses CanDetectWhileTransported. Both default false.
-#[inline]
-pub fn detector_can_scan_while_contained_residual(
-    is_contained: bool,
-    container_is_garrisonable: bool,
-    can_detect_while_garrisoned: bool,
-    can_detect_while_transported: bool,
-) -> bool {
-    if !is_contained {
-        return true;
-    }
-    if container_is_garrisonable {
-        can_detect_while_garrisoned
-    } else {
-        can_detect_while_transported
-    }
-}
-
 /// Whether a mine-kind object should use the 0-opacity stealth residual.
 #[inline]
 pub fn is_mine_stealth_kind_residual(
@@ -532,30 +512,6 @@ pub const DETECTOR_UNIT_SAMPLE_TABLE_RESIDUAL: &[DetectorUnitSampleResidual] = &
         can_transported: false,
     },
 ];
-
-/// Effective detection range residual: DetectionRange if > 0 else VisionRange.
-#[inline]
-pub fn detector_effective_range_residual(detection_range: f32, vision_range: f32) -> f32 {
-    if detection_range > 0.0 {
-        detection_range
-    } else {
-        vision_range
-    }
-}
-
-/// C++ `PartitionFilterAcceptByKindOf` / leftover `stealth_detector_kindof_allows`.
-#[inline]
-pub fn detector_accepts_kindof_residual(
-    target_mask: u128,
-    extra_required: u128,
-    extra_forbidden: u128,
-) -> bool {
-    gamelogic::object::behavior::stealth_detector_kindof_allows(
-        target_mask,
-        extra_required,
-        extra_forbidden,
-    )
-}
 
 /// C++ `KindOf.h` bit for one live host KindOf token.
 #[inline]
@@ -845,19 +801,19 @@ mod tests {
                 && DETECTOR_RATE_SLOW_FRAMES_RESIDUAL == 27
                 && DETECTOR_UNIT_SAMPLE_TABLE_RESIDUAL.len() == 6
                 && DETECTOR_UNIT_SAMPLE_TABLE_RESIDUAL[0].template == "AmericaInfantryPathfinder"
-                && (detector_effective_range_residual(
+                && (generals_sim::stealth_detector::effective_detection_range(
                     DETECTOR_UNIT_SAMPLE_TABLE_RESIDUAL[0].detection_range,
                     DETECTOR_UNIT_SAMPLE_TABLE_RESIDUAL[0].vision_range_fallback,
                 ) - 200.0)
                     .abs()
                     < 1e-6
-                && (detector_effective_range_residual(
+                && (generals_sim::stealth_detector::effective_detection_range(
                     DETECTOR_UNIT_SAMPLE_TABLE_RESIDUAL[1].detection_range,
                     DETECTOR_UNIT_SAMPLE_TABLE_RESIDUAL[1].vision_range_fallback,
                 ) - 200.0)
                     .abs()
                     < 1e-6
-                && (detector_effective_range_residual(0.0, 150.0) - 150.0).abs() < 1e-6
+                && (generals_sim::stealth_detector::effective_detection_range(0.0, 150.0) - 150.0).abs() < 1e-6
                 && residual_ms_to_frames(DETECTOR_UNIT_SAMPLE_TABLE_RESIDUAL[2].rate_ms)
                     == DETECTOR_UNIT_SAMPLE_TABLE_RESIDUAL[2].rate_frames
                 && (DETECTOR_UNIT_SAMPLE_TABLE_RESIDUAL[3].detection_range - 225.0).abs() < 1e-6
@@ -880,19 +836,19 @@ mod tests {
 
     #[test]
     fn contained_detector_residuals() {
-        assert!(detector_can_scan_while_contained_residual(
+        assert!(generals_sim::stealth_detector::detector_can_scan_while_contained(
             false, false, false, false
         ));
-        assert!(!detector_can_scan_while_contained_residual(
+        assert!(!generals_sim::stealth_detector::detector_can_scan_while_contained(
             true, true, false, false
         ));
-        assert!(!detector_can_scan_while_contained_residual(
+        assert!(!generals_sim::stealth_detector::detector_can_scan_while_contained(
             true, false, false, false
         ));
-        assert!(detector_can_scan_while_contained_residual(
+        assert!(generals_sim::stealth_detector::detector_can_scan_while_contained(
             true, true, true, false
         ));
-        assert!(detector_can_scan_while_contained_residual(
+        assert!(generals_sim::stealth_detector::detector_can_scan_while_contained(
             true, false, false, true
         ));
     }

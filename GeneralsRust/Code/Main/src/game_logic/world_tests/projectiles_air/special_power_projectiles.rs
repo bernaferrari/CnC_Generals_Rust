@@ -2424,7 +2424,7 @@ fn strategy_center_battle_plan_residual_applies_unit_bonuses() {
     assert!((range_multiplier - SEARCH_AND_DESTROY_RANGE_MULT).abs() < 0.001);
     let center = game_logic.host_object(center_id).expect("center");
     assert!(
-        center.is_detector,
+        center.detector.enabled,
         "SearchAndDestroy residual must enable Strategy Center stealth detect after ACTIVE"
     );
     // Range residual: ally can hit target beyond base 100 range up to 120.

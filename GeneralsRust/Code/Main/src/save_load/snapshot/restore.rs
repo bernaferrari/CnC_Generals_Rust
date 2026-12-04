@@ -1286,8 +1286,8 @@ impl SnapshotBuilder {
                         object.is_listening_outpost_transport = true;
                         object.passengers_allowed_to_fire = true;
                         object.armed_riders_upgrade_weapon_set = true;
-                        object.is_detector = true;
-                        object.detection_range = crate::game_logic::host_listening_outpost::LISTENING_OUTPOST_DETECTION_RANGE;
+                        object.detector.enabled = true;
+                        object.detector.range = crate::game_logic::host_listening_outpost::LISTENING_OUTPOST_DETECTION_RANGE;
                         object.template_mut().add_kind_of(KindOf::Attackable);
                     }
                     if snapshot.max_capacity > 0 {

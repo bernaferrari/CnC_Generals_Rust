@@ -415,11 +415,11 @@ fn listening_outpost_residual_capacity_detect_and_payload() {
     );
     assert!(outpost.passengers_allowed_to_fire);
     assert!(outpost.armed_riders_upgrade_weapon_set);
-    assert!(outpost.is_detector, "listening outpost detector residual");
+    assert!(outpost.detector.enabled, "listening outpost detector residual");
     assert!(
-        (outpost.detection_range - LISTENING_OUTPOST_DETECTION_RANGE).abs() < 0.1,
+        (outpost.detector.range - LISTENING_OUTPOST_DETECTION_RANGE).abs() < 0.1,
         "detection range residual 300, got {}",
-        outpost.detection_range
+        outpost.detector.range
     );
     assert!(
         !outpost.status.stealthed,

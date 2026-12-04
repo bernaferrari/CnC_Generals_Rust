@@ -1110,7 +1110,7 @@ fn receiving_frame_freezes_object_orders_body_and_containment() {
         obj.status.stealthed = true;
         obj.status.detected = false;
         obj.command_set_override = Some("Command_FrameOrder".into());
-        obj.is_detector = true;
+        obj.detector.enabled = true;
         crate::fixture_content::arm_slot_with_stats(
             obj,
             0,
@@ -1602,9 +1602,9 @@ fn presentation_freezes_detector_stealth_timing_residual() {
         .expect("id");
     {
         let obj = logic.host_object_mut(id).expect("obj");
-        obj.is_detector = true;
-        obj.detection_range = 250.0;
-        obj.detection_rate_frames = 15;
+        obj.detector.enabled = true;
+        obj.detector.range = 250.0;
+        obj.detector.rate_frames = 15;
         obj.innate_stealth = true;
         obj.weapon_bonus_frenzy_until_frame = 120;
         obj.consecutive_shots_at_target = 9;
@@ -1785,7 +1785,7 @@ fn presentation_freezes_command_set_detector_residual() {
     {
         let obj = logic.host_object_mut(id).expect("obj");
         obj.command_set_override = Some("Command_AmericaDozer".into());
-        obj.is_detector = true;
+        obj.detector.enabled = true;
         obj.active_weapon_slot = 1;
         obj.overcharge_enabled = true;
         obj.show_health_bar = false;

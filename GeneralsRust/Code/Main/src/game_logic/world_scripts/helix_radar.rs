@@ -2376,6 +2376,7 @@ impl GameLogic {
             .filter(|object| object.movement.max_speed <= 10.01)
             .and_then(|_| self.resolve_receiving_locomotor(SPY_DRONE_LOCOMOTOR));
         if let Some(id) = spawned_id {
+            let random = self.logic_random.clone();
             if let Some((obj, health_events, partition)) = self.host_object_health_partition_mut(id)
             {
                 obj.health.maximum = SPY_DRONE_MAX_HEALTH;
@@ -2387,10 +2388,10 @@ impl GameLogic {
                 obj.set_status_stealthed(true);
                 obj.innate_stealth = true;
 
-                obj.is_detector = true;
-                obj.detection_range = SPY_DRONE_VISION_RANGE;
+                obj.detector.enabled = true;
+                obj.detector.range = SPY_DRONE_VISION_RANGE;
 
-                obj.apply_stealth_detector_ctor_stagger(frame);
+                obj.apply_stealth_detector_ctor_stagger(frame, &random);
                 obj.vision_range = SPY_DRONE_VISION_RANGE;
                 obj.set_shroud_clearing_range_with_partition_owner(start_radius, partition);
                 if obj.movement.max_speed <= 10.01 {

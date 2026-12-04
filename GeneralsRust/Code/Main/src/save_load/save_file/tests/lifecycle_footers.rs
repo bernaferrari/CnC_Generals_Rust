@@ -425,7 +425,7 @@ fn versioned_archive_roundtrip_preserves_typed_stealth_detector_record() {
     {
         let object = source.host_object_mut(detector).unwrap();
         object.set_detector_state(true, 500.0, 15);
-        object.next_detection_scan_frame = 42;
+        object.detector.next_scan_frame = 42;
     }
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -457,10 +457,10 @@ fn versioned_archive_roundtrip_preserves_typed_stealth_detector_record() {
         .restore_from_snapshot(&archive.snapshot, &mut restored)
         .unwrap();
     let object = restored.host_object(detector).unwrap();
-    assert!(object.is_detector);
-    assert_eq!(object.detection_range, 500.0);
-    assert_eq!(object.detection_rate_frames, 15);
-    assert_eq!(object.next_detection_scan_frame, 42);
+    assert!(object.detector.enabled);
+    assert_eq!(object.detector.range, 500.0);
+    assert_eq!(object.detector.rate_frames, 15);
+    assert_eq!(object.detector.next_scan_frame, 42);
 }
 
 #[test]

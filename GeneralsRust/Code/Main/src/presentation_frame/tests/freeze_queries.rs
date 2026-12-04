@@ -956,7 +956,7 @@ fn weapon_and_stealth_freeze_from_host() {
         obj.force_attack = true;
         obj.contained_by = Some(bid);
         obj.camo_stealth_look = 5;
-        obj.detection_range = 300.0;
+        obj.detector.range = 300.0;
         obj.disguise_as_template = Some("ChinaTroopCrawler".into());
         obj.disguise_as_team = Some(Team::China);
         // Disguised clears effectively_stealthed

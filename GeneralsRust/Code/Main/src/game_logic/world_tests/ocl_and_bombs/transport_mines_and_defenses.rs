@@ -1936,8 +1936,8 @@ fn stealth_residual_not_auto_targeted_until_detected() {
         .expect("detector");
     {
         let d = game_logic.host_object_mut(detector_id).unwrap();
-        d.is_detector = true;
-        d.detection_range = 50.0;
+        d.detector.enabled = true;
+        d.detector.range = 50.0;
     }
 
     game_logic.update_stealth_and_detection().unwrap();

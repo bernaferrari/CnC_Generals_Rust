@@ -247,11 +247,10 @@ impl Object {
     /// Effective detection radius for this unit when `is_detector`.
     /// C++: DetectionRange if > 0 else vision range.
     pub fn effective_detection_range(&self) -> f32 {
-        if self.detection_range > 0.0 {
-            self.detection_range
-        } else {
-            self.get_template().sight_range
-        }
+        generals_sim::stealth_detector::effective_detection_range(
+            self.detector.range,
+            self.get_template().sight_range,
+        )
     }
 
 
@@ -381,7 +380,7 @@ impl Object {
     /// C++ GameLogic.cpp:3677: tick if `!dis.any() || dis ∩ DISABLED_HELD`.
     pub fn stealth_or_detector_update_processes(&self) -> bool {
         let any_disabled = self.has_disabled_type();
-        gamelogic::object::behavior::stealth_or_detector_update_processes(
+        generals_sim::stealth_detector::stealth_update_allowed(
             any_disabled,
             self.status.disabled_held,
         )

@@ -1000,8 +1000,8 @@ impl PresentationFrame {
                 } else {
                     1.0
                 },
-                detection_range: obj.detection_range.max(0.0),
-                detection_rate_frames: obj.detection_rate_frames,
+                detection_range: obj.detector.range.max(0.0),
+                detection_rate_frames: obj.detector.rate_frames,
                 innate_stealth: obj.innate_stealth,
                 weapon_bonus_frenzy_until_frame: obj.weapon_bonus_frenzy_until_frame,
                 continuous_fire_consecutive: obj.consecutive_shots_at_target.min(u16::MAX as u32)
@@ -1098,7 +1098,7 @@ impl PresentationFrame {
                     .filter(|name| !name.is_empty())
                     .or_else(|| logic.command_set_for_template(&obj.template_name))
                     .unwrap_or_default(),
-                is_detector: obj.is_detector,
+                is_detector: obj.detector.enabled,
                 active_weapon_slot: obj.active_weapon_slot,
                 // Wave 517: weapon fire status + panic/backwards for slot-aware mesh bits.
                 weapon_fire_status: obj.weapon_fire_status as u8,

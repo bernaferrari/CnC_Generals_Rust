@@ -799,8 +799,8 @@ fn strategy_center_stealth_detector_enable_residual() {
     {
         // InitiallyDisabled residual: Strategy Center is not a detector until S&D.
         let sc = game_logic.host_object_mut(sc_id).expect("sc");
-        sc.is_detector = false;
-        sc.detection_range = 0.0;
+        sc.detector.enabled = false;
+        sc.detector.range = 0.0;
         sc.object_type = ObjectType::Building;
     }
 
@@ -825,7 +825,7 @@ fn strategy_center_stealth_detector_enable_residual() {
     }
 
     // Without S&D: detector off → no residual detect.
-    assert!(!game_logic.host_object(sc_id).unwrap().is_detector);
+    assert!(!game_logic.host_object(sc_id).unwrap().detector.enabled);
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
         game_logic
@@ -839,7 +839,7 @@ fn strategy_center_stealth_detector_enable_residual() {
     assert_eq!(game_logic.battle_plans().stealth_detector_enable_count(), 0);
     assert!(game_logic.activate_battle_plan(0, HostBattlePlan::SearchAndDestroy, Some(sc_id),));
     assert!(
-        !game_logic.host_object(sc_id).unwrap().is_detector,
+        !game_logic.host_object(sc_id).unwrap().detector.enabled,
         "StealthDetector must wait for unpack ACTIVE residual"
     );
     advance_battle_plan_door_to_active(&mut game_logic);
@@ -850,18 +850,18 @@ fn strategy_center_stealth_detector_enable_residual() {
     );
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
-        assert!(sc.is_detector, "S&D must enable StealthDetector residual");
+        assert!(sc.detector.enabled, "S&D must enable StealthDetector residual");
         assert!(
-            (sc.detection_range - STRATEGY_CENTER_STEALTH_DETECTION_RANGE).abs() < 0.1,
+            (sc.detector.range - STRATEGY_CENTER_STEALTH_DETECTION_RANGE).abs() < 0.1,
             "DetectionRange residual must be 500, got {}",
-            sc.detection_range
+            sc.detector.range
         );
         assert_eq!(
-            sc.detection_rate_frames, STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES,
+            sc.detector.rate_frames, STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES,
             "DetectionRate residual must be 15 frames"
         );
         assert_eq!(
-            sc.next_detection_scan_frame, 0,
+            sc.detector.next_scan_frame, 0,
             "setSDEnabled residual first scan must be immediate"
         );
     }
@@ -891,7 +891,7 @@ fn strategy_center_stealth_detector_enable_residual() {
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
         assert_eq!(
-            sc.next_detection_scan_frame,
+            sc.detector.next_scan_frame,
             game_logic.frame + STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES,
             "DetectionRate residual must sleep 15 frames after scan"
         );
@@ -902,15 +902,15 @@ fn strategy_center_stealth_detector_enable_residual() {
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
         assert!(
-            !sc.is_detector,
+            !sc.detector.enabled,
             "PACKING residual must disable StealthDetector"
         );
         assert!(
-            sc.detection_range.abs() < 0.1,
+            sc.detector.range.abs() < 0.1,
             "PACKING residual must clear DetectionRange residual"
         );
         assert_eq!(
-            sc.detection_rate_frames, 0,
+            sc.detector.rate_frames, 0,
             "PACKING residual must clear DetectionRate residual"
         );
     }
@@ -970,8 +970,8 @@ fn strategy_center_stealth_detector_detection_rate_residual() {
         .expect("strategy center");
     {
         let sc = game_logic.host_object_mut(sc_id).expect("sc");
-        sc.is_detector = false;
-        sc.detection_range = 0.0;
+        sc.detector.enabled = false;
+        sc.detector.range = 0.0;
         sc.object_type = ObjectType::Building;
     }
 
@@ -1009,7 +1009,7 @@ fn strategy_center_stealth_detector_detection_rate_residual() {
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
         assert_eq!(
-            sc.next_detection_scan_frame, STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES,
+            sc.detector.next_scan_frame, STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES,
             "next scan residual at frame 15"
         );
     }
@@ -2306,13 +2306,13 @@ fn radar_scan_spawns_radar_van_ping_object() {
     assert_eq!(ping.template_name, RADAR_VAN_PING_TEMPLATE);
     // C++ StealthDetectorUpdate.cpp:167-282 — RadarVanPing ModuleTag_04.
     assert!(
-        ping.is_detector,
+        ping.detector.enabled,
         "RadarVanPing must be a stealth detector like SpySatellitePing"
     );
     assert!(
-        (ping.detection_range - 150.0).abs() < 0.1,
+        (ping.detector.range - 150.0).abs() < 0.1,
         "DetectionRange 0 → VisionRange 150, got {}",
-        ping.detection_range
+        ping.detector.range
     );
     let pid = ping.id;
     logic.frame = RADAR_SCAN_DURATION_FRAMES + 5;
@@ -2460,11 +2460,11 @@ fn spy_satellite_destalths_units_in_scan() {
         .find(|o| o.spy_satellite_ping)
         .expect("ping");
     assert!(
-        ping.is_detector,
+        ping.detector.enabled,
         "SpySatellitePing must be a stealth detector"
     );
     assert!(
-        (ping.detection_range - 300.0).abs() < 0.1,
+        (ping.detector.range - 300.0).abs() < 0.1,
         "DetectionRange 0 → VisionRange 300"
     );
     assert!(!logic.host_object(kell).unwrap().status.detected);

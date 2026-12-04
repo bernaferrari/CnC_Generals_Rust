@@ -6,8 +6,8 @@
 //! Leftover `stealth_detector_update.rs` Snapshotable::xfer already writes
 //! the update-module base + `enabled`.
 //!
-//! Live stores that as `Object.is_detector` / `detection_range` /
-//! `detection_rate_frames` / `next_detection_scan_frame`. Those fields are
+//! The typed record carries the runtime detector configuration and wake deadline.
+//! For Strategy Center battle plans, these fields are
 //! set only on the Unpacking→Active edge; `battle_plan_persist` restores an
 //! already-Active registry so the edge never re-fires and detection dies
 //! until the player re-picks the plan. The typed record restores the enabled
@@ -71,18 +71,18 @@ fn capture(game_logic: &GameLogic) -> Vec<StealthDetectorRecordSnapshot> {
         let Some(object) = game_logic.host_object(id) else {
             continue;
         };
-        if !object.is_detector
-            && object.detection_rate_frames == 0
-            && object.next_detection_scan_frame == 0
+        if !object.detector.enabled
+            && object.detector.rate_frames == 0
+            && object.detector.next_scan_frame == 0
         {
             continue;
         }
         objects.push(StealthDetectorRecordSnapshot {
             object_id: id,
-            enabled: object.is_detector,
-            detection_range_bits: object.detection_range.to_bits(),
-            detection_rate_frames: object.detection_rate_frames,
-            next_detection_scan_frame: object.next_detection_scan_frame,
+            enabled: object.detector.enabled,
+            detection_range_bits: object.detector.range.to_bits(),
+            detection_rate_frames: object.detector.rate_frames,
+            next_detection_scan_frame: object.detector.next_scan_frame,
         });
     }
     objects
@@ -116,7 +116,7 @@ fn apply_payload(game_logic: &mut GameLogic, objects: &[StealthDetectorRecordSna
             entry.detection_range(),
             entry.detection_rate_frames,
         );
-        object.next_detection_scan_frame = entry.next_detection_scan_frame;
+        object.detector.next_scan_frame = entry.next_detection_scan_frame;
     }
 }
 
@@ -156,7 +156,7 @@ mod tests {
                 STRATEGY_CENTER_STEALTH_DETECTION_RANGE,
                 STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES,
             );
-            object.next_detection_scan_frame = 42;
+            object.detector.next_scan_frame = 42;
         }
 
         let builder = super::super::SnapshotBuilder::new();
@@ -175,15 +175,15 @@ mod tests {
 
         let loaded = restored.host_object(id).expect("restored center");
         assert!(
-            loaded.is_detector,
+            loaded.detector.enabled,
             "S&D detector must stay armed after load"
         );
-        assert!((loaded.detection_range - STRATEGY_CENTER_STEALTH_DETECTION_RANGE).abs() < 1e-4);
+        assert!((loaded.detector.range - STRATEGY_CENTER_STEALTH_DETECTION_RANGE).abs() < 1e-4);
         assert_eq!(
-            loaded.detection_rate_frames,
+            loaded.detector.rate_frames,
             STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES
         );
-        assert_eq!(loaded.next_detection_scan_frame, 42);
+        assert_eq!(loaded.detector.next_scan_frame, 42);
     }
 
     #[test]
@@ -200,9 +200,9 @@ mod tests {
             .expect("center");
         apply(None, &mut logic).expect("apply");
         let object = logic.host_object(id).expect("center");
-        assert!(!object.is_detector);
-        assert_eq!(object.detection_rate_frames, 0);
-        assert_eq!(object.next_detection_scan_frame, 0);
+        assert!(!object.detector.enabled);
+        assert_eq!(object.detector.rate_frames, 0);
+        assert_eq!(object.detector.next_scan_frame, 0);
     }
 
     fn sample_row(object_id: ObjectId) -> StealthDetectorRecordSnapshot {
@@ -234,7 +234,7 @@ mod tests {
         source
             .host_object_mut(id)
             .unwrap()
-            .next_detection_scan_frame = 42;
+            .detector.next_scan_frame = 42;
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
         let rows = snapshot.lifecycle_records.stealth_detector.as_mut().unwrap();
@@ -258,14 +258,14 @@ mod tests {
             "{error}"
         );
         assert_eq!(
-            receiving.host_object(receiving_id).unwrap().detection_range,
+            receiving.host_object(receiving_id).unwrap().detector.range,
             250.0
         );
         assert_eq!(
             receiving
                 .host_object(receiving_id)
                 .unwrap()
-                .detection_rate_frames,
+                .detector.rate_frames,
             9
         );
     }

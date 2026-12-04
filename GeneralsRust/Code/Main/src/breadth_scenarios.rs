@@ -531,8 +531,8 @@ pub fn breadth_economy_combat() -> BreadthCategoryResult {
             logic.create_object("BreadthDetector", Team::China, Vec3::new(5.0, 0.0, 20.0))
         {
             if let Some(d) = logic.host_object_mut(did) {
-                d.is_detector = true;
-                d.detection_range = 50.0;
+                d.detector.enabled = true;
+                d.detector.range = 50.0;
             }
             if let Err(error) = logic.update_stealth_and_detection() {
                 return BreadthCategoryResult { category: "economy_combat_variants".into(), ok: false, detail: format!("stealth update: {error}") };

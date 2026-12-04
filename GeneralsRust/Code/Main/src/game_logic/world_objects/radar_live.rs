@@ -398,8 +398,8 @@ impl GameLogic {
 
         // C++ StealthDetectorUpdate DetectionRange (or VisionRange fallback).
         // RadarSystem::update_stealth_detection only reveals when these are set.
-        radar_obj.can_detect_stealth = obj.is_detector;
-        radar_obj.radar_range = if obj.is_detector {
+        radar_obj.can_detect_stealth = obj.detector.enabled;
+        radar_obj.radar_range = if obj.detector.enabled {
             obj.effective_detection_range()
         } else {
             0.0

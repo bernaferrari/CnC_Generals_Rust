@@ -1001,7 +1001,7 @@ pub(super) fn advance_disguise_halfpoint(game_logic: &mut GameLogic, ids: &[Obje
 pub(super) fn run_detector_first_scan(game_logic: &mut GameLogic, detector_id: ObjectId) {
     let due = game_logic
         .host_object(detector_id)
-        .map(|o| o.next_detection_scan_frame)
+        .map(|o| o.detector.next_scan_frame)
         .unwrap_or(0)
         .max(1);
     game_logic.frame = due;
@@ -1259,9 +1259,10 @@ pub(super) fn author_test_stealth_detector(
     rate_frames: u32,
 ) {
     let frame = game_logic.frame;
+    let random = game_logic.logic_random.clone();
     if let Some(obj) = game_logic.host_object_mut(id) {
         obj.set_detector_state(true, range, rate_frames);
-        obj.apply_stealth_detector_ctor_stagger(frame);
+        obj.apply_stealth_detector_ctor_stagger(frame, &random);
     }
 }
 

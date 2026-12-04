@@ -2556,10 +2556,10 @@ impl GameLogic {
                 self.native_hulk_max_lifetime_override,
             );
             object.ensure_height_die(self.frame);
-            if object.is_detector {
+            if object.detector.enabled {
                 // C++ StealthDetectorUpdate ctor: UPDATE_SLEEP(GameLogicRandomValue(1, rate))
                 // so detectors do not IR-ping / scan in lockstep on the spawn frame.
-                object.apply_stealth_detector_ctor_stagger(self.frame);
+                object.apply_stealth_detector_ctor_stagger(self.frame, &self.logic_random);
             }
             if let Some(data) = object.thing().template.contain_module.parachute.as_ref() {
                 // GameLogicRandomValueReal returns immediately for a zero-width

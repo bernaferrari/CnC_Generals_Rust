@@ -50,6 +50,7 @@ pub mod helix_napalm;
 pub mod money_crate;
 pub mod stealth;
 pub mod stealth_conditions;
+pub mod stealth_detector;
 pub mod stealth_errors;
 pub mod stealth_special_power;
 pub mod stealth_upgrade;

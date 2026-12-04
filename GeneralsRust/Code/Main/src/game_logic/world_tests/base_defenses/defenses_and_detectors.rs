@@ -185,13 +185,13 @@ fn sentry_drone_residual_detect_and_auto_fire() {
         let s = game_logic.host_object(sentry_id).expect("sentry");
         assert!(is_sentry_drone_template(&s.template_name));
         assert!(
-            s.is_detector,
+            s.detector.enabled,
             "sentry must spawn as stealth detector residual"
         );
         assert!(
-            (s.detection_range - SENTRY_DETECTION_RANGE).abs() < 0.1,
+            (s.detector.range - SENTRY_DETECTION_RANGE).abs() < 0.1,
             "sentry detection range residual 225, got {}",
-            s.detection_range
+            s.detector.range
         );
         assert!(
             !s.status.stealthed,
@@ -622,8 +622,8 @@ fn sentry_drone_residual_skips_non_sentry_units() {
     let frame = game_logic.frame;
     {
         let t = game_logic.host_object_mut(tank_id).unwrap();
-        t.is_detector = true;
-        t.detection_range = 225.0;
+        t.detector.enabled = true;
+        t.detector.range = 225.0;
         if let Some(w) = t.weapon.as_mut() {
             w.last_fire_time = -10.0;
             w.reload_time = 0.1;
@@ -722,7 +722,7 @@ fn scout_and_hellfire_drone_residual_attach_detect_and_fire() {
     {
         let s = game_logic.host_object(scout_id).expect("scout");
         assert!(is_scout_drone_template(&s.template_name));
-        assert!(s.is_detector, "scout must spawn as detector residual");
+        assert!(s.detector.enabled, "scout must spawn as detector residual");
         assert!(
             // Retail Scout authors DetectionRate only; DetectionRange 0 falls
             // back to vision range (StealthDetectorUpdate.cpp / Object.cpp).

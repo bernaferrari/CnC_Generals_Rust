@@ -511,35 +511,6 @@ const STEALTH_DETECTOR_UPDATE_FIELDS: &[FieldParse<StealthDetectorUpdateModuleDa
     },
 ];
 
-/// C++ `StealthDetectorUpdate.cpp:67-70` first-wake delay:
-/// `UPDATE_SLEEP(GameLogicRandomValue(1, data->m_updateRate))`.
-pub fn stealth_detector_ctor_wake_frames(update_rate: u32) -> u32 {
-    crate::helpers::game_logic_random_value(1, update_rate.max(1)).max(1)
-}
-
-/// C++ `PartitionFilterAcceptByKindOf` / `Thing::isKindOfMulti`
-/// (`StealthDetectorUpdate.cpp:168`, `Thing.cpp:251-253`).
-/// Empty ExtraRequired/Forbidden (ctor `KINDOFMASK_NONE`) accepts every kind.
-#[inline]
-pub fn stealth_detector_kindof_allows(
-    target_mask: KindOfMaskType,
-    extra_required: KindOfMaskType,
-    extra_forbidden: KindOfMaskType,
-) -> bool {
-    use game_engine::common::system::kind_of::KindOfMask;
-    KindOfMask::from_bits_truncate(target_mask).test_multi(
-        KindOfMask::from_bits_truncate(extra_required),
-        KindOfMask::from_bits_truncate(extra_forbidden),
-    )
-}
-
-/// C++ `GameLogic.cpp:3677` + leftover `get_disabled_types_to_process = HELD`.
-/// StealthUpdate / StealthDetectorUpdate tick if `!dis.any() || dis ∩ DISABLED_HELD`.
-#[inline]
-pub fn stealth_or_detector_update_processes(any_disabled: bool, disabled_held: bool) -> bool {
-    !any_disabled || disabled_held
-}
-
 /// StealthDetectorUpdate behavior module
 pub struct StealthDetectorUpdate {
     object_id: ObjectID,
@@ -572,8 +543,11 @@ impl StealthDetectorUpdate {
         // do not all scan on the same frame.
         let next_call_frame_and_phase = if enabled {
             let now = crate::helpers::TheGameLogic::get_frame();
-            let wake = stealth_detector_ctor_wake_frames(update_rate);
-            now.saturating_add(wake)
+            generals_sim::stealth_detector::first_scan_frame(
+                now,
+                update_rate,
+                game_engine::common::random_value::get_game_logic_random_value,
+            )
         } else {
             UpdateSleepTime::Forever.to_u32()
         };
@@ -636,11 +610,10 @@ impl StealthDetectorUpdate {
         {
             return Err("native detector contain/audio/particle operation not admitted".into());
         }
-        let range = if data.detection_range > 0.0 {
-            data.detection_range
-        } else {
-            owner.get_vision_range()
-        };
+        let range = generals_sim::stealth_detector::effective_detection_range(
+            data.detection_range,
+            owner.get_vision_range(),
+        );
         if !range.is_finite() || range < 0.0 {
             return Err("native detector range invalid".into());
         }
@@ -736,11 +709,10 @@ impl StealthDetectorUpdate {
 
                 let data = self.module_data.read();
                 // Use detection range or vision range (C++ lines 172-176)
-                let vision_range = if data.detection_range > 0.0 {
-                    data.detection_range
-                } else {
-                    obj.get_vision_range()
-                };
+                let vision_range = generals_sim::stealth_detector::effective_detection_range(
+                    data.detection_range,
+                    obj.get_vision_range(),
+                );
 
                 // Query nearby objects within detection_range using partition manager
                 // C++ lines 179-181: ThePartitionManager->iterateObjectsInRange
@@ -968,11 +940,12 @@ impl UpdateModuleInterface for StealthDetectorUpdate {
                         .unwrap_or(false);
                     let can_detect = {
                         let data = self.module_data.read();
-                        if garrisonable {
-                            data.can_detect_while_garrisoned
-                        } else {
-                            data.can_detect_while_transported
-                        }
+                        generals_sim::stealth_detector::detector_can_scan_while_contained(
+                            true,
+                            garrisonable,
+                            data.can_detect_while_garrisoned,
+                            data.can_detect_while_transported,
+                        )
                     };
                     if !can_detect {
                         return self.detection_sleep();

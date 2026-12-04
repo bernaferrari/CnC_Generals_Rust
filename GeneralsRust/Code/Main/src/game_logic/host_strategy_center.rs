@@ -182,49 +182,6 @@ pub const STRATEGY_CENTER_STEALTH_DETECTION_HOLD_FRAMES: u32 =
 /// Retail StrategyCenterSearchAndDestroyDetectsStealth.
 pub const STRATEGY_CENTER_SEARCH_AND_DESTROY_DETECTS_STEALTH: bool = true;
 
-/// Whether a StealthDetectorUpdate residual scan is due this frame.
-///
-/// C++ `setSDEnabled(true)` wakes with `UPDATE_SLEEP_NONE` (immediate first scan);
-/// subsequent wakes sleep `DetectionRate` frames. Host residual: `next_scan_frame == 0`
-/// or `frame >= next_scan_frame` is due. `rate_frames == 0` means continuous (legacy).
-pub fn stealth_detector_scan_due(rate_frames: u32, next_scan_frame: u32, frame: u32) -> bool {
-    if rate_frames == 0 {
-        return true;
-    }
-    next_scan_frame == 0 || frame >= next_scan_frame
-}
-
-/// Absolute frame for the next DetectionRate residual scan after a scan at `frame`.
-pub fn stealth_detector_next_scan_frame(rate_frames: u32, frame: u32) -> u32 {
-    if rate_frames == 0 {
-        return 0;
-    }
-    frame.saturating_add(rate_frames)
-}
-
-/// Detected-status hold frames residual: `markAsDetected(updateRate + 1)`.
-///
-/// When `rate_frames == 0` (legacy continuous detectors), host uses **30** frames
-/// (~1 logic second) for fail-closed compatibility with non-rate residual detectors.
-pub fn stealth_detector_hold_frames(rate_frames: u32) -> u32 {
-    if rate_frames == 0 {
-        30
-    } else {
-        rate_frames.saturating_add(1)
-    }
-}
-
-/// C++ `StealthDetectorUpdate.cpp:67-70` ctor first-wake delay.
-/// Leftover `stealth_detector_ctor_wake_frames` / `GameLogicRandomValue(1, updateRate)`.
-pub fn stealth_detector_ctor_first_wake_delay(update_rate: u32) -> u32 {
-    gamelogic::object::behavior::stealth_detector_ctor_wake_frames(update_rate)
-}
-
-/// Absolute first-scan frame after ctor stagger (`now + GameLogicRandomValue(1, rate)`).
-pub fn stealth_detector_ctor_next_scan_frame(update_rate: u32, frame: u32) -> u32 {
-    frame.saturating_add(stealth_detector_ctor_first_wake_delay(update_rate))
-}
-
 // --- Pack/unpack door animation residual (BattlePlanUpdate) ---
 
 /// Retail BombardmentPlanAnimationTime / HoldTheLine / SearchAndDestroy (ms).
@@ -1906,17 +1863,6 @@ mod tests {
             HostBattlePlan::HoldTheLine
         ));
         assert!((strategy_center_stealth_detection_range_when_enabled() - 500.0).abs() < 0.001);
-        // DetectionRate residual: immediate first scan, then rate-gated; hold = rate+1.
-        assert!(stealth_detector_scan_due(15, 0, 0));
-        assert!(stealth_detector_scan_due(15, 0, 100));
-        assert!(stealth_detector_scan_due(15, 10, 10));
-        assert!(stealth_detector_scan_due(15, 10, 11));
-        assert!(!stealth_detector_scan_due(15, 10, 9));
-        assert!(stealth_detector_scan_due(0, 99, 0)); // continuous legacy
-        assert_eq!(stealth_detector_next_scan_frame(15, 10), 25);
-        assert_eq!(stealth_detector_next_scan_frame(0, 10), 0);
-        assert_eq!(stealth_detector_hold_frames(15), 16);
-        assert_eq!(stealth_detector_hold_frames(0), 30);
         // Pack/unpack door animation residual (AnimationTime 7000ms → 210 frames).
         assert_eq!(BATTLE_PLAN_ANIMATION_TIME_MS, 7000);
         assert_eq!(BATTLE_PLAN_ANIMATION_FRAMES, 210);

@@ -268,29 +268,6 @@ fn canonical_detector_ini_uses_logic_frames_and_authored_fields() {
 }
 
 #[test]
-fn canonical_detector_requires_all_kindof_bits_and_rejects_any_forbidden_bit() {
-    use game_engine::common::system::kind_of::KindOfMask;
-    let required = KindOfMask::INFANTRY | KindOfMask::VEHICLE;
-    let forbidden = KindOfMask::AIRCRAFT;
-    assert!(stealth_detector_kindof_allows(0, 0, 0));
-    assert!(!stealth_detector_kindof_allows(
-        KindOfMask::INFANTRY.bits(),
-        required.bits(),
-        forbidden.bits()
-    ));
-    assert!(stealth_detector_kindof_allows(
-        required.bits(),
-        required.bits(),
-        forbidden.bits()
-    ));
-    assert!(!stealth_detector_kindof_allows(
-        (required | forbidden).bits(),
-        required.bits(),
-        forbidden.bits()
-    ));
-}
-
-#[test]
 fn authored_factory_exposes_one_detector_for_control_update_and_snapshot() {
     let _guard = crate::test_sync::lock();
     let now = crate::helpers::TheGameLogic::get_frame();
