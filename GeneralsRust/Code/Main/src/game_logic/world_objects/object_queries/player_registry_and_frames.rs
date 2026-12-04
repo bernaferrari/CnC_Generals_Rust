@@ -432,7 +432,7 @@ impl GameLogic {
             return false;
         };
         let Some(content) = &self.receiving_module_content else {
-            return player.is_capable_of_purchasing_science(science_name);
+            return self.fallback_player_science_purchase_cost(player, science_name).is_some();
         };
         let facts = content.science_facts_ref();
         let canonical = if facts.science(science_name.trim()).is_some() {

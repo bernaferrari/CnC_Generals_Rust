@@ -1,288 +1,143 @@
-//! Science purchases and grants for players without receiving content.
+//! Fallback science transactions on the receiving game world.
 
-use super::Player;
-use generals_sim::science::{
-    fallback_purchase_point_cost, fallback_science, normalize_science_name,
-};
-use std::collections::HashSet;
+use super::{GameLogic, Player};
+use game_engine::common::rts::ScienceType;
+use generals_sim::science::{FallbackScienceCatalog, normalize_science_name};
+use std::sync::{Arc, RwLock};
 
-impl Player {
-    /// C++ `Player::grantScience` — refuse when `ScienceStore::isScienceGrantable` is false.
-    pub fn grant_science(&mut self, science_name: &str) -> bool {
-        if !host_science_is_grantable(science_name) {
+impl GameLogic {
+    fn with_fallback_science_catalog<R>(
+        &self,
+        read: impl FnOnce(FallbackScienceCatalog<'_>) -> R,
+    ) -> R {
+        let common = self.world_services.common();
+        let ini = common.ini.science.read();
+        let rts = common.ini.rts_science.read();
+        let names = common
+            .name_key_namespace
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        read(FallbackScienceCatalog::new(&ini, &rts, &names))
+    }
+
+    pub(super) fn fallback_science_grantable(&self, name: &str) -> bool {
+        self.with_fallback_science_catalog(|catalog| catalog.is_grantable(name))
+    }
+
+    pub(crate) fn fallback_player_science_purchase_cost(
+        &self,
+        player: &Player,
+        name: &str,
+    ) -> Option<i32> {
+        let canonical = normalize_science_name(name);
+        self.fallback_science_purchase(player, &canonical)
+            .map(|(cost, _)| cost)
+    }
+
+    fn fallback_science_purchase(
+        &self,
+        player: &Player,
+        name: &str,
+    ) -> Option<(i32, Option<ScienceType>)> {
+        if player.is_science_disabled(name) || player.is_science_hidden(name) {
+            return None;
+        }
+        let (cost, science) = self.with_fallback_science_catalog(|catalog| {
+            let cost = catalog.purchase_cost(
+                &player.unlocked_sciences,
+                player.science_purchase_points,
+                name,
+            )?;
+            Some((cost, catalog.science_id(name)))
+        })?;
+        let id = science.or_else(|| {
+            self.world_services
+                .common()
+                .name_key_namespace
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .key_for_name(name)
+                .map(|key| key as ScienceType)
+        });
+        if let Some(id) = id
+            && let Some(legacy) = self.fallback_control_bar_player(player.id)
+            && let Ok(legacy) = legacy.read()
+            && (legacy.is_science_disabled(id) || legacy.is_science_hidden(id))
+        {
+            return None;
+        }
+        Some((cost, id))
+    }
+
+    pub(super) fn purchase_fallback_player_science(&mut self, id: u32, name: &str) -> bool {
+        let Some((cost, science)) = self
+            .players
+            .get(&id)
+            .and_then(|player| self.fallback_science_purchase(player, name))
+        else {
             return false;
-        }
-        self.unlock_science(science_name)
-    }
-
-    /// C++ Player::isCapableOfPurchasingScience for fallback sessions.
-    pub fn is_capable_of_purchasing_science(&self, science_name: &str) -> bool {
-        if self.is_science_disabled(science_name) || self.is_science_hidden(science_name) {
+        };
+        let Some(player) = self.players.get_mut(&id) else {
             return false;
+        };
+        player.science_purchase_points -= cost;
+        let learned = player.unlock_science(name);
+        let points = player.science_purchase_points;
+        if learned {
+            self.project_fallback_purchase_to_control_bar(id, name, science, points);
         }
-        if legacy_science_hidden_or_disabled(self.id, science_name) {
-            return false;
-        }
-        can_purchase(
-            &self.unlocked_sciences,
-            self.science_purchase_points,
-            science_name,
-        )
+        learned
     }
 
-    /// C++ Player::attemptToPurchaseScience for fallback sessions.
-    ///
-    /// Spend science purchase points. A zero cost makes a science unpurchasable.
-    pub fn attempt_to_purchase_science(&mut self, science_name: &str) -> bool {
-        let canonical = normalize_science_name(science_name);
-        if !self.is_capable_of_purchasing_science(&canonical) {
-            return false;
-        }
-        let cost = purchase_point_cost(&canonical).unwrap_or(0);
-        if cost <= 0 || cost > self.science_purchase_points {
-            return false;
-        }
-        self.science_purchase_points -= cost;
-        let unlocked = self.unlock_science(&canonical);
-        if unlocked {
-            mirror_science_to_legacy_player(self.id, &canonical);
-            mirror_points_to_legacy_player(self.id, self.science_purchase_points);
-        }
-        unlocked
+    // The fallback ControlBar still reads the Core roster. Project inside the
+    // receiving world, and never substitute a different local Player for id.
+    fn fallback_control_bar_player(
+        &self,
+        id: u32,
+    ) -> Option<Arc<RwLock<gamelogic::player::Player>>> {
+        let roster = self.world_services.players().read().ok()?;
+        roster
+            .get_player(id as gamelogic::player::PlayerIndex)
+            .cloned()
     }
-}
 
-fn purchase_point_cost(science_name: &str) -> Option<i32> {
-    let canonical = normalize_science_name(science_name);
-    if canonical.is_empty() {
-        return None;
+    fn project_fallback_purchase_to_control_bar(
+        &self,
+        id: u32,
+        name: &str,
+        science: Option<ScienceType>,
+        points: i32,
+    ) {
+        let science = science.unwrap_or_else(|| {
+            self.world_services
+                .common()
+                .name_key_namespace
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .name_to_key(name) as ScienceType
+        });
+        let (legacy, local) = {
+            let Ok(roster) = self.world_services.players().read() else {
+                return;
+            };
+            let index = id as gamelogic::player::PlayerIndex;
+            (
+                roster.get_player(index).cloned(),
+                roster.get_local_player_index() == index,
+            )
+        };
+        let Some(legacy) = legacy else {
+            return;
+        };
+        let Ok(mut legacy) = legacy.write() else {
+            return;
+        };
+        legacy.add_science_impl_for_world(science, Some(&self.world_services), self.frame);
+        legacy.project_native_science_purchase_points(
+            points,
+            local.then_some(self.world_services.as_ref()),
+        );
     }
-    science_ini_purchase_cost(&canonical).or_else(|| fallback_purchase_point_cost(&canonical))
-}
-
-fn science_ini_purchase_cost(name: &str) -> Option<i32> {
-    if let Some(cost) = science_ini_store_cost(name) {
-        return Some(cost);
-    }
-    if let Some(store) = game_engine::common::rts::get_science_store() {
-        let science = store.get_science_from_internal_name(name);
-        if science != game_engine::common::rts::SCIENCE_INVALID {
-            return Some(store.get_science_purchase_cost(science));
-        }
-    }
-    None
-}
-
-fn science_ini_store_cost(name: &str) -> Option<i32> {
-    let store = game_engine::common::ini::ini_science::get_science_store();
-    let science = store.get_science_from_internal_name(name)?;
-    Some(store.get_science_purchase_cost(science))
-}
-
-fn science_ini_prereq_names(name: &str) -> Option<Vec<String>> {
-    {
-        let leftover = game_engine::common::ini::ini_science::get_science_store();
-        if let Some(st) = leftover.get_science_from_internal_name(name) {
-            if let Some(info) = leftover.find_science_info(st) {
-                return Some(
-                    info.prereq_sciences
-                        .iter()
-                        .filter_map(|p| leftover.get_internal_name_for_science(*p))
-                        .map(|a| a.to_string())
-                        .collect(),
-                );
-            }
-        }
-    }
-    let rts = game_engine::common::rts::get_science_store()?;
-    let st = rts.get_science_from_internal_name(name);
-    if st == game_engine::common::rts::SCIENCE_INVALID {
-        return None;
-    }
-    let info = rts.find_science_info(st)?;
-    Some(
-        info.prereq_sciences
-            .iter()
-            .map(|&p| rts.get_internal_name_for_science(p).to_string())
-            .filter(|s| !s.is_empty())
-            .collect(),
-    )
-}
-
-/// C++ `ScienceStore::playerHasPrereqsForScience` (Science.cpp:257-274).
-///
-/// The active catalog takes precedence over the fallback definition.
-fn prerequisites_met(unlocked: &HashSet<String>, science_name: &str) -> bool {
-    let science_name = normalize_science_name(science_name);
-    let science_name = science_name.as_str();
-    let has = |req: &str| -> bool {
-        if req.is_empty() {
-            return true;
-        }
-        let r = req.to_ascii_lowercase().replace('-', "_");
-        unlocked.iter().any(|u| {
-            let n = u.to_ascii_lowercase().replace('-', "_");
-            n == r
-        })
-    };
-    if let Some(prereqs) = science_ini_prereq_names(science_name) {
-        return prereqs.iter().all(|p| has(p));
-    }
-    if let Some(row) = fallback_science(science_name.trim()) {
-        return row.prerequisites.into_iter().all(has);
-    }
-    // C++ Science.cpp:271-273 — unknown science has no prereq info → false.
-    false
-}
-
-/// C++ `Player::isCapableOfPurchasingScience` for fallback definitions.
-fn can_purchase(
-    unlocked: &HashSet<String>,
-    science_purchase_points: i32,
-    science_name: &str,
-) -> bool {
-    let name_owned = normalize_science_name(science_name);
-    let name = name_owned.as_str();
-    if name.is_empty() {
-        return false;
-    }
-    // Already owned.
-    let key = name.to_ascii_lowercase().replace('-', "_");
-    if unlocked.iter().any(|u| {
-        let n = u.to_ascii_lowercase().replace('-', "_");
-        n == key
-    }) {
-        return false;
-    }
-    let Some(cost) = purchase_point_cost(name) else {
-        return false;
-    };
-    if cost <= 0 || cost > science_purchase_points {
-        return false;
-    }
-    prerequisites_met(unlocked, name)
-}
-
-/// C++ `ScienceStore::isScienceGrantable` — unknown science is not grantable.
-fn host_science_is_grantable(science_name: &str) -> bool {
-    let name = science_name.trim();
-    if name.is_empty() {
-        return false;
-    }
-    if let Some(store) = game_engine::common::rts::get_science_store() {
-        let science = store.get_science_from_internal_name(name);
-        if science != game_engine::common::rts::SCIENCE_INVALID {
-            return store.is_science_grantable(science);
-        }
-    }
-    let leftover = game_engine::common::ini::ini_science::get_science_store();
-    if let Some(st) = leftover.get_science_from_internal_name(name) {
-        return leftover.is_science_grantable(st);
-    }
-    fallback_science(name)
-        .map(|row| row.grantable)
-        .unwrap_or(false)
-}
-
-/// Mirror host `Player::addScience` onto crate `Player` ScienceVec so
-/// ControlBar `sciences_ids` (impl_command_context.rs) sees the purchase.
-fn mirror_science_to_legacy_player(player_id: u32, science_name: &str) -> bool {
-    let canonical = normalize_science_name(science_name);
-    if canonical.is_empty() {
-        return false;
-    }
-    let science = science_type_from_name(&canonical);
-    if science == game_engine::common::rts::SCIENCE_INVALID {
-        return false;
-    }
-    let player_list = gamelogic::player::ThePlayerList();
-
-    let Ok(list) = player_list.read() else {
-        return false;
-    };
-    let player_arc = list
-        .get_player(player_id as gamelogic::player::PlayerIndex)
-        .cloned()
-        .or_else(|| list.get_local_player().cloned());
-    let Some(player_arc) = player_arc else {
-        return false;
-    };
-    drop(list);
-    let Ok(mut player) = player_arc.write() else {
-        return false;
-    };
-    player.add_science(science)
-}
-
-/// Mirror host SPP onto crate Player so ControlBar remaining-points matches.
-fn mirror_points_to_legacy_player(player_id: u32, spp: i32) -> bool {
-    let player_list = gamelogic::player::ThePlayerList();
-
-    let Ok(list) = player_list.read() else {
-        return false;
-    };
-    let player_arc = list
-        .get_player(player_id as gamelogic::player::PlayerIndex)
-        .cloned()
-        .or_else(|| list.get_local_player().cloned());
-    let Some(player_arc) = player_arc else {
-        return false;
-    };
-    drop(list);
-    let Ok(mut player) = player_arc.write() else {
-        return false;
-    };
-    let current = player.get_science_purchase_points();
-    let delta = spp - current;
-    if delta != 0 {
-        player.add_science_purchase_points(delta);
-    }
-    true
-}
-
-/// C++ `Player::isScienceDisabled` / `isScienceHidden` from leftover Player
-/// written by `PLAYER_SCIENCE_AVAILABILITY` (ScriptActions).
-fn legacy_science_hidden_or_disabled(player_id: u32, science_name: &str) -> bool {
-    let canonical = normalize_science_name(science_name);
-    if canonical.is_empty() {
-        return false;
-    }
-    let science = science_type_from_name(&canonical);
-    if science == game_engine::common::rts::SCIENCE_INVALID {
-        return false;
-    }
-    let player_list = gamelogic::player::ThePlayerList();
-
-    let Ok(list) = player_list.read() else {
-        return false;
-    };
-    let Some(player_arc) = list
-        .get_player(player_id as gamelogic::player::PlayerIndex)
-        .cloned()
-    else {
-        return false;
-    };
-    drop(list);
-    let Ok(player) = player_arc.read() else {
-        return false;
-    };
-    player.is_science_disabled(science) || player.is_science_hidden(science)
-}
-
-fn science_type_from_name(name: &str) -> game_engine::common::rts::ScienceType {
-    if let Some(store) = game_engine::common::rts::get_science_store() {
-        let science = store.get_science_from_internal_name(name);
-        if science != game_engine::common::rts::SCIENCE_INVALID {
-            return science;
-        }
-    }
-    if let Some(science) = game_engine::common::ini::ini_science::get_science_store()
-        .get_science_from_internal_name(name)
-    {
-        return science.0;
-    }
-    game_engine::common::name_key_generator::NameKeyGenerator::name_to_key(name)
-        as game_engine::common::rts::ScienceType
 }
 
 #[cfg(test)]
@@ -290,34 +145,64 @@ mod tests {
     use super::*;
 
     #[test]
-    fn missing_science_ini_row_is_fail_closed() {
-        // C++ Science.cpp:220-222 + 271-273: unknown science cost 0, prereqs false.
-        assert_eq!(purchase_point_cost("SCIENCE_DefinitelyNotInIni"), Some(0));
-        let unlocked = std::collections::HashSet::new();
-        assert!(!prerequisites_met(&unlocked, "SCIENCE_DefinitelyNotInIni"));
-        assert!(!can_purchase(&unlocked, 99, "SCIENCE_DefinitelyNotInIni"));
-    }
+    fn fallback_science_uses_receiving_catalog_under_peer_scope() {
+        const NAME: &str = "SCIENCE_OwnerProbe";
+        fn with_catalog(cost: i32, grantable: &str) -> super::super::GameLogic {
+            let mut world = super::super::GameLogic::new();
+            world.with_own_services(|| world.world_services.common().ini.rts_science.write()
+                .apply_override_text(&format!(
+                    "Science {NAME}\n SciencePurchasePointCost = {cost}\n IsGrantable = {grantable}\nEnd\n",
+                ))
+                .unwrap());
+            let mut player = super::Player::new(1, super::super::Team::USA, "SameId", true);
+            player.science_purchase_points = 3;
+            world.players.insert(1, player);
+            world
+        }
 
-    #[test]
-    fn artillery_barrage3_requires_chain_not_rank1() {
-        // C++ Player.cpp:2611-2635 — ArtilleryBarrage3 needs Barrage2 + Rank3.
-        let mut unlocked = std::collections::HashSet::new();
-        unlocked.insert("SCIENCE_CHINA".into());
-        unlocked.insert("SCIENCE_Rank1".into());
-        assert!(!can_purchase(&unlocked, 5, "SCIENCE_ArtilleryBarrage3"));
-        unlocked.insert("SCIENCE_ArtilleryBarrage1".into());
-        unlocked.insert("SCIENCE_ArtilleryBarrage2".into());
-        unlocked.insert("SCIENCE_Rank3".into());
-        assert!(can_purchase(&unlocked, 1, "SCIENCE_ArtilleryBarrage3"));
-    }
+        let mut owner = with_catalog(2, "Yes");
+        let peer = with_catalog(4, "No");
+        for world in [&owner, &peer] {
+            let legacy = Arc::new(RwLock::new(gamelogic::player::Player::new(1)));
+            let mut roster = world.world_services.players().write().unwrap();
+            roster.add_player(legacy);
+            roster.set_local_player_index(1);
+        }
+        peer.with_own_services(|| {
+            assert!(owner.player_can_purchase_science(1, NAME));
+            assert!(!peer.player_can_purchase_science(1, NAME));
+            assert!(owner.attempt_player_science_purchase(1, NAME));
+        });
+        assert_eq!(owner.player_science_purchase_points(1), 1);
+        assert_eq!(peer.player_science_purchase_points(1), 3);
+        assert!(peer.player_unlocked_sciences(1).is_empty());
 
-    #[test]
-    fn fallback_cash_bounty_requires_positive_cost_and_prerequisites() {
-        let mut unlocked = HashSet::from(["SCIENCE_GLA".into()]);
-        assert_eq!(purchase_point_cost("SCIENCE_Rank1"), Some(0));
-        assert_eq!(purchase_point_cost("SCIENCE_CashBounty1"), Some(1));
-        assert!(!can_purchase(&unlocked, 1, "SCIENCE_CashBounty1"));
-        unlocked.insert("SCIENCE_Rank3".into());
-        assert!(can_purchase(&unlocked, 1, "SCIENCE_CashBounty1"));
+        let owner_core = owner
+            .core_player_roster()
+            .read()
+            .unwrap()
+            .get_player(1)
+            .unwrap()
+            .clone();
+        let peer_core = peer
+            .core_player_roster()
+            .read()
+            .unwrap()
+            .get_player(1)
+            .unwrap()
+            .clone();
+        let science = owner
+            .with_fallback_science_catalog(|catalog| catalog.science_id(NAME))
+            .unwrap();
+        assert_eq!(owner_core.read().unwrap().get_science_purchase_points(), 1);
+        assert!(owner_core.read().unwrap().has_science(science));
+        assert!(!peer_core.read().unwrap().has_science(science));
+
+        let mut owner = with_catalog(2, "Yes");
+        let mut peer = with_catalog(4, "No");
+        owner.with_own_services(|| assert!(!peer.grant_player_science(1, NAME)));
+        peer.with_own_services(|| assert!(owner.grant_player_science(1, NAME)));
+        assert_eq!(owner.player_unlocked_sciences(1), [NAME]);
+        assert!(peer.player_unlocked_sciences(1).is_empty());
     }
 }

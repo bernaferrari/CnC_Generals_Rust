@@ -2327,45 +2327,25 @@ fn science_purchase_spends_points_not_supplies() {
         p.resources.supplies = 10_000;
     }
     let supplies_before = logic.get_player(pid).unwrap().resources.supplies;
-    assert!(
-        logic
-            .get_player(pid)
-            .unwrap()
-            .is_capable_of_purchasing_science("SCIENCE_DaisyCutter")
-    );
-    assert!(
-        logic
-            .get_player_mut(pid)
-            .unwrap()
-            .attempt_to_purchase_science("SCIENCE_DaisyCutter")
-    );
+    assert!(logic.player_can_purchase_science(pid, "SCIENCE_DaisyCutter"));
+    assert!(logic.attempt_player_science_purchase(pid, "SCIENCE_DaisyCutter"));
     let p = logic.get_player(pid).unwrap();
     assert!(p.has_unlocked_science("SCIENCE_DaisyCutter"));
     assert_eq!(p.science_purchase_points, 1);
-    assert_eq!(
-        p.effective_supplies(),
-        supplies_before,
-        "science purchase must not spend supplies residual"
-    );
-    // Cost 0 MOAB not purchasable.
-    assert!(!p.is_capable_of_purchasing_science("SCIENCE_MOAB"));
-    // Insufficient points.
-    {
-        let p = logic.get_player_mut(pid).unwrap();
-        p.science_purchase_points = 0;
-        assert!(!p.attempt_to_purchase_science("SCIENCE_PaladinTank"));
-    }
-    // CashBounty prereq chain residual. C++ addScience never sets bounty;
-    // no palace CashBountyPower module ⇒ percent stays 0.
-    {
-        let p = logic.get_player_mut(pid).unwrap();
-        p.unlocked_sciences.insert("SCIENCE_GLA".into());
-        p.unlocked_sciences.insert("SCIENCE_Rank3".into());
-        p.science_purchase_points = 3;
-        assert!(p.attempt_to_purchase_science("SCIENCE_CashBounty1"));
-        assert!(p.attempt_to_purchase_science("SCIENCE_CashBounty2"));
-        assert!((p.cash_bounty_percent - 0.0).abs() < 1e-6);
-    }
+    assert_eq!(p.effective_supplies(), supplies_before);
+    assert!(!logic.player_can_purchase_science(pid, "SCIENCE_MOAB"));
+    logic.get_player_mut(pid).unwrap().science_purchase_points = 0;
+    assert!(!logic.attempt_player_science_purchase(pid, "SCIENCE_PaladinTank"));
+
+    // C++ addScience never sets bounty without the palace CashBountyPower module.
+    let p = logic.get_player_mut(pid).unwrap();
+    p.unlocked_sciences.insert("SCIENCE_GLA".into());
+    p.unlocked_sciences.insert("SCIENCE_Rank3".into());
+    p.science_purchase_points = 3;
+    assert!(logic.attempt_player_science_purchase(pid, "SCIENCE_CashBounty1"));
+    assert!(logic.attempt_player_science_purchase(pid, "SCIENCE_CashBounty2"));
+    assert!((logic.get_player(pid).unwrap().cash_bounty_percent - 0.0).abs() < 1e-6);
+
 }
 
 #[test]

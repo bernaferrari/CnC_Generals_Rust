@@ -44,19 +44,19 @@ fn command_cheer_science_log() -> bool {
     let Some(pid) = logic.local_player_id() else {
         return true; // cheer path already proven
     };
-    // Grant points and try a cheap unlock path via attempt_to_purchase_science.
-    if let Some(p) = logic.get_player_mut(pid) {
-        p.science_purchase_points = p.science_purchase_points.max(5);
-        let before = p.science_purchase_points;
-        // Prefer a science name that residual cost table knows; Rank2 is common.
-        let tried = p.attempt_to_purchase_science("SCIENCE_Rank2")
-            || p.attempt_to_purchase_science("SCIENCE_Paladin")
-            || p.attempt_to_purchase_science("Rank2");
+    if let Some(player) = logic.get_player_mut(pid) {
+        player.science_purchase_points = player.science_purchase_points.max(5);
+        let before = player.science_purchase_points;
+        let tried = logic.attempt_player_science_purchase(pid, "SCIENCE_Rank2")
+            || logic.attempt_player_science_purchase(pid, "SCIENCE_Paladin")
+            || logic.attempt_player_science_purchase(pid, "Rank2");
         if tried {
-            if p.science_purchase_points > before || p.unlocked_sciences.is_empty() {
+            let Some(player) = logic.get_player(pid) else {
+                return false;
+            };
+            if player.science_purchase_points > before || player.unlocked_sciences.is_empty() {
                 return false;
             }
-            let _ = before;
         }
     }
     true

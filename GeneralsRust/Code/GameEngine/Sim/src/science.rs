@@ -356,3 +356,6 @@ pub fn fallback_purchase_point_cost(name: &str) -> Option<i32> {
         .map(|definition| definition.point_cost)
         .or_else(|| is_science_token_name(name).then_some(0))
 }
+
+mod fallback_catalog;
+pub use fallback_catalog::FallbackScienceCatalog;

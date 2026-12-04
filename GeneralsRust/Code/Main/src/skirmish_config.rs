@@ -1776,7 +1776,7 @@ mod tests {
         // prereqs are intrinsic grants, so rank-1 USA can purchase it.
         // (SCIENCE_DaisyCutter is AMERICA + Rank5 in retail, NOT purchasable
         // at rank 1.)
-        assert!(usa.is_capable_of_purchasing_science("SCIENCE_SpyDrone"));
+        assert!(logic.fallback_player_science_purchase_cost(usa, "SCIENCE_SpyDrone").is_some());
     }
 
     #[test]

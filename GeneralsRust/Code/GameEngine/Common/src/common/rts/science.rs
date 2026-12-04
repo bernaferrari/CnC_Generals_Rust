@@ -518,6 +518,15 @@ impl ScienceStore {
             .retain(|_, science| self.sciences.contains_key(science));
     }
 
+    /// Resolve a definition against the receiving namespace without interning
+    /// unknown names or consulting the ambient Common service.
+    pub fn science_id_in_namespace(&self, name: &str, names: &NameKeyNamespace) -> ScienceType {
+        let namespace = self.owned_names.as_ref().unwrap_or(names);
+        namespace.key_for_name(name)
+            .and_then(|key| self.name_to_science.get(&key).copied())
+            .unwrap_or(SCIENCE_INVALID)
+    }
+
     /// Get science type from internal name
     ///
     /// Matches C++ Science.cpp lines 67-74: getScienceFromInternalName

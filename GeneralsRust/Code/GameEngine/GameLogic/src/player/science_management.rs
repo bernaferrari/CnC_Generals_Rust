@@ -348,6 +348,25 @@ impl Player {
         }
     }
 
+    /// Copy native purchase points to the fallback roster used by the ControlBar.
+    /// Only the receiving roster's local player may send a HUD notification.
+    pub fn project_native_science_purchase_points(
+        &mut self,
+        points: Int,
+        local_world: Option<&crate::system::engine_stores::WorldServices>,
+    ) {
+        let points = points.max(0);
+        if self.science_purchase_points == points {
+            return;
+        }
+        self.science_purchase_points = points;
+        if let Some(hooks) = local_world.and_then(|world| {
+            world.control_bar_ui_hooks().lock().ok().and_then(|hooks| hooks.clone())
+        }) {
+            hooks.on_player_science_purchase_points_changed(self.player_index, points);
+        }
+    }
+
     /// Internal helper to add a science without validation (used by setRankLevel)
     ///
     /// This is not exposed in the C++ Player class but is used internally

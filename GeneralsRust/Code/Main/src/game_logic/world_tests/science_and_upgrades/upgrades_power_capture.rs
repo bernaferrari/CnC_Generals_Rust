@@ -2972,25 +2972,18 @@ fn eva_upgrade_complete_and_general_level_up() {
 #[test]
 fn grant_science_refuses_non_grantable_and_unknown() {
     // C++ Player::grantScience refuses when ScienceStore::isScienceGrantable is false.
-    use crate::game_logic::Team;
-    let mut p = crate::game_logic::Player::new(0, Team::USA, "Local", true);
-    assert!(
-        p.grant_science("SCIENCE_PaladinTank"),
-        "grantable residual science must insert"
-    );
+    let mut logic = GameLogic::new();
+    ensure_test_player_for_team(&mut logic, Team::USA);
+    let id = logic.get_player_by_team(Team::USA).unwrap().id;
+    assert!(logic.grant_player_science(id, "SCIENCE_PaladinTank"));
+    assert!(!logic.grant_player_science(id, "SCIENCE_NonGrantableTest"));
+    assert!(!logic.grant_player_science(id, "SCIENCE_DoesNotExist"));
+    let p = logic.get_player_mut(id).unwrap();
     assert!(p.has_unlocked_science("SCIENCE_PaladinTank"));
-    assert!(
-        !p.grant_science("SCIENCE_NonGrantableTest"),
-        "IsGrantable=No must refuse PLAYER_GRANT_SCIENCE"
-    );
     assert!(!p.has_unlocked_science("SCIENCE_NonGrantableTest"));
-    assert!(
-        !p.grant_science("SCIENCE_DoesNotExist"),
-        "unknown science is not grantable"
-    );
     assert!(!p.has_unlocked_science("SCIENCE_DoesNotExist"));
-    // unlock_science is addScience — purchase / test setup, not grantScience.
     assert!(p.unlock_science("SCIENCE_NonGrantableTest"));
+
 }
 
 fn execute_science_grants_or_purchases(

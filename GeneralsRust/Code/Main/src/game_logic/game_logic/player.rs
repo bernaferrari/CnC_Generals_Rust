@@ -616,11 +616,7 @@ impl GameLogic {
     pub(crate) fn attempt_player_science_purchase(&mut self, id: u32, name: &str) -> bool {
         let Some(content) = self.receiving_module_content.as_ref() else {
             let canonical = normalize_science_name(name);
-            return self.with_own_services_mut(|this| {
-                this.players
-                    .get_mut(&id)
-                    .is_some_and(|player| player.attempt_to_purchase_science(&canonical))
-            });
+            return self.purchase_fallback_player_science(id, &canonical);
         };
         let facts = content.science_facts_ref();
         let canonical = if facts.science(name.trim()).is_some() {
@@ -683,10 +679,8 @@ impl GameLogic {
     pub(crate) fn grant_player_science(&mut self, id: u32, name: &str) -> bool {
         let Some(content) = self.receiving_module_content.as_ref() else {
             let canonical = normalize_science_name(name);
-            return self
-                .players
-                .get_mut(&id)
-                .is_some_and(|player| player.grant_science(&canonical));
+            return self.fallback_science_grantable(&canonical)
+                && self.players.get_mut(&id).is_some_and(|player| player.unlock_science(&canonical));
         };
         let facts = content.science_facts_ref();
         let canonical = if facts.science(name.trim()).is_some() {
@@ -2177,18 +2171,21 @@ mod map_side_dict_tests {
             "science_hide_and_disable_gate_purchase",
             || {
                 // C++ Player.cpp:2616-2618 isCapableOfPurchasingScience.
+                let mut world = super::GameLogic::new();
                 let mut player = Player::new(0, Team::USA, "P", true);
                 player.unlocked_sciences.insert("SCIENCE_Rank1".into());
                 player.science_purchase_points = 5;
                 assert!(player.set_science_availability("SCIENCE_DaisyCutter", "Hidden"));
                 assert!(player.is_science_hidden("SCIENCE_DaisyCutter"));
-                assert!(!player.is_capable_of_purchasing_science("SCIENCE_DaisyCutter"));
-                assert!(!player.attempt_to_purchase_science("SCIENCE_DaisyCutter"));
+                world.players.insert(0, player);
+                assert!(!world.player_can_purchase_science(0, "SCIENCE_DaisyCutter"));
+                assert!(!world.attempt_player_science_purchase(0, "SCIENCE_DaisyCutter"));
+                let player = world.players.get_mut(&0).unwrap();
                 assert!(player.set_science_availability("SCIENCE_DaisyCutter", "Available"));
                 assert!(!player.is_science_hidden("SCIENCE_DaisyCutter"));
                 assert!(player.set_science_availability("SCIENCE_DaisyCutter", "Disabled"));
                 assert!(player.is_science_disabled("SCIENCE_DaisyCutter"));
-                assert!(!player.is_capable_of_purchasing_science("SCIENCE_DaisyCutter"));
+                assert!(!world.player_can_purchase_science(0, "SCIENCE_DaisyCutter"));
             },
         );
     }
