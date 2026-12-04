@@ -59,7 +59,7 @@ fn nuke_cannon_medium_radiation_admits_bounding_sphere_edge_and_sources_field_ob
         "RadiationFieldMedium"
     );
     assert!(
-        logic.objects[&admitted].health.current < 1.0,
+        logic.objects[&admitted].health.current <= 0.0,
         "center distance 64 > radius 50 is admitted by the 15-unit bounding sphere"
     );
     assert_eq!(
@@ -104,7 +104,7 @@ fn nuclear_tanks_small_radiation_admits_bounding_sphere_edge_and_sources_field_o
         "RadiationFieldSmall"
     );
     assert!(
-        logic.objects[&admitted].health.current < 1.0,
+        logic.objects[&admitted].health.current <= 0.0,
         "center distance 24 > radius 15 is admitted by the 10-unit bounding sphere"
     );
     assert_eq!(
@@ -136,7 +136,7 @@ fn toxin_tractor_poison_damages_landed_aircraft_by_bounding_sphere_and_sources_f
     let flying = logic
         .create_object("ToxinLandedAircraft", Team::USA, Vec3::new(0.0, 30.0, 0.0))
         .unwrap();
-    logic.objects.get_mut(&landed).unwrap().health.current = 1.0;
+    logic.objects.get_mut(&landed).unwrap().health.current = 0.0001;
 
     logic.toxin_tractor.spawn_medium_field(
         source,
@@ -155,7 +155,7 @@ fn toxin_tractor_poison_damages_landed_aircraft_by_bounding_sphere_and_sources_f
         "PoisonFieldMedium"
     );
     assert!(
-        logic.objects[&landed].health.current < 1.0,
+        logic.objects[&landed].health.current <= 0.0,
         "AIRCRAFT KindOf alone must not immune a landed aircraft; center distance 94 > radius 80 is admitted by geometry"
     );
     assert_eq!(
