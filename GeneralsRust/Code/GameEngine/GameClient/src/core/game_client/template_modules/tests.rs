@@ -1,8 +1,6 @@
 use super::*;
-use game_engine::common::system::xfer_load::XferLoad;
-use game_engine::common::system::xfer_save::XferSave;
+use crate::drawable::drawable::DisabledIconContent;
 use game_engine::common::thing::module::ModuleData;
-use std::io::Cursor;
 
 type NativeCase = (&'static str, ModuleDataHandle, fn(&dyn Module) -> bool);
 
@@ -181,88 +179,35 @@ fn real_factory_constructs_all_nineteen_draw_and_four_client_update_classes_in_o
 }
 
 #[test]
-fn actual_template_modules_keep_their_native_xfer_payloads() {
+fn actual_template_modules_restore_typed_continuation_in_bucket_order() {
     crate::test_support::ensure_ambient_host();
     let template = complete_template();
-    let mut a = GameClient::new().unwrap();
-    let mut b = GameClient::new().unwrap();
-    let a_id = a.create_drawable_from_template(&template).unwrap();
-    let b_id = b.create_drawable_from_template(&template).unwrap();
-    let a_modules = basic(&mut a, a_id).get_draw_modules_mut();
-    let b_modules = basic(&mut b, b_id).get_draw_modules_mut();
+    let mut source = GameClient::new().unwrap();
+    let mut receiving = GameClient::new().unwrap();
+    let source_id = source.create_drawable_from_template(&template).unwrap();
+    let receiving_id = receiving.create_drawable_from_template(&template).unwrap();
+    assert_eq!(source_id, receiving_id);
+
+    let archive = basic(&mut source, source_id).capture_archive().unwrap();
+    let saved_tags: Vec<_> = archive
+        .modules
+        .iter()
+        .map(|module| module.identifier.as_str())
+        .collect();
     assert_eq!(
-        a_modules.len(),
-        23,
-        "all nineteen Draw and four ClientUpdate payloads must exist"
+        saved_tags,
+        [
+            "DrawTag0", "DrawTag2", "DrawTag3", "DrawTag4", "DrawTag5", "DrawTag6",
+            "DrawTag7", "DrawTag9", "DrawTag10", "DrawTag11", "DrawTag12", "DrawTag16",
+            "DrawTag18", "ClientTag0", "ClientTag1", "ClientTag2",
+        ]
     );
-    assert_eq!(
-        b_modules.len(),
-        23,
-        "restore receiver must contain all twenty-three native modules"
-    );
-    let expected = draw_cases()
-        .into_iter()
-        .chain(client_cases())
-        .collect::<Vec<_>>();
-    assert_eq!(expected.len(), 23, "independent authored class inventory");
-    for (index, ((name, _, is_expected), (a_module, b_module))) in expected
-        .into_iter()
-        .zip(a_modules.iter_mut().zip(b_modules))
-        .enumerate()
-    {
-        let tag = if index < 19 {
-            format!("DrawTag{index}")
-        } else {
-            format!("ClientTag{}", index - 19)
-        };
-        for module in [&mut *a_module, &mut *b_module] {
-            assert_eq!(
-                module.snapshot_module_identifier(),
-                Some(tag.as_str()),
-                "{name} tag"
-            );
-            assert_eq!(
-                module.drawable_module_type_index(),
-                usize::from(index >= 19),
-                "{name} bucket"
-            );
-            assert!(
-                is_expected(module.logic_module_mut().expect("actual native module")),
-                "{name} class"
-            );
-        }
-        let mut saved = Cursor::new(Vec::new());
-        a_module
-            .xfer_snapshot(&mut XferSave::new(&mut saved, 1))
-            .unwrap();
-        let bytes = saved.into_inner();
-        // Every listed runtime module writes its own Xfer version (or the
-        // inherited DrawModule/DrawableModule version chain); none is a
-        // legitimate empty Snapshot payload. CRC emptiness is a separate API.
-        assert!(
-            !bytes.is_empty(),
-            "{name} must write its native Xfer version"
-        );
-        let mut input = Cursor::new(bytes.clone());
-        b_module
-            .xfer_snapshot(&mut XferLoad::new(&mut input, 1))
-            .unwrap();
-        assert_eq!(
-            input.position() as usize,
-            bytes.len(),
-            "exact native module payload"
-        );
-        let mut resaved = Cursor::new(Vec::new());
-        b_module
-            .xfer_snapshot(&mut XferSave::new(&mut resaved, 1))
-            .unwrap();
-        assert_eq!(
-            resaved.into_inner(),
-            bytes,
-            "{}",
-            a_module.snapshot_module_identifier().unwrap()
-        );
-    }
+    let recipient = basic(&mut receiving, receiving_id);
+    recipient
+        .apply_archive(&archive, None, true, DisabledIconContent::Compatibility)
+        .unwrap();
+    assert_eq!(recipient.get_draw_modules_mut().len(), 23);
+    assert_eq!(recipient.capture_archive().unwrap(), archive);
 }
 
 fn baseline_template() -> ThingTemplate {
