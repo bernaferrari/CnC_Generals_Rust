@@ -259,6 +259,19 @@ fn native_garrison_hit_uses_building_pose_and_suppresses_normal_detonation() {
                         "OLD dispatch mutates ambient view instead"
                     );
                     assert!(!owner.objects[&occupant].is_alive());
+                    // C++ victim->kill() does not eject the corpse;
+                    // GarrisonContain.cpp:885-917 sweeps effectively-dead
+                    // occupants from the contain list in the building update.
+                    assert_eq!(
+                        owner.objects[&building].contained_units(),
+                        vec![occupant],
+                        "the kill alone leaves the victim rostered until the sweep",
+                    );
+                    crate::game_logic::buildings::BuildingBehavior::sweep_dead_garrison_occupants(
+                        &mut owner.objects,
+                        owner.frame,
+                        &mut owner.ownership_events,
+                    );
                     assert!(owner.objects[&building].contained_units().is_empty());
                     assert_eq!(owner.objects[&building].health.current, bunker_health);
                     assert!(owner.combat_system.take_impact_fx().is_empty());

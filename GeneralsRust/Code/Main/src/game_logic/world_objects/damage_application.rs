@@ -2295,6 +2295,90 @@ impl GameLogic {
         Ok(true)
     }
 
+    /// C++ DumbProjectileBehavior.cpp:463-494 / MissileAIUpdate.cpp:321-350.
+    /// Containment-order victims re-check `isEffectivelyDead`/kindof at their
+    /// own iteration step, the launcher scores each kill before the victim
+    /// enters the owned Object::kill pipeline (invalid source,
+    /// UNRESISTABLE/NORMAL, max-health amount), then the building-center FX
+    /// plays once numKilled > 0. DumbProjectileBehavior.cpp:488 records the
+    /// academy stat through the projectile's controlling player;
+    /// MissileAIUpdate.cpp:341-349 deliberately omits it. Retail does not eject
+    /// the corpses here: GarrisonContain.cpp:885-917 sweeps effectively-dead
+    /// occupants from the contain list in the building's own update.
+    fn execute_garrison_hit_kill_plan_with_effects(
+        &mut self,
+        plan: &crate::game_logic::weapon_bootstrap::GarrisonHitKillPlan,
+        projectile_id: ObjectId,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        let launcher_present = self.objects.get(&plan.launcher_id).is_some();
+        let mut num_killed = 0usize;
+        for occupant_id in plan.occupants.iter().copied() {
+            if num_killed >= plan.kill_count {
+                break;
+            }
+            let eligible = self
+                .objects
+                .get(&occupant_id)
+                .is_some_and(|occupant| plan.admits(occupant));
+            if !eligible {
+                continue;
+            }
+            // C++ lines 475-478/333-336: scoreTheKill immediately before
+            // victim->kill() for each victim, only when the launcher object
+            // still exists; kills proceed regardless.
+            if launcher_present {
+                self.score_the_kill_experience_with_effects_and_interpreter(
+                    plan.launcher_id,
+                    occupant_id,
+                    None,
+                    effects,
+                )?;
+            }
+            self.apply_owned_kill_with_effects(
+                occupant_id,
+                crate::game_logic::combat::DamageType::Unresistable,
+                crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+                effects,
+            )?;
+            num_killed += 1;
+        }
+        if num_killed == 0 {
+            return Ok(());
+        }
+        // C++ line 486/344: FXList::doFXObj at the building, not the grenade.
+        if !plan.fx_name.is_empty() {
+            self.dispatch_fx_list_at_host_object_with_effects(
+                &plan.fx_name,
+                plan.container_id,
+                None,
+                effects,
+            );
+        }
+        if plan.dumb_flavor {
+            // C++ line 488: getObject()->getControllingPlayer() — the projectile
+            // object's controlling player. The actor carries the launcher team
+            // captured at spawn; source_owner_player_id is the same fact for
+            // fixture shots without a registered actor.
+            let owner_pid = self
+                .objects
+                .get(&projectile_id)
+                .and_then(|actor| actor.owner_player_id)
+                .or_else(|| {
+                    self.combat_system
+                        .get_projectiles()
+                        .get(&projectile_id)
+                        .and_then(|shot| shot.source_owner_player_id)
+                });
+            if let Some(pid) = owner_pid
+                && let Some(player) = self.players.get_mut(&pid)
+            {
+                player.academy_stats.record_cleared_garrisoned_building();
+            }
+        }
+        Ok(())
+    }
+
     /// One callback without holding the projectile arena across Body or OCL.
     /// The retirement decision is final even if an effect fails.
     fn resolve_owned_projectile_callback(
@@ -2387,7 +2471,7 @@ impl GameLogic {
                 self.world_services.terrain(),
                 &self.logic_random,
                 |view| {
-                    self.combat_system.prepare_projectile_impact_with_runtime(
+                    self.combat_system.prepare_projectile_impact_with_runtime_garrison_mode(
                         id,
                         callback,
                         &mut self.objects,
@@ -2398,13 +2482,14 @@ impl GameLogic {
                         &mut self.ownership_events,
                         historic_damage_limit,
                         self.receiving_object_definitions.as_ref(),
+                        true,
                         view,
                     )
                 },
             )
         };
         #[cfg(not(feature = "game_client"))]
-        let impact = self.combat_system.prepare_projectile_impact_with_runtime(
+        let impact = self.combat_system.prepare_projectile_impact_with_runtime_garrison_mode(
             id,
             callback,
             &mut self.objects,
@@ -2415,6 +2500,7 @@ impl GameLogic {
             &mut self.ownership_events,
             historic_damage_limit,
             self.receiving_object_definitions.as_ref(),
+            true,
             &mut (),
         );
 
@@ -2449,7 +2535,20 @@ impl GameLogic {
             self.special_power_strikes.artillery_strike_for_projectile(id)
                 .map(|strike| (strike, position))
         });
-        let result = self.flush_projectile_impact_fx_with_effects(effects).and_then(|()| {
+        // C++ DumbProjectileBehavior.cpp:463-494 / MissileAIUpdate.cpp:321-350:
+        // victim scoreTheKill + kill() interleaved in containment order, then
+        // the building-center FX, then (dumb only) the academy stat. This runs
+        // in place of the normal detonation the plan already suppressed.
+        let garrison_result = if let Some(plan) = &impact.garrison_hit_kill {
+            self.execute_garrison_hit_kill_plan_with_effects(plan, id, effects)
+        } else {
+            Ok(())
+        };
+        let flushed = match garrison_result {
+            Ok(()) => self.flush_projectile_impact_fx_with_effects(effects),
+            Err(error) => Err(error),
+        };
+        let result = flushed.and_then(|()| {
             let mut artillery_damage = AppliedCombatDamage::default();
             for mut event in impact.damage {
                 if artillery.is_some() {
