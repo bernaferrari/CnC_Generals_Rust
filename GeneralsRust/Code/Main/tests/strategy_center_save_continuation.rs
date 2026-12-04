@@ -258,9 +258,6 @@ fn inputs(logic: &GameLogic, case: Case) -> Value {
         names.sort_unstable();
         names.into_iter().map(|name| json!({"name":name,"definition":format!("{:?}",store.find_template(name).unwrap())})).collect::<Vec<_>>()
     };
-    json!({"name":name,"definition":format!("{:?}",manager.find_template(name).unwrap())})
-        }).collect::<Vec<_>>()
-    };
     json!({
         "case":case.name,"explicit":case.explicit,
         "checkpoint_next_frame":case.checkpoint,"end_next_frame":case.end,
