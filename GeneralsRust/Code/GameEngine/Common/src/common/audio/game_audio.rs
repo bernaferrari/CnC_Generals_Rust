@@ -1715,10 +1715,13 @@ impl AudioManager {
             if self.audio_requests[i].requires_check_for_sample() {
                 let mut probe = self.audio_requests[i].get_pending_event().cloned();
                 if let Some(probe) = &mut probe {
-                    let shroud_clear = receiving.as_mut()
-                        .filter(|receiver| probe.belongs_to_instance(receiver.instance))
-                        .map(|receiver| &mut *receiver.shroud_clear);
-                    if !self.check_event_can_play_now(probe, shroud_clear) {
+                    let can_play = match &mut receiving {
+                        Some(receiver) if probe.belongs_to_instance(receiver.instance) => {
+                            self.check_event_can_play_now(probe, Some(receiver.shroud_clear))
+                        }
+                        _ => self.check_event_can_play_now(probe, None),
+                    };
+                    if !can_play {
                         self.audio_requests.remove(i);
                         continue;
                     }
