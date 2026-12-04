@@ -1458,7 +1458,7 @@ fn open_contain_exit_path_cycles_numbered_like_cpp() {
     obj.set_orientation(0.0);
     let origin = obj.get_position();
     let (s1, e1, n1) = open_contain_exit_path(&obj, Default::default(), 3);
-    assert_eq!(n1, 2, "C++ m_whichExitPath cycles 1→2 after ExitStart01");
+    assert_eq!(n1.saved(), 2, "C++ m_whichExitPath cycles 1→2 after ExitStart01");
     assert!((s1 - origin).length() < 0.01, "missing bone → hull start");
     assert!(
         (e1 - origin).length() > 8.0,
@@ -1468,7 +1468,11 @@ fn open_contain_exit_path_cycles_numbered_like_cpp() {
     assert_eq!(n2.saved(), 3);
     let (_, _, n3) = open_contain_exit_path(&obj, n2, 3);
     assert_eq!(n3.saved(), 1);
-    let (_, e_single, next_single) = open_contain_exit_path(&obj, generals_sim::containment_exit::ExitPathCursor::from_saved(1), 1);
+    let (_, e_single, next_single) = open_contain_exit_path(
+        &obj,
+        generals_sim::containment_exit::ExitPathCursor::from_saved(1),
+        1,
+    );
     assert_eq!(next_single.saved(), 1);
     assert!((e_single - origin).length() > 8.0);
 }
