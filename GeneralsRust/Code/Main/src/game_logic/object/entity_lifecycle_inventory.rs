@@ -4,7 +4,7 @@ use super::Object;
 use super::entity_lifecycle_projectiles::ProjectileFlightResiduals;
 use super::entity_lifecycle_residuals::{
     ActiveBodyCrushResidual, CreateObjectDieTransferResidual, EmoticonSurrenderResidual,
-    FireWeaponWhenDeadResidual, PhysicsBehaviorResidual, RailroadBehaviorResidual,
+    FireWeaponWhenDeadResidual, PhysicsBehaviorResidual,
     SpecialPowerCooldownResidual, WeaponLockResidual,
 };
 use super::entity_lifecycle_tags::*;
@@ -84,7 +84,6 @@ pub(crate) use firing_tracker_persist::{FiringTrackerPersist, decode as decode_f
 
 pub(crate) fn collect_module_states(
     object: &Object,
-    railroad: Option<&crate::game_logic::host_railroad::HostRailroadCar>,
 ) -> Result<Vec<EntityModuleState>, EntityLifecycleCodecError> {
     let mut out = Vec::new();
     // Object.cpp:4070-4073 writes the complete m_status on the Object,
@@ -308,19 +307,6 @@ pub(crate) fn collect_module_states(
         });
     }
     push_present(&mut out, TAG_PHYSICS_BEHAVIOR, true, &physics)?;
-    if let Some(car) = railroad {
-        if car.object_id != object.id {
-            return Err(EntityLifecycleCodecError::InvalidOwnerComponent {
-                component: "railroad",
-            });
-        }
-        push_present(
-            &mut out,
-            TAG_RAILROAD,
-            true,
-            &RailroadBehaviorResidual { car: car.clone() },
-        )?;
-    }
     push_present(&mut out, TAG_RAILED_DOCK, has_railed_dock(object), &object.railed_dock)?;
     push_present(
         &mut out,

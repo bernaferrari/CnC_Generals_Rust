@@ -5,7 +5,7 @@ use super::entity_lifecycle_inventory::{decode_firing_tracker, decode_payload};
 use super::entity_lifecycle_projectiles::ProjectileFlightResiduals;
 use super::entity_lifecycle_residuals::{
     ActiveBodyCrushResidual, CreateObjectDieTransferResidual, EmoticonSurrenderResidual,
-    FireWeaponWhenDeadResidual, PhysicsBehaviorResidual, RailroadBehaviorResidual,
+    FireWeaponWhenDeadResidual, PhysicsBehaviorResidual,
     SpecialPowerCooldownResidual, WeaponLockResidual,
 };
 use super::entity_lifecycle_tags::*;
@@ -33,7 +33,7 @@ pub(crate) fn validate_physics_owner(
 pub(crate) fn apply_module_states(
     object: &mut Object,
     modules: &[EntityModuleState],
-) -> Result<Option<crate::game_logic::host_railroad::HostRailroadCar>, EntityLifecycleCodecError> {
+) -> Result<(), EntityLifecycleCodecError> {
     validate_physics_owner(object.id, modules)?;
     let mut rail_dock_seen = false;
     for module in modules.iter().filter(|module| module.tag == TAG_RAILED_DOCK) {
@@ -118,21 +118,10 @@ pub(crate) fn apply_module_states(
         weapons_seen = true;
         let _ = super::entity_lifecycle_weapon_slots::decode(&module.payload)?;
     }
-    // Validate the owner-bound component before mutating any Object field.
-    let mut railroad = None;
-    for module in modules.iter().filter(|module| module.tag == TAG_RAILROAD) {
-        let residual: RailroadBehaviorResidual = decode_payload(&module.payload)?;
-        if residual.car.object_id != object.id || railroad.is_some() {
-            return Err(EntityLifecycleCodecError::InvalidOwnerComponent {
-                component: "railroad",
-            });
-        }
-        railroad = Some(residual.car);
-    }
-    for module in modules.iter().filter(|module| module.tag != TAG_RAILROAD) {
+    for module in modules {
         apply_one(object, module)?;
     }
-    Ok(railroad)
+    Ok(())
 }
 
 fn apply_one(

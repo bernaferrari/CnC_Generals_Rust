@@ -120,7 +120,8 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// Version 121 uses the four door hold flags without serializing door 1 twice.
 /// Version 122 puts compatibility damage reaction and its pending shot in
 /// the object row. The authored temporary Weapon runtime has one saved copy.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 122;
+/// Version 123 stores typed railroad continuations on the world lifecycle record.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 123;
 pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = WORLD_SNAPSHOT_BINCODE_VERSION;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.

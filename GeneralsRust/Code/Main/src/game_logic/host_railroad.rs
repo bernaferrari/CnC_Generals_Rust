@@ -56,7 +56,7 @@ const RAILROAD_NORMAL_VEL_Z: f32 = 0.25;
 /// Leftover / C++ `NORMAL_MASS` in `playImpactSound`.
 const RAILROAD_NORMAL_MASS: f32 = 50.0;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 enum RailroadSound {
     Running,
     Whistle,
@@ -112,7 +112,7 @@ impl RailroadSound {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct RailroadAudioCue {
     sound: RailroadSound,
     looping: bool,
@@ -346,7 +346,7 @@ pub enum HostConductorState {
 }
 
 /// C++ `TrackPoint`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HostTrackPoint {
     pub position: Vec3,
     pub distance_from_prev: f32,
@@ -359,7 +359,7 @@ pub struct HostTrackPoint {
 }
 
 /// C++ `TrainTrack`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct HostTrainTrack {
     pub points: Vec<HostTrackPoint>,
     pub length: f32,
@@ -512,7 +512,7 @@ pub fn find_pos_by_path_distance(
 }
 
 /// Per-car C++ `RailroadBehavior` runtime.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HostRailroadCar {
     pub object_id: ObjectId,
     pub is_locomotive: bool,
@@ -541,14 +541,21 @@ pub struct HostRailroadCar {
     pub wait_at_station_time: i32,
     pub carriage_template_names: Vec<String>,
     pub track: Option<HostTrainTrack>,
-    /// C++ `m_runningSound.isCurrentlyPlaying()`.
-    #[serde(default)]
+    /// C++ reloads the authored event with a fresh audio handle.
+    #[serde(skip)]
     pub running_sound_playing: bool,
     #[serde(skip)]
     pending_audio: Vec<RailroadAudioCue>,
 }
 
 impl HostRailroadCar {
+    pub(crate) fn capture_continuation(&self) -> Self {
+        let mut saved = self.clone();
+        saved.running_sound_playing = false;
+        saved.pending_audio.clear();
+        saved
+    }
+
     pub fn new_locomotive(object_id: ObjectId) -> Self {
         Self {
             object_id,
@@ -1562,11 +1569,10 @@ mod tests {
         assert_eq!(queued_names(&source), ["SourceTrainLoop"]);
         assert!(queued_names(&receiver).is_empty());
 
-        let envelope = source.host_object(id).unwrap()
-            .entity_lifecycle_envelope_with_railroad(source.railroad.get(id)).unwrap();
-        let restored = receiver.host_object_mut(id).unwrap()
-            .entity_apply_lifecycle_envelope_with_railroad(&envelope).unwrap();
-        receiver.restore_railroad_car(restored.unwrap());
+        use crate::save_load::snapshot::{LifecycleTail, apply_lifecycle_tail_to_host, capture_lifecycle_tail};
+        let bytes = bincode_legacy::serialize(&capture_lifecycle_tail(&source).unwrap()).unwrap();
+        let tail: LifecycleTail = bincode_legacy::deserialize(&bytes).unwrap();
+        apply_lifecycle_tail_to_host(&tail, &mut receiver).unwrap();
         receiver.update_railroads();
         assert_eq!(queued_names(&receiver), ["ReceivingTrainLoop"]);
         assert_eq!(queued_names(&source), ["SourceTrainLoop"]);
@@ -1598,19 +1604,13 @@ mod tests {
         let saved_dist = before.track_distance;
         let saved_state = before.conductor_state;
 
-        let envelope = logic
-            .host_object(id)
-            .expect("obj")
-            .entity_lifecycle_envelope_with_railroad(logic.railroad.get(id))
-            .expect("valid lifecycle capture");
+        use crate::save_load::snapshot::{LifecycleTail, apply_lifecycle_tail_to_host, capture_lifecycle_tail};
+        let bytes = bincode_legacy::serialize(&capture_lifecycle_tail(&logic).unwrap()).unwrap();
         logic.railroad_registry_reset();
         assert!(logic.railroad_car(id).is_none());
-        let restored = logic
-            .host_object_mut(id)
-            .unwrap()
-            .entity_apply_lifecycle_envelope_with_railroad(&envelope)
-            .expect("apply");
-        logic.restore_railroad_car(restored.expect("conductor"));
+        let tail: LifecycleTail = bincode_legacy::deserialize(&bytes).unwrap();
+        apply_lifecycle_tail_to_host(&tail, &mut logic).unwrap();
+
         let after = logic.railroad_car(id).expect("restored loco");
         assert_eq!(after.conductor_state, saved_state);
         assert!((after.speed - saved_speed).abs() < 1e-5);

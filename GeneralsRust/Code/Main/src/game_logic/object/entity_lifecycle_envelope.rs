@@ -12,20 +12,12 @@ impl Object {
     pub fn entity_lifecycle_envelope(
         &self,
     ) -> Result<EntityLifecycleEnvelope, EntityLifecycleCodecError> {
-        self.entity_lifecycle_envelope_with_railroad(None)
-    }
-
-    /// Capture the driving session's immutable conductor continuation.
-    pub fn entity_lifecycle_envelope_with_railroad(
-        &self,
-        railroad: Option<&crate::game_logic::host_railroad::HostRailroadCar>,
-    ) -> Result<EntityLifecycleEnvelope, EntityLifecycleCodecError> {
         Ok(EntityLifecycleEnvelope {
             version: ENTITY_LIFECYCLE_ENVELOPE_VERSION,
             entity_id: self.id.0,
             destroyed: self.status.destroyed,
             destroyed_at_frame: 0,
-            module_states: collect_module_states(self, railroad)?,
+            module_states: collect_module_states(self)?,
         })
     }
 
@@ -34,33 +26,14 @@ impl Object {
         &mut self,
         envelope: &EntityLifecycleEnvelope,
     ) -> Result<(), EntityLifecycleCodecError> {
-        if envelope
-            .module_states
-            .iter()
-            .any(|module| module.tag == super::entity_lifecycle_tags::TAG_RAILROAD)
-        {
-            return Err(EntityLifecycleCodecError::InvalidOwnerComponent {
-                component: "railroad",
-            });
-        }
-        self.entity_apply_lifecycle_envelope_with_railroad(envelope)
-            .map(|_| ())
-    }
-
-    /// Decode conductor data without publishing it; the session admits it.
-    pub fn entity_apply_lifecycle_envelope_with_railroad(
-        &mut self,
-        envelope: &EntityLifecycleEnvelope,
-    ) -> Result<Option<crate::game_logic::host_railroad::HostRailroadCar>, EntityLifecycleCodecError>
-    {
         if envelope.entity_id != self.id.0 {
             return Err(EntityLifecycleCodecError::InvalidOwnerComponent {
                 component: "entity identity",
             });
         }
-        let railroad = apply_module_states(self, &envelope.module_states)?;
+        apply_module_states(self, &envelope.module_states)?;
         self.status.destroyed = envelope.destroyed;
-        Ok(railroad)
+        Ok(())
     }
 }
 

@@ -142,7 +142,7 @@ mod tests {
         rt.target_pos = Some(glam::Vec3::new(10.0, 20.0, 0.0));
         rt.did_fire = true;
         let modules =
-            super::super::entity_lifecycle_inventory::collect_module_states(&src, None).unwrap();
+            super::super::entity_lifecycle_inventory::collect_module_states(&src).unwrap();
         let mut dst = alt_owner();
         super::super::entity_lifecycle_apply::apply_module_states(&mut dst, &modules).unwrap();
         let ai = dst.alt_turret_ai.as_ref().unwrap();

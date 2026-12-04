@@ -14,10 +14,7 @@ use generals_sim::object::lifetime::LifetimeTimer;
 use crate::game_logic::host_upgrade_die::HostUpgradeDieData;
 use crate::game_logic::{KindOf, ObjectId, Team, ThingTemplate, Weapon};
 
-fn present_groups(
-    object: &Object,
-    railroad: Option<&crate::game_logic::host_railroad::HostRailroadCar>,
-) -> Vec<&'static str> {
+fn present_groups(object: &Object) -> Vec<&'static str> {
     let mut out = Vec::new();
     let pairs = [
         (TAG_STATUS_BITS, true),
@@ -173,10 +170,6 @@ fn present_groups(
             PhysicsBehaviorResidual::present(object),
         ),
         (
-            TAG_RAILROAD,
-            railroad.is_some_and(|car| car.object_id == object.id),
-        ),
-        (
             TAG_PATH_EXTRA_DISTANCE,
             object.path_extra_distance != 0.0 || object.is_exact_path || object.is_attack_path,
         ),
@@ -195,17 +188,10 @@ fn present_groups(
 }
 
 fn round_trip_lifecycle_snapshot(object: &Object) {
-    round_trip_lifecycle_snapshot_with_railroad(object, None);
-}
-
-fn round_trip_lifecycle_snapshot_with_railroad(
-    object: &Object,
-    railroad: Option<&crate::game_logic::host_railroad::HostRailroadCar>,
-) {
     let envelope = object
-        .entity_lifecycle_envelope_with_railroad(railroad)
+        .entity_lifecycle_envelope()
         .expect("valid lifecycle capture");
-    let present = present_groups(object, railroad);
+    let present = present_groups(object);
     let emitted: Vec<&str> = envelope
         .module_states
         .iter()
@@ -309,27 +295,4 @@ fn boxed_bone_fx_keeps_tagged_payload_bytes_and_absent_default() {
         restored_bone.last_fx.as_deref(),
         Some("FX_BoneDamageTransition")
     );
-}
-
-#[test]
-fn railroad_inventory_uses_the_driving_session_conductor() {
-    use crate::game_logic::{GameLogic, HostRailroadCar};
-    let mut owner = GameLogic::new();
-    let mut peer = GameLogic::new();
-    let id = ObjectId(7);
-    owner.objects.insert(
-        id,
-        Object::new(ThingTemplate::new("CivilianTrainEngine"), id, Team::USA),
-    );
-    peer.objects.insert(
-        id,
-        Object::new(ThingTemplate::new("CivilianTrainEngine"), id, Team::USA),
-    );
-    owner.restore_railroad_car(HostRailroadCar::new_locomotive(id));
-    let car = owner.railroad_car(id).unwrap();
-    round_trip_lifecycle_snapshot_with_railroad(owner.host_object(id).unwrap(), Some(&car));
-    round_trip_lifecycle_snapshot(peer.host_object(id).unwrap());
-    assert!(present_groups(owner.host_object(id).unwrap(), Some(&car)).contains(&TAG_RAILROAD));
-    assert!(!present_groups(peer.host_object(id).unwrap(), None).contains(&TAG_RAILROAD));
-    assert!(peer.railroad_car(id).is_none());
 }

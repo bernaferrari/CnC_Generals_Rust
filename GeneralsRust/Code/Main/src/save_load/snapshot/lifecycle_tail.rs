@@ -1,11 +1,11 @@
 //! v9 world-tail codec for the Entity lifecycle envelope + contain/producer links.
 
-use crate::game_logic::{GameLogic, ObjectId};
+use crate::game_logic::{GameLogic, HostRailroadCar, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use super::lifecycle_envelope::EntityLifecycleEnvelope;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct LifecycleTail {
     pub envelopes: Vec<EntityLifecycleEnvelope>,
     pub contain_links: Vec<ContainLink>,
@@ -14,6 +14,8 @@ pub struct LifecycleTail {
     /// None means a legacy tail that predates the ordered roster contract.
     /// Some(empty) is a new-format save that authoritatively has no spawners.
     pub spawn_behavior_rosters: Option<Vec<SpawnBehaviorRoster>>,
+    /// Session-owned conductor continuations, in object registration order.
+    pub railroad_cars: Vec<HostRailroadCar>,
 }
 
 /// Object::xfer status belongs to each Object before its team/admission
@@ -107,9 +109,12 @@ pub fn capture_lifecycle_tail(game_logic: &GameLogic) -> SaveLoadResult<Lifecycl
     // the saved references. Independent GameWorld saves own their generations.
     let generation_for = |_host: ObjectId| 1;
     for object in game_logic.host_objects().registered_values() {
+        if let Some(car) = game_logic.railroad.get(object.id) {
+            tail.railroad_cars.push(car.capture_continuation());
+        }
         tail.envelopes.push(
             object
-                .entity_lifecycle_envelope_with_railroad(game_logic.railroad.get(object.id))
+                .entity_lifecycle_envelope()
                 .map_err(|error| {
                     SaveLoadError::Corrupted(format!(
                         "lifecycle capture object {}: {error}",
@@ -332,6 +337,23 @@ pub(super) fn preflight_spawn_behavior_rosters(
     Ok(())
 }
 
+/// Reject a missing or duplicate car before committing any receiving state.
+pub(super) fn preflight_railroad_owners(
+    tail: &LifecycleTail,
+    mut contains_object: impl FnMut(ObjectId) -> bool,
+) -> SaveLoadResult<()> {
+    let mut seen = std::collections::HashSet::new();
+    for car in &tail.railroad_cars {
+        let id = car.object_id;
+        if id.0 == 0 || !contains_object(id) || !seen.insert(id) {
+            return Err(SaveLoadError::Corrupted(format!(
+                "invalid railroad continuation owner {}", id.0
+            )));
+        }
+    }
+    Ok(())
+}
+
 pub fn apply_lifecycle_tail_to_host(
     tail: &LifecycleTail,
     game_logic: &mut GameLogic,
@@ -357,23 +379,19 @@ fn apply_lifecycle_tail_to_host_inner(
 ) -> SaveLoadResult<()> {
     // Decode the affected component candidates before replacing either owner.
     // A malformed train continuation cannot clear the running world's cars.
+    preflight_railroad_owners(tail, |id| game_logic.host_objects().lookup(&id).is_some())?;
     let mut candidates = Vec::new();
     let mut railroad = crate::game_logic::host_railroad::HostRailroadRegistry::default();
+    for car in &tail.railroad_cars {
+        railroad.restore_car(car.clone());
+    }
     for envelope in &tail.envelopes {
         let id = ObjectId(envelope.entity_id);
         if let Some(object) = game_logic.host_objects().lookup(&id) {
             let mut candidate = object.clone();
-            if let Some(car) = candidate
-                .entity_apply_lifecycle_envelope_with_railroad(envelope)
-                .map_err(|err| {
-                    SaveLoadError::Corrupted(format!(
-                        "apply envelope {}: {err}",
-                        envelope.entity_id
-                    ))
-                })?
-            {
-                railroad.restore_car(car);
-            }
+            candidate.entity_apply_lifecycle_envelope(envelope).map_err(|err| {
+                SaveLoadError::Corrupted(format!("apply envelope {}: {err}", envelope.entity_id))
+            })?;
             if let Some(saved) = objects.and_then(|objects| objects.get(&id)) {
                 candidate.set_status_stealthed(saved.status.stealthed);
                 candidate.set_status_detected(saved.status.detected);
@@ -925,6 +943,7 @@ mod tests {
                 entity_generation: 1,
                 producer_generation: 1,
             }],
+            railroad_cars: Vec::new(),
             spawn_behavior_rosters: Some(vec![SpawnBehaviorRoster {
                 producer_id: 4,
                 replacement_times: vec![5, 8, 21],
@@ -1034,6 +1053,50 @@ mod tests {
         assert_eq!(restored.wait_at_station_timer, 12);
         assert!(restored.held);
         assert_eq!(peer.railroad_car(ObjectId(99)).unwrap().speed, 9.0);
+    }
+
+    #[test]
+    fn world_restore_preflights_typed_railroad_owners_before_replacing_the_receiver() {
+        use crate::game_logic::{Team, ThingTemplate};
+        use crate::save_load::snapshot::{SnapshotBuilder, WorldSnapshot};
+
+        let make_world = || {
+            let mut world = GameLogic::new();
+            world.templates.insert(
+                "CivilianTrainEngine".into(),
+                ThingTemplate::new("CivilianTrainEngine"),
+            );
+            let id = world.create_object("CivilianTrainEngine", Team::USA, glam::Vec3::ZERO).unwrap();
+            (world, id)
+        };
+        let (mut source, id) = make_world();
+        let (mut receiver, receiver_id) = make_world();
+        assert_eq!(id, receiver_id);
+        source.set_railroad_held(id, true);
+        receiver.set_railroad_held(receiver_id, false);
+
+        let builder = SnapshotBuilder::new();
+        let snapshot = builder.create_world_snapshot(&source).unwrap();
+        assert_eq!(snapshot.lifecycle.railroad_cars.len(), 1);
+        assert!(snapshot.lifecycle.envelopes.iter().all(|envelope| {
+            envelope.module_states.iter().all(|module| module.tag != "RailroadBehavior")
+        }));
+        let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+        let mut restored: WorldSnapshot = bincode_legacy::deserialize(&encoded).unwrap();
+
+        let car = restored.lifecycle.railroad_cars[0].clone();
+        let mut missing = car.clone();
+        missing.object_id = ObjectId(999_999);
+        for invalid in [car, missing] {
+            restored.lifecycle.railroad_cars.push(invalid);
+            let error = builder.restore_from_snapshot(&restored, &mut receiver).unwrap_err();
+            assert!(error.to_string().contains("invalid railroad continuation owner"));
+            assert!(receiver.host_object(receiver_id).is_some());
+            assert!(!receiver.railroad_car(receiver_id).unwrap().held);
+            restored.lifecycle.railroad_cars.pop();
+        }
+        builder.restore_from_snapshot(&restored, &mut receiver).unwrap();
+        assert!(receiver.railroad_car(receiver_id).unwrap().held);
     }
 
     #[test]

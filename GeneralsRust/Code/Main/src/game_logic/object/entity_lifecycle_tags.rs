@@ -139,8 +139,6 @@ pub const TAG_PROJECTILE_FLIGHT_V2: &str = "ProjectileFlightResiduals.v2";
 pub const TAG_ACTIVE_BODY: &str = "ActiveBody";
 /// C++ PhysicsBehavior::xfer v2 stun rates, overlap chain, ignore-collisions, motive.
 pub const TAG_PHYSICS_BEHAVIOR: &str = "PhysicsBehavior";
-/// C++ RailroadBehavior::xfer v3 conductor / track / hitch residual.
-pub const TAG_RAILROAD: &str = "RailroadBehavior";
 /// C++ DockUpdate and RailedTransportDockUpdate in-flight state.
 pub const TAG_RAILED_DOCK: &str = "RailedTransportDockUpdate";
 
@@ -213,7 +211,6 @@ pub const INVENTORY_TAGS: &[&str] = &[
     TAG_PARACHUTE_ATTACHMENTS,
     TAG_ACTIVE_BODY,
     TAG_PHYSICS_BEHAVIOR,
-    TAG_RAILROAD,
     TAG_RAILED_DOCK,
     TAG_PATH_EXTRA_DISTANCE,
     TAG_OVERLORD_ADDON,

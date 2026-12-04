@@ -735,6 +735,9 @@ impl SnapshotBuilder {
         let body_rules_candidate =
             super::super::body_rules_persist::prepare_from_snapshot(snapshot)?;
         let decoded_lifecycle = &snapshot.lifecycle;
+        super::super::lifecycle_tail::preflight_railroad_owners(decoded_lifecycle, |id| {
+            snapshot.objects.contains_key(&id)
+        })?;
         let object_status_bits = super::super::lifecycle_tail::preflight_object_status_bits(
             decoded_lifecycle,
             &snapshot.objects,

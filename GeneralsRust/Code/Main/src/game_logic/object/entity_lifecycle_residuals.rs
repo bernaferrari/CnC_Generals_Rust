@@ -7,7 +7,6 @@
 use super::Object;
 use crate::command_system::SpecialPowerType;
 use crate::game_logic::ObjectId;
-use crate::game_logic::host_railroad::HostRailroadCar;
 use crate::game_logic::object::WeaponLockType;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -87,11 +86,6 @@ pub(crate) struct PhysicsBehaviorResidual {
     pub last_collidee: Option<ObjectId>,
     pub motive_force_expires: u32,
     pub extra_friction: f32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct RailroadBehaviorResidual {
-    pub car: HostRailroadCar,
 }
 
 impl FireWeaponWhenDeadResidual {
@@ -326,7 +320,6 @@ mod tests {
         MC_BIT_STUNNED_FLAILING, host_model_condition_has,
     };
     use crate::game_logic::host_neutron_missile_slow_death::MC_BIT_FRONTCRUSHED;
-    use crate::game_logic::host_railroad::{HostConductorState, HostRailroadCar};
     use crate::game_logic::object::Object;
     use crate::game_logic::{ObjectId, Team, ThingTemplate};
 
@@ -427,43 +420,5 @@ mod tests {
             assert!(receiver.entity_apply_lifecycle_envelope(&invalid).is_err());
             assert!(!receiver.front_crushed);
         }
-    }
-
-    #[test]
-    fn railroad_conductor_round_trip() {
-        let src = test_object();
-        let mut car = HostRailroadCar::new_locomotive(src.id);
-        car.conductor_state = HostConductorState::WaitAtStation;
-        car.speed = 2.5;
-        car.track_distance = 120.0;
-        car.wait_at_station_timer = 40;
-        car.trailer_id = Some(ObjectId(22));
-        car.has_ever_been_hitched = true;
-        car.carriages_created = true;
-        car.track_data_loaded = true;
-        car.held = true;
-
-        let envelope = src
-            .entity_lifecycle_envelope_with_railroad(Some(&car))
-            .expect("valid lifecycle capture");
-        assert!(
-            envelope
-                .module_states
-                .iter()
-                .any(|m| m.tag == super::super::entity_lifecycle_tags::TAG_RAILROAD)
-        );
-
-        let mut dst = test_object();
-        let restored = dst
-            .entity_apply_lifecycle_envelope_with_railroad(&envelope)
-            .expect("apply")
-            .expect("restored car");
-        assert_eq!(restored.conductor_state, HostConductorState::WaitAtStation);
-        assert!((restored.speed - 2.5).abs() < 1e-6);
-        assert!((restored.track_distance - 120.0).abs() < 1e-6);
-        assert_eq!(restored.wait_at_station_timer, 40);
-        assert_eq!(restored.trailer_id, Some(ObjectId(22)));
-        assert!(restored.held);
-        assert!(restored.carriages_created);
     }
 }
