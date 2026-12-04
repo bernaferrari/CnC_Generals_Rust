@@ -276,10 +276,16 @@ fn native_frames_preserve_same_faction_player_radar_ownership_case() {
                     .health(1000.0),
             ],
         );
-        logic.start_new_game(GameMode::Skirmish).unwrap();
-        logic.clear_all_players();
-        logic.add_player(Player::new(0, Team::USA, "USA provider owner", true));
-        logic.add_player(Player::new(1, Team::USA, "USA without radar", true));
+        let mut config = crate::skirmish_config::golden_skirmish_config("RadarBoundary");
+        config.slots[1].player_template = config.slots[0].player_template.clone();
+        config.slots[1].faction = config.slots[0].faction.clone();
+        config.slots[0].player_name = "USA provider owner".into();
+        config.slots[1].player_name = "USA without radar".into();
+        crate::skirmish_config::lobby_definition_tests::start_slot_skirmish(&mut logic, &config)
+            .expect("admit both USA slots");
+        for slot in [0, 1] {
+            assert_eq!(logic.get_player(slot).expect("admitted slot").team, Team::USA);
+        }
         let provider = logic
             .create_object_for_player("AmericaCommandCenter", 0, Vec3::new(60.0, 0.0, 60.0))
             .expect("completed radar provider belongs to slot 0");
