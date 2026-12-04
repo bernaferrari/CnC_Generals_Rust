@@ -318,42 +318,24 @@ impl GameLogic {
         if objects.registered_is_empty() {
             return;
         }
-        let mut trigger_world = self
-            .host_trigger_world
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        trigger_world.set_current_frame(self.frame);
-        let mut teams_with_edges = Vec::new();
-        for (id, object) in objects.registered() {
-            let skip = object.is_kind_of(crate::game_logic::KindOf::Projectile)
-                || object.is_kind_of(crate::game_logic::KindOf::Inert);
-            let team = if object.team_instance_name.is_empty() {
-                None
-            } else {
-                Some(object.team_instance_name.as_str())
-            };
-            if trigger_world.update_object_flags_and_report(
-                id.0,
-                object.get_position().x,
-                object.get_position().z,
-                self.frame,
-                skip,
-                team,
-            ) {
-                if let Some(team_id) = object.team_instance_id {
-                    teams_with_edges.push(team_id);
+        use generals_sim::scripting::context::{ObjectTriggerEdges, ObjectTriggerObservation};
+        let triggers = ObjectTriggerEdges::new(&self.host_trigger_world, &self.team_factory);
+        triggers.reconcile(
+            self.frame,
+            objects.registered().map(|(id, object)| {
+                let position = object.get_position();
+                ObjectTriggerObservation {
+                    id: id.0,
+                    x: position.x,
+                    z: position.z,
+                    skip: object.is_kind_of(crate::game_logic::KindOf::Projectile)
+                        || object.is_kind_of(crate::game_logic::KindOf::Inert),
+                    team_name: (!object.team_instance_name.is_empty())
+                        .then_some(object.team_instance_name.as_str()),
+                    team_id: object.team_instance_id,
                 }
-            }
-        }
-        drop(trigger_world);
-
-        // The synchronous pose callback normally marks Team at the source
-        // event. This reconciliation path also admits edges discovered during
-        // initial projection or trigger-owner restore. Keep the event on the
-        // receiving Team so it survives roster edits and follows Team xfer.
-        for team_id in teams_with_edges {
-            self.team_factory.mark_team_entered_exited(team_id);
-        }
+            }),
+        );
     }
 
     /// Project this instance's roster without selecting or publishing an active world.

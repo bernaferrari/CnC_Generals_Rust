@@ -25,7 +25,7 @@ impl PositionReaction {
 }
 
 use super::*;
-use generals_sim::scripting::context::ObjectTriggerEdges;
+use generals_sim::scripting::context::{ObjectTriggerEdges, ObjectTriggerObservation};
 
 impl Object {
     pub(crate) fn validate_partition_namespace(&self, namespace: &std::sync::Arc<()>) {
@@ -300,13 +300,14 @@ impl Object {
         if reaction.trigger && let Some(triggers) = triggers {
             let team =
                 (!self.team_instance_name.is_empty()).then_some(self.team_instance_name.as_str());
-            triggers.moved(
-                self.id.0,
-                reaction.position.x,
-                reaction.position.z,
-                team,
-                self.team_instance_id,
-            );
+            triggers.moved(ObjectTriggerObservation {
+                id: self.id.0,
+                x: reaction.position.x,
+                z: reaction.position.z,
+                skip: false,
+                team_name: team,
+                team_id: self.team_instance_id,
+            });
         }
     }
 
