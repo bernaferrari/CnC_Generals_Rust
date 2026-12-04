@@ -197,7 +197,7 @@ fn capture_save_map_archive(
     source: Option<&game_engine::common::system::skirmish_game_info::SkirmishGameInfo>,
     game_mode: i32,
 ) -> SaveMapArchive {
-    let leaf = map_leaf_name(&save_info.map_name);
+    let mut leaf = map_leaf_name(&save_info.map_name);
     let pristine_source = save_info
         .pristine_map_name
         .as_deref()
@@ -210,10 +210,20 @@ fn capture_save_map_archive(
     let mut map_bytes = Vec::new();
     if !save_info.map_name.is_empty() {
         if let Some(path) = crate::game_logic::script_loader::find_map_file(&save_info.map_name) {
-            map_bytes = std::fs::read(path).unwrap_or_default();
+            map_bytes = std::fs::read(&path).unwrap_or_default();
+            if !map_bytes.is_empty()
+                && !is_archived_map_leaf(&leaf)
+                && let Some(resolved_leaf) = path.file_name().and_then(std::ffi::OsStr::to_str)
+                && is_archived_map_leaf(resolved_leaf)
+            {
+                leaf = resolved_leaf.to_owned();
+            }
         } else if Path::new(&save_info.map_name).is_file() {
             map_bytes = std::fs::read(&save_info.map_name).unwrap_or_default();
         }
+    }
+    if !map_bytes.is_empty() && !is_archived_map_leaf(&leaf) {
+        leaf = "embedded.map".to_owned();
     }
     let source_game_info = source.map(|source| {
         let mut source = source.clone();
@@ -257,15 +267,20 @@ fn archived_map_filename(map: &SaveMapArchive) -> SaveLoadResult<Option<&str>> {
         .rsplit(['/', '\\'])
         .next()
         .unwrap_or_default();
-    let extension = Path::new(name)
-        .extension()
-        .and_then(std::ffi::OsStr::to_str);
-    if name.contains([':', '\0']) || !extension.is_some_and(|ext| ext.eq_ignore_ascii_case("map")) {
+    if !is_archived_map_leaf(name) {
         return Err(SaveLoadError::Corrupted(
             "embedded map requires a .map scratch filename".into(),
         ));
     }
     Ok(Some(name))
+}
+
+fn is_archived_map_leaf(name: &str) -> bool {
+    !name.contains(['/', '\\', ':', '\0'])
+        && Path::new(name)
+            .extension()
+            .and_then(std::ffi::OsStr::to_str)
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("map"))
 }
 
 fn encode_versioned_save_archive(archive: &SaveArchiveRef<'_>) -> SaveLoadResult<Vec<u8>> {

@@ -183,6 +183,27 @@ fn oversized_slots_are_rejected_without_removing_scratch_maps() {
 }
 
 #[test]
+fn extensionless_map_source_round_trips_with_a_valid_scratch_name() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("Extensionless Map");
+    std::fs::write(&source, b"map fixture").unwrap();
+    let save_dir = directory.path().join("slots");
+    let mut manager = SaveFileManager::with_save_directory(&save_dir);
+    manager.init().unwrap();
+    let mut info = fixture_save_info();
+    info.map_name = source.to_string_lossy().into_owned();
+
+    manager
+        .save_game("candidate", &GameLogic::new(), &info)
+        .unwrap();
+    let decoded = manager.load_game_snapshot("candidate").unwrap();
+
+    let scratch = save_dir.join("embedded.map");
+    assert_eq!(Path::new(&decoded.save_info.map_name), scratch);
+    assert_eq!(std::fs::read(scratch).unwrap(), b"map fixture");
+}
+
+#[test]
 fn archive_cannot_extract_its_map_over_another_save() {
     let directory = tempfile::tempdir().unwrap();
     let mut manager = SaveFileManager::with_save_directory(directory.path());
