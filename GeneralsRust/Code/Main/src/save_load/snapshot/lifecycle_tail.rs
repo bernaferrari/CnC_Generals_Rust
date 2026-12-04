@@ -910,10 +910,12 @@ mod tests {
             assert_eq!(owner.railroad_car(ObjectId(7)).unwrap().speed, 7.0);
         }
         let bytes = bincode_legacy::serialize(&LifecycleTail::default()).unwrap();
-        assert_eq!(
-            bincode_legacy::deserialize::<LifecycleTail>(&bytes).unwrap(),
-            LifecycleTail::default()
-        );
+        let decoded: LifecycleTail = bincode_legacy::deserialize(&bytes).unwrap();
+        assert!(decoded.envelopes.is_empty());
+        assert!(decoded.contain_links.is_empty());
+        assert!(decoded.producer_links.is_empty());
+        assert!(decoded.railroad_cars.is_empty());
+        assert!(decoded.spawn_behavior_rosters.is_none());
     }
 
     #[test]
@@ -1130,10 +1132,8 @@ mod tests {
             birth
         );
 
-        assert_eq!(
-            capture_lifecycle_tail(&logic).expect("valid lifecycle capture"),
-            tail
-        );
+        let recaptured = capture_lifecycle_tail(&logic).expect("valid lifecycle capture");
+        assert_eq!(bincode_legacy::serialize(&recaptured).unwrap(), bytes);
         assert_eq!(
             capture_lifecycle_tail(&peer)
                 .expect("valid lifecycle capture")
@@ -1143,10 +1143,8 @@ mod tests {
         );
         peer.reset();
         drop(peer);
-        assert_eq!(
-            capture_lifecycle_tail(&logic).expect("valid lifecycle capture"),
-            tail
-        );
+        let recaptured = capture_lifecycle_tail(&logic).expect("valid lifecycle capture");
+        assert_eq!(bincode_legacy::serialize(&recaptured).unwrap(), bytes);
 
         assert_eq!(tail.contain_links.len(), 1);
         assert_eq!(tail.contain_links[0].container_generation, 1);

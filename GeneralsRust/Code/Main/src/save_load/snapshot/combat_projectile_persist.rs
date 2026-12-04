@@ -446,6 +446,10 @@ mod tests {
         let framed = bincode_legacy::serialize(&tail).unwrap();
         let decoded: super::super::lifecycle_tail::LifecycleTail =
             bincode_legacy::deserialize(&framed).unwrap();
-        assert_eq!(decoded, tail);
+        assert_eq!(decoded.spawn_behavior_rosters, tail.spawn_behavior_rosters);
+        assert!(decoded.envelopes.is_empty());
+        assert!(decoded.contain_links.is_empty());
+        assert!(decoded.producer_links.is_empty());
+        assert!(decoded.railroad_cars.is_empty());
     }
 }
