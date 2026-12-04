@@ -1,5 +1,20 @@
 # Lone Eagle performance baseline
 
+## Release run on 2026-12-04
+
+Retail Lone Eagle used the `daa602596` release executable carried by
+`1d899d1be`. The Mac had 82.14% and 83.62% CPU idle in the two samples before
+launch. The display was awake and unlocked. A background link job was active
+during the windowed run. Values are wall-clock averages from one run per mode.
+
+| Mode | Boot to InGame | Logic ticks | Surface presents | ms/tick | ms/frame |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Windowed 1280 × 720 | 17.42 s | 300 | 311 | 34.767 | 33.537 |
+| Headless | 13.58 s | 300 | — | 32.922 | — |
+
+All 311 rendered windowed frames presented to the display. The windowed
+present stage averaged 1.606 ms, including 1.104 ms in the forward stage.
+
 ## Release run on 2026-12-03
 
 Retail Lone Eagle at `5e1db250d`, built in a detached worktree with Cargo's
