@@ -1005,26 +1005,14 @@ fn current_and_destination_layers_survive_snapshot_independently_per_session() {
     assert_eq!(peer.host_object(id).unwrap().pathfind_layer, 4);
 
     let mut invalid_layer = builder.create_world_snapshot(&source).unwrap();
-    let LifecycleRecordPayload::ObjectLayers(rows) =
-        &mut invalid_layer.lifecycle_records.object_layers.as_mut().unwrap().payload
-    else {
-        panic!("expected typed object layers");
-    };
+    let rows = invalid_layer.lifecycle_records.object_layers.as_mut().unwrap();
     assert_eq!(rows.len(), 1);
     rows[0].layer = u8::MAX;
     let mut invalid_receiver = builder.create_world_snapshot(&source).unwrap();
-    let LifecycleRecordPayload::ObjectLayers(rows) =
-        &mut invalid_receiver.lifecycle_records.object_layers.as_mut().unwrap().payload
-    else {
-        panic!("expected typed object layers");
-    };
+    let rows = invalid_receiver.lifecycle_records.object_layers.as_mut().unwrap();
     rows[0].object_id = ObjectId(0);
     let mut duplicate = builder.create_world_snapshot(&source).unwrap();
-    let LifecycleRecordPayload::ObjectLayers(rows) =
-        &mut duplicate.lifecycle_records.object_layers.as_mut().unwrap().payload
-    else {
-        panic!("expected typed object layers");
-    };
+    let rows = duplicate.lifecycle_records.object_layers.as_mut().unwrap();
     rows.push(rows[0]);
     restored.set_current_frame(7);
     for invalid in [&invalid_layer, &invalid_receiver, &duplicate] {
