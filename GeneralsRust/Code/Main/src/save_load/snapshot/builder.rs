@@ -104,7 +104,11 @@ impl SnapshotBuilder {
             // TERTIARY=2.  Missing earlier slots are represented by an
             // explicit zero-value pad so later slot identity survives load.
             weapons,
-            contained_objects: object.occupants.clone(),
+            // Object::contained_unit_ids is the authoritative containment view:
+            // buildings mirror their roster in BuildingData.garrisoned_units and
+            // entry paths are not required to keep the legacy occupants list in
+            // sync, so capturing raw occupants silently drops garrisoned units.
+            contained_objects: object.contained_unit_ids().to_vec(),
             container_object: object.contained_by,
             modules: self.snapshot_object_modules(game_logic, object)?,
             object_type,
