@@ -57,7 +57,15 @@ impl SoundEffectsTable {
             }
             None
         }
-        if let Some(archive) = crate::assets::archive::get_archive_file_system() {
+        // Standalone probes can load definitions before an app installs its archive.
+        let mounted_archive = crate::main_services::try_main_services().and_then(|services| {
+            services
+                .archive_system
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .clone()
+        });
+        if let Some(archive) = mounted_archive {
             let mut files = archive.lock().unwrap_or_else(|error| error.into_inner());
             if let Some(table) = read_archived(&mut files) {
                 return Some(table);
@@ -160,13 +168,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn load_default_resolves_retail_guiclick_from_extracted_ini() {
+    fn standalone_load_resolves_retail_guiclick_without_installing_main_services() {
         // C++ AudioManager::init (GameAudio.cpp:192-193) loads SoundEffects.ini.
         // Pre-fix load_default only checked cwd-relative windows_game paths, so
         // cargo-test cwd missed the extracted INIZH file and the gameplay queue
         // dropped every event.
-        let table = SoundEffectsTable::load_default()
-            .expect("SoundEffects.ini must resolve via install_layout");
+        assert!(crate::main_services::try_main_services().is_none());
+        let table =
+            SoundEffectsTable::load_default().expect("retail SoundEffects.ini must resolve");
+        assert!(crate::main_services::try_main_services().is_none());
         assert!(
             table
                 .resolve_sound_path("GUIClick", &mut Default::default())
