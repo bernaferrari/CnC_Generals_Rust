@@ -2243,6 +2243,7 @@ mod tests {
         );
         unit.health.current = 100.0;
         unit.health.maximum = 100.0;
+        unit.poisoned_behavior = Some(crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default());
         assert!(!unit.take_damage_from_immediate_typed_death(
             10.0,
             None,
@@ -2277,6 +2278,7 @@ mod tests {
         let mut unit = Object::new(ThingTemplate::new("DotInfantry"), ObjectId(33), Team::USA);
         unit.health.current = 100.0;
         unit.health.maximum = 100.0;
+        unit.poisoned_behavior = Some(crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default());
         unit.take_damage_from_immediate_typed_death(
             8.0,
             None,

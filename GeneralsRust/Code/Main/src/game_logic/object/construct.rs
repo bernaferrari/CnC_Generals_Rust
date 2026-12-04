@@ -2012,16 +2012,33 @@ impl Object {
         death_type: crate::game_logic::host_usa_pilot::HostDeathType,
     ) {
         use crate::game_logic::host_poisoned_behavior::{
-            HostPoisonedBehaviorData, is_poison_damage_type,
+            HostPoisonedBehaviorData, is_poison_damage_type, legacy_retail_timing,
+            timing_from_object_definition,
         };
         if !is_poison_damage_type(damage_type) || damage_dealt <= 0.0 {
             return;
         }
+        let authored_timing = self
+            .thing
+            .template
+            .receiving_object_definition
+            .as_deref()
+            .and_then(timing_from_object_definition);
         if self.poisoned_behavior.is_none() {
+            // C++ Object::onDamage only reaches modules actually instantiated
+            // from the template. DAMAGE_POISON alone does not create one.
+            if authored_timing.is_none() {
+                return;
+            }
             self.poisoned_behavior = Some(HostPoisonedBehaviorData::default());
         }
         if let Some(p) = self.poisoned_behavior.as_mut() {
-            p.start_poisoned_effects(current_frame, damage_dealt, death_type);
+            p.start_poisoned_effects_with_timing(
+                current_frame,
+                damage_dealt,
+                death_type,
+                authored_timing.unwrap_or_else(legacy_retail_timing),
+            );
         }
     }
 
@@ -2044,7 +2061,14 @@ impl Object {
         let Some(p) = self.poisoned_behavior.as_mut() else {
             return None;
         };
-        let dmg = p.tick(current_frame);
+        let timing = self
+            .thing
+            .template
+            .receiving_object_definition
+            .as_deref()
+            .and_then(crate::game_logic::host_poisoned_behavior::timing_from_object_definition)
+            .unwrap_or_else(crate::game_logic::host_poisoned_behavior::legacy_retail_timing);
+        let dmg = p.tick_with_timing(current_frame, timing);
         if p.should_stop(current_frame) && alive {
             p.stop_poisoned_effects();
         }

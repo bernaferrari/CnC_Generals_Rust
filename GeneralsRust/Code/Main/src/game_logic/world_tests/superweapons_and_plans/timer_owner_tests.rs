@@ -367,6 +367,119 @@ fn same_id_poison_uses_each_worlds_dose_and_clock() {
     });
 }
 
+
+fn parsed_custom_poison_owner(
+    world: &mut GameLogic,
+    interval_ms: u32,
+    duration_ms: u32,
+) -> ObjectId {
+    world.add_player(Player::new(0, Team::USA, "TimerOwner", true));
+    let name = "TimerOwnershipCustomPoisonVictim";
+    let text = format!(
+        r#"
+Object {name}
+  KindOf = INFANTRY SELECTABLE CAN_ATTACK
+  Body = ActiveBody ModuleTag_Body
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+  Behavior = PoisonedBehavior ModuleTag_Poison
+    PoisonDamageInterval = {interval_ms}
+    PoisonDuration = {duration_ms}
+  End
+End
+"#
+    );
+    let module = crate::assets::ReceivingObjectContent::from_sources([(
+        "timer_owner_custom_poison.ini".to_owned(),
+        text.clone(),
+    )])
+    .unwrap();
+    world.admit_receiving_module_content(module).unwrap();
+    world.create_object_for_player(name, 0, Vec3::ZERO).unwrap()
+}
+
+#[test]
+fn poison_behavior_uses_authored_interval_and_duration() {
+    run_isolated_owner("poison_behavior_uses_authored_interval_and_duration", || {
+        let mut world = GameLogic::new();
+        world.update();
+        let id = parsed_custom_poison_owner(&mut world, 200, 1000);
+        let frame = world.getFrame();
+        let (owner, health_events) = world.host_object_and_health_events_mut(id).unwrap();
+        assert!(!owner.take_damage_from_typed_death_at_frame(
+            10.0,
+            None,
+            DamageType::Toxin,
+            HostDeathType::Poisoned,
+            frame,
+            health_events,
+        ));
+        let owner = world.host_object(id).unwrap();
+        let poison = owner.poisoned_behavior.as_ref().unwrap();
+        // C++ INI::parseDurationUnsignedInt rounds milliseconds up to logic
+        // frames: 200ms=6f and 1000ms=30f, not the retail 100ms/3000ms copy.
+        assert_eq!(poison.poison_damage_frame, frame + 6);
+        assert_eq!(poison.poison_overall_stop_frame, frame + 30);
+        assert_eq!(owner.health.current, 90.0);
+        while world.getFrame() < frame + 6 {
+            owned_update(&mut world);
+        }
+        assert_eq!(world.host_object(id).unwrap().health.current, 90.0);
+        assert_eq!(owned_update(&mut world), frame + 6);
+        assert_eq!(world.host_object(id).unwrap().health.current, 80.0);
+    });
+}
+
+#[test]
+fn poison_damage_does_not_infect_object_without_poisoned_behavior_module() {
+    run_isolated_owner(
+        "poison_damage_does_not_infect_object_without_poisoned_behavior_module",
+        || {
+            let mut world = GameLogic::new();
+            world.add_player(Player::new(0, Team::USA, "TimerOwner", true));
+            let name = "TimerOwnershipNoPoisonVictim";
+            let text = r#"
+Object TimerOwnershipNoPoisonVictim
+  KindOf = INFANTRY SELECTABLE CAN_ATTACK
+  Body = ActiveBody ModuleTag_Body
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+End
+"#;
+            let module = crate::assets::ReceivingObjectContent::from_sources([(
+                "timer_owner_no_poison.ini".to_owned(),
+                text.to_owned(),
+            )])
+            .unwrap();
+            world.admit_receiving_module_content(module).unwrap();
+            let id = world.create_object_for_player(name, 0, Vec3::ZERO).unwrap();
+            world.update();
+            let frame = world.getFrame();
+            let (owner, health_events) = world.host_object_and_health_events_mut(id).unwrap();
+            assert!(!owner.take_damage_from_typed_death_at_frame(
+                10.0,
+                None,
+                DamageType::Toxin,
+                HostDeathType::Poisoned,
+                frame,
+                health_events,
+            ));
+            assert_eq!(world.host_object(id).unwrap().health.current, 90.0);
+            assert!(world.host_object(id).unwrap().poisoned_behavior.is_none());
+            assert!(!world.host_object(id).unwrap().is_poison_tinted());
+            for _ in 0..12 {
+                owned_update(&mut world);
+            }
+            let owner = world.host_object(id).unwrap();
+            assert_eq!(owner.health.current, 90.0);
+            assert!(owner.poisoned_behavior.is_none());
+            assert!(!owner.is_poison_tinted());
+        },
+    );
+}
+
 #[test]
 fn admitted_lifetime_consumes_one_wake_without_rebuilding_its_deadline() {
     run_isolated_owner(
