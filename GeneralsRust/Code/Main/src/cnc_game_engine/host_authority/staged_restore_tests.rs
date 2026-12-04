@@ -466,10 +466,11 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
                 "restore map overrides must not mutate the source session catalog"
             );
             let extracted_map = std::path::Path::new(&restored.info.map_name);
+            let expected_leaf = format!("{map_name}.map");
             assert_eq!(
                 extracted_map.file_name().and_then(|name| name.to_str()),
-                Some(map_name.as_str()),
-                "C++ GameStateMap extracts the embedded map under its logical name"
+                Some(expected_leaf.as_str()),
+                "C++ GameStateMap.cpp:248-251 extracts the embedded map under the leaf of the resolved map file, extension included; clearScratchPadMaps only reclaims *.map scratch leaves"
             );
             assert!(extracted_map.exists(), "the saved map must exist on disk");
             assert_eq!(
