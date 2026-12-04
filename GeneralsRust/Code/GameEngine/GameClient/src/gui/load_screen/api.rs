@@ -455,47 +455,7 @@ fn run_load_screen_prelude_with_limit(
         .expect("no presentation recipient in non-pump adapter")
 }
 
-pub fn load_screen_init_context_from_game_info(
-    game_info: &crate::game_network::GameInfo,
-    generals: &ChallengeGenerals,
-) -> LoadScreenInitContext {
-    let slots: Vec<_> = (0..MAX_LOAD_SCREEN_SLOTS)
-        .filter_map(|player_id| {
-            let slot = game_info.get_slot(player_id)?;
-            slot.is_occupied().then(|| LoadScreenSlotInitContext {
-                player_id: player_id as i32,
-                player_name: slot.get_name().to_string(),
-                side_name: slot.get_apparent_player_template_display_name(),
-                team_number: slot.get_team_number(),
-                apparent_color: (slot.get_apparent_color() >= 0)
-                    .then_some(slot.get_apparent_color()),
-                apparent_text_color: multiplayer_apparent_text_color(slot.get_apparent_color()),
-                is_ai: slot.is_ai(),
-                has_map: slot.has_map(),
-                visible: true,
-            })
-        })
-        .collect();
-    let start_positions = (0..MAX_LOAD_SCREEN_SLOTS)
-        .map(|player_id| {
-            let slot = game_info.get_slot(player_id)?;
-            let start_pos = slot.get_apparent_start_pos();
-            (start_pos >= 0 && slot.get_player_template() > crate::game_network::PLAYERTEMPLATE_MIN)
-                .then_some(start_pos as usize)
-        })
-        .collect();
-
-    load_screen_context_from_slots(
-        slots,
-        start_positions,
-        game_info.get_local_slot_num(),
-        load_screen_map_name_from_game_info(game_info),
-        generals,
-        |index| game_info.get_slot(index).map(|slot| slot.get_player_template()),
-    )
-}
-
-pub fn load_screen_init_context_from_skirmish_lobby(
+pub fn load_screen_init_context_from_lobby(
     lobby: &crate::gui::skirmish_setup::SkirmishLobby,
     generals: &ChallengeGenerals,
 ) -> LoadScreenInitContext {
@@ -524,7 +484,7 @@ pub fn load_screen_init_context_from_skirmish_lobby(
                     apparent_color: (color >= 0).then_some(color),
                     apparent_text_color: multiplayer_apparent_text_color(color),
                     is_ai: slot.is_ai(),
-                    has_map: true,
+                    has_map: slot.has_map(),
                     visible: true,
                 }
             })
@@ -539,12 +499,21 @@ pub fn load_screen_init_context_from_skirmish_lobby(
         })
         .collect();
     let local_player_id = lobby.get_local_slot_num();
+    let local_slot_has_map = usize::try_from(local_player_id)
+        .ok()
+        .and_then(|index| lobby.get_slot(index))
+        .is_some_and(|slot| slot.has_map());
     let map_name = (!lobby.get_map().is_empty()
-        && (lobby.is_game_in_progress() || local_player_id >= 0))
+        && (lobby.is_game_in_progress() || local_slot_has_map))
         .then(|| lobby.get_map().to_string());
-    load_screen_context_from_slots(slots, start_positions, local_player_id, map_name, generals, |index| {
-        lobby.get_slot(index).map(|slot| slot.get_player_template())
-    })
+    load_screen_context_from_slots(
+        slots,
+        start_positions,
+        local_player_id,
+        map_name,
+        generals,
+        |index| lobby.get_slot(index).map(|slot| slot.get_player_template()),
+    )
 }
 
 fn load_screen_context_from_slots(
@@ -615,31 +584,6 @@ pub fn set_multiplayer_load_screen_general(
     context.local_general_features = presentation.features;
     context.local_general_portrait = presentation.portrait;
     context.local_load_screen_music = presentation.load_screen_music;
-}
-
-fn load_screen_map_name_from_game_info(
-    game_info: &crate::game_network::GameInfo,
-) -> Option<String> {
-    let map_name = game_info.get_map();
-    if map_name.is_empty() {
-        return None;
-    }
-
-    if !game_info.is_game_in_progress() {
-        let local_slot_num = game_info.get_local_slot_num();
-        if local_slot_num < 0 {
-            return None;
-        }
-
-        let Some(local_slot) = game_info.get_slot(local_slot_num as usize) else {
-            return None;
-        };
-        if !local_slot.has_map() {
-            return None;
-        }
-    }
-
-    Some(map_name.to_string())
 }
 
 pub fn reset_load_screen(kind: LoadScreenKind, runtime: &mut LoadScreenOperation<'_>) {

@@ -430,7 +430,7 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
     // A lobby carries only indices. Pair each index with the name from its
     // receiving application, even while another catalog is installed globally.
     let mut info = game_engine::common::system::skirmish_game_info::SkirmishGameInfo::default();
-    info.slots[0].state = game_client::SlotState::Player as i32;
+    info.slots[0].state = game_client::gui::skirmish_setup::SlotState::Player as i32;
     info.slots[0].player_template = 0;
     info.slots[0].name = "Owner".into();
     let launch = game_engine::common::message_stream::ClientSkirmishLaunch {

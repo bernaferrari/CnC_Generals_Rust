@@ -6,6 +6,9 @@
 use crate::display::image::get_mapped_image_collection;
 use crate::game_text::GameText;
 use crate::gui::game_window::Image as WindowImage;
+use crate::gui::skirmish_setup::{
+    PLAYERTEMPLATE_OBSERVER, PLAYERTEMPLATE_RANDOM, SkirmishLobby, SlotState,
+};
 use crate::gui::{
     GLM_RIGHT_CLICKED, GameWindow, WindowLayout, WindowMessage, WindowMsgData, WindowMsgHandled,
     WindowStatus, get_lan_setup, show_shell_map_if_available,
@@ -14,7 +17,6 @@ use crate::map_util::{find_draw_positions, get_map_cache_manager, get_map_previe
 use game_engine::common::ini::ini_map_cache::MapMetaData;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_network::matchmaking::slots::PlayerColor;
-use game_network::{Money, PLAYERTEMPLATE_OBSERVER, PLAYERTEMPLATE_RANDOM, SlotState};
 use gamelogic::helpers::TheGameLogic;
 use generals_game_domain::primitives::GAME_LAN;
 use std::cell::RefCell;
@@ -323,6 +325,7 @@ fn sync_map_metadata(state: &LanGameOptionsState, map_name: &str) {
     if let Some(meta) = cache_guard.find_map(map_name) {
         info.set_map_crc(meta.crc);
         info.set_map_size(meta.filesize);
+        info.adjust_slots_for_map(meta.num_players);
     } else {
         info.set_map_crc(0);
         info.set_map_size(0);
@@ -338,7 +341,6 @@ fn sync_map_to_game_info(state: &LanGameOptionsState) {
             let info = setup.game_info_mut();
             info.set_map(map.clone());
             info.reset_start_spots();
-            info.adjust_slots_for_map();
         }
         sync_map_metadata(state, map);
     }
@@ -436,13 +438,15 @@ fn ensure_default_slots(state: &LanGameOptionsState) {
 
     let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
     let info = setup.game_info_mut();
+    info.set_in_game();
     let has_player = info
         .get_slot(0)
         .map(|slot| slot.is_occupied())
         .unwrap_or(false);
     if !has_player {
+        let local_ip = info.get_local_ip();
         if let Some(slot) = info.get_slot_mut(0) {
-            slot.set_state(SlotState::Player, GameText::fetch("GUI:Player"), 0);
+            slot.set_state(SlotState::Player, GameText::fetch("GUI:Player"), local_ip);
             slot.set_color(0);
         }
         for index in 1..MAX_SLOTS {
@@ -719,7 +723,7 @@ fn populate_global_controls(
             let setup_handle = state.setup_handle();
 
             let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-            let selected = setup.game_info().get_starting_cash().count_money();
+            let selected = setup.game_info().get_starting_cash();
             let _ = combo.select_item(selected);
         }
     }
@@ -786,7 +790,7 @@ fn choose_default_map(state: &mut LanGameOptionsState) {
     }
 }
 
-fn next_selectable_player(info: &game_network::GameInfo, start: usize) -> Option<usize> {
+fn next_selectable_player(info: &SkirmishLobby, start: usize) -> Option<usize> {
     if !info.am_i_host() {
         return None;
     }
@@ -803,7 +807,7 @@ fn next_selectable_player(info: &game_network::GameInfo, start: usize) -> Option
     None
 }
 
-fn set_start_position(info: &mut game_network::GameInfo, index: usize, position: i32) {
+fn set_start_position(info: &mut SkirmishLobby, index: usize, position: i32) {
     let Some(current_pos) = info.get_slot(index).map(|slot| slot.get_start_pos()) else {
         return;
     };
@@ -998,9 +1002,7 @@ fn handle_combo_selection(
             let setup_handle = state.setup_handle();
 
             let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-            setup
-                .game_info_mut()
-                .set_starting_cash(Money::new(selected));
+            setup.game_info_mut().set_starting_cash(selected);
             setup.game_info_mut().reset_accepted();
         }
         return true;

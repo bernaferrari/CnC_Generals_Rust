@@ -1,13 +1,13 @@
 //! Shared LAN setup state for menu coordination.
 
-use game_network::GameInfo;
+use crate::gui::skirmish_setup::SkirmishLobby;
 use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Default)]
 pub struct LanSetup {
     selected_map: String,
     use_system_maps: bool,
-    game_info: GameInfo,
+    game_info: SkirmishLobby,
 }
 
 impl LanSetup {
@@ -27,11 +27,11 @@ impl LanSetup {
         self.use_system_maps = value;
     }
 
-    pub fn game_info(&self) -> &GameInfo {
+    pub fn game_info(&self) -> &SkirmishLobby {
         &self.game_info
     }
 
-    pub fn game_info_mut(&mut self) -> &mut GameInfo {
+    pub fn game_info_mut(&mut self) -> &mut SkirmishLobby {
         &mut self.game_info
     }
 }
@@ -77,6 +77,7 @@ pub fn get_lan_setup(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gui::skirmish_setup::SlotState;
     use crate::gui::window_manager::WindowManagerOwner;
 
     #[test]
@@ -86,7 +87,20 @@ mod tests {
         // The options menu bound to owner `a` writes through to a's lobby only.
         a.with_lan_game_options_mut(|state| {
             let handle = state.borrow().setup_handle();
-            handle.lock().unwrap().set_selected_map("Maps\\Alpha".into());
+            let mut setup = handle.lock().unwrap();
+            setup.set_selected_map("Maps\\Alpha".into());
+            let lobby = setup.game_info_mut();
+            lobby.enter_game();
+            lobby.set_local_ip(17);
+            lobby
+                .get_slot_mut(0)
+                .unwrap()
+                .set_state(SlotState::Player, "Host".into(), 17);
+            let guest = lobby.get_slot_mut(1).unwrap();
+            guest.set_state(SlotState::Player, "Guest".into(), 18);
+            guest.set_accept();
+            guest.set_map_availability(false);
+            lobby.reset_accepted();
         });
         assert_eq!(
             get_lan_setup(Some(&a)).lock().unwrap().selected_map(),
@@ -94,5 +108,17 @@ mod tests {
         );
         assert_eq!(get_lan_setup(Some(&b)).lock().unwrap().selected_map(), "");
         assert!(Arc::ptr_eq(&get_lan_setup(Some(&a)), &a.lan_setup()));
+        let setup_a = a.lan_setup();
+        let setup_b = b.lan_setup();
+        let owned = setup_a.lock().unwrap();
+        let peer = setup_b.lock().unwrap();
+        assert_eq!(owned.game_info().get_local_slot_num(), 0);
+        assert!(owned.game_info().get_slot(0).unwrap().is_accepted());
+        let guest = owned.game_info().get_slot(1).unwrap();
+        assert!(!guest.is_accepted());
+        assert!(!guest.has_map());
+        assert_eq!(peer.game_info().get_local_slot_num(), -1);
+        assert!(!peer.game_info().get_slot(1).unwrap().is_occupied());
+        assert!(peer.game_info().get_slot(1).unwrap().has_map());
     }
 }

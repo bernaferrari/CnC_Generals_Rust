@@ -4,15 +4,20 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use crate::gui::gadgets::ListBoxItemData;
+#[cfg(feature = "network")]
+use crate::gui::{Color, gadgets::ListBoxItemData};
 use crate::gui::{
-    Color, GameWindow, WindowLayout, WindowMessage, WindowMsgData, WindowMsgHandled,
+    GameWindow, WindowLayout, WindowMessage, WindowMsgData, WindowMsgHandled,
     write_input_focus_response,
 };
+#[cfg(feature = "network")]
 use crate::map_util::get_map_cache_manager;
+#[cfg(feature = "network")]
 use game_engine::common::ini::ini_multiplayer::with_multiplayer_settings;
 use game_engine::common::name_key_generator::NameKeyGenerator;
+#[cfg(feature = "network")]
 use game_engine::common::rts::player_template::get_player_template_store;
+#[cfg(feature = "network")]
 use game_network::{GameInfo, MAX_SLOTS, PLAYERTEMPLATE_OBSERVER, SlotState};
 
 #[derive(Default)]
@@ -61,6 +66,7 @@ fn name_to_id(name: &str) -> i32 {
     NameKeyGenerator::name_to_key(name) as i32
 }
 
+#[cfg(feature = "network")]
 fn color_from_rgb(rgb: u32) -> Color {
     Color::new(
         ((rgb >> 16) & 0xFF) as u8,
@@ -70,6 +76,7 @@ fn color_from_rgb(rgb: u32) -> Color {
     )
 }
 
+#[cfg(feature = "network")]
 fn map_display_name(map_name: &str) -> String {
     if map_name.is_empty() {
         return String::new();
@@ -148,6 +155,7 @@ pub fn destroy_game_info_window(
     });
 }
 
+#[cfg(feature = "network")]
 pub fn refresh_game_info_window(
     game_info: &GameInfo,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,

@@ -28,7 +28,7 @@ fn actual_recorded_file_listing_does_not_publish_over_peer_local_slot_cache() {
         return;
     }
     use game_engine::common::recorder::{Recorder, RecorderOwnerInputs};
-    use game_network::game_info::{GameInfo, GameSlot as NetworkSlot, SlotState as NetworkState};
+    use crate::gui::skirmish_setup::{SkirmishLobby, SlotState as LobbyState};
     let dir = tempfile::tempdir().unwrap();
     // This child owns the metadata cache's legacy filesystem ingress too.
     // Do not create/update the user's real Maps or MapCache.ini during testing.
@@ -48,16 +48,14 @@ fn actual_recorded_file_listing_does_not_publish_over_peer_local_slot_cache() {
     let mut writer = Recorder::new_owned(policy.clone());
     writer.start_recording(0, 1, 0, 30).unwrap();
     writer.stop_recording();
-    let mut peer = GameInfo::new();
+    let mut peer = SkirmishLobby::default();
     peer.enter_game();
-    let mut human = NetworkSlot::new();
-    human.set_state(NetworkState::Player, "Peer".into(), 0x01020304);
+    let human = peer.get_slot_mut(0).unwrap();
+    human.set_state(LobbyState::Player, "Peer".into(), 0x01020304);
     human.set_team_number(4);
-    peer.set_slot(0, human);
-    let mut allied_ai = NetworkSlot::new();
-    allied_ai.set_state(NetworkState::MedAI, String::new(), 0);
+    let allied_ai = peer.get_slot_mut(1).unwrap();
+    allied_ai.set_state(LobbyState::MedAI, String::new(), 0);
     allied_ai.set_team_number(4);
-    peer.set_slot(1, allied_ai);
     peer.set_local_ip(0x01020304);
     assert_eq!(peer.get_local_slot_num(), 0);
     assert!(

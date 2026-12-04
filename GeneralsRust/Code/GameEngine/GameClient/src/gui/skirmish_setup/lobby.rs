@@ -43,6 +43,8 @@ impl SlotState {
 pub struct LobbySlot {
     fields: ChallengeSlotXfer,
     ip: u32,
+    #[serde(skip)]
+    map_missing: bool,
 }
 
 impl Default for LobbySlot {
@@ -50,6 +52,7 @@ impl Default for LobbySlot {
         Self {
             fields: ChallengeSlotXfer::closed(),
             ip: 0,
+            map_missing: false,
         }
     }
 }
@@ -73,6 +76,7 @@ impl LobbySlot {
                 self.fields.team_number = -1;
             }
             self.fields.is_accepted = true;
+            self.map_missing = false;
             self.fields.name = label.to_owned();
         } else {
             *self = Self::default();
@@ -143,6 +147,30 @@ impl LobbySlot {
 
     pub fn set_team_number(&mut self, team_number: i32) {
         self.fields.team_number = team_number;
+    }
+
+    pub fn has_map(&self) -> bool {
+        !self.map_missing
+    }
+
+    pub fn set_map_availability(&mut self, available: bool) {
+        if self.is_human() {
+            self.map_missing = !available;
+        }
+    }
+
+    pub(crate) fn is_accepted(&self) -> bool {
+        self.fields.is_accepted
+    }
+
+    pub(crate) fn set_accept(&mut self) {
+        self.fields.is_accepted = true;
+    }
+
+    pub(crate) fn un_accept(&mut self) {
+        if self.is_human() {
+            self.fields.is_accepted = false;
+        }
     }
 
     pub fn save_off_original_info(&mut self) {
@@ -334,6 +362,13 @@ impl SkirmishLobby {
             .iter()
             .enumerate()
             .any(|(i, slot)| i as i32 != ignore && slot.get_start_pos() == position)
+    }
+
+    pub(crate) fn reset_accepted(&mut self) {
+        self.slots[0].set_accept();
+        for slot in &mut self.slots[1..] {
+            slot.un_accept();
+        }
     }
 
     pub fn reset_start_spots(&mut self) {

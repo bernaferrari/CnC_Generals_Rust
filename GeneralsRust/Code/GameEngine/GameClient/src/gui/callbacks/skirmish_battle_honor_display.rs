@@ -20,7 +20,7 @@ use game_engine::common::skirmish_battle_honors::{
     MAX_BATTLE_HONOR_IMAGE_WIDTH, SkirmishBattleHonors,
 };
 use game_engine::common::system::get_unsigned_int_from_registry;
-use game_network::SlotState;
+use crate::gui::skirmish_setup::SlotState;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 

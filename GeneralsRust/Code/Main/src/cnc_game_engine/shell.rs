@@ -177,12 +177,12 @@ impl CnCGameEngine {
         &self,
     ) -> game_client::gui::load_screen::LoadScreenInitContext {
         // Prefer presentation game_mode residual when installed.
-        let game_info_context = match self.presentation_or_live_game_mode() {
+        let lobby_context = match self.presentation_or_live_game_mode() {
             GameMode::Lan | GameMode::Multiplayer => Some({
                 let setup_handle = self.game_client.lan_setup();
 
                 let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-                game_client::gui::load_screen::load_screen_init_context_from_game_info(
+                game_client::gui::load_screen::load_screen_init_context_from_lobby(
                     setup.game_info(),
                     self.game_client.challenge_generals(),
                 )
@@ -191,14 +191,14 @@ impl CnCGameEngine {
                 let setup_handle = self.game_client.skirmish_setup();
 
                 let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-                game_client::gui::load_screen::load_screen_init_context_from_skirmish_lobby(
+                game_client::gui::load_screen::load_screen_init_context_from_lobby(
                     setup.lobby(),
                     self.game_client.challenge_generals(),
                 )
             }),
             _ => None,
         };
-        if let Some(context) = game_info_context {
+        if let Some(context) = lobby_context {
             if !context.slots.is_empty() {
                 return context;
             }

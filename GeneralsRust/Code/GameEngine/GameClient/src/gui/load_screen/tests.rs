@@ -14,7 +14,7 @@ mod tests {
 
     use super::fixture_owner::{AudioTrace, LoadScreenFixture, accepted_handle};
     use super::*;
-    use crate::game_network::{GameInfo, GameSlot, SlotState};
+    use crate::gui::skirmish_setup::{LobbySlot, SkirmishLobby, SlotState};
     use crate::gui::gadgets::progressbar::ProgressBar;
     use crate::gui::game_window::WindowWidget;
     use game_engine::common::ini::ini_map_cache::{Coord3D, Region3D};

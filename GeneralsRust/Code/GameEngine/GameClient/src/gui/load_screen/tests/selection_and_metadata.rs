@@ -184,33 +184,33 @@ fn game_info_context_preserves_original_slot_ids_and_apparent_colors() {
     fixture.with_runtime(|runtime, presentation_pump, audio_trace| {
         let operation_windows = runtime.windows.clone();
 
-        let mut game_info = GameInfo::new();
+        let mut game_info = SkirmishLobby::default();
         game_info.set_in_game();
         game_info.set_local_ip(0x7F00_0001);
         game_info.set_map("Maps/Test/Test.map".to_string());
 
-        let mut alice = GameSlot::new();
+        let mut alice = LobbySlot::default();
         alice.set_state(SlotState::Player, "Alice".to_string(), 0x7F00_0001);
         alice.set_player_template(-1);
         alice.set_team_number(0);
         alice.set_color(2);
         alice.set_start_pos(1);
 
-        let mut empty = GameSlot::new();
+        let mut empty = LobbySlot::default();
         empty.set_state(SlotState::Open, String::new(), 0);
 
-        let mut bob = GameSlot::new();
+        let mut bob = LobbySlot::default();
         bob.set_state(SlotState::BrutalAI, String::new(), 0);
         bob.set_player_template(-1);
         bob.set_team_number(-1);
         bob.set_color(5);
         bob.set_start_pos(0);
 
-        game_info.set_slot(0, alice);
-        game_info.set_slot(1, empty);
-        game_info.set_slot(2, bob);
+        *game_info.get_slot_mut(0).unwrap() = alice;
+        *game_info.get_slot_mut(1).unwrap() = empty;
+        *game_info.get_slot_mut(2).unwrap() = bob;
 
-        let context = load_screen_init_context_from_game_info(
+        let context = load_screen_init_context_from_lobby(
             &game_info,
             runtime.effects.challenge_generals(),
         );
@@ -238,25 +238,25 @@ fn game_info_context_hides_map_when_local_pregame_slot_lacks_map_like_cpp() {
     fixture.with_runtime(|runtime, presentation_pump, audio_trace| {
         let operation_windows = runtime.windows.clone();
 
-        let mut game_info = GameInfo::new();
+        let mut game_info = SkirmishLobby::default();
         game_info.set_in_game();
         game_info.set_local_ip(0x7F00_0002);
         game_info.set_map("Maps/MissingLocal/MissingLocal.map".to_string());
 
-        let mut host = GameSlot::new();
+        let mut host = LobbySlot::default();
         host.set_state(SlotState::Player, "Host".to_string(), 0x7F00_0001);
         host.set_player_template(-1);
         host.set_start_pos(0);
-        game_info.set_slot(0, host);
+        *game_info.get_slot_mut(0).unwrap() = host;
 
-        let mut local = GameSlot::new();
+        let mut local = LobbySlot::default();
         local.set_state(SlotState::Player, "Local".to_string(), 0x7F00_0002);
         local.set_player_template(-1);
         local.set_start_pos(1);
         local.set_map_availability(false);
-        game_info.set_slot(1, local);
+        *game_info.get_slot_mut(1).unwrap() = local;
 
-        let context = load_screen_init_context_from_game_info(
+        let context = load_screen_init_context_from_lobby(
             &game_info,
             runtime.effects.challenge_generals(),
         );
@@ -267,8 +267,8 @@ fn game_info_context_hides_map_when_local_pregame_slot_lacks_map_like_cpp() {
         assert_eq!(context.start_positions[0], Some(0));
         assert_eq!(context.start_positions[1], Some(1));
 
-        game_info.set_game_in_progress(true);
-        let context = load_screen_init_context_from_game_info(
+        game_info.start_game(0);
+        let context = load_screen_init_context_from_lobby(
             &game_info,
             runtime.effects.challenge_generals(),
         );
@@ -286,18 +286,18 @@ fn game_info_context_hides_map_when_local_slot_is_missing_like_cpp() {
     fixture.with_runtime(|runtime, presentation_pump, audio_trace| {
         let operation_windows = runtime.windows.clone();
 
-        let mut game_info = GameInfo::new();
+        let mut game_info = SkirmishLobby::default();
         game_info.set_in_game();
         game_info.set_local_ip(0x7F00_0009);
         game_info.set_map("Maps/NoLocal/NoLocal.map".to_string());
 
-        let mut host = GameSlot::new();
+        let mut host = LobbySlot::default();
         host.set_state(SlotState::Player, "Host".to_string(), 0x7F00_0001);
         host.set_player_template(-1);
         host.set_start_pos(0);
-        game_info.set_slot(0, host);
+        *game_info.get_slot_mut(0).unwrap() = host;
 
-        let context = load_screen_init_context_from_game_info(
+        let context = load_screen_init_context_from_lobby(
             &game_info,
             runtime.effects.challenge_generals(),
         );
@@ -317,23 +317,23 @@ fn game_info_context_uses_game_lod_mem_pass_for_shell_intro_gate() {
 
         game_engine::common::game_lod::set_mem_passed_override_for_tests(Some(false));
 
-        let mut game_info = GameInfo::new();
+        let mut game_info = SkirmishLobby::default();
         game_info.set_in_game();
         game_info.set_local_ip(0x7F00_0001);
 
-        let mut local = GameSlot::new();
+        let mut local = LobbySlot::default();
         local.set_state(SlotState::Player, "Local".to_string(), 0x7F00_0001);
         local.set_player_template(-1);
-        game_info.set_slot(0, local);
+        *game_info.get_slot_mut(0).unwrap() = local;
 
-        let context = load_screen_init_context_from_game_info(
+        let context = load_screen_init_context_from_lobby(
             &game_info,
             runtime.effects.challenge_generals(),
         );
         assert!(!context.shell_game_did_mem_pass);
 
         game_engine::common::game_lod::set_mem_passed_override_for_tests(Some(true));
-        let context = load_screen_init_context_from_game_info(
+        let context = load_screen_init_context_from_lobby(
             &game_info,
             runtime.effects.challenge_generals(),
         );
@@ -383,18 +383,18 @@ fn game_info_context_uses_local_template_for_general_presentation_like_cpp() {
             positions[0].set_bio_portrait_large(Some("AirGeneralPortrait".to_string()));
         }
 
-        let mut game_info = GameInfo::new();
+        let mut game_info = SkirmishLobby::default();
         game_info.set_in_game();
         game_info.set_local_ip(0x7F00_0001);
-        let mut local = GameSlot::new();
+        let mut local = LobbySlot::default();
         local.set_state(SlotState::Player, "Local".to_string(), 0x7F00_0001);
         local.set_player_template(0);
         local.set_team_number(0);
         local.set_color(2);
         local.set_start_pos(0);
-        game_info.set_slot(0, local);
+        *game_info.get_slot_mut(0).unwrap() = local;
 
-        let context = load_screen_init_context_from_game_info(&game_info, &generals);
+        let context = load_screen_init_context_from_lobby(&game_info, &generals);
 
         assert_eq!(context.local_player_name, "Local");
         assert_eq!(context.local_general_name, "General Granger");

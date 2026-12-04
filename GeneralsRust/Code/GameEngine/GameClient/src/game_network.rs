@@ -9,42 +9,6 @@ use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
 use std::sync::Arc;
 
-#[cfg(not(target_arch = "wasm32"))]
-#[path = "../../GameNetwork/src/game_info/mod.rs"]
-mod game_info_port;
-
-#[cfg(target_arch = "wasm32")]
-mod game_info_port {
-    // Keep the shared lobby implementation in place while supplying the
-    // timestamp source needed by the offline browser client.
-    mod std {
-        pub use ::std::*;
-
-        pub mod time {
-            pub use web_time::{SystemTime, UNIX_EPOCH};
-        }
-    }
-
-    include!("../../GameNetwork/src/game_info/mod.rs");
-}
-
-pub use game_info_port::{
-    FirewallBehaviorType, GameInfo, GameSlot, MAX_SLOTS, Money, PLAYERTEMPLATE_MIN,
-    PLAYERTEMPLATE_OBSERVER, PLAYERTEMPLATE_RANDOM, SkirmishGameInfo, SlotState,
-    game_info_to_ascii_string, parse_ascii_string_to_game_info,
-};
-
-pub mod game_info {
-    pub use super::game_info_port::{
-        FirewallBehaviorType, GameInfo, GameSlot, MAX_SLOTS, Money, PLAYERTEMPLATE_MIN,
-        PLAYERTEMPLATE_OBSERVER, PLAYERTEMPLATE_RANDOM, SkirmishGameInfo, SlotState,
-    };
-
-    pub mod serialization {
-        pub use crate::{game_info_to_ascii_string, parse_ascii_string_to_game_info};
-    }
-}
-
 pub struct NetworkFacade {
     /// C++ TheNetwork / network-on latch — per facade (Send-safe for async chat).
     network_on: std::sync::atomic::AtomicBool,
