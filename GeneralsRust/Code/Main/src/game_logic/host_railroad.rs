@@ -12,7 +12,7 @@
 //! - `createCarriages` / `getPulled` / `updatePositionTrackDistance`
 //!
 //! Fail-closed: not full collide crush / xfer. Collide audio is C++
-//! `playImpactSound` (bounce / TrainMeatyHit / TrainBigMetalHit / TrainSmallMetalHit).
+//! `playImpactSound` uses the victim's bounce override or the train's authored cue.
 
 use super::ObjectId;
 use crate::game_logic::{AudioEventRequest, GameLogic, KindOf, Team};
@@ -40,17 +40,13 @@ pub const RAILROAD_STOP_SPEED: f32 = 0.1;
 pub const RAILROAD_DEFAULT_HITCH_RADIUS: f32 = 20.0;
 /// C++ `FRAMES_UNPULLED_LONG_ENOUGH_TO_UNHITCH`.
 pub const RAILROAD_UNHITCH_FRAMES: i32 = 2;
-/// C++ `RailroadBehaviorModuleData::m_runningSound` retail `TrainRunning`.
-pub const RAILROAD_RUNNING_SOUND: &str = "TrainRunning";
-/// C++ `m_whistleSound` retail `TrainWhistle`.
-pub const RAILROAD_WHISTLE_SOUND: &str = "TrainWhistle";
-pub const RAILROAD_CLICKETY_SOUND: &str = "TrainClickety";
-/// Leftover INI `MeatyBounceSound` retail `TrainMeatyHit`.
-pub const RAILROAD_MEATY_SOUND: &str = "TrainMeatyHit";
-/// Leftover INI `BigMetalBounceSound` retail `TrainBigMetalHit`.
-pub const RAILROAD_BIG_METAL_SOUND: &str = "TrainBigMetalHit";
-/// Leftover INI `SmallMetalBounceSound` retail `TrainSmallMetalHit`.
-pub const RAILROAD_SMALL_METAL_SOUND: &str = "TrainSmallMetalHit";
+// Retail CivilianUnit.ini cues for synthetic templates without module data.
+const RAILROAD_RUNNING_SOUND: &str = "TrainRunningLoop";
+const RAILROAD_WHISTLE_SOUND: &str = "TrainWhistle";
+const RAILROAD_CLICKETY_SOUND: &str = "TrainClicketyClack";
+const RAILROAD_MEATY_SOUND: &str = "InfantryCrush";
+const RAILROAD_BIG_METAL_SOUND: &str = "BuildingFallingMetal";
+const RAILROAD_SMALL_METAL_SOUND: &str = "VehicleImpactHeavy";
 /// Leftover `RailroadBehaviorModuleData::kill_speed_min` default.
 pub const RAILROAD_KILL_SPEED_MIN: f32 = 1.0;
 /// Leftover `running_garrison_speed_max` default.
@@ -61,8 +57,64 @@ const RAILROAD_NORMAL_VEL_Z: f32 = 0.25;
 const RAILROAD_NORMAL_MASS: f32 = 50.0;
 
 #[derive(Debug, Clone)]
+enum RailroadSound {
+    Running,
+    Whistle,
+    Clickety,
+    Meaty,
+    BigMetal,
+    SmallMetal,
+    VictimBounce(String),
+}
+
+impl RailroadSound {
+    fn resolve(&self, template: &crate::game_logic::ThingTemplate) -> Option<String> {
+        use gamelogic::object::update::ai_update::railroad_guide_ai_update::RailroadBehaviorModuleData;
+
+        if let Self::VictimBounce(name) = self {
+            return Self::playable_name(name);
+        }
+        let Some(template) = &template.receiving_client_template else {
+            return Some(self.fixture_name().to_owned());
+        };
+        let module = template
+            .behavior_modules()
+            .iter()
+            .find(|module| module.name.eq_ignore_ascii_case("RailroadBehavior"))?;
+        let data = module.data.read();
+        let data = data.downcast_ref::<RailroadBehaviorModuleData>()?;
+        let event = match self {
+            Self::Running => &data.running_sound,
+            Self::Whistle => &data.whistle_sound,
+            Self::Clickety => &data.clickety_clack_sound,
+            Self::Meaty => &data.meaty_impact_default_sound,
+            Self::BigMetal => &data.big_metal_impact_default_sound,
+            Self::SmallMetal => &data.small_metal_impact_default_sound,
+            Self::VictimBounce(name) => return Self::playable_name(name),
+        };
+        Self::playable_name(event.get_event_name())
+    }
+
+    fn playable_name(name: &str) -> Option<String> {
+        (!name.is_empty() && !name.eq_ignore_ascii_case("NoSound")).then(|| name.to_owned())
+    }
+
+    fn fixture_name(&self) -> &str {
+        match self {
+            Self::Running => RAILROAD_RUNNING_SOUND,
+            Self::Whistle => RAILROAD_WHISTLE_SOUND,
+            Self::Clickety => RAILROAD_CLICKETY_SOUND,
+            Self::Meaty => RAILROAD_MEATY_SOUND,
+            Self::BigMetal => RAILROAD_BIG_METAL_SOUND,
+            Self::SmallMetal => RAILROAD_SMALL_METAL_SOUND,
+            Self::VictimBounce(name) => name,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
 struct RailroadAudioCue {
-    event_name: String,
+    sound: RailroadSound,
     looping: bool,
     stop: bool,
     position: Option<Vec3>,
@@ -85,22 +137,22 @@ struct RailroadCollideSnap {
 /// C++ `RailroadBehavior::playImpactSound` event pick.
 /// Victim bounce sound wins; else KindOf: Infantry → Meaty,
 /// HugeVehicle||Structure → BigMetal, Vehicle → SmallMetal.
-pub fn leftover_railroad_impact_event_name(
+fn railroad_impact_sound(
     bounce_sound: &str,
     infantry: bool,
     huge_vehicle: bool,
     structure: bool,
     vehicle: bool,
-) -> Option<String> {
+) -> Option<RailroadSound> {
     if !bounce_sound.is_empty() {
-        return Some(bounce_sound.to_string());
+        return Some(RailroadSound::VictimBounce(bounce_sound.to_owned()));
     }
     if infantry {
-        Some(RAILROAD_MEATY_SOUND.to_string())
+        Some(RailroadSound::Meaty)
     } else if huge_vehicle || structure {
-        Some(RAILROAD_BIG_METAL_SOUND.to_string())
+        Some(RailroadSound::BigMetal)
     } else if vehicle {
-        Some(RAILROAD_SMALL_METAL_SOUND.to_string())
+        Some(RailroadSound::SmallMetal)
     } else {
         None
     }
@@ -548,7 +600,7 @@ impl HostRailroadCar {
     fn play_running(&mut self) {
         self.running_sound_playing = true;
         self.pending_audio.push(RailroadAudioCue {
-            event_name: RAILROAD_RUNNING_SOUND.to_string(),
+            sound: RailroadSound::Running,
             looping: true,
             stop: false,
             position: None,
@@ -563,7 +615,7 @@ impl HostRailroadCar {
         }
         self.running_sound_playing = false;
         self.pending_audio.push(RailroadAudioCue {
-            event_name: RAILROAD_RUNNING_SOUND.to_string(),
+            sound: RailroadSound::Running,
             looping: true,
             stop: true,
             position: None,
@@ -579,13 +631,13 @@ impl HostRailroadCar {
     /// C++ `RailroadBehavior::playImpactSound` → pending TheAudio cue.
     fn play_impact_sound(
         &mut self,
-        event_name: String,
+        sound: RailroadSound,
         position: Vec3,
         player_index: Option<i32>,
         volume: f32,
     ) {
         self.pending_audio.push(RailroadAudioCue {
-            event_name,
+            sound,
             looping: false,
             stop: false,
             position: Some(position),
@@ -619,7 +671,7 @@ impl HostRailroadCar {
                 } else if self.wait_at_station_timer == self.wait_at_station_time / 4 {
                     // C++ :719-721 whistle at wait/4.
                     self.pending_audio.push(RailroadAudioCue {
-                        event_name: RAILROAD_WHISTLE_SOUND.to_string(),
+                        sound: RailroadSound::Whistle,
                         looping: false,
                         stop: false,
                         position: None,
@@ -704,7 +756,7 @@ impl HostRailroadCar {
                     // C++ :1451-1455 clickety at pose, volume speed/10 (pose only).
                     if !self.in_tunnel {
                         self.pending_audio.push(RailroadAudioCue {
-                            event_name: RAILROAD_CLICKETY_SOUND.to_string(),
+                            sound: RailroadSound::Clickety,
                             looping: false,
                             stop: false,
                             position: Some(pos),
@@ -768,7 +820,10 @@ impl HostRailroadRegistry {
     }
 
     /// Replace a car after save/load. C++ `RailroadBehavior::xfer` v3.
-    pub fn restore_car(&mut self, car: HostRailroadCar) {
+    pub fn restore_car(&mut self, mut car: HostRailroadCar) {
+        // Xfer v3 keeps no playing handle. The next conductor update can
+        // start the receiving template's loop on its own mixer.
+        car.running_sound_playing = false;
         self.cars.insert(car.object_id, car);
     }
 
@@ -798,6 +853,24 @@ impl HostRailroadRegistry {
 }
 
 impl GameLogic {
+    /// RailroadBehavior::~RailroadBehavior releases the running sound handle.
+    pub(crate) fn retire_railroad_car(&mut self, object: &crate::game_logic::Object) {
+        self.railroad.injected_tracks.remove(&object.id);
+        let Some(car) = self.railroad.cars.remove(&object.id) else {
+            return;
+        };
+        if car.running_sound_playing
+            && let Some(event) = RailroadSound::Running.resolve(object.get_template())
+        {
+            self.queue_audio_event(
+                AudioEventRequest::new(&event)
+                    .with_object(object.id)
+                    .with_position(object.get_position())
+                    .stopping_object_loop(),
+            );
+        }
+    }
+
     pub fn railroad_registry_reset(&mut self) {
         self.railroad = HostRailroadRegistry::default();
     }
@@ -1197,24 +1270,26 @@ impl GameLogic {
         // C++ TheAudio add/remove on the locomotive / car pose.
         let audio = self.with_railroad_registry_mut(|reg| reg.drain_audio());
         for (id, cue) in audio {
-            let pos = cue
-                .position
-                .or_else(|| self.objects.get(&id).map(|o| o.get_position()));
+            let Some(object) = self.objects.get(&id) else {
+                continue;
+            };
+            let Some(event_name) = cue.sound.resolve(object.get_template()) else {
+                continue;
+            };
+            let pos = cue.position.unwrap_or_else(|| object.get_position());
             let priority = cue
                 .volume
                 .map(|vol| (64.0 + vol * 136.0).clamp(0.0, 255.0) as u8)
                 .unwrap_or(140);
-            let mut req = AudioEventRequest::new(&cue.event_name)
+            let mut req = AudioEventRequest::new(&event_name)
                 .with_object(id)
                 .with_priority(priority);
-            if let Some(pos) = pos {
-                req = req.with_position(pos);
-            }
+            req = req.with_position(pos);
             if cue.looping {
                 req = req.looping();
             }
             if cue.stop {
-                req = req.stopping();
+                req = req.stopping_object_loop();
             }
             if let Some(player_index) = cue.player_index {
                 req = req.with_player_index(player_index);
@@ -1226,7 +1301,7 @@ impl GameLogic {
     /// C++ `RailroadBehavior::onCollide` sites that call `playImpactSound`.
     fn queue_railroad_collide_impact_audio(&mut self) {
         let snaps = self.with_railroad_registry(|reg| reg.collide_snaps());
-        let mut jobs: Vec<(ObjectId, String, Vec3, Option<i32>, f32)> = Vec::new();
+        let mut jobs: Vec<(ObjectId, RailroadSound, Vec3, Option<i32>, f32)> = Vec::new();
         for snap in snaps {
             if snap.waiting_in_wings || snap.end_of_line {
                 continue;
@@ -1271,7 +1346,7 @@ impl GameLogic {
                 ) {
                     continue;
                 }
-                let Some(event) = leftover_railroad_impact_event_name(
+                let Some(event) = railroad_impact_sound(
                     &victim.bounce_sound_name,
                     victim.is_kind_of(KindOf::Infantry),
                     victim.is_kind_of(KindOf::HugeVehicle),
@@ -1450,9 +1525,62 @@ mod tests {
                     && !e.stop
                     && e.object_id == Some(id)
             }),
-            "Accelerate must queue TrainRunning: {:?}",
+            "Accelerate must queue the train's running loop: {:?}",
             logic.queued_audio_events
         );
+    }
+
+    #[test]
+    fn railroad_audio_uses_receiving_content_across_restore() {
+        use crate::fixture_content::{FixtureObject, admit_fixture_content};
+
+        fn world(running: &str) -> (GameLogic, ObjectId) {
+            let mut logic = GameLogic::new();
+            let module = format!(
+                "Behavior = RailroadBehavior ModuleTag_Railroad\n  IsLocomotive = Yes\n  RunningSound = {running}\n  ClicketyClackSound = NoSound\nEnd",
+            );
+            admit_fixture_content(
+                &mut logic,
+                &[FixtureObject::new("CivilianTrainEngine")
+                    .kind_of("VEHICLE")
+                    .health(1000.0)
+                    .module(&module)],
+                &[],
+            );
+            let id = logic.create_object("CivilianTrainEngine", Team::USA, Vec3::ZERO).unwrap();
+            logic.inject_railroad_track(id, straight_track(400.0, None));
+            (logic, id)
+        }
+
+        let (mut source, id) = world("SourceTrainLoop");
+        let (mut receiver, receiver_id) = world("ReceivingTrainLoop");
+        assert_eq!(id, receiver_id);
+        source.update_railroads();
+        let queued_names = |logic: &GameLogic| {
+            logic.queued_audio_events.iter().map(|event| event.event_type.to_owned()).collect::<Vec<_>>()
+        };
+        assert_eq!(queued_names(&source), ["SourceTrainLoop"]);
+        assert!(queued_names(&receiver).is_empty());
+
+        let envelope = source.host_object(id).unwrap()
+            .entity_lifecycle_envelope_with_railroad(source.railroad.get(id)).unwrap();
+        let restored = receiver.host_object_mut(id).unwrap()
+            .entity_apply_lifecycle_envelope_with_railroad(&envelope).unwrap();
+        receiver.restore_railroad_car(restored.unwrap());
+        receiver.update_railroads();
+        assert_eq!(queued_names(&receiver), ["ReceivingTrainLoop"]);
+        assert_eq!(queued_names(&source), ["SourceTrainLoop"]);
+
+        receiver.destroy_object(id).unwrap();
+        receiver.process_destroy_list();
+        assert!(receiver.railroad_car(id).is_none());
+        assert!(receiver.queued_audio_events.iter().any(|event| {
+            event.event_type == "ReceivingTrainLoop"
+                && event.object_id == Some(id)
+                && event.stop
+                && event.object_loop_stop_only
+        }));
+        assert_eq!(queued_names(&source), ["SourceTrainLoop"]);
     }
 
     #[test]
@@ -1706,12 +1834,6 @@ mod tests {
         assert!((RAILROAD_BRAKING - 0.99).abs() < 0.001);
         assert_eq!(RAILROAD_WAIT_AT_STATION_FRAMES, 150);
         assert_eq!(RAILROAD_UNHITCH_FRAMES, 2);
-        assert_eq!(RAILROAD_RUNNING_SOUND, "TrainRunning");
-        assert_eq!(RAILROAD_WHISTLE_SOUND, "TrainWhistle");
-        assert_eq!(RAILROAD_CLICKETY_SOUND, "TrainClickety");
-        assert_eq!(RAILROAD_MEATY_SOUND, "TrainMeatyHit");
-        assert_eq!(RAILROAD_BIG_METAL_SOUND, "TrainBigMetalHit");
-        assert_eq!(RAILROAD_SMALL_METAL_SOUND, "TrainSmallMetalHit");
         assert!((RAILROAD_KILL_SPEED_MIN - 1.0).abs() < 0.001);
         assert!(is_railroad_locomotive_template("CivilianTrainEngine"));
         assert!(is_railroad_carriage_template("CivilianTrainCoalCar"));
@@ -1730,7 +1852,7 @@ mod tests {
         let cues = car.take_pending_audio();
         assert!(
             cues.iter()
-                .any(|c| c.event_name == RAILROAD_WHISTLE_SOUND && !c.stop),
+                .any(|c| matches!(c.sound, RailroadSound::Whistle) && !c.stop),
             "wait/4 whistle: {cues:?}"
         );
         car.tick_conductor();
@@ -1738,7 +1860,7 @@ mod tests {
         let cues = car.take_pending_audio();
         assert!(
             cues.iter()
-                .any(|c| c.event_name == RAILROAD_RUNNING_SOUND && c.looping && !c.stop),
+                .any(|c| matches!(c.sound, RailroadSound::Running) && c.looping && !c.stop),
             "depart running: {cues:?}"
         );
         assert!(car.running_sound_playing);
@@ -1746,7 +1868,7 @@ mod tests {
         let cues = car.take_pending_audio();
         assert!(
             cues.iter()
-                .all(|c| c.event_name != RAILROAD_RUNNING_SOUND || c.stop),
+                .all(|c| !matches!(c.sound, RailroadSound::Running) || c.stop),
             "no restart: {cues:?}"
         );
 
@@ -1757,7 +1879,7 @@ mod tests {
         let cues = car.take_pending_audio();
         assert!(
             cues.iter()
-                .any(|c| { c.event_name == RAILROAD_CLICKETY_SOUND && c.position == Some(pos) }),
+                .any(|c| { matches!(c.sound, RailroadSound::Clickety) && c.position == Some(pos) }),
             "clickety at pose: {cues:?}"
         );
     }
@@ -1857,28 +1979,25 @@ mod tests {
     #[test]
     fn leftover_impact_event_name_matches_cpp_kindof() {
         assert_eq!(
-            leftover_railroad_impact_event_name("", true, false, false, false).as_deref(),
+            railroad_impact_sound("", true, false, false, false).as_ref().map(RailroadSound::fixture_name),
             Some(RAILROAD_MEATY_SOUND)
         );
         assert_eq!(
-            leftover_railroad_impact_event_name("", false, false, false, true).as_deref(),
+            railroad_impact_sound("", false, false, false, true).as_ref().map(RailroadSound::fixture_name),
             Some(RAILROAD_SMALL_METAL_SOUND)
         );
         assert_eq!(
-            leftover_railroad_impact_event_name("", false, true, false, true).as_deref(),
+            railroad_impact_sound("", false, true, false, true).as_ref().map(RailroadSound::fixture_name),
             Some(RAILROAD_BIG_METAL_SOUND)
         );
         assert_eq!(
-            leftover_railroad_impact_event_name("", false, false, true, false).as_deref(),
+            railroad_impact_sound("", false, false, true, false).as_ref().map(RailroadSound::fixture_name),
             Some(RAILROAD_BIG_METAL_SOUND)
         );
+        assert!(railroad_impact_sound("", false, false, false, false).is_none());
         assert_eq!(
-            leftover_railroad_impact_event_name("", false, false, false, false).as_deref(),
-            None
-        );
-        assert_eq!(
-            leftover_railroad_impact_event_name("VictimBounce", true, false, false, false)
-                .as_deref(),
+            railroad_impact_sound("VictimBounce", true, false, false, false)
+                .as_ref().map(RailroadSound::fixture_name),
             Some("VictimBounce")
         );
         let vol = leftover_railroad_impact_volume(0.0, 1.0, true);

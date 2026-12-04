@@ -164,6 +164,8 @@ impl GameLogic {
             self.stop_fire_spread_burning_sound(id, position, &fire.burning_sound_name);
         }
 
+        self.retire_railroad_car(&object);
+
         // Retire the host CrateCollide entry with its Object.
         self.host_money_crates.forget(id);
 
