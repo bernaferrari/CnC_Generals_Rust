@@ -2,6 +2,13 @@
 use super::super::super::*;
 use generals_sim::docking::{DockApproachArrival, DockApproachQueue, DockApproachTick};
 
+#[derive(Clone, Copy)]
+enum DockModelTransition {
+    Docked,
+    Exited,
+    Cancelled,
+}
+
 impl GameLogic {
     /// Warehouse stock/status/relationship portion of C++
     /// ActionManager::canTransferSuppliesAt plus ResourceGatheringManager's
@@ -157,7 +164,11 @@ impl GameLogic {
             .host_dock_approach_queues
             .take_pending_cancel_effects();
         for (dock_id, docker_id) in pending {
-            self.clear_dock_holder_without_reconcile(dock_id, docker_id);
+            self.clear_dock_holder_without_reconcile(
+                dock_id,
+                docker_id,
+                DockModelTransition::Cancelled,
+            );
         }
     }
 
@@ -477,7 +488,7 @@ impl GameLogic {
                     dock.dock_active_docker = Some(docker_id);
                 }
                 if current != Some(docker_id) && arrival != DockApproachArrival::Railed {
-                    self.apply_docking_model_conditions(dock_id, docker_id, true);
+                    self.apply_docking_model_conditions(dock_id, docker_id, DockModelTransition::Docked);
                 }
                 self.clear_worker_moving_while_docking(dock_id, docker_id);
                 Ok(true)
@@ -561,10 +572,15 @@ impl GameLogic {
 
     pub(super) fn release_dock_if_holder(&mut self, dock_id: ObjectId, docker_id: ObjectId) {
         self.reconcile_host_dock_cancellations_for_dock(dock_id);
-        self.clear_dock_holder_without_reconcile(dock_id, docker_id);
+        self.clear_dock_holder_without_reconcile(dock_id, docker_id, DockModelTransition::Exited);
     }
 
-    fn clear_dock_holder_without_reconcile(&mut self, dock_id: ObjectId, docker_id: ObjectId) {
+    fn clear_dock_holder_without_reconcile(
+        &mut self,
+        dock_id: ObjectId,
+        docker_id: ObjectId,
+        transition: DockModelTransition,
+    ) {
         let was_holder = self
             .objects
             .get(&dock_id)
@@ -587,7 +603,7 @@ impl GameLogic {
             active_elsewhere,
         );
         if was_holder {
-            self.apply_docking_model_conditions(dock_id, docker_id, false);
+            self.apply_docking_model_conditions(dock_id, docker_id, transition);
         }
     }
 
@@ -616,7 +632,11 @@ impl GameLogic {
             }
         }
         for dock_id in docks {
-            self.clear_dock_holder_without_reconcile(dock_id, docker_id);
+            self.clear_dock_holder_without_reconcile(
+                dock_id,
+                docker_id,
+                DockModelTransition::Cancelled,
+            );
         }
         self.host_dock_approach_queues
             .cancel_docker(docker_id);
@@ -637,7 +657,11 @@ impl GameLogic {
             }
         }
         for dock in docks {
-            self.clear_dock_holder_without_reconcile(dock, object.id);
+            self.clear_dock_holder_without_reconcile(
+                dock,
+                object.id,
+                DockModelTransition::Cancelled,
+            );
         }
     }
 
@@ -693,37 +717,32 @@ impl GameLogic {
         Ok(())
     }
 
-    /// C++ `onEnterReached` / `onDockReached` / `onExitReached` MODELCONDITION_DOCKING*.
+    /// C++ DockUpdate model flags for arrival, normal exit, and cancelDock.
     fn apply_docking_model_conditions(
         &mut self,
         dock_id: ObjectId,
         docker_id: ObjectId,
-        entering: bool,
+        transition: DockModelTransition,
     ) {
         use crate::game_logic::host_enum_table_residual::{
             docking_active_model_bit, docking_beginning_model_bit, docking_ending_model_bit,
             model_condition_bit_name_index,
         };
-        let beginning = docking_beginning_model_bit();
-        let active = docking_active_model_bit();
-        let ending = docking_ending_model_bit();
-        let docking = model_condition_bit_name_index("DOCKING").unwrap_or(0) as u32;
+        let ending = 1u128 << docking_ending_model_bit();
+        let docking = (1u128 << docking_beginning_model_bit())
+            | (1u128 << docking_active_model_bit())
+            | (1u128 << model_condition_bit_name_index("DOCKING").unwrap_or(0));
+        let (clear, set) = match transition {
+            DockModelTransition::Docked => (ending, docking),
+            DockModelTransition::Exited => (docking, ending),
+            DockModelTransition::Cancelled => (docking | ending, 0),
+        };
         for id in [dock_id, docker_id] {
             if let Some(obj) = self.objects.get_mut(&id) {
-                if entering {
-                    obj.model_condition_bits &= !(1u128 << ending);
-                    obj.model_condition_bits |= 1u128 << beginning;
-                    obj.model_condition_bits |= 1u128 << docking;
-                    obj.model_condition_bits |= 1u128 << active;
-                } else {
-                    obj.model_condition_bits &= !(1u128 << beginning);
-                    obj.model_condition_bits &= !(1u128 << docking);
-                    obj.model_condition_bits &= !(1u128 << active);
-                    obj.model_condition_bits |= 1u128 << ending;
-                }
+                obj.model_condition_bits = (obj.model_condition_bits & !clear) | set;
             }
         }
-        if entering {
+        if matches!(transition, DockModelTransition::Docked) {
             self.clear_worker_moving_while_docking(dock_id, docker_id);
         }
     }

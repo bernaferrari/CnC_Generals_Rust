@@ -474,8 +474,10 @@ impl GameLogic {
                     docker.ignored_obstacle_id = Some(support_target_id);
                 }
             }
-            self.send_to_rally_after_repair_dock(object_id, support_target_id)?;
+            // AIDockMoveToExitState::onExit reports exit before the rally
+            // move changes the outer AI state and records a cancellation epoch.
             self.release_dock_if_holder(support_target_id, object_id);
+            self.send_to_rally_after_repair_dock(object_id, support_target_id)?;
             let rallied = self.objects.get(&object_id).is_some_and(|obj| {
                 matches!(obj.ai_state(), AIState::Moving | AIState::AttackMoving)
             });

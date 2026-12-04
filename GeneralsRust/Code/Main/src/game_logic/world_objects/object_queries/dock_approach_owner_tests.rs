@@ -417,11 +417,19 @@ fn setter_only_dock_retask_releases_active_docker_side_effects_per_world() {
     assert_eq!(dock_after_a.model_condition_bits & active_model, 0);
     assert_eq!(dock_after_a.model_condition_bits & beginning_model, 0);
     assert_eq!(dock_after_a.model_condition_bits & docking_model, 0);
-    assert_ne!(dock_after_a.model_condition_bits & ending_model, 0);
+    assert_eq!(
+        dock_after_a.model_condition_bits & ending_model,
+        0,
+        "cancelDock must clear the exit animation",
+    );
     assert_eq!(active_after_a.model_condition_bits & active_model, 0);
     assert_eq!(active_after_a.model_condition_bits & beginning_model, 0);
     assert_eq!(active_after_a.model_condition_bits & docking_model, 0);
-    assert_ne!(active_after_a.model_condition_bits & ending_model, 0);
+    assert_eq!(
+        active_after_a.model_condition_bits & ending_model,
+        0,
+        "cancelDock must clear the exit animation",
+    );
 
     assert_eq!(
         world_a

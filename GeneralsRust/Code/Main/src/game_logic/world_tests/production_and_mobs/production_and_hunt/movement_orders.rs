@@ -47,6 +47,7 @@ fn repair_action_after_filling_the_vehicle_leaves_for_the_rally() {
         );
         unit.health.current = unit.health.maximum - 1.0;
     }
+    logic.track_restored_active_docker(tank);
     // An authored one-frame RepairDock heals once regardless of display dt.
     // CPP action returns TRUE on this pulse; its next action observes full HP.
     logic.update_support_states_for_test(&[tank], 30.0);
@@ -98,6 +99,11 @@ fn repair_action_after_filling_the_vehicle_leaves_for_the_rally() {
         "ordinary ground path ends at the CPP-adjusted rally cell, end={end:?} expected={cpp_adjusted_rally:?}"
     );
     assert_eq!(unit.ignored_obstacle_id, Some(pad));
+    let ending = 1u128 << crate::game_logic::host_enum_table_residual::docking_ending_model_bit();
+    let dock = logic.host_object(pad).expect("repair pad");
+    assert_eq!(dock.dock_active_docker, None);
+    assert_ne!(dock.model_condition_bits & ending, 0);
+    assert_ne!(unit.model_condition_bits & ending, 0);
 }
 
 #[test]
