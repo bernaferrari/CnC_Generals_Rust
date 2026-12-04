@@ -2282,6 +2282,9 @@ pub struct Object {
     /// True after the first HordeUpdate wake on this object.
     #[serde(default)]
     pub horde_wake_initialized: bool,
+    /// C++ HordeUpdate m_trueHordeMember (runtime-only; not in HordeUpdate Xfer).
+    #[serde(skip)]
+    pub horde_true_member: bool,
 
     /// Host residual Frenzy / Rage temporary attack buff
     /// (C++ WEAPONBONUSCONDITION_FRENZY_ONE/TWO/THREE via doTempWeaponBonus).

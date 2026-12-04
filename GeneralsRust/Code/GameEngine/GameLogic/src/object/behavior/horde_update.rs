@@ -170,6 +170,26 @@ fn horde_update_sleep_after_tick(is_infantry: bool, update_rate: UnsignedInt) ->
     }
 }
 
+/// C++ `distCalcProc_BoundaryAndBoundary_3D` squared distance. The shared
+/// dual-world partition query is inclusive at the range boundary, while the
+/// retail partition iterator uses strict `<`; Horde re-checks the exact value
+/// here without changing unrelated partition consumers.
+fn boundary_sphere_3d_distance_squared(a: &GameObject, b: &GameObject) -> Real {
+    let pos_a = a.get_position();
+    let pos_b = b.get_position();
+    let geom_a = a.get_geometry_info();
+    let geom_b = b.get_geometry_info();
+    let center_a = geom_a.get_z_delta_to_center_position();
+    let center_b = geom_b.get_z_delta_to_center_position();
+    let dx = pos_b.x - pos_a.x;
+    let dy = pos_b.y - pos_a.y;
+    let dz = (pos_b.z + center_b) - (pos_a.z + center_a);
+    let center = (dx * dx + dy * dy + dz * dz).sqrt();
+    let combined = geom_a.get_bounding_sphere_radius() + geom_b.get_bounding_sphere_radius();
+    let boundary = (center - combined).max(0.0);
+    boundary * boundary
+}
+
 fn parse_update_rate(
     _ini: &mut INI,
     data: &mut HordeUpdateModuleData,
@@ -458,6 +478,11 @@ impl HordeUpdate {
             }
 
             if obj.is_off_map() != other.is_off_map() {
+                continue;
+            }
+
+            let radius = self.module_data.read().min_dist;
+            if boundary_sphere_3d_distance_squared(&obj, &other) >= radius * radius {
                 continue;
             }
 

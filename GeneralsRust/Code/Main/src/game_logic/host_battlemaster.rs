@@ -668,8 +668,11 @@ pub fn leftover_vehicle_horde_membership_due(
     current_frame > last_horde_refresh_frame.saturating_add(update_rate)
 }
 
-/// First live scan is a wake (tests + spawn). Later infantry sleeps UpdateRate;
-/// vehicles recheck membership only when `frame > last + UpdateRate`.
+/// C++ HordeUpdate scheduling. Before the constructor-staggered wake the
+/// module does not run at all. Infantry sleeps UpdateRate; vehicles update
+/// every frame once awake but rescan only when `frame > last + UpdateRate`.
+///
+/// Returns `(module_awake, scan_due, initialized, last_refresh, next_wake)`.
 pub fn leftover_horde_take_wake(
     initialized: bool,
     is_infantry: bool,
@@ -677,13 +680,27 @@ pub fn leftover_horde_take_wake(
     last_refresh: u32,
     next_wake: u32,
     update_rate: u32,
-) -> (bool, bool, u32, u32) {
+) -> (bool, bool, bool, u32, u32) {
     if !initialized {
+        if current_frame < next_wake {
+            return (false, false, false, last_refresh, next_wake);
+        }
+        if is_infantry {
+            return (
+                true,
+                true,
+                true,
+                current_frame,
+                current_frame.saturating_add(update_rate.max(1)),
+            );
+        }
+        let scan = leftover_vehicle_horde_membership_due(current_frame, last_refresh, update_rate);
         return (
             true,
+            scan,
             true,
-            current_frame,
-            current_frame.saturating_add(update_rate.max(1)),
+            if scan { current_frame } else { last_refresh },
+            next_wake,
         );
     }
     if is_infantry {
@@ -691,16 +708,22 @@ pub fn leftover_horde_take_wake(
             (
                 true,
                 true,
+                true,
                 current_frame,
                 current_frame.saturating_add(update_rate.max(1)),
             )
         } else {
-            (false, true, last_refresh, next_wake)
+            (false, false, true, last_refresh, next_wake)
         }
-    } else if leftover_vehicle_horde_membership_due(current_frame, last_refresh, update_rate) {
-        (true, true, current_frame, next_wake)
     } else {
-        (false, true, last_refresh, next_wake)
+        let scan = leftover_vehicle_horde_membership_due(current_frame, last_refresh, update_rate);
+        (
+            true,
+            scan,
+            true,
+            if scan { current_frame } else { last_refresh },
+            next_wake,
+        )
     }
 }
 

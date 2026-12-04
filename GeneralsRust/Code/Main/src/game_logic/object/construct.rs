@@ -975,6 +975,7 @@ impl Object {
             last_horde_refresh_frame: 0,
             horde_next_wake_frame: 0,
             horde_wake_initialized: false,
+            horde_true_member: false,
 
             weapon_bonus_frenzy: false,
             weapon_bonus_frenzy_until_frame: 0,
@@ -1822,6 +1823,7 @@ impl Object {
             last_horde_refresh_frame: 0,
             horde_next_wake_frame: 0,
             horde_wake_initialized: false,
+            horde_true_member: false,
 
             weapon_bonus_frenzy: false,
             weapon_bonus_frenzy_until_frame: 0,
