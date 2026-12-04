@@ -124,14 +124,11 @@ mod hive_roster {
     fn roster(world: &GameLogic, producer: ObjectId) -> Vec<u32> {
         SnapshotBuilder::new().create_world_snapshot(world)
             .expect("capture lifecycle tail")
-            .lifecycle
-            .spawn_behavior_rosters
-            .into_iter()
-            .find(|roster| roster.producer_id == producer.0)
+            .objects[&producer].spawn_behavior.as_deref()
             .expect("supported SpawnBehavior producer is persisted, including its ordered children")
             .children
-            .into_iter()
-            .map(|child| child.child_id)
+            .iter()
+            .map(|child| child.child_id.0)
             .collect()
     }
 fn retail_bones() -> std::sync::Mutex<generals_main::assets::AssetManager> {
@@ -281,11 +278,7 @@ fn stinger_hive_damage_uses_receiving_roster_order_and_death_deadlines() {
     ).unwrap();
     assert_eq!(roster(&first, site), first_roster[1..]);
     let tail = SnapshotBuilder::new().create_world_snapshot(&first).expect("capture ordered replacement deadline");
-    let record = tail
-        .lifecycle
-        .spawn_behavior_rosters
-        .into_iter()
-        .find(|record| record.producer_id == site.0)
+    let record = tail.objects[&site].spawn_behavior.as_deref()
         .unwrap();
     assert_eq!(record.runtime.replacement_times, vec![76]);
     assert_eq!(roster(&peer, peer_site), peer_roster);
@@ -297,11 +290,7 @@ fn stinger_hive_damage_uses_receiving_roster_order_and_death_deadlines() {
         Some(peer_shooter),
     ).unwrap();
     let peer_tail = SnapshotBuilder::new().create_world_snapshot(&peer).expect("capture peer replacement deadline");
-    let peer_record = peer_tail
-        .lifecycle
-        .spawn_behavior_rosters
-        .into_iter()
-        .find(|record| record.producer_id == peer_site.0)
+    let peer_record = peer_tail.objects[&peer_site].spawn_behavior.as_deref()
         .unwrap();
     assert_eq!(peer_record.runtime.replacement_times, vec![916]);
 
@@ -354,7 +343,7 @@ fn stinger_hive_damage_uses_receiving_roster_order_and_death_deadlines() {
     assert_eq!(roster(&restored, site), first_roster[1..]);
     let restored_tail = SnapshotBuilder::new().create_world_snapshot(&restored).expect("capture restored state");
     assert_eq!(
-        restored_tail.lifecycle.spawn_behavior_rosters[0].runtime.replacement_times,
+        restored_tail.objects[&site].spawn_behavior.as_deref().unwrap().runtime.replacement_times,
         vec![76],
         "replacement timing remains part of the receiving object's continuation"
     );

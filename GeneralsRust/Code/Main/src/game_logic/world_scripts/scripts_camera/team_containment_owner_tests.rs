@@ -322,7 +322,7 @@ fn train_held_action_before_first_tick_is_owned_and_failed_restore_preserves_pee
     assert!(owner.railroad_car(train).unwrap().held);
     assert!(!peer.railroad_car(train).unwrap().held);
     let mut broken = tail;
-    broken.lifecycle.railroad_cars.push(broken.lifecycle.railroad_cars[0].clone());
+    broken.railroad_cars.push(broken.railroad_cars[0].clone());
     assert!(apply_world_lifecycle(&broken, &mut owner).is_err());
     assert!(owner.railroad_car(train).unwrap().held);
     assert!(!peer.railroad_car(train).unwrap().held);

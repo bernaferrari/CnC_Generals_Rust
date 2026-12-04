@@ -28,14 +28,11 @@ fn advance_spawn_updates(world: &mut GameLogic) {
 fn roster(world: &GameLogic, producer: ObjectId) -> Vec<u32> {
     SnapshotBuilder::new().create_world_snapshot(world)
         .expect("capture lifecycle tail")
-        .lifecycle
-        .spawn_behavior_rosters
-        .into_iter()
-        .find(|roster| roster.producer_id == producer.0)
+        .objects[&producer].spawn_behavior.as_deref()
         .expect("supported SpawnBehavior producer is persisted, including its ordered children")
         .children
-        .into_iter()
-        .map(|child| child.child_id)
+        .iter()
+        .map(|child| child.child_id.0)
         .collect()
 }
 
@@ -229,14 +226,10 @@ fn spawn_behavior_children_are_admitted_in_order_and_restored_per_receiving_worl
         .expect("capture complete world snapshot with ordered roster");
     // Exercise a valid stale ObjectId whose little-endian bytes equal a
     // former lifecycle tag. The typed roster carries those bytes as an ID.
-    let spawn_roster = snapshot
-        .lifecycle
-        .spawn_behavior_rosters
-        .iter_mut()
-        .find(|roster| roster.producer_id == owner_nest.0)
+    let spawn_roster = snapshot.objects.get_mut(&owner_nest).unwrap().spawn_behavior.as_deref_mut()
         .unwrap();
     let mut magic_id = spawn_roster.children[0].clone();
-    magic_id.child_id = u32::from_le_bytes(*b"WSFL");
+    magic_id.child_id = ObjectId(u32::from_le_bytes(*b"WSFL"));
     magic_id.tombstone = true;
     spawn_roster.children.push(magic_id.clone());
     let mut restored = world("OwnerRosterSoldier");
@@ -245,7 +238,7 @@ fn spawn_behavior_children_are_admitted_in_order_and_restored_per_receiving_worl
         .expect("restore complete world snapshot against matching catalog");
     let restored_children = roster(&restored, owner_nest);
     assert_eq!(&restored_children[..owner_children.len()], &owner_children);
-    assert_eq!(restored_children.last(), Some(&magic_id.child_id));
+    assert_eq!(restored_children.last(), Some(&magic_id.child_id.0));
     assert_eq!(
         restored.host_object(ordinary).unwrap().producer_id,
         Some(owner_nest)
@@ -264,20 +257,16 @@ fn stale_spawn_behavior_ids_survive_save_restore_as_unbound_tombstones() {
     let stale_id = ObjectId(saved_order[0]);
     let missing_id = ObjectId(0x1234_5678);
     let mut detached = SnapshotBuilder::new().create_world_snapshot(&owner).expect("capture source roster");
-    let detached_roster = detached
-        .lifecycle
-        .spawn_behavior_rosters
-        .iter_mut()
-        .find(|roster| roster.producer_id == nest.0)
+    let detached_roster = detached.objects.get_mut(&nest).unwrap().spawn_behavior.as_deref_mut()
         .unwrap();
     let entry = detached_roster
         .children
         .iter_mut()
-        .find(|child| child.child_id == stale_id.0)
+        .find(|child| child.child_id == stale_id)
         .unwrap();
     entry.tombstone = true;
     let mut missing = entry.clone();
-    missing.child_id = missing_id.0;
+    missing.child_id = missing_id;
     detached_roster.children.push(missing);
 
     let mut receiver = world("OwnerRosterSoldier");
@@ -295,26 +284,21 @@ fn stale_spawn_behavior_ids_survive_save_restore_as_unbound_tombstones() {
     assert!(
         !SnapshotBuilder::new().create_world_snapshot(&owner)
             .unwrap()
-            .lifecycle
-            .spawn_behavior_rosters[0]
+            .objects[&nest].spawn_behavior.as_deref().unwrap()
             .children
             .iter()
-            .find(|child| child.child_id == stale_id.0)
+            .find(|child| child.child_id == stale_id)
             .unwrap()
             .tombstone
     );
     let saved_tail = SnapshotBuilder::new().create_world_snapshot(&receiver).expect("capture stale child as tombstone");
     assert!(receiver.host_object(missing_id).is_none());
     assert!(
-        saved_tail
-            .lifecycle
-            .spawn_behavior_rosters
-            .iter()
-            .find(|roster| roster.producer_id == nest.0)
+        saved_tail.objects[&nest].spawn_behavior.as_deref()
             .unwrap()
             .children
             .iter()
-            .find(|child| child.child_id == stale_id.0)
+            .find(|child| child.child_id == stale_id)
             .unwrap()
             .tombstone
     );
@@ -324,11 +308,10 @@ fn stale_spawn_behavior_ids_survive_save_restore_as_unbound_tombstones() {
     assert!(
         WorldSnapshot::from_bytes(&encoded)
             .unwrap()
-            .lifecycle
-            .spawn_behavior_rosters[0]
+            .objects[&nest].spawn_behavior.as_deref().unwrap()
             .children
             .iter()
-            .find(|child| child.child_id == stale_id.0)
+            .find(|child| child.child_id == stale_id)
             .unwrap()
             .tombstone
     );
@@ -343,28 +326,20 @@ fn stale_spawn_behavior_ids_survive_save_restore_as_unbound_tombstones() {
     assert!(restored.host_object(stale_id).is_some());
     assert!(restored.host_object(missing_id).is_none());
     assert!(
-        restored_tail
-            .lifecycle
-            .spawn_behavior_rosters
-            .iter()
-            .find(|roster| roster.producer_id == nest.0)
+        restored_tail.objects[&nest].spawn_behavior.as_deref()
             .unwrap()
             .children
             .iter()
-            .find(|child| child.child_id == missing_id.0)
+            .find(|child| child.child_id == missing_id)
             .unwrap()
             .tombstone
     );
     assert!(
-        restored_tail
-            .lifecycle
-            .spawn_behavior_rosters
-            .iter()
-            .find(|roster| roster.producer_id == nest.0)
+        restored_tail.objects[&nest].spawn_behavior.as_deref()
             .unwrap()
             .children
             .iter()
-            .find(|child| child.child_id == stale_id.0)
+            .find(|child| child.child_id == stale_id)
             .unwrap()
             .tombstone
     );
@@ -386,7 +361,7 @@ fn producer_cleared_surviving_spawn_remains_live_in_roster_after_restore() {
         owner.host_object_mut(ObjectId(*child)).unwrap().producer_id = None;
     }
     let captured = SnapshotBuilder::new().create_world_snapshot(&owner).expect("capture retained roster entries");
-    let records = &captured.lifecycle.spawn_behavior_rosters[0].children;
+    let records = &captured.objects[&nest].spawn_behavior.as_deref().unwrap().children;
     assert!(records.iter().all(|child| !child.tombstone));
 
     let snapshot = SnapshotBuilder::new()
@@ -428,7 +403,7 @@ fn snapshot_without_spawners_restores_an_empty_roster() {
     let snapshot = builder
         .create_world_snapshot(&source)
         .expect("capture no-spawner complete snapshot");
-    assert!(snapshot.lifecycle.spawn_behavior_rosters.is_empty());
+    assert!(snapshot.objects.values().all(|object| object.spawn_behavior.is_none()));
     let mut restored = no_spawner_world();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
@@ -446,7 +421,7 @@ fn missing_spawner_roster_fails_before_replacing_live_objects() {
     let mut incomplete = builder
         .create_world_snapshot(&owner)
         .expect("capture source snapshot");
-    incomplete.lifecycle.spawn_behavior_rosters.clear();
+    incomplete.objects.get_mut(&owner_nest).unwrap().spawn_behavior = None;
 
     let mut receiver = world("OwnerRosterSoldier");
     let receiver_nest = receiver

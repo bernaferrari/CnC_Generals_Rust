@@ -157,7 +157,7 @@ payload exactly.
 - GameClient restores typed Drawable records from the GeneralsRust archive.
   Hosted post-load processing applies the receiving Object transform and
   restarts eligible ambient audio on the receiving mixer.
-- Archive 14 and world schema 145 are the supported save versions. Schema 117
+- Archive 15 and world schema 146 are the supported save versions. Schema 117
   removed positional lifecycle bytes. Schema 118 records SpawnBehavior
   continuation separately from constructor-owned state. Schema 119 includes
   the tertiary weapon leech-range latch in typed WLCH rows. Schema 120
@@ -186,11 +186,9 @@ restored world while preserving saved partition data and radar events.
 
 Current world snapshots carry lifecycle state in these typed fields.
 
-- `WorldSnapshot.lifecycle: LifecycleTail` (v59) — the structural prefix:
-  entity envelopes, containment links, spawn rosters, and typed railroad cars.
-- `WorldSnapshot.camera_continuation: Option<CameraContinuationSnapshot>`
-  (v60) stores the logic and optional native camera continuation as binary
-  payloads. Their owners decode and validate both payloads before restore.
+- Each Object record stores its raw status word, module continuations, and
+  optional SpawnBehavior roster. Railroad conductor state lives directly on
+  `WorldSnapshot.railroad_cars`.
 - `WorldSnapshot.lifecycle_records: LifecycleRecordSnapshots` (v61) has 53
   named optional fields. The capture and restore paths use the module's
   typed records directly, including object and object-module continuations.
@@ -241,7 +239,7 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break. `validate_world_snapshot_version` accepts exactly world schema 145.
+break. `validate_world_snapshot_version` accepts exactly world schema 146.
 Archive readers reject versions other than 12 before decoding the
 world body, and the world decoder rejects trailing positional bytes.
 The world builder collects lifecycle records directly from their typed
@@ -277,6 +275,10 @@ restore. Save tests exercise typed capture, archive round trips, and restore.
   keeps owner validation. Schema 117 drops the SINI capsule and hex codec.
 
 ### Legacy compatibility inventory
+
+Archive 15 and schema 146 store the ordered SpawnBehavior roster, scheduler
+state, and SpawnPoint occupancy in the producer Object record. The world
+stores conductor records in Object registration order.
 
 Archive 14 and schema 145 place each Object's raw status word, physics, and
 behavior continuations in its Object record. Readers use the saved object ID

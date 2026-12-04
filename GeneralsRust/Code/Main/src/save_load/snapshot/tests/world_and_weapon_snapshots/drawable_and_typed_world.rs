@@ -526,6 +526,7 @@ fn typed_world_round_trips_weapon_suspend_fx_tail() {
     world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
     let mut object = ObjectSnapshot {
         lifecycle: Box::default(),
+        spawn_behavior: None,
         id: object_id,
         ..super::super::test_snapshot_defaults::default_object_snapshot()
     };

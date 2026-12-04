@@ -3,7 +3,6 @@
 use super::camera_continuation::CameraContinuationSnapshot;
 use super::lifecycle_footers::LifecycleFooterSnapshots;
 use super::lifecycle_records::LifecycleRecordSnapshots;
-use super::world_lifecycle::WorldLifecycleSnapshot;
 use super::player::{PlayerEnergySnapshot, PlayerRankSnapshot, PlayerTemplateBindingSnapshot};
 use super::{
     AIPlayerSnapshot, ClientDrawableWorldSnapshot, CombatParticleRegistrySnapshot,
@@ -141,7 +140,8 @@ use std::time::SystemTime;
 /// Version 143 stores producer identity directly on the Object record.
 /// Version 144 stores containment rosters only in their Object records.
 /// Version 145 stores status words and module continuations with each Object.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 145;
+/// Version 146 stores SpawnBehavior on its Object and railroad records on the world.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 146;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {
@@ -316,8 +316,8 @@ pub struct WorldSnapshot {
     /// Geometry of applied object looks and covers in the saved grid.
     pub object_sightings: ObjectSightingsSnapshot,
 
-    /// SpawnBehavior rosters and railroad continuations.
-    pub lifecycle: WorldLifecycleSnapshot,
+    /// Session-owned conductor continuations in Object registration order.
+    pub railroad_cars: Vec<HostRailroadCar>,
 
     /// v60 camera continuation (was the CAMC positional record heading
     /// `lifecycle_tail`). None models a legacy save without a CAMC record.
@@ -733,7 +733,7 @@ impl Default for WorldSnapshot {
             player_template_bindings: Vec::new(),
             shroud: ShroudSnapshot::default(),
             object_sightings: ObjectSightingsSnapshot::default(),
-            lifecycle: WorldLifecycleSnapshot::default(),
+            railroad_cars: Vec::new(),
             camera_continuation: None,
             player_ranks: Vec::new(),
             object_instance_guards: Vec::new(),

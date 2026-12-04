@@ -83,6 +83,7 @@ pub mod object_lifecycle;
 mod lifecycle_footers;
 mod lifecycle_records;
 mod world_lifecycle;
+mod spawn_behavior_persist;
 mod object;
 pub(crate) mod world_runtime_persist;
 mod player;
@@ -210,7 +211,7 @@ pub use lifecycle_footers::{
     PlayerAcademyFooterSnapshot,
 };
 pub use lifecycle_records::LifecycleRecordSnapshots;
-pub use world_lifecycle::WorldLifecycleSnapshot;
+pub use spawn_behavior_persist::{SpawnBehaviorChildSnapshot, SpawnBehaviorSnapshot};
 #[cfg(test)]
 pub(crate) use world_lifecycle::apply_world_lifecycle;
 pub use object::*;

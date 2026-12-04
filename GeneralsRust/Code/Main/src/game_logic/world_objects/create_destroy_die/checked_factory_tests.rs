@@ -123,12 +123,7 @@ End
     assert_eq!(peer.reserve_spawn_point_exit(peer_parent, &bones).unwrap().2, Some(0));
     assert!(peer.host_object(peer_child).is_some());
     let tail = crate::save_load::SnapshotBuilder::new().create_world_snapshot(&world).unwrap();
-    let roster = tail
-        .lifecycle
-        .spawn_behavior_rosters
-        .into_iter()
-        .find(|roster| roster.producer_id == parent.0)
-        .unwrap();
+    let roster = tail.objects[&parent].spawn_behavior.as_deref().unwrap();
     assert_eq!(roster.door_state, vec![None]);
 }
 

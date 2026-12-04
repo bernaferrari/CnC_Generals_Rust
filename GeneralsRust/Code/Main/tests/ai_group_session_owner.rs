@@ -287,13 +287,11 @@ fn ordinary_free_will_vehicle_spawn_moves_in_its_own_world() {
         }
         let child = SnapshotBuilder::new().create_world_snapshot(&game)
             .unwrap()
-            .lifecycle.spawn_behavior_rosters
-            .into_iter()
-            .find(|roster| roster.producer_id == parent.0)
+            .objects[&parent].spawn_behavior.as_deref()
             .unwrap()
             .children[0]
             .child_id;
-        (game, ObjectId(child))
+        (game, child)
     }
 
     let directory = tempfile::tempdir().unwrap();
@@ -356,17 +354,9 @@ fn team_attack_orders_only_spawned_slaves_without_free_will() {
                     break;
                 }
             }
-            let roster = SnapshotBuilder::new().create_world_snapshot(&game)
-                .unwrap()
-                .lifecycle.spawn_behavior_rosters;
-            let child = ObjectId(
-                roster
-                    .iter()
-                    .find(|entry| entry.producer_id == parent.0)
-                    .unwrap()
-                    .children[0]
-                    .child_id,
-            );
+            let snapshot = SnapshotBuilder::new().create_world_snapshot(&game).unwrap();
+            let child = snapshot.objects[&parent].spawn_behavior.as_deref().unwrap()
+                .children[0].child_id;
             assert!(!game.host_object(child).unwrap().status.disabled_held);
             children.push(child);
         }

@@ -2,222 +2,22 @@
 
 use crate::game_logic::{GameLogic, HostRailroadCar, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use generals_sim::object::spawn_behavior::{SpawnBehaviorContinuation, SpawnBehaviorState};
-use serde::{Deserialize, Serialize};
 use super::WorldSnapshot;
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct WorldLifecycleSnapshot {
-    /// Ordered SpawnBehavior rosters, including the C++ m_spawnIDs list.
-    pub spawn_behavior_rosters: Vec<SpawnBehaviorRoster>,
-    /// Session-owned conductor continuations, in object registration order.
-    pub railroad_cars: Vec<HostRailroadCar>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SpawnBehaviorRoster {
-    pub producer_id: u32,
-    /// Spawn-point exit occupants by slot.
-    pub door_state: Vec<Option<u32>>,
-    pub runtime: SpawnBehaviorContinuation,
-    pub children: Vec<SpawnBehaviorRosterChild>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SpawnBehaviorRosterChild {
-    pub child_id: u32,
-    /// A stale C++ m_spawnIDs entry must not bind to a later reused ID.
-    pub tombstone: bool,
-    /// Exact authored spawn-point slot for Stinger children; None for
-    /// ordinary SpawnBehavior children.
-    pub slot: Option<u8>,
-}
-
-pub(super) fn capture_world_lifecycle(game_logic: &GameLogic) -> WorldLifecycleSnapshot {
-    let mut saved = WorldLifecycleSnapshot::default();
-    for object in game_logic.host_objects().registered_values() {
-        if let Some(car) = game_logic.railroad.get(object.id) {
-            saved.railroad_cars.push(car.capture_continuation());
-        }
-        let child_entries = object.spawn_behavior_children_with_slots();
-        if !child_entries.is_empty() || GameLogic::supports_spawn_behavior_child_roster(object) {
-            // C++ can retain an ID in m_spawnIDs after a removal path that
-            // does not call onSpawnDeath. Preserve the ordered entry as an
-            // explicit tombstone rather than binding an ID-reused birth.
-            let children = child_entries
-                .iter()
-                .map(|(child_id, birth, slot)| {
-                    let live_birth = game_logic.host_object(*child_id).is_some_and(|child| {
-                        object.spawn_behavior_child_birth_matches(*child_id, birth, child)
-                    });
-                    SpawnBehaviorRosterChild {
-                        child_id: child_id.0,
-                        tombstone: !live_birth,
-                        slot: *slot,
-                    }
-                })
-                .collect();
-            saved.spawn_behavior_rosters.push(SpawnBehaviorRoster {
-                producer_id: object.id.0,
-                runtime: object.spawn_behavior.capture_continuation(),
-                door_state: object
-                    .spawn_point_occupants
-                    .iter()
-                    .map(|entry| {
-                        entry.as_ref().and_then(|(id, generation)| {
-                            game_logic
-                                .host_object(*id)
-                                .filter(|child| {
-                                    *generation != 0
-                                        && child.visual_object_generation == *generation
-                                })
-                                .map(|_| id.0)
-                        })
-                    })
-                    .collect(),
-                children,
-            });
-        }
-    }
-    saved
-}
-
-/// Validate the ordered child identities against detached snapshot records
-/// before SnapshotBuilder replaces any live Object in the receiving world.
-pub(super) fn preflight_spawn_behavior_rosters(
-    tail: &WorldLifecycleSnapshot,
-    snapshots: &std::collections::BTreeMap<ObjectId, super::object::ObjectSnapshot>,
-    receiving: &GameLogic,
-) -> SaveLoadResult<()> {
-    let mut supported_parents = std::collections::HashSet::new();
-    for (id, snapshot) in snapshots {
-        if receiving
-            .supported_spawn_behavior_child_template(&snapshot.template_name)
-            .map_err(|()| {
-                SaveLoadError::Corrupted(format!(
-                    "SpawnBehavior template name {} is ambiguous in the receiving catalog",
-                    snapshot.template_name
-                ))
-            })?
-            .is_some()
-        {
-            supported_parents.insert(*id);
-        }
-    }
-    let mut roster_parents = std::collections::HashSet::new();
-    let mut roster_children =
-        std::collections::HashMap::<ObjectId, std::collections::HashSet<ObjectId>>::new();
-    for roster in &tail.spawn_behavior_rosters {
-        let parent_id = ObjectId(roster.producer_id);
-        let parent = snapshots.get(&parent_id).ok_or_else(|| {
-            SaveLoadError::Corrupted(format!(
-                "SpawnBehavior roster has missing producer {}",
-                parent_id.0
-            ))
-        })?;
-        if !supported_parents.contains(&parent_id) || !roster_parents.insert(parent_id) {
-            return Err(SaveLoadError::Corrupted(format!(
-                "duplicate or unsupported SpawnBehavior roster producer {}",
-                parent_id.0
-            )));
-        }
-        let is_stinger = receiving.spawn_behavior_parent_uses_spawn_points(&parent.template_name);
-        let runtime = &roster.runtime;
-        if !runtime.spawn_template_name.is_empty()
-            && !receiving.templates.contains_key(&runtime.spawn_template_name)
-        {
-            return Err(SaveLoadError::Corrupted(format!(
-                "SpawnBehavior roster template '{}' is missing",
-                runtime.spawn_template_name
-            )));
-        }
-        let occupants = &roster.door_state;
-        if runtime.frames_to_wait > 15 || occupants.len() > 10 {
-            return Err(SaveLoadError::Corrupted("invalid SpawnPoint door state".into()));
-        }
-        let mut occupied_ids = std::collections::HashSet::new();
-        for id in occupants.iter().flatten() {
-            let id = ObjectId(*id);
-            if id == parent_id || !occupied_ids.insert(id) || !snapshots.contains_key(&id) {
-                return Err(SaveLoadError::Corrupted(format!(
-                    "invalid SpawnPoint occupant {}", id.0
-                )));
-            }
-        }
-        let mut live_stinger_slots = std::collections::HashSet::new();
-        for child_entry in &roster.children {
-            let child_id = ObjectId(child_entry.child_id);
-            if child_entry.tombstone {
-                continue;
-            }
-            if is_stinger {
-                let Some(slot) = child_entry.slot else {
-                    return Err(SaveLoadError::Corrupted(format!(
-                        "Stinger roster {} child {} has no spawn-point slot identity",
-                        parent_id.0, child_id.0
-                    )));
-                };
-                if slot >= 10 || !live_stinger_slots.insert(slot)
-                    || occupants.get(slot as usize).copied().flatten() != Some(child_id.0)
-                {
-                    return Err(SaveLoadError::Corrupted(format!(
-                        "Stinger roster {} has an invalid or duplicate live spawn-point slot {}",
-                        parent_id.0, slot
-                    )));
-                }
-            }
-            if child_id == parent_id
-                || !roster_children
-                    .entry(parent_id)
-                    .or_default()
-                    .insert(child_id)
-            {
-                return Err(SaveLoadError::Corrupted(format!(
-                    "duplicate or self-referential SpawnBehavior child {}",
-                    child_id.0
-                )));
-            }
-            let child = snapshots.get(&child_id).ok_or_else(|| {
-                SaveLoadError::Corrupted(format!(
-                    "live SpawnBehavior roster child {} is missing",
-                    child_id.0
-                ))
-            })?;
-            let supported_child = receiving
-                .is_supported_spawn_behavior_child_template_pair(
-                    &parent.template_name,
-                    &child.template_name,
-                )
-                .map_err(|()| {
-                    SaveLoadError::Corrupted(format!(
-                        "SpawnBehavior template name {} is ambiguous in the receiving catalog",
-                        parent.template_name
-                    ))
-                })?;
-            if !supported_child {
-                return Err(SaveLoadError::Corrupted(format!(
-                    "SpawnBehavior roster child {} has invalid producer/template identity",
-                    child_id.0
-                )));
-            }
-        }
-    }
-    if let Some(missing) = supported_parents.difference(&roster_parents).next() {
-        return Err(SaveLoadError::Corrupted(format!(
-            "SpawnBehavior roster section omits supported producer {}",
-            missing.0
-        )));
-    }
-    Ok(())
+pub(super) fn capture_railroad_cars(game_logic: &GameLogic) -> Vec<HostRailroadCar> {
+    game_logic.host_objects().registered_values()
+        .filter_map(|object| game_logic.railroad.get(object.id))
+        .map(HostRailroadCar::capture_continuation)
+        .collect()
 }
 
 /// Reject a missing or duplicate car before committing any receiving state.
 pub(super) fn preflight_railroad_owners(
-    tail: &WorldLifecycleSnapshot,
+    cars: &[HostRailroadCar],
     mut contains_object: impl FnMut(ObjectId) -> bool,
 ) -> SaveLoadResult<()> {
     let mut seen = std::collections::HashSet::new();
-    for car in &tail.railroad_cars {
+    for car in cars {
         let id = car.object_id;
         if id.0 == 0 || !contains_object(id) || !seen.insert(id) {
             return Err(SaveLoadError::Corrupted(format!(
@@ -247,20 +47,14 @@ pub(crate) fn apply_world_lifecycle(
             candidates.push((*id, candidate));
         }
     }
-    apply_receiving_lifecycle(&snapshot.lifecycle, game_logic, candidates)
-}
-
-fn apply_receiving_lifecycle(
-    saved: &WorldLifecycleSnapshot,
-    game_logic: &mut GameLogic,
-    mut candidates: Vec<(ObjectId, crate::game_logic::Object)>,
-) -> SaveLoadResult<()> {
-    preflight_railroad_owners(saved, |id| game_logic.host_objects().lookup(&id).is_some())?;
+    preflight_railroad_owners(&snapshot.railroad_cars, |id| {
+        game_logic.host_objects().lookup(&id).is_some()
+    })?;
     let mut railroad = crate::game_logic::host_railroad::HostRailroadRegistry::default();
-    for car in &saved.railroad_cars {
+    for car in &snapshot.railroad_cars {
         railroad.restore_car(car.clone());
     }
-    validate_spawn_behavior_rosters(saved, game_logic, &mut candidates)?;
+    super::spawn_behavior_persist::restore(&snapshot.objects, game_logic, &mut candidates)?;
     validate_overlord_containment_candidates(game_logic, &candidates)?;
     let restored: Vec<_> = candidates.iter().map(|(id, _)| *id).collect();
     commit_lifecycle_candidates(game_logic, candidates)?;
@@ -268,149 +62,6 @@ fn apply_receiving_lifecycle(
     rebind_helix_portable_structures(game_logic);
     for id in restored {
         game_logic.railed_dock_rebind_after_load(id);
-    }
-    Ok(())
-}
-
-fn validate_spawn_behavior_rosters(
-    tail: &WorldLifecycleSnapshot,
-    game_logic: &GameLogic,
-    candidates: &mut [(ObjectId, crate::game_logic::Object)],
-) -> SaveLoadResult<()> {
-    let owner = |id: ObjectId| {
-        candidates
-            .iter()
-            .rev()
-            .find(|(candidate_id, _)| *candidate_id == id)
-            .map(|(_, candidate)| candidate)
-            .or_else(|| game_logic.host_object(id))
-    };
-    let mut roster_ids = std::collections::HashSet::new();
-    let mut resolved = Vec::with_capacity(tail.spawn_behavior_rosters.len());
-    for roster in &tail.spawn_behavior_rosters {
-        let producer_id = ObjectId(roster.producer_id);
-        if !roster_ids.insert(producer_id) {
-            return Err(SaveLoadError::Corrupted(format!(
-                "duplicate SpawnBehavior roster for producer {}",
-                producer_id.0
-            )));
-        }
-        let producer = owner(producer_id).ok_or_else(|| {
-            SaveLoadError::Corrupted(format!(
-                "SpawnBehavior roster has missing producer {}",
-                producer_id.0
-            ))
-        })?;
-        if !GameLogic::supports_spawn_behavior_child_roster(producer) {
-            return Err(SaveLoadError::Corrupted(format!(
-                "SpawnBehavior roster owner {} has no supported spawn behavior",
-                producer_id.0
-            )));
-        }
-        let saved_occupants = &roster.door_state;
-        let runtime = &roster.runtime;
-        // C++ resolves the transferred template through ThingFactory and
-        // throws SC_INVALID_DATA when the receiving session lacks that exact
-        // case-sensitive name (SpawnBehavior.cpp:1075-1096).
-        if !runtime.spawn_template_name.is_empty()
-            && !game_logic.templates.contains_key(&runtime.spawn_template_name)
-        {
-            return Err(SaveLoadError::Corrupted(format!(
-                "SpawnBehavior roster template '{}' is missing",
-                runtime.spawn_template_name
-            )));
-        }
-        let mut occupant_ids = std::collections::HashSet::new();
-        let mut occupants = Vec::with_capacity(saved_occupants.len());
-        for saved in saved_occupants {
-            let Some(raw_id) = saved else {
-                occupants.push(None);
-                continue;
-            };
-            let id = ObjectId(*raw_id);
-            if id == producer_id || !occupant_ids.insert(id) {
-                return Err(SaveLoadError::Corrupted("duplicate or self SpawnPoint occupant".into()));
-            }
-            let child = owner(id).ok_or_else(||
-                SaveLoadError::Corrupted(format!("SpawnPoint occupant {} is missing", id.0))
-            )?;
-            if child.visual_object_generation == 0 {
-                return Err(SaveLoadError::Corrupted(format!(
-                    "SpawnPoint occupant {} has no receiving admission generation", id.0
-                )));
-            }
-            occupants.push(Some((id, child.visual_object_generation)));
-        }
-        let mut children = Vec::with_capacity(roster.children.len());
-        let mut local_live_ids = std::collections::HashSet::new();
-        for child_entry in &roster.children {
-            let child_id = ObjectId(child_entry.child_id);
-            if child_entry.tombstone {
-                children.push((child_id, None, child_entry.slot));
-                continue;
-            }
-            if child_id == producer_id || !local_live_ids.insert(child_id) {
-                return Err(SaveLoadError::Corrupted(format!(
-                    "duplicate or self-referential SpawnBehavior child {}",
-                    child_id.0
-                )));
-            }
-            let Some(child) = owner(child_id) else {
-                return Err(SaveLoadError::Corrupted(format!(
-                    "live SpawnBehavior roster child {} is missing",
-                    child_id.0
-                )));
-            };
-            if !GameLogic::is_supported_spawn_behavior_child(producer, child) {
-                return Err(SaveLoadError::Corrupted(format!(
-                    "SpawnBehavior roster child {} has an unsupported template",
-                    child_id.0
-                )));
-            }
-            if child.visual_object_generation == 0 {
-                return Err(SaveLoadError::Corrupted(format!(
-                    "SpawnBehavior roster child {} has no receiving admission generation",
-                    child_id.0
-                )));
-            }
-            children.push((child_id, Some(child.visual_object_generation), child_entry.slot));
-        }
-        if !candidates
-            .iter()
-            .any(|(candidate_id, _)| *candidate_id == producer_id)
-        {
-            return Err(SaveLoadError::Corrupted(format!(
-                "SpawnBehavior roster producer {} has no restored envelope",
-                producer_id.0
-            )));
-        }
-        resolved.push((producer_id, children, occupants, runtime.clone()));
-    }
-
-    for (producer_id, candidate) in candidates.iter() {
-        if GameLogic::supports_spawn_behavior_child_roster(candidate)
-            && !roster_ids.contains(producer_id)
-        {
-            return Err(SaveLoadError::Corrupted(format!(
-                "SpawnBehavior roster section omits supported producer {}",
-                producer_id.0
-            )));
-        }
-    }
-    for (producer_id, children, occupants, runtime) in resolved {
-        let candidate = candidates
-            .iter_mut()
-            .rev()
-            .find(|(candidate_id, _)| *candidate_id == producer_id)
-            .map(|(_, candidate)| candidate)
-            .expect("candidate producer was validated");
-        let authored = GameLogic::resolve_host_spawn_behavior_spec(candidate)
-            .expect("supported producer was validated");
-        candidate.spawn_behavior =
-            SpawnBehaviorState::from_continuation(runtime, authored.initial_burst as u32);
-        candidate.restore_spawn_behavior_children(children);
-        candidate.spawn_point_occupants = occupants;
-        candidate.spawn_point_world_poses = None;
     }
     Ok(())
 }
@@ -578,7 +229,7 @@ mod tests {
         let captured = builder.create_world_snapshot(&source).unwrap();
         let valid_snapshot =
             super::super::WorldSnapshot::from_bytes(&captured.to_bytes().unwrap()).unwrap();
-        let runtime = &valid_snapshot.lifecycle.spawn_behavior_rosters[0].runtime;
+        let runtime = &valid_snapshot.objects[&parent].spawn_behavior.as_deref().unwrap().runtime;
         assert_eq!(runtime.initial_times_inited, true);
         assert_eq!(runtime.spawn_template_name, "GLAInfantryStingerSoldier");
         assert_eq!(runtime.oneshot_countdown, -1);
@@ -606,7 +257,7 @@ mod tests {
         assert_eq!(restored.spawn_behavior_children().len(), 1);
 
         let mut missing_snapshot = builder.create_world_snapshot(&source).unwrap();
-        missing_snapshot.lifecycle.spawn_behavior_rosters[0]
+        missing_snapshot.objects.get_mut(&parent).unwrap().spawn_behavior.as_deref_mut().unwrap()
             .runtime
             .spawn_template_name = "MissingSpawnTemplate".into();
         let mut missing_receiver = world();
@@ -616,7 +267,7 @@ mod tests {
         assert_eq!(missing_receiver.host_object(missing_sentinel).unwrap().get_position(), missing_before);
 
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        snapshot.lifecycle.spawn_behavior_rosters[0].door_state = vec![Some(u32::MAX)];
+        snapshot.objects.get_mut(&parent).unwrap().spawn_behavior.as_deref_mut().unwrap().door_state = vec![Some(ObjectId(u32::MAX))];
         let mut receiver = world();
         let sentinel = receiver.create_object("Sentinel", Team::USA, glam::Vec3::X).unwrap();
         let before = receiver.host_object(sentinel).unwrap().get_position();
@@ -630,89 +281,6 @@ mod tests {
         assert_eq!(receiver.host_object(sentinel).unwrap().get_position(), before);
     }
 
-
-    #[test]
-    fn corrupt_lifecycle_counts_reject_before_allocation_and_preserve_receiver() {
-        use crate::game_logic::{HostRailroadCar, Object, Team, ThingTemplate};
-        let mut owner = GameLogic::new();
-        let mut object = Object::new(
-            ThingTemplate::new("OwnedCountSentinel"),
-            ObjectId(7),
-            Team::USA,
-        );
-        object.producer_id = Some(ObjectId(8));
-        object.occupants.push(ObjectId(9));
-        owner.objects.insert(ObjectId(7), object);
-        let mut car = HostRailroadCar::new_carriage(ObjectId(7));
-        car.speed = 7.0;
-        owner.restore_railroad_car(car);
-        let railroad = [0u32, u32::MAX]
-            .into_iter()
-            .flat_map(u32::to_le_bytes)
-            .collect::<Vec<_>>();
-        let roster = u32::MAX.to_le_bytes();
-        for bytes in [&railroad[..], &roster[..]] {
-            // Malformed counts are rejected by the serde wire decode before
-            // any candidate is installed, exactly like the old positional
-            // prefix decoder did.
-            let result = bincode_legacy::deserialize::<WorldLifecycleSnapshot>(bytes)
-                .map_err(|error| SaveLoadError::Corrupted(error.to_string()))
-                .and_then(|saved| apply_receiving_lifecycle(&saved, &mut owner, Vec::new()));
-            assert!(matches!(result, Err(SaveLoadError::Corrupted(_))));
-            let object = owner.host_object(ObjectId(7)).unwrap();
-            assert_eq!(object.producer_id, Some(ObjectId(8)));
-            assert_eq!(object.occupants, vec![ObjectId(9)]);
-            assert_eq!(owner.railroad_car(ObjectId(7)).unwrap().speed, 7.0);
-        }
-        let bytes = bincode_legacy::serialize(&WorldLifecycleSnapshot::default()).unwrap();
-        let decoded: WorldLifecycleSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
-        assert!(decoded.railroad_cars.is_empty());
-        assert!(decoded.spawn_behavior_rosters.is_empty());
-    }
-
-    #[test]
-    fn encode_decode_preserves_spawn_roster() {
-        let tail = WorldLifecycleSnapshot {
-            railroad_cars: Vec::new(),
-            spawn_behavior_rosters: vec![SpawnBehaviorRoster {
-                producer_id: 4,
-                door_state: vec![Some(12), None, Some(33)],
-                runtime: SpawnBehaviorContinuation {
-                    replacement_times: vec![5, 8, 21],
-                    initial_times_inited: true,
-                    spawn_template_name: String::new(),
-                    oneshot_countdown: 2,
-                    frames_to_wait: 9,
-                    first_batch_count: 0,
-                    active: true,
-                    aggregate_health: false,
-                    spawn_count: -1,
-                    self_tasking_spawn_count: 0,
-                },
-                children: vec![
-                    SpawnBehaviorRosterChild {
-                        child_id: 12,
-                        tombstone: false,
-                        slot: Some(0),
-                    },
-                    SpawnBehaviorRosterChild {
-                        child_id: 8,
-                        tombstone: true,
-                        slot: Some(1),
-                    },
-                    SpawnBehaviorRosterChild {
-                        child_id: 33,
-                        tombstone: false,
-                        slot: None,
-                    },
-                ],
-            }],
-        };
-        let bytes = bincode_legacy::serialize(&tail).unwrap();
-        let decoded: WorldLifecycleSnapshot = bincode_legacy::deserialize(&bytes).expect("roundtrip");
-        assert_eq!(decoded.spawn_behavior_rosters, tail.spawn_behavior_rosters);
-        assert!(decoded.railroad_cars.is_empty());
-    }
 
     #[test]
     fn restored_fallback_emp_spheroid_expires_at_its_saved_frame() {
@@ -749,7 +317,7 @@ mod tests {
         stale.speed = 9.0;
         owner.restore_railroad_car(stale.clone());
         peer.restore_railroad_car(stale);
-        apply_receiving_lifecycle(&WorldLifecycleSnapshot::default(), &mut owner, Vec::new()).unwrap();
+        apply_world_lifecycle(&WorldSnapshot::default(), &mut owner).unwrap();
         assert!(owner.railroad_car(ObjectId(99)).is_none());
         assert_eq!(peer.railroad_car(ObjectId(99)).unwrap().speed, 9.0);
         let mut car = HostRailroadCar::new_locomotive(ObjectId(7));
@@ -764,8 +332,11 @@ mod tests {
         );
         owner.objects.insert(ObjectId(7), object);
         owner.restore_railroad_car(car);
-        let saved = capture_world_lifecycle(&owner);
-        apply_receiving_lifecycle(&saved, &mut owner, Vec::new()).unwrap();
+        let saved = WorldSnapshot {
+            railroad_cars: capture_railroad_cars(&owner),
+            ..WorldSnapshot::default()
+        };
+        apply_world_lifecycle(&saved, &mut owner).unwrap();
         let restored = owner.railroad_car(ObjectId(7)).unwrap();
         assert_eq!(restored.conductor_state, HostConductorState::WaitAtStation);
         assert_eq!(restored.track_distance, 55.0);
@@ -796,20 +367,20 @@ mod tests {
 
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
-        assert_eq!(snapshot.lifecycle.railroad_cars.len(), 1);
+        assert_eq!(snapshot.railroad_cars.len(), 1);
         let encoded = bincode_legacy::serialize(&snapshot).unwrap();
         let mut restored: WorldSnapshot = bincode_legacy::deserialize(&encoded).unwrap();
 
-        let car = restored.lifecycle.railroad_cars[0].clone();
+        let car = restored.railroad_cars[0].clone();
         let mut missing = car.clone();
         missing.object_id = ObjectId(999_999);
         for invalid in [car, missing] {
-            restored.lifecycle.railroad_cars.push(invalid);
+            restored.railroad_cars.push(invalid);
             let error = builder.restore_from_snapshot(&restored, &mut receiver).unwrap_err();
             assert!(error.to_string().contains("invalid railroad continuation owner"));
             assert!(receiver.host_object(receiver_id).is_some());
             assert!(!receiver.railroad_car(receiver_id).unwrap().held);
-            restored.lifecycle.railroad_cars.pop();
+            restored.railroad_cars.pop();
         }
         builder.restore_from_snapshot(&restored, &mut receiver).unwrap();
         assert!(receiver.railroad_car(receiver_id).unwrap().held);

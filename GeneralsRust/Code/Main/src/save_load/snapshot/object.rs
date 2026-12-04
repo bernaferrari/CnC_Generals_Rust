@@ -76,6 +76,7 @@ pub struct ObjectSnapshot {
     pub geometry: GeometryInfo,
     pub status: ObjectStatusSnapshot,
     pub lifecycle: Box<ObjectLifecycleSnapshot>,
+    pub spawn_behavior: Option<Box<super::SpawnBehaviorSnapshot>>,
     pub health: Health,
     pub movement: Movement,
 
