@@ -875,12 +875,54 @@ impl GameLogic {
         self.is_object_shrouded_for_action(source, target)
     }
 
-    /// C++ `ActionManager::canHijackVehicle` (`ActionManager.cpp:829-887`).
-    /// Guard HijackGuard inner scan installs `PartitionFilterPossibleToHijack`
-    /// which calls this. Relationship `ENEMIES` is applied by the scan
-    /// (`ALLOW_ENEMIES` / leftover `relationship_to`); this gate is live,
-    /// unshrouded, KINDOF_VEHICLE, not AIRCRAFT, not DRONE, plus
-    /// `HijackedVehicleCrateCollide::wouldLikeToCollideWith`.
+    /// Relationship used by the legacy hunt residual for ownerless fixtures.
+    /// Live owned objects use the full Player/Team override chain through
+    /// `object_relationship`; ownerless synthetic objects retain the historical
+    /// faction-team fallback (same non-neutral team = allies, neutral = neutral,
+    /// otherwise enemies).
+    fn hijack_actor_target_relationship(
+        &self,
+        hijacker: &Object,
+        target: &Object,
+    ) -> game_engine::common::game_common::Relationship {
+        use game_engine::common::game_common::Relationship;
+        if hijacker.owner_player_id.is_some() && target.owner_player_id.is_some() {
+            return self.object_relationship(hijacker, target);
+        }
+        if hijacker.team == target.team && hijacker.team != Team::Neutral {
+            Relationship::Allies
+        } else if hijacker.team == Team::Neutral || target.team == Team::Neutral {
+            Relationship::Neutral
+        } else {
+            Relationship::Enemies
+        }
+    }
+
+    /// Crate-collide execution gates that must still hold when the hijacker
+    /// reaches the target. Unlike `canHijackVehicle`, the C++ collide path does
+    /// not re-test fog/shroud here; visibility is an issue-time admission gate.
+    pub(crate) fn hijack_execution_target_rejected(
+        &self,
+        hijacker_id: ObjectId,
+        target: &Object,
+    ) -> bool {
+        let Some(hijacker) = self.objects.get(&hijacker_id) else {
+            return true;
+        };
+        if !target.is_kind_of(KindOf::Vehicle) {
+            return true;
+        }
+        if self.hijack_actor_target_relationship(hijacker, target)
+            != game_engine::common::game_common::Relationship::Enemies
+        {
+            return true;
+        }
+        crate::game_logic::host_car_bomb::hijack_target_rejected(target)
+    }
+
+    /// C++ `ActionManager::canHijackVehicle` (`ActionManager.cpp:829-887`):
+    /// live, unshrouded, ENEMIES, KINDOF_VEHICLE, not AIRCRAFT/DRONE, and the
+    /// `HijackedVehicleCrateCollide::wouldLikeToCollideWith` target vetoes.
     pub(crate) fn can_hijack_vehicle(&self, hijacker_id: ObjectId, target: &Object) -> bool {
         if !target.is_alive() {
             return false;
@@ -891,17 +933,7 @@ impl GameLogic {
         if self.is_object_shrouded_for_action(hijacker, target) {
             return false;
         }
-        if !target.is_kind_of(KindOf::Vehicle) {
-            return false;
-        }
-        if target.is_kind_of(KindOf::Aircraft) {
-            return false;
-        }
-        if target.is_kind_of(KindOf::Drone) {
-            return false;
-        }
-        // C++ wouldLikeToCollideWith → isValidToExecute extra gates.
-        !crate::game_logic::host_car_bomb::hijack_target_rejected(target)
+        !self.hijack_execution_target_rejected(hijacker_id, target)
     }
 
     /// Authoritative C++ `ActionManager::canEnterObject(..., CHECK_CAPACITY)`

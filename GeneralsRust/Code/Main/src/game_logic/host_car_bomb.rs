@@ -307,9 +307,9 @@ pub fn hijack_target_rejected(target: &crate::game_logic::Object) -> bool {
     if target.status.hijacked {
         return true;
     }
-    let transport = target.is_kind_of(KindOf::Transport)
-        || (target.can_contain() && !target.is_kind_of(KindOf::Structure));
-    if transport && target.transport_count() > 0 {
+    // C++ gates only KINDOF_TRANSPORT occupancy. A vehicle that happens to
+    // expose another contain interface without that KindOf is not vetoed here.
+    if target.is_kind_of(KindOf::Transport) && target.transport_count() > 0 {
         return true;
     }
     false

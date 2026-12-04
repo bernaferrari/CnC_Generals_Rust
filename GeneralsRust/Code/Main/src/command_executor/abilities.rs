@@ -51,35 +51,13 @@ impl<'a> CommandExecutor<'a> {
         target_id: ObjectId,
     ) -> generals_sim::GameLogicResult<CommandResult> {
         let _bind = self.bind_services();
-        // C++ ConvertToHijackedVehicleCrateCollide residual: enemy ground vehicle
-        // only, not already HIJACKED, not neutral, not airborne.
-        let (
-            target_team,
-            target_pos,
-            target_alive,
-            target_is_vehicle,
-            target_is_airborne,
-            target_hijacked,
-        ) = match self.game_logic.host_object(target_id) {
-            Some(target) => (
-                target.team,
-                target.get_position(),
-                target.is_alive(),
-                target.is_kind_of(KindOf::Vehicle),
-                target.is_kind_of(KindOf::Aircraft) || target.status.airborne_target,
-                target.is_hijacked(),
-            ),
+        // C++ ActionManager::canHijackVehicle is the issue-time gate.  It is
+        // revalidated per hijacker below because Player/Team relationships are
+        // actor-relative; only the path destination is target-wide here.
+        let target_pos = match self.game_logic.host_object(target_id) {
+            Some(target) => target.get_position(),
             None => return Ok(CommandResult::InvalidTarget),
         };
-
-        if !target_alive
-            || !target_is_vehicle
-            || target_is_airborne
-            || target_hijacked
-            || target_team == Team::Neutral
-        {
-            return Ok(CommandResult::InvalidTarget);
-        }
 
         let mut any = false;
         let mut issued_units = Vec::new();
@@ -91,8 +69,10 @@ impl<'a> CommandExecutor<'a> {
                 .map(|unit| {
                     unit.is_alive()
                         && unit.can_move()
-                        && unit.team != target_team
                         && unit.template_name.to_ascii_lowercase().contains("hijacker")
+                        && self
+                            .game_logic
+                            .can_hijack_vehicle(unit_id, self.game_logic.host_object(target_id).unwrap())
                 })
                 .unwrap_or(false);
             if !can_issue {

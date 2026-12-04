@@ -3542,3 +3542,223 @@ fn live_team_garrison_nearest_preserves_roster_order_for_membership() {
     );
     assert!(logic.host_object(first_by_id).unwrap().target.is_none());
 }
+
+
+fn ensure_slice78_hijacker_template(game_logic: &mut GameLogic) {
+    if game_logic.templates.contains_key("Slice78Hijacker") {
+        return;
+    }
+    let mut template = crate::game_logic::ThingTemplate::new("Slice78Hijacker");
+    template
+        .add_kind_of(KindOf::Infantry)
+        .add_kind_of(KindOf::Selectable)
+        .set_health(100.0);
+    game_logic
+        .templates
+        .insert("Slice78Hijacker".to_string(), template);
+}
+
+fn queue_slice78_hijack_command(
+    game_logic: &mut GameLogic,
+    hijacker_id: crate::game_logic::ObjectId,
+    target_id: crate::game_logic::ObjectId,
+) {
+    game_logic.queue_command(crate::command_system::GameCommand {
+        command_type: crate::command_system::CommandType::Hijack { target_id },
+        player_id: 0,
+        command_id: 78,
+        timestamp: std::time::SystemTime::now(),
+        selected_units: vec![hijacker_id],
+        modifier_keys: crate::command_system::ModifierKeys::default(),
+    });
+    game_logic.process_commands();
+}
+
+#[test]
+fn hijack_command_rejects_allied_vehicle_before_movement() {
+    let mut game_logic = GameLogic::new();
+    ensure_test_tank_template(&mut game_logic);
+    ensure_slice78_hijacker_template(&mut game_logic);
+    game_logic.admit_default_locomotors_if_unadmitted();
+    game_logic
+        .templates
+        .get_mut("Slice78Hijacker")
+        .expect("hijacker template")
+        .set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
+
+    let mut source_player = Player::new(0, Team::USA, "source", true);
+    source_player.alliance_team = 7;
+    let mut target_player = Player::new(1, Team::GLA, "target", false);
+    target_player.alliance_team = 7;
+    game_logic.add_player(source_player);
+    game_logic.add_player(target_player);
+
+    let hijacker_id = game_logic
+        .create_object_for_player("Slice78Hijacker", 0, Vec3::ZERO)
+        .expect("hijacker should be created");
+    let target_id = game_logic
+        .create_object_for_player("TestTank", 1, Vec3::new(3.0, 0.0, 0.0))
+        .expect("target should be created");
+
+    queue_slice78_hijack_command(&mut game_logic, hijacker_id, target_id);
+
+    let hijacker = game_logic
+        .host_object(hijacker_id)
+        .expect("hijacker should exist");
+    assert_eq!(hijacker.ai_state(), AIState::Idle);
+    assert_eq!(hijacker.target, None);
+    assert!(
+        !game_logic
+            .pending_special_abilities
+            .contains_key(&hijacker_id),
+        "C++ ActionManager.cpp:849-854 rejects non-ENEMIES before aiEnter"
+    );
+    let target = game_logic
+        .host_object(target_id)
+        .expect("target should exist");
+    assert_eq!(target.owner_player_id, Some(1));
+    assert!(!target.status.hijacked);
+}
+
+#[test]
+fn hijack_contact_revalidates_enemy_relationship() {
+    let mut game_logic = GameLogic::new();
+    ensure_test_tank_template(&mut game_logic);
+    ensure_slice78_hijacker_template(&mut game_logic);
+
+    let mut source_player = Player::new(0, Team::USA, "source", true);
+    source_player.alliance_team = 0;
+    let mut target_player = Player::new(1, Team::GLA, "target", false);
+    target_player.alliance_team = 1;
+    game_logic.add_player(source_player);
+    game_logic.add_player(target_player);
+
+    let hijacker_id = game_logic
+        .create_object_for_player("Slice78Hijacker", 0, Vec3::ZERO)
+        .expect("hijacker should be created");
+    let target_id = game_logic
+        .create_object_for_player("TestTank", 1, Vec3::ZERO)
+        .expect("target should be created");
+    game_logic.pending_special_abilities.insert(
+        hijacker_id,
+        crate::game_logic::PendingSpecialAbility::Hijack { target_id },
+    );
+    {
+        let frame = game_logic.frame;
+        let hijacker = game_logic
+            .host_object_mut(hijacker_id)
+            .expect("hijacker should exist");
+        hijacker.target = Some(target_id);
+        hijacker.set_ai_state(
+            AIState::SpecialAbility,
+            frame,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+    }
+
+    // Diplomacy changes after the order but before contact. C++ evaluates the
+    // crate's ENEMIES gate at execution, so the collision must now refuse.
+    for player in game_logic.get_players_mut().values_mut() {
+        player.alliance_team = 7;
+    }
+    game_logic
+        .update_ai(&[hijacker_id, target_id], 1.0 / 30.0)
+        .expect("receiving AI operation succeeds");
+
+    let target = game_logic
+        .host_object(target_id)
+        .expect("target should exist");
+    assert!(!target.status.hijacked);
+    assert_eq!(target.owner_player_id, Some(1));
+    let hijacker = game_logic
+        .host_object(hijacker_id)
+        .expect("rejected hijacker is not consumed");
+    assert!(!hijacker.status.destroyed);
+    assert_eq!(hijacker.ai_state(), AIState::Idle);
+    assert!(
+        !game_logic
+            .pending_special_abilities
+            .contains_key(&hijacker_id)
+    );
+}
+
+fn run_slice78_contact_hijack(template_name: &str, transport_kind: bool) -> (GameLogic, crate::game_logic::ObjectId, crate::game_logic::ObjectId) {
+    let mut game_logic = GameLogic::new();
+    ensure_slice78_hijacker_template(&mut game_logic);
+    let mut vehicle_template = crate::game_logic::ThingTemplate::new(template_name);
+    vehicle_template
+        .add_kind_of(KindOf::Vehicle)
+        .add_kind_of(KindOf::Selectable)
+        .set_health(200.0);
+    if transport_kind {
+        vehicle_template.add_kind_of(KindOf::Transport);
+    }
+    game_logic
+        .templates
+        .insert(template_name.to_string(), vehicle_template);
+
+    let hijacker_id = game_logic
+        .create_object("Slice78Hijacker", Team::USA, Vec3::ZERO)
+        .expect("hijacker should be created");
+    let target_id = game_logic
+        .create_object(template_name, Team::GLA, Vec3::ZERO)
+        .expect("target should be created");
+    game_logic
+        .host_object_mut(target_id)
+        .expect("target should exist")
+        .occupants
+        .push(crate::game_logic::ObjectId(999_999));
+    game_logic.pending_special_abilities.insert(
+        hijacker_id,
+        crate::game_logic::PendingSpecialAbility::Hijack { target_id },
+    );
+    {
+        let frame = game_logic.frame;
+        let hijacker = game_logic
+            .host_object_mut(hijacker_id)
+            .expect("hijacker should exist");
+        hijacker.target = Some(target_id);
+        hijacker.set_ai_state(
+            AIState::SpecialAbility,
+            frame,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+    }
+    game_logic
+        .update_ai(&[hijacker_id, target_id], 1.0 / 30.0)
+        .expect("receiving AI operation succeeds");
+    (game_logic, hijacker_id, target_id)
+}
+
+#[test]
+fn hijack_transport_occupancy_gate_is_kindof_exact() {
+    let (ordinary_logic, _, ordinary_target) =
+        run_slice78_contact_hijack("Slice78OccupiedCargoVehicle", false);
+    assert!(
+        ordinary_logic
+            .host_object(ordinary_target)
+            .expect("ordinary cargo vehicle")
+            .status
+            .hijacked,
+        "C++ only vetoes passengers on KINDOF_TRANSPORT, not every container-like vehicle"
+    );
+
+    let (transport_logic, transport_hijacker, transport_target) =
+        run_slice78_contact_hijack("Slice78OccupiedTransportVehicle", true);
+    assert!(
+        !transport_logic
+            .host_object(transport_target)
+            .expect("transport vehicle")
+            .status
+            .hijacked,
+        "occupied KINDOF_TRANSPORT remains vetoed"
+    );
+    assert!(
+        !transport_logic
+            .host_object(transport_hijacker)
+            .expect("transport hijacker")
+            .status
+            .destroyed,
+        "a vetoed hijack must not consume the hijacker"
+    );
+}
