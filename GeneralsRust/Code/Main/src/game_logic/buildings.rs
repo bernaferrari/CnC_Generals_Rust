@@ -66,9 +66,6 @@ pub struct BuildingData {
     /// Last `findConditionIndex` applied to occupant FIREPOINT picks.
     #[serde(default)]
     pub garrison_points_condition: u8,
-    /// C++ OpenContain::m_whichExitPath (1-based ExitStart/End cycle).
-    #[serde(default)]
-    pub which_exit_path: u8,
 }
 
 /// Live residual of C++ `GarrisonGun` fire-point drawables.
@@ -299,7 +296,6 @@ impl BuildingData {
             garrison_fire_points_damaged: Vec::new(),
             garrison_fire_points_really_damaged: Vec::new(),
             garrison_points_condition: 0,
-            which_exit_path: 0,
         }
     }
 

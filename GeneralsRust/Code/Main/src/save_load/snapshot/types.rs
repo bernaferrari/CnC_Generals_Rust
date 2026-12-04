@@ -131,7 +131,8 @@ use std::time::SystemTime;
 /// Version 133 stores the Object status word directly.
 /// Version 134 stores Object body, physics, rail dock, path and Overlord state directly.
 /// Version 135 stores all remaining Object module continuations as typed fields.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 135;
+/// Version 136 stores OpenContain's exit cursor at its original signed width.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 136;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {

@@ -279,7 +279,7 @@ impl OpenContain {
                 )
                 .expect("admitted numbered exit model flags");
         }
-        let (_, start_name, end_name) = self.exit_bone_names_for_next_path();
+        let (start_name, end_name) = self.exit_bone_names_for_next_path();
         let (_, start, _) = owner.get_single_logical_bone_position(&start_name);
         let (_, end, _) = owner.get_single_logical_bone_position(&end_name);
         crate::modules::OwnedContainExitPath {

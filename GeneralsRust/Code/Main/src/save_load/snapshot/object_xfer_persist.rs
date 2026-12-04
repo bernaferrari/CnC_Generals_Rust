@@ -200,7 +200,7 @@ struct ObjectXferPersist {
     // Retired absolute deadline slot. STLG owns the StealthUpdate countdown.
     temporary_stealth_expires_frame: u32,
     weapon_bonus_solo: u8,
-    which_exit_path: u8,
+    which_exit_path: i32,
     cheer_timer: f32,
     special_cheering: bool,
     weapon_scatter_targets_unused: [Vec<i32>; 3],
@@ -606,7 +606,7 @@ fn capture(game_logic: &GameLogic) -> ObjectXferPersistPayload {
             turret_rotating: object.turret_ai.turret_rotating,
             temporary_stealth_expires_frame: 0,
             weapon_bonus_solo: object.weapon_bonus_solo,
-            which_exit_path: object.which_exit_path,
+            which_exit_path: object.exit_path_cursor.saved(),
             cheer_timer: object.cheer_timer,
             special_cheering: object_has_special_cheering(object),
             weapon_scatter_targets_unused: object.weapon_scatter_targets_unused.clone(),
@@ -875,7 +875,7 @@ fn reset_object_xfer(game_logic: &mut GameLogic) {
         object.turret_ai.turret_rotating = false;
         object.weapon_bonus_solo = 0;
         object.is_receiving_difficulty_bonus = false;
-        object.which_exit_path = 0;
+        object.exit_path_cursor = Default::default();
         object.open_contain_rally_point = None;
         object.cheer_timer = 0.0;
         set_object_special_cheering(object, false);
@@ -1020,7 +1020,8 @@ fn apply_payload(
             object.turret_ai.turret_rotating = entry.turret_rotating;
             object.weapon_bonus_solo = entry.weapon_bonus_solo;
             object.is_receiving_difficulty_bonus = entry.weapon_bonus_solo != 0;
-            object.which_exit_path = entry.which_exit_path;
+            object.exit_path_cursor =
+                generals_sim::containment_exit::ExitPathCursor::from_saved(entry.which_exit_path);
             object.cheer_timer = entry.cheer_timer;
             set_object_special_cheering(object, entry.special_cheering);
             object.weapon_scatter_targets_unused = entry.weapon_scatter_targets_unused;

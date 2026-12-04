@@ -67,10 +67,10 @@ fn real_bones_drive_world_start_and_per_parent_rotation() {
     assert!(world.canonical_open_contain_exit_available(parent, &effects));
     assert!(world.canonical_open_contain_spawn_exit(parent, child, &mut effects).unwrap());
     assert_eq!(world.host_object(child).unwrap().get_position(), Vec3::new(12.0, 7.0, 20.0));
-    assert_eq!(world.host_object(parent).unwrap().which_exit_path, 2);
-    assert_eq!(peer.host_object(peer_parent).unwrap().which_exit_path, 0);
+    assert_eq!(world.host_object(parent).unwrap().exit_path_cursor.saved(), 2);
+    assert_eq!(peer.host_object(peer_parent).unwrap().exit_path_cursor.saved(), 0);
     assert!(peer.canonical_open_contain_spawn_exit(peer_parent, peer_child, &mut effects).unwrap());
-    assert_eq!(peer.host_object(peer_parent).unwrap().which_exit_path, 2);
+    assert_eq!(peer.host_object(peer_parent).unwrap().exit_path_cursor.saved(), 2);
 }
 
 #[test]
@@ -100,10 +100,26 @@ fn authored_spawn_scheduler_uses_tunnel_exit_in_receiving_world() {
     let children: Vec<_> = world.host_object(parent).unwrap().spawn_behavior_children().into_iter().map(|(id, _)| id).collect();
     assert_eq!(children.len(), 1);
     assert_eq!(world.host_object(children[0]).unwrap().get_position(), Vec3::new(12.0, 7.0, 20.0));
-    assert_eq!(world.host_object(parent).unwrap().which_exit_path, 2);
+    assert_eq!(world.host_object(parent).unwrap().exit_path_cursor.saved(), 2);
     assert!(peer.host_object(peer_parent).unwrap().spawn_behavior_children().is_empty());
     peer.set_current_frame(1);
     peer.update_spawn_behavior_with_effects(&mut effects).unwrap();
     let peer_children: Vec<_> = peer.host_object(peer_parent).unwrap().spawn_behavior_children().into_iter().map(|(id, _)| id).collect();
     assert_eq!(peer_children, children);
+}
+
+#[test]
+fn authored_spawn_accepts_the_cpp_exit_count_above_byte_range() {
+    let (mut world, parent, _) = fixture(260);
+    let bones = DoorBones { missing: false };
+    let mut effects = ScriptPresentationEffects {
+        pristine_bones: Some(&bones),
+        ..Default::default()
+    };
+    world.set_current_frame(1);
+    world.update_spawn_behavior_with_effects(&mut effects).unwrap();
+    let children = world.host_object(parent).unwrap().spawn_behavior_children();
+    assert_eq!(children.len(), 1, "the authored exit count is a signed integer");
+    let child = world.host_object(children[0].0).unwrap();
+    assert_eq!(child.get_position(), Vec3::new(12.0, 7.0, 20.0));
 }

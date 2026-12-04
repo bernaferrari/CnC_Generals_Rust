@@ -886,7 +886,7 @@ impl Object {
             pending_stream_exit: false,
 
             frame_exit_not_busy: 0,
-            which_exit_path: 0,
+            exit_path_cursor: Default::default(),
             open_contain_rally_point: None,
             pathfind_layer: 1,
             containment_door: Default::default(),
@@ -1682,7 +1682,7 @@ impl Object {
             pending_stream_exit: false,
 
             frame_exit_not_busy: 0,
-            which_exit_path: 0,
+            exit_path_cursor: Default::default(),
             open_contain_rally_point: None,
             pathfind_layer: 1,
             containment_door: Default::default(),

@@ -345,15 +345,10 @@ impl GameLogic {
                     .objects
                     .get(&exit_tunnel)
                     .map(|container| {
-                        let which = if container.which_exit_path > 0 {
-                            container.which_exit_path
-                        } else {
-                            1
-                        };
                         let n = container.transport_number_of_exit_paths();
                         let (start, end, next) =
                             super::super::super::world_combat::open_contain_exit_path(
-                                container, which, n,
+                                container, container.exit_path_cursor, n,
                             );
                         (
                             start,
@@ -364,11 +359,11 @@ impl GameLogic {
                             n,
                         )
                     })
-                    .unwrap_or((nemesis_pos, nemesis_pos, 1, 0.0, 1, 1));
+                    .unwrap_or((nemesis_pos, nemesis_pos, 1, 0.0, Default::default(), 1));
                 // OpenContain.cpp only advances m_whichExitPath when numberExits > 1.
                 if exit_count > 1 {
                     if let Some(container) = self.objects.get_mut(&exit_tunnel) {
-                        container.which_exit_path = next_exit;
+                        container.exit_path_cursor = next_exit;
                     }
                 }
                 if let Some(container) = self.objects.get_mut(&exit_tunnel) {

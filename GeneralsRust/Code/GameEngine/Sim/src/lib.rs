@@ -12,6 +12,7 @@ pub mod chinook;
 pub mod combat;
 pub mod command;
 pub mod containment_door;
+pub mod containment_exit;
 pub mod crate_drop;
 pub mod damage;
 pub mod debris;

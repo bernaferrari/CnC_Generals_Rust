@@ -1309,28 +1309,19 @@ impl GameLogic {
                         origin.z + local_x * sin + local_y * cos,
                     )
                 };
-                (to_world(door_x, door_y), to_world(walk_x, walk_y), 0u8)
+                (to_world(door_x, door_y), to_world(walk_x, walk_y), container.exit_path_cursor)
             } else {
                 let start = if enclosing {
                     origin
                 } else {
                     unit_pos.unwrap_or(origin)
                 };
-                (start, origin, 0u8)
+                (start, origin, container.exit_path_cursor)
             }
         } else {
-            let which = if container.which_exit_path > 0 {
-                container.which_exit_path
-            } else {
-                container
-                    .building_data
-                    .as_ref()
-                    .map(|b| b.which_exit_path)
-                    .unwrap_or(0)
-            };
             let number_exits = container.transport_number_of_exit_paths();
             exit_count = number_exits;
-            open_contain_exit_path(container, which, number_exits)
+            open_contain_exit_path(container, container.exit_path_cursor, number_exits)
         };
         if snap_garrison_to_ground {
             let side_dump = self.objects.get(&container_id).is_some_and(|c| {
@@ -1372,10 +1363,7 @@ impl GameLogic {
         let mut door_end = end;
         if exit_count > 1 {
             if let Some(c) = self.objects.get_mut(&container_id) {
-                c.which_exit_path = next;
-                if let Some(bd) = c.building_data.as_mut() {
-                    bd.which_exit_path = next;
-                }
+                c.exit_path_cursor = next;
             }
         }
         if is_garrison || exit_count > 0 {

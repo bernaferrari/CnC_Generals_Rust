@@ -1589,7 +1589,7 @@ pub struct Object {
     pub frame_exit_not_busy: u32,
     /// C++ OpenContain::m_whichExitPath (1-based ExitStart/End cycle).
     #[serde(default)]
-    pub which_exit_path: u8,
+    pub exit_path_cursor: generals_sim::containment_exit::ExitPathCursor,
     /// C++ OpenContain::m_rallyPoint / m_rallyPointExists. This belongs to
     /// the object's containment exit interface, including mobile containers
     /// that have no ProductionUpdate/BuildingData owner.

@@ -233,7 +233,7 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break. `validate_world_snapshot_version` accepts exactly world schema 135.
+break. `validate_world_snapshot_version` accepts exactly world schema 136.
 Archive readers reject archive versions older than 7 before decoding the
 world body, and the world decoder rejects trailing positional bytes.
 The world builder collects lifecycle records directly from their typed
@@ -269,6 +269,9 @@ restore. Save tests exercise typed capture, archive round trips, and restore.
   keeps owner validation. Schema 117 drops the SINI capsule and hex codec.
 
 ### Legacy compatibility inventory
+
+Schema 136 stores the OpenContain exit cursor as a signed 32-bit value. This
+matches the original Xfer width and preserves numbered exit paths above 255.
 
 Schema 135 stores the remaining Object behavior records as typed fields.
 Weapon slots, turret state, firing trackers, and A10 delivery bindings retain

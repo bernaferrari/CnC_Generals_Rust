@@ -4,6 +4,7 @@
 //! objects. This provides the fundamental containment functionality that is common to
 //! all container modules.
 
+use generals_sim::containment_exit::ExitPathCursor;
 use generals_sim::containment_door::{
     DEFAULT_DOOR_OPEN_TIME, OpenContainDoor, parse_door_open_time as parse_authored_door_open_time,
 };
@@ -686,7 +687,7 @@ pub struct OpenContain {
     /// Number of stealth garrison units in this container.
     stealth_units_contained: UnsignedInt,
     /// Exit path suffix to use next when multiple paths are available.
-    which_exit_path: i32,
+    exit_path_cursor: ExitPathCursor,
     /// Cached drawable condition state used to redeploy firepoint occupants.
     condition_state: ModelConditionFlags,
     /// Cached FIREPOINT transforms; C++ Matrix3D serializes 3 rows of 4 floats.
@@ -818,7 +819,7 @@ impl OpenContain {
             load_sounds_enabled: true,
             containment_door: OpenContainDoor::default(),
             stealth_units_contained: 0,
-            which_exit_path: 1,
+            exit_path_cursor: ExitPathCursor::from_saved(1),
             condition_state: ModelConditionFlags::empty(),
             fire_points: [Self::identity_fire_point_matrix(); MAX_FIRE_POINTS],
             fire_point_start: -1,
@@ -1847,19 +1848,12 @@ impl OpenContain {
         Ok(ExitDoorType::Primary)
     }
 
-    fn exit_bone_names_for_next_path(&mut self) -> (&'static str, String, String) {
+    fn exit_bone_names_for_next_path(&mut self) -> (String, String) {
         let number_exits = self.module_data.read().number_of_exit_paths;
-        if number_exits > 1 {
-            let suffix = format!("{:02}", self.which_exit_path);
-            self.which_exit_path = (self.which_exit_path % number_exits) + 1;
-            (
-                "numbered",
-                format!("ExitStart{suffix}"),
-                format!("ExitEnd{suffix}"),
-            )
-        } else {
-            ("single", "ExitStart".to_string(), "ExitEnd".to_string())
-        }
+        let path = self.exit_path_cursor.select(number_exits)
+            .expect("exit path requested only with a positive authored count");
+        self.exit_path_cursor = path.next;
+        path.bone_names()
     }
 
     fn next_exit_positions(&mut self, owner: &Object) -> (Coord3D, Coord3D) {
@@ -1868,8 +1862,8 @@ impl OpenContain {
             return (pos, pos);
         }
 
-        let (_, start_bone, end_bone) = self.exit_bone_names_for_next_path();
-        let (_, start_pos, _) = owner.get_single_logical_bone_position(&start_bone);
+        let (start_bone, end_bone) = self.exit_bone_names_for_next_path();
+        let (start_pos, _) = owner.get_single_logical_bone_position(&start_bone);
         let (_, end_pos, _) = owner.get_single_logical_bone_position(&end_bone);
         (start_pos, end_pos)
     }
@@ -1880,9 +1874,9 @@ impl OpenContain {
         if self.module_data.read().number_of_exit_paths <= 0 {
             return None;
         }
-        let (_, start_bone, end_bone) = self.exit_bone_names_for_next_path();
+        let (start_bone, end_bone) = self.exit_bone_names_for_next_path();
         self.with_object(|owner| {
-            let (_, start_pos, _) = owner.get_single_logical_bone_position(&start_bone);
+            let (start_pos, _) = owner.get_single_logical_bone_position(&start_bone);
             let (_, end_pos, _) = owner.get_single_logical_bone_position(&end_bone);
             (
                 start_pos,
@@ -3035,8 +3029,11 @@ impl Snapshotable for OpenContain {
             XferMode::Invalid => return Err("invalid xfer mode for OpenContain".to_string()),
         }
 
-        xfer.xfer_int(&mut self.which_exit_path)
-            .map_err(|e| e.to_string())?;
+        let mut which_exit_path = self.exit_path_cursor.saved();
+        xfer.xfer_int(&mut which_exit_path).map_err(|e| e.to_string())?;
+        if xfer.get_xfer_mode() == XferMode::Load {
+            self.exit_path_cursor = ExitPathCursor::from_saved(which_exit_path);
+        }
 
         if version >= 2 {
             xfer.xfer_bool(&mut self.passengers_allowed_to_fire)
@@ -3195,7 +3192,7 @@ mod tests {
         saved.last_load_sound_frame = 34;
         saved.containment_door = OpenContainDoor::from_countdown(56);
         saved.stealth_units_contained = 2;
-        saved.which_exit_path = 3;
+        saved.exit_path_cursor = ExitPathCursor::from_saved(260);
         saved.condition_state = ModelConditionFlags::LOADED | ModelConditionFlags::DOOR_1_OPENING;
         saved.fire_points[1][2][3] = 7.5;
         saved.fire_point_start = 4;
@@ -3239,7 +3236,7 @@ mod tests {
         assert_eq!(loaded.last_load_sound_frame, 34);
         assert_eq!(loaded.containment_door.remaining(), 56);
         assert_eq!(loaded.stealth_units_contained, 2);
-        assert_eq!(loaded.which_exit_path, 3);
+        assert_eq!(loaded.exit_path_cursor.saved(), 260);
         assert_eq!(
             loaded.condition_state,
             ModelConditionFlags::LOADED | ModelConditionFlags::DOOR_1_OPENING
@@ -3358,10 +3355,10 @@ mod tests {
         };
         let mut contain = crate::object::contain::bound_to_test_world(OpenContain::new(Weak::new(), ModuleDataHandle::new(crate::contain_module_overrides::ContainModuleDataAdapter::new(data))).expect("contain"));
 
-        let (_, start_1, end_1) = contain.exit_bone_names_for_next_path();
-        let (_, start_2, end_2) = contain.exit_bone_names_for_next_path();
-        let (_, start_3, end_3) = contain.exit_bone_names_for_next_path();
-        let (_, start_4, end_4) = contain.exit_bone_names_for_next_path();
+        let (start_1, end_1) = contain.exit_bone_names_for_next_path();
+        let (start_2, end_2) = contain.exit_bone_names_for_next_path();
+        let (start_3, end_3) = contain.exit_bone_names_for_next_path();
+        let (start_4, end_4) = contain.exit_bone_names_for_next_path();
 
         assert_eq!(
             (start_1.as_str(), end_1.as_str()),
@@ -3379,7 +3376,7 @@ mod tests {
             (start_4.as_str(), end_4.as_str()),
             ("ExitStart01", "ExitEnd01")
         );
-        assert_eq!(contain.which_exit_path, 2);
+        assert_eq!(contain.exit_path_cursor.saved(), 2);
     }
 
     #[test]

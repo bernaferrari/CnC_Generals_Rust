@@ -1457,7 +1457,7 @@ fn open_contain_exit_path_cycles_numbered_like_cpp() {
     obj.set_position(Vec3::new(10.0, 0.0, 4.0));
     obj.set_orientation(0.0);
     let origin = obj.get_position();
-    let (s1, e1, n1) = open_contain_exit_path(&obj, 0, 3);
+    let (s1, e1, n1) = open_contain_exit_path(&obj, Default::default(), 3);
     assert_eq!(n1, 2, "C++ m_whichExitPath cycles 1→2 after ExitStart01");
     assert!((s1 - origin).length() < 0.01, "missing bone → hull start");
     assert!(
@@ -1465,11 +1465,11 @@ fn open_contain_exit_path_cycles_numbered_like_cpp() {
         "missing bone → forward ExitEnd, not Idle ring: e1={e1:?}"
     );
     let (_, _, n2) = open_contain_exit_path(&obj, n1, 3);
-    assert_eq!(n2, 3);
+    assert_eq!(n2.saved(), 3);
     let (_, _, n3) = open_contain_exit_path(&obj, n2, 3);
-    assert_eq!(n3, 1);
-    let (_, e_single, next_single) = open_contain_exit_path(&obj, 1, 1);
-    assert_eq!(next_single, 1);
+    assert_eq!(n3.saved(), 1);
+    let (_, e_single, next_single) = open_contain_exit_path(&obj, generals_sim::containment_exit::ExitPathCursor::from_saved(1), 1);
+    assert_eq!(next_single.saved(), 1);
     assert!((e_single - origin).length() > 8.0);
 }
 
@@ -1506,13 +1506,13 @@ fn walk_unit_via_open_contain_exit_cycles_humvee_paths() {
         .unwrap();
     logic.walk_unit_via_open_contain_exit(a, transport);
     assert_eq!(
-        logic.host_object(transport).unwrap().which_exit_path,
+        logic.host_object(transport).unwrap().exit_path_cursor.saved(),
         2,
         "first rider consumes ExitStart01"
     );
     logic.walk_unit_via_open_contain_exit(b, transport);
     assert_eq!(
-        logic.host_object(transport).unwrap().which_exit_path,
+        logic.host_object(transport).unwrap().exit_path_cursor.saved(),
         3,
         "second rider consumes ExitStart02"
     );

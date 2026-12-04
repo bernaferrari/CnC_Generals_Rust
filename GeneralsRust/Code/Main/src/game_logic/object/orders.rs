@@ -1896,6 +1896,11 @@ impl Object {
 
     /// C++ OpenContainModuleData::m_numberOfExitPaths.
     pub fn transport_number_of_exit_paths(&self) -> i32 {
+        if let Some(exit) = self.thing.template.receiving_client_template.as_ref()
+            .and_then(|template| template.open_contain_exit)
+        {
+            return exit.path_count;
+        }
         if self.is_humvee_style_container() {
             crate::game_logic::host_humvee::HUMVEE_NUMBER_OF_EXIT_PATHS as i32
         } else if self.is_battle_bus_style_container() {

@@ -195,7 +195,7 @@ fn snapshot_round_trips_object_xfer_clocks() {
         object.turret_ai.turret_target_id = Some(ObjectId(9));
         object.stealth_frames_granted = 600;
         object.weapon_bonus_solo = 16;
-        object.which_exit_path = 2;
+        object.exit_path_cursor = generals_sim::containment_exit::ExitPathCursor::from_saved(260);
         object.cheer_timer = 1.5;
         object.model_condition_bits |=
             1u128 << crate::game_logic::host_enum_table_residual::special_cheering_model_bit();
@@ -257,7 +257,7 @@ fn snapshot_round_trips_object_xfer_clocks() {
         loaded.is_receiving_difficulty_bonus,
         "m_isReceivingDifficultyBonus latch follows restored SOLO bits"
     );
-    assert_eq!(loaded.which_exit_path, 2);
+    assert_eq!(loaded.exit_path_cursor.saved(), 260);
     assert!((loaded.cheer_timer - 1.5).abs() < 1e-4);
     assert!(
         object_has_special_cheering(&loaded),
@@ -364,7 +364,7 @@ fn absent_suffix_clears_stale_object_xfer() {
         object.consecutive_shot_target = Some(ObjectId(2));
         object.max_shots_to_fire = 1;
         object.weapon_bonus_solo = 18;
-        object.which_exit_path = 3;
+        object.exit_path_cursor = generals_sim::containment_exit::ExitPathCursor::from_saved(3);
         object.cheer_timer = 2.0;
         object.model_condition_bits |=
             1u128 << crate::game_logic::host_enum_table_residual::special_cheering_model_bit();
@@ -401,7 +401,7 @@ fn absent_suffix_clears_stale_object_xfer() {
     assert_eq!(object.consecutive_shot_target, None);
     assert_eq!(object.max_shots_to_fire, -1);
     assert_eq!(object.weapon_bonus_solo, 0);
-    assert_eq!(object.which_exit_path, 0);
+    assert_eq!(object.exit_path_cursor.saved(), 0);
     assert_eq!(object.cheer_timer, 0.0);
     assert!(!object_has_special_cheering(&object));
     assert!(

@@ -261,6 +261,7 @@ pub(crate) struct ReceivingClientTemplate {
     definition: Arc<game_engine::common::thing::thing_template::AdmittedReceivingTemplate>,
     crate_collides: Option<Arc<[AuthoredCrateCollide]>>,
     sticky_bomb_offset_z: Option<f32>,
+    pub(crate) open_contain_exit: Option<generals_sim::containment_exit::OpenContainExit>,
     railed_dock_ordinal: Option<usize>,
     ai_source: Option<ReceivingAiSource>,
 }
@@ -652,6 +653,16 @@ impl ReceivingClientTemplate {
             data.downcast_ref::<gamelogic::object::behavior::StickyBombUpdateModuleData>()
                 .map(|sticky| sticky.offset_z)
         });
+        let open_contain_exit = template.behavior_modules().iter().find_map(|entry| {
+            use gamelogic::contain_module_overrides::ContainModuleDataKind;
+            let data = entry.data.read();
+            let kind = ContainModuleDataKind::from_module_data(&*data)?;
+            let open = kind.open_data();
+            Some(generals_sim::containment_exit::OpenContainExit {
+                path_count: open.number_of_exit_paths,
+                door_open_time: open.door_open_time,
+            })
+        });
         let railed_dock_ordinal = template.behavior_modules().iter().position(|entry| {
             entry.name.as_str().eq_ignore_ascii_case("RailedTransportDockUpdate")
         });
@@ -671,6 +682,7 @@ impl ReceivingClientTemplate {
             definition: template,
             crate_collides,
             sticky_bomb_offset_z,
+            open_contain_exit,
             railed_dock_ordinal,
             ai_source,
         }

@@ -163,10 +163,14 @@ pub(super) fn transport_passenger_fire_origin(
 
 pub(crate) fn open_contain_exit_path(
     container: &Object,
-    which_path: u8,
+    cursor: generals_sim::containment_exit::ExitPathCursor,
     number_exits: i32,
-) -> (glam::Vec3, glam::Vec3, u8) {
+) -> (glam::Vec3, glam::Vec3, generals_sim::containment_exit::ExitPathCursor) {
     let origin = container.get_position();
+    let Some(path) = cursor.select(number_exits) else {
+        // OpenContain.cpp: a container with no paths skips the door walk.
+        return (origin, origin, cursor);
+    };
     let yaw = container.get_orientation();
     let geom = (*container.geometry_info());
     let major = if geom.authored {
@@ -174,30 +178,12 @@ pub(crate) fn open_contain_exit_path(
     } else {
         20.0
     };
-    let fallback_end = {
-        let (sin, cos) = yaw.sin_cos();
-        glam::Vec3::new(origin.x + major * cos, origin.y, origin.z + major * sin)
-    };
-    // C++ OpenContain::exitObjectViaDoor: numberExits<=0 skips the door walk.
-    if number_exits <= 0 {
-        return (origin, origin, 1);
-    }
-    // C++ numberExits>1 uses ExitStart0N/ExitEnd0N cycling m_whichExitPath.
-    if number_exits > 1 {
-        let n = number_exits as u8;
-        let idx = if which_path == 0 {
-            1
-        } else {
-            ((which_path - 1) % n) + 1
-        };
-        let start = named_bone_world(container, &format!("ExitStart{idx:02}")).unwrap_or(origin);
-        let end = named_bone_world(container, &format!("ExitEnd{idx:02}")).unwrap_or(fallback_end);
-        let next = (idx % n) + 1;
-        return (start, end, next);
-    }
-    let start = named_bone_world(container, "ExitStart").unwrap_or(origin);
-    let end = named_bone_world(container, "ExitEnd").unwrap_or(fallback_end);
-    (start, end, 1)
+    let (sin, cos) = yaw.sin_cos();
+    let fallback_end = glam::Vec3::new(origin.x + major * cos, origin.y, origin.z + major * sin);
+    let (start_bone, end_bone) = path.bone_names();
+    let start = named_bone_world(container, &start_bone).unwrap_or(origin);
+    let end = named_bone_world(container, &end_bone).unwrap_or(fallback_end);
+    (start, end, path.next)
 }
 
 pub(super) fn closest_free_garrison_point(
