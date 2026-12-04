@@ -808,7 +808,7 @@ fn snapshot_round_trips_scoring_restriction_cave_tunnel_airfield() {
             source.set_limit_superweapons(true);
             source
                 .cave_system_residual_mut()
-                .register_cave(ObjectId(10), 1, Team::USA);
+                .register_cave(ObjectId(10), 1);
             let _ = source.cave_system_residual_mut().record_enter(
                 1,
                 rider,

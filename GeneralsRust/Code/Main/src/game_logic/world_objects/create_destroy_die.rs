@@ -2982,9 +2982,8 @@ impl GameLogic {
             }
             if obj.is_cave_style_container() && obj.cave_needs_build_complete {
                 let idx = obj.cave_index;
-                let team = obj.team;
                 obj.cave_needs_build_complete = false;
-                self.cave_system.register_cave(object_id, idx, team);
+                self.cave_system.register_cave(object_id, idx);
             }
         }
 

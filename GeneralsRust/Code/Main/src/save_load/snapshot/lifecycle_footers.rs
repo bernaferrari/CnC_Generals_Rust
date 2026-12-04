@@ -139,7 +139,6 @@ mod tests {
             garrison_team_identity: Some(vec![ObjectGarrisonOriginalTeamSnapshot {
                 object_id: crate::game_logic::ObjectId(7),
                 team_instance_id: 0,
-                team_instance_name: "GarrisonTeam7".into(),
             }]),
             ..Default::default()
         };

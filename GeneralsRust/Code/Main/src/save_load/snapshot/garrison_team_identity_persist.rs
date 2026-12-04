@@ -8,88 +8,71 @@ use std::collections::HashSet;
 pub(super) fn capture(
     world: &GameLogic,
 ) -> SaveLoadResult<Vec<ObjectGarrisonOriginalTeamSnapshot>> {
-    let mut rows = Vec::new();
-    for object in world.host_objects().registered_values() {
-        let Some(building) = object.building_data.as_ref() else {
-            continue;
-        };
-        match (
-            building.original_team_instance_id,
-            building.original_team_instance_name.as_deref(),
-        ) {
-            (None, None) => {}
-            (Some(team_instance_id), Some(team_instance_name))
-                if team_instance_id != 0
-                    && object.id != ObjectId(0)
-                    && !team_instance_name.is_empty()
-                    && !team_instance_name.contains('\0') =>
-            {
-                let receiving_name = world
-                    .team_factory
-                    .with_read_without_flushing(|factory| {
-                        factory.instances().find_by_id(team_instance_id).and_then(|team| {
-                            team.read().ok().map(|team| team.get_name().to_owned())
-                        })
-                    })
-                    .map_err(|error| {
-                        SaveLoadError::Serialization(format!(
-                            "Cannot read receiving TeamFactory while saving Object {}: {error}",
-                            object.id.0
-                        ))
-                    })?;
-                if receiving_name.as_deref() != Some(team_instance_name) {
-                    return Err(SaveLoadError::Serialization(format!(
-                        "Object {} has a missing or inconsistent original Garrison Team identity",
-                        object.id.0
-                    )));
-                }
-                rows.push(ObjectGarrisonOriginalTeamSnapshot {
-                    object_id: object.id,
-                    team_instance_id,
-                    team_instance_name: team_instance_name.to_owned(),
-                });
-            }
-            _ => {
-                return Err(SaveLoadError::Serialization(format!(
-                    "Object {} has an incomplete or invalid original Garrison Team identity",
-                    object.id.0
-                )));
-            }
-        }
-    }
+    let mut rows: Vec<_> = world
+        .host_objects()
+        .registered_values()
+        .filter_map(|object| {
+            let team_instance_id = object.building_data.as_ref()?.original_team_instance_id?;
+            Some(ObjectGarrisonOriginalTeamSnapshot {
+                object_id: object.id,
+                team_instance_id,
+            })
+        })
+        .collect();
     rows.sort_unstable_by_key(|row| row.object_id);
     validate_rows(&rows)?;
+    validate_live_teams(world, &rows)?;
     Ok(rows)
 }
 
 pub(super) fn validate_rows(rows: &[ObjectGarrisonOriginalTeamSnapshot]) -> SaveLoadResult<()> {
-    let mut objects = HashSet::new();
-    for row in rows {
-        if row.object_id == ObjectId(0)
-            || row.team_instance_id == 0
-            || row.team_instance_name.is_empty()
-            || row.team_instance_name.contains('\0')
-            || !objects.insert(row.object_id)
-        {
-            return Err(invalid());
-        }
-    }
     if rows
-        .windows(2)
-        .any(|pair| pair[0].object_id >= pair[1].object_id)
+        .iter()
+        .any(|row| row.object_id == ObjectId(0) || row.team_instance_id == 0)
+        || rows
+            .windows(2)
+            .any(|pair| pair[0].object_id >= pair[1].object_id)
     {
         return Err(invalid());
     }
     Ok(())
 }
 
+fn validate_live_teams(
+    world: &GameLogic,
+    rows: &[ObjectGarrisonOriginalTeamSnapshot],
+) -> SaveLoadResult<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    world
+        .team_factory
+        .with_read_without_flushing(|factory| {
+            rows.iter().all(|row| {
+                factory
+                    .instances()
+                    .find_by_id(row.team_instance_id)
+                    .is_some()
+            })
+        })
+        .map_err(|_| invalid())?
+        .then_some(())
+        .ok_or_else(invalid)
+}
+
 /// Read the exact Garrison identities from the typed world snapshot.
 pub(super) fn rows_from_snapshot(
     snapshot: &super::WorldSnapshot,
 ) -> SaveLoadResult<&[ObjectGarrisonOriginalTeamSnapshot]> {
-    let rows = snapshot.lifecycle_footers.garrison_team_identity.as_deref().ok_or_else(|| {
-        SaveLoadError::Corrupted("saved world is missing the original Garrison Team identity".into())
-    })?;
+    let rows = snapshot
+        .lifecycle_footers
+        .garrison_team_identity
+        .as_deref()
+        .ok_or_else(|| {
+            SaveLoadError::Corrupted(
+                "saved world is missing the original Garrison Team identity".into(),
+            )
+        })?;
     validate_rows(rows)?;
     Ok(rows)
 }
@@ -99,15 +82,12 @@ pub(super) fn validate_snapshot_rows(
     snapshot: &super::WorldSnapshot,
     teams: &super::player_team_persist::TeamFactoryChunkPersist,
 ) -> SaveLoadResult<()> {
-    let mut objects = HashSet::new();
+    let team_ids: HashSet<_> = teams.teams.iter().map(|team| team.team_id).collect();
     for row in rows {
-        let matching_team = teams.teams.iter().any(|team| {
-            team.team_id == row.team_instance_id && team.team_name == row.team_instance_name
-        });
         let is_building = snapshot.objects.get(&row.object_id).is_some_and(|object| {
             matches!(object.object_type, super::ObjectTypeSnapshot::Building(_))
         });
-        if !is_building || !objects.insert(row.object_id) || !matching_team {
+        if !is_building || !team_ids.contains(&row.team_instance_id) {
             return Err(invalid());
         }
     }
@@ -120,26 +100,13 @@ pub(super) fn apply_rows(
     rows: &[ObjectGarrisonOriginalTeamSnapshot],
     world: &mut GameLogic,
 ) -> SaveLoadResult<()> {
+    validate_live_teams(world, rows)?;
     for row in rows {
-        let resolved_name = world
-            .team_factory
-            .with_read_without_flushing(|factory| {
-                factory
-                    .instances()
-                    .find_by_id(row.team_instance_id)
-                    .and_then(|team| team.read().ok().map(|team| team.get_name().to_owned()))
-            })
-            .map_err(|_| invalid())?
-            .ok_or_else(invalid)?;
-        if resolved_name != row.team_instance_name {
-            return Err(invalid());
-        }
         let Some(object) = world.host_object_mut(row.object_id) else {
             return Err(invalid());
         };
         let building = object.building_data.as_mut().ok_or_else(invalid)?;
         building.original_team_instance_id = Some(row.team_instance_id);
-        building.original_team_instance_name = Some(row.team_instance_name.clone());
     }
     Ok(())
 }
@@ -156,7 +123,6 @@ mod tests {
         ObjectGarrisonOriginalTeamSnapshot {
             object_id: ObjectId(object_id),
             team_instance_id: object_id + 10,
-            team_instance_name: format!("Team{object_id}"),
         }
     }
 
@@ -183,12 +149,14 @@ mod tests {
             .push(ObjectGarrisonOriginalTeamSnapshot {
                 object_id: ObjectId(0),
                 team_instance_id: 1,
-                team_instance_name: "InvalidZeroObject".into(),
             });
         let mut receiving = GameLogic::new();
         receiving.set_current_frame(77);
-        assert!(builder.restore_from_snapshot(&snapshot, &mut receiving).is_err());
+        assert!(
+            builder
+                .restore_from_snapshot(&snapshot, &mut receiving)
+                .is_err()
+        );
         assert_eq!(receiving.get_current_frame(), 77);
     }
-
 }

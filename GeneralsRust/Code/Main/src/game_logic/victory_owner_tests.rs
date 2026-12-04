@@ -400,7 +400,6 @@ fn successful_restore_clears_only_transient_victory_observation() {
         .push(crate::save_load::snapshot::ObjectGarrisonOriginalTeamSnapshot {
             object_id: crate::game_logic::ObjectId(0),
             team_instance_id: 1,
-            team_instance_name: "InvalidOwner".into(),
         });
     assert!(
         builder

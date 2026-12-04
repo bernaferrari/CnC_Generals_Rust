@@ -818,7 +818,6 @@ fn versioned_archive_roundtrip_restores_exact_original_garrison_team() {
     let team_name = object.team_instance_name.clone();
     let building = object.building_data.as_mut().unwrap();
     building.original_team_instance_id = Some(team_id);
-    building.original_team_instance_name = Some(team_name.clone());
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -828,7 +827,6 @@ fn versioned_archive_roundtrip_restores_exact_original_garrison_team() {
         [crate::save_load::snapshot::ObjectGarrisonOriginalTeamSnapshot {
             object_id,
             team_instance_id: team_id,
-            team_instance_name: team_name.clone(),
         }]
     );
 
@@ -842,7 +840,22 @@ fn versioned_archive_roundtrip_restores_exact_original_garrison_team() {
     builder.restore_from_snapshot(&archive.snapshot, &mut receiver).unwrap();
     let restored = receiver.host_object(object_id).unwrap().building_data.as_ref().unwrap();
     assert_eq!(restored.original_team_instance_id, Some(team_id));
-    assert_eq!(restored.original_team_instance_name.as_deref(), Some(team_name.as_str()));
+    let restored_name = receiver.team_factory.with_read_without_flushing(|factory| {
+        let team = factory.instances().find_by_id(team_id).unwrap();
+        let name = team.read().unwrap().get_name().to_owned();
+        name
+    }).unwrap();
+    assert_eq!(restored_name, team_name);
+
+    let mut corrupt = archive.snapshot;
+    corrupt.lifecycle_footers.garrison_team_identity.as_mut().unwrap()[0].team_instance_id = u32::MAX;
+    receiver.set_current_frame(77);
+    assert!(builder.restore_from_snapshot(&corrupt, &mut receiver).is_err());
+    assert_eq!(receiver.get_current_frame(), 77);
+    assert_eq!(
+        receiver.host_object(object_id).unwrap().building_data.as_ref().unwrap().original_team_instance_id,
+        Some(team_id)
+    );
 }
 
 #[test]

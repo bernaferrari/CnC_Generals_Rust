@@ -134,7 +134,8 @@ use std::time::SystemTime;
 /// Version 136 stores OpenContain's exit cursor at its original signed width.
 /// Version 137 stores a single AI queue record per receiving controller.
 /// Version 138 stores A10 flight, Body rules, and Garrison Team identity directly.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 138;
+/// Version 139 stores original containment Team references by ID only.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 139;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {
@@ -563,7 +564,6 @@ pub struct ObjectPersistTailSnapshot {
 pub struct ObjectGarrisonOriginalTeamSnapshot {
     pub object_id: ObjectId,
     pub team_instance_id: u32,
-    pub team_instance_name: String,
 }
 
 /// C++ `Object::xfer` per-area trigger slot (`entered` / `exited` / `isInside`).

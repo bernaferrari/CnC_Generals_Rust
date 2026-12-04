@@ -183,7 +183,6 @@ impl GameLogic {
                 building.original_team = cave.team_instance_id.map(|_| cave.team);
                 building.original_garrison_player_id = cave.team_instance_id.and(cave.owner_player_id);
                 building.original_team_instance_id = cave.team_instance_id;
-                building.original_team_instance_name = cave.team_instance_id.map(|_| cave.team_instance_name.clone());
             }
             self.apply_cave_capture_event_with_effects(index, event, entrance, effects)?;
         }
@@ -233,9 +232,6 @@ impl GameLogic {
                         building.original_garrison_player_id =
                             cave.team_instance_id.and(cave.owner_player_id);
                         building.original_team_instance_id = cave.team_instance_id;
-                        building.original_team_instance_name = cave
-                            .team_instance_id
-                            .map(|_| cave.team_instance_name.clone());
                     }
                     self.defect_host_object_with_effects(cid, destination, 0, effects)?;
                 }
@@ -253,7 +249,6 @@ impl GameLogic {
                             building.original_team = None;
                             building.original_garrison_player_id = None;
                             building.original_team_instance_id = None;
-                            building.original_team_instance_name = None;
                         }
                     }
                     if let Some(original) = original {

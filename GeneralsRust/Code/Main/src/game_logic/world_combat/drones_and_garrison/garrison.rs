@@ -1003,7 +1003,6 @@ impl GameLogic {
                 let building = container.building_data.as_ref()?;
                 Some((
                     building.original_team_instance_id,
-                    building.original_team_instance_name.clone(),
                     building.original_team,
                     building.original_garrison_player_id,
                 ))
@@ -1017,13 +1016,13 @@ impl GameLogic {
                     building.garrison_point_occupant.clear();
                 }
             }
-            if let Some((Some(original_id), _, _, _)) = original {
+            if let Some((Some(original_id), _, _)) = original {
                 if !self.set_host_object_team_with_effects(container_id, original_id, effects)? {
                     return Err(generals_sim::GameLogicError::Configuration(
                         "Garrison original Team is unavailable in the receiving factory".into(),
                     ));
                 }
-            } else if let Some((_, _, Some(original_team), original_owner)) = original {
+            } else if let Some((_, Some(original_team), original_owner)) = original {
                 // Legacy snapshots only retained faction/player identity. New
                 // entries always carry the exact Team instance above.
                 if let Some(container) = self.objects.get_mut(&container_id) {
@@ -1046,9 +1045,6 @@ impl GameLogic {
                     building.original_garrison_player_id =
                         container.team_instance_id.and(container.owner_player_id);
                     building.original_team_instance_id = container.team_instance_id;
-                    building.original_team_instance_name = container
-                        .team_instance_id
-                        .map(|_| container.team_instance_name.clone());
                     building.hide_garrisoned_state = false;
                 }
             }
@@ -1078,9 +1074,6 @@ impl GameLogic {
                     bd.original_garrison_player_id =
                         container.team_instance_id.and(container.owner_player_id);
                     bd.original_team_instance_id = container.team_instance_id;
-                    bd.original_team_instance_name = container
-                        .team_instance_id
-                        .map(|_| container.team_instance_name.clone());
                 }
                 bd.hide_garrisoned_state = hide;
             }

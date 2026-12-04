@@ -77,8 +77,6 @@ pub struct HostCaveSystem {
     networks: HashMap<i32, HostCaveNetwork>,
     #[serde(serialize_with = "serialize_ordered_map")]
     cave_index_of: HashMap<u32, i32>,
-    #[serde(serialize_with = "serialize_ordered_map")]
-    original_team: HashMap<u32, Team>,
 }
 
 impl HostCaveSystem {
@@ -102,10 +100,6 @@ impl HostCaveSystem {
 
     pub fn index_of(&self, cave: ObjectId) -> Option<i32> {
         self.cave_index_of.get(&cave.0).copied()
-    }
-
-    pub fn original_team_of(&self, cave: ObjectId) -> Option<Team> {
-        self.original_team.get(&cave.0).copied()
     }
 
     pub fn network(&self, index: i32) -> Option<&HostCaveNetwork> {
@@ -162,9 +156,8 @@ impl HostCaveSystem {
     }
 
     /// C++ `CaveContain::onBuildComplete` → `registerNewCave` + `onTunnelCreated`.
-    pub fn register_cave(&mut self, cave: ObjectId, index: i32, team: Team) {
+    pub fn register_cave(&mut self, cave: ObjectId, index: i32) {
         self.cave_index_of.insert(cave.0, index);
-        self.original_team.entry(cave.0).or_insert(team);
         let net = self.network_mut(index);
         if !net.cave_ids.contains(&cave) {
             net.cave_ids.push(cave);
@@ -421,8 +414,8 @@ fn cave_saved_world_continues_in_receiving_capacity_without_touching_same_id_pee
             for index in indices {
                 let first = ObjectId(100 + index as u32 * 2);
                 let second = ObjectId(first.0 + 1);
-                system.register_cave(second, index * 2, Team::Neutral);
-                system.register_cave(first, index * 2, Team::Neutral);
+                system.register_cave(second, index * 2);
+                system.register_cave(first, index * 2);
                 assert!(system.record_enter(index * 2, ObjectId(1000 + index as u32), second, Team::USA).0);
                 assert!(system.record_enter(index * 2, ObjectId(2000 + index as u32), first, Team::USA).0);
             }
@@ -449,8 +442,8 @@ fn cave_saved_world_continues_in_receiving_capacity_without_touching_same_id_pee
         let a = ObjectId(1);
         let b = ObjectId(2);
         let u = ObjectId(10);
-        sys.register_cave(a, 3, Team::Neutral);
-        sys.register_cave(b, 3, Team::Neutral);
+        sys.register_cave(a, 3);
+        sys.register_cave(b, 3);
         let (ok, ev) = sys.record_enter(3, u, a, Team::USA);
         assert!(ok);
         assert_eq!(ev, CaveCaptureEvent::FirstOccupant(Team::USA));
@@ -467,8 +460,8 @@ fn cave_saved_world_continues_in_receiving_capacity_without_touching_same_id_pee
         let a = ObjectId(1);
         let b = ObjectId(2);
         let u = ObjectId(10);
-        sys.register_cave(a, 0, Team::Neutral);
-        sys.register_cave(b, 0, Team::Neutral);
+        sys.register_cave(a, 0);
+        sys.register_cave(b, 0);
         assert!(sys.record_enter(0, u, a, Team::GLA).0);
         assert!(sys.is_in_network(0, u));
         assert!(!sys.try_set_cave_index(b, 1));
@@ -488,8 +481,8 @@ fn cave_saved_world_continues_in_receiving_capacity_without_touching_same_id_pee
         let a = ObjectId(1);
         let b = ObjectId(2);
         let u = ObjectId(10);
-        sys.register_cave(a, 0, Team::Neutral);
-        sys.register_cave(b, 0, Team::Neutral);
+        sys.register_cave(a, 0);
+        sys.register_cave(b, 0);
         assert!(sys.record_enter(0, u, a, Team::USA).0);
         let keep = sys.on_cave_destroyed(a);
         assert!(!keep.cave_in);

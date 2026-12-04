@@ -34,8 +34,6 @@ pub struct BuildingData {
     /// same-faction Team instances.
     #[serde(default)]
     pub original_team_instance_id: Option<u32>,
-    #[serde(default)]
-    pub original_team_instance_name: Option<String>,
     /// C++ GarrisonContain::m_hideGarrisonedStateFromNonallies.
     #[serde(default)]
     pub hide_garrisoned_state: bool,
@@ -285,7 +283,6 @@ impl BuildingData {
             original_team: None,
             original_garrison_player_id: None,
             original_team_instance_id: None,
-            original_team_instance_name: None,
             hide_garrisoned_state: false,
             garrison_guns: Vec::new(),
             evac_disposition: 3,

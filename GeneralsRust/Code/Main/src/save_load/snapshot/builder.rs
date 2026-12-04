@@ -770,12 +770,6 @@ impl SnapshotBuilder {
             let contained_by_frame = game_logic.contained_by_frame_for_snapshot(id);
             let building = object.building_data.as_ref();
             let original_team = building.and_then(|building| building.original_team);
-            let original_team_instance = building.and_then(|building| {
-                Some((
-                    building.original_team_instance_id?,
-                    building.original_team_instance_name.clone()?,
-                ))
-            });
             let has_heal = object.sole_healing_benefactor.is_some()
                 || object.sole_healing_benefactor_expiration_frame != 0;
             let has_formation = object.formation_id != 0;
@@ -784,7 +778,6 @@ impl SnapshotBuilder {
             if !has_heal
                 && contained_by_frame.is_none()
                 && original_team.is_none()
-                && original_team_instance.is_none()
                 && !has_formation
                 && !has_decal
                 && !has_opacity
