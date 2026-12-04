@@ -1713,8 +1713,23 @@ impl AudioManager {
             }
 
             if self.audio_requests[i].requires_check_for_sample() {
-                let mut probe = self.audio_requests[i].get_pending_event().cloned();
-                if let Some(probe) = &mut probe {
+                let pending = self.audio_requests[i].get_pending_event();
+                // A menu-only device pump may complete a timer, but the
+                // receiving world must decide whether this sample can play.
+                if receiving.is_none() && pending.is_some_and(|event| {
+                    event.receiving_instance.is_some()
+                        && event.is_positional_audio()
+                        && event.get_audio_event_info().is_some_and(|info| {
+                            info.sound_type == AudioType::SoundEffect
+                                && info.type_field & super::audio_event_rts::ST_SHROUDED != 0
+                                && info.type_field & ST_GLOBAL == 0
+                                && info.priority != AudioPriority::Critical
+                        })
+                }) {
+                    i += 1;
+                    continue;
+                }
+                if let Some(probe) = &mut pending.cloned() {
                     let can_play = match &mut receiving {
                         Some(receiver) if probe.belongs_to_instance(receiver.instance) => {
                             self.check_event_can_play_now(probe, Some(receiver.shroud_clear))

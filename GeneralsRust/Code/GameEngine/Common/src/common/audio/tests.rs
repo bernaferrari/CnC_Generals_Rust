@@ -244,6 +244,24 @@ fn receiving_shroud_controls_positional_playback_for_each_instance() {
     mixer.process_request_list();
     assert!(!mixer.is_currently_playing(handle));
     mixer.process_request_list();
+    assert!(!mixer.is_currently_playing(handle));
+    assert!(mixer.contains_audio_handle(handle));
+    let mut position = None;
+    mixer.update_with_receiving_view(
+        AudioViewObservation {
+            ground_position: Coord3D::default(),
+            heading: 0.0,
+            camera_position: Coord3D::default(),
+            ground_height: 0.0,
+        },
+        &mut |_| true,
+        &first,
+        &mut |cell| {
+            position = Some(*cell);
+            true
+        },
+    );
+    assert_eq!(position.map(|cell| cell.x), Some(10.0));
     assert!(mixer.is_currently_playing(handle));
 
     // A clear cell still does not bypass the original distance cutoff.
