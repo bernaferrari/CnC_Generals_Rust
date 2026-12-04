@@ -1090,9 +1090,12 @@ impl GameLogic {
         self.receive_stealth_grant(unit_id, true, grant_frames);
     }
 
-    /// C++ ResourceManager + SupplyCenterDock: same controlling player only.
+    /// C++ `ResourceGatheringManager::findBestSupplyCenter`: preferred dock
+    /// first, then lowest distance² cost. `computeRelativeCost` applies the
+    /// same transfer legality plus `DockUpdate::isClearToApproach` rejection
+    /// used by warehouse selection; centers merely have no scan-distance cap.
     pub(super) fn preferred_or_allied_supply_center(
-        &self,
+        &mut self,
         collector_id: ObjectId,
         team: Team,
         owner_player_id: Option<u32>,
@@ -1103,24 +1106,48 @@ impl GameLogic {
             .get(&collector_id)
             .and_then(|collector| collector.preferred_dock_id);
         if let Some(center_id) = preferred {
-            if self.supply_center_accepts_deposit(center_id, team, owner_player_id) {
+            if self.supply_center_accepts_deposit(center_id, team, owner_player_id)
+                && self.supply_center_clear_to_approach(center_id, collector_id)
+            {
                 return Some(center_id);
             }
         }
+        // Snapshot candidates before clearance reconciliation: observing a
+        // dock queue can consume cancellation epochs and needs `&mut self`.
+        let candidates: Vec<_> = self
+            .objects
+            .registered()
+            .filter_map(|(&id, obj)| {
+                self.supply_center_accepts_deposit(id, team, owner_player_id)
+                    .then_some((id, obj.get_position()))
+            })
+            .collect();
         let mut best: Option<(f32, ObjectId)> = None;
-        for (&id, obj) in self.objects.registered() {
-            if !self.supply_center_accepts_deposit(id, team, owner_player_id) {
+        for (id, position) in candidates {
+            if !self.supply_center_clear_to_approach(id, collector_id) {
                 continue;
             }
-            let d = from_position.distance(obj.get_position());
-            if best.is_none_or(|(bd, _)| d < bd) {
-                best = Some((d, id));
+            let cost = from_position.distance_squared(position);
+            if best.is_none_or(|(best_cost, _)| cost < best_cost) {
+                best = Some((cost, id));
             }
         }
         best.map(|(_, id)| id)
     }
 
-    fn supply_center_accepts_deposit(
+    /// Cancellation-aware `DockUpdate::isClearToApproach` gate from C++
+    /// `computeRelativeCost`.
+    pub(in super::super) fn supply_center_clear_to_approach(
+        &mut self,
+        center_id: ObjectId,
+        collector_id: ObjectId,
+    ) -> bool {
+        self.sync_host_dock_queue_cancellations_for_dock(center_id);
+        self.host_dock_approach_queues
+            .is_clear_to_approach(center_id, collector_id)
+    }
+
+    pub(in super::super) fn supply_center_accepts_deposit(
         &self,
         center_id: ObjectId,
         team: Team,

@@ -1615,6 +1615,212 @@ fn authored_number_approach_positions_limits_supply_dock_queue() {
     assert!(queue.index_of(second).is_none());
 }
 
+
+const CENTER_QUEUE_TRUCK: &str = "CenterQueueTruck";
+const CENTER_QUEUE_CENTER: &str = "CenterQueueCenter";
+
+fn install_one_slot_center_queue_templates(logic: &mut GameLogic) {
+    let mut truck = ThingTemplate::new(CENTER_QUEUE_TRUCK);
+    truck
+        .add_kind_of(KindOf::Harvester)
+        .add_kind_of(KindOf::Vehicle)
+        .set_health(100.0);
+    truck.supply_truck_metadata = Some(crate::game_logic::SupplyTruckMetadata {
+        max_boxes: 1,
+        warehouse_scan_distance: 700.0,
+        warehouse_delay_frames: 0,
+        center_delay_frames: 0,
+        upgraded_supply_boost: 0,
+    });
+    logic.templates.insert(truck.name.clone(), truck);
+
+    let mut center = ThingTemplate::new(CENTER_QUEUE_CENTER);
+    center
+        .add_kind_of(KindOf::Structure)
+        .add_kind_of(KindOf::SupplyCenter)
+        .set_health(500.0);
+    center.dock_kind = crate::game_logic::DockKind::SupplyCenter;
+    center.dock_number_approach_positions = Some(1);
+    logic.templates.insert(center.name.clone(), center);
+}
+
+fn complete_one_slot_center(logic: &mut GameLogic, center_id: ObjectId) {
+    let center = logic.host_object_mut(center_id).expect("center");
+    center.selection_radius = 40.0;
+    center.set_status_under_construction(false);
+    center.construction_percent = 1.0;
+}
+
+fn spawn_center_queue_truck(logic: &mut GameLogic, position: Vec3) -> ObjectId {
+    logic
+        .create_object_for_player(CENTER_QUEUE_TRUCK, 0, position)
+        .expect("center queue truck")
+}
+
+fn set_test_ai_state(logic: &mut GameLogic, object_id: ObjectId, state: AIState) {
+    logic
+        .host_object_mut(object_id)
+        .expect("object")
+        .set_ai_state(
+            state,
+            0,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+}
+
+fn fill_one_slot_center(logic: &mut GameLogic, center_id: ObjectId) -> ObjectId {
+    let center_pos = logic.host_object(center_id).expect("center").get_position();
+    let blocker = spawn_center_queue_truck(logic, center_pos + Vec3::new(400.0, 0.0, 0.0));
+    logic
+        .host_object_mut(blocker)
+        .expect("blocker")
+        .set_carried_supply_boxes(1);
+    set_test_ai_state(logic, blocker, AIState::ReturningResources);
+    assert!(
+        !logic
+            .try_claim_dock_for_test(center_id, blocker)
+            .expect("blocker dock claim"),
+        "a remote blocker should reserve the approach slot without entering"
+    );
+    let (_, queue) = logic
+        .host_dock_approach_queue_snapshot()
+        .into_iter()
+        .find(|(id, _)| *id == center_id)
+        .expect("center queue");
+    assert_eq!(queue.number_approach_positions, 1);
+    assert_eq!(queue.owners, vec![Some(blocker)]);
+    blocker
+}
+
+fn spawn_loaded_center_collector(
+    logic: &mut GameLogic,
+    position: Vec3,
+    preferred: Option<ObjectId>,
+) -> ObjectId {
+    let collector = spawn_center_queue_truck(logic, position);
+    {
+        let object = logic.host_object_mut(collector).expect("collector");
+        object.set_carried_supply_boxes(1);
+        object.preferred_dock_id = preferred;
+        object.supply_truck_force_pending = true;
+        object.supply_truck_state = crate::game_logic::SupplyTruckState::Wanting;
+    }
+    set_test_ai_state(logic, collector, AIState::Idle);
+    collector
+}
+
+fn center_queue_owner(logic: &GameLogic, center_id: ObjectId, docker_id: ObjectId) -> bool {
+    logic
+        .host_dock_approach_queue_snapshot()
+        .into_iter()
+        .find(|(id, _)| *id == center_id)
+        .is_some_and(|(_, queue)| queue.index_of(docker_id).is_some())
+}
+
+fn one_slot_center_world() -> GameLogic {
+    let mut logic = GameLogic::new();
+    logic.add_player(Player::new(0, Team::USA, "Collector", true));
+    install_one_slot_center_queue_templates(&mut logic);
+    logic
+}
+
+#[test]
+fn supply_center_selection_skips_approach_full_preferred_for_open_center() {
+    let mut logic = one_slot_center_world();
+    let full = logic
+        .create_object_for_player(CENTER_QUEUE_CENTER, 0, Vec3::new(100.0, 0.0, 0.0))
+        .expect("full center");
+    let open = logic
+        .create_object_for_player(CENTER_QUEUE_CENTER, 0, Vec3::new(300.0, 0.0, 0.0))
+        .expect("open center");
+    complete_one_slot_center(&mut logic, full);
+    complete_one_slot_center(&mut logic, open);
+    let blocker = fill_one_slot_center(&mut logic, full);
+    let collector = spawn_loaded_center_collector(
+        &mut logic,
+        Vec3::new(120.0, 0.0, 0.0),
+        Some(full),
+    );
+
+    logic
+        .update_support_states_for_test(&[collector], 1.0 / 30.0);
+
+    let collector_object = logic.host_object(collector).expect("collector");
+    assert_eq!(collector_object.ai_state(), AIState::ReturningResources);
+    assert!(
+        center_queue_owner(&logic, open, collector),
+        "the open center must receive the collector's approach reservation"
+    );
+    assert!(
+        !center_queue_owner(&logic, full, collector),
+        "the approach-full preferred center must reject the collector"
+    );
+    assert!(center_queue_owner(&logic, full, blocker));
+}
+
+#[test]
+fn supply_center_selection_full_only_regroups_without_deposit() {
+    let mut logic = one_slot_center_world();
+    let center = logic
+        .create_object_for_player(CENTER_QUEUE_CENTER, 0, Vec3::new(100.0, 0.0, 0.0))
+        .expect("center");
+    complete_one_slot_center(&mut logic, center);
+    fill_one_slot_center(&mut logic, center);
+    let collector = spawn_loaded_center_collector(&mut logic, Vec3::new(100.0, 0.0, 0.0), None);
+    let starting_cash = logic.get_player(0).expect("player").resources.supplies;
+
+    logic
+        .update_support_states_for_test(&[collector], 1.0 / 30.0);
+
+    let object = logic.host_object(collector).expect("collector");
+    assert_ne!(object.ai_state(), AIState::ReturningResources);
+    assert_eq!(
+        object.supply_truck_state,
+        crate::game_logic::SupplyTruckState::Regrouping,
+        "C++ Wanting failure enters regroup rather than docking the full center"
+    );
+    assert!(!center_queue_owner(&logic, center, collector));
+    assert_eq!(object.carried_supply_boxes(), 1);
+    assert_eq!(
+        logic.get_player(0).expect("player").resources.supplies,
+        starting_cash,
+        "a full-only center must not accept the load"
+    );
+}
+
+#[test]
+fn supply_center_selection_resumes_after_approach_slot_frees() {
+    let mut logic = one_slot_center_world();
+    let center = logic
+        .create_object_for_player(CENTER_QUEUE_CENTER, 0, Vec3::new(100.0, 0.0, 0.0))
+        .expect("center");
+    complete_one_slot_center(&mut logic, center);
+    let blocker = fill_one_slot_center(&mut logic, center);
+    let collector = spawn_loaded_center_collector(&mut logic, Vec3::new(100.0, 0.0, 0.0), None);
+
+    logic
+        .update_support_states_for_test(&[collector], 1.0 / 30.0);
+    assert_eq!(
+        logic.host_object(collector).expect("collector").supply_truck_state,
+        crate::game_logic::SupplyTruckState::Regrouping
+    );
+
+    logic.cancel_dock_reservation(blocker);
+    assert!(!center_queue_owner(&logic, center, blocker));
+    let starting_cash = logic.get_player(0).expect("player").resources.supplies;
+    for _ in 0..4 {
+        logic
+            .update_support_states_for_test(&[collector], 1.0 / 30.0);
+    }
+
+    let object = logic.host_object(collector).expect("collector");
+    assert_eq!(object.carried_supply_boxes(), 0);
+    assert!(
+        logic.get_player(0).expect("player").resources.supplies > starting_cash,
+        "after the slot frees the collector must retry, dock, and deposit"
+    );
+}
+
 #[test]
 fn admitted_supply_dock_still_transfers_if_relationship_changes_in_transit() {
     use crate::game_logic::{DockKind, SupplyTruckMetadata, SupplyTruckState};
