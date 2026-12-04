@@ -3082,6 +3082,104 @@ fn fire_spread_spawns_burning_embers_and_uses_3d_range() {
 }
 
 #[test]
+fn fire_spread_rng_draws_target_ignition_before_source_retry() {
+    // FireSpreadUpdate.cpp:123-133 ignites the selected target before
+    // calcNextSpreadDelay() draws the source's retry. Target ignition itself
+    // consumes a startFireSpreading draw first (FlammableUpdate.cpp:180-186).
+    use crate::game_logic::host_fire_spread::{
+        admit_fire_fixture, TREE_MAX_SPREAD_DELAY_FRAMES, TREE_MIN_SPREAD_DELAY_FRAMES,
+        TREE_SPREAD_TRY_RANGE,
+    };
+
+    let mut logic = GameLogic::new();
+    admit_fire_fixture(&mut logic, &["DogwoodTreeA", "DogwoodTreeB"], &[]);
+    let source = logic
+        .create_object("DogwoodTreeA", Team::Neutral, Vec3::ZERO)
+        .expect("source");
+    let target = logic
+        .create_object(
+            "DogwoodTreeB",
+            Team::Neutral,
+            Vec3::new(TREE_SPREAD_TRY_RANGE * 0.5, 0.0, 0.0),
+        )
+        .expect("target");
+    for id in [source, target] {
+        let fire = logic
+            .host_object_mut(id)
+            .unwrap()
+            .fire_spread
+            .as_mut()
+            .unwrap();
+        fire.ocl_embers.clear();
+    }
+
+    let lo = TREE_MIN_SPREAD_DELAY_FRAMES as i32;
+    let hi = TREE_MAX_SPREAD_DELAY_FRAMES as i32;
+    logic.logic_random.script_int(lo, hi, 30);
+    logic.logic_random.script_int(lo, hi, 60);
+    logic.logic_random.script_int(lo, hi, 45);
+
+    logic.set_current_frame(0);
+    assert!(logic.ignite_object_fire_spread(
+        source,
+        &mut crate::game_logic::ScriptPresentationEffects::default()
+    ));
+    assert_eq!(logic.logic_random.script_remaining(), 2);
+    assert_eq!(
+        logic
+            .host_object(source)
+            .unwrap()
+            .fire_spread
+            .as_ref()
+            .unwrap()
+            .next_spread_frame,
+        30
+    );
+
+    logic
+        .update_owned_partition_with_effects(
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
+        .unwrap();
+    logic.set_current_frame(30);
+    logic.update_fire_spread().unwrap();
+
+    assert!(
+        logic
+            .host_object(target)
+            .unwrap()
+            .fire_spread
+            .as_ref()
+            .unwrap()
+            .is_aflame(),
+        "the scripted closest target must ignite"
+    );
+    assert_eq!(
+        logic
+            .host_object(target)
+            .unwrap()
+            .fire_spread
+            .as_ref()
+            .unwrap()
+            .next_spread_frame,
+        90,
+        "target startFireSpreading consumes the second draw first"
+    );
+    assert_eq!(
+        logic
+            .host_object(source)
+            .unwrap()
+            .fire_spread
+            .as_ref()
+            .unwrap()
+            .next_spread_frame,
+        75,
+        "the source retry consumes the third draw after target ignition"
+    );
+    assert_eq!(logic.logic_random.script_remaining(), 0);
+}
+
+#[test]
 fn tree_smolders_while_still_aflame() {
     use crate::game_logic::host_enum_table_residual::{aflame_model_bit, smoldering_model_bit};
     use crate::game_logic::host_fire_spread::{admit_fire_fixture, TREE_BURNED_DELAY_FRAMES};
