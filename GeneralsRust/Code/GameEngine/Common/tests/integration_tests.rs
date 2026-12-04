@@ -79,8 +79,10 @@ fn test_preferences_all_types() {
     ignore.remove_player("BadPlayer123");
     assert!(!ignore.is_ignored("BadPlayer123"));
 
+    ignore.set_ignore("OtherPlayer789", 42, true);
+    assert!(ignore.is_ignored("OtherPlayer789"));
     ignore.clear_all();
-    assert_eq!(ignore.ignored_players.len(), 0);
+    assert!(ignore.get_ignores().is_empty());
 }
 
 #[test]
