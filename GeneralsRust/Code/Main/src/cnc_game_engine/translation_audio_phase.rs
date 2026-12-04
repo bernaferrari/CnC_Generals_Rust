@@ -69,6 +69,10 @@ impl crate::subsystem_manager::ReceivingClientPhaseDriver for NativeTranslationP
             )
             .map_err(|error| anyhow::Error::msg(error.to_string()))
     }
+    fn menu_audio(&mut self) -> &mut dyn game_client::gui::menu_audio::MenuAudioEffects {
+        &mut self.audio
+    }
+
     fn update_audio(
         &mut self,
         audio: &mut crate::subsystem_manager::AudioManagerSubsystem,

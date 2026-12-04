@@ -553,6 +553,7 @@ impl game_engine::common::audio::audio_event_rts::AudioEventSelection
 /// Audio Manager subsystem - handles all audio
 #[cfg(feature = "game_client")]
 pub(crate) trait ReceivingClientPhaseDriver {
+    fn menu_audio(&mut self) -> &mut dyn game_client::gui::menu_audio::MenuAudioEffects;
     fn propagate(
         &mut self,
         client: &mut game_client::core::GameClient,
@@ -1099,6 +1100,7 @@ impl GameClientSubsystem {
         timing: Option<&FrameTiming>,
         client: &mut game_client::core::GameClient,
         menu_world: game_client::gui::campaign_launch_host_bridge::MenuWorldFacts,
+        menu_audio: &mut dyn game_client::gui::menu_audio::MenuAudioEffects,
     ) -> Result<()> {
         self.frame = timing.map_or_else(
             || self.frame.wrapping_add(1),
@@ -1110,7 +1112,7 @@ impl GameClientSubsystem {
             .map_err(|error| anyhow!(error.to_string()))?;
         {
             use game_client::system::SubsystemInterface as _;
-            client.with_window_event_effects(Some(menu_world), |effects| {
+            client.with_window_event_effects_and_menu_audio(Some(menu_world), menu_audio, |effects| {
                 effects.with_manager(|manager, effects| manager.update(effects))
             });
             if let Err(error) = game_client::gui::get_display_string_manager().update() {
@@ -1118,7 +1120,7 @@ impl GameClientSubsystem {
             }
         }
         client
-            .with_receiving_shell(Some(menu_world), |shell, effects| {
+            .with_receiving_shell_and_menu_audio(Some(menu_world), menu_audio, |shell, effects| {
                 shell.update_receiving(effects)
             })
             .ok_or_else(|| anyhow!("native Shell update requires released receiving owner"))?
@@ -2312,7 +2314,7 @@ impl SubsystemManager {
             let result = if Some(index) == client_index {
                 self.get_mut::<GameClientSubsystem>()
                     .expect("typed GameClient registration changed")
-                    .update_receiving_client(timing, client, menu_world)
+                    .update_receiving_client(timing, client, menu_world, phases.menu_audio())
             } else if Some(index) == audio_index {
                 phases.update_audio(
                     self.get_mut::<AudioManagerSubsystem>()
