@@ -4,48 +4,17 @@ use super::Object;
 use super::entity_lifecycle_inventory::{decode_firing_tracker, decode_payload};
 use super::entity_lifecycle_projectiles::ProjectileFlightResiduals;
 use super::entity_lifecycle_residuals::{
-    ActiveBodyCrushResidual, CreateObjectDieTransferResidual, EmoticonSurrenderResidual,
-    FireWeaponWhenDeadResidual, PhysicsBehaviorResidual,
+    CreateObjectDieTransferResidual, EmoticonSurrenderResidual,
+    FireWeaponWhenDeadResidual,
     SpecialPowerCooldownResidual, WeaponLockResidual,
 };
 use super::entity_lifecycle_tags::*;
 use crate::save_load::snapshot::lifecycle_envelope::{EntityLifecycleCodecError, EntityModuleState};
-/// Validate the same Physics payload used by lifecycle application before
-/// world replacement retires any receiving Object.
-pub(crate) fn validate_physics_owner(
-    owner: super::ObjectId,
-    modules: &[EntityModuleState],
-) -> Result<(), EntityLifecycleCodecError> {
-    let mut seen = false;
-    for module in modules.iter().filter(|module| module.tag == TAG_PHYSICS_BEHAVIOR) {
-        let state: PhysicsBehaviorResidual = decode_payload(&module.payload)?;
-        if seen || !state.valid_for_owner(owner) {
-            return Err(EntityLifecycleCodecError::InvalidOwnerComponent {
-                component: "physics behavior",
-            });
-        }
-        seen = true;
-    }
-    Ok(())
-}
-
-
 pub(crate) fn apply_module_states(
     object: &mut Object,
     modules: &[EntityModuleState],
     object_status_bits: Option<u64>,
 ) -> Result<(), EntityLifecycleCodecError> {
-    validate_physics_owner(object.id, modules)?;
-    let mut rail_dock_seen = false;
-    for module in modules.iter().filter(|module| module.tag == TAG_RAILED_DOCK) {
-        if rail_dock_seen || !super::entity_lifecycle_inventory::has_railed_dock(object) {
-            return Err(EntityLifecycleCodecError::InvalidOwnerComponent {
-                component: "railed transport dock",
-            });
-        }
-        let _: crate::game_logic::host_railed_transport::RailedDockState = decode_payload(&module.payload)?;
-        rail_dock_seen = true;
-    }
     // Preflight the complete tracker payload before any earlier module can
     // mutate the receiving Object. Its owner comes from this exact envelope.
     let mut parachute_seen = false;
@@ -249,34 +218,6 @@ fn apply_one(
         TAG_PROJECTILE_FLIGHT_V2 => {
             let residual: ProjectileFlightResiduals = decode_payload(payload)?;
             residual.apply(object);
-        }
-        TAG_ACTIVE_BODY => {
-            let residual: ActiveBodyCrushResidual = decode_payload(payload)?;
-            residual.apply(object);
-        }
-        TAG_PHYSICS_BEHAVIOR => {
-            let residual: PhysicsBehaviorResidual = decode_payload(payload)?;
-            residual.apply(object);
-        }
-        TAG_RAILED_DOCK => object.railed_dock = decode_payload(payload)?,
-        TAG_OVERLORD_ADDON => {
-            // Older residual payloads begin with a boolean and cannot safely
-            // be interpreted as physical-rider state.
-            if payload.first() != Some(&0xA5) {
-                return Err(EntityLifecycleCodecError::InvalidOwnerComponent {
-                    component: "OverlordContain rider version",
-                });
-            }
-            let residual: super::entity_lifecycle_inventory::OverlordAddonResidual =
-                decode_payload(payload)?;
-            residual.apply(object);
-        }
-        TAG_PATH_EXTRA_DISTANCE => {
-            let residual: super::entity_lifecycle_inventory::PathFollowResidual =
-                decode_payload(payload)?;
-            object.path_extra_distance = residual.path_extra_distance;
-            object.is_exact_path = residual.is_exact_path;
-            object.is_attack_path = residual.is_attack_path;
         }
         _ => {}
     }

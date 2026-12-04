@@ -4,11 +4,12 @@
 //! the tagged block contract. The Rust envelope also stores the object ID and
 //! its deferred destruction state. An absent envelope has the legacy default.
 
+use crate::game_logic::object::ObjectLifecycleComponents;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// Current envelope record version.
-pub const ENTITY_LIFECYCLE_ENVELOPE_VERSION: u8 = 2;
+pub const ENTITY_LIFECYCLE_ENVELOPE_VERSION: u8 = 3;
 
 /// One ordered module-tag + length-delimited payload (C++ xfer v9 block).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,7 +19,7 @@ pub struct EntityModuleState {
 }
 
 /// Versioned object lifecycle record.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EntityLifecycleEnvelope {
     pub version: u8,
     pub entity_id: u32,
@@ -27,6 +28,7 @@ pub struct EntityLifecycleEnvelope {
     /// C++ Object::xfer transfers m_status on Object, before its modules.
     pub object_status_bits: u64,
     pub module_states: Vec<EntityModuleState>,
+    pub(crate) components: ObjectLifecycleComponents,
 }
 
 impl Default for EntityLifecycleEnvelope {
@@ -37,6 +39,7 @@ impl Default for EntityLifecycleEnvelope {
             destroyed: false,
             destroyed_at_frame: 0,
             object_status_bits: 0,
+            components: ObjectLifecycleComponents::default(),
             module_states: Vec::new(),
         }
     }
@@ -77,6 +80,7 @@ mod tests {
             destroyed: true,
             destroyed_at_frame: 17,
             object_status_bits: 0x4000,
+            components: ObjectLifecycleComponents::default(),
             module_states: vec![
                 EntityModuleState {
                     tag: "SlowDeath".to_string(),
@@ -105,6 +109,7 @@ mod tests {
             destroyed: false,
             destroyed_at_frame: 0,
             object_status_bits: 0,
+            components: ObjectLifecycleComponents::default(),
             module_states: vec![
                 EntityModuleState {
                     tag: "FutureUnknownModule".to_string(),

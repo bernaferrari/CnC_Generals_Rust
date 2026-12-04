@@ -610,6 +610,7 @@ mod tests {
                 destroyed: false,
                 destroyed_at_frame: 0,
                 object_status_bits: 0,
+                components: Default::default(),
                 module_states: vec![crate::save_load::snapshot::lifecycle_envelope::EntityModuleState {
                     tag: "LifetimeUpdate".into(),
                     payload: bincode_legacy::serialize(

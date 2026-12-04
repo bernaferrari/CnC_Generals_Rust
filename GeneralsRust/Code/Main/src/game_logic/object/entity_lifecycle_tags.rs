@@ -4,8 +4,6 @@
 //! xfer order). That declaration order is the inventory contract for this slice.
 /// Source ParachuteContain attachment cache and bone invalidation flags.
 pub const TAG_PARACHUTE_ATTACHMENTS: &str = "ParachuteContainAttachments";
-/// C++ OverlordContain portable child identity and redirection phase.
-pub const TAG_OVERLORD_ADDON: &str = "OverlordAddon";
 /// C++ UpgradeDie residual.
 pub const TAG_UPGRADE_DIE: &str = "UpgradeDie";
 /// C++ SpecialPowerCompletionDie residual.
@@ -42,8 +40,6 @@ pub const TAG_FX_LIST_DIE: &str = "FXListDie";
 pub const TAG_CREATE_OBJECT_DIE: &str = "CreateObjectDie";
 /// C++ LifetimeUpdate residual.
 pub const TAG_LIFETIME: &str = "LifetimeUpdate";
-/// C++ `AIUpdateInterface::m_pathExtraDistance`.
-pub const TAG_PATH_EXTRA_DISTANCE: &str = "PathExtraDistance";
 /// C++ SlowDeathBehavior residual.
 pub const TAG_SLOW_DEATH: &str = "SlowDeath";
 /// C++ HeightDieUpdate residual.
@@ -132,13 +128,6 @@ pub const TAG_EMOTICON_SURRENDER: &str = "EmoticonSurrender";
 pub const TAG_PROJECTILE_FLIGHT: &str = "ProjectileFlightResiduals";
 /// v2 layout after the dead host projectile fields were removed.
 pub const TAG_PROJECTILE_FLIGHT_V2: &str = "ProjectileFlightResiduals.v2";
-/// C++ ActiveBody::xfer crush flags + UNIT INDESTRUCTIBLE + last-damage stamps.
-pub const TAG_ACTIVE_BODY: &str = "ActiveBody";
-/// C++ PhysicsBehavior::xfer v2 stun rates, overlap chain, ignore-collisions, motive.
-pub const TAG_PHYSICS_BEHAVIOR: &str = "PhysicsBehavior";
-/// C++ DockUpdate and RailedTransportDockUpdate in-flight state.
-pub const TAG_RAILED_DOCK: &str = "RailedTransportDockUpdate";
-
 /// Declaration-order inventory. Producer emits tags in this sequence.
 pub const INVENTORY_TAGS: &[&str] = &[
     TAG_WEAPON_SLOTS,
@@ -205,11 +194,6 @@ pub const INVENTORY_TAGS: &[&str] = &[
     TAG_PROJECTILE_FLIGHT,
     TAG_PROJECTILE_FLIGHT_V2,
     TAG_PARACHUTE_ATTACHMENTS,
-    TAG_ACTIVE_BODY,
-    TAG_PHYSICS_BEHAVIOR,
-    TAG_RAILED_DOCK,
-    TAG_PATH_EXTRA_DISTANCE,
-    TAG_OVERLORD_ADDON,
 ];
 
 /// C++ WeaponSet selected active three slots; condition flags live in WSFL.

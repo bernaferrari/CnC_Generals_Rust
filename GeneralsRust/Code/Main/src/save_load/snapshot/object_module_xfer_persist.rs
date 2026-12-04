@@ -1130,23 +1130,19 @@ mod tests {
         let valid = builder.create_world_snapshot(&source).unwrap();
         let wire = bincode_legacy::serialize(&valid).unwrap();
 
-        // Bincode's PhysicsBehaviorResidual begins with the ObjectId and
-        // then m_accel. The fourth case appends a physics-less duplicate
-        // envelope which would otherwise overwrite the restored owner.
         for corruption in 0..4 {
             let mut bad = super::super::decode_bincode_world_snapshot(&wire).unwrap();
             let tail = &mut bad.lifecycle;
             let envelope = tail.envelopes.iter_mut().find(|entry| entry.entity_id == id.0).unwrap();
             if corruption == 3 {
                 let mut duplicate = envelope.clone();
-                duplicate.module_states.retain(|module| module.tag != "PhysicsBehavior");
+                duplicate.components.physics = None;
                 tail.envelopes.push(duplicate);
             } else {
-                let physics = envelope.module_states.iter_mut().find(|module| module.tag == "PhysicsBehavior").unwrap();
                 match corruption {
-                    0 => physics.payload[4..8].copy_from_slice(&f32::NAN.to_le_bytes()),
-                    1 => physics.payload[..4].copy_from_slice(&(id.0 + 1).to_le_bytes()),
-                    _ => physics.tag = "PhysicsBehavioX".into(),
+                    0 => envelope.components.physics.as_mut().unwrap().accel.x = f32::NAN,
+                    1 => envelope.components.physics.as_mut().unwrap().owner = ObjectId(id.0 + 1),
+                    _ => envelope.components.physics = None,
                 }
             }
             let error = builder.restore_from_snapshot(&bad, &mut receiver).unwrap_err();

@@ -105,7 +105,6 @@ pub(crate) fn decode(payload: &[u8]) -> Result<WeaponSlotsResidual, EntityLifecy
 #[cfg(test)]
 mod tests {
     use super::super::entity_lifecycle_inventory::PathFollowResidual;
-    use super::super::entity_lifecycle_tags::TAG_PATH_EXTRA_DISTANCE;
     use super::*;
     use crate::game_logic::{ObjectId, Team, ThingTemplate};
 
@@ -211,18 +210,11 @@ mod tests {
             };
             bytes.extend(encode_payload(&slots).unwrap());
             envelope.module_states.retain(|m| m.tag != TAG_WEAPON_SLOTS);
-            envelope.module_states.insert(
-                0,
-                EntityModuleState {
-                    tag: TAG_PATH_EXTRA_DISTANCE.to_owned(),
-                    payload: encode_payload(&PathFollowResidual {
-                        path_extra_distance: 99.0,
-                        is_exact_path: false,
-                        is_attack_path: false,
-                    })
-                    .unwrap(),
-                },
-            );
+            envelope.components.path_follow = Some(PathFollowResidual {
+                path_extra_distance: 99.0,
+                is_exact_path: false,
+                is_attack_path: false,
+            });
             let weapon = EntityModuleState {
                 tag: TAG_WEAPON_SLOTS.to_owned(),
                 payload: bytes,

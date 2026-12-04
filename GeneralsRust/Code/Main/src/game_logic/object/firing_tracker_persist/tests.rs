@@ -29,7 +29,6 @@ fn prior_positional_tracker_payload_decodes_without_restoring_unsaved_idle_reloa
 #[test]
 fn malformed_tracker_preflight_does_not_apply_earlier_modules() {
     use crate::game_logic::object::entity_lifecycle_inventory::PathFollowResidual;
-    use crate::game_logic::object::entity_lifecycle_tags::TAG_PATH_EXTRA_DISTANCE;
     let mut owner = Object::new(
         ThingTemplate::new("InvalidTrackerOwner"),
         ObjectId(1),
@@ -60,27 +59,17 @@ fn malformed_tracker_preflight_does_not_apply_earlier_modules() {
         let mut bytes = MAGIC.to_vec();
         bytes.push(VERSION);
         bytes.extend_from_slice(&encode_payload(&bad).unwrap());
-        let modules = [
-            EntityModuleState {
-                tag: TAG_PATH_EXTRA_DISTANCE.into(),
-                payload: encode_payload(&PathFollowResidual {
-                    path_extra_distance: 99.0,
-                    is_exact_path: true,
-                    is_attack_path: false,
-                })
-                .unwrap(),
-            },
-            EntityModuleState {
-                tag: TAG_FIRING_TRACKER.into(),
-                payload: bytes,
-            },
-        ];
-        assert!(
-            crate::game_logic::object::entity_lifecycle_apply::apply_module_states(
-                &mut owner, &modules, None,
-            )
-            .is_err()
-        );
+        let mut envelope = owner.entity_lifecycle_envelope().unwrap();
+        envelope.components.path_follow = Some(PathFollowResidual {
+            path_extra_distance: 99.0,
+            is_exact_path: true,
+            is_attack_path: false,
+        });
+        envelope.module_states = vec![EntityModuleState {
+            tag: TAG_FIRING_TRACKER.into(),
+            payload: bytes,
+        }];
+        assert!(owner.entity_apply_lifecycle_envelope(&envelope).is_err());
         assert_eq!(owner.path_extra_distance, 7.0);
         assert_eq!(owner.consecutive_shots_at_target, 2);
     }

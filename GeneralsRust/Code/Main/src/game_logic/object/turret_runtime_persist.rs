@@ -166,7 +166,7 @@ mod tests {
     use super::*;
     use crate::game_logic::object::entity_lifecycle_inventory::PathFollowResidual;
     use crate::game_logic::object::entity_lifecycle_tags::{
-        TAG_PATH_EXTRA_DISTANCE, TAG_TURRET_RUNTIME,
+        TAG_TURRET_RUNTIME,
     };
     use crate::game_logic::{ObjectId, Team, ThingTemplate};
     use crate::save_load::snapshot::lifecycle_envelope::EntityModuleState;
@@ -185,27 +185,17 @@ mod tests {
         let mut bytes = MAGIC.to_vec();
         bytes.push(VERSION);
         bytes.extend(encode_payload(&bad).unwrap());
-        let before = EntityModuleState {
-            tag: TAG_PATH_EXTRA_DISTANCE.to_owned(),
-            payload: encode_payload(&PathFollowResidual {
-                path_extra_distance: 99.0,
-                is_exact_path: false,
-                is_attack_path: false,
-            })
-            .unwrap(),
-        };
-        let malformed = EntityModuleState {
+        let mut envelope = owner.entity_lifecycle_envelope().unwrap();
+        envelope.components.path_follow = Some(PathFollowResidual {
+            path_extra_distance: 99.0,
+            is_exact_path: false,
+            is_attack_path: false,
+        });
+        envelope.module_states = vec![EntityModuleState {
             tag: TAG_TURRET_RUNTIME.to_owned(),
             payload: bytes,
-        };
-        assert!(
-            super::super::entity_lifecycle_apply::apply_module_states(
-                &mut owner,
-                &[before, malformed],
-                None,
-            )
-            .is_err()
-        );
+        }];
+        assert!(owner.entity_apply_lifecycle_envelope(&envelope).is_err());
         assert_eq!(owner.path_extra_distance, 7.0);
         assert_eq!(owner.turret_runtime.enable_sweep_until, 40);
         let valid = EntityModuleState {

@@ -752,31 +752,21 @@ impl SnapshotBuilder {
             decoded_lifecycle,
             &snapshot.objects,
         )?;
-        let mut physics_owner_count = 0;
         for envelope in &decoded_lifecycle.envelopes {
             let owner = ObjectId(envelope.entity_id);
-            let has_physics = envelope
-                .module_states
-                .iter()
-                .any(|module| module.tag == "PhysicsBehavior");
-            if !snapshot.objects.contains_key(&owner) && has_physics {
+            let Some(physics) = &envelope.components.physics else {
+                return Err(SaveLoadError::Corrupted(
+                    "snapshot is missing an Object physics lifecycle continuation".into(),
+                ));
+            };
+            if !physics.valid_for_owner(owner) {
                 return Err(SaveLoadError::Corrupted(format!(
-                    "physics lifecycle references absent object {}",
+                    "invalid physics lifecycle for object {}",
                     owner.0
                 )));
             }
-            if has_physics {
-                physics_owner_count += 1;
-            }
-            crate::game_logic::object::validate_physics_owner(owner, &envelope.module_states)
-                .map_err(|error| {
-                    SaveLoadError::Corrupted(format!(
-                        "physics lifecycle object {}: {error}",
-                        owner.0
-                    ))
-                })?;
         }
-        if physics_owner_count != snapshot.objects.len() {
+        if decoded_lifecycle.envelopes.len() != snapshot.objects.len() {
             return Err(SaveLoadError::Corrupted(
                 "snapshot is missing an Object physics lifecycle continuation".into(),
             ));

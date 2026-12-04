@@ -292,7 +292,7 @@ impl GameLogic {
 /// State of one `RailedTransportDockUpdate`. Store this on the ferry, not on
 /// the world scheduler: the two object references are independent of the base
 /// dock's approach queue.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 pub(crate) struct RailedDockState {
     /// Base DockUpdate's `m_dockOpen`.
     pub dock_open: bool,
@@ -307,7 +307,7 @@ pub(crate) struct RailedDockState {
     pub queue_moves: HashMap<ObjectId, RailedQueueMove>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 pub(crate) struct RailedDockPositions {
     enter: Vec3,
     action: Vec3,
@@ -320,7 +320,7 @@ pub(crate) struct RailedDockPositions {
 impl RailedDockPositions {
     fn empty() -> Self { Self { enter: Vec3::ZERO, action: Vec3::ZERO, exit: Vec3::ZERO, waiting: Vec::new(), restored: false } }
 }
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq)]
 pub(crate) struct RailedQueueMove {
     pub docker: RailedDockObject,
     pub goal: Vec3,
@@ -329,7 +329,7 @@ pub(crate) struct RailedQueueMove {
 
 
 
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq)]
 pub(crate) struct RailedDockApproach {
     docker: RailedDockObject,
     phase: RailedApproachPhase,
@@ -344,7 +344,7 @@ enum RailedApproachPhase { Entry, Dock, Action }
 
 /// A reference to an admitted object birth. Restore must rebind `generation`
 /// after all snapshot objects have been admitted to the receiving world.
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq)]
 pub(crate) struct RailedDockObject {
     pub id: ObjectId,
     #[serde(skip)]
@@ -365,6 +365,24 @@ pub(crate) struct RailedDockConfig {
 }
 
 impl RailedDockState {
+    /// A snapshot carries object IDs, with runtime generations rebound after admission.
+    pub(crate) fn snapshot(&self) -> Self {
+        let mut state = self.clone();
+        for reference in state.docking.iter_mut().chain(state.unloading.iter_mut()) {
+            reference.generation = 0;
+        }
+        if let Some(approach) = &mut state.approach {
+            approach.docker.generation = 0;
+        }
+        for queued in state.queue_moves.values_mut() {
+            queued.docker.generation = 0;
+        }
+        if let Some(positions) = &mut state.positions {
+            positions.restored = false;
+        }
+        state
+    }
+
     pub(crate) fn busy(&self) -> bool {
         self.docking.is_some() || self.unloading.is_some()
     }

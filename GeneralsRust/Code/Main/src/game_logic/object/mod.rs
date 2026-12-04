@@ -2736,12 +2736,12 @@ mod damage;
 pub(in crate::game_logic) use damage::{BridgeBodyCallbacks, DamageApplication, KillPilotAction};
 mod death;
 mod entity_lifecycle_apply;
-pub(crate) use entity_lifecycle_apply::validate_physics_owner;
 #[cfg(test)]
 mod entity_lifecycle_wire_tests;
 mod entity_lifecycle_envelope;
 mod entity_lifecycle_flight;
 mod entity_lifecycle_inventory;
+pub(crate) use entity_lifecycle_inventory::ObjectLifecycleComponents;
 pub(crate) mod entity_lifecycle_projectiles;
 mod entity_lifecycle_residuals;
 #[cfg(test)]

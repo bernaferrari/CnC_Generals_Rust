@@ -223,14 +223,6 @@ impl ActiveBodyCrushResidual {
 }
 
 impl PhysicsBehaviorResidual {
-    pub(crate) fn present(_object: &Object) -> bool {
-        true
-    }
-
-    pub(crate) fn valid_for(&self, object: &Object) -> bool {
-        self.valid_for_owner(object.id)
-    }
-
     pub(crate) fn valid_for_owner(&self, owner: ObjectId) -> bool {
         self.owner == owner
             && self.accel.is_finite()
@@ -338,12 +330,7 @@ mod tests {
         let envelope = src
             .entity_lifecycle_envelope()
             .expect("valid lifecycle capture");
-        assert!(
-            envelope
-                .module_states
-                .iter()
-                .any(|m| m.tag == super::super::entity_lifecycle_tags::TAG_ACTIVE_BODY)
-        );
+        assert!(envelope.components.active_body.is_some());
 
         let mut dst = test_object();
         dst.entity_apply_lifecycle_envelope(&envelope)
@@ -374,12 +361,7 @@ mod tests {
         let envelope = src
             .entity_lifecycle_envelope()
             .expect("valid lifecycle capture");
-        assert!(
-            envelope
-                .module_states
-                .iter()
-                .any(|m| m.tag == super::super::entity_lifecycle_tags::TAG_PHYSICS_BEHAVIOR)
-        );
+        assert!(envelope.components.physics.is_some());
 
         let mut dst = test_object();
         dst.entity_apply_lifecycle_envelope(&envelope)
@@ -399,22 +381,16 @@ mod tests {
 
     #[test]
     fn invalid_physics_is_rejected_before_other_modules_mutate_owner() {
-        use super::super::entity_lifecycle_inventory::encode_payload;
-        use super::super::entity_lifecycle_tags::TAG_PHYSICS_BEHAVIOR;
         let mut source = test_object();
         source.front_crushed = true;
         let envelope = source.entity_lifecycle_envelope().unwrap();
-        for mode in 0..3 {
+        for owner in [false, true] {
             let mut invalid = envelope.clone();
-            let index = invalid.module_states.iter().position(|m| m.tag == TAG_PHYSICS_BEHAVIOR).unwrap();
-            let mut physics = PhysicsBehaviorResidual::from_object(&source);
-            match mode {
-                0 => physics.accel.x = f32::NAN,
-                1 => physics.owner = ObjectId(22),
-                _ => invalid.module_states.push(invalid.module_states[index].clone()),
-            }
-            if mode != 2 {
-                invalid.module_states[index].payload = encode_payload(&physics).unwrap();
+            let physics = invalid.components.physics.as_mut().unwrap();
+            if owner {
+                physics.owner = ObjectId(22);
+            } else {
+                physics.accel.x = f32::NAN;
             }
             let mut receiver = test_object();
             assert!(receiver.entity_apply_lifecycle_envelope(&invalid).is_err());

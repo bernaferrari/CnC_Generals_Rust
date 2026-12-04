@@ -5,7 +5,7 @@ use crate::save_load::snapshot::lifecycle_envelope::{
     ENTITY_LIFECYCLE_ENVELOPE_VERSION, EntityLifecycleEnvelope, EntityModuleState,
 };
 
-const EXPECTED_INVENTORY_LEN: usize = 69;
+const EXPECTED_INVENTORY_LEN: usize = 64;
 
 pub(super) const EXPECTED_INVENTORY_TAGS: &[&str] = &[
     "WeaponSlots",
@@ -72,11 +72,6 @@ pub(super) const EXPECTED_INVENTORY_TAGS: &[&str] = &[
     "ProjectileFlightResiduals",
     "ProjectileFlightResiduals.v2",
     "ParachuteContainAttachments",
-    "ActiveBody",
-    "PhysicsBehavior",
-    "RailedTransportDockUpdate",
-    "PathExtraDistance",
-    "OverlordAddon",
 ];
 
 fn envelope_with_every_inventory_tag() -> EntityLifecycleEnvelope {
@@ -86,6 +81,7 @@ fn envelope_with_every_inventory_tag() -> EntityLifecycleEnvelope {
         destroyed: false,
         destroyed_at_frame: 0,
         object_status_bits: 0x42,
+        components: Default::default(),
         module_states: INVENTORY_TAGS
             .iter()
             .map(|tag| EntityModuleState {
@@ -106,7 +102,7 @@ fn inventory_len_and_declaration_order_are_locked() {
     assert_eq!(INVENTORY_TAGS, EXPECTED_INVENTORY_TAGS);
     assert_eq!(INVENTORY_TAGS[0], "WeaponSlots");
     assert_eq!(INVENTORY_TAGS[1], "TurretRuntime");
-    assert_eq!(*INVENTORY_TAGS.last().expect("tags"), "OverlordAddon");
+    assert_eq!(*INVENTORY_TAGS.last().expect("tags"), "ParachuteContainAttachments");
 }
 
 #[test]

@@ -4,8 +4,8 @@ use super::Object;
 use crate::save_load::snapshot::lifecycle_envelope::EntityLifecycleEnvelope;
 use super::entity_lifecycle_projectiles::ProjectileFlightResiduals;
 use super::entity_lifecycle_residuals::{
-    ActiveBodyCrushResidual, CreateObjectDieTransferResidual, EmoticonSurrenderResidual,
-    FireWeaponWhenDeadResidual, PhysicsBehaviorResidual, SpecialPowerCooldownResidual,
+    CreateObjectDieTransferResidual, EmoticonSurrenderResidual,
+    FireWeaponWhenDeadResidual, SpecialPowerCooldownResidual,
     WeaponLockResidual,
 };
 use super::entity_lifecycle_tags::*;
@@ -162,20 +162,6 @@ fn present_groups(object: &Object) -> Vec<&'static str> {
         (
             TAG_PROJECTILE_FLIGHT,
             ProjectileFlightResiduals::present(object),
-        ),
-        (TAG_ACTIVE_BODY, ActiveBodyCrushResidual::present(object)),
-        (
-            TAG_PHYSICS_BEHAVIOR,
-            PhysicsBehaviorResidual::present(object),
-        ),
-        (
-            TAG_PATH_EXTRA_DISTANCE,
-            object.path_extra_distance != 0.0 || object.is_exact_path || object.is_attack_path,
-        ),
-        (
-            TAG_OVERLORD_ADDON,
-            object.is_helix_transport || object.overlord_portable_occupant.is_some()
-                || object.overlord_redirection_active,
         ),
     ];
     for (tag, present) in pairs {

@@ -12,9 +12,8 @@ use crate::save_load::snapshot::lifecycle_envelope::{EntityLifecycleCodecError, 
 use serde::{Deserialize, Serialize};
 
 /// C++ OverlordContain::xfer portable object and active redirection phase.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct OverlordAddonResidual {
-    pub version: u8,
     pub helix_transport: bool,
     pub redirection_active: bool,
     pub portable_occupant: Option<crate::game_logic::ObjectId>,
@@ -22,7 +21,6 @@ pub(crate) struct OverlordAddonResidual {
 impl OverlordAddonResidual {
     fn from_object(object: &Object) -> Self {
         Self {
-            version: 0xA5,
             helix_transport: object.is_helix_transport,
             redirection_active: object.overlord_redirection_active,
             portable_occupant: object.overlord_portable_occupant,
@@ -35,11 +33,84 @@ impl OverlordAddonResidual {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct PathFollowResidual {
     pub(crate) path_extra_distance: f32,
     pub(crate) is_exact_path: bool,
     pub(crate) is_attack_path: bool,
+}
+
+/// Object components restored after the ordered behavior-module states.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct ObjectLifecycleComponents {
+    pub active_body: Option<ActiveBodyCrushResidual>,
+    pub physics: Option<PhysicsBehaviorResidual>,
+    pub railed_dock: Option<crate::game_logic::host_railed_transport::RailedDockState>,
+    pub path_follow: Option<PathFollowResidual>,
+    pub overlord_addon: Option<OverlordAddonResidual>,
+}
+
+impl ObjectLifecycleComponents {
+    pub(crate) fn capture(object: &Object) -> Result<Self, EntityLifecycleCodecError> {
+        let physics = PhysicsBehaviorResidual::from_object(object);
+        if !physics.valid_for_owner(object.id) {
+            return Err(EntityLifecycleCodecError::InvalidOwnerComponent {
+                component: "physics behavior",
+            });
+        }
+        Ok(Self {
+            active_body: ActiveBodyCrushResidual::present(object)
+                .then(|| ActiveBodyCrushResidual::from_object(object)),
+            physics: Some(physics),
+            railed_dock: has_railed_dock(object).then(|| object.railed_dock.snapshot()),
+            path_follow: (object.path_extra_distance != 0.0
+                || object.is_exact_path
+                || object.is_attack_path)
+                .then_some(PathFollowResidual {
+                    path_extra_distance: object.path_extra_distance,
+                    is_exact_path: object.is_exact_path,
+                    is_attack_path: object.is_attack_path,
+                }),
+            overlord_addon: (object.is_helix_transport
+                || object.overlord_portable_occupant.is_some()
+                || object.overlord_redirection_active)
+                .then(|| OverlordAddonResidual::from_object(object)),
+        })
+    }
+
+    pub(crate) fn validate_for(&self, object: &Object) -> Result<(), EntityLifecycleCodecError> {
+        if self.physics.as_ref().is_some_and(|state| !state.valid_for_owner(object.id)) {
+            return Err(EntityLifecycleCodecError::InvalidOwnerComponent {
+                component: "physics behavior",
+            });
+        }
+        if self.railed_dock.is_some() && !has_railed_dock(object) {
+            return Err(EntityLifecycleCodecError::InvalidOwnerComponent {
+                component: "railed transport dock",
+            });
+        }
+        Ok(())
+    }
+
+    pub(crate) fn apply(&self, object: &mut Object) {
+        if let Some(body) = &self.active_body {
+            body.clone().apply(object);
+        }
+        if let Some(physics) = &self.physics {
+            physics.clone().apply(object);
+        }
+        if let Some(dock) = &self.railed_dock {
+            object.railed_dock = dock.snapshot();
+        }
+        if let Some(path) = &self.path_follow {
+            object.path_extra_distance = path.path_extra_distance;
+            object.is_exact_path = path.is_exact_path;
+            object.is_attack_path = path.is_attack_path;
+        }
+        if let Some(addon) = &self.overlord_addon {
+            addon.clone().apply(object);
+        }
+    }
 }
 
 pub(crate) fn encode_payload<T: Serialize>(
@@ -287,38 +358,6 @@ pub(crate) fn collect_module_states(
         &mut out,
         TAG_PARACHUTE_ATTACHMENTS,
         &object.parachute_attachments,
-    )?;
-    push_present(
-        &mut out,
-        TAG_ACTIVE_BODY,
-        ActiveBodyCrushResidual::present(object),
-        &ActiveBodyCrushResidual::from_object(object),
-    )?;
-    let physics = PhysicsBehaviorResidual::from_object(object);
-    if !physics.valid_for(object) {
-        return Err(EntityLifecycleCodecError::InvalidOwnerComponent {
-            component: "physics behavior",
-        });
-    }
-    push_present(&mut out, TAG_PHYSICS_BEHAVIOR, true, &physics)?;
-    push_present(&mut out, TAG_RAILED_DOCK, has_railed_dock(object), &object.railed_dock)?;
-    push_present(
-        &mut out,
-        TAG_PATH_EXTRA_DISTANCE,
-        object.path_extra_distance != 0.0 || object.is_exact_path || object.is_attack_path,
-        &PathFollowResidual {
-            path_extra_distance: object.path_extra_distance,
-            is_exact_path: object.is_exact_path,
-            is_attack_path: object.is_attack_path,
-        },
-    )?;
-    push_present(
-        &mut out,
-        TAG_OVERLORD_ADDON,
-        object.is_helix_transport
-            || object.overlord_portable_occupant.is_some()
-            || object.overlord_redirection_active,
-        &OverlordAddonResidual::from_object(object),
     )?;
     Ok(out)
 }

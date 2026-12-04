@@ -271,6 +271,12 @@ restore. Save tests exercise typed capture, archive round trips, and restore.
 
 ### Legacy compatibility inventory
 
+Schema 134 stores ActiveBody crush state, PhysicsBehavior, the rail dock, path
+following and Overlord containment directly on the Object lifecycle record.
+Physics identity and finite-value checks still run before world replacement.
+Rail references store object IDs and rebind to receiving object births after
+admission.
+
 Schema 133 stores the Object::xfer status word directly on each typed
 lifecycle record. The receiving snapshot still initializes visibility and the
 status bitmask before module restoration. The `StatusBits` tag and bincode

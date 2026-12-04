@@ -2,7 +2,7 @@
 
 use super::Object;
 use super::entity_lifecycle_apply::apply_module_states;
-use super::entity_lifecycle_inventory::collect_module_states;
+use super::entity_lifecycle_inventory::{ObjectLifecycleComponents, collect_module_states};
 use crate::save_load::snapshot::lifecycle_envelope::{
     ENTITY_LIFECYCLE_ENVELOPE_VERSION, EntityLifecycleCodecError, EntityLifecycleEnvelope,
 };
@@ -19,6 +19,7 @@ impl Object {
             destroyed_at_frame: 0,
             object_status_bits: self.core.object_status_bits,
             module_states: collect_module_states(self)?,
+            components: ObjectLifecycleComponents::capture(self)?,
         })
     }
 
@@ -32,7 +33,9 @@ impl Object {
                 component: "entity identity",
             });
         }
+        envelope.components.validate_for(self)?;
         apply_module_states(self, &envelope.module_states, Some(envelope.object_status_bits))?;
+        envelope.components.apply(self);
         self.status.destroyed = envelope.destroyed;
         Ok(())
     }
@@ -42,7 +45,7 @@ impl Object {
 mod tests {
     use super::super::entity_lifecycle_tags::{
         INVENTORY_TAGS, TAG_CAPTURE_CHANNEL, TAG_HACKER_DISABLE_CHANNEL, TAG_LIFETIME,
-        TAG_PHYSICS_BEHAVIOR, TAG_POISONED, TAG_SLOW_DEATH, TAG_TOPPLE,
+        TAG_POISONED, TAG_SLOW_DEATH, TAG_TOPPLE,
     };
     use super::*;
     use generals_sim::object::lifetime::LifetimeTimer;
@@ -133,7 +136,6 @@ mod tests {
                 TAG_POISONED,
                 TAG_LIFETIME,
                 TAG_SLOW_DEATH,
-                TAG_PHYSICS_BEHAVIOR,
             ]
         );
 
@@ -211,7 +213,7 @@ mod tests {
         );
         assert_eq!(INVENTORY_TAGS[0], "WeaponSlots");
         assert_eq!(INVENTORY_TAGS[1], "TurretRuntime");
-        assert_eq!(*INVENTORY_TAGS.last().expect("tags"), "OverlordAddon");
+        assert_eq!(*INVENTORY_TAGS.last().expect("tags"), "ParachuteContainAttachments");
     }
 
     #[test]
