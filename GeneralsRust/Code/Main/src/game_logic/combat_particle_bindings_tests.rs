@@ -458,8 +458,8 @@ fn receiving_particle_loaded_receipt_rejects_peer_without_mutating_host_bindings
         .unwrap();
     peer.create_preset_system_at("AdoptLoaded", Vec3::ZERO)
         .unwrap();
-    let bytes = first.capture_xfer_bytes().unwrap();
-    let receipt = first.restore_xfer_bytes(&bytes).unwrap().expect("receipt");
+    let archive = first.capture_archive();
+    let receipt = first.restore_archive(&archive).unwrap();
     let mut saved = entry(1, "AdoptLoaded");
     saved.client_system_id = Some(id);
     let mut registry = make_registry(vec![saved]);
@@ -642,16 +642,13 @@ fn receiving_particle_native_companion_adopts_exact_loaded_namespace_and_omissio
         .find_particle_system_mut(ids[2])
         .unwrap()
         .set_saveable(false);
-    let actual_bytes = source.capture_xfer_bytes().unwrap();
+    let archive = source.capture_archive();
     let mut receiving = manager("OwnedNativeCompanion");
     receiving
         .create_preset_system_at("OwnedNativeCompanion", Vec3::ZERO)
         .unwrap();
     let previous_owner = receiving.runtime_owner();
-    let owner = receiving
-        .restore_xfer_bytes(&actual_bytes)
-        .unwrap()
-        .expect("receipt");
+    let owner = receiving.restore_archive(&archive).unwrap();
     assert!(!previous_owner.is_live());
     assert!(owner.belongs_to(&receiving));
     assert!(!owner.belongs_to(&source));
@@ -712,9 +709,9 @@ fn receiving_particle_companion_receipt_rejects_later_created_omitted_id() {
         .find_particle_system_mut(omitted_id)
         .unwrap()
         .set_saveable(false);
-    let bytes = source.capture_xfer_bytes().unwrap();
+    let archive = source.capture_archive();
     let mut receiving = manager("ReceiptMembership");
-    let receipt = receiving.restore_xfer_bytes(&bytes).unwrap().expect("receipt");
+    let receipt = receiving.restore_archive(&archive).unwrap();
     assert!(receipt.contains_system(first_id));
     assert!(!receipt.contains_system(omitted_id));
     let template = receiving.find_template("ReceiptMembership").unwrap();
@@ -754,10 +751,10 @@ fn receiving_particle_companion_rejects_same_id_wrong_template_before_mutation()
         self::source(&mut source_registry, "LoadedEffect", &mut source);
     }
     let id = source_registry.get(1).unwrap().client_system_id.unwrap();
-    let bytes = source.capture_xfer_bytes().unwrap();
+    let archive = source.capture_archive();
     let mut receiving = manager("LoadedEffect");
     receiving.register_template(Arc::new(ParticleSystemTemplate::new("OtherEffect".into())));
-    let receipt = receiving.restore_xfer_bytes(&bytes).unwrap().expect("receipt");
+    let receipt = receiving.restore_archive(&archive).unwrap();
     assert!(receipt.contains_system(id));
 
     let mut wrong_entry = entry(1, "OtherEffect");

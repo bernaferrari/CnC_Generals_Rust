@@ -22,7 +22,7 @@ fn owned_particle_info_load_drives_actual_field_cull() {
             .admit_particle(id, Particle::new(&info, index as u32, 0))
             .unwrap();
     }
-    let bytes = source.capture_xfer_bytes().unwrap();
+    let archive = source.capture_archive();
 
     let mut receiving = ParticleSystemManager::new();
     let mut authored = ParticleSystemTemplate::new("LoadedFieldCull".into());
@@ -30,7 +30,7 @@ fn owned_particle_info_load_drives_actual_field_cull() {
     authored.info_mut().priority = ParticlePriorityType::DustTrail;
     let authored = Arc::new(authored);
     receiving.register_template(authored.clone());
-    let receipt = receiving.restore_xfer_bytes(&bytes).unwrap().unwrap();
+    let receipt = receiving.restore_archive(&archive).unwrap();
     assert!(receipt.belongs_to(&receiving));
     assert!(receipt.contains_system(id));
 
@@ -110,24 +110,18 @@ fn particle_runtime_tint_retains_admitted_template_identity() {
 #[test]
 fn particle_runtime_load_retains_receiving_template_identity() {
     crate::test_support::ensure_ambient_host();
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
+
     let source = Arc::new(ParticleSystemTemplate::new("SourceInfo".into()));
     let mut saved = ParticleSystem::new_with_random(source, 1, false, &mut |lo, _| lo);
     saved.set_lifetime_range(99.0, 99.0);
-    let mut bytes = Vec::new();
-    let mut save = XferSave::new(Cursor::new(&mut bytes), 1);
-    save.open("identity").unwrap();
-    saved.xfer(&mut save).unwrap();
-    save.close().unwrap();
-    drop(save);
+    let archive = saved.capture_archive();
     let receiving = Arc::new(ParticleSystemTemplate::new("ReceivingInfo".into()));
-    let mut loaded = ParticleSystem::new_with_random(receiving.clone(), 0, false, &mut |lo, _| lo);
-    let mut load = XferLoad::new(Cursor::new(bytes), 1);
-    load.open("identity").unwrap();
-    loaded.xfer(&mut load).unwrap();
-    load.close().unwrap();
+    let mut loaded = ParticleSystem::restore_archive(
+        receiving.clone(),
+        &archive,
+        &mut game_engine::common::random_value::RandomState::default(),
+    )
+    .unwrap();
     assert!(
         Arc::ptr_eq(loaded.template(), &receiving),
         "loading runtime info must retain admitted receiving identity"
@@ -138,9 +132,6 @@ fn particle_runtime_load_retains_receiving_template_identity() {
 #[test]
 fn particle_owned_wind_native_save_preserves_future_motion() {
     crate::test_support::ensure_ambient_host();
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
 
     let mut template = ParticleSystemTemplate::new("WindContinuation".into());
     let info = template.info_mut();
@@ -162,20 +153,15 @@ fn particle_owned_wind_native_save_preserves_future_motion() {
         saved.begin_frame_emit(0, frame);
         saved.finish_frame_integrate(frame);
     }
-    let mut bytes = Vec::new();
-    let mut save = XferSave::new(Cursor::new(&mut bytes), 1);
-    save.open("wind_continuation").unwrap();
-    saved.xfer(&mut save).unwrap();
-    save.close().unwrap();
-    drop(save);
-
+    let archive = saved.capture_archive();
     // A fresh constructor chooses different runtime endpoints. Loading must
     // restore the saved endpoints as well as the angle/direction/increment.
-    let mut loaded = ParticleSystem::new_with_random(template, 2, false, &mut |_, hi| hi);
-    let mut load = XferLoad::new(Cursor::new(bytes), 1);
-    load.open("wind_continuation").unwrap();
-    loaded.xfer(&mut load).unwrap();
-    load.close().unwrap();
+    let mut loaded = ParticleSystem::restore_archive(
+        template,
+        &archive,
+        &mut game_engine::common::random_value::RandomState::default(),
+    )
+    .unwrap();
     assert_eq!(saved.wind_angle(), loaded.wind_angle());
     for frame in 3..27 {
         saved.begin_frame_emit(0, frame);

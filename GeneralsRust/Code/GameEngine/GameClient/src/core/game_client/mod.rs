@@ -58,8 +58,7 @@ use crate::core::subsystems::{
     AudioSubsystem, DisplayStringManagerSubsystem, FontLibrarySubsystem,
     HeaderTemplateManagerSubsystem, InGameUISubsystem, TerrainVisualStub, VideoPlayerSubsystem,
     create_keyboard, create_mouse, register_game_client_snapshot_block,
-    register_particle_system_snapshot_block, register_radar_snapshot_block,
-    register_terrain_visual_snapshot_block,
+    register_radar_snapshot_block, register_terrain_visual_snapshot_block,
 };
 use crate::display::DisplayInterface;
 use crate::display::display::Display as GraphicsDisplay;

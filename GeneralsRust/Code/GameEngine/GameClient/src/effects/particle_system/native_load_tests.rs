@@ -21,7 +21,12 @@ fn owner() -> ParticleSystemManager {
     manager
 }
 
-fn authored_payload(count: usize, identity: bool, bonus: f32, store: u32) -> Vec<u8> {
+fn authored_archive(
+    count: usize,
+    identity: bool,
+    bonus: f32,
+    store: u32,
+) -> crate::effects::particle_archive::ParticleSystemManagerArchive {
     let mut source = owner();
     let definition = source.find_template("NativeLoadGeneration").unwrap();
     let id = source
@@ -49,16 +54,16 @@ fn authored_payload(count: usize, identity: bool, bonus: f32, store: u32) -> Vec
     system.is_first_pos = true;
     system.is_stopped = true;
     system.delay_left = 3;
-    source.capture_xfer_bytes().unwrap()
+    source.capture_archive()
 }
 
 #[test]
 fn native_particle_load_generation_side_effects_and_actual_next_admission() {
     crate::test_support::ensure_ambient_host();
-    let payload = authored_payload(3, false, 5.0, u32::MAX - 1);
+    let archive = authored_archive(3, false, 5.0, u32::MAX - 1);
     let mut receiving = owner();
     let definition = receiving.find_template("NativeLoadGeneration").unwrap();
-    receiving.restore_xfer_bytes(&payload).unwrap().unwrap();
+    receiving.restore_archive(&archive).unwrap();
     let system = receiving.find_particle_system_mut(1).unwrap();
     assert_eq!(system.accumulated_size_bonus, 7.0);
     assert!(!system.is_first_pos);
@@ -94,8 +99,7 @@ fn native_particle_load_generation_side_effects_include_zero_count_and_identity(
     for identity in [false, true] {
         let mut receiving = owner();
         receiving
-            .restore_xfer_bytes(&authored_payload(0, identity, 5.0, 13))
-            .unwrap()
+            .restore_archive(&authored_archive(0, identity, 5.0, 13))
             .unwrap();
         let system = receiving.find_particle_system(1).unwrap();
         assert_eq!(system.particle_count(), 0);
@@ -123,8 +127,7 @@ fn native_particle_load_generation_side_effects_cap_and_repeated_load_are_explic
     crate::test_support::ensure_ambient_host();
     let mut receiving = owner();
     receiving
-        .restore_xfer_bytes(&authored_payload(0, false, 49.5, 13))
-        .unwrap()
+        .restore_archive(&authored_archive(0, false, 49.5, 13))
         .unwrap();
     assert_eq!(
         receiving
@@ -133,8 +136,8 @@ fn native_particle_load_generation_side_effects_cap_and_repeated_load_are_explic
             .accumulated_size_bonus,
         50.0
     );
-    let bytes = receiving.capture_xfer_bytes().unwrap();
-    receiving.restore_xfer_bytes(&bytes).unwrap().unwrap();
+    let archive = receiving.capture_archive();
+    receiving.restore_archive(&archive).unwrap();
     assert_eq!(
         receiving
             .find_particle_system(1)
@@ -156,21 +159,20 @@ fn native_particle_load_generation_side_effects_failed_candidate_does_not_publis
     crate::test_support::ensure_ambient_host();
     let mut receiving = owner();
     receiving
-        .restore_xfer_bytes(&authored_payload(3, false, 5.0, u32::MAX - 1))
-        .unwrap()
+        .restore_archive(&authored_archive(3, false, 5.0, u32::MAX - 1))
         .unwrap();
-    let before = receiving.capture_xfer_bytes().unwrap();
+    let before = bincode_legacy::serialize(&receiving.capture_archive()).unwrap();
     let before_system = receiving.find_particle_system(1).unwrap();
     let before_bonus = before_system.accumulated_size_bonus;
     let before_store = before_system.personality_counter;
     let owner = receiving.runtime_owner();
-    let truncated = authored_payload(2, true, 20.0, 100);
-    assert!(
-        receiving
-            .restore_xfer_bytes(&truncated[..truncated.len() - 1])
-            .is_err()
+    let mut invalid = authored_archive(2, true, 20.0, 100);
+    invalid.systems[0].particles[1].color_target_key = u32::MAX;
+    assert!(receiving.restore_archive(&invalid).is_err());
+    assert_eq!(
+        bincode_legacy::serialize(&receiving.capture_archive()).unwrap(),
+        before
     );
-    assert_eq!(receiving.capture_xfer_bytes().unwrap(), before);
     assert_eq!(receiving.runtime_owner(), owner);
     let system = receiving.find_particle_system(1).unwrap();
     assert_eq!(system.accumulated_size_bonus, before_bonus);

@@ -14,12 +14,6 @@ use crate::core::DrawableId;
 use crate::effects::particle_ini_loader::ParticleSystemINIParser;
 use crate::system::SubsystemInterface;
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::Snapshotable;
-use game_engine::common::system::xfer::Xfer as CommonXfer;
-use game_engine::common::system::xfer_load::XferLoad as CommonXferLoad;
-use game_engine::common::system::xfer_save::XferSave as CommonXferSave;
-use game_engine::{Xfer, XferStatus};
-use std::io::Cursor;
 
 /// Borrowed capabilities for one receiving ParticleSystem update; never stored.
 /// Object existence belongs to the driving world, retirement receipts to its
@@ -1861,11 +1855,7 @@ pub fn initialize_particle_system_manager(slot: &mut Option<ParticleSystemManage
 
 #[path = "particle_manager/state.rs"]
 mod state;
-pub use state::{
-    ParticleSystemRestoreReceipt, capture_live_particle_system_xfer_bytes,
-    load_post_process_particle_system_manager_state, restore_live_particle_system_from_xfer_bytes,
-    xfer_particle_system_manager_state,
-};
+pub use state::ParticleSystemRestoreReceipt;
 
 pub fn register_particle_system_manager_bridge() {
     let _ =
@@ -2292,48 +2282,25 @@ mod tests {
     }
 
     #[test]
-    fn live_particle_system_xfer_keeps_mid_flight_explosion() {
+    fn particle_archive_keeps_mid_flight_explosion() {
         crate::test_support::ensure_ambient_host();
-        with_particle_system_slot_mut(initialize_particle_system_manager).unwrap();
-        let template_name = format!("LiveSaveBurst_{}", std::process::id());
-        let system_id = {
-            let mut guard = get_particle_system_manager_mut().expect("global particle manager");
-            let mgr = guard.get_or_insert_with(ParticleSystemManager::new);
-            mgr.active_systems.clear();
-            mgr.active_system_order.clear();
-            mgr.system_count = 0;
-            mgr.particle_count = 0;
-            let template = mgr.new_template(template_name.clone());
-            let id = mgr.create_particle_system(&template, false).unwrap();
-            if let Some(system) = mgr.find_particle_system_mut(id) {
-                system.set_position(Vec3::new(40.0, 8.0, 12.0));
-            }
-            id
-        };
+        let mut source = ParticleSystemManager::new();
+        let template = source.new_template("SavedBurst".into());
+        let system_id = source.create_particle_system(&template, false).unwrap();
+        let position = Vec3::new(40.0, 8.0, 12.0);
+        source
+            .find_particle_system_mut(system_id)
+            .unwrap()
+            .set_position(position);
 
-        let bytes = capture_live_particle_system_xfer_bytes().expect("capture particle xfer");
-        assert!(
-            bytes.len() > 1,
-            "CHUNK_ParticleSystem must not be NullSnapshot v1"
-        );
-        assert_eq!(bytes[0], 1);
-
-        {
-            let mut guard = get_particle_system_manager_mut().expect("global particle manager");
-            let mgr = guard.get_or_insert_with(ParticleSystemManager::new);
-            mgr.active_systems.clear();
-            mgr.active_system_order.clear();
-            mgr.system_count = 0;
-            mgr.particle_count = 0;
-        }
-
-        restore_live_particle_system_from_xfer_bytes(&bytes).expect("restore particle xfer");
-        let guard = get_particle_system_manager().expect("global particle manager");
-        let mgr = guard.as_ref().expect("manager after restore");
-        let system = mgr
-            .find_particle_system(system_id)
-            .expect("mid-flight system must survive load");
-        assert_eq!(system.template().name(), template_name);
+        let archive = source.capture_archive();
+        assert_eq!(archive.systems.len(), 1);
+        assert_eq!(archive.systems[0].transform_translation, position);
+        let mut receiver = ParticleSystemManager::new();
+        receiver.register_template(template.clone());
+        receiver.restore_archive(&archive).unwrap();
+        let system = receiver.find_particle_system(system_id).unwrap();
+        assert!(Arc::ptr_eq(system.template(), &template));
         assert!(!system.is_destroyed());
     }
 

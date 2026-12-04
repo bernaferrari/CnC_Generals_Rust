@@ -158,9 +158,9 @@ fn authored_slave_factory_native_load_does_not_expand_saved_chain_again() {
     source
         .create_particle_system_with_random(&root, true, &mut |lo, _| lo)
         .unwrap();
-    let bytes = source.capture_xfer_bytes().unwrap();
+    let archive = source.capture_archive();
     let (mut receiving, _) = chain_manager();
-    receiving.restore_xfer_bytes(&bytes).unwrap().unwrap();
+    receiving.restore_archive(&archive).unwrap();
     assert_eq!(receiving.active_system_ids_in_order(), vec![3, 2, 1]);
     assert_eq!(receiving.active_system_count(), 3);
     assert_eq!(receiving.next_system_id, 4);
@@ -174,8 +174,8 @@ fn authored_slave_factory_native_load_does_not_expand_saved_chain_again() {
     source
         .create_particle_system_with_random(&root, false, &mut |lo, _| lo)
         .unwrap();
-    let bytes = source.capture_xfer_bytes().unwrap();
-    receiving.restore_xfer_bytes(&bytes).unwrap().unwrap();
+    let archive = source.capture_archive();
+    receiving.restore_archive(&archive).unwrap();
     assert_eq!(receiving.active_system_ids_in_order(), vec![1]);
     assert_eq!(
         receiving.find_particle_system(1).unwrap().slave_system_id(),
@@ -264,9 +264,9 @@ fn authored_slave_factory_parsed_pair_updates_and_native_save_continues() {
         20,
         "child is visited before master creates its particle, so newborn slave is unaged"
     );
-    let bytes = source.capture_xfer_bytes().unwrap();
+    let archive = source.capture_archive();
     let mut restored = parsed_owner();
-    restored.restore_xfer_bytes(&bytes).unwrap().unwrap();
+    restored.restore_archive(&archive).unwrap();
     assert_eq!(observed(&source), observed(&restored));
     for frame in 2..=4 {
         source.update(0, frame);

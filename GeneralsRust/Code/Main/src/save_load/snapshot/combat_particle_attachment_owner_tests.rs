@@ -71,7 +71,7 @@ fn raw_missing_owner_save_roundtrip_preserves_pending_descriptor_before_actual_u
         .create_world_snapshot(&world)
         .unwrap();
     // The client manager saves its own systems beside the logic snapshot.
-    let client_bytes = manager.capture_xfer_bytes().unwrap();
+    let client_archive = manager.capture_archive();
     assert_eq!(decode_and_validate(&snapshot).unwrap()[&host].owner, owner);
     let decoded: WorldSnapshot =
         bincode_legacy::deserialize(&bincode_legacy::serialize(&snapshot).unwrap()).unwrap();
@@ -96,10 +96,7 @@ fn raw_missing_owner_save_roundtrip_preserves_pending_descriptor_before_actual_u
     let mut definition = ParticleSystemTemplate::new(PARTICLE.to_string());
     definition.info_mut().burst_count = GameClientRandomVariable::new(0., 0.);
     restored_manager.register_template(Arc::new(definition));
-    let receipt = restored_manager
-        .restore_xfer_bytes(&client_bytes)
-        .unwrap()
-        .expect("client particle receipt");
+    let receipt = restored_manager.restore_archive(&client_archive).unwrap();
     assert_eq!(
         restored
             .combat_particles_mut()

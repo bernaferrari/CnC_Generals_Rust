@@ -247,10 +247,6 @@ impl ParticleRenderFrame {
 mod owned_info_tests {
     use super::*;
     use crate::system::particle_sys::ParticleInfo;
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use game_engine::common::system::{Snapshotable, Xfer};
-    use std::io::Cursor;
 
     #[test]
     fn owned_particle_info_load_drives_emission_and_prepared_vertices() {
@@ -269,21 +265,15 @@ mod owned_info_tests {
             ParticleSystem::new_with_random(authored.clone(), 7, false, &mut |lo, _| lo);
         saved.set_lifetime_range(99.0, 99.0);
         saved.tint_all_colors([0.25, 0.5, 1.0]);
-        let mut bytes = Vec::new();
-        let mut save = XferSave::new(Cursor::new(&mut bytes), 1);
-        save.open("owned_info").unwrap();
-        saved.xfer(&mut save).unwrap();
-        save.close().unwrap();
-        drop(save);
-
+        let archive = saved.capture_archive();
         let receiving = Arc::new(ParticleSystemTemplate::new("OwnedInfo".into()));
         let sibling = ParticleSystem::new_with_random(receiving.clone(), 8, false, &mut |lo, _| lo);
-        let mut loaded =
-            ParticleSystem::new_with_random(receiving.clone(), 0, false, &mut |lo, _| lo);
-        let mut load = XferLoad::new(Cursor::new(bytes), 1);
-        load.open("owned_info").unwrap();
-        loaded.xfer(&mut load).unwrap();
-        load.close().unwrap();
+        let mut loaded = ParticleSystem::restore_archive(
+            receiving.clone(),
+            &archive,
+            &mut game_engine::common::random_value::RandomState::default(),
+        )
+        .unwrap();
         assert!(Arc::ptr_eq(loaded.template(), &receiving));
         assert!(Arc::ptr_eq(sibling.template(), &receiving));
         assert_eq!(receiving.info().particle_type_name, "");

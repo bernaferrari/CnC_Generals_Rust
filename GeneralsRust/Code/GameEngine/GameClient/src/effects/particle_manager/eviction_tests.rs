@@ -125,26 +125,27 @@ fn particle_eviction_leaves_last_rendered_field_observation_unchanged() {
 fn particle_eviction_native_restore_admits_in_stream_order_and_failure_is_atomic() {
     crate::test_support::ensure_ambient_host();
     let mut source = interleaved();
-    let bytes = source.capture_xfer_bytes().unwrap();
+    let archive = source.capture_archive();
     let mut restored = owner();
     restored.field_particle_count = 37;
     restored.set_on_screen_particle_count(23);
-    restored.restore_xfer_bytes(&bytes).unwrap().unwrap();
+    restored.restore_archive(&archive).unwrap();
     assert_eq!(restored.field_particle_count(), 37);
     assert_eq!(restored.on_screen_particle_count(), 23);
     let ordinal = restored.next_particle_ordinal;
-    let before = restored.capture_xfer_bytes().unwrap();
-    assert!(
-        restored
-            .restore_xfer_bytes(&bytes[..bytes.len() - 1])
-            .is_err()
-    );
+    let before = bincode_legacy::serialize(&restored.capture_archive()).unwrap();
+    let mut invalid = archive.clone();
+    invalid.systems.last_mut().unwrap().template_name = "MissingTemplate".into();
+    assert!(restored.restore_archive(&invalid).is_err());
     assert_eq!(restored.next_particle_ordinal, ordinal);
     assert_eq!(restored.field_particle_count(), 37);
     assert_eq!(restored.on_screen_particle_count(), 23);
-    assert_eq!(restored.capture_xfer_bytes().unwrap(), before);
+    assert_eq!(
+        bincode_legacy::serialize(&restored.capture_archive()).unwrap(),
+        before
+    );
     // C++ re-creates particles grouped by saved system then local FIFO, not by
-    // the former global interleave (which the native payload does not contain).
+    // the former global interleave (which the native archive does not contain).
     assert_eq!(
         restored.remove_oldest_particles(2, ParticlePriorityType::AlwaysRender),
         2
@@ -291,14 +292,17 @@ fn particle_eviction_admission_exhaustion_rejects_without_mutation() {
 fn particle_eviction_missing_integration_id_leaves_receiver_unchanged() {
     crate::test_support::ensure_ambient_host();
     let mut manager = interleaved();
-    let before = manager.capture_xfer_bytes().unwrap();
+    let before = bincode_legacy::serialize(&manager.capture_archive()).unwrap();
     let count = manager.particle_count();
     let ordinal = manager.next_particle_ordinal;
     assert!(matches!(
         manager.integrate_particle_system(999, 4),
         Err(ParticleSystemError::InvalidSystemId(999))
     ));
-    assert_eq!(manager.capture_xfer_bytes().unwrap(), before);
+    assert_eq!(
+        bincode_legacy::serialize(&manager.capture_archive()).unwrap(),
+        before
+    );
     assert_eq!(manager.particle_count(), count);
     assert_eq!(manager.next_particle_ordinal, ordinal);
 }

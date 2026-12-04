@@ -122,9 +122,9 @@ fn immediate_slave_emission_interleaves_fresh_mutable_generations_and_continues_
     manager.update(0, 1);
     assert_eq!(sizes(&manager, master), vec![2.0, 4.0]);
     assert_eq!(sizes(&manager, slave), vec![9.0, 20.0]);
-    let bytes = manager.capture_xfer_bytes().unwrap();
+    let archive = manager.capture_archive();
     let (mut restored, _, _) = owner();
-    restored.restore_xfer_bytes(&bytes).unwrap().unwrap();
+    restored.restore_archive(&archive).unwrap();
     manager.update(0, 2);
     restored.update(0, 2);
     assert_eq!(sizes(&manager, master), vec![2.0, 4.0, 6.0, 8.0]);

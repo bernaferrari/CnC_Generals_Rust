@@ -16,7 +16,6 @@ use crate::ClientInstant as Instant;
 use crate::{
     display::view::{Point3, with_tactical_view, with_tactical_view_ref},
     drawable::Drawable,
-    effects::particle_manager::xfer_particle_system_manager_state,
     game_text::GameText,
     helpers::{PendingCommand, PendingSpecialPower},
     message_stream::game_message::{ICoord2D, ObjectID},
@@ -985,31 +984,6 @@ pub fn register_terrain_visual_snapshot_block() {
     state.add_snapshot_block(
         "CHUNK_TerrainVisual".to_string(),
         Box::new(TerrainVisualSnapshotBridge),
-        game_engine::System::SnapshotType::SaveLoad,
-    );
-}
-
-struct ParticleSystemSnapshotBridge;
-
-impl XferSnapshotTrait for ParticleSystemSnapshotBridge {
-    fn crc(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-        self.xfer(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-        xfer_particle_system_manager_state(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), XferStatus> {
-        Ok(())
-    }
-}
-
-pub fn register_particle_system_snapshot_block() {
-    let mut state = game_engine::System::get_game_state();
-    state.add_snapshot_block(
-        "CHUNK_ParticleSystem".to_string(),
-        Box::new(ParticleSystemSnapshotBridge),
         game_engine::System::SnapshotType::SaveLoad,
     );
 }

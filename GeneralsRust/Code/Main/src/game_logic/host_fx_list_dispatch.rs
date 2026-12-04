@@ -981,7 +981,7 @@ mod emission_player_owner_tests {
                 let saved = builder.create_world_snapshot(&source).unwrap();
                 let bytes = bincode_legacy::serialize(&saved).unwrap();
                 let saved = crate::save_load::decode_bincode_world_snapshot(&bytes).unwrap();
-                let client_bytes = source_particles.capture_xfer_bytes().unwrap();
+                let client_archive = source_particles.capture_archive();
                 let (mut restored, prepared_id) = world(ObjectShroudStatus::Clear, position);
                 assert_eq!(prepared_id, id);
                 restored.templates = source.templates.clone();
@@ -989,10 +989,7 @@ mod emission_player_owner_tests {
                     .restore_from_snapshot(&saved, &mut restored)
                     .unwrap();
                 let mut restored_particles = particles();
-                let receipt = restored_particles
-                    .restore_xfer_bytes(&client_bytes)
-                    .unwrap()
-                    .unwrap();
+                let receipt = restored_particles.restore_archive(&client_archive).unwrap();
                 assert_eq!(
                     restored
                         .combat_particles_mut()

@@ -18,10 +18,10 @@ fn static_asset_at(offset: [f32; 3]) -> ww3d_assets::AssetManager {
     let mut assets = ww3d_assets::AssetManager::new();
     let mut tree = HierarchyPrototype::new("NativeEmitterTree".into());
     for (name, parent, position) in [("ROOT", -1, [0., 0., 0.]), ("FXBONE", 0, offset)] {
-        let mut bytes = [0u8; 16];
-        bytes[..name.len()].copy_from_slice(name.as_bytes());
+        let mut archive = [0u8; 16];
+        archive[..name.len()].copy_from_slice(name.as_bytes());
         tree.pivots.push(W3dPivotStruct {
-            name: bytes,
+            name: archive,
             parent_idx: parent,
             translation: W3dVectorStruct {
                 x: position[0],
@@ -401,11 +401,14 @@ fn receiving_native_draw_phase_and_retirement_use_equal_id_local_owners() {
     );
     first.set_frame(39);
     assert!(first.admit_native_draw_frame(false));
-    let before = particles.capture_xfer_bytes().unwrap();
+    let before = bincode_legacy::serialize(&particles.capture_archive()).unwrap();
     let mut failed_candidate = GameClient::new().unwrap();
     assert!(failed_candidate.restore_from_archive(&invalid_drawable_archive()).is_err());
     drop(failed_candidate);
-    assert_eq!(particles.capture_xfer_bytes().unwrap(), before);
+    assert_eq!(
+        bincode_legacy::serialize(&particles.capture_archive()).unwrap(),
+        before
+    );
     peer.retire_native_drawable_particles_with_services(None, &mut peer_particles);
     assert!(
         peer_particles
@@ -420,7 +423,7 @@ fn receiving_native_draw_phase_and_retirement_use_equal_id_local_owners() {
     peer.try_invalidate_presentation_drawable_world().unwrap();
     assert!(peer.find_drawable_by_id(peer_id).is_none());
     assert_eq!(
-        particles.capture_xfer_bytes().unwrap(),
+        bincode_legacy::serialize(&particles.capture_archive()).unwrap(),
         before,
         "peer retirement/invalidation leaves receiving A unchanged"
     );

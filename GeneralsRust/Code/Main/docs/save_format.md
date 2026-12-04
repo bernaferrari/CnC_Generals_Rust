@@ -173,7 +173,9 @@ payload exactly.
   missing. The positional bincode layout still requires matching field order
   and types. Bump the world version for layout changes.
 - The archive owns `w3d_ghost_archive` and `particle_system_archive` and moves
-  them into the snapshot at decode time. The typed Garrison Team identity
+  them into the snapshot at decode time. Particle restoration validates and
+  admits the ordered systems on the receiving manager, with its saved random
+  streams and original load side effects. The typed Garrison Team identity
   footer supplies the same records to archive and direct transfers.
 
 ## Typed lifecycle state

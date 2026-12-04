@@ -46,24 +46,18 @@ fn particle_zero_burst_still_finishes_delay_before_next_attempt() {
 #[test]
 fn particle_stop_start_destroy_preserve_native_saved_lifecycle_identity() {
     crate::test_support::ensure_ambient_host();
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
+
     let template = Arc::new(ParticleSystemTemplate::new("LifecycleFlags".into()));
     let mut saved = ParticleSystem::new_with_random(template.clone(), 1, false, &mut |lo, _| lo);
     saved.start_timestamp = 99;
     saved.stop();
-    let mut bytes = Vec::new();
-    let mut save = XferSave::new(Cursor::new(&mut bytes), 1);
-    save.open("lifecycle").unwrap();
-    saved.xfer(&mut save).unwrap();
-    save.close().unwrap();
-    drop(save);
-    let mut loaded = ParticleSystem::new_with_random(template, 0, false, &mut |lo, _| lo);
-    let mut load = XferLoad::new(Cursor::new(bytes), 1);
-    load.open("lifecycle").unwrap();
-    loaded.xfer(&mut load).unwrap();
-    load.close().unwrap();
+    let archive = saved.capture_archive();
+    let mut loaded = ParticleSystem::restore_archive(
+        template,
+        &archive,
+        &mut game_engine::common::random_value::RandomState::default(),
+    )
+    .unwrap();
     assert!(loaded.is_stopped);
     loaded.start();
     assert!(!loaded.is_stopped);
