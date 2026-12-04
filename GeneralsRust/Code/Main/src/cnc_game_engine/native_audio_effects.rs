@@ -749,7 +749,8 @@ mod music_completion_tests {
                 audio: &mut Default::default(),
             };
             audio.submit_selected_audio(&cue, &locality, &mut selection, &ScriptAudioPolicy::default())
-                .unwrap()
+                .unwrap();
+            *audio.receipts.last().expect("an admitted cue has a playback receipt")
         };
         let first_handle = submit(&first, &mut first_audio);
         let peer_handle = submit(&peer, &mut peer_audio);
