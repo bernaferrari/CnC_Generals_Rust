@@ -1131,13 +1131,7 @@ fn queue_menu_actions_refresh_after_dispatch(
 
 fn selected_filename_and_description(selected: Option<PopupSaveLoadEntry>) -> (String, String) {
     selected
-        .as_ref()
-        .map(|selected| {
-            (
-                selected.filename,
-                selected.description,
-            )
-        })
+        .map(|selected| (selected.filename, selected.description))
         .unwrap_or_default()
 }
 
