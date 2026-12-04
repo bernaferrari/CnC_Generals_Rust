@@ -30,7 +30,6 @@ pub struct WeaponBarrelStateSnapshot {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CollectorRuntimeSnapshot {
     pub owner_player_id: Option<u32>,
-    pub producer_id: Option<ObjectId>,
     pub preferred_dock_id: Option<ObjectId>,
     pub target: Option<ObjectId>,
     pub supply_center_spawn_behavior_fired: bool,
@@ -70,6 +69,8 @@ pub struct ObjectSnapshot {
     pub template_name: String,
     pub team: Team,
     pub player_id: u32,
+    /// C++ Object::m_producerID, retained even after the producer is destroyed.
+    pub producer_id: Option<ObjectId>,
 
     // Physical state
     pub geometry: GeometryInfo,
@@ -590,7 +591,6 @@ impl Default for CollectorRuntimeSnapshot {
     fn default() -> Self {
         Self {
             owner_player_id: None,
-            producer_id: None,
             preferred_dock_id: None,
             target: None,
             supply_center_spawn_behavior_fired: false,

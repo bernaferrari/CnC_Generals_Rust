@@ -9,6 +9,7 @@ pub(super) fn default_object_snapshot() -> ObjectSnapshot {
         template_name: String::new(),
         team: Team::Neutral,
         player_id: 0,
+        producer_id: None,
         geometry: GeometryInfo::default(),
         status: ObjectStatusSnapshot::default(),
         health: Health {

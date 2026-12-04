@@ -10,7 +10,6 @@ use super::lifecycle_envelope::EntityLifecycleEnvelope;
 pub struct LifecycleTail {
     pub envelopes: Vec<EntityLifecycleEnvelope>,
     pub contain_links: Vec<ContainLink>,
-    pub producer_links: Vec<ProducerLink>,
     /// Ordered SpawnBehavior rosters, including the C++ m_spawnIDs list.
     pub spawn_behavior_rosters: Vec<SpawnBehaviorRoster>,
     /// Session-owned conductor continuations, in object registration order.
@@ -42,14 +41,6 @@ pub struct ContainLink {
     pub occupant_id: u32,
     pub container_generation: u32,
     pub occupant_generation: u32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProducerLink {
-    pub entity_id: u32,
-    pub producer_id: u32,
-    pub entity_generation: u32,
-    pub producer_generation: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,14 +89,6 @@ pub fn capture_lifecycle_tail(game_logic: &GameLogic) -> SaveLoadResult<Lifecycl
                 occupant_id: occupant.0,
                 container_generation: entity_generation,
                 occupant_generation: generation_for(*occupant),
-            });
-        }
-        if let Some(producer) = object.producer_id {
-            tail.producer_links.push(ProducerLink {
-                entity_id: object.id.0,
-                producer_id: producer.0,
-                entity_generation,
-                producer_generation: generation_for(producer),
             });
         }
         let child_entries = object.spawn_behavior_children_with_slots();
@@ -346,7 +329,7 @@ fn apply_lifecycle_tail_to_host_inner(
     validate_overlord_containment_candidates(tail, game_logic, &candidates)?;
     commit_lifecycle_candidates(game_logic, candidates)?;
     game_logic.railroad = railroad;
-    apply_host_contain_producer_fixup(tail, game_logic);
+    apply_host_contain_fixup(tail, game_logic);
     // Resolve saved rail rider IDs to births in this receiving world only
     // after all candidate objects and containment links have been installed.
     for envelope in &tail.envelopes {
@@ -609,7 +592,7 @@ fn validate_overlord_containment_candidates(
     Ok(())
 }
 
-fn apply_host_contain_producer_fixup(tail: &LifecycleTail, game_logic: &mut GameLogic) {
+fn apply_host_contain_fixup(tail: &LifecycleTail, game_logic: &mut GameLogic) {
     for link in &tail.contain_links {
         let container = ObjectId(link.container_id);
         let occupant = ObjectId(link.occupant_id);
@@ -647,28 +630,6 @@ fn apply_host_contain_producer_fixup(tail: &LifecycleTail, game_logic: &mut Game
     for (host, child) in portable_links {
         if let Some(object) = game_logic.host_object_mut(child) {
             object.contained_by = Some(host);
-        }
-    }
-    for link in &tail.producer_links {
-        let entity = ObjectId(link.entity_id);
-        let producer = ObjectId(link.producer_id);
-        if game_logic.host_object(entity).is_none() {
-            log::warn!("producer fixup orphan entity={}", link.entity_id);
-            continue;
-        }
-        if link.producer_id != 0 && game_logic.host_object(producer).is_none() {
-            log::warn!(
-                "producer fixup orphan producer={} for entity={}",
-                link.producer_id,
-                link.entity_id
-            );
-            if let Some(obj) = game_logic.host_object_mut(entity) {
-                obj.producer_id = None;
-            }
-            continue;
-        }
-        if let Some(obj) = game_logic.host_object_mut(entity) {
-            obj.producer_id = (link.producer_id != 0).then_some(producer);
         }
     }
 }
@@ -794,12 +755,8 @@ mod tests {
             .into_iter()
             .flat_map(u32::to_le_bytes)
             .collect::<Vec<_>>();
-        let producer = [0u32, 0, u32::MAX]
-            .into_iter()
-            .flat_map(u32::to_le_bytes)
-            .collect::<Vec<_>>();
         let envelope = u32::MAX.to_le_bytes();
-        for bytes in [&contain[..], &producer[..], &envelope[..]] {
+        for bytes in [&contain[..], &envelope[..]] {
             // Malformed counts are rejected by the serde wire decode before
             // any candidate is installed, exactly like the old positional
             // prefix decoder did.
@@ -816,7 +773,6 @@ mod tests {
         let decoded: LifecycleTail = bincode_legacy::deserialize(&bytes).unwrap();
         assert!(decoded.envelopes.is_empty());
         assert!(decoded.contain_links.is_empty());
-        assert!(decoded.producer_links.is_empty());
         assert!(decoded.railroad_cars.is_empty());
         assert!(decoded.spawn_behavior_rosters.is_empty());
     }
@@ -826,11 +782,10 @@ mod tests {
         let tail = LifecycleTail::default();
         assert!(tail.envelopes.is_empty());
         assert!(tail.contain_links.is_empty());
-        assert!(tail.producer_links.is_empty());
     }
 
     #[test]
-    fn encode_decode_preserves_contain_and_producer_links() {
+    fn encode_decode_preserves_containment_and_spawn_roster() {
         let tail = LifecycleTail {
             envelopes: Vec::new(),
             contain_links: vec![ContainLink {
@@ -838,12 +793,6 @@ mod tests {
                 occupant_id: 5,
                 container_generation: 1,
                 occupant_generation: 1,
-            }],
-            producer_links: vec![ProducerLink {
-                entity_id: 6,
-                producer_id: 4,
-                entity_generation: 1,
-                producer_generation: 1,
             }],
             railroad_cars: Vec::new(),
             spawn_behavior_rosters: vec![SpawnBehaviorRoster {
@@ -883,7 +832,6 @@ mod tests {
         let bytes = bincode_legacy::serialize(&tail).unwrap();
         let decoded: LifecycleTail = bincode_legacy::deserialize(&bytes).expect("roundtrip");
         assert_eq!(decoded.contain_links, tail.contain_links);
-        assert_eq!(decoded.producer_links, tail.producer_links);
         assert_eq!(decoded.spawn_behavior_rosters, tail.spawn_behavior_rosters);
         assert!(decoded.envelopes.is_empty());
         assert!(decoded.railroad_cars.is_empty());
@@ -991,13 +939,60 @@ mod tests {
     }
 
     #[test]
-    fn capture_keeps_own_links_across_same_id_peer_rebirth() {
+    fn producer_id_survives_restore_after_the_producer_is_destroyed() {
+        use crate::game_logic::{Team, ThingTemplate};
+        use crate::save_load::{SnapshotBuilder, WorldSnapshot};
+
+        const TEMPLATE: &str = "SavedProducerIdentity";
+        let session = || {
+            let mut world = GameLogic::new();
+            world
+                .templates
+                .insert(TEMPLATE.into(), ThingTemplate::new(TEMPLATE));
+            let ids = std::array::from_fn(|_| {
+                world
+                    .create_object(TEMPLATE, Team::USA, glam::Vec3::ZERO)
+                    .unwrap()
+            });
+            (world, ids)
+        };
+        let (mut source, [live, retired, first, second]) = session();
+        source.host_object_mut(first).unwrap().producer_id = Some(live);
+        source.host_object_mut(second).unwrap().producer_id = Some(retired);
+        source.destroy_object(retired).unwrap();
+        source.process_destroy_list();
+        assert!(source.host_object(retired).is_none());
+        assert_eq!(
+            source.host_object(second).unwrap().producer_id,
+            Some(retired)
+        );
+
+        let (mut receiver, peer_ids) = session();
+        assert_eq!(peer_ids, [live, retired, first, second]);
+        receiver.host_object_mut(second).unwrap().producer_id = Some(live);
+        let builder = SnapshotBuilder::new();
+        let saved = builder.create_world_snapshot(&source).unwrap();
+        let decoded = WorldSnapshot::from_bytes(&saved.to_bytes().unwrap()).unwrap();
+        assert_eq!(decoded.objects[&second].producer_id, Some(retired));
+        builder
+            .restore_from_snapshot(&decoded, &mut receiver)
+            .unwrap();
+
+        assert!(receiver.host_object(retired).is_none());
+        assert_eq!(receiver.host_object(first).unwrap().producer_id, Some(live));
+        assert_eq!(
+            receiver.host_object(second).unwrap().producer_id,
+            Some(retired)
+        );
+    }
+
+    #[test]
+    fn capture_keeps_contain_roster_across_same_id_peer_rebirth() {
         use crate::game_logic::{Object, Team, ThingTemplate};
 
         let id = ObjectId(9);
         let mut logic = GameLogic::new();
         let mut object = Object::new(ThingTemplate::new("CivilianTrainEngine"), id, Team::USA);
-        object.producer_id = Some(ObjectId(4));
         object.occupants.push(ObjectId(5));
         assert_eq!(logic.try_add_object(object).unwrap(), id);
 
@@ -1005,12 +1000,11 @@ mod tests {
         let bytes = bincode_legacy::serialize(&tail).unwrap();
         let restored: LifecycleTail = bincode_legacy::deserialize(&bytes).unwrap();
         assert_eq!(restored.contain_links, tail.contain_links);
-        assert_eq!(restored.producer_links, tail.producer_links);
         assert_eq!(restored.envelopes[0].entity_id, id.0);
         let mut peer = GameLogic::new();
-        let spawn_peer = |peer: &mut GameLogic, producer| {
+        let spawn_peer = |peer: &mut GameLogic, occupant| {
             let mut actor = Object::new(ThingTemplate::new("Peer"), id, Team::China);
-            actor.producer_id = Some(ObjectId(producer));
+            actor.occupants.push(ObjectId(occupant));
             assert_eq!(peer.try_add_object(actor).unwrap(), id);
         };
         spawn_peer(&mut peer, 88);
@@ -1028,8 +1022,8 @@ mod tests {
         assert_eq!(
             capture_lifecycle_tail(&peer)
                 .expect("valid lifecycle capture")
-                .producer_links[0]
-                .producer_id,
+                .contain_links[0]
+                .occupant_id,
             77
         );
         peer.reset();
@@ -1041,9 +1035,6 @@ mod tests {
         assert_eq!(tail.contain_links[0].container_generation, 1);
         // Every saved reference belongs to the same monotonic Main identity space.
         assert_eq!(tail.contain_links[0].occupant_generation, 1);
-        assert_eq!(tail.producer_links.len(), 1);
-        assert_eq!(tail.producer_links[0].entity_generation, 1);
-        assert_eq!(tail.producer_links[0].producer_generation, 1);
     }
     fn continuation_owner() -> GameLogic {
         use crate::game_logic::{Object, Team, ThingTemplate};

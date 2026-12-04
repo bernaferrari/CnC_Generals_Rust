@@ -824,10 +824,10 @@ impl SnapshotBuilder {
         }
         object.occupants = snapshot.contained_objects.clone();
         object.hacker_disable_channel = snapshot.hacker_disable_channel;
+        object.producer_id = snapshot.producer_id.filter(|id| id.0 != 0);
 
         if let Some(runtime) = &snapshot.collector_runtime {
             object.owner_player_id = runtime.owner_player_id;
-            object.producer_id = runtime.producer_id;
             object.preferred_dock_id = runtime.preferred_dock_id;
             // Do not route snapshot restoration through `set_target`: the
             // live order setter intentionally moves a target-less object to

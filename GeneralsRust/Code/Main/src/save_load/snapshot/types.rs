@@ -138,7 +138,8 @@ use std::time::SystemTime;
 /// Version 140 removes unused timer phase and superweapon display mirrors.
 /// Version 141 stores an explicit laser classification for every accepted shot.
 /// Version 142 requires the typed SpawnBehavior roster and scheduler continuation.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 142;
+/// Version 143 stores producer identity directly on the Object record.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 143;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {

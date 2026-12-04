@@ -74,6 +74,7 @@ impl SnapshotBuilder {
             template_name: object.template_name.clone(),
             team: object.team,
             player_id,
+            producer_id: object.producer_id.filter(|id| id.0 != 0),
             geometry: GeometryInfo {
                 shape: object.thing().geometry.shape,
                 position: object.get_position(),
@@ -124,7 +125,6 @@ impl SnapshotBuilder {
             last_weapon_discharge_frame: weapon_discharge_marker.logic_frame,
             collector_runtime: Some(CollectorRuntimeSnapshot {
                 owner_player_id: object.owner_player_id,
-                producer_id: object.producer_id,
                 preferred_dock_id: object.preferred_dock_id,
                 target: object.target,
                 supply_center_spawn_behavior_fired: object.supply_center_spawn_behavior_fired,

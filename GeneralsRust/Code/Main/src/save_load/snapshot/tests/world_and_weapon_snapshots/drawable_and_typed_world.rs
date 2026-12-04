@@ -415,9 +415,9 @@ fn typed_world_round_trips_exact_player_template_binding_tail() {
         });
     let mut collector = default_object_snapshot();
     collector.id = ObjectId(81);
+    collector.producer_id = Some(ObjectId(80));
     collector.collector_runtime = Some(CollectorRuntimeSnapshot {
         owner_player_id: Some(7),
-        producer_id: Some(ObjectId(80)),
         preferred_dock_id: Some(ObjectId(80)),
         target: Some(ObjectId(79)),
         supply_center_spawn_behavior_fired: true,
@@ -442,6 +442,10 @@ fn typed_world_round_trips_exact_player_template_binding_tail() {
         }]
     );
     assert_eq!(
+        restored.objects[&ObjectId(81)].producer_id,
+        Some(ObjectId(80))
+    );
+    assert_eq!(
         restored
             .objects
             .get(&ObjectId(81))
@@ -449,7 +453,6 @@ fn typed_world_round_trips_exact_player_template_binding_tail() {
             .expect("v5 collector tail"),
         &CollectorRuntimeSnapshot {
             owner_player_id: Some(7),
-            producer_id: Some(ObjectId(80)),
             preferred_dock_id: Some(ObjectId(80)),
             target: Some(ObjectId(79)),
             supply_center_spawn_behavior_fired: true,

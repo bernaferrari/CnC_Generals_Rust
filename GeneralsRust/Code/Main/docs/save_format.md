@@ -13,8 +13,8 @@ The archive and world schemas version different records. The envelope uses a mag
 | Layer | Owner | Field | Current |
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
-| Archive schema | `Main::save_file` | `SaveArchive.version` | 11 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 142 |
+| Archive schema | `Main::save_file` | `SaveArchive.version` | 12 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 143 |
 
 Rules:
 
@@ -157,7 +157,7 @@ payload exactly.
 - GameClient restores typed Drawable records from the GeneralsRust archive.
   Hosted post-load processing applies the receiving Object transform and
   restarts eligible ambient audio on the receiving mixer.
-- Archive 11 and world schema 142 are the supported save versions. Schema 117
+- Archive 12 and world schema 143 are the supported save versions. Schema 117
   removed positional lifecycle bytes. Schema 118 records SpawnBehavior
   continuation separately from constructor-owned state. Schema 119 includes
   the tertiary weapon leech-range latch in typed WLCH rows. Schema 120
@@ -187,7 +187,7 @@ restored world while preserving saved partition data and radar events.
 Current world snapshots carry lifecycle state in these typed fields.
 
 - `WorldSnapshot.lifecycle: LifecycleTail` (v59) — the structural prefix:
-  entity envelopes, contain/producer links, spawn rosters, and typed railroad cars.
+  entity envelopes, containment links, spawn rosters, and typed railroad cars.
 - `WorldSnapshot.camera_continuation: Option<CameraContinuationSnapshot>`
   (v60) stores the logic and optional native camera continuation as binary
   payloads. Their owners decode and validate both payloads before restore.
@@ -241,8 +241,8 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break. `validate_world_snapshot_version` accepts exactly world schema 142.
-Archive readers reject versions other than 11 before decoding the
+break. `validate_world_snapshot_version` accepts exactly world schema 143.
+Archive readers reject versions other than 12 before decoding the
 world body, and the world decoder rejects trailing positional bytes.
 The world builder collects lifecycle records directly from their typed
 capture functions. AI queue, A10 flight, and construction completion
@@ -277,6 +277,9 @@ restore. Save tests exercise typed capture, archive round trips, and restore.
   keeps owner validation. Schema 117 drops the SINI capsule and hex codec.
 
 ### Legacy compatibility inventory
+
+Archive 12 and schema 143 store producer identity in each Object record.
+A10 admission reads that field, and restore retains IDs of destroyed producers.
 
 Archive 11 and schema 142 store SpawnBehavior rosters, spawn-point occupants,
 and scheduler continuations directly. Each roster retains the ordered

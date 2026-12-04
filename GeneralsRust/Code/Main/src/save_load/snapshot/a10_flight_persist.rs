@@ -351,14 +351,7 @@ fn validate_registry(
         .iter()
         .map(|e| (e.entity_id, e))
         .collect();
-    let producers: HashMap<u32, u32> = lifecycle
-        .producer_links
-        .iter()
-        .map(|link| (link.entity_id, link.producer_id))
-        .collect();
-    if envelopes.len() != lifecycle.envelopes.len()
-        || producers.len() != lifecycle.producer_links.len()
-    {
+    if envelopes.len() != lifecycle.envelopes.len() {
         return Err(corrupted(
             "duplicate lifecycle identity while validating A10 bindings",
         ));
@@ -449,7 +442,7 @@ fn validate_registry(
                     }
                     continue;
                 }
-                if producers.get(&transport.0) != Some(&row.source_object.0) {
+                if object.producer_id != Some(row.source_object) {
                     return Err(corrupted(
                         "A10 transport producer does not match delivery source",
                     ));
@@ -500,7 +493,7 @@ fn validate_registry(
             return Err(corrupted("unknown A10 missile delivery binding"));
         }
         // Present historical missiles must still carry the projectile-flight flag.
-        if objects.contains_key(actor) {
+        if let Some(object) = objects.get(actor) {
             let envelope = envelopes
                 .get(&actor.0)
                 .ok_or_else(|| corrupted("bound A10 missile envelope missing"))?;
@@ -517,15 +510,16 @@ fn validate_registry(
                 .deliveries
                 .get(id)
                 .ok_or_else(|| corrupted("unknown A10 missile delivery binding"))?;
-            if delivery.active_missiles.contains(actor) && !producers.contains_key(&actor.0) {
-                return Err(corrupted("active A10 missile producer link missing"));
-            }
-            if let Some(producer) = producers.get(&actor.0) {
-                if registry.transport_bindings.get(&ObjectId(*producer)) != Some(id) {
+            match object.producer_id {
+                None if delivery.active_missiles.contains(actor) => {
+                    return Err(corrupted("active A10 missile producer link missing"));
+                }
+                Some(producer) if registry.transport_bindings.get(&producer) != Some(id) => {
                     return Err(corrupted(
                         "A10 missile producer belongs to another delivery",
                     ));
                 }
+                _ => {}
             }
         }
     }
