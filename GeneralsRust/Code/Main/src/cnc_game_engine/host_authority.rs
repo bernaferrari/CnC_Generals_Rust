@@ -1928,7 +1928,7 @@ impl CnCGameEngine {
         // state replaced their runtime state. No Core script is replayed here.
         // Native effects follow client/view admission, on this renderer only.
         #[cfg(feature = "game_client")]
-        if terrain_visual.as_ref().is_some_and(|visual| visual.tree_records().is_some()) {
+        if terrain_visual.is_some() {
             self.admit_pending_native_terrain_trees();
         }
         if let Some(visual) = self.render_pipeline.native_terrain_mut() {

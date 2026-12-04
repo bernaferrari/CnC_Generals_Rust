@@ -142,15 +142,23 @@ fn prepared_terrain_candidate_changes_no_native_scorches_until_explicit_commit()
         module_path!(),
         "prepared_terrain_candidate_changes_no_native_scorches_until_explicit_commit",
         || {
-            use game_client::terrain::scorch_mesh::{
-                ScorchMark, add_terrain_scorch, clear_terrain_scorches, terrain_scorch_marks,
-            };
-            // The native scorch owner is the client's TerrainVisual (C++
-            // GameClient constructs TheTerrainVisual before any load).
-            game_client::terrain::terrain_visual::init_terrain_visual().unwrap();
-            clear_terrain_scorches();
-            assert!(add_terrain_scorch([700., 800., 9.], 18., 1));
-            let foreign_native = terrain_scorch_marks();
+            use game_client::terrain::{TreeRandom, scorch_mesh::ScorchMark};
+            use game_client::terrain::terrain_visual::TerrainVisualImpl;
+
+            struct NoTreeDraws;
+            impl TreeRandom for NoTreeDraws {
+                fn int_range(&mut self, _: i32, _: i32) -> i32 {
+                    panic!("empty tree archive drew an integer");
+                }
+                fn real_range(&mut self, _: f32, _: f32) -> f32 {
+                    panic!("empty tree archive drew a real");
+                }
+            }
+
+            let mut visual = TerrainVisualImpl::new();
+            visual.add_scorch([700., 800., 9.], 18., 1);
+            let before = visual.scorch_marks().to_vec();
+            assert_eq!(before.len(), 1);
             let source = world(40, true);
             let receiving = world(90, true);
             let mark = ScorchMark {
@@ -167,7 +175,7 @@ fn prepared_terrain_candidate_changes_no_native_scorches_until_explicit_commit()
             .unwrap();
             let mut invalid = archive.clone();
             invalid.water_cells.push(
-                game_client::terrain::terrain_visual_xfer::TerrainWaterCellArchive {
+                game_client::terrain::terrain_visual_archive::TerrainWaterCellArchive {
                     x: 99,
                     y: 99,
                     height_delta: 1.0,
@@ -177,7 +185,7 @@ fn prepared_terrain_candidate_changes_no_native_scorches_until_explicit_commit()
                 },
             );
             assert!(prepare_receiving_terrain_visual(&receiving, Some(&invalid)).is_err());
-            assert_eq!(terrain_scorch_marks(), foreign_native);
+            assert_eq!(visual.scorch_marks(), before);
             assert_eq!(
                 receiving
                     .world_services
@@ -191,22 +199,22 @@ fn prepared_terrain_candidate_changes_no_native_scorches_until_explicit_commit()
                 .unwrap()
                 .unwrap();
             assert_eq!(
-                terrain_scorch_marks(),
-                foreign_native,
+                visual.scorch_marks(),
+                before,
                 "successful candidate decode is also effect-free"
             );
-            prepared.commit_legacy_native();
-            assert_eq!(terrain_scorch_marks(), [mark]);
+            prepared.apply_native(&mut visual, &mut NoTreeDraws);
+            assert_eq!(visual.scorch_marks(), [mark]);
             let no_native = capture_receiving_terrain_visual_archive(&source, None, None, Vec::new())
                 .unwrap();
             let prepared = prepare_receiving_terrain_visual(&receiving, Some(&no_native))
                 .unwrap()
                 .unwrap();
-            prepared.commit_legacy_native();
+            prepared.apply_native(&mut visual, &mut NoTreeDraws);
             assert_eq!(
-                terrain_scorch_marks(),
+                visual.scorch_marks(),
                 [mark],
-                "omitted native tail cannot invent an empty clear"
+                "omitting scorches preserves the receiving overlay"
             );
         },
     );
@@ -357,7 +365,7 @@ fn direct_archive_bad_terrain_companion_preserves_running_foreign_world() {
             let mut archive =
                 capture_receiving_terrain_visual_archive(&source, None, None, Vec::new()).unwrap();
             archive.water_cells.push(
-                game_client::terrain::terrain_visual_xfer::TerrainWaterCellArchive {
+                game_client::terrain::terrain_visual_archive::TerrainWaterCellArchive {
                     x: 0,
                     y: 0,
                     height_delta: 1.0,

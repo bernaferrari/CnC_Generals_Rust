@@ -322,10 +322,10 @@ fn water_admission_failure_preserves_existing_transition_and_continuation() {
 
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
-fn water_mesh_xfer_admits_only_the_validated_owner_and_preserves_cpp_fields() {
+fn water_mesh_archive_admits_only_the_validated_owner_and_preserves_cpp_fields() {
     super::super::sequential_actor_tests::isolated(
         module_path!(),
-        "water_mesh_xfer_admits_only_the_validated_owner_and_preserves_cpp_fields",
+        "water_mesh_archive_admits_only_the_validated_owner_and_preserves_cpp_fields",
         || {
             let (first, _) = owner_world();
             let (second, _) = owner_world();
@@ -354,29 +354,30 @@ fn water_mesh_xfer_admits_only_the_validated_owner_and_preserves_cpp_fields() {
                 grid.enabled = true;
                 grid.resolution = (2.0, 2.0, 10.0);
             }
-            let bytes =
-                game_client::terrain::terrain_visual_xfer::capture_live_terrain_visual_for_terrain(
-                    &first_handle.read().unwrap(),
-                )
-                .unwrap();
-            // C++ layout: W3D v3, base v1, enabled, WaterRenderObj v1, dimensions.
-            assert_eq!(&bytes[..12], &[3, 1, 1, 1, 2, 0, 0, 0, 2, 0, 0, 0]);
-            let before = second_handle.read().unwrap().water_grid_state().clone();
-            let mut broken = bytes.clone();
-            broken.truncate(20);
-            assert!(
-                game_client::terrain::terrain_visual_xfer::restore_live_terrain_visual_for_terrain(
-                    &mut second_handle.write().unwrap(),
-                    &broken
-                )
-                .is_err()
-            );
-            assert_eq!(second_handle.read().unwrap().water_grid_state(), &before);
-            game_client::terrain::terrain_visual_xfer::restore_live_terrain_visual_for_terrain(
-                &mut second_handle.write().unwrap(),
-                &bytes,
+            let archive = crate::save_load::snapshot::capture_receiving_terrain_visual_archive(
+                &first,
+                None,
+                None,
+                Vec::new(),
             )
             .unwrap();
+            let before = second_handle.read().unwrap().water_grid_state().clone();
+            let mut invalid = archive.clone();
+            invalid.water_cells.push(invalid.water_cells[0]);
+            assert!(
+                crate::save_load::snapshot::prepare_receiving_terrain_visual(&second, Some(&invalid))
+                    .is_err()
+            );
+            assert_eq!(second_handle.read().unwrap().water_grid_state(), &before);
+            let prepared = crate::save_load::snapshot::prepare_receiving_terrain_visual(
+                &second,
+                Some(&archive),
+            )
+            .unwrap()
+            .unwrap();
+            prepared
+                .admit_logical(&mut second_handle.write().unwrap())
+                .unwrap();
             let second = second_handle.read().unwrap();
             assert_eq!(second.water_grid_state().height_deltas[&(1, 1)], 3.5);
             let motion = second.water_grid_state().mesh_motion[&(1, 1)];

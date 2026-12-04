@@ -36,7 +36,6 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Cursor;
-use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -97,16 +96,9 @@ use game_engine::common::ini::ini_game_data::TimeOfDay as IniTimeOfDay;
 use game_engine::common::ini::{INI, INILoadType, get_global_data, get_global_language_read};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::recorder::{init_recorder, with_recorder_mut};
-use game_engine::common::system::{
-    Snapshotable, Xfer, XferMode as CommonXferMode, XferStatus as CommonXferStatus,
-    geometry::Matrix3D,
-};
+use game_engine::common::system::geometry::Matrix3D;
 use game_engine::common::thing::{ThingTemplate, get_thing_factory};
 use game_engine::common::user_preferences::UserPreferences;
-
-use game_engine::{
-    Xfer as RuntimeXfer, XferMode as RuntimeXferMode, XferStatus as RuntimeXferStatus,
-};
 
 // GameLogic integration for object iteration
 // Note: gamelogic is the crate name (from Cargo.toml)
@@ -178,7 +170,6 @@ pub use template_modules::ReceivingDrawablePolicy;
 include!("presentation_specialized_draw.rs");
 
 include!("live_slot.rs");
-include!("xfer_adapters.rs");
 include!("errors.rs");
 include!("animation.rs");
 include!("shadows.rs");

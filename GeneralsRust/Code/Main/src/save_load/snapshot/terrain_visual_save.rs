@@ -7,7 +7,9 @@
 
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 pub const CHUNK_TERRAIN_VISUAL: &str = "CHUNK_TerrainVisual";
-pub use game_client::terrain::terrain_visual_xfer::{PreparedTerrainVisual, TerrainVisualArchive};
+pub use game_client::terrain::terrain_visual_archive::{
+    PreparedTerrainVisual, TerrainVisualArchive,
+};
 
 /// Capture the typed archive continuation directly; no positional companion
 /// stream is constructed in production.
@@ -22,7 +24,7 @@ pub fn capture_receiving_terrain_visual_archive(
         .terrain()
         .read()
         .map_err(|_| SaveLoadError::Serialization("receiving terrain lock poisoned".into()))?;
-    game_client::terrain::terrain_visual_xfer::capture_typed_terrain_visual_with_tree_records(
+    game_client::terrain::terrain_visual_archive::capture_terrain_visual_archive(
         &terrain,
         native_water,
         scorches,
@@ -36,7 +38,7 @@ pub fn prepare_receiving_terrain_visual(
     world: &crate::game_logic::GameLogic,
     archive: Option<&TerrainVisualArchive>,
 ) -> SaveLoadResult<Option<PreparedTerrainVisual>> {
-    let Some(bytes) = archive else {
+    let Some(archive) = archive else {
         return Ok(None);
     };
     let terrain = world
@@ -44,10 +46,9 @@ pub fn prepare_receiving_terrain_visual(
         .terrain()
         .read()
         .map_err(|_| SaveLoadError::Corrupted("receiving terrain lock poisoned".into()))?;
-    game_client::terrain::terrain_visual_xfer::prepare_typed_terrain_visual_for_terrain(
-        &terrain, bytes,
-    )
-    .map_err(SaveLoadError::Corrupted)
+    game_client::terrain::terrain_visual_archive::prepare_terrain_visual_archive(&terrain, archive)
+        .map(Some)
+        .map_err(SaveLoadError::Corrupted)
 }
 pub fn admit_receiving_terrain_visual(
     world: &mut crate::game_logic::GameLogic,

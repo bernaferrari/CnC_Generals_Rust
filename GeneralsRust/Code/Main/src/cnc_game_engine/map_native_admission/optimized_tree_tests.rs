@@ -240,7 +240,7 @@ fn mounted_optimized_map_tree_retires_its_drawable_on_fresh_and_saved_foundation
             )
             .unwrap()
             .unwrap();
-            assert_eq!(terrain.tree_records().unwrap(), [falling.clone()]);
+            assert_eq!(terrain.tree_records(), [falling.clone()]);
             let receiver = saved.visual.as_mut().unwrap();
             assert_eq!(receiver.capture_tree_records(), [saved_record]);
             let mut expected_random = saved_world.session_view.client_random.clone();

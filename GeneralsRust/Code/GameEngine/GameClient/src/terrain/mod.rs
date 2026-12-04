@@ -56,7 +56,7 @@ pub mod terrain_background;
 pub mod terrain_roads;
 pub mod terrain_tracks;
 pub mod terrain_visual;
-pub mod terrain_visual_xfer;
+pub mod terrain_visual_archive;
 pub mod textures;
 pub mod tree_buffer;
 pub mod vertex;
@@ -100,9 +100,6 @@ pub use terrain_visual::{
     TerrainSmudge, TerrainWaterArea, ensure_radar_terrain_paint_source_registered,
     leftover_radar_bridge_at, leftover_radar_terrain_color_at, notify_terrain_unit_moved,
     rebuild_shoreline, rebuild_tank_tracks,
-};
-pub use terrain_visual_xfer::{
-    capture_live_terrain_visual_xfer_bytes, restore_live_terrain_visual_from_xfer_bytes,
 };
 pub use textures::{BlendMode, TerrainTextures, TextureLayer};
 pub use tree_buffer::{

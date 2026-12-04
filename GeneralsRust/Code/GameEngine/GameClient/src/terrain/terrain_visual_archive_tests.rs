@@ -1,4 +1,4 @@
-//! Detached codec owners; no global terrain, water or scorch fixture.
+//! Detached logical and visual terrain admission.
 use super::*;
 
 struct NoTreeDraws;
@@ -22,16 +22,15 @@ fn terrain(raw: u8, enabled: bool) -> gamelogic::terrain::TerrainLogic {
             map.height = 2;
             map.heightmap = vec![raw; 4];
             if enabled {
-                map.waypoints
-                    .push(game_engine::map_data::MapWaypoint {
-                        id: 1,
-                        name: "WaveGuide1".into(),
-                        location: glam::Vec3::new(0., 0., 0.),
-                        path_label1: String::new(),
-                        path_label2: String::new(),
-                        path_label3: String::new(),
-                        bi_directional: false,
-                    });
+                map.waypoints.push(game_engine::map_data::MapWaypoint {
+                    id: 1,
+                    name: "WaveGuide1".into(),
+                    location: glam::Vec3::new(0., 0., 0.),
+                    path_label1: String::new(),
+                    path_label2: String::new(),
+                    path_label3: String::new(),
+                    bi_directional: false,
+                });
             }
             map
         })
@@ -44,7 +43,7 @@ fn terrain(raw: u8, enabled: bool) -> gamelogic::terrain::TerrainLogic {
     owner
 }
 #[test]
-fn owned_codec_pairs_logical_and_optional_native_values_without_live_effects() {
+fn archive_restores_logical_and_optional_native_values_independently() {
     crate::test_support::ensure_ambient_host();
     let a = terrain(40, true);
     let b = terrain(90, false);
@@ -53,14 +52,10 @@ fn owned_codec_pairs_logical_and_optional_native_values_without_live_effects() {
         radius: 5.,
         scorch_type: 2,
     };
-    let a_bytes = capture_owned_terrain_visual_for_terrain(&a, Some(&[mark])).unwrap();
-    let b_bytes = capture_owned_terrain_visual_for_terrain(&b, None).unwrap();
-    let a_prepared = prepare_terrain_visual_for_terrain(&a, &a_bytes)
-        .unwrap()
-        .unwrap();
-    let b_prepared = prepare_terrain_visual_for_terrain(&b, &b_bytes)
-        .unwrap()
-        .unwrap();
+    let a_archive = capture_terrain_visual_archive(&a, None, Some(&[mark]), Vec::new()).unwrap();
+    let b_archive = capture_terrain_visual_archive(&b, None, None, Vec::new()).unwrap();
+    let a_prepared = prepare_terrain_visual_archive(&a, &a_archive).unwrap();
+    let b_prepared = prepare_terrain_visual_archive(&b, &b_archive).unwrap();
     assert_eq!(a_prepared.heights(), &[40; 4]);
     assert_eq!(a_prepared.scorches(), Some([mark].as_slice()));
     assert!(a_prepared.grid().enabled);
@@ -80,67 +75,25 @@ fn owned_codec_pairs_logical_and_optional_native_values_without_live_effects() {
     assert!(receiving_a.water_grid_state().enabled);
     assert_eq!(receiving_b.logic_height_map_bytes(), &[90; 4]);
     assert!(!receiving_b.water_grid_state().enabled);
-    let explicit_clear = capture_owned_terrain_visual_for_terrain(&b, Some(&[])).unwrap();
+    let explicit_clear = capture_terrain_visual_archive(&b, None, Some(&[]), Vec::new()).unwrap();
     assert_eq!(
-        prepare_terrain_visual_for_terrain(&b, &explicit_clear)
-            .unwrap()
+        prepare_terrain_visual_archive(&b, &explicit_clear)
             .unwrap()
             .scorches(),
         Some([].as_slice())
     );
-    assert!(
-        prepare_terrain_visual_for_terrain(&a, &[1])
-            .unwrap()
-            .is_none()
-    );
-}
-#[test]
-fn malformed_tail_and_trailing_bytes_fail_before_receiving_admission() {
-    crate::test_support::ensure_ambient_host();
-    let a = terrain(40, false);
-    let mark = ScorchMark {
-        location: [10., 20., 3.],
-        radius: 5.,
-        scorch_type: 2,
-    };
-    let bytes = capture_owned_terrain_visual_for_terrain(&a, Some(&[mark])).unwrap();
-    let receiving = terrain(90, false);
-    let before = receiving.height_revision();
-    for invalid in [
-        bytes[..bytes.len() - 1].to_vec(),
-        [bytes.as_slice(), &[0]].concat(),
-    ] {
-        assert!(prepare_terrain_visual_for_terrain(&receiving, &invalid).is_err());
-        assert_eq!(receiving.logic_height_map_bytes(), &[90; 4]);
-        assert!(!receiving.water_grid_state().enabled);
-        assert_eq!(receiving.height_revision(), before);
-    }
-    let mut absent = capture_owned_terrain_visual_for_terrain(&a, None).unwrap();
-    absent.push(0);
-    assert!(
-        prepare_terrain_visual_for_terrain(&receiving, &absent).is_err(),
-        "partial count is not an absent tail"
-    );
-    assert!(
-        prepare_terrain_visual_for_terrain(&gamelogic::terrain::TerrainLogic::new(), &bytes)
-            .is_err()
-    );
 }
 
 #[test]
-fn historical_v1_v2_without_native_tail_preserve_explicit_absence() {
+fn archive_heights_require_a_loaded_receiving_map() {
     crate::test_support::ensure_ambient_host();
-    let receiving = terrain(90, false);
-    let v1 = prepare_terrain_visual_for_terrain(&receiving, &[1, 1, 0])
-        .unwrap()
-        .unwrap();
-    assert_eq!(v1.heights(), &[90; 4]);
-    assert_eq!(v1.scorches(), None);
-    let v2 = prepare_terrain_visual_for_terrain(&receiving, &[2, 1, 0, 4, 0, 0, 0, 1, 2, 3, 4])
-        .unwrap()
-        .unwrap();
-    assert_eq!(v2.heights(), &[1, 2, 3, 4]);
-    assert_eq!(v2.scorches(), None);
+    let source = terrain(40, false);
+    let receiver = gamelogic::terrain::TerrainLogic::new();
+    let archive = capture_terrain_visual_archive(&source, None, None, Vec::new()).unwrap();
+    let before = receiver.height_revision();
+    assert!(prepare_terrain_visual_archive(&receiver, &archive).is_err());
+    assert!(receiver.logic_height_map_bytes().is_empty());
+    assert_eq!(receiver.height_revision(), before);
 }
 
 #[test]
@@ -148,9 +101,9 @@ fn original_water_enabled_mismatch_is_rejected_against_receiving_map() {
     crate::test_support::ensure_ambient_host();
     let source = terrain(40, true);
     let receiving = terrain(90, false);
-    let bytes = capture_owned_terrain_visual_for_terrain(&source, None).unwrap();
+    let archive = capture_terrain_visual_archive(&source, None, None, Vec::new()).unwrap();
     assert!(
-        prepare_terrain_visual_for_terrain(&receiving, &bytes)
+        prepare_terrain_visual_archive(&receiving, &archive)
             .unwrap_err()
             .contains("enabled flag")
     );
@@ -199,7 +152,7 @@ fn actual_waveguide_configuration_uses_explicit_definitions_and_optional_deliver
 }
 
 #[test]
-fn prepared_native_admission_changes_only_receiving_visual_and_preserves_absent_scorch_tail() {
+fn prepared_native_admission_changes_only_receiving_visual_and_preserves_unobserved_scorches() {
     crate::test_support::ensure_ambient_host();
     use crate::terrain::{HeightMap, terrain_visual::TerrainVisualImpl};
     let source = terrain(40, true);
@@ -208,10 +161,8 @@ fn prepared_native_admission_changes_only_receiving_visual_and_preserves_absent_
         radius: 5.,
         scorch_type: 2,
     };
-    let bytes = capture_owned_terrain_visual_for_terrain(&source, Some(&[mark])).unwrap();
-    let prepared = prepare_terrain_visual_for_terrain(&source, &bytes)
-        .unwrap()
-        .unwrap();
+    let archive = capture_terrain_visual_archive(&source, None, Some(&[mark]), Vec::new()).unwrap();
+    let prepared = prepare_terrain_visual_archive(&source, &archive).unwrap();
     let mut a = TerrainVisualImpl::new();
     let mut b = TerrainVisualImpl::new();
     a.load_heightmap_from_data(HeightMap::new(2, 2, 0., 10.), None, None)
@@ -229,19 +180,17 @@ fn prepared_native_admission_changes_only_receiving_visual_and_preserves_absent_
     assert!(!b.water_grid_enabled());
     assert_eq!(a.scorch_marks(), [mark]);
     assert_eq!(b.scorch_marks(), [foreign]);
-    let absent = capture_owned_terrain_visual_for_terrain(&source, None).unwrap();
-    prepare_terrain_visual_for_terrain(&source, &absent)
-        .unwrap()
+    let absent = capture_terrain_visual_archive(&source, None, None, Vec::new()).unwrap();
+    prepare_terrain_visual_archive(&source, &absent)
         .unwrap()
         .apply_native(&mut a, &mut NoTreeDraws);
     assert_eq!(
         a.scorch_marks(),
         [mark],
-        "historical absent tail is not a native clear"
+        "omitting the scorch observation preserves receiving marks"
     );
-    let clear = capture_owned_terrain_visual_for_terrain(&source, Some(&[])).unwrap();
-    prepare_terrain_visual_for_terrain(&source, &clear)
-        .unwrap()
+    let clear = capture_terrain_visual_archive(&source, None, Some(&[]), Vec::new()).unwrap();
+    prepare_terrain_visual_archive(&source, &clear)
         .unwrap()
         .apply_native(&mut a, &mut NoTreeDraws);
     assert!(a.scorch_marks().is_empty());
@@ -249,7 +198,7 @@ fn prepared_native_admission_changes_only_receiving_visual_and_preserves_absent_
 }
 
 #[test]
-fn native_water_motion_is_captured_from_receiving_visual_without_changing_logical_only_codec() {
+fn native_water_motion_is_captured_from_the_supplied_visual() {
     crate::test_support::ensure_ambient_host();
     use crate::terrain::terrain_visual::TerrainVisualImpl;
     let logical = terrain(40, true);
@@ -263,29 +212,14 @@ fn native_water_motion_is_captured_from_receiving_visual_without_changing_logica
         "actual native velocity producer"
     );
     assert!(logical.water_grid_state().mesh_motion.is_empty());
-    let bytes = capture_terrain_visual_with_water(&logical, Some(&observed), Some(&[])).unwrap();
-    let prepared = prepare_terrain_visual_for_terrain(&logical, &bytes)
-        .unwrap()
-        .unwrap();
+    let typed =
+        capture_terrain_visual_archive(&logical, Some(&observed), Some(&[]), Vec::new()).unwrap();
+    assert!(!typed.water_cells.is_empty());
+    let prepared = prepare_terrain_visual_archive(&logical, &typed).unwrap();
     assert_eq!(prepared.grid().mesh_motion, observed.mesh_motion);
     assert_eq!(prepared.heights(), &[40; 4]);
-    let typed = capture_typed_terrain_visual_with_tree_records(
-        &logical,
-        Some(&observed),
-        Some(&[]),
-        Vec::new(),
-    )
-    .unwrap();
-    assert!(!typed.water_cells.is_empty());
-    let typed_prepared = prepare_typed_terrain_visual_for_terrain(&logical, &typed)
-        .unwrap()
-        .unwrap();
-    assert_eq!(typed_prepared.grid().mesh_motion, observed.mesh_motion);
-    assert_eq!(typed_prepared.heights(), &[40; 4]);
-    let logical_bytes = capture_owned_terrain_visual_for_terrain(&logical, None).unwrap();
-    let logical_prepared = prepare_terrain_visual_for_terrain(&logical, &logical_bytes)
-        .unwrap()
-        .unwrap();
+    let logical_archive = capture_terrain_visual_archive(&logical, None, None, Vec::new()).unwrap();
+    let logical_prepared = prepare_terrain_visual_archive(&logical, &logical_archive).unwrap();
     assert!(logical_prepared.grid().mesh_motion.is_empty());
     let mut receiver = TerrainVisualImpl::new();
     receiver.admit_water_state(logical.water_grid_state());
@@ -293,12 +227,13 @@ fn native_water_motion_is_captured_from_receiving_visual_without_changing_logica
     peer.admit_water_state(logical.water_grid_state());
     let peer_before = peer.capture_water_state();
     let before = receiver.capture_water_state();
-    let corrupt = &bytes[..bytes.len() - 1];
-    assert!(prepare_terrain_visual_for_terrain(&logical, corrupt).is_err());
+    let mut invalid = typed.clone();
+    invalid.water_cells.push(typed.water_cells[0]);
+    assert!(prepare_terrain_visual_archive(&logical, &invalid).is_err());
     assert_eq!(
         receiver.capture_water_state(),
         before,
-        "failed parse does not apply native motion"
+        "validation failure leaves native motion untouched"
     );
     prepared.apply_native(&mut receiver, &mut NoTreeDraws);
     assert_eq!(
@@ -338,7 +273,9 @@ fn native_water_admission_and_recapture_preserves_complete_source_status_byte() 
 
 #[test]
 fn native_tree_slot_round_trips_source_fields_and_deleted_rows_in_admission_order() {
-    use crate::terrain::{TreeModuleData, TreeSphere, W3DToppleState, terrain_visual::TerrainVisualImpl};
+    use crate::terrain::{
+        TreeModuleData, TreeSphere, W3DToppleState, terrain_visual::TerrainVisualImpl,
+    };
     use glam::{Vec3, Vec4};
 
     let logical = terrain(40, false);
@@ -349,7 +286,15 @@ fn native_tree_slot_round_trips_source_fields_and_deleted_rows_in_admission_orde
         ..Default::default()
     };
     for (id, position) in [(42, Vec3::new(1., 2., 3.)), (7, Vec3::new(4., 5., 6.))] {
-        visual.add_tree(id, position, 2., 0., 0., module.clone(), TreeSphere::default());
+        visual.add_tree(
+            id,
+            position,
+            2.,
+            0.,
+            0.,
+            module.clone(),
+            TreeSphere::default(),
+        );
     }
     let tree = visual.tree_buffer_mut().tree_mut(0).unwrap();
     tree.sin = 0.6;
@@ -379,73 +324,41 @@ fn native_tree_slot_round_trips_source_fields_and_deleted_rows_in_admission_orde
         radius: 5.,
         scorch_type: 2,
     };
-    let bytes =
-        capture_terrain_visual_with_tree_records(&logical, None, Some(&[mark]), authored.clone())
-            .unwrap();
-    let prepared = prepare_terrain_visual_for_terrain(&logical, &bytes)
-        .unwrap()
-        .unwrap();
-    assert_eq!(prepared.tree_records(), Some(authored.as_slice()));
+    let archive =
+        capture_terrain_visual_archive(&logical, None, Some(&[mark]), authored.clone()).unwrap();
+    let prepared = prepare_terrain_visual_archive(&logical, &archive).unwrap();
+    assert_eq!(prepared.tree_records(), authored);
     assert_eq!(prepared.scorches(), Some([mark].as_slice()));
 
-    let mut expected = b"\x03\x01\x00\x04\x00\x00\x00\x28\x28\x28\x28\x01\x01".to_vec();
-    expected.extend(2_i32.to_le_bytes());
-    expected.extend(b"\x03Oak\x07Oak.tga");
-    for value in [1.0_f32, 2., 3., 2., 0.6, 0.8] {
-        expected.extend(value.to_le_bytes());
-    }
-    expected.extend(42_u32.to_le_bytes());
-    for value in [0.125_f32, 0.25, -0.5, 0.75, 0.] {
-        expected.extend(value.to_le_bytes());
-    }
-    expected.extend(2_i32.to_le_bytes()); // TOPPLE_FOGGED
-    expected.extend(0.5_f32.to_le_bytes());
-    expected.extend(3_u32.to_le_bytes());
-    expected.push(1); // Matrix3D version
-    for value in [1.0_f32, 4., 7., 10., 2., 5., 8., 11., 3., 6., 9., 12.] {
-        expected.extend(value.to_le_bytes());
-    }
-    expected.extend(31_u32.to_le_bytes());
-    expected.extend([0, 0]); // empty model and texture of the next record
-    assert_eq!(&bytes[..expected.len()], &expected);
-}
-
-#[test]
-fn native_tree_slot_rejects_invalid_counts_and_truncated_records_before_admission() {
-    let source = terrain(40, false);
-    let receiver = terrain(90, false);
-    let bytes = capture_owned_terrain_visual_for_terrain(&source, None).unwrap();
-    let count_offset = 9 + source.logic_height_map_bytes().len();
-    let tree_version_offset = count_offset - 1;
-    assert_eq!(bytes[tree_version_offset], 1);
-    assert_eq!(bytes[count_offset..count_offset + 4], [0; 4]);
-    let prepared = prepare_terrain_visual_for_terrain(&receiver, &bytes)
-        .unwrap()
-        .unwrap();
-    assert_eq!(prepared.tree_records(), Some([].as_slice()));
-
-    let before_height_revision = receiver.height_revision();
-    for count in [-1, MAX_TREES as i32 + 1] {
-        let mut invalid = bytes.clone();
-        invalid[count_offset..count_offset + 4].copy_from_slice(&count.to_le_bytes());
-        let err = prepare_terrain_visual_for_terrain(&receiver, &invalid).unwrap_err();
-        assert!(err.contains("TREE count"), "{err}");
+    struct LowestTreeDraw;
+    impl TreeRandom for LowestTreeDraw {
+        fn int_range(&mut self, min: i32, _: i32) -> i32 {
+            min
+        }
+        fn real_range(&mut self, min: f32, _: f32) -> f32 {
+            min
+        }
     }
 
-    let mut truncated = bytes.clone();
-    truncated[count_offset..count_offset + 4].copy_from_slice(&1_i32.to_le_bytes());
-    assert!(prepare_terrain_visual_for_terrain(&receiver, &truncated).is_err());
-    assert_eq!(receiver.logic_height_map_bytes(), &[90; 4]);
-    assert_eq!(receiver.height_revision(), before_height_revision);
+    let mut receiver = TerrainVisualImpl::new();
+    receiver.add_tree(1, Vec3::ZERO, 1., 0., 0., module, TreeSphere::default());
+    prepared.apply_native(&mut receiver, &mut LowestTreeDraw);
+    // C++ re-creates recognized tree types at yaw zero and omits deleted rows.
+    // Angular accumulation starts anew even when the other topple fields resume.
+    let mut continued = authored[0].clone();
+    continued.sin = 0.0;
+    continued.cos = 1.0;
+    continued.angular_accumulation = 0.0;
+    assert_eq!(receiver.capture_tree_records(), [continued.clone()]);
+    assert_eq!(receiver.scorch_marks(), [mark]);
 
-    // Terrain v2 ends before the BaseHeightMap/Tree/Prop snapshot.
-    let mut v2 = bytes[..tree_version_offset - 1].to_vec();
-    v2[0] = 2;
-    assert!(
-        prepare_terrain_visual_for_terrain(&receiver, &v2)
-            .unwrap()
-            .unwrap()
-            .tree_records()
-            .is_none()
-    );
+    let mut malformed = archive.clone();
+    malformed.tree_records[0].matrix.x_axis.w = 1.;
+    let error = prepare_terrain_visual_archive(&logical, &malformed).unwrap_err();
+    assert!(error.contains("non-affine"), "{error}");
+    malformed.tree_records = vec![authored[0].clone(); MAX_TREES + 1];
+    let error = prepare_terrain_visual_archive(&logical, &malformed).unwrap_err();
+    assert!(error.contains("TREE count"), "{error}");
+    assert_eq!(receiver.capture_tree_records(), [continued]);
+    assert_eq!(logical.logic_height_map_bytes(), &[40; 4]);
 }
