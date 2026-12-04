@@ -58,9 +58,23 @@ impl GameLogic {
                 Some((vehicle_pos, vehicle_radius)),
             ) = (pilot_snapshot, vehicle_snapshot)
             {
+                // PhysicsUpdate's ignored-obstacle UNMANNED recrew owns this
+                // enter path before VeterancyCrateCollide promotion. SOLD /
+                // UNDER_CONSTRUCTION / SUBDUED remain ActionManager admission
+                // failures even though they are not scan/collision rejections.
+                let enter_admission_open = self.objects.get(&container_id).is_some_and(|vehicle| {
+                    !vehicle.status.under_construction
+                        && !vehicle.status.sold
+                        && !vehicle.is_subdued_disabled()
+                });
+                let pilot_recrew = state == AIState::Entering
+                    && enter_admission_open
+                    && self.can_execute_pilot_recrew(object_id, container_id);
                 let pilot_promotion = state == AIState::Entering
+                    && enter_admission_open
+                    && !pilot_recrew
                     && self.can_execute_pilot_promotion(object_id, container_id);
-                if pilot_promotion || self.can_execute_pilot_recrew(object_id, container_id) {
+                if pilot_promotion || pilot_recrew {
                     let enter_range = pilot_radius + vehicle_radius + 4.0;
                     if pilot_can_move && pilot_pos.distance(vehicle_pos) > enter_range {
                         // AIEnterState inherits AIInternalMoveToState's pending

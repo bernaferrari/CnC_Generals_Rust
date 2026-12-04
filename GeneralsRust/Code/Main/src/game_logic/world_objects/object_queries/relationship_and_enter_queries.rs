@@ -574,7 +574,6 @@ impl GameLogic {
         vehicle.is_kind_of(KindOf::Vehicle)
             && !vehicle.is_kind_of(KindOf::Dozer)
             && vehicle.is_alive()
-            && !vehicle.status.under_construction
             && vehicle.is_trainable()
             && vehicle.experience.level != crate::game_logic::VeterancyLevel::Heroic
             && !vehicle.selected_locomotor_is_airborne()
@@ -602,17 +601,21 @@ impl GameLogic {
         &self,
         vehicle: &Object,
     ) -> Option<u32> {
+        // VeterancyCrateCollide::isValidToExecute does not reject
+        // DISABLED_UNMANNED/UNDER_CONSTRUCTION/SOLD/SUBDUED targets. Those
+        // are ActionManager Enter gates, not scan or collision gates. Neutral
+        // control follows the controlling Player, not the Team faction label.
         if !Self::can_receive_pilot_veterancy(vehicle)
-            || vehicle.is_unmanned()
-            || vehicle.team == Team::Neutral
-            || vehicle.status.sold
-            || vehicle.is_subdued_disabled()
             || vehicle.is_kind_of(KindOf::Parachute)
             || !vehicle.has_ai_update_interface()
         {
             return None;
         }
-        self.player_owner_for_host_object(vehicle)
+        let owner = self.player_owner_for_host_object(vehicle)?;
+        if self.players.get(&owner).is_some_and(crate::game_logic::Player::is_reserved_neutral) {
+            return None;
+        }
+        Some(owner)
     }
 
     pub(crate) fn pilot_promotion_target_owner(
