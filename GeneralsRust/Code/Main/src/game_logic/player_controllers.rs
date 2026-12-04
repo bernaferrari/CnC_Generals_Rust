@@ -124,7 +124,18 @@ mod tests {
     fn encoded_restore_preserves_admitted_map_class_after_foreign_definition_override() {
         use crate::save_load::{SnapshotBuilder, snapshot::decode_bincode_world_snapshot};
         let definitions = catalog("America");
-        let owner = world(&definitions);
+        let mut owner = world(&definitions);
+        // Restore validation requires the saved initial SkirmishGameInfo
+        // admission in skirmish mode; a real skirmish session establishes it
+        // at setup before the first save.
+        owner.initial_skirmish_admission = Some(Box::new(
+            crate::skirmish_config::saved_admission::SavedSkirmishAdmission {
+                config: crate::skirmish_config::golden_skirmish_config("EncodedRestoreFixture"),
+                source: None,
+                local_slot: Some(0),
+                local_slot_from_client: false,
+            },
+        ));
         let builder = SnapshotBuilder::new();
         let saved = owner
             .with_own_services(|| builder.create_world_snapshot(&owner))

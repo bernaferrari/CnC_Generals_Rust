@@ -7,6 +7,16 @@ use generals_sim::scripting::program::{Condition, ConditionType, OrCondition, Sc
 fn fixture(allied: bool) -> (GameLogic, ObjectId, ObjectId) {
     let (mut world, unit, target) = super::named_command_test_support::world();
     world.game_mode = GameMode::Skirmish;
+    // Restore validation requires the saved initial SkirmishGameInfo admission
+    // in skirmish mode; a real skirmish session establishes it at setup.
+    world.initial_skirmish_admission = Some(Box::new(
+        crate::skirmish_config::saved_admission::SavedSkirmishAdmission {
+            config: crate::skirmish_config::golden_skirmish_config("VictoryFixture"),
+            source: None,
+            local_slot: Some(0),
+            local_slot_from_client: false,
+        },
+    ));
     world.frame = 8;
     world.get_player_mut(1).unwrap().alliance_team = 1;
     world.get_player_mut(2).unwrap().alliance_team = 2;
