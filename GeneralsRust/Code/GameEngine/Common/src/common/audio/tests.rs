@@ -218,6 +218,7 @@ End
 
 #[test]
 fn receiving_shroud_controls_positional_playback_for_each_instance() {
+    use super::game_audio::AudioViewObservation;
     use crate::common::audio::{ST_SHROUDED, ST_WORLD};
 
     let _services = crate::common::common_services::CommonServicesScope::new();
