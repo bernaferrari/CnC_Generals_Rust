@@ -1,5 +1,7 @@
 //! Audio bridge between the legacy GameAudio system and the Rust AssetManager.
 
+#[cfg(not(target_arch = "wasm32"))]
+use super::worker::AssetService;
 use crate::assets::{AssetManager, AssetPriority};
 use game_engine::common::audio::{
     AudioEventRts, AudioHandle, AudioType, SoundPlaybackHook, register_sound_playback_hook,
@@ -30,7 +32,7 @@ struct AssetAudioPlaybackHook {
     asset_manager: Arc<AssetManager>,
     handle_map: Arc<Mutex<HashMap<AudioHandle, PlaybackRequest>>>,
     #[cfg(not(target_arch = "wasm32"))]
-    workers: once_cell::sync::OnceCell<futures::executor::ThreadPool>,
+    workers: AssetService<futures::executor::ThreadPool>,
 }
 
 impl Drop for AssetAudioPlaybackHook {
@@ -62,14 +64,14 @@ impl AssetAudioPlaybackHook {
             asset_manager,
             handle_map: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(not(target_arch = "wasm32"))]
-            workers: once_cell::sync::OnceCell::new(),
+            workers: AssetService::default(),
         }
     }
 
     fn spawn(&self, task: impl Future<Output = ()> + Send + 'static) -> Result<(), String> {
         #[cfg(not(target_arch = "wasm32"))]
         self.workers
-            .get_or_try_init(|| {
+            .try_initialize(|| {
                 futures::executor::ThreadPoolBuilder::new()
                     .pool_size(1)
                     .name_prefix("audio-playback-")

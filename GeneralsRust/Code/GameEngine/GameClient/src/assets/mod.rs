@@ -12,7 +12,6 @@
 
 use bytemuck::{Pod, Zeroable};
 use dashmap::DashMap;
-use once_cell::sync::OnceCell;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -283,7 +282,7 @@ pub struct AssetManager {
 
     // Specialized loaders
     w3d_loader: Arc<W3DLoader>,
-    audio_loader: OnceCell<Arc<AudioLoader>>,
+    audio_loader: worker::AssetService<Arc<AudioLoader>>,
     texture_manager: Option<Arc<RwLock<TextureManager>>>,
     /// Exact Display pipeline owned by this GameClient, bound after display init.
     drawable_pipeline: Mutex<DrawablePipelineOwner>,
@@ -506,7 +505,7 @@ impl AssetManager {
             big_archives: Arc::new(RwLock::new(Vec::new())),
             loading_semaphore: Semaphore::new(config.max_concurrent_loads),
             w3d_loader,
-            audio_loader: OnceCell::new(),
+            audio_loader: worker::AssetService::default(),
             texture_manager: None,
             drawable_pipeline: Mutex::new(DrawablePipelineOwner::default()),
             streaming_manager,
@@ -604,7 +603,7 @@ impl AssetManager {
     /// audio backend while this asset manager handles non-audio assets.
     pub fn audio_loader(&self) -> Result<&Arc<AudioLoader>, AudioError> {
         self.audio_loader
-            .get_or_try_init(|| AudioLoader::new().map(Arc::new))
+            .try_initialize(|| AudioLoader::new().map(Arc::new))
     }
 
     fn audio_loader_for_instance(&self) -> Result<&AudioLoader, AudioError> {

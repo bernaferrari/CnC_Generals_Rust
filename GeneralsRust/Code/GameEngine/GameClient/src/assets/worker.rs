@@ -2,6 +2,7 @@
 
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use event_listener::EventListener;
@@ -10,10 +11,48 @@ use futures::pin_mut;
 
 pub(super) type WorkerHandle = RemoteHandle<std::thread::Result<()>>;
 
+/// Initialize an owned asset service once. A failed initializer leaves it
+/// available for retry, and reads of an initialized service do not lock.
+pub(super) struct AssetService<T> {
+    value: OnceLock<T>,
+    initialization: Mutex<()>,
+}
+
+impl<T> Default for AssetService<T> {
+    fn default() -> Self {
+        Self {
+            value: OnceLock::new(),
+            initialization: Mutex::new(()),
+        }
+    }
+}
+
+impl<T> AssetService<T> {
+    pub(super) fn get(&self) -> Option<&T> {
+        self.value.get()
+    }
+
+    pub(super) fn try_initialize<E>(&self, init: impl FnOnce() -> Result<T, E>) -> Result<&T, E> {
+        if let Some(value) = self.value.get() {
+            return Ok(value);
+        }
+        let _guard = self
+            .initialization
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(value) = self.value.get() {
+            return Ok(value);
+        }
+        let value = init()?;
+        Ok(self.value.get_or_init(|| value))
+    }
+}
+
+
 #[derive(Default)]
 pub(super) struct AssetWorkers {
     #[cfg(not(target_arch = "wasm32"))]
-    pool: once_cell::sync::OnceCell<futures::executor::ThreadPool>,
+    pool: AssetService<futures::executor::ThreadPool>,
 }
 
 impl AssetWorkers {
@@ -29,7 +68,7 @@ impl AssetWorkers {
             runtime.spawn(task);
             return Ok(handle);
         }
-        let pool = self.pool.get_or_try_init(|| {
+        let pool = self.pool.try_initialize(|| {
             futures::executor::ThreadPoolBuilder::new()
                 .name_prefix("generals-assets-")
                 .pool_size(2)
@@ -62,4 +101,18 @@ pub(super) async fn wait_until_notified_or_elapsed(notified: EventListener, dura
     let elapsed = delay(duration);
     pin_mut!(notified, elapsed);
     let _ = select(notified, elapsed).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AssetService;
+
+    #[test]
+    fn initialization_retries_after_error_and_keeps_the_first_success() {
+        let service = AssetService::default();
+        assert_eq!(service.try_initialize(|| Err("unavailable")), Err("unavailable"));
+        assert_eq!(service.get(), None);
+        assert_eq!(service.try_initialize(|| Ok::<_, &str>(42)), Ok(&42));
+        assert_eq!(service.try_initialize(|| Ok::<_, &str>(99)), Ok(&42));
+    }
 }

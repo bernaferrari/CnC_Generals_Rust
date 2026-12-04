@@ -49,7 +49,6 @@ async-trait = { workspace = true }
 
 # Utilities
 bitflags = {workspace = true}
-once_cell = {workspace = true}
 parking_lot = { workspace = true }
 rand = { workspace = true }
 reqwest = { workspace = true, optional = true }

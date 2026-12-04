@@ -3494,7 +3494,6 @@ dependencies = [
  "notify",
  "num_cpus",
  "objc",
- "once_cell",
  "parking_lot",
  "pollster 1.0.1",
  "proptest",
