@@ -1,4 +1,4 @@
-//! Persist live team common-attack targets and AI waypoint / order state.
+//! Save AI waypoints, pathing state, and orders.
 //!
 //! C++ `Team::xfer` (`Team.cpp:2666`) writes `m_commonAttackTarget`.
 //! The receiving TeamFactory chunk owns that target per Team instance.
@@ -7,30 +7,16 @@
 //! `m_path`, `m_requestedDestination`, `m_currentVictimID`, path flags,
 //! `m_lastCommandSource`, `m_ignoreObstacleID`, `m_finalPosition` /
 //! `m_doFinalPosition`, and `m_canPathThroughUnits`.
-//! Live `ObjectSnapshot` clones `movement` (path + index + target) but
-//! those AI-order residuals never left the live object.
-//! On complete world restore those object records remain authoritative for
-//! Movement. The typed TMAI record supplies the AI-order fields outside those
-//! object records.
+//! The Object snapshot owns movement path, cursor, and target on a complete
+//! world restore. The AI record supplies the remaining order fields.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::pathfinding::PendingHostPath;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-const TMAI_MAGIC: &[u8; 4] = b"TMAI";
-/// The current typed record uses the actor's absolute C++ retry frame.
-const TMAI_VERSION: u32 = 19;
-
-#[derive(Debug, Clone, Default)]
-struct TeamCommonAttackPersist {
-    team: String,
-    target_id: u32,
-}
-
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct PendingPathPersist {
     start: [f32; 3],
     destination: [f32; 3],
@@ -40,11 +26,11 @@ struct PendingPathPersist {
     is_crusher: bool,
     ignore_obstacle: u32,
 }
-#[derive(Debug, Clone, Default)]
-struct ObjectAiOrderPersist {
-    object_id: u32,
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ObjectAiOrderPersist {
+    pub object_id: u32,
     path: Vec<[f32; 3]>,
-    /// Ordinal in this flattened remaining-only TMAI path, not a raw route index.
+    /// Cursor ordinal within the remaining path.
     path_cursor_ordinal: u32,
     target_position: Option<[f32; 3]>,
     requested_destination: Option<[f32; 3]>,
@@ -56,19 +42,20 @@ struct ObjectAiOrderPersist {
     is_safe_path: bool,
     pending_waypoint_labels: Vec<String>,
     completed_waypoint_labels: Vec<String>,
-    queue_for_path_frames: u32,
-    group_speed_factor: f32,
+    /// Absolute logic frame at which the next retry is allowed.
+    queue_for_path_frame: u32,
+    pub group_speed_factor: f32,
     pending_path: Option<PendingPathPersist>,
     /// C++ `AIUpdateInterface::m_attitude` (Sleep=-2 … Aggressive=2).
     ai_attitude: i8,
     /// C++ `AIUpdateInterface::m_doFinalPosition`.
     do_final_position: bool,
     /// C++ `AIUpdateInterface::m_finalPosition` (host Y-up).
-    final_position: [f32; 3],
+    pub final_position: [f32; 3],
     /// C++ `AIUpdateInterface::m_ignoreObstacleID` (0 = none).
     ignored_obstacle_id: u32,
     /// C++ `AIUpdateInterface::m_pathExtraDistance`, xfer'd right after the obstacle.
-    path_extra_distance: f32,
+    pub path_extra_distance: f32,
     /// C++ `AIUpdateInterface::m_canPathThroughUnits`.
     can_path_through_units: bool,
     /// C++ `AIUpdateInterface::m_lastCommandSource` (CommandSourceType ordinal).
@@ -81,778 +68,79 @@ struct ObjectAiOrderPersist {
     move_away_from: u32,
     /// C++ `m_locomotorGoalType` / `m_locomotorGoalData` angle.
     locomotor_goal_type: u8,
-    locomotor_goal_angle: f32,
+    pub locomotor_goal_angle: f32,
     /// C++ `AIUpdateInterface::m_nextMoodCheckTime`.
     next_mood_check_time: u32,
     /// C++ `AIUpdateInterface::m_crateCreated` (0 = none).
     crate_created: u32,
     /// C++ `AIUpdate::m_desiredSpeed`. `999999` is as fast as possible.
-    desired_speed: f32,
+    pub desired_speed: f32,
     /// C++ `AIUpdateInterface::m_moveOutOfWay2` (0 = none).
     move_away_from_2: u32,
     /// Frames left in AI_MOVE_OUT_OF_THE_WAY. 0 means the ids are idle.
     move_away_frames: u32,
 }
 
-// Version 11 appends canonical movement runtime without changing v10 orders.
-// AIInternalMoveToState::xfer preserves goal, prior path goal and timestamp;
-// deriving the prior goal from a target's current pose changes repath timing.
-#[derive(Debug, Clone, Default)]
-struct AiTeamPersistPayloadV11 {
-    ai: AiTeamPersistPayload,
-    movement_runtime: Vec<MovementRuntimePersist>,
-}
-
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct WaypointIdentityPersist {
     receiver: u32,
     pending: Option<u32>,
     completed: Option<u32>,
 }
-#[derive(Debug, Clone, Default)]
-struct AiTeamPersistPayloadV12 {
-    previous: AiTeamPersistPayloadV11,
-    waypoints: Vec<WaypointIdentityPersist>,
-}
-
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct PendingFollowPathAppends {
     receiver: u32,
     goals: Vec<[f32; 3]>,
 }
 
-#[derive(Debug, Clone, Default)]
-struct AiTeamPersistPayloadV13 {
-    previous: AiTeamPersistPayloadV12,
-    pending_appends: Vec<PendingFollowPathAppends>,
-}
-
-#[derive(Debug, Clone, Default)]
-struct AiTeamPersistPayloadV14 {
-    previous: AiTeamPersistPayloadV13,
-    pending_order: Vec<u32>,
-}
-
-#[derive(Debug, Clone, Default)]
-struct AiTeamPersistPayloadV16 {
-    previous: AiTeamPersistPayloadV14,
-    final_goals: Vec<u32>,
-}
-
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct PathGoalCellPersist {
     receiver: u32,
     cell: (i32, i32),
 }
 
-#[derive(Debug, Clone, Default)]
-struct AiTeamPersistPayloadV17 {
-    previous: AiTeamPersistPayloadV16,
-    goal_cells: Vec<PathGoalCellPersist>,
-    pending_quick_goals: Vec<u32>,
-}
-
-#[derive(Debug, Clone, Default)]
-struct PathGoalLayerPersist {
-    receiver: u32,
-    layer: u8,
-    on_ground: bool,
-}
-
-#[derive(Debug, Clone, Default)]
-struct AiTeamPersistPayloadV18 {
-    previous: AiTeamPersistPayloadV17,
-    goal_layers: Vec<PathGoalLayerPersist>,
-}
-
-#[derive(Debug, Clone, Default)]
-struct AiTeamPersistPayloadV19 {
-    previous: AiTeamPersistPayloadV18,
-    position_cells: Vec<PathGoalCellPersist>,
-}
-
-#[derive(Debug, Clone, Default)]
-struct MovementRuntimePersist {
-    receiver: u32,
-    goal_object: Option<u32>,
-    path_goal_position: Option<[f32; 3]>,
-    path_timestamp: u32,
-    // Guard/panic can override the host's projected template width.
-    wander_width_override: Option<f32>,
-}
-
-#[derive(Debug, Clone, Default)]
-struct AiTeamPersistPayload {
-    team_targets: Vec<TeamCommonAttackPersist>,
-    orders: Vec<ObjectAiOrderPersist>,
-}
-
-/// Bit-exact finite f32 cell in typed TMAI state. It serializes as an
-/// IEEE-754 value and compares exact bits, including negative zero.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct F32Bits(u32);
-
-impl F32Bits {
-    pub fn from_f32(value: f32) -> Self {
-        Self(value.to_bits())
-    }
-
-    pub fn to_f32(self) -> f32 {
-        f32::from_bits(self.0)
-    }
-
-    pub fn to_bits(self) -> u32 {
-        self.0
-    }
-
-    fn is_finite(self) -> bool {
-        self.to_f32().is_finite()
-    }
-}
-
-impl Serialize for F32Bits {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        serializer.serialize_f32(self.to_f32())
-    }
-}
-
-impl<'de> Deserialize<'de> for F32Bits {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        Ok(Self::from_f32(f32::deserialize(deserializer)?))
-    }
-}
-
-fn arr_bits(value: [f32; 3]) -> [F32Bits; 3] {
-    [
-        F32Bits::from_f32(value[0]),
-        F32Bits::from_f32(value[1]),
-        F32Bits::from_f32(value[2]),
-    ]
-}
-
-fn arr_legacy(value: [F32Bits; 3]) -> [f32; 3] {
-    [value[0].to_f32(), value[1].to_f32(), value[2].to_f32()]
-}
-
-fn opt_arr_bits(value: Option<[f32; 3]>) -> Option<[F32Bits; 3]> {
-    value.map(arr_bits)
-}
-
-fn opt_arr_legacy(value: Option<[F32Bits; 3]>) -> Option<[f32; 3]> {
-    value.map(arr_legacy)
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct TeamCommonAttackSnapshot {
-    pub team: String,
-    pub target_id: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct PendingPathSnapshot {
-    pub start: [F32Bits; 3],
-    pub destination: [F32Bits; 3],
-    pub waypoints: Vec<[F32Bits; 3]>,
-    pub aircraft: bool,
-    pub surfaces: u32,
-    pub is_crusher: bool,
-    pub ignore_obstacle: u32,
-}
-
-/// Typed TMAI order row. The field order and names mirror the legacy v10+
-/// positional row exactly; float fields compare and re-encode by IEEE bits.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct ObjectAiOrderSnapshot {
-    pub object_id: u32,
-    pub path: Vec<[F32Bits; 3]>,
-    pub path_cursor_ordinal: u32,
-    pub target_position: Option<[F32Bits; 3]>,
-    pub requested_destination: Option<[F32Bits; 3]>,
-    pub requested_victim_id: u32,
-    pub waiting_for_path: bool,
-    pub is_exact_path: bool,
-    pub is_attack_path: bool,
-    pub is_approach_path: bool,
-    pub is_safe_path: bool,
-    pub pending_waypoint_labels: Vec<String>,
-    pub completed_waypoint_labels: Vec<String>,
-    pub queue_for_path_frames: u32,
-    pub group_speed_factor: F32Bits,
-    pub pending_path: Option<PendingPathSnapshot>,
-    pub ai_attitude: i8,
-    pub do_final_position: bool,
-    pub final_position: [F32Bits; 3],
-    pub ignored_obstacle_id: u32,
-    pub path_extra_distance: F32Bits,
-    pub can_path_through_units: bool,
-    pub last_command_source: u32,
-    pub pending_move: Option<[F32Bits; 3]>,
-    pub safe_path_repulsor2: u32,
-    pub move_away_from: u32,
-    pub locomotor_goal_type: u8,
-    pub locomotor_goal_angle: F32Bits,
-    pub next_mood_check_time: u32,
-    pub crate_created: u32,
-    pub desired_speed: F32Bits,
-    pub move_away_from_2: u32,
-    pub move_away_frames: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct AiTeamOrdersSnapshot {
-    pub team_targets: Vec<TeamCommonAttackSnapshot>,
-    pub orders: Vec<ObjectAiOrderSnapshot>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct MovementRuntimeSnapshot {
-    pub receiver: u32,
-    pub goal_object: Option<u32>,
-    pub path_goal_position: Option<[F32Bits; 3]>,
-    pub path_timestamp: u32,
-    pub wander_width_override: Option<F32Bits>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct AiTeamPayloadV11Snapshot {
-    pub ai: AiTeamOrdersSnapshot,
-    pub movement_runtime: Vec<MovementRuntimeSnapshot>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct WaypointIdentitySnapshot {
-    pub receiver: u32,
-    pub pending: Option<u32>,
-    pub completed: Option<u32>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct AiTeamPayloadV12Snapshot {
-    pub previous: AiTeamPayloadV11Snapshot,
-    pub waypoints: Vec<WaypointIdentitySnapshot>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct PendingFollowPathAppendsSnapshot {
-    pub receiver: u32,
-    pub goals: Vec<[F32Bits; 3]>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct AiTeamPayloadV13Snapshot {
-    pub previous: AiTeamPayloadV12Snapshot,
-    pub pending_appends: Vec<PendingFollowPathAppendsSnapshot>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct AiTeamPayloadV14Snapshot {
-    pub previous: AiTeamPayloadV13Snapshot,
-    pub pending_order: Vec<u32>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct AiTeamPayloadV16Snapshot {
-    pub previous: AiTeamPayloadV14Snapshot,
-    pub final_goals: Vec<u32>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct PathGoalCellSnapshot {
-    pub receiver: u32,
-    pub cell: (i32, i32),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct AiTeamPayloadV17Snapshot {
-    pub previous: AiTeamPayloadV16Snapshot,
-    pub goal_cells: Vec<PathGoalCellSnapshot>,
-    pub pending_quick_goals: Vec<u32>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct PathGoalLayerSnapshot {
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PathGoalLayerPersist {
     pub receiver: u32,
     pub layer: u8,
     pub on_ground: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct AiTeamPayloadV18Snapshot {
-    pub previous: AiTeamPayloadV17Snapshot,
-    pub goal_layers: Vec<PathGoalLayerSnapshot>,
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MovementRuntimePersist {
+    pub receiver: u32,
+    pub goal_object: Option<u32>,
+    pub path_goal_position: Option<[f32; 3]>,
+    pub path_timestamp: u32,
+    // Guard/panic can override the host's projected template width.
+    pub wander_width_override: Option<f32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct AiTeamPayloadV19Snapshot {
-    pub previous: AiTeamPayloadV18Snapshot,
-    pub position_cells: Vec<PathGoalCellSnapshot>,
-}
-
-/// Schema-111 typed TMAI continuation. The enum variant is part of the saved
-/// shape because versions 11–19 are additive nested legacy layouts; v15 keeps
-/// the v14 byte shape but changes `queue_for_path_frames` from a countdown to
-/// an absolute frame. Preserving the variant and outer record version lets a
-/// detached legacy record re-encode byte-for-byte without inventing fields.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum AiTeamRecordSnapshot {
-    V11(AiTeamPayloadV11Snapshot),
-    V12(AiTeamPayloadV12Snapshot),
-    V13(AiTeamPayloadV13Snapshot),
-    V14(AiTeamPayloadV14Snapshot),
-    V15(AiTeamPayloadV14Snapshot),
-    V16(AiTeamPayloadV16Snapshot),
-    V17(AiTeamPayloadV17Snapshot),
-    V18(AiTeamPayloadV18Snapshot),
-    V19(AiTeamPayloadV19Snapshot),
-}
-
-fn team_target_to_typed(row: &TeamCommonAttackPersist) -> TeamCommonAttackSnapshot {
-    TeamCommonAttackSnapshot {
-        team: row.team.clone(),
-        target_id: row.target_id,
-    }
-}
-
-fn team_target_to_legacy(row: &TeamCommonAttackSnapshot) -> TeamCommonAttackPersist {
-    TeamCommonAttackPersist {
-        team: row.team.clone(),
-        target_id: row.target_id,
-    }
-}
-
-fn pending_path_to_typed(row: &PendingPathPersist) -> PendingPathSnapshot {
-    PendingPathSnapshot {
-        start: arr_bits(row.start),
-        destination: arr_bits(row.destination),
-        waypoints: row.waypoints.iter().copied().map(arr_bits).collect(),
-        aircraft: row.aircraft,
-        surfaces: row.surfaces,
-        is_crusher: row.is_crusher,
-        ignore_obstacle: row.ignore_obstacle,
-    }
-}
-
-fn pending_path_to_legacy(row: &PendingPathSnapshot) -> PendingPathPersist {
-    PendingPathPersist {
-        start: arr_legacy(row.start),
-        destination: arr_legacy(row.destination),
-        waypoints: row.waypoints.iter().copied().map(arr_legacy).collect(),
-        aircraft: row.aircraft,
-        surfaces: row.surfaces,
-        is_crusher: row.is_crusher,
-        ignore_obstacle: row.ignore_obstacle,
-    }
-}
-
-fn order_to_typed(row: &ObjectAiOrderPersist) -> ObjectAiOrderSnapshot {
-    ObjectAiOrderSnapshot {
-        object_id: row.object_id,
-        path: row.path.iter().copied().map(arr_bits).collect(),
-        path_cursor_ordinal: row.path_cursor_ordinal,
-        target_position: opt_arr_bits(row.target_position),
-        requested_destination: opt_arr_bits(row.requested_destination),
-        requested_victim_id: row.requested_victim_id,
-        waiting_for_path: row.waiting_for_path,
-        is_exact_path: row.is_exact_path,
-        is_attack_path: row.is_attack_path,
-        is_approach_path: row.is_approach_path,
-        is_safe_path: row.is_safe_path,
-        pending_waypoint_labels: row.pending_waypoint_labels.clone(),
-        completed_waypoint_labels: row.completed_waypoint_labels.clone(),
-        queue_for_path_frames: row.queue_for_path_frames,
-        group_speed_factor: F32Bits::from_f32(row.group_speed_factor),
-        pending_path: row.pending_path.as_ref().map(pending_path_to_typed),
-        ai_attitude: row.ai_attitude,
-        do_final_position: row.do_final_position,
-        final_position: arr_bits(row.final_position),
-        ignored_obstacle_id: row.ignored_obstacle_id,
-        path_extra_distance: F32Bits::from_f32(row.path_extra_distance),
-        can_path_through_units: row.can_path_through_units,
-        last_command_source: row.last_command_source,
-        pending_move: opt_arr_bits(row.pending_move),
-        safe_path_repulsor2: row.safe_path_repulsor2,
-        move_away_from: row.move_away_from,
-        locomotor_goal_type: row.locomotor_goal_type,
-        locomotor_goal_angle: F32Bits::from_f32(row.locomotor_goal_angle),
-        next_mood_check_time: row.next_mood_check_time,
-        crate_created: row.crate_created,
-        desired_speed: F32Bits::from_f32(row.desired_speed),
-        move_away_from_2: row.move_away_from_2,
-        move_away_frames: row.move_away_frames,
-    }
-}
-
-fn order_to_legacy(row: &ObjectAiOrderSnapshot) -> ObjectAiOrderPersist {
-    ObjectAiOrderPersist {
-        object_id: row.object_id,
-        path: row.path.iter().copied().map(arr_legacy).collect(),
-        path_cursor_ordinal: row.path_cursor_ordinal,
-        target_position: opt_arr_legacy(row.target_position),
-        requested_destination: opt_arr_legacy(row.requested_destination),
-        requested_victim_id: row.requested_victim_id,
-        waiting_for_path: row.waiting_for_path,
-        is_exact_path: row.is_exact_path,
-        is_attack_path: row.is_attack_path,
-        is_approach_path: row.is_approach_path,
-        is_safe_path: row.is_safe_path,
-        pending_waypoint_labels: row.pending_waypoint_labels.clone(),
-        completed_waypoint_labels: row.completed_waypoint_labels.clone(),
-        queue_for_path_frames: row.queue_for_path_frames,
-        group_speed_factor: row.group_speed_factor.to_f32(),
-        pending_path: row.pending_path.as_ref().map(pending_path_to_legacy),
-        ai_attitude: row.ai_attitude,
-        do_final_position: row.do_final_position,
-        final_position: arr_legacy(row.final_position),
-        ignored_obstacle_id: row.ignored_obstacle_id,
-        path_extra_distance: row.path_extra_distance.to_f32(),
-        can_path_through_units: row.can_path_through_units,
-        last_command_source: row.last_command_source,
-        pending_move: opt_arr_legacy(row.pending_move),
-        safe_path_repulsor2: row.safe_path_repulsor2,
-        move_away_from: row.move_away_from,
-        locomotor_goal_type: row.locomotor_goal_type,
-        locomotor_goal_angle: row.locomotor_goal_angle.to_f32(),
-        next_mood_check_time: row.next_mood_check_time,
-        crate_created: row.crate_created,
-        desired_speed: row.desired_speed.to_f32(),
-        move_away_from_2: row.move_away_from_2,
-        move_away_frames: row.move_away_frames,
-    }
-}
-
-fn orders_to_typed(row: &AiTeamPersistPayload) -> AiTeamOrdersSnapshot {
-    AiTeamOrdersSnapshot {
-        team_targets: row.team_targets.iter().map(team_target_to_typed).collect(),
-        orders: row.orders.iter().map(order_to_typed).collect(),
-    }
-}
-
-fn orders_to_legacy(row: &AiTeamOrdersSnapshot) -> AiTeamPersistPayload {
-    AiTeamPersistPayload {
-        team_targets: row.team_targets.iter().map(team_target_to_legacy).collect(),
-        orders: row.orders.iter().map(order_to_legacy).collect(),
-    }
-}
-
-fn movement_to_typed(row: &MovementRuntimePersist) -> MovementRuntimeSnapshot {
-    MovementRuntimeSnapshot {
-        receiver: row.receiver,
-        goal_object: row.goal_object,
-        path_goal_position: opt_arr_bits(row.path_goal_position),
-        path_timestamp: row.path_timestamp,
-        wander_width_override: row.wander_width_override.map(F32Bits::from_f32),
-    }
-}
-
-fn movement_to_legacy(row: &MovementRuntimeSnapshot) -> MovementRuntimePersist {
-    MovementRuntimePersist {
-        receiver: row.receiver,
-        goal_object: row.goal_object,
-        path_goal_position: opt_arr_legacy(row.path_goal_position),
-        path_timestamp: row.path_timestamp,
-        wander_width_override: row.wander_width_override.map(F32Bits::to_f32),
-    }
-}
-
-fn v11_to_typed(row: &AiTeamPersistPayloadV11) -> AiTeamPayloadV11Snapshot {
-    AiTeamPayloadV11Snapshot {
-        ai: orders_to_typed(&row.ai),
-        movement_runtime: row.movement_runtime.iter().map(movement_to_typed).collect(),
-    }
-}
-
-fn v11_to_legacy(row: &AiTeamPayloadV11Snapshot) -> AiTeamPersistPayloadV11 {
-    AiTeamPersistPayloadV11 {
-        ai: orders_to_legacy(&row.ai),
-        movement_runtime: row.movement_runtime.iter().map(movement_to_legacy).collect(),
-    }
-}
-
-fn waypoint_to_typed(row: &WaypointIdentityPersist) -> WaypointIdentitySnapshot {
-    WaypointIdentitySnapshot {
-        receiver: row.receiver,
-        pending: row.pending,
-        completed: row.completed,
-    }
-}
-
-fn waypoint_to_legacy(row: &WaypointIdentitySnapshot) -> WaypointIdentityPersist {
-    WaypointIdentityPersist {
-        receiver: row.receiver,
-        pending: row.pending,
-        completed: row.completed,
-    }
-}
-
-fn v12_to_typed(row: &AiTeamPersistPayloadV12) -> AiTeamPayloadV12Snapshot {
-    AiTeamPayloadV12Snapshot {
-        previous: v11_to_typed(&row.previous),
-        waypoints: row.waypoints.iter().map(waypoint_to_typed).collect(),
-    }
-}
-
-fn v12_to_legacy(row: &AiTeamPayloadV12Snapshot) -> AiTeamPersistPayloadV12 {
-    AiTeamPersistPayloadV12 {
-        previous: v11_to_legacy(&row.previous),
-        waypoints: row.waypoints.iter().map(waypoint_to_legacy).collect(),
-    }
-}
-
-fn appends_to_typed(row: &PendingFollowPathAppends) -> PendingFollowPathAppendsSnapshot {
-    PendingFollowPathAppendsSnapshot {
-        receiver: row.receiver,
-        goals: row.goals.iter().copied().map(arr_bits).collect(),
-    }
-}
-
-fn appends_to_legacy(row: &PendingFollowPathAppendsSnapshot) -> PendingFollowPathAppends {
-    PendingFollowPathAppends {
-        receiver: row.receiver,
-        goals: row.goals.iter().copied().map(arr_legacy).collect(),
-    }
-}
-
-fn v13_to_typed(row: &AiTeamPersistPayloadV13) -> AiTeamPayloadV13Snapshot {
-    AiTeamPayloadV13Snapshot {
-        previous: v12_to_typed(&row.previous),
-        pending_appends: row.pending_appends.iter().map(appends_to_typed).collect(),
-    }
-}
-
-fn v13_to_legacy(row: &AiTeamPayloadV13Snapshot) -> AiTeamPersistPayloadV13 {
-    AiTeamPersistPayloadV13 {
-        previous: v12_to_legacy(&row.previous),
-        pending_appends: row.pending_appends.iter().map(appends_to_legacy).collect(),
-    }
-}
-
-fn v14_to_typed(row: &AiTeamPersistPayloadV14) -> AiTeamPayloadV14Snapshot {
-    AiTeamPayloadV14Snapshot {
-        previous: v13_to_typed(&row.previous),
-        pending_order: row.pending_order.clone(),
-    }
-}
-
-fn v14_to_legacy(row: &AiTeamPayloadV14Snapshot) -> AiTeamPersistPayloadV14 {
-    AiTeamPersistPayloadV14 {
-        previous: v13_to_legacy(&row.previous),
-        pending_order: row.pending_order.clone(),
-    }
-}
-
-fn v16_to_typed(row: &AiTeamPersistPayloadV16) -> AiTeamPayloadV16Snapshot {
-    AiTeamPayloadV16Snapshot {
-        previous: v14_to_typed(&row.previous),
-        final_goals: row.final_goals.clone(),
-    }
-}
-
-fn v16_to_legacy(row: &AiTeamPayloadV16Snapshot) -> AiTeamPersistPayloadV16 {
-    AiTeamPersistPayloadV16 {
-        previous: v14_to_legacy(&row.previous),
-        final_goals: row.final_goals.clone(),
-    }
-}
-
-fn goal_cell_to_typed(row: &PathGoalCellPersist) -> PathGoalCellSnapshot {
-    PathGoalCellSnapshot {
-        receiver: row.receiver,
-        cell: row.cell,
-    }
-}
-
-fn goal_cell_to_legacy(row: &PathGoalCellSnapshot) -> PathGoalCellPersist {
-    PathGoalCellPersist {
-        receiver: row.receiver,
-        cell: row.cell,
-    }
-}
-
-fn v17_to_typed(row: &AiTeamPersistPayloadV17) -> AiTeamPayloadV17Snapshot {
-    AiTeamPayloadV17Snapshot {
-        previous: v16_to_typed(&row.previous),
-        goal_cells: row.goal_cells.iter().map(goal_cell_to_typed).collect(),
-        pending_quick_goals: row.pending_quick_goals.clone(),
-    }
-}
-
-fn v17_to_legacy(row: &AiTeamPayloadV17Snapshot) -> AiTeamPersistPayloadV17 {
-    AiTeamPersistPayloadV17 {
-        previous: v16_to_legacy(&row.previous),
-        goal_cells: row.goal_cells.iter().map(goal_cell_to_legacy).collect(),
-        pending_quick_goals: row.pending_quick_goals.clone(),
-    }
-}
-
-fn goal_layer_to_typed(row: &PathGoalLayerPersist) -> PathGoalLayerSnapshot {
-    PathGoalLayerSnapshot {
-        receiver: row.receiver,
-        layer: row.layer,
-        on_ground: row.on_ground,
-    }
-}
-
-fn goal_layer_to_legacy(row: &PathGoalLayerSnapshot) -> PathGoalLayerPersist {
-    PathGoalLayerPersist {
-        receiver: row.receiver,
-        layer: row.layer,
-        on_ground: row.on_ground,
-    }
-}
-
-fn v18_to_typed(row: &AiTeamPersistPayloadV18) -> AiTeamPayloadV18Snapshot {
-    AiTeamPayloadV18Snapshot {
-        previous: v17_to_typed(&row.previous),
-        goal_layers: row.goal_layers.iter().map(goal_layer_to_typed).collect(),
-    }
-}
-
-fn v18_to_legacy(row: &AiTeamPayloadV18Snapshot) -> AiTeamPersistPayloadV18 {
-    AiTeamPersistPayloadV18 {
-        previous: v17_to_legacy(&row.previous),
-        goal_layers: row.goal_layers.iter().map(goal_layer_to_legacy).collect(),
-    }
-}
-
-fn v19_to_typed(row: &AiTeamPersistPayloadV19) -> AiTeamPayloadV19Snapshot {
-    AiTeamPayloadV19Snapshot {
-        previous: v18_to_typed(&row.previous),
-        position_cells: row.position_cells.iter().map(goal_cell_to_typed).collect(),
-    }
-}
-
-fn v19_to_legacy(row: &AiTeamPayloadV19Snapshot) -> AiTeamPersistPayloadV19 {
-    AiTeamPersistPayloadV19 {
-        previous: v18_to_legacy(&row.previous),
-        position_cells: row.position_cells.iter().map(goal_cell_to_legacy).collect(),
-    }
-}
-
-enum LegacyAiTeamEnvelope {
-    V11(AiTeamPersistPayloadV11),
-    V12(AiTeamPersistPayloadV12),
-    V13(AiTeamPersistPayloadV13),
-    V14(AiTeamPersistPayloadV14),
-    V15(AiTeamPersistPayloadV14),
-    V16(AiTeamPersistPayloadV16),
-    V17(AiTeamPersistPayloadV17),
-    V18(AiTeamPersistPayloadV18),
-    V19(AiTeamPersistPayloadV19),
-}
-
-fn typed_to_legacy_envelope(row: &AiTeamRecordSnapshot) -> LegacyAiTeamEnvelope {
-    match row {
-        AiTeamRecordSnapshot::V11(payload) => LegacyAiTeamEnvelope::V11(v11_to_legacy(payload)),
-        AiTeamRecordSnapshot::V12(payload) => LegacyAiTeamEnvelope::V12(v12_to_legacy(payload)),
-        AiTeamRecordSnapshot::V13(payload) => LegacyAiTeamEnvelope::V13(v13_to_legacy(payload)),
-        AiTeamRecordSnapshot::V14(payload) => LegacyAiTeamEnvelope::V14(v14_to_legacy(payload)),
-        AiTeamRecordSnapshot::V15(payload) => LegacyAiTeamEnvelope::V15(v14_to_legacy(payload)),
-        AiTeamRecordSnapshot::V16(payload) => LegacyAiTeamEnvelope::V16(v16_to_legacy(payload)),
-        AiTeamRecordSnapshot::V17(payload) => LegacyAiTeamEnvelope::V17(v17_to_legacy(payload)),
-        AiTeamRecordSnapshot::V18(payload) => LegacyAiTeamEnvelope::V18(v18_to_legacy(payload)),
-        AiTeamRecordSnapshot::V19(payload) => LegacyAiTeamEnvelope::V19(v19_to_legacy(payload)),
-    }
-}
-
-struct NormalizedAiTeamPayload {
-    payload: AiTeamPersistPayload,
-    movement_runtime: Vec<MovementRuntimePersist>,
-    waypoint_identities: Vec<WaypointIdentityPersist>,
+/// World-owned AI orders and pending path requests. Team targets live in TeamFactory.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AiTeamRecordSnapshot {
+    pub orders: Vec<ObjectAiOrderPersist>,
+    pub movement_runtime: Vec<MovementRuntimePersist>,
+    waypoints: Vec<WaypointIdentityPersist>,
     pending_appends: Vec<PendingFollowPathAppends>,
-    pending_order: Option<Vec<u32>>,
-    final_goals: Option<Vec<u32>>,
-    goal_cells: Option<Vec<PathGoalCellPersist>>,
-    pending_quick_goals: Option<Vec<u32>>,
-    goal_layers: Option<Vec<PathGoalLayerPersist>>,
-    position_cells: Option<Vec<PathGoalCellPersist>>,
-    absolute_retry_frames: bool,
+    pub pending_order: Vec<u32>,
+    pub final_goals: Vec<u32>,
+    goal_cells: Vec<PathGoalCellPersist>,
+    pub pending_quick_goals: Vec<u32>,
+    pub goal_layers: Vec<PathGoalLayerPersist>,
+    position_cells: Vec<PathGoalCellPersist>,
 }
 
-fn normalize_v11(envelope: AiTeamPersistPayloadV11, absolute_retry_frames: bool) -> NormalizedAiTeamPayload {
-    NormalizedAiTeamPayload {
-        payload: envelope.ai,
-        movement_runtime: envelope.movement_runtime,
-        waypoint_identities: Vec::new(),
-        pending_appends: Vec::new(),
-        pending_order: None,
-        final_goals: None,
-        goal_cells: None,
-        pending_quick_goals: None,
-        goal_layers: None,
-        position_cells: None,
-        absolute_retry_frames,
+// Compare the exact serialized values, including negative zero and subnormals.
+impl PartialEq for AiTeamRecordSnapshot {
+    fn eq(&self, other: &Self) -> bool {
+        match (bincode_legacy::serialize(self), bincode_legacy::serialize(other)) {
+            (Ok(left), Ok(right)) => left == right,
+            _ => false,
+        }
     }
 }
-
-fn normalize_v12(current: AiTeamPersistPayloadV12, absolute_retry_frames: bool) -> NormalizedAiTeamPayload {
-    let envelope = current.previous;
-    let mut parts = normalize_v11(envelope, absolute_retry_frames);
-    parts.waypoint_identities = current.waypoints;
-    parts
-}
-
-fn normalize_v13(current: AiTeamPersistPayloadV13, absolute_retry_frames: bool) -> NormalizedAiTeamPayload {
-    let envelope = current.previous;
-    let mut parts = normalize_v12(envelope, absolute_retry_frames);
-    parts.pending_appends = current.pending_appends;
-    parts
-}
-
-fn normalize_v14(current: AiTeamPersistPayloadV14, absolute_retry_frames: bool) -> NormalizedAiTeamPayload {
-    let envelope = current.previous;
-    let mut parts = normalize_v13(envelope, absolute_retry_frames);
-    parts.pending_order = Some(current.pending_order);
-    parts
-}
-
-fn normalize_v16(current: AiTeamPersistPayloadV16) -> NormalizedAiTeamPayload {
-    let envelope = current.previous;
-    let mut parts = normalize_v14(envelope, true);
-    parts.final_goals = Some(current.final_goals);
-    parts
-}
-
-fn normalize_v17(current: AiTeamPersistPayloadV17) -> NormalizedAiTeamPayload {
-    let envelope = current.previous;
-    let mut parts = normalize_v16(envelope);
-    parts.goal_cells = Some(current.goal_cells);
-    parts.pending_quick_goals = Some(current.pending_quick_goals);
-    parts
-}
-
-fn normalize_v18(current: AiTeamPersistPayloadV18) -> NormalizedAiTeamPayload {
-    let envelope = current.previous;
-    let mut parts = normalize_v17(envelope);
-    parts.goal_layers = Some(current.goal_layers);
-    parts
-}
-
-fn normalize_v19(current: AiTeamPersistPayloadV19) -> NormalizedAiTeamPayload {
-    let envelope = current.previous;
-    let mut parts = normalize_v18(envelope);
-    parts.position_cells = Some(current.position_cells);
-    parts
-}
-
-fn normalize_legacy_envelope(envelope: LegacyAiTeamEnvelope) -> NormalizedAiTeamPayload {
-    match envelope {
-        LegacyAiTeamEnvelope::V11(payload) => normalize_v11(payload, false),
-        LegacyAiTeamEnvelope::V12(payload) => normalize_v12(payload, false),
-        LegacyAiTeamEnvelope::V13(payload) => normalize_v13(payload, false),
-        LegacyAiTeamEnvelope::V14(payload) => normalize_v14(payload, false),
-        LegacyAiTeamEnvelope::V15(payload) => normalize_v14(payload, true),
-        LegacyAiTeamEnvelope::V16(payload) => normalize_v16(payload),
-        LegacyAiTeamEnvelope::V17(payload) => normalize_v17(payload),
-        LegacyAiTeamEnvelope::V18(payload) => normalize_v18(payload),
-        LegacyAiTeamEnvelope::V19(payload) => normalize_v19(payload),
-    }
-}
+impl Eq for AiTeamRecordSnapshot {}
 
 fn finite_arr(value: [f32; 3]) -> bool {
     value.iter().all(|value| value.is_finite())
@@ -862,21 +150,16 @@ fn finite_opt_arr(value: Option<[f32; 3]>) -> bool {
     value.is_none_or(finite_arr)
 }
 
-fn validate_normalized(parts: &NormalizedAiTeamPayload) -> SaveLoadResult<()> {
-    if !parts.payload.team_targets.is_empty() {
-        return Err(SaveLoadError::Corrupted(
-            "Legacy name-keyed Team targets cannot identify a Team instance".into(),
-        ));
-    }
-    let mut order_receivers = std::collections::HashSet::new();
-    for order in &parts.payload.orders {
+pub(crate) fn validate_typed_payload(record: &AiTeamRecordSnapshot) -> SaveLoadResult<()> {
+    let mut order_receivers = std::collections::HashMap::with_capacity(record.orders.len());
+    for order in &record.orders {
         let pending_valid = order.pending_path.as_ref().is_none_or(|pending| {
             finite_arr(pending.start)
                 && finite_arr(pending.destination)
                 && pending.waypoints.iter().copied().all(finite_arr)
         });
         if order.object_id == 0
-            || !order_receivers.insert(order.object_id)
+            || order_receivers.insert(order.object_id, order).is_some()
             || order.path_cursor_ordinal as usize > order.path.len()
             || !order.path.iter().copied().all(finite_arr)
             || !finite_opt_arr(order.target_position)
@@ -895,7 +178,7 @@ fn validate_normalized(parts: &NormalizedAiTeamPayload) -> SaveLoadResult<()> {
         }
     }
     let mut seen = std::collections::HashSet::new();
-    for row in &parts.movement_runtime {
+    for row in &record.movement_runtime {
         if row.receiver == 0
             || row.goal_object == Some(0)
             || !seen.insert(row.receiver)
@@ -908,12 +191,8 @@ fn validate_normalized(parts: &NormalizedAiTeamPayload) -> SaveLoadResult<()> {
         }
     }
     let mut seen = std::collections::HashSet::new();
-    for row in &parts.waypoint_identities {
-        let order = parts
-            .payload
-            .orders
-            .iter()
-            .find(|order| order.object_id == row.receiver);
+    for row in &record.waypoints {
+        let order = order_receivers.get(&row.receiver).copied();
         if row.receiver == 0
             || !seen.insert(row.receiver)
             || row.pending.is_none() && row.completed.is_none()
@@ -929,12 +208,8 @@ fn validate_normalized(parts: &NormalizedAiTeamPayload) -> SaveLoadResult<()> {
         }
     }
     let mut seen_appends = std::collections::HashSet::new();
-    for row in &parts.pending_appends {
-        let order = parts
-            .payload
-            .orders
-            .iter()
-            .find(|order| order.object_id == row.receiver);
+    for row in &record.pending_appends {
+        let order = order_receivers.get(&row.receiver).copied();
         if row.receiver == 0
             || !seen_appends.insert(row.receiver)
             || row.goals.is_empty()
@@ -947,118 +222,74 @@ fn validate_normalized(parts: &NormalizedAiTeamPayload) -> SaveLoadResult<()> {
             ));
         }
     }
-    if let Some(order) = &parts.pending_order {
-        let expected: std::collections::HashSet<_> = parts
-            .payload
-            .orders
-            .iter()
-            .filter(|row| row.pending_path.is_some())
-            .map(|row| row.object_id)
-            .collect();
-        let actual: std::collections::HashSet<_> = order.iter().copied().collect();
-        if order.len() > crate::game_logic::pathfinding::MAX_PENDING_PATH_REQUESTS
-            || actual.len() != order.len()
-            || actual != expected
-        {
-            return Err(SaveLoadError::Corrupted(
-                "invalid pending path queue order".into(),
-            ));
-        }
+    let order = &record.pending_order;
+    let expected: std::collections::HashSet<_> = record
+        .orders
+        .iter()
+        .filter(|row| row.pending_path.is_some())
+        .map(|row| row.object_id)
+        .collect();
+    let actual: std::collections::HashSet<_> = order.iter().copied().collect();
+    if order.len() > crate::game_logic::pathfinding::MAX_PENDING_PATH_REQUESTS
+        || actual.len() != order.len()
+        || actual != expected
+    {
+        return Err(SaveLoadError::Corrupted(
+            "invalid pending path queue order".into(),
+        ));
     }
-    if let Some(final_goals) = &parts.final_goals {
-        let orders: std::collections::HashSet<_> =
-            parts.payload.orders.iter().map(|row| row.object_id).collect();
-        let actual: std::collections::HashSet<_> = final_goals.iter().copied().collect();
-        if actual.len() != final_goals.len() || !actual.is_subset(&orders) {
-            return Err(SaveLoadError::Corrupted(
-                "invalid TMAI final-goal receivers".into(),
-            ));
-        }
+    let final_goals = &record.final_goals;
+    let actual: std::collections::HashSet<_> = final_goals.iter().copied().collect();
+    if actual.len() != final_goals.len() || actual.iter().any(|id| !order_receivers.contains_key(id)) {
+        return Err(SaveLoadError::Corrupted(
+            "invalid TMAI final-goal receivers".into(),
+        ));
     }
-    if let Some(rows) = &parts.goal_cells {
-        let mut seen = std::collections::HashSet::new();
-        if rows.iter().any(|row| {
-            row.receiver == 0 || !seen.insert(row.receiver) || row.cell == (-1, -1)
-        }) {
-            return Err(SaveLoadError::Corrupted(
-                "invalid TMAI path-goal receivers".into(),
-            ));
-        }
+    let mut seen = std::collections::HashSet::new();
+    if record.goal_cells.iter().any(|row| {
+        row.receiver == 0 || !seen.insert(row.receiver) || row.cell == (-1, -1)
+    }) {
+        return Err(SaveLoadError::Corrupted(
+            "invalid TMAI path-goal receivers".into(),
+        ));
     }
-    if let Some(ids) = &parts.pending_quick_goals {
-        let mut seen = std::collections::HashSet::new();
-        if ids.iter().any(|&id| {
-            id == 0
-                || !seen.insert(id)
-                || !parts.payload.orders.iter().any(|order| order.object_id == id)
-        }) {
-            return Err(SaveLoadError::Corrupted(
-                "invalid TMAI quick-path receivers".into(),
-            ));
-        }
+    let ids = &record.pending_quick_goals;
+    let mut seen = std::collections::HashSet::new();
+    if ids.iter().any(|&id| {
+        id == 0
+            || !seen.insert(id)
+            || !order_receivers.contains_key(&id)
+    }) {
+        return Err(SaveLoadError::Corrupted(
+            "invalid TMAI quick-path receivers".into(),
+        ));
     }
-    if let Some(rows) = &parts.goal_layers {
-        let mut seen = std::collections::HashSet::new();
-        if rows.iter().any(|row| {
-            row.receiver == 0 || !seen.insert(row.receiver) || !(2..=15).contains(&row.layer)
-        }) {
-            return Err(SaveLoadError::Corrupted(
-                "invalid TMAI path-goal layers".into(),
-            ));
-        }
+    let mut seen = std::collections::HashSet::new();
+    if record.goal_layers.iter().any(|row| {
+        row.receiver == 0 || !seen.insert(row.receiver) || !(2..=15).contains(&row.layer)
+    }) {
+        return Err(SaveLoadError::Corrupted(
+            "invalid TMAI path-goal layers".into(),
+        ));
     }
-    if let Some(rows) = &parts.position_cells {
-        let mut seen = std::collections::HashSet::new();
-        if rows.iter().any(|row| {
-            row.receiver == 0 || !seen.insert(row.receiver) || row.cell == (-1, -1)
-        }) {
-            return Err(SaveLoadError::Corrupted(
-                "invalid TMAI path-position receivers".into(),
-            ));
-        }
+    let mut seen = std::collections::HashSet::new();
+    if record.position_cells.iter().any(|row| {
+        row.receiver == 0 || !seen.insert(row.receiver) || row.cell == (-1, -1)
+    }) {
+        return Err(SaveLoadError::Corrupted(
+            "invalid TMAI path-position receivers".into(),
+        ));
     }
     Ok(())
 }
-
-pub(crate) fn validate_typed_payload(
-    version: u32,
-    payload: &AiTeamRecordSnapshot,
-) -> SaveLoadResult<()> {
-    let shape_matches = matches!(
-        (version, payload),
-        (11, AiTeamRecordSnapshot::V11(_))
-            | (12, AiTeamRecordSnapshot::V12(_))
-            | (13, AiTeamRecordSnapshot::V13(_))
-            | (14, AiTeamRecordSnapshot::V14(_))
-            | (15, AiTeamRecordSnapshot::V15(_))
-            | (16, AiTeamRecordSnapshot::V16(_))
-            | (17, AiTeamRecordSnapshot::V17(_))
-            | (18, AiTeamRecordSnapshot::V18(_))
-            | (19, AiTeamRecordSnapshot::V19(_))
-    );
-    if !(11..=19).contains(&version) || !shape_matches {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown or mismatched TMAI suffix version {version}"
-        )));
-    }
-    validate_normalized(&normalize_legacy_envelope(typed_to_legacy_envelope(payload)))
-}
-
-/// TMAI version 3: pending move, no `path_extra_distance`.
-/// TMAI version 4: path extra distance, no repulsor.
-/// TMAI version 5: repulsor, no move-away unit.
-/// TMAI version 6: move-away unit, no locomotor goal.
-/// TMAI version 7: locomotor goal, no mood-check time.
-/// TMAI version 8: mood-check time, no crate id.
-/// TMAI version 9: crate id, no desired speed.
 fn default_last_command_source() -> u32 {
     crate::game_logic::HUNT_CMD_FROM_AI
 }
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
-    let ai = capture(game_logic);
+) -> SaveLoadResult<Option<AiTeamRecordSnapshot>> {
+    let orders = capture_orders(game_logic);
     let mut movement_runtime: Vec<_> = game_logic
         .objects
         .registered()
@@ -1073,14 +304,7 @@ pub(super) fn capture_record(
         })
         .collect();
     movement_runtime.sort_by_key(|row| row.receiver);
-    let payload = AiTeamPersistPayloadV11 {
-        ai,
-        movement_runtime,
-    };
-    if payload.ai.team_targets.is_empty()
-        && payload.ai.orders.is_empty()
-        && payload.movement_runtime.is_empty()
-    {
+    if movement_runtime.is_empty() {
         return Ok(None);
     }
     let waypoints = game_logic
@@ -1095,17 +319,10 @@ pub(super) fn capture_record(
                 })
         })
         .collect();
-    let payload = AiTeamPersistPayloadV12 {
-        previous: payload,
-        waypoints,
-    };
     let pending = game_logic.snapshot_pending_host_paths();
     // The order payload contains only requests with a saved actor order. A
     // stale ID for an already retired object cannot be reconstructed.
-    let admitted: std::collections::HashSet<_> = payload
-        .previous
-        .ai
-        .orders
+    let admitted: std::collections::HashSet<_> = orders
         .iter()
         .filter(|order| order.pending_path.is_some())
         .map(|order| order.object_id)
@@ -1128,24 +345,12 @@ pub(super) fn capture_record(
                 .collect(),
         })
         .collect();
-    let payload = AiTeamPersistPayloadV13 {
-        previous: payload,
-        pending_appends,
-    };
-    let payload = AiTeamPersistPayloadV14 {
-        previous: payload,
-        pending_order,
-    };
     let mut final_goals: Vec<u32> = game_logic
         .host_objects()
         .registered()
         .filter_map(|(id, object)| object.is_final_goal.then_some(id.0))
         .collect();
     final_goals.sort_unstable();
-    let payload = AiTeamPersistPayloadV16 {
-        previous: payload,
-        final_goals,
-    };
     let mut goal_cells: Vec<_> = game_logic
         .host_objects()
         .registered()
@@ -1163,11 +368,6 @@ pub(super) fn capture_record(
         .filter_map(|(id, object)| object.pending_quick_path_goal.then_some(id.0))
         .collect();
     pending_quick_goals.sort_unstable();
-    let payload = AiTeamPersistPayloadV17 {
-        previous: payload,
-        goal_cells,
-        pending_quick_goals,
-    };
     let mut goal_layers: Vec<_> = game_logic
         .host_objects()
         .registered()
@@ -1180,10 +380,6 @@ pub(super) fn capture_record(
         })
         .collect();
     goal_layers.sort_unstable_by_key(|row| row.receiver);
-    let payload = AiTeamPersistPayloadV18 {
-        previous: payload,
-        goal_layers,
-    };
     let mut position_cells: Vec<_> = game_logic
         .host_objects()
         .registered()
@@ -1195,246 +391,10 @@ pub(super) fn capture_record(
         })
         .collect();
     position_cells.sort_unstable_by_key(|row| row.receiver);
-    let payload = AiTeamPersistPayloadV19 {
-        previous: payload,
-        position_cells,
-    };
-    let payload = AiTeamRecordSnapshot::V19(v19_to_typed(&payload));
-    validate_typed_payload(TMAI_VERSION, &payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::ai_teams(TMAI_VERSION, payload)))
-}
-
-/// Checked owned continuation; no actor or Terrain loan survives decoding.
-pub(super) struct PreparedAiTeam {
-    payload: AiTeamPersistPayload,
-    movement_runtime: Vec<MovementRuntimePersist>,
-    waypoint_identities: Vec<WaypointIdentityPersist>,
-    pending_appends: Vec<PendingFollowPathAppends>,
-    pending_order: Option<Vec<u32>>,
-    final_goals: Option<Vec<u32>>,
-    goal_cells: Option<Vec<PathGoalCellPersist>>,
-    pending_quick_goals: Option<Vec<u32>>,
-    goal_layers: Option<Vec<PathGoalLayerPersist>>,
-    position_cells: Option<Vec<PathGoalCellPersist>>,
-    absolute_retry_frames: bool,
-}
-pub(super) fn prepare(
-    records: &LifecycleRecords<'_>,
-    receivers: &std::collections::HashSet<ObjectId>,
-    terrain: &gamelogic::terrain::TerrainLogic,
-) -> SaveLoadResult<Option<PreparedAiTeam>> {
-    let Some(record) = records.get(TMAI_MAGIC) else {
-        return Ok(None);
-    };
-    let typed = match record.payload() {
-        LifecycleRecordPayload::AiTeams(payload) => payload.clone(),
-        _ => {
-            return Err(SaveLoadError::Corrupted(
-                "invalid typed TMAI representation".into(),
-            ));
-        }
-    };
-    validate_typed_payload(record.version(), &typed)?;
-    let parts = normalize_legacy_envelope(typed_to_legacy_envelope(&typed));
-    let payload = parts.payload;
-    let movement_runtime = parts.movement_runtime;
-    let waypoint_identities = parts.waypoint_identities;
-    let pending_appends = parts.pending_appends;
-    let pending_order = parts.pending_order;
-    let final_goals = parts.final_goals;
-    let goal_cells = parts.goal_cells;
-    let pending_quick_goals = parts.pending_quick_goals;
-    let goal_layers = parts.goal_layers;
-    let position_cells = parts.position_cells;
-    let absolute_retry_frames = parts.absolute_retry_frames;
-
-    // Receiver and Terrain identity checks need the receiving world, so they
-    // remain in preflight after intrinsic typed validation. The canonical
-    // order row must be unique before any row resolves labels through it.
-    let mut order_receivers = std::collections::HashSet::new();
-    for order in &payload.orders {
-        if order.object_id == 0
-            || !receivers.contains(&ObjectId(order.object_id))
-            || !order_receivers.insert(order.object_id)
-        {
-            return Err(SaveLoadError::Corrupted(
-                "invalid TMAI order receiver/duplicate".into(),
-            ));
-        }
-        if order.path_cursor_ordinal as usize > order.path.len() {
-            return Err(SaveLoadError::Corrupted("invalid TMAI path cursor".into()));
-        }
-    }
-    let mut seen = std::collections::HashSet::new();
-    for row in &waypoint_identities {
-        let order = payload
-            .orders
-            .iter()
-            .find(|order| order.object_id == row.receiver);
-        if row.receiver == 0
-            || !seen.insert(row.receiver)
-            || row.pending.is_none() && row.completed.is_none()
-            || order.is_none()
-            || !receivers.contains(&ObjectId(row.receiver))
-            || row.pending.is_some()
-                && order.is_none_or(|order| order.pending_waypoint_labels.len() != 3)
-            || row.completed.is_some()
-                && order.is_none_or(|order| order.completed_waypoint_labels.len() != 3)
-        {
-            return Err(SaveLoadError::Corrupted(
-                "invalid TMAI waypoint identity/slots".into(),
-            ));
-        }
-        let order = order.expect("validated waypoint order");
-        for (id, labels) in [
-            (row.pending, &order.pending_waypoint_labels),
-            (row.completed, &order.completed_waypoint_labels),
-        ] {
-            if let Some(id) = id {
-                let waypoint = terrain.get_waypoint_by_id(id).ok_or_else(|| {
-                    SaveLoadError::Corrupted(
-                        "TMAI waypoint absent from receiving Terrain".into(),
-                    )
-                })?;
-                let actual = [
-                    waypoint.get_path_label1().to_string(),
-                    waypoint.get_path_label2().to_string(),
-                    waypoint.get_path_label3().to_string(),
-                ];
-                if labels.as_slice() != actual.as_slice() {
-                    return Err(SaveLoadError::Corrupted(
-                        "TMAI waypoint slots differ from receiving Terrain".into(),
-                    ));
-                }
-            }
-        }
-    }
-    let mut seen = std::collections::HashSet::new();
-    for row in &movement_runtime {
-        if row
-            .wander_width_override
-            .is_some_and(|width| !width.is_finite())
-            || row.receiver == 0
-            || row.goal_object == Some(0)
-            || !receivers.contains(&ObjectId(row.receiver))
-            || !seen.insert(row.receiver)
-            || row
-                .path_goal_position
-                .is_some_and(|point| !arr_to_vec3(point).is_finite())
-        {
-            return Err(SaveLoadError::Corrupted(
-                "invalid TMAI movement runtime receiver/identity/position/width".into(),
-            ));
-        }
-    }
-    // Missing target is an ordinary checked lookup failure, not corrupt.
-    if !payload.team_targets.is_empty() {
-        return Err(SaveLoadError::Corrupted(
-            "Legacy name-keyed Team targets cannot identify a Team instance".into(),
-        ));
-    }
-    let mut seen_appends = std::collections::HashSet::new();
-    for row in &pending_appends {
-        let order = payload
-            .orders
-            .iter()
-            .find(|order| order.object_id == row.receiver);
-        if row.receiver == 0
-            || !receivers.contains(&ObjectId(row.receiver))
-            || !seen_appends.insert(row.receiver)
-            || row.goals.is_empty()
-            || row.goals.len() > 65536
-            || row.goals.iter().any(|goal| !arr_to_vec3(*goal).is_finite())
-            || order.is_none_or(|order| order.pending_path.is_none())
-        {
-            return Err(SaveLoadError::Corrupted(
-                "invalid pending FollowPath continuation".into(),
-            ));
-        }
-    }
-    if let Some(order) = &pending_order {
-        let expected: std::collections::HashSet<_> = payload
-            .orders
-            .iter()
-            .filter(|row| row.pending_path.is_some())
-            .map(|row| row.object_id)
-            .collect();
-        let actual: std::collections::HashSet<_> = order.iter().copied().collect();
-        if order.len() > crate::game_logic::pathfinding::MAX_PENDING_PATH_REQUESTS
-            || actual.len() != order.len()
-            || actual != expected
-        {
-            return Err(SaveLoadError::Corrupted(
-                "invalid pending path queue order".into(),
-            ));
-        }
-    }
-    if let Some(final_goals) = &final_goals {
-        let orders: std::collections::HashSet<_> =
-            payload.orders.iter().map(|row| row.object_id).collect();
-        let actual: std::collections::HashSet<_> = final_goals.iter().copied().collect();
-        if actual.len() != final_goals.len() || !actual.is_subset(&orders) {
-            return Err(SaveLoadError::Corrupted(
-                "invalid TMAI final-goal receivers".into(),
-            ));
-        }
-    }
-    if let Some(rows) = &goal_cells {
-        let mut seen = std::collections::HashSet::new();
-        if rows.iter().any(|row| {
-            row.receiver == 0
-                || !receivers.contains(&ObjectId(row.receiver))
-                || !seen.insert(row.receiver)
-                || row.cell == (-1, -1)
-        }) {
-            return Err(SaveLoadError::Corrupted(
-                "invalid TMAI path-goal receivers".into(),
-            ));
-        }
-    }
-    if let Some(ids) = &pending_quick_goals {
-        let mut seen = std::collections::HashSet::new();
-        if ids.iter().any(|&id| {
-            id == 0
-                || !receivers.contains(&ObjectId(id))
-                || !seen.insert(id)
-                || !payload.orders.iter().any(|order| order.object_id == id)
-        }) {
-            return Err(SaveLoadError::Corrupted(
-                "invalid TMAI quick-path receivers".into(),
-            ));
-        }
-    }
-    if let Some(rows) = &goal_layers {
-        let mut seen = std::collections::HashSet::new();
-        if rows.iter().any(|row| {
-            row.receiver == 0
-                || !receivers.contains(&ObjectId(row.receiver))
-                || !seen.insert(row.receiver)
-                || !(2..=15).contains(&row.layer)
-        }) {
-            return Err(SaveLoadError::Corrupted(
-                "invalid TMAI path-goal layers".into(),
-            ));
-        }
-    }
-    if let Some(rows) = &position_cells {
-        let mut seen = std::collections::HashSet::new();
-        if rows.iter().any(|row| {
-            row.receiver == 0
-                || !receivers.contains(&ObjectId(row.receiver))
-                || !seen.insert(row.receiver)
-                || row.cell == (-1, -1)
-        }) {
-            return Err(SaveLoadError::Corrupted(
-                "invalid TMAI path-position receivers".into(),
-            ));
-        }
-    }
-    Ok(Some(PreparedAiTeam {
-        payload,
+    let record = AiTeamRecordSnapshot {
+        orders,
         movement_runtime,
-        waypoint_identities,
+        waypoints,
         pending_appends,
         pending_order,
         final_goals,
@@ -1442,8 +402,60 @@ pub(super) fn prepare(
         pending_quick_goals,
         goal_layers,
         position_cells,
-        absolute_retry_frames,
-    }))
+    };
+    validate_typed_payload(&record)?;
+    Ok(Some(record))
+}
+
+/// Checked continuation with no actor or Terrain loan.
+pub(super) struct PreparedAiTeam(AiTeamRecordSnapshot);
+
+pub(super) fn prepare(
+    record: Option<&AiTeamRecordSnapshot>,
+    receivers: &std::collections::HashSet<ObjectId>,
+    terrain: &gamelogic::terrain::TerrainLogic,
+) -> SaveLoadResult<Option<PreparedAiTeam>> {
+    let Some(record) = record else {
+        return Ok(None);
+    };
+    validate_typed_payload(record)?;
+    let required_receivers = record.orders.iter().map(|row| row.object_id)
+        .chain(record.movement_runtime.iter().map(|row| row.receiver))
+        .chain(record.goal_cells.iter().map(|row| row.receiver))
+        .chain(record.goal_layers.iter().map(|row| row.receiver))
+        .chain(record.position_cells.iter().map(|row| row.receiver));
+    for receiver in required_receivers {
+        if !receivers.contains(&ObjectId(receiver)) {
+            return Err(SaveLoadError::Corrupted("unknown TMAI receiver".into()));
+        }
+    }
+
+    let orders: std::collections::HashMap<_, _> =
+        record.orders.iter().map(|row| (row.object_id, row)).collect();
+    for row in &record.waypoints {
+        let order = orders[&row.receiver];
+        for (id, labels) in [
+            (row.pending, &order.pending_waypoint_labels),
+            (row.completed, &order.completed_waypoint_labels),
+        ] {
+            if let Some(id) = id {
+                let waypoint = terrain.get_waypoint_by_id(id).ok_or_else(|| {
+                    SaveLoadError::Corrupted("TMAI waypoint absent from receiving Terrain".into())
+                })?;
+                let actual = [
+                    waypoint.get_path_label1().as_str(),
+                    waypoint.get_path_label2().as_str(),
+                    waypoint.get_path_label3().as_str(),
+                ];
+                if labels.iter().map(String::as_str).ne(actual) {
+                    return Err(SaveLoadError::Corrupted(
+                        "TMAI waypoint slots differ from receiving Terrain".into(),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(Some(PreparedAiTeam(record.clone())))
 }
 
 fn clear_ai_order_residuals(object: &mut crate::game_logic::Object) {
@@ -1494,10 +506,10 @@ pub(super) fn apply_prepared(
     game_logic: &mut GameLogic,
     object_records: Option<&std::collections::HashSet<ObjectId>>,
 ) {
-    let Some(PreparedAiTeam {
-        payload,
+    let Some(PreparedAiTeam(AiTeamRecordSnapshot {
+        orders,
         movement_runtime,
-        waypoint_identities,
+        waypoints,
         pending_appends,
         pending_order,
         final_goals,
@@ -1505,8 +517,7 @@ pub(super) fn apply_prepared(
         pending_quick_goals,
         goal_layers,
         position_cells,
-        absolute_retry_frames,
-    }) = prepared
+    })) = prepared
     else {
         // Fail closed when the owner record is absent: reused receivers must not
         // retain stale AI-order residuals or queued path requests. Canonical
@@ -1517,79 +528,67 @@ pub(super) fn apply_prepared(
         }
         return;
     };
-    if let Some(rows) = position_cells {
-        for object in game_logic.objects.registered_values_mut() {
-            object.pathfind_cur_cell = (-1, -1);
-        }
-        for row in rows {
-            game_logic
-                .objects
-                .get_mut(&ObjectId(row.receiver))
-                .expect("validated position receiver")
-                .pathfind_cur_cell = row.cell;
-        }
+    for object in game_logic.objects.registered_values_mut() {
+        object.pathfind_cur_cell = (-1, -1);
     }
-    // Historical labels-only capsules retain their known label observations;
-    // they cannot recover an ID or an empty completion that old producers lost.
+    for row in position_cells {
+        game_logic
+            .objects
+            .get_mut(&ObjectId(row.receiver))
+            .expect("validated position receiver")
+            .pathfind_cur_cell = row.cell;
+    }
     for object in game_logic.objects.registered_values_mut() {
         object.pending_waypoint_id = None;
         object.completed_waypoint_id = None;
     }
-    if let Some(rows) = goal_cells {
-        for object in game_logic.objects.registered_values_mut() {
-            object.pathfind_goal_cell = (-1, -1);
-        }
-        for row in rows {
-            game_logic
-                .objects
-                .get_mut(&ObjectId(row.receiver))
-                .expect("validated goal receiver")
-                .pathfind_goal_cell = row.cell;
-        }
+    for object in game_logic.objects.registered_values_mut() {
+        object.pathfind_goal_cell = (-1, -1);
     }
-    if let Some(rows) = goal_layers {
-        for object in game_logic.objects.registered_values_mut() {
-            object.pathfind_goal_layer = 1;
-            object.pathfind_goal_on_ground = true;
-        }
-        for row in rows {
-            let object = game_logic
-                .objects
-                .get_mut(&ObjectId(row.receiver))
-                .expect("validated goal-layer receiver");
-            object.pathfind_goal_layer = row.layer;
-            object.pathfind_goal_on_ground = row.on_ground;
-        }
+    for row in goal_cells {
+        game_logic
+            .objects
+            .get_mut(&ObjectId(row.receiver))
+            .expect("validated goal receiver")
+            .pathfind_goal_cell = row.cell;
     }
-    if let Some(ids) = pending_quick_goals {
-        for object in game_logic.objects.registered_values_mut() {
-            object.pending_quick_path_goal = false;
-        }
-        for id in ids {
-            game_logic
-                .objects
-                .get_mut(&ObjectId(id))
-                .expect("validated quick-path receiver")
-                .pending_quick_path_goal = true;
-        }
+    for object in game_logic.objects.registered_values_mut() {
+        object.pathfind_goal_layer = 1;
+        object.pathfind_goal_on_ground = true;
     }
-    if let Some(final_goals) = &final_goals {
-        let selected: std::collections::HashSet<_> = final_goals.iter().copied().collect();
-        for order in &payload.orders {
-            if let Some(object) = game_logic.objects.get_mut(&ObjectId(order.object_id)) {
-                object.is_final_goal = selected.contains(&order.object_id);
-            }
+    for row in goal_layers {
+        let object = game_logic
+            .objects
+            .get_mut(&ObjectId(row.receiver))
+            .expect("validated goal-layer receiver");
+        object.pathfind_goal_layer = row.layer;
+        object.pathfind_goal_on_ground = row.on_ground;
+    }
+    let ids = pending_quick_goals;
+    for object in game_logic.objects.registered_values_mut() {
+        object.pending_quick_path_goal = false;
+    }
+    for id in ids {
+        game_logic
+            .objects
+            .get_mut(&ObjectId(id))
+            .expect("validated quick-path receiver")
+            .pending_quick_path_goal = true;
+    }
+    let selected: std::collections::HashSet<_> = final_goals.iter().copied().collect();
+    for order in &orders {
+        if let Some(object) = game_logic.objects.get_mut(&ObjectId(order.object_id)) {
+            object.is_final_goal = selected.contains(&order.object_id);
         }
     }
     apply_payload(
         game_logic,
-        payload,
+        orders,
         pending_appends,
         pending_order,
         object_records,
-        absolute_retry_frames,
     );
-    for row in waypoint_identities {
+    for row in waypoints {
         let object = game_logic
             .objects
             .get_mut(&ObjectId(row.receiver))
@@ -1614,9 +613,7 @@ pub(super) fn apply_prepared(
     }
 }
 
-fn capture(game_logic: &GameLogic) -> AiTeamPersistPayload {
-    let team_targets = Vec::new();
-
+fn capture_orders(game_logic: &GameLogic) -> Vec<ObjectAiOrderPersist> {
     let pending: std::collections::HashMap<u32, PendingHostPath> = game_logic
         .snapshot_pending_host_paths()
         .into_iter()
@@ -1682,7 +679,7 @@ fn capture(game_logic: &GameLogic) -> AiTeamPersistPayload {
             is_safe_path: object.is_safe_path,
             pending_waypoint_labels: object.pending_waypoint_labels.clone(),
             completed_waypoint_labels: object.completed_waypoint_labels.clone(),
-            queue_for_path_frames: object.queue_for_path_frame,
+            queue_for_path_frame: object.queue_for_path_frame,
             group_speed_factor: object.group_speed_factor,
             ai_attitude: object.ai_attitude,
             do_final_position: object.do_final_position,
@@ -1705,26 +702,21 @@ fn capture(game_logic: &GameLogic) -> AiTeamPersistPayload {
         });
     }
 
-    AiTeamPersistPayload {
-        team_targets,
-        orders,
-    }
+    orders
 }
 fn apply_payload(
     game_logic: &mut GameLogic,
-    payload: AiTeamPersistPayload,
+    orders: Vec<ObjectAiOrderPersist>,
     pending_appends: Vec<PendingFollowPathAppends>,
-    pending_order: Option<Vec<u32>>,
+    pending_order: Vec<u32>,
     object_records: Option<&std::collections::HashSet<ObjectId>>,
-    absolute_retry_frames: bool,
 ) {
-    let frame = game_logic.get_current_frame() as u32;
     let mut pending = Vec::new();
     let mut appends: std::collections::HashMap<_, _> = pending_appends
         .into_iter()
         .map(|row| (row.receiver, row.goals))
         .collect();
-    for order in payload.orders {
+    for order in orders {
         let id = ObjectId(order.object_id);
         if let Some(mut req) = order
             .pending_path
@@ -1760,11 +752,7 @@ fn apply_payload(
         object.is_safe_path = order.is_safe_path;
         object.pending_waypoint_labels = order.pending_waypoint_labels;
         object.completed_waypoint_labels = order.completed_waypoint_labels;
-        object.queue_for_path_frame = if absolute_retry_frames || order.queue_for_path_frames == 0 {
-            order.queue_for_path_frames
-        } else {
-            frame.wrapping_add(order.queue_for_path_frames)
-        };
+        object.queue_for_path_frame = order.queue_for_path_frame;
         object.group_speed_factor = order.group_speed_factor;
         object.ai_attitude = order.ai_attitude;
         object.do_final_position = order.do_final_position;
@@ -1793,16 +781,14 @@ fn apply_payload(
         object.crate_created = (order.crate_created != 0).then_some(ObjectId(order.crate_created));
         object.desired_speed = order.desired_speed;
     }
-    if let Some(order) = pending_order {
-        let mut by_id: std::collections::HashMap<_, _> = pending
-            .into_iter()
-            .map(|request| (request.unit_id.0, request))
-            .collect();
-        pending = order
-            .into_iter()
-            .map(|id| by_id.remove(&id).expect("validated pending path receiver"))
-            .collect();
-    }
+    let mut by_id: std::collections::HashMap<_, _> = pending
+        .into_iter()
+        .map(|request| (request.unit_id.0, request))
+        .collect();
+    pending = pending_order
+        .into_iter()
+        .map(|id| by_id.remove(&id).expect("validated pending path receiver"))
+        .collect();
     game_logic.restore_pending_host_paths(pending);
 }
 
@@ -1848,52 +834,26 @@ fn arr_to_vec3(v: [f32; 3]) -> Vec3 {
     Vec3::new(v[0], v[1], v[2])
 }
 
-/// The current TMAI owner a world writes, decoded (tests corrupt it in place).
 #[cfg(test)]
-fn current_tmai_payload(game_logic: &GameLogic) -> AiTeamPersistPayloadV19 {
-    let record = capture_record(game_logic).unwrap().unwrap();
-    let LifecycleRecordPayload::AiTeams(AiTeamRecordSnapshot::V19(payload)) = record.payload else {
-        panic!("capture must produce the current TMAI record");
-    };
-    v19_to_legacy(&payload)
+fn current_tmai_payload(game_logic: &GameLogic) -> AiTeamRecordSnapshot {
+    capture_record(game_logic).unwrap().unwrap()
 }
 
 #[cfg(test)]
 fn restore_test_team_record(
-    record: super::LifecycleRecordSnapshot,
+    record: AiTeamRecordSnapshot,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let snapshots = super::lifecycle_records::LifecycleRecordSnapshots {
-        ai_teams: Some(record),
-        ..Default::default()
-    };
-    let records = LifecycleRecords::from_typed(&snapshots)?;
     let receivers = game_logic.objects.registered_keys().copied().collect();
     let terrain_owner = game_logic.world_services.terrain();
     let prepared = {
         let terrain = terrain_owner
             .read()
             .map_err(|_| SaveLoadError::Corrupted("TMAI receiving Terrain unavailable".into()))?;
-        prepare(&records, &receivers, &terrain)?
+        prepare(Some(&record), &receivers, &terrain)?
     };
     apply_prepared(prepared, game_logic, None);
     Ok(())
-}
-
-#[cfg(test)]
-fn test_team_record(payload: &AiTeamPersistPayloadV19) -> super::LifecycleRecordSnapshot {
-    super::LifecycleRecordSnapshot::ai_teams(
-        TMAI_VERSION,
-        AiTeamRecordSnapshot::V19(v19_to_typed(payload)),
-    )
-}
-
-#[cfg(test)]
-impl AiTeamPersistPayloadV19 {
-    /// The orders + waypoint-identity layer inside the current envelope.
-    fn orders_mut(&mut self) -> &mut AiTeamPersistPayloadV12 {
-        &mut self.previous.previous.previous.previous.previous.previous
-    }
 }
 
 #[cfg(test)]
@@ -1915,7 +875,7 @@ mod typed_wire_tests {
             is_safe_path: false,
             pending_waypoint_labels: vec!["p1".into(), "p2".into(), "p3".into()],
             completed_waypoint_labels: vec!["c1".into(), "c2".into(), "c3".into()],
-            queue_for_path_frames: 17,
+            queue_for_path_frame: 17,
             group_speed_factor: -0.0,
             pending_path: Some(PendingPathPersist {
                 start: [-0.0, 1.0, 2.0],
@@ -1946,135 +906,28 @@ mod typed_wire_tests {
         }
     }
 
-    fn sample_v11() -> AiTeamPersistPayloadV11 {
-        AiTeamPersistPayloadV11 {
-            ai: AiTeamPersistPayload {
-                team_targets: Vec::new(),
-                orders: vec![sample_order()],
-            },
-            movement_runtime: vec![MovementRuntimePersist {
-                receiver: 7,
-                goal_object: Some(9),
-                path_goal_position: Some([-0.0, f32::MIN_POSITIVE, 1.0e-42]),
-                path_timestamp: 123,
-                wander_width_override: Some(-0.0),
-            }],
-        }
-    }
-
-    fn sample_v12() -> AiTeamPersistPayloadV12 {
-        AiTeamPersistPayloadV12 {
-            previous: sample_v11(),
-            waypoints: vec![WaypointIdentityPersist {
-                receiver: 7,
-                pending: Some(44),
-                completed: Some(45),
-            }],
-        }
-    }
-
-    fn sample_v13() -> AiTeamPersistPayloadV13 {
-        AiTeamPersistPayloadV13 {
-            previous: sample_v12(),
-            pending_appends: vec![PendingFollowPathAppends {
-                receiver: 7,
-                goals: vec![[1.0e-42, -0.0, f32::MIN_POSITIVE]],
-            }],
-        }
-    }
-
-    fn sample_v14() -> AiTeamPersistPayloadV14 {
-        AiTeamPersistPayloadV14 {
-            previous: sample_v13(),
+    #[test]
+    fn direct_ai_record_round_trips_exact_values_and_rejects_corruption() {
+        let record = AiTeamRecordSnapshot {
+            orders: vec![sample_order()],
             pending_order: vec![7],
-        }
-    }
-
-    fn sample_v16() -> AiTeamPersistPayloadV16 {
-        AiTeamPersistPayloadV16 {
-            previous: sample_v14(),
-            final_goals: vec![7],
-        }
-    }
-
-    fn sample_v17() -> AiTeamPersistPayloadV17 {
-        AiTeamPersistPayloadV17 {
-            previous: sample_v16(),
-            goal_cells: vec![PathGoalCellPersist {
-                receiver: 7,
-                cell: (3, 4),
-            }],
-            pending_quick_goals: vec![7],
-        }
-    }
-
-    fn sample_v18() -> AiTeamPersistPayloadV18 {
-        AiTeamPersistPayloadV18 {
-            previous: sample_v17(),
-            goal_layers: vec![PathGoalLayerPersist {
-                receiver: 7,
-                layer: 3,
-                on_ground: false,
-            }],
-        }
-    }
-
-    fn sample_v19() -> AiTeamPersistPayloadV19 {
-        AiTeamPersistPayloadV19 {
-            previous: sample_v18(),
-            position_cells: vec![PathGoalCellPersist {
-                receiver: 7,
-                cell: (8, 9),
-            }],
-        }
-    }
-
-    #[test]
-    fn every_accepted_typed_ai_team_version_round_trips() {
-        let records = [
-            AiTeamRecordSnapshot::V11(v11_to_typed(&sample_v11())),
-            AiTeamRecordSnapshot::V12(v12_to_typed(&sample_v12())),
-            AiTeamRecordSnapshot::V13(v13_to_typed(&sample_v13())),
-            AiTeamRecordSnapshot::V14(v14_to_typed(&sample_v14())),
-            AiTeamRecordSnapshot::V15(v14_to_typed(&sample_v14())),
-            AiTeamRecordSnapshot::V16(v16_to_typed(&sample_v16())),
-            AiTeamRecordSnapshot::V17(v17_to_typed(&sample_v17())),
-            AiTeamRecordSnapshot::V18(v18_to_typed(&sample_v18())),
-            AiTeamRecordSnapshot::V19(v19_to_typed(&sample_v19())),
-        ];
-        for (version, record) in (11..=19).zip(records) {
-            let bytes = bincode_legacy::serialize(&record).unwrap();
-            let restored = bincode_legacy::deserialize(&bytes).unwrap();
-            assert_eq!(record, restored);
-            validate_typed_payload(version, &restored).unwrap();
-        }
-    }
-
-    #[test]
-    fn typed_validation_rejects_shape_duplicate_and_nonfinite_state() {
-        let typed = AiTeamRecordSnapshot::V19(v19_to_typed(&sample_v19()));
-        validate_typed_payload(19, &typed).unwrap();
-        let AiTeamRecordSnapshot::V19(v19) = &typed else {
-            panic!("v19 shape")
+            ..Default::default()
         };
-        let order = &v19.previous.previous.previous.previous.previous.previous.previous.ai.orders[0];
+        let bytes = bincode_legacy::serialize(&record).unwrap();
+        let mut decoded: AiTeamRecordSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+        assert_eq!(record, decoded);
+        validate_typed_payload(&decoded).unwrap();
+        let order = &decoded.orders[0];
         assert_eq!(order.group_speed_factor.to_bits(), (-0.0f32).to_bits());
         assert_eq!(order.final_position[0].to_bits(), (-0.0f32).to_bits());
         assert_eq!(order.final_position[1].to_bits(), f32::MIN_POSITIVE.to_bits());
         assert_eq!(order.final_position[2].to_bits(), 1.0e-42f32.to_bits());
 
-        let wrong_shape = AiTeamRecordSnapshot::V18(v19_to_typed(&sample_v19()).previous);
-        assert!(validate_typed_payload(19, &wrong_shape).is_err());
-        assert!(validate_typed_payload(18, &typed).is_err());
-
-        let mut duplicate = v19_to_typed(&sample_v19());
-        let row = duplicate.previous.previous.previous.previous.previous.previous.previous.ai.orders[0].clone();
-        duplicate.previous.previous.previous.previous.previous.previous.previous.ai.orders.push(row);
-        assert!(validate_typed_payload(19, &AiTeamRecordSnapshot::V19(duplicate)).is_err());
-
-        let mut nan = v19_to_typed(&sample_v19());
-        nan.previous.previous.previous.previous.previous.previous.previous.ai.orders[0].group_speed_factor = F32Bits::from_f32(f32::NAN);
-        assert!(validate_typed_payload(19, &AiTeamRecordSnapshot::V19(nan)).is_err());
+        decoded.orders.push(decoded.orders[0].clone());
+        assert!(validate_typed_payload(&decoded).is_err());
+        decoded.orders.pop();
+        decoded.orders[0].group_speed_factor = f32::NAN;
+        assert!(validate_typed_payload(&decoded).is_err());
     }
 }
 
@@ -2467,10 +1320,7 @@ mod tests {
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(TMAI_MAGIC)
-                .is_some(),
+            snapshot.lifecycle_records.ai_teams.is_some(),
             "TMAI typed record must capture leftover AIUpdate path residuals"
         );
 

@@ -24,58 +24,30 @@ fn inactive() -> (GameLogic, ObjectId, ThingTemplate) {
     template.body_kind = None; // Supported receiving legacy/fresh catalog admission.
     (source, id, template)
 }
-fn replace_receipt(snapshot: &mut WorldSnapshot, record: Option<Record>) {
-    snapshot.lifecycle_records.native_die = record.map(|record| {
-        let row = capture_die_row(ObjectId(record.id), record.declarations, &record.runtime, Some(record.score_completed));
-        crate::save_load::snapshot::LifecycleRecordSnapshot::native_dies(
-            2,
-            NativeDieRecordSnapshot {
-                records: vec![row],
-                removals: Some(Vec::new()),
-                slow_deaths: None,
-            },
-        )
-    });
-}
 #[test]
-fn native_die_saved_inactive_unset_receiving_body_restores_present_and_absent_receipts() {
+fn native_die_saved_inactive_unset_receiving_body_restores_receipts() {
     let (source, id, template) = inactive();
     let builder = SnapshotBuilder::new();
-    for absent in [false, true] {
-        let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        if absent {
-            replace_receipt(&mut snapshot, None);
-        }
-        let mut receiving = GameLogic::new();
-        receiving
-            .templates
-            .insert(template.name.clone(), template.clone());
-        builder
-            .restore_from_snapshot(&snapshot, &mut receiving)
-            .unwrap();
-        let restored = receiving.host_object(id).unwrap();
-        assert!(restored.is_inactive_body());
-        assert!(restored.status.effectively_dead);
-        assert!(!restored.status.on_die_started);
-        assert!(restored.native_die_runtime.completed.is_empty());
-    }
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let mut receiving = GameLogic::new();
+    receiving.templates.insert(template.name.clone(), template);
+    builder
+        .restore_from_snapshot(&snapshot, &mut receiving)
+        .unwrap();
+    let restored = receiving.host_object(id).unwrap();
+    assert!(restored.is_inactive_body());
+    assert!(restored.status.effectively_dead);
+    assert!(!restored.status.on_die_started);
+    assert!(restored.native_die_runtime.completed.is_empty());
 }
 #[test]
 fn native_die_saved_inactive_unset_receiving_body_rejects_forged_fx_before_mutation() {
     let (source, id, template) = inactive();
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let mut runtime = NativeDieRuntime::default();
-    runtime.completed.insert(0);
-    replace_receipt(
-        &mut snapshot,
-        Some(Record {
-            score_completed: false,
-            id: id.0,
-            declarations: identity(&source.templates["NativeReceiptOwner"]),
-            runtime,
-        }),
-    );
+    let receipt = &mut snapshot.lifecycle_records.native_die.records[0];
+    assert_eq!(receipt.object_id, id.0);
+    receipt.completed.insert(0);
     let mut receiving = GameLogic::new();
     receiving.templates.insert(template.name.clone(), template);
     receiving.set_current_frame(779);

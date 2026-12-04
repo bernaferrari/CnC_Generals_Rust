@@ -1,6 +1,4 @@
-//! NDIE v5: Die receipts and authored SlowDeath flight continuations.
-//! Typed records retain older receipt versions.
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
+//! Die receipts and authored SlowDeath flight continuations.
 use super::{ObjectSnapshot, WorldSnapshot};
 use crate::game_logic::native_die_definition::{
     NativeDieDeclaration, NativeDieKind, NativeDieRuntime, NativeHelicopterFlight, NativeSlowDeath, NativeSlowFamily, SlowDeathFlight,
@@ -10,8 +8,6 @@ use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
-const TAG: &[u8; 4] = b"NDIE";
-const VERSION: u32 = 5;
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 struct Record {
     id: u32,
@@ -19,14 +15,12 @@ struct Record {
     runtime: NativeDieRuntime,
     score_completed: bool,
 }
-/// Schema-101 typed NDIE continuation. Positional bincode framing is not wire
-/// state; helicopter flight floats retain exact IEEE bits. Optional sections
-/// preserve the original v1-v5 outer shapes losslessly.
+/// Native Die receipts and queued physical removals saved with the world.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct NativeDieRecordSnapshot {
     pub records: Vec<NativeDieObjectSnapshot>,
-    pub removals: Option<Vec<NativeDieRemovalSnapshot>>,
-    pub slow_deaths: Option<Vec<NativeDieSlowDeathSnapshot>>,
+    pub removals: Vec<NativeDieRemovalSnapshot>,
+    pub slow_deaths: Vec<NativeDieSlowDeathSnapshot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,8 +29,7 @@ pub struct NativeDieObjectSnapshot {
     pub declarations: Option<Vec<String>>,
     pub completed: std::collections::BTreeSet<u32>,
     pub ai_dead: bool,
-    pub pending_create: Option<u32>,
-    pub score_completed: Option<bool>,
+    pub score_completed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,11 +44,8 @@ pub struct NativeDieSlowDeathSnapshot {
     pub object_id: u32,
     pub source_index: u32,
     pub midpoint_frame: u32,
-    /// Absent in v3; present in v4/v5.
-    pub flight: Option<SlowDeathFlight>,
-    /// Outer None means the field did not exist before v5. Inner None is the
-    /// actual v5 absence of helicopter state.
-    pub helicopter: Option<Option<NativeHelicopterFlightSnapshot>>,
+    pub flight: SlowDeathFlight,
+    pub helicopter: Option<NativeHelicopterFlightSnapshot>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,14 +64,13 @@ fn capture_die_row(
     id: ObjectId,
     declarations: Option<Vec<String>>,
     runtime: &NativeDieRuntime,
-    score_completed: Option<bool>,
+    score_completed: bool,
 ) -> NativeDieObjectSnapshot {
     NativeDieObjectSnapshot {
         object_id: id.0,
         declarations,
         completed: runtime.completed.clone(),
         ai_dead: runtime.ai_dead,
-        pending_create: runtime.pending_create,
         score_completed,
     }
 }
@@ -90,7 +79,7 @@ fn runtime_from_typed(row: &NativeDieObjectSnapshot) -> NativeDieRuntime {
     NativeDieRuntime {
         completed: row.completed.clone(),
         ai_dead: row.ai_dead,
-        pending_create: row.pending_create,
+        pending_create: None,
         slow_death: None,
     }
 }
@@ -151,76 +140,44 @@ fn validate_helicopter(row: &NativeHelicopterFlightSnapshot) -> SaveLoadResult<(
     Ok(())
 }
 
-pub(crate) fn validate_typed_payload(
-    version: u32,
-    row: &NativeDieRecordSnapshot,
-) -> SaveLoadResult<()> {
-    if !(1..=VERSION).contains(&version) {
-        return Err(corrupted("unknown version"));
-    }
+pub(crate) fn validate_typed_payload(row: &NativeDieRecordSnapshot) -> SaveLoadResult<()> {
     let mut owners = std::collections::HashSet::new();
     for record in &row.records {
         if record.object_id == 0 || !owners.insert(record.object_id) {
             return Err(corrupted("invalid or duplicate native Die owner"));
         }
-        if (version == 1) == record.score_completed.is_some() {
-            return Err(corrupted("invalid score-completion shape for record version"));
+    }
+    let mut removals = std::collections::HashSet::new();
+    for removal in &row.removals {
+        if removal.object_id.0 == 0 || !removals.insert(removal.object_id) {
+            return Err(corrupted("invalid or duplicate pending removal owner"));
         }
     }
-    match (&row.removals, &row.slow_deaths) {
-        (None, None) if version == 1 => {}
-        (Some(_), None) if version == 2 => {}
-        (Some(_), Some(_)) if version >= 3 => {}
-        _ => return Err(corrupted("invalid section shape for record version")),
-    }
-    if let Some(removals) = &row.removals {
-        let mut seen = std::collections::HashSet::new();
-        for removal in removals {
-            if removal.object_id.0 == 0 || !seen.insert(removal.object_id) {
-                return Err(corrupted("invalid or duplicate pending removal owner"));
-            }
+    let mut slow_deaths = std::collections::HashSet::new();
+    for slow in &row.slow_deaths {
+        if !owners.contains(&slow.object_id) || !slow_deaths.insert(slow.object_id) {
+            return Err(corrupted("invalid, unknown, or duplicate SlowDeath owner"));
         }
-    }
-    if let Some(slow_deaths) = &row.slow_deaths {
-        let mut seen = std::collections::HashSet::new();
-        for slow in slow_deaths {
-            if slow.object_id == 0 || !owners.contains(&slow.object_id) || !seen.insert(slow.object_id) {
-                return Err(corrupted("invalid, unknown, or duplicate SlowDeath owner"));
-            }
-            match version {
-                3 if slow.flight.is_none() && slow.helicopter.is_none() => {}
-                4 if slow.flight.is_some() && slow.helicopter.is_none() => {}
-                5 if slow.flight.is_some() && slow.helicopter.is_some() => {}
-                _ => return Err(corrupted("invalid SlowDeath field shape for record version")),
-            }
-            if let Some(Some(helicopter)) = &slow.helicopter {
-                validate_helicopter(helicopter)?;
-            }
+        if let Some(helicopter) = &slow.helicopter {
+            validate_helicopter(helicopter)?;
         }
     }
     Ok(())
 }
 
-pub(super) fn rows_from_typed(
-    version: u32,
-    row: &NativeDieRecordSnapshot,
-) -> SaveLoadResult<(Vec<Record>, Vec<crate::game_logic::kill_credit::PendingObjectRemoval>)> {
-    validate_typed_payload(version, row)?;
-    let mut slow_by_owner = HashMap::new();
-    if let Some(slow_deaths) = &row.slow_deaths {
-        for slow in slow_deaths {
-            slow_by_owner.insert(
-                slow.object_id,
-                NativeSlowDeath {
-                    source_index: slow.source_index,
-                    midpoint_frame: slow.midpoint_frame,
-                    flight: slow.flight.unwrap_or(SlowDeathFlight::NotFlung),
-                    helicopter: slow
-                        .helicopter
-                        .and_then(|inner| inner.as_ref().map(helicopter_from_typed)),
-                },
-            );
-        }
+pub(super) fn decode(row: &NativeDieRecordSnapshot) -> SaveLoadResult<Decoded> {
+    validate_typed_payload(row)?;
+    let mut slow_by_owner = HashMap::with_capacity(row.slow_deaths.len());
+    for slow in &row.slow_deaths {
+        slow_by_owner.insert(
+            slow.object_id,
+            NativeSlowDeath {
+                source_index: slow.source_index,
+                midpoint_frame: slow.midpoint_frame,
+                flight: slow.flight,
+                helicopter: slow.helicopter.as_ref().map(helicopter_from_typed),
+            },
+        );
     }
     let records = row
         .records
@@ -232,21 +189,12 @@ pub(super) fn rows_from_typed(
                 id: record.object_id,
                 declarations: record.declarations.clone(),
                 runtime,
-                score_completed: record.score_completed.unwrap_or(false),
+                score_completed: record.score_completed,
             }
         })
         .collect();
-    if !slow_by_owner.is_empty() {
-        return Err(corrupted("SlowDeath receipt belongs to an unknown owner"));
-    }
-    let removals = row
-        .removals
-        .as_deref()
-        .unwrap_or(&[])
-        .iter()
-        .map(removal_from_typed)
-        .collect();
-    Ok((records, removals))
+    let removals = row.removals.iter().map(removal_from_typed).collect();
+    Ok(Decoded { records, removals })
 }
 
 #[derive(Debug)]
@@ -255,8 +203,7 @@ pub(super) struct Validated {
     removals: Vec<crate::game_logic::kill_credit::PendingObjectRemoval>,
 }
 pub(super) struct Decoded {
-    records: Option<Vec<Record>>,
-    version: Option<u32>,
+    records: Vec<Record>,
     removals: Vec<crate::game_logic::kill_credit::PendingObjectRemoval>,
 }
 fn identity(template: &crate::game_logic::ThingTemplate) -> Option<Vec<String>> {
@@ -343,7 +290,7 @@ fn validate_slow_death_continuation(
     Ok(())
 }
 
-pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::LifecycleRecordSnapshot> {
+pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<NativeDieRecordSnapshot> {
     if world.object_lifecycle_callback_depth != 0 {
         return Err(corrupted(
             "cannot save during active Object lifecycle callbacks or physical drain",
@@ -403,7 +350,7 @@ pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::Lifecyc
             *id,
             identity(&object.thing().template),
             &object.native_die_runtime,
-            Some(object.kill_score_phase == crate::game_logic::kill_credit::KillScorePhase::Complete),
+            object.kill_score_phase == crate::game_logic::kill_credit::KillScorePhase::Complete,
         ));
     }
     records.sort_by_key(|record| record.object_id);
@@ -423,16 +370,17 @@ pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::Lifecyc
     }
     let payload = NativeDieRecordSnapshot {
         records,
-        removals: Some(removals.iter().map(removal_to_typed).collect()),
-        slow_deaths: Some(slow_deaths.into_iter().map(|(object_id, slow)| {
-            NativeDieSlowDeathSnapshot {
+        removals: removals.iter().map(removal_to_typed).collect(),
+        slow_deaths: slow_deaths
+            .into_iter()
+            .map(|(object_id, slow)| NativeDieSlowDeathSnapshot {
                 object_id,
                 source_index: slow.source_index,
                 midpoint_frame: slow.midpoint_frame,
-                flight: Some(slow.flight),
-                helicopter: Some(slow.helicopter.as_ref().map(helicopter_to_typed)),
-            }
-        }).collect()),
+                flight: slow.flight,
+                helicopter: slow.helicopter.as_ref().map(helicopter_to_typed),
+            })
+            .collect(),
     };
     let size = bincode::serde::encode_into_std_write(
         &payload,
@@ -443,29 +391,10 @@ pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::Lifecyc
     if size > MAX_BYTES {
         return Err(corrupted("payload exceeds size limit"));
     }
-    validate_typed_payload(VERSION, &payload)?;
-    Ok(super::LifecycleRecordSnapshot::native_dies(VERSION, payload))
+    validate_typed_payload(&payload)?;
+    Ok(payload)
 }
-/// The tagged-record index owns framing and duplicate rejection.
-pub(super) fn decode(records_index: &LifecycleRecords) -> SaveLoadResult<Decoded> {
-    let Some(record) = records_index.get(TAG) else {
-        return Ok(Decoded {
-            records: None,
-            version: None,
-            removals: Vec::new(),
-        });
-    };
-    let version = record.version();
-    let LifecycleRecordPayload::NativeDies(typed) = record.payload() else {
-        return Err(corrupted("invalid typed native Die representation"));
-    };
-    let (records, removals) = rows_from_typed(version, typed)?;
-    Ok(Decoded {
-        records: Some(records),
-        version: Some(version),
-        removals,
-    })
-}
+
 pub(super) fn validate(
     decoded: &Decoded,
     snapshot: &WorldSnapshot,
@@ -476,65 +405,7 @@ pub(super) fn validate(
 ) -> SaveLoadResult<Validated> {
     let consumed_xp =
         super::object_xfer_persist::saved_kill_experience_receipts(object_continuations);
-    // A v1 receipt never recorded Player score completion. A dead/started
-    // import or XP-consumed live import cannot recover the original source
-    // player's identity after disappearance/transfer, so reject before mutation.
-    if !matches!(decoded.version, Some(2..=VERSION)) {
-        for (id, object) in &snapshot.objects {
-            if object.status.destroyed
-                || death_states.get(id).is_some_and(|state| state.started)
-                || consumed_xp.contains(id)
-            {
-                return Err(corrupted(format!(
-                    "NDIE v1/absent full-score receipt is ambiguous for already-dead or scored object {}; import requires an unscored live owner",
-                    id.0
-                )));
-            }
-        }
-    }
-    let Some(records) = &decoded.records else {
-        for (id, object) in &snapshot.objects {
-            // InactiveBody starts effectively-dead even before any onDie.
-            // Its explicit world latch or destroyed flag is the useful evidence.
-            let template = super::receiving_template::resolve(world, &object.template_name)?;
-            let inactive = body_kinds.get(id).map_or_else(
-                || {
-                    template.as_deref().is_some_and(|template| {
-                        let runtime = world.temporary_weapon_runtime_for_template(template, 0);
-                        Object::new_with_initial_status_and_temporary_weapons(
-                            template.clone(),
-                            *id,
-                            object.team,
-                            0,
-                            Default::default(),
-                            runtime,
-                            world.body_damage_policy(),
-                        )
-                        .is_inactive_body()
-                    })
-                },
-                |kind| *kind == crate::game_logic::thing::BodyKind::Inactive,
-            );
-            if template
-                .as_deref()
-                .and_then(|template| template.native_die_declarations.as_ref())
-                .is_some_and(|declarations| !declarations.is_empty())
-                && (object.status.destroyed
-                    || death_states.get(id).is_some_and(|state| {
-                        state.started || (state.effectively_dead && !inactive)
-                    }))
-            {
-                return Err(corrupted(format!(
-                    "legacy dead/started object {} lacks once-only native Die receipts",
-                    id.0
-                )));
-            }
-        }
-        return Ok(Validated {
-            runtimes: BTreeMap::new(),
-            removals: Vec::new(),
-        });
-    };
+    let records = &decoded.records;
     if records.len() != snapshot.objects.len() {
         return Err(corrupted("incomplete owner roster"));
     }
@@ -666,7 +537,7 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 mod tests;
 
 #[cfg(test)]
-mod schema101_typed_tests {
+mod typed_record_tests {
     use super::*;
 
     fn sample() -> NativeDieRecordSnapshot {
@@ -676,16 +547,15 @@ mod schema101_typed_tests {
                 declarations: Some(vec!["KeepObjectDie".into()]),
                 completed: [0].into_iter().collect(),
                 ai_dead: false,
-                pending_create: None,
-                score_completed: Some(true),
+                score_completed: true,
             }],
-            removals: Some(Vec::new()),
-            slow_deaths: Some(vec![NativeDieSlowDeathSnapshot {
+            removals: Vec::new(),
+            slow_deaths: vec![NativeDieSlowDeathSnapshot {
                 object_id: 7,
                 source_index: 2,
                 midpoint_frame: 90,
-                flight: Some(SlowDeathFlight::Bouncing),
-                helicopter: Some(Some(NativeHelicopterFlightSnapshot {
+                flight: SlowDeathFlight::Bouncing,
+                helicopter: Some(NativeHelicopterFlightSnapshot {
                     forward_angle_bits: (-0.0f32).to_bits(),
                     forward_speed_bits: 1, // subnormal
                     self_spin_bits: 0x3f800001,
@@ -694,35 +564,32 @@ mod schema101_typed_tests {
                     blade_frames: 3,
                     hit_ground: None,
                     retired: false,
-                })),
-            }]),
+                }),
+            }],
         }
     }
 
     #[test]
     fn ndie_typed_restore_preserves_exact_flight_bits() {
         let row = sample();
-        let (records, _) = rows_from_typed(VERSION, &row).unwrap();
+        let records = decode(&row).unwrap().records;
         let flight = records[0].runtime.slow_death.unwrap().helicopter.unwrap();
         assert_eq!(flight.forward_angle.to_bits(), 0x8000_0000);
         assert_eq!(flight.forward_speed.to_bits(), 1);
     }
 
     #[test]
-    fn ndie_typed_rejects_duplicates_and_version_shape_mismatch() {
+    fn ndie_typed_rejects_duplicate_owners_and_nonfinite_flight() {
         let row = sample();
         let mut duplicate = row.clone();
         duplicate.records.push(duplicate.records[0].clone());
-        assert!(validate_typed_payload(VERSION, &duplicate).is_err());
-        assert!(validate_typed_payload(4, &row).is_err());
+        assert!(validate_typed_payload(&duplicate).is_err());
         let mut nonfinite = row;
-        nonfinite.slow_deaths.as_mut().unwrap()[0]
+        nonfinite.slow_deaths[0]
             .helicopter
             .as_mut()
             .unwrap()
-            .as_mut()
-            .unwrap()
             .forward_speed_bits = f32::NAN.to_bits();
-        assert!(validate_typed_payload(VERSION, &nonfinite).is_err());
+        assert!(validate_typed_payload(&nonfinite).is_err());
     }
 }

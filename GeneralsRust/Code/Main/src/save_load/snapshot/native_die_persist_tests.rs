@@ -117,7 +117,7 @@ fn native_die_capsule_wrong_receiving_identity_rejects_before_world_mutation() {
     assert_eq!(receiving.host_object(id).unwrap().get_position(), before);
 }
 #[test]
-fn native_die_legacy_zero_health_live_is_allowed_but_saved_started_is_rejected() {
+fn native_die_keeps_inactive_zero_health_distinct_from_on_die() {
     // Actual InactiveBody construction admits zero HP without entering onDie.
     let (mut source, id) = owner("KeepA");
     let mut template = source.templates["NativeReceiptOwner"].clone();
@@ -158,13 +158,9 @@ fn native_die_legacy_zero_health_live_is_allowed_but_saved_started_is_rejected()
         .clear();
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let absent = Decoded {
-        records: None,
-        version: None,
-        removals: Vec::new(),
-    };
+    let receipts = decode(&snapshot.lifecycle_records.native_die).unwrap();
     assert!(
-        validate_fixture(&absent, &snapshot, &source).is_ok(),
+        validate_fixture(&receipts, &snapshot, &source).is_ok(),
         "inactive zero HP is not proof of death"
     );
     source
@@ -180,12 +176,13 @@ fn native_die_legacy_zero_health_live_is_allowed_but_saved_started_is_rejected()
         .unwrap();
     assert!(source.host_object(id).unwrap().status.on_die_started);
     let started = builder.create_world_snapshot(&source).unwrap();
-    let error = validate_fixture(&absent, &started, &source).unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("full-score receipt is ambiguous")
-    );
+    let mut missing = started;
+    missing.lifecycle_records.native_die.records.clear();
+    assert!(builder
+        .restore_from_snapshot(&missing, &mut source)
+        .unwrap_err()
+        .to_string()
+        .contains("incomplete owner roster"));
 }
 
 #[test]
@@ -226,13 +223,6 @@ fn native_die_capsule_rejects_pending_create_and_invalid_completed_slot() {
             .contains("invalid runtime")
     );
 }
-#[test]
-fn native_die_record_rejects_unknown_version() {
-    let (source, _) = owner("KeepA");
-    let mut snapshot = SnapshotBuilder::new().create_world_snapshot(&source).unwrap();
-    snapshot.lifecycle_records.native_die.as_mut().unwrap().version = VERSION + 1;
-    assert!(LifecycleRecords::from_typed(&snapshot.lifecycle_records).is_err());
-}
 
 #[test]
 fn native_die_capsule_forged_completed_or_ai_receipt_rejects_detached_candidate() {
@@ -248,15 +238,14 @@ fn native_die_capsule_forged_completed_or_ai_receipt_rejects_detached_candidate(
             runtime.completed.insert(8);
         }
         let decoded = Decoded {
-            version: Some(VERSION),
             removals: Vec::new(),
-            records: Some(vec![Record {
+            records: vec![Record {
                 id: id.0,
                 declarations: identity(receiving.templates.get("NativeReceiptOwner").unwrap()),
                 runtime,
                 score_completed: false,
-            }]),
-            };
+            }],
+        };
         assert!(
             validate_fixture(&decoded, &snapshot, &receiving)
                 .unwrap_err()
@@ -277,12 +266,7 @@ fn native_die_capsule_completed_live_slot_rejects_capture_and_detached_restore()
         .unwrap();
     let mut runtime = NativeDieRuntime::default();
     runtime.completed.insert(0); // structurally valid receiving slot, temporally forged
-    let row = capture_die_row(id, identity(&source.templates["NativeReceiptOwner"]), &runtime, Some(false));
-    replace_ndie_typed(&mut snapshot, 2, NativeDieRecordSnapshot {
-        records: vec![row],
-        removals: Some(Vec::new()),
-        slow_deaths: None,
-    });
+    snapshot.lifecycle_records.native_die.records[0].completed = runtime.completed.clone();
     let (mut receiving, _) = owner("KeepA");
     receiving.set_current_frame(555);
     let error = SnapshotBuilder::new()
@@ -405,14 +389,13 @@ fn native_die_capsule_ai_receipt_requires_world_latch_despite_receiving_interfac
     let mut runtime = NativeDieRuntime::default();
     runtime.ai_dead = true;
     let forged = Decoded {
-        version: Some(VERSION),
         removals: Vec::new(),
-        records: Some(vec![Record {
+        records: vec![Record {
             id: id.0,
             declarations: identity(&source.templates["NativeReceiptOwner"]),
             runtime: runtime.clone(),
             score_completed: false,
-        }]),
+        }],
     };
     assert!(
         validate_fixture(&forged, &snapshot, &source)
@@ -494,93 +477,8 @@ fn native_die_capsule_actual_physics_crush_receipt_survives_without_world_latch(
 #[path = "native_die_body_admission_tests.rs"]
 mod body_admission_tests;
 
-fn replace_ndie_typed(
-    snapshot: &mut crate::save_load::snapshot::WorldSnapshot,
-    version: u32,
-    payload: NativeDieRecordSnapshot,
-) {
-    snapshot.lifecycle_records.native_die = Some(
-        crate::save_load::snapshot::LifecycleRecordSnapshot::native_dies(version, payload),
-    );
-}
-fn v1(snapshot: &mut crate::save_load::snapshot::WorldSnapshot, source: &GameLogic) {
-    let records = source
-        .host_objects()
-        .registered()
-        .map(|(id, object)| capture_die_row(
-            *id,
-            identity(&object.thing().template),
-            &object.native_die_runtime,
-            None,
-        ))
-        .collect();
-    replace_ndie_typed(snapshot, 1, NativeDieRecordSnapshot {
-        records,
-        removals: None,
-        slow_deaths: None,
-    });
-}
 #[test]
-fn v1_unscored_live_owner_imports_without_fabricating_full_score() {
-    let (source, id) = owner("KeepA");
-    let mut snapshot = SnapshotBuilder::new()
-        .create_world_snapshot(&source)
-        .unwrap();
-    v1(&mut snapshot, &source);
-    let (mut receiving, _) = owner("KeepA");
-    SnapshotBuilder::new()
-        .restore_from_snapshot(&snapshot, &mut receiving)
-        .unwrap();
-    assert_eq!(
-        receiving.objects[&id].kill_score_phase,
-        crate::game_logic::kill_credit::KillScorePhase::Ready
-    );
-    assert!(receiving.pending_object_removal_snapshot().is_empty());
-}
-#[test]
-fn v1_ambiguous_dead_owner_rejects_before_queue_cache_or_owner_mutation() {
-    let (mut source, id) = owner("KeepA");
-    source
-        .apply_owned_damage(
-            id,
-            1000.,
-            Some(id),
-            crate::game_logic::combat::DamageType::Unresistable,
-            crate::game_logic::host_usa_pilot::HostDeathType::Normal,
-            None,
-            &crate::game_logic::object::DamageHitContext::default(),
-        )
-        .unwrap();
-    let mut snapshot = SnapshotBuilder::new()
-        .create_world_snapshot(&source)
-        .unwrap();
-    v1(&mut snapshot, &source);
-    let (mut receiving, same) = owner("KeepA");
-    let (peer, peer_id) = owner("KeepA");
-    assert_eq!((id, same), (peer_id, peer_id));
-    receiving.frame = 915;
-    let cache: std::collections::HashSet<_> = receiving.templates.keys().cloned().collect();
-    let error = SnapshotBuilder::new()
-        .restore_from_snapshot(&snapshot, &mut receiving)
-        .unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("full-score receipt is ambiguous")
-    );
-    assert_eq!(receiving.frame, 915);
-    assert_eq!(receiving.objects[&id].health.current, 100.);
-    assert_eq!(
-        receiving.objects[&id].kill_score_phase,
-        crate::game_logic::kill_credit::KillScorePhase::Ready
-    );
-    assert!(receiving.pending_object_removal_snapshot().is_empty());
-    assert_eq!(cache, receiving.templates.keys().cloned().collect());
-    assert_eq!(peer.objects[&id].health.current, 100.);
-    assert!(peer.pending_object_removal_snapshot().is_empty());
-}
-#[test]
-fn v2_malformed_pending_removal_graph_rejects_before_live_mutation() {
+fn malformed_pending_removal_graph_rejects_before_live_mutation() {
     let (mut source, id) = owner("KeepA");
     source
         .apply_owned_damage(
@@ -628,29 +526,8 @@ fn v2_malformed_pending_removal_graph_rejects_before_live_mutation() {
         let mut snapshot = SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap();
-        let records = vec![Record {
-            id: id.0,
-            declarations: identity(&source.objects[&id].thing().template),
-            runtime: source.objects[&id].native_die_runtime.clone(),
-            score_completed: true,
-        }];
-        replace_ndie_typed(
-            &mut snapshot,
-            2,
-            NativeDieRecordSnapshot {
-                records: records
-                    .iter()
-                    .map(|record| capture_die_row(
-                        ObjectId(record.id),
-                        record.declarations.clone(),
-                        &record.runtime,
-                        Some(record.score_completed),
-                    ))
-                    .collect(),
-                removals: Some(removals.iter().map(removal_to_typed).collect()),
-                slow_deaths: None,
-            },
-        );
+        snapshot.lifecycle_records.native_die.removals =
+            removals.iter().map(removal_to_typed).collect();
         let (mut receiving, _) = owner("KeepA");
         receiving.frame = 915;
         let error = SnapshotBuilder::new()
@@ -688,33 +565,4 @@ fn save_rejects_inflight_score_and_lifecycle_phases_without_draining_them() {
     assert_eq!(source.object_lifecycle_callback_depth, 1);
     assert_eq!(source.objects[&id].health.current, 100.);
     assert!(source.pending_object_removal_snapshot().is_empty());
-}
-
-#[test]
-fn v1_initial_inactive_body_is_not_misclassified_as_an_ambiguous_death() {
-    let (mut source, id) = owner("KeepA");
-    let mut template = source.templates["NativeReceiptOwner"].clone();
-    template.body_kind = Some(crate::game_logic::thing::BodyKind::Inactive);
-    template.set_health(0.);
-    source
-        .templates
-        .insert(template.name.clone(), template.clone());
-    recreate_receipt_owner(&mut source, template.clone(), id);
-    assert!(source.objects[&id].status.effectively_dead);
-    assert!(!source.objects[&id].status.on_die_started);
-    let mut snapshot = SnapshotBuilder::new()
-        .create_world_snapshot(&source)
-        .unwrap();
-    v1(&mut snapshot, &source);
-    let (mut receiving, _) = owner("KeepA");
-    receiving.templates.insert(template.name.clone(), template);
-    SnapshotBuilder::new()
-        .restore_from_snapshot(&snapshot, &mut receiving)
-        .unwrap();
-    assert!(receiving.objects[&id].is_inactive_body());
-    assert!(!receiving.objects[&id].status.on_die_started);
-    assert_eq!(
-        receiving.objects[&id].kill_score_phase,
-        crate::game_logic::kill_credit::KillScorePhase::Ready
-    );
 }

@@ -2,7 +2,7 @@ use game_engine::common::{ini::ini_locomotor::LocomotorStore, system::DataChunkO
 use generals_main::game_logic::{
     AIState, GameLogic, GameMode, Object, ObjectId, Player, Team, ThingTemplate,
 };
-use generals_main::save_load::{AiTeamRecordSnapshot, LifecycleRecordPayload, SnapshotBuilder};
+use generals_main::save_load::SnapshotBuilder;
 use glam::Vec3;
 
 #[test]
@@ -1371,17 +1371,13 @@ fn removed_ground_goal_does_not_return_when_occupancy_is_rebuilt() {
     assert!(!actor.pathfind_goal_on_ground);
 
     let mut malformed = builder.create_world_snapshot(&layered).unwrap();
-    let LifecycleRecordPayload::AiTeams(AiTeamRecordSnapshot::V19(ai)) = &mut malformed
+    let ai = malformed
         .lifecycle_records
         .ai_teams
         .as_mut()
-        .unwrap()
-        .payload
-    else {
-        panic!("expected the current typed AI team record");
-    };
-    assert_eq!(ai.previous.goal_layers.len(), 1);
-    ai.previous.goal_layers[0].layer = 0;
+        .unwrap();
+    assert_eq!(ai.goal_layers.len(), 1);
+    ai.goal_layers[0].layer = 0;
     restored.set_current_frame(7);
     assert!(
         builder
@@ -1441,20 +1437,12 @@ fn aircraft_registered_goal_is_owned_by_its_session_and_survives_save() {
     assert!(peer.assign_unit_path(id, Vec3::new(150.0, 0.0, 100.0), &[]));
     let builder = SnapshotBuilder::new();
     let pending = builder.create_world_snapshot(&owner).unwrap();
-    let LifecycleRecordPayload::AiTeams(AiTeamRecordSnapshot::V19(ai)) =
-        & pending.lifecycle_records.ai_teams.as_ref().unwrap().payload
-    else {
-        panic!("expected the current typed AI team record");
-    };
-    assert!(ai.previous.goal_layers.is_empty());
-    assert_eq!(ai.previous.previous.pending_quick_goals, [id.0]);
+    let ai = pending.lifecycle_records.ai_teams.as_ref().unwrap();
+    assert!(ai.goal_layers.is_empty());
+    assert_eq!(ai.pending_quick_goals, [id.0]);
     let mut invalid = builder.create_world_snapshot(&owner).unwrap();
-    let LifecycleRecordPayload::AiTeams(AiTeamRecordSnapshot::V19(ai)) =
-        &mut invalid.lifecycle_records.ai_teams.as_mut().unwrap().payload
-    else {
-        panic!("expected the current typed AI team record");
-    };
-    ai.previous.previous.pending_quick_goals.push(id.0);
+    let ai = invalid.lifecycle_records.ai_teams.as_mut().unwrap();
+    ai.pending_quick_goals.push(id.0);
     let mut rejected = aircraft_world(&map);
     rejected.set_current_frame(7);
     assert!(
@@ -1774,16 +1762,12 @@ fn tighten_continuation_is_actor_owned_and_survives_pending_save() {
     assert!(original.host_object(id).unwrap().is_final_goal);
     assert!(peer.host_object(peer_id).unwrap().adjust_destinations());
 
-    // Reject duplicate V16 final-goal receivers before mutating the peer.
+    // Reject duplicate final-goal receivers before mutating the peer.
     let mut malformed = builder.create_world_snapshot(&original).unwrap();
-    let LifecycleRecordPayload::AiTeams(AiTeamRecordSnapshot::V19(ai)) =
-        &mut malformed.lifecycle_records.ai_teams.as_mut().unwrap().payload
-    else {
-        panic!("expected the current typed AI team record");
-    };
-    assert!(ai.previous.goal_layers.is_empty());
-    assert!(ai.previous.previous.pending_quick_goals.is_empty());
-    let final_goals = &mut ai.previous.previous.previous.final_goals;
+    let ai = malformed.lifecycle_records.ai_teams.as_mut().unwrap();
+    assert!(ai.goal_layers.is_empty());
+    assert!(ai.pending_quick_goals.is_empty());
+    let final_goals = &mut ai.final_goals;
     assert_eq!(final_goals.as_slice(), [id.0]);
     final_goals.push(id.0);
     peer.set_current_frame(7);

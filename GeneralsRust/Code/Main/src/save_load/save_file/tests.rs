@@ -1322,34 +1322,19 @@ fn ndie_spcd_archive_round_trip_uses_typed_records_without_legacy_frames() {
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let crate::save_load::snapshot::LifecycleRecordPayload::NativeDies(ndie) = &snapshot
-        .lifecycle_records
-        .native_die
-        .as_ref()
-        .expect("typed NDIE record")
-        .payload
-    else {
-        panic!("NDIE must emit typed state")
-    };
+    let ndie = &snapshot.lifecycle_records.native_die;
     assert!(ndie.records.iter().any(|row| row.object_id == slow_id.0));
     let slow_row = ndie
         .slow_deaths
-        .as_ref()
-        .expect("NDIE slow-death table")
         .iter()
         .find(|row| row.object_id == slow_id.0)
         .expect("seeded slow-death row");
-    let helicopter = slow_row
-        .helicopter
-        .expect("schema-103/v5 helicopter outer state")
-        .expect("seeded helicopter state");
+    let helicopter = slow_row.helicopter.expect("seeded helicopter state");
     assert_eq!(helicopter.forward_angle_bits, (-0.0f32).to_bits());
     assert_eq!(helicopter.forward_speed_bits, f32::MIN_POSITIVE.to_bits());
     assert_eq!(helicopter.self_spin_bits, 0x3f80_0001);
     assert!(
         ndie.removals
-            .as_ref()
-            .expect("NDIE removal table")
             .iter()
             .any(|row| row.object_id == removal_id && !row.after_death)
     );
@@ -2462,22 +2447,7 @@ fn tmai_archive_round_trip_uses_typed_record_without_legacy_frame() {
         .ai_teams
         .clone()
         .expect("typed TMAI record");
-    let crate::save_load::snapshot::LifecycleRecordPayload::AiTeams(
-        crate::save_load::snapshot::AiTeamRecordSnapshot::V19(tmai),
-    ) = &typed.payload
-    else {
-        panic!("TMAI must emit typed v19 state")
-    };
-    let v11 = &tmai
-        .previous
-        .previous
-        .previous
-        .previous
-        .previous
-        .previous
-        .previous;
-    let order = v11
-        .ai
+    let order = typed
         .orders
         .iter()
         .find(|row| row.object_id == ranger.0)
@@ -2489,7 +2459,7 @@ fn tmai_archive_round_trip_uses_typed_record_without_legacy_frame() {
     assert_eq!(order.path_extra_distance.to_bits(), 1.0e-42f32.to_bits());
     assert_eq!(order.locomotor_goal_angle.to_bits(), f32::MIN_POSITIVE.to_bits());
     assert_eq!(order.desired_speed.to_bits(), 1.0e-42f32.to_bits());
-    let movement = v11
+    let movement = typed
         .movement_runtime
         .iter()
         .find(|row| row.receiver == ranger.0)
@@ -2497,7 +2467,6 @@ fn tmai_archive_round_trip_uses_typed_record_without_legacy_frame() {
     assert_eq!(movement.goal_object, Some(depot.0));
     assert_eq!(movement.path_goal_position.unwrap()[0].to_bits(), (-0.0f32).to_bits());
     assert_eq!(movement.path_timestamp, 555);
-    assert_eq!(tmai.position_cells[0].cell, (8, 9));
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);

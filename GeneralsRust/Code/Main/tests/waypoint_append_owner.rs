@@ -1,4 +1,3 @@
-use generals_main::save_load::{AiTeamRecordSnapshot, LifecycleRecordPayload};
 use generals_main::game_logic::{GameLogic, KindOf, ObjectId, Player, Team, ThingTemplate};
 use glam::Vec3;
 
@@ -313,13 +312,9 @@ fn append_while_waiting_survives_the_pending_path_result() {
         "failed load changed the queue"
     );
     saved.version = version;
-    let LifecycleRecordPayload::AiTeams(AiTeamRecordSnapshot::V19(ai)) =
-        &mut saved.lifecycle_records.ai_teams.as_mut().unwrap().payload
-    else {
-        panic!("expected the current typed AI team record");
-    };
-    assert!(ai.previous.previous.pending_quick_goals.is_empty());
-    let pending_order = &mut ai.previous.previous.previous.previous.pending_order;
+    let ai = saved.lifecycle_records.ai_teams.as_mut().unwrap();
+    assert!(ai.pending_quick_goals.is_empty());
+    let pending_order = &mut ai.pending_order;
     assert_eq!(pending_order.as_slice(), [b.0, a.0]);
     pending_order[1] = b.0;
     assert!(builder.restore_from_snapshot(&saved, &mut source).is_err());
@@ -328,12 +323,8 @@ fn append_while_waiting_survives_the_pending_path_result() {
         3,
         "invalid queue changed the receiver"
     );
-    let LifecycleRecordPayload::AiTeams(AiTeamRecordSnapshot::V19(ai)) =
-        &mut saved.lifecycle_records.ai_teams.as_mut().unwrap().payload
-    else {
-        panic!("expected the current typed AI team record");
-    };
-    ai.previous.previous.previous.previous.pending_order[1] = a.0;
+    let ai = saved.lifecycle_records.ai_teams.as_mut().unwrap();
+    ai.pending_order[1] = a.0;
     builder.restore_from_snapshot(&saved, &mut source).unwrap();
     builder.restore_from_snapshot(&saved, &mut fresh).unwrap();
     for receiver in [&source, &fresh] {

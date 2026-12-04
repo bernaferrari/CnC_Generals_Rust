@@ -40,15 +40,8 @@ fn movement_goal_round_trip_retains_missing_target_and_future_goal() {
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     // Check that the snapshot captured the current typed team record.
-    let record = LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-        .unwrap()
-        .get(TMAI_MAGIC)
-        .unwrap();
-    assert_eq!(record.version(), TMAI_VERSION);
-    assert!(matches!(
-        record.payload(),
-        LifecycleRecordPayload::AiTeams(AiTeamRecordSnapshot::V19(_))
-    ));
+    let record = snapshot.lifecycle_records.ai_teams.as_ref().unwrap();
+    assert!(record.movement_runtime.iter().any(|row| row.goal_object == Some(target.0)));
     let mut restored = ranger_logic();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
@@ -116,9 +109,8 @@ fn invalid_movement_runtime_rows_reject_before_mutation() {
             .unwrap()
             .set_movement_goal_object(Some(ObjectId(777)));
         let mut payload = current_tmai_payload(&world);
-        payload.orders_mut().previous.movement_runtime = goals;
-        let record = test_team_record(&payload);
-        assert!(restore_test_team_record(record, &mut world).is_err());
+        payload.movement_runtime = goals;
+        assert!(restore_test_team_record(payload, &mut world).is_err());
         assert_eq!(
             world.host_object(id).unwrap().movement_goal_object(),
             Some(ObjectId(777))

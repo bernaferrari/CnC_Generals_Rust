@@ -224,7 +224,6 @@ fn old_absence_imports_receiving_bound_empty_and_resaves_explicitly() {
     source.objects.get_mut(&id).unwrap().height_die = None;
     let builder = super::super::SnapshotBuilder::new();
     let mut old = builder.create_world_snapshot(&source).unwrap();
-    old.lifecycle_records.native_die = None;
     old.lifecycle_records.native_lifecycle = None;
     let mut receiving = GameLogic::new();
     let mut definition = ThingTemplate::new(name);

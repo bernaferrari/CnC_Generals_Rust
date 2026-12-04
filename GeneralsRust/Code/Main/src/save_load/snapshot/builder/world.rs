@@ -252,7 +252,7 @@ impl SnapshotBuilder {
             native_lifecycle: Some(snapshot::native_lifecycle_persist::capture_record(
                 game_logic,
             )?),
-            native_die: Some(snapshot::native_die_persist::capture_record(game_logic)?),
+            native_die: snapshot::native_die_persist::capture_record(game_logic)?,
             carpet_bomb: snapshot::carpet_bomb_persist::capture_record(game_logic)?,
             partition_continuation: Some(snapshot::partition_continuation_persist::capture_record(
                 game_logic,
@@ -690,7 +690,8 @@ impl SnapshotBuilder {
             snapshot.lifecycle_records.object_layers.as_deref(),
             &snapshot.objects,
         )?;
-        let native_die = super::super::native_die_persist::decode(&records)?;
+        let native_die =
+            super::super::native_die_persist::decode(&snapshot.lifecycle_records.native_die)?;
         let stealth_grants =
             super::super::stealth_grant_persist::prepare(&records, &snapshot.objects)?;
         let power_plant_rods =
@@ -786,7 +787,11 @@ impl SnapshotBuilder {
             let terrain = terrain_owner.read().map_err(|_| {
                 SaveLoadError::Corrupted("TMAI receiving Terrain unavailable".into())
             })?;
-            super::super::ai_team_persist::prepare(&records, &complete_object_records, &terrain)?
+            super::super::ai_team_persist::prepare(
+                snapshot.lifecycle_records.ai_teams.as_ref(),
+                &complete_object_records,
+                &terrain,
+            )?
         };
         // Reject malformed companion bytes before this API mutates its receiver.
         // Production map loading then restores this candidate world atomically.

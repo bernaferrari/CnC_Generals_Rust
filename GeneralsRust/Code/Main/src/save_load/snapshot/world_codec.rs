@@ -1218,15 +1218,6 @@ mod tests {
         assert_eq!(records.native_lifecycle, Some(sample));
     }
 
-    fn schema101_ndie_sample()
-    -> crate::save_load::snapshot::native_die_persist::NativeDieRecordSnapshot {
-        crate::save_load::snapshot::native_die_persist::NativeDieRecordSnapshot {
-            records: Vec::new(),
-            removals: Some(Vec::new()),
-            slow_deaths: Some(Vec::new()),
-        }
-    }
-
     fn schema102_spcd_sample()
     -> crate::save_load::snapshot::special_power_cooldown_persist::SpecialPowerCooldownRecordSnapshot {
         crate::save_load::snapshot::special_power_cooldown_persist::SpecialPowerCooldownRecordSnapshot {
@@ -1252,27 +1243,6 @@ mod tests {
                 },
             ],
         }
-    }
-
-    #[test]
-    fn schema101_typed_ndie_round_trips() {
-        let sample = schema101_ndie_sample();
-        let records = round_trip_records(|records| {
-            records.native_die = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::native_dies(
-                    5,
-                    sample.clone(),
-                ),
-            );
-        });
-        let typed = records.native_die.as_ref().unwrap();
-        let crate::save_load::snapshot::LifecycleRecordPayload::NativeDies(payload) =
-            &typed.payload
-        else {
-            panic!("NDIE must lift to typed state")
-        };
-        assert_eq!(payload, &sample);
-        assert_eq!(typed.version, 5);
     }
 
     #[test]
@@ -1318,9 +1288,9 @@ mod tests {
     }
 
     #[test]
-    fn schema101_103_wrong_semantic_payload_on_record_is_rejected() {
+    fn wrong_semantic_payload_on_tagged_record_is_rejected() {
         let mut snapshot = crate::save_load::snapshot::WorldSnapshot::default();
-        snapshot.lifecycle_records.native_die = Some(
+        snapshot.lifecycle_records.special_power_cooldowns = Some(
             crate::save_load::snapshot::LifecycleRecordSnapshot::hotkey_squads(
                 1,
                 schema103_hsqd_sample(),
@@ -1536,37 +1506,5 @@ mod tests {
             panic!("BRBH must lift to typed state")
         };
         assert_eq!(payload, &brbh);
-    }
-
-    #[test]
-    fn schema111_typed_tmai_round_trips_preserving_record_version() {
-        use crate::save_load::snapshot::ai_team_persist::{
-            AiTeamPayloadV11Snapshot, AiTeamRecordSnapshot, F32Bits, MovementRuntimeSnapshot,
-        };
-        use crate::save_load::snapshot::{LifecycleRecordPayload, LifecycleRecordSnapshot};
-
-        let tmai = AiTeamRecordSnapshot::V11(AiTeamPayloadV11Snapshot {
-            movement_runtime: vec![MovementRuntimeSnapshot {
-                receiver: 7,
-                goal_object: Some(9),
-                path_goal_position: Some([
-                    F32Bits::from_f32(-0.0),
-                    F32Bits::from_f32(f32::MIN_POSITIVE),
-                    F32Bits::from_f32(1.0e-42),
-                ]),
-                path_timestamp: 123,
-                wander_width_override: Some(F32Bits::from_f32(-0.0)),
-            }],
-            ..Default::default()
-        });
-        let records = round_trip_records(|records| {
-            records.ai_teams = Some(LifecycleRecordSnapshot::ai_teams(11, tmai.clone()));
-        });
-        let typed = records.ai_teams.as_ref().unwrap();
-        assert_eq!(typed.version, 11);
-        let LifecycleRecordPayload::AiTeams(payload) = &typed.payload else {
-            panic!("TMAI must lift to typed state")
-        };
-        assert_eq!(payload, &tmai);
     }
 }

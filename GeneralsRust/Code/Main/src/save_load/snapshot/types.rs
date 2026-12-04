@@ -123,7 +123,8 @@ use std::time::SystemTime;
 /// Version 125 stores Object order, layers, geometry, Body kinds and RepairDock caches directly.
 /// Version 126 stores seven behavior continuations directly and removes the unused byte payload variants.
 /// Version 127 stores Object and Object-module continuations without historical layouts.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 127;
+/// Version 128 stores AI orders and native Die continuations directly.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 128;
 pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = WORLD_SNAPSHOT_BINCODE_VERSION;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.

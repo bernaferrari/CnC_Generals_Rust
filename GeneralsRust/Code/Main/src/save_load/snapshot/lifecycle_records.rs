@@ -153,8 +153,6 @@ pub enum LifecycleRecordPayload {
     CombatProjectiles(CombatProjectileRecordSnapshot),
     /// Schema-99 typed native partition continuation; scalar stamps retain exact IEEE bits.
     PartitionContinuation(PartitionContinuationRecordSnapshot),
-    /// Schema-101 typed native die receipts and slow-death continuations; exact IEEE bits.
-    NativeDies(NativeDieRecordSnapshot),
     /// Schema-102 typed special-power cooldown counted tables; exact IEEE bits.
     SpecialPowerCooldowns(SpecialPowerCooldownRecordSnapshot),
     /// Schema-103 typed hotkey-squad rows.
@@ -173,8 +171,6 @@ pub enum LifecycleRecordPayload {
     ScoreKeepers(ScoreKeeperRecordSnapshot),
     /// Schema-110 typed bridge-behavior state; exact IEEE bits.
     BridgeBehavior(BridgeBehaviorRecordSnapshot),
-    /// Schema-111 typed TMAI AI/team/order/path runtime state; exact IEEE bits.
-    AiTeams(AiTeamRecordSnapshot),
     CombatContinuation(super::combat_projectile_persist::CombatContinuationSnapshot),
 }
 
@@ -204,13 +200,6 @@ impl LifecycleRecordSnapshot {
         Self {
             version,
             payload: LifecycleRecordPayload::PartitionContinuation(payload),
-        }
-    }
-
-    pub fn native_dies(version: u32, payload: NativeDieRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::NativeDies(payload),
         }
     }
 
@@ -277,13 +266,6 @@ impl LifecycleRecordSnapshot {
         Self {
             version,
             payload: LifecycleRecordPayload::BridgeBehavior(payload),
-        }
-    }
-
-    pub fn ai_teams(version: u32, payload: AiTeamRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::AiTeams(payload),
         }
     }
 
@@ -500,9 +482,9 @@ pub struct LifecycleRecordSnapshots {
     /// Current pathing layers for non-ground Objects.
     #[serde(default)]
     pub object_layers: Option<Vec<ObjectLayerRecordSnapshot>>,
-    /// `NDIE` record body (tag and positional ordering removed).
+    /// Native Die receipts, SlowDeath flight, and pending physical removals.
     #[serde(default)]
-    pub native_die: Option<LifecycleRecordSnapshot>,
+    pub native_die: NativeDieRecordSnapshot,
     /// `SPCD` record body (tag and positional ordering removed).
     #[serde(default)]
     pub special_power_cooldowns: Option<LifecycleRecordSnapshot>,
@@ -534,9 +516,9 @@ pub struct LifecycleRecordSnapshots {
     /// `SABL` record body (tag and positional ordering removed).
     #[serde(default)]
     pub ability_hijack: Option<LifecycleRecordSnapshot>,
-    /// `TMAI` record body (tag and positional ordering removed).
+    /// AI orders, waypoint identities, and pathing continuation.
     #[serde(default)]
-    pub ai_teams: Option<LifecycleRecordSnapshot>,
+    pub ai_teams: Option<AiTeamRecordSnapshot>,
     /// `DCKQ` record body (tag and positional ordering removed).
     #[serde(default)]
     pub dock_queues: Option<LifecycleRecordSnapshot>,
@@ -631,7 +613,6 @@ impl LifecycleRecordSnapshots {
             b"CPRJ" => self.combat_projectile.as_ref(),
             b"PCOI" => self.partition_continuation.as_ref(),
             b"ODIS" => self.original_disabled.as_ref(),
-            b"NDIE" => self.native_die.as_ref(),
             b"SPCD" => self.special_power_cooldowns.as_ref(),
             b"PGNM" => self.player_general_names.as_ref(),
             b"BPPL" => self.battle_plans.as_ref(),
@@ -641,7 +622,6 @@ impl LifecycleRecordSnapshots {
             b"PDRP" => self.production_doors.as_ref(),
             b"WSFL" => self.weapon_sets.as_ref(),
             b"SABL" => self.ability_hijack.as_ref(),
-            b"TMAI" => self.ai_teams.as_ref(),
             b"DCKQ" => self.dock_queues.as_ref(),
             b"MSRT" => self.module_runtimes.as_ref(),
             b"DPLS" => self.deliver_payloads.as_ref(),
@@ -675,7 +655,6 @@ impl LifecycleRecordSnapshots {
             b"CPRJ" => &mut self.combat_projectile,
             b"PCOI" => &mut self.partition_continuation,
             b"ODIS" => &mut self.original_disabled,
-            b"NDIE" => &mut self.native_die,
             b"SPCD" => &mut self.special_power_cooldowns,
             b"PGNM" => &mut self.player_general_names,
             b"BPPL" => &mut self.battle_plans,
@@ -685,7 +664,6 @@ impl LifecycleRecordSnapshots {
             b"PDRP" => &mut self.production_doors,
             b"WSFL" => &mut self.weapon_sets,
             b"SABL" => &mut self.ability_hijack,
-            b"TMAI" => &mut self.ai_teams,
             b"DCKQ" => &mut self.dock_queues,
             b"MSRT" => &mut self.module_runtimes,
             b"DPLS" => &mut self.deliver_payloads,
@@ -719,7 +697,6 @@ impl LifecycleRecordSnapshots {
             (*b"CPRJ", self.combat_projectile.as_ref()),
             (*b"PCOI", self.partition_continuation.as_ref()),
             (*b"ODIS", self.original_disabled.as_ref()),
-            (*b"NDIE", self.native_die.as_ref()),
             (*b"SPCD", self.special_power_cooldowns.as_ref()),
             (*b"PGNM", self.player_general_names.as_ref()),
             (*b"BPPL", self.battle_plans.as_ref()),
@@ -729,7 +706,6 @@ impl LifecycleRecordSnapshots {
             (*b"PDRP", self.production_doors.as_ref()),
             (*b"WSFL", self.weapon_sets.as_ref()),
             (*b"SABL", self.ability_hijack.as_ref()),
-            (*b"TMAI", self.ai_teams.as_ref()),
             (*b"DCKQ", self.dock_queues.as_ref()),
             (*b"MSRT", self.module_runtimes.as_ref()),
             (*b"DPLS", self.deliver_payloads.as_ref()),
@@ -825,6 +801,10 @@ impl<'a> LifecycleRecords<'a> {
         if let Some(record) = &records.object_xfer {
             super::object_xfer_persist::validate_typed_payload(record)?;
         }
+        super::native_die_persist::validate_typed_payload(&records.native_die)?;
+        if let Some(record) = &records.ai_teams {
+            super::ai_team_persist::validate_typed_payload(record)?;
+        }
         for (tag, field) in records.typed_entries() {
             if let Some(record) = field {
                 validate_typed_snapshot(tag, record)?;
@@ -854,17 +834,6 @@ fn validate_promoted<T: ?Sized>(
 }
 
 fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> SaveLoadResult<()> {
-    if &tag == b"NDIE" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::NativeDies(record) => Some(record),
-                _ => None,
-            },
-            |row| super::native_die_persist::validate_typed_payload(record.version, row),
-        );
-    }
     if &tag == b"SPCD" {
         return validate_promoted(
             tag,
@@ -929,17 +898,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
                 _ => None,
             },
             |row| super::deliver_payload_persist::validate_typed_payload(record.version, row),
-        );
-    }
-    if &tag == b"TMAI" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::AiTeams(record) => Some(record),
-                _ => None,
-            },
-            |row| super::ai_team_persist::validate_typed_payload(record.version, row),
         );
     }
     if &tag == b"MSRT" {
