@@ -770,7 +770,6 @@ fn unit_render_collection_uses_presentation_frame_without_logic() {
         .create_object("PresMeshUnit", Team::USA, Vec3::new(15.0, 0.0, -3.0))
         .expect("unit");
     if let Some(o) = logic.host_object_mut(id) {
-        o.selected = true;
         o.status.selected = true;
         o.selection_radius = 14.0;
     }
@@ -779,7 +778,6 @@ fn unit_render_collection_uses_presentation_frame_without_logic() {
     // Poison live world — unit collect must ignore it.
     logic.set_fixture_object_position(id, Vec3::new(777.0, 0.0, 777.0));
     if let Some(o) = logic.host_object_mut(id) {
-        o.selected = false;
         o.status.selected = false;
     }
 

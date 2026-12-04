@@ -582,7 +582,7 @@ impl GameLogic {
             health: obj.health.clone(),
             max_health: obj.max_health,
             position: obj.get_position(),
-            is_selected: obj.selected,
+            is_selected: obj.status.selected,
             is_moving: obj.status.moving,
             is_attacking: obj.status.attacking,
             under_construction: obj.status.under_construction,

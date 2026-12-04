@@ -30,7 +30,7 @@ fn frame_keeps_receiving_actor_max_health_and_motion() {
     let actor = logic.host_object_mut(id).unwrap();
     actor.movement.velocity = Vec3::new(1.5, 0.0, 2.5);
     actor.movement.max_speed = 22.0;
-    actor.selected = true;
+    actor.status.selected = true;
     actor.body_damage_state = BodyDamageType::Damaged;
     actor.health.current = 99.0;
     actor.health.maximum = 180.0;

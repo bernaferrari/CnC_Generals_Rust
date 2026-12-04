@@ -68,9 +68,9 @@ fn force_select_uses_exact_calling_team_and_selects_the_drawable() {
         [first],
         "force selection takes the calling Team's Drawable even when ordinary selection is disabled"
     );
-    assert!(owner.host_object(first).unwrap().selected);
-    assert!(!owner.host_object(second).unwrap().selected);
-    assert!(!peer.host_object(peer_first).unwrap().selected);
+    assert!(owner.host_object(first).unwrap().status.selected);
+    assert!(!owner.host_object(second).unwrap().status.selected);
+    assert!(!peer.host_object(peer_first).unwrap().status.selected);
 }
 
 #[test]
@@ -101,7 +101,7 @@ fn force_select_checks_the_lowest_matching_drawable_before_side_effects() {
     owner.host_object_mut(first).unwrap().has_drawable = false;
     execute(&mut owner, "OwnedNamedInfantry", true, "MissingDrawable");
     assert_eq!(owner.get_player(1).unwrap().selected_objects, [previous]);
-    assert!(!owner.host_object(later).unwrap().selected);
+    assert!(!owner.host_object(later).unwrap().status.selected);
     assert_eq!(owner.queued_audio_event_count_for_test(), before_audio);
     assert_eq!(owner.capture_camera_continuation().unwrap(), before_camera);
 }

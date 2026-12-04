@@ -179,7 +179,7 @@ impl GameLogic {
             .selected_objects
             .iter()
             .copied()
-            .filter(|id| self.objects.get(id).is_none_or(|object| !object.selected))
+            .filter(|id| self.objects.get(id).is_none_or(|object| !object.status.selected))
             .collect();
         for id in removed {
             self.deselect_drawable(id);
@@ -1694,7 +1694,7 @@ mod select_object_cpp_parity_tests {
             vec![mine, theirs],
             "createNewSelection must keep enemy/neutral objects in the mask player's list"
         );
-        assert!(logic.host_object(theirs).expect("theirs").selected);
+        assert!(logic.host_object(theirs).expect("theirs").status.selected);
     }
 
     #[test]
@@ -1702,13 +1702,13 @@ mod select_object_cpp_parity_tests {
         let mut logic = two_player_logic();
         let unit = spawn(&mut logic, "SelectParityUnit", 0, 0.0);
         logic.select_objects(0, vec![unit]);
-        assert!(logic.host_object(unit).expect("u").selected);
+        assert!(logic.host_object(unit).expect("u").status.selected);
         if let Some(obj) = logic.host_object_mut(unit) {
             obj.set_drawable_hidden(true);
         }
         logic.drain_hidden_drawable_selection();
         assert!(
-            !logic.host_object(unit).expect("u").selected,
+            !logic.host_object(unit).expect("u").status.selected,
             "C++ updateHiddenStatus deselects a hidden drawable"
         );
         assert!(
@@ -1724,7 +1724,7 @@ mod select_object_cpp_parity_tests {
         }
         logic.drain_hidden_drawable_selection();
         assert!(
-            !logic.host_object(unit).expect("u").selected,
+            !logic.host_object(unit).expect("u").status.selected,
             "STEALTHLOOK_INVISIBLE must leftover-deselect"
         );
     }
@@ -1734,7 +1734,7 @@ mod select_object_cpp_parity_tests {
         let mut logic = two_player_logic();
         let unit = spawn(&mut logic, "SelectParityUnit", 0, 0.0);
         logic.select_objects(0, vec![unit]);
-        assert!(logic.host_object(unit).expect("u").selected);
+        assert!(logic.host_object(unit).expect("u").status.selected);
         if let Some(obj) = logic.host_object_mut(unit) {
             obj.set_status_masked(true);
         }
@@ -1744,7 +1744,7 @@ mod select_object_cpp_parity_tests {
             "maskObject sets OBJECT_STATUS_MASKED"
         );
         assert!(
-            !logic.host_object(unit).expect("u").selected,
+            !logic.host_object(unit).expect("u").status.selected,
             "C++ maskObject deselects when masking"
         );
         assert!(
@@ -1817,7 +1817,7 @@ mod select_object_cpp_parity_tests {
             "structure must not join an existing selection"
         );
         assert!(
-            !logic.host_object(building).expect("building").selected,
+            !logic.host_object(building).expect("building").status.selected,
             "rejected add must not mark the structure selected"
         );
     }
@@ -1836,8 +1836,8 @@ mod select_object_cpp_parity_tests {
             logic.get_player(0).expect("p0").selected_objects,
             vec![building]
         );
-        assert!(logic.host_object(building).expect("building").selected);
-        assert!(!logic.host_object(unit).expect("unit").selected);
+        assert!(logic.host_object(building).expect("building").status.selected);
+        assert!(!logic.host_object(unit).expect("unit").status.selected);
     }
 
     #[test]
@@ -1882,7 +1882,7 @@ mod select_object_cpp_parity_tests {
             vec![walker, rider],
             "control-group recall must keep garrisoned/transported members"
         );
-        assert!(logic.host_object(rider).expect("rider").selected);
+        assert!(logic.host_object(rider).expect("rider").status.selected);
     }
 
     #[test]
@@ -2052,7 +2052,7 @@ mod select_object_cpp_parity_tests {
             "portable addon must flash with the hull"
         );
         assert!(
-            !logic.host_object(addon).expect("addon").selected,
+            !logic.host_object(addon).expect("addon").status.selected,
             "addon is flashed, not added to the selection list"
         );
         assert_eq!(

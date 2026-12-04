@@ -159,7 +159,6 @@ pub fn run_presentation_consumer_path() -> generals_sim::GameLogicResult<(bool, 
         p.selected_objects = vec![id];
     }
     if let Some(o) = logic./* Wave 950 */ host_object_mut(id) {
-        o.selected = true;
         o.status.selected = true;
     }
     logic.update();

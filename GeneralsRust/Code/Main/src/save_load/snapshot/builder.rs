@@ -219,7 +219,7 @@ impl SnapshotBuilder {
                 .host_authoritative_construction(object.id)
                 .map(|(_, uc)| uc)
                 .unwrap_or(object.status.under_construction),
-            selected: object.selected,
+            selected: object.status.selected,
             moving: object.status.moving,
             attacking: object.status.attacking,
             airborne_target: object.status.airborne_target,

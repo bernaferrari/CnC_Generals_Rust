@@ -1106,7 +1106,7 @@ fn receiving_frame_freezes_object_orders_body_and_containment() {
     {
         use crate::game_logic::Weapon;
         let obj = logic.host_object_mut(id).expect("obj");
-        obj.selected = true;
+        obj.status.selected = true;
         obj.status.stealthed = true;
         obj.status.detected = false;
         obj.command_set_override = Some("Command_FrameOrder".into());
@@ -1571,7 +1571,7 @@ fn unit_display_info_carries_command_set_override_residual() {
     {
         use crate::game_logic::{BuildingData, BuildingType};
         let obj = logic.host_object_mut(id).expect("obj");
-        obj.selected = true;
+        obj.status.selected = true;
         obj.object_type = crate::game_logic::ObjectType::Building;
         obj.building_data = Some(BuildingData::new(BuildingType::Barracks));
         obj.construction_percent = 1.0;
@@ -1757,7 +1757,7 @@ fn apply_to_control_bar_syncs_command_set_from_presentation() {
         .expect("id");
     {
         let obj = logic.host_object_mut(id).expect("obj");
-        obj.selected = true;
+        obj.status.selected = true;
         obj.command_set_override = Some("CommandSetAmericaDozer".into());
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();

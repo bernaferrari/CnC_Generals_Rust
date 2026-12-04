@@ -31,7 +31,7 @@ fn receiving_frame_freezes_movement_color_selection_and_body_state() {
     let object = logic.host_object_mut(id).unwrap();
     object.movement.velocity = Vec3::new(3.5, 0.0, -2.25);
     object.movement.max_speed = 18.5;
-    object.selected = true;
+    object.status.selected = true;
     object.body_damage_state = BodyDamageType::ReallyDamaged;
     object.health.current = 88.0;
 

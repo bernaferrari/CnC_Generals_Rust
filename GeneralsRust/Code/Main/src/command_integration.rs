@@ -1489,7 +1489,7 @@ End
         );
         assert_eq!(bike_after.experience.level, VeterancyLevel::Elite);
         assert!(
-            bike_after.selected,
+            bike_after.status.selected,
             "selected incoming rider transfers selection to bike"
         );
         assert_eq!(
@@ -1510,7 +1510,7 @@ End
         assert_eq!(incoming_after.contained_by, Some(bike_id));
         assert_eq!(incoming_after.ai_state(), AIState::Docked);
         assert_eq!(incoming_after.experience.level, VeterancyLevel::Rookie);
-        assert!(!incoming_after.selected);
+        assert!(!incoming_after.status.selected);
 
         // Generic host refresh is intentionally unable to replace the parsed
         // selected RiderN with a rider-name heuristic after the transaction.

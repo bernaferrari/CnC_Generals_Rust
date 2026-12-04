@@ -28,7 +28,7 @@ fn selected_world_preserves_sparse_upgrade_cameo_positions() {
     let id = world
         .create_object_for_player("SparseCameoObject", 0, glam::Vec3::ZERO)
         .unwrap();
-    world.host_object_mut(id).unwrap().selected = true;
+    world.host_object_mut(id).unwrap().select();
     world.get_player_mut(0).unwrap().selected_objects = vec![id];
     let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let mut catalog = game_engine::common::system::upgrade::UpgradeCenter::new();

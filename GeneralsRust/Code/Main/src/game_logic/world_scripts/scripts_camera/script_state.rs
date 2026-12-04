@@ -525,7 +525,7 @@ impl GameLogic {
             stealthed_hidden: obj.is_effectively_stealthed(),
             discovered_by: host_discovered_by_player_names(self, shroud, id.0, obj),
             waypoint_labels: obj.completed_waypoint_labels.clone(),
-            selected: obj.selected,
+            selected: obj.status.selected,
             idle: matches!(obj.ai_state(), crate::game_logic::AIState::Idle)
                 && !obj.status.moving
                 && !obj.status.attacking,

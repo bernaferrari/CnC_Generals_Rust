@@ -1148,7 +1148,7 @@ impl GameLogic {
             sum_position += child.get_position();
             sum_health += child.health.current;
             sum_max_health += child.health.maximum;
-            if child.selected {
+            if child.status.selected {
                 somebody_is_selected = true;
             } else {
                 somebody_is_not_selected = true;
@@ -1160,7 +1160,7 @@ impl GameLogic {
             .filter(|parent| parent.visual_object_generation == birth)
         else { return; };
         parent.spawn_behavior.self_tasking_spawn_count = self_tasking_count;
-        let parent_selected = parent.selected;
+        let parent_selected = parent.status.selected;
         drop(parent);
 
         // C++ selection propagation: when any live spawn is selected and
@@ -1180,7 +1180,7 @@ impl GameLogic {
                         .is_some_and(|(parent, child)| {
                             parent.visual_object_generation == birth
                                 && parent.spawn_behavior_child_birth_matches(child_id, &child_birth, child)
-                                && !child.selected
+                                && !child.status.selected
                         });
                     if valid_unselected && self.admit_spawn_aggregate_drawable_selection(child_id) {
                         propagated = true;
@@ -1191,7 +1191,7 @@ impl GameLogic {
             let parent_needs_selection = self
                 .objects
                 .lookup(&parent_id)
-                .is_some_and(|parent| parent.visual_object_generation == birth && !parent.selected);
+                .is_some_and(|parent| parent.visual_object_generation == birth && !parent.status.selected);
             if parent_needs_selection && self.admit_spawn_aggregate_drawable_selection(parent_id) {
                 propagated = true;
             }
@@ -1205,14 +1205,14 @@ impl GameLogic {
                         .is_some_and(|(parent, child)| {
                             parent.visual_object_generation == birth
                                 && parent.spawn_behavior_child_birth_matches(child_id, &child_birth, child)
-                                && child.selected
+                                && child.status.selected
                         });
                     if valid_selected {
                         voice_ids.push(child_id);
                     }
                 }
                 if self.objects.lookup(&parent_id).is_some_and(|parent| {
-                    parent.visual_object_generation == birth && parent.selected
+                    parent.visual_object_generation == birth && parent.status.selected
                 }) {
                     voice_ids.push(parent_id);
                 }

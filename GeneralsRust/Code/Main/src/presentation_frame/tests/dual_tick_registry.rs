@@ -131,7 +131,6 @@ fn shipped_hud_consumer_uses_snapshot_owned_fields() {
         .create_object("HudUnit", Team::USA, glam::Vec3::new(9.0, 0.0, 4.0))
         .expect("unit");
     if let Some(o) = logic.host_object_mut(id) {
-        o.selected = true;
         o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -204,7 +203,6 @@ fn dual_tick_build_and_apply_after_logic_step_seeds_hud() {
         p.selected_objects = vec![id];
     }
     if let Some(o) = logic.host_object_mut(id) {
-        o.selected = true;
         o.status.selected = true;
     }
     logic.update(); // authority tick
@@ -251,7 +249,6 @@ fn dual_tick_applies_selection_panel_to_shell_ui_consumers() {
         p.selected_objects = vec![id];
     }
     if let Some(o) = logic.host_object_mut(id) {
-        o.selected = true;
         o.status.selected = true;
     }
     logic.update();
@@ -411,7 +408,6 @@ fn presentation_build_includes_unit_render_fields_and_positions() {
         .create_object("MeshUnit", Team::USA, glam::Vec3::new(3.0, 0.0, -8.0))
         .expect("unit");
     if let Some(o) = logic.host_object_mut(id) {
-        o.selected = true;
         o.status.selected = true;
         o.selection_radius = 11.0;
         o.team_color = [0.1, 0.2, 0.9, 1.0];
@@ -460,7 +456,7 @@ fn presentation_build_includes_unit_render_fields_and_positions() {
             &mut Default::default(),
             fixture_partition,
         );
-        o.selected = false;
+        o.status.selected = false;
     }
     let inputs_after = snap.unit_render_inputs();
     assert_eq!(inputs_after.len(), 1);

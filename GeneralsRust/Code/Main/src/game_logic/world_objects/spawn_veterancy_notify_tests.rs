@@ -110,7 +110,7 @@ fn aggregate_selection_and_self_tasking_are_instance_scoped() {
     // order, then the parent. InGameUI::selectDrawable push_front ordering is
     // therefore parent, second child, originally selected first child.
     for id in [parent_a, children_a[0], children_a[1]] {
-        assert!(world_a.host_object(id).unwrap().selected, "{id:?} selected");
+        assert!(world_a.host_object(id).unwrap().status.selected, "{id:?} selected");
     }
     assert_eq!(
         world_a.selected_objects,
@@ -122,7 +122,7 @@ fn aggregate_selection_and_self_tasking_are_instance_scoped() {
     );
 
     for id in [parent_b, children_b[0], children_b[1]] {
-        assert!(!world_b.host_object(id).unwrap().selected, "{id:?} isolated");
+        assert!(!world_b.host_object(id).unwrap().status.selected, "{id:?} isolated");
     }
     assert!(world_b.selected_objects.is_empty());
     assert_eq!(

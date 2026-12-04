@@ -143,7 +143,7 @@ fn neutron_unman_deselects_and_idles_ai() {
         obj.unit_ai_runtime.set_machine_goal_position(goal);
         obj.unit_ai_runtime.enter_normal_move_body(goal);
         obj.set_status_moving(true);
-        assert!(obj.selected || obj.status.selected);
+        assert!(obj.status.selected);
         assert!(matches!(obj.ai_state(), AIState::Moving));
     }
     assert!(
@@ -165,12 +165,8 @@ fn neutron_unman_deselects_and_idles_ai() {
     assert!(obj.is_unmanned(), "neutron must unman the vehicle");
     assert_eq!(obj.team, Team::Neutral);
     assert!(
-        !obj.selected,
-        "C++ deselectObject must clear object.selected"
-    );
-    assert!(
         !obj.status.selected,
-        "C++ deselectObject must clear status.selected"
+        "C++ deselectObject must clear drawable selection"
     );
     assert!(
         matches!(obj.ai_state(), AIState::Idle),
@@ -766,7 +762,7 @@ fn garrison_enter_deselects_occupant() {
         .retain(|id| *id != ranger_id);
     logic.selected_objects.retain(|id| *id != ranger_id);
     let r = logic.host_object(ranger_id).unwrap();
-    assert!(!r.selected);
+    assert!(!r.status.selected);
     assert!(!logic.selected_objects.contains(&ranger_id));
     assert!(r.status.unselectable, "hq-4ai0f enter sets UNSELECTABLE");
     assert!(r.status.masked, "hq-4ai0f enclosing enter sets MASKED");

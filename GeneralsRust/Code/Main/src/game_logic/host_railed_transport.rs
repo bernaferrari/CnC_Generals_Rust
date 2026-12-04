@@ -852,8 +852,7 @@ impl GameLogic {
         if distance <= config.tolerance {
             let Some(dock) = self.objects.get_mut(&ferry) else { return false };
             dock.railed_dock.docking = Some(birth);
-            self.objects.get_mut(&docker).unwrap().status.selected = false;
-            self.admit_object_drawable_deselection(birth.id);
+            self.deselect_drawable(docker);
             if !self.railed_birth_alive(birth) || !self.railed_birth_alive(ferry_birth) { return true; }
             self.objects.get_mut(&docker).unwrap().set_status_unselectable(true);
             self.set_owned_passenger_held(docker, true, effects);
@@ -1167,7 +1166,14 @@ End
         let (mut first, ferry, rider) = world();
         let (mut second, other_ferry, other_rider) = world();
         let config = RailedDockConfig { pull_frames: 4, push_frames: 4, tolerance: 50.0 };
+        for (world, id) in [(&mut first, rider), (&mut second, other_rider)] {
+            world.objects.get_mut(&id).unwrap().select_drawable_unconditionally();
+            world.admit_local_drawable_selected(id);
+            assert_eq!(world.selected_objects, [id]);
+        }
         assert!(first.railed_dock_action(ferry, rider, config, &mut Default::default()));
+        assert!(first.selected_objects.is_empty(), "docking removes the rider from selection");
+        assert_eq!(second.selected_objects, [other_rider]);
         assert!(second.railed_dock_action(other_ferry, other_rider, config, &mut Default::default()));
         first.railed_dock_update(ferry, config, &mut Default::default()).unwrap();
         assert_eq!(first.objects[&rider].get_position(), Vec3::new(15.0, 0.0, 0.0));

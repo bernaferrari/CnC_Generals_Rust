@@ -1257,7 +1257,6 @@ mod presentation_selection_tests {
             .create_object("SelUnit", Team::USA, Vec3::new(12.0, 4.0, -7.0))
             .expect("unit");
         if let Some(o) = logic./* Wave 950 */ host_object_mut(id) {
-            o.selected = true;
             o.status.selected = true;
             o.selection_radius = 9.0;
         }
@@ -1269,7 +1268,6 @@ mod presentation_selection_tests {
         // Mutate live world after snapshot — consumer must keep snapshot identity.
         logic.set_fixture_object_position(id, Vec3::new(999.0, 0.0, 999.0));
         if let Some(o) = logic.host_object_mut(id) {
-            o.selected = false;
             o.status.selected = false;
             o.health.current = 1.0;
         }
@@ -1328,7 +1326,6 @@ mod presentation_selection_tests {
             .create_object("SelUnit", Team::USA, Vec3::new(12.0, 4.0, -7.0))
             .expect("unit");
         if let Some(o) = logic.host_object_mut(id) {
-            o.selected = true;
             o.status.selected = true;
             o.selection_radius = 9.0;
         }
@@ -1657,7 +1654,6 @@ mod presentation_selection_tests {
             (true, false, false, true, [0.0, 0.75, 1.0]),
         ] {
             let object = logic.host_object_mut(id).expect("unit");
-            object.selected = true;
             object.status.selected = true;
             object.health.current = 75.0;
             object.health.maximum = 100.0;
@@ -1725,7 +1721,6 @@ mod presentation_selection_tests {
             .create_object("HoverHpUnit", Team::USA, Vec3::new(24.0, 4.0, -14.0))
             .expect("hover unit");
         if let Some(o) = logic.host_object_mut(id) {
-            o.selected = true;
             o.status.selected = true;
             o.selection_radius = 6.0;
             o.health.current = 60.0;

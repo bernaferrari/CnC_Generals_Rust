@@ -96,7 +96,7 @@ fn selected_portraits_freeze_from_the_owning_match_template() {
             .admit_receiving_module_content(producer(&text))
             .unwrap();
         let id = world.create_object(NAME, Team::USA, Vec3::ZERO).unwrap();
-        world.host_object_mut(id).unwrap().selected = true;
+        world.host_object_mut(id).unwrap().status.selected = true;
         (world, id)
     };
     let (mut first, a) = selection("FirstPortrait");
@@ -113,7 +113,7 @@ fn selected_portraits_freeze_from_the_owning_match_template() {
         Some("PeerPortrait"),
     );
 
-    first.host_object_mut(a).unwrap().selected = false;
+    first.host_object_mut(a).unwrap().status.selected = false;
     assert!(!frame(&mut first, a).selected_portraits.contains_key(&a));
 }
 

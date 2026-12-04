@@ -1140,8 +1140,6 @@ pub struct Object {
     pub power_provided: i32,
     pub power_consumed: i32,
 
-    /// Selection state
-    pub selected: bool,
     /// C++ Drawable selection flash envelope residual (frames remaining).
     pub selection_flash_remaining: u32,
     /// C++ `flashAsSelected(&myHouseColor)` envelope RGB. `None` is white default.

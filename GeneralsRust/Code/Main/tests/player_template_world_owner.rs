@@ -171,7 +171,6 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
         .selected_objects
         .push(selected);
     let object = first.host_object_mut(selected).unwrap();
-    object.selected = true;
     object.status.selected = true;
     let first_frame =
         generals_main::presentation_frame::PresentationFrame::try_build_from_logic(&mut first, 1).unwrap();
@@ -379,7 +378,6 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
         .selected_objects
         .push(second);
     let second_object = first.host_object_mut(second).unwrap();
-    second_object.selected = true;
     second_object.status.selected = true;
     first
         .host_object_mut(selected)

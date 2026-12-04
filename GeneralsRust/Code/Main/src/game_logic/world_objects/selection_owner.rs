@@ -5,7 +5,7 @@ impl GameLogic {
     /// Called by the local UI producer, after selecting its drawable. Enemy
     /// objects may be selected too; controlling-player identity is not a gate.
     pub(crate) fn admit_local_drawable_selected(&mut self, id: ObjectId) {
-        if !self.objects.get(&id).is_some_and(|object| object.selected)
+        if !self.objects.get(&id).is_some_and(|object| object.status.selected)
             || self.selected_objects.contains(&id)
         {
             return;
@@ -26,7 +26,7 @@ impl GameLogic {
     /// Object-local hidden/status/contain effects cannot borrow their world.
     /// Their driving operation admits the actual deselect before continuing.
     pub(crate) fn admit_object_drawable_deselection(&mut self, id: ObjectId) {
-        if self.objects.get(&id).is_none_or(|object| !object.selected) {
+        if self.objects.get(&id).is_none_or(|object| !object.status.selected) {
             self.deselect_drawable(id);
         }
     }
@@ -130,7 +130,7 @@ impl GameLogic {
             let Some(object) = self.objects.get_mut(&id) else {
                 return false;
             };
-            if object.selected {
+            if object.status.selected {
                 false
             } else {
                 object.select_drawable_unconditionally();

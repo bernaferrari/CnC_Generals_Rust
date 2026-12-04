@@ -25,12 +25,10 @@ impl Object {
 
     /// InGameUI::selectDrawable can be called without the GameLogic selection filter.
     pub(in crate::game_logic) fn select_drawable_unconditionally(&mut self) {
-        self.selected = true;
         self.status.selected = true;
     }
 
     pub fn deselect(&mut self) {
-        self.selected = false;
         self.status.selected = false;
     }
 
@@ -54,7 +52,7 @@ impl Object {
 
     /// C++ `Drawable::updateHiddenStatus` — deselect when hidden/stealth-invisible.
     pub fn update_drawable_hidden_status(&mut self) {
-        if self.drawable_is_effectively_hidden() && (self.selected || self.status.selected) {
+        if self.drawable_is_effectively_hidden() && self.status.selected {
             self.deselect();
         }
     }

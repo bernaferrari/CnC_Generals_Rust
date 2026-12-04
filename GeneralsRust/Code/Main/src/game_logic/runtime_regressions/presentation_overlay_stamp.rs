@@ -26,7 +26,7 @@ fn receiving_frame_refreshes_on_capture_and_keeps_the_previous_selection() {
     let before = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let object = logic.host_object_mut(id).unwrap();
     object.health.current = 55.0;
-    object.selected = true;
+    object.status.selected = true;
 
     let after = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let a = before.objects.iter().find(|row| row.id == id).unwrap();

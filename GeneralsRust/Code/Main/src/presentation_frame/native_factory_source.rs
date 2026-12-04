@@ -152,7 +152,7 @@ impl GameLogic {
             scene_hidden_by_stealth: false,
             health_current: health,
             health_max: object.health.maximum,
-            selected: object.selected,
+            selected: object.status.selected,
             veterancy_level: match object.experience.level {
                 VeterancyLevel::Rookie => 0,
                 VeterancyLevel::Veteran => 1,

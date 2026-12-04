@@ -1603,7 +1603,6 @@ fn capture_object_residual_idle_deselect_ai_sell() {
         p.selected_objects.push(id);
     }
     logic.host_object_mut(id).expect("barracks").select();
-    assert!(logic.host_object(id).unwrap().selected);
     assert!(logic.host_object(id).unwrap().status.selected);
     {
         let obj = logic.host_object_mut(id).expect("barracks");
@@ -1632,8 +1631,7 @@ fn capture_object_residual_idle_deselect_ai_sell() {
             .unwrap_or(false),
         "must deselect from former owner"
     );
-    assert!(!obj.selected, "native object selection must clear");
-    assert!(!obj.status.selected, "native selected status must clear");
+    assert!(!obj.status.selected, "native object selection must clear");
     assert!(
         logic.is_object_being_sold(id) && obj.status.sold,
         "skirmish AI must auto-sell captured faction structure"

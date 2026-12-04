@@ -832,7 +832,7 @@ impl PresentationFrame {
                 special_power_override_destination: obj.special_power_override_destination,
                 health_current: auth_health,
                 health_max: obj.health.maximum,
-                selected: (obj.selected || obj.status.selected)
+                selected: obj.status.selected
                     && !obj.drawable_is_effectively_hidden(),
                 is_deployed: obj.status.deployed,
                 selection_flash_remaining: obj.selection_flash_remaining,
@@ -1482,7 +1482,7 @@ impl PresentationFrame {
                         logic
                             .host_objects()
                             .registered()
-                            .filter(|(_, o)| o.selected)
+                            .filter(|(_, o)| o.status.selected)
                             .map(|(id, _)| *id)
                             .collect::<Vec<ObjectId>>(),
                     )

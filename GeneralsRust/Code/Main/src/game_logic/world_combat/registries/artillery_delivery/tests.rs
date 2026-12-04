@@ -440,7 +440,7 @@ fn authored_artillery_recovers_at_the_active_edge_after_loading_off_map() {
                 carrier_object.drawable_hidden,
                 "missed delivery withdraws off-map carrier"
             );
-            assert!(!carrier_object.selected);
+            assert!(!carrier_object.status.selected);
             assert!(!source.players[&1].selected_objects.contains(&carrier));
             assert!(!source.partition_manager.is_registered(carrier.0));
             assert_eq!(carrier_object.physics_accel, Vec3::ZERO);

@@ -62,7 +62,7 @@ impl Object {
             selection_radius: self.selection_radius,
             ground_height: self.ground_height,
             ground_height_from_terrain: self.ground_height_from_terrain,
-            is_selected: self.selected,
+            is_selected: self.status.selected,
             show_health_bar: self.show_health_bar && self.is_alive(),
             health_percentage: self.get_health_percentage(),
             model_name: self

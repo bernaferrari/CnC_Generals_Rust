@@ -147,7 +147,6 @@ pub(super) fn run_host_session(
             p.selected_objects = vec![id];
         }
         if let Some(o) = logic.host_object_mut(id) {
-            o.selected = true;
             o.status.selected = true;
         }
     }

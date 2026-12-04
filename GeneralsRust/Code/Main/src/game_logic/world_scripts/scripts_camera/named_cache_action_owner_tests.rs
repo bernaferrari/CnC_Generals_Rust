@@ -297,7 +297,6 @@ fn panel_flags_change_pickability_and_deselect_in_the_receiving_match() {
     assert_pickability(&mut receiving, false);
     assert_pickability(&mut peer, false);
     let object = receiving.host_object(id).unwrap();
-    assert!(!object.selected);
     assert!(!object.status.selected);
     assert!(!object.status.unselectable);
     assert!(!object.is_kind_of(KindOf::Selectable));

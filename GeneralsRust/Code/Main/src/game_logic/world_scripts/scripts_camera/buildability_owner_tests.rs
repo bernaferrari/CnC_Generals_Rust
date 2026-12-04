@@ -48,7 +48,7 @@ fn fixture() -> (GameLogic, ObjectId) {
     let id = world
         .create_object_for_player(PRODUCER, 1, Vec3::new(50.0, 0.0, 50.0))
         .unwrap();
-    world.host_object_mut(id).unwrap().selected = true;
+    world.host_object_mut(id).unwrap().status.selected = true;
     world.get_player_mut(1).unwrap().selected_objects = vec![id];
     (world, id)
 }

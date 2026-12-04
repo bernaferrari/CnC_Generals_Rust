@@ -31,7 +31,7 @@ fn command_selection_log() -> bool {
 
     logic.select_objects(pid, vec![a]);
     if let Some(obj) = logic.host_object(a) {
-        if !obj.selected {
+        if !obj.status.selected {
             return false;
         }
     } else {
@@ -41,8 +41,8 @@ fn command_selection_log() -> bool {
     logic.select_objects(pid, vec![b]);
     // The receiving selection owner deselects the prior unit before admitting
     // the new selected unit; no presentation event transport is involved.
-    logic.host_object(a).is_some_and(|object| !object.selected)
-        && logic.host_object(b).is_some_and(|object| object.selected)
+    logic.host_object(a).is_some_and(|object| !object.status.selected)
+        && logic.host_object(b).is_some_and(|object| object.status.selected)
 }
 
 #[test]

@@ -731,7 +731,6 @@ impl Object {
             stored_resources: Resources::default(),
             power_provided,
             power_consumed,
-            selected: false,
             selection_flash_remaining: 0,
             selection_flash_color: None,
             flash_count: 0,
@@ -1535,7 +1534,6 @@ impl Object {
             stored_resources: Resources::default(),
             power_provided: 0,
             power_consumed: 0,
-            selected: false,
             selection_flash_remaining: 0,
             selection_flash_color: None,
             flash_count: 0,
@@ -2534,13 +2532,13 @@ mod tests {
         template.add_kind_of(KindOf::Selectable);
         let mut obj = Object::new(template, ObjectId(6), Team::USA);
         obj.select();
-        assert!(obj.selected);
+        assert!(obj.status.selected);
         obj.set_status_masked(true);
         assert!(obj.status.masked);
-        assert!(!obj.selected, "C++ maskObject deselects when masking");
+        assert!(!obj.status.selected, "C++ maskObject deselects when masking");
         obj.set_status_masked(false);
         assert!(!obj.status.masked);
-        assert!(!obj.selected, "unmask does not reselect");
+        assert!(!obj.status.selected, "unmask does not reselect");
     }
 
     #[test]

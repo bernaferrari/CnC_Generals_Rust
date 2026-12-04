@@ -20,7 +20,6 @@ fn apply_to_ui_state_overwrites_live_identity_after_mutation() {
         p.selected_objects = vec![id];
     }
     if let Some(o) = logic.host_object_mut(id) {
-        o.selected = true;
         o.status.selected = true;
     }
 
@@ -158,7 +157,7 @@ fn unit_command_cancel_upgrade_when_researching_residual() {
         o.building_data = Some(crate::game_logic::BuildingData::new(
             crate::game_logic::buildings::BuildingType::Barracks,
         ));
-        o.selected = true;
+        o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![bid];
@@ -225,7 +224,7 @@ fn structure_exposes_command_sell_residual() {
         .expect("b");
     if let Some(o) = logic.host_object_mut(id) {
         o.building_data = Some(BuildingData::new(BuildingType::Barracks));
-        o.selected = true;
+        o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![id];
@@ -281,7 +280,7 @@ fn disabled_structure_keeps_sell_stop_rally() {
         .expect("b");
     if let Some(o) = logic.host_object_mut(id) {
         o.building_data = Some(BuildingData::new(BuildingType::Barracks));
-        o.selected = true;
+        o.status.selected = true;
         o.status.disabled_emp = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -341,7 +340,7 @@ fn emp_plus_underpowered_does_not_reenable_specials() {
         .expect("b");
     if let Some(o) = logic.host_object_mut(id) {
         o.building_data = Some(BuildingData::new(BuildingType::PowerPlant));
-        o.selected = true;
+        o.status.selected = true;
         o.status.disabled_emp = true;
         o.status.disabled_underpowered = true;
     }
@@ -394,7 +393,7 @@ fn empty_chinook_combat_drop_restricted() {
         p.selected_objects = vec![id];
     }
     if let Some(o) = logic.host_object_mut(id) {
-        o.selected = true;
+        o.status.selected = true;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let cmds = frame.unit_command_buttons();
@@ -425,7 +424,7 @@ fn generals_power_hidden_without_required_science() {
         .expect("cc");
     if let Some(o) = logic.host_object_mut(id) {
         o.building_data = Some(BuildingData::new(BuildingType::CommandCenter));
-        o.selected = true;
+        o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![id];
@@ -471,7 +470,7 @@ fn human_hides_ai_only_construct_cameo() {
         .expect("wf");
     if let Some(o) = logic.host_object_mut(id) {
         o.building_data = Some(BuildingData::new(BuildingType::WarFactory));
-        o.selected = true;
+        o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![id];
@@ -518,7 +517,7 @@ fn presentation_feeds_unit_command_panel_buttons() {
         )
         .expect("b");
     if let Some(o) = logic.host_object_mut(ranger) {
-        o.selected = true;
+        o.status.selected = true;
         // Minimal weapon residual so has_weapon freezes true.
         o.weapon = Some(crate::game_logic::Weapon {
             damage: 10.0,
@@ -553,11 +552,11 @@ fn presentation_feeds_unit_command_panel_buttons() {
     if let Some(o) = logic.host_object_mut(barracks) {
         o.status.under_construction = false;
         o.construction_percent = 1.0;
-        o.selected = true;
+        o.status.selected = true;
         o.building_data = Some(BuildingData::new(BuildingType::Barracks));
     }
     if let Some(o) = logic.host_object_mut(ranger) {
-        o.selected = false;
+        o.status.selected = false;
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![barracks];
@@ -754,7 +753,7 @@ fn presentation_feeds_control_bar_radar_and_queues() {
             .insert("Upgrade_AmericaAdvancedTraining".into());
     }
     if let Some(o) = logic.host_object_mut(id) {
-        o.selected = true;
+        o.status.selected = true;
         o.special_power_ready = true;
         o.special_power_cooldown_remaining = 0.0;
     }
@@ -810,7 +809,7 @@ fn presentation_feeds_control_bar_sciences() {
         p.unlocked_sciences.insert("SCIENCE_PaladinTank".into());
     }
     if let Some(o) = logic.host_object_mut(id) {
-        o.selected = true;
+        o.status.selected = true;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
@@ -872,7 +871,7 @@ fn presentation_feeds_control_bar_upgrade_cameos() {
         .create_object("UpgUnit", Team::USA, glam::Vec3::new(3.0, 0.0, 4.0))
         .expect("unit");
     if let Some(o) = logic.host_object_mut(id) {
-        o.selected = true;
+        o.status.selected = true;
         o.applied_upgrades.insert("UpgradeAdvancedTraining".into());
         o.applied_upgrades.insert("UpgradeCaptureBuilding".into());
         o.special_power_ready = true;
@@ -953,7 +952,7 @@ fn presentation_feeds_control_bar_garrison_inventory() {
     if let Some(o) = logic.host_object_mut(bunker) {
         o.status.under_construction = false;
         o.construction_percent = 1.0;
-        o.selected = true;
+        o.status.selected = true;
         let mut bd = BuildingData::new(BuildingType::Bunker);
         bd.max_garrison = 5;
         bd.garrisoned_units.push(ranger);
@@ -1034,7 +1033,7 @@ fn presentation_feeds_control_bar_veterancy_and_production() {
     if let Some(o) = logic.host_object_mut(id) {
         o.status.under_construction = false;
         o.construction_percent = 1.0;
-        o.selected = true;
+        o.status.selected = true;
         o.experience = Experience {
             current: 500.0,
             level: VeterancyLevel::Elite,
@@ -1124,7 +1123,7 @@ fn queued_toxin_tractor_uses_the_produced_objects_button_image() {
     let dealer = logic.host_object_mut(id).unwrap();
     dealer.status.under_construction = false;
     dealer.construction_percent = 1.0;
-    dealer.selected = true;
+    dealer.status.selected = true;
     let mut building = BuildingData::new(BuildingType::WarFactory);
     building.production_queue.push(ProductionItem {
         runtime_entry_identity: 0,
@@ -1197,7 +1196,6 @@ fn presentation_feeds_control_bar_selection_panel_health() {
     // selection channel, so seed the selection AFTER update() — C++ selection
     // is TheInGameUI state the ControlBar reads each frame (ControlBar.cpp:1359+).
     if let Some(o) = logic.host_object_mut(id) {
-        o.selected = true;
         o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -1685,7 +1683,7 @@ fn burton_detonate_button_gray_without_remote_charges() {
         )
         .expect("burton");
     if let Some(o) = logic.host_object_mut(burton_id) {
-        o.selected = true;
+        o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![burton_id];
@@ -1766,7 +1764,7 @@ fn burton_detonate_button_gray_without_remote_charges() {
             glam::Vec3::new(4.0, 0.0, 0.0),
         )
         .expect("second burton");
-    logic.host_object_mut(burton2_id).unwrap().selected = true;
+    logic.host_object_mut(burton2_id).unwrap().status.selected = true;
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![burton_id, burton2_id];
     }
@@ -1890,7 +1888,7 @@ fn capture_building_button_uses_ready_and_in_use() {
         .create_object("AmericaInfantryRanger", Team::USA, glam::Vec3::ZERO)
         .expect("ranger");
     if let Some(o) = logic.host_object_mut(id) {
-        o.selected = true;
+        o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![id];
@@ -1944,7 +1942,7 @@ fn ranger_command_set_does_not_invent_buttons() {
         p.science_purchase_points = 5;
     }
     if let Some(o) = logic.host_object_mut(id) {
-        o.selected = true;
+        o.status.selected = true;
     }
     let cmds = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap().unit_command_buttons();
     let names: Vec<_> = cmds
@@ -1989,7 +1987,7 @@ fn script_disabled_and_unmanned_hide_command_strip() {
         .expect("b");
     if let Some((o, fixture_partition)) = logic.host_object_and_partition_mut(id) {
         o.building_data = Some(BuildingData::new(BuildingType::Barracks));
-        o.selected = true;
+        o.status.selected = true;
         o.set_script_disabled_with_partition_owner(true, fixture_partition);
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -2048,7 +2046,7 @@ fn transport_exit_slots_bind_occupant_portraits() {
         )
         .expect("ranger");
     if let Some(o) = logic.host_object_mut(hid) {
-        o.selected = true;
+        o.status.selected = true;
         o.occupants.push(rid);
     }
     if let Some((o, fixture_partition)) = logic.host_object_and_partition_mut(rid) {
@@ -2088,7 +2086,7 @@ fn special_power_buttons_disabled_on_cooldown_or_in_use() {
     if let Some(o) = logic.host_object_mut(id) {
         o.status.under_construction = false;
         o.construction_percent = 1.0;
-        o.selected = true;
+        o.status.selected = true;
         o.special_power_ready = false;
         o.special_power_cooldown_remaining = 45.0;
     }
@@ -2171,7 +2169,7 @@ fn evacuate_disabled_with_zero_occupants() {
         )
         .expect("ranger");
     if let Some(o) = logic.host_object_mut(hid) {
-        o.selected = true;
+        o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![hid];
@@ -2216,7 +2214,7 @@ fn command_set_strip_keeps_authored_holes() {
         .create_object("AmericaInfantryRanger", Team::USA, glam::Vec3::ZERO)
         .expect("ranger");
     if let Some(o) = logic.host_object_mut(id) {
-        o.selected = true;
+        o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![id];
@@ -2277,7 +2275,7 @@ fn leftover_control_bar_override_hides_and_replaces_strip_slots() {
         .create_object(FIXTURE_TEMPLATE, Team::USA, glam::Vec3::ZERO)
         .expect("ranger");
     if let Some(o) = logic.host_object_mut(id) {
-        o.selected = true;
+        o.status.selected = true;
         o.set_command_set_override(Some(FIXTURE_SET.into()));
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -2360,11 +2358,11 @@ fn multi_select_intersects_ok_for_multi_select_slots() {
         )
         .expect("humvee");
     if let Some(o) = logic.host_object_mut(rid) {
-        o.selected = true;
+        o.status.selected = true;
         o.set_command_set_override(Some("AmericaInfantryRangerCommandSet".into()));
     }
     if let Some(o) = logic.host_object_mut(hid) {
-        o.selected = true;
+        o.status.selected = true;
         o.set_command_set_override(Some("AmericaVehicleHumveeCommandSet".into()));
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -2403,7 +2401,7 @@ fn leftover_get_command_availability_hides_script_unsellable() {
         .create_object("AmericaBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("b");
     if let Some(o) = logic.host_object_mut(id) {
-        o.selected = true;
+        o.status.selected = true;
         o.set_script_unsellable(true);
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -2434,7 +2432,7 @@ fn leftover_wnd_stamps_single_use_subdued_and_unsellable() {
         .create_object("AmericaBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("b");
     if let Some((o, health_events)) = logic.host_object_and_health_events_mut(id) {
-        o.selected = true;
+        o.status.selected = true;
         o.mark_single_use_command_used();
         o.set_disabled_subdued(
             true,
@@ -2487,7 +2485,7 @@ fn leftover_strip_single_use_restricts_whole_strip() {
         .create_object("AmericaBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("b");
     if let Some(o) = logic.host_object_mut(id) {
-        o.selected = true;
+        o.status.selected = true;
         o.mark_single_use_command_used();
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -2524,7 +2522,7 @@ fn leftover_strip_subdued_restricts_sell_and_evacuate() {
         .create_object("AmericaBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("b");
     if let Some((o, health_events)) = logic.host_object_and_health_events_mut(id) {
-        o.selected = true;
+        o.status.selected = true;
         o.set_disabled_subdued(
             true,
             health_events,
@@ -2562,10 +2560,10 @@ fn leftover_strip_subdued_restricts_sell_and_evacuate() {
         )
         .expect("t");
     if let Some(o) = logic.host_object_mut(id) {
-        o.selected = false;
+        o.status.selected = false;
     }
     if let Some((o, health_events)) = logic.host_object_and_health_events_mut(tid) {
-        o.selected = true;
+        o.status.selected = true;
         o.set_disabled_subdued(
             true,
             health_events,
@@ -2603,7 +2601,7 @@ fn ocl_timer_selection_hides_command_set_strip() {
     if let Some(o) = logic.host_object_mut(id) {
         o.status.under_construction = false;
         o.construction_percent = 1.0;
-        o.selected = true;
+        o.status.selected = true;
         o.set_command_set_override(Some("AmericaInfantryRangerCommandSet".into()));
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -2654,7 +2652,7 @@ fn under_construction_keeps_cancel_when_script_disabled() {
         .expect("b");
     if let Some((o, fixture_partition)) = logic.host_object_and_partition_mut(id) {
         o.building_data = Some(BuildingData::new(BuildingType::Barracks));
-        o.selected = true;
+        o.status.selected = true;
         o.status.under_construction = true;
         o.construction_percent = 0.4;
         o.set_script_disabled_with_partition_owner(true, fixture_partition);
@@ -2693,7 +2691,7 @@ fn empty_transport_exit_slot_starts_disabled() {
         .create_object("AmericaVehicleHumvee", Team::USA, glam::Vec3::ZERO)
         .expect("humvee");
     if let Some(o) = logic.host_object_mut(hid) {
-        o.selected = true;
+        o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![hid];
@@ -2749,7 +2747,7 @@ fn empty_command_set_garrison_builds_structure_inventory() {
     if let Some(o) = logic.host_object_mut(bunker) {
         o.status.under_construction = false;
         o.construction_percent = 1.0;
-        o.selected = true;
+        o.status.selected = true;
         let mut bd = BuildingData::new(BuildingType::Bunker);
         bd.max_garrison = 5;
         bd.garrisoned_units.push(ranger);

@@ -36,7 +36,6 @@ fn dual_tick_after_map_load_seeds_hud_selection_health() {
         p.selected_objects = vec![id];
     }
     if let Some(o) = logic.host_object_mut(id) {
-        o.selected = true;
         o.status.selected = true;
     }
 

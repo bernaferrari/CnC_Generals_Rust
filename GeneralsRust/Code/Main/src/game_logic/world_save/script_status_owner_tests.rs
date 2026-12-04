@@ -101,10 +101,10 @@ fn main_script_and_map_flags_ignore_registered_foreign_core_id_and_survive_save(
             assert!(object.is_script_underpowered());
             assert!(object.is_script_unsellable());
             object.select();
-            assert!(object.selected && object.status.selected);
+            assert!(object.status.selected);
             object.set_status_masked(true);
             assert!(object.status.masked);
-            assert!(!object.selected && !object.status.selected);
+            assert!(!object.status.selected);
             object.set_script_targetable(true);
             let mut properties_without_script_flags = Dict::new();
             properties_without_script_flags
@@ -115,7 +115,7 @@ fn main_script_and_map_flags_ignore_registered_foreign_core_id_and_survive_save(
             assert!(unchanged.is_script_disabled());
             assert!(unchanged.is_script_underpowered());
             assert!(unchanged.status.masked);
-            assert!(!unchanged.selected && !unchanged.status.selected);
+            assert!(!unchanged.status.selected);
             assert_foreign_unchanged(&foreign.read().unwrap());
             assert!(!peer.host_object(id).unwrap().is_script_disabled());
             assert!(!peer.host_object(id).unwrap().is_script_underpowered());
@@ -134,7 +134,7 @@ fn main_script_and_map_flags_ignore_registered_foreign_core_id_and_survive_save(
             assert!(restored.is_script_underpowered());
             assert!(restored.is_script_unsellable());
             assert!(restored.status.masked);
-            assert!(!restored.selected && !restored.status.selected);
+            assert!(!restored.status.selected);
             let mut targetable = Dict::new();
             targetable.set_bool(well_known_keys::key_object_targetable(), false);
             receiving.apply_update_obj_values_from_map_properties(id, &targetable);
@@ -146,7 +146,7 @@ fn main_script_and_map_flags_ignore_registered_foreign_core_id_and_survive_save(
             restored.set_status_masked(false);
             assert!(!restored.is_disabled());
             assert!(!restored.status.masked);
-            assert!(!restored.selected && !restored.status.selected);
+            assert!(!restored.status.selected);
             snapshotter
                 .restore_from_snapshot(&peer_saved, &mut peer)
                 .unwrap();

@@ -715,7 +715,6 @@ impl SnapshotBuilder {
         if let Some(flag) = script_status_disabled {
             object.status.script_status_disabled = flag;
         }
-        object.selected = snapshot.status.selected;
         object.health = snapshot.health.clone();
         // Canonical Body maximum comes from the saved runtime record, not the
         // reconstructed ThingTemplate definition. No health callbacks replay.

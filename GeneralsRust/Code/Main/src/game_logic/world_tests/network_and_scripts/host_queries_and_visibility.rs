@@ -526,7 +526,7 @@ fn live_host_script_unmanned_radar_stealth_apply() {
             "SET_UNMANNED must stamp DISABLED_UNMANNED"
         );
         assert_eq!(tank.team, Team::Neutral, "unmanned husk moves to Neutral");
-        assert!(!tank.selected, "deselectObject PLAYERMASK_ALL");
+        assert!(!tank.status.selected, "deselectObject PLAYERMASK_ALL");
     }
     assert!(!logic.selected_objects.contains(&tank_id));
 

@@ -31,7 +31,7 @@ fn command_sell_deselect_log() -> bool {
     }
     logic
         .host_object(bid)
-        .is_some_and(|object| object.status.sold && !object.selected)
+        .is_some_and(|object| object.status.sold && !object.status.selected)
 }
 
 #[test]

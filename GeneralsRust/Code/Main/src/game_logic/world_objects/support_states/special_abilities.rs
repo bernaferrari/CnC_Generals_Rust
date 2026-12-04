@@ -2199,7 +2199,7 @@ impl GameLogic {
         let occupants = container.contained_units();
         let incoming_selection_player = rider
             .owner_player_id
-            .filter(|player_id| rider.selected && self.is_local_player(*player_id));
+            .filter(|player_id| rider.status.selected && self.is_local_player(*player_id));
         if !initial_payload && occupants.contains(&rider_id) {
             // A stale duplicate Enter is harmless only when the relationship
             // is already internally consistent; the caller repairs the rider
@@ -2235,7 +2235,7 @@ impl GameLogic {
                 return None;
             }
         }
-        if incoming_selection_player.is_some() && !container.selected && !container.is_selectable()
+        if incoming_selection_player.is_some() && !container.status.selected && !container.is_selectable()
         {
             // Selection transfer is a modeled C++ side effect.  Do not drop a
             // selected rider into an unselectable custom container and pretend
@@ -2614,7 +2614,7 @@ impl GameLogic {
                 self.locomotor_definitions.receiving(),
                 self.frame,
             );
-            if plan.incoming_was_selected && !container.selected {
+            if plan.incoming_was_selected && !container.status.selected {
                 container.select();
             }
         }
@@ -2707,7 +2707,7 @@ impl GameLogic {
                 return None;
             }
             let rider_metadata = self.equivalent_rider_change_row(container, rider).cloned();
-            let transfer_selection = container.selected
+            let transfer_selection = container.status.selected
                 && container
                     .owner_player_id
                     .is_some_and(|player_id| self.is_local_player(player_id));

@@ -689,6 +689,7 @@ fn summarize_ai_state(ai_state: &AIState) -> String {
 
 fn object_status_bits(object: &Object) -> u32 {
     let status = &object.status;
+    // Retain both selection bits in the existing trace format.
     (status.destroyed as u32)
         | ((status.under_construction as u32) << 1)
         | ((status.selected as u32) << 2)
@@ -697,7 +698,7 @@ fn object_status_bits(object: &Object) -> u32 {
         | ((status.airborne_target as u32) << 5)
         | ((status.stealthed as u32) << 6)
         | ((status.disabled_underpowered as u32) << 7)
-        | ((object.selected as u32) << 8)
+        | ((status.selected as u32) << 8)
         | ((object.force_attack as u32) << 9)
         | ((object.overcharge_enabled as u32) << 10)
         | ((status.detected as u32) << 11)

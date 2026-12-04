@@ -88,6 +88,7 @@ pub struct ObjectStatus {
     /// C++ OBJECT_STATUS_RECONSTRUCTING residual (RebuildHoleBehavior).
     #[serde(default)]
     pub reconstructing: bool,
+    /// Selection of the associated drawable (C++ Drawable::m_selected).
     pub selected: bool,
     /// C++ OBJECT_STATUS_DEPLOYED residual (DeployStyle AI / artillery unpack).
     #[serde(default)]

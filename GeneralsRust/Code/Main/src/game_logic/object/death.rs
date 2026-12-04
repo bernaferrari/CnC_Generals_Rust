@@ -122,7 +122,6 @@ impl Object {
         // C++ onDie marks AI dead and deselects before beginStructureCollapse
         // starts the collapse phase and emits its initial FX.
         self.mark_ai_dead();
-        self.selected = false;
         self.status.selected = false;
         // Mid delay residual (average of 15–30).
         data.begin(current_frame, 22);
@@ -301,7 +300,6 @@ impl Object {
         data.structural_decay = definition.decay;
         // Original onDie marks AI dead and deselects BEFORE Start FX.
         self.mark_ai_dead();
-        self.selected = false;
         self.status.selected = false;
         data.begin(current_frame, dx, dz, delay);
         data.structural_integrity = definition.integrity;
@@ -587,7 +585,6 @@ impl Object {
         // CPP SlowDeath retains the dead Body. Its owned timer and Physics
         // continue without healing HP or replaying a damage-state transition.
         // The AI_DEAD state transition is deferred until the next AI update.
-        self.selected = false;
         self.status.selected = false;
         if !deletion_queued {
             self.status.destroyed = false;

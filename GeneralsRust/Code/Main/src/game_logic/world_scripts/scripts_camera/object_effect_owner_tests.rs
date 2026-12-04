@@ -151,7 +151,7 @@ fn team_unmanned_visits_each_original_member_as_capture_changes_the_team() {
         assert!(object.is_unmanned());
         assert_eq!(object.owner_player_id, Some(9));
         assert_eq!(object.team_instance_id, Some(neutral_team));
-        assert!(!object.selected);
+        assert!(!object.status.selected);
         assert!(!peer.host_object(id).unwrap().is_unmanned());
         assert_eq!(peer.host_object(id).unwrap().owner_player_id, Some(1));
     }

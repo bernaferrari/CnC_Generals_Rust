@@ -867,7 +867,6 @@ mod presentation_identity_tests {
             .create_object("LegacySelUnit", Team::USA, Vec3::ZERO)
             .expect("unit");
         if let Some(o) = logic./* Wave 950 */ host_object_mut(id) {
-            o.selected = true;
             o.status.selected = true;
         }
         if let Some(p) = logic.get_player_mut(0) {
@@ -888,7 +887,7 @@ mod presentation_identity_tests {
         logic.set_fixture_object_position(id, Vec3::new(999.0, 0.0, 999.0));
         if let Some(o) = logic.host_object_mut(id) {
             o.health.current = 1.0;
-            o.selected = false;
+            o.status.selected = false;
         }
 
         // Empty unit_control selection → consumer falls back to frame.selected / object.selected.

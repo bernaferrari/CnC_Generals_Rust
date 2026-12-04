@@ -293,7 +293,7 @@ mod restrict_a_tests {
             )
             .expect("ferry");
         if let Some(o) = logic.host_object_mut(cid) {
-            o.selected = true;
+            o.status.selected = true;
         }
         if let Some(p) = logic.get_player_mut(0) {
             p.selected_objects = vec![cid];
@@ -304,10 +304,10 @@ mod restrict_a_tests {
         assert!(!frame.restrict_a.dock_open);
 
         if let Some(o) = logic.host_object_mut(cid) {
-            o.selected = false;
+            o.status.selected = false;
         }
         if let Some(o) = logic.host_object_mut(fid) {
-            o.selected = true;
+            o.status.selected = true;
             o.railed_in_transit = false;
         }
         if let Some(p) = logic.get_player_mut(0) {
