@@ -2112,7 +2112,10 @@ impl Weapon {
         base_targeter: Option<crate::object::unit::BaseAimTargeter<'_>>,
         disarm_damage: Option<&mut DisarmDamageReaction<'_>>,
     ) -> Result<bool, WeaponError> {
-        if self.template.get_request_assist_range() > 0.0 {
+        // C++ Weapon.cpp:2477-2478 tests floating-point nonzero truth.
+        // Signed negative ranges still request assistance (and NaN, like C++
+        // nonzero truth, is not equal to zero); the scan squares the value.
+        if self.template.get_request_assist_range() != 0.0 {
             if let Some(victim) = target_obj_id {
                 self.process_request_assistance(source_obj_id, victim);
             }

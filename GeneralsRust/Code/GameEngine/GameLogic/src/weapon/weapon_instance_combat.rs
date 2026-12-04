@@ -387,7 +387,10 @@ impl Weapon {
         };
         let requesting_template = requesting_guard.get_template().clone();
         let range = self.template.get_request_assist_range();
-        if range <= 0.0 {
+        // C++ processRequestAssistance does not re-test sign here: it only
+        // reaches this scan from a floating-point nonzero gate and then
+        // squares the signed value (Weapon.cpp:2906-2909).
+        if range == 0.0 {
             return;
         }
         let request_dist_sqr = range * range;

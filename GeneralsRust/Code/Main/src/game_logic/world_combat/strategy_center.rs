@@ -593,7 +593,8 @@ impl GameLogic {
     ///
     /// Same-team equivalent Patriots within leftover `getRequestAssistRange()` that
     /// are free to assist accept a clip of **4** assist-weapon shots (range **450**).
-    /// Range ≤ 0 skips the request (C++ `if (getRequestAssistRange() && victimObj)`).
+    /// Zero skips the request; signed negative nonzero ranges still scan and
+    /// square to a positive radius (C++ `if (getRequestAssistRange() && victimObj)`).
     pub(in super::super) fn process_patriot_assist_request(
         &mut self,
         requester_id: ObjectId,
@@ -602,8 +603,8 @@ impl GameLogic {
     ) {
         use crate::game_logic::host_base_defense::{
             PATRIOT_ASSIST_LASER_AUDIO, PatriotAssistLaserKind, PendingPatriotAssist,
-            is_patriot_free_to_assist, is_within_patriot_request_assist_range,
-            make_patriot_assist_lasers, patriot_request_assist_range_for_template,
+            is_patriot_free_to_assist, make_patriot_assist_lasers,
+            patriot_request_assist_range_for_template,
         };
 
         let Some(requester) = self.objects.get(&requester_id) else {
@@ -622,9 +623,10 @@ impl GameLogic {
         let Some(victim) = self.objects.get(&victim_id) else {
             return;
         };
-        if !victim.is_alive() {
-            return;
-        }
+        // C++ Weapon::processRequestAssistance (Weapon.cpp:2896-2910) receives
+        // the victim pointer from privateFireWeapon and does not re-check its
+        // body/aliveness before scanning assistants. A still-registered dying
+        // victim therefore recruits exactly like a live one.
         let victim_pos = victim.get_position();
 
         // Weapon.cpp:2477 reads the fired WeaponTemplate, not a process store
@@ -651,8 +653,9 @@ impl GameLogic {
         self.patriot_assist_residual_requests =
             self.patriot_assist_residual_requests.saturating_add(1);
 
-        // Pure residual acquire: all free equivalent Patriots in leftover
-        // RequestAssistRange that can still weapon-range the victim (nearest-first).
+        // Pure residual acquire: free equivalent Patriots in leftover
+        // RequestAssistRange, in controlling-player object iteration order.
+        // C++ does not sort nearest-first or test helper-to-victim weapon range.
         let current_time = self.frame as f32 * LOGIC_FRAME_TIMESTEP;
         let cand_snap: Vec<_> = self
             .objects

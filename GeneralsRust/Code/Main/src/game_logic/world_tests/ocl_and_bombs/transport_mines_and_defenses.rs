@@ -3010,6 +3010,158 @@ fn patriot_assist_request_ignores_helper_victim_range_and_already_assisting() {
     );
 }
 
+/// C++ Weapon.cpp:2477-2478 gates assistance on floating-point nonzero truth,
+/// and Weapon.cpp:2906-2909 squares the signed authored range. A negative
+/// nonzero RequestAssistRange therefore still recruits inside its positive
+/// squared radius; it is not clamped to zero.
+#[test]
+fn signed_negative_request_assist_range_recruits_within_squared_radius_residual() {
+    use crate::game_logic::host_base_defense::{
+        HostAssistedTargetingData, PATRIOT_SECONDARY_WEAPON,
+    };
+    use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
+    use gamelogic::weapon::{WeaponTemplate, with_weapon_store_mut};
+
+    const NEGATIVE_REQUEST_WEAPON: &str = "__NegativeRequestAssistRangeWitness";
+    let mut game_logic = GameLogic::new();
+    game_logic.with_own_services(|| {
+        ensure_host_weapon_store();
+        let _ = with_weapon_store_mut(|store| {
+            let mut template = WeaponTemplate::new(NEGATIVE_REQUEST_WEAPON.to_string());
+            template.request_assist_range = -100.0;
+            template.primary_damage = 10.0;
+            template.attack_range = 300.0;
+            template.clip_size = 1;
+            store.add_weapon_template(template);
+        });
+    });
+    ensure_test_tank_template(&mut game_logic);
+    let mut tpl = crate::game_logic::ThingTemplate::new("NegativeRangePatriot");
+    tpl.add_kind_of(KindOf::Structure)
+        .add_kind_of(KindOf::Selectable)
+        .add_kind_of(KindOf::Attackable)
+        .add_kind_of(KindOf::FSBaseDefense)
+        .set_health(600.0)
+        .set_primary_weapon_name(NEGATIVE_REQUEST_WEAPON)
+        .set_secondary_weapon_name(PATRIOT_SECONDARY_WEAPON);
+    game_logic
+        .templates
+        .insert("NegativeRangePatriot".to_string(), tpl);
+
+    let requester = game_logic
+        .create_object("NegativeRangePatriot", Team::USA, Vec3::ZERO)
+        .expect("requester");
+    let near_helper = game_logic
+        .create_object("NegativeRangePatriot", Team::USA, Vec3::new(60.0, 0.0, 0.0))
+        .expect("near helper");
+    let far_helper = game_logic
+        .create_object("NegativeRangePatriot", Team::USA, Vec3::new(-101.0, 0.0, 0.0))
+        .expect("far helper");
+    let victim = game_logic
+        .create_object("TestTank", Team::GLA, Vec3::new(200.0, 0.0, 0.0))
+        .expect("victim");
+    for id in [requester, near_helper, far_helper] {
+        let object = game_logic.host_object_mut(id).unwrap();
+        object.assisted_targeting = Some(HostAssistedTargetingData::RETAIL_PATRIOT);
+        for slot in 0..3u8 {
+            if let Some(weapon) = object.weapon_slot_mut(slot) {
+                weapon.last_fire_time = -10.0;
+            }
+        }
+        if let Some(weapon) = object.weapon.as_mut() {
+            weapon.last_fire_time = -10.0;
+        }
+    }
+
+    game_logic.frame = 1;
+    game_logic.process_patriot_assist_request(requester, victim, 0);
+
+    assert!(
+        game_logic
+            .pending_patriot_assists
+            .iter()
+            .any(|pending| pending.assistant_id == near_helper),
+        "negative signed RequestAssistRange must still recruit inside radius^2"
+    );
+    assert!(
+        !game_logic
+            .pending_patriot_assists
+            .iter()
+            .any(|pending| pending.assistant_id == far_helper),
+        "the squared negative radius must still exclude assistants beyond it"
+    );
+}
+
+/// C++ processRequestAssistance receives the victim object pointer from
+/// privateFireWeapon and scans without re-testing victim body/aliveness
+/// (Weapon.cpp:2896-2910). A still-registered dead victim is not filtered out
+/// by the assistance scan itself.
+#[test]
+fn assist_scan_does_not_recheck_victim_aliveness_residual() {
+    use crate::game_logic::host_base_defense::{
+        HostAssistedTargetingData, PATRIOT_PRIMARY_WEAPON, PATRIOT_REQUEST_ASSIST_RANGE,
+        PATRIOT_SECONDARY_WEAPON,
+    };
+    use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
+
+    ensure_host_weapon_store();
+    let mut game_logic = GameLogic::new();
+    ensure_test_tank_template(&mut game_logic);
+    let mut tpl = crate::game_logic::ThingTemplate::new("DeadVictimAssistPatriot");
+    tpl.add_kind_of(KindOf::Structure)
+        .add_kind_of(KindOf::Selectable)
+        .add_kind_of(KindOf::Attackable)
+        .add_kind_of(KindOf::FSBaseDefense)
+        .set_health(600.0)
+        .set_primary_weapon_name(PATRIOT_PRIMARY_WEAPON)
+        .set_secondary_weapon_name(PATRIOT_SECONDARY_WEAPON);
+    game_logic
+        .templates
+        .insert("DeadVictimAssistPatriot".to_string(), tpl);
+
+    let requester = game_logic
+        .create_object("DeadVictimAssistPatriot", Team::USA, Vec3::ZERO)
+        .expect("requester");
+    let helper = game_logic
+        .create_object(
+            "DeadVictimAssistPatriot",
+            Team::USA,
+            Vec3::new(PATRIOT_REQUEST_ASSIST_RANGE * 0.5, 0.0, 0.0),
+        )
+        .expect("helper");
+    let victim = game_logic
+        .create_object("TestTank", Team::GLA, Vec3::new(200.0, 0.0, 0.0))
+        .expect("victim");
+    for id in [requester, helper] {
+        let object = game_logic.host_object_mut(id).unwrap();
+        object.assisted_targeting = Some(HostAssistedTargetingData::RETAIL_PATRIOT);
+        for slot in 0..3u8 {
+            if let Some(weapon) = object.weapon_slot_mut(slot) {
+                weapon.last_fire_time = -10.0;
+            }
+        }
+        if let Some(weapon) = object.weapon.as_mut() {
+            weapon.last_fire_time = -10.0;
+        }
+    }
+    {
+        let victim_object = game_logic.host_object_mut(victim).unwrap();
+        victim_object.health.current = 0.0;
+        assert!(!victim_object.is_alive());
+    }
+
+    game_logic.frame = 1;
+    game_logic.process_patriot_assist_request(requester, victim, 0);
+
+    assert!(
+        game_logic
+            .pending_patriot_assists
+            .iter()
+            .any(|pending| pending.assistant_id == helper),
+        "C++ scans assistants for the supplied victim without an aliveness re-check"
+    );
+}
+
 /// hq-2qedt.114: C++ assistAttack on an already-assisting helper calls
 /// aiAttackObject(victim, m_clipSize) again (AssistedTargetingUpdate.cpp:74-75),
 /// which re-targets and resets setMaxShotCount to the full clip

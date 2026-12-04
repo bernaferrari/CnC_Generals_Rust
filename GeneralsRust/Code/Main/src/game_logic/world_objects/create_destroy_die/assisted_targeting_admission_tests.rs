@@ -77,6 +77,38 @@ fn pending_assist_clip_comes_from_bound_module_not_retail_four() {
     assert_eq!(pending.weapon_slot, 1);
 }
 
+/// C++ INI::parseInt stores AssistingClipSize as a signed Int. A negative
+/// clip is handed verbatim to aiAttackObject; host storage keeps the existing
+/// u32 bit shape, while the attack command observes the signed value.
+#[test]
+fn negative_authored_assist_clip_is_handed_to_ai_as_signed_budget() {
+    use crate::game_logic::{Weapon, WeaponLockType};
+    let mut w = world(&patriot(
+        "Behavior = AssistedTargetingUpdate AssistTag\n AssistingClipSize = -3\n AssistingWeaponSlot = SECONDARY\nEnd\n",
+    ));
+    let id = w.create_object_for_player("AmericaPatriotBattery", 0, Vec3::ZERO).unwrap();
+    let victim = w
+        .create_object_for_player("AuthoredVictim", 1, Vec3::new(40.0, 0.0, 0.0))
+        .unwrap();
+    {
+        let o = w.objects.get_mut(&id).unwrap();
+        crate::fixture_content::arm_with_slot_stats(o, [Some(Weapon { damage: 10.0, range: 200.0, ..Weapon::default() }), Some(Weapon { damage: 30.0, range: 200.0, ..Weapon::default() }), None]);
+    }
+    let assist = w.host_object(id).unwrap().assisted_targeting.expect("bound");
+    assert_eq!(assist.clip_size as i32, -3);
+    w.frame = 1;
+    w.pending_patriot_assists.push(
+        crate::game_logic::host_base_defense::PendingPatriotAssist::new(
+            id, victim, id, 1, "AmericaPatriotBattery", assist, false,
+        ),
+    );
+    w.update_pending_patriot_assists();
+    let o = w.host_object(id).unwrap();
+    assert_eq!(o.weapon_lock_type, WeaponLockType::LockedTemporarily);
+    assert_eq!(o.max_shots_to_fire, -3);
+    assert_eq!(o.target, Some(victim));
+}
+
 /// hq-2qedt.31: AssistedTargetingUpdate.cpp:74-75 — assistAttack locks the
 /// authored slot LOCKED_TEMPORARILY then aiAttackObject(victim, clipSize).
 /// No instant clip damage is dealt by the assist path itself.

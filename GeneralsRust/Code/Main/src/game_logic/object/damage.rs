@@ -1894,6 +1894,19 @@ mod tests {
     }
 
     #[test]
+    fn faerie_fire_repaint_resets_deadline_even_when_shorter() {
+        // C++ StatusDamageHelper.cpp:60-68: re-getting the same status resets
+        // m_frameToHeal unconditionally; multiple painters do not stack or
+        // preserve the longer deadline.
+        let mut o = vehicle("FaerieRepaint", 47, 100.0);
+        o.do_status_damage("FAERIE_FIRE", 100, 10);
+        assert_eq!(o.faerie_fire_until_frame, 110);
+        o.do_status_damage("FAERIE_FIRE", 5, 20);
+        assert_eq!(o.faerie_fire_until_frame, 25);
+        assert!(o.is_faerie_fire());
+    }
+
+    #[test]
     fn status_none_does_not_hardcode_faerie_fire() {
         let mut health_events = crate::game_logic::HostHealthEvents::default();
 

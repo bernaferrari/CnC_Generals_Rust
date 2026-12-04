@@ -397,10 +397,14 @@ fn parse_weapon_slot(
     if tokens.is_empty() {
         return Err(INIError::InvalidData);
     }
+    // C++ INI::parseLookupList uses exactly the names in
+    // TheWeaponSlotTypeNamesLookupList (WeaponSet.h:42-48):
+    // PRIMARY/SECONDARY/TERTIARY. The *_WEAPON spellings are enum identifiers,
+    // not authored INI tokens, and are invalid data.
     let slot = match tokens[0].to_ascii_uppercase().as_str() {
-        "PRIMARY" | "PRIMARY_WEAPON" => WeaponSlotType::Primary,
-        "SECONDARY" | "SECONDARY_WEAPON" => WeaponSlotType::Secondary,
-        "TERTIARY" | "TERTIARY_WEAPON" => WeaponSlotType::Tertiary,
+        "PRIMARY" => WeaponSlotType::Primary,
+        "SECONDARY" => WeaponSlotType::Secondary,
+        "TERTIARY" => WeaponSlotType::Tertiary,
         _ => return Err(INIError::InvalidData),
     };
     data.weapon_slot = slot;
@@ -502,6 +506,20 @@ mod tests {
         assert!(
             !assisted.is_free_to_assist(),
             "retired owner cannot bind to the same-ID peer"
+        );
+    }
+
+    #[test]
+    fn assisting_weapon_slot_parse_accepts_exact_ini_names_only() {
+        let mut ini = INI::new();
+        let mut data = AssistedTargetingUpdateModuleData::default();
+        parse_weapon_slot(&mut ini, &mut data, &["secondary"]).unwrap();
+        assert_eq!(data.weapon_slot, WeaponSlotType::Secondary);
+        parse_weapon_slot(&mut ini, &mut data, &["TERTIARY"]).unwrap();
+        assert_eq!(data.weapon_slot, WeaponSlotType::Tertiary);
+        assert!(
+            parse_weapon_slot(&mut ini, &mut data, &["SECONDARY_WEAPON"]).is_err(),
+            "C++ parseLookupList recognizes only PRIMARY/SECONDARY/TERTIARY"
         );
     }
 

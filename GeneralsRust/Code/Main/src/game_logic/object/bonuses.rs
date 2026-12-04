@@ -465,12 +465,16 @@ impl Object {
         self.status.faerie_fire
     }
 
-    /// Apply FAERIE_FIRE status residual until absolute frame (refresh extends timer).
+    /// Apply FAERIE_FIRE status residual until an absolute frame.
+    ///
+    /// C++ StatusDamageHelper::doStatusDamage resets the timer on every
+    /// repaint, even when the new deadline is earlier than the old one
+    /// (StatusDamageHelper.cpp:60-68); painters do not stack or max-merge.
 
     /// C++ Object::doStatusDamage residual.
     ///
     /// `status_name` is an OBJECT_STATUS_* residual name (e.g. "FAERIE_FIRE").
-    /// `duration_frames` is the timer length; refresh extends if later.
+    /// `duration_frames` is the timer length; every repaint resets the deadline.
     pub fn do_status_damage(
         &mut self,
         status_name: &str,
@@ -498,9 +502,7 @@ impl Object {
 
     pub fn apply_faerie_fire(&mut self, until_frame: u32) {
         self.set_status_faerie_fire(true);
-        if until_frame > self.faerie_fire_until_frame {
-            self.faerie_fire_until_frame = until_frame;
-        }
+        self.faerie_fire_until_frame = until_frame;
     }
 
     /// Clear FAERIE_FIRE residual status.
