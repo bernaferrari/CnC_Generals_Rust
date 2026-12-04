@@ -32,7 +32,7 @@ fn world(map: &std::path::Path) -> GameLogic {
         .admit_object_ini_sources([(
             "StealthVisibilityOwner.ini".into(),
             "Object VisibilityTarget\n KindOf = VEHICLE SELECTABLE\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = StealthUpdate StealthTag\n StealthDelay = 0\n InnateStealth = No\n End\nEnd\n\
-             Object VisibilityDetector\n KindOf = VEHICLE SELECTABLE\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\n".into(),
+             Object VisibilityDetector\n KindOf = VEHICLE SELECTABLE\n VisionRange = 500\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\n".into(),
         )])
         .unwrap();
     world.start_new_game(GameMode::SinglePlayer).unwrap();
@@ -87,14 +87,16 @@ fn live_visibility_uses_receiving_object_status_not_core_singletons() {
     let peer_root = tempfile::tempdir().unwrap();
     let owner_map = minimal_map(owner_root.path());
     let peer_map = minimal_map(peer_root.path());
+    let target_position = glam::Vec3::new(100.0, 0.0, 100.0);
+    let detector_position = target_position + glam::Vec3::X;
     let mut owner = world(&owner_map);
     let mut peer = world(&peer_map);
 
     let owner_target = owner
-        .create_object_for_player("VisibilityTarget", 2, glam::Vec3::ZERO)
+        .create_object_for_player("VisibilityTarget", 2, target_position)
         .unwrap();
     let peer_target = peer
-        .create_object_for_player("VisibilityTarget", 2, glam::Vec3::ZERO)
+        .create_object_for_player("VisibilityTarget", 2, target_position)
         .unwrap();
     assert_eq!(
         owner_target, peer_target,
@@ -105,12 +107,12 @@ fn live_visibility_uses_receiving_object_status_not_core_singletons() {
     // Keep the local player active in the owner match without granting it a
     // detector. Victory processing otherwise eliminates its empty force.
     owner
-        .create_object_for_player("VisibilityDetector", 1, glam::Vec3::new(1.0, 0.0, 0.0))
+        .create_object_for_player("VisibilityDetector", 1, detector_position)
         .unwrap();
     // Give the peer a real receiving detector; Main's detector scan writes the
     // peer target's canonical Object status without a parallel registry.
     let detector = peer
-        .create_object_for_player("VisibilityDetector", 1, glam::Vec3::new(1.0, 0.0, 0.0))
+        .create_object_for_player("VisibilityDetector", 1, detector_position)
         .unwrap();
     peer.host_object_mut(detector)
         .unwrap()
@@ -119,6 +121,7 @@ fn live_visibility_uses_receiving_object_status_not_core_singletons() {
     reveal_all(&mut peer, "<Local Player>");
     owner.update_with_dt(1.0 / 30.0);
     peer.update_with_dt(1.0 / 30.0);
+    assert!(peer.get_visible_objects(1).contains(&peer_target));
     for world in [&mut owner, &mut peer] {
         let frame = world.get_frame();
         world.host_object_mut(owner_target).unwrap().apply_grant_stealth(frame);
@@ -134,6 +137,9 @@ fn live_visibility_uses_receiving_object_status_not_core_singletons() {
     peer.update_stealth_and_detection().unwrap();
     assert!(!peer.host_object(peer_target).unwrap().status.detected);
     peer.update_stealth_and_detection().unwrap();
+    assert!(peer.host_object(peer_target).unwrap().status.detected);
+    // Publish the shroud observation through the regular world update.
+    peer.update_with_dt(1.0 / 30.0);
     assert!(peer.host_object(peer_target).unwrap().status.detected);
 
     // Seed the legacy Core singleton with a conflicting same-ID invisible
