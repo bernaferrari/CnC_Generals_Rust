@@ -779,7 +779,7 @@ End
         .unwrap();
     let current_time = world.frame as f32 * LOGIC_FRAME_TIMESTEP;
     let ship_object = world.host_object(ship).unwrap();
-    use gamelogic::common::TurretType;
+    use generals_sim::weapon::TurretType;
     assert_eq!(ship_object.which_turret_for_weapon_slot(0), TurretType::Primary);
     assert_eq!(ship_object.which_turret_for_weapon_slot(1), TurretType::Secondary);
     for slot in [0, 1] {

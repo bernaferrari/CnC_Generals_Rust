@@ -4,7 +4,7 @@
 //! MobMemberSlavedUpdate.cpp. The module is instance-owned here; no dual-world
 //! compatibility registry or process-global object lookup participates.
 use super::super::*;
-use crate::game_logic::host_slave_drones::{
+use generals_sim::object::mob_member_slaved_update::{
     MobMemberMobState, MobMemberSlavedUpdateRuntime,
 };
 
@@ -91,16 +91,13 @@ impl GameLogic {
         ];
         self.mob_member_slaved_updates.insert(
             id,
-            MobMemberSlavedUpdateRuntime {
+            MobMemberSlavedUpdateRuntime::new(
                 generation,
                 epoch,
                 frames_to_wait,
-                mob_state: MobMemberMobState::None,
                 personal_color,
-                primary_victim: None,
-                squirrelliness_ratio: facts.squirrelliness,
-                catch_up_crisis_timer: 0,
-            },
+                facts.squirrelliness,
+            ),
         );
     }
 

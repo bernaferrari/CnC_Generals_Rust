@@ -1,6 +1,6 @@
 use super::*;
 use game_engine::common::bit_flags::WeaponSetFlags;
-use gamelogic::common::TurretType;
+use generals_sim::weapon::TurretType;
 use generals_sim::weapon::{
     WeaponBonus, WeaponBonusField, WeaponChoiceCriteria, WeaponSelectionDecision,
     WeaponSelectionHost, WeaponSelectionQuery, WeaponSelectionVictimFacts,

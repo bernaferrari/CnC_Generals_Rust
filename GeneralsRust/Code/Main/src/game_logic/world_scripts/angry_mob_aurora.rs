@@ -2506,7 +2506,7 @@ mod spawn_behavior_parity {
     fn member_module(
         logic: &GameLogic,
         id: ObjectId,
-    ) -> &crate::game_logic::host_slave_drones::MobMemberSlavedUpdateRuntime {
+    ) -> &generals_sim::object::mob_member_slaved_update::MobMemberSlavedUpdateRuntime {
         let generation = logic.host_object(id).unwrap().visual_object_generation;
         logic
             .mob_member_slaved_updates

@@ -67,7 +67,7 @@ pub fn restore_objectless_from_client_drawables(
                 indicator_color: generals_game_domain::primitives::Color::default(),
                 position: glam::Vec3::ZERO,
                 orientation: 0.0,
-                shroud_status_object_id: gamelogic::common::types::INVALID_ID,
+                shroud_status_object_id: generals_game_domain::primitives::INVALID_ID,
                 beam_start: None,
                 beam_end: None,
                 beam_width: None,

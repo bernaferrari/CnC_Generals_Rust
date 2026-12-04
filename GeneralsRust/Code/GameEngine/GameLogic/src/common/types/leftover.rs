@@ -17,13 +17,7 @@
 /// This is an alias to UpdateContext for backwards compatibility
 pub type GameLogicContext<'a> = UpdateContext<'a>;
 
-/// Turret Type enumeration (matches C++ TurretType)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TurretType {
-    Invalid = -1,
-    Primary = 0,
-    Secondary = 1,
-}
+pub use generals_game_domain::weapon::TurretType;
 
 /// Model Condition State - represents a snapshot of model conditions
 /// Alias to ModelConditionFlags for convenience

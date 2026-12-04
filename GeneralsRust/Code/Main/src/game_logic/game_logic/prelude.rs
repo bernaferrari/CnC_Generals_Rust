@@ -41,7 +41,7 @@ pub(super) use game_engine::common::well_known_keys::{
     key_team_name, key_team_owner,
 };
 pub(super) use gamelogic::ai::the_ai;
-pub(super) use gamelogic::common::CommandSourceType;
+pub(super) use game_engine::common::game_common::CommandSourceType;
 pub(super) use gamelogic::modules::AIUpdateInterfaceExt;
 pub(super) use gamelogic::player::{
     GameDifficulty as LogicGameDifficulty, Player as LogicPlayer, PlayerList as LogicPlayerList,

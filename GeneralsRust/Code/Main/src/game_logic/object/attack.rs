@@ -1,5 +1,5 @@
 use super::*;
-use gamelogic::common::TurretType;
+use generals_sim::weapon::TurretType;
 
 #[derive(Clone, Copy)]
 enum WeaponShotRoute {

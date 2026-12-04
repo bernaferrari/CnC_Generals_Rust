@@ -710,7 +710,7 @@ pub struct GameLogic {
     pub(crate) angry_mobs: crate::game_logic::host_angry_mob::HostAngryMobRegistry,
     /// C++ MobMemberSlavedUpdate per-module runtime state for this world.
     pub(crate) mob_member_slaved_updates:
-        crate::game_logic::host_slave_drones::MobMemberSlavedUpdateRegistry,
+        generals_sim::object::mob_member_slaved_update::MobMemberSlavedUpdateRegistry,
 
     /// Host SCIENCE_StealthFighter production gate residual honesty.
     /// Fail-closed: not full PrerequisiteSciences rank tree / control-bar science UI.

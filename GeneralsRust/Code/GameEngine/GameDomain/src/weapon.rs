@@ -2,6 +2,14 @@
 
 use serde::{Deserialize, Serialize};
 
+/// C++ WhichTurretType from Common/GameCommon.h.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TurretType {
+    Invalid = -1,
+    Primary = 0,
+    Secondary = 1,
+}
+
 /// Authored weapon slots in C++ GameType.h.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]

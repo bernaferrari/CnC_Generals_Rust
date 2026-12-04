@@ -51,7 +51,7 @@ pub use firing::{
     evaluate_weapon_delivery, evaluate_weapon_post_fire, evaluate_weapon_pre_fire,
     validate_fire_barrel, weapon_fire_special_branch,
 };
-pub use generals_game_domain::weapon::{WeaponFireStatus, WeaponLockType, WeaponSlotType};
+pub use generals_game_domain::weapon::{TurretType, WeaponFireStatus, WeaponLockType, WeaponSlotType};
 pub use ini::{
     WeaponDefinitionLoadType, WeaponEffectOverrides, apply_weapon_ini, apply_weapon_ini_fields,
     parse_weapon_definitions_ini_into,

@@ -861,7 +861,7 @@ impl GameLogic {
             .get(&unit_id)
             .is_some_and(|unit| {
                 unit.which_turret_for_weapon_slot(unit.active_weapon_slot)
-                    == gamelogic::common::TurretType::Secondary
+                    == generals_sim::weapon::TurretType::Secondary
             })
     }
 
