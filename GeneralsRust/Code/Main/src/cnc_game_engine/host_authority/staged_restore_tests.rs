@@ -757,8 +757,8 @@ fn forced_post_restore_failure_restores_globals_and_tls_effect_queues() {
                     assert!(staged.isInGame(), "failure is injected after map load");
                     assert_eq!(staged.ai_definitions.baseline().resources_poor, 7654);
                     assert_eq!(staged.production_energy_rules().min_speed, 0.5);
-                    assert!(gamelogic::runtime_world_transaction::world_runtime_staging_active_in(&staged.world_services));
-                    assert!(!gamelogic::runtime_world_transaction::world_runtime_staging_active_in(&source.world_services));
+                    assert!(crate::cnc_game_engine::runtime_world_stage::world_runtime_staging_active_in(&staged.world_services));
+                    assert!(!crate::cnc_game_engine::runtime_world_stage::world_runtime_staging_active_in(&source.world_services));
                     assert!(
                         staged.host_objects().registered_is_empty(),
                         "map foundation Objects retire before saved Object admission"

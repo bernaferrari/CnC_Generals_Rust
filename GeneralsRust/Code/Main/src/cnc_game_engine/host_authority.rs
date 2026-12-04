@@ -1,5 +1,6 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
+use super::runtime_world_stage::{HostRuntimeWorldStage, StagedHostRuntimeWorld};
 
 /// Private staging error preserves the actual failed logical owner. Public
 /// SaveLoadError remains unchanged only AFTER the receiving owner retains it.
@@ -48,7 +49,7 @@ struct StagedRestoreWorld {
     native_map: super::map_native_admission::NativeMapCandidate,
     logic: crate::game_logic::GameLogic,
     info: SaveGameInfo,
-    runtime_world: gamelogic::runtime_world_transaction::StagedHostRuntimeWorld,
+    runtime_world: StagedHostRuntimeWorld,
     shroud: generals_sim::shroud::ShroudSnapshot,
     /// Renderer-owned Drawable state decoded with the logical world.  It is
     /// queued only after the staged world has committed, then validated
@@ -2550,7 +2551,7 @@ impl CnCGameEngine {
         let mut candidate = crate::game_logic::GameLogic::in_application(
             &live.world_services.common().application,
         );
-        let stage = gamelogic::runtime_world_transaction::HostRuntimeWorldStage::begin(
+        let stage = HostRuntimeWorldStage::begin(
             &candidate.world_services,
         );
         let preparation = (|| -> Result<_, String> {
@@ -2871,7 +2872,7 @@ impl CnCGameEngine {
             &live_services.common().application,
         );
         let runtime_stage =
-            gamelogic::runtime_world_transaction::HostRuntimeWorldStage::begin(&staged.world_services);
+            HostRuntimeWorldStage::begin(&staged.world_services);
         // TerrainLogic::enableWaterGrid reads the receiving application's
         // authored GameData. Keep the candidate's copy detached until commit.
         let receiving_game_data = live_services

@@ -68,7 +68,7 @@ pub(crate) fn dispatch_pending_team_script_events(
     frame: u32,
 ) {
     // Detached save candidates hold callbacks until admission.
-    if crate::runtime_world_transaction::world_runtime_staging_active_in(world) {
+    if world.team_factory().save_stage_active() {
         return;
     }
     let pending = take_team_script_events(world);

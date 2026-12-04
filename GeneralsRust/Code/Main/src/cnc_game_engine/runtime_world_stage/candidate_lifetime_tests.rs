@@ -1,5 +1,5 @@
 use super::*;
-use crate::player::Player;
+use gamelogic::player::Player;
 use std::sync::RwLock;
 
 #[test]
@@ -44,14 +44,12 @@ fn seed(services: &WorldServices, marker: u32) {
 }
 
 fn expect_marker(services: &WorldServices, marker: u32) {
-    assert!(
-        services
-            .players()
-            .read()
-            .unwrap()
-            .get_player(marker as i32)
-            .is_some()
-    );
+    assert!(services
+        .players()
+        .read()
+        .unwrap()
+        .get_player(marker as i32)
+        .is_some());
     assert_eq!(
         services.team_factory().lock().unwrap().get_next_team_id(),
         marker

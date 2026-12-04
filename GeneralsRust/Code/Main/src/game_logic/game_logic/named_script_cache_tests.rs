@@ -263,7 +263,7 @@ mod initial_and_stage_tests {
                     .unwrap();
                 assert_eq!(tracker.get_object_id("ForeignNamed").unwrap(), Some(999));
                 let (mut candidate, id) = world("CandidateName");
-                let stage = gamelogic::runtime_world_transaction::HostRuntimeWorldStage::begin(
+                let stage = crate::cnc_game_engine::runtime_world_stage::HostRuntimeWorldStage::begin(
                     &candidate.world_services,
                 );
                 first_update(&mut candidate);

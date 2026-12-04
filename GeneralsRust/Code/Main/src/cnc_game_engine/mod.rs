@@ -99,6 +99,7 @@ mod eva_delivery;
 mod fps_limiter;
 mod golden_capture;
 mod host_authority;
+pub(crate) mod runtime_world_stage;
 mod hotkeys;
 pub(crate) mod ini_crc_boot;
 mod input;

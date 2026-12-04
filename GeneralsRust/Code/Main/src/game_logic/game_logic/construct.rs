@@ -1548,7 +1548,7 @@ mod ownership_tests {
 
         {
             let candidate = GameLogic::new();
-            let _stage = gamelogic::runtime_world_transaction::HostRuntimeWorldStage::begin(
+            let _stage = crate::cnc_game_engine::runtime_world_stage::HostRuntimeWorldStage::begin(
                 &candidate.world_services,
             );
             let staged = GameLogic::initialize();

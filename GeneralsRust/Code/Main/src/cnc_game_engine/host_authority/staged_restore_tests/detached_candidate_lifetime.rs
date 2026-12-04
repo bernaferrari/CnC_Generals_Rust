@@ -7,7 +7,7 @@ fn stage_decoded(
     source: &GameLogic,
     slot: &str,
 ) -> Result<StagedRestoreWorld, RestoreStagingFailure> {
-    use gamelogic::runtime_world_transaction::world_runtime_staging_active_in;
+    use crate::cnc_game_engine::runtime_world_stage::world_runtime_staging_active_in;
     use gamelogic::system::engine_stores::{active_services, is_services_active};
 
     let peer = active_services();
@@ -125,7 +125,7 @@ fn actual_main_holds_a_while_staging_b_and_malformed_c_then_drops_b_commits_a_an
                 before
             );
             assert!(Arc::ptr_eq(&live.world_services, &live_services));
-            assert!(!gamelogic::runtime_world_transaction::world_runtime_staging_active());
+            assert!(!crate::cnc_game_engine::runtime_world_stage::world_runtime_staging_active());
 
             // A's actual Main decoded candidate remains held during this whole call.
             let b = peer
@@ -154,7 +154,7 @@ fn actual_main_holds_a_while_staging_b_and_malformed_c_then_drops_b_commits_a_an
                 before,
                 "malformed C rejects before live mutation while A and B remain held"
             );
-            assert!(!gamelogic::runtime_world_transaction::world_runtime_staging_active());
+            assert!(!crate::cnc_game_engine::runtime_world_stage::world_runtime_staging_active());
 
             let StagedRestoreWorld {
                 logic: b_logic,
@@ -198,7 +198,7 @@ fn actual_main_holds_a_while_staging_b_and_malformed_c_then_drops_b_commits_a_an
                 expected_a
             );
             assert!(!Arc::ptr_eq(&live.world_services, &live_services));
-            assert!(!gamelogic::runtime_world_transaction::world_runtime_staging_active());
+            assert!(!crate::cnc_game_engine::runtime_world_stage::world_runtime_staging_active());
             live.destroy_all_objects_immediate_with_effects_checked(&mut Default::default())
                 .unwrap();
             live.reset();

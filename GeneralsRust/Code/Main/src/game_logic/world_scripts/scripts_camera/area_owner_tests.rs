@@ -33,7 +33,7 @@ fn receiving_area_queries_and_map_install_never_publish_or_consume_foreign_track
                 ))
                 .unwrap();
             let before = tracker.get_area_aabb("OwnedArea");
-            let stage = gamelogic::runtime_world_transaction::HostRuntimeWorldStage::begin(
+            let stage = crate::cnc_game_engine::runtime_world_stage::HostRuntimeWorldStage::begin(
                 &owner.world_services,
             );
             assert_eq!(

@@ -1,6 +1,6 @@
 //! Actual native staging admission, without constructing a GPU engine.
 use crate::game_logic::GameLogic;
-use gamelogic::runtime_world_transaction::HostRuntimeWorldStage;
+use crate::cnc_game_engine::runtime_world_stage::HostRuntimeWorldStage;
 
 #[test]
 fn native_team_preflight_empty_guard_batches_finish_without_global_script_discovery() {

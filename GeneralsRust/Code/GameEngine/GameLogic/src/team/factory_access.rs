@@ -3,116 +3,24 @@
 // Split from `team.rs` for module-size parity.
 // Observable behavior is unchanged.
 
-/// RAII guard for TeamFactory that flushes pending create-actions after unlock.
-pub struct TeamFactoryGuard<'a> {
-    inner: Option<MutexGuard<'a, TeamFactoryState>>,
-}
+pub type TeamFactoryGuard<'a> =
+    generals_sim::team_factory_access::TeamFactoryGuard<'a, TeamFactory>;
+pub type TeamFactoryMutex = generals_sim::team_factory_access::TeamFactoryMutex<TeamFactory>;
 
-impl<'a> TeamFactoryGuard<'a> {
-    fn new(inner: MutexGuard<'a, TeamFactoryState>) -> Self {
-        Self { inner: Some(inner) }
-    }
-}
+impl generals_sim::team_factory_access::TeamFactoryCallbacks for TeamFactory {
+    type Batch = TeamFactoryDeferredEffects;
 
-impl Deref for TeamFactoryGuard<'_> {
-    type Target = TeamFactory;
-
-    fn deref(&self) -> &Self::Target {
-        &self
-            .inner
-            .as_deref()
-            .expect("TeamFactoryGuard missing inner")
-            .factory
-    }
-}
-
-impl DerefMut for TeamFactoryGuard<'_> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self
-            .inner
-            .as_deref_mut()
-            .expect("TeamFactoryGuard missing inner")
-            .factory
-    }
-}
-
-impl Drop for TeamFactoryGuard<'_> {
-    fn drop(&mut self) {
-        let Some(mut guard) = self.inner.take() else {
-            return;
-        };
-        let pending = guard.factory.drain_pending_create_action_scripts();
-        let pending_generic = guard.factory.drain_pending_generic_script_evals();
-        if pending.is_empty() && pending_generic.is_empty() {
-            return;
+    fn take_callbacks(&mut self) -> Option<Self::Batch> {
+        let create = self.drain_pending_create_action_scripts();
+        let generic = self.drain_pending_generic_script_evals();
+        if create.is_empty() && generic.is_empty() {
+            return None;
         }
-        let effects = TeamFactoryDeferredEffects::new(pending, pending_generic);
-        if let Some(staged) = &mut guard.staged_effects {
-            staged.push(effects);
-            return;
-        }
-        drop(guard);
-        effects.execute_after_unlock();
-    }
-}
-
-#[derive(Debug)]
-struct TeamFactoryState {
-    factory: TeamFactory,
-    staged_effects: Option<Vec<TeamFactoryDeferredEffects>>,
-}
-
-/// Mutex wrapper that returns TeamFactoryGuard with post-unlock flush semantics.
-#[derive(Debug)]
-pub struct TeamFactoryMutex {
-    inner: Mutex<TeamFactoryState>,
-}
-
-impl TeamFactoryMutex {
-    fn new() -> Self {
-        Self {
-            inner: Mutex::new(TeamFactoryState {
-                factory: TeamFactory::new(),
-                staged_effects: None,
-            }),
-        }
+        Some(TeamFactoryDeferredEffects::new(create, generic))
     }
 
-    pub fn lock(&self) -> LockResult<TeamFactoryGuard<'_>> {
-        match self.inner.lock() {
-            Ok(guard) => Ok(TeamFactoryGuard::new(guard)),
-            Err(poisoned) => Err(PoisonError::new(TeamFactoryGuard::new(
-                poisoned.into_inner(),
-            ))),
-        }
-    }
-
-    /// Non-blocking lock for map-load fail-open. An abandoned startup worker
-    /// can still hold this mutex while `start_game_from_ui` syncs the live map.
-    pub fn try_lock(&self) -> TryLockResult<TeamFactoryGuard<'_>> {
-        match self.inner.try_lock() {
-            Ok(guard) => Ok(TeamFactoryGuard::new(guard)),
-            Err(TryLockError::Poisoned(poisoned)) => Err(TryLockError::Poisoned(PoisonError::new(
-                TeamFactoryGuard::new(poisoned.into_inner()),
-            ))),
-            Err(TryLockError::WouldBlock) => Err(TryLockError::WouldBlock),
-        }
-    }
-
-    /// Replace the factory contents at a whole-world transaction boundary.
-    ///
-    /// This intentionally bypasses [`TeamFactoryGuard`].  The normal guard
-    /// executes queued `ExecuteActionsOnCreate` and generic-script callbacks
-    /// when it is dropped, which is correct for an ordinary simulation update
-    /// but unsafe while a save restore is only staging a replacement world.
-    /// Call only from the single host game thread while no regular team update
-    /// is in progress.
-    pub(crate) fn replace_for_world_boundary(&self, next: TeamFactory) -> TeamFactory {
-        let mut guard = match self.inner.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        std::mem::replace(&mut guard.factory, next)
+    fn dispatch_callbacks(batch: Self::Batch) {
+        batch.execute_after_unlock();
     }
 }
 
@@ -128,7 +36,7 @@ impl TeamFactoryHandle {
     /// Create an independent factory for a new match.
     pub fn new() -> Self {
         Self {
-            inner: Arc::new(TeamFactoryMutex::new()),
+            inner: Arc::new(TeamFactoryMutex::new(TeamFactory::new())),
         }
     }
 
@@ -146,38 +54,14 @@ impl TeamFactoryHandle {
         self.inner.try_lock()
     }
 
-    pub(crate) fn begin_save_stage(&self) -> bool {
-        let mut state = self
-            .inner
-            .inner
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if state.staged_effects.is_some() {
-            return false;
-        }
-        state.staged_effects = Some(Vec::new());
-        true
+    pub fn begin_save_stage(
+        &self,
+    ) -> Option<generals_sim::team_factory_access::TeamCallbackStage<TeamFactory>> {
+        self.inner.begin_stage()
     }
 
-    pub(crate) fn finish_save_stage(&self) -> Vec<TeamFactoryDeferredEffects> {
-        let mut state = self
-            .inner
-            .inner
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        state
-            .staged_effects
-            .take()
-            .expect("TeamFactory has no active save stage")
-    }
-
-    pub(crate) fn save_stage_active(&self) -> bool {
-        let state = self
-            .inner
-            .inner
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        state.staged_effects.is_some()
+    pub fn save_stage_active(&self) -> bool {
+        self.inner.stage_active()
     }
 
     /// Inspect this factory without draining its deferred callbacks. Ordinary
@@ -186,10 +70,10 @@ impl TeamFactoryHandle {
         &self,
         read: impl FnOnce(&TeamFactory) -> R,
     ) -> LockResult<R> {
-        match self.inner.inner.lock() {
-            Ok(state) => Ok(read(&state.factory)),
-            Err(poisoned) => Err(PoisonError::new(read(&poisoned.into_inner().factory))),
-        }
+        self.inner.with_unflushed(|factory| match factory {
+            Ok(factory) => Ok(read(factory)),
+            Err(error) => Err(PoisonError::new(read(error.into_inner()))),
+        })
     }
 
     /// Change a receiving prototype's controller without flushing unrelated
@@ -200,14 +84,10 @@ impl TeamFactoryHandle {
         team_id: TeamID,
         controller: u32,
     ) -> Result<Option<TeamPrototypeControllerTransfer>, String> {
-        let mut state = self
-            .inner
-            .inner
-            .lock()
-            .map_err(|_| "receiving TeamFactory lock poisoned".to_string())?;
-        Ok(state
-            .factory
-            .transfer_team_prototype_controller(team_id, controller))
+        self.inner.with_unflushed(|factory| {
+            let factory = factory.map_err(|_| "receiving TeamFactory lock poisoned".to_string())?;
+            Ok(factory.transfer_team_prototype_controller(team_id, controller))
+        })
     }
 
     /// Whether an admitted eligible slot has a non-empty definition and thus
@@ -270,12 +150,11 @@ impl TeamFactoryHandle {
         &self,
         names: Option<&[String]>,
     ) -> Result<TeamFactory, String> {
-        let guard = self
-            .inner
-            .inner
-            .lock()
-            .map_err(|_| "team definition catalog poisoned")?;
-        guard.factory.detached_definition_catalog(names)
+        self.inner.with_unflushed(|factory| {
+            factory
+                .map_err(|_| "team definition catalog poisoned")?
+                .detached_definition_catalog(names)
+        })
     }
 
     /// Replace contents only at an explicit whole-world boundary.
@@ -358,7 +237,7 @@ impl Default for TeamFactoryHandle {
 /// factory retains these for preflight because native admission runs its
 /// authored actions directly with the receiving interpreter.
 #[derive(Debug)]
-pub(crate) struct TeamFactoryDeferredEffects {
+pub struct TeamFactoryDeferredEffects {
     create_action_scripts: Vec<String>,
     generic_script_evals: Vec<PendingTeamGenericScriptEval>,
 }
@@ -374,7 +253,7 @@ impl TeamFactoryDeferredEffects {
         }
     }
 
-    pub(crate) fn pending_callback_counts(&self) -> (usize, usize) {
+    pub fn pending_callback_counts(&self) -> (usize, usize) {
         (
             self.create_action_scripts.len(),
             self.generic_script_evals.len(),
@@ -384,36 +263,6 @@ impl TeamFactoryDeferredEffects {
     fn execute_after_unlock(self) {
         execute_pending_team_create_action_scripts(self.create_action_scripts);
         execute_pending_team_generic_script_evals(self.generic_script_evals);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn pending_for_world_transaction_test(create: bool, generic: bool) -> Self {
-        let prototype = Arc::new(TeamPrototype::new("ForeignPrototype".into()));
-        let team = Arc::new(RwLock::new(Team::new("ForeignTeam".into(), 7)));
-        Self::new(
-            if create {
-                vec!["ForeignCreate".to_owned()]
-            } else {
-                Vec::new()
-            },
-            if generic {
-                vec![PendingTeamGenericScriptEval {
-                    team,
-                    prototype,
-                    team_name: "ForeignTeam".to_owned(),
-                    script_name: "ForeignGeneric".to_owned(),
-                    script_index: 0,
-                    current_player_name: None,
-                }]
-            } else {
-                Vec::new()
-            },
-        )
-    }
-
-    #[cfg(test)]
-    pub(crate) fn empty_for_world_transaction_test() -> Self {
-        Self::new(Vec::new(), Vec::new())
     }
 }
 
@@ -476,8 +325,8 @@ mod detached_definition_tests {
     #[test]
     fn definition_catalog_keeps_ids_order_controllers_without_runtime_aliases_or_callbacks() {
         let handle = TeamFactoryHandle::new();
-        {
-            let factory = &mut handle.inner.inner.lock().unwrap().factory;
+        handle.inner.with_unflushed(|factory| {
+            let factory = factory.unwrap();
             let mut definition = TeamPrototype::new("OwnedDefinition".into());
             definition.set_id(37);
             definition.set_owner_name("actual_owner".into());
@@ -492,35 +341,38 @@ mod detached_definition_tests {
                 .pending_create_action_scripts
                 .push("do_not_flush".into());
             factory.catalog.set_next_prototype_id(38);
-        }
+        });
         let names = vec!["OwnedDefinition".to_string()];
         let detached = handle.detached_definition_catalog(Some(&names)).unwrap();
-        let original = &handle.inner.inner.lock().unwrap().factory;
-        assert_eq!(original.pending_create_action_scripts, ["do_not_flush"]);
-        assert!(detached.pending_create_action_scripts.is_empty());
-        assert_eq!(detached.prototype_names(), original.prototype_names());
-        assert_eq!(
-            detached.admitted_prototype_controller("OwnedDefinition"),
-            original.admitted_prototype_controller("OwnedDefinition")
-        );
-        assert_eq!(detached.get_next_team_prototype_id(), 38);
-        assert!(detached.teams.is_empty());
-        let before = original.find_team_prototype("OwnedDefinition").unwrap();
-        let after = detached.find_team_prototype("OwnedDefinition").unwrap();
-        assert_eq!(after.get_id(), before.get_id());
-        assert_eq!(after.get_owner_name(), before.get_owner_name());
-        assert!(before.production_condition_always_false());
-        after.set_production_condition_always_false(false);
-        assert!(before.production_condition_always_false());
-        assert!(!after.production_condition_always_false());
+        handle
+            .with_read_without_flushing(|original| {
+                assert_eq!(original.pending_create_action_scripts, ["do_not_flush"]);
+                assert!(detached.pending_create_action_scripts.is_empty());
+                assert_eq!(detached.prototype_names(), original.prototype_names());
+                assert_eq!(
+                    detached.admitted_prototype_controller("OwnedDefinition"),
+                    original.admitted_prototype_controller("OwnedDefinition")
+                );
+                assert_eq!(detached.get_next_team_prototype_id(), 38);
+                assert!(detached.teams.is_empty());
+                let before = original.find_team_prototype("OwnedDefinition").unwrap();
+                let after = detached.find_team_prototype("OwnedDefinition").unwrap();
+                assert_eq!(after.get_id(), before.get_id());
+                assert_eq!(after.get_owner_name(), before.get_owner_name());
+                assert!(before.production_condition_always_false());
+                after.set_production_condition_always_false(false);
+                assert!(before.production_condition_always_false());
+                assert!(!after.production_condition_always_false());
+            })
+            .unwrap();
     }
 
     #[test]
     fn edge_flag_access_does_not_flush_pending_factory_callbacks() {
         let handle = TeamFactoryHandle::new();
         let team_id = 17;
-        {
-            let factory = &mut handle.inner.inner.lock().unwrap().factory;
+        handle.inner.with_unflushed(|factory| {
+            let factory = factory.unwrap();
             let team = Arc::new(RwLock::new(Team::new("OwnedTeam".into(), team_id)));
             factory.admit_team_instance(team_id, Arc::clone(&team));
             factory
@@ -536,7 +388,7 @@ mod detached_definition_tests {
                     script_index: 0,
                     current_player_name: None,
                 });
-        }
+        });
 
         assert_eq!(handle.team_entered_or_exited(team_id), Some(false));
         assert!(handle.mark_team_entered_exited(team_id));
@@ -544,32 +396,30 @@ mod detached_definition_tests {
         assert_eq!(handle.team_entered_or_exited(team_id + 1), None);
         assert!(!handle.mark_team_entered_exited(team_id + 1));
 
-        let factory = &handle.inner.inner.lock().unwrap().factory;
-        assert_eq!(
-            factory.pending_create_action_scripts,
-            ["pending create callback"]
-        );
-        assert_eq!(factory.pending_generic_script_evals.len(), 1);
-        assert_eq!(
-            factory.pending_generic_script_evals[0].script_name,
-            "PendingGeneric"
-        );
+        handle
+            .with_read_without_flushing(|factory| {
+                assert_eq!(
+                    factory.pending_create_action_scripts,
+                    ["pending create callback"]
+                );
+                assert_eq!(factory.pending_generic_script_evals.len(), 1);
+                assert_eq!(
+                    factory.pending_generic_script_evals[0].script_name,
+                    "PendingGeneric"
+                );
+            })
+            .unwrap();
     }
 }
 
 #[cfg(test)]
 mod published_world_factory_tests {
     use super::*;
-    use crate::system::engine_stores::{WorldServices, with_world_services};
+    use crate::system::engine_stores::{with_world_services, WorldServices};
 
     fn has_prototype(name: &str) -> bool {
         get_team_factory()
-            .inner
-            .lock()
-            .unwrap()
-            .factory
-            .catalog
-            .contains_prototype(name)
+            .with_unflushed(|factory| factory.unwrap().catalog.contains_prototype(name))
     }
 
     #[test]
@@ -578,13 +428,12 @@ mod published_world_factory_tests {
         let b = Arc::new(WorldServices::new_for_world());
         with_world_services(&a, || {
             assert!(Arc::ptr_eq(&get_team_factory(), &a.team_factory().inner));
-            get_team_factory()
-                .inner
-                .lock()
-                .unwrap()
-                .factory
-                .catalog
-                .admit_existing_prototype(Arc::new(TeamPrototype::new("OnlyInA".into())));
+            get_team_factory().with_unflushed(|factory| {
+                factory
+                    .unwrap()
+                    .catalog
+                    .admit_existing_prototype(Arc::new(TeamPrototype::new("OnlyInA".into())));
+            });
         });
         for _ in 0..2 {
             with_world_services(&b, || {

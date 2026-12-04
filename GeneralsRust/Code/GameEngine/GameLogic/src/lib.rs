@@ -103,7 +103,6 @@ pub mod transport;
 pub mod common;
 pub mod prelude;
 
-pub mod runtime_world_transaction;
 
 // Integration tests (disabled - needs API updates)
 // #[cfg(test)]

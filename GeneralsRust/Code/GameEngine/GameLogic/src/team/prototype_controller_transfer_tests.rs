@@ -160,8 +160,8 @@ fn restoring_unknown_prototype_controller_is_rejected_without_changing_owner() {
 #[test]
 fn prototype_controller_transfer_keeps_unrelated_factory_callbacks_pending() {
     let handle = TeamFactoryHandle::new();
-    let team_id = {
-        let factory = &mut handle.inner.inner.lock().unwrap().factory;
+    let team_id = handle.inner.with_unflushed(|factory| {
+        let factory = factory.unwrap();
         factory.init_team_owned("Owned".into(), "First".into(), true, None, Some(1));
         let team_id = factory.instances().snapshot_for_prototype("Owned")[0]
             .read()
@@ -171,21 +171,22 @@ fn prototype_controller_transfer_keeps_unrelated_factory_callbacks_pending() {
             .pending_create_action_scripts
             .push("unrelated callback".into());
         team_id
-    };
+    });
 
-    assert!(
-        handle
-            .transfer_prototype_controller_without_flushing(team_id, 2)
-            .unwrap()
-            .is_some()
-    );
-    let factory = &handle.inner.inner.lock().unwrap().factory;
-    assert_eq!(
-        factory.admitted_prototype_controller("Owned"),
-        Some(Some(2))
-    );
-    assert_eq!(
-        factory.pending_create_action_scripts,
-        ["unrelated callback"]
-    );
+    assert!(handle
+        .transfer_prototype_controller_without_flushing(team_id, 2)
+        .unwrap()
+        .is_some());
+    handle
+        .with_read_without_flushing(|factory| {
+            assert_eq!(
+                factory.admitted_prototype_controller("Owned"),
+                Some(Some(2))
+            );
+            assert_eq!(
+                factory.pending_create_action_scripts,
+                ["unrelated callback"]
+            );
+        })
+        .unwrap();
 }
