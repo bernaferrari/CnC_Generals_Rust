@@ -47,10 +47,42 @@ pub(super) fn logical_surface_extent(
     (w, h)
 }
 
+/// Convert logical draw edges to the pixel rectangle in a backing capture.
+#[cfg(any(test, feature = "game_client"))]
+pub(super) fn capture_rect_from_window_points(
+    [left, top, right, bottom]: [i32; 4],
+    logical: (u32, u32),
+    capture: (u32, u32),
+) -> [i32; 4] {
+    let scale_x = f64::from(capture.0) / f64::from(logical.0);
+    let scale_y = f64::from(capture.1) / f64::from(logical.1);
+    let x = (f64::from(left) * scale_x).round() as i32;
+    let y = (f64::from(top) * scale_y).round() as i32;
+    let right = (f64::from(right) * scale_x).round() as i32;
+    let bottom = (f64::from(bottom) * scale_y).round() as i32;
+    [x, y, right - x, bottom - y]
+}
+
 #[cfg(test)]
 mod cursor_extent_tests {
-    use super::logical_surface_extent;
+    use super::{capture_rect_from_window_points, logical_surface_extent};
     use winit::dpi::PhysicalSize;
+
+    #[test]
+    fn capture_rect_uses_retina_pixels_and_rounded_fractional_edges() {
+        assert_eq!(
+            capture_rect_from_window_points([12, 355, 132, 475], (640, 480), (1280, 960)),
+            [24, 710, 240, 240],
+        );
+        assert_eq!(
+            capture_rect_from_window_points([3, 5, 13, 17], (640, 480), (800, 600)),
+            [4, 6, 12, 15],
+        );
+        assert_eq!(
+            capture_rect_from_window_points([12, 355, 132, 475], (640, 480), (640, 480)),
+            [12, 355, 120, 120],
+        );
+    }
 
     #[test]
     fn cursor_display_bounds_scale_with_window_and_hidpi() {

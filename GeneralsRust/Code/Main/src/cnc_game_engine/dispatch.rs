@@ -1107,7 +1107,19 @@ impl CnCGameEngine {
         if terrain.len() < SIDE * SIDE * 4 || grid.len() < SIDE * SIDE {
             return "radar_layers_unavailable".into();
         }
-        let mut reference = format!("{},{},{},{}", ul.x, ul.y, lr.x - ul.x, lr.y - ul.y);
+        let logical = super::types::logical_window_extent(&self.window);
+        let capture = if self.runtime_host_headless {
+            logical
+        } else {
+            let size = self.window.inner_size();
+            (size.width, size.height)
+        };
+        let [x, y, width, height] = super::types::capture_rect_from_window_points(
+            [ul.x, ul.y, lr.x, lr.y],
+            logical,
+            capture,
+        );
+        let mut reference = format!("{x},{y},{width},{height}");
         let mut samples = 0;
         'clear_samples: for iy in (2..SIDE - 2).step_by(3) {
             for ix in (2..SIDE - 2).step_by(3) {
