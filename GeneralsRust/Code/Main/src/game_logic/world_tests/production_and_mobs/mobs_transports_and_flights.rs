@@ -1789,7 +1789,7 @@ fn cruise_missile_moab_impact_not_neutron_field() {
     enemy.add_kind_of(KindOf::Vehicle).set_health(500.0);
     logic.templates.insert("GLATankScorpion".into(), enemy);
     let launcher = logic
-        .create_object("AmericaCommandCenter", Team::USA, Vec3::new(0.0, 0.0, 0.0))
+        .create_object("AmericaCommandCenter", Team::USA, Vec3::new(0.0, 20.0, 0.0))
         .unwrap();
     let foe = logic
         .create_object("GLATankScorpion", Team::GLA, Vec3::new(50.0, 0.0, 0.0))
@@ -1845,6 +1845,205 @@ fn cruise_missile_moab_impact_not_neutron_field() {
 }
 
 #[test]
+fn neutron_missile_live_jitter_rng_draw_count_matches_retail_window() {
+    use crate::game_logic::KindOf;
+    let mut logic = GameLogic::new();
+    ensure_test_player_for_team(&mut logic, Team::China);
+    let mut silo = crate::game_logic::ThingTemplate::new("ChinaNuclearMissileLauncher");
+    silo.add_kind_of(KindOf::Structure).set_health(5000.0);
+    logic
+        .templates
+        .insert("ChinaNuclearMissileLauncher".into(), silo);
+    let launcher = logic
+        .create_object(
+            "ChinaNuclearMissileLauncher",
+            Team::China,
+            Vec3::new(0.0, 20.0, 0.0),
+        )
+        .unwrap();
+    logic
+        .execute_ocl_fire_weapon(
+            "SUPERWEAPON_NeutronMissile",
+            launcher,
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(200.0, 0.0, 0.0),
+        )
+        .expect("missile");
+
+    // Frame 1 is LAUNCH and consumes no jitter draws. Frame 2 is the first
+    // ATTACK loft frame and consumes exactly Y then Z from the live logic stream.
+    logic.frame = 1;
+    logic.update_neutron_missile_flights().unwrap();
+    let before_first_attack = logic.logic_random.seed_words();
+    let mut expected = logic.logic_random.snapshot();
+    expected.next_real(-1.0, 1.0);
+    expected.next_real(-1.0, 1.0);
+    logic.frame = 2;
+    logic.update_neutron_missile_flights().unwrap();
+    assert_eq!(logic.logic_random.seed_words(), expected.seed_words());
+    assert_ne!(logic.logic_random.seed_words(), before_first_attack);
+
+    // Frames 3..=45 are 43 additional eligible ATTACK frames: 86 more draws.
+    let mut expected = logic.logic_random.snapshot();
+    for _ in 0..86 {
+        expected.next_real(-1.0, 1.0);
+    }
+    for frame in 3..=45 {
+        logic.frame = frame;
+        logic.update_neutron_missile_flights().unwrap();
+    }
+    assert_eq!(logic.logic_random.seed_words(), expected.seed_words());
+
+    // Elapsed 45 (frame 46 with launch at frame 1) is the retail boundary:
+    // the instance matrix is cleared, but no jitter values are drawn.
+    let boundary_seed = logic.logic_random.seed_words();
+    logic.frame = 46;
+    logic.update_neutron_missile_flights().unwrap();
+    assert_eq!(logic.logic_random.seed_words(), boundary_seed);
+}
+
+#[test]
+fn neutron_missile_object_collision_uses_authored_geometry_narrow_phase() {
+    use crate::game_logic::host_neutron_missile_update::{
+        NEUTRON_DEFAULT_BOUNDING_SPHERE, NeutronMissileFlightPhase,
+    };
+    use crate::game_logic::{HostGeometryInfo, HostGeometryType, KindOf};
+    let mut logic = GameLogic::new();
+    ensure_test_player_for_team(&mut logic, Team::China);
+    let mut silo = crate::game_logic::ThingTemplate::new("ChinaNuclearMissileLauncher");
+    silo.add_kind_of(KindOf::Structure).set_health(5000.0);
+    logic
+        .templates
+        .insert("ChinaNuclearMissileLauncher".into(), silo);
+    let mut tall = crate::game_logic::ThingTemplate::new("TestTallCollisionTarget");
+    tall.add_kind_of(KindOf::Structure).set_health(5000.0);
+    tall.geometry_info = HostGeometryInfo {
+        geom_type: HostGeometryType::Cylinder,
+        is_small: false,
+        height: 200.0,
+        major_radius: 30.0,
+        minor_radius: 30.0,
+        authored: true,
+    };
+    logic
+        .templates
+        .insert("TestTallCollisionTarget".into(), tall);
+    let launcher = logic
+        .create_object("ChinaNuclearMissileLauncher", Team::China, Vec3::new(0.0, 20.0, 0.0))
+        .unwrap();
+    let victim = logic
+        .create_object("TestTallCollisionTarget", Team::GLA, Vec3::new(35.0, 0.0, 0.0))
+        .unwrap();
+    let proj = logic
+        .execute_ocl_fire_weapon(
+            "SUPERWEAPON_NeutronMissile",
+            launcher,
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(500.0, 0.0, 0.0),
+        )
+        .expect("missile");
+
+    // The raw center-distance residual used before this slice was more than
+    // the missile bounding sphere away (sqrt(35²+100²) > 30), yet the retail
+    // cylinder/cylinder narrow phase overlaps: horizontal separation is 35,
+    // inside 7+30, and the tall victim overlaps the missile's 60-unit height.
+    let frame = logic.frame;
+    assert!(logic.set_owned_object_position_with_effects(
+        proj,
+        Vec3::new(0.0, 100.0, 0.0),
+        frame,
+        &mut crate::game_logic::ScriptPresentationEffects::default(),
+    ));
+    assert!(
+        (Vec3::new(35.0, 0.0, 0.0) - Vec3::new(0.0, 100.0, 0.0)).length()
+            > NEUTRON_DEFAULT_BOUNDING_SPHERE
+    );
+    {
+        let o = logic.host_object_mut(proj).unwrap();
+        let data = o.neutron_missile_update.as_mut().unwrap();
+        data.phase = NeutronMissileFlightPhase::AttackDive;
+        data.reached_intermediate = true;
+        data.is_armed = true;
+        data.no_turn_dist_left = 0.0;
+        data.launch_frame = 0;
+        data.target = Vec3::new(500.0, 100.0, 0.0);
+        data.intermediate = data.target;
+        data.vel = Vec3::ZERO;
+    }
+
+    logic.frame = 100;
+    logic.update_neutron_missile_flights().unwrap();
+    assert!(
+        logic
+            .host_object(proj)
+            .map(|o| !o.is_alive() || o.status.no_collisions)
+            .unwrap_or(true),
+        "exact cylinder narrow phase must detonate the armed neutron missile"
+    );
+    assert!(
+        logic.special_power_strikes.neutron_slow_death_field_count() >= 1
+            || logic.special_power_strikes.neutron_slow_death_spawned_total() >= 1,
+        "object collision follows the same detonate() handoff as terrain"
+    );
+    assert!(logic.host_object(victim).is_some());
+}
+
+#[test]
+fn neutron_missile_delivery_decal_clears_when_killed_before_impact() {
+    use crate::game_logic::KindOf;
+    let mut logic = GameLogic::new();
+    ensure_test_player_for_team(&mut logic, Team::China);
+    let mut silo = crate::game_logic::ThingTemplate::new("ChinaNuclearMissileLauncher");
+    silo.add_kind_of(KindOf::Structure).set_health(5000.0);
+    logic
+        .templates
+        .insert("ChinaNuclearMissileLauncher".into(), silo);
+    let launcher = logic
+        .create_object(
+            "ChinaNuclearMissileLauncher",
+            Team::China,
+            Vec3::new(0.0, 20.0, 0.0),
+        )
+        .unwrap();
+    let proj = logic
+        .execute_ocl_fire_weapon(
+            "SUPERWEAPON_NeutronMissile",
+            launcher,
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(200.0, 0.0, 0.0),
+        )
+        .expect("missile");
+    assert!(
+        !logic
+            .host_object(proj)
+            .unwrap()
+            .radius_decal_update
+            .as_ref()
+            .unwrap()
+            .delivery_decal
+            .is_empty()
+    );
+
+    // C++ NeutronMissileUpdate::onDie clears the decal immediately. Host death
+    // turns off is_alive before module update, so the neutron sweep performs the
+    // same clear before the next rendered frame.
+    logic.host_object_mut(proj).unwrap().health.current = 0.0;
+    logic.frame = 1;
+    logic.update_neutron_missile_flights().unwrap();
+    assert!(
+        logic
+            .host_object(proj)
+            .unwrap()
+            .radius_decal_update
+            .as_ref()
+            .unwrap()
+            .delivery_decal
+            .is_empty()
+    );
+    assert_eq!(logic.radius_decal_update_reg.kills, 1);
+}
+
+#[test]
 fn neutron_missile_loft_reaches_ground() {
     use crate::game_logic::KindOf;
     let mut logic = GameLogic::new();
@@ -1858,7 +2057,7 @@ fn neutron_missile_loft_reaches_ground() {
         .create_object(
             "ChinaNuclearMissileLauncher",
             Team::China,
-            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(0.0, 20.0, 0.0),
         )
         .unwrap();
     let proj = logic
@@ -1884,14 +2083,37 @@ fn neutron_missile_loft_reaches_ground() {
             .as_ref()
             .map(|d| !d.delivery_decal.is_empty())
             .unwrap_or(false)
-            || logic.radius_decal_update_reg.creates > 0
-            || logic
-                .host_object(launcher)
-                .and_then(|o| o.radius_decal_update.as_ref())
-                .map(|d| !d.delivery_decal.is_empty())
-                .unwrap_or(false),
+            || logic.radius_decal_update_reg.creates > 0,
         "DeliveryDecal residual should install on neutron launch"
     );
+    assert_eq!(
+        logic.radius_decal_update_reg.creates, 1,
+        "retail creates the NeutronMissileUpdate decal only on the missile"
+    );
+    assert!(
+        logic
+            .host_object(launcher)
+            .and_then(|o| o.radius_decal_update.as_ref())
+            .map(|d| d.delivery_decal.is_empty())
+            .unwrap_or(true),
+        "launcher must not receive a second delivery decal"
+    );
+    let decal = &logic
+        .host_object(proj)
+        .unwrap()
+        .radius_decal_update
+        .as_ref()
+        .unwrap()
+        .delivery_decal;
+    assert_eq!(decal.position, Vec3::new(200.0, 0.0, 0.0));
+    assert!((decal.radius - 210.0).abs() < 0.01);
+    assert_eq!(decal.template.as_ref().unwrap().color, 0xFFFF_0000);
+    assert_eq!(
+        decal.template.as_ref().unwrap().texture,
+        "SCCNuclearMissile_China"
+    );
+    assert_eq!(decal.birth_frame, 0, "created at projectileFire before flight");
+    let kills_before_impact = logic.radius_decal_update_reg.kills;
     let mut grounded = false;
     for f in 0..600 {
         logic.frame = f;
@@ -1912,6 +2134,11 @@ fn neutron_missile_loft_reaches_ground() {
     }
     assert!(grounded, "missile should complete loft/dive");
     assert!(logic.neutron_missile_update_reg.launched >= 1);
+    assert_eq!(
+        logic.radius_decal_update_reg.kills,
+        kills_before_impact + 1,
+        "detonate() clears exactly the missile delivery decal"
+    );
     assert!(
         logic.special_power_strikes.neutron_slow_death_field_count() >= 1
             || logic

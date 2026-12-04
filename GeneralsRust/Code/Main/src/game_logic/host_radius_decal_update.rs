@@ -104,7 +104,8 @@ impl HostRadiusDecalTemplate {
             opacity_max: DELIVERY_DECAL_OPACITY_MAX,
             throb_frames: DELIVERY_DECAL_THROB_FRAMES,
             only_visible_to_owner: true,
-            color: 0,
+            // Retail NeutronMissileUpdate DeliveryDecal Color R:255 G:0 B:0 A:255.
+            color: 0xFFFF_0000,
         }
     }
 
@@ -669,7 +670,7 @@ mod tests {
             SCUD_STORM_DECAL_TEXTURE
         );
         assert_eq!(HostRadiusDecalTemplate::scud_storm().color, 0);
-        assert_eq!(HostRadiusDecalTemplate::nuclear_missile().color, 0);
+        assert_eq!(HostRadiusDecalTemplate::nuclear_missile().color, 0xFFFF_0000);
         assert!(HostRadiusDecalTemplate::anthrax_bomb().valid());
         assert_eq!(
             HostRadiusDecalTemplate::anthrax_bomb().texture,
@@ -745,9 +746,9 @@ mod tests {
     }
 
     #[test]
-    fn host_templates_use_color_zero_for_player_fallback() {
+    fn host_templates_retain_retail_color_rules() {
         assert_eq!(HostRadiusDecalTemplate::scud_storm().color, 0);
-        assert_eq!(HostRadiusDecalTemplate::nuclear_missile().color, 0);
+        assert_eq!(HostRadiusDecalTemplate::nuclear_missile().color, 0xFFFF_0000);
     }
 
     #[test]
