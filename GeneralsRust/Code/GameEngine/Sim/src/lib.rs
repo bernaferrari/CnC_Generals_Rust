@@ -27,6 +27,7 @@ pub mod explored_territory;
 pub mod formations;
 pub mod frame;
 pub mod kind_of;
+pub mod garrison;
 pub mod object;
 pub mod object_creation_list;
 pub mod object_death;

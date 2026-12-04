@@ -51,8 +51,7 @@ pub mod tunnel_contain;
 pub use cave_contain::{CaveContain, CaveContainModuleData};
 pub use garrison_contain::{
     EvacDisposition, GarrisonContain, GarrisonContainModuleData, GarrisonPointCondition,
-    GarrisonPointData, InitialRoster, StationPointData, garrison_heal_single_amount,
-    garrison_hide_returns_original_controller, named_evac_disposition,
+    GarrisonPointData, StationPointData, named_evac_disposition,
     record_named_evac_disposition,
 };
 pub use heal_contain::{HealContain, HealContainModuleData};

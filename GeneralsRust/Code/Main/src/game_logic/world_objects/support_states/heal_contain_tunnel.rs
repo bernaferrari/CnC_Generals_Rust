@@ -153,7 +153,7 @@ impl GameLogic {
                     .unwrap_or(self.frame);
                 let contained_frames = self.frame.wrapping_sub(enter_frame);
                 if let Some(amount) = self.objects.get(&unit_id).map(|unit| {
-                    gamelogic::object::contain::garrison_heal_single_amount(
+                    generals_sim::garrison::heal_single_amount(
                         unit.health.maximum,
                         contained_frames,
                         frames as f32,

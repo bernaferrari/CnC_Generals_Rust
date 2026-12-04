@@ -578,33 +578,22 @@ impl GameLogic {
         if container.thing().template.contain_module.kind != ContainModuleKind::Garrison {
             return Ok(());
         }
-        let roster = gamelogic::object::contain::InitialRoster {
-            template_name: container
-                .thing()
-                .template
-                .contain_module
-                .initial_roster_template
-                .clone(),
-            count: container
-                .thing()
-                .template
-                .contain_module
-                .initial_roster_count,
-        };
+        let roster = &container.thing().template.contain_module.initial_roster;
         if !roster.is_populated() {
             return Ok(());
         }
         // C++ findTemplate resolves the admitted content, not the host's lazy
         // template cache. Materialize a known receiving child before deciding
         // it is absent; never consult another world's compatibility catalog.
-        if !self.templates.contains_key(&roster.template_name)
+        let payload_name = roster.template_name.clone();
+        let count = roster.count;
+        if !self.templates.contains_key(&payload_name)
             && !(self.receiving_module_content.is_some()
-                && self.ensure_host_spawn_template(&roster.template_name))
+                && self.ensure_host_spawn_template(&payload_name))
         {
             return Ok(());
         }
-        let payload_name = roster.template_name;
-        for _ in 0..roster.count {
+        for _ in 0..count {
             // GarrisonContain.cpp:1748 reads the container controller for
             // each child, before addToContain. Release that borrow for create.
             let owner = self

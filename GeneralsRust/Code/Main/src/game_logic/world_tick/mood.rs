@@ -1162,7 +1162,7 @@ impl GameLogic {
                 (Some(cur), Some(obs)) => self.player_relationship(cur, obs),
                 _ => game_engine::common::game_common::Relationship::Neutral,
             };
-            if gamelogic::object::contain::garrison_hide_returns_original_controller(
+            if generals_sim::garrison::hide_returns_original_controller(
                 hide,
                 original.is_some(),
                 self.host_controlling_player_id(victim).is_some(),

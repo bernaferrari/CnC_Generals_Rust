@@ -312,12 +312,9 @@ pub struct ContainModuleMetadata {
     /// C++ GarrisonContainModuleData::m_doIHealObjects (default false).
     #[serde(default)]
     pub heal_objects: bool,
-    /// C++ GarrisonContainModuleData::m_initialRoster.templateName.
+    /// C++ GarrisonContainModuleData::m_initialRoster.
     #[serde(default)]
-    pub initial_roster_template: String,
-    /// C++ GarrisonContainModuleData::m_initialRoster.count (0 = none).
-    #[serde(default)]
-    pub initial_roster_count: i32,
+    pub initial_roster: generals_sim::garrison::InitialRoster,
     /// C++ OpenContain::isWeaponBonusPassedToPassengers residual.
     #[serde(default)]
     pub weapon_bonus_passed_to_passengers: bool,
@@ -466,8 +463,7 @@ impl Default for ContainModuleMetadata {
             is_enclosing_container: true,
             cave_index: 0,
             heal_objects: false,
-            initial_roster_template: String::new(),
-            initial_roster_count: 0,
+            initial_roster: Default::default(),
             weapon_bonus_passed_to_passengers: false,
             passengers_allowed_to_fire: false,
             enter_sound: String::new(),

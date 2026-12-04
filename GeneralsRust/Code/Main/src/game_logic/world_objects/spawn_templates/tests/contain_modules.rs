@@ -553,10 +553,10 @@ End
     );
     assert_eq!(bunker.contain_module.kind, ContainModuleKind::Garrison);
     assert_eq!(
-        bunker.contain_module.initial_roster_template,
+        bunker.contain_module.initial_roster.template_name,
         "GLAInfantryRebel"
     );
-    assert_eq!(bunker.contain_module.initial_roster_count, 3);
+    assert_eq!(bunker.contain_module.initial_roster.count, 3);
 }
 
 #[test]
@@ -717,4 +717,67 @@ End
             .is_some_and(|o| o.contained_by == Some(pad)),
         "garrison heal must not auto-exit like HealContain"
     );
+}
+
+#[test]
+fn authored_garrison_roster_admits_the_receiving_worlds_payloads() {
+    use crate::game_logic::Player;
+
+    fn world(payload: &str, count: &str) -> GameLogic {
+        let source = format!(r#"
+Object RosterBunker
+  KindOf = STRUCTURE SELECTABLE
+  Body = ActiveBody BuildingBody
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+  Behavior = GarrisonContain Roster
+    ContainMax = 5
+    AllowInsideKindOf = INFANTRY
+    InitialRoster = {payload}{count}
+  End
+End
+Object {payload}
+  KindOf = INFANTRY SELECTABLE
+  Body = ActiveBody InfantryBody
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+End
+"#);
+        let mut world = GameLogic::new();
+        admit_fixture_source(&mut world, "owned-roster.ini", &source, &["RosterBunker", payload]);
+        world.add_player(Player::new(1, Team::USA, "Owner", true));
+        world
+    }
+
+    let mut owner = world("RosterRanger", " 3");
+    let mut peer = world("RosterRebel", "");
+    let owner_id = owner
+        .create_object_for_player("RosterBunker", 1, glam::Vec3::ZERO)
+        .unwrap();
+    let peer_id = peer
+        .create_object_for_player("RosterBunker", 1, glam::Vec3::ZERO)
+        .unwrap();
+    assert_eq!(owner_id, peer_id);
+    for (world, id, payload, count) in [
+        (&owner, owner_id, "RosterRanger", 3),
+        (&peer, peer_id, "RosterRebel", 1),
+    ] {
+        let bunker = world.host_object(id).unwrap();
+        let roster = &bunker.thing().template.contain_module.initial_roster;
+        // These two fields retain their positional encoding inside authored metadata.
+        assert_eq!(
+            bincode_legacy::serialize(roster).unwrap(),
+            bincode_legacy::serialize(&(payload, count as i32)).unwrap(),
+        );
+        let occupants = bunker.contained_units();
+        assert_eq!(occupants.len(), count);
+        for occupant in occupants {
+            let occupant = world.host_object(occupant).unwrap();
+            assert_eq!(occupant.template_name, payload);
+            assert_eq!(occupant.owner_player_id, Some(1));
+            assert_eq!(occupant.contained_by, Some(id));
+        }
+    }
 }

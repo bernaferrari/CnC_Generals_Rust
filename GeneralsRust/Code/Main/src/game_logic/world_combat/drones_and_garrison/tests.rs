@@ -2210,8 +2210,8 @@ fn helix_infantry_residual_fire_uses_garrisoned_133_range() {
 fn garrison_initial_roster_spawns_occupants_on_create() {
     let mut logic = GameLogic::new();
     let mut bunker = garrison_template("RosterBunker", false, true);
-    bunker.contain_module.initial_roster_template = "AmericaRanger".to_string();
-    bunker.contain_module.initial_roster_count = 3;
+    bunker.contain_module.initial_roster.template_name = "AmericaRanger".to_string();
+    bunker.contain_module.initial_roster.count = 3;
     logic.templates.insert("RosterBunker".into(), bunker);
     let mut ranger = ThingTemplate::new("AmericaRanger");
     ranger

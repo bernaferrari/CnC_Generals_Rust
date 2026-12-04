@@ -631,7 +631,7 @@ impl GameLogic {
                 } else {
                     0
                 };
-                let (heal_objects, initial_roster_template, initial_roster_count) = if kind
+                let (heal_objects, initial_roster) = if kind
                     == ContainModuleKind::Garrison
                 {
                     let heal_objects = module
@@ -642,13 +642,13 @@ impl GameLogic {
                         .attribute("InitialRoster")
                         .map(|raw| raw.split_whitespace().collect::<Vec<_>>())
                         .and_then(|tokens| {
-                            gamelogic::object::contain::InitialRoster::parse_from_tokens(&tokens)
+                            generals_sim::garrison::InitialRoster::parse_from_tokens(&tokens)
                                 .ok()
                         })
                         .unwrap_or_default();
-                    (heal_objects, roster.template_name, roster.count)
+                    (heal_objects, roster)
                 } else {
-                    (false, String::new(), 0)
+                    (false, Default::default())
                 };
                 let parachute = if kind == ContainModuleKind::Parachute {
                     let number = |key: &str, default: f32| {
@@ -765,8 +765,7 @@ impl GameLogic {
                     is_enclosing_container,
                     cave_index,
                     heal_objects,
-                    initial_roster_template,
-                    initial_roster_count,
+                    initial_roster,
                     weapon_bonus_passed_to_passengers: module
                         .attribute("WeaponBonusPassedToPassengers")
                         .and_then(parse_bool)

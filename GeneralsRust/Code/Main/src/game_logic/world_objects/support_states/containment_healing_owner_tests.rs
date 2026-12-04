@@ -444,7 +444,7 @@ fn heal_contain_admits_healing_in_passenger_insertion_order_not_object_id_order(
 #[test]
 fn containment_amounts_preserve_authored_negative_maximum_before_armor() {
     use crate::game_logic::host_tunnel_network::tunnel_tracker_heal_amount;
-    use gamelogic::object::contain::garrison_heal_single_amount;
+    use generals_sim::garrison::heal_single_amount;
     // The original methods submit these amounts to Body::attemptHealing;
     // armor adjustment happens there, not in the containment calculator.
     let mut armor = generals_sim::armor::ArmorTemplate::new();
@@ -455,7 +455,7 @@ fn containment_amounts_preserve_authored_negative_maximum_before_armor() {
             expected
         );
         assert_eq!(
-            garrison_heal_single_amount(-120.0, elapsed, duration as f32),
+            heal_single_amount(-120.0, elapsed, duration as f32),
             expected
         );
         assert_eq!(

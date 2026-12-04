@@ -36,6 +36,7 @@ use crate::weapon::{DamageType as WeaponDamageType, Weapon};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::system::{Snapshotable, Xfer, XferMode, XferVersion};
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
+use generals_sim::garrison::{InitialRoster, heal_single_amount, hide_returns_original_controller};
 use crate::contain_module_overrides::ContainModuleDataAdapter;
 
 /// Maximum number of garrison points
@@ -50,126 +51,6 @@ const GARRISON_POINT_REALLY_DAMAGED: usize = 2;
 /// Muzzle flash lifetime in logic frames
 const MUZZLE_FLASH_LIFETIME: u32 = 30 / 7; // LOGICFRAMES_PER_SECOND / 7
 
-
-/// Initial roster configuration for garrison
-#[derive(Debug, Clone)]
-pub struct InitialRoster {
-    pub template_name: String,
-    pub count: i32,
-}
-
-impl Default for InitialRoster {
-    fn default() -> Self {
-        Self {
-            template_name: String::new(),
-            count: 0,
-        }
-    }
-}
-
-impl InitialRoster {
-    /// C++ `GarrisonContainModuleData::parseInitialRoster`:
-    /// `InitialRoster = TemplateName [count]` (count defaults to 1).
-    pub fn parse_from_tokens(tokens: &[&str]) -> Result<Self, INIError> {
-        let name = tokens.first().ok_or(INIError::InvalidData)?;
-        let count = match tokens.get(1) {
-            Some(token) => INI::parse_int(token)?,
-            None => 1,
-        };
-        Ok(Self {
-            template_name: (*name).to_string(),
-            count,
-        })
-    }
-
-    #[inline]
-    pub fn is_populated(&self) -> bool {
-        self.count > 0 && !self.template_name.is_empty()
-    }
-}
-
-/// C++ `GarrisonContain::healSingleObject` amount for one frame.
-///
-/// Snap to max after `TimeForFullHeal` frames inside; otherwise sliver
-/// `maxHealth / framesForFullHeal`. Zero/negative duration is already complete.
-pub fn garrison_heal_single_amount(
-    max_health: f32,
-    contained_frames: u32,
-    frames_for_full_heal: f32,
-) -> f32 {
-    // CPP GarrisonContain::healSingleObject: zero duration takes the
-    // completed branch and heals by max health without dividing by zero.
-    if (contained_frames as f32) >= frames_for_full_heal {
-        max_health
-    } else {
-        max_health / frames_for_full_heal
-    }
-}
-
-/// C++ `GarrisonContain::getApparentControllingPlayer` hide path
-/// (`GarrisonContain.cpp:1171-1175`).
-///
-/// When `m_hideGarrisonedStateFromNonallies` and the current controller is
-/// not ALLIES to the observer's default team, non-allies see the original
-/// (civilian/tech) team controller instead of the occupant.
-#[inline]
-pub fn garrison_hide_returns_original_controller(
-    hide_garrisoned_state_from_non_allies: bool,
-    has_original_team: bool,
-    has_current_controller: bool,
-    has_observing_player: bool,
-    current_controller_to_observer_default: Relationship,
-) -> bool {
-    hide_garrisoned_state_from_non_allies
-        && has_original_team
-        && has_current_controller
-        && has_observing_player
-        && current_controller_to_observer_default != Relationship::Allies
-}
-
-#[cfg(test)]
-mod garrison_hide_apparent_tests {
-    use super::*;
-
-    #[test]
-    fn hide_returns_original_for_non_allied_observer() {
-        assert!(garrison_hide_returns_original_controller(
-            true,
-            true,
-            true,
-            true,
-            Relationship::Neutral,
-        ));
-        assert!(garrison_hide_returns_original_controller(
-            true,
-            true,
-            true,
-            true,
-            Relationship::Enemies,
-        ));
-        assert!(!garrison_hide_returns_original_controller(
-            true,
-            true,
-            true,
-            true,
-            Relationship::Allies,
-        ));
-        assert!(!garrison_hide_returns_original_controller(
-            false,
-            true,
-            true,
-            true,
-            Relationship::Neutral,
-        ));
-        assert!(!garrison_hide_returns_original_controller(
-            true,
-            false,
-            true,
-            true,
-            Relationship::Neutral,
-        ));
-    }
-}
 
 /// Configuration data for GarrisonContain module
 #[derive(Debug, Clone)]
@@ -1248,7 +1129,7 @@ impl GarrisonContain {
                             .ok()
                             .map(|guard| guard.get_relationship_with_team(&observer_team_guard))
                             .unwrap_or(Relationship::Neutral);
-                        if garrison_hide_returns_original_controller(
+                        if hide_returns_original_controller(
                             true, true, true, true, relation,
                         ) {
                             if let Ok(original_guard) = original_team.upgrade()?.read() {
@@ -2444,12 +2325,9 @@ impl GarrisonContain {
         if current_health < max_health {
             let current_frame = self.base.logic_frame();
             let frames_contained = current_frame.saturating_sub(contained_by_frame);
-            let frames_for_full = frames_for_full_heal.max(1.0);
-            let heal_amount = if (frames_contained as f32) >= frames_for_full {
-                max_health
-            } else {
-                max_health / frames_for_full
-            };
+            let heal_amount = heal_single_amount(
+                max_health, frames_contained, frames_for_full_heal.max(1.0),
+            );
             let mut heal_info = DamageInfo::new();
             heal_info.input.damage_type = DamageType::Healing;
             heal_info.input.death_type = DeathType::None;
@@ -3427,31 +3305,6 @@ mod tests {
         assert_eq!(point.last_effect_frame, 0);
         assert!(point.effect.is_none());
         assert!(point.effect_id.is_none());
-    }
-
-    #[test]
-    fn test_initial_roster_default() {
-        let roster = InitialRoster::default();
-        assert_eq!(roster.template_name, "");
-        assert_eq!(roster.count, 0);
-        assert!(!roster.is_populated());
-    }
-
-    #[test]
-    fn initial_roster_parse_from_tokens_defaults_count_to_one() {
-        let roster = InitialRoster::parse_from_tokens(&["GLAInfantryRebel"]).expect("roster");
-        assert_eq!(roster.template_name, "GLAInfantryRebel");
-        assert_eq!(roster.count, 1);
-        assert!(roster.is_populated());
-    }
-
-    #[test]
-    fn garrison_heal_single_amount_slivers_then_snaps() {
-        assert!((garrison_heal_single_amount(80.0, 0, 60.0) - (80.0 / 60.0)).abs() < 0.0001);
-        assert!((garrison_heal_single_amount(80.0, 60, 60.0) - 80.0).abs() < 0.0001);
-        // CPP zero duration is already complete, so the amount is max health.
-        assert_eq!(garrison_heal_single_amount(80.0, 0, 0.0), 80.0);
-        assert_eq!(garrison_heal_single_amount(80.0, 60, 0.0), 80.0);
     }
 
     #[test]
