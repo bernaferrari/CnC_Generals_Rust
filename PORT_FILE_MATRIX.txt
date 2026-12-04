@@ -109,7 +109,7 @@ Source | Source/Common/System/QuotedPrintable.cpp | Common/src/System/quoted_pri
 Source | Source/Common/System/RAMFile.cpp | Common/src/System/ram_file.rs | FOUND | subsystem=Common
 Source | Source/Common/System/Radar.cpp | Common/src/System/radar.rs | FOUND | subsystem=Common
 Source | Source/Common/System/SaveGame/GameState.cpp | Common/src/System/SaveGame/game_state.rs | FOUND | subsystem=Common
-Source | Source/Common/System/SaveGame/GameStateMap.cpp | Common/src/System/SaveGame/game_state_map.rs | FOUND | subsystem=Common
+Source | Source/Common/System/SaveGame/GameStateMap.cpp | Common/src/common/system/save_game/game_state_map.rs | FOUND | subsystem=Common
 Source | Source/Common/System/Snapshot.cpp | Common/src/System/snapshot.rs | FOUND | subsystem=Common
 Source | Source/Common/System/StackDump.cpp | Common/src/System/stack_dump.rs | FOUND | subsystem=Common
 Source | Source/Common/System/StreamingArchiveFile.cpp | Common/src/System/streaming_archive_file.rs | FOUND | subsystem=Common
@@ -637,7 +637,7 @@ Include | Include/Common/GameSounds.h | Common/src/audio/game_sounds.rs | FOUND 
 Include | Include/Common/GameSpeech.h | Common/src/audio/game_speech.rs | FOUND | subsystem=Common
 Include | Include/Common/GameSpyMiscPreferences.h | Common/src/game_spy_misc_preferences.rs | FOUND | subsystem=Common
 Include | Include/Common/GameState.h | Common/src/System/SaveGame/game_state.rs | FOUND | subsystem=Common
-Include | Include/Common/GameStateMap.h | Common/src/System/SaveGame/game_state_map.rs | FOUND | subsystem=Common
+Include | Include/Common/GameStateMap.h | Common/src/common/system/save_game/game_state_map.rs | FOUND | subsystem=Common
 Include | Include/Common/GameType.h | Common/src/System/game_type.rs | FOUND | subsystem=Common
 Include | Include/Common/Geometry.h | Common/src/System/geometry.rs | FOUND | subsystem=Common
 Include | Include/Common/GlobalData.h | Common/src/global_data.rs | FOUND | subsystem=Common
