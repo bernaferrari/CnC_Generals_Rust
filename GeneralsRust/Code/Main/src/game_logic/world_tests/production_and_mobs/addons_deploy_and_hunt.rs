@@ -2712,6 +2712,10 @@ fn command_button_hunt_hijack_issues_nearest_enemy_vehicle() {
         let ai_entry_frame = logic.frame;
         let h = logic.host_object_mut(hijacker).unwrap();
         h.template_name = "GLAInfantryHijacker".into();
+        crate::fixture_content::attach_fixture_behavior_module(
+            h.template_mut(),
+            "ConvertToHijackedVehicleCrateCollide",
+        );
         h.set_ai_state(
             AIState::Idle,
             ai_entry_frame,
@@ -2900,6 +2904,10 @@ fn command_button_hunt_quits_after_player_move() {
         let ai_entry_frame = logic.frame;
         let h = logic.host_object_mut(hijacker).unwrap();
         h.template_name = "GLAInfantryHijacker".into();
+        crate::fixture_content::attach_fixture_behavior_module(
+            h.template_mut(),
+            "ConvertToHijackedVehicleCrateCollide",
+        );
         h.set_ai_state(
             AIState::Idle,
             ai_entry_frame,
@@ -2961,6 +2969,10 @@ fn command_button_hunt_enter_skips_stealth_ally_and_drone() {
         let ai_entry_frame = logic.frame;
         let h = logic.host_object_mut(hijacker).unwrap();
         h.template_name = "GLAInfantryHijacker".into();
+        crate::fixture_content::attach_fixture_behavior_module(
+            h.template_mut(),
+            "ConvertToHijackedVehicleCrateCollide",
+        );
         h.owner_player_id = Some(2);
         h.set_ai_state(
             AIState::Idle,
@@ -2990,6 +3002,10 @@ fn command_button_hunt_enter_skips_stealth_ally_and_drone() {
         let ai_entry_frame = logic.frame;
         let h = logic.host_object_mut(usa_hunter).unwrap();
         h.template_name = "GLAInfantryHijacker".into();
+        crate::fixture_content::attach_fixture_behavior_module(
+            h.template_mut(),
+            "ConvertToHijackedVehicleCrateCollide",
+        );
         h.owner_player_id = Some(0);
         h.set_ai_state(
             AIState::Idle,
@@ -3186,6 +3202,10 @@ fn command_button_hunt_script_drain_requires_module_not_mobile() {
     {
         let u = logic.host_object_mut(hijacker).unwrap();
         u.template_name = "GLAInfantryHijacker".into();
+        crate::fixture_content::attach_fixture_behavior_module(
+            u.template_mut(),
+            "ConvertToHijackedVehicleCrateCollide",
+        );
         u.status.disabled_held = true;
         assert!(!u.can_move(), "HELD hijacker cannot walk");
     }

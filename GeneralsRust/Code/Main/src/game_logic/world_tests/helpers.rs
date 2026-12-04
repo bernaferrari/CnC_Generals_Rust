@@ -23,6 +23,8 @@ Object GLAInfantryHijacker
  Behavior = HijackerUpdate ModuleTag_Hijack
   ParachuteName = AmericaParachute
  End
+ Behavior = ConvertToHijackedVehicleCrateCollide ModuleTag_HijackCollide
+ End
 End
 Object AmericaParachute
  KindOf = PRELOAD PARACHUTE UNATTACKABLE

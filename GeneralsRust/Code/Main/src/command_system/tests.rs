@@ -1343,6 +1343,7 @@ fn crate_click_issues_do_salvage_for_salvager_selection() {
             has_authored_supply: false,
             is_controlled_by_local: true,
             capture_power: crate::game_logic::CapturePowerKind::None,
+            authors_hijacked_vehicle_crate_collide: false,
             capture_power_ready: false,
             is_salvager: true,
             can_override_special_power_destination: false,
@@ -1478,6 +1479,7 @@ fn ordinary_crate_click_issues_move_to_crate() {
             has_authored_supply: false,
             is_controlled_by_local: true,
             capture_power: crate::game_logic::CapturePowerKind::None,
+            authors_hijacked_vehicle_crate_collide: false,
             capture_power_ready: false,
             is_salvager: false,
             can_override_special_power_destination: false,
@@ -2248,6 +2250,7 @@ fn hijacker_context_click_issues_hijack_before_attack() {
             has_authored_supply: false,
             is_controlled_by_local: true,
             capture_power: crate::game_logic::CapturePowerKind::None,
+            authors_hijacked_vehicle_crate_collide: true,
             capture_power_ready: false,
             is_salvager: false,
             can_override_special_power_destination: false,
@@ -2354,6 +2357,7 @@ fn lotus_context_click_auto_hacks_enemy_vehicle() {
             has_authored_supply: false,
             is_controlled_by_local: true,
             capture_power: crate::game_logic::CapturePowerKind::None,
+            authors_hijacked_vehicle_crate_collide: false,
             capture_power_ready: false,
             is_salvager: false,
             can_override_special_power_destination: false,
@@ -2414,6 +2418,7 @@ fn active_special_power_destination_steers_world_click() {
             has_authored_supply: false,
             is_controlled_by_local: true,
             capture_power: crate::game_logic::CapturePowerKind::None,
+            authors_hijacked_vehicle_crate_collide: false,
             capture_power_ready: false,
             is_salvager: false,
             can_override_special_power_destination: true,
@@ -2517,6 +2522,7 @@ fn hint_selected(id: ObjectId, template: &str) -> PresentationSelectedUnitHint {
         has_authored_supply: false,
         is_controlled_by_local: true,
         capture_power: crate::game_logic::CapturePowerKind::None,
+        authors_hijacked_vehicle_crate_collide: false,
         capture_power_ready: false,
         is_salvager: false,
         can_override_special_power_destination: false,
@@ -2549,6 +2555,38 @@ fn rmb_ctx(
         drag_start_world: None,
         drag_end_world: None,
     }
+}
+
+#[test]
+fn hijack_rmb_residual_follows_frozen_module_fact_not_template_name() {
+    let actor = ObjectId(91);
+    let tank = ObjectId(92);
+    let mut target = hint_target(tank);
+    target.team = crate::game_logic::Team::USA;
+    target.is_enemy_of_local = true;
+    target.is_neutral = false;
+    target.is_vehicle = true;
+
+    let mut module_actor = hint_selected(actor, "PlainInfiltrator");
+    module_actor.authors_hijacked_vehicle_crate_collide = true;
+    let mut sys = CommandSystem::new();
+    let cmd = sys
+        .process_mouse_input(
+            &rmb_ctx(target.clone(), vec![module_actor]),
+            &[actor],
+            0,
+            None,
+        )
+        .expect("module-only actor context command");
+    assert!(matches!(cmd.command_type, CommandType::Hijack { target_id } if target_id == tank));
+
+    let name_only = hint_selected(actor, "GLAInfantryHijacker");
+    let mut sys = CommandSystem::new();
+    let cmd = sys.process_mouse_input(&rmb_ctx(target, vec![name_only]), &[actor], 0, None);
+    assert!(
+        !matches!(cmd.map(|c| c.command_type), Some(CommandType::Hijack { .. })),
+        "a hijacker-like template name without the frozen module fact must not issue Hijack"
+    );
 }
 
 #[test]

@@ -419,17 +419,25 @@ impl GameLogic {
                 continue;
             }
             let rel = self.hunt_relationship(hunter_id, tid);
-            let ok = hunt_enter_action_ok(
-                mode,
-                rel == Relationship::Enemies,
-                rel == Relationship::Neutral,
-                t.is_kind_of(KindOf::Vehicle),
-                t.is_kind_of(KindOf::Structure),
-                t.is_kind_of(KindOf::Aircraft) || t.status.airborne_target,
-                t.is_kind_of(KindOf::Drone),
-                hijack_target_rejected(t),
-                t.status.is_carbomb || t.test_weapon_condition(7),
-            );
+            let ok = if mode == crate::game_logic::host_command_button_hunt::HostCommandButtonHuntMode::HijackVehicle {
+                // C++ CommandButtonHuntUpdate.cpp:355 delegates the whole
+                // decision to ActionManager::canHijackVehicle. That includes
+                // the hunter's authored HijackedVehicleCrateCollide module,
+                // not merely target-side legality.
+                self.can_hijack_vehicle(hunter_id, t)
+            } else {
+                hunt_enter_action_ok(
+                    mode,
+                    rel == Relationship::Enemies,
+                    rel == Relationship::Neutral,
+                    t.is_kind_of(KindOf::Vehicle),
+                    t.is_kind_of(KindOf::Structure),
+                    t.is_kind_of(KindOf::Aircraft) || t.status.airborne_target,
+                    t.is_kind_of(KindOf::Drone),
+                    hijack_target_rejected(t),
+                    t.status.is_carbomb || t.test_weapon_condition(7),
+                )
+            };
             if ok {
                 return Some(tid);
             }

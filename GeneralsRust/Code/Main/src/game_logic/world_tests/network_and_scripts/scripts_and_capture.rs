@@ -1,6 +1,40 @@
 //! Behavior suite extracted from `network_and_scripts`.
 use super::*;
 
+fn admit_test_infiltrator(game_logic: &mut GameLogic) {
+    game_logic.admit_default_locomotors_if_unadmitted();
+    let source = r#"
+Object TestInfiltrator
+ KindOf = INFANTRY SELECTABLE
+ Locomotor = SET_NORMAL BasicHumanLocomotor
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 100
+  InitialHealth = 100
+ End
+ Behavior = HijackerUpdate ModuleTag_HijackerUpdate
+ End
+ Behavior = ConvertToHijackedVehicleCrateCollide ModuleTag_HijackCollide
+ End
+End
+Object TestTank
+ KindOf = VEHICLE SELECTABLE
+ Locomotor = SET_NORMAL CrusaderLocomotor
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 250
+  InitialHealth = 250
+ End
+End
+"#;
+    let content = crate::assets::ReceivingObjectContent::from_sources([(
+        "hijack-chain-infiltrator.ini".into(),
+        source.to_owned(),
+    )])
+    .expect("hijack chain infantry parses");
+    game_logic
+        .admit_receiving_module_content(content)
+        .expect("hijack chain infantry admitted");
+}
+
 #[test]
 fn capturing_state_does_not_transfer_under_construction_building() {
     let mut game_logic = GameLogic::new();
@@ -1355,6 +1389,7 @@ fn physical_service_commands_use_player_relationship_and_revalidate_owner_change
         has_authored_supply: false,
         is_controlled_by_local: true,
         capture_power: CapturePowerKind::None,
+        authors_hijacked_vehicle_crate_collide: false,
         capture_power_ready: false,
         is_salvager: false,
         can_override_special_power_destination: false,
@@ -2020,26 +2055,15 @@ fn dozer_line_ordinary_scaffolds_use_one_constructor_in_selection_order() {
 #[test]
 fn hijack_transfers_vehicle_and_updates_team_color() {
     let mut game_logic = GameLogic::new();
+
+    // C++ hijack authority keys on the authored
+    // ConvertToHijackedVehicleCrateCollide module, never the object name.  This
+    // chain fixture deliberately uses a non-hijacker template spelling.
+    admit_test_infiltrator(&mut game_logic);
     ensure_test_tank_template(&mut game_logic);
 
-    // C++ hijack authority keys on the GLAInfantryHijacker/HijackerUpdate
-    // module owner, not an arbitrary vehicle: the executor and the pending
-    // ability drain both require the hijacker basename (abilities.rs
-    // execute_hijack / update.rs drain gate), so the fixture must author one.
-    let mut hijacker_tpl = crate::game_logic::ThingTemplate::new("TestHijacker");
-    hijacker_tpl
-        .add_kind_of(KindOf::Infantry)
-        .add_kind_of(KindOf::Selectable)
-        .set_health(100.0);
-    game_logic.admit_default_locomotors_if_unadmitted();
-    hijacker_tpl
-        .set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
-    game_logic
-        .templates
-        .insert("TestHijacker".to_string(), hijacker_tpl);
-
     let hijacker_id = game_logic
-        .create_object("TestHijacker", Team::USA, Vec3::new(0.0, 0.0, 0.0))
+        .create_object("TestInfiltrator", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("hijacker should be created");
     let target_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(4.0, 0.0, 0.0))
@@ -2100,9 +2124,10 @@ fn hijack_transfers_vehicle_and_updates_team_color() {
 fn hijack_rejects_already_hijacked_vehicle() {
     let mut game_logic = GameLogic::new();
     ensure_test_tank_template(&mut game_logic);
+    ensure_slice78_hijacker_template(&mut game_logic);
 
     let hijacker_id = game_logic
-        .create_object("TestTank", Team::USA, Vec3::new(0.0, 0.0, 0.0))
+        .create_object("Slice78Hijacker", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("hijacker should be created");
     let target_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(4.0, 0.0, 0.0))
@@ -2154,21 +2179,11 @@ fn hijack_rejects_already_hijacked_vehicle() {
 #[test]
 fn hijack_command_applies_only_after_unit_reaches_target() {
     let mut game_logic = GameLogic::new();
+
+    admit_test_infiltrator(&mut game_logic);
     ensure_test_tank_template(&mut game_logic);
-
-    // Same hijacker-basename residual as the transfers test: the executor
-    // refuses an arbitrary vehicle as the hijacking unit.
-    let mut hijacker_tpl = crate::game_logic::ThingTemplate::new("TestHijacker");
-    hijacker_tpl
-        .add_kind_of(KindOf::Infantry)
-        .add_kind_of(KindOf::Selectable)
-        .set_health(100.0);
-    game_logic
-        .templates
-        .insert("TestHijacker".to_string(), hijacker_tpl);
-
     let hijacker_id = game_logic
-        .create_object("TestHijacker", Team::USA, Vec3::new(150.0, 0.0, 0.0))
+        .create_object("TestInfiltrator", Team::USA, Vec3::new(150.0, 0.0, 0.0))
         .expect("hijacker should be created");
     let target_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
@@ -3545,17 +3560,60 @@ fn live_team_garrison_nearest_preserves_roster_order_for_membership() {
 
 
 fn ensure_slice78_hijacker_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("Slice78Hijacker") {
+    if game_logic
+        .templates
+        .get("Slice78Hijacker")
+        .is_some_and(|template| {
+            template.authors_behavior_module("ConvertToHijackedVehicleCrateCollide")
+        })
+    {
         return;
     }
-    let mut template = crate::game_logic::ThingTemplate::new("Slice78Hijacker");
-    template
-        .add_kind_of(KindOf::Infantry)
-        .add_kind_of(KindOf::Selectable)
-        .set_health(100.0);
+    game_logic.admit_default_locomotors_if_unadmitted();
+    let source = r#"
+Object Slice78Hijacker
+ KindOf = INFANTRY SELECTABLE
+ Locomotor = SET_NORMAL BasicHumanLocomotor
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 100
+  InitialHealth = 100
+ End
+ Behavior = ConvertToHijackedVehicleCrateCollide ModuleTag_HijackCollide
+ End
+End
+Object TestTank
+ KindOf = VEHICLE SELECTABLE
+ Locomotor = SET_NORMAL CrusaderLocomotor
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 250
+  InitialHealth = 250
+ End
+End
+Object Slice78OccupiedCargoVehicle
+ KindOf = VEHICLE SELECTABLE
+ Locomotor = SET_NORMAL CrusaderLocomotor
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 200
+  InitialHealth = 200
+ End
+End
+Object Slice78OccupiedTransportVehicle
+ KindOf = VEHICLE TRANSPORT SELECTABLE
+ Locomotor = SET_NORMAL CrusaderLocomotor
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 200
+  InitialHealth = 200
+ End
+End
+"#;
+    let content = crate::assets::ReceivingObjectContent::from_sources([(
+        "slice78-hijack-contact.ini".into(),
+        source.to_owned(),
+    )])
+    .expect("slice78 hijack contact fixture parses");
     game_logic
-        .templates
-        .insert("Slice78Hijacker".to_string(), template);
+        .admit_receiving_module_content(content)
+        .expect("slice78 hijack contact fixture admitted");
 }
 
 fn queue_slice78_hijack_command(
@@ -3685,18 +3743,11 @@ fn hijack_contact_revalidates_enemy_relationship() {
 fn run_slice78_contact_hijack(template_name: &str, transport_kind: bool) -> (GameLogic, crate::game_logic::ObjectId, crate::game_logic::ObjectId) {
     let mut game_logic = GameLogic::new();
     ensure_slice78_hijacker_template(&mut game_logic);
-    let mut vehicle_template = crate::game_logic::ThingTemplate::new(template_name);
-    vehicle_template
-        .add_kind_of(KindOf::Vehicle)
-        .add_kind_of(KindOf::Selectable)
-        .set_health(200.0);
-    if transport_kind {
-        vehicle_template.add_kind_of(KindOf::Transport);
-    }
-    game_logic
-        .templates
-        .insert(template_name.to_string(), vehicle_template);
-
+    assert_eq!(
+        transport_kind,
+        template_name == "Slice78OccupiedTransportVehicle",
+        "fixture selector must match the admitted transport KindOf"
+    );
     let hijacker_id = game_logic
         .create_object("Slice78Hijacker", Team::USA, Vec3::ZERO)
         .expect("hijacker should be created");

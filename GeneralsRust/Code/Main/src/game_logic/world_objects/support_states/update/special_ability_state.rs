@@ -362,7 +362,9 @@ impl GameLogic {
         match ability {
             PendingSpecialAbility::Hijack { .. } => {
                 let is_hijacker = self.objects.get(&object_id).is_some_and(|unit| {
-                    unit.template_name.to_ascii_lowercase().contains("hijacker")
+                    unit.thing()
+                        .template
+                        .authors_behavior_module("ConvertToHijackedVehicleCrateCollide")
                 });
                 if !is_hijacker {
                     self.release_rejected_special(object_id, effects)?;

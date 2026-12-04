@@ -69,7 +69,6 @@ impl<'a> CommandExecutor<'a> {
                 .map(|unit| {
                     unit.is_alive()
                         && unit.can_move()
-                        && unit.template_name.to_ascii_lowercase().contains("hijacker")
                         && self
                             .game_logic
                             .can_hijack_vehicle(unit_id, self.game_logic.host_object(target_id).unwrap())

@@ -933,6 +933,16 @@ impl GameLogic {
         let Some(hijacker) = self.objects.get(&hijacker_id) else {
             return false;
         };
+        // C++ ActionManager scans the actor's behavior modules for the
+        // ConvertToHijackedVehicleCrateCollide collide module; the template
+        // name is not part of the capability decision.
+        if !hijacker
+            .thing()
+            .template
+            .authors_behavior_module("ConvertToHijackedVehicleCrateCollide")
+        {
+            return false;
+        }
         if self.is_object_shrouded_for_action(hijacker, target) {
             return false;
         }

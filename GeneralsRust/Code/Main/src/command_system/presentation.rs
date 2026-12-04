@@ -185,6 +185,10 @@ pub struct PresentationSelectedUnitHint {
     /// depositor merely because the faction tint is friendly.
     #[serde(default)]
     pub is_controlled_by_local: bool,
+    /// Exact authored ConvertToHijackedVehicleCrateCollide presence frozen
+    /// for C++ canHijackVehicle actor-capability classification.
+    #[serde(default)]
+    pub authors_hijacked_vehicle_crate_collide: bool,
     /// Exact Object INI SpecialAbility capture module (not a unit name).
     #[serde(default)]
     pub capture_power: crate::game_logic::CapturePowerKind,

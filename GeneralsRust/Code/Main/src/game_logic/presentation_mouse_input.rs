@@ -152,6 +152,7 @@ mod tests {
                 has_authored_supply: false,
                 is_controlled_by_local: true,
                 capture_power: crate::game_logic::CapturePowerKind::None,
+                authors_hijacked_vehicle_crate_collide: false,
                 capture_power_ready: false,
                 is_salvager: false,
                 can_override_special_power_destination: false,

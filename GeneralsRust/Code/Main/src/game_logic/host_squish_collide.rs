@@ -163,10 +163,10 @@ pub fn within_squish_radius(
     dist <= SQUISH_CRUSH_RADIUS
 }
 
-/// C++ `findUpdateModule("HijackerUpdate")` residual: module is authored on
-/// hijacker infantry templates.
-pub fn template_has_hijacker_update(victim_template: &str) -> bool {
-    victim_template.to_ascii_lowercase().contains("hijacker")
+/// C++ `findUpdateModule("HijackerUpdate")` residual. Capability follows the
+/// authored module declaration, never the template's display/object name.
+pub fn template_has_hijacker_update(template: &crate::game_logic::ThingTemplate) -> bool {
+    template.authors_behavior_module("HijackerUpdate")
 }
 
 /// C++ `findModule("SquishCollide")` (`Object.cpp:1133`). Authored on infantry
@@ -251,9 +251,22 @@ mod tests {
             false,
             false
         ));
-        assert!(template_has_hijacker_update("GLAInfantryHijacker"));
-        assert!(!template_has_hijacker_update("GLAInfantryRebel"));
-        assert!(!template_has_hijacker_update("ChinaInfantryTankHunter"));
+        let mut logic = crate::game_logic::GameLogic::new();
+        logic
+            .admit_receiving_module_content(
+                crate::assets::ReceivingObjectContent::from_sources([(
+                    "hijacker-squish-detection.ini".into(),
+                    "Object ModuleOnlyInfantry\nBehavior = HijackerUpdate ModuleTag_Hijacker\nEnd\nEnd\nObject GLAInfantryHijacker\nEnd\n".into(),
+                )])
+                .unwrap(),
+            )
+            .unwrap();
+        assert!(template_has_hijacker_update(
+            logic.templates.get("ModuleOnlyInfantry").unwrap()
+        ));
+        assert!(!template_has_hijacker_update(
+            logic.templates.get("GLAInfantryHijacker").unwrap()
+        ));
     }
 
     #[test]

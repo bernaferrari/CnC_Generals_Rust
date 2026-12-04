@@ -811,6 +811,10 @@ impl PresentationFrame {
                 capturable: obj.thing().template.capturable,
                 immune_to_capture: obj.thing().template.immune_to_capture,
                 capture_garrisonable: obj.thing().template.garrison_contain_max.is_some(),
+                authors_hijacked_vehicle_crate_collide: obj
+                    .thing()
+                    .template
+                    .authors_behavior_module("ConvertToHijackedVehicleCrateCollide"),
                 capture_power: obj.thing().template.capture_power,
                 capture_power_ready: obj
                     .thing()
