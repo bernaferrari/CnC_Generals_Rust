@@ -193,9 +193,7 @@ struct RadarPersist {
     executed: Vec<bool>,
     contributors: Vec<Vec<u32>>,
     object_id: u32,
-    radar_extend_done_frame: u32,
-    radar_extend_complete: bool,
-    radar_active: bool,
+    extension: generals_sim::object::radar_extension::RadarExtension,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -425,17 +423,13 @@ fn capture(game_logic: &GameLogic) -> ObjectModuleXferRecordSnapshot {
         }
 
         if !object.radar_upgrade_executed.is_empty()
-            || object.radar_active
-            || object.radar_extend_complete
-            || object.radar_extend_done_frame != 0
+            || object.radar_extension != Default::default()
         {
             radar.push(RadarPersist {
                 executed: object.radar_upgrade_executed.clone(),
                 contributors: object.radar_upgrade_contributors.clone(),
                 object_id: id.0,
-                radar_extend_done_frame: object.radar_extend_done_frame,
-                radar_extend_complete: object.radar_extend_complete,
-                radar_active: object.radar_active,
+                extension: object.radar_extension,
             });
         }
 
@@ -561,9 +555,7 @@ pub(super) fn apply(
         if let Some(object) = game_logic.host_object_mut(ObjectId(entry.object_id)) {
             object.radar_upgrade_executed = entry.executed;
             object.radar_upgrade_contributors = entry.contributors;
-            object.radar_extend_done_frame = entry.radar_extend_done_frame;
-            object.radar_extend_complete = entry.radar_extend_complete;
-            object.radar_active = entry.radar_active;
+            object.radar_extension = entry.extension;
             apply_radar_bits(object);
         }
     }
@@ -960,12 +952,16 @@ fn apply_radar_bits(object: &mut crate::game_logic::Object) {
     };
     let extending = radar_extending_model_bit();
     let upgraded = radar_upgraded_model_bit();
-    object.model_condition_bits &= !(1u128 << extending);
-    object.model_condition_bits &= !(1u128 << upgraded);
-    if object.radar_extend_complete {
-        object.model_condition_bits |= 1u128 << upgraded;
-    } else if object.radar_extend_done_frame != 0 {
+    let complete = object.radar_extension.is_complete();
+    let existing_extension = object.model_condition_bits & (1u128 << extending) != 0;
+    let show_extension = object.radar_extension.is_active()
+        && (!complete || object.radar_extension.deadline() != 0 || existing_extension);
+    object.model_condition_bits &= !((1u128 << extending) | (1u128 << upgraded));
+    if show_extension {
         object.model_condition_bits |= 1u128 << extending;
+    }
+    if complete {
+        object.model_condition_bits |= 1u128 << upgraded;
     }
     object.refresh_model_condition_bits();
 }
@@ -1296,6 +1292,12 @@ mod tests {
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         let modules = &snapshot.lifecycle_records.object_module_xfer;
         assert_eq!(modules.off_map.len(), snapshot.objects.len());
+        let radar = modules.radar.iter().find(|row| row.object_id == dish.0).unwrap();
+        assert_eq!(
+            bincode_legacy::serialize(&radar.extension).unwrap(),
+            bincode_legacy::serialize(&(90_u32, false, true)).unwrap(),
+            "nesting the RadarUpdate continuation preserves the existing save fields"
+        );
 
         let mut loaded = GameLogic::new();
         loaded.templates = source.templates.clone();
@@ -1335,9 +1337,9 @@ mod tests {
         assert!((death.sink_offset + 2.0).abs() < 1e-5);
 
         let loaded_dish = loaded.host_object(dish).expect("dish");
-        assert!(loaded_dish.radar_active);
-        assert!(!loaded_dish.radar_extend_complete);
-        assert_eq!(loaded_dish.radar_extend_done_frame, 90);
+        assert!(loaded_dish.radar_extension.is_active());
+        assert!(!loaded_dish.radar_extension.is_complete());
+        assert_eq!(loaded_dish.radar_extension.deadline(), 90);
         assert_ne!(
             loaded_dish.model_condition_bits & (1u128 << radar_extending_model_bit()),
             0
@@ -1346,6 +1348,25 @@ mod tests {
             loaded_dish.model_condition_bits & (1u128 << radar_upgraded_model_bit()),
             0
         );
+
+        let original_dish = source.host_object_mut(dish).unwrap();
+        assert!(original_dish.tick_radar_extend(91));
+        original_dish.extend_radar(180);
+        let repeated = builder.create_world_snapshot(&source).unwrap();
+        builder.restore_from_snapshot(&repeated, &mut loaded).unwrap();
+
+        let loaded_dish = loaded.host_object_mut(dish).unwrap();
+        assert!(loaded_dish.radar_extension.is_complete());
+        assert_eq!(loaded_dish.radar_extension.deadline(), 180);
+        assert_ne!(
+            loaded_dish.model_condition_bits & (1u128 << radar_extending_model_bit()),
+            0
+        );
+        assert_ne!(
+            loaded_dish.model_condition_bits & (1u128 << radar_upgraded_model_bit()),
+            0
+        );
+        assert!(!loaded_dish.tick_radar_extend(181));
     }
 }
 

@@ -57,9 +57,7 @@ fn radar_executed_payload_rejects_missing_contributor_rows() {
         object_id: id.0,
         executed: vec![true],
         contributors: Vec::new(),
-        radar_extend_done_frame: 0,
-        radar_extend_complete: false,
-        radar_active: false,
+        extension: Default::default(),
     });
     assert!(matches!(
         apply(&mut source, payload),

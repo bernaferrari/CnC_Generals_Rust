@@ -331,10 +331,10 @@ fn native_frames_preserve_same_faction_player_radar_ownership_case() {
         // frame's RadarUpdate phase. C++ compares that processed frame > 1.
         let completed = logic.get_frame().saturating_sub(1) > 1;
         assert_eq!(
-            dish.radar_extend_complete, completed,
+            dish.radar_extension.is_complete(), completed,
             "C++ strict frame > deadline"
         );
-        assert_eq!(dish.radar_extend_done_frame, if completed { 0 } else { 1 });
+        assert_eq!(dish.radar_extension.deadline(), if completed { 0 } else { 1 });
         use crate::game_logic::host_enum_table_residual::{
             host_model_condition_has, radar_extending_model_bit, radar_upgraded_model_bit,
         };

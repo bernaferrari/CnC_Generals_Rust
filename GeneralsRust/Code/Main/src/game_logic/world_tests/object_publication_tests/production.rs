@@ -272,17 +272,15 @@ fn radar_extension_status_stays_with_the_receiving_structure() {
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.radar_extend_done_frame = 120;
-        o.radar_extend_complete = false;
-        o.radar_active = true;
+        o.extend_radar(120);
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
 
     assert!(row.radar_active);
     assert!(!row.radar_extend_complete);
-    assert_eq!(logic.host_object(oid).unwrap().radar_extend_done_frame, 120);
-    logic.host_object_mut(oid).unwrap().radar_extend_complete = true;
+    assert_eq!(logic.host_object(oid).unwrap().radar_extension.deadline(), 120);
+    assert!(logic.host_object_mut(oid).unwrap().tick_radar_extend(121));
     assert!(actor(&publish(&mut logic), oid).radar_extend_complete);
     assert!(!actor(&frame, oid).radar_extend_complete);
 }

@@ -16,6 +16,7 @@ use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module, ModuleData as EngineModuleData, RadarUpdateConfig,
 };
+use generals_sim::object::radar_extension::RadarExtension;
 use std::sync::{Arc, RwLock};
 
 #[derive(Clone, Debug)]
@@ -133,9 +134,7 @@ pub struct RadarUpdate {
     module_data: game_engine::common::thing::module::ModuleDataHandle,
     /// UpdateModule scheduler state serialized by the C++ base class.
     next_call_frame_and_phase: UnsignedInt,
-    extend_done_frame: UnsignedInt,
-    extend_complete: Bool,
-    radar_active: Bool,
+    extension: RadarExtension,
 }
 
 impl RadarUpdate {
@@ -159,9 +158,7 @@ impl RadarUpdate {
         Self {
             module_data,
             next_call_frame_and_phase: 0,
-            extend_done_frame: 0,
-            extend_complete: false,
-            radar_active: false,
+            extension: RadarExtension::default(),
         }
     }
 
@@ -172,23 +169,16 @@ impl RadarUpdate {
 
     /// Commit after the driving owner has published RADAR_EXTENDING.
     pub(crate) fn extended_at(&mut self, frame: UnsignedInt) {
-        self.extend_done_frame = frame.wrapping_add(self.extension_duration());
-        self.radar_active = true;
-        // C++ deliberately retains extendComplete on repeated extensions.
+        self.extension.schedule(frame.wrapping_add(self.extension_duration()));
     }
 
     /// C++ marks completion before invoking the drawable callback.
     pub(crate) fn complete_at(&mut self, frame: UnsignedInt) -> bool {
-        if self.extend_done_frame == 0 || self.extend_complete || frame <= self.extend_done_frame {
-            return false;
-        }
-        self.extend_complete = true;
-        self.extend_done_frame = 0;
-        true
+        self.extension.finish_if_due(frame)
     }
 
     pub fn is_radar_active(&self) -> Bool {
-        self.radar_active
+        self.extension.is_active()
     }
 }
 
@@ -209,12 +199,18 @@ impl Snapshotable for RadarUpdate {
             self.next_call_frame_and_phase =
                 (self.next_call_frame_and_phase & !3) | self.get_update_phase() as UnsignedInt;
         }
-        xfer.xfer_unsigned_int(&mut self.extend_done_frame)
-            .map_err(|e| format!("Failed to xfer extend_done_frame: {:?}", e))?;
-        xfer.xfer_bool(&mut self.extend_complete)
-            .map_err(|e| format!("Failed to xfer extend_complete: {:?}", e))?;
-        xfer.xfer_bool(&mut self.radar_active)
-            .map_err(|e| format!("Failed to xfer radar_active: {:?}", e))?;
+        let mut deadline = self.extension.deadline();
+        let mut complete = self.extension.is_complete();
+        let mut active = self.extension.is_active();
+        xfer.xfer_unsigned_int(&mut deadline)
+            .map_err(|e| format!("Failed to xfer extend_done_frame: {e:?}"))?;
+        xfer.xfer_bool(&mut complete)
+            .map_err(|e| format!("Failed to xfer extend_complete: {e:?}"))?;
+        xfer.xfer_bool(&mut active)
+            .map_err(|e| format!("Failed to xfer radar_active: {e:?}"))?;
+        if xfer.is_reading() {
+            self.extension = RadarExtension::from_saved_fields(deadline, complete, active);
+        }
         Ok(())
     }
 
@@ -357,7 +353,7 @@ mod tests {
         assert!(radar.complete_at(31));
         radar.extended_at(40);
         assert!(!radar.complete_at(100));
-        assert_eq!(radar.extend_done_frame, 50);
+        assert_eq!(radar.extension.deadline(), 50);
     }
 
     #[test]

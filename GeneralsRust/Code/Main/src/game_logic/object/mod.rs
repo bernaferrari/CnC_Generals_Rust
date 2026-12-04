@@ -490,12 +490,8 @@ pub struct Object {
     #[serde(default)]
     pub safe_occlusion_frame: u32,
 
-    /// C++ RadarUpdate m_extendDoneFrame residual (0 = inactive).
-    pub radar_extend_done_frame: u32,
-    /// C++ RadarUpdate m_extendComplete residual.
-    pub radar_extend_complete: bool,
-    /// C++ RadarUpdate m_radarActive residual.
-    pub radar_active: bool,
+    /// Live continuation of the installed C++ RadarUpdate.
+    pub(crate) radar_extension: generals_sim::object::radar_extension::RadarExtension,
     /// Per-exit door timing and hold state from C++ ProductionUpdate.
     #[serde(default)]
     pub production_doors: generals_sim::production::ProductionDoorState,

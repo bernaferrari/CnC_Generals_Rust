@@ -375,9 +375,7 @@ impl Object {
             model_condition_bits: 0,
             object_weather: 0,
 
-            radar_extend_done_frame: 0,
-            radar_extend_complete: false,
-            radar_active: false,
+            radar_extension: Default::default(),
             production_doors: Default::default(),
             is_rebuild_hole: false,
             rebuild_template_name: None,
@@ -1191,9 +1189,7 @@ impl Object {
             model_condition_bits: 0,
             object_weather: 0,
 
-            radar_extend_done_frame: 0,
-            radar_extend_complete: false,
-            radar_active: false,
+            radar_extension: Default::default(),
             production_doors: Default::default(),
             is_rebuild_hole: false,
             rebuild_template_name: None,

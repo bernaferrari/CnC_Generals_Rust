@@ -98,9 +98,9 @@ impl DrawConditionFacts {
         let radar_ext_b = radar_extending_model_bit();
         let radar_up_b = radar_upgraded_model_bit();
         if self.radar_extend_complete {
-            // Extend finished → upgraded dish pose residual.
+            // A subsequent C++ extend request can set RADAR_EXTENDING while
+            // the existing RADAR_UPGRADED condition remains set.
             bits |= 1u128 << radar_up_b;
-            bits &= !(1u128 << radar_ext_b);
         } else if self.radar_active {
             // Dish animating / active without complete → extending residual.
             bits |= 1u128 << radar_ext_b;

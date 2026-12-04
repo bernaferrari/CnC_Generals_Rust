@@ -2618,8 +2618,8 @@ fn radar_extend_sets_extending_then_upgraded_bits() {
         obj.model_condition_bits,
         radar_extending_model_bit()
     ));
-    assert!(!obj.radar_extend_complete);
-    assert!(obj.radar_active);
+    assert!(!obj.radar_extension.is_complete());
+    assert!(obj.radar_extension.is_active());
     // Advance past extend window.
     logic.frame = EXTEND_FRAMES.saturating_add(1);
     let frame = logic.frame;
@@ -2627,7 +2627,7 @@ fn radar_extend_sets_extending_then_upgraded_bits() {
         assert!(o.tick_radar_extend(frame));
     }
     let obj = logic.host_object(id).expect("o2");
-    assert!(obj.radar_extend_complete);
+    assert!(obj.radar_extension.is_complete());
     assert!(host_model_condition_has(
         obj.model_condition_bits,
         radar_upgraded_model_bit()
@@ -2636,6 +2636,22 @@ fn radar_extend_sets_extending_then_upgraded_bits() {
         obj.model_condition_bits,
         radar_extending_model_bit()
     ));
+
+    // C++ extendRadar sets the extending condition again and stores a new
+    // deadline, but the completion latch prevents a second completion.
+    let obj = logic.host_object_mut(id).unwrap();
+    obj.extend_radar(2 * EXTEND_FRAMES);
+    assert!(obj.radar_extension.is_complete());
+    assert!(host_model_condition_has(
+        obj.model_condition_bits,
+        radar_extending_model_bit()
+    ));
+    assert!(host_model_condition_has(
+        obj.model_condition_bits,
+        radar_upgraded_model_bit()
+    ));
+    assert!(!obj.tick_radar_extend(2 * EXTEND_FRAMES + 1));
+    assert_eq!(obj.radar_extension.deadline(), 2 * EXTEND_FRAMES);
 }
 
 #[test]

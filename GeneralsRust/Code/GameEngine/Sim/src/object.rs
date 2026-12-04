@@ -23,6 +23,7 @@ pub mod mob_member_slaved_update;
 mod movement;
 pub mod path_progression;
 pub mod path_progression_xy;
+pub mod radar_extension;
 mod roster;
 pub mod spawn_behavior;
 pub use generals_game_domain::body::BodyDamageType;

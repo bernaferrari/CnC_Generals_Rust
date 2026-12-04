@@ -845,8 +845,8 @@ impl PresentationFrame {
                 destroyed: obj.status.destroyed || auth_health <= 0.01,
                 idle_worker_removed: obj.status.idle_worker_removed,
                 model_condition_bits,
-                radar_active: obj.radar_active,
-                radar_extend_complete: obj.radar_extend_complete,
+                radar_active: obj.radar_extension.is_active(),
+                radar_extend_complete: obj.radar_extension.is_complete(),
                 production_door_phase: obj.production_doors.phases[0],
                 body_damage_state: { body_ord },
                 damage_fx_name: obj

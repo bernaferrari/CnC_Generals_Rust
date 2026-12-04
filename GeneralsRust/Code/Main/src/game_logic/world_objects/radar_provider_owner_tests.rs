@@ -329,10 +329,10 @@ fn arbitrary_authored_radar_uses_real_grant_module_and_own_duration() {
     assert_eq!(world.players[&2].radar_count, 0);
     assert_eq!(world.objects[&id].radar_upgrade_executed, [true]);
     assert_eq!(
-        world.objects[&id].radar_extend_done_frame, 1,
+        world.objects[&id].radar_extension.deadline(), 1,
         "CPP Real frame duration truncates at assignment"
     );
-    assert!(world.objects[&id].radar_active);
+    assert!(world.objects[&id].radar_extension.is_active());
 }
 
 #[test]
