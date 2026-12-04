@@ -698,6 +698,27 @@ impl ObjectDeathDieMux {
     }
 }
 
+/// Select from eligible SlowDeath modules in declaration order.
+/// SlowDeathBehavior.cpp:475–503 draws once between 1 and the total weight.
+pub fn select_weighted_slow_death<T>(
+    mut eligible: impl Iterator<Item = (T, i32)> + Clone,
+    draw: impl FnOnce(i32, i32) -> i32,
+) -> Option<T> {
+    let total = eligible
+        .clone()
+        .map(|(_, weight)| weight)
+        .fold(0, i32::wrapping_add);
+    if total <= 0 {
+        return None;
+    }
+
+    let mut roll = draw(1, total);
+    eligible.find_map(|(module, weight)| {
+        roll -= weight;
+        (roll <= 0).then_some(module)
+    })
+}
+
 /// How one authored module reaches its Die effect gate.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ObjectDeathDieModuleInterface {

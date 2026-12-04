@@ -678,35 +678,21 @@ fn status_bits_from(raw: &str) -> Option<u64> {
         .ok()
 }
 
-/// C++ SlowDeathBehavior::onDie (SlowDeathBehavior.cpp:475-502): sum
-/// ProbabilityModifier over DieMux-applicable modules, roll
-/// GameLogicRandomValue(1,total), pick the module that drives roll <= 0.
-pub fn select_slow_death_ini(
+/// Pick from the applicable timer-only declarations using the driving world's draw.
+pub(crate) fn select_slow_death_ini(
     modules: &[HostSlowDeathIni],
     death_type: crate::game_logic::host_usa_pilot::HostDeathType,
     veterancy: generals_sim::object::VeterancyLevel,
     status_bits: u64,
     overkill_fraction: f32,
+    draw: impl FnOnce(i32, i32) -> i32,
 ) -> Option<HostSlowDeathIni> {
-    let applicable = || {
-        modules
-            .iter()
-            .filter(|m| m.die_applies(death_type, veterancy, status_bits))
-    };
-    let total: i32 = applicable()
-        .map(|m| m.probability_modifier_for(overkill_fraction))
-        .sum();
-    if total <= 0 {
-        return None;
-    }
-    let mut roll = gamelogic::helpers::get_game_logic_random_value(1, total);
-    for module in applicable() {
-        roll -= module.probability_modifier_for(overkill_fraction);
-        if roll <= 0 {
-            return Some(module.clone());
-        }
-    }
-    None
+    let eligible = modules.iter().filter_map(|module| {
+        module
+            .die_applies(death_type, veterancy, status_bits)
+            .then(|| (module, module.probability_modifier_for(overkill_fraction)))
+    });
+    generals_sim::object_death::select_weighted_slow_death(eligible, draw).cloned()
 }
 
 /// Read the effective immutable definition already admitted to the object.

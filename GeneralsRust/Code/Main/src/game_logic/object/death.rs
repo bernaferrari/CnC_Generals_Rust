@@ -485,10 +485,11 @@ impl Object {
     /// C++ SlowDeathBehavior::beginSlowDeath residual.
     /// Returns true if slow death started (caller should defer destroy).
     /// Starts only when Object INI authors `SlowDeathBehavior`.
-    pub fn begin_slow_death(
+    pub(in crate::game_logic) fn begin_slow_death(
         &mut self,
         current_frame: u32,
         input: Option<crate::game_logic::object::OnDieInput>,
+        rng: &game_engine::common::random_value::SessionRandom,
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) -> bool {
         // C++ SlowDeathBehavior.cpp:163-164: Int(dealt - clipped) / maxHealth.
@@ -505,6 +506,7 @@ impl Object {
                     self.experience.level,
                     self.object_status_mask_for_queries(),
                     overkill_fraction,
+                    |lo, hi| rng.next_int(lo, hi),
                 )
             })
         };

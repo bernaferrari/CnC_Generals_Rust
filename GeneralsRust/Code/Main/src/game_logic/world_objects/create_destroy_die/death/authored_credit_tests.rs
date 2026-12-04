@@ -293,3 +293,69 @@ Behavior = SlowDeathBehavior CommonNormal\nDeathTypes = ALL -CRUSHED\nDestructio
     assert_eq!(picks[0], 0, "DieMux must exclude CRUSHED-only module for NORMAL");
     assert!(picks[2] >= 19, "ProbabilityModifier weight must dominate: {picks:?}");
 }
+
+#[test]
+fn fallback_slow_death_uses_the_driving_worlds_weighted_roll() {
+    use crate::game_logic::host_slow_death::HostSlowDeathIni;
+    use game_engine::common::random_value::with_session_random;
+
+    fn fixture(seed: u32, eligible: bool) -> (GameLogic, ObjectId) {
+        let mut world = GameLogic::new();
+        let mut template = ThingTemplate::new("FallbackSlowDeathVictim");
+        template.set_health(100.0).add_kind_of(KindOf::Vehicle);
+        let eligible_flags = if eligible { u32::MAX } else { 0 };
+        template.authored_slow_death = Some(vec![
+            HostSlowDeathIni {
+                destruction_delay_ms: 9000,
+                probability_modifier: 100,
+                death_types: 0,
+                ..Default::default()
+            },
+            HostSlowDeathIni {
+                destruction_delay_ms: 1000,
+                probability_modifier: 3,
+                death_types: eligible_flags,
+                ..Default::default()
+            },
+            HostSlowDeathIni {
+                destruction_delay_ms: 2000,
+                probability_modifier: 7,
+                death_types: eligible_flags,
+                ..Default::default()
+            },
+        ]);
+        world.templates.insert(template.name.clone(), template);
+        let id = world
+            .create_object("FallbackSlowDeathVictim", Team::USA, Vec3::ZERO)
+            .unwrap();
+        world.set_logic_random_seed(seed);
+        (world, id)
+    }
+
+    let (mut owner, id) = fixture(17, true);
+    let (peer, peer_id) = fixture(93, true);
+    assert_eq!(id, peer_id);
+    let mut expected_rng = owner.logic_random.snapshot();
+    let roll = expected_rng.next_int(1, 10);
+    let peer_seed = peer.logic_random.seed_words();
+    let started = with_session_random(&peer.logic_random, || {
+        owner.try_begin_slow_death_instead_of_destroy(id, None, &mut Default::default())
+    })
+    .unwrap();
+    assert!(started);
+    assert_eq!(owner.logic_random.seed_words(), expected_rng.seed_words(), "driving RNG");
+    assert_eq!(peer.logic_random.seed_words(), peer_seed, "enclosing RNG");
+    let clock = owner.objects[&id].slow_death.as_ref().unwrap();
+    let expected_delay = if roll <= 3 { 30 } else { 60 };
+    assert_eq!(clock.destroy_at_frame - clock.begin_frame, expected_delay);
+
+    let (mut excluded, id) = fixture(41, false);
+    let unchanged = excluded.logic_random.seed_words();
+    let started = with_session_random(&peer.logic_random, || {
+        excluded.try_begin_slow_death_instead_of_destroy(id, None, &mut Default::default())
+    })
+    .unwrap();
+    assert!(!started);
+    assert_eq!(excluded.logic_random.seed_words(), unchanged);
+    assert_eq!(peer.logic_random.seed_words(), peer_seed);
+}

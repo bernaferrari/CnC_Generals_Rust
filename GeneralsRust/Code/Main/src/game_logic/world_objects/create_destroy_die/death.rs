@@ -1084,6 +1084,7 @@ impl GameLogic {
         if obj.begin_slow_death(
             frame,
             input,
+            &self.logic_random,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         ) {
             return Ok(true);

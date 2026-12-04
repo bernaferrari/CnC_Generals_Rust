@@ -19,7 +19,7 @@ impl GameLogic {
     ) -> Option<(u32, &'a NativeSlowFamily, &'a HostSlowDeathIni)> {
         let object = self.objects.get(&id)?;
         let overkill = input.overkill_fraction(object.health.maximum);
-        let mut applicable = declarations.iter().filter_map(|declaration| {
+        let applicable = declarations.iter().filter_map(|declaration| {
             let NativeDieKind::Slow { family, config } = &declaration.kind else {
                 return None;
             };
@@ -30,18 +30,8 @@ impl GameLogic {
                 )
             })
         });
-        let total = applicable
-            .clone()
-            .map(|(_, weight)| weight)
-            .fold(0, i32::wrapping_add);
-        if total <= 0 {
-            return None;
-        }
-
-        let mut roll = self.logic_random.next_int(1, total);
-        applicable.find_map(|(selected, weight)| {
-            roll -= weight;
-            (roll <= 0).then_some(selected)
+        generals_sim::object_death::select_weighted_slow_death(applicable, |lo, hi| {
+            self.logic_random.next_int(lo, hi)
         })
     }
 
