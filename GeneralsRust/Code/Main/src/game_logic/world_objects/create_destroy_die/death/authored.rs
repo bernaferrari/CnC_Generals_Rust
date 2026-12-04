@@ -54,9 +54,9 @@ impl<'world, 'script, 'effects> ObjectDeathDieModuleHost
             {
                 ObjectDeathDieModuleInterface::ParachuteContainOverride
             }
-            NativeDieKind::NeutronBlast(_) | NativeDieKind::TechBuilding => {
-                ObjectDeathDieModuleInterface::DirectImplementation
-            }
+            NativeDieKind::NeutronBlast(_)
+            | NativeDieKind::TechBuilding
+            | NativeDieKind::Leaflet => ObjectDeathDieModuleInterface::DirectImplementation,
             _ => ObjectDeathDieModuleInterface::DieMux,
         };
         let jet_grounded = matches!(
@@ -306,6 +306,9 @@ impl GameLogic {
             }
             NativeDieKind::TechBuilding => {
                 self.neutralize_dead_tech_building(id, presentation_effects)?;
+            }
+            NativeDieKind::Leaflet => {
+                self.apply_leaflet_drop_die_with_effects(id, presentation_effects);
             }
             // KeepObjectDie::onDie is an applicability-only no-op. It
             // neither requests deletion nor prevents a later DestroyDie.

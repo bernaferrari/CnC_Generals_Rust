@@ -311,6 +311,9 @@ pub(crate) enum NativeDieKind {
     },
     Crush,
     TechBuilding,
+    /// C++ LeafletDropBehavior::onDie (classed with Die modules in retail
+    /// LeafletContainer module order).
+    Leaflet,
     Keep,
     Destroy,
     Minefield,
@@ -381,6 +384,7 @@ pub(crate) fn bind(modules: &[BehaviorModuleDefinition]) -> Vec<NativeDieDeclara
                 },
                 "crushdie" => NativeDieKind::Crush,
                 "techbuildingbehavior" => NativeDieKind::TechBuilding,
+                "leafletdropbehavior" => NativeDieKind::Leaflet,
                 "keepobjectdie" => NativeDieKind::Keep,
                 "destroydie" => NativeDieKind::Destroy,
                 "minefieldbehavior" => NativeDieKind::Minefield,

@@ -2001,7 +2001,7 @@ fn gps_scrambler_does_not_queue_superweapon_strike() {
 fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use crate::game_logic::host_leaflet_drop::{
-        HOST_LEAFLET_RADIUS, HostLeafletDropKind, HostLeafletDropPhase, LEAFLET_DELAY_FRAMES,
+        HostLeafletDropKind, HostLeafletDropPhase, HOST_LEAFLET_RADIUS, LEAFLET_DELAY_FRAMES,
         LEAFLET_DISABLED_DURATION_FRAMES,
     };
 
@@ -2054,6 +2054,19 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
     let enemy_infantry_id = game_logic
         .create_object("TestInfantry", Team::GLA, Vec3::new(15.0, 0.0, 0.0))
         .expect("enemy infantry");
+    let construction_infantry_id = game_logic
+        .create_object("TestInfantry", Team::GLA, Vec3::new(25.0, 0.0, 0.0))
+        .expect("under-construction infantry");
+    // Default Geometry is a radius-1 sphere: planar 110.5 is outside the raw
+    // radius, but its boundary is 109.5 from the point query and must be hit.
+    let sphere_slack_vehicle_id = game_logic
+        .create_object("TestTank", Team::GLA, Vec3::new(110.5, 0.0, 0.0))
+        .expect("bounding-sphere edge vehicle");
+    // At height 111, center distance 111 minus radius 1 equals AffectRadius
+    // exactly; PartitionManager's strict `<` must exclude this victim.
+    let vertical_edge_vehicle_id = game_logic
+        .create_object("TestTank", Team::GLA, Vec3::new(0.0, 111.0, 0.0))
+        .expect("vertical strict-edge vehicle");
     let far_vehicle_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(300.0, 0.0, 0.0))
         .expect("far vehicle");
@@ -2061,10 +2074,21 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
         .create_object("TestTank", Team::USA, Vec3::new(20.0, 0.0, 0.0))
         .expect("ally vehicle");
     let barracks_id = game_logic
-        .create_object("TestBarracks", Team::GLA, Vec3::new(25.0, 0.0, 0.0))
+        .create_object("TestBarracks", Team::GLA, Vec3::new(30.0, 0.0, 0.0))
         .expect("enemy barracks");
+    game_logic
+        .host_object_mut(construction_infantry_id)
+        .expect("construction infantry")
+        .status
+        .under_construction = true;
 
-    for id in [enemy_vehicle_id, far_vehicle_id, ally_vehicle_id] {
+    for id in [
+        enemy_vehicle_id,
+        sphere_slack_vehicle_id,
+        vertical_edge_vehicle_id,
+        far_vehicle_id,
+        ally_vehicle_id,
+    ] {
         let unit = game_logic.host_object_mut(id).expect("unit");
         crate::fixture_content::arm_with_stats(
             unit,
@@ -2118,7 +2142,7 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
     assert_eq!(
         game_logic.host_leaflet_drops().pending_count(),
         1,
-        "LeafletDrop must be pending during Delay residual"
+        "LeafletDrop starts as a queued delivery mission"
     );
     assert!(
         game_logic
@@ -2133,30 +2157,47 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
         "LeafletDrop must not enqueue superweapon residual strikes"
     );
 
-    // Before delay: no disables yet.
+    // Retail LeafletContainer dies by HeightDie long before the behavior's
+    // authored Delay start frame. Calling the mission tick across Delay must
+    // not manufacture the old Rust timed cloud.
+    for frame in [
+        LEAFLET_DELAY_FRAMES - 1,
+        LEAFLET_DELAY_FRAMES,
+        LEAFLET_DELAY_FRAMES + 20,
+    ] {
+        game_logic.frame = frame;
+        game_logic.update_leaflet_drops();
+        assert!(
+            !game_logic
+                .host_object(enemy_vehicle_id)
+                .unwrap()
+                .is_emp_disabled(),
+            "Delay frame {frame} must not apply a timed leaflet disable"
+        );
+    }
+    assert_eq!(game_logic.host_leaflet_drops().disable_count(), 0);
+    assert_eq!(game_logic.host_leaflet_drops().pending_count(), 1);
+
+    // Fly the DeliverPayload B52, drop LeafletContainer, and let the falling
+    // payload cross HeightDie TargetHeight 5. The only area pulse is onDie.
+    let mut death_frame = None;
+    for frame in (LEAFLET_DELAY_FRAMES + 21)..=600 {
+        game_logic.frame = frame;
+        game_logic.update_leaflet_b52_flights();
+        if game_logic.host_leaflet_drops().pending_count() == 0 {
+            death_frame = Some(frame);
+            break;
+        }
+    }
+    let death_frame = death_frame.expect("LeafletContainer must die by HeightDie");
     assert!(
-        !game_logic
-            .host_object(enemy_vehicle_id)
-            .unwrap()
-            .is_emp_disabled()
+        game_logic.host_leaflet_drops().containers_dropped >= 1,
+        "B52 must drop the LeafletContainer payload"
     );
-
-    game_logic.frame = LEAFLET_DELAY_FRAMES - 1;
-    game_logic.update_leaflet_drops();
-    assert!(
-        !game_logic
-            .host_object(enemy_vehicle_id)
-            .unwrap()
-            .is_emp_disabled(),
-        "still no disable one frame before Delay"
-    );
-
-    game_logic.frame = LEAFLET_DELAY_FRAMES;
-    game_logic.update_leaflet_drops();
-
-    assert!(
-        game_logic.host_leaflet_drops().disable_count() >= 2,
-        "LeafletDrop residual must record applied disables"
+    assert_eq!(
+        game_logic.host_leaflet_drops().disable_count(),
+        4,
+        "one onDie pulse must hit vehicle, infantry, construction infantry, and bounding-sphere edge"
     );
     assert_eq!(game_logic.host_leaflet_drops().activation_count(), 1);
     let completed = game_logic
@@ -2168,11 +2209,7 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
         (completed[0].target_position.x - impact.x).abs() < 0.01
             && (completed[0].target_position.z - impact.z).abs() < 0.01
     );
-    assert!(
-        completed[0].disables >= 2,
-        "must disable at least enemy infantry + vehicle (got {})",
-        completed[0].disables
-    );
+    assert_eq!(completed[0].disables, 4);
 
     // In-radius enemy vehicle: DISABLED_EMP, no HP damage.
     let vehicle = game_logic
@@ -2191,7 +2228,7 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
     );
     assert_eq!(
         vehicle.status.disabled_emp_until_frame,
-        game_logic.frame + LEAFLET_DISABLED_DURATION_FRAMES
+        death_frame + LEAFLET_DISABLED_DURATION_FRAMES
     );
 
     // In-radius enemy infantry: DISABLED_EMP (unlike EMP Pulse residual).
@@ -2201,6 +2238,31 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
     assert!(
         infantry.is_emp_disabled(),
         "in-radius enemy infantry must be DISABLED_EMP leaflet residual"
+    );
+
+    // EMPUpdate.cpp:486-503 has no under-construction rejection.
+    let construction = game_logic
+        .host_object(construction_infantry_id)
+        .expect("construction infantry");
+    assert!(
+        construction.is_emp_disabled(),
+        "under-construction infantry is still a legal LeafletDrop victim in C++"
+    );
+
+    // FROM_BOUNDINGSPHERE_3D subtracts victim radius and is a strict compare.
+    let sphere_edge = game_logic
+        .host_object(sphere_slack_vehicle_id)
+        .expect("sphere edge");
+    assert!(
+        sphere_edge.is_emp_disabled(),
+        "victim bounding-sphere slack must count even when the position is beyond AffectRadius"
+    );
+    let vertical_edge = game_logic
+        .host_object(vertical_edge_vehicle_id)
+        .expect("vertical edge");
+    assert!(
+        !vertical_edge.is_emp_disabled(),
+        "3D center distance equal to AffectRadius after radius subtraction must fail the strict query"
     );
 
     // Out-of-radius enemy vehicle: unaffected.
@@ -2225,19 +2287,22 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
         "structures must not receive leaflet DISABLED_EMP residual"
     );
 
-    // Impact audio residual.
-    assert!(
+    // Impact audio residual belongs to the single death pulse.
+    assert_eq!(
         game_logic
             .queued_audio_events
             .iter()
-            .any(|e| e.event_type == "LeafletDropEffect"),
-        "impact must queue LeafletDropEffect audio"
+            .filter(|e| e.event_type == "LeafletDropEffect")
+            .count(),
+        1,
+        "exactly one impact pulse must queue LeafletDropEffect audio"
     );
 
     // Radius residual honesty.
     assert!((HOST_LEAFLET_RADIUS - 110.0).abs() < 0.01);
 
-    // Leftover update_simple after start_frame: walk-in still disabled.
+    // A unit entering the area after the container's death is not hit: C++
+    // never reaches the post-start per-frame update in the retail object.
     {
         let (far, fixture_partition_far) = game_logic
             .host_object_and_partition_mut(far_vehicle_id)
@@ -2249,26 +2314,29 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
             fixture_partition_far,
         );
     }
-    game_logic.frame = LEAFLET_DELAY_FRAMES + 1;
+    game_logic.frame = death_frame + 1;
     game_logic.update_leaflet_drops();
+    game_logic.update_leaflet_b52_flights();
     let walked_in = game_logic.host_object(far_vehicle_id).expect("walk-in");
     assert!(
-        walked_in.is_emp_disabled(),
-        "walk-in after first pulse must receive leftover DISABLED_EMP"
+        !walked_in.is_emp_disabled(),
+        "walk-in after container death must not receive a leaflet pulse"
     );
     assert_eq!(
-        walked_in.status.disabled_emp_until_frame,
-        game_logic.frame + LEAFLET_DISABLED_DURATION_FRAMES
+        game_logic.host_leaflet_drops().disable_count(),
+        4,
+        "the completed onDie pulse must not repeat"
     );
-    let impact_audio = game_logic
-        .queued_audio_events
-        .iter()
-        .filter(|e| e.event_type == "LeafletDropEffect")
-        .count();
     assert_eq!(
-        impact_audio, 1,
-        "later leftover pulses must not re-queue impact audio"
+        game_logic
+            .queued_audio_events
+            .iter()
+            .filter(|e| e.event_type == "LeafletDropEffect")
+            .count(),
+        1,
+        "no later pulse may re-queue impact audio"
     );
+
     // Expire residual timer → vehicle recovers.
     let until = game_logic
         .host_object(enemy_vehicle_id)
@@ -2276,8 +2344,6 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
         .status
         .disabled_emp_until_frame;
     assert!(until > game_logic.frame);
-    // EMPUpdate.cpp:467-506 refreshes the deadline every frame inside the
-    // cloud. Leave its radius before testing expiration of the last pulse.
     game_logic.set_fixture_object_position(
         enemy_vehicle_id,
         Vec3::new(HOST_LEAFLET_RADIUS + 50.0, 0.0, 0.0),
@@ -2285,20 +2351,16 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
     // Object.cpp:2317-2335 observes the current frame, before GameLogic.cpp:
     // 3798-3802 increments it. Check both sides of that phase boundary.
     game_logic.frame = until - 1;
-    assert!(
-        game_logic
-            .host_object(enemy_vehicle_id)
-            .unwrap()
-            .is_emp_disabled()
-    );
+    assert!(game_logic
+        .host_object(enemy_vehicle_id)
+        .unwrap()
+        .is_emp_disabled());
     game_logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
     assert_eq!(game_logic.frame, until, "finish the pre-deadline frame");
-    assert!(
-        game_logic
-            .host_object(enemy_vehicle_id)
-            .unwrap()
-            .is_emp_disabled()
-    );
+    assert!(game_logic
+        .host_object(enemy_vehicle_id)
+        .unwrap()
+        .is_emp_disabled());
     game_logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
     assert_eq!(
         game_logic.frame,

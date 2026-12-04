@@ -226,14 +226,26 @@ impl GameLogic {
             if !self.set_owned_object_position_with_effects(id, p, self.frame, presentation_effects) {
                 continue;
             }
-            if p.y <= 5.0 {
-                p.y = p.y.max(0.0);
-                if !self.set_owned_object_position_with_effects(id, p, self.frame, presentation_effects) {
-                    continue;
+            // Retail LeafletContainer HeightDieUpdate ModuleTag_08:
+            // TargetHeight 5 above terrain, TargetHeightIncludesStructures No.
+            // HeightDieUpdate.cpp:191-216 calls Object::kill below that height;
+            // LeafletDropBehavior::onDie (not a timed cloud) then pulses once.
+            let terrain_y = self.terrain_ground_height_at(p).unwrap_or(0.0);
+            if p.y < terrain_y + 5.0 {
+                // Even without SnapToGroundOnDeath, HeightDieUpdate clamps a
+                // below-terrain corpse position back to the terrain plane.
+                if p.y < terrain_y {
+                    p.y = terrain_y;
+                    if !self.set_owned_object_position_with_effects(id, p, self.frame, presentation_effects) {
+                        continue;
+                    }
                 }
-                let Some(o) = self.objects.get_mut(&id) else { continue };
-                o.movement.velocity = Vec3::ZERO;
-                o.leaflet_container = false;
+                let _ = self.apply_owned_kill_with_effects(
+                    id,
+                    crate::game_logic::combat::DamageType::Unresistable,
+                    crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+                    presentation_effects,
+                );
             }
         }
     }

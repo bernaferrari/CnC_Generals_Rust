@@ -1172,6 +1172,12 @@ fn leaflet_b52_drops_container() {
     let mut logic = GameLogic::new();
     ensure_test_player_for_team(&mut logic, Team::USA);
     ensure_test_player_for_team(&mut logic, Team::GLA);
+    if let Some(p) = logic.get_player_mut(0) {
+        p.set_map_relationship(2, game_engine::common::game_common::Relationship::Enemies);
+    }
+    if let Some(p) = logic.get_player_mut(2) {
+        p.set_map_relationship(0, game_engine::common::game_common::Relationship::Enemies);
+    }
     let mut cc = crate::game_logic::ThingTemplate::new("AmericaCommandCenter");
     cc.add_kind_of(KindOf::Structure).set_health(5000.0);
     logic.templates.insert("AmericaCommandCenter".into(), cc);
@@ -1247,15 +1253,19 @@ fn leaflet_b52_drops_container() {
             .unwrap_or(true);
         assert!(gone, "leaflet B52 must HeadOffMap and destroy after drop");
     }
-    // Disable residual still applies via existing delay path.
+    // The retail container dies through HeightDie before its behavior Delay;
+    // the single onDie pulse disables the enemy infantry at the click. The
+    // registry tick is only a frame-event boundary and manufactures no cloud.
     for f in 0..120 {
         logic.frame = f;
         logic.update_leaflet_drops();
     }
+    assert_eq!(logic.host_leaflet_drops.disable_count, 1);
+    assert_eq!(logic.host_leaflet_drops.activation_count, 1);
+    assert!(logic.host_leaflet_drops.containers_dropped >= 1);
     assert!(
-        logic.host_leaflet_drops.disable_count >= 1
-            || logic.host_leaflet_drops.activation_count >= 1
-            || logic.host_leaflet_drops.containers_dropped >= 1
+        logic.host_object(_foe).expect("leaflet victim").is_emp_disabled(),
+        "LeafletContainer onDie pulse must disable the enemy infantry at the target"
     );
 }
 

@@ -645,6 +645,10 @@ impl GameLogic {
         self.cancel_all_production(id);
         // C++ SpecialPowerCompletionDie::onDie residual.
         self.maybe_notify_special_power_completion(id, presentation_effects);
+        // C++ LeafletDropBehavior::onDie follows SpecialPowerCompletionDie in
+        // retail LeafletContainer module order. The fallback path covers host
+        // payload objects whose bare template has no native die declaration list.
+        self.apply_leaflet_drop_die_with_effects(id, presentation_effects);
         // C++ DamDie::onDie residual fires with other die modules at death start.
         self.maybe_apply_dam_die(id);
         // C++ FireWeaponWhenDeadBehavior::onDie is synchronous at death
