@@ -455,6 +455,7 @@ pub fn run_golden_campaign_ex(
                     |_, _, _, _| Ok(()),
                     None,
                 )
+                .inspect_err(|error| log::error!("Campaign map {path_str:?} failed to load: {error}"))
                 .unwrap_or(false)
                 || logic
                     .load_map_with_campaign_context_and_progress_and_native_checked(
@@ -465,6 +466,7 @@ pub fn run_golden_campaign_ex(
                         |_, _, _, _| Ok(()),
                         None,
                     )
+                    .inspect_err(|error| log::error!("Campaign map {id:?} failed to load: {error}"))
                     .unwrap_or(false);
             (id.clone(), loaded)
         }

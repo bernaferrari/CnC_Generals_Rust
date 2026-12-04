@@ -21,6 +21,7 @@ use generals_main::golden_campaign::{
 };
 
 fn main() -> generals_sim::GameLogicResult<()> {
+    env_logger::init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!("Usage: golden_campaign_gate [--map NAME_OR_PATH] [--frames N]");
