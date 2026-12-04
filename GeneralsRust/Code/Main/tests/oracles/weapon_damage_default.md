@@ -21,7 +21,7 @@ c++ -std=c++17 -O0 -g0 /tmp/weapon-default-oracle/weapon_default_original.cpp -o
 ```
 
 The extractor's default root records the original cloud checkout. Use
-\`--root\` for another checkout. The C++ harness checks the independent damage
+`--root` for another checkout. The C++ harness checks the independent damage
 and death defaults from Weapon.cpp. It substitutes the surrounding structs
 and supplies speed and radius values itself.
 
