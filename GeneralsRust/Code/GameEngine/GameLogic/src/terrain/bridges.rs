@@ -328,6 +328,7 @@ impl TerrainLogic {
 
     /// C++ TerrainLogic::loadPostProcess (TerrainLogic.cpp:2994–3009).
     /// The restoring GameLogic answers whether the bridge object still exists.
+    #[cfg(test)]
     pub(crate) fn remove_orphaned_bridges(
         &mut self,
         has_object: impl FnMut(ObjectID) -> bool,

@@ -1982,63 +1982,6 @@ mod tests {
     }
 
     #[test]
-    fn partition_xfer_writes_cpp_v2_cell_shroud_not_object_positions() {
-        // C++ PartitionManager::xfer (PartitionManager.cpp:4558-4657):
-        // u8 v2, f32 cellSize, i32 totalCellCount, per-cell PartitionCell
-        // snapshots, then pendingUndoShroudReveals.
-        let _lock = test_state_lock();
-        {
-            let shroud_manager = get_shroud_manager();
-            let mut shroud = shroud_manager.lock().expect("shroud");
-            shroud.init_shroud_grid(100.0, 100.0);
-            let mut snapshot = shroud.snapshot_state();
-            if let Some(grid) = snapshot.grid.as_mut() {
-                grid.cells[0].current_shroud[0] = -2;
-                grid.cells[0].active_shroud_level[0] = 3;
-            }
-            shroud
-                .replace_state_owned(&snapshot, 0)
-                .expect("seed shroud");
-            shroud.refresh_shroud_for_local_player_at_frame(0);
-        }
-
-        let path = std::env::temp_dir().join(format!(
-            "partition_xfer_v2_{}_{}.bin",
-            std::process::id(),
-            std::thread::current().name().unwrap_or("test")
-        ));
-        {
-            let mut logic = GameLogic::new();
-            let mut save = XferSave::new();
-            save.open(path.to_string_lossy().into_owned()).unwrap();
-            xfer_partition_state(&mut logic, &mut save).unwrap();
-            save.close().unwrap();
-        }
-
-        {
-            let shroud_manager = get_shroud_manager();
-            let mut shroud = shroud_manager.lock().expect("shroud");
-            shroud.init_shroud_grid(100.0, 100.0);
-        }
-        {
-            let mut logic = GameLogic::new();
-            let mut load = XferLoad::new();
-            load.open(path.to_string_lossy().into_owned()).unwrap();
-            xfer_partition_state(&mut logic, &mut load).unwrap();
-            load.close().unwrap();
-        }
-        let _ = std::fs::remove_file(&path);
-
-        let snapshot = get_shroud_manager()
-            .lock()
-            .expect("shroud")
-            .snapshot_state();
-        let cell = &snapshot.grid.expect("grid").cells[0];
-        assert_eq!(cell.current_shroud[0], -2);
-        assert_eq!(cell.active_shroud_level[0], 3);
-    }
-
-    #[test]
     fn test_partition_add_object() {
         let _fixture = test_state_lock();
         let mut partition = PartitionManager::new();

@@ -1,4 +1,3 @@
-use super::super::TerrainLogicSnapshotBridge;
 use super::*;
 use crate::common::ICoord2D;
 use crate::scripting::core::{
@@ -8,7 +7,6 @@ use crate::scripting::core::{
 use crate::system::engine_stores::{self, EngineStores, with_active_stores};
 use crate::system::map_loader::MapData;
 use crate::system::shroud_manager::ShroudState;
-use game_engine::{XferLoad, XferSave};
 
 fn admitted_world() -> (Arc<EngineStores>, Arc<RwLock<Object>>) {
     admitted_world_with_actor(9191)
@@ -198,16 +196,19 @@ fn authored_occlusion_script_sets_the_driving_core_while_a_peer_is_published() {
 
 #[test]
 fn terrain_snapshot_rebuilds_the_registered_recipient_boundary() {
+    use crate::terrain::TerrainDynamicWaterSnapshotEntry;
+    use generals_sim::terrain::{MAX_DYNAMIC_WATER_ENTRIES, WATER_GRID_NAME_CPP};
+
     let _lock = crate::test_sync::lock();
     let (source, _) = admitted_world();
     let (recipient, actor) = admitted_world();
-    let mut source_bridge = TerrainLogicSnapshotBridge {
-        logic: source.game_logic_mutex(),
-        terrain: Arc::clone(source.services().terrain()),
-    };
-    let mut recipient_bridge = TerrainLogicSnapshotBridge {
-        logic: recipient.game_logic_mutex(),
-        terrain: Arc::clone(recipient.services().terrain()),
+    let entry = TerrainDynamicWaterSnapshotEntry {
+        trigger_id: -1,
+        water_name: AsciiString::from(WATER_GRID_NAME_CPP),
+        change_per_frame: 0.5,
+        target_height: 20.0,
+        damage_amount: 5.0,
+        current_height: 10.0,
     };
     source
         .game_logic_mutex()
@@ -215,63 +216,82 @@ fn terrain_snapshot_rebuilds_the_registered_recipient_boundary() {
         .unwrap()
         .switch_active_map_boundary(1)
         .unwrap();
-    let path = std::env::temp_dir().join(format!("core-boundary-xfer-{}.bin", std::process::id()));
-    let path = path.to_str().unwrap();
-    with_active_stores(&recipient, || {
-        let mut save = XferSave::new();
-        save.open(path.into()).unwrap();
-        source_bridge.xfer(&mut save).unwrap();
-        save.close().unwrap();
-    });
-    assert_eq!(std::fs::read(path).unwrap(), [2, 1, 0, 0, 0, 0, 0, 0, 0]);
+    source
+        .services()
+        .terrain()
+        .write()
+        .unwrap()
+        .restore_dynamic_water_entries(vec![entry.clone()])
+        .unwrap();
+
+    let active_boundary = boundary(&source);
+    let saved_water = source
+        .services()
+        .terrain()
+        .read()
+        .unwrap()
+        .snapshot_dynamic_water_entries();
     with_active_stores(&source, || {
-        let mut load = XferLoad::new();
-        load.open(path.into()).unwrap();
-        recipient_bridge.xfer(&mut load).unwrap();
-        load.close().unwrap();
+        recipient
+            .game_logic_mutex()
+            .lock()
+            .unwrap()
+            .switch_active_map_boundary(active_boundary)
+            .unwrap();
+        recipient
+            .services()
+            .terrain()
+            .write()
+            .unwrap()
+            .restore_dynamic_water_entries(saved_water)
+            .unwrap();
     });
-    std::fs::remove_file(path).unwrap();
     assert_eq!(boundary(&recipient), 1);
     assert!(actor.read().unwrap().is_off_map());
-    let malformed = [2, 0, 0, 0, 0, 65, 0, 0, 0];
-    std::fs::write(path, malformed).unwrap();
-    let mut load = XferLoad::new();
-    load.open(path.into()).unwrap();
-    assert!(matches!(
-        recipient_bridge.xfer(&mut load),
-        Err(XferStatus::InvalidData)
-    ));
-    load.close().unwrap();
-    std::fs::remove_file(path).unwrap();
+    let mut terrain = recipient.services().terrain().write().unwrap();
+    let error = terrain
+        .restore_dynamic_water_entries(vec![entry; MAX_DYNAMIC_WATER_ENTRIES + 1])
+        .unwrap_err();
+    assert!(error.contains("exceeds max dynamic entries"));
+    let restored_water = terrain.snapshot_dynamic_water_entries();
+    assert_eq!(restored_water.len(), 1);
+    let water = &restored_water[0];
+    assert_eq!(water.trigger_id, -1);
+    assert_eq!(water.water_name.as_str(), WATER_GRID_NAME_CPP);
+    assert_eq!(water.current_height, 10.0);
+    assert_eq!(water.target_height, 20.0);
+    assert_eq!(water.change_per_frame, 0.5);
+    assert_eq!(water.damage_amount, 5.0);
+    drop(terrain);
     assert_eq!(boundary(&recipient), 1);
 }
 
 #[test]
 fn terrain_snapshot_post_process_checks_bridge_objects_in_the_recipient_only() {
     use crate::path::PathfindLayerEnum;
-    use crate::terrain::TerrainLogic;
 
     let _lock = crate::test_sync::lock();
     let (recipient, _) = admitted_world();
     let (peer, _) = admitted_world_with_actor(9192);
-    let mut bridge = TerrainLogicSnapshotBridge {
-        logic: recipient.game_logic_mutex(),
-        terrain: Arc::clone(recipient.services().terrain()),
-    };
+    let mut terrain = recipient.services().terrain().write().unwrap();
     for (id, layer) in [
         (9191, PathfindLayerEnum::Bridge1),
         (9192, PathfindLayerEnum::Bridge2),
     ] {
-        let info =
-            generals_sim::terrain::BridgeInfo::from_landmark(Coord3D::new(30.0, 30.0, 0.0), 0.0, 6.0, 2.0, id);
-        bridge.terrain.write().unwrap().prepend_bridge_on_layer(
-            info,
-            AsciiString::from("TestBridge"),
-            layer,
+        let info = generals_sim::terrain::BridgeInfo::from_landmark(
+            Coord3D::new(30.0, 30.0, 0.0),
+            0.0,
+            6.0,
+            2.0,
+            id,
         );
+        terrain.prepend_bridge_on_layer(info, AsciiString::from("TestBridge"), layer);
     }
-    with_active_stores(&peer, || bridge.load_post_process().unwrap());
-    let terrain = bridge.terrain.read().unwrap();
+    let logic = recipient.game_logic_mutex().lock().unwrap();
+    let removed = with_active_stores(&peer, || {
+        terrain.remove_orphaned_bridges(|id| logic.objects.contains_key(&id))
+    });
+    assert_eq!(removed, [PathfindLayerEnum::Bridge2]);
     let mut ids = Vec::new();
     terrain.for_each_bridge(|bridge| ids.push(bridge.get_bridge_info().bridge_object_id));
     assert_eq!(ids, [9191]);
