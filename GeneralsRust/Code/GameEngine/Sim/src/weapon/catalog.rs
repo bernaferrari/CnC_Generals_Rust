@@ -69,6 +69,17 @@ impl WeaponCatalog {
         self.definitions.get(normalized_name)
     }
 
+    /// Borrow a definition by its authored Weapon.ini identity.
+    pub fn get_by_name(&self, name: &str) -> Option<&WeaponDefinition> {
+        let name = name.trim();
+        let entry = if name.bytes().any(|byte| byte.is_ascii_uppercase()) {
+            self.get(&name.to_ascii_lowercase())
+        } else {
+            self.get(name)
+        };
+        entry.map(Arc::as_ref)
+    }
+
     pub fn contains_key(&self, normalized_name: &str) -> bool {
         self.definitions.contains_key(normalized_name)
     }

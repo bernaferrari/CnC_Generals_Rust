@@ -70,8 +70,8 @@ impl GameLogic {
                             .2;
                         attacker.can_fire_slot_at_frame_with_owned_rof(slot, self.frame, rof)
                             && attacker.has_max_shots_remaining()
-                            && attacker.weapon_allows_target_anti_mask_for_services(
-                                &self.world_services,
+                            && attacker.weapon_allows_target_anti_mask_with_catalog(
+                                self.weapon_definitions.as_ref(),
                                 weapon,
                                 Some(slot),
                                 generals_sim::weapon::WeaponAntiMask::GROUND,
@@ -521,8 +521,8 @@ impl GameLogic {
                     return None;
                 }
                 let mask = candidate.weapon_target_anti_mask();
-                if !attacker.weapon_allows_target_anti_mask_for_services(
-                    &self.world_services,
+                if !attacker.weapon_allows_target_anti_mask_with_catalog(
+                    self.weapon_definitions.as_ref(),
                     weapon,
                     Some(firing_slot),
                     mask,

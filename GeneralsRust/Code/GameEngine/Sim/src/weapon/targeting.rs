@@ -10,7 +10,7 @@ use game_engine::common::game_common::{
     AbleToAttackType, CommandSourceType, Relationship, is_forced_attack,
 };
 
-use super::WeaponAntiMask;
+use super::{Weapon, WeaponAntiMask};
 
 /// C++ CanAttackResult discriminants (WeaponSet.h).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -64,6 +64,32 @@ pub fn victim_anti_mask(facts: VictimAntiMaskFacts) -> u32 {
         }
     } else {
         WeaponAntiMask::GROUND
+    }
+}
+
+/// Match the selected slot's authored anti-mask. Programmatic weapons supply
+/// air/ground capability on the instance when there is no authored row.
+pub fn weapon_allows_target_mask(
+    weapon: &Weapon,
+    authored_mask: Option<u32>,
+    target_mask: u32,
+    mine_detail_ground_order: bool,
+) -> bool {
+    if let Some(mask) = authored_mask {
+        return (mask & target_mask) != 0
+            || (mine_detail_ground_order
+                && target_mask == WeaponAntiMask::GROUND
+                && (mask & WeaponAntiMask::MINE) != 0);
+    }
+    if (target_mask & WeaponAntiMask::GROUND) != 0 {
+        weapon.can_target_ground
+    } else {
+        weapon.can_target_air
+            && (target_mask
+                & (WeaponAntiMask::AIRBORNE_VEHICLE
+                    | WeaponAntiMask::AIRBORNE_INFANTRY
+                    | WeaponAntiMask::PARACHUTE))
+                != 0
     }
 }
 
@@ -307,10 +333,7 @@ mod tests {
         }
     }
 
-    fn admit(
-        facts: AttackTargetAdmissionFacts,
-        host: &mut Host,
-    ) -> CanAttackResult {
+    fn admit(facts: AttackTargetAdmissionFacts, host: &mut Host) -> CanAttackResult {
         admit_attack_target(
             facts,
             AbleToAttackType::NewTarget,
@@ -353,7 +376,10 @@ mod tests {
             }),
             WeaponAntiMask::AIRBORNE_VEHICLE
         );
-        assert_eq!(victim_anti_mask(VictimAntiMaskFacts::default()), WeaponAntiMask::GROUND);
+        assert_eq!(
+            victim_anti_mask(VictimAntiMaskFacts::default()),
+            WeaponAntiMask::GROUND
+        );
     }
 
     #[test]
@@ -410,10 +436,7 @@ mod tests {
         assert!(host.events.is_empty());
 
         let mut host = Host::new();
-        assert_eq!(
-            admit(facts, &mut host),
-            CanAttackResult::Possible
-        );
+        assert_eq!(admit(facts, &mut host), CanAttackResult::Possible);
         assert_eq!(
             host.events,
             [Event::Relationship, Event::Enclosure, Event::Apparent]

@@ -165,93 +165,58 @@ impl Object {
         &self,
         weapon: &Weapon,
         slot: Option<u8>,
-        target_anti_mask: u32,
+        target_mask: u32,
     ) -> bool {
-        self.weapon_allows_target_anti_mask_with_lookup(weapon, slot, target_anti_mask, |name| {
-            gamelogic::weapon::with_weapon_store(|store| {
-                store
-                    .find_weapon_template(name)
-                    .map(|template| template.get_anti_mask())
-            })
-            .ok()
-            .flatten()
+        self.weapon_allows_target_anti_mask_with_catalog(None, weapon, slot, target_mask)
+    }
+
+    /// Selected rows are already bound to the exact current WeaponSet. A
+    /// late named lookup uses only the receiving world's effective catalog.
+    pub(in crate::game_logic) fn weapon_rule_for_targeting<'a>(
+        &'a self,
+        slot: u8,
+        catalog: Option<&'a generals_sim::weapon::WeaponCatalog>,
+    ) -> Option<&'a generals_sim::weapon::WeaponDefinition> {
+        self.borrow_selected_native_weapon_rule(slot).or_else(|| {
+            let name = match self.selected_weapon_row() {
+                Some(row) => row.name(slot),
+                None => self.authored_weapon_name_for_slot(slot),
+            }?;
+            if name.eq_ignore_ascii_case("None") {
+                return None;
+            }
+            catalog?.get_by_name(name)
         })
     }
 
-    /// Same C++ WeaponSet anti-mask check, explicitly borrowing the receiving
-    /// world's store for legacy objects that have no admitted native row.
-    pub(in crate::game_logic) fn weapon_allows_target_anti_mask_for_services(
+    pub(in crate::game_logic) fn weapon_allows_target_anti_mask_with_catalog(
         &self,
-        services: &gamelogic::system::engine_stores::WorldServices,
+        catalog: Option<&generals_sim::weapon::WeaponCatalog>,
         weapon: &Weapon,
         slot: Option<u8>,
-        target_anti_mask: u32,
+        target_mask: u32,
     ) -> bool {
-        self.weapon_allows_target_anti_mask_with_lookup(weapon, slot, target_anti_mask, |name| {
-            gamelogic::weapon::weapon_anti_mask_for_services(services, name)
-        })
+        let rule = slot.and_then(|slot| self.weapon_rule_for_targeting(slot, catalog));
+        self.weapon_allows_target_mask_for_rule(
+            weapon, slot, rule, target_mask,
+        )
     }
 
-    fn weapon_allows_target_anti_mask_with_lookup(
+    pub(in crate::game_logic) fn weapon_allows_target_mask_for_rule(
         &self,
         weapon: &Weapon,
         slot: Option<u8>,
-        target_anti_mask: u32,
-        lookup_named_mask: impl FnOnce(&str) -> Option<u32>,
+        rule: Option<&generals_sim::weapon::WeaponDefinition>,
+        target_mask: u32,
     ) -> bool {
-        use generals_sim::weapon::WeaponAntiMask;
-
-        if target_anti_mask == 0 {
-            return false;
-        }
-
-        let selected = slot.and_then(|slot| self.borrow_selected_native_weapon_rule(slot));
-        // Target-mask lookup must use the exact authored WeaponSet entry.
-        // `secondary_weapon_name()` intentionally falls back to PRIMARY for
-        // several legacy readiness paths, but that fallback is not a second
-        // C++ WeaponSet declaration and must not make a hand-authored
-        // secondary inherit PRIMARY's AntiMask.
-        let template_mask = selected.map(|rule| rule.get_anti_mask()).or_else(|| {
-            slot.and_then(|slot| self.authored_weapon_name_for_slot(slot))
-                .and_then(lookup_named_mask)
-        });
-        if let Some(template_mask) = template_mask {
-            if (template_mask & target_anti_mask) != 0 {
-                return true;
-            }
-
-            // `FIRE_WEAPON` at a map position is permitted by C++ even when
-            // the selected detail weapon only has AntiMine.  The eventual
-            // victim lookup still requires that exact MINE mask, so this
-            // admits the target-position route without letting the mine
-            // weapon harm ordinary ground objects.
-            if slot == Some(WeaponSlotType::Primary as u8)
-                && self.test_weapon_condition(WeaponSetFlags::MINE_CLEARING_DETAIL as u8)
-                && self.weapon.is_some()
-                && target_anti_mask == WeaponAntiMask::GROUND
-                && (template_mask & WeaponAntiMask::MINE) != 0
-            {
-                return true;
-            }
-
-            return false;
-        }
-
-        // Compatibility path for deliberately hand-authored/test weapons
-        // that have no WeaponStore name. It never upgrades an unknown
-        // projectile/missile category into a ground target.
-        if (target_anti_mask & WeaponAntiMask::GROUND) != 0 {
-            weapon.can_target_ground
-        } else if (target_anti_mask
-            & (WeaponAntiMask::AIRBORNE_VEHICLE
-                | WeaponAntiMask::AIRBORNE_INFANTRY
-                | WeaponAntiMask::PARACHUTE))
-            != 0
-        {
-            weapon.can_target_air
-        } else {
-            false
-        }
+        // A C++ FIRE_WEAPON action can aim an AntiMine mine-detail weapon at
+        // ground. Victim admission still tests the exact authored mask.
+        let mine_detail = slot == Some(WeaponSlotType::Primary as u8)
+            && self.test_weapon_condition(WeaponSetFlags::MINE_CLEARING_DETAIL as u8)
+            && self.weapon.is_some();
+        generals_sim::weapon::weapon_allows_target_mask(
+            weapon, rule.map(|rule| rule.get_anti_mask()), target_mask, mine_detail,
+        )
     }
 
     /// Resolve a concrete C++ WeaponSet slot to its source Weapon.ini name.
@@ -1402,20 +1367,7 @@ impl Object {
     }
 
     fn leftover_slot_damage_type(&self, slot: u8) -> Option<generals_sim::damage::DamageType> {
-        if let Some(rule) = self.selected_native_weapon_rule(slot) {
-            return Some(rule.damage_type);
-        }
-        let name = self.weapon_name_for_slot(slot)?;
-        if name.is_empty() {
-            return None;
-        }
-        gamelogic::weapon::with_weapon_store(|store| {
-            store
-                .find_weapon_template(name)
-                .map(|wt| wt.get_damage_type())
-        })
-        .ok()
-        .flatten()
+        self.borrow_selected_native_weapon_rule(slot).map(|rule| rule.damage_type)
     }
 
     /// Leftover PreferMostDamage backup: preferred first, then highest estimate.
@@ -1464,43 +1416,13 @@ impl Object {
         }
     }
 
-    /// C++ `WeaponTemplate::isContactWeapon` (Weapon.cpp:531): authored
-    /// attack range only, from the selected rule or the live WeaponStore
-    /// template for this slot. No name heuristic (hq-2qedt.45/.50).
-    pub(in crate::game_logic) fn is_slot_contact_weapon(&self, slot: u8) -> bool {
-        if let Some(rule) = self.selected_native_weapon_rule(slot) {
-            return rule.is_contact_weapon();
-        }
-        let Some(name) = self.authored_weapon_name_for_slot(slot) else {
-            return false;
-        };
-        crate::game_logic::weapon_bootstrap::with_host_weapon_store(|store| {
-            store
-                .find_weapon_template(name)
-                .map(|wt| wt.is_contact_weapon())
-        })
-        .ok()
-        .flatten()
-        .unwrap_or(false)
+    /// C++ Weapon::isWithinTargetPitch uses the current slot's authored rule.
+    pub(super) fn is_slot_within_target_pitch(&self, slot: u8, victim: &Object) -> bool {
+        self.borrow_selected_native_weapon_rule(slot)
+            .is_none_or(|rule| self.is_native_weapon_within_target_pitch(rule, victim))
     }
 
-    /// Leftover `Weapon::isWithinTargetPitch` via leftover-backed loft limits.
-    fn is_slot_within_target_pitch(&self, slot: u8, victim: &Object) -> bool {
-        if let Some(rule) = self.selected_native_weapon_rule(slot) {
-            return self.is_native_weapon_within_target_pitch(&rule, victim);
-        }
-        if self.is_slot_contact_weapon(slot) {
-            return true;
-        }
-        // Pitch belongs to this concrete WeaponSet entry. The legacy
-        // secondary-name fallback is not an authored SECONDARY declaration.
-        let name = self.authored_weapon_name_for_slot(slot).unwrap_or("");
-        let limits =
-            crate::game_logic::weapon_bootstrap::host_target_pitch_limits_for_weapon_name(name);
-        self.is_within_target_pitch_limits(victim, limits)
-    }
-
-    pub(super) fn is_native_weapon_within_target_pitch(
+    pub(in crate::game_logic) fn is_native_weapon_within_target_pitch(
         &self,
         rule: &generals_sim::weapon::WeaponDefinition,
         victim: &Object,
@@ -1605,46 +1527,28 @@ impl Object {
 
     /// C++ `Weapon::estimateWeaponDamage` for one live slot vs a victim.
     fn estimated_slot_damage_vs(&self, slot: u8, target: &Object) -> f32 {
-        if self.weapon_slot(slot).is_none() {
+        let Some(weapon) = self.weapon_slot(slot) else {
             return 0.0;
-        }
+        };
         if let Some(rule) = self.borrow_selected_native_weapon_rule(slot) {
             return Self::estimate_native_weapon_damage(rule, target, rule.primary_damage);
         }
-        let name = self.weapon_name_for_slot(slot).unwrap_or("");
-        let Some((damage_type, est)) =
-            crate::game_logic::weapon_bootstrap::host_estimate_named_weapon(name)
-        else {
-            // Programmatic compatibility weapons already carry instantiated
-            // stats. With no WeaponTemplate row their C++ default damage type is
-            // EXPLOSION, so they remain eligible rather than estimating as zero.
-            let Some(weapon) = self.weapon_slot(slot) else {
-                return 0.0;
-            };
-            let est = generals_sim::weapon::WeaponDamageEstimate {
-                primary_damage: weapon.damage,
-                ..Default::default()
-            };
-            let victim = crate::game_logic::weapon_bootstrap::host_estimate_victim_from_object(
-                target,
-                target.garrison_count() as u32,
-                crate::game_logic::armor::adjust_damage(
-                    target,
-                    crate::game_logic::armor::map_store_damage_type(
-                        generals_sim::damage::DamageType::Explosion,
-                    ),
-                    1.0,
-                ),
-            );
-            return generals_sim::weapon::estimate_weapon_template_damage(&est, Some(&victim));
+        let estimate = generals_sim::weapon::WeaponDamageEstimate {
+            primary_damage: weapon.damage,
+            ..Default::default()
         };
-        let dt = crate::game_logic::armor::map_store_damage_type(damage_type);
         let victim = crate::game_logic::weapon_bootstrap::host_estimate_victim_from_object(
             target,
             target.garrison_count() as u32,
-            crate::game_logic::armor::adjust_damage(target, dt, 1.0),
+            crate::game_logic::armor::adjust_damage(
+                target,
+                crate::game_logic::armor::map_store_damage_type(
+                    generals_sim::damage::DamageType::Explosion,
+                ),
+                1.0,
+            ),
         );
-        generals_sim::weapon::estimate_weapon_template_damage(&est, Some(&victim))
+        generals_sim::weapon::estimate_weapon_template_damage(&estimate, Some(&victim))
     }
 
     fn estimate_native_weapon_damage(

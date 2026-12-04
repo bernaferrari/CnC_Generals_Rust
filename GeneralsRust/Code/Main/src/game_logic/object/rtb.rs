@@ -825,41 +825,12 @@ impl Object {
     /// C++ `WeaponSet::isAnyWithinTargetPitch` (WeaponSet.cpp:406-419).
     /// Unlimited peels pass; if any candidate is loft-limited, one must fit.
     pub fn is_any_within_target_pitch_for_slots(&self, victim: &Object, slots: &[u8]) -> bool {
-        use crate::game_logic::weapon_bootstrap::{
-            host_target_pitch_limits_for_weapon_name, is_pitch_within_limits_geom,
+        let mut installed = slots.iter().copied().filter(|&slot| self.weapon_slot(slot).is_some());
+        let Some(first) = installed.next() else {
+            return true;
         };
-        let src = self.get_position();
-        let tgt = victim.get_position();
-        let src_center = (*self.geometry_info()).center_height();
-        let tgt_above = (*victim.geometry_info()).max_height_above_position();
-        let tgt_below = (*victim.geometry_info()).max_height_below_position();
-        let mut any_limited = false;
-        for &slot in slots {
-            if self.weapon_slot(slot).is_none() {
-                continue;
-            }
-            if let Some(rule) = self.borrow_selected_native_weapon_rule(slot) {
-                if self.is_native_weapon_within_target_pitch(rule, victim) {
-                    return true;
-                }
-                any_limited = true;
-                continue;
-            }
-            let name = self.weapon_name_for_slot(slot).unwrap_or("");
-            let limits = host_target_pitch_limits_for_weapon_name(name);
-            if limits.is_unlimited() {
-                continue;
-            }
-            any_limited = true;
-            // Weapon.cpp:2757: contact weapons pass isWithinTargetPitch.
-            if self.is_slot_contact_weapon(slot) {
-                return true;
-            }
-            if is_pitch_within_limits_geom(src, tgt, &limits, src_center, tgt_above, tgt_below) {
-                return true;
-            }
-        }
-        !any_limited
+        self.is_slot_within_target_pitch(first, victim)
+            || installed.any(|slot| self.is_slot_within_target_pitch(slot, victim))
     }
 
     /// C++ `GarrisonContain::calcBestGarrisonPosition` for an enclosing window.
@@ -1164,11 +1135,11 @@ mod tests {
         vic_t.add_kind_of(KindOf::Infantry);
         let mut atk = Object::new(atk_t, ObjectId(1), Team::USA);
         let mut vic = Object::new(vic_t, ObjectId(2), Team::GLA);
-        atk.weapon = Some(Weapon {
-            range: 200.0,
-            damage: 10.0,
-            ..Weapon::default()
-        });
+        crate::fixture_content::arm_with_slot_stats_and_fields(
+            &mut atk,
+            [Some(Weapon { range: 200.0, damage: 10.0, ..Weapon::default() }), None, None],
+            [&["MinTargetPitch = -15", "MaxTargetPitch = 15"], &[], &[]],
+        );
         atk.set_position(Vec3::ZERO);
         vic.set_position(Vec3::new(10.0, 50.0, 0.0));
         assert!(

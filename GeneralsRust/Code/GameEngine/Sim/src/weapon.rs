@@ -81,7 +81,7 @@ pub use slot::{Weapon, WeaponTrackerBind};
 pub use speed::{WeaponSpeedScalingFacts, center_distance_2d, scaled_weapon_speed};
 pub use targeting::{
     AttackTargetAdmissionFacts, AttackTargetAdmissionHost, CanAttackResult, VictimAntiMaskFacts,
-    admit_attack_target, apparent_controller_blocks_player, victim_anti_mask,
+    admit_attack_target, apparent_controller_blocks_player, victim_anti_mask, weapon_allows_target_mask,
 };
 
 /// Sentinel for an attack order without a maximum shot count.

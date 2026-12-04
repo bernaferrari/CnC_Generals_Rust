@@ -324,39 +324,39 @@ impl GameLogic {
             // C++ Weapon MinTargetPitch/MaxTargetPitch residual: reject shots
             // whose elevation angle is outside the weapon loft window.
             {
-                let pitch_ok = if let Some(attacker) = self.objects.get(&attacker_id) {
-                    // Weapon.cpp:2757: contact weapons bypass target pitch.
-                    if attacker.is_slot_contact_weapon(slot) {
-                        true
-                    } else {
-                    let wname = attacker.weapon_name_for_slot(slot);
-                    let limits = attacker.selected_native_weapon_rule(slot).map(|rule| crate::game_logic::weapon_bootstrap::HostTargetPitchLimits {
-                        min_pitch: rule.min_target_pitch,
-                        max_pitch: rule.max_target_pitch,
-                    }).unwrap_or_else(|| wname.map(crate::game_logic::weapon_bootstrap::host_target_pitch_limits_for_weapon_name).unwrap_or_default());
-                    let src_center = (*attacker.geometry_info()).center_height();
-                    let (tgt_above, tgt_below) = self
-                        .objects
-                        .get(&target_id)
-                        .map(|t| {
-                            (
-                                (*t.geometry_info()).max_height_above_position(),
-                                (*t.geometry_info()).max_height_below_position(),
+                let pitch_ok = self.objects.get(&attacker_id).is_none_or(|attacker| {
+                    attacker
+                        .weapon_rule_for_targeting(slot, self.weapon_definitions.as_ref())
+                        .is_none_or(|rule| {
+                            // Weapon.cpp:2757: contact weapons bypass target pitch.
+                            if rule.is_contact_weapon() {
+                                return true;
+                            }
+                            let limits = crate::game_logic::weapon_bootstrap::HostTargetPitchLimits {
+                                min_pitch: rule.min_target_pitch,
+                                max_pitch: rule.max_target_pitch,
+                            };
+                            let src_center = (*attacker.geometry_info()).center_height();
+                            let (tgt_above, tgt_below) = self
+                                .objects
+                                .get(&target_id)
+                                .map(|target| {
+                                    (
+                                        (*target.geometry_info()).max_height_above_position(),
+                                        (*target.geometry_info()).max_height_below_position(),
+                                    )
+                                })
+                                .unwrap_or((0.0, 0.0));
+                            crate::game_logic::weapon_bootstrap::is_pitch_within_limits_geom(
+                                attacker.get_position(),
+                                target_position,
+                                &limits,
+                                src_center,
+                                tgt_above,
+                                tgt_below,
                             )
                         })
-                        .unwrap_or((0.0, 0.0));
-                    crate::game_logic::weapon_bootstrap::is_pitch_within_limits_geom(
-                        attacker.get_position(),
-                        target_position,
-                        &limits,
-                        src_center,
-                        tgt_above,
-                        tgt_below,
-                    )
-                    }
-                } else {
-                    true
-                };
+                });
                 if !pitch_ok {
                     // Out of pitch: keep engagement but do not fire this frame
                     // (C++ AI continues aiming / repositioning).

@@ -40,7 +40,8 @@ pub(in crate::game_logic) fn damage_estimate_from_rule(
 }
 
 /// Read all estimate inputs for a mapless slot in one compatibility catalog lookup.
-pub(in crate::game_logic) fn host_estimate_named_weapon(
+#[cfg(test)]
+fn host_estimate_named_weapon(
     name: &str,
 ) -> Option<(generals_sim::damage::DamageType, HostEstimateWeapon)> {
     read_legacy_weapon_definition(name, |rule| {
@@ -55,6 +56,7 @@ pub(in crate::game_logic) fn host_estimate_named_weapon(
 }
 
 /// Build the estimate from the admitted weapon definition.
+#[cfg(test)]
 pub fn host_estimate_weapon_from_name(name: &str) -> HostEstimateWeapon {
     host_estimate_named_weapon(name).map_or_else(HostEstimateWeapon::default, |(_, estimate)| estimate)
 }

@@ -196,6 +196,7 @@ pub fn seed_continue_attack_range_for(name: &str) -> f32 {
     0.0
 }
 
+#[cfg(test)]
 pub fn host_target_pitch_limits_for_weapon_name(name: &str) -> HostTargetPitchLimits {
 
     let from_store = read_legacy_weapon_definition(name, |rule| {

@@ -1196,7 +1196,12 @@ impl GameLogic {
         }
     }
 
-    fn physical_slot_anti_mask(&self, source: &Object, slot: u8, weapon: &crate::game_logic::Weapon) -> u32 {
+    fn physical_slot_anti_mask(
+        source: &Object,
+        slot: u8,
+        weapon: &crate::game_logic::Weapon,
+        rule: Option<&generals_sim::weapon::WeaponDefinition>,
+    ) -> u32 {
         use generals_sim::weapon::WeaponAntiMask;
         [
             WeaponAntiMask::AIRBORNE_VEHICLE,
@@ -1210,12 +1215,7 @@ impl GameLogic {
         ]
         .into_iter()
         .filter(|mask| {
-            source.weapon_allows_target_anti_mask_for_services(
-                &self.world_services,
-                weapon,
-                Some(slot),
-                *mask,
-            )
+            source.weapon_allows_target_mask_for_rule(weapon, Some(slot), rule, *mask)
         })
         .fold(0, |acc, mask| acc | mask)
     }
@@ -1226,53 +1226,27 @@ impl GameLogic {
         victim: &Object,
         slot: u8,
     ) -> Option<(generals_sim::damage::DamageType, f32)> {
-        use crate::game_logic::weapon_bootstrap::{damage_estimate_from_rule, host_estimate_named_weapon};
+        use crate::game_logic::weapon_bootstrap::damage_estimate_from_rule;
+        use generals_sim::damage::DamageType;
 
-        // Hand-authored test/compatibility weapons have no C++ WeaponTemplate.
-        // Their air/ground booleans are therefore part of the host damage-estimate
-        // fact. Exact native/authored templates do not get this invented gate:
-        // C++ WeaponSet.cpp:698-712 tests damage without per-slot anti-mask intersection.
-        let exact_template = source.borrow_selected_native_weapon_rule(slot).is_some()
-            || source
-                .authored_weapon_name_for_slot(slot)
-                .and_then(|name| {
-                    gamelogic::weapon::weapon_anti_mask_for_services(&self.world_services, name)
-                })
-                .is_some();
-        if !exact_template {
+        let rule = source.weapon_rule_for_targeting(slot, self.weapon_definitions.as_ref());
+        let (damage_type, est) = if let Some(rule) = rule {
+            (rule.damage_type, damage_estimate_from_rule(rule, rule.primary_damage))
+        } else {
             let weapon = source.weapon_slot(slot)?;
-            if !source.weapon_allows_target_anti_mask_for_services(
-                &self.world_services,
-                weapon,
-                Some(slot),
-                victim.weapon_target_anti_mask(),
+            if !source.weapon_allows_target_mask_for_rule(
+                weapon, Some(slot), None, victim.weapon_target_anti_mask(),
             ) {
                 return None;
             }
-        }
-
-        let estimate = if let Some(rule) = source.borrow_selected_native_weapon_rule(slot) {
-            Some((rule.damage_type, damage_estimate_from_rule(rule, rule.primary_damage)))
-        } else {
-            let name = source.weapon_name_for_slot(slot).unwrap_or("");
-            self.with_own_services(|| host_estimate_named_weapon(name))
-                .or_else(|| {
-                    // Programmatic compatibility weapons carry their instantiated
-                    // stats directly rather than a WeaponTemplate name. Keep their
-                    // C++ EXPLOSION default estimable instead of treating them as
-                    // zero-damage content during WeaponSet admission.
-                    source.weapon_slot(slot).map(|weapon| {
-                        (
-                            generals_sim::damage::DamageType::Explosion,
-                            generals_sim::weapon::WeaponDamageEstimate {
-                                primary_damage: weapon.damage,
-                                ..Default::default()
-                            },
-                        )
-                    })
-                })
-        }?;
-        let (damage_type, est) = estimate;
+            (
+                DamageType::Explosion,
+                generals_sim::weapon::WeaponDamageEstimate {
+                    primary_damage: weapon.damage,
+                    ..Default::default()
+                },
+            )
+        };
         let contain_count = if victim.thing().template.contain_module.kind
             == crate::game_logic::ContainModuleKind::None
         {
@@ -1407,14 +1381,9 @@ impl GameLogic {
                 let Some(victim) = self.victim_id.and_then(|id| self.logic.objects.get(&id)) else {
                     return false;
                 };
-                let slot = slot as u8;
-                if source.borrow_selected_native_weapon_rule(slot).is_none() {
-                    self.logic.with_own_services(|| {
-                        source.is_any_within_target_pitch_for_slots(victim, &[slot])
-                    })
-                } else {
-                    source.is_any_within_target_pitch_for_slots(victim, &[slot])
-                }
+                source
+                    .weapon_rule_for_targeting(slot as u8, self.logic.weapon_definitions.as_ref())
+                    .is_none_or(|rule| source.is_native_weapon_within_target_pitch(rule, victim))
             }
 
             fn estimate_slot_damage(&mut self, slot: generals_sim::weapon::WeaponSlotType) -> f32 {
@@ -1537,12 +1506,18 @@ impl GameLogic {
         let mut slot_facts = [None, None, None];
         let mut total_anti_mask = 0u32;
         let mut has_damage_weapon = false;
+        let mut has_pitch_limit = false;
         for slot in 0u8..3 {
             let Some(weapon) = source.weapon_slot(slot) else {
                 continue;
             };
             has_damage_weapon = true;
-            total_anti_mask |= self.physical_slot_anti_mask(source, slot, weapon);
+            let rule = source.weapon_rule_for_targeting(slot, self.weapon_definitions.as_ref());
+            total_anti_mask |= Self::physical_slot_anti_mask(source, slot, weapon, rule);
+            has_pitch_limit |= rule.is_some_and(|rule| {
+                rule.min_target_pitch > -std::f32::consts::PI
+                    || rule.max_target_pitch < std::f32::consts::PI
+            });
             let range_multiplier = source
                 .weapon_bonus_fields_for_slot_with_solo_set(slot, solo_set)
                 .1;
@@ -1563,7 +1538,7 @@ impl GameLogic {
                 minimum_attack_range: generals_sim::weapon::minimum_attack_range(
                     weapon.min_range,
                 ),
-                contact_weapon: source.is_slot_contact_weapon(slot),
+                contact_weapon: rule.is_some_and(|rule| rule.is_contact_weapon()),
                 damage_type,
             });
         }
@@ -1600,24 +1575,7 @@ impl GameLogic {
                 specific_slot: None,
                 total_anti_mask,
                 has_damage_weapon,
-                // Main slot rules are template-backed; the per-slot pitch host
-                // fact itself treats unlimited weapons as passing, exactly like
-                // Weapon::isWithinTargetPitch. The set-level gate is required
-                // whenever any installed slot declares a limit.
-                has_pitch_limit: self.with_own_services(|| {
-                    [0u8, 1, 2].into_iter().any(|slot| {
-                        if source.weapon_slot(slot).is_none() {
-                            return false;
-                        }
-                        if let Some(rule) = source.borrow_selected_native_weapon_rule(slot) {
-                            return rule.min_target_pitch > -std::f32::consts::PI
-                                || rule.max_target_pitch < std::f32::consts::PI;
-                        }
-                        let name = source.authored_weapon_name_for_slot(slot).unwrap_or("");
-                        !crate::game_logic::weapon_bootstrap::host_target_pitch_limits_for_weapon_name(name)
-                            .is_unlimited()
-                    })
-                }),
+                has_pitch_limit,
                 weapons: slot_facts,
             },
         };

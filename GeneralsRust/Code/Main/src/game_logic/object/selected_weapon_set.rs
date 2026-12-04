@@ -265,7 +265,7 @@ impl Object {
         Some(rows.select(self.weapon_condition_flags))
     }
 
-    fn selected_weapon_row(&self) -> Option<&WeaponRow> {
+    pub(super) fn selected_weapon_row(&self) -> Option<&WeaponRow> {
         self.selected_weapon_row_binding().map(|(_, row)| row)
     }
 
