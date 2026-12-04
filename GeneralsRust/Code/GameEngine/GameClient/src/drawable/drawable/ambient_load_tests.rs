@@ -66,43 +66,7 @@ fn malformed_override_does_not_produce_custom_definition() {
     assert_eq!(base.audio_name, "OwnedAmbientBase");
 }
 #[test]
-fn real_drawable_snapshot_missing_definition_suppresses_custom_restart() {
-    crate::test_support::ensure_ambient_host();
-    let mut base = definition();
-    base.audio_name = "__AbsentDrawableAmbient_hq6m33q".into();
-    let mut saved = BasicDrawable::new(DrawableId(881));
-    saved.custom_sound_ambient_base_name = Some(base.audio_name.clone());
-    saved.custom_sound_ambient_dynamic_info = Some(DynamicAudioEventInfo::from_base_info(&base));
-    saved.receives_dynamic_lights = true;
-    let mut bytes = Vec::new();
-    {
-        let mut save = XferSave::new(Cursor::new(&mut bytes), 1);
-        saved.xfer_snapshot(&mut save).unwrap();
-        let mut following = 0xC001_C0DE;
-        save.xfer_unsigned_int(&mut following).unwrap();
-    }
-    let mut loaded = BasicDrawable::new(DrawableId(0));
-    let mut load = XferLoad::new(Cursor::new(bytes), 1);
-    loaded.xfer_snapshot(&mut load).unwrap();
-    let mut following = 0;
-    load.xfer_unsigned_int(&mut following).unwrap();
-    assert_eq!(following, 0xC001_C0DE);
-    assert_eq!(loaded.id, DrawableId(881));
-    assert!(loaded.receives_dynamic_lights);
-    assert!(loaded.custom_sound_ambient_dynamic_info.is_none());
-    assert!(loaded.custom_sound_ambient_base_name.is_none());
-    assert!(!loaded.custom_sound_ambient_off);
-    assert_eq!(loaded.ambient_sound_enabled, saved.ambient_sound_enabled);
-    assert_eq!(
-        loaded.ambient_sound_enabled_from_script,
-        saved.ambient_sound_enabled_from_script
-    );
-    loaded.load_post_process().unwrap();
-    assert!(!loaded.ambient_sound_is_active());
-}
-
-#[test]
-fn native_snapshot_resolves_custom_ambient_from_receiving_catalog() {
+fn native_archive_resolves_custom_ambient_from_receiving_catalog() {
     crate::test_support::ensure_ambient_host();
     let source_base = definition();
     let mut receiving_base = definition();
@@ -120,16 +84,15 @@ fn native_snapshot_resolves_custom_ambient_from_receiving_catalog() {
     custom.override_volume(0.75);
     saved.custom_sound_ambient_base_name = Some(source_base.audio_name.clone());
     saved.custom_sound_ambient_dynamic_info = Some(custom);
-    let mut bytes = Vec::new();
-    saved
-        .xfer_snapshot(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-        .unwrap();
+    let archive = saved.capture_archive().unwrap();
 
     let mut loaded = BasicDrawable::new(DrawableId(0));
     loaded
-        .xfer_snapshot_for_native_load(
-            &mut XferLoad::new(Cursor::new(bytes), 1),
+        .apply_archive(
+            &archive,
             Some(&receiving_audio),
+            true,
+            DisabledIconContent::Compatibility,
         )
         .unwrap();
     let loaded = loaded.custom_sound_ambient_dynamic_info.as_ref().unwrap();

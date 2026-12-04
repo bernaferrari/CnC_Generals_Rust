@@ -149,10 +149,55 @@ fn native_ambient_playback_stop_keeps_the_event_available_for_retry() {
 }
 
 #[test]
-fn native_ambient_xfer_keeps_gameplay_and_script_permissions_independent() {
-    use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
-    use std::io::Cursor;
+fn native_archive_keeps_missing_ambient_definition_pending_without_playback() {
+    crate::test_support::ensure_ambient_host();
+    let base = AudioEventInfo {
+        audio_name: "__AbsentDrawableAmbient_hq6m33q".into(),
+        ..AudioEventInfo::default()
+    };
+    let mut saved = make_actor(881);
+    saved.custom_sound_ambient_base_name = Some(base.audio_name.clone());
+    saved.custom_sound_ambient_dynamic_info = Some(DynamicAudioEventInfo::from_base_info(&base));
+    let archive = saved.capture_archive().unwrap();
+    let receiving_audio = std::sync::Arc::new(std::sync::Mutex::new(make_audio()));
+    let mut loaded = make_actor(17);
+    loaded
+        .apply_archive(
+            &archive,
+            Some(&receiving_audio),
+            true,
+            DisabledIconContent::Compatibility,
+        )
+        .unwrap();
+    assert_eq!(loaded.id, DrawableId(881));
+    assert_eq!(
+        loaded.capture_archive().unwrap().custom_ambient,
+        archive.custom_ambient
+    );
+    assert!(!loaded.custom_sound_ambient_base_resolved);
+    assert!(!loaded.custom_sound_ambient_off);
+    assert_eq!(loaded.ambient_sound_enabled, saved.ambient_sound_enabled);
+    assert_eq!(
+        loaded.ambient_sound_enabled_from_script,
+        saved.ambient_sound_enabled_from_script
+    );
+    let mut audio = receiving_audio.lock().unwrap();
+    let instance = AudioInstance::default();
+    loaded
+        .load_post_process_with_audio(
+            Some(TimeOfDay::Night),
+            &AudioSubmissionLocality::from_resolver(1, &Players),
+            Some((&mut audio, &instance)),
+            None,
+        )
+        .unwrap();
+    assert_eq!(audio.pending_play_request_count(), 0);
+    assert!(!loaded.custom_sound_ambient_base_resolved);
+    assert!(loaded.owned_ambient_audio_handle().is_none());
+}
 
+#[test]
+fn native_ambient_archive_keeps_gameplay_and_script_permissions_independent() {
     crate::test_support::ensure_ambient_host();
     let locality = AudioSubmissionLocality::from_resolver(1, &Players);
     let policy = ScriptAudioPolicy::default();
@@ -173,15 +218,17 @@ fn native_ambient_xfer_keeps_gameplay_and_script_permissions_independent() {
                 )
                 .unwrap();
         }
-        let mut bytes = Vec::new();
-        saved
-            .xfer_snapshot(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-            .unwrap();
+        let archive = saved.capture_archive().unwrap();
 
         let mut loaded = make_actor(17);
         let device = std::sync::Arc::new(std::sync::Mutex::new(make_audio()));
         loaded
-            .xfer_snapshot_for_native_load(&mut XferLoad::new(Cursor::new(bytes), 1), Some(&device))
+            .apply_archive(
+                &archive,
+                Some(&device),
+                true,
+                DisabledIconContent::Compatibility,
+            )
             .unwrap();
         assert_eq!(loaded.ambient_sound_enabled, gameplay_enabled);
         assert_eq!(loaded.ambient_sound_enabled_from_script, script_enabled);

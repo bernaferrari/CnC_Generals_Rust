@@ -5,8 +5,10 @@ use crate::effects::particle_manager::ParticleSystemManager;
 use game_engine::common::bit_flags::{
     ModelConditionBitFlags, ModelConditionFlags, create_model_condition_flags,
 };
-use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
-use std::io::Cursor;
+use gamelogic::object::draw::drawable_archive::{
+    capture_drawable_module_state, restore_drawable_module_state,
+};
+use generals_presentation::drawable_state::DrawableModuleState;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 #[derive(Debug)]
@@ -124,14 +126,11 @@ impl World {
             },
         )
     }
-    fn payload(&mut self) -> Vec<u8> {
-        let mut bytes = Vec::new();
+    fn continuation(&mut self) -> DrawableModuleState {
         self.client
-            .with_owned_laser(self.id, |module| {
-                module.xfer(&mut XferSave::new(Cursor::new(&mut bytes), 3))
-            })
-            .unwrap();
-        bytes
+            .with_owned_laser(self.id, |module| capture_drawable_module_state(module))
+            .unwrap()
+            .expect("installed laser owns a typed continuation")
     }
     fn geometry(&mut self) -> Vec<game_engine::common::system::SceneLineDesc> {
         self.client
@@ -169,7 +168,7 @@ fn owned_laser_update_observation_is_inert_and_does_not_advance_equal_id_peer() 
     assert_eq!(first.id, peer.id);
     first.initialize();
     peer.initialize();
-    let peer_before = peer.payload();
+    let peer_before = peer.continuation();
     let first_probe = first.probe();
     let peer_probe = peer.probe();
     first.update(19);
@@ -179,7 +178,7 @@ fn owned_laser_update_observation_is_inert_and_does_not_advance_equal_id_peer() 
         "CU update and tracked observation must not flush Draw conditions"
     );
     assert_eq!(peer_probe.load(Ordering::SeqCst), 0);
-    assert_eq!(peer.payload(), peer_before);
+    assert_eq!(peer.continuation(), peer_before);
     assert_eq!(first.particles.system_count(), 2);
     assert_eq!(peer.particles.system_count(), 2);
     first.destroy();
@@ -187,11 +186,11 @@ fn owned_laser_update_observation_is_inert_and_does_not_advance_equal_id_peer() 
 }
 
 #[test]
-fn owned_laser_count_and_binding_preserve_dirty_phase_and_native_payload() {
+fn owned_laser_count_and_binding_preserve_dirty_phase_and_continuation() {
     crate::test_support::ensure_ambient_host();
     let mut first = World::new();
     first.initialize();
-    let before = first.payload();
+    let before = first.continuation();
     let probe = first.probe();
     let id = first.id;
     let drawable = first.client.find_drawable_by_id_mut(id).unwrap();
@@ -202,7 +201,7 @@ fn owned_laser_count_and_binding_preserve_dirty_phase_and_native_payload() {
         0,
         "count/bind must inspect installed CU fields without applying Draw state"
     );
-    assert_eq!(first.payload(), before);
+    assert_eq!(first.continuation(), before);
     first.destroy();
 }
 
@@ -246,7 +245,7 @@ fn owned_laser_draw_flushes_once_and_texture_failure_does_not_consume_cu_dirty_s
     let mut peer = World::new();
     first.initialize();
     peer.initialize();
-    let before = first.payload();
+    let before = first.continuation();
     let probe = first.probe();
     let peer_probe = peer.probe();
     let error = first
@@ -262,7 +261,7 @@ fn owned_laser_draw_flushes_once_and_texture_failure_does_not_consume_cu_dirty_s
         "original Draw boundary applies pending conditions before texture lookup"
     );
     assert_eq!(
-        first.payload(),
+        first.continuation(),
         before,
         "failed texture observation precedes CU dirty consumption"
     );
@@ -292,14 +291,14 @@ fn owned_laser_native_cu_restore_keeps_identity_and_future_geometry() {
     assert_eq!(first.id, restored.id);
     first.initialize();
     restored.initialize();
-    let bytes = first.payload();
+    let continuation = first.continuation();
     restored
         .client
         .with_owned_laser(restored.id, |module| {
-            module.xfer(&mut XferLoad::new(Cursor::new(&bytes), 3))
+            restore_drawable_module_state(module, &continuation)
         })
         .unwrap();
-    assert_eq!(restored.payload(), bytes);
+    assert_eq!(restored.continuation(), continuation);
     let first_probe = first.probe();
     let restored_probe = restored.probe();
     for frame in 18..=21 {
@@ -313,7 +312,7 @@ fn owned_laser_native_cu_restore_keeps_identity_and_future_geometry() {
             assert_eq!(a.end, b.end);
             assert_eq!(a.width, b.width);
         }
-        assert_eq!(first.payload(), restored.payload());
+        assert_eq!(first.continuation(), restored.continuation());
     }
     assert_eq!(first_probe.load(Ordering::SeqCst), 1);
     assert_eq!(restored_probe.load(Ordering::SeqCst), 1);
@@ -331,7 +330,7 @@ fn map_attempt_clear_retires_owned_laser_without_draw_flush_or_peer_mutation() {
     first.initialize();
     peer.initialize();
     let first_probe = first.probe();
-    let peer_before = peer.payload();
+    let peer_before = peer.continuation();
     assert!(
         first
             .client
@@ -367,6 +366,6 @@ fn map_attempt_clear_retires_owned_laser_without_draw_flush_or_peer_mutation() {
             .all_particle_systems()
             .all(|system| !system.is_destroyed())
     );
-    assert_eq!(peer.payload(), peer_before);
+    assert_eq!(peer.continuation(), peer_before);
     peer.destroy();
 }

@@ -1,10 +1,7 @@
 //! Original Drawable deadlines use Logic time; flashing uses Client time.
-//! These public-shell witnesses also compile against the published old API.
 use super::*;
+use crate::drawable::drawable::{BasicDrawableArchive, DisabledIconContent};
 use crate::effects::particle_manager::{ParticleSystemManager, get_particle_system_manager_mut};
-use game_engine::common::system::{
-    xfer_load::XferLoad as CommonLoad, xfer_save::XferSave as CommonSave,
-};
 use game_engine::common::thing::module::{BaseModuleData, ModuleInterfaceType};
 use gamelogic::object::update::AnimatedParticleSysBoneClientUpdateModule;
 
@@ -70,24 +67,25 @@ fn set_deadline_and_flash(
     Ok(())
 }
 
-fn native_payload(client: &mut GameClient, id: DrawableId) -> Result<Vec<u8>, String> {
+fn capture_drawable_archive(
+    client: &mut GameClient,
+    id: DrawableId,
+) -> Result<BasicDrawableArchive, String> {
     let drawable = client
         .find_drawable_by_id_mut(id)
         .and_then(|drawable| drawable.as_any_mut().downcast_mut::<BasicDrawable>())
-        .ok_or_else(|| "native payload source is absent".to_string())?;
-    let mut bytes = Vec::new();
-    drawable.xfer(&mut CommonSave::new(Cursor::new(&mut bytes), 7))?;
-    Ok(bytes)
+        .ok_or_else(|| "native Drawable archive source is absent".to_string())?;
+    drawable.capture_archive()
 }
 
 struct ExpirationObservations {
     stages: Vec<Option<DrawableObservation>>,
     peer: Option<DrawableObservation>,
-    payload: Option<(Vec<u8>, Vec<u8>)>,
+    archive_round_trip: Option<(BasicDrawableArchive, BasicDrawableArchive)>,
 }
 
 fn run_public_expiration(
-    restore_native_payload: bool,
+    restore_native_archive: bool,
     deadline: u32,
     offers: &[NativeParticleFrames],
 ) -> Result<ExpirationObservations, String> {
@@ -112,7 +110,7 @@ fn run_public_expiration(
         if id != peer_id {
             return Err("independent constructors did not reuse the same local ID".to_string());
         }
-        let payload = if restore_native_payload {
+        let archive_round_trip = if restore_native_archive {
             let mut source = GameClient::new().map_err(|error| error.to_string())?;
             let source_id = source
                 .create_drawable_from_template(&template)
@@ -121,13 +119,13 @@ fn run_public_expiration(
                 return Err("fresh native receiver identity differs from the saved ID".to_string());
             }
             set_deadline_and_flash(&mut source, source_id, deadline)?;
-            let saved = native_payload(&mut source, source_id)?;
+            let saved = capture_drawable_archive(&mut source, source_id)?;
             let receiver = receiving
                 .find_drawable_by_id_mut(id)
                 .and_then(|drawable| drawable.as_any_mut().downcast_mut::<BasicDrawable>())
                 .ok_or_else(|| "fresh receiving factory Drawable is absent".to_string())?;
-            receiver.xfer(&mut CommonLoad::new(Cursor::new(&saved), 7))?;
-            let resaved = native_payload(&mut receiving, id)?;
+            receiver.apply_archive(&saved, None, true, DisabledIconContent::Compatibility)?;
+            let resaved = capture_drawable_archive(&mut receiving, id)?;
             source
                 .try_invalidate_presentation_drawable_world()
                 .map_err(|error| error.to_string())?;
@@ -153,7 +151,7 @@ fn run_public_expiration(
         Ok(ExpirationObservations {
             stages,
             peer: peer_observation,
-            payload,
+            archive_round_trip,
         })
     })();
     *get_particle_system_manager_mut().unwrap() = previous_particles;
@@ -217,10 +215,10 @@ fn native_saved_expiration_continues_on_receiving_logic_clock() {
     crate::test_support::ensure_ambient_host();
     let observed = run_public_expiration(true, 4, &deadline_offers()).unwrap();
     assert_logic_expiration(&observed);
-    let (saved, resaved) = observed.payload.unwrap();
+    let (saved, resaved) = observed.archive_round_trip.unwrap();
     assert_eq!(
         resaved, saved,
-        "native Drawable deadline and module payload retain their original bytes"
+        "native Drawable deadline and flash continuation survive archive restore"
     );
 }
 
