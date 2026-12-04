@@ -210,13 +210,13 @@ fn receiving_score_history_keeps_real_templates_victim_slots_and_encoded_peer_is
             .get("OwnedScoringTank"),
         Some(&1)
     );
-    let frozen = score.serialize();
+    let frozen = score.snapshot();
     let peer_frozen = peer
         .get_player(0)
         .unwrap()
         .statistics
         .score_keeper()
-        .serialize();
+        .snapshot();
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&actual).unwrap();
     let mut loaded = GameLogic::new();
@@ -236,7 +236,7 @@ fn receiving_score_history_keeps_real_templates_victim_slots_and_encoded_peer_is
             .unwrap()
             .statistics
             .score_keeper()
-            .serialize(),
+            .snapshot(),
         frozen
     );
     assert_eq!(
@@ -244,7 +244,7 @@ fn receiving_score_history_keeps_real_templates_victim_slots_and_encoded_peer_is
             .unwrap()
             .statistics
             .score_keeper()
-            .serialize(),
+            .snapshot(),
         peer_frozen
     );
     loaded.reset();
@@ -254,7 +254,7 @@ fn receiving_score_history_keeps_real_templates_victim_slots_and_encoded_peer_is
             .unwrap()
             .statistics
             .score_keeper()
-            .serialize(),
+            .snapshot(),
         frozen
     );
     assert_eq!(
@@ -262,7 +262,7 @@ fn receiving_score_history_keeps_real_templates_victim_slots_and_encoded_peer_is
             .unwrap()
             .statistics
             .score_keeper()
-            .serialize(),
+            .snapshot(),
         peer_frozen
     );
 }

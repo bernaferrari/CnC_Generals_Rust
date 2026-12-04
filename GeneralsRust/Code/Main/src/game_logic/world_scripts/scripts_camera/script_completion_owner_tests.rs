@@ -439,7 +439,7 @@ fn actual_main_completion_continues_through_typed_script_restore() {
             let foreign = authored(None);
             saved_timers(&foreign, 80, 90);
             source.install_owned_script_engine(engine);
-            let persist = world_runtime::capture_world_runtime(&source);
+            let persist = world_runtime_persist::capture_world_runtime(&source);
             let source_engine = source.take_legacy_script_engine_for_test().unwrap();
             let encoded = bincode_legacy::serialize(&persist).unwrap();
             let restored_persist: world_runtime::WorldRuntimeSnapshot =
@@ -450,7 +450,7 @@ fn actual_main_completion_continues_through_typed_script_restore() {
             let mut restored = GameLogic::new();
             restored.frame = 19;
             restored.install_owned_script_engine(authored(None));
-            world_runtime::restore_world_runtime(&restored_persist, &mut restored).unwrap();
+            world_runtime_persist::restore_world_runtime(&restored_persist, &mut restored).unwrap();
             let engine = restored.take_legacy_script_engine_for_test().unwrap();
             let engine = walk(&mut restored, engine);
             assert_eq!(
