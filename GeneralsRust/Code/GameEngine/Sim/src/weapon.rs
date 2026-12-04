@@ -19,6 +19,7 @@ mod sets;
 mod slot;
 mod speed;
 mod targeting;
+pub mod temporary;
 
 pub use crate::object::WeaponDamageStatus;
 pub use approach::{

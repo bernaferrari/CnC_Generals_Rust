@@ -1708,7 +1708,7 @@ pub struct Object {
     /// execution is in `world_combat/temporary_weapon_fire.rs`.
     #[serde(default)]
     pub temporary_weapon_runtime:
-        crate::game_logic::host_temporary_weapon_behavior::TemporaryWeaponRuntimeBundle,
+        generals_sim::weapon::temporary::TemporaryWeaponRuntimeBundle,
     /// Pending reaction weapon name from last onDamage residual (drained by GameLogic).
     #[serde(default)]
     pub pending_fire_when_damaged_weapon: Option<String>,

@@ -131,7 +131,7 @@ pub struct ObjectSnapshot {
     /// every damaged role owns an independent PRIMARY Weapon allocation.
     #[serde(default)]
     pub temporary_weapon_runtime:
-        Option<crate::game_logic::host_temporary_weapon_behavior::TemporaryWeaponRuntimeBundle>,
+        Option<generals_sim::weapon::temporary::TemporaryWeaponRuntimeBundle>,
 
     /// C++ `TempWeaponBonusHelper::xfer` (`TempWeaponBonusHelper.cpp:112-113`)
     /// persists `m_currentBonus` + `m_frameToRemove`. Host Frenzy is the

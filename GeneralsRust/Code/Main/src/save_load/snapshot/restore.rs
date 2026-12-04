@@ -736,7 +736,11 @@ impl SnapshotBuilder {
         // missing legacy tail must not manufacture runtime state from a
         // template name; it remains an explicitly inactive bundle.
         if let Some(runtime) = &snapshot.temporary_weapon_runtime {
-            if !runtime.matches_thing_template(&object.thing().template) {
+            let template = &object.thing().template;
+            if !runtime.matches_metadata(
+                &template.fire_weapon_when_damaged_behaviors,
+                &template.fire_weapon_when_dead_behaviors,
+            ) {
                 return Err(SaveLoadError::Corrupted(format!(
                     "Temporary Weapon runtime source mismatch for object {}",
                     snapshot.id
@@ -745,7 +749,7 @@ impl SnapshotBuilder {
             object.temporary_weapon_runtime = runtime.clone();
         } else {
             object.temporary_weapon_runtime =
-                crate::game_logic::host_temporary_weapon_behavior::TemporaryWeaponRuntimeBundle::default();
+                generals_sim::weapon::temporary::TemporaryWeaponRuntimeBundle::default();
         }
         // v7 carries the C++ client-only SuspendFXFrame in a parallel object
         // tail.  Older streams intentionally leave the zero sentinel, while

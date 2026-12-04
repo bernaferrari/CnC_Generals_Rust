@@ -114,8 +114,7 @@ impl Object {
         logic_frame: u32,
         initial_status: ObjectStatus,
     ) -> Self {
-        let runtime = crate::game_logic::host_temporary_weapon_behavior::
-            TemporaryWeaponRuntimeBundle::from_thing_template(&template, logic_frame);
+        let runtime = crate::game_logic::host_temporary_weapon_behavior::standalone_temporary_weapon_runtime(&template, logic_frame);
         Self::new_with_initial_status_and_temporary_weapons(
             template,
             id,
@@ -135,7 +134,7 @@ impl Object {
         team: Team,
         logic_frame: u32,
         mut initial_status: ObjectStatus,
-        temporary_weapon_runtime: crate::game_logic::host_temporary_weapon_behavior::TemporaryWeaponRuntimeBundle,
+        temporary_weapon_runtime: generals_sim::weapon::temporary::TemporaryWeaponRuntimeBundle,
         body_damage_policy: crate::game_logic::body_damage_rules::BodyDamagePolicy,
     ) -> Self {
         if template.selected_weapon_sets.is_none() {
@@ -1099,8 +1098,7 @@ impl Object {
 
         let locomotor_set_names = template.locomotor_set_names.clone();
         let locomotor_name = template.locomotor_name.clone();
-        let temporary_weapon_runtime = crate::game_logic::host_temporary_weapon_behavior::
-            TemporaryWeaponRuntimeBundle::from_thing_template(&template, 0);
+        let temporary_weapon_runtime = crate::game_logic::host_temporary_weapon_behavior::standalone_temporary_weapon_runtime(&template, 0);
         let spawn_behavior_constructor = spawn_behavior_constructor_state(&template);
         let selection_radius = template.geometry_info.bounding_circle_radius();
         let turret = turret_spawn_for_thing_template(&template);
