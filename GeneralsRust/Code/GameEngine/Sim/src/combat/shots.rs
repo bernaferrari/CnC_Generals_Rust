@@ -78,9 +78,8 @@ pub struct PendingProjectile {
     /// Source position for a self-position weapon, sampled after fire effects.
     /// The intended target remains separate for travel-time calculation.
     pub self_damage_position: Option<Vec3>,
-    /// Whether the accepted weapon is a laser, from its owning definition.
-    /// None is reserved for old or unbound programmatic shots.
-    pub selected_weapon_is_laser: Option<bool>,
+    /// The firing weapon's laser classification, frozen at shot acceptance.
+    pub selected_weapon_is_laser: bool,
     pub damage: f32,
     pub speed: f32,
     /// Shared by `speed` and `min_weapon_speed`; both come from the same source.

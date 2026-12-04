@@ -82,7 +82,7 @@ pub(in crate::game_logic) mod tests {
             shooter_id: ObjectId(9_001),
             shooter_pos: Vec3::ZERO,
             self_damage_position: None,
-            selected_weapon_is_laser: None,
+            selected_weapon_is_laser: false,
             source_context: Some(ProjectileLaunchContext {
                 source_team: Team::China,
                 projectile_team_id: None,
@@ -1471,7 +1471,7 @@ pub(in crate::game_logic) mod tests {
             shooter_id: ObjectId(1),
             shooter_pos: Vec3::ZERO,
             self_damage_position: None,
-            selected_weapon_is_laser: None,
+            selected_weapon_is_laser: false,
             source_context: Some(ProjectileLaunchContext {
                 source_team: Team::China,
                 projectile_team_id: None,
@@ -2349,7 +2349,7 @@ pub(in crate::game_logic) mod tests {
             shooter_id: atk,
             shooter_pos: Vec3::ZERO,
             self_damage_position: None,
-            selected_weapon_is_laser: None,
+            selected_weapon_is_laser: false,
             source_context: None,
             target_id: Some(tgt),
             target_pos: Some(Vec3::new(50.0, 0.0, 0.0)),
@@ -2430,7 +2430,7 @@ pub(in crate::game_logic) mod tests {
             shooter_id: atk,
             shooter_pos: Vec3::ZERO,
             self_damage_position: None,
-            selected_weapon_is_laser: None,
+            selected_weapon_is_laser: false,
             source_context: None,
             target_id: Some(tgt),
             target_pos: Some(Vec3::new(50.0, 0.0, 0.0)),
@@ -2492,7 +2492,7 @@ pub(in crate::game_logic) mod tests {
             shooter_id: atk,
             shooter_pos: Vec3::ZERO,
             self_damage_position: None,
-            selected_weapon_is_laser: None,
+            selected_weapon_is_laser: false,
             source_context: None,
             target_id: None,
             target_pos: Some(Vec3::new(375.0, 0.0, 0.0)),
@@ -2621,7 +2621,7 @@ pub(in crate::game_logic) mod tests {
             shooter_id: ObjectId(501),
             shooter_pos: Vec3::ZERO,
             self_damage_position: None,
-            selected_weapon_is_laser: None,
+            selected_weapon_is_laser: false,
             source_context: Some(ProjectileLaunchContext {
                 source_team: Team::USA,
                 projectile_team_id: None,
@@ -3238,20 +3238,32 @@ pub(in crate::game_logic) mod tests {
                 5.0,
             ),
         );
-        drain_pending_projectiles(
-            &mut combat,
-            objects.read(),
-            3,
-            &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
-        );
+        // The same name in a different world is a laser. Applying the queued
+        // shot under that world must still honor the original finite travel.
+        let peer = gamelogic::system::engine_stores::new_for_world();
+        gamelogic::system::engine_stores::with_active_stores(&peer, || {
+            crate::game_logic::weapon_bootstrap::ensure_host_weapon_store();
+            gamelogic::weapon::with_weapon_store_mut(|store| {
+                let mut template = generals_sim::weapon::WeaponDefinition::new(NAME.to_string());
+                template.laser_name = "PeerLaser".to_owned();
+                store.add_weapon_template(template);
+            })
+            .unwrap();
+            assert!(crate::game_logic::weapon_bootstrap::legacy_weapon_is_laser(
+                NAME
+            ));
+            drain_pending_projectiles(
+                &mut combat,
+                objects.read(),
+                3,
+                &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
+            );
+        });
 
         assert_eq!(combat.projectile_count(), 0);
         assert_eq!(leftover_delayed_damage_count_for_test(), leftover_before);
-        assert_eq!(
-            live_projectileless_delayed_count_for_test(&combat),
-            1,
-            "the actual receiving queue owns the finite-speed shot"
-        );
+        assert!(take_ready_projectileless_delayed_damage(&mut combat, 3).is_empty());
+        assert_eq!(live_projectileless_delayed_count_for_test(&combat), 1);
     }
 
     #[test]

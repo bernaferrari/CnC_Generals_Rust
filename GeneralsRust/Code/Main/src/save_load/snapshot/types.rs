@@ -136,7 +136,8 @@ use std::time::SystemTime;
 /// Version 138 stores A10 flight, Body rules, and Garrison Team identity directly.
 /// Version 139 stores original containment Team references by ID only.
 /// Version 140 removes unused timer phase and superweapon display mirrors.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 140;
+/// Version 141 stores an explicit laser classification for every accepted shot.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 141;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {

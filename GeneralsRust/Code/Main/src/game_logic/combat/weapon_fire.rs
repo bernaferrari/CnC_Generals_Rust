@@ -179,23 +179,6 @@ fn host_vec_to_leftover_coord(pos: Vec3) -> glam::Vec3 {
     glam::Vec3::new(pos.x, pos.z, pos.y)
 }
 
-fn leftover_weapon_is_laser(weapon_name: &str) -> bool {
-    let name = weapon_name.trim();
-    if name.is_empty() {
-        return false;
-    }
-    if !crate::game_logic::weapon_bootstrap::host_laser_name_for_weapon_name(name).is_empty() {
-        return true;
-    }
-    gamelogic::weapon::with_weapon_store(|store| {
-        store
-            .find_weapon_template_ci(name)
-            .map(|template| template.is_laser())
-            .unwrap_or(false)
-    })
-    .unwrap_or(false)
-}
-
 #[cfg(test)]
 fn queue_live_projectileless_delayed(
     combat: &mut CombatSystem,
@@ -767,9 +750,7 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
             has_projectile_template: !projectileless
                 && (profile.is_some() || matches!(placement, ProjectilePlacement::AtDestination)),
             is_projectile_detonation: false,
-            is_laser: p
-                .selected_weapon_is_laser
-                .unwrap_or_else(|| leftover_weapon_is_laser(&p.historic_weapon_key)),
+            is_laser: p.selected_weapon_is_laser,
             scatter_radius: rolled_radius,
             primary_damage_radius: p.splash_radius,
             secondary_damage_radius: p.secondary_damage_radius,

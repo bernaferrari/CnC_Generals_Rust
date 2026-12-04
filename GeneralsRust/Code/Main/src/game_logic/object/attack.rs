@@ -1213,7 +1213,10 @@ impl Object {
             target_id: target_object,
             target_pos: victim.position(),
             self_damage_position: at_self.then_some(shooter_pos),
-            selected_weapon_is_laser: native_rule.as_ref().map(|rule| rule.is_laser()),
+            selected_weapon_is_laser: native_rule.as_ref().map_or_else(
+                || name.is_some_and(crate::game_logic::weapon_bootstrap::legacy_weapon_is_laser),
+                |rule| rule.is_laser(),
+            ),
             damage: weapon_damage,
             // Weapon.cpp reads getWeaponSpeed() from the resolved WeaponTemplate.
             // The mutable host slot historically compresses 999999 to zero for

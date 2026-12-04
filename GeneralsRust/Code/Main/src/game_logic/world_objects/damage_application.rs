@@ -1937,7 +1937,7 @@ impl GameLogic {
         }
         shot.projectile_object_name = payload_template.to_owned();
         shot.projectile_lifecycle = Some(profile.lifecycle);
-        shot.selected_weapon_is_laser = Some(false);
+        shot.selected_weapon_is_laser = false;
         shot.fire_fx_name.clear();
         shot.fire_ocl_name.clear();
         shot.scatter_radius = 0.0;

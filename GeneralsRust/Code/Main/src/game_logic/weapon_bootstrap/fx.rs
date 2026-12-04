@@ -161,6 +161,19 @@ pub fn host_laser_name_for_weapon_name(name: &str) -> String {
     seed_laser_name_for(name)
 }
 
+/// Classify a mapless or programmatic named weapon at fire acceptance.
+pub(in crate::game_logic) fn legacy_weapon_is_laser(name: &str) -> bool {
+    let name = name.trim();
+    !name.is_empty()
+        && (!seed_laser_name_for(name).is_empty()
+            || super::with_host_weapon_store(|store| {
+                store
+                    .find_weapon_template_ci(name)
+                    .is_some_and(|weapon| weapon.is_laser())
+            })
+            .unwrap_or(false))
+}
+
 /// Resolve LaserName for a host unit weapon slot.
 pub fn host_laser_name_for_unit_slot(
     template_name: &str,
