@@ -127,55 +127,46 @@ fn set_general_button_checked(
     control_id: i32,
     checked: bool,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    mut selected: Option<&mut GameWindow>,
+    selected: Option<&mut GameWindow>,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) {
-    let Some(button) =
-        receiving_manager.get_window_by_id_with_selected(control_id, selected.as_deref())
-    else {
-        return;
-    };
-    let (owner, notify) = {
-        let mut button = button.borrow_mut();
-        let notify = match button.widget_mut() {
-            Some(crate::gui::WindowWidget::CheckBox(checkbox)) => {
-                checkbox.set_checked(checked);
-                true
-            }
-            Some(crate::gui::WindowWidget::RadioButton(radio)) if checked => {
-                radio.select();
-                false
-            }
-            _ => false,
+    let update = |effects: &mut crate::gui::game_window::WindowEventEffects<'_>| {
+        let Some(button) = receiving_manager.win_get_window_from_id_with_loans(
+            None,
+            control_id,
+            None,
+            &effects.lent_windows,
+        ) else {
+            return;
         };
-        button.sync_state_from_widget();
-        (button.get_owner(), notify)
-    };
-    if notify {
-        if let Some(owner) = owner {
-            if let Some(selected) = selected.as_deref_mut() {
-                // Compare the original Rc recipient without opening its RefCell:
-                // the dispatcher already holds this exact mutable window loan.
-                if std::ptr::eq(
-                    owner.as_ref().as_ptr().cast_const(),
-                    selected as *const GameWindow,
-                ) {
-                    selected.send_system_message(
-                        WindowMessage::GadgetSelected,
-                        control_id as WindowMsgData,
-                        0,
-                        effects,
-                    );
-                    return;
+        let (owner, notify) = effects.with_window_mut(&button, |button| {
+            let notify = match button.widget_mut() {
+                Some(crate::gui::WindowWidget::CheckBox(checkbox)) => {
+                    checkbox.set_checked(checked);
+                    true
                 }
-            }
-            owner.borrow_mut().send_system_message(
+                Some(crate::gui::WindowWidget::RadioButton(radio)) if checked => {
+                    radio.select();
+                    false
+                }
+                _ => false,
+            };
+            button.sync_state_from_widget();
+            (button.get_owner(), notify)
+        });
+        if let Some(owner) = owner.filter(|_| notify) {
+            effects.send_system_message_to_rc(
+                &owner,
                 WindowMessage::GadgetSelected,
                 control_id as WindowMsgData,
                 0,
-                effects,
             );
         }
+    };
+    if let Some(selected) = selected {
+        effects.with_lent_window(selected, update);
+    } else {
+        update(effects);
     }
 }
 
@@ -1184,7 +1175,7 @@ mod tests {
         ));
     }
     #[test]
-    fn selecting_current_general_keeps_checkbox_checked_like_cpp() {
+    fn selecting_lent_current_general_keeps_checkbox_checked_like_cpp() {
         crate::test_support::ensure_ambient_host();
         let mut client = client();
         receiving(&mut client, |effects| {
@@ -1213,16 +1204,23 @@ mod tests {
                 button
             });
             let mut window = GameWindow::new();
-            assert_eq!(
-                challenge_menu_system(
-                    &mut window,
-                    WindowMessage::GadgetSelected,
-                    selected_id as WindowMsgData,
-                    selected_id as WindowMsgData,
-                    effects
-                ),
-                WindowMsgHandled::Handled
-            );
+            {
+                // PassMessagesToParentSystem still owns the input gadget's
+                // mutable loan while the Challenge parent handles selection.
+                let mut lent = button.borrow_mut();
+                effects.with_lent_window(&mut lent, |effects| {
+                    assert_eq!(
+                        challenge_menu_system(
+                            &mut window,
+                            WindowMessage::GadgetSelected,
+                            selected_id as WindowMsgData,
+                            selected_id as WindowMsgData,
+                            effects,
+                        ),
+                        WindowMsgHandled::Handled
+                    );
+                });
+            }
             let button = button.borrow();
             match button.widget() {
                 Some(WindowWidget::CheckBox(check)) => assert!(check.is_checked()),
