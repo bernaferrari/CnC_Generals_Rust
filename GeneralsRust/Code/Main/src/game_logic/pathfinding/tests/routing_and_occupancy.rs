@@ -1,3 +1,4 @@
+use generals_sim::object::locomotor::FinalPosition;
 use super::super::*;
 
 #[test]
@@ -2069,8 +2070,7 @@ fn final_position_stamps_only_after_the_path_is_cleared() {
     inf.selection_radius = 5.0;
     inf.movement.path = PathRoute::from_coords(vec![stand, path_end]);
     inf.movement.path_cursor = inf.movement.path.cursor_at_ordinal(1);
-    inf.do_final_position = true;
-    inf.final_position = planted;
+    inf.final_position = FinalPosition::new(planted, true);
     let old_goal = g.update_ground_goal_cell(inf.id.0, inf.geometry_info().bounding_circle_radius(), false, (-1, -1), path_end);
     objects.admit(inf.id, inf);
     g.update_dynamic_obstacles(
@@ -2092,7 +2092,13 @@ fn final_position_stamps_only_after_the_path_is_cleared() {
     );
     objects.get_mut(&ObjectId(7)).unwrap().movement.clear_path();
     let actor = objects.get(&ObjectId(7)).unwrap();
-    g.update_ground_goal_cell(actor.id.0, actor.geometry_info().bounding_circle_radius(), false, old_goal, actor.final_position);
+    g.update_ground_goal_cell(
+        actor.id.0,
+        actor.geometry_info().bounding_circle_radius(),
+        false,
+        old_goal,
+        actor.final_position.target(),
+    );
     g.update_dynamic_obstacles(
         objects.read(),
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
@@ -2137,8 +2143,7 @@ fn aircraft_final_cell_stamps_only_after_the_path_is_cleared() {
     jet.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
     jet.selection_radius = 5.0;
     jet.movement.path = PathRoute::from_coords(vec![stand, path_end]);
-    jet.do_final_position = true;
-    jet.final_position = planted;
+    jet.final_position = FinalPosition::new(planted, true);
     let old_goal = g.update_aircraft_goal_cell(jet.id.0, jet.geometry_info().bounding_circle_radius(), (-1, -1), 0, path_end, true);
     objects.admit(jet.id, jet);
     g.update_dynamic_obstacles(
@@ -2151,7 +2156,14 @@ fn aircraft_final_cell_stamps_only_after_the_path_is_cleared() {
     assert_eq!(g.goal_aircraft(final_cell), 0);
     objects.get_mut(&ObjectId(8)).unwrap().movement.clear_path();
     let actor = objects.get(&ObjectId(8)).unwrap();
-    g.update_aircraft_goal_cell(actor.id.0, actor.geometry_info().bounding_circle_radius(), old_goal, 0, actor.final_position, true);
+    g.update_aircraft_goal_cell(
+        actor.id.0,
+        actor.geometry_info().bounding_circle_radius(),
+        old_goal,
+        0,
+        actor.final_position.target(),
+        true,
+    );
     g.update_dynamic_obstacles(
         objects.read(),
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),

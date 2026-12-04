@@ -1,5 +1,7 @@
 //! AIUpdate.cpp:2240–2294 and Locomotor.cpp:2412–2477 ground NONE goal.
 use super::*;
+use generals_sim::object::locomotor::FinalPosition;
+use glam::Vec3Swizzles;
 
 impl BorrowedAiWorld<'_> {
     pub(super) fn update_inactive_ground_tail(
@@ -64,16 +66,17 @@ impl BorrowedAiWorld<'_> {
                 object.get_transform_matrix(),
             )
         };
-        let (position, still_final) = match final_position {
-            Some(final_position) => crate::locomotor::Locomotor::settle_final_position_with_height(
-                current,
-                final_position,
-                on_ground,
-                |x, y| Some(self.services.terrain.get_ground_height(x, y, None)),
-            ),
-            None => (current, false),
-        };
-        if final_position.is_some() {
+        let mut settle = FinalPosition::new(
+            final_position.unwrap_or(current).xzy(),
+            final_position.is_some(),
+        );
+        let position = settle
+            .advance(current.xzy(), on_ground, |position| {
+                self.services.terrain.get_ground_height(position.x, position.z, None)
+            })
+            .map(|position| position.xzy());
+        let still_final = settle.is_pending();
+        if let Some(position) = position {
             if stick_to_slope {
                 self.services
                     .terrain
@@ -111,6 +114,6 @@ impl BorrowedAiWorld<'_> {
             ),
             height > locomotor.template.airborne_targeting_height as f32,
         );
-        Ok((position, still_final, requires_constant))
+        Ok((position.unwrap_or(current), still_final, requires_constant))
     }
 }

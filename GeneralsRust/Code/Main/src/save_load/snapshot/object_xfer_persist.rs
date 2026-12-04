@@ -29,6 +29,7 @@
 //! in a versioned payload. World version 39 requires the permission records.
 //! Restore writes clocks/flags only; it never re-runs create/apply.
 
+use generals_sim::object::locomotor::FinalPosition;
 use crate::game_logic::HUNT_CMD_FROM_AI;
 use crate::game_logic::object::TurretSubState;
 use crate::game_logic::{GameLogic, KindOf, ObjectId};
@@ -623,8 +624,8 @@ fn capture(game_logic: &GameLogic) -> ObjectXferPersistPayload {
             last_fire_frame: object.last_fire_frame,
             is_recruitable: object.is_recruitable,
             ignore_collisions_until_frame: object.ignore_collisions_until_frame,
-            do_final_position: object.do_final_position,
-            final_position: object.final_position.to_array(),
+            do_final_position: object.final_position.is_pending(),
+            final_position: object.final_position.target().to_array(),
             ignored_obstacle_id: object.ignored_obstacle_id.map(|id| id.0),
             can_path_through_units: object.can_path_through_units,
             last_command_source: object.last_command_source,
@@ -894,8 +895,7 @@ fn reset_object_xfer(game_logic: &mut GameLogic) {
         object.is_recruitable = true;
         object.core.selectable = object.is_kind_of(KindOf::Selectable);
         object.ignore_collisions_until_frame = 0;
-        object.do_final_position = false;
-        object.final_position = glam::Vec3::ZERO;
+        object.final_position = Default::default();
         object.ignored_obstacle_id = None;
         object.can_path_through_units = false;
         object.last_command_source = HUNT_CMD_FROM_AI;
@@ -1040,8 +1040,10 @@ fn apply_payload(
             object.last_fire_frame = entry.last_fire_frame;
             object.is_recruitable = entry.is_recruitable;
             object.ignore_collisions_until_frame = entry.ignore_collisions_until_frame;
-            object.do_final_position = entry.do_final_position;
-            object.final_position = glam::Vec3::from_array(entry.final_position);
+            object.final_position = FinalPosition::new(
+                glam::Vec3::from_array(entry.final_position),
+                entry.do_final_position,
+            );
             object.ignored_obstacle_id = entry.ignored_obstacle_id.map(ObjectId);
             object.can_path_through_units = entry.can_path_through_units;
             object.last_command_source = entry.last_command_source;

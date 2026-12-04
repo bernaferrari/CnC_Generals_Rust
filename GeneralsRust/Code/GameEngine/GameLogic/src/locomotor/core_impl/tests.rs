@@ -801,49 +801,4 @@ mod tests {
             "Wings must not raise desiredSpeed to min_turn_speed (Locomotor.cpp:2326-2404)"
         );
     }
-
-    /// C++ AIUpdate.cpp:2236-2264 — NONE goal still settles then maintainCurrentPosition.
-    #[test]
-    fn loco_goal_none_settles_final_position() {
-        let current = Coord3D::new(0.0, 0.0, 3.0);
-        let final_pos = Coord3D::new(20.0, 0.0, 9.0);
-        let (position, still_final) =
-            Locomotor::settle_final_position_with_height(current, final_pos, false, |_, _| {
-                panic!("off-ground settling must not query terrain")
-            });
-        assert!(
-            still_final,
-            "far final position keeps settling (AIUpdate.cpp:2253–2261)"
-        );
-        assert_eq!(
-            position.x,
-            2.0 * PATHFIND_CELL_SIZE_F / LOGICFRAMES_PER_SECOND as Real
-        );
-        assert_eq!(position.z, current.z, "airborne settle keeps current Z");
-        let (position, still_final) = Locomotor::settle_final_position_with_height(
-            Coord3D::new(20.0, 0.0, 3.0),
-            Coord3D::new(20.1, 0.0, 9.0),
-            false,
-            |_, _| panic!("off-ground snap must not query terrain"),
-        );
-        assert!(
-            !still_final,
-            "dSqr < 0.25 snaps and clears final-position continuation"
-        );
-        assert_eq!(
-            position.z, 3.0,
-            "off-ground snap preserves current Z, not final Z"
-        );
-        let (position, still_final) = Locomotor::settle_final_position_with_height(
-            Coord3D::new(20.0, 0.0, 3.0),
-            Coord3D::new(20.1, 0.0, 9.0),
-            true,
-            |_, _| Some(15.0),
-        );
-        assert!(!still_final);
-        assert_eq!(
-            position.z, 15.0,
-            "ground snap uses the supplied receiving terrain"
-        );
-    }
 }

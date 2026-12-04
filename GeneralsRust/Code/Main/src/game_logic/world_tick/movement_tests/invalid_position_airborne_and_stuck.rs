@@ -793,11 +793,11 @@ fn stuck_unit_with_failing_patch_concedes_and_backs_off() {
     assert!(!obj.is_blocked && !obj.is_blocked_and_stuck);
     assert_eq!(obj.num_frames_blocked, 0);
     assert!(
-        !obj.do_final_position,
+        !obj.final_position.is_pending(),
         "concede setFinalPosition leaves the slide off"
     );
     assert!(
-        obj.final_position.x.is_finite() && obj.final_position.z.is_finite(),
+        obj.final_position.target().x.is_finite() && obj.final_position.target().z.is_finite(),
         "final position must be a snapped cell"
     );
     assert!(

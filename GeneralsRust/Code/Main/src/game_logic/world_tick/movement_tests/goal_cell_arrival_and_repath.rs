@@ -170,7 +170,7 @@ fn arrival_without_a_goal_cell_does_not_snap() {
     logic.apply_arrival_goal_snap(ObjectId(9601), Some(Vec3::new(80.0, 0.0, 80.0)));
     let obj = logic.objects.get(&ObjectId(9601)).expect("ranger");
     assert!(
-        !obj.do_final_position,
+        !obj.final_position.is_pending(),
         "goalPosition fails when the goal cell was never registered"
     );
 }
@@ -210,11 +210,11 @@ fn arrival_snaps_to_the_stored_goal_cell_not_the_waypoint() {
     }
     logic.apply_arrival_goal_snap(ObjectId(9602), Some(Vec3::new(80.0, 0.0, 80.0)));
     let obj = logic.objects.get(&ObjectId(9602)).expect("ranger");
-    assert!(!obj.do_final_position);
-    assert!((obj.final_position.x - adjusted.x).abs() < 0.01);
-    assert!((obj.final_position.z - adjusted.z).abs() < 0.01);
+    assert!(!obj.final_position.is_pending());
+    assert!((obj.final_position.target().x - adjusted.x).abs() < 0.01);
+    assert!((obj.final_position.target().z - adjusted.z).abs() < 0.01);
     assert!(
-        obj.final_position.x < 40.0,
+        obj.final_position.target().x < 40.0,
         "the far waypoint must not choose the cell"
     );
 }
@@ -593,7 +593,7 @@ fn stuck_failed_search_snaps_and_waits_one_second() {
     assert!(logic.assign_unit_path_for_test(id, far, &[]));
     let unit = logic.objects.get(&id).expect("ranger");
     assert!(!unit.movement.path.is_empty());
-    assert!(!unit.do_final_position);
+    assert!(!unit.final_position.is_pending());
     assert_eq!(unit.queue_for_path_frame, 0);
     assert!(!unit.waiting_for_path);
     assert!(unit.retry_path, "AIUpdate.cpp:1717 after findClosestPath");
@@ -619,7 +619,7 @@ fn stuck_failed_search_snaps_and_waits_one_second() {
     assert!(!logic.assign_unit_path_for_test(ObjectId(9714), far, &[]));
     let stuck = logic.objects.get(&ObjectId(9714)).expect("stuck");
     assert!(stuck.movement.path.is_empty());
-    assert!(!stuck.do_final_position);
+    assert!(!stuck.final_position.is_pending());
     assert_eq!(stuck.queue_for_path_frame, 30);
     assert!(stuck.waiting_for_path);
     assert_eq!(stuck.requested_destination, Some(far));
@@ -642,7 +642,7 @@ fn stuck_failed_search_snaps_and_waits_one_second() {
     assert!(logic.assign_unit_path_for_test(ObjectId(9712), far, &[]));
     let open = logic.objects.get(&ObjectId(9712)).expect("open");
     assert!(!open.movement.path.is_empty());
-    assert!(!open.do_final_position);
+    assert!(!open.final_position.is_pending());
     assert_eq!(open.queue_for_path_frame, 0);
     assert!(open.retry_path, "AIUpdate.cpp:1717 after findClosestPath");
     assert_eq!(open.num_frames_blocked, 0);
@@ -662,7 +662,7 @@ fn stuck_failed_search_snaps_and_waits_one_second() {
     assert!(!logic.assign_unit_path_for_test(ObjectId(9713), Vec3::new(10.05, 0.0, 10.0), &[],));
     let here = logic.objects.get(&ObjectId(9713)).expect("here");
     assert_eq!(here.movement.path.coords(), kept);
-    assert!(!here.do_final_position);
+    assert!(!here.final_position.is_pending());
     assert_eq!(here.num_frames_blocked, 0);
     assert!(!here.is_blocked_and_stuck);
 }

@@ -1,4 +1,5 @@
 //! Path geometry, dock approach and arrival fixtures.
+use generals_sim::object::locomotor::FinalPosition;
 use super::*;
 
 #[test]
@@ -1720,8 +1721,10 @@ fn far_arrival_snaps_the_current_cell_not_the_goal() {
         unit.movement.target_position = Some(goal);
         unit.movement.max_speed = 0.0;
         unit.close_enough_dist = Some(30.0);
-        unit.final_position = Vec3::new(999.0, 0.0, 999.0);
-        unit.do_final_position = true;
+        unit.final_position = FinalPosition::new(
+            Vec3::new(999.0, 0.0, 999.0),
+            true,
+        );
         unit.set_status_moving(true);
         unit.set_ai_state(
             crate::game_logic::AIState::Moving,
@@ -1732,11 +1735,11 @@ fn far_arrival_snaps_the_current_cell_not_the_goal() {
     logic.register_path_goal(id, goal);
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     let unit = logic.host_object(id).expect("unit");
-    assert!(!unit.do_final_position);
+    assert!(!unit.final_position.is_pending());
     let planted = logic
         .pathfinding_system
         .grid
-        .world_to_grid(unit.final_position);
+        .world_to_grid(unit.final_position.target());
     assert_eq!(
         planted, stand,
         "snapPosition stays on the blocked stand cell, planted={planted:?} stand={stand:?}"
@@ -1767,8 +1770,10 @@ fn close_arrival_plants_the_goal_cell_not_the_raw_point() {
         unit.movement.target_position = Some(raw);
         unit.movement.max_speed = 0.0;
         unit.close_enough_dist = Some(30.0);
-        unit.final_position = Vec3::new(999.0, 0.0, 999.0);
-        unit.do_final_position = true;
+        unit.final_position = FinalPosition::new(
+            Vec3::new(999.0, 0.0, 999.0),
+            true,
+        );
         unit.set_status_moving(true);
         unit.set_ai_state(
             crate::game_logic::AIState::Moving,
@@ -1779,7 +1784,7 @@ fn close_arrival_plants_the_goal_cell_not_the_raw_point() {
     logic.register_path_goal(id, raw);
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     let unit = logic.host_object(id).expect("unit");
-    assert!(!unit.do_final_position);
+    assert!(!unit.final_position.is_pending());
     let grid = &logic.pathfinding_system.grid;
     let (_, center) = crate::game_logic::PathfindingGrid::radius_and_center(8.0, grid.grid_size());
     let registered_goal = GridPos::new(unit.pathfind_goal_cell.0, unit.pathfind_goal_cell.1);
@@ -1797,7 +1802,7 @@ fn close_arrival_plants_the_goal_cell_not_the_raw_point() {
         );
         grid.adjust_coord_to_ground_cell(registered_goal, center, &ground_source)
     });
-    let planted = unit.final_position;
+    let planted = unit.final_position.target();
     assert!(
         (planted.x - expected.x).abs() < 0.01 && (planted.z - expected.z).abs() < 0.01,
         "close arrival must plant the goal cell, planted={planted:?} expected={expected:?} raw={raw:?}"

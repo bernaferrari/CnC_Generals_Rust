@@ -8,7 +8,74 @@
 //! storage, terrain lookup, and presentation effects.
 
 use crate::pathfinding::PATHFIND_CELL_SIZE_F;
+use game_engine::common::game_common::LOGICFRAMES_PER_SECOND;
 use glam::Vec3;
+use serde::{Deserialize, Serialize};
+
+/// AIUpdate's stored NONE-goal destination in Y-up coordinates.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct FinalPosition {
+    target: Vec3,
+    pending: bool,
+}
+
+impl FinalPosition {
+    pub fn new(target: Vec3, pending: bool) -> Self {
+        Self { target, pending }
+    }
+
+    pub fn target(self) -> Vec3 {
+        self.target
+    }
+
+    pub fn is_pending(self) -> bool {
+        self.pending
+    }
+
+    pub fn cancel(&mut self) {
+        self.pending = false;
+    }
+
+    /// AIUpdate.cpp:2236-2264. Advance before maintainCurrentPosition and
+    /// retain the resolved destination when the unit snaps into place.
+    pub fn advance(
+        &mut self,
+        current: Vec3,
+        on_ground: bool,
+        ground_height: impl FnOnce(Vec3) -> f32,
+    ) -> Option<Vec3> {
+        if !self.pending {
+            return None;
+        }
+
+        let dx = self.target.x - current.x;
+        let dz = self.target.z - current.z;
+        let distance_squared = dx * dx + dz * dz;
+        const SNAP_DISTANCE_SQUARED: f32 = 0.25;
+        let position = if distance_squared < SNAP_DISTANCE_SQUARED {
+            self.pending = false;
+            self.target
+        } else {
+            let distance = distance_squared.sqrt().max(1.0);
+            let frames = LOGICFRAMES_PER_SECOND as f32;
+            let mut position = current;
+            position.x += 2.0 * PATHFIND_CELL_SIZE_F * dx / (distance * frames);
+            position.z += 2.0 * PATHFIND_CELL_SIZE_F * dz / (distance * frames);
+            position
+        };
+
+        let height = if on_ground {
+            ground_height(position)
+        } else {
+            current.y
+        };
+        let position = position.with_y(height);
+        if !self.pending {
+            self.target = position;
+        }
+        Some(position)
+    }
+}
 
 /// C++ `FAST_AS_POSSIBLE` sentinel used by the bump-speed recovery branch.
 pub const FAST_AS_POSSIBLE: f32 = 999_999.0;
@@ -397,6 +464,38 @@ pub fn evaluate_close_enough_dist(authored: Option<f32>) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn final_position_samples_ground_and_retains_snap_height() {
+        let current = Vec3::new(1.0, 3.0, 4.0);
+        let target = Vec3::new(1.5, 9.0, 4.0);
+        let mut settle = FinalPosition::new(target, true);
+        let partial = settle.advance(current, false, |_| panic!("terrain queried in the air"));
+        let step = PATHFIND_CELL_SIZE_F / LOGICFRAMES_PER_SECOND as f32;
+        assert_eq!(
+            partial,
+            Some(Vec3::new(current.x + step, current.y, current.z))
+        );
+        assert!(settle.is_pending());
+        assert_eq!(settle.target(), target);
+
+        let near = Vec3::new(1.375, 3.0, 4.0);
+        let resolved = Vec3::new(target.x, 15.0, target.z);
+        assert_eq!(
+            settle.advance(near, true, |candidate| {
+                assert_eq!(candidate, target);
+                15.0
+            }),
+            Some(resolved)
+        );
+        assert_eq!(settle.target(), resolved);
+        assert!(!settle.is_pending());
+        assert_eq!(
+            settle.advance(near, true, |_| panic!("terrain queried after snap")),
+            None
+        );
+    }
+
 
     fn speed_facts() -> BlockedSpeedFacts {
         BlockedSpeedFacts {

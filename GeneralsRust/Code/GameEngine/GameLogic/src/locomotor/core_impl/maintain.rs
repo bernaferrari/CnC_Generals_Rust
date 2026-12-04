@@ -263,53 +263,6 @@ impl Locomotor {
             + (DONUT_TIME_DELAY_SECONDS * LOGICFRAMES_PER_SECOND as Real) as u32;
     }
 
-    /// C++ `AIUpdate::doLocomotor` NONE-goal final-position settle (AIUpdate.cpp:2236-2262).
-    /// Returns `(new_pos, still_do_final_position)`.
-    pub fn settle_final_position(
-        current_pos: Coord3D,
-        final_position: Coord3D,
-        on_ground: bool,
-    ) -> (Coord3D, bool) {
-        Self::settle_final_position_with_height(current_pos, final_position, on_ground, |x, y| {
-            TheTerrainLogic::get().map(|terrain| terrain.get_ground_height(x, y, None))
-        })
-    }
-
-    pub(crate) fn settle_final_position_with_height(
-        current_pos: Coord3D,
-        final_position: Coord3D,
-        on_ground: bool,
-        mut ground_height: impl FnMut(Real, Real) -> Option<Real>,
-    ) -> (Coord3D, bool) {
-        const DARN_CLOSE: Real = 0.25;
-        let dx = final_position.x - current_pos.x;
-        let dy = final_position.y - current_pos.y;
-        let d_sqr = dx * dx + dy * dy;
-        if d_sqr < DARN_CLOSE {
-            let mut pos = final_position;
-            if on_ground {
-                pos.z =
-                    ground_height(final_position.x, final_position.y).unwrap_or(final_position.z);
-            } else {
-                pos.z = current_pos.z;
-            }
-            (pos, false)
-        } else {
-            let mut dist = d_sqr.sqrt();
-            if dist < 1.0 {
-                dist = 1.0;
-            }
-            let frames = LOGICFRAMES_PER_SECOND as Real;
-            let mut pos = current_pos;
-            pos.x += 2.0 * PATHFIND_CELL_SIZE_F * dx / (dist * frames);
-            pos.y += 2.0 * PATHFIND_CELL_SIZE_F * dy / (dist * frames);
-            if on_ground {
-                pos.z = ground_height(pos.x, pos.y).unwrap_or(pos.z);
-            }
-            (pos, true)
-        }
-    }
-
     /// Get terrain/water surface height at a 2D point.
     /// Matches C++ Locomotor::getSurfaceHtAtPt (Locomotor.cpp:2007-2019)
     pub fn get_surface_ht_at_pt(&self, x: Real, y: Real) -> Real {

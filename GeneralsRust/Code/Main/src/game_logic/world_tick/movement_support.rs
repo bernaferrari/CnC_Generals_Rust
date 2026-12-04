@@ -3,6 +3,7 @@
 //! The driving GameLogic owns movement and path delivery. Presentation only
 //! observes the completed pose; it does not select or step another world.
 #![allow(unused_imports, non_snake_case)]
+use generals_sim::object::locomotor::FinalPosition;
 use super::super::*;
 use crate::game_logic::host_artillery_barrage_flight::HostArtilleryBarrageFlightData;
 
@@ -996,8 +997,7 @@ impl GameLogic {
             obj.movement.target_position = None;
             obj.waiting_for_path = true;
             obj.is_attack_path = false;
-            obj.final_position = goal_pos;
-            obj.do_final_position = false;
+            obj.final_position = FinalPosition::new(goal_pos, false);
             obj.set_locomotor_goal_none();
             obj.queue_for_path_frame = self.frame.wrapping_add(
                 generals_sim::time::LOGIC_HZ,
@@ -1180,7 +1180,7 @@ impl GameLogic {
                             break 'unit;
                         }
                         obj.set_locomotor_physics_options();
-                        obj.do_final_position = false;
+                        obj.final_position.cancel();
                         obj.maintain_pos_valid = false;
                         if obj.min_speed > 0.0 {
                             // getMinSpeed is source dist/frame. Main's admitted
@@ -1267,7 +1267,7 @@ impl GameLogic {
                     // C++ POSITION/ANGLE goals clear m_doFinalPosition.
                     // NONE is the only case that may keep the slide.
                     if has_move_goal && obj.locomotor_goal_type != LocoGoalType::None {
-                        obj.do_final_position = false;
+                        obj.final_position.cancel();
                     }
                     let skip_loco_move = angle_position_goal.is_none()
                         && obj.waiting_for_path
@@ -3048,7 +3048,13 @@ impl GameLogic {
                             }
                         }
                     } else {
-                        if let Some(position) = leftover_settle_final_position_on_object(obj) {
+                        let current = obj.get_position();
+                        let on_ground = !obj.is_above_terrain() && obj.pathfind_layer == 1;
+                        let ground_height = obj.ground_height;
+                        let settled = obj.final_position.advance(current, on_ground, |position| {
+                            flight_terrain.raw_ground(position, ground_height)
+                        });
+                        if let Some(position) = settled {
                             let trigger_position = self.host_trigger_world.lock()
                                 .unwrap_or_else(|error| error.into_inner())
                                 .object_integer_position(id.0);
@@ -3413,8 +3419,7 @@ impl GameLogic {
         };
         let layer = obj.pathfind_layer;
         if let Some(obj) = self.objects.get_mut(&id) {
-            obj.final_position = final_pos;
-            obj.do_final_position = false;
+            obj.final_position = FinalPosition::new(final_pos, false);
         }
         self.register_path_goal_on_layer(id, final_pos, layer);
     }
@@ -3656,29 +3661,4 @@ fn try_fix_invalid_position_3x3(
     obj.apply_motive_force(correction, frame);
 
     true
-}
-
-/// Host Y-up → leftover C++ Z-up.
-fn leftover_host_to_cpp(pos: Vec3) -> glam::Vec3 {
-    glam::Vec3::new(pos.x, pos.z, pos.y)
-}
-
-fn leftover_cpp_to_host(pos: glam::Vec3) -> Vec3 {
-    Vec3::new(pos.x, pos.z, pos.y)
-}
-
-/// Leftover `Locomotor::settle_final_position` (NONE-goal half of
-/// `loco_update_when_goal_none`). Live idle already runs maintain.
-fn leftover_settle_final_position_on_object(obj: &mut Object) -> Option<Vec3> {
-    if !obj.do_final_position {
-        return None;
-    }
-    let on_ground = !obj.is_above_terrain() && obj.pathfind_layer == 1;
-    let (pos, still) = gamelogic::locomotor::Locomotor::settle_final_position(
-        leftover_host_to_cpp(obj.get_position()),
-        leftover_host_to_cpp(obj.final_position),
-        on_ground,
-    );
-    obj.do_final_position = still;
-    Some(leftover_cpp_to_host(pos))
 }

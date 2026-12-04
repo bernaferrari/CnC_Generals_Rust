@@ -2,7 +2,7 @@
 # Inventory candidates, reviewed provenance, and behavioral proof are separate metrics.
 # No inventory percentage is a playable-game or behavioral-parity claim.
 SchemaVersion=1
-InputDigest=9c6c727cc3ce874f3f0a11885d3efb7295f4dcc11eb6e353401fb63fa66a91eb
+InputDigest=e38429806d460ba72c74a3def88721f73c0d97c775656922a7e306eb001c70c0
 ScopedTranslationUnits=1436
 RequiredNonNetworkTranslationUnits=1389
 DeferredNetworkTranslationUnits=47

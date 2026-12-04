@@ -1,4 +1,5 @@
 //! Host movement regression fixtures — repath braking and locomotors.
+use generals_sim::object::locomotor::FinalPosition;
 use super::*;
 
 #[test]
@@ -1558,29 +1559,31 @@ fn arrival_arms_final_position_at_path_last_node() {
         "setFinalPosition must not teleport the unit, pos={pos:?}"
     );
     assert!(
-        !obj.do_final_position,
+        !obj.final_position.is_pending(),
         "setFinalPosition stores the point and leaves the slide off"
     );
-    assert_eq!(obj.final_position, goal);
+    assert_eq!(obj.final_position.target(), goal);
 }
 
 #[test]
-fn leftover_goal_none_settles_final_position() {
+fn goal_none_settles_final_position() {
     let mut logic = GameLogic::new();
     logic.with_own_services_mut(|logic| {
         let id = ObjectId(7003);
         let mut unit = ranger_at(7003, Vec3::ZERO);
         bind_fixture_locomotor(&mut unit, "BasicHumanLocomotor");
-        unit.do_final_position = true;
-        unit.final_position = Vec3::new(20.0, 0.0, 0.0);
+        unit.final_position = FinalPosition::new(
+            Vec3::new(20.0, 0.0, 0.0),
+            true,
+        );
         unit.set_locomotor_goal_none();
         logic.objects.insert(id, unit);
         logic.update_movement_for_test(&[id], 1.0 / 30.0);
         let obj = logic.objects.get(&id).expect("unit");
         let step = 2.0 * crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL / 30.0;
         assert!(
-            obj.do_final_position,
-            "far final position must keep leftover-settling"
+            obj.final_position.is_pending(),
+            "far final position must keep settling"
         );
         assert!(
             (obj.get_position().x - step).abs() < 1.0e-3,
@@ -1593,22 +1596,55 @@ fn leftover_goal_none_settles_final_position() {
     logic.with_own_services_mut(|logic| {
         let mut unit = ranger_at(7004, Vec3::new(20.0, 0.0, 0.0));
         bind_fixture_locomotor(&mut unit, "BasicHumanLocomotor");
-        unit.do_final_position = true;
-        unit.final_position = Vec3::new(20.1, 0.0, 0.0);
+        unit.final_position = FinalPosition::new(
+            Vec3::new(20.1, 0.0, 0.0),
+            true,
+        );
         unit.set_locomotor_goal_none();
         logic.objects.insert(ObjectId(7004), unit);
         logic.update_movement_for_test(&[ObjectId(7004)], 1.0 / 30.0);
         let obj = logic.objects.get(&ObjectId(7004)).expect("close");
         assert!(
-            !obj.do_final_position,
+            !obj.final_position.is_pending(),
             "dSqr < 0.25 snaps and clears do_final_position"
         );
         assert!(
             (obj.get_position().x - 20.1).abs() < 1.0e-4,
-            "close settle snaps to leftover final_position, x={}",
+            "close settle snaps to the final position, x={}",
             obj.get_position().x
         );
     });
+}
+
+#[test]
+fn goal_none_snap_updates_only_the_receiving_worlds_destination() {
+    let id = ObjectId(7004);
+    let mut owner = GameLogic::new();
+    let mut peer = GameLogic::new();
+    let current = Vec3::new(20.0, 0.0, 12.0);
+    let destination = Vec3::new(20.1, 9.0, 12.1);
+    let peer_destination = Vec3::new(20.0, 5.0, 27.0);
+    for (world, target) in [(&mut owner, destination), (&mut peer, peer_destination)] {
+        let mut unit = ranger_at(id.0, current);
+        bind_fixture_locomotor(&mut unit, "BasicHumanLocomotor");
+        unit.final_position = FinalPosition::new(target, true);
+        unit.set_locomotor_goal_none();
+        world.objects.insert(id, unit);
+    }
+
+    peer.update_movement_for_test(&[id], 1.0 / 30.0);
+    owner.update_movement_for_test(&[id], 1.0 / 30.0);
+
+    let settled = &owner.objects[&id];
+    let expected = Vec3::new(destination.x, 0.0, destination.z);
+    assert_eq!(settled.get_position(), expected);
+    assert_eq!(settled.final_position.target(), expected);
+    assert!(!settled.final_position.is_pending());
+
+    let advancing = &peer.objects[&id];
+    assert!(advancing.get_position().z > current.z);
+    assert_eq!(advancing.final_position.target(), peer_destination);
+    assert!(advancing.final_position.is_pending());
 }
 
 /// hq-99njb: blocked locoUpdate scrubs 2D motive when already at/above cap.

@@ -10,6 +10,7 @@
 //! The Object snapshot owns movement path, cursor, and target on a complete
 //! world restore. The AI record supplies the remaining order fields.
 
+use generals_sim::object::locomotor::FinalPosition;
 use crate::game_logic::pathfinding::PendingHostPath;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
@@ -474,8 +475,7 @@ fn clear_ai_order_residuals(object: &mut crate::game_logic::Object) {
     object.queue_for_path_frame = 0;
     object.group_speed_factor = 1.0;
     object.ai_attitude = 0;
-    object.do_final_position = false;
-    object.final_position = Vec3::ZERO;
+    object.final_position = Default::default();
     object.ignored_obstacle_id = None;
     object.path_extra_distance = 0.0;
     object.can_path_through_units = false;
@@ -646,7 +646,7 @@ fn capture_orders(game_logic: &GameLogic) -> Vec<ObjectAiOrderPersist> {
             || !object.completed_waypoint_labels.is_empty()
             || pending_path.is_some()
             || object.ai_attitude != 0
-            || object.do_final_position
+            || object.final_position.is_pending()
             || object.ignored_obstacle_id.is_some()
             || object.path_extra_distance != 0.0
             || object.safe_path_repulsor2.is_some()
@@ -682,8 +682,8 @@ fn capture_orders(game_logic: &GameLogic) -> Vec<ObjectAiOrderPersist> {
             queue_for_path_frame: object.queue_for_path_frame,
             group_speed_factor: object.group_speed_factor,
             ai_attitude: object.ai_attitude,
-            do_final_position: object.do_final_position,
-            final_position: vec3_to_arr(&object.final_position),
+            do_final_position: object.final_position.is_pending(),
+            final_position: vec3_to_arr(&object.final_position.target()),
             ignored_obstacle_id: object.ignored_obstacle_id.map(|v| v.0).unwrap_or(0),
             path_extra_distance: object.path_extra_distance,
             can_path_through_units: object.can_path_through_units,
@@ -755,8 +755,10 @@ fn apply_payload(
         object.queue_for_path_frame = order.queue_for_path_frame;
         object.group_speed_factor = order.group_speed_factor;
         object.ai_attitude = order.ai_attitude;
-        object.do_final_position = order.do_final_position;
-        object.final_position = arr_to_vec3(order.final_position);
+        object.final_position = FinalPosition::new(
+            arr_to_vec3(order.final_position),
+            order.do_final_position,
+        );
         object.ignored_obstacle_id =
             (order.ignored_obstacle_id != 0).then_some(ObjectId(order.ignored_obstacle_id));
         object.path_extra_distance = order.path_extra_distance;
@@ -1293,8 +1295,7 @@ mod tests {
         let plant = Vec3::new(10.25, 0.0, 5.5);
         if let Some(obj) = source.host_object_mut(id) {
             // Mid-settle / mid-exit / mid-enter / mid-hunt: no remaining path.
-            obj.do_final_position = true;
-            obj.final_position = plant;
+            obj.final_position = FinalPosition::new(plant, true);
             obj.ignored_obstacle_id = Some(depot);
             obj.path_extra_distance = 80.0;
             obj.safe_path_repulsor2 = Some(ObjectId(4));
@@ -1325,10 +1326,10 @@ mod tests {
             .expect("restore");
         let loaded = restored.host_object(id).expect("restored ranger");
         assert!(
-            loaded.do_final_position,
+            loaded.final_position.is_pending(),
             "m_doFinalPosition must survive load"
         );
-        assert_eq!(loaded.final_position, plant);
+        assert_eq!(loaded.final_position.target(), plant);
         assert_eq!(loaded.ignored_obstacle_id, Some(depot));
         assert!((loaded.path_extra_distance - 80.0).abs() < 0.01);
         assert_eq!(loaded.safe_path_repulsor2, Some(ObjectId(4)));

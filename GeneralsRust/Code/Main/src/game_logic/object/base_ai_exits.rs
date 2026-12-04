@@ -1,4 +1,5 @@
 //! Source state exits; these operations never enter another state.
+use generals_sim::object::locomotor::FinalPosition;
 use super::*;
 impl Object {
     pub(crate) fn exit_base_ai_move_owned(
@@ -23,8 +24,7 @@ impl Object {
                 let delta = goal - self.get_position();
                 let cell = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
                 if delta.x * delta.x + delta.z * delta.z < cell * cell {
-                    self.final_position = goal;
-                    self.do_final_position = false;
+                    self.final_position = FinalPosition::new(goal, false);
                 }
             }
         }

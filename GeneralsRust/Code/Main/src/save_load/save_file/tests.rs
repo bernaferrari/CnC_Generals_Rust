@@ -14,6 +14,7 @@ mod script_candidate;
 mod stealth_continuation;
 mod terrain_candidate;
 
+use generals_sim::object::locomotor::FinalPosition;
 use super::*;
 use crate::game_logic::{
     HackerDisableChannelPhase, HackerDisableChannelState, KindOf, ObjectId, Player,
@@ -2422,8 +2423,10 @@ fn tmai_archive_round_trip_uses_typed_record_without_legacy_frame() {
         .expect("depot");
     {
         let object = source.host_object_mut(ranger).expect("ranger");
-        object.do_final_position = true;
-        object.final_position = Vec3::new(-0.0, f32::MIN_POSITIVE, 1.0e-42);
+        object.final_position = FinalPosition::new(
+            Vec3::new(-0.0, f32::MIN_POSITIVE, 1.0e-42),
+            true,
+        );
         object.ignored_obstacle_id = Some(depot);
         object.path_extra_distance = 1.0e-42;
         object.group_speed_factor = -0.0;
@@ -2490,10 +2493,10 @@ fn tmai_archive_round_trip_uses_typed_record_without_legacy_frame() {
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();
     let restored = receiving.host_object(ranger).expect("restored ranger");
-    assert!(restored.do_final_position);
-    assert_eq!(restored.final_position.x.to_bits(), (-0.0f32).to_bits());
-    assert_eq!(restored.final_position.y.to_bits(), f32::MIN_POSITIVE.to_bits());
-    assert_eq!(restored.final_position.z.to_bits(), 1.0e-42f32.to_bits());
+    assert!(restored.final_position.is_pending());
+    assert_eq!(restored.final_position.target().x.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(restored.final_position.target().y.to_bits(), f32::MIN_POSITIVE.to_bits());
+    assert_eq!(restored.final_position.target().z.to_bits(), 1.0e-42f32.to_bits());
     assert_eq!(restored.ignored_obstacle_id, Some(depot));
     assert_eq!(restored.path_extra_distance.to_bits(), 1.0e-42f32.to_bits());
     assert_eq!(restored.group_speed_factor.to_bits(), (-0.0f32).to_bits());

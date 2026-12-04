@@ -1,3 +1,4 @@
+use generals_sim::object::locomotor::FinalPosition;
 use super::*;
 mod overlap_crush;
 pub(in crate::game_logic) use overlap_crush::{
@@ -131,8 +132,7 @@ impl Object {
                             let dz = goal.z - us.z;
                             let cell = PATHFIND_CELL_SIZE_F_RESIDUAL;
                             if dx * dx + dz * dz < cell * cell {
-                                self.final_position = goal;
-                                self.do_final_position = true;
+                                self.final_position = FinalPosition::new(goal, true);
                             }
                         }
                     }

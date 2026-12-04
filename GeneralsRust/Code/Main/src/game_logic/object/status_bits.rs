@@ -1,3 +1,4 @@
+use generals_sim::object::locomotor::FinalPosition;
 use super::*;
 use game_engine::common::system::object_status_types::ObjectStatusMaskType as Mask;
 use generals_sim::scripting::object_actions::ObjectPanelFlag;
@@ -1213,8 +1214,7 @@ impl Object {
                     let dz = goal.z - self.get_position().z;
                     let cell = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
                     if dx * dx + dz * dz < cell * cell {
-                        self.final_position = goal;
-                        self.do_final_position = false;
+                        self.final_position = FinalPosition::new(goal, false);
                     }
                 }
             }

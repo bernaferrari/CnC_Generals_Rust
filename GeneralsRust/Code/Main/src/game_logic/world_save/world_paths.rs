@@ -1,5 +1,6 @@
 //! Host pathfinding, movement, and line-of-sight state.
 #![allow(unused_imports, non_snake_case)]
+use generals_sim::object::locomotor::FinalPosition;
 use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1843,8 +1844,7 @@ impl GameLogic {
             unit.movement.path_cursor = unit.movement.path.cursor_start();
             unit.movement.target_position = None;
             unit.is_attack_path = false;
-            unit.final_position = goal_pos;
-            unit.do_final_position = false;
+            unit.final_position = FinalPosition::new(goal_pos, false);
             unit.set_locomotor_goal_none();
             unit.queue_for_path_frame = self.frame.wrapping_add(generals_sim::time::LOGIC_HZ);
             unit.is_blocked = false;

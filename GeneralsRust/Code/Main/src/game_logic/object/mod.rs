@@ -140,6 +140,7 @@ pub(crate) mod turret_runtime;
 pub(crate) mod turret_runtime_persist;
 pub(crate) mod alt_turret_persist;
 mod turret_spawn;
+use generals_sim::object::locomotor::FinalPosition;
 use turret_spawn::turret_spawn_for_thing_template;
 pub(crate) use turret_spawn::{
     TurretSpawnSpec, turret_deg_per_sec_to_rad_per_frame, turret_ms_to_frames,
@@ -741,12 +742,9 @@ pub struct Object {
     /// C++ AIUpdate m_waitingForPath residual.
     #[serde(default)]
     pub waiting_for_path: bool,
-    /// C++ AIUpdate `m_doFinalPosition` — leftover NONE-goal settle.
+    /// C++ AIUpdate's NONE-goal destination and settle flag.
     #[serde(default)]
-    pub do_final_position: bool,
-    /// C++ AIUpdate `m_finalPosition` (host Y-up).
-    #[serde(default)]
-    pub final_position: glam::Vec3,
+    pub final_position: FinalPosition,
     /// C++ AIUpdateInterface::m_ignoreObstacleID residual.
     #[serde(default)]
     pub ignored_obstacle_id: Option<ObjectId>,
