@@ -1620,12 +1620,28 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let plans = self.special_power_strikes.plan_due_radiation_ticks_with_objects(self.frame, || {
-            self.objects
-                .registered()
-                .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
-                .collect::<Vec<_>>()
-        });
+        // Retail OCL creation binds the residual field object before its
+        // FireWeaponUpdate scan can execute in the same frame. Bind it before
+        // victim planning so even the first tick is sourced by the field object.
+        self.spawn_nuke_radiation_field_objects_for_new_fields_with_effects(effects);
+        let object_geometry: Vec<_> = self
+            .objects
+            .registered()
+            .map(|(id, obj)| {
+                let geometry = obj.geometry_info();
+                (
+                    *id,
+                    obj.get_position(),
+                    obj.team,
+                    obj.is_alive(),
+                    geometry.center_height(),
+                    geometry.bounding_sphere_radius(),
+                )
+            })
+            .collect();
+        let plans = self
+            .special_power_strikes
+            .plan_due_radiation_ticks_with_geometry(self.frame, &object_geometry);
         let frame = self.frame;
 
         for plan in plans {
@@ -1656,8 +1672,7 @@ impl GameLogic {
             );
         }
 
-        // NukeRadiationFieldWeapon Object residual (spawn + DeletionUpdate lifetime).
-        self.spawn_nuke_radiation_field_objects_for_new_fields_with_effects(effects);
+        // NukeRadiationFieldWeapon Object residual lifetime.
         // Wave 820: under coupled shadow, field-object lifetime owned by GW expire.
         {
             self.update_nuke_radiation_field_objects_with_effects(effects)?;
@@ -1678,20 +1693,29 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let plans = self.special_power_strikes.plan_due_toxin_ticks_with_objects(self.frame, || {
-            self.objects
-                .registered()
-                .map(|(id, obj)| {
-                    (
-                        *id,
-                        obj.get_position(),
-                        obj.team,
-                        obj.is_alive(),
-                        obj.is_kind_of(KindOf::Aircraft) || obj.status.airborne_target,
-                    )
-                })
-                .collect::<Vec<_>>()
-        });
+        // Retail OCL creation binds the residual field object before its
+        // FireWeaponUpdate scan can execute in the same frame. Bind it before
+        // victim planning so even the first tick is sourced by the field object.
+        self.spawn_anthrax_toxin_field_objects_for_new_fields_with_effects(effects);
+        let object_geometry: Vec<_> = self
+            .objects
+            .registered()
+            .map(|(id, obj)| {
+                let geometry = obj.geometry_info();
+                (
+                    *id,
+                    obj.get_position(),
+                    obj.team,
+                    obj.is_alive(),
+                    obj.is_significantly_above_terrain(),
+                    geometry.center_height(),
+                    geometry.bounding_sphere_radius(),
+                )
+            })
+            .collect();
+        let plans = self
+            .special_power_strikes
+            .plan_due_toxin_ticks_with_geometry(self.frame, &object_geometry);
         let frame = self.frame;
 
         for plan in plans {
@@ -1741,7 +1765,6 @@ impl GameLogic {
             );
         }
 
-        self.spawn_anthrax_toxin_field_objects_for_new_fields_with_effects(effects);
         // Wave 820: under coupled shadow, field-object lifetime owned by GW expire.
         {
             self.update_anthrax_toxin_field_objects_with_effects(effects)?;

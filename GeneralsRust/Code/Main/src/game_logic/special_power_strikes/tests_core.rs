@@ -1845,6 +1845,79 @@ fn scud_storm_multi_missile_scatter_and_poison_residual() {
     assert!(reg.toxin_fields_spawned_total() >= 2);
 }
 
+
+#[test]
+fn toxin_tick_uses_bound_field_object_as_damage_source() {
+    // FireWeaponUpdate.cpp:83 fires from the poison-field object. Retail OCL
+    // creation makes the original launcher that object's producer
+    // (ObjectCreationList.cpp:917), so both identities are excluded from splash
+    // (Weapon.cpp:1333) while damage attribution belongs to the field object.
+    let mut reg = HostSpecialPowerStrikeRegistry::new();
+    let field_id = reg.spawn_toxin_field(
+        ObjectId(1),
+        Team::GLA,
+        Vec3::new(100.0, 0.0, 100.0),
+        90,
+        0,
+    );
+    let field_obj = ObjectId(99);
+    assert!(reg.bind_toxin_object(field_id, field_obj));
+    let objects = vec![
+        (ObjectId(1), Vec3::ZERO, Team::GLA, true, false),
+        (field_obj, Vec3::new(100.0, 0.0, 100.0), Team::GLA, true, false),
+        (ObjectId(2), Vec3::new(100.0, 0.0, 100.0), Team::USA, true, false),
+    ];
+    let plans = reg.plan_due_toxin_ticks(90, &objects);
+    assert_eq!(plans.len(), 1);
+    assert_eq!(plans[0].source_object, field_obj);
+    assert_eq!(plans[0].hits.len(), 1);
+    assert_eq!(plans[0].hits[0].target_id, ObjectId(2));
+}
+
+#[test]
+fn radiation_tick_admission_uses_bounding_sphere_3d() {
+    // Weapon.cpp:71 selects FROM_BOUNDINGSPHERE_3D. PartitionManager.cpp:871-908
+    // raises the victim center, subtracts its bounding sphere, and admits only
+    // a strictly smaller squared distance.
+    let mut reg = HostSpecialPowerStrikeRegistry::new();
+    reg.spawn_radiation_field(ObjectId(1), Team::China, Vec3::ZERO, 0, 0);
+    let objects = vec![
+        // Planar center distance 210 is outside radius 200, but the sphere edge
+        // reaches into the field: sqrt(210^2+10^2)-15 < 200.
+        (ObjectId(2), Vec3::new(210.0, 0.0, 0.0), Team::USA, true, 10.0, 15.0),
+        // Exact edge contact (center distance 220 - sphere 20 == radius 200)
+        // is not admitted because the retail comparison is strict `<`.
+        (ObjectId(3), Vec3::new(220.0, 0.0, 0.0), Team::USA, true, 0.0, 20.0),
+        // Planar distance 195 would be inside in 2D, but the elevated victim's
+        // 3D sphere edge remains outside the ground field.
+        (ObjectId(4), Vec3::new(195.0, 100.0, 0.0), Team::USA, true, 5.0, 5.0),
+    ];
+    let plans = reg.plan_due_radiation_ticks_with_geometry(0, &objects);
+    assert_eq!(plans.len(), 1);
+    assert!(plans[0].hits.iter().any(|h| h.target_id == ObjectId(2)));
+    assert!(!plans[0].hits.iter().any(|h| h.target_id == ObjectId(3)));
+    assert!(!plans[0].hits.iter().any(|h| h.target_id == ObjectId(4)));
+}
+
+#[test]
+fn toxin_tick_admission_uses_bounding_sphere_3d_and_airborne_filter() {
+    let mut reg = HostSpecialPowerStrikeRegistry::new();
+    reg.spawn_toxin_field(ObjectId(1), Team::GLA, Vec3::ZERO, 0, 0);
+    let objects = vec![
+        // Center distance 310 is outside radius 300, but the sphere edge is inside.
+        (ObjectId(2), Vec3::new(310.0, 0.0, 0.0), Team::USA, true, false, 10.0, 15.0),
+        // Exact edge contact (320 - 20 == 300) is strict-excluded.
+        (ObjectId(3), Vec3::new(320.0, 0.0, 0.0), Team::USA, true, false, 0.0, 20.0),
+        // Airborne victims remain excluded before geometry admission.
+        (ObjectId(4), Vec3::ZERO, Team::USA, true, true, 10.0, 15.0),
+    ];
+    let plans = reg.plan_due_toxin_ticks_with_geometry(0, &objects);
+    assert_eq!(plans.len(), 1);
+    assert!(plans[0].hits.iter().any(|h| h.target_id == ObjectId(2)));
+    assert!(!plans[0].hits.iter().any(|h| h.target_id == ObjectId(3)));
+    assert!(!plans[0].hits.iter().any(|h| h.target_id == ObjectId(4)));
+}
+
 #[test]
 fn spectre_orbit_time_science_tier_residual() {
     assert_eq!(
