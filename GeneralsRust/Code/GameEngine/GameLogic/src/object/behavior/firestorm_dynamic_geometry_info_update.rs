@@ -6,6 +6,7 @@
 //! Rust conversion: 2025
 
 use crate::common::EmissionVolumeType;
+use crate::common::types::ParticleSystemManagerInterface;
 use crate::common::{Coord3D, ModuleData, ObjectID, Real, XferVersion};
 use crate::damage::{DamageInfo, DamageInfoInput, DamageType, DeathType};
 use crate::helpers::{
@@ -25,16 +26,17 @@ use game_engine::common::system::{Snapshotable, Xfer};
 use std::mem::size_of;
 use std::sync::{Arc, RwLock, Weak};
 
-pub const MAX_FIRESTORM_SYSTEMS: usize = 16;
+use generals_sim::helix_napalm::{
+    FirestormVisualDefinition, FirestormVisualEffects, update_firestorm_visuals,
+};
+pub use generals_sim::helix_napalm::FIRESTORM_SYSTEMS as MAX_FIRESTORM_SYSTEMS;
 pub const INVALID_PARTICLE_SYSTEM_ID: u32 = 0;
 
 /// INI-configurable data for FirestormDynamicGeometryInfoUpdate
 #[derive(Clone, Debug)]
 pub struct FirestormDynamicGeometryInfoUpdateModuleData {
     pub base: DynamicGeometryInfoUpdateModuleData,
-    pub fx_list: Option<String>,
-    pub particle_systems: [Option<String>; MAX_FIRESTORM_SYSTEMS],
-    pub particle_offset_z: Real,
+    pub visual: FirestormVisualDefinition,
     pub scorch_size: Real,
     pub delay_between_damage_frames: Real,
     pub damage_amount: Real,
@@ -45,9 +47,7 @@ impl Default for FirestormDynamicGeometryInfoUpdateModuleData {
     fn default() -> Self {
         Self {
             base: DynamicGeometryInfoUpdateModuleData::default(),
-            fx_list: None,
-            particle_systems: Default::default(),
-            particle_offset_z: 0.0,
+            visual: FirestormVisualDefinition::default(),
             scorch_size: 0.0,
             delay_between_damage_frames: 0.0,
             damage_amount: 0.0,
@@ -109,14 +109,14 @@ const FIRESTORM_DYNAMIC_GEOMETRY_INFO_UPDATE_FIELDS: &[FieldParse<
     FieldParse {
         token: "FXList",
         parse: |_, data, tokens| {
-            data.fx_list = Some(required_value(tokens)?.to_string());
+            data.visual.fx_list = Some(required_value(tokens)?.to_string());
             Ok(())
         },
     },
     FieldParse {
         token: "ParticleOffsetZ",
         parse: |_, data, tokens| {
-            data.particle_offset_z = INI::parse_real(required_value(tokens)?)?;
+            data.visual.particle_offset_z = INI::parse_real(required_value(tokens)?)?;
             Ok(())
         },
     },
@@ -198,7 +198,7 @@ fn parse_particle_system(
     index: usize,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    data.particle_systems[index] = Some(required_value(tokens)?.to_string());
+    data.visual.particle_systems[index] = Some(required_value(tokens)?.to_string());
     Ok(())
 }
 
@@ -241,94 +241,7 @@ impl FirestormDynamicGeometryInfoUpdate {
         })
     }
 
-    /// C++ `FirestormDynamicGeometryInfoUpdate.cpp:109-145`:
-    /// first-fire ParticleSystem1-16 at ground+ParticleOffsetZ and play FXList.
-    pub fn leftover_fire_effects_at(
-        data: &FirestormDynamicGeometryInfoUpdateModuleData,
-        object_pos: &Coord3D,
-        particle_system_ids: &mut [u32; MAX_FIRESTORM_SYSTEMS],
-    ) {
-        let terrain_height = if let Some(terrain) = TheTerrainLogic::get() {
-            terrain.get_height_at(object_pos.x, object_pos.y)
-        } else {
-            0.0
-        };
-        let effect_pos = Coord3D::new(
-            object_pos.x,
-            object_pos.y,
-            terrain_height + data.particle_offset_z,
-        );
-
-        if let Some(mgr) = TheParticleSystemManager::get() {
-            for i in 0..MAX_FIRESTORM_SYSTEMS {
-                if let Some(system_id) =
-                    mgr.create_particle_system(data.particle_systems[i].as_deref())
-                {
-                    particle_system_ids[i] = system_id;
-                    mgr.set_particle_system_position(system_id, &effect_pos);
-                }
-            }
-        }
-
-        if let Some(fx) = TheFXList::get() {
-            if let Some(fx_name) = &data.fx_list {
-                fx.do_fx_at_position(fx_name, &effect_pos);
-            }
-        }
-    }
-
-    /// C++ `FirestormDynamicGeometryInfoUpdate.cpp:152-167`:
-    /// each tick sets emission sphere/cylinder radius to current major radius.
-    pub fn leftover_follow_emission_radius(
-        particle_system_ids: &mut [u32; MAX_FIRESTORM_SYSTEMS],
-        major_radius: Real,
-    ) {
-        let Some(mgr) = TheParticleSystemManager::get() else {
-            return;
-        };
-        for i in 0..MAX_FIRESTORM_SYSTEMS {
-            if particle_system_ids[i] == INVALID_PARTICLE_SYSTEM_ID {
-                continue;
-            }
-            if mgr.find_particle_system(particle_system_ids[i]).is_some() {
-                let emission_type = mgr
-                    .get_particle_system_emission_volume_type(particle_system_ids[i])
-                    .unwrap_or(EmissionVolumeType::Sphere);
-                match emission_type {
-                    EmissionVolumeType::Sphere | EmissionVolumeType::None => {
-                        mgr.set_particle_system_emission_volume_sphere_radius(
-                            particle_system_ids[i],
-                            major_radius,
-                        );
-                    }
-                    EmissionVolumeType::Cylinder => {
-                        mgr.set_particle_system_emission_volume_cylinder_radius(
-                            particle_system_ids[i],
-                            major_radius,
-                        );
-                    }
-                }
-            } else {
-                particle_system_ids[i] = INVALID_PARTICLE_SYSTEM_ID;
-            }
-        }
-    }
-
-    /// Leftover ParticleSystem/FXList first-fire plus emission-volume follow.
-    pub fn leftover_tick_particle_fx(
-        data: &FirestormDynamicGeometryInfoUpdateModuleData,
-        object_pos: &Coord3D,
-        particle_system_ids: &mut [u32; MAX_FIRESTORM_SYSTEMS],
-        effects_fired: &mut bool,
-        major_radius: Real,
-    ) {
-        if !*effects_fired {
-            Self::leftover_fire_effects_at(data, object_pos, particle_system_ids);
-            *effects_fired = true;
-        }
-        Self::leftover_follow_emission_radius(particle_system_ids, major_radius);
-    }
-
+    /// C++ FirestormDynamicGeometryInfoUpdate::doDamageScan.
     fn do_damage_scan(&mut self, object: &GameObject) {
         let pos = *object.get_position();
         let radius = object.get_geometry_info().get_bounding_circle_radius();
@@ -375,6 +288,49 @@ impl FirestormDynamicGeometryInfoUpdate {
     }
 }
 
+// The Core module still runs through its original service adapters.
+struct CoreFirestormVisuals {
+    particles: Option<Arc<dyn ParticleSystemManagerInterface>>,
+}
+
+impl FirestormVisualEffects for CoreFirestormVisuals {
+    fn ground_height(&self, position: Coord3D) -> f32 {
+        TheTerrainLogic::get().map_or(0.0, |terrain| terrain.get_height_at(position.x, position.z))
+    }
+
+    fn spawn_particle(&mut self, name: &str, position: Coord3D) -> Option<u32> {
+        let manager = self.particles.as_ref()?;
+        let template = manager.find_template(name)?;
+        let id = manager.create_particle_system(template)?;
+        manager.set_particle_system_position(id, &Coord3D::new(position.x, position.z, position.y));
+        Some(id)
+    }
+
+    fn play_fx(&mut self, name: &str, position: Coord3D) {
+        if let Some(fx) = TheFXList::get() {
+            fx.do_fx_at_position(name, &Coord3D::new(position.x, position.z, position.y));
+        }
+    }
+
+    fn follow_radius(&mut self, id: u32, radius: f32) -> bool {
+        let Some(manager) = self.particles.as_ref() else {
+            return false;
+        };
+        if manager.find_particle_system(id).is_none() {
+            return false;
+        }
+        match manager.get_particle_system_emission_volume_type(id).unwrap_or(EmissionVolumeType::Sphere) {
+            EmissionVolumeType::Sphere | EmissionVolumeType::None => {
+                manager.set_particle_system_emission_volume_sphere_radius(id, radius);
+            }
+            EmissionVolumeType::Cylinder => {
+                manager.set_particle_system_emission_volume_cylinder_radius(id, radius);
+            }
+        }
+        true
+    }
+}
+
 impl UpdateModuleInterface for FirestormDynamicGeometryInfoUpdate {
     fn update_simple(&mut self) -> UpdateSleepTime {
         let obj_arc = match (if self.object_id == crate::common::INVALID_ID {
@@ -407,12 +363,16 @@ impl UpdateModuleInterface for FirestormDynamicGeometryInfoUpdate {
         let guard = handle.read();
         let data = guard.downcast_ref::<FirestormDynamicGeometryInfoUpdateModuleData>()
             .expect("Invalid module data");
-        Self::leftover_tick_particle_fx(
-            data,
-            &pos,
+        update_firestorm_visuals(
+            &data.visual,
+            Coord3D::new(pos.x, pos.z, pos.y),
+            major_radius,
             &mut self.particle_system_ids,
             &mut self.effects_fired,
-            major_radius,
+            &mut CoreFirestormVisuals {
+                particles: TheParticleSystemManager::get()
+                    .and_then(TheParticleSystemManager::borrowed_manager),
+            },
         );
 
         // Place scorch mark when reversed
@@ -535,7 +495,7 @@ mod receiving_parser_tests {
         assert!(data.base.reverse_at_transition_time);
         assert_eq!(data.scorch_size, 50.0);
         assert_eq!(data.damage_amount, 4.0);
-        assert_eq!(data.particle_systems[15].as_deref(), Some("ActualFire"));
+        assert_eq!(data.visual.particle_systems[15].as_deref(), Some("ActualFire"));
         assert_eq!(
             data.delay_between_damage_frames, 1.5,
             "CPP parseDurationReal preserves fractional logic frames"

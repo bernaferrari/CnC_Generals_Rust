@@ -1,5 +1,6 @@
 //! Host integration for Helix firestorm particle and FX updates.
 
+use crate::game_logic::{GameLogic, ScriptPresentationEffects};
 use glam::Vec3;
 pub use generals_sim::helix_napalm::*;
 
@@ -18,94 +19,140 @@ pub fn helix_napalm_in_start_range(helix_pos: Vec3, helix_radius: f32, target_po
     )
 }
 
-/// Leftover FirestormDynamicGeometryInfoUpdate ParticleSystem/FXList/emission follow.
-pub(crate) fn leftover_tick_helix_firestorm_fx(zone: &mut HostHelixFirestormZone, current_frame: u32) {
-    use gamelogic::object::behavior::FirestormDynamicGeometryInfoUpdate;
-    let data_handle = leftover_firestorm_module_data(zone.black_napalm);
-    let data_guard = data_handle.read();
-    let data = data_guard.downcast_ref::<gamelogic::object::behavior::FirestormDynamicGeometryInfoUpdateModuleData>()
-        .expect("FirestormDynamicGeometryInfoUpdate module data");
-    let leftover_pos = leftover_helix_firestorm_coord(zone.position);
-    let radius = zone.current_radius(current_frame);
-    FirestormDynamicGeometryInfoUpdate::leftover_tick_particle_fx(
-        data,
-        &leftover_pos,
-        &mut zone.leftover_particle_system_ids,
-        &mut zone.leftover_effects_fired,
-        radius,
-    );
-}
+impl GameLogic {
+    pub(in crate::game_logic) fn update_helix_firestorm_visuals(
+        &mut self,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) {
+        self.helix_napalm.advance_geometry(self.frame);
+        for index in 0..self.helix_napalm.active_count() {
+            let zone = &self.helix_napalm.active_zones()[index];
+            let mut ids = zone.leftover_particle_system_ids;
+            let mut fired = zone.leftover_effects_fired;
+            let position = zone.position;
+            let radius = zone.radius;
+            let definition = if fired {
+                FirestormVisualDefinition::default()
+            } else {
+                self.helix_firestorm_visual_definition(zone.black_napalm)
+            };
 
-/// Host Y-up `(x, height, z_ground)` → leftover/C++ Z-up `(x, y_ground, z_height)`.
-fn leftover_helix_firestorm_coord(pos: Vec3) -> glam::Vec3 {
-    glam::Vec3::new(pos.x, pos.z, pos.y)
-}
+            update_firestorm_visuals(
+                &definition,
+                position,
+                radius,
+                &mut ids,
+                &mut fired,
+                &mut ReceivingFirestormVisuals { world: self, effects },
+            );
+            let zone = &mut self.helix_napalm.active_zones_mut()[index];
+            zone.leftover_particle_system_ids = ids;
+            zone.leftover_effects_fired = fired;
+        }
+    }
 
-/// Leftover FirestormSmall / BlackNapalmFirestormSmall module data (RIGHT).
-fn leftover_firestorm_module_data(
-    black_napalm: bool,
-) -> game_engine::common::thing::module::ModuleDataHandle {
-    let name = if black_napalm {
-        "BlackNapalmFirestormSmall"
-    } else {
-        "FirestormSmall"
-    };
-    peel_leftover_firestorm_module_data(name).unwrap_or_else(|| game_engine::common::thing::module::ModuleDataHandle::new(
-        gamelogic::object::behavior::FirestormDynamicGeometryInfoUpdateModuleData::default()
-    ))
-}
-
-fn peel_leftover_firestorm_module_data(
-    template_name: &str,
-) -> Option<game_engine::common::thing::module::ModuleDataHandle> {
-    use gamelogic::object::behavior::{
-        FirestormDynamicGeometryInfoUpdateModuleData, MAX_FIRESTORM_SYSTEMS,
-    };
-    let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
-    let factory = guard.as_ref()?;
-    let tmpl = factory.find_effective_template(template_name)?;
-    for entry in tmpl.get_behavior_module_info().iter() {
-        if !entry
-            .name
-            .as_str()
-            .eq_ignore_ascii_case("FirestormDynamicGeometryInfoUpdate")
+    fn helix_firestorm_visual_definition(&self, black_napalm: bool) -> FirestormVisualDefinition {
+        let name = if black_napalm { "BlackNapalmFirestormSmall" } else { "FirestormSmall" };
+        if let Some(template) = self.templates.get(name)
+            .and_then(|template| template.receiving_client_template.as_ref())
+            && let Some(definition) = firestorm_module_visuals(template.behavior_modules())
         {
+            return definition;
+        }
+        let factory = self.world_services.common().thing_factory.lock();
+        factory.as_ref()
+            .and_then(|factory| factory.find_effective_template(name))
+            .and_then(|template| firestorm_module_visuals(template.get_behavior_module_info()))
+            .unwrap_or_default()
+    }
+}
+
+fn firestorm_module_visuals(
+    modules: &game_engine::common::thing::thing_template::ModuleInfo,
+) -> Option<FirestormVisualDefinition> {
+    for entry in modules.iter() {
+        if !entry.name.as_str().eq_ignore_ascii_case("FirestormDynamicGeometryInfoUpdate") {
             continue;
         }
         let module_data = entry.data.read();
-        if module_data.downcast_ref::<FirestormDynamicGeometryInfoUpdateModuleData>().is_some() {
-            return Some(entry.data.clone());
+        if let Some(data) = module_data.downcast_ref::<
+            gamelogic::object::behavior::FirestormDynamicGeometryInfoUpdateModuleData,
+        >() {
+            return Some(data.visual.clone());
         }
-        let mut data = FirestormDynamicGeometryInfoUpdateModuleData::default();
-        let mut any = false;
+        let mut visual = FirestormVisualDefinition::default();
+        let mut present = false;
         if let Some(fx) = module_data.get_ini_field("FXList") {
             let fx = fx.trim();
             if !fx.is_empty() && !fx.eq_ignore_ascii_case("None") {
-                data.fx_list = Some(fx.to_string());
-                any = true;
+                visual.fx_list = Some(fx.to_owned());
+                present = true;
             }
         }
-        if let Some(z) = module_data.get_ini_field("ParticleOffsetZ") {
-            if let Ok(v) = z.trim().parse::<f32>() {
-                data.particle_offset_z = v;
-                any = true;
+        if let Some(height) = module_data.get_ini_field("ParticleOffsetZ")
+            .and_then(|value| value.trim().parse::<f32>().ok())
+        {
+            visual.particle_offset_z = height;
+            present = true;
+        }
+        for (index, slot) in visual.particle_systems.iter_mut().enumerate() {
+            let key = format!("ParticleSystem{}", index + 1);
+            if let Some(name) = module_data.get_ini_field(&key).map(str::trim)
+                && !name.is_empty() && !name.eq_ignore_ascii_case("None")
+            {
+                *slot = Some(name.to_owned());
+                present = true;
             }
         }
-        for i in 0..MAX_FIRESTORM_SYSTEMS {
-            let key = format!("ParticleSystem{}", i + 1);
-            if let Some(raw) = module_data.get_ini_field(&key) {
-                let name = raw.trim();
-                if !name.is_empty() && !name.eq_ignore_ascii_case("None") {
-                    data.particle_systems[i] = Some(name.to_string());
-                    any = true;
-                }
-            }
-        }
-        if any {
-            return Some(game_engine::common::thing::module::ModuleDataHandle::new(data));
+        if present {
+            return Some(visual);
         }
     }
     None
+}
+
+struct ReceivingFirestormVisuals<'borrow, 'session> {
+    world: &'borrow mut GameLogic,
+    effects: &'borrow mut ScriptPresentationEffects<'session>,
+}
+
+impl FirestormVisualEffects for ReceivingFirestormVisuals<'_, '_> {
+    fn ground_height(&self, position: Vec3) -> f32 {
+        self.world.terrain_ground_height_at(position).unwrap_or(0.0)
+    }
+
+    fn spawn_particle(&mut self, _name: &str, _position: Vec3) -> Option<u32> {
+        #[cfg(feature = "game_client")]
+        {
+            let native_pos = Vec3::new(_position.x, _position.z, _position.y);
+            self.effects.particle_systems_mut()?.create_particle_system_at(_name, native_pos).ok()
+        }
+        #[cfg(not(feature = "game_client"))]
+        None
+    }
+
+    fn play_fx(&mut self, _name: &str, _position: Vec3) {
+        #[cfg(feature = "game_client")]
+        self.world.dispatch_fx_list_at_host_position_with_effects(_name, _position, self.effects);
+    }
+
+    fn follow_radius(&mut self, _id: u32, _radius: f32) -> bool {
+        #[cfg(feature = "game_client")]
+        {
+            use game_client::effects::particle_manager::EmissionVolumeType;
+
+            if let Some(manager) = self.effects.particle_systems_mut() {
+                let Some(system) = manager.find_particle_system_mut(_id) else {
+                    return false;
+                };
+                match system.get_emission_volume_type() {
+                    EmissionVolumeType::Cylinder => system.set_emission_volume_cylinder_radius(_radius),
+                    _ => system.set_emission_volume_sphere_radius(_radius),
+                }
+            }
+        }
+        true
+    }
 }
 
 #[cfg(test)]
@@ -339,12 +386,13 @@ mod tests {
     }
 
     #[test]
-    fn helix_firestorm_leftover_calls_particle_fx_emission() {
-        let mut reg = HostHelixNapalmRegistry::new();
-        reg.record_drop_and_spawn_firestorm(ObjectId(1), Team::China, Vec3::ZERO, 0, false, 0, 0.0);
-        assert!(!reg.active_zones()[0].leftover_effects_fired);
-        reg.advance_geometry(0, leftover_tick_helix_firestorm_fx);
-        // Leftover manager may be unregistered in unit tests; first-fire still marks fired.
-        assert!(reg.active_zones()[0].leftover_effects_fired);
+    fn helix_firestorm_without_presentation_records_first_fire() {
+        let mut world = crate::game_logic::GameLogic::new();
+        world.helix_napalm.record_drop_and_spawn_firestorm(
+            ObjectId(1), Team::China, Vec3::ZERO, 0, false, 0, 0.0,
+        );
+        assert!(!world.helix_napalm.active_zones()[0].leftover_effects_fired);
+        world.update_helix_firestorm_visuals(&mut Default::default());
+        assert!(world.helix_napalm.active_zones()[0].leftover_effects_fired);
     }
 }

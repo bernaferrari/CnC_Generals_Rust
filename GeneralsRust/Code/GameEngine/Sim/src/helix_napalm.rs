@@ -7,6 +7,52 @@ use serde::{Deserialize, Serialize};
 /// Particle slots in C++ FirestormDynamicGeometryInfoUpdate.
 pub const FIRESTORM_SYSTEMS: usize = 16;
 
+/// Authored settings for the first visual update of a firestorm.
+#[derive(Debug, Clone, Default)]
+pub struct FirestormVisualDefinition {
+    pub particle_systems: [Option<String>; FIRESTORM_SYSTEMS],
+    pub fx_list: Option<String>,
+    pub particle_offset_z: f32,
+}
+
+pub trait FirestormVisualEffects {
+    fn ground_height(&self, position: Vec3) -> f32;
+    fn spawn_particle(&mut self, name: &str, position: Vec3) -> Option<u32>;
+    fn play_fx(&mut self, name: &str, position: Vec3);
+    /// Return false only when the receiving particle owner confirms the ID expired.
+    fn follow_radius(&mut self, id: u32, radius: f32) -> bool;
+}
+
+/// FirestormDynamicGeometryInfoUpdate.cpp:99–175. Geometry advances before
+/// this call. The first-fire sequence precedes resizing, even on its first tick.
+pub fn update_firestorm_visuals(
+    definition: &FirestormVisualDefinition,
+    position: Vec3,
+    radius: f32,
+    particle_ids: &mut [u32; FIRESTORM_SYSTEMS],
+    effects_fired: &mut bool,
+    effects: &mut impl FirestormVisualEffects,
+) {
+    if !*effects_fired {
+        let ground = effects.ground_height(position);
+        let effect_position = Vec3::new(position.x, ground + definition.particle_offset_z, position.z);
+        for (slot, name) in particle_ids.iter_mut().zip(&definition.particle_systems) {
+            if let Some(id) = name.as_deref().and_then(|name| effects.spawn_particle(name, effect_position)) {
+                *slot = id;
+            }
+        }
+        if let Some(name) = &definition.fx_list {
+            effects.play_fx(name, effect_position);
+        }
+        *effects_fired = true;
+    }
+    for id in particle_ids {
+        if *id != 0 && !effects.follow_radius(*id, radius) {
+            *id = 0;
+        }
+    }
+}
+
 /// Logic frames per second (host fixed step).
 pub const HELIX_NAPALM_LOGIC_FPS: f32 = 30.0;
 
@@ -462,11 +508,7 @@ impl HostHelixNapalmRegistry {
     }
 
     /// Sync stored radius / reverse-scorch flags to `current_frame`.
-    pub fn advance_geometry(
-        &mut self,
-        current_frame: u32,
-        mut tick_particle_fx: impl FnMut(&mut HostHelixFirestormZone, u32),
-    ) {
+    pub fn advance_geometry(&mut self, current_frame: u32) {
         for zone in &mut self.active {
             let elapsed = current_frame.saturating_sub(zone.activate_frame);
             zone.radius = firestorm_major_radius_at(elapsed);
@@ -476,7 +518,6 @@ impl HostHelixNapalmRegistry {
                     zone.scorch_placed = true;
                 }
             }
-            tick_particle_fx(zone, current_frame);
         }
     }
 }
@@ -605,5 +646,88 @@ fn capture_zone(zone: &HostHelixFirestormZone) -> HelixFirestormSnapshot {
         scorch_placed: zone.scorch_placed,
         leftover_particle_system_ids: zone.leftover_particle_system_ids,
         leftover_effects_fired: zone.leftover_effects_fired,
+    }
+}
+
+#[cfg(test)]
+mod visual_tests {
+    use super::*;
+
+    #[derive(Debug, PartialEq)]
+    enum Receipt {
+        Particle(String, Vec3),
+        Fx(String, Vec3),
+        Radius(u32, f32),
+    }
+
+    #[derive(Default)]
+    struct Visuals {
+        receipts: Vec<Receipt>,
+        expired: Option<u32>,
+    }
+
+    impl FirestormVisualEffects for Visuals {
+        fn ground_height(&self, _: Vec3) -> f32 {
+            7.0
+        }
+
+        fn spawn_particle(&mut self, name: &str, position: Vec3) -> Option<u32> {
+            self.receipts.push(Receipt::Particle(name.into(), position));
+            Some(self.receipts.len() as u32)
+        }
+
+        fn play_fx(&mut self, name: &str, position: Vec3) {
+            self.receipts.push(Receipt::Fx(name.into(), position));
+        }
+
+        fn follow_radius(&mut self, id: u32, radius: f32) -> bool {
+            self.receipts.push(Receipt::Radius(id, radius));
+            self.expired != Some(id)
+        }
+    }
+
+    #[test]
+    fn firestorm_effect_order_and_expired_ids_follow_cpp_update() {
+        let mut definition = FirestormVisualDefinition {
+            fx_list: Some("FirestormFX".into()),
+            particle_offset_z: 13.0,
+            ..Default::default()
+        };
+        definition.particle_systems[0] = Some("Base".into());
+        definition.particle_systems[15] = Some("Top".into());
+        let mut particle_ids = [0; FIRESTORM_SYSTEMS];
+        let mut fired = false;
+        let mut visuals = Visuals::default();
+        let position = Vec3::new(3.0, 400.0, 5.0);
+        let expected = Vec3::new(3.0, 20.0, 5.0);
+        update_firestorm_visuals(
+            &definition, position, 1.0, &mut particle_ids, &mut fired, &mut visuals,
+        );
+        assert_eq!(
+            visuals.receipts,
+            [
+                Receipt::Particle("Base".into(), expected),
+                Receipt::Particle("Top".into(), expected),
+                Receipt::Fx("FirestormFX".into(), expected),
+                Receipt::Radius(1, 1.0),
+                Receipt::Radius(2, 1.0),
+            ]
+        );
+        assert!(fired);
+        assert_eq!(particle_ids[0], 1);
+        assert_eq!(particle_ids[15], 2);
+
+        visuals.receipts.clear();
+        visuals.expired = Some(2);
+        update_firestorm_visuals(
+            &definition, position, 90.0, &mut particle_ids, &mut fired, &mut visuals,
+        );
+        assert_eq!(visuals.receipts, [Receipt::Radius(1, 90.0), Receipt::Radius(2, 90.0)]);
+        assert_eq!(particle_ids[15], 0);
+        visuals.receipts.clear();
+        update_firestorm_visuals(
+            &definition, position, 2.0, &mut particle_ids, &mut fired, &mut visuals,
+        );
+        assert_eq!(visuals.receipts, [Receipt::Radius(1, 2.0)]);
     }
 }

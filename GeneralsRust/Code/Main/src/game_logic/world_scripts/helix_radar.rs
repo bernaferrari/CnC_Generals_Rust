@@ -1638,10 +1638,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let frame = self.frame;
-        self.helix_napalm.advance_geometry(
-            frame,
-            crate::game_logic::host_helix_napalm::leftover_tick_helix_firestorm_fx,
-        );
+        self.update_helix_firestorm_visuals(effects);
         let object_positions: Vec<(ObjectId, Vec3, Team, bool)> = self
             .objects
             .registered()
@@ -3008,3 +3005,7 @@ mod sticky_bomb_exact_team_tests {
 #[cfg(all(test, feature = "game_client"))]
 #[path = "radar_grid_owner_tests.rs"]
 mod radar_grid_owner_tests;
+
+#[cfg(all(test, feature = "game_client"))]
+#[path = "helix_firestorm_owner_tests.rs"]
+mod helix_firestorm_owner_tests;
