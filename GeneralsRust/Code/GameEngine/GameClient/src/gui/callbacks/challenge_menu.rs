@@ -1032,8 +1032,8 @@ mod tests {
             let setup_handle = std::sync::Arc::clone(&lobby);
 
             let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-            let info = setup.game_info_mut().game_info_mut();
-            info.init();
+            let info = setup.lobby_mut();
+            info.reset();
             info.set_map("maps\\skirmish_only.map".to_string());
         }
         let layout = WindowLayout::new("Menus/ChallengeMenu.wnd".to_string());
@@ -1054,8 +1054,7 @@ mod tests {
             "challenge GameInfo must not share skirmish map"
         );
         let skirmish_map = lobby.lock().unwrap_or_else(|e| e.into_inner())
-            .game_info()
-            .game_info()
+            .lobby()
             .get_map()
             .to_string();
         assert_eq!(
@@ -1074,8 +1073,7 @@ mod tests {
         assert_eq!(after.0, "maps\\GC_ChemGeneral.map");
         assert_eq!(after.1, 3);
         let skirmish_map = lobby.lock().unwrap_or_else(|e| e.into_inner())
-            .game_info()
-            .game_info()
+            .lobby()
             .get_map()
             .to_string();
         assert_eq!(skirmish_map, "maps\\skirmish_only.map");

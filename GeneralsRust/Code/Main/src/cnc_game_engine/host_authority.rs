@@ -3461,15 +3461,15 @@ impl CnCGameEngine {
 
             let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
             setup.set_selected_map("Lone Eagle".into());
-            let gi = setup.game_info_mut().game_info_mut();
+            let gi = setup.lobby_mut();
             gi.reset();
             gi.set_map("Lone Eagle".into());
             gi.set_seed(713);
-            gi.set_starting_cash(game_client::Money::new(19000));
+            gi.set_starting_cash(19000);
             for (i, tpl, ip) in [(0, usa, 1), (1, gla, 2)] {
                 let slot = gi.get_slot_mut(i).unwrap();
                 slot.set_state(
-                    game_client::SlotState::Player,
+                    game_client::gui::skirmish_setup::SlotState::Player,
                     format!("Owner Human {i}"),
                     ip,
                 );

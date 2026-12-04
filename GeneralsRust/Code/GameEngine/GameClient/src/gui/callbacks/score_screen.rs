@@ -36,7 +36,8 @@ use game_engine::common::skirmish_battle_honors::{
     BH_CHALLENGE_MASK_2, BH_CHALLENGE_MASK_3, BH_CHALLENGE_MASK_4, BH_CHALLENGE_MASK_5,
     BH_CHALLENGE_MASK_6, BH_CHALLENGE_MASK_7, SkirmishBattleHonors,
 };
-use game_network::{GameInfo, GameSlot, MAX_SLOTS as NETWORK_MAX_SLOTS, SlotState};
+use crate::gui::skirmish_setup::{LobbySlot, SkirmishLobby, SlotState};
+use game_engine::System::CHALLENGE_MAX_SLOTS;
 use gamelogic::helpers::{TheGameLogic, TheScriptEngine, TheVictoryConditions};
 use gamelogic::player::{Player, PlayerType, ThePlayerList};
 use generals_game_domain::primitives::{GAME_INTERNET, GAME_LAN, GAME_SINGLE_PLAYER, GAME_SKIRMISH};
@@ -220,7 +221,7 @@ fn score_screen_local_slot_template_index(
     lobby: &std::sync::Mutex<crate::gui::skirmish_setup::SkirmishSetup>,
     manager: Option<&CampaignManager>,
 ) -> i32 {
-    let from_info = |game: &GameInfo| {
+    let from_info = |game: &SkirmishLobby| {
         if !game.is_in_game() {
             return None;
         }
@@ -231,7 +232,7 @@ fn score_screen_local_slot_template_index(
         game.get_slot(slot_num as usize)
             .map(|slot| slot.get_player_template())
     };
-    if let Some(index) = from_info(lobby.lock().unwrap_or_else(|e| e.into_inner()).game_info().game_info()) {
+    if let Some(index) = from_info(lobby.lock().unwrap_or_else(|e| e.into_inner()).lobby()) {
         return index;
     }
     manager
@@ -1264,7 +1265,7 @@ fn populate_snapshot_observer(
 }
 
 fn persist_snapshot_skirmish_honors(
-    game: &GameInfo,
+    game: &SkirmishLobby,
     player: &ScoreScreenPlayerSnapshot,
     outcome: &ScoreScreenSkirmishOutcome,
     score: &game_engine::common::rts::score_keeper::ScoreKeeper,
@@ -1400,7 +1401,7 @@ fn populate_snapshot_player(
             let lobby = state.skirmish_lobby();
             let lobby = lobby.lock().unwrap_or_else(|e| e.into_inner());
             persist_snapshot_skirmish_honors(
-                lobby.game_info().game_info(),
+                lobby.lobby(),
                 player,
                 &outcome,
                 score,
@@ -1628,7 +1629,7 @@ const SUPERWEAPON_TEMPLATES_NUKE: &[&str] = &[
     "Tank_ChinaNuclearMissileLauncher",
 ];
 
-fn is_slot_local_ally(game: &GameInfo, slot: &GameSlot) -> bool {
+fn is_slot_local_ally(game: &SkirmishLobby, slot: &LobbySlot) -> bool {
     let local_num = game.get_local_slot_num();
     let Some(local_slot) = game.get_slot(local_num.max(0) as usize) else {
         return true;
@@ -1770,7 +1771,7 @@ fn update_skirmish_battle_honors<S: SkirmishScoreMetrics>(
     side: &str,
     score: &S,
     end_frame: u32,
-    game: &GameInfo,
+    game: &SkirmishLobby,
 ) {
     if stats.get_win_streak() >= 5 {
         stats.set_honors(BATTLE_HONOR_STREAK as i32);
@@ -1831,7 +1832,7 @@ fn update_skirmish_battle_honors<S: SkirmishScoreMetrics>(
     let mut num_easy = 0;
     let mut num_medium = 0;
     let mut num_brutal = 0;
-    for i in 0..NETWORK_MAX_SLOTS {
+    for i in 0..CHALLENGE_MAX_SLOTS {
         let Some(slot) = game.get_slot(i) else {
             continue;
         };
@@ -1869,13 +1870,13 @@ fn update_skirmish_battle_honors<S: SkirmishScoreMetrics>(
     }
 }
 
-fn update_challenge_medals(medals: &mut i32, game: &GameInfo) {
+fn update_challenge_medals(medals: &mut i32, game: &SkirmishLobby) {
     if !game.is_skirmish() {
         return;
     }
     let mut num_ais = 0;
     let mut num_brutals = 0;
-    for i in 0..NETWORK_MAX_SLOTS {
+    for i in 0..CHALLENGE_MAX_SLOTS {
         let Some(slot) = game.get_slot(i) else {
             continue;
         };
@@ -2209,7 +2210,7 @@ fn populate_player_info(
         let setup_handle = state.skirmish_lobby();
 
         let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-        let sandbox = setup.game_info().game_info().is_sandbox();
+        let sandbox = setup.lobby().is_sandbox();
         let victory = TheVictoryConditions::is_local_allied_victory();
         let defeat = is_local_allied_defeat_like_cpp(player);
         // C++ ScoreScreen.cpp:1568-1576
@@ -2228,10 +2229,10 @@ fn populate_player_info(
                 &player.get_side(),
                 score,
                 score_end_frame(&state.parent),
-                setup.game_info().game_info(),
+                setup.lobby(),
             );
             let mut challenge_medals = stats.get_challenge_medals();
-            update_challenge_medals(&mut challenge_medals, setup.game_info().game_info());
+            update_challenge_medals(&mut challenge_medals, setup.lobby());
             stats.set_challenge_medals(challenge_medals);
         } else {
             stats.set_losses(stats.get_losses() + 1);

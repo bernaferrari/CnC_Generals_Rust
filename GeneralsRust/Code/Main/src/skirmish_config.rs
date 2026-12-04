@@ -1153,7 +1153,7 @@ pub(crate) fn config_from_client_skirmish_setup_with_definitions(
     multiplayer: &game_engine::common::ini::ini_multiplayer::MultiplayerSettings,
 ) -> Option<SkirmishMatchConfig> {
     let (map, local_slot, old_factions_only) = {
-        let info = setup.game_info().game_info();
+        let info = setup.lobby();
         let map = map_override
             .map(str::trim)
             .filter(|map| !map.is_empty())
@@ -1214,7 +1214,8 @@ pub fn config_from_skirmish_launch_in(
     store: &game_engine::common::rts::player_template::PlayerTemplateStore,
     multiplayer: &game_engine::common::ini::ini_multiplayer::MultiplayerSettings,
 ) -> Option<SkirmishMatchConfig> {
-    use game_client::{MAX_SLOTS, PLAYERTEMPLATE_OBSERVER, PLAYERTEMPLATE_RANDOM, SlotState};
+    use game_client::gui::skirmish_setup::{PLAYERTEMPLATE_OBSERVER, PLAYERTEMPLATE_RANDOM, SlotState};
+    use game_engine::System::CHALLENGE_MAX_SLOTS as MAX_SLOTS;
     let info = &descriptor.game_info;
     let map = descriptor.map.trim();
     if map.is_empty() || map == "NOMAP" {
@@ -1973,7 +1974,7 @@ mod tests {
     #[test]
     fn config_from_client_skirmish_setup_reads_slots_and_map() {
         use game_client::gui::skirmish_setup::SkirmishSetup;
-        use game_client::{Money, SlotState};
+        use game_client::gui::skirmish_setup::SlotState;
 
         game_engine::common::ini::ensure_player_templates_loaded();
         let air_force_index = game_engine::common::rts::player_template::get_player_template_store()
@@ -1984,12 +1985,11 @@ mod tests {
         {
             let mut setup = lobby.lock().unwrap_or_else(|e| e.into_inner());
             setup.set_selected_map(String::new());
-            let info = setup.game_info_mut().game_info_mut();
+            let info = setup.lobby_mut();
             info.reset();
             info.set_map("Maps/Lone Eagle/Lone Eagle.map".into());
             info.set_seed(-0x1020_304);
-            info.set_starting_cash(Money::new(15_000));
-            info.set_old_factions_only(false);
+            info.set_starting_cash(15_000);
             if let Some(slot) = info.get_slot_mut(0) {
                 slot.set_state(SlotState::Player, "Commander".into(), 1);
                 slot.set_player_template(air_force_index);
@@ -2040,16 +2040,16 @@ mod tests {
     fn new_game_client_setup_applies_to_host_authority() {
         use crate::presentation_frame::PresentationFrame;
         use game_client::gui::skirmish_setup::SkirmishSetup;
-        use game_client::{Money, SlotState};
+        use game_client::gui::skirmish_setup::SlotState;
 
         let lobby = std::sync::Mutex::new(SkirmishSetup::default());
         {
             let mut setup = lobby.lock().unwrap_or_else(|e| e.into_inner());
             setup.set_selected_map("Maps/Lone Eagle/Lone Eagle.map".into());
-            let info = setup.game_info_mut().game_info_mut();
+            let info = setup.lobby_mut();
             info.reset();
             info.set_map("Maps/Lone Eagle/Lone Eagle.map".into());
-            info.set_starting_cash(Money::new(20_000));
+            info.set_starting_cash(20_000);
             if let Some(slot) = info.get_slot_mut(0) {
                 slot.set_state(SlotState::Player, "Human".into(), 1);
                 slot.set_player_template(-1);

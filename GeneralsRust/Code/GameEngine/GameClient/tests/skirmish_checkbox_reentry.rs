@@ -76,18 +76,18 @@ fn initialization_and_checkbox_notifications_preserve_each_clients_lobby() {
         let other_setup = other.skirmish_setup();
         {
             let mut setup = other_setup.lock().unwrap();
-            setup.game_info_mut().game_info_mut().set_superweapon_restriction(1);
+            setup.lobby_mut().set_superweapon_restriction(1);
         }
         client.with_window_event_effects(None, |effects| {
             checkbox.borrow_mut().gadget_check_box_set_checked(false, effects);
         });
         assert_eq!(
-            client.skirmish_setup().lock().unwrap().game_info().game_info()
+            client.skirmish_setup().lock().unwrap().lobby()
                 .get_superweapon_restriction(),
             0
         );
         assert_eq!(
-            other_setup.lock().unwrap().game_info().game_info().get_superweapon_restriction(),
+            other_setup.lock().unwrap().lobby().get_superweapon_restriction(),
             1,
             "a synchronous checkbox callback must update only its own lobby"
         );
@@ -95,7 +95,7 @@ fn initialization_and_checkbox_notifications_preserve_each_clients_lobby() {
             checkbox.borrow_mut().gadget_check_box_set_checked(true, effects);
         });
         assert_eq!(
-            client.skirmish_setup().lock().unwrap().game_info().game_info()
+            client.skirmish_setup().lock().unwrap().lobby()
                 .get_superweapon_restriction(),
             1
         );
@@ -125,13 +125,13 @@ fn initialization_and_checkbox_notifications_preserve_each_clients_lobby() {
             );
         });
         assert_eq!(
-            client.skirmish_setup().lock().unwrap().game_info().game_info()
-                .get_starting_cash().count_money(),
+            client.skirmish_setup().lock().unwrap().lobby()
+                .get_starting_cash(),
             30000,
             "the real combo-selection message updates this lobby"
         );
         assert_eq!(
-            client.skirmish_setup().lock().unwrap().game_info().game_info()
+            client.skirmish_setup().lock().unwrap().lobby()
                 .get_superweapon_restriction(),
             1
         );

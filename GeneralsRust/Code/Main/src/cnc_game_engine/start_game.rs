@@ -527,7 +527,7 @@ impl CnCGameEngine {
             if !Self::map_name_is_shell_residual(&selected) {
                 return selected;
             }
-            let info_map = setup.game_info().game_info().get_map().trim().to_string();
+            let info_map = setup.lobby().get_map().trim().to_string();
             if !Self::map_name_is_shell_residual(&info_map) {
                 return info_map;
             }

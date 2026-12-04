@@ -19,7 +19,7 @@ impl FallbackGameInfo {
         record.seed = config.random_seed as i32;
         record.starting_cash = config.rules.starting_cash.max(0) as u32;
         record.superweapon_restriction = u16::from(config.rules.limit_superweapons);
-        record.slots = std::array::from_fn(|_| observe_slot(&game_client::GameSlot::new()));
+        record.slots = std::array::from_fn(|_| SkirmishSlot::closed());
         Self {
             record,
             local_slot: -1,
@@ -34,21 +34,6 @@ impl FallbackGameInfo {
         }
         self.record.in_progress = true;
         (self.record, self.local_slot)
-    }
-}
-fn observe_slot(slot: &game_client::GameSlot) -> SkirmishSlot {
-    SkirmishSlot {
-        state: slot.get_state() as i32,
-        name: slot.get_name().into(),
-        is_accepted: slot.is_accepted(),
-        is_muted: slot.is_muted(),
-        color: slot.get_color(),
-        start_pos: slot.get_start_pos(),
-        player_template: slot.get_player_template(),
-        team_number: slot.get_team_number(),
-        orig_color: slot.get_original_color(),
-        orig_start_pos: slot.get_original_start_pos(),
-        orig_player_template: slot.get_original_player_template(),
     }
 }
 pub(super) fn observe_start(
@@ -78,16 +63,16 @@ pub(super) fn observe_start(
         let authored = menu_slots
             .iter()
             .find(|s| s.slot_index == slot.slot_index)?;
-        let mut destination = game_client::GameSlot::new();
+        let mut destination = game_client::gui::skirmish_setup::LobbySlot::default();
         let state = if !slot.is_active {
-            game_client::SlotState::Closed
+            game_client::gui::skirmish_setup::SlotState::Closed
         } else if slot.is_human {
-            game_client::SlotState::Player
+            game_client::gui::skirmish_setup::SlotState::Player
         } else {
             match slot.ai_difficulty.as_deref() {
-                Some("Easy") => game_client::SlotState::EasyAI,
-                Some("Hard" | "Brutal") => game_client::SlotState::BrutalAI,
-                _ => game_client::SlotState::MedAI,
+                Some("Easy") => game_client::gui::skirmish_setup::SlotState::EasyAI,
+                Some("Hard" | "Brutal") => game_client::gui::skirmish_setup::SlotState::BrutalAI,
+                _ => game_client::gui::skirmish_setup::SlotState::MedAI,
             }
         };
         // Offline slot IP remains the actual default0; no network address is invented.
@@ -103,7 +88,7 @@ pub(super) fn observe_start(
             SkirmishPlayerTemplateSelection::Random => -1,
         });
         destination.save_off_original_info();
-        *owner.record.slots.get_mut(slot.slot_index)? = observe_slot(&destination);
+        *owner.record.slots.get_mut(slot.slot_index)? = destination.snapshot();
         if slot.is_active && slot.is_human && owner.local_slot < 0 {
             owner.local_slot = slot.slot_index as i32;
         }

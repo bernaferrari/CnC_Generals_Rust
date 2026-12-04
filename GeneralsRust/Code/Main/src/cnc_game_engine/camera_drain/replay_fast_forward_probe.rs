@@ -826,7 +826,7 @@ fn shell_to_skirmish_longevity_witness(engine: &mut CnCGameEngine) -> anyhow::Re
     use crate::cnc_game_engine::GameState;
     use crate::game_logic::GameMode;
     use game_client::gui::skirmish_setup::{SkirmishSetup, snapshot_skirmish_lobby};
-    use game_client::SlotState;
+    use game_client::gui::skirmish_setup::SlotState;
     use game_engine::common::message_stream::{ClientSkirmishLaunch, GameMessage, GameMessageType};
 
     let Some(map) = std::env::var_os("GENERALS_SKIRMISH_LONGEVITY_GATE_MAP") else {
@@ -852,7 +852,7 @@ fn shell_to_skirmish_longevity_witness(engine: &mut CnCGameEngine) -> anyhow::Re
 
     let mut setup = SkirmishSetup::default();
     setup.set_selected_map(map.clone());
-    let info = setup.game_info_mut().game_info_mut();
+    let info = setup.lobby_mut();
     info.enter_game();
     info.set_map(map.clone());
     info.set_seed(73);

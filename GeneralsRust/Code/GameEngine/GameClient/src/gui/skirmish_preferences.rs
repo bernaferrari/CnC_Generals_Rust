@@ -1,16 +1,16 @@
 //! Skirmish preference storage (Skirmish.ini).
 
+use super::skirmish_setup::{LobbyPreferences, PLAYERTEMPLATE_MIN, PLAYERTEMPLATE_RANDOM};
 use crate::map_util::{get_default_map, is_valid_map};
 use game_engine::common::ini::get_global_data;
 use game_engine::common::ini::ini_multiplayer::with_multiplayer_settings;
 use game_engine::common::rts::player_template::get_player_template_store;
-use game_network::{Money, PLAYERTEMPLATE_MIN, PLAYERTEMPLATE_RANDOM};
 use std::collections::HashMap;
 use std::fs::{File, create_dir_all};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 
-const SLOT_LIST_KEY: &str = "SlotList";
+const SLOT_LIST_KEY: &str = "LobbySlots";
 const USER_NAME_KEY: &str = "UserName";
 const COLOR_KEY: &str = "Color";
 const PLAYER_TEMPLATE_KEY: &str = "PlayerTemplate";
@@ -60,12 +60,15 @@ impl SkirmishPreferences {
         }
     }
 
-    pub fn get_slot_list(&self) -> String {
-        self.data.get(SLOT_LIST_KEY).cloned().unwrap_or_default()
+    pub(crate) fn lobby_slots(&self) -> Option<LobbyPreferences> {
+        serde_json::from_str(self.data.get(SLOT_LIST_KEY)?).ok()
     }
 
-    pub fn set_slot_list(&mut self, value: String) {
-        self.data.insert(SLOT_LIST_KEY.to_string(), value);
+    pub(crate) fn set_lobby_slots(&mut self, value: &LobbyPreferences) {
+        if let Ok(record) = serde_json::to_string(value) {
+            self.data.remove("SlotList");
+            self.data.insert(SLOT_LIST_KEY.to_owned(), record);
+        }
     }
 
     pub fn get_user_name(&self) -> String {
@@ -178,20 +181,16 @@ impl SkirmishPreferences {
         );
     }
 
-    pub fn get_starting_cash(&self) -> Money {
-        let value = self
-            .data
+    pub fn get_starting_cash(&self) -> u32 {
+        self.data
             .get(STARTING_CASH_KEY)
             .and_then(|value| value.parse::<u32>().ok())
-            .unwrap_or_else(default_starting_cash);
-        Money::new(value)
+            .unwrap_or_else(default_starting_cash)
     }
 
-    pub fn set_starting_cash(&mut self, value: Money) {
-        self.data.insert(
-            STARTING_CASH_KEY.to_string(),
-            value.count_money().to_string(),
-        );
+    pub fn set_starting_cash(&mut self, value: u32) {
+        self.data
+            .insert(STARTING_CASH_KEY.to_string(), value.to_string());
     }
 
     pub fn get_int(&self, key: &str, default: i32) -> i32 {
@@ -281,6 +280,43 @@ fn quoted_printable_decode(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_lobby_preferences_restore_slots_without_replacing_receiving_map_or_cash() {
+        use crate::gui::skirmish_setup::{SkirmishLobby, SlotState};
+
+        let mut source = SkirmishLobby::default();
+        source.enter_game();
+        source.set_map("Maps/Source/Source.map".into());
+        let source_slot = source.get_slot_mut(0).expect("skirmish player slot");
+        source_slot.set_state(SlotState::Player, "Commander; = \"Unicode ü\"".into(), 0);
+        source_slot.set_color(3);
+        source_slot.set_team_number(1);
+        source_slot.set_player_template(2);
+
+        let mut preferences = SkirmishPreferences::default();
+        preferences.set_lobby_slots(&source.preferences());
+        let mut receiver = SkirmishLobby::default();
+        receiver.enter_game();
+        receiver.set_map("Maps/Receiving/Receiving.map".into());
+        receiver.set_starting_cash(17500);
+        receiver.restore_preferences(preferences.lobby_slots().expect("typed slot list"));
+
+        let saved = receiver.snapshot();
+        assert_eq!(saved.slots[0].name, "Commander; = \"Unicode ü\"");
+        assert_eq!(saved.slots[0].color, 3);
+        assert_eq!(saved.slots[0].team_number, 1);
+        assert_eq!(saved.slots[0].player_template, 2);
+        assert_eq!(saved.map_name, "Maps/Receiving/Receiving.map");
+        assert_eq!(saved.starting_cash, 17500);
+        assert_eq!(receiver.get_local_slot_num(), 0);
+
+        receiver
+            .get_slot_mut(0)
+            .expect("receiving player")
+            .set_color(7);
+        assert_eq!(source.snapshot().slots[0].color, 3);
+    }
 
     #[test]
     fn set_preferred_map_preserves_cpp_raw_value() {

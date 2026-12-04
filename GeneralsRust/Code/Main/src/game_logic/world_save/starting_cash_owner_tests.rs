@@ -138,12 +138,12 @@ fn game_info_conversion_preserves_zero_and_unsigned_cash() {
 
                     let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
                     setup.set_selected_map(String::new());
-                    let info = setup.game_info_mut().game_info_mut();
+                    let info = setup.lobby_mut();
                     info.reset();
                     info.set_map("StartingCashAdmission.map".into());
-                    info.set_starting_cash(game_client::Money::new(cash));
+                    info.set_starting_cash(cash);
                     let slot = info.get_slot_mut(0).unwrap();
-                    slot.set_state(game_client::SlotState::Player, "Human".into(), 1);
+                    slot.set_state(game_client::gui::skirmish_setup::SlotState::Player, "Human".into(), 1);
                     slot.set_player_template(-1);
                 }
                 let config = crate::skirmish_config::config_from_client_skirmish_setup(

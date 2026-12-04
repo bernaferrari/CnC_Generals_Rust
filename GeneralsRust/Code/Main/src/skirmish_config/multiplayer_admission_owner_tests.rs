@@ -185,7 +185,7 @@ fn original_game_info_import_uses_receiving_palette_and_shroud() {
 #[test]
 fn client_setup_admits_each_worlds_shroud_and_exact_palette_selection() {
     use game_client::gui::skirmish_setup::{SkirmishSetup, snapshot_skirmish_lobby};
-    use game_client::SlotState;
+    use game_client::gui::skirmish_setup::SlotState;
     use game_engine::common::message_stream::ClientSkirmishLaunch;
     use std::sync::Arc;
 
@@ -199,7 +199,7 @@ fn client_setup_admits_each_worlds_shroud_and_exact_palette_selection() {
             let template = definitions.find_template_index("FactionAmerica").unwrap() as i32;
             let mut setup = SkirmishSetup::default();
             setup.set_selected_map("OwnerSetup.map".into());
-            let info = setup.game_info_mut().game_info_mut();
+            let info = setup.lobby_mut();
             info.enter_game();
             info.set_map("OwnerSetup.map".into());
             info.set_seed(73);

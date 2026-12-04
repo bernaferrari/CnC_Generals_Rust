@@ -485,48 +485,106 @@ pub fn load_screen_init_context_from_game_info(
         })
         .collect();
 
-    let local_player_id = game_info.get_local_slot_num();
+    load_screen_context_from_slots(
+        slots,
+        start_positions,
+        game_info.get_local_slot_num(),
+        load_screen_map_name_from_game_info(game_info),
+        generals,
+        |index| game_info.get_slot(index).map(|slot| slot.get_player_template()),
+    )
+}
+
+pub fn load_screen_init_context_from_skirmish_lobby(
+    lobby: &crate::gui::skirmish_setup::SkirmishLobby,
+    generals: &ChallengeGenerals,
+) -> LoadScreenInitContext {
+    use crate::gui::skirmish_setup::PLAYERTEMPLATE_MIN;
+    let slots = (0..MAX_LOAD_SCREEN_SLOTS)
+        .filter_map(|player_id| {
+            let slot = lobby.get_slot(player_id)?;
+            slot.is_occupied().then(|| {
+                let template_id = slot.get_player_template();
+                let store = get_player_template_store();
+                let side_name = if template_id == PLAYERTEMPLATE_MIN {
+                    GameText::fetch("GUI:Observer")
+                } else {
+                    usize::try_from(template_id)
+                        .ok()
+                        .and_then(|index| store.get_nth_player_template(index))
+                        .map(|template| multiplayer_template_display_name(template, GameText::fetch))
+                        .unwrap_or_else(|| GameText::fetch("GUI:Random"))
+                };
+                let color = slot.get_color();
+                LoadScreenSlotInitContext {
+                    player_id: player_id as i32,
+                    player_name: slot.get_name().to_string(),
+                    side_name,
+                    team_number: slot.get_team_number(),
+                    apparent_color: (color >= 0).then_some(color),
+                    apparent_text_color: multiplayer_apparent_text_color(color),
+                    is_ai: slot.is_ai(),
+                    has_map: true,
+                    visible: true,
+                }
+            })
+        })
+        .collect();
+    let start_positions = (0..MAX_LOAD_SCREEN_SLOTS)
+        .map(|index| {
+            let slot = lobby.get_slot(index)?;
+            let start = slot.get_start_pos();
+            (start >= 0 && slot.get_player_template() > PLAYERTEMPLATE_MIN)
+                .then_some(start as usize)
+        })
+        .collect();
+    let local_player_id = lobby.get_local_slot_num();
+    let map_name = (!lobby.get_map().is_empty()
+        && (lobby.is_game_in_progress() || local_player_id >= 0))
+        .then(|| lobby.get_map().to_string());
+    load_screen_context_from_slots(slots, start_positions, local_player_id, map_name, generals, |index| {
+        lobby.get_slot(index).map(|slot| slot.get_player_template())
+    })
+}
+
+fn load_screen_context_from_slots(
+    slots: Vec<LoadScreenSlotInitContext>,
+    start_positions: Vec<Option<usize>>,
+    local_player_id: i32,
+    map_name: Option<String>,
+    generals: &ChallengeGenerals,
+    local_player_template: impl FnOnce(usize) -> Option<i32>,
+) -> LoadScreenInitContext {
     let local_slot = if local_player_id >= 0 {
         slots.iter().find(|slot| slot.player_id == local_player_id)
     } else {
         slots.first()
     };
 
-    if let Some(local_slot) = local_slot {
-        let local_template = if local_slot.player_id >= 0 {
-            let template_index =
-                game_info
-                    .get_slot(local_slot.player_id as usize)
-                    .and_then(|slot| {
-                        let player_template = slot.get_player_template();
-                        (player_template >= 0).then_some(player_template as usize)
-                    });
-            let store = get_player_template_store();
-            template_index
-                .and_then(|index| store.get_nth_player_template(index).cloned())
-                .or_else(|| store.find_template("FactionObserver").cloned())
-        } else {
-            None
-        };
-        let mut context = LoadScreenInitContext {
-            local_player_name: local_slot.player_name.clone(),
-            local_side_name: local_slot.side_name.clone(),
-            local_team_number: local_slot.player_id,
-            map_name: load_screen_map_name_from_game_info(game_info),
-            start_positions,
-            slots,
-            ..LoadScreenInitContext::default()
-        };
-        set_multiplayer_load_screen_general(
-            &mut context,
-            local_template.as_ref(),
-            generals,
-            |key| GameText::fetch(key),
-        );
-        context
+    let Some(local_slot) = local_slot else {
+        return LoadScreenInitContext::default();
+    };
+    let local_template = if local_slot.player_id >= 0 {
+        let template_index = local_player_template(local_slot.player_id as usize)
+            .and_then(|index| usize::try_from(index).ok());
+        let store = get_player_template_store();
+        template_index
+            .and_then(|index| store.get_nth_player_template(index).cloned())
+            .or_else(|| store.find_template("FactionObserver").cloned())
     } else {
-        LoadScreenInitContext::default()
-    }
+        None
+    };
+    let mut context = LoadScreenInitContext {
+        local_player_name: local_slot.player_name.clone(),
+        local_side_name: local_slot.side_name.clone(),
+        local_team_number: local_slot.player_id,
+        map_name,
+        start_positions,
+        slots,
+        ..LoadScreenInitContext::default()
+    };
+    set_multiplayer_load_screen_general(&mut context, local_template.as_ref(), generals, GameText::fetch);
+    context
 }
 
 /// The Rust template retains the authored label that C++ translates on parse.

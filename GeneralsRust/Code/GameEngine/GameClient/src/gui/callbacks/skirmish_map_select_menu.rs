@@ -294,8 +294,8 @@ pub fn skirmish_map_select_menu_init(
         let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
         if !setup.selected_map().is_empty() {
             state.selected_map = Some(setup.selected_map().to_string());
-        } else if !setup.game_info().game_info().get_map().is_empty() {
-            state.selected_map = Some(setup.game_info().game_info().get_map().to_string());
+        } else if !setup.lobby().get_map().is_empty() {
+            state.selected_map = Some(setup.lobby().get_map().to_string());
         }
     }
 
@@ -382,7 +382,7 @@ fn commit_skirmish_map_selection(state: &SkirmishMapSelectState, effects: &Windo
         let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
         setup.set_selected_map(map_name.clone());
         setup.set_use_system_maps(state.use_system_maps);
-        let info = setup.game_info_mut().game_info_mut();
+        let info = setup.lobby_mut();
         info.set_map(map_name.clone());
         if let Some(meta) = meta {
             info.set_map_crc(meta.crc);
@@ -901,7 +901,7 @@ pub fn simulate_skirmish_map_select_ok_button_gadget_selected(owner: &crate::gui
     setup.set_selected_map(map_name.clone());
     setup.set_use_system_maps(use_system_maps);
     {
-        let info = setup.game_info_mut().game_info_mut();
+        let info = setup.lobby_mut();
         info.set_map(map_name);
         info.reset_start_spots();
     }
@@ -1044,8 +1044,7 @@ mod tests {
                 "OS WND clicks must commit map into skirmish setup"
             );
             let committed = get_skirmish_setup(Some(&owner)).lock().unwrap_or_else(|e| e.into_inner())
-                .game_info()
-                .game_info()
+                .lobby()
                 .get_map()
                 .to_string();
             assert_eq!(committed, "maps\\alpine_war.map");
@@ -1201,10 +1200,10 @@ mod tests {
 
         let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
         assert!(
-            setup.selected_map() == map || setup.game_info().game_info().get_map() == map,
+            setup.selected_map() == map || setup.lobby().get_map() == map,
             "setup map residual: selected={} game_info={}",
             setup.selected_map(),
-            setup.game_info().game_info().get_map()
+            setup.lobby().get_map()
         );
     }
 

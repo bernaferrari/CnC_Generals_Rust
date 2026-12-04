@@ -191,8 +191,8 @@ impl CnCGameEngine {
                 let setup_handle = self.game_client.skirmish_setup();
 
                 let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-                game_client::gui::load_screen::load_screen_init_context_from_game_info(
-                    setup.game_info().game_info(),
+                game_client::gui::load_screen::load_screen_init_context_from_skirmish_lobby(
+                    setup.lobby(),
                     self.game_client.challenge_generals(),
                 )
             }),

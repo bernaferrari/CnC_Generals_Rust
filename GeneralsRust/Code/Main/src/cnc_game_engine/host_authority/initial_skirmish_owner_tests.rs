@@ -384,13 +384,13 @@ fn actual_client_game_info_capture_survives_foreign_setup_and_original_archive_r
             let usa = catalog.find_template_index("FactionAmerica").unwrap() as i32;
             let gla = catalog.find_template_index("FactionGLA").unwrap() as i32;
             let palette = std::sync::Arc::clone(source.multiplayer_definitions.as_ref().unwrap());
-            let author = |gi: &mut game_client::GameInfo| {
+            let author = |gi: &mut game_client::gui::skirmish_setup::SkirmishLobby| {
                 gi.set_map(map.clone());
                 gi.set_seed(317);
-                gi.set_starting_cash(game_client::Money::new(19000));
+                gi.set_starting_cash(19000);
                 for (i, state, tpl, name) in [
-                    (0, game_client::SlotState::Player, usa, "Actual Human"),
-                    (1, game_client::SlotState::MedAI, gla, "Actual AI"),
+                    (0, game_client::gui::skirmish_setup::SlotState::Player, usa, "Actual Human"),
+                    (1, game_client::gui::skirmish_setup::SlotState::MedAI, gla, "Actual AI"),
                 ] {
                     let s = gi.get_slot_mut(i).unwrap();
                     s.set_state(state, name.into(), if i == 0 { 1 } else { 0 });
@@ -406,7 +406,7 @@ fn actual_client_game_info_capture_survives_foreign_setup_and_original_archive_r
 
                 let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
                 setup.set_selected_map(map.clone());
-                let gi = setup.game_info_mut().game_info_mut();
+                let gi = setup.lobby_mut();
                 gi.reset();
                 author(gi);
             }
@@ -419,7 +419,7 @@ fn actual_client_game_info_capture_survives_foreign_setup_and_original_archive_r
                 let setup_handle = std::sync::Arc::clone(&lobby);
 
                 let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-                let info = setup.game_info_mut().game_info_mut();
+                let info = setup.lobby_mut();
                 info.enter_game();
                 author(info);
                 info.set_local_ip(1);
@@ -466,11 +466,10 @@ fn actual_client_game_info_capture_survives_foreign_setup_and_original_archive_r
                 let other_handle = std::sync::Arc::clone(&lobby);
 
                 let mut other = other_handle.lock().unwrap_or_else(|e| e.into_inner());
-                other.game_info_mut().game_info_mut().reset();
+                other.lobby_mut().reset();
                 other
-                    .game_info_mut()
-                    .game_info_mut()
-                    .set_starting_cash(game_client::Money::new(1));
+                    .lobby_mut()
+                    .set_starting_cash(1);
             }
             let dir = tempfile::tempdir().unwrap();
             let mut saves = SaveFileManager::with_save_directory(dir.path());
@@ -631,15 +630,15 @@ fn actual_random_color_client_input_keeps_native_archive_and_nonfirst_local_auth
 
                 let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
                 setup.set_selected_map(map.clone());
-                let gi = setup.game_info_mut().game_info_mut();
+                let gi = setup.lobby_mut();
                 gi.reset();
                 gi.set_map(map.clone());
                 gi.set_seed(713);
-                gi.set_starting_cash(game_client::Money::new(19000));
+                gi.set_starting_cash(19000);
                 for (i, tpl, ip) in [(0, usa, 1), (1, gla, 2)] {
                     let slot = gi.get_slot_mut(i).unwrap();
                     slot.set_state(
-                        game_client::SlotState::Player,
+                        game_client::gui::skirmish_setup::SlotState::Player,
                         format!("Actual Human {i}"),
                         ip,
                     );

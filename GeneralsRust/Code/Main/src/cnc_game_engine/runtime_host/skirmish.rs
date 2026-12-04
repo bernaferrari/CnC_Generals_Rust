@@ -23,15 +23,15 @@ fn set_host_skirmish_faction(
     let index = definitions.find_template_index(name)
         .and_then(|index| i32::try_from(index).ok())
         .ok_or_else(|| format!("receiving player template is missing: {name}"))?;
-    let info = setup.game_info_mut().game_info_mut();
+    let info = setup.lobby_mut();
     let local_ip = info.get_local_ip();
     fn unique(mut slots: impl Iterator<Item = usize>) -> Option<usize> {
         let first = slots.next()?;
         slots.next().is_none().then_some(first)
     }
-    let slot = unique((0..game_client::MAX_SLOTS)
+    let slot = unique((0..game_engine::System::CHALLENGE_MAX_SLOTS)
         .filter(|&slot| info.get_slot(slot).is_some_and(|entry| entry.is_player_by_ip(local_ip))))
-        .or_else(|| unique((0..game_client::MAX_SLOTS)
+        .or_else(|| unique((0..game_engine::System::CHALLENGE_MAX_SLOTS)
             .filter(|&slot| info.get_slot(slot).is_some_and(|entry| entry.is_human()))))
         .ok_or("host skirmish local human slot is ambiguous")?;
     info.get_slot_mut(slot).ok_or("host skirmish local slot disappeared")?
@@ -181,7 +181,7 @@ impl CnCGameEngine {
 
                     let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
                     setup.set_selected_map(map.clone());
-                    let info = setup.game_info_mut().game_info_mut();
+                    let info = setup.lobby_mut();
                     info.set_map(map.clone());
                 }
                 game_client::gui::callbacks::set_skirmish_menu_selected_map_on(
@@ -253,7 +253,7 @@ impl CnCGameEngine {
 
                         let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
                         setup.set_selected_map(map.clone());
-                        let info = setup.game_info_mut().game_info_mut();
+                        let info = setup.lobby_mut();
                         info.set_map(map.clone());
                     }
                     game_client::gui::callbacks::set_skirmish_menu_selected_map_on(
@@ -262,8 +262,7 @@ impl CnCGameEngine {
                 );
                     if map_select_wnd_ok
                         || !self.game_client.skirmish_setup().lock().unwrap_or_else(|e| e.into_inner())
-                            .game_info()
-                            .game_info()
+                            .lobby()
                             .get_map()
                             .is_empty()
                     {
@@ -280,9 +279,9 @@ impl CnCGameEngine {
                 // Optional difficulty override from control-file args.
                 if let Some(diff) = args.get("ai") {
                     let state = match diff.to_ascii_lowercase().as_str() {
-                        "easy" => Some(game_client::SlotState::EasyAI),
-                        "hard" | "brutal" => Some(game_client::SlotState::BrutalAI),
-                        "medium" | "med" => Some(game_client::SlotState::MedAI),
+                        "easy" => Some(game_client::gui::skirmish_setup::SlotState::EasyAI),
+                        "hard" | "brutal" => Some(game_client::gui::skirmish_setup::SlotState::BrutalAI),
+                        "medium" | "med" => Some(game_client::gui::skirmish_setup::SlotState::MedAI),
                         _ => None,
                     };
                     if let Some(state) = state {
@@ -635,8 +634,8 @@ impl CnCGameEngine {
                     .ok_or("receiving world has no player template definitions")?;
                 let setup_handle = self.game_client.skirmish_setup();
                 let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-                if (0..game_client::MAX_SLOTS).any(|slot| {
-                    setup.game_info().game_info().get_slot(slot).is_some_and(|entry| entry.is_human())
+                if (0..game_engine::System::CHALLENGE_MAX_SLOTS).any(|slot| {
+                    setup.lobby().get_slot(slot).is_some_and(|entry| entry.is_human())
                 }) {
                     set_host_skirmish_faction(&mut setup, definitions, faction)?;
                 }
@@ -712,22 +711,21 @@ impl CnCGameEngine {
 
             let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
             setup.set_selected_map(map.clone());
-            setup.game_info_mut().game_info_mut().set_map(map.clone());
+            setup.lobby_mut().set_map(map.clone());
             if setup
-                .game_info()
-                .game_info()
+                .lobby()
                 .get_slot(0)
                 .map(|s| !s.is_occupied())
                 .unwrap_or(true)
             {
-                use game_client::SlotState;
-                if let Some(slot) = setup.game_info_mut().game_info_mut().get_slot_mut(0) {
+                use game_client::gui::skirmish_setup::SlotState;
+                if let Some(slot) = setup.lobby_mut().get_slot_mut(0) {
                     slot.set_state(SlotState::Player, "Player".into(), 1);
                     slot.set_player_template(-1);
                     slot.set_team_number(0);
                     slot.set_start_pos(0);
                 }
-                if let Some(slot) = setup.game_info_mut().game_info_mut().get_slot_mut(1) {
+                if let Some(slot) = setup.lobby_mut().get_slot_mut(1) {
                     slot.set_state(SlotState::MedAI, "AI".into(), 0);
                     slot.set_player_template(-1);
                     slot.set_team_number(1);
@@ -787,16 +785,16 @@ mod faction_tests {
         let mut owner = game_client::gui::skirmish_setup::SkirmishSetup::default();
         let mut peer = game_client::gui::skirmish_setup::SkirmishSetup::default();
         for setup in [&mut owner, &mut peer] {
-            let info = setup.game_info_mut().game_info_mut();
+            let info = setup.lobby_mut();
             let ip = info.get_local_ip();
             let slot = info.get_slot_mut(0).unwrap();
-            slot.set_state(game_client::SlotState::Player, "Player".into(), ip);
+            slot.set_state(game_client::gui::skirmish_setup::SlotState::Player, "Player".into(), ip);
             slot.set_player_template(-1);
         }
         set_host_skirmish_faction(&mut owner, &definitions, "USA").unwrap();
-        assert_eq!(owner.game_info().game_info().get_slot(0).unwrap().get_player_template(), expected);
-        assert_eq!(peer.game_info().game_info().get_slot(0).unwrap().get_player_template(), -1);
+        assert_eq!(owner.lobby().get_slot(0).unwrap().get_player_template(), expected);
+        assert_eq!(peer.lobby().get_slot(0).unwrap().get_player_template(), -1);
         assert!(set_host_skirmish_faction(&mut owner, &definitions, "invalid").is_err());
-        assert_eq!(owner.game_info().game_info().get_slot(0).unwrap().get_player_template(), expected);
+        assert_eq!(owner.lobby().get_slot(0).unwrap().get_player_template(), expected);
     }
 }

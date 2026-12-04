@@ -34,10 +34,8 @@ use game_engine::common::random_value::init_game_logic_random;
 use game_engine::common::rts::player_template::get_player_template_store;
 use game_engine::common::skirmish_battle_honors::SkirmishBattleHonors;
 use game_engine::common::system::get_unsigned_int_from_registry;
-use game_network::matchmaking::slots::PlayerColor;
-use game_network::{
-    Money, PLAYERTEMPLATE_MIN, PLAYERTEMPLATE_RANDOM, SlotState, game_info_to_ascii_string,
-    parse_ascii_string_to_game_info,
+use crate::gui::skirmish_setup::{
+    PLAYERTEMPLATE_MIN, PLAYERTEMPLATE_RANDOM, SkirmishLobby, SlotState,
 };
 use gamelogic::helpers::TheGameLogic;
 use generals_game_domain::primitives::{GAME_SHELL, GAME_SINGLE_PLAYER, GAME_SKIRMISH};
@@ -302,7 +300,7 @@ fn update_map_start_spots(
     let setup_handle = state.setup_handle();
 
     let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-    let info = setup.game_info().game_info();
+    let info = setup.lobby();
     for i in 0..MAX_SLOTS {
         let Some(slot) = info.get_slot(i) else {
             continue;
@@ -369,7 +367,7 @@ fn update_map_preview(
 
 fn ensure_default_slots(setup: &std::sync::Mutex<crate::gui::skirmish_setup::SkirmishSetup>) {
     let mut setup = setup.lock().unwrap_or_else(|e| e.into_inner());
-    let info = setup.game_info_mut().game_info_mut();
+    let info = setup.lobby_mut();
     let has_human = info
         .get_slot(0)
         .map(|slot| slot.is_human() || slot.is_occupied())
@@ -492,15 +490,15 @@ fn populate_color_combo(
             u32::MAX,
             GameText::fetch("GUI:Random"),
         ));
-        for color in PlayerColor::all() {
-            let label = GameText::fetch(&format!("GUI:{}", color.name()));
+        for (index, color) in ["Red", "Blue", "Green", "Yellow", "Cyan", "Purple", "Orange", "White"].into_iter().enumerate() {
+            let label = GameText::fetch(&format!("GUI:{color}"));
             let display = if label.starts_with("GUI:") {
-                color.name().to_string()
+                color.to_owned()
             } else {
                 label
             };
             combo.add_item(crate::gui::gadgets::ComboBoxItem::new(
-                *color as u32,
+                index as u32,
                 display,
             ));
         }
@@ -595,7 +593,7 @@ fn update_slot_selection(
     let setup_handle = state.setup_handle();
 
     let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(slot) = setup.game_info().game_info().get_slot(index) else {
+    let Some(slot) = setup.lobby().get_slot(index) else {
         return;
     };
     let player_id = slot.get_state() as u32;
@@ -663,10 +661,8 @@ fn populate_global_controls(
 
             let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
             let selected = setup
-                .game_info()
-                .game_info()
-                .get_starting_cash()
-                .count_money();
+                .lobby()
+                .get_starting_cash();
             let _ = combo.select_item(selected);
         }
     }
@@ -682,7 +678,7 @@ fn populate_global_controls(
             let setup_handle = get_skirmish_setup(effects.window_manager_owner);
 
             let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-            setup.game_info().game_info().get_superweapon_restriction() != 0
+            setup.lobby().get_superweapon_restriction() != 0
         };
         effects.with_receiving_manager(receiving_manager, |effects| {
             let _ = guard.gadget_check_box_set_checked(enabled, effects);
@@ -697,7 +693,7 @@ fn sync_map_metadata(
     let cache = get_map_cache_manager();
     let cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
     let mut setup = setup.lock().unwrap_or_else(|e| e.into_inner());
-    let info = setup.game_info_mut().game_info_mut();
+    let info = setup.lobby_mut();
     if let Some(meta) = cache_guard.find_map(map_name) {
         info.set_map_crc(meta.crc);
         info.set_map_size(meta.filesize);
@@ -709,14 +705,19 @@ fn sync_map_metadata(
 
 fn sync_map_to_game_info(state: &SkirmishGameOptionsState) {
     if let Some(map) = state.selected_map.as_ref() {
+        let max_players = {
+            let cache = get_map_cache_manager();
+            let cache = cache.lock().unwrap_or_else(|error| error.into_inner());
+            cache.find_map(map).map_or(0, |meta| meta.num_players)
+        };
         {
             let setup_handle = state.setup_handle();
 
             let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-            let info = setup.game_info_mut().game_info_mut();
+            let info = setup.lobby_mut();
             info.set_map(map.clone());
             info.reset_start_spots();
-            info.adjust_slots_for_map();
+            info.adjust_slots_for_map(max_players);
         }
         sync_map_metadata(&state.setup, map);
     }
@@ -790,7 +791,7 @@ pub(crate) fn refresh_skirmish_game_options_from_setup(
             let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
             (
                 setup.selected_map().to_string(),
-                setup.game_info().game_info().get_map().to_string(),
+                setup.lobby().get_map().to_string(),
             )
         };
 
@@ -876,7 +877,7 @@ fn update_skirmish_game_options(
         let setup_handle = state.setup_handle();
 
         let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-        setup.game_info().game_info().get_map().to_string()
+        setup.lobby().get_map().to_string()
     });
     let cache = get_map_cache_manager();
     let cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
@@ -921,7 +922,7 @@ fn update_skirmish_game_options(
 
 
         let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-        let info = setup.game_info_mut().game_info_mut();
+        let info = setup.lobby_mut();
         for i in 1..MAX_SLOTS {
             if let Some(slot) = info.get_slot_mut(i) {
                 slot.set_state(SlotState::Open, String::new(), 0);
@@ -947,7 +948,7 @@ fn skirmish_update_slot_list(
         let setup_handle = state.setup_handle();
 
         let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(slot) = setup.game_info().game_info().get_slot(0) {
+        if let Some(slot) = setup.lobby().get_slot(0) {
             let mut guard = text_entry.borrow_mut();
             if let Some(entry) = guard.text_entry_mut() {
                 entry.set_text(slot.get_name().to_string());
@@ -958,7 +959,7 @@ fn skirmish_update_slot_list(
     let map_name = {
         let setup_handle = state.setup_handle();
         let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-        setup.game_info().game_info().get_map().to_string()
+        setup.lobby().get_map().to_string()
     };
     let meta = {
         let cache = get_map_cache_manager();
@@ -1004,16 +1005,9 @@ fn handle_combo_selection(
                 let setup_handle = state.setup_handle();
 
                 let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-                if let Some(slot) = setup.game_info_mut().game_info_mut().get_slot_mut(index) {
-                    let state_value = match selected {
-                        x if x == SlotState::Open as u32 => SlotState::Open,
-                        x if x == SlotState::Closed as u32 => SlotState::Closed,
-                        x if x == SlotState::EasyAI as u32 => SlotState::EasyAI,
-                        x if x == SlotState::MedAI as u32 => SlotState::MedAI,
-                        x if x == SlotState::BrutalAI as u32 => SlotState::BrutalAI,
-                        x if x == SlotState::Player as u32 => SlotState::Player,
-                        _ => SlotState::Open,
-                    };
+                if let Some(slot) = setup.lobby_mut().get_slot_mut(index) {
+                    let state_value = SlotState::from_ordinal(selected as i32)
+                        .unwrap_or(SlotState::Open);
                     let name = if state_value == SlotState::Player {
                         local_player_name(state)
                     } else {
@@ -1038,11 +1032,10 @@ fn handle_combo_selection(
                 };
                 let color_taken = color >= 0
                     && setup
-                        .game_info()
-                        .game_info()
+                        .lobby()
                         .is_color_taken(color, index as i32);
                 if !color_taken {
-                    if let Some(slot) = setup.game_info_mut().game_info_mut().get_slot_mut(index) {
+                    if let Some(slot) = setup.lobby_mut().get_slot_mut(index) {
                         slot.set_color(color);
                     }
                 }
@@ -1058,7 +1051,7 @@ fn handle_combo_selection(
                 let setup_handle = state.setup_handle();
 
                 let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-                if let Some(slot) = setup.game_info_mut().game_info_mut().get_slot_mut(index) {
+                if let Some(slot) = setup.lobby_mut().get_slot_mut(index) {
                     let template = if selected == u32::MAX {
                         -1
                     } else {
@@ -1074,7 +1067,7 @@ fn handle_combo_selection(
                 let setup_handle = state.setup_handle();
 
                 let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-                if let Some(slot) = setup.game_info_mut().game_info_mut().get_slot_mut(index) {
+                if let Some(slot) = setup.lobby_mut().get_slot_mut(index) {
                     let team = if selected == 0 {
                         -1
                     } else {
@@ -1093,9 +1086,8 @@ fn handle_combo_selection(
 
             let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
             setup
-                .game_info_mut()
-                .game_info_mut()
-                .set_starting_cash(Money::new(selected));
+                .lobby_mut()
+                .set_starting_cash(selected);
         }
         return true;
     }
@@ -1103,7 +1095,7 @@ fn handle_combo_selection(
     false
 }
 
-fn next_selectable_player(info: &game_network::GameInfo, start: usize) -> Option<usize> {
+fn next_selectable_player(info: &SkirmishLobby, start: usize) -> Option<usize> {
     if !info.am_i_host() {
         return None;
     }
@@ -1119,7 +1111,7 @@ fn next_selectable_player(info: &game_network::GameInfo, start: usize) -> Option
     None
 }
 
-fn set_start_position(info: &mut game_network::GameInfo, index: usize, position: i32) {
+fn set_start_position(info: &mut SkirmishLobby, index: usize, position: i32) {
     let Some(current_pos) = info.get_slot(index).map(|slot| slot.get_start_pos()) else {
         return;
     };
@@ -1140,7 +1132,7 @@ fn handle_start_position_click(state: &mut SkirmishGameOptionsState, control_id:
             let setup_handle = state.setup_handle();
 
             let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-            let info = setup.game_info_mut().game_info_mut();
+            let info = setup.lobby_mut();
             let mut player_in_pos: Option<usize> = None;
             for slot_index in 0..MAX_SLOTS {
                 if let Some(slot) = info.get_slot(slot_index) {
@@ -1192,7 +1184,7 @@ fn handle_start_position_right_click(
             let setup_handle = state.setup_handle();
 
             let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-            let info = setup.game_info_mut().game_info_mut();
+            let info = setup.lobby_mut();
             let mut player_in_pos: Option<usize> = None;
             for slot_index in 0..MAX_SLOTS {
                 if let Some(slot) = info.get_slot(slot_index) {
@@ -1259,17 +1251,13 @@ fn apply_skirmish_preferences(state: &mut SkirmishGameOptionsState) {
 
         let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
         {
-            let info = setup.game_info_mut().game_info_mut();
+            let info = setup.lobby_mut();
 
-            info.init();
-            info.clear_slot_list();
-            info.reset();
-            let local_ip = info.get_slot(0).map(|slot| slot.get_ip()).unwrap_or(0);
-            info.set_local_ip(local_ip);
+            info.set_local_ip(0);
             info.enter_game();
 
             if let Some(slot) = info.get_slot_mut(0) {
-                slot.set_state(SlotState::Player, user_name.clone(), local_ip);
+                slot.set_state(SlotState::Player, user_name.clone(), 0);
                 slot.set_color(preferred_color);
                 slot.set_player_template(preferred_faction);
             }
@@ -1289,8 +1277,9 @@ fn apply_skirmish_preferences(state: &mut SkirmishGameOptionsState) {
                 slot.set_player_template(preferred_faction);
             }
 
-            let slot_list = prefs.get_slot_list();
-            let _ = parse_ascii_string_to_game_info(info, &slot_list);
+            if let Some(slots) = prefs.lobby_slots() {
+                info.restore_preferences(slots);
+            }
 
             let seed = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -1319,17 +1308,17 @@ fn write_skirmish_preferences(
     let setup_handle = state.setup_handle();
 
     let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-    let info = setup.game_info().game_info();
+    let info = setup.lobby();
 
     if let Some(slot) = info.get_slot(0) {
         prefs.set_user_name(slot.get_name().to_string());
         prefs.set_preferred_color(slot.get_color());
         prefs.set_preferred_faction(slot.get_player_template());
     }
-    prefs.set_starting_cash(*info.get_starting_cash());
+    prefs.set_starting_cash(info.get_starting_cash());
     prefs.set_superweapon_restricted(info.get_superweapon_restriction() != 0);
     prefs.set_preferred_map(info.get_map().to_string());
-    prefs.set_slot_list(game_info_to_ascii_string(info));
+    prefs.set_lobby_slots(&info.preferences());
     prefs.set_use_system_map_dir(setup.use_system_maps());
 
     if let Some(window) = (|manager: &mut crate::gui::window_manager::WindowManager| {
@@ -1547,7 +1536,7 @@ fn start_skirmish_game(state: &mut SkirmishGameOptionsState, effects: &mut Windo
             let s = setup.selected_map().trim().to_string();
             if s.is_empty() { None } else { Some(s) }
         };
-        let info = setup.game_info_mut().game_info_mut();
+        let info = setup.lobby_mut();
         let current = info.get_map().to_string();
         let pick = [
             options_selected.clone(),
@@ -1572,7 +1561,7 @@ fn start_skirmish_game(state: &mut SkirmishGameOptionsState, effects: &mut Windo
         let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
         map_name = setup.selected_map().to_string();
         if map_name.is_empty() {
-            map_name = setup.game_info().game_info().get_map().to_string();
+            map_name = setup.lobby().get_map().to_string();
         }
     }
     if map_name.is_empty() {
@@ -1608,7 +1597,7 @@ fn start_skirmish_game(state: &mut SkirmishGameOptionsState, effects: &mut Windo
         let setup_handle = state.setup_handle();
 
         let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-        setup.game_info().game_info().get_num_players()
+        setup.lobby().get_num_players()
     };
     if player_count > meta.num_players.max(0) as usize {
         state.button_pushed = false;
@@ -1657,7 +1646,7 @@ fn start_skirmish_game(state: &mut SkirmishGameOptionsState, effects: &mut Windo
         let setup_handle = state.setup_handle();
 
         let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-        setup.game_info_mut().game_info_mut().start_game(0);
+        setup.lobby_mut().start_game(0);
     }
     // The retained seed travels with this exact NewGame. Native admission runs
     // it after the preceding ClearGameData and before preparation callbacks.
@@ -1669,7 +1658,7 @@ fn start_skirmish_game(state: &mut SkirmishGameOptionsState, effects: &mut Windo
         let setup_handle = state.setup_handle();
 
         let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-        let info = setup.game_info().game_info();
+        let info = setup.lobby();
         (info.get_local_slot_num(), info.old_factions_only())
     };
     let descriptor = game_engine::common::message_stream::ClientSkirmishLaunch {
@@ -1802,8 +1791,7 @@ pub fn skirmish_game_options_menu_init(
         // while initing, so without this the authored WND literal "Entry" stays.
         if let Some(text_entry) = state.text_entry_player_name.as_ref() {
             let slot_name = state.setup_handle().lock().unwrap_or_else(|e| e.into_inner())
-                .game_info()
-                .game_info()
+                .lobby()
                 .get_slot(0)
                 .map(|slot| slot.get_name().to_string())
                 .filter(|name| !name.is_empty());
@@ -2013,7 +2001,7 @@ pub fn set_skirmish_menu_selected_map_on(
 
     let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
     setup.set_selected_map(map.clone());
-    setup.game_info_mut().game_info_mut().set_map(map);
+    setup.lobby_mut().set_map(map);
     drop(setup);
     ensure_default_slots(&setup_handle);
 }
@@ -2168,7 +2156,7 @@ pub fn simulate_skirmish_configure_slot_ai(
     ensure_default_slots(&setup_handle);
 
     let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-    let info = setup.game_info_mut().game_info_mut();
+    let info = setup.lobby_mut();
     let Some(slot) = info.get_slot_mut(slot_index) else {
         return false;
     };
@@ -2194,7 +2182,7 @@ pub fn simulate_skirmish_default_human_and_medium_ai(owner: &crate::gui::window_
     ensure_default_slots(&setup_handle);
 
     let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-    let info = setup.game_info_mut().game_info_mut();
+    let info = setup.lobby_mut();
     // Slot 0 human residual.
     if let Some(slot) = info.get_slot_mut(0) {
         if !slot.is_human() {
@@ -2249,14 +2237,11 @@ pub fn simulate_skirmish_set_starting_cash(owner: &crate::gui::window_manager::W
 
     let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
     setup
-        .game_info_mut()
-        .game_info_mut()
-        .set_starting_cash(Money::new(amount));
+        .lobby_mut()
+        .set_starting_cash(amount);
     setup
-        .game_info()
-        .game_info()
+        .lobby()
         .get_starting_cash()
-        .count_money()
         == amount
 }
 
@@ -2267,10 +2252,9 @@ pub fn simulate_skirmish_set_limit_superweapons(owner: &crate::gui::window_manag
     let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
     let restriction = if limit { 1 } else { 0 };
     setup
-        .game_info_mut()
-        .game_info_mut()
+        .lobby_mut()
         .set_superweapon_restriction(restriction);
-    (setup.game_info().game_info().get_superweapon_restriction() != 0) == limit
+    (setup.lobby().get_superweapon_restriction() != 0) == limit
 }
 
 /// Residual: clamp preferred FPS from SliderGameSpeed (1..=60, or 61 = no limit).
@@ -2293,10 +2277,10 @@ pub fn simulate_skirmish_apply_default_rules(owner: &crate::gui::window_manager:
     let setup_handle = owner.skirmish_setup();
 
     let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-    let info = setup.game_info_mut().game_info_mut();
-    info.set_starting_cash(Money::new(SKIRMISH_DEFAULT_STARTING_CASH));
+    let info = setup.lobby_mut();
+    info.set_starting_cash(SKIRMISH_DEFAULT_STARTING_CASH);
     info.set_superweapon_restriction(0);
-    let cash_ok = info.get_starting_cash().count_money() == SKIRMISH_DEFAULT_STARTING_CASH;
+    let cash_ok = info.get_starting_cash() == SKIRMISH_DEFAULT_STARTING_CASH;
     let sw_ok = info.get_superweapon_restriction() == 0;
     let speed_ok = simulate_skirmish_set_game_speed_fps(30) == Some(30);
     cash_ok && sw_ok && speed_ok
@@ -2343,7 +2327,7 @@ pub fn skirmish_game_options_menu_system(
             if let Some(checked) = checked {
                 let setup_handle = owner.skirmish_setup();
                 let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-                setup.game_info_mut().game_info_mut()
+                setup.lobby_mut()
                     .set_superweapon_restriction(if checked { 1 } else { 0 });
             }
         }
@@ -2455,7 +2439,7 @@ pub fn skirmish_game_options_menu_system(
                         let setup_handle = state.setup_handle();
 
                         let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-                        if let Some(slot) = setup.game_info_mut().game_info_mut().get_slot_mut(0) {
+                        if let Some(slot) = setup.lobby_mut().get_slot_mut(0) {
                             slot.set_name(widget.text().to_string());
                         }
                     }
@@ -2471,7 +2455,7 @@ pub fn skirmish_game_options_menu_system(
                         let setup_handle = state.setup_handle();
 
                         let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-                        if let Some(slot) = setup.game_info_mut().game_info_mut().get_slot_mut(0) {
+                        if let Some(slot) = setup.lobby_mut().get_slot_mut(0) {
                             slot.set_name(widget.text().to_string());
                         }
                     }
