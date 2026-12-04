@@ -38,6 +38,9 @@ fn cancelling_production_publishes_the_owners_refund_once() {
     {
         let mut t = ThingTemplate::new("EconUnit");
         t.add_kind_of(KindOf::Infantry);
+        // ProductionEntry does not serialize the charge in C++; cancellation
+        // requotes ThingTemplate::calcCostToBuild for the current player.
+        t.build_cost.supplies = 250;
         logic.templates.insert("EconUnit".into(), t);
     }
     let fac = logic

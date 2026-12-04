@@ -15,6 +15,7 @@ fn cancellation_refunds_once_and_preserves_the_other_building_site() {
             .health(400.0),
         crate::fixture_content::FixtureObject::new("CancelUnit199")
             .kind_of("INFANTRY")
+            .build_cost(250)
             .health(100.0)
             .walker(),
         crate::fixture_content::FixtureObject::new("CancelFactory199")
