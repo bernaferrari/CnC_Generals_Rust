@@ -1021,14 +1021,6 @@ fn finish_single_player_init(effects: &mut WindowEventEffects<'_>) {
                 ));
                 return;
             }
-            let mut game_state = game_engine::get_game_state();
-            let _ = game_state.save_game(
-                String::new(),
-                mission_description,
-                game_engine::SaveFileType::Mission,
-                game_engine::SnapshotType::SaveLoad,
-            );
-            show_game_saved_text(effects);
         }
     } else {
         if let Some(button_continue) = effects.score_screen().button_continue.clone().as_ref() {

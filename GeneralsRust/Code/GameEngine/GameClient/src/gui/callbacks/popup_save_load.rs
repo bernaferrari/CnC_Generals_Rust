@@ -1,7 +1,6 @@
 //! PopupSaveLoad.cpp callback port.
 
 use crate::game_text::GameText;
-use crate::gui::callbacks::quit_menu::destroy_quit_menu;
 
 use crate::gui::control_bar::HostControlBarInputProvenance;
 use crate::gui::gadgets::ListBoxItemData;
@@ -14,28 +13,16 @@ use crate::gui::{
     WindowMsgHandled, queue_shell_hide, queue_shell_pop, queue_shell_show,
     queue_shell_shutdown_complete, show_shell_map_if_available, write_input_focus_response,
 };
-use game_engine::common::game_engine::get_game_engine;
 use game_engine::common::ini::get_global_data;
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::{
-    AvailableGameInfo, SaveCode, SaveFileType, SaveLoadLayoutType, SnapshotType, get_game_state,
-};
-use gamelogic::helpers::TheGameLogic;
-use generals_game_domain::primitives::GAME_SINGLE_PLAYER;
+use game_engine::{SaveFileType, SaveLoadLayoutType};
 use std::cell::RefCell;
-use std::fs;
 use std::rc::Rc;
 
 const KEY_ESC: usize = 0x1B;
 const KEY_STATE_UP: usize = 0x0001;
-const DIFFICULTY_NORMAL: i32 = 1;
 
-/// A save row supplied by the active runtime host.
-///
-/// The retail callback normally discovers rows from Common's `TheGameState`.
-/// A host that owns a different snapshot implementation can publish its real
-/// save inventory here without manufacturing WND controls or pretending that
-/// Common can deserialize the host's format.
+/// A save row supplied by the runtime that owns the save archive.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PopupSaveLoadEntry {
     pub filename: String,
@@ -128,19 +115,18 @@ fn queue_host_popup_save_load_request(
     request: PopupSaveLoadRequest,
     input_provenance: HostControlBarInputProvenance,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    // Native owns the transport even before it has published its first (possibly empty) inventory.
+) {
+    // The native host owns the transport before its first inventory update.
     let native =
         effects.input_authority() == crate::core::game_client::ClientInputAuthority::NativeHosted;
     let bridge = effects.save_load_host_mut();
     if !bridge.installed && !native {
-        return false;
+        return;
     }
     bridge.requests.push(HostPopupSaveLoadPublishedRequest {
         request,
         input_provenance,
     });
-    true
 }
 
 pub struct SaveLoadMenuState {
@@ -179,7 +165,6 @@ pub struct SaveLoadMenuState {
     /// Whether the current rows belong to an external host.  This is distinct
     /// from `host_entries.is_empty()`: an installed host with no saves must not
     /// fall back to Common's incompatible save format.
-    host_bridge_active: bool,
     current_layout_type: SaveLoadLayoutType,
     is_popup: bool,
     initial_gadget_delay: i32,
@@ -218,7 +203,6 @@ impl Default for SaveLoadMenuState {
             edit_desc: None,
             delete_confirm: None,
             host_entries: Vec::new(),
-            host_bridge_active: false,
             current_layout_type: SaveLoadLayoutType::SaveAndLoad,
             is_popup: false,
             initial_gadget_delay: 0,
@@ -366,19 +350,15 @@ fn set_edit_description(
 fn populate_receiving_save_game_listbox(
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) {
-    let native =
-        effects.input_authority() == crate::core::game_client::ClientInputAuthority::NativeHosted;
-    let bridge = effects.save_load_host();
-    let entries = (native || bridge.installed).then(|| bridge.entries.clone());
+    let entries = effects.save_load_host().entries.clone();
     populate_save_game_listbox(effects.save_load_mut(), entries);
 }
 
 fn populate_save_game_listbox(
     state: &mut SaveLoadMenuState,
-    host_entries: Option<Vec<PopupSaveLoadEntry>>,
+    host_entries: Vec<PopupSaveLoadEntry>,
 ) {
-    state.host_bridge_active = host_entries.is_some();
-    state.host_entries = host_entries.unwrap_or_default();
+    state.host_entries = host_entries;
     let Some(listbox) = state.listbox_games_window.as_ref() else {
         return;
     };
@@ -395,90 +375,39 @@ fn populate_save_game_listbox(
         list_box.add_item_with_data_and_color(-1, &new_game_text, None, Some(new_game_color));
     }
 
-    // An installed host owns the source even when the inventory is empty.
-    // The standalone Common path remains the fallback only when no external
-    // host has installed the bridge at all.
-    if state.host_bridge_active {
-        for (index, entry) in state.host_entries.iter().enumerate() {
-            let display_label = if entry.description.is_empty() {
-                entry.filename.clone()
-            } else {
-                entry.description.clone()
-            };
-            // C++ populateSaveGameListbox (GameState.cpp:1194-1206): mission
-            // saves are green; others alternate white / periwinkle. Time/date
-            // fill columns 1 and 2.
-            let color = if entry.is_mission {
-                WindowColor::new(200, 255, 200, 255)
-            } else if (index & 0x1) != 0 {
-                WindowColor::new(255, 255, 255, 255)
-            } else {
-                WindowColor::new(170, 170, 235, 255)
-            };
-            let item_index = list_box.add_item_with_data_and_color(
-                index as i32,
-                &display_label,
-                Some(ListBoxItemData::Integer(index as i32)),
-                Some(color),
-            );
-            let _ = list_box.set_item_column_data(
-                item_index,
-                1,
-                ListBoxItemData::Text(entry.display_time.clone()),
-            );
-            let _ = list_box.set_item_column_color(item_index, 1, Some(color));
-            let _ = list_box.set_item_column_data(
-                item_index,
-                2,
-                ListBoxItemData::Text(entry.display_date.clone()),
-            );
-            let _ = list_box.set_item_column_color(item_index, 2, Some(color));
-        }
-
-        if !list_box.items().is_empty() {
-            let _ = list_box.select_index(0, KeyModifiers::none());
-        }
-        return;
-    }
-
-    {
-        let mut game_state = get_game_state();
-        game_state.refresh_available_games();
-    }
-
-    let game_state = get_game_state();
-    for (index, info) in game_state.available_games().iter().enumerate() {
-        let mut display_label = info.save_game_info.description.clone();
-        if display_label.is_empty() {
-            let localized = GameText::fetch(&info.save_game_info.map_label);
-            if localized.is_empty() || localized == info.save_game_info.map_label {
-                display_label = info.save_game_info.map_label.clone();
-            } else {
-                display_label = localized;
-            }
-        }
-
-        let date = &info.save_game_info.date;
-        let display_time = format!("{:02}:{:02}", date.hour, date.minute);
-        let display_date = format!("{:04}-{:02}-{:02}", date.year, date.month, date.day);
-
-        let color = if info.save_game_info.save_file_type == SaveFileType::Mission {
+    for (index, entry) in state.host_entries.iter().enumerate() {
+        let display_label = if entry.description.is_empty() {
+            entry.filename.clone()
+        } else {
+            entry.description.clone()
+        };
+        // C++ populateSaveGameListbox (GameState.cpp:1194-1206): mission
+        // saves are green; others alternate white / periwinkle. Time/date
+        // fill columns 1 and 2.
+        let color = if entry.is_mission {
             WindowColor::new(200, 255, 200, 255)
         } else if (index & 0x1) != 0 {
             WindowColor::new(255, 255, 255, 255)
         } else {
             WindowColor::new(170, 170, 235, 255)
         };
-
         let item_index = list_box.add_item_with_data_and_color(
             index as i32,
             &display_label,
             Some(ListBoxItemData::Integer(index as i32)),
             Some(color),
         );
-        let _ = list_box.set_item_column_data(item_index, 1, ListBoxItemData::Text(display_time));
+        let _ = list_box.set_item_column_data(
+            item_index,
+            1,
+            ListBoxItemData::Text(entry.display_time.clone()),
+        );
         let _ = list_box.set_item_column_color(item_index, 1, Some(color));
-        let _ = list_box.set_item_column_data(item_index, 2, ListBoxItemData::Text(display_date));
+        let _ = list_box.set_item_column_data(
+            item_index,
+            2,
+            ListBoxItemData::Text(entry.display_date.clone()),
+        );
         let _ = list_box.set_item_column_color(item_index, 2, Some(color));
     }
 
@@ -630,13 +559,12 @@ mod tests {
                 effects,
             );
             dispatch_load_from_popup_confirmation(
-                SaveLoadSelection::Host(PopupSaveLoadEntry {
+                PopupSaveLoadEntry {
                     filename: "wnd_pause".into(),
                     description: "Windowed pause save".into(),
                     ..Default::default()
-                }),
+                },
                 effects,
-                None,
             );
 
             assert_eq!(
@@ -657,7 +585,7 @@ mod tests {
     }
 
     #[test]
-    fn installed_empty_host_inventory_never_falls_back_to_common_rows() {
+    fn an_empty_save_inventory_only_shows_the_new_save_row() {
         crate::test_support::ensure_ambient_host();
         with_test_effects(|effects| {
             clear_host_popup_save_load_bridge(effects);
@@ -675,8 +603,7 @@ mod tests {
                 ..SaveLoadMenuState::default()
             };
 
-            populate_save_game_listbox(&mut state, Some(Vec::new()));
-            assert!(state.host_bridge_active);
+            populate_save_game_listbox(&mut state, Vec::new());
             assert!(state.host_entries.is_empty());
             let mut listbox_window = listbox_window.borrow_mut();
             let listbox = listbox_window.list_box_mut().expect("test listbox");
@@ -826,13 +753,12 @@ mod tests {
             {
                 effects.input_provenance = HostControlBarInputProvenance::InjectedOrUnknown;
                 dispatch_load_from_popup_confirmation(
-                    SaveLoadSelection::Host(PopupSaveLoadEntry {
+                    PopupSaveLoadEntry {
                         filename: "wnd_pause".into(),
                         description: "Windowed pause save".into(),
                         ..Default::default()
-                    }),
+                    },
                     effects,
-                    None,
                 );
             }
             {
@@ -840,13 +766,12 @@ mod tests {
                 // Shell/double-click behavior remains valid, but has no
                 // explicit confirmation provenance even under a real WND scope.
                 dispatch_load_without_popup_confirmation(
-                    SaveLoadSelection::Host(PopupSaveLoadEntry {
+                    PopupSaveLoadEntry {
                         filename: "wnd_pause".into(),
                         description: "Windowed pause save".into(),
                         ..Default::default()
-                    }),
+                    },
                     effects,
-                    None,
                 );
                 dispatch_save_from_popup_confirmation(
                     "wnd_pause".into(),
@@ -855,13 +780,12 @@ mod tests {
                     effects,
                 );
                 dispatch_load_from_popup_confirmation(
-                    SaveLoadSelection::Host(PopupSaveLoadEntry {
+                    PopupSaveLoadEntry {
                         filename: "wnd_pause".into(),
                         description: "Windowed pause save".into(),
                         ..Default::default()
-                    }),
+                    },
                     effects,
-                    None,
                 );
             }
 
@@ -886,36 +810,7 @@ mod tests {
     }
 }
 
-#[derive(Clone)]
-enum SaveLoadSelection {
-    Common(AvailableGameInfo),
-    Host(PopupSaveLoadEntry),
-}
-
-impl SaveLoadSelection {
-    fn filename(&self) -> &str {
-        match self {
-            Self::Common(info) => &info.filename,
-            Self::Host(entry) => &entry.filename,
-        }
-    }
-
-    fn description(&self) -> &str {
-        match self {
-            Self::Common(info) => &info.save_game_info.description,
-            Self::Host(entry) => &entry.description,
-        }
-    }
-
-    fn into_common(self) -> Option<AvailableGameInfo> {
-        match self {
-            Self::Common(info) => Some(info),
-            Self::Host(_) => None,
-        }
-    }
-}
-
-fn selected_save(state: &SaveLoadMenuState) -> Option<SaveLoadSelection> {
+fn selected_save(state: &SaveLoadMenuState) -> Option<PopupSaveLoadEntry> {
     let listbox = state.listbox_games_window.as_ref()?;
     // List-box notifications call this only after their selected widget loan
     // ends; direct confirmation callbacks borrow a different source window.
@@ -928,20 +823,7 @@ fn selected_save(state: &SaveLoadMenuState) -> Option<SaveLoadSelection> {
         _ => return None,
     };
 
-    if state.host_bridge_active {
-        return state
-            .host_entries
-            .get(index)
-            .cloned()
-            .map(SaveLoadSelection::Host);
-    }
-
-    let game_state = get_game_state();
-    game_state
-        .available_games()
-        .get(index)
-        .cloned()
-        .map(SaveLoadSelection::Common)
+    state.host_entries.get(index).cloned()
 }
 
 /// Mutate a control after the originating parent/system callback has released
@@ -1093,48 +975,6 @@ fn close_save_menu_after_dispatch(effects: &mut crate::gui::game_window::WindowE
     }
 }
 
-fn do_load_game(
-    selected: AvailableGameInfo,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    mut selected_window: Option<&mut crate::gui::GameWindow>,
-) {
-    let shell_active = effects.shell_handle().is_shell_active();
-    if !shell_active {
-        destroy_quit_menu(effects);
-    } else {
-        effects.with_manager(|manager, effects| {
-            manager.transition_remove(
-                "MainMenuLoadReplayMenu",
-                false,
-                selected_window.as_deref_mut(),
-            );
-            manager.transition_remove(
-                "MainMenuLoadReplayMenuBack",
-                false,
-                selected_window.as_deref_mut(),
-            );
-        });
-        TheGameLogic::prepare_new_game(GAME_SINGLE_PLAYER, DIFFICULTY_NORMAL, 0);
-    }
-
-    let load_result = {
-        let mut game_state = get_game_state();
-        effects.ui_mut().with_borrowed_ui_snapshots(|snapshots| {
-            game_state.load_game_with_snapshots(selected, snapshots)
-        })
-    };
-    if !matches!(load_result, Ok(SaveCode::Ok)) {
-        if TheGameLogic::is_in_game() {
-            let _ = TheGameLogic::clear_game_data();
-        }
-        if let Some(engine) = get_game_engine() {
-            let mut engine = engine.lock();
-            let _ = pollster::block_on(engine.reset());
-        }
-        queue_shell_show(effects, true);
-    }
-}
-
 fn save_file_type_for_layout(layout_type: SaveLoadLayoutType) -> SaveFileType {
     if layout_type == SaveLoadLayoutType::SaveAndLoad {
         SaveFileType::Normal
@@ -1143,11 +983,6 @@ fn save_file_type_for_layout(layout_type: SaveLoadLayoutType) -> SaveFileType {
     }
 }
 
-/// Dispatch a Save through the active host bridge when present.
-///
-/// Fallback writes C++ `GameState::xferSaveData` 17 named chunks
-/// (`System::SaveGame::GameState::save_game`). Host pause-save now uses the
-/// same container (`SaveFileManager::write_common_sav_chunks`).
 fn dispatch_save_request(
     filename: String,
     description: String,
@@ -1155,51 +990,27 @@ fn dispatch_save_request(
     input_provenance: HostControlBarInputProvenance,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) {
-    if queue_host_popup_save_load_request(
+    queue_host_popup_save_load_request(
         PopupSaveLoadRequest::Save {
-            filename: filename.clone(),
-            description: description.clone(),
-            save_file_type,
-        },
-        input_provenance,
-        effects,
-    ) {
-        return;
-    }
-
-    let mut game_state = get_game_state();
-    let _ = effects.ui_mut().with_borrowed_ui_snapshots(|snapshots| {
-        game_state.save_game_with_snapshots(
             filename,
             description,
             save_file_type,
-            SnapshotType::SaveLoad,
-            snapshots,
-        )
-    });
-}
-
-/// Dispatch a Load through the active host bridge when present.
-/// Common `TheGameState` is only used when no host bridge is installed.
-fn dispatch_load_request(
-    selected: SaveLoadSelection,
-    input_provenance: HostControlBarInputProvenance,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    mut selected_window: Option<&mut crate::gui::GameWindow>,
-) {
-    if queue_host_popup_save_load_request(
-        PopupSaveLoadRequest::Load {
-            filename: selected.filename().to_string(),
         },
         input_provenance,
         effects,
-    ) {
-        return;
-    }
+    );
+}
 
-    if let Some(common) = selected.into_common() {
-        do_load_game(common, effects, selected_window.as_deref_mut());
-    }
+fn dispatch_load_request(
+    selected: PopupSaveLoadEntry,
+    input_provenance: HostControlBarInputProvenance,
+    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+) {
+    queue_host_popup_save_load_request(
+        PopupSaveLoadRequest::Load { filename: selected.filename },
+        input_provenance,
+        effects,
+    );
 }
 
 /// Dispatch work from `ButtonOverwriteConfirm` or `ButtonSaveDescConfirm`.
@@ -1224,15 +1035,13 @@ fn dispatch_save_from_popup_confirmation(
 
 /// Dispatch work from `ButtonLoadConfirm`, retaining its exact WND provenance.
 fn dispatch_load_from_popup_confirmation(
-    selected: SaveLoadSelection,
+    selected: PopupSaveLoadEntry,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    mut selected_window: Option<&mut crate::gui::GameWindow>,
 ) {
     dispatch_load_request(
         selected,
         effects.input_provenance(),
         effects,
-        selected_window.as_deref_mut(),
     );
 }
 
@@ -1240,15 +1049,13 @@ fn dispatch_load_from_popup_confirmation(
 /// `ButtonLoadConfirm` (the retail shell's immediate load or list double-click).
 /// It must retain normal load behavior, but cannot serve as confirmation proof.
 fn dispatch_load_without_popup_confirmation(
-    selected: SaveLoadSelection,
+    selected: PopupSaveLoadEntry,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    mut selected_window: Option<&mut crate::gui::GameWindow>,
 ) {
     dispatch_load_request(
         selected,
         HostControlBarInputProvenance::InjectedOrUnknown,
         effects,
-        selected_window.as_deref_mut(),
     );
 }
 
@@ -1258,7 +1065,7 @@ fn dispatch_load_without_popup_confirmation(
 fn process_load_button_press(
     window: &mut GameWindow,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> Option<SaveLoadSelection> {
+) -> Option<PopupSaveLoadEntry> {
     let selected = selected_save(effects.save_load())?;
 
     if effects.shell_handle().is_shell_active() {
@@ -1285,7 +1092,7 @@ fn process_load_button_press(
 fn process_load_double_click_after_dispatch(
     row_selected: i32,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> Option<SaveLoadSelection> {
+) -> Option<PopupSaveLoadEntry> {
     let listbox = effects.save_load().listbox_games_window.clone()?;
     let mut listbox = listbox.borrow_mut();
     let listbox_widget = listbox.list_box_mut()?;
@@ -1322,40 +1129,26 @@ fn queue_menu_actions_refresh_after_dispatch(
     });
 }
 
-fn selected_filename_and_description(selected: Option<SaveLoadSelection>) -> (String, String) {
+fn selected_filename_and_description(selected: Option<PopupSaveLoadEntry>) -> (String, String) {
     selected
         .as_ref()
         .map(|selected| {
             (
-                selected.filename().to_string(),
-                selected.description().to_string(),
+                selected.filename,
+                selected.description,
             )
         })
         .unwrap_or_default()
 }
 
-fn selected_common_game_info(selected: Option<SaveLoadSelection>) -> Option<AvailableGameInfo> {
-    selected.and_then(SaveLoadSelection::into_common)
-}
-
 fn process_delete_confirmed(effects: &mut crate::gui::game_window::WindowEventEffects<'_>) {
-    match selected_save(effects.save_load()) {
-        Some(SaveLoadSelection::Host(entry)) => {
-            let provenance = effects.input_provenance();
-            queue_host_popup_save_load_request(
-                PopupSaveLoadRequest::Delete { filename: entry.filename },
-                provenance,
-                effects,
-            );
-        }
-        selected => {
-            if let Some(selected) = selected_common_game_info(selected) {
-                let game_state = get_game_state();
-                let filepath = game_state.get_file_path_in_save_directory(&selected.filename);
-                let _ = fs::remove_file(filepath);
-            }
-            populate_receiving_save_game_listbox(effects);
-        }
+    if let Some(entry) = selected_save(effects.save_load()) {
+        let provenance = effects.input_provenance();
+        queue_host_popup_save_load_request(
+            PopupSaveLoadRequest::Delete { filename: entry.filename },
+            provenance,
+            effects,
+        );
     }
 }
 
@@ -1365,23 +1158,21 @@ pub fn refresh_host_popup_save_load_after_delete(
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) {
     let selected_filename = selected_save(effects.save_load())
-        .map(|selected| selected.filename().to_owned());
+        .map(|selected| selected.filename);
     effects.save_load_host_mut().publish_entries(entries);
-    if effects.save_load().host_bridge_active {
-        populate_receiving_save_game_listbox(effects);
-        if let Some(filename) = selected_filename {
-            let state = effects.save_load();
-            if let Some(index) = state.host_entries.iter().position(|entry| entry.filename == filename) {
-                let row = index + usize::from(state.current_layout_type != SaveLoadLayoutType::LoadOnly);
-                if let Some(listbox) = &state.listbox_games_window {
-                    if let Some(listbox) = listbox.borrow_mut().list_box_mut() {
-                        let _ = listbox.select_index(row, KeyModifiers::none());
-                    }
+    populate_receiving_save_game_listbox(effects);
+    if let Some(filename) = selected_filename {
+        let state = effects.save_load();
+        if let Some(index) = state.host_entries.iter().position(|entry| entry.filename == filename) {
+            let row = index + usize::from(state.current_layout_type != SaveLoadLayoutType::LoadOnly);
+            if let Some(listbox) = &state.listbox_games_window {
+                if let Some(listbox) = listbox.borrow_mut().list_box_mut() {
+                    let _ = listbox.select_index(row, KeyModifiers::none());
                 }
             }
         }
-        update_menu_actions(effects);
     }
+    update_menu_actions(effects);
 }
 
 pub(crate) fn reset_save_load_menu(effects: &mut crate::gui::game_window::WindowEventEffects<'_>) {
@@ -1573,7 +1364,7 @@ pub fn save_load_menu_system(
                         let selected =
                             process_load_double_click_after_dispatch(row_selected, effects);
                         if let Some(selected) = selected {
-                            dispatch_load_without_popup_confirmation(selected, effects, None);
+                            dispatch_load_without_popup_confirmation(selected, effects);
                         }
                     });
                 });
@@ -1594,7 +1385,7 @@ pub fn save_load_menu_system(
 
             if control_id == effects.save_load().button_load {
                 if let Some(selected) = process_load_button_press(window, effects) {
-                    dispatch_load_without_popup_confirmation(selected, effects, Some(&mut *window));
+                    dispatch_load_without_popup_confirmation(selected, effects);
                 }
                 return WindowMsgHandled::Handled;
             }
@@ -1731,7 +1522,7 @@ pub fn save_load_menu_system(
                     close_save_menu(window, effects.save_load().is_popup, effects);
                     // Loading destroys/rebuilds game effects.save_load(). It must not hold
                     // the UI menu state borrow while it tears down QuitMenu/layouts.
-                    dispatch_load_from_popup_confirmation(selected, effects, Some(&mut *window));
+                    dispatch_load_from_popup_confirmation(selected, effects);
                 }
                 return WindowMsgHandled::Handled;
             }
@@ -2078,7 +1869,7 @@ fn live_popup_save_load_window_visible(
 /// Select a genuine save-game entry in the retail listbox and send the same
 /// parent `GadgetSelected` notification that updates the C++ action buttons.
 fn select_live_popup_save_game_matching_like_cpp(
-    predicate: impl Fn(&SaveLoadSelection) -> bool,
+    predicate: impl Fn(&PopupSaveLoadEntry) -> bool,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) -> bool {
     if !prepare_live_popup_save_load_for_click(effects) {
@@ -2112,22 +1903,11 @@ fn select_live_popup_save_game_matching_like_cpp(
                 if *index < 0 {
                     return false;
                 }
-                let selection = if effects.save_load().host_bridge_active {
-                    effects
-                        .save_load()
-                        .host_entries
-                        .get(*index as usize)
-                        .cloned()
-                        .map(SaveLoadSelection::Host)
-                } else {
-                    let game_state = get_game_state();
-                    game_state
-                        .available_games()
-                        .get(*index as usize)
-                        .cloned()
-                        .map(SaveLoadSelection::Common)
-                };
-                selection.as_ref().is_some_and(&predicate)
+                effects
+                    .save_load()
+                    .host_entries
+                    .get(*index as usize)
+                    .is_some_and(&predicate)
             })
             .is_some_and(|row| listbox.select_index(row, KeyModifiers::none()))
     };
@@ -2175,7 +1955,7 @@ pub fn select_live_popup_save_game_named_like_cpp(
         return false;
     }
     select_live_popup_save_game_matching_like_cpp(
-        |selection| selection.filename() == filename,
+        |selection| selection.filename == filename,
         effects,
     )
 }
