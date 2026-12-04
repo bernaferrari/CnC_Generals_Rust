@@ -1,9 +1,10 @@
 //! C++ updateDrawable applies Draw conditions for decals; draw applies them later.
 use super::*;
-use crate::drawable::drawable::{DrawModule as ClientDrawModule, TerrainDecalType};
+use crate::drawable::drawable::{
+    BasicDrawableArchive, DisabledIconContent, DrawModule as ClientDrawModule, TerrainDecalType,
+};
 use crate::effects::particle_manager::{ParticleSystemManager, get_particle_system_manager_mut};
 use game_engine::common::bit_flags::{ModelConditionBitFlags, ModelConditionFlags};
-use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
 use game_engine::common::thing::module::{BaseModuleData, Module, ModuleInterfaceType};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -62,7 +63,7 @@ struct Observation {
     present: bool,
     fade_elapsed: Option<u32>,
     cu_life: Option<u32>,
-    saved_payload: Option<(Vec<u8>, Vec<u8>)>,
+    saved_archive: Option<(BasicDrawableArchive, BasicDrawableArchive)>,
 }
 fn run_public_phase(decal: bool, expires: bool, restore: bool) -> Result<Observation, String> {
     // Existing application boundaries, restored before any test assertions.
@@ -92,13 +93,11 @@ fn run_public_phase(decal: bool, expires: bool, restore: bool) -> Result<Observa
         if expires {
             basic(&mut client, id).set_expiration_frame(4);
         }
-        let saved_payload = if restore {
-            let mut bytes = Vec::new();
-            basic(&mut client, id).xfer(&mut XferSave::new(Cursor::new(&mut bytes), 7))?;
-            basic(&mut client, id).xfer(&mut XferLoad::new(Cursor::new(&bytes), 7))?;
-            let mut resaved = Vec::new();
-            basic(&mut client, id).xfer(&mut XferSave::new(Cursor::new(&mut resaved), 7))?;
-            Some((bytes, resaved))
+        let saved_archive = if restore {
+            let drawable = basic(&mut client, id);
+            let saved = drawable.capture_archive()?;
+            drawable.apply_archive(&saved, None, true, DisabledIconContent::Compatibility)?;
+            Some((saved, drawable.capture_archive()?))
         } else {
             None
         };
@@ -203,7 +202,7 @@ fn run_public_phase(decal: bool, expires: bool, restore: bool) -> Result<Observa
             present,
             fade_elapsed,
             cu_life,
-            saved_payload,
+            saved_archive,
         })
     })();
     *get_particle_system_manager_mut().unwrap() = previous_particles;
@@ -254,7 +253,7 @@ fn public_no_decal_expiration_drops_without_draw_condition_callbacks() {
 fn native_saved_no_decal_fade_continues_at_original_condition_phase() {
     let observed = run_public_phase(false, false, true).unwrap();
     assert_live(&observed, false);
-    let (saved, resaved) = observed.saved_payload.unwrap();
+    let (saved, resaved) = observed.saved_archive.unwrap();
     assert_eq!(
         saved, resaved,
         "native CU and fade payload roundtrip before continuation"

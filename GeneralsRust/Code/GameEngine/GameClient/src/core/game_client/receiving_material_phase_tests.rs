@@ -1,8 +1,7 @@
-//! Explicit native material admission, Draw clocks, lifetime and Xfer continuation.
+//! Explicit native material admission, Draw clocks, lifetime and archive continuation.
 use super::*;
-use crate::drawable::drawable::{StealthLook, TintStatus};
+use crate::drawable::drawable::{DisabledIconContent, StealthLook, TintStatus};
 use crate::effects::particle_manager::{ParticleSystemManager, get_particle_system_manager_mut};
-use game_engine::common::system::{Snapshotable, xfer_load::XferLoad, xfer_save::XferSave};
 
 fn client(epoch: u64) -> (GameClient, NativeMaterialObservation) {
     let mut receiver = GameClient::new().unwrap();
@@ -202,7 +201,7 @@ fn receiving_material_draw_is_explicit_previsibility_and_instance_isolated() {
 }
 
 #[test]
-fn receiving_material_threshold_look_rules_and_native_xfer_continue() {
+fn receiving_material_threshold_look_rules_and_native_archive_continue() {
     crate::test_support::ensure_ambient_host();
     let (mut receiver, mut fact) = client(11);
     fact.look = StealthLook::VisibleFriendlyDetected;
@@ -219,13 +218,10 @@ fn receiving_material_threshold_look_rules_and_native_xfer_continue() {
     );
     receiver.advance_native_material_draw(&[fact]).unwrap();
     assert_eq!(opacity(&receiver), 0.5);
-    let mut bytes = Vec::new();
-    basic(&mut receiver, fact)
-        .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 7))
-        .unwrap();
+    let archive = basic(&mut receiver, fact).capture_archive().unwrap();
     let (mut restored, restored_fact) = client(12);
     basic(&mut restored, restored_fact)
-        .xfer(&mut XferLoad::new(Cursor::new(&bytes), 7))
+        .apply_archive(&archive, None, true, DisabledIconContent::Compatibility)
         .unwrap();
     for _ in 0..5 {
         receiver.advance_native_material_draw(&[fact]).unwrap();

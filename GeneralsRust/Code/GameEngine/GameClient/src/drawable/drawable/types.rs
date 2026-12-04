@@ -535,19 +535,6 @@ pub const FRENZY_COLOR_INFANTRY: Vector3 = Vector3 {
 
 pub(crate) const DEFAULT_STEALTH_FRIENDLY_OPACITY: f32 = 0.5;
 
-pub(crate) fn xfer_vector3(
-    xfer: &mut dyn game_engine::common::system::Xfer,
-    value: &mut Vector3,
-) -> Result<(), String> {
-    xfer.xfer_real(&mut value.x)
-        .map_err(|e| format!("{:?}", e))?;
-    xfer.xfer_real(&mut value.y)
-        .map_err(|e| format!("{:?}", e))?;
-    xfer.xfer_real(&mut value.z)
-        .map_err(|e| format!("{:?}", e))?;
-    Ok(())
-}
-
 // Preserve the C++ row-major/Xfer convention across the renderer boundary.
 impl From<Matrix4> for glam::Mat4 {
     fn from(matrix: Matrix4) -> Self {

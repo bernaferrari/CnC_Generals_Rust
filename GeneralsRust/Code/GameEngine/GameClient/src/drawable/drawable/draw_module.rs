@@ -2,7 +2,6 @@
 
 use super::*;
 use game_engine::common::bit_flags::ModelConditionBitFlags;
-use game_engine::common::system::Xfer;
 use game_engine::common::system::game_common::WhichTurretType;
 use game_engine::common::thing::module::Module;
 use gamelogic::object::draw::drawable_archive::{
@@ -44,15 +43,9 @@ pub enum TerrainDecalType {
 pub trait DrawModule: std::fmt::Debug + Send + Sync {
     /// Save-game tag for this module, matching C++ `Module::getModuleTagNameKey`.
     ///
-    /// Modules that have not ported C++ snapshot state should leave this as `None`;
-    /// `Drawable::xferDrawableModules` will omit them from the saved bucket.
+    /// A module without a save identity is omitted from the archive.
     fn snapshot_module_identifier(&self) -> Option<&str> {
         None
-    }
-
-    /// Save/load this module's C++ snapshot block.
-    fn xfer_snapshot(&mut self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
     }
 
     fn capture_module_state(&self) -> Result<Option<DrawableModuleState>, String> {
@@ -247,10 +240,6 @@ impl std::fmt::Debug for LogicDrawModuleSnapshotAdapter {
 impl DrawModule for LogicDrawModuleSnapshotAdapter {
     fn snapshot_module_identifier(&self) -> Option<&str> {
         Some(&self.module_identifier)
-    }
-
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.module.xfer(xfer)
     }
 
     fn capture_module_state(&self) -> Result<Option<DrawableModuleState>, String> {

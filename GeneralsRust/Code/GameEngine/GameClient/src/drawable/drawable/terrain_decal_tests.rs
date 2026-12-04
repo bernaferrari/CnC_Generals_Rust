@@ -1,15 +1,13 @@
-//! Drawable.cpp decal callbacks, first Draw selection, numeric rules and Xfer phase.
+//! Drawable.cpp decal callbacks, first Draw selection, numeric rules and restore phase.
 use super::*;
 use crate::core::game_client::GameClient;
 use crate::effects::particle_manager::ParticleSystemManager;
 use game_engine::common::bit_flags::ModelConditionFlags;
-use game_engine::common::system::{Snapshotable, xfer_load::XferLoad, xfer_save::XferSave};
 use game_engine::common::thing::{
     ThingTemplate,
     module::{BaseModuleData, ModuleInterfaceType},
 };
 use gamelogic::object::update::AnimatedParticleSysBoneClientUpdateModule;
-use std::io::{self, Cursor, Read};
 use std::sync::{
     Arc,
     atomic::{AtomicU32, AtomicU64, Ordering},
@@ -19,8 +17,6 @@ use std::sync::{
 struct Events {
     sequence: AtomicU64,
     opacity: AtomicU32,
-    read_position: AtomicU64,
-    decal_position: AtomicU64,
 }
 impl Events {
     fn push(&self, event: u64) {
@@ -47,10 +43,6 @@ impl DrawModule for DrawProbe {
         } else {
             2 + self.ordinal
         });
-        self.events.decal_position.store(
-            self.events.read_position.load(Ordering::SeqCst),
-            Ordering::SeqCst,
-        );
     }
     fn set_terrain_decal_size(&mut self, _: f32, _: f32) {
         self.events.push(5 + self.ordinal);
@@ -101,12 +93,8 @@ fn step(drawable: &mut BasicDrawable, particles: &mut ParticleSystemManager, fra
         .unwrap();
     drawable.update_after_client_modules(frame);
 }
-fn payload(drawable: &mut BasicDrawable) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    drawable
-        .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 7))
-        .unwrap();
-    bytes
+fn capture(drawable: &BasicDrawable) -> BasicDrawableArchive {
+    drawable.capture_archive().unwrap()
 }
 fn fade(drawable: &BasicDrawable) -> (TerrainDecalType, f32, f32, f32) {
     (
@@ -185,11 +173,11 @@ fn receiving_no_draw_decal_fade_is_frozen_including_actual_cu_only() {
             first.decal_opacity = 0.35;
             first.set_terrain_decal_fade_target(0.7, rate);
             let initial = fade(first);
-            let saved = payload(first);
+            let saved = capture(first);
             basic(&mut restored, id)
-                .xfer(&mut XferLoad::new(Cursor::new(&saved), 7))
+                .apply_archive(&saved, None, true, DisabledIconContent::Compatibility)
                 .unwrap();
-            assert_eq!(payload(basic(&mut restored, id)), saved);
+            assert_eq!(capture(basic(&mut restored, id)), saved);
             let mut particles = ParticleSystemManager::new();
             for frame in 1..=3 {
                 step(basic(&mut client, id), &mut particles, frame);
@@ -201,8 +189,8 @@ fn receiving_no_draw_decal_fade_is_frozen_including_actual_cu_only() {
                 );
                 assert_eq!(fade(basic(&mut restored, id)), initial);
                 assert_eq!(
-                    payload(basic(&mut restored, id)),
-                    payload(basic(&mut client, id))
+                    capture(basic(&mut restored, id)),
+                    capture(basic(&mut client, id))
                 );
             }
             if cu {
@@ -306,21 +294,8 @@ fn receiving_first_draw_decal_fade_preserves_callbacks_crossings_and_expiry_phas
     );
 }
 
-struct ObservedReader {
-    cursor: Cursor<Vec<u8>>,
-    events: Arc<Events>,
-}
-impl Read for ObservedReader {
-    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
-        let count = self.cursor.read(output)?;
-        self.events
-            .read_position
-            .store(self.cursor.position(), Ordering::SeqCst);
-        Ok(count)
-    }
-}
 #[test]
-fn native_decal_load_calls_setter_at_enum_position_then_continues() {
+fn native_decal_archive_applies_conditions_before_decal_and_continues_fade() {
     crate::test_support::ensure_ambient_host();
     let (mut source, id) = receiver(true);
     let (mut restored, restored_id) = receiver(true);
@@ -335,41 +310,24 @@ fn native_decal_load_calls_setter_at_enum_position_then_continues() {
     first.decal_opacity = 0.8;
     first.set_terrain_decal_fade_target(0.9, 0.3);
     let before_save = source_events.sequence.load(Ordering::SeqCst);
-    let saved = payload(first);
+    let saved = capture(first);
     assert_eq!(
         source_events.sequence.load(Ordering::SeqCst),
         before_save,
         "save cannot dispatch decal callbacks"
     );
-    let explicit: Vec<_> = saved
-        .windows(4)
-        .enumerate()
-        .filter_map(|(index, bytes)| (bytes == 0x3ed4_87abu32.to_ne_bytes()).then_some(index))
-        .collect();
-    assert_eq!(explicit.len(), 1);
     basic(&mut restored, id)
-        .xfer(&mut XferLoad::new(
-            ObservedReader {
-                cursor: Cursor::new(saved.clone()),
-                events: restored_events.clone(),
-            },
-            7,
-        ))
+        .apply_archive(&saved, None, true, DisabledIconContent::Compatibility)
         .unwrap();
     assert_eq!(
         restored_events.sequence.load(Ordering::SeqCst),
         0x13,
-        "native load applies conditions then dispatches changed decal before opacity channels"
+        "archive restore applies conditions before dispatching the changed decal"
     );
-    assert_eq!(
-        restored_events.decal_position.load(Ordering::SeqCst),
-        explicit[0] as u64,
-        "decal callback occurs immediately after enum, before explicit opacity read"
-    );
-    assert_eq!(payload(basic(&mut restored, id)), saved);
+    assert_eq!(capture(basic(&mut restored, id)), saved);
     let before_reload = restored_events.sequence.load(Ordering::SeqCst);
     basic(&mut restored, id)
-        .xfer(&mut XferLoad::new(Cursor::new(&saved), 7))
+        .apply_archive(&saved, None, true, DisabledIconContent::Compatibility)
         .unwrap();
     assert_eq!(
         restored_events.sequence.load(Ordering::SeqCst),
@@ -382,8 +340,8 @@ fn native_decal_load_calls_setter_at_enum_position_then_continues() {
         step(basic(&mut restored, id), &mut particles, frame);
         assert_eq!(fade(basic(&mut source, id)), fade(basic(&mut restored, id)));
         assert_eq!(
-            payload(basic(&mut source, id)),
-            payload(basic(&mut restored, id))
+            capture(basic(&mut source, id)),
+            capture(basic(&mut restored, id))
         );
     }
     assert_eq!(peer_events.sequence.load(Ordering::SeqCst), 0);

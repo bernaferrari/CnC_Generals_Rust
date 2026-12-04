@@ -14,6 +14,8 @@ use game_engine::common::audio::dynamic_audio_event_info::DynamicAudioEventInfo;
 use game_engine::common::bit_flags::{ModelConditionBitFlags, create_model_condition_flags};
 use gamelogic::object::registry::OBJECT_REGISTRY;
 
+#[cfg(test)]
+mod ambient_load_tests;
 mod ambient_services;
 mod archive;
 mod basic_core;
@@ -39,10 +41,8 @@ mod native_laser;
 mod native_state_particles;
 mod native_terrain_tracks;
 mod selection_flash;
-mod snapshot;
 mod tint_envelope;
 mod types;
-mod xfer;
 
 #[cfg(test)]
 mod logic_clock_tests;
@@ -55,7 +55,7 @@ mod terrain_decal_tests;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use types::{DEFAULT_STEALTH_FRIENDLY_OPACITY, DrawableIconCamera, xfer_vector3};
+pub(crate) use types::{DEFAULT_STEALTH_FRIENDLY_OPACITY, DrawableIconCamera};
 
 pub use types::{
     Color, DARK_GRAY_DISABLED_COLOR, DrawableId, DrawableOverlayData, DrawableStatus,
@@ -80,7 +80,6 @@ pub use draw_module::{
 };
 pub use drawable_trait::{Drawable, DrawableDowncast, DrawableExt};
 pub use leftover::DrawableType;
-pub(crate) use xfer::*;
 
 /// Wave 270: host-only path has no dual-world factory objects.
 #[inline]

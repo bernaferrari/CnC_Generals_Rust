@@ -4,7 +4,6 @@ use super::*;
 use crate::system::{Anim2D, Anim2DCollection};
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::{Anim2DTemplate, get_anim2d_collection};
-use game_engine::common::system::{Snapshotable, Xfer, XferMode};
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use std::any::Any;
@@ -224,131 +223,6 @@ impl IconInfo {
         }
         Ok(Some(info))
     }
-
-    pub(crate) fn xfer_cpp_layout(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.xfer_cpp_layout_with_disabled_content(xfer, DisabledIconContent::Compatibility)
-    }
-
-    pub(crate) fn xfer_cpp_layout_with_disabled_content(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        disabled_content: DisabledIconContent<'_>,
-    ) -> Result<(), String> {
-        let mut icon_count = self.icons.len().min(u8::MAX as usize) as u8;
-        xfer.xfer_unsigned_byte(&mut icon_count)
-            .map_err(|e| format!("{:?}", e))?;
-
-        self.xfer_icon_entries(xfer, icon_count, disabled_content)
-    }
-
-    fn xfer_icon_entries(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        icon_count: u8,
-        disabled_content: DisabledIconContent<'_>,
-    ) -> Result<(), String> {
-        match xfer.get_xfer_mode() {
-            XferMode::Save | XferMode::Crc => {
-                for icon_type in IconType::XFER_ORDER {
-                    let Some(icon) = self.icons.get(&icon_type) else {
-                        continue;
-                    };
-
-                    let mut icon_name = icon_type.name().to_string();
-                    xfer.xfer_ascii_string(&mut icon_name)
-                        .map_err(|e| format!("{:?}", e))?;
-
-                    let mut keep = *self.keep_till_frame.get(&icon_type).unwrap_or(&0);
-                    xfer.xfer_unsigned_int(&mut keep)
-                        .map_err(|e| format!("{:?}", e))?;
-
-                    let mut template_name = icon
-                        .anim2d_template_name()
-                        .ok_or_else(|| "Icon is not Anim2D-backed".to_string())?
-                        .to_string();
-                    xfer.xfer_ascii_string(&mut template_name)
-                        .map_err(|e| format!("{:?}", e))?;
-
-                    icon.xfer(xfer)?;
-                }
-            }
-            XferMode::Load => {
-                self.icons.clear();
-                self.keep_till_frame.clear();
-
-                for _ in 0..icon_count {
-                    let mut icon_name = String::new();
-                    xfer.xfer_ascii_string(&mut icon_name)
-                        .map_err(|e| format!("{:?}", e))?;
-                    let icon_type = IconType::from_name(&icon_name)
-                        .ok_or_else(|| format!("Unknown icon type '{}'", icon_name))?;
-
-                    let mut keep = 0u32;
-                    xfer.xfer_unsigned_int(&mut keep)
-                        .map_err(|e| format!("{:?}", e))?;
-
-                    let mut template_name = String::new();
-                    xfer.xfer_ascii_string(&mut template_name)
-                        .map_err(|e| format!("{:?}", e))?;
-                    let icon = match (icon_type, disabled_content) {
-                        (IconType::Disabled, DisabledIconContent::Receiving(template)) => {
-                            let template = template
-                                .filter(|template| template.read().get_name().as_str() == template_name)
-                                .ok_or_else(|| format!("Unknown receiving Anim2D template '{template_name}'"))?;
-                            Anim2DIcon {
-                                anim: Anim2D::new_for_restore(Arc::clone(template)),
-                                template_name,
-                            }
-                        }
-                        _ => Anim2DIcon::from_template_name(
-                            &template_name,
-                            &mut game_engine::common::random_value::RandomState::default(),
-                        )?,
-                    };
-                    icon.xfer(xfer)?;
-
-                    self.icons.insert(icon_type, Arc::new(icon));
-                    self.keep_till_frame.insert(icon_type, keep);
-                }
-            }
-            XferMode::Invalid => {
-                return Err("IconInfo::xfer_icon_entries - invalid xfer mode".to_string());
-            }
-        }
-
-        Ok(())
-    }
-    pub(super) fn crc_cpp_layout(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut icon_count = self.icons.len().min(u8::MAX as usize) as u8;
-        xfer.xfer_unsigned_byte(&mut icon_count)
-            .map_err(|e| format!("{:?}", e))?;
-
-        for icon_type in IconType::XFER_ORDER {
-            let Some(icon) = self.icons.get(&icon_type) else {
-                continue;
-            };
-
-            let mut icon_name = icon_type.name().to_string();
-            xfer.xfer_ascii_string(&mut icon_name)
-                .map_err(|e| format!("{:?}", e))?;
-
-            let mut keep = *self.keep_till_frame.get(&icon_type).unwrap_or(&0);
-            xfer.xfer_unsigned_int(&mut keep)
-                .map_err(|e| format!("{:?}", e))?;
-
-            let mut template_name = icon
-                .anim2d_template_name()
-                .ok_or_else(|| "Icon is not Anim2D-backed".to_string())?
-                .to_string();
-            xfer.xfer_ascii_string(&mut template_name)
-                .map_err(|e| format!("{:?}", e))?;
-
-            icon.xfer(xfer)?;
-        }
-
-        Ok(())
-    }
-
 }
 
 impl BasicDrawable {
@@ -415,7 +289,6 @@ pub trait Icon: std::fmt::Debug + Send + Sync {
         None
     }
     fn attach_to_anim2d_collection(&self, _collection: &Arc<Mutex<Anim2DCollection>>) {}
-    fn xfer(&self, xfer: &mut dyn Xfer) -> Result<(), String>;
 }
 
 /// Anim2D-backed drawable icon (parity with C++ Anim2D icons).
@@ -538,10 +411,5 @@ impl Icon for Anim2DIcon {
 
     fn attach_to_anim2d_collection(&self, collection: &Arc<Mutex<Anim2DCollection>>) {
         Anim2D::attach_to_collection(&self.anim, collection);
-    }
-
-    fn xfer(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut anim = self.anim.lock();
-        anim.xfer(xfer)
     }
 }

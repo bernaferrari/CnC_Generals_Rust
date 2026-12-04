@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::system::TimeOfDay;
-use game_engine::common::system::Xfer;
 use std::any::Any;
 use std::error::Error;
 
@@ -241,26 +240,6 @@ pub trait Drawable: std::fmt::Debug + Send + Sync + DrawableDowncast {
     /// Whether its nonzero deadline has reached the supplied Logic frame.
     fn is_expired(&self, _logic_frame: u32) -> bool {
         false
-    }
-
-    /// Snapshot transfer hook for drawable-specific save/load state.
-    fn xfer_snapshot(&mut self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Err("Drawable type does not support snapshot serialization".to_string())
-    }
-
-    /// Native GameClient Xfer load with a receiving audio service handle.
-    /// Implementations acquire it only around audio operations, not across
-    /// nested module Xfer callbacks. Absence of a receiving service suppresses
-    /// audio operations rather than consulting standalone ambient globals.
-    fn xfer_snapshot_for_native_load(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        audio_device: Option<
-            &std::sync::Arc<std::sync::Mutex<game_engine::common::audio::AudioManager>>,
-        >,
-    ) -> Result<(), String> {
-        let _ = audio_device;
-        self.xfer_snapshot(xfer)
     }
 
     /// Native hosted post-load fixup with receiving-world audio facts.

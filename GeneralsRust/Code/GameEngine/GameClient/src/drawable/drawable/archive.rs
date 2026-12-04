@@ -6,20 +6,32 @@
 //! domain explicit while preserving the original application order. Receiving
 //! modules restore their own typed continuation by bucket and template tag.
 
+use super::icons::DrawableIconArchive;
 use super::*;
+use crate::system::TimeOfDay;
 use game_engine::common::audio::audio_event_rts::AudioPriority;
 use game_engine::common::audio::dynamic_audio_event_info::DynamicAudioEventInfo;
 use game_engine::common::audio::game_audio::get_global_audio_manager;
 use game_engine::common::bit_flags::create_model_condition_flags;
-#[cfg(test)]
-use game_engine::common::system::xfer_load::XferLoad;
-#[cfg(test)]
-use game_engine::common::system::xfer_save::XferSave;
 use generals_presentation::drawable_state::DrawableModuleState;
 use serde::{Deserialize, Serialize};
-use super::icons::DrawableIconArchive;
-#[cfg(test)]
-use std::io::Cursor;
+
+fn vector3_to_color_bits(color: Vector3) -> i32 {
+    // C++ xferColor encodes as ARGB i32. Convert from Vector3 (r,g,b 0-1) to ARGB.
+    let r = (color.x.clamp(0.0, 1.0) * 255.0) as u32;
+    let g = (color.y.clamp(0.0, 1.0) * 255.0) as u32;
+    let b = (color.z.clamp(0.0, 1.0) * 255.0) as u32;
+    (0xFF << 24 | r << 16 | g << 8 | b) as i32
+}
+
+fn color_bits_to_vector3(bits: i32) -> Vector3 {
+    let bits = bits as u32;
+    Vector3::new(
+        ((bits >> 16) & 0xFF) as f32 / 255.0,
+        ((bits >> 8) & 0xFF) as f32 / 255.0,
+        (bits & 0xFF) as f32 / 255.0,
+    )
+}
 
 pub type Matrix3x4Archive = [[f32; 4]; 3];
 
@@ -472,23 +484,50 @@ impl BasicDrawable {
         self.reset_volatile_shroud_state();
         Ok(())
     }
+
+    pub(crate) fn load_post_process_with_audio(
+        &mut self,
+        time_of_day: Option<TimeOfDay>,
+        locality: &game_engine::common::audio::AudioSubmissionLocality,
+        audio: Option<(
+            &mut game_engine::common::audio::AudioManager,
+            &game_engine::common::audio::AudioInstance,
+        )>,
+        receiving_object_transform: Option<glam::Mat4>,
+    ) -> Result<(), String> {
+        // C++ Drawable.cpp:5400-5403 restores the receiving Object matrix
+        // before audio. The host supplies that matrix explicitly; this path
+        // must never resolve a same-ID object through OBJECT_REGISTRY.
+        if let Some(transform) = receiving_object_transform {
+            let transform = Matrix4::from_glam(transform);
+            self.position = Vector3::new(
+                transform.elements[0][3],
+                transform.elements[1][3],
+                transform.elements[2][3],
+            );
+            let mut rotation = transform;
+            rotation.elements[0][3] = 0.0;
+            rotation.elements[1][3] = 0.0;
+            rotation.elements[2][3] = 0.0;
+            self.base_transform = rotation;
+        }
+
+        if let (Some(tod), Some((audio, instance))) = (time_of_day, audio) {
+            if self.ambient_sound_enabled && self.ambient_sound_enabled_from_script {
+                self.start_ambient_sound_current_state_with_audio(
+                    true, tod, audio, instance, locality,
+                )?;
+            } else {
+                self.stop_ambient_sound_with_audio(audio);
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn legacy_bytes(drawable: &mut BasicDrawable) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        {
-            let cursor = Cursor::new(&mut bytes);
-            let mut xfer = XferSave::new(cursor, 1);
-            drawable
-                .xfer_with_audio(&mut xfer, None, false, DisabledIconContent::Compatibility)
-                .unwrap();
-        }
-        bytes
-    }
 
     fn populated_source() -> BasicDrawable {
         let mut drawable = BasicDrawable::new(DrawableId(44));
@@ -620,40 +659,14 @@ mod tests {
             .unwrap();
         assert_eq!(source.capture_archive().unwrap(), expected);
 
-        let bytes = legacy_bytes(&mut source);
+        let mut archive = expected.clone();
+        let mut unknown = archive.modules[0].clone();
+        unknown.identifier = "UnknownDrawModule".to_owned();
+        archive.modules.insert(0, unknown);
         let mut restored = BasicDrawable::new(DrawableId(1));
         attach_module_fixture(&mut restored);
-        let mut xfer = XferLoad::new(Cursor::new(bytes), 1);
         restored
-            .xfer_with_audio(&mut xfer, None, false, DisabledIconContent::Compatibility)
-            .unwrap();
-        assert_eq!(restored.capture_archive().unwrap(), expected);
-    }
-
-    #[test]
-    fn typed_archive_application_recreates_legacy_drawable_bytes() {
-        let mut source = populated_source();
-        let expected = legacy_bytes(&mut source);
-        let archive = source.capture_archive().unwrap();
-
-        let mut restored = BasicDrawable::new(DrawableId(1));
-        restored
-            .apply_archive(&archive, None, false, DisabledIconContent::Compatibility)
-            .unwrap();
-        assert_eq!(legacy_bytes(&mut restored), expected);
-    }
-
-    #[test]
-    fn legacy_load_then_typed_capture_matches_source_archive() {
-        let mut source = populated_source();
-        let bytes = legacy_bytes(&mut source);
-        let expected = source.capture_archive().unwrap();
-
-        let mut restored = BasicDrawable::new(DrawableId(1));
-        let cursor = Cursor::new(bytes);
-        let mut xfer = XferLoad::new(cursor, 1);
-        restored
-            .xfer_with_audio(&mut xfer, None, false, DisabledIconContent::Compatibility)
+            .apply_archive(&archive, None, true, DisabledIconContent::Compatibility)
             .unwrap();
         assert_eq!(restored.capture_archive().unwrap(), expected);
     }

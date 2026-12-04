@@ -14,7 +14,6 @@ use game_engine::common::bit_flags::{
 };
 use game_engine::common::ini::{TimeOfDay as IniTimeOfDay, get_anim2d_collection, get_global_data};
 use game_engine::common::system::game_common::WhichTurretType;
-use game_engine::common::system::{Snapshotable, Xfer, XferMode, XferVersion};
 use generals_game_domain::primitives::{FormationID, INVALID_ID, ObjectID};
 use generals_sim::weapon::WeaponSlotType;
 use generals_presentation::draw::BoneOverrideState;
@@ -391,20 +390,6 @@ impl Drawable for BasicDrawable {
     fn is_expired(&self, logic_frame: u32) -> bool {
         self.expiration_frame
             .is_some_and(|frame| frame != 0 && logic_frame >= frame)
-    }
-
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.xfer_with_audio(xfer, None, false, DisabledIconContent::Compatibility)
-    }
-
-    fn xfer_snapshot_for_native_load(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        audio_device: Option<
-            &std::sync::Arc<std::sync::Mutex<game_engine::common::audio::AudioManager>>,
-        >,
-    ) -> Result<(), String> {
-        self.xfer_with_audio(xfer, audio_device, true, DisabledIconContent::Compatibility)
     }
 
     fn load_post_process_with_audio(

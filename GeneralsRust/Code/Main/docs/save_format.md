@@ -154,9 +154,9 @@ payload exactly.
 - The live save-slot reader and info scanner accept the GeneralsRust
   `GZHRSAV` archive. They reject the retail C++ named-chunk `.sav` container
   with `InvalidFormat`.
-- The remaining direct Drawable snapshot trait transfers Rust positional v7
-  records. The save-slot reader restores typed Drawable records from the
-  GeneralsRust archive.
+- GameClient restores typed Drawable records from the GeneralsRust archive.
+  Hosted post-load processing applies the receiving Object transform and
+  restarts eligible ambient audio on the receiving mixer.
 - Archive 8 and world schema 139 are the supported save versions. Schema 117
   removed positional lifecycle bytes. Schema 118 records SpawnBehavior
   continuation separately from constructor-owned state. Schema 119 includes

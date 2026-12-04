@@ -6,7 +6,6 @@ use crate::language_filter::get_language_filter;
 use game_engine::common::audio::dynamic_audio_event_info::DynamicAudioEventInfo;
 use game_engine::common::bit_flags::ModelConditionFlags;
 use game_engine::common::system::game_common::WhichTurretType;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::Module;
 use glam::Mat4 as Matrix3D;
 use generals_game_domain::primitives::INVALID_ID;
@@ -22,33 +21,6 @@ fn assert_near(actual: f32, expected: f32) {
         (actual - expected).abs() < 0.0001,
         "actual {actual} expected {expected}"
     );
-}
-
-#[derive(Debug)]
-struct SnapshotTestDrawModule {
-    identifier: &'static str,
-    module_type: usize,
-    payload: u32,
-    observed_payload: Option<Arc<std::sync::atomic::AtomicU32>>,
-}
-
-impl DrawModule for SnapshotTestDrawModule {
-    fn snapshot_module_identifier(&self) -> Option<&str> {
-        Some(self.identifier)
-    }
-
-    fn drawable_module_type_index(&self) -> usize {
-        self.module_type
-    }
-
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        xfer.xfer_unsigned_int(&mut self.payload)
-            .map_err(|e| format!("{:?}", e))?;
-        if let Some(observed_payload) = &self.observed_payload {
-            observed_payload.store(self.payload, std::sync::atomic::Ordering::SeqCst);
-        }
-        Ok(())
-    }
 }
 
 #[derive(Debug, Default)]
@@ -172,9 +144,6 @@ fn get_current_client_bone_positions_reads_w3d_bone_data() {
 #[test]
 fn direct_shroud_history_is_volatile_but_survives_live_rebinds() {
     crate::test_support::ensure_ambient_host();
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
 
     let mut saved = BasicDrawable::new(DrawableId(77));
     let _ =
@@ -187,29 +156,10 @@ fn direct_shroud_history_is_volatile_but_survives_live_rebinds() {
     assert_eq!(saved.shroud_clear_frame(), 17);
     assert!(saved.fully_obscured_by_shroud());
 
-    let mut saved_bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut saved_bytes);
-        let mut xfer = XferSave::new(cursor, 1);
-        xfer.open("drawable_volatile_shroud_state").unwrap();
-        saved.xfer_snapshot(&mut xfer).unwrap();
-        xfer.close().unwrap();
-    }
-
-    // Neither the clear timestamp nor fully-obscured state belongs in C++
-    // Drawable::xfer, so otherwise identical drawables serialize byte-for-byte
-    // the same data.
+    let archive = saved.capture_archive().unwrap();
     let mut baseline = BasicDrawable::new(DrawableId(77));
     baseline.set_object_id(Some(200));
-    let mut baseline_bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut baseline_bytes);
-        let mut xfer = XferSave::new(cursor, 1);
-        xfer.open("drawable_volatile_shroud_state").unwrap();
-        baseline.xfer_snapshot(&mut xfer).unwrap();
-        xfer.close().unwrap();
-    }
-    assert_eq!(saved_bytes, baseline_bytes);
+    assert_eq!(archive, baseline.capture_archive().unwrap());
 
     let mut loaded = BasicDrawable::new(DrawableId(0));
     let _ = loaded.shroud_clear_state.evaluate_scene_direct(
@@ -219,10 +169,9 @@ fn direct_shroud_history_is_volatile_but_survives_live_rebinds() {
         false,
     );
     loaded.set_fully_obscured_by_shroud(true);
-    let mut xfer = XferLoad::new(Cursor::new(saved_bytes), 1);
-    xfer.open("drawable_volatile_shroud_state").unwrap();
-    loaded.xfer_snapshot(&mut xfer).unwrap();
-    xfer.close().unwrap();
+    loaded
+        .apply_archive(&archive, None, true, DisabledIconContent::Compatibility)
+        .unwrap();
 
     assert_eq!(loaded.shroud_clear_frame(), 0);
     assert!(!loaded.fully_obscured_by_shroud());
@@ -577,9 +526,6 @@ fn test_icon_info() {
         }
 
         fn render(&self, _position: Vector3, _size: Vector3, _renderer: &mut crate::gui::UIRenderer) {}
-        fn xfer(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-            Ok(())
-        }
     }
 
     let icon = Arc::new(MockIcon);
@@ -625,561 +571,19 @@ fn test_icon_xfer_order_matches_cpp_slot_order() {
 }
 
 #[test]
-fn test_icon_info_cpp_layout_empty_writes_only_count() {
+fn test_drawable_archive_preserves_instance_matrix() {
     crate::test_support::ensure_ambient_host();
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
-
-    let mut icon_info = IconInfo::new();
-    let mut bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut bytes);
-        let mut save = XferSave::new(cursor, 1);
-        save.open("empty_icon_info").unwrap();
-        icon_info.xfer_cpp_layout(&mut save).unwrap();
-        save.close().unwrap();
-    }
-
-    assert_eq!(bytes, vec![0]);
-}
-
-#[test]
-fn test_drawable_modules_save_writes_cpp_empty_type_buckets() {
-    crate::test_support::ensure_ambient_host();
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
-
-    let mut modules: Vec<Box<dyn DrawModule>> = Vec::new();
-    let mut bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut bytes);
-        let mut save = XferSave::new(cursor, 1);
-        save.open("drawable_modules_empty").unwrap();
-        xfer_drawable_modules(&mut save, &mut modules).unwrap();
-        save.close().unwrap();
-    }
-
-    assert_eq!(bytes, vec![1, 2, 0, 0, 0, 0, 0]);
-}
-
-#[test]
-fn test_drawable_modules_save_writes_named_snapshot_blocks() {
-    crate::test_support::ensure_ambient_host();
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
-
-    let mut modules: Vec<Box<dyn DrawModule>> = vec![
-        Box::new(SnapshotTestDrawModule {
-            identifier: "DrawTag",
-            module_type: 0,
-            payload: 0x1122_3344,
-            observed_payload: None,
-        }),
-        Box::new(SnapshotTestDrawModule {
-            identifier: "ClientUpdateTag",
-            module_type: 1,
-            payload: 0x5566_7788,
-            observed_payload: None,
-        }),
-    ];
-
-    let mut bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut bytes);
-        let mut save = XferSave::new(cursor, 1);
-        save.open("drawable_modules_named").unwrap();
-        xfer_drawable_modules(&mut save, &mut modules).unwrap();
-        save.close().unwrap();
-    }
-
-    let mut load = XferLoad::new(Cursor::new(bytes), 1);
-    load.open("drawable_modules_named").unwrap();
-    let mut version = 0;
-    load.xfer_version(&mut version, 1).unwrap();
-    assert_eq!(version, 1);
-    let mut module_types = 0u16;
-    load.xfer_unsigned_short(&mut module_types).unwrap();
-    assert_eq!(module_types, 2);
-
-    let mut draw_count = 0u16;
-    load.xfer_unsigned_short(&mut draw_count).unwrap();
-    assert_eq!(draw_count, 1);
-    let mut draw_identifier = String::new();
-    load.xfer_ascii_string(&mut draw_identifier).unwrap();
-    assert_eq!(draw_identifier, "DrawTag");
-    let draw_block_size = load.begin_block().unwrap();
-    assert_eq!(draw_block_size, 4);
-    let mut draw_payload = 0;
-    load.xfer_unsigned_int(&mut draw_payload).unwrap();
-    load.end_block().unwrap();
-    assert_eq!(draw_payload, 0x1122_3344);
-
-    let mut client_update_count = 0u16;
-    load.xfer_unsigned_short(&mut client_update_count).unwrap();
-    assert_eq!(client_update_count, 1);
-    let mut client_update_identifier = String::new();
-    load.xfer_ascii_string(&mut client_update_identifier)
-        .unwrap();
-    assert_eq!(client_update_identifier, "ClientUpdateTag");
-    let client_update_block_size = load.begin_block().unwrap();
-    assert_eq!(client_update_block_size, 4);
-    let mut client_update_payload = 0;
-    load.xfer_unsigned_int(&mut client_update_payload).unwrap();
-    load.end_block().unwrap();
-    assert_eq!(client_update_payload, 0x5566_7788);
-    load.close().unwrap();
-}
-
-#[test]
-fn test_logic_draw_module_adapter_saves_concrete_w3d_snapshot_block() {
-    crate::test_support::ensure_ambient_host();
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use gamelogic::object::draw::{W3DTreeDraw, W3DTreeDrawModuleData};
-    use std::io::Cursor;
-
-    let mut modules: Vec<Box<dyn DrawModule>> =
-        vec![Box::new(LogicDrawModuleSnapshotAdapter::draw_module(
-            "W3DTreeDraw",
-            Box::new(W3DTreeDraw::new(W3DTreeDrawModuleData::new())),
-        ))];
-
-    let mut bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut bytes);
-        let mut save = XferSave::new(cursor, 1);
-        save.open("drawable_modules_w3d_tree").unwrap();
-        xfer_drawable_modules(&mut save, &mut modules).unwrap();
-        save.close().unwrap();
-    }
-
-    let mut load = XferLoad::new(Cursor::new(bytes), 1);
-    load.open("drawable_modules_w3d_tree").unwrap();
-    let mut version = 0;
-    load.xfer_version(&mut version, 1).unwrap();
-    assert_eq!(version, 1);
-    let mut module_types = 0u16;
-    load.xfer_unsigned_short(&mut module_types).unwrap();
-    assert_eq!(module_types, 2);
-
-    let mut draw_count = 0u16;
-    load.xfer_unsigned_short(&mut draw_count).unwrap();
-    assert_eq!(draw_count, 1);
-    let mut draw_identifier = String::new();
-    load.xfer_ascii_string(&mut draw_identifier).unwrap();
-    assert_eq!(draw_identifier, "W3DTreeDraw");
-    let draw_block_size = load.begin_block().unwrap();
-    // CPP W3DTreeDraw.cpp:156 -> DrawModule.cpp:27 -> Module.cpp:188,67.
-    assert_eq!(draw_block_size, 4);
-    let mut derived_and_base_versions = [0; 4];
-    for version in &mut derived_and_base_versions {
-        load.xfer_version(version, 1).unwrap();
-    }
-    load.end_block().unwrap();
-    assert_eq!(derived_and_base_versions, [1; 4]);
-
-    let mut client_update_count = 0u16;
-    load.xfer_unsigned_short(&mut client_update_count).unwrap();
-    assert_eq!(client_update_count, 0);
-    load.close().unwrap();
-}
-
-#[test]
-fn test_logic_draw_module_adapter_loads_matching_w3d_snapshot_block() {
-    crate::test_support::ensure_ambient_host();
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use gamelogic::object::draw::{W3DTreeDraw, W3DTreeDrawModuleData};
-    use std::io::Cursor;
-
-    let mut bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut bytes);
-        let mut save = XferSave::new(cursor, 1);
-        save.open("drawable_modules_w3d_tree_load").unwrap();
-        let mut version = 1;
-        save.xfer_version(&mut version, 1).unwrap();
-        let mut module_types = 2u16;
-        save.xfer_unsigned_short(&mut module_types).unwrap();
-
-        let mut draw_count = 1u16;
-        save.xfer_unsigned_short(&mut draw_count).unwrap();
-        let mut module_identifier = "W3DTreeDraw".to_string();
-        save.xfer_ascii_string(&mut module_identifier).unwrap();
-        save.begin_block().unwrap();
-        // Each derived/base Snapshot layer writes its own version byte.
-        for mut version in [1; 4] {
-            save.xfer_version(&mut version, 1).unwrap();
-        }
-        save.end_block().unwrap();
-
-        let mut client_update_count = 0u16;
-        save.xfer_unsigned_short(&mut client_update_count).unwrap();
-        save.close().unwrap();
-    }
-
-    let mut modules: Vec<Box<dyn DrawModule>> =
-        vec![Box::new(LogicDrawModuleSnapshotAdapter::draw_module(
-            "W3DTreeDraw",
-            Box::new(W3DTreeDraw::new(W3DTreeDrawModuleData::new())),
-        ))];
-
-    let mut load = XferLoad::new(Cursor::new(bytes), 1);
-    load.open("drawable_modules_w3d_tree_load").unwrap();
-    xfer_drawable_modules(&mut load, &mut modules).unwrap();
-    load.close().unwrap();
-}
-
-#[test]
-fn test_drawable_modules_load_applies_matching_snapshot_block() {
-    crate::test_support::ensure_ambient_host();
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    let observed_payload = Arc::new(AtomicU32::new(0));
-    let mut modules: Vec<Box<dyn DrawModule>> = vec![Box::new(SnapshotTestDrawModule {
-        identifier: "ExistingDrawModule",
-        module_type: 0,
-        payload: 0,
-        observed_payload: Some(Arc::clone(&observed_payload)),
-    })];
-
-    let mut bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut bytes);
-        let mut save = XferSave::new(cursor, 1);
-        save.open("drawable_modules_matching").unwrap();
-        let mut version = 1;
-        save.xfer_version(&mut version, 1).unwrap();
-        let mut module_types = 2u16;
-        save.xfer_unsigned_short(&mut module_types).unwrap();
-
-        let mut draw_module_count = 1u16;
-        save.xfer_unsigned_short(&mut draw_module_count).unwrap();
-        let mut module_identifier = "ExistingDrawModule".to_string();
-        save.xfer_ascii_string(&mut module_identifier).unwrap();
-        save.begin_block().unwrap();
-        let mut payload = 0xCAFE_BABE;
-        save.xfer_unsigned_int(&mut payload).unwrap();
-        save.end_block().unwrap();
-
-        let mut client_update_count = 0u16;
-        save.xfer_unsigned_short(&mut client_update_count).unwrap();
-        save.close().unwrap();
-    }
-
-    let mut load = XferLoad::new(Cursor::new(bytes), 1);
-    load.open("drawable_modules_matching").unwrap();
-    xfer_drawable_modules(&mut load, &mut modules).unwrap();
-    load.close().unwrap();
-
-    assert_eq!(observed_payload.load(Ordering::SeqCst), 0xCAFE_BABE);
-}
-
-#[test]
-fn test_drawable_modules_load_skips_unknown_module_blocks() {
-    crate::test_support::ensure_ambient_host();
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
-
-    let mut bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut bytes);
-        let mut save = XferSave::new(cursor, 1);
-        save.open("drawable_modules_with_unknown").unwrap();
-
-        let mut version = 1;
-        save.xfer_version(&mut version, 1).unwrap();
-        let mut module_types = 2u16;
-        save.xfer_unsigned_short(&mut module_types).unwrap();
-
-        let mut draw_module_count = 1u16;
-        save.xfer_unsigned_short(&mut draw_module_count).unwrap();
-        let mut module_identifier = "UnknownDrawModule".to_string();
-        save.xfer_ascii_string(&mut module_identifier).unwrap();
-        save.begin_block().unwrap();
-        let mut skipped_payload = 0x1234_5678;
-        save.xfer_unsigned_int(&mut skipped_payload).unwrap();
-        save.end_block().unwrap();
-
-        let mut client_update_count = 0u16;
-        save.xfer_unsigned_short(&mut client_update_count).unwrap();
-
-        let mut marker = 0xAABB_CCDD;
-        save.xfer_unsigned_int(&mut marker).unwrap();
-        save.close().unwrap();
-    }
-
-    let mut modules: Vec<Box<dyn DrawModule>> = Vec::new();
-    let mut load = XferLoad::new(Cursor::new(bytes), 1);
-    load.open("drawable_modules_with_unknown").unwrap();
-    xfer_drawable_modules(&mut load, &mut modules).unwrap();
-    let mut marker = 0;
-    load.xfer_unsigned_int(&mut marker).unwrap();
-    load.close().unwrap();
-
-    assert_eq!(marker, 0xAABB_CCDD);
-}
-
-#[test]
-fn test_matrix3d_save_layout_matches_cpp_xfer_matrix3d() {
-    crate::test_support::ensure_ambient_host();
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
-
-    let mut matrix = Matrix4::identity();
-    matrix.elements[0] = [1.0, 2.0, 3.0, 4.0];
-    matrix.elements[1] = [5.0, 6.0, 7.0, 8.0];
-    matrix.elements[2] = [9.0, 10.0, 11.0, 12.0];
-    matrix.elements[3] = [13.0, 14.0, 15.0, 16.0];
-
-    let mut bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut bytes);
-        let mut save = XferSave::new(cursor, 1);
-        save.open("matrix3d").unwrap();
-        xfer_matrix3d(&mut save, &mut matrix).unwrap();
-        save.close().unwrap();
-    }
-
-    assert_eq!(bytes.len(), 1 + 12 * std::mem::size_of::<f32>());
-    assert_eq!(bytes[0], 1);
-    assert_eq!(&bytes[1..5], &1.0f32.to_le_bytes());
-    assert_eq!(&bytes[45..49], &12.0f32.to_le_bytes());
-}
-
-#[test]
-fn test_matrix3d_user_load_restores_identity_bottom_row() {
-    crate::test_support::ensure_ambient_host();
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
-
-    let mut saved = Matrix4::identity();
-    saved.elements[0] = [1.0, 2.0, 3.0, 4.0];
-    saved.elements[1] = [5.0, 6.0, 7.0, 8.0];
-    saved.elements[2] = [9.0, 10.0, 11.0, 12.0];
-
-    let mut bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut bytes);
-        let mut save = XferSave::new(cursor, 1);
-        save.open("matrix3d_user").unwrap();
-        xfer_matrix3d_user(&mut save, &mut saved).unwrap();
-        save.close().unwrap();
-    }
-
-    assert_eq!(bytes.len(), 12 * std::mem::size_of::<f32>());
-
-    let mut loaded = Matrix4 {
-        elements: [[99.0; 4]; 4],
-    };
-    let mut load = XferLoad::new(Cursor::new(bytes), 1);
-    load.open("matrix3d_user").unwrap();
-    xfer_matrix3d_user(&mut load, &mut loaded).unwrap();
-    load.close().unwrap();
-
-    assert_eq!(loaded.elements[0], [1.0, 2.0, 3.0, 4.0]);
-    assert_eq!(loaded.elements[1], [5.0, 6.0, 7.0, 8.0]);
-    assert_eq!(loaded.elements[2], [9.0, 10.0, 11.0, 12.0]);
-    assert_eq!(loaded.elements[3], [0.0, 0.0, 0.0, 1.0]);
-}
-
-#[test]
-fn test_tint_envelope_xfer_order_matches_cpp() {
-    crate::test_support::ensure_ambient_host();
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
-
-    let mut saved = TintEnvelope {
-        attack_rate: Vector3::new(1.0, 2.0, 3.0),
-        decay_rate: Vector3::new(4.0, 5.0, 6.0),
-        peak_color: Vector3::new(7.0, 8.0, 9.0),
-        current_color: Vector3::new(10.0, 11.0, 12.0),
-        sustain_counter: 13,
-        state: EnvelopeState::Sustain,
-        is_effective: true,
-    };
-
-    let mut bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut bytes);
-        let mut save = XferSave::new(cursor, 1);
-        save.open("tint_envelope").unwrap();
-        saved.xfer(&mut save).unwrap();
-        save.close().unwrap();
-    }
-
-    assert_eq!(bytes.len(), 1 + 12 * std::mem::size_of::<f32>() + 4 + 1 + 1);
-    assert_eq!(bytes[0], 1);
-    assert_eq!(&bytes[1..5], &1.0f32.to_le_bytes());
-    assert_eq!(&bytes[45..49], &12.0f32.to_le_bytes());
-    assert_eq!(&bytes[49..53], &13u32.to_le_bytes());
-    // CPP Drawable.cpp:5612 xferBool uses Bool (BaseType.h:114), one byte.
-    assert_eq!(bytes[53], 1);
-    assert_eq!(bytes[54], 3);
-
-    let mut loaded = TintEnvelope::new();
-    let mut load = XferLoad::new(Cursor::new(bytes), 1);
-    load.open("tint_envelope").unwrap();
-    loaded.xfer(&mut load).unwrap();
-    load.close().unwrap();
-
-    assert_eq!(loaded.attack_rate, Vector3::new(1.0, 2.0, 3.0));
-    assert_eq!(loaded.current_color, Vector3::new(10.0, 11.0, 12.0));
-    assert_eq!(loaded.sustain_counter, 13);
-    assert!(loaded.is_effective);
-    assert_eq!(loaded.state, EnvelopeState::Sustain);
-}
-
-#[test]
-fn test_drawable_enum_fields_use_cpp_u32_layout() {
-    crate::test_support::ensure_ambient_host();
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
-
-    let mut bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut bytes);
-        let mut save = XferSave::new(cursor, 1);
-        save.open("drawable_enum_layout").unwrap();
-
-        let mut terrain_decal = terrain_decal_to_u32(TerrainDecalType::ShadowTexture);
-        save.xfer_unsigned_int(&mut terrain_decal).unwrap();
-        let mut fading_mode = fading_mode_to_u32(FadingMode::FadingOut);
-        save.xfer_unsigned_int(&mut fading_mode).unwrap();
-        let mut stealth_look = stealth_look_to_u32(StealthLook::Invisible);
-        save.xfer_unsigned_int(&mut stealth_look).unwrap();
-
-        save.close().unwrap();
-    }
-
-    assert_eq!(bytes.len(), 3 * std::mem::size_of::<u32>());
-    assert_eq!(&bytes[0..4], &9u32.to_le_bytes());
-    assert_eq!(&bytes[4..8], &2u32.to_le_bytes());
-    assert_eq!(&bytes[8..12], &5u32.to_le_bytes());
-
-    let mut load = XferLoad::new(Cursor::new(bytes), 1);
-    load.open("drawable_enum_layout").unwrap();
-    let mut terrain_decal = 0;
-    load.xfer_unsigned_int(&mut terrain_decal).unwrap();
-    let mut fading_mode = 0;
-    load.xfer_unsigned_int(&mut fading_mode).unwrap();
-    let mut stealth_look = 0;
-    load.xfer_unsigned_int(&mut stealth_look).unwrap();
-    load.close().unwrap();
-
-    assert_eq!(
-        terrain_decal_from_u32(terrain_decal),
-        TerrainDecalType::ShadowTexture
-    );
-    assert_eq!(fading_mode_from_u32(fading_mode), FadingMode::FadingOut);
-    assert_eq!(stealth_look_from_u32(stealth_look), StealthLook::Invisible);
-}
-
-#[test]
-fn test_loco_info_uses_inline_cpp_layout() {
-    crate::test_support::ensure_ambient_host();
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
-
-    let mut saved = LocoInfo {
-        pitch: 1.0,
-        pitch_rate: 2.0,
-        roll: 3.0,
-        roll_rate: 4.0,
-        yaw: 5.0,
-        acceleration_pitch: 6.0,
-        acceleration_pitch_rate: 7.0,
-        acceleration_roll: 8.0,
-        acceleration_roll_rate: 9.0,
-        overlap_z_velocity: 10.0,
-        overlap_z: 11.0,
-        wobble: 12.0,
-        yaw_modulator: 99.0,
-        pitch_modulator: 100.0,
-        wheel_info: WheelInfo {
-            front_left_height_offset: 13.0,
-            front_right_height_offset: 14.0,
-            rear_left_height_offset: 15.0,
-            rear_right_height_offset: 16.0,
-            wheel_angle: 17.0,
-            frames_airborne_counter: 18,
-            frames_airborne: 19,
-        },
-    };
-
-    let mut bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut bytes);
-        let mut save = XferSave::new(cursor, 1);
-        save.open("loco_info").unwrap();
-        saved.xfer(&mut save).unwrap();
-        save.close().unwrap();
-    }
-
-    assert_eq!(
-        bytes.len(),
-        17 * std::mem::size_of::<f32>() + 2 * std::mem::size_of::<i32>()
-    );
-    assert_eq!(&bytes[0..4], &1.0f32.to_le_bytes());
-    assert_eq!(&bytes[44..48], &12.0f32.to_le_bytes());
-    assert_eq!(&bytes[48..52], &13.0f32.to_le_bytes());
-    assert_eq!(&bytes[64..68], &17.0f32.to_le_bytes());
-    assert_eq!(&bytes[68..72], &18i32.to_le_bytes());
-    assert_eq!(&bytes[72..76], &19i32.to_le_bytes());
-
-    let mut loaded = LocoInfo::default();
-    loaded.yaw_modulator = -1.0;
-    loaded.pitch_modulator = -2.0;
-    let mut load = XferLoad::new(Cursor::new(bytes), 1);
-    load.open("loco_info").unwrap();
-    loaded.xfer(&mut load).unwrap();
-    load.close().unwrap();
-
-    assert_eq!(loaded.pitch, 1.0);
-    assert_eq!(loaded.wobble, 12.0);
-    assert_eq!(loaded.wheel_info.front_left_height_offset, 13.0);
-    assert_eq!(loaded.wheel_info.wheel_angle, 17.0);
-    assert_eq!(loaded.wheel_info.frames_airborne_counter, 18);
-    assert_eq!(loaded.wheel_info.frames_airborne, 19);
-    assert_eq!(loaded.yaw_modulator, -1.0);
-    assert_eq!(loaded.pitch_modulator, -2.0);
-}
-
-#[test]
-fn test_drawable_xfer_preserves_instance_matrix() {
-    crate::test_support::ensure_ambient_host();
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
 
     let instance = Matrix4::translation(Vector3::new(11.0, 22.0, 33.0)).mul(&Matrix4::scale(2.5));
     let mut saved = BasicDrawable::new(DrawableId(77));
     saved.set_instance_transform(instance);
     saved.set_instance_scale(3.0);
 
-    let mut bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut bytes);
-        let mut save = XferSave::new(cursor, 1);
-        save.open("drawable_instance_matrix").unwrap();
-        saved.xfer_snapshot(&mut save).unwrap();
-        save.close().unwrap();
-    }
-
+    let archive = saved.capture_archive().unwrap();
     let mut loaded = BasicDrawable::new(DrawableId(0));
-    let mut load = XferLoad::new(Cursor::new(bytes), 1);
-    load.open("drawable_instance_matrix").unwrap();
-    loaded.xfer_snapshot(&mut load).unwrap();
-    load.close().unwrap();
+    loaded
+        .apply_archive(&archive, None, true, DisabledIconContent::Compatibility)
+        .unwrap();
 
     assert_eq!(loaded.get_id(), DrawableId(77));
     assert_eq!(loaded.instance_transform, instance);
@@ -1188,29 +592,17 @@ fn test_drawable_xfer_preserves_instance_matrix() {
 }
 
 #[test]
-fn test_drawable_xfer_preserves_shroud_status_object_id() {
+fn test_drawable_archive_preserves_shroud_status_object_id() {
     crate::test_support::ensure_ambient_host();
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
 
     let mut saved = BasicDrawable::new(DrawableId(88));
     saved.set_shroud_status_object_id(1234);
 
-    let mut bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut bytes);
-        let mut save = XferSave::new(cursor, 1);
-        save.open("drawable_shroud_status_object_id").unwrap();
-        saved.xfer_snapshot(&mut save).unwrap();
-        save.close().unwrap();
-    }
-
+    let archive = saved.capture_archive().unwrap();
     let mut loaded = BasicDrawable::new(DrawableId(0));
-    let mut load = XferLoad::new(Cursor::new(bytes), 1);
-    load.open("drawable_shroud_status_object_id").unwrap();
-    loaded.xfer_snapshot(&mut load).unwrap();
-    load.close().unwrap();
+    loaded
+        .apply_archive(&archive, None, true, DisabledIconContent::Compatibility)
+        .unwrap();
 
     assert_eq!(loaded.get_id(), DrawableId(88));
     assert_eq!(loaded.shroud_status_object_id(), 1234);
@@ -1219,185 +611,24 @@ fn test_drawable_xfer_preserves_shroud_status_object_id() {
 }
 
 #[test]
-fn test_drawable_xfer_preserves_ambient_sound_flags() {
+fn test_drawable_archive_preserves_ambient_sound_flags() {
     crate::test_support::ensure_ambient_host();
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
 
     let mut saved = BasicDrawable::new(DrawableId(99));
     saved.ambient_sound_enabled = false;
     saved.ambient_sound_enabled_from_script = true;
     saved.custom_sound_ambient_off = true;
 
-    let mut bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut bytes);
-        let mut save = XferSave::new(cursor, 1);
-        save.open("drawable_ambient_sound_flags").unwrap();
-        saved.xfer_snapshot(&mut save).unwrap();
-        save.close().unwrap();
-    }
-
+    let archive = saved.capture_archive().unwrap();
     let mut loaded = BasicDrawable::new(DrawableId(0));
-    let mut load = XferLoad::new(Cursor::new(bytes), 1);
-    load.open("drawable_ambient_sound_flags").unwrap();
-    loaded.xfer_snapshot(&mut load).unwrap();
-    load.close().unwrap();
+    loaded
+        .apply_archive(&archive, None, true, DisabledIconContent::Compatibility)
+        .unwrap();
 
     assert_eq!(loaded.get_id(), DrawableId(99));
     assert!(!loaded.ambient_sound_enabled);
     assert!(loaded.ambient_sound_enabled_from_script);
     assert!(loaded.custom_sound_ambient_off);
-}
-
-#[test]
-fn test_drawable_xfer_preserves_custom_ambient_sound_info() {
-    crate::test_support::ensure_ambient_host();
-    if let crate::test_process::TestProcess::ParentVerified = crate::test_process::run_bounded(
-        module_path!(),
-        "test_drawable_xfer_preserves_custom_ambient_sound_info",
-    ) {
-        return;
-    }
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
-
-    // C++ reconstructs customized sound from the actual named base definition.
-    let base = game_engine::common::audio::audio_event_rts::AudioEventInfo {
-        audio_name: "UnitAmbientBase".into(),
-        ..Default::default()
-    };
-    game_engine::common::audio::game_audio::initialize_global_audio_manager()
-        .lock()
-        .unwrap()
-        .register_audio_event_info(base.clone());
-    let mut custom_info = DynamicAudioEventInfo::from_base_info(&base);
-    custom_info.override_audio_name(" CUSTOM 100 UnitAmbientBase");
-    custom_info.override_volume(0.75);
-    custom_info.override_loop_count(4);
-
-    let mut saved = BasicDrawable::new(DrawableId(100));
-    saved.custom_sound_ambient_base_name = Some("UnitAmbientBase".to_string());
-    saved.custom_sound_ambient_dynamic_info = Some(custom_info);
-
-    let mut bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut bytes);
-        let mut save = XferSave::new(cursor, 1);
-        save.open("drawable_custom_ambient_sound_info").unwrap();
-        saved.xfer_snapshot(&mut save).unwrap();
-        save.close().unwrap();
-    }
-
-    let mut loaded = BasicDrawable::new(DrawableId(0));
-    let mut load = XferLoad::new(Cursor::new(bytes), 1);
-    load.open("drawable_custom_ambient_sound_info").unwrap();
-    loaded.xfer_snapshot(&mut load).unwrap();
-    load.close().unwrap();
-
-    assert_eq!(loaded.get_id(), DrawableId(100));
-    assert_eq!(
-        loaded.custom_sound_ambient_base_name.as_deref(),
-        Some("UnitAmbientBase")
-    );
-    assert!(!loaded.custom_sound_ambient_off);
-    let loaded_info = loaded.custom_sound_ambient_dynamic_info.as_ref().unwrap();
-    assert!((loaded_info.get_audio_event_info().volume - 0.75).abs() < f32::EPSILON);
-    assert_eq!(loaded_info.get_audio_event_info().loop_count, 4);
-}
-
-#[test]
-fn drawable_load_post_process_restarts_only_permanent_ambient() {
-    crate::test_support::ensure_ambient_host();
-    if let crate::test_process::TestProcess::ParentVerified = crate::test_process::run_bounded(
-        module_path!(),
-        "drawable_load_post_process_restarts_only_permanent_ambient",
-    ) {
-        return;
-    }
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
-
-    // These non-overridden permanent-loop facts must survive via the catalog,
-    // rather than being invented by the loader or repeated in XferNoName.
-    let base = game_engine::common::audio::audio_event_rts::AudioEventInfo {
-        audio_name: "PermanentAmbient".into(),
-        control: 1,
-        loop_count: 0,
-        ..Default::default()
-    };
-    game_engine::common::audio::game_audio::initialize_global_audio_manager()
-        .lock()
-        .unwrap()
-        .register_audio_event_info(base.clone());
-    let mut permanent = DynamicAudioEventInfo::from_base_info(&base);
-    permanent.override_audio_name(" CUSTOM 101 PermanentAmbient");
-
-    let mut saved = BasicDrawable::new(DrawableId(101));
-    saved.custom_sound_ambient_base_name = Some("PermanentAmbient".to_string());
-    saved.custom_sound_ambient_dynamic_info = Some(permanent);
-    saved.start_ambient_sound(false);
-    assert!(saved.ambient_sound_is_active());
-
-    let mut bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut bytes);
-        let mut save = XferSave::new(cursor, 1);
-        save.open("drawable_ambient_post").unwrap();
-        saved.xfer_snapshot(&mut save).unwrap();
-        save.close().unwrap();
-    }
-
-    let mut loaded = BasicDrawable::new(DrawableId(0));
-    let mut load = XferLoad::new(Cursor::new(bytes), 1);
-    load.open("drawable_ambient_post").unwrap();
-    loaded.xfer_snapshot(&mut load).unwrap();
-    load.close().unwrap();
-    assert!(!loaded.ambient_sound_is_active());
-    Snapshotable::load_post_process(&mut loaded).unwrap();
-    assert!(loaded.ambient_sound_is_active());
-
-    let mut oneshot = DynamicAudioEventInfo::new();
-    oneshot.override_audio_name("OneShotAmbient");
-    oneshot.override_loop_flag(false);
-    oneshot.override_loop_count(1);
-    let mut oneshot_drawable = BasicDrawable::new(DrawableId(102));
-    oneshot_drawable.custom_sound_ambient_dynamic_info = Some(oneshot);
-    oneshot_drawable.start_ambient_sound(true);
-    assert!(!oneshot_drawable.ambient_sound_is_active());
-}
-
-#[test]
-fn drawable_load_post_process_stops_when_ambient_disabled() {
-    crate::test_support::ensure_ambient_host();
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
-
-    let mut saved = BasicDrawable::new(DrawableId(103));
-    saved.ambient_sound_enabled = false;
-    saved.ambient_sound_enabled_from_script = true;
-
-    let mut bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut bytes);
-        let mut save = XferSave::new(cursor, 1);
-        save.open("drawable_ambient_disabled").unwrap();
-        saved.xfer_snapshot(&mut save).unwrap();
-        save.close().unwrap();
-    }
-
-    let mut loaded = BasicDrawable::new(DrawableId(0));
-    let mut load = XferLoad::new(Cursor::new(bytes), 1);
-    load.open("drawable_ambient_disabled").unwrap();
-    loaded.xfer_snapshot(&mut load).unwrap();
-    load.close().unwrap();
-    Snapshotable::load_post_process(&mut loaded).unwrap();
-    assert!(!loaded.ambient_sound_is_active());
-    assert!(!loaded.ambient_sound_enabled);
 }
 
 #[test]
@@ -2672,28 +1903,20 @@ fn source_instance_does_not_replace_object_pose_or_particle_parent() {
     );
 }
 #[test]
-fn source_base_and_instance_xfer_independently() {
+fn source_base_and_instance_archive_independently() {
     crate::test_support::ensure_ambient_host();
-    use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
-    use std::io::Cursor;
     let mut source = BasicDrawable::new(DrawableId(78));
     source.set_position(Vector3::new(12., 23., 34.));
     source.set_base_transform(Matrix4::rotation_y(0.7));
     source.set_instance_transform(
         Matrix4::translation(Vector3::new(1., 2., 3.)).mul(&Matrix4::rotation_z(0.2)),
     );
-    let mut bytes = Vec::new();
-    {
-        let mut save = XferSave::new(Cursor::new(&mut bytes), 1);
-        save.open("source-base-instance").unwrap();
-        source.xfer_snapshot(&mut save).unwrap();
-        save.close().unwrap();
-    }
+    let archive = source.capture_archive().unwrap();
     let mut loaded = BasicDrawable::new(DrawableId(0));
-    let mut load = XferLoad::new(Cursor::new(bytes), 1);
-    load.open("source-base-instance").unwrap();
-    loaded.xfer_snapshot(&mut load).unwrap();
-    load.close().unwrap();
+    loaded
+        .apply_archive(&archive, None, true, DisabledIconContent::Compatibility)
+        .unwrap();
+
     assert_eq!(
         loaded.native_base_transform(),
         source.native_base_transform()
