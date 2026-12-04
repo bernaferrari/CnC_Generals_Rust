@@ -1,7 +1,7 @@
 //! Shared skirmish setup state for menu coordination.
 
 use game_engine::System::{CHALLENGE_MAX_SLOTS, ChallengeGameInfoXfer, ChallengeSlotXfer};
-use game_network::{GameSlot, Money, SkirmishGameInfo, SlotState};
+use game_network::{GameSlot, SkirmishGameInfo, SlotState};
 use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Default)]
@@ -121,67 +121,5 @@ pub fn snapshot_skirmish_lobby(setup: &SkirmishSetup) -> ChallengeGameInfoXfer {
         seed: gi.get_seed(),
         superweapon_restriction: gi.get_superweapon_restriction(),
         starting_cash: gi.get_starting_cash().count_money(),
-    }
-}
-
-/// C++ GameStateMap.cpp:406 `xferSnapshot(TheSkirmishGameInfo)` restore.
-pub fn restore_skirmish_lobby(setup: &mut SkirmishSetup, lobby: Option<ChallengeGameInfoXfer>) {
-    if let Some(snapshot) = lobby {
-        let gi = setup.game_info_mut().game_info_mut();
-        gi.reset();
-        gi.set_crc_interval(snapshot.crc_interval);
-        if snapshot.in_game {
-            gi.set_in_game();
-        }
-        gi.set_game_in_progress(snapshot.in_progress);
-        if snapshot.surrendered {
-            gi.mark_as_surrendered();
-        }
-        if snapshot.in_progress {
-            gi.start_game(snapshot.game_id);
-        }
-        gi.set_local_ip(snapshot.local_ip);
-        gi.set_map(snapshot.map_name);
-        gi.set_map_crc(snapshot.map_crc);
-        gi.set_map_size(snapshot.map_size);
-        gi.set_map_contents_mask(snapshot.map_mask);
-        gi.set_seed(snapshot.seed);
-        gi.set_superweapon_restriction(snapshot.superweapon_restriction);
-        let mut cash = Money::new(0);
-        cash.init();
-        cash.deposit(snapshot.starting_cash);
-        gi.set_starting_cash(cash);
-        for i in 0..CHALLENGE_MAX_SLOTS {
-            if snapshot.preorder_mask & (1 << i) != 0 {
-                gi.mark_player_as_preorder(i);
-            }
-            let src = &snapshot.slots[i];
-            let state = match src.state {
-                0 => SlotState::Open,
-                1 => SlotState::Closed,
-                2 => SlotState::EasyAI,
-                3 => SlotState::MedAI,
-                4 => SlotState::BrutalAI,
-                5 => SlotState::Player,
-                _ => SlotState::Closed,
-            };
-            let mut slot = GameSlot::new();
-            slot.set_state(state, src.name.clone(), 0);
-            if src.is_accepted {
-                slot.set_accept();
-            }
-            slot.mute(src.is_muted);
-            slot.set_player_template(src.orig_player_template);
-            slot.set_start_pos(src.orig_start_pos);
-            slot.set_color(src.orig_color);
-            slot.save_off_original_info();
-            slot.set_team_number(src.team_number);
-            slot.set_color(src.color);
-            slot.set_start_pos(src.start_pos);
-            slot.set_player_template(src.player_template);
-            gi.set_slot(i, slot);
-        }
-    } else {
-        *setup.game_info_mut() = SkirmishGameInfo::default();
     }
 }

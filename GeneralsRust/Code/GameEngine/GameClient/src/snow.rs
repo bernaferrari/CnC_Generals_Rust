@@ -773,7 +773,7 @@ mod tests {
         let reset_fn = init
             .split("pub fn reset(&mut self)")
             .nth(1)
-            .and_then(|rest| rest.split("pub fn init_savegame_counter_bridge").next())
+            .and_then(|rest| rest.split("pub fn init_core_subsystems").next())
             .unwrap_or(init);
         assert!(
             reset_fn.contains("self.snow.reset()"),

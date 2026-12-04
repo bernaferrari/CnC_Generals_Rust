@@ -3,13 +3,16 @@
 // Desc: Game state singleton from which to load and save the game state
 
 use super::super::xfer::*;
-use super::game_state_map::GameStateMap;
 use chrono::{Datelike, Local, Timelike};
 use std::path::{Path, PathBuf};
 
 // ------------------------------------------------------------------------------------------------
 // Constants
 // ------------------------------------------------------------------------------------------------
+const PORTABLE_SAVE: &str = "Save\\";
+const PORTABLE_MAPS: &str = "Maps\\";
+const PORTABLE_USER_MAPS: &str = "UserData\\Maps\\";
+
 /// C++ CampaignManager.h:111 `INVALID_MISSION_NUMBER`.
 const INVALID_MISSION_NUMBER: i32 = -1;
 
@@ -421,11 +424,6 @@ impl GameState {
 
     /// Initialize the game state system
     pub fn init(&mut self) {
-        self.add_snapshot_block(
-            "CHUNK_GameStateMap".to_string(),
-            Box::new(GameStateMap::new(self.save_directory.clone())),
-            SnapshotType::SaveLoad,
-        );
         // C++ parity: register and keep canonical snapshot block ordering at init time.
         self.ensure_snapshot_block_order(SnapshotType::SaveLoad);
         self.ensure_snapshot_block_order(SnapshotType::DeepCrcLogicOnly);
@@ -587,7 +585,7 @@ impl GameState {
         if !save_dir.is_empty()
             && (lower == save_dir || lower.starts_with(&format!("{save_dir}\\")))
         {
-            let mut out = String::from(super::game_state_map::PORTABLE_SAVE);
+            let mut out = String::from(PORTABLE_SAVE);
             out.push_str(&self.get_map_leaf_name(&normalized));
             return out.to_lowercase();
         }
@@ -596,12 +594,12 @@ impl GameState {
         // cannot win. C++ PREFIX on getUserMapDir() vs getMapDir() is
         // unambiguous; we approximate with directory-boundary names.
         if Self::dir_prefix_index(&lower, "userdata\\maps").is_some() {
-            let mut out = String::from(super::game_state_map::PORTABLE_USER_MAPS);
+            let mut out = String::from(PORTABLE_USER_MAPS);
             out.push_str(&Self::get_map_leaf_and_dir_name(&normalized));
             return out.to_lowercase();
         }
         if Self::dir_prefix_index(&lower, "maps").is_some() {
-            let mut out = String::from(super::game_state_map::PORTABLE_MAPS);
+            let mut out = String::from(PORTABLE_MAPS);
             out.push_str(&Self::get_map_leaf_and_dir_name(&normalized));
             return out.to_lowercase();
         }
@@ -613,21 +611,21 @@ impl GameState {
     pub fn portable_map_path_to_real_map_path(&self, path: &str) -> String {
         // C++ GameState.cpp:881-900 uses startsWithNoCase on the portable prefix
         // after realMapPathToPortableMapPath lowercased the stored string.
-        if Self::starts_with_no_case(path, super::game_state_map::PORTABLE_SAVE) {
+        if Self::starts_with_no_case(path, PORTABLE_SAVE) {
             let leaf = self.get_map_leaf_name(path);
             return self
                 .get_file_path_in_save_directory(&leaf)
                 .to_string_lossy()
                 .to_string();
         }
-        if Self::starts_with_no_case(path, super::game_state_map::PORTABLE_MAPS) {
+        if Self::starts_with_no_case(path, PORTABLE_MAPS) {
             let mut out = String::from("Maps\\");
-            out.push_str(&path[super::game_state_map::PORTABLE_MAPS.len()..]);
+            out.push_str(&path[PORTABLE_MAPS.len()..]);
             return out.to_lowercase();
         }
-        if Self::starts_with_no_case(path, super::game_state_map::PORTABLE_USER_MAPS) {
+        if Self::starts_with_no_case(path, PORTABLE_USER_MAPS) {
             let mut out = String::from("UserData\\Maps\\");
-            out.push_str(&path[super::game_state_map::PORTABLE_USER_MAPS.len()..]);
+            out.push_str(&path[PORTABLE_USER_MAPS.len()..]);
             return out.to_lowercase();
         }
 

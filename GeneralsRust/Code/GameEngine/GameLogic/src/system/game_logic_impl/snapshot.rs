@@ -429,10 +429,6 @@ pub struct CampaignGameLogicSnapshot<'a> {
     pub campaign: &'a mut game_engine::System::CampaignManagerXferState,
 }
 impl XferSnapshotTrait for CampaignGameLogicSnapshot<'_> {
-    fn saved_map_runtime(&mut self) -> Option<&mut dyn SavedMapRuntime> {
-        Some(self.logic)
-    }
-
     fn crc(&mut self, _xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
         Ok(())
     }

@@ -90,8 +90,7 @@ use crate::video_player::{
     VideoPlayerInterface as GlobalVideoPlayerInterface, get_video_player, shutdown_video_player,
 };
 use game_engine::System::{
-    register_save_load_campaign_hooks, register_save_load_mission_hooks,
-    register_save_load_skirmish_hooks,
+    register_save_load_campaign_hooks,
 };
 use game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL;
 use game_engine::common::game_lod::prefers_low_res_movies;

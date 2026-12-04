@@ -381,7 +381,6 @@ impl GameClient {
         self.init_message_translators()?;
         self.init_network_bridge();
         self.init_recorder_bridge();
-        self.init_savegame_counter_bridge();
         // Each receiving GameClient owns its own campaign runtime. Definitions
         // are initialized here; construction itself remains inert.
         self.campaign_manager.init();
@@ -674,32 +673,6 @@ impl GameClient {
 
         log::info!("GameClient reset completed");
         Ok(())
-    }
-
-    pub fn init_savegame_counter_bridge(&self) {
-        register_save_load_mission_hooks(
-            Some(Arc::new(|| {
-                // C++ GameState.cpp:699-700 — clearGameData(FALSE) only if isInGame.
-                let _ = TheGameLogic::clear_game_data();
-            })),
-            None,
-        );
-        // Campaign state is borrowed from the receiving GameClient at each
-        // save/load operation; do not publish an ambient campaign callback.
-        // C++ GameStateMap.cpp:406 xferSnapshot(TheSkirmishGameInfo) v4: the
-        // hooks carry this client's lobby, not an ambient lookup.
-        let save_setup = self.window_manager_owner.skirmish_setup();
-        let load_setup = Arc::clone(&save_setup);
-        register_save_load_skirmish_hooks(
-            Some(Arc::new(move || {
-                let setup = save_setup.lock().unwrap_or_else(|e| e.into_inner());
-                Some(crate::gui::skirmish_setup::snapshot_skirmish_lobby(&setup))
-            })),
-            Some(Arc::new(move |lobby| {
-                let mut setup = load_setup.lock().unwrap_or_else(|e| e.into_inner());
-                crate::gui::skirmish_setup::restore_skirmish_lobby(&mut setup, lobby);
-            })),
-        );
     }
 
     // Subsystem initialization methods

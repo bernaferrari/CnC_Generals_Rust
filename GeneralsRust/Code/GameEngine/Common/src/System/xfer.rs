@@ -4,7 +4,6 @@
 //       from other subsystems. It can work things such as file reading, file writing,
 //       CRC computations etc
 
-use super::SaveGame::game_state::GameState;
 use crate::common::rts::science::{SCIENCE_INVALID, ScienceType, get_science_store};
 use crate::common::system::geometry::Matrix3D;
 use crate::common::system::kind_of::KIND_OF_BIT_NAMES;
@@ -641,27 +640,11 @@ pub trait Snapshot {
         false
     }
 
-    /// An operation loan for GameLogic may also own the preceding map block.
-    fn saved_map_runtime(&mut self) -> Option<&mut dyn crate::System::SaveGame::SavedMapRuntime> {
-        None
-    }
-
     /// Run the "light" CRC check on this data structure
     fn crc(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus>;
 
     /// Run save, load, or deep CRC check on this data structure
     fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus>;
-
-    /// Bridges that need GameState data must use the caller-provided reference —
-    /// get_game_state() self-deadlocks because the block loop holds the mutex.
-    fn xfer_with_state(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        state: &mut GameState,
-    ) -> Result<(), XferStatus> {
-        let _ = state;
-        self.xfer(xfer)
-    }
 
     /// Post process phase for loading save games
     fn load_post_process(&mut self) -> Result<(), XferStatus>;

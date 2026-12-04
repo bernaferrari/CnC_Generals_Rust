@@ -43,11 +43,11 @@ pub use xfer_save::XferSave;
 
 pub use SaveGame::{
     CHALLENGE_MAX_SLOTS, CampaignManagerXferState, ChallengeGameInfoXfer,
-    ChallengeSlotXfer, GameState, GameStateMap, SaveCode, SaveDate, SaveFileType, SaveGameInfo,
+    ChallengeSlotXfer, GameState, SaveCode, SaveDate, SaveFileType, SaveGameInfo,
     SaveLoadLayoutType, SnapshotType, get_game_state, get_runtime_drawable_id_counter,
     get_runtime_object_id_counter, init_game_state, register_drawable_id_counter_hooks,
     register_object_id_counter_hooks, register_save_game_ui_hooks, register_save_load_campaign_hooks,
     register_save_load_lifecycle_hooks, register_save_load_mission_hooks,
-    register_save_load_skirmish_hooks, register_save_lock_ghost_objects_hook,
+    register_save_lock_ghost_objects_hook,
     set_runtime_drawable_id_counter, set_runtime_object_id_counter,
 };
