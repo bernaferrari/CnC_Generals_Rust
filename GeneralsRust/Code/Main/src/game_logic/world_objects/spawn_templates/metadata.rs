@@ -790,8 +790,8 @@ impl GameLogic {
                         .unwrap_or(true),
                     door_open_time: module
                         .attribute("DoorOpenTime")
-                        .and_then(parse_duration_frames)
-                        .unwrap_or(1),
+                        .and_then(generals_sim::containment_door::parse_door_open_time)
+                        .unwrap_or(generals_sim::containment_door::DEFAULT_DOOR_OPEN_TIME),
                 };
                 // Retail gives an object one active normal contain interface.
                 // A malformed/custom stack is not safely representable here;

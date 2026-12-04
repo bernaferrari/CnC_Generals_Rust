@@ -4,6 +4,9 @@
 //! objects. This provides the fundamental containment functionality that is common to
 //! all container modules.
 
+use generals_sim::containment_door::{
+    DEFAULT_DOOR_OPEN_TIME, OpenContainDoor, parse_door_open_time as parse_authored_door_open_time,
+};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
@@ -267,94 +270,6 @@ pub fn leftover_scatter_to_nearby_position_at(
     }
 }
 
-/// C++ `OpenContainModuleData::m_doorOpenTime` default (`OpenContain.cpp:57`).
-pub const OPEN_CONTAIN_DEFAULT_DOOR_OPEN_TIME: u32 = 1;
-
-/// C++ `exitObjectViaDoor` / `OpenContain::update` door pulse.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LeftoverOpenContainDoorPulse {
-    pub countdown: u32,
-    /// clear `DOOR_1_CLOSING`, set `DOOR_1_OPENING`.
-    pub set_opening: bool,
-    /// clear `DOOR_1_OPENING`, set `DOOR_1_CLOSING`.
-    pub set_closing: bool,
-}
-
-/// C++ `m_doorCloseCountdown = m_doorOpenTime`; nonzero flashes OPENING.
-pub fn leftover_open_contain_start_exit_door(door_open_time: u32) -> LeftoverOpenContainDoorPulse {
-    LeftoverOpenContainDoorPulse {
-        countdown: door_open_time,
-        set_opening: door_open_time > 0,
-        set_closing: false,
-    }
-}
-
-/// C++ `OpenContain::update` door tick: decrement, close when it hits 0.
-pub fn leftover_open_contain_tick_exit_door(countdown: u32) -> LeftoverOpenContainDoorPulse {
-    if countdown == 0 {
-        return LeftoverOpenContainDoorPulse {
-            countdown: 0,
-            set_opening: false,
-            set_closing: false,
-        };
-    }
-    let next = countdown.saturating_sub(1);
-    LeftoverOpenContainDoorPulse {
-        countdown: next,
-        set_opening: false,
-        set_closing: next == 0,
-    }
-}
-
-fn leftover_contain_module_door_open_time(template_name: &str) -> Option<u32> {
-    if template_name.is_empty() {
-        return None;
-    }
-    let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
-    let factory = guard.as_ref()?;
-    let tmpl = factory.find_effective_template(template_name)?;
-    for entry in tmpl.get_behavior_module_info().iter() {
-        if !LEFTOVER_CONTAIN_MODULE_NAMES
-            .iter()
-            .any(|n| entry.name.as_str().eq_ignore_ascii_case(n))
-        {
-            continue;
-        }
-        let module_data = entry.data.read();
-        if let Some(kind) = crate::contain_module_overrides::ContainModuleDataKind::from_module_data(&*module_data) {
-            return Some(kind.open_data().door_open_time);
-        }
-        if let Some(raw) = module_data.get_ini_field("DoorOpenTime") {
-            if let Ok(frames) = INI::parse_duration_unsigned_int(raw.trim()) {
-                return Some(frames);
-            }
-        }
-    }
-    None
-}
-
-/// Leftover ThingFactory `DoorOpenTime`, else C++ default 1 frame.
-pub fn leftover_open_contain_door_open_time(template_name: &str) -> u32 {
-    leftover_contain_module_door_open_time(template_name)
-        .unwrap_or(OPEN_CONTAIN_DEFAULT_DOOR_OPEN_TIME)
-}
-
-/// Live host: C++ `exitObjectViaDoor` door start with an explicit DoorOpenTime.
-/// The countdown is `OpenContain::m_doorCloseCountdown` on the container, not a process map.
-pub fn leftover_open_contain_arm_exit_door(door_open_time: u32) -> LeftoverOpenContainDoorPulse {
-    leftover_open_contain_start_exit_door(door_open_time)
-}
-
-/// Leftover ThingFactory `DoorOpenTime` when present, else the live-host fallback.
-pub fn leftover_open_contain_resolved_door_open_time(template_name: &str, fallback: u32) -> u32 {
-    leftover_contain_module_door_open_time(template_name).unwrap_or(fallback)
-}
-
-/// Live host: C++ `exitObjectViaDoor` door start (countdown + OPENING).
-pub fn leftover_open_contain_open_exit_door(template_name: &str) -> LeftoverOpenContainDoorPulse {
-    leftover_open_contain_arm_exit_door(leftover_open_contain_door_open_time(template_name))
-}
-
 /// Configuration data for OpenContain module
 #[derive(Debug, Clone)]
 pub struct OpenContainModuleData {
@@ -404,7 +319,7 @@ impl Default for OpenContainModuleData {
             number_of_exit_paths: 1,
             damage_percentage_to_units: 0.0,
             is_burned_death_to_units: true,
-            door_open_time: 1,
+            door_open_time: DEFAULT_DOOR_OPEN_TIME,
             // C++ OpenContain.cpp:58 clears then flips the mask: everything is allowed.
             allow_inside_kind_of: KindOfMaskType::MAX,
             forbid_inside_kind_of: 0,
@@ -583,7 +498,7 @@ fn parse_door_open_time(
     tokens: &[&str],
 ) -> Result<(), INIError> {
     let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.door_open_time = INI::parse_duration_unsigned_int(token)?;
+    data.door_open_time = parse_authored_door_open_time(token).ok_or(INIError::InvalidData)?;
     Ok(())
 }
 
@@ -767,7 +682,7 @@ pub struct OpenContain {
     /// Whether load sounds are enabled.
     load_sounds_enabled: bool,
     /// Frames remaining before door closes (0 when idle).
-    door_close_countdown: UnsignedInt,
+    containment_door: OpenContainDoor,
     /// Number of stealth garrison units in this container.
     stealth_units_contained: UnsignedInt,
     /// Exit path suffix to use next when multiple paths are available.
@@ -901,7 +816,7 @@ impl OpenContain {
             last_load_sound_frame: 0,
             last_unload_sound_frame: 0,
             load_sounds_enabled: true,
-            door_close_countdown: 0,
+            containment_door: OpenContainDoor::default(),
             stealth_units_contained: 0,
             which_exit_path: 1,
             condition_state: ModelConditionFlags::empty(),
@@ -1033,23 +948,15 @@ impl OpenContain {
                 err
             );
         }
-        let countdown = self.door_close_countdown;
-        if countdown > 0 {
-            let pulse = leftover_open_contain_tick_exit_door(countdown);
-            self.door_close_countdown = pulse.countdown;
-            if pulse.set_closing {
-                let owner_id = self.get_object_id();
-                if owner_id != crate::common::INVALID_ID {
-                    let _ = self.objects().with_object_mut(
-                        owner_id,
-                        |owner_guard| {
-                            let _ = owner_guard.clear_and_set_model_condition_flags(
-                                MODELCONDITION_DOOR_1_OPENING,
-                                MODELCONDITION_DOOR_1_CLOSING,
-                            );
-                        },
+        if self.containment_door.tick().is_some() {
+            let owner_id = self.get_object_id();
+            if owner_id != crate::common::INVALID_ID {
+                let _ = self.objects().with_object_mut(owner_id, |owner_guard| {
+                    let _ = owner_guard.clear_and_set_model_condition_flags(
+                        MODELCONDITION_DOOR_1_OPENING,
+                        MODELCONDITION_DOOR_1_CLOSING,
                     );
-                }
+                });
             }
         }
         if !self.object_enter_exit_info.is_empty() {
@@ -2053,9 +1960,11 @@ impl OpenContain {
             return Ok(None);
         }
 
-        let pulse = leftover_open_contain_start_exit_door(self.module_data.read().door_open_time);
-        self.door_close_countdown = pulse.countdown;
-        if pulse.set_opening {
+        if self
+            .containment_door
+            .open(self.module_data.read().door_open_time)
+            .is_some()
+        {
             let _ =
                 self.objects().with_object_mut(owner_id, |owner_guard| {
                     let _ = owner_guard.clear_and_set_model_condition_flags(
@@ -3066,11 +2975,11 @@ impl Snapshotable for OpenContain {
         xfer.xfer_unsigned_int(&mut self.stealth_units_contained)
             .map_err(|e| e.to_string())?;
 
-        let mut door_close_countdown = self.door_close_countdown;
+        let mut door_close_countdown = self.containment_door.remaining();
         xfer.xfer_unsigned_int(&mut door_close_countdown)
             .map_err(|e| e.to_string())?;
         if xfer.get_xfer_mode() == XferMode::Load {
-            self.door_close_countdown = door_close_countdown;
+            self.containment_door = OpenContainDoor::from_countdown(door_close_countdown);
         }
 
         Self::xfer_model_condition_flags(xfer, &mut self.condition_state)?;
@@ -3264,7 +3173,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_door_open_time_accepts_duration_suffixes() {
+    fn parse_door_open_time_uses_the_cpp_unsigned_millisecond_prefix() {
         let mut data = OpenContainModuleData::default();
         let mut ini = INI::new();
 
@@ -3272,33 +3181,7 @@ mod tests {
         assert_eq!(data.door_open_time, 45);
 
         parse_door_open_time(&mut ini, &mut data, &["1.5s"]).expect("duration");
-        assert_eq!(data.door_open_time, 45);
-    }
-
-    #[test]
-    fn leftover_open_contain_start_and_tick_match_cpp() {
-        let open = leftover_open_contain_start_exit_door(1);
-        assert_eq!(open.countdown, 1);
-        assert!(open.set_opening);
-        assert!(!open.set_closing);
-        let close = leftover_open_contain_tick_exit_door(open.countdown);
-        assert_eq!(close.countdown, 0);
-        assert!(close.set_closing);
-        assert!(!close.set_opening);
-        let zero = leftover_open_contain_start_exit_door(0);
-        assert_eq!(zero.countdown, 0);
-        assert!(!zero.set_opening);
-        assert!(!leftover_open_contain_tick_exit_door(0).set_closing);
-        assert_eq!(leftover_open_contain_door_open_time(""), 1);
-        assert_eq!(leftover_open_contain_resolved_door_open_time("", 0), 0);
-        assert_eq!(leftover_open_contain_resolved_door_open_time("", 7), 7);
-        let live = leftover_open_contain_open_exit_door("");
-        assert_eq!(live, open);
-        let tick = leftover_open_contain_tick_exit_door(live.countdown);
-        assert_eq!(tick, close);
-        let armed = leftover_open_contain_arm_exit_door(0);
-        assert!(!armed.set_opening);
-        assert_eq!(armed.countdown, 0);
+        assert_eq!(data.door_open_time, 1);
     }
 
     #[test]
@@ -3310,7 +3193,7 @@ mod tests {
         saved.player_who_entered = PlayerMaskType::PLAYER_1 | PlayerMaskType::PLAYER_3;
         saved.last_unload_sound_frame = 12;
         saved.last_load_sound_frame = 34;
-        saved.door_close_countdown = 56;
+        saved.containment_door = OpenContainDoor::from_countdown(56);
         saved.stealth_units_contained = 2;
         saved.which_exit_path = 3;
         saved.condition_state = ModelConditionFlags::LOADED | ModelConditionFlags::DOOR_1_OPENING;
@@ -3354,7 +3237,7 @@ mod tests {
         );
         assert_eq!(loaded.last_unload_sound_frame, 12);
         assert_eq!(loaded.last_load_sound_frame, 34);
-        assert_eq!(loaded.door_close_countdown, 56);
+        assert_eq!(loaded.containment_door.remaining(), 56);
         assert_eq!(loaded.stealth_units_contained, 2);
         assert_eq!(loaded.which_exit_path, 3);
         assert_eq!(

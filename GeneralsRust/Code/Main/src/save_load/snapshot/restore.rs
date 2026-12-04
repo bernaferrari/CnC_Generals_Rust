@@ -1051,7 +1051,7 @@ impl SnapshotBuilder {
                             "OpenContain door timer has no receiving container".into(),
                         ));
                     }
-                    object.door_close_countdown = *countdown;
+                    object.containment_door = generals_sim::containment_door::OpenContainDoor::from_countdown(*countdown);
                 }
                 ModuleSnapshot::CaveContain {
                     needs_build_complete,

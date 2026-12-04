@@ -424,7 +424,7 @@ const fn default_enclosing_container() -> bool {
 }
 
 const fn default_door_open_time() -> u32 {
-    1
+    generals_sim::containment_door::DEFAULT_DOOR_OPEN_TIME
 }
 
 const fn default_reset_mood_check_time_on_exit() -> bool {
@@ -472,7 +472,7 @@ impl Default for ContainModuleMetadata {
             forbid_inside_kind_of: 0,
             keep_container_velocity_on_exit: false,
             reset_mood_check_time_on_exit: true,
-            door_open_time: 1,
+            door_open_time: default_door_open_time(),
             parachute: None,
         }
     }

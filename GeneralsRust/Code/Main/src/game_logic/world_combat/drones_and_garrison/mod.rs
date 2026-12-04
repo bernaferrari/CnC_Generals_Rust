@@ -6,7 +6,6 @@
 
 mod defector;
 mod firepoints;
-pub(crate) use firepoints::apply_leftover_open_contain_door_pulse;
 pub(crate) use firepoints::open_contain_exit_path;
 mod garrison;
 mod neutron;

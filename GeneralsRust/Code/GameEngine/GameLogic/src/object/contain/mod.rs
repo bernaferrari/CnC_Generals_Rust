@@ -59,12 +59,9 @@ pub use helix_contain::{HelixContain, HelixContainModuleData};
 pub use internet_hack_contain::{InternetHackContain, InternetHackContainModuleData};
 pub use mob_nexus_contain::{MobNexusContain, MobNexusContainModuleData};
 pub use open_contain::{
-    CONTAIN_MAX_UNKNOWN, LeftoverOpenContainDoorPulse, OPEN_CONTAIN_DEFAULT_DOOR_OPEN_TIME,
+    CONTAIN_MAX_UNKNOWN,
     ObjectTemplate, OpenContain, OpenContainModuleData, leftover_contain_module_enter_sound,
     leftover_contain_module_exit_sound, leftover_do_load_sound, leftover_do_unload_sound,
-    leftover_open_contain_arm_exit_door, leftover_open_contain_door_open_time,
-    leftover_open_contain_open_exit_door, leftover_open_contain_resolved_door_open_time,
-    leftover_open_contain_start_exit_door, leftover_open_contain_tick_exit_door,
 };
 pub use overlord_contain::{OverlordContain, OverlordContainModuleData};
 pub use parachute_contain::{ParachuteContain, ParachuteContainModuleData};

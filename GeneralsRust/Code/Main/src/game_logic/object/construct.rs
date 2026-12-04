@@ -889,7 +889,7 @@ impl Object {
             which_exit_path: 0,
             open_contain_rally_point: None,
             pathfind_layer: 1,
-            door_close_countdown: 0,
+            containment_door: Default::default(),
             last_load_sound_frame: 0,
             last_unload_sound_frame: 0,
 
@@ -1685,7 +1685,7 @@ impl Object {
             which_exit_path: 0,
             open_contain_rally_point: None,
             pathfind_layer: 1,
-            door_close_countdown: 0,
+            containment_door: Default::default(),
             last_load_sound_frame: 0,
             last_unload_sound_frame: 0,
 

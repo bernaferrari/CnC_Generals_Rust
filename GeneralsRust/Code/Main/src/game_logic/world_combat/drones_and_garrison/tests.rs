@@ -1707,7 +1707,7 @@ fn walk_unit_via_open_contain_exit_opens_and_closes_leftover_door() {
     );
     assert_eq!(bits & (1u128 << close_b), 0);
     assert_eq!(
-        logic.host_object(transport).unwrap().door_close_countdown,
+        logic.host_object(transport).unwrap().containment_door.remaining(),
         1,
         "C++ default DoorOpenTime is 1 frame"
     );
@@ -1723,7 +1723,7 @@ fn walk_unit_via_open_contain_exit_opens_and_closes_leftover_door() {
     );
     assert_ne!(bits & (1u128 << close_b), 0);
     assert_eq!(
-        logic.host_object(transport).unwrap().door_close_countdown,
+        logic.host_object(transport).unwrap().containment_door.remaining(),
         0
     );
 }
@@ -1778,7 +1778,7 @@ fn walk_unit_via_open_contain_exit_door_open_time_zero_skips() {
         .unwrap();
     logic.walk_unit_via_open_contain_exit(rider, transport);
     let c = logic.host_object(transport).unwrap();
-    assert_eq!(c.door_close_countdown, 0);
+    assert_eq!(c.containment_door.remaining(), 0);
     assert_eq!(
         c.model_condition_bits & (1u128 << door_1_opening_model_bit()),
         0

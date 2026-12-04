@@ -236,8 +236,11 @@ impl OpenContain {
         world: &mut dyn AiWorld,
     ) {
         assert!(self.module_data.read().number_of_exit_paths <= 0);
-        self.door_close_countdown = self.module_data.read().door_open_time;
-        if self.door_close_countdown != 0 {
+        let opens = self
+            .containment_door
+            .open(self.module_data.read().door_open_time)
+            .is_some();
+        if opens {
             let owner = world
                 .object(self.get_object_id())
                 .expect("admitted exit owner retired");
@@ -260,12 +263,15 @@ impl OpenContain {
     ) -> crate::modules::OwnedContainExitPath {
         assert!(self.module_data.read().number_of_exit_paths > 0);
         // Door flags precede pristine-bone selection, matching OpenContain.cpp915.
-        self.door_close_countdown = self.module_data.read().door_open_time;
+        let opens = self
+            .containment_door
+            .open(self.module_data.read().door_open_time)
+            .is_some();
         let owner = world
             .object(self.get_object_id())
             .expect("admitted exit owner retired");
         let mut owner = owner.write().expect("admitted exit owner poisoned");
-        if self.door_close_countdown != 0 {
+        if opens {
             owner
                 .clear_and_set_model_condition_flags(
                     MODELCONDITION_DOOR_1_CLOSING,

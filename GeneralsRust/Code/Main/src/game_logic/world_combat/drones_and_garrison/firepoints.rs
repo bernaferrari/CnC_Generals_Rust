@@ -292,25 +292,3 @@ pub(super) fn station_occupant_fire_point(
     }
     (0, bd.garrison_station_points[0])
 }
-
-pub(crate) fn apply_leftover_open_contain_door_pulse(
-    obj: &mut Object,
-    pulse: gamelogic::object::contain::open_contain::LeftoverOpenContainDoorPulse,
-) {
-    use crate::game_logic::host_enum_table_residual::{
-        door_1_closing_model_bit, door_1_opening_model_bit,
-    };
-    if !pulse.set_opening && !pulse.set_closing {
-        return;
-    }
-    let open_b = door_1_opening_model_bit();
-    let close_b = door_1_closing_model_bit();
-    if pulse.set_opening {
-        obj.model_condition_bits &= !(1u128 << close_b);
-        obj.model_condition_bits |= 1u128 << open_b;
-    }
-    if pulse.set_closing {
-        obj.model_condition_bits &= !(1u128 << open_b);
-        obj.model_condition_bits |= 1u128 << close_b;
-    }
-}

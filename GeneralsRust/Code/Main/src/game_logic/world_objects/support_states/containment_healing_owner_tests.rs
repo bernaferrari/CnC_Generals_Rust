@@ -160,7 +160,7 @@ fn heal_contain_uses_container_source_and_receiving_body_callbacks() {
     owner
         .host_object_mut(container)
         .unwrap()
-        .door_close_countdown = 99;
+        .containment_door = generals_sim::containment_door::OpenContainDoor::from_countdown(99);
     owner.frame = 130;
     owner.tick_heal_contain_and_tunnel().unwrap();
     assert_healing(&owner, passenger, Some(container), 100.0);

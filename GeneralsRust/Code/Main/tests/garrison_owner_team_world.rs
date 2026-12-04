@@ -1415,6 +1415,31 @@ fn transport_exit_door_continues_across_bincode_and_typed_world() {
         .create_object_for_player("SnapshotDoorTransport", 2, Vec3::new(50.0, 0.0, 50.0))
         .expect("create authored transport");
     enter(&mut original, transport, rider);
+    // The active compatibility factory may carry an older definition for the
+    // same template. The exit must use the receiving Object's admitted data.
+    original.with_own_services(|| {
+        use game_engine::common::thing::module_factory::ModuleFactory;
+        use game_engine::common::thing::thing_factory::{ThingFactory, get_thing_factory};
+
+        let mut modules = ModuleFactory::new();
+        gamelogic::contain_module_overrides::register_native_module_overrides(&mut modules)
+            .unwrap();
+        let mut factory = ThingFactory::new();
+        assert_eq!(
+            factory.load_ini_text_with_module_factory(
+                r#"
+Object SnapshotDoorTransport
+  Behavior = TransportContain CompatibilityDoor
+    DoorOpenTime = 300
+  End
+End
+"#,
+                &mut modules,
+            ),
+            1,
+        );
+        *get_thing_factory().unwrap() = Some(factory);
+    });
     let result = CommandExecutor::new(&mut original, 2)
         .execute_command(GameCommand {
             command_type: CommandType::Exit,
@@ -1429,7 +1454,7 @@ fn transport_exit_door_continues_across_bincode_and_typed_world() {
     let remaining = original
         .host_object(transport)
         .unwrap()
-        .door_close_countdown;
+        .containment_door.remaining();
     assert_eq!(remaining, 3, "100 ms arms three logic frames");
     let plain = original
         .create_object_for_player("PlainNonContainer", 1, Vec3::new(80.0, 0.0, 80.0))
@@ -1469,11 +1494,11 @@ fn transport_exit_door_continues_across_bincode_and_typed_world() {
     builder.restore_from_snapshot(&binary, &mut first).unwrap();
     builder.restore_from_snapshot(&direct, &mut second).unwrap();
     assert_eq!(
-        first.host_object(transport).unwrap().door_close_countdown,
+        first.host_object(transport).unwrap().containment_door.remaining(),
         remaining
     );
     assert_eq!(
-        second.host_object(transport).unwrap().door_close_countdown,
+        second.host_object(transport).unwrap().containment_door.remaining(),
         remaining
     );
     first
@@ -1484,7 +1509,7 @@ fn transport_exit_door_continues_across_bincode_and_typed_world() {
     first.update();
     assert_eq!(first.get_current_frame(), frame_before_pause + 1);
     assert_eq!(
-        first.host_object(transport).unwrap().door_close_countdown,
+        first.host_object(transport).unwrap().containment_door.remaining(),
         remaining
     );
     first
@@ -1495,13 +1520,13 @@ fn transport_exit_door_continues_across_bincode_and_typed_world() {
         first.update();
     }
     let first_transport = first.host_object(transport).unwrap();
-    assert_eq!(first_transport.door_close_countdown, 0);
+    assert_eq!(first_transport.containment_door.remaining(), 0);
     assert_ne!(
         first_transport.model_condition_bits & (1u128 << door_1_closing_model_bit()),
         0
     );
     assert_eq!(
-        second.host_object(transport).unwrap().door_close_countdown,
+        second.host_object(transport).unwrap().containment_door.remaining(),
         remaining
     );
     for _ in 0..remaining {
@@ -1510,7 +1535,7 @@ fn transport_exit_door_continues_across_bincode_and_typed_world() {
     }
     for game in [&original, &second] {
         let transport = game.host_object(transport).unwrap();
-        assert_eq!(transport.door_close_countdown, 0);
+        assert_eq!(transport.containment_door.remaining(), 0);
         assert_ne!(
             transport.model_condition_bits & (1u128 << door_1_closing_model_bit()),
             0
@@ -1538,7 +1563,7 @@ fn parachute_updates_its_door_once_and_respects_first_wake_and_disabled() {
             .push(passenger);
         world.host_object_mut(passenger).unwrap().contained_by = Some(chute);
         let object = world.host_object_mut(chute).unwrap();
-        object.door_close_countdown = 3;
+        object.containment_door = generals_sim::containment_door::OpenContainDoor::from_countdown(3);
         object.player_who_entered = Some(2);
         object.model_condition_bits |= 1u128 << door_1_opening_model_bit();
         chute
@@ -1550,7 +1575,7 @@ fn parachute_updates_its_door_once_and_respects_first_wake_and_disabled() {
     assert_eq!(game.get_current_frame(), 1, "the frame must complete");
     assert_eq!(game.host_object(chute).unwrap().player_who_entered, Some(2));
     assert_eq!(
-        game.host_object(chute).unwrap().door_close_countdown,
+        game.host_object(chute).unwrap().containment_door.remaining(),
         3,
         "frame zero must not run ParachuteContain::update"
     );
@@ -1558,7 +1583,7 @@ fn parachute_updates_its_door_once_and_respects_first_wake_and_disabled() {
     assert_eq!(game.get_current_frame(), 2, "the frame must complete");
     assert_eq!(game.host_object(chute).unwrap().player_who_entered, None);
     assert_eq!(
-        game.host_object(chute).unwrap().door_close_countdown,
+        game.host_object(chute).unwrap().containment_door.remaining(),
         2,
         "the base OpenContain update runs exactly once"
     );
@@ -1566,15 +1591,15 @@ fn parachute_updates_its_door_once_and_respects_first_wake_and_disabled() {
         .unwrap()
         .set_status_disabled_script_disabled(true);
     game.update();
-    assert_eq!(game.host_object(chute).unwrap().door_close_countdown, 2);
+    assert_eq!(game.host_object(chute).unwrap().containment_door.remaining(), 2);
     game.host_object_mut(chute)
         .unwrap()
         .set_status_disabled_script_disabled(false);
     game.update();
-    assert_eq!(game.host_object(chute).unwrap().door_close_countdown, 1);
+    assert_eq!(game.host_object(chute).unwrap().containment_door.remaining(), 1);
     game.update();
     let object = game.host_object(chute).unwrap();
-    assert_eq!(object.door_close_countdown, 0);
+    assert_eq!(object.containment_door.remaining(), 0);
     assert_eq!(
         object.model_condition_bits & (1u128 << door_1_opening_model_bit()),
         0
@@ -1584,7 +1609,7 @@ fn parachute_updates_its_door_once_and_respects_first_wake_and_disabled() {
         0
     );
     assert_eq!(
-        peer.host_object(peer_chute).unwrap().door_close_countdown,
+        peer.host_object(peer_chute).unwrap().containment_door.remaining(),
         3
     );
     assert_eq!(
@@ -1636,13 +1661,13 @@ fn container_door_waits_for_first_wake_and_disabled_updates() {
     let closing = 1u128 << door_1_closing_model_bit();
     for (world, id) in [(&mut game, host), (&mut peer, peer_host)] {
         let container = world.host_object_mut(id).unwrap();
-        container.door_close_countdown = 1;
+        container.containment_door = generals_sim::containment_door::OpenContainDoor::from_countdown(1);
         container.model_condition_bits |= opening;
     }
     game.update();
     let container = game.host_object(host).unwrap();
     assert_eq!(
-        container.door_close_countdown, 1,
+        container.containment_door.remaining(), 1,
         "frame zero must not run the module"
     );
     assert_ne!(container.model_condition_bits & opening, 0);
@@ -1653,7 +1678,7 @@ fn container_door_waits_for_first_wake_and_disabled_updates() {
         .set_status_disabled_script_disabled(true);
     game.update();
     assert_eq!(
-        game.host_object(host).unwrap().door_close_countdown,
+        game.host_object(host).unwrap().containment_door.remaining(),
         1,
         "disabled OpenContain must not advance the timer"
     );
@@ -1662,10 +1687,10 @@ fn container_door_waits_for_first_wake_and_disabled_updates() {
         .set_status_disabled_script_disabled(false);
     game.update();
     let container = game.host_object(host).unwrap();
-    assert_eq!(container.door_close_countdown, 0);
+    assert_eq!(container.containment_door.remaining(), 0);
     assert_eq!(container.model_condition_bits & opening, 0);
     assert_ne!(container.model_condition_bits & closing, 0);
-    assert_eq!(peer.host_object(peer_host).unwrap().door_close_countdown, 1);
+    assert_eq!(peer.host_object(peer_host).unwrap().containment_door.remaining(), 1);
 }
 
 #[test]

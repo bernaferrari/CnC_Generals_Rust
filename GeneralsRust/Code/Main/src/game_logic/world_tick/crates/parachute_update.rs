@@ -433,7 +433,7 @@ impl GameLogic {
                 .unwrap()
                 .observed_condition_bits = bits;
         }
-        Self::update_open_contain_door(self.objects.get_mut(&id).unwrap());
+        self.objects.get_mut(&id).unwrap().tick_containment_door();
         Ok(())
     }
 }

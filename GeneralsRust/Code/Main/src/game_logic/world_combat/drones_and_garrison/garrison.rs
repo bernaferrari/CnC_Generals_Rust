@@ -738,7 +738,7 @@ impl GameLogic {
             return;
         }
         self.objects.for_each_registered_mut(|obj| {
-            if obj.player_who_entered.is_none() && obj.door_close_countdown == 0 {
+            if obj.player_who_entered.is_none() && obj.containment_door.remaining() == 0 {
                 return;
             }
             // UpdateModule's default disabled mask is empty: GameLogic skips
@@ -749,19 +749,8 @@ impl GameLogic {
                 return;
             }
             obj.player_who_entered = None;
-            Self::update_open_contain_door(obj);
+            obj.tick_containment_door();
         });
-    }
-
-    pub(in crate::game_logic) fn update_open_contain_door(obj: &mut Object) {
-        if obj.door_close_countdown == 0 {
-            return;
-        }
-        let pulse = gamelogic::object::contain::open_contain::leftover_open_contain_tick_exit_door(
-            obj.door_close_countdown,
-        );
-        obj.door_close_countdown = pulse.countdown;
-        apply_leftover_open_contain_door_pulse(obj, pulse);
     }
 
     pub(in crate::game_logic) fn apply_garrison_contain_on_enter(
@@ -1288,7 +1277,6 @@ impl GameLogic {
         let is_helix = container.is_helix_transport;
         let container_layer = container.pathfind_layer;
         let door_open_time = container.thing().template.contain_module.door_open_time;
-        let template_name = container.template_name.clone();
         let mut exit_count = 1i32;
         let snap_garrison_to_ground = is_garrison && container.is_enclosing_garrison_container();
         let (mut start, end, next) = if is_garrison {
@@ -1644,15 +1632,8 @@ impl GameLogic {
         // C++ OpenContain::exitObjectViaDoor door countdown + DOOR_1_OPENING.
         // GarrisonContain overrides and never diddles the door.
         if !is_garrison {
-            let time = gamelogic::object::contain::open_contain::leftover_open_contain_resolved_door_open_time(
-                &template_name,
-                door_open_time,
-            );
-            let pulse =
-                gamelogic::object::contain::open_contain::leftover_open_contain_arm_exit_door(time);
             if let Some(container) = self.objects.get_mut(&container_id) {
-                container.door_close_countdown = pulse.countdown;
-                apply_leftover_open_contain_door_pulse(container, pulse);
+                container.arm_containment_door(door_open_time);
             }
         }
     }

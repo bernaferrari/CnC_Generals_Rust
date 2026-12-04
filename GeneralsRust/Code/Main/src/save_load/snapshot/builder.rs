@@ -305,7 +305,7 @@ impl SnapshotBuilder {
             );
         }
 
-        if object.door_close_countdown != 0 {
+        if object.containment_door.remaining() != 0 {
             if object.get_template().contain_module.kind
                 == crate::game_logic::ContainModuleKind::None
             {
@@ -315,7 +315,7 @@ impl SnapshotBuilder {
             }
             modules.insert(
                 "OpenContainDoor".to_owned(),
-                ModuleSnapshot::OpenContainDoor(object.door_close_countdown),
+                ModuleSnapshot::OpenContainDoor(object.containment_door.remaining()),
             );
         }
 

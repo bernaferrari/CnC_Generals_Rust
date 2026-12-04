@@ -1600,7 +1600,7 @@ pub struct Object {
     pub pathfind_layer: u8,
     /// C++ `OpenContain::m_doorCloseCountdown` — frames until DOOR_1_CLOSING.
     #[serde(default)]
-    pub door_close_countdown: u32,
+    pub containment_door: generals_sim::containment_door::OpenContainDoor,
     /// C++ `OpenContain::m_lastLoadSoundFrame` — last frame EnterSound played.
     #[serde(default)]
     pub last_load_sound_frame: u32,
@@ -2748,6 +2748,7 @@ mod jet_attack_loco_owner_tests;
 
 pub(crate) use jets::NativeJetLockon;
 mod orders;
+mod containment_door;
 mod panic_runtime;
 mod physics;
 mod physics_damage;

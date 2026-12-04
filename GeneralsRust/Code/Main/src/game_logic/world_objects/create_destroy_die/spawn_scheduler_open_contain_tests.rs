@@ -54,7 +54,7 @@ fn zero_path_uses_authored_door_without_moving_child_or_requiring_assets() {
     assert!(world.canonical_open_contain_exit_available(parent, &Default::default()));
     assert!(world.canonical_open_contain_spawn_exit(parent, child, &mut Default::default()).unwrap());
     assert_eq!(world.host_object(child).unwrap().get_position(), original);
-    assert_eq!(world.host_object(parent).unwrap().door_close_countdown, 3);
+    assert_eq!(world.host_object(parent).unwrap().containment_door.remaining(), 3);
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn unavailable_source_refuses_and_actual_missing_bone_uses_cpp_parent_position()
     assert!(!world.canonical_open_contain_exit_available(parent, &Default::default()));
     assert!(!world.canonical_open_contain_spawn_exit(parent, child, &mut Default::default()).unwrap());
     assert_eq!(world.host_object(child).unwrap().get_position(), old_position);
-    assert_eq!(world.host_object(parent).unwrap().door_close_countdown, 0);
+    assert_eq!(world.host_object(parent).unwrap().containment_door.remaining(), 0);
     let bones = DoorBones { missing: true };
     let mut effects = ScriptPresentationEffects { pristine_bones: Some(&bones), ..Default::default() };
     assert!(world.canonical_open_contain_exit_available(parent, &effects));

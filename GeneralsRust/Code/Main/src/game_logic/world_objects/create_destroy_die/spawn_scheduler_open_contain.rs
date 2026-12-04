@@ -75,9 +75,7 @@ impl GameLogic {
         // OpenContain::removeFromContain returns without containment callbacks.
         if child.contained_by == Some(parent_id) { return Ok(false); }
         let parent = self.objects.get_mut(&parent_id).unwrap();
-        parent.door_close_countdown = door_time;
-        let pulse = gamelogic::object::contain::open_contain::leftover_open_contain_arm_exit_door(door_time);
-        super::super::super::world_combat::apply_leftover_open_contain_door_pulse(parent, pulse);
+        parent.arm_containment_door(door_time);
         if count > 1 {
             let current = i32::from(parent.which_exit_path.max(1));
             parent.which_exit_path = ((current % count) + 1) as u8;

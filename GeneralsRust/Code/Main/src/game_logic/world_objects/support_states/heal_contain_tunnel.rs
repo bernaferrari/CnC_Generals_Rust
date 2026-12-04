@@ -372,18 +372,9 @@ impl GameLogic {
                     }
                 }
                 if let Some(container) = self.objects.get_mut(&exit_tunnel) {
-                    let time = gamelogic::object::contain::open_contain::leftover_open_contain_resolved_door_open_time(
-                        &container.template_name,
-                        container.thing().template.contain_module.door_open_time,
-                    );
+                    let time = container.thing().template.contain_module.door_open_time;
                     if time > 0 {
-                        let pulse = gamelogic::object::contain::open_contain::leftover_open_contain_arm_exit_door(
-                            time,
-                        );
-                        container.door_close_countdown = pulse.countdown;
-                        super::super::super::world_combat::apply_leftover_open_contain_door_pulse(
-                            container, pulse,
-                        );
+                        container.arm_containment_door(time);
                     }
                 }
                 {
