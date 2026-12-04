@@ -30,34 +30,29 @@ pub struct SpawnBehaviorContinuation {
     pub self_tasking_spawn_count: u32,
 }
 
-/// Runtime state of one producer. The receiving world resolves template names
-/// and supplies the admission generations that identify its own children.
+/// Scheduler state shared by the native and legacy SpawnBehavior modules.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SpawnBehaviorState {
-    pub template_name: String,
+pub struct SpawnBehaviorSchedule {
     pub first_batch_count: i32,
     pub aggregate_health: bool,
     pub self_tasking_spawn_count: u32,
-    /// `-1` until the first spawn. Zero represents an emptied roster.
+    /// C++ uses -1 until the first spawn and zero for an empty roster.
     pub spawn_count: i32,
     /// C++ SpawnBehavior::m_framesToWait.
     pub frames_to_wait: i32,
-    /// C++ SpawnBehavior::m_replacementTimes in insertion order.
+    /// Original signed frame values kept as raw frame bits by the native archive.
     replacement_times: Vec<u32>,
     pub initial_times_inited: bool,
     pub active: bool,
     /// C++ SpawnBehavior::m_oneShotCountdown. Non-one-shot modules start at -1.
     pub oneshot_remaining: i32,
-    pub template_index: u32,
+    pub template_index: usize,
     pub initial_burst_remaining: u32,
-    children: Vec<SpawnBehaviorChild>,
-    spawn_point_occupants: Vec<Option<(ObjectId, u64)>>,
 }
 
-impl Default for SpawnBehaviorState {
+impl Default for SpawnBehaviorSchedule {
     fn default() -> Self {
         Self {
-            template_name: String::new(),
             first_batch_count: 0,
             aggregate_health: false,
             self_tasking_spawn_count: 0,
@@ -69,10 +64,83 @@ impl Default for SpawnBehaviorState {
             oneshot_remaining: -1,
             template_index: 0,
             initial_burst_remaining: 0,
-            children: Vec::new(),
-            spawn_point_occupants: Vec::new(),
         }
     }
+}
+
+impl SpawnBehaviorSchedule {
+    pub fn new(
+        aggregate_health: bool,
+        oneshot_remaining: i32,
+        initial_burst_remaining: u32,
+    ) -> Self {
+        Self {
+            aggregate_health,
+            oneshot_remaining,
+            initial_burst_remaining,
+            ..Self::default()
+        }
+    }
+
+    /// C++ SpawnBehavior::createSpawn replaces the initial sentinel on the first birth.
+    pub fn record_spawn(&mut self) {
+        self.spawn_count = if self.spawn_count == -1 {
+            1
+        } else {
+            self.spawn_count.wrapping_add(1)
+        };
+    }
+
+    pub fn restore_replacement_times(&mut self, times: Vec<u32>) {
+        self.replacement_times = times;
+    }
+
+    /// Legacy ticking consumes the exact list entry it visited.
+    pub fn remove_replacement_at(&mut self, index: usize) {
+        if index < self.replacement_times.len() {
+            self.replacement_times.remove(index);
+        }
+    }
+
+    pub fn enqueue_replacement(&mut self, due_frame: u32) {
+        self.replacement_times.push(due_frame);
+    }
+
+    pub fn replacement_times(&self) -> &[u32] {
+        &self.replacement_times
+    }
+
+    pub fn consume_replacement_time(&mut self, due_frame: u32) -> bool {
+        let Some(index) = self
+            .replacement_times
+            .iter()
+            .position(|&queued| queued == due_frame)
+        else {
+            return false;
+        };
+        self.replacement_times.remove(index);
+        true
+    }
+
+    /// The update pre-decrements the signed counter and skips only while positive.
+    pub fn advance_cadence(&mut self) -> bool {
+        self.frames_to_wait -= 1;
+        if self.frames_to_wait > 0 {
+            return false;
+        }
+        self.frames_to_wait = 15;
+        true
+    }
+}
+
+/// Runtime state of one native producer. The receiving world resolves template
+/// names and supplies the admission generations that identify its own children.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct SpawnBehaviorState {
+    pub template_name: String,
+    pub schedule: SpawnBehaviorSchedule,
+    children: Vec<SpawnBehaviorChild>,
+    spawn_point_occupants: Vec<Option<(ObjectId, u64)>>,
 }
 
 impl SpawnBehaviorState {
@@ -84,9 +152,11 @@ impl SpawnBehaviorState {
     ) -> Self {
         Self {
             template_name,
-            aggregate_health,
-            oneshot_remaining,
-            initial_burst_remaining,
+            schedule: SpawnBehaviorSchedule::new(
+                aggregate_health,
+                oneshot_remaining,
+                initial_burst_remaining,
+            ),
             ..Self::default()
         }
     }
@@ -181,26 +251,18 @@ impl SpawnBehaviorState {
         self.spawn_point_occupants.clear();
     }
 
-    pub fn enqueue_replacement(&mut self, due_frame: u32) {
-        self.replacement_times.push(due_frame);
-    }
-
-    pub fn replacement_times(&self) -> &[u32] {
-        &self.replacement_times
-    }
-
     pub fn capture_continuation(&self) -> SpawnBehaviorContinuation {
         SpawnBehaviorContinuation {
-            initial_times_inited: self.initial_times_inited,
+            initial_times_inited: self.schedule.initial_times_inited,
             spawn_template_name: self.template_name.clone(),
-            oneshot_countdown: self.oneshot_remaining,
-            frames_to_wait: self.frames_to_wait,
-            first_batch_count: self.first_batch_count,
-            replacement_times: self.replacement_times.clone(),
-            active: self.active,
-            aggregate_health: self.aggregate_health,
-            spawn_count: self.spawn_count,
-            self_tasking_spawn_count: self.self_tasking_spawn_count,
+            oneshot_countdown: self.schedule.oneshot_remaining,
+            frames_to_wait: self.schedule.frames_to_wait,
+            first_batch_count: self.schedule.first_batch_count,
+            replacement_times: self.schedule.replacement_times.clone(),
+            active: self.schedule.active,
+            aggregate_health: self.schedule.aggregate_health,
+            spawn_count: self.schedule.spawn_count,
+            self_tasking_spawn_count: self.schedule.self_tasking_spawn_count,
         }
     }
 
@@ -210,43 +272,23 @@ impl SpawnBehaviorState {
     ) -> Self {
         Self {
             template_name: saved.spawn_template_name,
-            first_batch_count: saved.first_batch_count,
-            aggregate_health: saved.aggregate_health,
-            self_tasking_spawn_count: saved.self_tasking_spawn_count,
-            spawn_count: saved.spawn_count,
-            frames_to_wait: saved.frames_to_wait,
-            replacement_times: saved.replacement_times,
-            initial_times_inited: saved.initial_times_inited,
-            active: saved.active,
-            oneshot_remaining: saved.oneshot_countdown,
-            // C++ omits the template iterator and initial-burst countdown.
-            template_index: 0,
-            initial_burst_remaining: authored_initial_burst,
+            schedule: SpawnBehaviorSchedule {
+                first_batch_count: saved.first_batch_count,
+                aggregate_health: saved.aggregate_health,
+                self_tasking_spawn_count: saved.self_tasking_spawn_count,
+                spawn_count: saved.spawn_count,
+                frames_to_wait: saved.frames_to_wait,
+                replacement_times: saved.replacement_times,
+                initial_times_inited: saved.initial_times_inited,
+                active: saved.active,
+                oneshot_remaining: saved.oneshot_countdown,
+                // C++ omits the template iterator and initial-burst countdown.
+                template_index: 0,
+                initial_burst_remaining: authored_initial_burst,
+            },
             children: Vec::new(),
             spawn_point_occupants: Vec::new(),
         }
-    }
-
-    pub fn consume_replacement_time(&mut self, due_frame: u32) -> bool {
-        let Some(index) = self
-            .replacement_times
-            .iter()
-            .position(|&queued| queued == due_frame)
-        else {
-            return false;
-        };
-        self.replacement_times.remove(index);
-        true
-    }
-
-    /// The update pre-decrements the signed counter and skips only while positive.
-    pub fn advance_cadence(&mut self) -> bool {
-        self.frames_to_wait -= 1;
-        if self.frames_to_wait > 0 {
-            return false;
-        }
-        self.frames_to_wait = 15;
-        true
     }
 }
 

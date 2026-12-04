@@ -1161,7 +1161,7 @@ impl GameLogic {
         let Some((birth, children, parent_level, spawn_number)) = self.objects.lookup(&parent_id)
             .and_then(|parent| {
                 let spec = Self::resolve_host_spawn_behavior_spec(parent)?;
-                parent.spawn_behavior.aggregate_health.then(|| (
+                parent.spawn_behavior.schedule.aggregate_health.then(|| (
                     parent.visual_object_generation,
                     parent.spawn_behavior.child_births(),
                     parent.experience.level,
@@ -1226,7 +1226,7 @@ impl GameLogic {
         let Some(parent) = self.objects.get_mut(&parent_id)
             .filter(|parent| parent.visual_object_generation == birth)
         else { return; };
-        parent.spawn_behavior.self_tasking_spawn_count = self_tasking_count;
+        parent.spawn_behavior.schedule.self_tasking_spawn_count = self_tasking_count;
         let parent_selected = parent.status.selected;
         drop(parent);
 
@@ -2423,7 +2423,7 @@ mod spawn_behavior_parity {
                 let expected = if frame == due + 31 { 10 } else { 9 };
                 assert_eq!(live_members(world, nid).len(), expected, "frame {frame}");
                 if frame == due + 1 || frame == due + 16 {
-                    assert_eq!(world.host_object(nid).unwrap().spawn_behavior.replacement_times(), &[due]);
+                    assert_eq!(world.host_object(nid).unwrap().spawn_behavior.schedule.replacement_times(), &[due]);
                 }
             }
         }

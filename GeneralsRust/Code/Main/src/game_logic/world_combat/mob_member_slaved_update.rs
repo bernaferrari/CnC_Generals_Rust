@@ -269,8 +269,8 @@ impl GameLogic {
                 goal_position(master),
                 locomotor_distance_to_goal(master),
                 master.last_command_source,
-                master.spawn_behavior.spawn_count,
-                master.spawn_behavior.self_tasking_spawn_count,
+                master.spawn_behavior.schedule.spawn_count,
+                master.spawn_behavior.schedule.self_tasking_spawn_count,
             )
         };
 

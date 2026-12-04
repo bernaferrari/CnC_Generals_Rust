@@ -217,13 +217,13 @@ mod tests {
             .unwrap();
         {
             let object = source.host_object_mut(parent).unwrap();
-            assert_eq!(object.spawn_behavior.spawn_count, 1);
-            assert_eq!(object.spawn_behavior.template_index, 1);
-            object.spawn_behavior.initial_burst_remaining = 0;
-            object.spawn_behavior.first_batch_count = -7;
-            object.spawn_behavior.self_tasking_spawn_count = 3;
-            object.spawn_behavior.aggregate_health = true;
-            object.spawn_behavior.active = false;
+            assert_eq!(object.spawn_behavior.schedule.spawn_count, 1);
+            assert_eq!(object.spawn_behavior.schedule.template_index, 1);
+            object.spawn_behavior.schedule.initial_burst_remaining = 0;
+            object.spawn_behavior.schedule.first_batch_count = -7;
+            object.spawn_behavior.schedule.self_tasking_spawn_count = 3;
+            object.spawn_behavior.schedule.aggregate_health = true;
+            object.spawn_behavior.schedule.active = false;
         }
         let builder = SnapshotBuilder::new();
         let captured = builder.create_world_snapshot(&source).unwrap();
@@ -243,17 +243,17 @@ mod tests {
         builder.restore_from_snapshot(&valid_snapshot, &mut valid_receiver).unwrap();
         let restored = valid_receiver.host_object(parent).unwrap();
         assert_eq!(restored.spawn_behavior.template_name, "GLAInfantryStingerSoldier");
-        assert_eq!(restored.spawn_behavior.oneshot_remaining, -1);
-        assert_eq!(restored.spawn_behavior.first_batch_count, -7);
-        assert!(!restored.spawn_behavior.active);
-        assert!(restored.spawn_behavior.aggregate_health);
-        assert_eq!(restored.spawn_behavior.spawn_count, 1);
-        assert_eq!(restored.spawn_behavior.self_tasking_spawn_count, 3);
+        assert_eq!(restored.spawn_behavior.schedule.oneshot_remaining, -1);
+        assert_eq!(restored.spawn_behavior.schedule.first_batch_count, -7);
+        assert!(!restored.spawn_behavior.schedule.active);
+        assert!(restored.spawn_behavior.schedule.aggregate_health);
+        assert_eq!(restored.spawn_behavior.schedule.spawn_count, 1);
+        assert_eq!(restored.spawn_behavior.schedule.self_tasking_spawn_count, 3);
         // SpawnBehavior.cpp:1071-1125 never transfers the template iterator
         // or m_initialBurstCountdown. Both return to constructor state even
         // though the source had advanced/consumed them.
-        assert_eq!(restored.spawn_behavior.template_index, 0);
-        assert_eq!(restored.spawn_behavior.initial_burst_remaining, 1);
+        assert_eq!(restored.spawn_behavior.schedule.template_index, 0);
+        assert_eq!(restored.spawn_behavior.schedule.initial_burst_remaining, 1);
         assert_eq!(restored.spawn_behavior.child_births().len(), 1);
 
         let mut missing_snapshot = builder.create_world_snapshot(&source).unwrap();

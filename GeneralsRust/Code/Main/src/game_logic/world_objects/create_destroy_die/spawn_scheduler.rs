@@ -320,7 +320,7 @@ impl GameLogic {
         let Some(parent) = self.host_object(parent_id) else { return Ok(false) };
         let parent_birth = parent.visual_object_generation;
         let epoch = self.visual_world_epoch;
-        let index = parent.spawn_behavior.template_index as usize;
+        let index = parent.spawn_behavior.schedule.template_index;
         let slot = None;
         let reclaimed_child = if spec.can_reclaim_orphans && !spec.one_shot {
             self.reclaim_spawn_behavior_orphan(parent_id, spec, slot)?
@@ -351,7 +351,7 @@ impl GameLogic {
             // exact observable behavior is simply that no exit callback runs.
         } else if spec.exit_by_budding {
             let producer = self.host_object(parent_id).and_then(|parent| {
-                (parent.spawn_behavior.initial_burst_remaining > 0).then_some(parent.producer_id).flatten()
+                (parent.spawn_behavior.schedule.initial_burst_remaining > 0).then_some(parent.producer_id).flatten()
             });
             let producer = producer.filter(|id| self.host_object(*id).is_some_and(|owner| owner.is_kind_of(KindOf::Structure)));
             let alternate = if let Some(producer) = producer {
@@ -375,7 +375,7 @@ impl GameLogic {
                     child.producer_id = Some(parent_id);
                 }
                 if let Some(parent) = self.host_object_mut(parent_id) {
-                    parent.spawn_behavior.initial_burst_remaining = parent.spawn_behavior.initial_burst_remaining.saturating_sub(1);
+                    parent.spawn_behavior.schedule.initial_burst_remaining = parent.spawn_behavior.schedule.initial_burst_remaining.saturating_sub(1);
                 }
             } else if let SpawnExit::Production(exit) = exit {
                 if exit.is_queue() {
@@ -422,13 +422,9 @@ impl GameLogic {
             // SpawnBehavior.cpp:712-723 reaches this bookkeeping after the
             // exit call without testing whether the child survived that call.
             if spec.one_shot {
-                parent.spawn_behavior.oneshot_remaining -= 1;
+                parent.spawn_behavior.schedule.oneshot_remaining -= 1;
             }
-            parent.spawn_behavior.spawn_count = if parent.spawn_behavior.spawn_count == -1 {
-                1
-            } else {
-                parent.spawn_behavior.spawn_count.wrapping_add(1)
-            };
+            parent.spawn_behavior.schedule.record_spawn();
         }
         // createSpawn returns TRUE after that bookkeeping; exitObjectViaDoor
         // is void and child survival is not part of the deadline-consuming
@@ -467,7 +463,7 @@ impl GameLogic {
                     "Object '{}': SpawnBehavior exit unsupported: {reason}", parent.template_name
                 )));
             }
-            let burst = parent.spawn_behavior.initial_burst_remaining;
+            let burst = parent.spawn_behavior.schedule.initial_burst_remaining;
             if spec.exit_by_budding && burst > 0
                 && let Some(producer) = parent.producer_id.and_then(|id| self.host_object(id))
                 && producer.is_kind_of(KindOf::Structure)
@@ -481,33 +477,33 @@ impl GameLogic {
         for (id, birth) in actors {
             if !self.spawn_identity_matches(id, birth, epoch) { continue; }
             let Some(spec) = self.host_object(id).and_then(Self::authored_spawn_behavior_spec) else { continue };
-            if self.host_object(id).is_some_and(|object| object.spawn_behavior.aggregate_health) {
+            if self.host_object(id).is_some_and(|object| object.spawn_behavior.schedule.aggregate_health) {
                 self.compute_spawn_behavior_aggregate(id);
                 if !self.spawn_identity_matches(id, birth, epoch) { continue; }
             }
             let Some(object) = self.host_object_mut(id) else { continue };
-            if !object.spawn_behavior.initial_times_inited {
-                object.spawn_behavior.initial_times_inited = true;
+            if !object.spawn_behavior.schedule.initial_times_inited {
+                object.spawn_behavior.schedule.initial_times_inited = true;
                 let produced = object.producer_id.is_some();
                 for due in generals_sim::object::spawn_behavior::initial_burst_replacement_times(
                     0, spec.spawn_number as i32, spec.initial_burst, produced,
                 ) {
-                    object.spawn_behavior.enqueue_replacement(due.max(0) as u32);
+                    object.spawn_behavior.schedule.enqueue_replacement(due.max(0) as u32);
                 }
             }
             let Some(object) = self.host_object_mut(id) else { continue };
-            if !object.spawn_behavior.advance_cadence() { continue; }
-            if spec.one_shot && object.status.reconstructing { object.spawn_behavior.active = false; }
-            if !object.spawn_behavior.active || !Self::spawn_behavior_should_try(object, spec.one_shot) { continue; }
+            if !object.spawn_behavior.schedule.advance_cadence() { continue; }
+            if spec.one_shot && object.status.reconstructing { object.spawn_behavior.schedule.active = false; }
+            if !object.spawn_behavior.schedule.active || !Self::spawn_behavior_should_try(object, spec.one_shot) { continue; }
             let mut at = 0;
             loop {
-                let due = self.host_object(id).and_then(|object| object.spawn_behavior.replacement_times().get(at)).copied();
+                let due = self.host_object(id).and_then(|object| object.spawn_behavior.schedule.replacement_times().get(at)).copied();
                 let Some(due) = due else { break };
                 if self.frame <= due { at += 1; continue; }
                 if self.create_due_spawn(id, &spec, effects)? {
                     if !self.spawn_identity_matches(id, birth, epoch) { break; }
                     let Some(object) = self.host_object_mut(id) else { break };
-                    object.spawn_behavior.consume_replacement_time(due);
+                    object.spawn_behavior.schedule.consume_replacement_time(due);
                 } else {
                     at += 1;
                 }
@@ -515,7 +511,7 @@ impl GameLogic {
             }
             if !self.spawn_identity_matches(id, birth, epoch) { continue; }
             if let Some(object) = self.host_object_mut(id) {
-                if spec.one_shot && object.spawn_behavior.oneshot_remaining <= 0 { object.spawn_behavior.active = false; }
+                if spec.one_shot && object.spawn_behavior.schedule.oneshot_remaining <= 0 { object.spawn_behavior.schedule.active = false; }
             }
         }
         Ok(())
@@ -600,10 +596,10 @@ End
             let parent_object = world.host_object(parent).unwrap();
             let children = parent_object.spawn_behavior.child_births();
             assert_eq!(children.len(), 1);
-            assert_eq!(parent_object.spawn_behavior.initial_burst_remaining, 0);
-            assert_eq!(parent_object.spawn_behavior.spawn_count, 1);
+            assert_eq!(parent_object.spawn_behavior.schedule.initial_burst_remaining, 0);
+            assert_eq!(parent_object.spawn_behavior.schedule.spawn_count, 1);
             assert_eq!(parent_object.spawn_behavior.template_name, "BuddingChild");
-            assert!(parent_object.spawn_behavior.replacement_times().is_empty());
+            assert!(parent_object.spawn_behavior.schedule.replacement_times().is_empty());
             let child = world.host_object(children[0].0).unwrap();
             assert_eq!(child.visual_object_generation, children[0].1);
             assert_eq!(child.producer_id, Some(parent));
@@ -613,7 +609,7 @@ End
             assert_eq!(world.host_object(second).unwrap().contained_by, Some(rail));
             assert_eq!(peer.host_object(peer_rail).unwrap().contained_unit_ids(), &[peer_first, peer_second]);
             assert!(peer.host_object(peer_parent).unwrap().spawn_behavior.child_births().is_empty());
-            assert!(!peer.host_object(peer_parent).unwrap().spawn_behavior.initial_times_inited);
+            assert!(!peer.host_object(peer_parent).unwrap().spawn_behavior.schedule.initial_times_inited);
         }
     }
 
@@ -690,7 +686,7 @@ End
 
         let children = world.host_object(parent).unwrap().spawn_behavior.child_births();
         assert_eq!(children.len(), 1);
-        assert_eq!(world.host_object(parent).unwrap().spawn_behavior.spawn_count, 1);
+        assert_eq!(world.host_object(parent).unwrap().spawn_behavior.schedule.spawn_count, 1);
         assert_ne!(children[0].0, orphan, "written C++ strcmp/continue scan must not reach duplicate nonempty names");
         assert!(world.host_object(orphan).unwrap().producer_id.is_none());
         assert!(world.host_object(children[0].0).unwrap().producer_id == Some(parent));
@@ -705,7 +701,7 @@ End
         assert!(error.contains("rail dock requires receiving pristine model assets"), "{error}");
         assert_eq!(world.host_object(first).unwrap().contained_by, None);
         assert_eq!(world.host_object(rail).unwrap().contained_unit_ids().len(), 1);
-        assert_eq!(world.host_object(parent).unwrap().spawn_behavior.initial_burst_remaining, 1);
+        assert_eq!(world.host_object(parent).unwrap().spawn_behavior.schedule.initial_burst_remaining, 1);
     }
 
     #[test]

@@ -7,13 +7,14 @@
 use crate::common::xfer::XferExt;
 use crate::common::{
     AsciiString, Bool, Byte, Coord3D, DisabledType, INVALID_ID, Int, KindOf,
-    LOGICFRAMES_PER_SECOND, ModuleData, ObjectID, PlayerMaskType, Real, TheObjectFactory,
+    ModuleData, ObjectID, PlayerMaskType, Real, TheObjectFactory,
     UnsignedInt, VeterancyLevel,
 };
 use crate::object::behavior::behavior_module::{
     BehaviorModuleData, xfer_behavior_module_base_versions,
 };
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
+use generals_sim::object::spawn_behavior::SpawnBehaviorSchedule;
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
 /// Wave 346: host-only path has no dual-world factory objects.
@@ -65,9 +66,7 @@ use game_engine::common::ini::{FieldParse, INI, INIError};
 use std::str::FromStr;
 
 // Constants
-const SPAWN_UPDATE_RATE: Int = (LOGICFRAMES_PER_SECOND / 2) as Int; // Low priority update rate
 const SPAWN_DELAY_MIN_FRAMES: Int = 16; // Minimum delay between successive exits
-const NONE_SPAWNED_YET: UnsignedInt = 0xFFFFFFFF;
 const BIG_DISTANCE: Real = 99999999.9;
 
 /// C++ SpawnBehavior::createSpawn (SpawnBehavior.cpp:600):
@@ -499,22 +498,8 @@ pub struct SpawnBehavior {
 
     // Spawn management
     spawn_template: Option<Arc<ObjectTemplate>>,
-    template_name_iterator: usize,
-    one_shot_countdown: Int,
-    frames_to_wait: Int,
-    first_batch_count: Int,
-    initial_burst_countdown: UnsignedInt,
-    initial_burst_times_inited: Bool,
-
-    // Spawn tracking
-    replacement_times: VecDeque<Int>,
+    schedule: SpawnBehaviorSchedule,
     spawn_ids: Vec<ObjectID>,
-    active: Bool,
-
-    // Aggregate health tracking
-    aggregate_health: Bool,
-    spawn_count: UnsignedInt,
-    self_tasking_spawn_count: UnsignedInt,
 }
 
 impl SpawnBehavior {
@@ -551,18 +536,8 @@ impl SpawnBehavior {
             object_id,
             module_data,
             spawn_template: Some(spawn_template),
-            template_name_iterator: 0,
-            one_shot_countdown,
-            frames_to_wait: 0,
-            first_batch_count: 0,
-            initial_burst_countdown,
-            initial_burst_times_inited: false,
-            replacement_times: VecDeque::new(),
+            schedule: SpawnBehaviorSchedule::new(aggregate_health, one_shot_countdown, initial_burst_countdown),
             spawn_ids: Vec::new(),
-            active: true,
-            aggregate_health,
-            spawn_count: NONE_SPAWNED_YET,
-            self_tasking_spawn_count: 0,
         })
     }
 
@@ -578,18 +553,8 @@ impl SpawnBehavior {
             object_id,
             module_data: game_engine::common::thing::module::ModuleDataView::new(game_engine::common::thing::module::ModuleDataHandle::new((*data).clone()), |data| data.as_any().downcast_ref::<SpawnBehaviorModuleData>().expect("SpawnBehavior module data")),
             spawn_template: None,
-            template_name_iterator: 0,
-            one_shot_countdown: -1,
-            frames_to_wait: 0,
-            first_batch_count: 0,
-            initial_burst_countdown: data.initial_burst as UnsignedInt,
-            initial_burst_times_inited: false,
-            replacement_times: VecDeque::new(),
+            schedule: SpawnBehaviorSchedule::new(data.aggregate_health, -1, data.initial_burst as UnsignedInt),
             spawn_ids,
-            active: true,
-            aggregate_health: data.aggregate_health,
-            spawn_count: NONE_SPAWNED_YET,
-            self_tasking_spawn_count: 0,
         }
     }
 
@@ -670,7 +635,7 @@ impl SpawnBehavior {
     fn should_try_to_spawn(&mut self) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
         let is_one_shot_data = self.module_data.read().is_one_shot_data;
 
-        if !self.active {
+        if !self.schedule.active {
             return Ok(false);
         }
 
@@ -766,11 +731,11 @@ impl SpawnBehavior {
             // Advance using the current definition, including snapshot-loaded template names.
             {
                 let data = self.module_data.read();
-                self.template_name_iterator += 1;
-                if self.template_name_iterator >= data.spawn_template_name_data.len() {
-                    self.template_name_iterator = 0;
+                self.schedule.template_index += 1;
+                if self.schedule.template_index >= data.spawn_template_name_data.len() {
+                    self.schedule.template_index = 0;
                 }
-                let next_template_name = &data.spawn_template_name_data[self.template_name_iterator];
+                let next_template_name = &data.spawn_template_name_data[self.schedule.template_index];
                 self.spawn_template = TheObjectFactory::find_template(next_template_name);
             }
 
@@ -811,7 +776,7 @@ impl SpawnBehavior {
             if exit_by_budding {
                 let mut barracks_exit_success = false;
 
-                if self.initial_burst_countdown > 0 {
+                if self.schedule.initial_burst_remaining > 0 {
                     // Try to exit from parent's producer (barracks)
                     let producer_id = self
                         .with_object(|obj_guard| obj_guard.get_producer_id())
@@ -847,7 +812,7 @@ impl SpawnBehavior {
                                     })?;
                                     drop(spawn_guard);
 
-                                    self.initial_burst_countdown -= 1;
+                                    self.schedule.initial_burst_remaining -= 1;
                                     barracks_exit_success = true;
                                 }
                             }
@@ -900,14 +865,10 @@ impl SpawnBehavior {
 
         // Update counters
         if is_one_shot {
-            self.one_shot_countdown -= 1;
+            self.schedule.oneshot_remaining -= 1;
         }
 
-        if self.spawn_count == NONE_SPAWNED_YET {
-            self.spawn_count = 1;
-        } else {
-            self.spawn_count += 1;
-        }
+        self.schedule.record_spawn();
 
         Ok(true)
     }
@@ -989,7 +950,7 @@ impl SpawnBehavior {
             return Ok(());
         }
 
-        if !self.aggregate_health {
+        if !self.schedule.aggregate_health {
             return Ok(()); // Not using aggregate health
         }
 
@@ -1005,7 +966,7 @@ impl SpawnBehavior {
 
         let mut somebody_is_selected = false;
         let mut somebody_is_not_selected = false;
-        self.self_tasking_spawn_count = 0;
+        self.schedule.self_tasking_spawn_count = 0;
         // SpawnBehavior.cpp:862 captures the parent veterancy once before the
         // roster walk; child-to-parent promotion must not change the rank used
         // for later children in the same pass.
@@ -1025,7 +986,7 @@ impl SpawnBehavior {
                         .map_err(|_| "Failed to lock behavior module")?;
                     if let Some(slaved) = behavior_guard.get_slaved_update_interface() {
                         if slaved.is_self_tasking() {
-                            self.self_tasking_spawn_count += 1;
+                            self.schedule.self_tasking_spawn_count += 1;
                         }
                         break;
                     }
@@ -1179,18 +1140,18 @@ impl SpawnBehavior {
     }
 
     pub fn stop_spawning(&mut self) {
-        self.active = false;
+        self.schedule.active = false;
     }
 
     pub fn start_spawning(&mut self) {
-        self.active = true;
+        self.schedule.active = true;
     }
 }
 
 impl UpdateModuleInterface for SpawnBehavior {
     fn update(&mut self) -> Result<UpdateSleepTime, Box<dyn std::error::Error + Send + Sync>> {
         // Handle aggregate health every frame
-        if self.aggregate_health {
+        if self.schedule.aggregate_health {
             self.compute_aggregate_states()?;
         }
 
@@ -1200,8 +1161,8 @@ impl UpdateModuleInterface for SpawnBehavior {
         };
 
         // Initialize burst times on first update
-        if !self.initial_burst_times_inited {
-            self.initial_burst_times_inited = true;
+        if !self.schedule.initial_times_inited {
+            self.schedule.initial_times_inited = true;
 
             let runtime_produced =
                 self.with_object(|obj_guard| obj_guard.get_producer_id() != INVALID_ID)?;
@@ -1213,16 +1174,13 @@ impl UpdateModuleInterface for SpawnBehavior {
                 initial_burst,
                 runtime_produced,
             ) {
-                self.replacement_times.push_back(birth);
+                self.schedule.enqueue_replacement(birth as u32);
             }
         }
 
-        // Sparse update - only process every SPAWN_UPDATE_RATE frames
-        self.frames_to_wait -= 1;
-        if self.frames_to_wait > 0 {
+        if !self.schedule.advance_cadence() {
             return Ok(UPDATE_SLEEP_NONE);
         }
-        self.frames_to_wait = SPAWN_UPDATE_RATE;
 
         // Process replacement times
         if self.should_try_to_spawn().unwrap_or(false) {
@@ -1231,11 +1189,11 @@ impl UpdateModuleInterface for SpawnBehavior {
             // succeeds. A busy door leaves the replacement time on the queue so
             // the hive retries next update instead of permanently losing the slot.
             let mut index = 0;
-            while index < self.replacement_times.len() {
-                if current_time > self.replacement_times[index] {
+            while index < self.schedule.replacement_times().len() {
+                if current_time > self.schedule.replacement_times()[index] as i32 {
                     match self.create_spawn() {
                         Ok(true) => {
-                            self.replacement_times.remove(index);
+                            self.schedule.remove_replacement_at(index);
                         }
                         Ok(false) | Err(_) => {
                             index += 1;
@@ -1247,7 +1205,7 @@ impl UpdateModuleInterface for SpawnBehavior {
             }
 
             // Check if one-shot spawning is complete
-            if is_one_shot && self.one_shot_countdown <= 0 {
+            if is_one_shot && self.schedule.oneshot_remaining <= 0 {
                 self.stop_spawning();
             }
         }
@@ -1423,9 +1381,9 @@ impl SpawnBehaviorInterface for SpawnBehavior {
             .ok()
             .flatten();
         may_spawn_self_task_ai_decision(
-            self.spawn_count,
+            self.schedule.spawn_count as u32,
             max_self_taskers_ratio,
-            self.self_tasking_spawn_count,
+            self.schedule.self_tasking_spawn_count,
             parent_last_command_source,
         )
     }
@@ -1447,14 +1405,14 @@ impl SpawnBehaviorInterface for SpawnBehavior {
             let data = self.module_data.read();
             let replacement_time = data.spawn_replace_delay_data + TheGameLogic::get_frame() as Int;
             drop(data);
-            self.replacement_times.push_back(replacement_time);
+            self.schedule.enqueue_replacement(replacement_time as u32);
 
-            let count_was_zero = self.spawn_count == 0;
-            self.spawn_count = self.spawn_count.saturating_sub(1);
+            let count_was_zero = self.schedule.spawn_count == 0;
+            self.schedule.spawn_count = (self.schedule.spawn_count as u32).saturating_sub(1) as i32;
 
             // If aggregate health and no spawns left, destroy parent.
             // C++ --m_spawnCount goes negative, so a count that was already 0 does not match.
-            if !count_was_zero && self.spawn_count == 0 && self.aggregate_health {
+            if !count_was_zero && self.schedule.spawn_count == 0 && self.schedule.aggregate_health {
                 if let Some(killer) = TheGameLogic::find_object_by_id(damage_info.input.source_id) {
                     let mut killer_guard = killer.write().map_err(|_| "Failed to write killer")?;
                     let _ = self.with_object(|obj_guard| {
@@ -1894,7 +1852,7 @@ impl Snapshotable for SpawnBehavior {
         xfer_behavior_module_base_versions(xfer)?;
 
         if version >= 2 {
-            xfer.xfer_bool(&mut self.initial_burst_times_inited)
+            xfer.xfer_bool(&mut self.schedule.initial_times_inited)
                 .map_err(|err| {
                     format!("SpawnBehavior::xfer initial_burst_times_inited failed: {err}")
                 })?;
@@ -1918,21 +1876,23 @@ impl Snapshotable for SpawnBehavior {
             };
         }
 
-        xfer.xfer_int(&mut self.one_shot_countdown)
+        xfer.xfer_int(&mut self.schedule.oneshot_remaining)
             .map_err(|err| format!("SpawnBehavior::xfer one_shot_countdown failed: {err}"))?;
-        xfer.xfer_int(&mut self.frames_to_wait)
+        xfer.xfer_int(&mut self.schedule.frames_to_wait)
             .map_err(|err| format!("SpawnBehavior::xfer frames_to_wait failed: {err}"))?;
-        xfer.xfer_int(&mut self.first_batch_count)
+        xfer.xfer_int(&mut self.schedule.first_batch_count)
             .map_err(|err| format!("SpawnBehavior::xfer first_batch_count failed: {err}"))?;
 
-        let mut replacement_times: Vec<Int> = self.replacement_times.iter().copied().collect();
-        if xfer.is_loading() {
-            replacement_times.clear();
-        }
+        let mut replacement_times = if xfer.is_loading() {
+            Vec::new()
+        } else {
+            self.schedule.replacement_times().iter().map(|&due| due as i32).collect()
+        };
         xfer.xfer_stl_int_list(&mut replacement_times)
             .map_err(|err| format!("SpawnBehavior::xfer replacement_times failed: {err}"))?;
         if xfer.is_loading() {
-            self.replacement_times = replacement_times.into();
+            self.schedule
+                .restore_replacement_times(replacement_times.into_iter().map(|due| due as u32).collect());
         }
 
         if xfer.is_loading() {
@@ -1941,13 +1901,13 @@ impl Snapshotable for SpawnBehavior {
         xfer.xfer_stl_object_id_list(&mut self.spawn_ids)
             .map_err(|err| format!("SpawnBehavior::xfer spawn_ids failed: {err}"))?;
 
-        xfer.xfer_bool(&mut self.active)
+        xfer.xfer_bool(&mut self.schedule.active)
             .map_err(|err| format!("SpawnBehavior::xfer active failed: {err}"))?;
-        xfer.xfer_bool(&mut self.aggregate_health)
+        xfer.xfer_bool(&mut self.schedule.aggregate_health)
             .map_err(|err| format!("SpawnBehavior::xfer aggregate_health failed: {err}"))?;
-        xfer.xfer_unsigned_int(&mut self.spawn_count)
+        xfer.xfer_int(&mut self.schedule.spawn_count)
             .map_err(|err| format!("SpawnBehavior::xfer spawn_count failed: {err}"))?;
-        xfer.xfer_unsigned_int(&mut self.self_tasking_spawn_count)
+        xfer.xfer_unsigned_int(&mut self.schedule.self_tasking_spawn_count)
             .map_err(|err| format!("SpawnBehavior::xfer self_tasking_spawn_count failed: {err}"))?;
         Ok(())
     }
@@ -2072,8 +2032,49 @@ mod tests {
     #[test]
     fn test_constants() {
         assert_eq!(SPAWN_DELAY_MIN_FRAMES, 16);
-        assert_eq!(NONE_SPAWNED_YET, 0xFFFFFFFF);
+        assert_eq!(SpawnBehaviorSchedule::default().spawn_count, -1);
         assert!(BIG_DISTANCE > 1000000.0);
+    }
+
+    #[test]
+    fn shared_schedule_preserves_spawn_xfer_order_and_constructor_state() {
+        use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
+        use std::io::Cursor;
+
+        // SpawnBehavior.cpp:1058–1126 with an empty template pointer.
+        let mut wire = vec![2, 1, 1, 1, 1, 0];
+        for value in [3i32, 15, -7] {
+            wire.extend(value.to_ne_bytes());
+        }
+        wire.extend([1, 3, 0]);
+        for value in [-2i32, 120, -2] {
+            wire.extend(value.to_ne_bytes());
+        }
+        wire.extend([1, 2, 0]);
+        for id in [81u32, 78] {
+            wire.extend(id.to_ne_bytes());
+        }
+        wire.extend([0, 1]);
+        wire.extend((-1i32).to_ne_bytes());
+        wire.extend(5u32.to_ne_bytes());
+
+        let mut saved = SpawnBehavior::new_with_slaves_for_test(
+            77,
+            Arc::new(SpawnBehaviorModuleData::new()),
+            vec![99],
+        );
+        saved.schedule.initial_burst_remaining = 6;
+        saved.schedule.template_index = 4;
+        saved.xfer(&mut XferLoad::new(Cursor::new(&wire[..]), 1)).unwrap();
+        assert_eq!(saved.schedule.replacement_times(), &[(-2i32) as u32, 120, (-2i32) as u32]);
+        assert_eq!(saved.spawn_ids, [81, 78]);
+        assert_eq!(saved.schedule.spawn_count, -1);
+        assert_eq!(saved.schedule.template_index, 4);
+        assert_eq!(saved.schedule.initial_burst_remaining, 6);
+
+        let mut round_trip = Vec::new();
+        saved.xfer(&mut XferSave::new(Cursor::new(&mut round_trip), 1)).unwrap();
+        assert_eq!(round_trip, wire);
     }
 
     #[test]

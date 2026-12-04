@@ -725,7 +725,7 @@ End
         .map(|o| o.id)
         .collect();
     assert!(soldiers.is_empty(), "a missing SpawnPoint Drawable cannot reserve a door");
-    assert!(!logic.host_object(site_id).unwrap().spawn_behavior.replacement_times().is_empty());
+    assert!(!logic.host_object(site_id).unwrap().spawn_behavior.schedule.replacement_times().is_empty());
 }
 
 #[cfg(feature = "game_client")]
@@ -928,7 +928,7 @@ End
     ).unwrap();
     assert!(missing.host_object(missing_site).unwrap().spawn_point_world_poses.as_ref().unwrap().is_empty());
     assert!(missing.host_object(missing_site).unwrap().spawn_behavior.spawn_point_occupants().is_empty());
-    assert!(!missing.host_object(missing_site).unwrap().spawn_behavior.replacement_times().is_empty());
+    assert!(!missing.host_object(missing_site).unwrap().spawn_behavior.schedule.replacement_times().is_empty());
     // C++ composes the complete Object transform with each pristine matrix.
     // A +90° host Y rotation sends local +X toward world -Z; adding +90°
     // host X rotation also sends local +Z toward world -Y.
@@ -1059,7 +1059,7 @@ End
     let mut loaded = authored_world();
     saves.load_game("spawn_pose", &mut loaded).unwrap();
     let restored_site = loaded.host_object(site_id).unwrap();
-    assert_eq!(restored_site.spawn_behavior.frames_to_wait, 15);
+    assert_eq!(restored_site.spawn_behavior.schedule.frames_to_wait, 15);
     assert!(restored_site.spawn_point_world_poses.is_none());
     assert_eq!(restored_site.spawn_behavior.spawn_point_occupants().iter().flatten().count(), 3);
     for (id, generation) in restored_site.spawn_behavior.spawn_point_occupants().iter().flatten() {
@@ -1073,11 +1073,11 @@ End
     for remaining in (1..15).rev() {
         loaded.frame += 1;
         loaded.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
-        assert_eq!(loaded.host_object(site_id).unwrap().spawn_behavior.frames_to_wait, remaining);
+        assert_eq!(loaded.host_object(site_id).unwrap().spawn_behavior.schedule.frames_to_wait, remaining);
     }
     loaded.frame += 1;
     loaded.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
-    assert_eq!(loaded.host_object(site_id).unwrap().spawn_behavior.frames_to_wait, 15);
+    assert_eq!(loaded.host_object(site_id).unwrap().spawn_behavior.schedule.frames_to_wait, 15);
     let loaded_enemy = loaded.create_object_for_player(
         "SpawnEnemy", 1, Vec3::new(50.0, 2.0, 20.0),
     ).unwrap();

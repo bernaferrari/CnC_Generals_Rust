@@ -29,8 +29,8 @@ fn session() -> (GameLogic, ObjectId, Vec<ObjectId>) {
         .map(|(id, _)| id)
         .collect();
     assert_eq!(children.len(), 2);
-    assert_eq!(world.host_object(parent).unwrap().spawn_behavior.spawn_count, 2);
-    assert_eq!(world.host_object(parent).unwrap().spawn_behavior.oneshot_remaining, 0);
+    assert_eq!(world.host_object(parent).unwrap().spawn_behavior.schedule.spawn_count, 2);
+    assert_eq!(world.host_object(parent).unwrap().spawn_behavior.schedule.oneshot_remaining, 0);
     assert_eq!(world.host_object(parent).unwrap().spawn_behavior.template_name, "Child");
     (world, parent, children)
 }
@@ -117,7 +117,7 @@ fn aggregate_selection_and_self_tasking_are_instance_scoped() {
         vec![parent_a, children_a[1], children_a[0]]
     );
     assert_eq!(
-        world_a.host_object(parent_a).unwrap().spawn_behavior.self_tasking_spawn_count,
+        world_a.host_object(parent_a).unwrap().spawn_behavior.schedule.self_tasking_spawn_count,
         1
     );
 
@@ -126,7 +126,7 @@ fn aggregate_selection_and_self_tasking_are_instance_scoped() {
     }
     assert!(world_b.selected_objects.is_empty());
     assert_eq!(
-        world_b.host_object(parent_b).unwrap().spawn_behavior.self_tasking_spawn_count,
+        world_b.host_object(parent_b).unwrap().spawn_behavior.schedule.self_tasking_spawn_count,
         0
     );
 }
@@ -139,14 +139,14 @@ fn self_tasking_count_recounts_first_slaved_flag_and_missing_children() {
     }
     world.compute_spawn_behavior_aggregate(parent);
     assert_eq!(
-        world.host_object(parent).unwrap().spawn_behavior.self_tasking_spawn_count,
+        world.host_object(parent).unwrap().spawn_behavior.schedule.self_tasking_spawn_count,
         2
     );
 
     world.objects.get_mut(&children[0]).unwrap().mob_member_self_tasking = false;
     world.compute_spawn_behavior_aggregate(parent);
     assert_eq!(
-        world.host_object(parent).unwrap().spawn_behavior.self_tasking_spawn_count,
+        world.host_object(parent).unwrap().spawn_behavior.schedule.self_tasking_spawn_count,
         1
     );
 
@@ -155,7 +155,7 @@ fn self_tasking_count_recounts_first_slaved_flag_and_missing_children() {
     world.objects.remove(&children[1]);
     world.compute_spawn_behavior_aggregate(parent);
     assert_eq!(
-        world.host_object(parent).unwrap().spawn_behavior.self_tasking_spawn_count,
+        world.host_object(parent).unwrap().spawn_behavior.schedule.self_tasking_spawn_count,
         0
     );
 }
