@@ -2,206 +2,22 @@
 
 use super::Object;
 use crate::save_load::snapshot::lifecycle_envelope::EntityLifecycleEnvelope;
-use super::entity_lifecycle_projectiles::ProjectileFlightResiduals;
-use super::entity_lifecycle_residuals::{
-    CreateObjectDieTransferResidual, EmoticonSurrenderResidual,
-    FireWeaponWhenDeadResidual, SpecialPowerCooldownResidual,
-    WeaponLockResidual,
-};
-use super::entity_lifecycle_tags::*;
 use crate::game_logic::host_bone_fx_damage::HostBoneFxDamageData;
 use generals_sim::object::lifetime::LifetimeTimer;
 use crate::game_logic::host_upgrade_die::HostUpgradeDieData;
 use crate::game_logic::{KindOf, ObjectId, Team, ThingTemplate, Weapon};
 
-fn present_groups(object: &Object) -> Vec<&'static str> {
-    let mut out = Vec::new();
-    let pairs = [
-        (
-            TAG_WEAPON_SLOTS,
-            super::entity_lifecycle_weapon_slots::WeaponSlotsResidual::present(object),
-        ),
-        (
-            TAG_TURRET_RUNTIME,
-            object.turret_ai.turret_enabled || object.turret_runtime.seeded,
-        ),
-        (
-            TAG_ALT_TURRET,
-            super::alt_turret_persist::present(object),
-        ),
-        (TAG_UPGRADE_DIE, object.upgrade_die.is_some()),
-        (
-            TAG_SPECIAL_POWER_COMPLETION,
-            object.special_power_completion.is_some(),
-        ),
-        (TAG_BATTLE_BUS_BODY, object.battle_bus_body.is_some()),
-        (TAG_CAPTURE_CHANNEL, object.capture_channel.is_some()),
-        (
-            TAG_HACKER_DISABLE_CHANNEL,
-            object.hacker_disable_channel.is_some(),
-        ),
-        (TAG_TOPPLE, object.topple_data.is_some()),
-        (TAG_STRUCTURE_TOPPLE, object.structure_topple_data.is_some()),
-        (
-            TAG_STRUCTURE_COLLAPSE,
-            object.structure_collapse_data.is_some(),
-        ),
-        (TAG_KEEP_OBJECT_DIE, object.keep_object_die.is_some()),
-        (TAG_WAVE_GUIDE, object.wave_guide_data.is_some()),
-        (TAG_BONE_FX_DAMAGE, object.bone_fx_damage.is_some()),
-        (TAG_POISONED, object.poisoned_behavior.is_some()),
-        (TAG_DEFECTION, object.defection_helper.is_some()),
-        (TAG_FIRE_WEAPON_POWER, object.fire_weapon_power.is_some()),
-        (
-            TAG_TRANSITION_DAMAGE_FX,
-            object.transition_damage_fx.is_some(),
-        ),
-        (TAG_FX_LIST_DIE, object.fx_list_die.is_some()),
-        (TAG_CREATE_OBJECT_DIE, object.create_object_die.is_some()),
-        (TAG_LIFETIME, object.lifetime_update.is_some()),
-        (TAG_SLOW_DEATH, object.slow_death.is_some()),
-        (TAG_HEIGHT_DIE, object.height_die.is_some()),
-        (
-            TAG_FUEL_AIR_GAS_SLOW_DEATH,
-            object.fuel_air_gas_slow_death.is_some(),
-        ),
-        (TAG_NEUTRON_MISSILE, object.neutron_missile_update.is_some()),
-        (
-            TAG_MISSILE_LAUNCHER_BUILDING,
-            object.missile_launcher_building.is_some(),
-        ),
-        (
-            TAG_SCUD_STORM_FLIGHT,
-            object.scud_storm_missile_flight.is_some(),
-        ),
-        (
-            TAG_CARPET_BOMB_TRANSPORT,
-            object.carpet_bomb_transport.is_some(),
-        ),
-        (
-            TAG_ARTILLERY_BARRAGE_TRANSPORT,
-            object.artillery_barrage_transport.is_some(),
-        ),
-        (
-            TAG_A10_STRIKE_TRANSPORT,
-            object.a10_strike_transport.is_some(),
-        ),
-        (
-            TAG_DAISY_CUTTER_TRANSPORT,
-            object.daisy_cutter_transport.is_some(),
-        ),
-        (
-            TAG_ANTHRAX_BOMB_TRANSPORT,
-            object.anthrax_bomb_transport.is_some(),
-        ),
-        (
-            TAG_CLUSTER_MINES_TRANSPORT,
-            object.cluster_mines_transport.is_some(),
-        ),
-        (
-            TAG_EMP_PULSE_TRANSPORT,
-            object.emp_pulse_transport.is_some(),
-        ),
-        (TAG_TENSILE_FORMATION, object.tensile_formation.is_some()),
-        (TAG_FIRE_SPREAD, object.fire_spread.is_some()),
-        (TAG_BASE_REGENERATE, object.base_regenerate.is_some()),
-        (TAG_DEFAULT_AUTO_HEAL, object.default_auto_heal.is_some()),
-        (TAG_ENEMY_NEAR, object.enemy_near.is_some()),
-        (TAG_ANIMATION_STEERING, object.animation_steering.is_some()),
-        (TAG_FLOAT_UPDATE, object.float_update.is_some()),
-        (TAG_PRONE_UPDATE, object.prone_update.is_some()),
-        (TAG_RADIUS_DECAL, object.radius_decal_update.is_some()),
-        (TAG_CHECKPOINT, object.checkpoint_update.is_some()),
-        (
-            TAG_SPECTRE_GUNSHIP_DEPLOYMENT,
-            object.spectre_gunship_deployment.is_some(),
-        ),
-        (
-            TAG_SPECTRE_GUNSHIP_UPDATE,
-            object.spectre_gunship_update.is_some(),
-        ),
-        (
-            TAG_SMART_BOMB_HOMING,
-            object.smart_bomb_target_homing.is_some(),
-        ),
-        (
-            TAG_HELICOPTER_SLOW_DEATH,
-            object.helicopter_slow_death.is_some(),
-        ),
-        (TAG_JET_SLOW_DEATH, object.jet_slow_death.is_some()),
-        (TAG_MINE, object.mine_data.is_some()),
-        (
-            TAG_FIRING_TRACKER,
-            super::entity_lifecycle_inventory::FiringTrackerPersist::present(object),
-        ),
-        (TAG_ASSAULT_TRANSPORT, object.assault_transport.is_some()),
-        (TAG_DEPLOY_STYLE, object.deploy_style.is_some()),
-        (TAG_SLAVED_UPDATE, object.slaved_update.is_some()),
-        (
-            TAG_COMMAND_BUTTON_HUNT,
-            object.command_button_hunt.is_some(),
-        ),
-        (
-            TAG_FIRE_WEAPON_WHEN_DEAD,
-            FireWeaponWhenDeadResidual::present(object),
-        ),
-        (
-            TAG_CREATE_OBJECT_DIE_TRANSFER,
-            CreateObjectDieTransferResidual::present(object),
-        ),
-        (
-            TAG_SPECIAL_POWER_COOLDOWNS,
-            SpecialPowerCooldownResidual::present(object),
-        ),
-        (TAG_AUTHORED_SPECIAL_POWER_TIMERS, !object.authored_special_power_timers.is_empty()),
-        (TAG_WEAPON_LOCK, WeaponLockResidual::present(object)),
-        (
-            TAG_EMOTICON_SURRENDER,
-            EmoticonSurrenderResidual::present(object),
-        ),
-        (
-            TAG_PROJECTILE_FLIGHT,
-            ProjectileFlightResiduals::present(object),
-        ),
-    ];
-    for (tag, present) in pairs {
-        if present {
-            out.push(tag);
-        }
-    }
-    out
-}
-
-fn round_trip_lifecycle_snapshot(object: &Object) {
-    let envelope = object
-        .entity_lifecycle_envelope()
-        .expect("valid lifecycle capture");
-    let present = present_groups(object);
-    let emitted: Vec<&str> = envelope
-        .module_states
-        .iter()
-        .map(|m| m.tag.as_str())
-        .collect();
-    assert_eq!(emitted, present, "envelope tags must match present groups");
-    let mut prev = 0usize;
-    for tag in &emitted {
-        let idx = INVENTORY_TAGS
-            .iter()
-            .position(|t| t == tag)
-            .expect("emitted tag must be inventoried");
-        assert!(idx >= prev, "tag order must follow Object field order");
-        prev = idx;
-    }
-    let bytes = bincode_legacy::serialize(std::slice::from_ref(&envelope)).expect("encode saved lifecycle");
-    let restored: Vec<EntityLifecycleEnvelope> = bincode_legacy::deserialize(&bytes).expect("decode saved lifecycle");
-    assert_eq!(restored, [envelope]);
+fn round_trip_lifecycle_snapshot(object: &Object) -> EntityLifecycleEnvelope {
+    let envelope = object.entity_lifecycle_envelope().expect("capture");
+    let bytes = bincode_legacy::serialize(&envelope).expect("encode saved lifecycle");
+    bincode_legacy::deserialize(&bytes).expect("decode saved lifecycle")
 }
 
 #[test]
-fn representative_objects_emit_present_groups_in_declaration_order() {
+fn representative_objects_capture_present_behavior_records() {
     let mut plain = Object::new(ThingTemplate::new("AuditRanger"), ObjectId(1), Team::USA);
     plain.upgrade_die = Some(HostUpgradeDieData::new("Upgrade_AmericaScoutDrone"));
-    round_trip_lifecycle_snapshot(&plain);
+    assert!(round_trip_lifecycle_snapshot(&plain).behaviors.upgrade_die.is_some());
 
     let mut vehicle_t = ThingTemplate::new("AuditCrusader");
     vehicle_t.add_kind_of(KindOf::Vehicle);
@@ -212,7 +28,7 @@ fn representative_objects_emit_present_groups_in_declaration_order() {
         expire_at_frame: 30,
         active: true,
     });
-    round_trip_lifecycle_snapshot(&vehicle);
+    assert!(round_trip_lifecycle_snapshot(&vehicle).behaviors.slaved_update.is_some());
 
     let mut bunker_t = ThingTemplate::new("AuditBunker");
     bunker_t.add_kind_of(KindOf::Structure);
@@ -220,7 +36,7 @@ fn representative_objects_emit_present_groups_in_declaration_order() {
     let mut bunker = Object::new(bunker_t, ObjectId(3), Team::USA);
     bunker.keep_object_die =
         Some(crate::game_logic::host_keep_object_die::HostKeepObjectDieData::default());
-    round_trip_lifecycle_snapshot(&bunker);
+    assert!(round_trip_lifecycle_snapshot(&bunker).behaviors.keep_object_die.is_some());
 
     let mut factory_t = ThingTemplate::new("AuditBarracks");
     factory_t.add_kind_of(KindOf::Structure);
@@ -228,49 +44,28 @@ fn representative_objects_emit_present_groups_in_declaration_order() {
     let mut factory = Object::new(factory_t, ObjectId(4), Team::USA);
     factory.base_regenerate =
         Some(crate::game_logic::host_base_regenerate::HostBaseRegenerateData::default());
-    round_trip_lifecycle_snapshot(&factory);
+    assert!(round_trip_lifecycle_snapshot(&factory).behaviors.base_regenerate.is_some());
 }
 
 #[test]
-fn boxed_bone_fx_keeps_tagged_payload_bytes_and_absent_default() {
+fn boxed_bone_fx_keeps_saved_values_and_absent_default() {
     let mut residual = HostBoneFxDamageData::default();
     residual.transitions = 7;
     residual.last_fx = Some("FX_BoneDamageTransition".to_owned());
 
-    let legacy_payload = super::entity_lifecycle_inventory::encode_payload(&residual)
-        .expect("encode unboxed BoneFX payload");
-    let boxed = Box::new(residual.clone());
-    assert_eq!(
-        super::entity_lifecycle_inventory::encode_payload(&boxed)
-            .expect("encode boxed BoneFX payload"),
-        legacy_payload
-    );
-    assert_eq!(
-        serde_json::to_value(&boxed).unwrap(),
-        serde_json::to_value(&residual).unwrap()
-    );
-
     let id = ObjectId(88);
     let mut source = Object::new(ThingTemplate::new("BoneFxWireTest"), id, Team::USA);
-    assert!(source.bone_fx_damage.is_none());
-    let default_envelope = source
-        .entity_lifecycle_envelope()
-        .expect("capture default envelope");
-    assert!(default_envelope
-        .module_states
-        .iter()
-        .all(|state| state.tag != TAG_BONE_FX_DAMAGE));
-    source.bone_fx_damage = Some(boxed);
-    let envelope = source.entity_lifecycle_envelope().expect("capture envelope");
-    let component = envelope
-        .module_states
-        .iter()
-        .find(|state| state.tag == TAG_BONE_FX_DAMAGE)
-        .expect("BoneFXDamage tag");
-    assert_eq!(component.payload, legacy_payload);
+    let missing = round_trip_lifecycle_snapshot(&source);
+    assert!(missing.behaviors.bone_fx_damage.is_none());
 
     let mut restored = Object::new(ThingTemplate::new("BoneFxWireTest"), id, Team::USA);
-    assert!(restored.bone_fx_damage.is_none());
+    restored.bone_fx_damage = Some(Box::new(HostBoneFxDamageData::default()));
+    restored.bone_fx_damage.as_mut().unwrap().transitions = 2;
+    restored.entity_apply_lifecycle_envelope(&missing).expect("apply absent record");
+    assert_eq!(restored.bone_fx_damage.as_ref().unwrap().transitions, 2);
+
+    source.bone_fx_damage = Some(Box::new(residual));
+    let envelope = round_trip_lifecycle_snapshot(&source);
     restored
         .entity_apply_lifecycle_envelope(&envelope)
         .expect("apply BoneFX envelope");

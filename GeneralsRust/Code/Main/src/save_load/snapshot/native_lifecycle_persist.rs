@@ -397,28 +397,6 @@ pub(super) fn validate(
         if !objects.contains_key(&id) || envelopes.insert(id, envelope).is_some() {
             return Err(corrupted("unknown or duplicate lifecycle owner"));
         }
-        for tag in ["LifetimeUpdate", "HeightDieUpdate"] {
-            if envelope
-                .module_states
-                .iter()
-                .filter(|module| module.tag == tag)
-                .count()
-                > 1
-            {
-                return Err(corrupted("duplicate legacy singleton runtime"));
-            }
-        }
-        for module in &envelope.module_states {
-            match module.tag.as_str() {
-                "LifetimeUpdate" => validate_legacy_payload::<
-                    generals_sim::object::lifetime::LifetimeTimer,
-                >(&module.payload)?,
-                "HeightDieUpdate" => validate_legacy_payload::<
-                    crate::game_logic::host_height_die::HostHeightDieData,
-                >(&module.payload)?,
-                _ => {}
-            }
-        }
     }
     let Some(records) = records else {
         let mut imported = HashMap::new();
@@ -480,9 +458,7 @@ pub(super) fn validate(
 
 fn has_legacy_timer(envelope: Option<&crate::save_load::snapshot::lifecycle_envelope::EntityLifecycleEnvelope>) -> bool {
     envelope.is_some_and(|envelope| {
-        envelope.module_states.iter().any(|module| {
-            matches!(module.tag.as_str(), "LifetimeUpdate" | "HeightDieUpdate")
-        })
+        envelope.behaviors.lifetime_update.is_some() || envelope.behaviors.height_die.is_some()
     })
 }
 
@@ -516,33 +492,18 @@ fn validate_legacy_admission(
     else {
         return Ok(());
     };
-    let tags: Vec<_> = envelope
-        .into_iter()
-        .flat_map(|envelope| envelope.module_states.iter())
-        .filter_map(|module| match module.tag.as_str() {
-            "LifetimeUpdate" | "HeightDieUpdate" => Some(module.tag.as_str()),
-            _ => None,
-        })
-        .collect();
+    let lifetime = envelope.is_some_and(|entry| entry.behaviors.lifetime_update.is_some());
+    let height_die = envelope.is_some_and(|entry| entry.behaviors.height_die.is_some());
     let mut definitions = definitions.iter();
     let matching = matches!(
-        (definitions.next().map(|definition| &definition.kind), tags.as_slice()),
-        (Some(NativeLifecycleKind::Lifetime(_)), ["LifetimeUpdate"])
-            | (Some(NativeLifecycleKind::HeightDie(_)), ["HeightDieUpdate"])
+        (definitions.next().map(|definition| &definition.kind), lifetime, height_die),
+        (Some(NativeLifecycleKind::Lifetime(_)), true, false)
+            | (Some(NativeLifecycleKind::HeightDie(_)), false, true)
     ) && definitions.next().is_none();
     if !matching {
         return Err(corrupted(
             "legacy singleton does not match receiving module roster",
         ));
-    }
-    Ok(())
-}
-
-fn validate_legacy_payload<T: serde::de::DeserializeOwned>(payload: &[u8]) -> SaveLoadResult<()> {
-    let (_, consumed): (T, usize) =
-        bincode::serde::decode_from_slice(payload, bincode::config::legacy()).map_err(corrupted)?;
-    if consumed != payload.len() {
-        return Err(corrupted("trailing legacy runtime payload"));
     }
     Ok(())
 }
@@ -605,26 +566,21 @@ mod tests {
         conflict
             .envelopes
             .push(crate::save_load::snapshot::lifecycle_envelope::EntityLifecycleEnvelope {
-                version: crate::save_load::snapshot::lifecycle_envelope::ENTITY_LIFECYCLE_ENVELOPE_VERSION,
                 entity_id: id.0,
                 destroyed: false,
                 destroyed_at_frame: 0,
                 object_status_bits: 0,
                 components: Default::default(),
-                module_states: vec![crate::save_load::snapshot::lifecycle_envelope::EntityModuleState {
-                    tag: "LifetimeUpdate".into(),
-                    payload: bincode_legacy::serialize(
-                        &generals_sim::object::lifetime::LifetimeTimer {
-                            expire_at_frame: 90,
-                            active: true,
-                        },
-                    )
-                    .unwrap(),
-                }],
+                behaviors: Box::default(),
+            });
+        conflict.envelopes[0].behaviors.lifetime_update =
+            Some(generals_sim::object::lifetime::LifetimeTimer {
+                expire_at_frame: 90,
+                active: true,
             });
         assert!(validate(Some(&records), &snapshot.objects, &world, &conflict).is_err());
-        let duplicate = conflict.envelopes[0].module_states[0].clone();
-        conflict.envelopes[0].module_states.push(duplicate);
+        let duplicate = conflict.envelopes[0].clone();
+        conflict.envelopes.push(duplicate);
         assert!(validate(None, &snapshot.objects, &world, &conflict).is_err());
         assert_eq!(
             world.objects[&id].health.current,

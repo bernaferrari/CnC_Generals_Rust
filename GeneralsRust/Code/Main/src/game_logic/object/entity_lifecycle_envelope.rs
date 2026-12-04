@@ -1,29 +1,28 @@
-//! Main Object producer/applier and opt-in save/load block for the envelope.
+//! Capture and restore the native Object lifecycle record.
 
 use super::Object;
-use super::entity_lifecycle_apply::apply_module_states;
-use super::entity_lifecycle_inventory::{ObjectLifecycleComponents, collect_module_states};
+use super::entity_behavior_records::ObjectBehaviorRecords;
+use super::entity_lifecycle_inventory::ObjectLifecycleComponents;
 use crate::save_load::snapshot::lifecycle_envelope::{
-    ENTITY_LIFECYCLE_ENVELOPE_VERSION, EntityLifecycleCodecError, EntityLifecycleEnvelope,
+    EntityLifecycleCodecError, EntityLifecycleEnvelope,
 };
 
 impl Object {
-    /// Inventory residual groups the Main object owns today. Additive only.
+    /// Capture the Object-owned continuations used after template admission.
     pub fn entity_lifecycle_envelope(
         &self,
     ) -> Result<EntityLifecycleEnvelope, EntityLifecycleCodecError> {
         Ok(EntityLifecycleEnvelope {
-            version: ENTITY_LIFECYCLE_ENVELOPE_VERSION,
             entity_id: self.id.0,
             destroyed: self.status.destroyed,
             destroyed_at_frame: 0,
             object_status_bits: self.core.object_status_bits,
-            module_states: collect_module_states(self)?,
+            behaviors: Box::new(ObjectBehaviorRecords::capture(self)?),
             components: ObjectLifecycleComponents::capture(self)?,
         })
     }
 
-    /// Restore only groups this Main object actually owns. Unknown tags skip.
+    /// Validate the receiving owner before applying its saved continuations.
     pub fn entity_apply_lifecycle_envelope(
         &mut self,
         envelope: &EntityLifecycleEnvelope,
@@ -34,7 +33,12 @@ impl Object {
             });
         }
         envelope.components.validate_for(self)?;
-        apply_module_states(self, &envelope.module_states, Some(envelope.object_status_bits))?;
+        envelope.behaviors.validate_for(self)?;
+        let projected = crate::game_logic::host_status_bits_upgrade::object_status_mask_from_names(
+            &["STEALTHED", "DETECTED", "BOOBY_TRAPPED"],
+        );
+        self.core.object_status_bits = envelope.object_status_bits & !projected;
+        (*envelope.behaviors).clone().apply(self)?;
         envelope.components.apply(self);
         self.status.destroyed = envelope.destroyed;
         Ok(())
@@ -43,10 +47,6 @@ impl Object {
 
 #[cfg(test)]
 mod tests {
-    use super::super::entity_lifecycle_tags::{
-        INVENTORY_TAGS, TAG_CAPTURE_CHANNEL, TAG_HACKER_DISABLE_CHANNEL, TAG_LIFETIME,
-        TAG_POISONED, TAG_SLOW_DEATH, TAG_TOPPLE,
-    };
     use super::*;
     use generals_sim::object::lifetime::LifetimeTimer;
     use crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData;
@@ -57,7 +57,6 @@ mod tests {
         HackerDisableChannelState, Object,
     };
     use crate::game_logic::{ObjectId, Team, ThingTemplate};
-    use crate::save_load::snapshot::lifecycle_envelope::EntityModuleState;
 
     fn test_object() -> Object {
         Object::new(ThingTemplate::new("TestUnit"), ObjectId(7), Team::USA)
@@ -122,22 +121,8 @@ mod tests {
             .entity_lifecycle_envelope()
             .expect("valid lifecycle capture");
         assert!(envelope.destroyed);
-        let tags: Vec<&str> = envelope
-            .module_states
-            .iter()
-            .map(|m| m.tag.as_str())
-            .collect();
-        assert_eq!(
-            tags,
-            vec![
-                TAG_CAPTURE_CHANNEL,
-                TAG_HACKER_DISABLE_CHANNEL,
-                TAG_TOPPLE,
-                TAG_POISONED,
-                TAG_LIFETIME,
-                TAG_SLOW_DEATH,
-            ]
-        );
+        let bytes = bincode_legacy::serialize(&envelope).unwrap();
+        let envelope: EntityLifecycleEnvelope = bincode_legacy::deserialize(&bytes).unwrap();
 
         let mut dst = test_object();
         dst.entity_apply_lifecycle_envelope(&envelope)
@@ -145,7 +130,7 @@ mod tests {
         let again = dst
             .entity_lifecycle_envelope()
             .expect("valid lifecycle capture");
-        assert_eq!(again.module_states, envelope.module_states);
+        assert_eq!(bincode_legacy::serialize(&again).unwrap(), bytes);
         assert!(dst.status.destroyed);
         assert_eq!(
             dst.slow_death.as_ref().map(|s| s.destroy_at_frame),
@@ -176,44 +161,10 @@ mod tests {
                 component: "entity identity"
             })
         ));
-        assert_eq!(receiving.entity_lifecycle_envelope().expect("after"), before);
-    }
-
-    #[test]
-    fn unknown_tag_is_skipped_and_known_groups_still_apply() {
-        let mut env = test_object()
-            .entity_lifecycle_envelope()
-            .expect("valid lifecycle capture");
-        env.module_states.push(EntityModuleState {
-            tag: "FutureUnknownModule".to_string(),
-            payload: vec![1, 2, 3, 4],
-        });
-        env.module_states.push(EntityModuleState {
-            tag: TAG_LIFETIME.to_string(),
-            payload: super::super::entity_lifecycle_inventory::encode_payload(
-                &LifetimeTimer {
-                    expire_at_frame: 5,
-                    active: true,
-                },
-            )
-            .expect("encode"),
-        });
-        let mut dst = test_object();
-        dst.entity_apply_lifecycle_envelope(&env).expect("apply");
-        let life = dst.lifetime_update.expect("lifetime restored");
-        assert_eq!(life.expire_at_frame, 5);
-        assert!(life.active);
-    }
-
-    #[test]
-    fn inventory_tag_table_is_declaration_order() {
         assert_eq!(
-            INVENTORY_TAGS,
-            super::super::entity_lifecycle_wire_tests::EXPECTED_INVENTORY_TAGS
+            bincode_legacy::serialize(&receiving.entity_lifecycle_envelope().expect("after")).unwrap(),
+            bincode_legacy::serialize(&before).unwrap(),
         );
-        assert_eq!(INVENTORY_TAGS[0], "WeaponSlots");
-        assert_eq!(INVENTORY_TAGS[1], "TurretRuntime");
-        assert_eq!(*INVENTORY_TAGS.last().expect("tags"), "ParachuteContainAttachments");
     }
 
     #[test]
@@ -244,18 +195,8 @@ mod tests {
         let envelope = src
             .entity_lifecycle_envelope()
             .expect("valid lifecycle capture");
-        let tags: Vec<&str> = envelope
-            .module_states
-            .iter()
-            .map(|m| m.tag.as_str())
-            .collect();
-        assert!(tags.contains(&"FireWeaponWhenDead"));
-        assert!(tags.contains(&"CreateObjectDieTransfer"));
-        assert!(tags.contains(&"SpecialPowerCooldown"));
-        assert!(tags.contains(&"AuthoredSpecialPowerTimers"));
-        assert!(tags.contains(&"WeaponLock"));
-        assert!(tags.contains(&"EmoticonSurrender"));
-        assert!(tags.contains(&"ProjectileFlightResiduals.v2"));
+        let bytes = bincode_legacy::serialize(&envelope).unwrap();
+        let envelope: EntityLifecycleEnvelope = bincode_legacy::deserialize(&bytes).unwrap();
 
         let mut dst = test_object();
         dst.entity_apply_lifecycle_envelope(&envelope)

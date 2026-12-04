@@ -94,14 +94,15 @@ mod tests {
             ..Default::default()
         };
         object.parachute_attachments = Some(state.clone());
-        let modules =
-            super::super::entity_lifecycle_inventory::collect_module_states(&object).unwrap();
+        let envelope = object.entity_lifecycle_envelope().unwrap();
+        let bytes = bincode_legacy::serialize(&envelope).unwrap();
+        let envelope = bincode_legacy::deserialize(&bytes).unwrap();
         let mut loaded = Object::new(
             ThingTemplate::new("SourceParaCache"),
             ObjectId(44),
             Team::USA,
         );
-        super::super::entity_lifecycle_apply::apply_module_states(&mut loaded, &modules, None).unwrap();
+        loaded.entity_apply_lifecycle_envelope(&envelope).unwrap();
         assert_eq!(loaded.parachute_attachments, Some(state));
     }
 }

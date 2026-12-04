@@ -269,7 +269,7 @@ pub(super) fn decode_and_validate(
         })
         .collect();
     let Some(typed) = snapshot.lifecycle_footers.a10_flight.as_ref() else {
-        if !active_saved.is_empty() || snapshot_has_a10_actor(lifecycle)? {
+        if !active_saved.is_empty() || snapshot_has_a10_actor(lifecycle) {
             return Err(corrupted(
                 "saved A10 actor or live strike lacks its registry capsule",
             ));
@@ -378,18 +378,10 @@ fn validate_registry(
     }
     let mut strike_owners = HashSet::new();
     for envelope in &lifecycle.envelopes {
-        let has_transport = envelope
-            .module_states
-            .iter()
-            .any(|module| module.tag == "A10StrikeTransport");
-        let has_missile = match envelope
-            .module_states
-            .iter()
-            .find_map(|module| crate::game_logic::object::entity_lifecycle_projectiles::projectile_module_a10_missile(&module.tag, &module.payload))
-        {
-            Some(flag) => flag.map_err(|error| corrupted(format!("projectile lifecycle decode: {error}")))?,
-            None => false,
-        };
+        let has_transport = envelope.behaviors.a10_strike_transport.is_some();
+        let has_missile = envelope.behaviors.projectile_flight
+            .as_ref()
+            .is_some_and(|projectile| projectile.a10_strike_missile);
         if has_transport
             && !registry
                 .transport_bindings
@@ -460,10 +452,7 @@ fn validate_registry(
             if let Some(object) = objects.get(transport) {
                 let envelope = envelopes.get(&transport.0);
                 let is_a10_transport = envelope.is_some_and(|envelope| {
-                    envelope
-                        .module_states
-                        .iter()
-                        .any(|module| module.tag == "A10StrikeTransport")
+                    envelope.behaviors.a10_strike_transport.is_some()
                 });
                 if !live_transport_bindings.contains(transport) {
                     if is_a10_transport {
@@ -481,14 +470,9 @@ fn validate_registry(
                 let envelope = envelopes
                     .get(&transport.0)
                     .ok_or_else(|| corrupted("A10 transport lifecycle envelope missing"))?;
-                let module = envelope
-                    .module_states
-                    .iter()
-                    .find(|module| module.tag == "A10StrikeTransport")
+                let residual = envelope.behaviors.a10_strike_transport
+                    .as_ref()
                     .ok_or_else(|| corrupted("A10 transport residual missing"))?;
-                let residual: crate::game_logic::host_a10_strike_flight::HostA10StrikeFlightData =
-                    bincode_legacy::deserialize(&module.payload)
-                        .map_err(|e| corrupted(format!("A10 transport residual decode: {e}")))?;
                 if !residual.move_to.is_finite()
                     || !residual.target.is_finite()
                     || !residual.launch.is_finite()
@@ -533,12 +517,10 @@ fn validate_registry(
             let envelope = envelopes
                 .get(&actor.0)
                 .ok_or_else(|| corrupted("bound A10 missile envelope missing"))?;
-            let is_a10_missile = envelope
-                .module_states
-                .iter()
-                .find_map(|module| crate::game_logic::object::entity_lifecycle_projectiles::projectile_module_a10_missile(&module.tag, &module.payload))
+            let is_a10_missile = envelope.behaviors.projectile_flight
+                .as_ref()
                 .ok_or_else(|| corrupted("bound A10 missile residual missing"))?
-                .map_err(|e| corrupted(format!("A10 missile residual decode: {e}")))?;
+                .a10_strike_missile;
             if !is_a10_missile {
                 return Err(corrupted(
                     "A10 missile binding points at another projectile role",
@@ -563,29 +545,13 @@ fn validate_registry(
     Ok(())
 }
 
-fn snapshot_has_a10_actor(
-    lifecycle: &super::lifecycle_tail::LifecycleTail,
-) -> SaveLoadResult<bool> {
-    for envelope in &lifecycle.envelopes {
-        if envelope
-            .module_states
-            .iter()
-            .any(|module| module.tag == "A10StrikeTransport")
-        {
-            return Ok(true);
-        }
-        if let Some(flag) = envelope.module_states.iter().find_map(|module| {
-            crate::game_logic::object::entity_lifecycle_projectiles::projectile_module_a10_missile(
-                &module.tag,
-                &module.payload,
-            )
-        }) {
-            if flag.map_err(|error| corrupted(format!("projectile lifecycle decode: {error}")))? {
-                return Ok(true);
-            }
-        }
-    }
-    Ok(false)
+fn snapshot_has_a10_actor(lifecycle: &super::lifecycle_tail::LifecycleTail) -> bool {
+    lifecycle.envelopes.iter().any(|envelope| {
+        envelope.behaviors.a10_strike_transport.is_some()
+            || envelope.behaviors.projectile_flight
+                .as_ref()
+                .is_some_and(|projectile| projectile.a10_strike_missile)
+    })
 }
 
 fn corrupted(message: impl Into<String>) -> SaveLoadError {

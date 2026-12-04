@@ -2,10 +2,8 @@
 //! Weapon serde skips FX/fire clocks; the versioned tail owns all three slots.
 
 use super::Object;
-use super::entity_lifecycle_inventory::{decode_payload, encode_payload};
-use super::entity_lifecycle_tags::TAG_WEAPON_SLOTS;
 use crate::game_logic::Weapon;
-use crate::save_load::snapshot::lifecycle_envelope::{EntityLifecycleCodecError, EntityModuleState};
+use crate::save_load::snapshot::lifecycle_envelope::EntityLifecycleCodecError;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -71,35 +69,15 @@ impl WeaponSlotsResidual {
             }
         }
     }
-}
-pub(crate) fn collect(
-    object: &Object,
-    out: &mut Vec<EntityModuleState>,
-) -> Result<(), EntityLifecycleCodecError> {
-    if WeaponSlotsResidual::present(object) {
-        let mut payload = b"WS6\0".to_vec();
-        payload.extend(encode_payload(&WeaponSlotsResidual::from_object(object))?);
-        out.push(EntityModuleState {
-            tag: TAG_WEAPON_SLOTS.to_owned(),
-            payload,
-        });
+
+    pub(crate) fn validate(&self) -> Result<(), EntityLifecycleCodecError> {
+        if self.active_slot > 2 {
+            return Err(EntityLifecycleCodecError::InvalidOwnerComponent {
+                component: "weapon slots",
+            });
+        }
+        Ok(())
     }
-    Ok(())
-}
-pub(crate) fn decode(payload: &[u8]) -> Result<WeaponSlotsResidual, EntityLifecycleCodecError> {
-    let bytes =
-        payload
-            .strip_prefix(b"WS6\0")
-            .ok_or(EntityLifecycleCodecError::InvalidOwnerComponent {
-                component: "weapon slots version",
-            })?;
-    let slots = decode_payload::<WeaponSlotsResidual>(bytes)?;
-    if slots.active_slot > 2 {
-        return Err(EntityLifecycleCodecError::InvalidOwnerComponent {
-            component: "weapon slots",
-        });
-    }
-    Ok(slots)
 }
 
 #[cfg(test)]
@@ -141,14 +119,12 @@ mod tests {
         source.active_weapon_slot = 2;
         source.weapon_bonus_target_faerie_fire = true;
         source.weapon_bonus_garrisoned = true;
-        let mut records = Vec::new();
-        collect(&source, &mut records).unwrap();
-        assert!(records[0].payload.starts_with(b"WS6\0"));
-        let decoded = decode(&records[0].payload).unwrap();
         let mut restored = Object::new(
             ThingTemplate::new("WeaponClock"), ObjectId(2), Team::USA,
         );
-        decoded.apply(&mut restored);
+        let bytes = bincode_legacy::serialize(&source.entity_lifecycle_envelope().unwrap()).unwrap();
+        let saved = bincode_legacy::deserialize(&bytes).unwrap();
+        restored.entity_apply_lifecycle_envelope(&saved).unwrap();
         let primary = restored.weapon.as_ref().unwrap();
         assert_eq!(primary.next_fire_frame, 123);
         assert_eq!(primary.reload_started_frame, 100);
@@ -168,17 +144,13 @@ mod tests {
         assert_eq!(restored.active_weapon_slot, 2);
         assert!(restored.weapon_bonus_target_faerie_fire);
         assert!(restored.weapon_bonus_garrisoned);
-        let mut old_version = records[0].payload.clone();
-        old_version[..4].copy_from_slice(b"WS5\0");
-        assert!(decode(&old_version).is_err());
         source.weapon = None;
         source.secondary_weapon = None;
         source.tertiary_weapon = None;
         source.active_weapon_slot = 0;
-        records.clear();
-        collect(&source, &mut records).unwrap();
-        assert_eq!(records.len(), 1, "condition survives without a weapon");
-        decode(&records[0].payload).unwrap().apply(&mut restored);
+        let saved = source.entity_lifecycle_envelope().unwrap();
+        assert!(saved.behaviors.weapon_slots.is_some(), "condition survives without a weapon");
+        restored.entity_apply_lifecycle_envelope(&saved).unwrap();
         assert!(restored.weapon_bonus_target_faerie_fire);
         assert!(restored.weapon_bonus_garrisoned);
         assert!(restored.weapon.is_none());
@@ -186,7 +158,7 @@ mod tests {
     }
 
     #[test]
-    fn malformed_or_duplicate_selected_slots_reject_before_any_owner_mutation() {
+    fn invalid_selected_slot_reject_before_any_owner_mutation() {
         let mut owner = Object::new(
             ThingTemplate::new("InvalidWeaponSlots"),
             ObjectId(1),
@@ -199,35 +171,17 @@ mod tests {
             ..Weapon::default()
         });
         owner.path_extra_distance = 7.0;
-        for kind in 0..3 {
-            let mut envelope = owner.entity_lifecycle_envelope().unwrap();
-            let mut slots = WeaponSlotsResidual::from_object(&owner);
-            slots.active_slot = if kind == 1 { 3 } else { 0 };
-            let mut bytes = if kind == 0 {
-                b"WS6\x01".to_vec()
-            } else {
-                b"WS6\0".to_vec()
-            };
-            bytes.extend(encode_payload(&slots).unwrap());
-            envelope.module_states.retain(|m| m.tag != TAG_WEAPON_SLOTS);
-            envelope.components.path_follow = Some(PathFollowResidual {
-                path_extra_distance: 99.0,
-                is_exact_path: false,
-                is_attack_path: false,
-            });
-            let weapon = EntityModuleState {
-                tag: TAG_WEAPON_SLOTS.to_owned(),
-                payload: bytes,
-            };
-            envelope.module_states.push(weapon.clone());
-            if kind == 2 {
-                envelope.module_states.push(weapon);
-            }
-            assert!(owner.entity_apply_lifecycle_envelope(&envelope).is_err());
-            assert_eq!(owner.path_extra_distance, 7.0);
-            assert_eq!(owner.weapon.as_ref().unwrap().ammo, Some(1));
-            assert_eq!(owner.weapon.as_ref().unwrap().last_fire_time, 0.25);
-            assert!(!owner.test_weapon_condition(8));
-        }
+        let mut envelope = owner.entity_lifecycle_envelope().unwrap();
+        envelope.behaviors.weapon_slots.as_mut().unwrap().active_slot = 3;
+        envelope.components.path_follow = Some(PathFollowResidual {
+            path_extra_distance: 99.0,
+            is_exact_path: false,
+            is_attack_path: false,
+        });
+        assert!(owner.entity_apply_lifecycle_envelope(&envelope).is_err());
+        assert_eq!(owner.path_extra_distance, 7.0);
+        assert_eq!(owner.weapon.as_ref().unwrap().ammo, Some(1));
+        assert_eq!(owner.weapon.as_ref().unwrap().last_fire_time, 0.25);
+        assert!(!owner.test_weapon_condition(8));
     }
 }

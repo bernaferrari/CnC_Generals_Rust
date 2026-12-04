@@ -260,6 +260,13 @@ impl Default for HostBoneFxDamageData {
     }
 }
 impl HostBoneFxDamageData {
+    pub(crate) fn snapshot(&self) -> Self {
+        Self {
+            particle_owner: None,
+            ..self.clone()
+        }
+    }
+
     pub fn from_authored(authored: HostBoneFxAuthored) -> Self {
         Self {
             authored,

@@ -271,6 +271,12 @@ restore. Save tests exercise typed capture, archive round trips, and restore.
 
 ### Legacy compatibility inventory
 
+Schema 135 stores the remaining Object behavior records as typed fields.
+Weapon slots, turret state, firing trackers, and A10 delivery bindings retain
+their receiving-world checks. The world schema versions these records, so
+Object lifecycle records no longer carry module tags, nested bincode payloads,
+or a separate envelope version.
+
 Schema 134 stores ActiveBody crush state, PhysicsBehavior, the rail dock, path
 following and Overlord containment directly on the Object lifecycle record.
 Physics identity and finite-value checks still run before world replacement.

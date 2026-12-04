@@ -2735,9 +2735,8 @@ pub(crate) use construct::receiving_ai_policy_data;
 mod damage;
 pub(in crate::game_logic) use damage::{BridgeBodyCallbacks, DamageApplication, KillPilotAction};
 mod death;
-mod entity_lifecycle_apply;
-#[cfg(test)]
-mod entity_lifecycle_wire_tests;
+mod entity_behavior_records;
+pub(crate) use entity_behavior_records::ObjectBehaviorRecords;
 mod entity_lifecycle_envelope;
 mod entity_lifecycle_flight;
 mod entity_lifecycle_inventory;
@@ -2752,7 +2751,6 @@ mod kill_special_reentry_tests;
 mod damage_status_type_owner_tests;
 #[cfg(test)]
 mod source_template_damage_tests;
-mod entity_lifecycle_tags;
 mod entity_lifecycle_weapon_slots;
 mod fx;
 pub(in crate::game_logic) use fx::{BodyStateFx, BodyStateFxReceiver};
@@ -2796,7 +2794,6 @@ mod update;
 pub mod visual;
 mod weapons;
 
-pub use entity_lifecycle_tags::INVENTORY_TAGS;
 pub(crate) use panic_runtime::{PanicRuntime, PanicSaveState};
 
 pub use barrels::WeaponBarrelState;

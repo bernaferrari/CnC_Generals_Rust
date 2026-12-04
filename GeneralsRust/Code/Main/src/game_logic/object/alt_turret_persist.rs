@@ -5,14 +5,11 @@
 //! `alt_turret_ai` + `alt_turret_runtime`; authored data is rebuilt from the
 //! receiving template (serde-skipped), never read from the save.
 use super::Object;
-use super::entity_lifecycle_inventory::{decode_payload, encode_payload};
 use super::turret_ai_state::TurretAiState;
 use super::turret_runtime::HostTurretExtra;
 use crate::save_load::snapshot::lifecycle_envelope::EntityLifecycleCodecError;
 use serde::{Deserialize, Serialize};
 
-const MAGIC: &[u8; 4] = b"ALTT";
-const VERSION: u8 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Persist {
@@ -45,26 +42,14 @@ fn validate(p: &Persist) -> Result<(), EntityLifecycleCodecError> {
     Ok(())
 }
 
-pub(crate) fn encode(owner: &Object) -> Result<Vec<u8>, EntityLifecycleCodecError> {
+pub(crate) fn capture(owner: &Object) -> Result<Persist, EntityLifecycleCodecError> {
     let (Some(ai), Some(rt)) = (&owner.alt_turret_ai, &owner.alt_turret_runtime) else {
         return Err(invalid());
     };
     let payload = Persist {
         ai: ai.clone(),
-        runtime: rt.clone(),
+        runtime: rt.snapshot(),
     };
-    validate(&payload)?;
-    let mut bytes = MAGIC.to_vec();
-    bytes.push(VERSION);
-    bytes.extend(encode_payload(&payload)?);
-    Ok(bytes)
-}
-
-pub(crate) fn decode(bytes: &[u8]) -> Result<Persist, EntityLifecycleCodecError> {
-    if bytes.len() < 5 || &bytes[..4] != MAGIC || bytes[4] != VERSION {
-        return Err(invalid());
-    }
-    let payload: Persist = decode_payload(&bytes[5..])?;
     validate(&payload)?;
     Ok(payload)
 }
@@ -75,6 +60,7 @@ impl Persist {
         &self,
         owner: &Object,
     ) -> Result<(), EntityLifecycleCodecError> {
+        validate(self)?;
         if present(owner) {
             Ok(())
         } else {
@@ -87,6 +73,7 @@ impl Persist {
         let defaults = owner.alt_turret_runtime.as_ref().ok_or_else(invalid)?;
         let mut state = self.runtime;
         state.victim_team = defaults.victim_team;
+        state.move_loop_playing = false;
         state.fire_angle_sweep = defaults.fire_angle_sweep;
         state.sweep_speed_mod = defaults.sweep_speed_mod;
         state.allows_pitch = defaults.allows_pitch;
@@ -141,10 +128,12 @@ mod tests {
         rt.enable_sweep_until = 321;
         rt.target_pos = Some(glam::Vec3::new(10.0, 20.0, 0.0));
         rt.did_fire = true;
-        let modules =
-            super::super::entity_lifecycle_inventory::collect_module_states(&src).unwrap();
+        rt.move_loop_playing = true;
+        let envelope = src.entity_lifecycle_envelope().unwrap();
+        let bytes = bincode_legacy::serialize(&envelope).unwrap();
+        let envelope = bincode_legacy::deserialize(&bytes).unwrap();
         let mut dst = alt_owner();
-        super::super::entity_lifecycle_apply::apply_module_states(&mut dst, &modules, None).unwrap();
+        dst.entity_apply_lifecycle_envelope(&envelope).unwrap();
         let ai = dst.alt_turret_ai.as_ref().unwrap();
         assert_eq!(ai.turret_angle_deg, 73.0);
         assert_eq!(ai.turret_pitch_deg, 12.0);
@@ -154,6 +143,7 @@ mod tests {
         assert_eq!(rt.enable_sweep_until, 321);
         assert_eq!(rt.target_pos, Some(glam::Vec3::new(10.0, 20.0, 0.0)));
         assert!(rt.did_fire);
+        assert!(!rt.move_loop_playing);
         // Authored config comes from the receiver, not the save.
         assert!(rt.has_authored_turret);
         assert_eq!(rt.controlled_weapon_slots, 0b10);
@@ -167,9 +157,9 @@ mod tests {
     #[test]
     fn alt_turret_payload_rejects_receiver_without_alt_hq_2qedt_2_7() {
         let src = alt_owner();
-        let bytes = super::encode(&src).unwrap();
+        let saved = super::capture(&src).unwrap();
         let mut plain = Object::new(ThingTemplate::new("NoAlt"), ObjectId(2), Team::USA);
-        assert!(super::decode(&bytes).unwrap().apply(&mut plain).is_err());
+        assert!(saved.apply(&mut plain).is_err());
         assert!(plain.alt_turret_ai.is_none());
     }
 }

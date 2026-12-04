@@ -59,10 +59,9 @@ fn save_file_roundtrip_preserves_lifecycle_envelope() {
     let snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&source)
         .expect("capture lifecycle");
-    assert!(snapshot.lifecycle.envelopes.iter().all(|envelope| envelope
-        .module_states
-        .iter()
-        .all(|state| state.tag != "FireWeaponWhenDamaged")));
+    let envelope = snapshot.lifecycle.envelopes.iter().find(|entry| entry.entity_id == id.0).unwrap();
+    assert!(envelope.behaviors.fire_weapon_when_dead.is_some());
+    assert!(envelope.behaviors.projectile_flight.as_ref().unwrap().carpet_bomb_payload);
 
     manager
         .save_game(
@@ -92,13 +91,7 @@ fn save_file_roundtrip_preserves_lifecycle_envelope() {
         object.pending_fire_when_damaged_weapon.as_deref(),
         Some("QueuedFallbackReaction")
     );
-    assert!(
-        !object
-            .entity_lifecycle_envelope()
-            .expect("valid lifecycle capture")
-            .module_states
-            .is_empty()
-    );
+
 }
 
 #[test]

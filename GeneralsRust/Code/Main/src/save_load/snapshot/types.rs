@@ -130,7 +130,8 @@ use std::time::SystemTime;
 /// Version 132 preserves the authored mob member update continuation.
 /// Version 133 stores the Object status word directly.
 /// Version 134 stores Object body, physics, rail dock, path and Overlord state directly.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 134;
+/// Version 135 stores all remaining Object module continuations as typed fields.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 135;
 pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = WORLD_SNAPSHOT_BINCODE_VERSION;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.

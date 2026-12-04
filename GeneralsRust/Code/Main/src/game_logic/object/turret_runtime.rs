@@ -61,6 +61,28 @@ pub(crate) struct HostTurretExtra {
     pub(crate) definition_overridden: bool,
 }
 
+impl HostTurretExtra {
+    /// Copy only saved state. The receiving owner supplies immutable tuning.
+    pub(crate) fn snapshot(&self) -> Self {
+        Self {
+            target_pos: self.target_pos,
+            enable_sweep_until: self.enable_sweep_until,
+            positive_sweep: self.positive_sweep,
+            play_rot_sound: self.play_rot_sound,
+            play_pitch_sound: self.play_pitch_sound,
+            did_fire: self.did_fire,
+            idle_scan_desired_rad: self.idle_scan_desired_rad,
+            idle_scan_entered: self.idle_scan_entered,
+            targeter_adds: self.targeter_adds,
+            preventing_aim: self.preventing_aim,
+            sweep_sound_until: self.sweep_sound_until,
+            definition_overridden: self.definition_overridden,
+            ..Self::default()
+        }
+    }
+}
+
+
 impl Default for HostTurretExtra {
     fn default() -> Self {
         Self {

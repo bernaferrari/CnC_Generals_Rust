@@ -1,12 +1,9 @@
 //! Additional future-affecting TurretAI fields on the canonical Main owner.
 //! CPP TurretAI::xfer319–353; authored data is rebuilt, explicit runtime tuning
 //! overrides are saved because the Main setter API makes them observable.
-use super::entity_lifecycle_inventory::{decode_payload, encode_payload};
 use super::{Object, turret_runtime::HostTurretExtra};
 use crate::save_load::snapshot::lifecycle_envelope::EntityLifecycleCodecError;
 use serde::{Deserialize, Serialize};
-const MAGIC: &[u8; 4] = b"TURT";
-const VERSION: u8 = 1;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Tuning {
     fire_angle_sweep: [f32; 3],
@@ -93,6 +90,9 @@ impl Persist {
         state.has_authored_turret = defaults.has_authored_turret;
         state.controlled_weapon_slots = defaults.controlled_weapon_slots;
         state.seeded = false;
+        state.definition_overridden = false;
+        state.victim_team = None;
+        state.move_loop_playing = false;
         if let Some(tuning) = self.tuning {
             tuning.apply(&mut state);
         }
@@ -100,29 +100,15 @@ impl Persist {
         Ok(())
     }
 }
-pub(crate) fn encode(owner: &Object) -> Result<Vec<u8>, EntityLifecycleCodecError> {
+pub(crate) fn capture(owner: &Object) -> Result<Persist, EntityLifecycleCodecError> {
     let payload = Persist {
-        runtime: owner.turret_runtime.clone(),
+        runtime: owner.turret_runtime.snapshot(),
         tuning: owner
             .turret_runtime
             .definition_overridden
             .then(|| Tuning::capture(&owner.turret_runtime)),
     };
-    validate(&payload)?;
-    if owner.turret_ai.turret_target_id.is_some() && payload.runtime.target_pos.is_some() {
-        return Err(invalid());
-    }
-    let mut bytes = MAGIC.to_vec();
-    bytes.push(VERSION);
-    bytes.extend(encode_payload(&payload)?);
-    Ok(bytes)
-}
-pub(crate) fn decode(bytes: &[u8]) -> Result<Persist, EntityLifecycleCodecError> {
-    if bytes.len() < 5 || &bytes[..4] != MAGIC || bytes[4] != VERSION {
-        return Err(invalid());
-    }
-    let payload: Persist = decode_payload(&bytes[5..])?;
-    validate(&payload)?;
+    payload.validate_for_owner(owner)?;
     Ok(payload)
 }
 fn invalid() -> EntityLifecycleCodecError {
@@ -163,13 +149,7 @@ fn validate(p: &Persist) -> Result<(), EntityLifecycleCodecError> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::game_logic::object::entity_lifecycle_inventory::PathFollowResidual;
-    use crate::game_logic::object::entity_lifecycle_tags::{
-        TAG_TURRET_RUNTIME,
-    };
     use crate::game_logic::{ObjectId, Team, ThingTemplate};
-    use crate::save_load::snapshot::lifecycle_envelope::EntityModuleState;
 
     #[test]
     fn malformed_turret_runtime_rejects_before_any_owner_field_changes() {
@@ -182,44 +162,23 @@ mod tests {
             tuning: None,
         };
         bad.runtime.idle_scan_desired_rad = f32::NAN;
-        let mut bytes = MAGIC.to_vec();
-        bytes.push(VERSION);
-        bytes.extend(encode_payload(&bad).unwrap());
         let mut envelope = owner.entity_lifecycle_envelope().unwrap();
         envelope.components.path_follow = Some(PathFollowResidual {
             path_extra_distance: 99.0,
             is_exact_path: false,
             is_attack_path: false,
         });
-        envelope.module_states = vec![EntityModuleState {
-            tag: TAG_TURRET_RUNTIME.to_owned(),
-            payload: bytes,
-        }];
+        envelope.behaviors.turret_runtime = Some(bad);
         assert!(owner.entity_apply_lifecycle_envelope(&envelope).is_err());
         assert_eq!(owner.path_extra_distance, 7.0);
         assert_eq!(owner.turret_runtime.enable_sweep_until, 40);
-        let valid = EntityModuleState {
-            tag: TAG_TURRET_RUNTIME.to_owned(),
-            payload: encode(&owner).unwrap(),
-        };
-        assert!(
-            super::super::entity_lifecycle_apply::apply_module_states(
-                &mut owner,
-                &[valid.clone(), valid],
-                None,
-            )
-            .is_err()
-        );
-        let mut unknown = encode(&owner).unwrap();
-        unknown[4] = 99;
-        assert!(decode(&unknown).is_err());
+
     }
 }
 
 #[cfg(test)]
 mod mixed_goal_tests {
     use super::*;
-    use crate::game_logic::object::entity_lifecycle_tags::TAG_TURRET_RUNTIME;
     use crate::game_logic::{GameLogic, ObjectId, Team, ThingTemplate};
 
     #[test]
@@ -260,17 +219,12 @@ mod mixed_goal_tests {
             .iter_mut()
             .find(|e| e.entity_id == owner.0)
             .unwrap()
-            .module_states
-            .iter_mut()
-            .find(|m| m.tag == TAG_TURRET_RUNTIME)
+            .behaviors
+            .turret_runtime
+            .as_mut()
             .unwrap();
-        let mut payload = decode(&component.payload).unwrap();
-        payload.runtime.target_pos = Some(glam::Vec3::X);
-        // Forge only the component. Normal scalar TRAI/OXOB tails still carry
-        // the valid original object goal and must be checked after all tails.
-        component.payload = MAGIC.to_vec();
-        component.payload.push(VERSION);
-        component.payload.extend(encode_payload(&payload).unwrap());
+        // The scalar Object fields still carry the original object goal.
+        component.runtime.target_pos = Some(glam::Vec3::X);
         let bytes = bincode_legacy::serialize(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         let mut candidate = GameLogic::new();
