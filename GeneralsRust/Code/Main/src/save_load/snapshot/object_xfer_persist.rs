@@ -33,23 +33,7 @@ use crate::game_logic::HUNT_CMD_FROM_AI;
 use crate::game_logic::object::TurretSubState;
 use crate::game_logic::{GameLogic, KindOf, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use super::lifecycle_records::LifecycleRecordPayload;
 use serde::{Deserialize, Serialize};
-
-const OXOB_MAGIC: &[u8; 4] = b"OXOB";
-/// v28 saves Object::m_isSelectable alongside other per-object flags.
-const OXOB_VERSION: u32 = 28;
-/// v27 has the same object payload and omits selectability from the flags.
-const OXOB_VERSION_WITHOUT_SELECTABILITY: u32 = 27;
-
-/// Typed OXOB payload indexed by its exact legacy positional body shape.
-/// v27 stores the object payload plus a compact morale table without
-/// selectability; v28 stores the same payload plus full object flags.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum ObjectXferRecordSnapshot {
-    V27(ObjectXferPersistPayloadV27),
-    V28(ObjectXferPersistWire),
-}
 
 // Lifecycle equality is bit equality, not partial floating-point equality.
 // Compare exact serde encodings so -0.0 and subnormals remain distinct.
@@ -60,79 +44,7 @@ impl PartialEq for ObjectXferRecordSnapshot {
 }
 impl Eq for ObjectXferRecordSnapshot {}
 
-fn validate_version(version: u32) -> SaveLoadResult<()> {
-    if matches!(version, OXOB_VERSION_WITHOUT_SELECTABILITY | OXOB_VERSION) {
-        Ok(())
-    } else {
-        Err(SaveLoadError::Corrupted(format!(
-            "unknown OXOB suffix version {version}"
-        )))
-    }
-}
-
-fn correct_shape(version: u32, snapshot: &ObjectXferRecordSnapshot) -> bool {
-    match version {
-        OXOB_VERSION_WITHOUT_SELECTABILITY => {
-            matches!(snapshot, ObjectXferRecordSnapshot::V27(_))
-        }
-        OXOB_VERSION => matches!(snapshot, ObjectXferRecordSnapshot::V28(_)),
-        _ => false,
-    }
-}
-
-pub(super) fn validate_typed_payload(
-    version: u32,
-    snapshot: &ObjectXferRecordSnapshot,
-) -> SaveLoadResult<()> {
-    validate_version(version)?;
-    if !correct_shape(version, snapshot) {
-        return Err(SaveLoadError::Corrupted(
-            "wrong OXOB payload shape for record version".into(),
-        ));
-    }
-    if version == OXOB_VERSION
-        && match snapshot {
-            ObjectXferRecordSnapshot::V28(wire) => {
-                wire.flags.iter().any(|flags| flags.selectable.is_none())
-            }
-            ObjectXferRecordSnapshot::V27(_) => unreachable!("shape checked"),
-        }
-    {
-        return Err(SaveLoadError::Corrupted(
-            "missing saved object selectability".into(),
-        ));
-    }
-    validate_finite_wire(&typed_to_canonical_wire(version, snapshot))
-}
-
-fn typed_to_canonical_wire(
-    version: u32,
-    snapshot: &ObjectXferRecordSnapshot,
-) -> ObjectXferPersistWire {
-    match snapshot {
-        ObjectXferRecordSnapshot::V27(payload) => ObjectXferPersistWire {
-            prior: payload.prior.clone(),
-            flags: payload
-                .morale
-                .iter()
-                .map(|(object_id, nationalism, fanaticism)| ObjectFlagsPersist {
-                    object_id: *object_id,
-                    nationalism: *nationalism,
-                    fanaticism: *fanaticism,
-                    selectable: None,
-                })
-                .collect(),
-            wire_version: version,
-        },
-        ObjectXferRecordSnapshot::V28(wire) => {
-            let mut wire = wire.clone();
-            wire.wire_version = version;
-            wire
-        }
-    }
-}
-
-fn validate_finite_wire(wire: &ObjectXferPersistWire) -> SaveLoadResult<()> {
+pub(super) fn validate_typed_payload(wire: &ObjectXferRecordSnapshot) -> SaveLoadResult<()> {
     let payload = &wire.prior;
     let finite_objects = payload.objects.iter().all(|row| {
         [
@@ -209,17 +121,9 @@ pub(crate) struct ObjectXferPersistPayload {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct ObjectXferPersistPayloadV27 {
-    prior: ObjectXferPersistPayload,
-    morale: Vec<(u32, bool, bool)>,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct ObjectXferPersistWire {
+pub struct ObjectXferRecordSnapshot {
     prior: ObjectXferPersistPayload,
     flags: Vec<ObjectFlagsPersist>,
-    #[serde(skip)]
-    wire_version: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -227,7 +131,7 @@ struct ObjectFlagsPersist {
     object_id: u32,
     nationalism: bool,
     fanaticism: bool,
-    selectable: Option<bool>,
+    selectable: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -356,7 +260,7 @@ struct ObjectXferPersist {
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<ObjectXferRecordSnapshot>> {
     let prior = capture(game_logic);
     if prior.objects.is_empty() {
         return Ok(None);
@@ -368,49 +272,31 @@ pub(super) fn capture_record(
             object_id: id.0,
             nationalism: object.weapon_bonus_nationalism,
             fanaticism: object.weapon_bonus_fanaticism,
-            selectable: Some(object.selectable),
+            selectable: object.selectable,
         })
         .collect();
-    let payload = ObjectXferPersistWire {
+    let payload = ObjectXferRecordSnapshot {
         prior,
         flags,
-        wire_version: OXOB_VERSION,
     };
-    let payload = ObjectXferRecordSnapshot::V28(payload);
-    validate_typed_payload(OXOB_VERSION, &payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::object_xfer(OXOB_VERSION, payload)))
-}
-
-pub(super) fn prepare(
-    records: &super::lifecycle_records::LifecycleRecords<'_>,
-) -> SaveLoadResult<Option<ObjectXferPersistWire>> {
-    let Some(record) = records.get(OXOB_MAGIC) else {
-        return Ok(None);
-    };
-    let version = record.version();
-    let LifecycleRecordPayload::ObjectXfer(snapshot) = record.payload() else {
-        return Err(SaveLoadError::Corrupted("invalid typed object continuation".into()));
-    };
-    validate_typed_payload(version, snapshot)?;
-    Ok(Some(typed_to_canonical_wire(version, snapshot)))
+    validate_typed_payload(&payload)?;
+    Ok(Some(payload))
 }
 
 #[cfg(test)]
 fn restore_test_record(
-    record: Option<super::LifecycleRecordSnapshot>,
+    record: Option<ObjectXferRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let mut snapshot = super::WorldSnapshot::default();
-    snapshot.lifecycle_records.object_xfer = record;
-    let records = super::lifecycle_records::LifecycleRecords::from_typed(
-        &snapshot.lifecycle_records,
-    )?;
-    apply(prepare(&records)?, game_logic).map(|_| ())
+    if let Some(record) = &record {
+        validate_typed_payload(record)?;
+    }
+    apply(record, game_logic).map(|_| ())
 }
 
 /// Validate owned object continuations before replacing the receiving session.
 pub(super) fn validate_owned_object_continuations_before_restore(
-    wire: Option<&ObjectXferPersistWire>,
+    wire: Option<&ObjectXferRecordSnapshot>,
     snapshot: &super::WorldSnapshot,
 ) -> SaveLoadResult<()> {
     if snapshot.objects.is_empty() {
@@ -512,7 +398,7 @@ pub(super) fn validate_owned_object_continuations_before_restore(
 
 /// Inspect the historical XP-only receipt before any receiving-world mutation.
 pub(super) fn saved_kill_experience_receipts(
-    wire: Option<&ObjectXferPersistWire>,
+    wire: Option<&ObjectXferRecordSnapshot>,
 ) -> std::collections::HashSet<ObjectId> {
     wire.into_iter()
         .flat_map(|wire| &wire.prior.body_history)
@@ -531,10 +417,10 @@ impl AppliedTransportProjection {
 }
 
 pub(super) fn apply(
-    wire: Option<ObjectXferPersistWire>,
+    wire: Option<ObjectXferRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<AppliedTransportProjection> {
-    let Some(ObjectXferPersistWire {
+    let Some(ObjectXferRecordSnapshot {
         prior: payload,
         flags,
         ..
@@ -678,9 +564,7 @@ pub(super) fn apply(
             .expect("validated object flags owner");
         object.weapon_bonus_nationalism = entry.nationalism;
         object.weapon_bonus_fanaticism = entry.fanaticism;
-        if let Some(selectable) = entry.selectable {
-            object.selectable = selectable;
-        }
+        object.selectable = entry.selectable;
     }
     Ok(AppliedTransportProjection(transport))
 }
@@ -1253,7 +1137,7 @@ fn set_object_special_cheering(object: &mut crate::game_logic::Object, on: bool)
 mod locomotor_restore_tests;
 
 pub(super) fn validate_base_ai_projection_before_restore(
-    wire: Option<&ObjectXferPersistWire>,
+    wire: Option<&ObjectXferRecordSnapshot>,
     snapshot: &super::WorldSnapshot,
 ) -> SaveLoadResult<()> {
     let Some(wire) = wire else {

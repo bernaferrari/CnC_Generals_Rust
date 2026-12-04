@@ -9,18 +9,15 @@ fn validate_fixture(
     snapshot: &WorldSnapshot,
     receiving: &GameLogic,
 ) -> SaveLoadResult<Validated> {
-    let records =
-        super::super::lifecycle_records::LifecycleRecords::from_typed(&snapshot.lifecycle_records)?;
-    let continuations = super::super::object_xfer_persist::prepare(&records)?;
-    let modules = super::super::object_module_xfer_persist::prepare(&records)?;
-    let death_states =
-        super::super::object_module_xfer_persist::saved_death_states(modules.as_ref())?;
+    let continuations = snapshot.lifecycle_records.object_xfer.as_ref();
+    let modules = &snapshot.lifecycle_records.object_module_xfer;
+    let death_states = super::super::object_module_xfer_persist::saved_death_states(modules)?;
     validate(
         decoded,
         snapshot,
         receiving,
         &HashMap::new(),
-        continuations.as_ref(),
+        continuations,
         &death_states,
     )
 }

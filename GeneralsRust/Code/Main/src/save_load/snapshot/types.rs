@@ -40,8 +40,6 @@ use std::time::SystemTime;
 /// Version38 adds queued/active Particle Cannon manual-drive settings in OXFR.
 /// The positional body is unchanged, but older readers must reject v38 before
 /// attempting to restore a lifecycle tail they cannot interpret.
-pub const WORLD_SNAPSHOT_OBJECT_COMPLETION_VERSION: u32 = 37;
-pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// Version39 requires OpenContain's runtime passenger-fire permission.
 /// Version40 adds each Weapon's last-shot frame to the positional body.
 /// Version41 persists one authoritative WeaponSet condition bitset.
@@ -124,7 +122,8 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// Version 124 stores native lifecycle state and its transport latch directly.
 /// Version 125 stores Object order, layers, geometry, Body kinds and RepairDock caches directly.
 /// Version 126 stores seven behavior continuations directly and removes the unused byte payload variants.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 126;
+/// Version 127 stores Object and Object-module continuations without historical layouts.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 127;
 pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = WORLD_SNAPSHOT_BINCODE_VERSION;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
@@ -763,7 +762,6 @@ impl Default for WorldSnapshot {
             dynamic_debris_generations: 0,
             lifecycle_records: LifecycleRecordSnapshots {
                 combat_projectile: Some(super::combat_projectile_persist::empty_record()),
-                object_module_xfer: Some(super::object_module_xfer_persist::empty_record()),
                 ..Default::default()
             },
             lifecycle_footers: LifecycleFooterSnapshots {

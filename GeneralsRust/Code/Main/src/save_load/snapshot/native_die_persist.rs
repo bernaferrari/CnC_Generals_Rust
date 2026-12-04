@@ -471,7 +471,7 @@ pub(super) fn validate(
     snapshot: &WorldSnapshot,
     world: &GameLogic,
     body_kinds: &HashMap<ObjectId, crate::game_logic::thing::BodyKind>,
-    object_continuations: Option<&super::object_xfer_persist::ObjectXferPersistWire>,
+    object_continuations: Option<&super::object_xfer_persist::ObjectXferRecordSnapshot>,
     death_states: &HashMap<ObjectId, super::object_module_xfer_persist::SavedDeathState>,
 ) -> SaveLoadResult<Validated> {
     let consumed_xp =

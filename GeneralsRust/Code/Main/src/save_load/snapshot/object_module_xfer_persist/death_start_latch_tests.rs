@@ -86,8 +86,7 @@ fn oxfr_death_start_exact_bool_survives_snapshot_builder_for_keepobject_and_inac
 fn oxfr_death_start_records_follow_existing_module_vectors_in_sorted_order() {
     let (source, kept, inactive, phase_only) = fixture();
     let record = capture_record(&source).unwrap();
-    assert_eq!(record.version, OXFR_VERSION);
-    let decoded = decode_record(Some(record.clone())).unwrap().unwrap();
+    let decoded = &record;
     let records: Vec<_> = decoded
         .death_start
         .iter()
@@ -117,7 +116,7 @@ fn oxfr_death_start_records_follow_existing_module_vectors_in_sorted_order() {
         .unwrap()
         .status
         .on_die_started = true;
-    apply_record(Some(record), &mut restored).unwrap();
+    apply(&mut restored, record).unwrap();
     assert!(restored.host_object(kept).unwrap().status.on_die_started);
     assert!(
         !restored
@@ -133,28 +132,4 @@ fn oxfr_death_start_records_follow_existing_module_vectors_in_sorted_order() {
             .status
             .on_die_started
     );
-}
-
-#[test]
-fn oxfr_previous_versions_rejected_before_domain_state_application() {
-    let (source, kept, _, _) = fixture();
-    let payload = capture(&source);
-    for version in [1, 2] {
-        let mut record = typed_record(payload.clone());
-        record.version = version;
-        let mut target = GameLogic::new();
-        target.templates = source.templates.clone();
-        let id = target
-            .create_object("TechOilDerrick", Team::Neutral, Vec3::ZERO)
-            .unwrap();
-        assert_eq!(id, kept);
-        let error = apply_record(Some(record), &mut target).unwrap_err();
-        assert!(matches!(error, SaveLoadError::Corrupted(ref message)
-            if message == &format!("unknown OXFR suffix version {version}")));
-        assert!(!target.host_object(id).unwrap().status.on_die_started);
-        assert!(target.host_object(id).unwrap().slow_death.is_none());
-        assert!(!target.host_object(id).unwrap().status.keep_as_rubble);
-        assert!(!target.host_object(id).unwrap().status.effectively_dead);
-        assert!(target.host_object(id).unwrap().keep_object_die.is_none());
-    }
 }

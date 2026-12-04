@@ -121,12 +121,7 @@ fn malformed_saved_history_is_rejected_before_receiving_state_mutation() {
         .get_transform_matrix();
     for corrupt in 0..7 {
         let mut record = capture_record(&receiving).unwrap().unwrap();
-        let LifecycleRecordPayload::ObjectXfer(ObjectXferRecordSnapshot::V28(wire)) =
-            &mut record.payload
-        else {
-            panic!("the current save must capture the full typed object record");
-        };
-        let payload = &mut wire.prior;
+        let payload = &mut record.prior;
         if corrupt == 0 {
             payload.body_history[0].source_id = Some(0);
         } else if corrupt == 1 {

@@ -2565,18 +2565,6 @@ fn oxfr_archive_round_trip_uses_typed_record_without_legacy_frame() {
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let typed = snapshot
-        .lifecycle_records
-        .object_module_xfer
-        .clone()
-        .expect("typed OXFR record");
-    assert_eq!(typed.version, 13);
-    assert!(matches!(
-        typed.payload,
-        crate::save_load::snapshot::LifecycleRecordPayload::ObjectModuleXfer(
-            crate::save_load::snapshot::ObjectModuleXferRecordSnapshot::V13(_)
-        )
-    ));
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -2633,18 +2621,6 @@ fn oxob_archive_round_trip_uses_typed_record_without_legacy_frame() {
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let typed = snapshot
-        .lifecycle_records
-        .object_xfer
-        .clone()
-        .expect("typed OXOB record");
-    assert_eq!(typed.version, 28);
-    assert!(matches!(
-        typed.payload,
-        crate::save_load::snapshot::LifecycleRecordPayload::ObjectXfer(
-            crate::save_load::snapshot::ObjectXferRecordSnapshot::V28(_)
-        )
-    ));
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);

@@ -1,7 +1,7 @@
 //! Typed world transfer for callers of the snapshot trait.
 
 use super::{
-    Snapshot, WorldSnapshot, object_module_xfer_persist,
+    Snapshot, WorldSnapshot,
     validate_direct_world_snapshot_version,
 };
 use crate::save_load::{SaveLoadError, SaveLoadResult, Xfer, XferData, XferMode};
@@ -81,6 +81,5 @@ fn validate_transfer(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
         ));
     }
     super::world_codec::validate_decoded_world_snapshot(snapshot)?;
-    snapshot.audio_policy.validate()?;
-    object_module_xfer_persist::validate_transfer_record(&snapshot.lifecycle_records)
+    snapshot.audio_policy.validate()
 }

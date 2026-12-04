@@ -664,14 +664,9 @@ fn rejected_weapon_activity_continuation_leaves_session_unchanged() {
     let (source, _, _) = contained_weapon_world_with_human_rof(false, false, None, 0, 0, 30, 200);
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    use generals_main::save_load::LifecycleRecordPayload;
-    let LifecycleRecordPayload::ObjectXfer(object) =
-        &mut snapshot.lifecycle_records.object_xfer.as_mut().unwrap().payload
-    else {
-        panic!("expected typed object continuation");
-    };
+    let object = snapshot.lifecycle_records.object_xfer.as_mut().unwrap();
     let mut value = serde_json::to_value(&*object).unwrap();
-    let activity = value["V28"]["prior"]["weapon_activity"].as_array_mut().unwrap();
+    let activity = value["prior"]["weapon_activity"].as_array_mut().unwrap();
     assert!(!activity.is_empty());
     activity[0][0] = serde_json::json!(0);
     *object = serde_json::from_value(value).unwrap();

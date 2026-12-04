@@ -202,14 +202,8 @@ mod tests {
         });
         records[0].temporary_move_frames = 1;
         assert!(validate(&world, &records).is_err());
-        use super::super::{LifecycleRecordPayload, ObjectXferRecordSnapshot};
         let mut record = super::super::capture_record(&world).unwrap().unwrap();
-        let LifecycleRecordPayload::ObjectXfer(ObjectXferRecordSnapshot::V28(wire)) =
-            &mut record.payload
-        else {
-            panic!("the current save must capture the full typed object record");
-        };
-        wire.prior.transport = records;
+        record.prior.transport = records;
         assert!(
             super::super::restore_test_record(Some(record), &mut world).is_err(),
             "actual decoder rejects the malformed continuation before receiving mutation"

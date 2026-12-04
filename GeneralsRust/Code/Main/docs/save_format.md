@@ -156,7 +156,7 @@ payload exactly.
   records through v7 for a drawable with its object and modules already
   attached. The Drawable snapshot trait reads Rust positional records, which
   reuse the version numbers with a different layout.
-- Archive 7 and world schema 126 are the supported save versions. Schema 117
+- Archive 7 and world schema 127 are the supported save versions. Schema 117
   removed positional lifecycle bytes. Schema 118 records SpawnBehavior
   continuation separately from constructor-owned state. Schema 119 includes
   the tertiary weapon leech-range latch in typed WLCH rows. Schema 120
@@ -234,7 +234,7 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break. `validate_direct_world_snapshot_version` accepts exactly world schema 126.
+break. `validate_direct_world_snapshot_version` accepts exactly world schema 127.
 Archive readers reject archive versions older than 7 before decoding the
 world body, and the world decoder rejects trailing positional bytes.
 The world builder collects lifecycle records directly from their typed
@@ -270,6 +270,11 @@ restore. Save tests exercise typed capture, archive round trips, and restore.
   keeps owner validation. Schema 117 drops the SINI capsule and hex codec.
 
 ### Legacy compatibility inventory
+
+Schema 127 stores Object runtime and module records directly. Older Object
+record layouts have been retired, and the world schema gates compatibility.
+Saved selectability, OFF_MAP flags, module latches, upgrade completion, and
+Particle Cannon drive settings have explicit fields.
 
 Schema 126 stores transport exit delays, rebuild holes, power plant rods,
 warehouse suppression, cleanup orders, and subdual pools directly. The

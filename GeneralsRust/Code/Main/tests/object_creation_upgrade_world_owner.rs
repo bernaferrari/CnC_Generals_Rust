@@ -391,69 +391,20 @@ fn authored_upgrade_order_and_status_latch_survive_real_save_continuation() {
 }
 
 #[test]
-fn current_save_rejects_missing_upgrade_provenance_without_mutation() {
+fn old_world_schema_rejects_before_mutating_upgrade_owner() {
     use generals_main::save_load::snapshot::SnapshotBuilder;
-    use serde::Serialize;
-
-    // The v5 layout predates StatusBitsUpgrade latches. Empty collections have
-    // the same wire encoding regardless of their element type.
-    #[derive(Serialize)]
-    struct LegacyCreationLatch {
-        object_id: u32,
-        executed: Vec<bool>,
-    }
-    #[derive(Serialize)]
-    struct LegacyPayload {
-        stun: Vec<()>,
-        battle_bus: Vec<()>,
-        slow_death: Vec<()>,
-        radar: Vec<()>,
-        death_start: Vec<()>,
-        retained_death: Vec<()>,
-        object_creation_upgrade: Vec<LegacyCreationLatch>,
-    }
-
     let root = tempfile::tempdir().unwrap();
     let (mut source, source_id) = ordered_mux_world(root.path(), "Legacy", true);
     source.update();
     let builder = SnapshotBuilder::new();
     let mut legacy = builder.create_world_snapshot(&source).unwrap();
-    let payload = bincode_legacy::serialize(&LegacyPayload {
-        stun: vec![],
-        battle_bus: vec![],
-        slow_death: vec![],
-        radar: vec![],
-        death_start: vec![],
-        retained_death: vec![],
-        object_creation_upgrade: vec![LegacyCreationLatch {
-            object_id: source_id.0,
-            executed: vec![true],
-        }],
-    })
-    .unwrap();
-    use generals_main::save_load::{LifecycleRecordSnapshot, ObjectModuleXferRecordSnapshot};
-    legacy.lifecycle_records.object_module_xfer = Some(LifecycleRecordSnapshot::object_module_xfer(
-        5,
-        ObjectModuleXferRecordSnapshot::V5(bincode_legacy::deserialize(&payload).unwrap()),
-    ));
-
     let (mut restored, restored_id) = ordered_mux_world(root.path(), "Legacy", true);
     assert_eq!(source_id, restored_id);
-    // A current-version snapshot promises completion provenance; an old
-    // payload under that version is corrupt and must not change the session.
     let before_frame = restored.get_current_frame();
-    let error = builder
-        .restore_from_snapshot(&legacy, &mut restored)
-        .expect_err("current-version snapshots must contain completion provenance");
-    assert!(error.to_string().contains("missing OXFR object-completion"));
-    assert_eq!(restored.get_current_frame(), before_frame);
-    assert!(restored.host_object(restored_id).is_some());
-
-    // Older outer save envelopes are rejected before restoring any module.
-    legacy.version = 36;
+    legacy.version = 126;
     assert!(matches!(
         builder.restore_from_snapshot(&legacy, &mut restored),
-        Err(generals_main::save_load::SaveLoadError::VersionMismatch { actual: 36, .. })
+        Err(generals_main::save_load::SaveLoadError::VersionMismatch { actual: 126, .. })
     ));
     assert_eq!(restored.get_current_frame(), before_frame);
     assert!(restored.host_object(restored_id).is_some());

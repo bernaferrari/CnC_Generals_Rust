@@ -1025,13 +1025,7 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
         "re-admission must preserve the existing pathfinder grid"
     );
     assert_eq!(switched.persist_v18.terrain_active_boundary, 1);
-    use generals_main::save_load::{LifecycleRecordPayload, ObjectModuleXferRecordSnapshot};
-    let LifecycleRecordPayload::ObjectModuleXfer(ObjectModuleXferRecordSnapshot::V13(module_state)) =
-        &switched.lifecycle_records.object_module_xfer.as_ref().unwrap().payload
-    else {
-        panic!("expected typed object module state");
-    };
-    let value = serde_json::to_value(module_state).unwrap();
+    let value = serde_json::to_value(&switched.lifecycle_records.object_module_xfer).unwrap();
     let rows = value["off_map"].as_array().unwrap();
     for object in [candidate, attacker, victim] {
         let row = rows.iter().find(|row| row["object_id"] == object.0).unwrap();

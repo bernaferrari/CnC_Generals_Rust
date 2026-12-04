@@ -263,9 +263,7 @@ impl SnapshotBuilder {
             hacker_income: snapshot::hacker_income_persist::capture_record(game_logic)?,
             weapon_leech: snapshot::weapon_leech_persist::capture_record(game_logic),
             combat_projectile: Some(combat_projectile),
-            object_module_xfer: Some(snapshot::object_module_xfer_persist::capture_record(
-                game_logic,
-            )?),
+            object_module_xfer: snapshot::object_module_xfer_persist::capture_record(game_logic)?,
             ..Default::default()
         };
         let lifecycle_footers = snapshot::LifecycleFooterSnapshots {
@@ -477,10 +475,9 @@ impl SnapshotBuilder {
             super::super::bridge_behavior_persist::prepare(&records, snapshot, game_logic)?;
         let hotkey_groups =
             super::super::hotkey_squad_persist::read_typed_control_groups(&snapshot.lifecycle_records)?;
-        let module_continuations = super::super::object_module_xfer_persist::prepare(&records)?;
+        let module_continuations = &snapshot.lifecycle_records.object_module_xfer;
         super::super::object_module_xfer_persist::validate_completion_provenance_before_restore(
-            module_continuations.as_ref(),
-            snapshot.version,
+            module_continuations,
             &snapshot.objects,
             &snapshot.special_power_strikes,
             game_logic,
@@ -702,24 +699,24 @@ impl SnapshotBuilder {
                 &snapshot.objects,
             )?;
         let weapon_sets = super::super::weapon_set_persist::prepare(&records)?;
-        let object_continuations = super::super::object_xfer_persist::prepare(&records)?;
+        let object_continuations = snapshot.lifecycle_records.object_xfer.as_ref();
         let death_states = super::super::object_module_xfer_persist::saved_death_states(
-            module_continuations.as_ref(),
+            module_continuations,
         )?;
         let native_die_runtimes = super::super::native_die_persist::validate(
             &native_die,
             snapshot,
             game_logic,
             &body_kinds,
-            object_continuations.as_ref(),
+            object_continuations,
             &death_states,
         )?;
         super::super::object_xfer_persist::validate_owned_object_continuations_before_restore(
-            object_continuations.as_ref(),
+            object_continuations,
             snapshot,
         )?;
         super::super::object_xfer_persist::validate_base_ai_projection_before_restore(
-            object_continuations.as_ref(),
+            object_continuations,
             snapshot,
         )?;
         let subdual = super::super::subdual_persist::prepare(
@@ -1093,7 +1090,7 @@ impl SnapshotBuilder {
         super::super::dock_queue_persist::apply(&records, game_logic)?;
         super::super::module_runtime_persist::apply(&records, game_logic)?;
         super::super::deliver_payload_persist::apply(&records, game_logic)?;
-        super::super::object_module_xfer_persist::apply(module_continuations, game_logic)?;
+        super::super::object_module_xfer_persist::apply(game_logic, module_continuations.clone())?;
         super::super::auto_deposit_persist::apply(&records, game_logic)?;
         super::super::supply_drop_persist::apply(&records, game_logic)?;
         super::super::jet_ai_persist::apply(&records, game_logic)?;
@@ -1125,7 +1122,7 @@ impl SnapshotBuilder {
         super::super::player_academy_persist::apply_from_snapshot(snapshot, game_logic)?;
         super::super::construction_completion_persist::apply_from_snapshot(snapshot, game_logic)?;
         let transport_projection =
-            super::super::object_xfer_persist::apply(object_continuations, game_logic)?;
+            super::super::object_xfer_persist::apply(object_continuations.cloned(), game_logic)?;
         super::super::original_disabled_persist::apply_held_deadlines(
             original_disabled.held_deadlines,
             game_logic,

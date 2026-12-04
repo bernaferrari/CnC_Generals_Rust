@@ -1,35 +1,9 @@
-//! Persist leftover-matching per-object module xfer residuals.
+//! Typed continuation for Object-owned modules and private runtime state.
 //!
-//! Leftover Snapshotable already matches C++:
-//! - `PhysicsBehaviorUpdate::xfer` v2 rates/flags (`physics_update.rs`)
-//! - `BattleBusSlowDeathBehavior::xfer` first-death / undeath
-//! - `SlowDeathBehavior` / jet / heli sink-midpoint-destruction
-//! - `RadarUpdate::xfer` `m_extendDoneFrame` / `m_extendComplete` / `m_radarActive`
-//!
-//! Live snapshot recreate builds a fresh `Object` and never copied those
-//! fields, so a stunned tumble, bus second-life, death collapse, or radar
-//! dish snapped back to idle on load.
-//!
-//! Persist a Rust-only tagged suffix after the contain/producer payload and
-//! before the terminal owner-footer chain.
-//! OXFR v13 adds source-authored Particle Cannon swath settings; versions
-//! 10–12 cannot represent them and are rejected.
-//! OXFR v12 reserves the former stun row empty; PhysicsBehavior's lifecycle
-//! component is the sole owner of that continuation. OXFR v11 retains OFF_MAP.
-//! OXFR v10 adds queued/active Particle Cannon manual-drive settings. OXFR v9
-//! adds a typed terminal locator for persisted names. OXFR v8 carries
-//! Object-completion provenance. OXFR v7 adds per-module CostModifierUpgrade
-//! execution state. OXFR v6 adds
-//! per-module StatusBitsUpgrade execution state. OXFR v5 adds per-module
-//! ObjectCreationUpgrade execution state. OXFR v4 adds per-module RadarUpgrade executed state and preserves Object-owned retained death status and KeepObject runtime
-//! separately from the existing functional onDie latch. C++ Object::xfer
-//! persists object/private status and ActiveBody::xfer persists BODY_RUBBLE;
-//! KeepObjectDie::xfer adds no custom retained fields. These are Rust runtime
-//! records, not new C++ wire fields. Versions 1–3 are rejected on restore.
-//! The enclosing WorldSnapshot advances to v38, retains v37 Object completion
-//! provenance and v36's GOTS continuation contract.
+//! Keep source-authored module latches, retained death state, OFF_MAP and
+//! Particle Cannon settings with the match that owns them. PhysicsBehavior
+//! owns stun continuation through its own lifecycle component.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_battle_bus::HostBattleBusBodyData;
 use crate::game_logic::host_helicopter_slow_death::HostHelicopterSlowDeathData;
 use crate::game_logic::host_jet_slow_death::HostJetSlowDeathData;
@@ -38,23 +12,6 @@ use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use game_engine::common::system::upgrade::{CostModifierUpgradeModuleData, StatusBitsUpgradeModuleData};
 use serde::{Deserialize, Serialize};
-
-const OXFR_MAGIC: &[u8; 4] = b"OXFR";
-const OXFR_VERSION: u32 = 13;
-
-/// Typed OXFR payload indexed by its exact legacy positional body shape.
-/// Versions 8 and 9 share the same body; the outer record version remains on
-/// the LifecycleRecordSnapshot. Versions 10-12 are incompatible because they
-/// lack Particle Cannon swath settings and are rejected before payload decode.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum ObjectModuleXferRecordSnapshot {
-    V4(ObjectModuleXferPersistPayloadV4),
-    V5(ObjectModuleXferPersistPayloadV5),
-    V6(ObjectModuleXferPersistPayloadV6),
-    V7(ObjectModuleXferPersistPayloadV7),
-    V9(ObjectModuleXferPersistPayloadV9),
-    V13(ObjectModuleXferPersistPayload),
-}
 
 // Positional lifecycle equality is bit equality, not partial floating-point
 // equality. Compare the exact legacy serde encoding so -0.0, subnormals, and
@@ -66,68 +23,8 @@ impl PartialEq for ObjectModuleXferRecordSnapshot {
 }
 impl Eq for ObjectModuleXferRecordSnapshot {}
 
-fn validate_version(version: u32) -> SaveLoadResult<()> {
-    if !(4..=OXFR_VERSION).contains(&version) {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown OXFR suffix version {version}"
-        )));
-    }
-    if (10..=12).contains(&version) {
-        return Err(SaveLoadError::IncompatibleSave(
-            "OXFR v10–v12 did not retain Particle Cannon swath settings".into(),
-        ));
-    }
-    Ok(())
-}
-
-fn correct_shape(version: u32, snapshot: &ObjectModuleXferRecordSnapshot) -> bool {
-    match version {
-        4 => matches!(snapshot, ObjectModuleXferRecordSnapshot::V4(_)),
-        5 => matches!(snapshot, ObjectModuleXferRecordSnapshot::V5(_)),
-        6 => matches!(snapshot, ObjectModuleXferRecordSnapshot::V6(_)),
-        7 => matches!(snapshot, ObjectModuleXferRecordSnapshot::V7(_)),
-        8 | 9 => matches!(snapshot, ObjectModuleXferRecordSnapshot::V9(_)),
-        OXFR_VERSION => matches!(snapshot, ObjectModuleXferRecordSnapshot::V13(_)),
-        _ => false,
-    }
-}
-
-pub(super) fn validate_typed_payload(
-    version: u32,
-    snapshot: &ObjectModuleXferRecordSnapshot,
-) -> SaveLoadResult<()> {
-    validate_version(version)?;
-    if !correct_shape(version, snapshot) {
-        return Err(SaveLoadError::Corrupted(
-            "wrong OXFR payload shape for record version".into(),
-        ));
-    }
-    validate_finite_payload(&typed_to_canonical_payload(version, snapshot))
-}
-
-fn typed_to_canonical_payload(
-    version: u32,
-    snapshot: &ObjectModuleXferRecordSnapshot,
-) -> ObjectModuleXferPersistPayload {
-    let mut payload = match snapshot {
-        ObjectModuleXferRecordSnapshot::V4(row) => row.clone().into(),
-        ObjectModuleXferRecordSnapshot::V5(row) => row.clone().into(),
-        ObjectModuleXferRecordSnapshot::V6(row) => row.clone().into(),
-        ObjectModuleXferRecordSnapshot::V7(row) => row.clone().into(),
-        ObjectModuleXferRecordSnapshot::V9(row) => row.clone().into(),
-        ObjectModuleXferRecordSnapshot::V13(row) => row.clone(),
-    };
-    payload.wire_version = version;
-    payload
-}
-
-fn validate_finite_payload(payload: &ObjectModuleXferPersistPayload) -> SaveLoadResult<()> {
-    let finite = payload.stun.iter().all(|row| {
-        row.shock_yaw_rate.is_finite()
-            && row.shock_pitch_rate.is_finite()
-            && row.shock_roll_rate.is_finite()
-            && row.shock_up_z.is_finite()
-    }) && payload.battle_bus.iter().all(|row| {
+pub(super) fn validate_typed_payload(payload: &ObjectModuleXferRecordSnapshot) -> SaveLoadResult<()> {
+    let finite = payload.battle_bus.iter().all(|row| {
         row.battle_bus_body
             .as_ref()
             .is_none_or(|body| body.throw_vz.is_finite())
@@ -179,73 +76,24 @@ fn settings_finite(settings: &ParticleDriveSettingsPersist) -> bool {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct ObjectModuleXferPersistPayload {
-    stun: Vec<StunPersist>,
+pub struct ObjectModuleXferRecordSnapshot {
     battle_bus: Vec<BattleBusPersist>,
     slow_death: Vec<SlowDeathPersist>,
     radar: Vec<RadarPersist>,
     death_start: Vec<DeathStartPersist>,
     retained_death: Vec<RetainedDeathStatePersist>,
     object_creation_upgrade: Vec<ObjectCreationUpgradePersist>,
-    status_bits_executed_present: bool,
-    cost_modifier_executed_present: bool,
     completed_object_upgrades: Vec<ObjectUpgradeCompletionPersist>,
-    completion_snapshot_present: bool,
     particle_drive_strikes: Vec<ParticleDriveStrikePersist>,
     particle_drive_beams: Vec<ParticleDriveBeamPersist>,
-    particle_drive_snapshot_present: bool,
     /// Exact C++ Object::OFF_MAP private bit for the receiving object roster.
-    off_map: Option<Vec<OffMapPersist>>,
-    #[serde(skip)]
-    wire_version: u32,
+    off_map: Vec<OffMapPersist>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct OffMapPersist {
     object_id: u32,
     off_map: bool,
-}
-
-/// OXFR v10 positional layout, before object OFF_MAP continuation.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct ObjectModuleXferPersistPayloadV10 {
-    stun: Vec<StunPersist>,
-    battle_bus: Vec<BattleBusPersist>,
-    slow_death: Vec<SlowDeathPersist>,
-    radar: Vec<RadarPersist>,
-    death_start: Vec<DeathStartPersist>,
-    retained_death: Vec<RetainedDeathStatePersist>,
-    object_creation_upgrade: Vec<ObjectCreationUpgradePersist>,
-    status_bits_executed_present: bool,
-    cost_modifier_executed_present: bool,
-    completed_object_upgrades: Vec<ObjectUpgradeCompletionPersist>,
-    completion_snapshot_present: bool,
-    particle_drive_strikes: Vec<ParticleDriveStrikePersist>,
-    particle_drive_beams: Vec<ParticleDriveBeamPersist>,
-    particle_drive_snapshot_present: bool,
-}
-
-impl From<ObjectModuleXferPersistPayloadV10> for ObjectModuleXferPersistPayload {
-    fn from(value: ObjectModuleXferPersistPayloadV10) -> Self {
-        Self {
-            stun: value.stun,
-            battle_bus: value.battle_bus,
-            slow_death: value.slow_death,
-            radar: value.radar,
-            death_start: value.death_start,
-            retained_death: value.retained_death,
-            object_creation_upgrade: value.object_creation_upgrade,
-            status_bits_executed_present: value.status_bits_executed_present,
-            cost_modifier_executed_present: value.cost_modifier_executed_present,
-            completed_object_upgrades: value.completed_object_upgrades,
-            completion_snapshot_present: value.completion_snapshot_present,
-            particle_drive_strikes: value.particle_drive_strikes,
-            particle_drive_beams: value.particle_drive_beams,
-            particle_drive_snapshot_present: value.particle_drive_snapshot_present,
-            off_map: None,
-            wire_version: 10,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -295,222 +143,10 @@ struct ParticleDriveBeamPersist {
     settings: ParticleDriveSettingsPersist,
 }
 
-/// OXFR v9 payload layout. Keep the old positional body stable.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct ObjectModuleXferPersistPayloadV9 {
-    stun: Vec<StunPersist>,
-    battle_bus: Vec<BattleBusPersist>,
-    slow_death: Vec<SlowDeathPersist>,
-    radar: Vec<RadarPersist>,
-    death_start: Vec<DeathStartPersist>,
-    retained_death: Vec<RetainedDeathStatePersist>,
-    object_creation_upgrade: Vec<ObjectCreationUpgradePersist>,
-    status_bits_executed_present: bool,
-    cost_modifier_executed_present: bool,
-    completed_object_upgrades: Vec<ObjectUpgradeCompletionPersist>,
-    completion_snapshot_present: bool,
-}
-
-impl From<ObjectModuleXferPersistPayloadV9> for ObjectModuleXferPersistPayload {
-    fn from(value: ObjectModuleXferPersistPayloadV9) -> Self {
-        Self {
-            stun: value.stun,
-            battle_bus: value.battle_bus,
-            slow_death: value.slow_death,
-            radar: value.radar,
-            death_start: value.death_start,
-            retained_death: value.retained_death,
-            object_creation_upgrade: value.object_creation_upgrade,
-            status_bits_executed_present: value.status_bits_executed_present,
-            cost_modifier_executed_present: value.cost_modifier_executed_present,
-            completed_object_upgrades: value.completed_object_upgrades,
-            completion_snapshot_present: value.completion_snapshot_present,
-            particle_drive_strikes: Vec::new(),
-            particle_drive_beams: Vec::new(),
-            particle_drive_snapshot_present: false,
-            off_map: None,
-            wire_version: 9,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ObjectUpgradeCompletionPersist {
     object_id: u32,
     names: Vec<String>,
-}
-
-/// OXFR v7 positional layout. Keep the old payload stable for saved streams.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct ObjectModuleXferPersistPayloadV7 {
-    stun: Vec<StunPersist>,
-    battle_bus: Vec<BattleBusPersist>,
-    slow_death: Vec<SlowDeathPersist>,
-    radar: Vec<RadarPersist>,
-    death_start: Vec<DeathStartPersist>,
-    retained_death: Vec<RetainedDeathStatePersist>,
-    object_creation_upgrade: Vec<ObjectCreationUpgradePersist>,
-    status_bits_executed_present: bool,
-    cost_modifier_executed_present: bool,
-}
-
-impl From<ObjectModuleXferPersistPayloadV7> for ObjectModuleXferPersistPayload {
-    fn from(value: ObjectModuleXferPersistPayloadV7) -> Self {
-        Self {
-            stun: value.stun,
-            battle_bus: value.battle_bus,
-            slow_death: value.slow_death,
-            radar: value.radar,
-            death_start: value.death_start,
-            retained_death: value.retained_death,
-            object_creation_upgrade: value.object_creation_upgrade,
-            status_bits_executed_present: value.status_bits_executed_present,
-            cost_modifier_executed_present: value.cost_modifier_executed_present,
-            completed_object_upgrades: Vec::new(),
-            completion_snapshot_present: false,
-            particle_drive_strikes: Vec::new(),
-            particle_drive_beams: Vec::new(),
-            particle_drive_snapshot_present: false,
-            off_map: None,
-            wire_version: 7,
-        }
-    }
-}
-
-/// OXFR v4 payload layout. Keep its field order stable for existing saves.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct ObjectModuleXferPersistPayloadV4 {
-    stun: Vec<StunPersist>,
-    battle_bus: Vec<BattleBusPersist>,
-    slow_death: Vec<SlowDeathPersist>,
-    radar: Vec<RadarPersist>,
-    death_start: Vec<DeathStartPersist>,
-    retained_death: Vec<RetainedDeathStatePersist>,
-}
-
-/// OXFR v5 payload layout. Keep its field order stable for existing saves.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct ObjectModuleXferPersistPayloadV5 {
-    stun: Vec<StunPersist>,
-    battle_bus: Vec<BattleBusPersist>,
-    slow_death: Vec<SlowDeathPersist>,
-    radar: Vec<RadarPersist>,
-    death_start: Vec<DeathStartPersist>,
-    retained_death: Vec<RetainedDeathStatePersist>,
-    object_creation_upgrade: Vec<ObjectCreationUpgradePersistV5>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct ObjectCreationUpgradePersistV5 {
-    object_id: u32,
-    executed: Vec<bool>,
-}
-
-/// OXFR v6 payload layout; its positional field order is a saved wire contract.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct ObjectModuleXferPersistPayloadV6 {
-    stun: Vec<StunPersist>,
-    battle_bus: Vec<BattleBusPersist>,
-    slow_death: Vec<SlowDeathPersist>,
-    radar: Vec<RadarPersist>,
-    death_start: Vec<DeathStartPersist>,
-    retained_death: Vec<RetainedDeathStatePersist>,
-    object_creation_upgrade: Vec<ObjectCreationUpgradePersistV6>,
-    status_bits_executed_present: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct ObjectCreationUpgradePersistV6 {
-    object_id: u32,
-    executed: Vec<bool>,
-    status_bits_executed: Vec<bool>,
-}
-
-impl From<ObjectModuleXferPersistPayloadV6> for ObjectModuleXferPersistPayload {
-    fn from(value: ObjectModuleXferPersistPayloadV6) -> Self {
-        Self {
-            stun: value.stun,
-            battle_bus: value.battle_bus,
-            slow_death: value.slow_death,
-            radar: value.radar,
-            death_start: value.death_start,
-            retained_death: value.retained_death,
-            object_creation_upgrade: value
-                .object_creation_upgrade
-                .into_iter()
-                .map(|entry| ObjectCreationUpgradePersist {
-                    object_id: entry.object_id,
-                    executed: entry.executed,
-                    status_bits_executed: entry.status_bits_executed,
-                    cost_modifier_executed: Vec::new(),
-                })
-                .collect(),
-            status_bits_executed_present: value.status_bits_executed_present,
-            cost_modifier_executed_present: false,
-            completed_object_upgrades: Vec::new(),
-            completion_snapshot_present: false,
-            particle_drive_strikes: Vec::new(),
-            particle_drive_beams: Vec::new(),
-            particle_drive_snapshot_present: false,
-            off_map: None,
-            wire_version: 6,
-        }
-    }
-}
-
-impl From<ObjectModuleXferPersistPayloadV4> for ObjectModuleXferPersistPayload {
-    fn from(value: ObjectModuleXferPersistPayloadV4) -> Self {
-        Self {
-            stun: value.stun,
-            battle_bus: value.battle_bus,
-            slow_death: value.slow_death,
-            radar: value.radar,
-            death_start: value.death_start,
-            retained_death: value.retained_death,
-            object_creation_upgrade: Vec::new(),
-            status_bits_executed_present: false,
-            cost_modifier_executed_present: false,
-            completed_object_upgrades: Vec::new(),
-            completion_snapshot_present: false,
-            particle_drive_strikes: Vec::new(),
-            particle_drive_beams: Vec::new(),
-            particle_drive_snapshot_present: false,
-            off_map: None,
-            wire_version: 4,
-        }
-    }
-}
-
-impl From<ObjectModuleXferPersistPayloadV5> for ObjectModuleXferPersistPayload {
-    fn from(value: ObjectModuleXferPersistPayloadV5) -> Self {
-        Self {
-            stun: value.stun,
-            battle_bus: value.battle_bus,
-            slow_death: value.slow_death,
-            radar: value.radar,
-            death_start: value.death_start,
-            retained_death: value.retained_death,
-            object_creation_upgrade: value
-                .object_creation_upgrade
-                .into_iter()
-                .map(|entry| ObjectCreationUpgradePersist {
-                    object_id: entry.object_id,
-                    executed: entry.executed,
-                    status_bits_executed: Vec::new(),
-                    cost_modifier_executed: Vec::new(),
-                })
-                .collect(),
-            status_bits_executed_present: false,
-            cost_modifier_executed_present: false,
-            completed_object_upgrades: Vec::new(),
-            completion_snapshot_present: false,
-            particle_drive_strikes: Vec::new(),
-            particle_drive_beams: Vec::new(),
-            particle_drive_snapshot_present: false,
-            off_map: None,
-            wire_version: 5,
-        }
-    }
 }
 
 /// Rust's functional onDie reentry latch, independent of health/death modules.
@@ -535,19 +171,6 @@ struct RetainedDeathStatePersist {
 struct KeepObjectDiePersist {
     is_rubble: bool,
     rubble_frame: u32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct StunPersist {
-    object_id: u32,
-    shock_stun_frames: u32,
-    shock_yaw_rate: f32,
-    shock_pitch_rate: f32,
-    shock_roll_rate: f32,
-    shock_allow_bounce: bool,
-    shock_was_airborne: bool,
-    shock_grounded_once: bool,
-    shock_up_z: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -583,213 +206,96 @@ struct ObjectCreationUpgradePersist {
     cost_modifier_executed: Vec<bool>,
 }
 
-pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<super::LifecycleRecordSnapshot> {
+pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<ObjectModuleXferRecordSnapshot> {
     let payload = capture(game_logic);
-    validate_finite_payload(&payload)?;
-    Ok(typed_record(payload))
-}
-
-fn typed_record(payload: ObjectModuleXferPersistPayload) -> super::LifecycleRecordSnapshot {
-    super::LifecycleRecordSnapshot::object_module_xfer(
-        OXFR_VERSION,
-        ObjectModuleXferRecordSnapshot::V13(payload),
-    )
-}
-
-pub(super) fn prepare(
-    records: &LifecycleRecords<'_>,
-) -> SaveLoadResult<Option<ObjectModuleXferPersistPayload>> {
-    let Some(record) = records.get(OXFR_MAGIC) else {
-        return Ok(None);
-    };
-    let version = record.version();
-    let LifecycleRecordPayload::ObjectModuleXfer(snapshot) = record.payload() else {
-        return Err(SaveLoadError::Corrupted("invalid typed module continuation".into()));
-    };
-    validate_typed_payload(version, snapshot)?;
-    Ok(Some(typed_to_canonical_payload(version, snapshot)))
-}
-
-#[cfg(test)]
-fn decode_record(record: Option<super::LifecycleRecordSnapshot>) -> SaveLoadResult<Option<ObjectModuleXferPersistPayload>> {
-    let mut snapshot = super::WorldSnapshot::default();
-    snapshot.lifecycle_records.object_module_xfer = record;
-    prepare(&LifecycleRecords::from_typed(&snapshot.lifecycle_records)?)
-}
-
-#[cfg(test)]
-fn apply_record(record: Option<super::LifecycleRecordSnapshot>, game_logic: &mut GameLogic) -> SaveLoadResult<()> {
-    apply(decode_record(record)?, game_logic)
-}
-
-pub(super) fn apply(
-    payload: Option<ObjectModuleXferPersistPayload>,
-    game_logic: &mut GameLogic,
-) -> SaveLoadResult<()> {
-    let Some(payload) = payload else {
-        if game_logic
-            .host_objects()
-            .registered()
-            .any(|(_, object)| !object.applied_upgrades.is_empty())
-        {
-            return Err(SaveLoadError::IncompatibleSave(
-                "legacy save has ambiguous Object/player upgrade completion provenance".into(),
-            ));
-        }
-        return Ok(());
-    };
-    if !payload.completion_snapshot_present
-        && game_logic
-            .host_objects()
-            .registered()
-            .any(|(_, object)| !object.applied_upgrades.is_empty())
-    {
-        return Err(SaveLoadError::IncompatibleSave(
-            "legacy save has ambiguous Object/player upgrade completion provenance".into(),
-        ));
-    }
-    apply_payload(game_logic, payload)?;
-    Ok(())
+    validate_typed_payload(&payload)?;
+    Ok(payload)
 }
 
 /// Validate provenance before SnapshotBuilder mutates the receiving world.
 pub(super) fn validate_completion_provenance_before_restore(
-    payload: Option<&ObjectModuleXferPersistPayload>,
-    version: u32,
+    payload: &ObjectModuleXferRecordSnapshot,
     objects: &std::collections::BTreeMap<ObjectId, super::object::ObjectSnapshot>,
     special_powers: &super::special_powers::SpecialPowerStrikeRegistrySnapshot,
     game_logic: &GameLogic,
 ) -> SaveLoadResult<()> {
-    if payload.map_or(true, |p| p.wire_version < 13)
-        && (special_powers.strikes.iter().any(|strike| {
-            strike.kind == crate::game_logic::special_power_strikes::HostSuperweaponKind::ParticleCannon
-        }) || !special_powers.beam_fields.is_empty())
-    {
-        return Err(SaveLoadError::IncompatibleSave(
-            "legacy snapshot did not retain Particle Cannon swath settings".into(),
-        ));
-    }
-    let completion_state = payload.is_some_and(|payload| payload.completion_snapshot_present);
-    if version >= super::types::WORLD_SNAPSHOT_OBJECT_COMPLETION_VERSION && !completion_state {
-        return Err(SaveLoadError::Corrupted(
-            "current snapshot is missing OXFR object-completion continuation".into(),
-        ));
-    }
-    if version >= super::types::WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION
-        && !payload.is_some_and(|payload| {
-            payload.wire_version >= 10 && payload.particle_drive_snapshot_present
+    let mut owners = std::collections::HashSet::with_capacity(payload.off_map.len());
+    if payload.off_map.len() != objects.len()
+        || payload.off_map.iter().any(|row| {
+            !objects.contains_key(&ObjectId(row.object_id)) || !owners.insert(row.object_id)
         })
     {
         return Err(SaveLoadError::Corrupted(
-            "version-38 snapshot is missing OXFR v10 Particle Cannon settings".into(),
+            "invalid or incomplete OFF_MAP object roster".into(),
         ));
     }
-    if let Some(payload) = payload.filter(|payload| payload.completion_snapshot_present) {
-        if payload.particle_drive_snapshot_present {
-            let expected_strikes: std::collections::HashSet<_> = special_powers
-                .strikes
-                .iter()
-                .filter(|strike| {
-                    strike.kind
-                        == crate::game_logic::special_power_strikes::HostSuperweaponKind::ParticleCannon
-                })
-                .map(|strike| strike.id)
-                .collect();
-            let actual_strikes: std::collections::HashSet<_> = payload
-                .particle_drive_strikes
-                .iter()
-                .map(|row| row.strike_id)
-                .collect();
-            let expected_beams: std::collections::HashSet<_> = special_powers
-                .beam_fields
-                .iter()
-                .map(|beam| beam.id)
-                .collect();
-            let actual_beams: std::collections::HashSet<_> = payload
-                .particle_drive_beams
-                .iter()
-                .map(|row| row.beam_id)
-                .collect();
-            let valid_settings = payload
-                .particle_drive_strikes
-                .iter()
-                .map(|row| &row.settings)
-                .chain(payload.particle_drive_beams.iter().map(|row| &row.settings))
-                .all(|settings| {
-                    settings.manual_driving_speed.is_finite()
-                        && settings.manual_fast_driving_speed.is_finite()
-                        && settings.swath_of_death_distance.is_finite()
-                        && settings.swath_of_death_amplitude.is_finite()
-                });
-            if actual_strikes.len() != payload.particle_drive_strikes.len()
-                || actual_beams.len() != payload.particle_drive_beams.len()
-                || actual_strikes != expected_strikes
-                || actual_beams != expected_beams
-                || !valid_settings
-            {
-                return Err(SaveLoadError::Corrupted(
-                    "invalid or incomplete OXFR Particle Cannon settings rows".into(),
-                ));
-            }
-        }
-        let mut object_ids = std::collections::HashSet::new();
-        for row in &payload.completed_object_upgrades {
-            let id = ObjectId(row.object_id);
-            if !object_ids.insert(row.object_id)
-                || !objects.contains_key(&id)
-                || row.names.is_empty()
-            {
-                return Err(SaveLoadError::Corrupted(
-                    "invalid or duplicate Object upgrade completion owner".into(),
-                ));
-            }
-            let mut names = std::collections::HashSet::new();
-            for name in &row.names {
-                if name.trim().is_empty()
-                    || !names.insert(name.to_ascii_lowercase())
-                    || game_logic.upgrade_template(name).is_none()
-                {
-                    return Err(SaveLoadError::Corrupted(
-                        "invalid Object upgrade completion name".into(),
-                    ));
-                }
-            }
-        }
-        return Ok(());
-    }
-    let ambiguous = objects.values().any(|object| {
-        matches!(
-            object.modules.get("Upgrade"),
-            Some(super::object::ModuleSnapshot::Upgrade(upgrades))
-                if !upgrades.active_upgrades.is_empty()
-        )
-    });
-    if ambiguous {
-        return Err(SaveLoadError::IncompatibleSave(
-            "legacy save has ambiguous Object/player upgrade completion provenance".into(),
-        ));
-    }
-    Ok(())
-}
-
-/// WorldSnapshot::default is a valid current empty save value.
-pub(super) fn empty_record() -> super::LifecycleRecordSnapshot {
-    typed_record(ObjectModuleXferPersistPayload {
-        completion_snapshot_present: true,
-        particle_drive_snapshot_present: true,
-        ..Default::default()
-    })
-}
-
-pub(super) fn validate_transfer_record(records: &super::LifecycleRecordSnapshots) -> SaveLoadResult<()> {
-    let payload = prepare(&super::lifecycle_records::LifecycleRecords::from_typed(records)?)?;
-    let payload = payload.filter(|payload| payload.completion_snapshot_present).ok_or_else(|| {
-        SaveLoadError::Corrupted("current snapshot is missing OXFR object-completion continuation".into())
-    })?;
-    if !payload.particle_drive_snapshot_present {
+    let expected_strikes: std::collections::HashSet<_> = special_powers
+        .strikes
+        .iter()
+        .filter(|strike| {
+            strike.kind
+                == crate::game_logic::special_power_strikes::HostSuperweaponKind::ParticleCannon
+        })
+        .map(|strike| strike.id)
+        .collect();
+    let actual_strikes: std::collections::HashSet<_> = payload
+        .particle_drive_strikes
+        .iter()
+        .map(|row| row.strike_id)
+        .collect();
+    let expected_beams: std::collections::HashSet<_> = special_powers
+        .beam_fields
+        .iter()
+        .map(|beam| beam.id)
+        .collect();
+    let actual_beams: std::collections::HashSet<_> = payload
+        .particle_drive_beams
+        .iter()
+        .map(|row| row.beam_id)
+        .collect();
+    let valid_settings = payload
+        .particle_drive_strikes
+        .iter()
+        .map(|row| &row.settings)
+        .chain(payload.particle_drive_beams.iter().map(|row| &row.settings))
+        .all(|settings| {
+            settings.manual_driving_speed.is_finite()
+                && settings.manual_fast_driving_speed.is_finite()
+                && settings.swath_of_death_distance.is_finite()
+                && settings.swath_of_death_amplitude.is_finite()
+        });
+    if actual_strikes.len() != payload.particle_drive_strikes.len()
+        || actual_beams.len() != payload.particle_drive_beams.len()
+        || actual_strikes != expected_strikes
+        || actual_beams != expected_beams
+        || !valid_settings
+    {
         return Err(SaveLoadError::Corrupted(
-            "current snapshot is missing OXFR Particle Cannon settings".into(),
+            "invalid or incomplete OXFR Particle Cannon settings rows".into(),
         ));
+    }
+    let mut object_ids = std::collections::HashSet::new();
+    for row in &payload.completed_object_upgrades {
+        let id = ObjectId(row.object_id);
+        if !object_ids.insert(row.object_id)
+            || !objects.contains_key(&id)
+            || row.names.is_empty()
+        {
+            return Err(SaveLoadError::Corrupted(
+                "invalid or duplicate Object upgrade completion owner".into(),
+            ));
+        }
+        let mut names = std::collections::HashSet::new();
+        for name in &row.names {
+            if name.trim().is_empty()
+                || !names.insert(name.to_ascii_lowercase())
+                || game_logic.upgrade_template(name).is_none()
+            {
+                return Err(SaveLoadError::Corrupted(
+                    "invalid Object upgrade completion name".into(),
+                ));
+            }
+        }
     }
     Ok(())
 }
@@ -804,11 +310,8 @@ pub(super) struct SavedDeathState {
 }
 
 pub(super) fn saved_death_states(
-    payload: Option<&ObjectModuleXferPersistPayload>,
+    payload: &ObjectModuleXferRecordSnapshot,
 ) -> SaveLoadResult<std::collections::HashMap<ObjectId, SavedDeathState>> {
-    let Some(payload) = payload else {
-        return Ok(Default::default());
-    };
     let mut states = std::collections::HashMap::<ObjectId, SavedDeathState>::new();
     let mut started_ids = std::collections::HashSet::new();
     for entry in &payload.death_start {
@@ -848,7 +351,7 @@ pub(super) fn saved_death_states(
     Ok(states)
 }
 
-fn capture(game_logic: &GameLogic) -> ObjectModuleXferPersistPayload {
+fn capture(game_logic: &GameLogic) -> ObjectModuleXferRecordSnapshot {
     let mut ids: Vec<ObjectId> = game_logic
         .host_objects()
         .registered_keys()
@@ -900,7 +403,6 @@ fn capture(game_logic: &GameLogic) -> ObjectModuleXferPersistPayload {
                     rubble_frame: data.rubble_frame,
                 }),
         });
-
 
         if object.armor_set_second_life || object.battle_bus_body.is_some() {
             battle_bus.push(BattleBusPersist {
@@ -983,72 +485,62 @@ fn capture(game_logic: &GameLogic) -> ObjectModuleXferPersistPayload {
         .collect();
     particle_drive_beams.sort_by_key(|row| row.beam_id);
 
-    ObjectModuleXferPersistPayload {
-        stun: Vec::new(),
+    ObjectModuleXferRecordSnapshot {
         battle_bus,
         slow_death,
         radar,
         death_start,
         retained_death,
         object_creation_upgrade,
-        status_bits_executed_present: true,
-        cost_modifier_executed_present: true,
         completed_object_upgrades,
-        completion_snapshot_present: true,
         particle_drive_strikes,
         particle_drive_beams,
-        particle_drive_snapshot_present: true,
-        off_map: Some(off_map),
-        wire_version: OXFR_VERSION,
+        off_map,
     }
 }
 
-fn apply_payload(
+pub(super) fn apply(
     game_logic: &mut GameLogic,
-    payload: ObjectModuleXferPersistPayload,
+    payload: ObjectModuleXferRecordSnapshot,
 ) -> SaveLoadResult<()> {
     validate_payload_before_apply(game_logic, &payload)?;
 
-    if payload.particle_drive_snapshot_present {
-        for row in &payload.particle_drive_strikes {
-            let strike = game_logic
-                .special_power_strikes
-                .strikes
-                .get_mut(&row.strike_id)
-                .expect("ParticleCannon strike was preflighted");
-            strike.manual_drive_settings = row.settings.clone().into();
-            strike.swath_settings = crate::game_logic::special_power_strikes::ParticleSwathSettings {
-                swath_of_death_distance: row.settings.swath_of_death_distance,
-                swath_of_death_amplitude: row.settings.swath_of_death_amplitude,
-            };
-        }
-        for row in &payload.particle_drive_beams {
-            let field = game_logic
-                .special_power_strikes
-                .beam_fields
-                .iter_mut()
-                .find(|field| field.id == row.beam_id)
-                .expect("Particle beam was preflighted");
-            field.manual_drive_settings = row.settings.clone().into();
-            field.swath_settings = crate::game_logic::special_power_strikes::ParticleSwathSettings {
-                swath_of_death_distance: row.settings.swath_of_death_distance,
-                swath_of_death_amplitude: row.settings.swath_of_death_amplitude,
-            };
-        }
+    for row in &payload.particle_drive_strikes {
+        let strike = game_logic
+            .special_power_strikes
+            .strikes
+            .get_mut(&row.strike_id)
+            .expect("ParticleCannon strike was preflighted");
+        strike.manual_drive_settings = row.settings.clone().into();
+        strike.swath_settings = crate::game_logic::special_power_strikes::ParticleSwathSettings {
+            swath_of_death_distance: row.settings.swath_of_death_distance,
+            swath_of_death_amplitude: row.settings.swath_of_death_amplitude,
+        };
+    }
+    for row in &payload.particle_drive_beams {
+        let field = game_logic
+            .special_power_strikes
+            .beam_fields
+            .iter_mut()
+            .find(|field| field.id == row.beam_id)
+            .expect("Particle beam was preflighted");
+        field.manual_drive_settings = row.settings.clone().into();
+        field.swath_settings = crate::game_logic::special_power_strikes::ParticleSwathSettings {
+            swath_of_death_distance: row.settings.swath_of_death_distance,
+            swath_of_death_amplitude: row.settings.swath_of_death_amplitude,
+        };
     }
 
-    if payload.completion_snapshot_present {
-        for (_, object) in game_logic.host_objects_mut().registered_mut() {
-            object.completed_object_upgrades.clear();
-        }
-        for row in &payload.completed_object_upgrades {
-            let object = game_logic
-                .host_object_mut(ObjectId(row.object_id))
-                .expect("completion owner was preflighted");
-            object
-                .completed_object_upgrades
-                .extend(row.names.iter().cloned());
-        }
+    for (_, object) in game_logic.host_objects_mut().registered_mut() {
+        object.completed_object_upgrades.clear();
+    }
+    for row in &payload.completed_object_upgrades {
+        let object = game_logic
+            .host_object_mut(ObjectId(row.object_id))
+            .expect("completion owner was preflighted");
+        object
+            .completed_object_upgrades
+            .extend(row.names.iter().cloned());
     }
 
     for entry in payload.battle_bus {
@@ -1077,74 +569,18 @@ fn apply_payload(
     }
     for entry in payload.object_creation_upgrade {
         let object_id = ObjectId(entry.object_id);
-        // Older versions lacked the newer module-family latch vectors. Rebuild
-        // those defaults from this receiving world's immutable admitted INI.
-        let default_status_count = if payload.status_bits_executed_present {
-            0
-        } else {
-            let object = game_logic
-                .host_object(object_id)
-                .expect("preflight validated object");
-            let template = game_logic
-                .receiving_module_content
-                .as_ref()
-                .and_then(|content| content.admitted_template(&object.template_name))
-                .expect("preflight validated receiving template");
-            template
-                .behavior_modules()
-                .iter()
-                .filter(|module| {
-                    module
-                        .name
-                        .as_str()
-                        .eq_ignore_ascii_case("StatusBitsUpgrade")
-                })
-                .count()
-        };
-        let default_cost_modifier_count = if payload.cost_modifier_executed_present {
-            0
-        } else {
-            let object = game_logic
-                .host_object(object_id)
-                .expect("preflight validated object");
-            let template = game_logic
-                .receiving_module_content
-                .as_ref()
-                .and_then(|content| content.admitted_template(&object.template_name))
-                .expect("preflight validated receiving template");
-            template
-                .behavior_modules()
-                .iter()
-                .filter(|module| {
-                    module
-                        .name
-                        .as_str()
-                        .eq_ignore_ascii_case("CostModifierUpgrade")
-                })
-                .count()
-        };
         if let Some(object) = game_logic.host_object_mut(object_id) {
             object.object_creation_upgrade_executed = entry.executed;
-            if payload.status_bits_executed_present {
-                object.status_bits_upgrade_executed = entry.status_bits_executed;
-            } else {
-                object.status_bits_upgrade_executed = vec![false; default_status_count];
-            }
-            if payload.cost_modifier_executed_present {
-                object.cost_modifier_upgrade_executed = entry.cost_modifier_executed;
-            } else {
-                object.cost_modifier_upgrade_executed = vec![false; default_cost_modifier_count];
-            }
+            object.status_bits_upgrade_executed = entry.status_bits_executed;
+            object.cost_modifier_upgrade_executed = entry.cost_modifier_executed;
         }
     }
-    if let Some(rows) = payload.off_map {
-        for row in rows {
-            let object = game_logic
-                .host_objects_mut()
-                .get_mut(&ObjectId(row.object_id))
-                .expect("OFF_MAP object was preflighted");
-            object.status.off_map = row.off_map;
-        }
+    for row in payload.off_map {
+        let object = game_logic
+            .host_objects_mut()
+            .get_mut(&ObjectId(row.object_id))
+            .expect("OFF_MAP object was preflighted");
+        object.status.off_map = row.off_map;
     }
     for entry in payload.death_start {
         if let Some(object) = game_logic
@@ -1180,98 +616,84 @@ fn apply_payload(
 /// module latch could replay the OCL on the next upgrade update.
 fn validate_payload_before_apply(
     game_logic: &GameLogic,
-    payload: &ObjectModuleXferPersistPayload,
+    payload: &ObjectModuleXferRecordSnapshot,
 ) -> SaveLoadResult<()> {
     let corrupted = |message: &str| SaveLoadError::Corrupted(message.to_owned());
-    if !payload.stun.is_empty() {
-        return Err(corrupted("obsolete OXFR stun authority"));
-    }
-    if let Some(rows) = &payload.off_map {
-        let mut seen = std::collections::HashSet::new();
-        for row in rows {
-            if !seen.insert(row.object_id)
-                || game_logic.host_object(ObjectId(row.object_id)).is_none()
-            {
-                return Err(corrupted("invalid or duplicate OFF_MAP object in OXFR"));
-            }
-        }
-        if seen.len() != game_logic.host_objects().registered().count() {
-            return Err(corrupted("incomplete OFF_MAP object roster in OXFR"));
+    let mut off_map_ids = std::collections::HashSet::new();
+    for row in &payload.off_map {
+        if !off_map_ids.insert(row.object_id) || game_logic.host_object(ObjectId(row.object_id)).is_none() {
+            return Err(corrupted("invalid or duplicate OFF_MAP object in OXFR"));
         }
     }
-    if payload.particle_drive_snapshot_present {
-        let expected_strikes: std::collections::HashSet<u32> = game_logic
-            .special_power_strikes
-            .strikes
-            .values()
-            .filter(|strike| {
-                strike.kind
-                    == crate::game_logic::special_power_strikes::HostSuperweaponKind::ParticleCannon
-            })
-            .map(|strike| strike.id)
-            .collect();
-        let mut actual_strikes = std::collections::HashSet::new();
-        for row in &payload.particle_drive_strikes {
-            if !actual_strikes.insert(row.strike_id)
-                || !expected_strikes.contains(&row.strike_id)
-                || !row.settings.manual_driving_speed.is_finite()
-                || !row.settings.manual_fast_driving_speed.is_finite()
-                || !row.settings.swath_of_death_distance.is_finite()
-                || !row.settings.swath_of_death_amplitude.is_finite()
-            {
-                return Err(corrupted(
-                    "invalid or duplicate ParticleCannon strike settings in OXFR",
-                ));
-            }
-        }
-        let expected_beams: std::collections::HashSet<u32> = game_logic
-            .special_power_strikes
-            .beam_fields
-            .iter()
-            .map(|field| field.id)
-            .collect();
-        let mut actual_beams = std::collections::HashSet::new();
-        for row in &payload.particle_drive_beams {
-            if !actual_beams.insert(row.beam_id)
-                || !expected_beams.contains(&row.beam_id)
-                || !row.settings.manual_driving_speed.is_finite()
-                || !row.settings.manual_fast_driving_speed.is_finite()
-                || !row.settings.swath_of_death_distance.is_finite()
-                || !row.settings.swath_of_death_amplitude.is_finite()
-            {
-                return Err(corrupted(
-                    "invalid or duplicate Particle beam settings in OXFR",
-                ));
-            }
-        }
-        if actual_strikes != expected_strikes || actual_beams != expected_beams {
+    let expected_strikes: std::collections::HashSet<u32> = game_logic
+        .special_power_strikes
+        .strikes
+        .values()
+        .filter(|strike| {
+            strike.kind
+                == crate::game_logic::special_power_strikes::HostSuperweaponKind::ParticleCannon
+        })
+        .map(|strike| strike.id)
+        .collect();
+    let mut actual_strikes = std::collections::HashSet::new();
+    for row in &payload.particle_drive_strikes {
+        if !actual_strikes.insert(row.strike_id)
+            || !expected_strikes.contains(&row.strike_id)
+            || !row.settings.manual_driving_speed.is_finite()
+            || !row.settings.manual_fast_driving_speed.is_finite()
+            || !row.settings.swath_of_death_distance.is_finite()
+            || !row.settings.swath_of_death_amplitude.is_finite()
+        {
             return Err(corrupted(
-                "ParticleCannon drive settings are incomplete in OXFR",
+                "invalid or duplicate ParticleCannon strike settings in OXFR",
             ));
         }
     }
-    if payload.completion_snapshot_present {
-        let mut object_ids = std::collections::HashSet::new();
-        for row in &payload.completed_object_upgrades {
-            if !object_ids.insert(row.object_id) || row.names.is_empty() {
-                return Err(corrupted(
-                    "invalid or duplicate Object upgrade completion owner in OXFR",
-                ));
-            }
-            let object_id = ObjectId(row.object_id);
-            if game_logic.host_object(object_id).is_none() {
-                return Err(corrupted(
-                    "Object upgrade completion owner is absent during OXFR restore",
-                ));
-            }
-            let mut names = std::collections::HashSet::new();
-            for name in &row.names {
-                if name.trim().is_empty()
-                    || !names.insert(name.to_ascii_lowercase())
-                    || game_logic.upgrade_template(name).is_none()
-                {
-                    return Err(corrupted("invalid Object upgrade completion name in OXFR"));
-                }
+    let expected_beams: std::collections::HashSet<u32> = game_logic
+        .special_power_strikes
+        .beam_fields
+        .iter()
+        .map(|field| field.id)
+        .collect();
+    let mut actual_beams = std::collections::HashSet::new();
+    for row in &payload.particle_drive_beams {
+        if !actual_beams.insert(row.beam_id)
+            || !expected_beams.contains(&row.beam_id)
+            || !row.settings.manual_driving_speed.is_finite()
+            || !row.settings.manual_fast_driving_speed.is_finite()
+            || !row.settings.swath_of_death_distance.is_finite()
+            || !row.settings.swath_of_death_amplitude.is_finite()
+        {
+            return Err(corrupted(
+                "invalid or duplicate Particle beam settings in OXFR",
+            ));
+        }
+    }
+    if actual_strikes != expected_strikes || actual_beams != expected_beams {
+        return Err(corrupted(
+            "ParticleCannon drive settings are incomplete in OXFR",
+        ));
+    }
+    let mut object_ids = std::collections::HashSet::new();
+    for row in &payload.completed_object_upgrades {
+        if !object_ids.insert(row.object_id) || row.names.is_empty() {
+            return Err(corrupted(
+                "invalid or duplicate Object upgrade completion owner in OXFR",
+            ));
+        }
+        let object_id = ObjectId(row.object_id);
+        if game_logic.host_object(object_id).is_none() {
+            return Err(corrupted(
+                "Object upgrade completion owner is absent during OXFR restore",
+            ));
+        }
+        let mut names = std::collections::HashSet::new();
+        for name in &row.names {
+            if name.trim().is_empty()
+                || !names.insert(name.to_ascii_lowercase())
+                || game_logic.upgrade_template(name).is_none()
+            {
+                return Err(corrupted("invalid Object upgrade completion name in OXFR"));
             }
         }
     }
@@ -1367,8 +789,7 @@ fn validate_payload_before_apply(
             }
             status_count += 1;
         }
-        if payload.status_bits_executed_present && status_count != entry.status_bits_executed.len()
-        {
+        if status_count != entry.status_bits_executed.len() {
             return Err(corrupted(
                 "StatusBitsUpgrade executed-state count disagrees with authored modules",
             ));
@@ -1385,9 +806,7 @@ fn validate_payload_before_apply(
             }
             cost_modifier_count += 1;
         }
-        if payload.cost_modifier_executed_present
-            && cost_modifier_count != entry.cost_modifier_executed.len()
-        {
+        if cost_modifier_count != entry.cost_modifier_executed.len() {
             return Err(corrupted(
                 "CostModifierUpgrade executed-state count disagrees with authored modules",
             ));
@@ -1430,7 +849,7 @@ mod object_creation_upgrade_state_tests {
             .status_bits_upgrade_executed = vec![true];
 
         let record = capture_record(&source).unwrap();
-        let decoded = decode_record(Some(record.clone())).unwrap().unwrap();
+        let decoded = &record;
         assert_eq!(decoded.object_creation_upgrade.len(), 1);
         assert_eq!(decoded.object_creation_upgrade[0].executed, [true, false]);
         assert_eq!(
@@ -1440,7 +859,7 @@ mod object_creation_upgrade_state_tests {
 
         let (mut restored, restored_id) = world_with_creation_modules();
         assert_eq!(restored_id, id);
-        apply_record(Some(record), &mut restored).unwrap();
+        apply(&mut restored, record).unwrap();
         assert_eq!(
             restored
                 .host_object(id)
@@ -1469,7 +888,7 @@ mod object_creation_upgrade_state_tests {
             .unwrap();
         world.host_object_mut(id).unwrap().armor_set_second_life = false;
 
-        let mut payload = ObjectModuleXferPersistPayload::default();
+        let mut payload = ObjectModuleXferRecordSnapshot::default();
         payload.battle_bus.push(BattleBusPersist {
             object_id: id.0,
             armor_set_second_life: true,
@@ -1484,7 +903,7 @@ mod object_creation_upgrade_state_tests {
                 cost_modifier_executed: Vec::new(),
             });
 
-        assert!(apply_payload(&mut world, payload).is_err());
+        assert!(apply(&mut world, payload).is_err());
         assert!(!world.host_object(id).unwrap().armor_set_second_life);
     }
 
@@ -1493,7 +912,7 @@ mod object_creation_upgrade_state_tests {
         let (mut world, id) = world_with_creation_modules();
         world.host_object_mut(id).unwrap().armor_set_second_life = false;
 
-        let mut payload = ObjectModuleXferPersistPayload::default();
+        let mut payload = ObjectModuleXferRecordSnapshot::default();
         payload.battle_bus.push(BattleBusPersist {
             object_id: id.0,
             armor_set_second_life: true,
@@ -1514,50 +933,10 @@ mod object_creation_upgrade_state_tests {
             },
         ];
 
-        assert!(apply_payload(&mut world, payload).is_err());
+        assert!(apply(&mut world, payload).is_err());
         assert!(!world.host_object(id).unwrap().armor_set_second_life);
     }
 
-    #[test]
-    fn oxfr_v4_payloads_still_decode_without_creation_upgrade_rows() {
-        let old = ObjectModuleXferPersistPayloadV4::default();
-        let record = super::super::LifecycleRecordSnapshot::object_module_xfer(
-            4,
-            ObjectModuleXferRecordSnapshot::V4(old),
-        );
-        let decoded = decode_record(Some(record)).unwrap().unwrap();
-        assert!(decoded.object_creation_upgrade.is_empty());
-    }
-}
-
-#[cfg(test)]
-mod cost_modifier_v6_compat_tests {
-    use super::*;
-
-    #[test]
-    fn v6_typed_payload_decodes_without_cost_modifier_latches() {
-        let old = ObjectModuleXferPersistPayloadV6 {
-            object_creation_upgrade: vec![ObjectCreationUpgradePersistV6 {
-                object_id: 41,
-                executed: vec![true, false],
-                status_bits_executed: vec![false],
-            }],
-            status_bits_executed_present: true,
-            ..Default::default()
-        };
-        let record = super::super::LifecycleRecordSnapshot::object_module_xfer(
-            6,
-            ObjectModuleXferRecordSnapshot::V6(old),
-        );
-        let decoded = decode_record(Some(record)).unwrap().unwrap();
-        assert!(decoded.status_bits_executed_present);
-        assert!(!decoded.cost_modifier_executed_present);
-        assert_eq!(decoded.object_creation_upgrade[0].executed, [true, false]);
-        assert_eq!(
-            decoded.object_creation_upgrade[0].cost_modifier_executed,
-            Vec::<bool>::new()
-        );
-    }
 }
 
 fn apply_second_life_bits(object: &mut crate::game_logic::Object) {
@@ -1602,13 +981,6 @@ mod tests {
     use crate::game_logic::host_slow_death::{HostSlowDeathData, HostSlowDeathPhase};
     use crate::game_logic::{GameLogic, Player, Team, ThingTemplate};
     use glam::Vec3;
-
-    #[test]
-    fn absent_record_is_ignored() {
-        assert!(decode_record(None).unwrap().is_none());
-        let mut logic = GameLogic::new();
-        apply_record(None, &mut logic).expect("apply");
-    }
 
     // PhysicsUpdate.cpp:623-663: save after the motive force was applied but
     // before Physics consumes it. Braking suppresses horizontal displacement,

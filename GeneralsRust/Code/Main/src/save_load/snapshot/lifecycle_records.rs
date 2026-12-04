@@ -175,10 +175,6 @@ pub enum LifecycleRecordPayload {
     BridgeBehavior(BridgeBehaviorRecordSnapshot),
     /// Schema-111 typed TMAI AI/team/order/path runtime state; exact IEEE bits.
     AiTeams(AiTeamRecordSnapshot),
-    /// Schema-112 typed OXFR object-module xfer state; exact IEEE bits.
-    ObjectModuleXfer(ObjectModuleXferRecordSnapshot),
-    /// Schema-113 typed OXOB object residual xfer state; exact IEEE bits.
-    ObjectXfer(ObjectXferRecordSnapshot),
     CombatContinuation(super::combat_projectile_persist::CombatContinuationSnapshot),
 }
 
@@ -288,23 +284,6 @@ impl LifecycleRecordSnapshot {
         Self {
             version,
             payload: LifecycleRecordPayload::AiTeams(payload),
-        }
-    }
-
-    pub fn object_module_xfer(
-        version: u32,
-        payload: ObjectModuleXferRecordSnapshot,
-    ) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::ObjectModuleXfer(payload),
-        }
-    }
-
-    pub fn object_xfer(version: u32, payload: ObjectXferRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::ObjectXfer(payload),
         }
     }
 
@@ -569,7 +548,7 @@ pub struct LifecycleRecordSnapshots {
     pub deliver_payloads: Option<LifecycleRecordSnapshot>,
     /// `OXFR` record body (tag and positional ordering removed).
     #[serde(default)]
-    pub object_module_xfer: Option<LifecycleRecordSnapshot>,
+    pub object_module_xfer: ObjectModuleXferRecordSnapshot,
     /// `ADPS` record body (tag and positional ordering removed).
     #[serde(default)]
     pub auto_deposits: Option<LifecycleRecordSnapshot>,
@@ -619,7 +598,7 @@ pub struct LifecycleRecordSnapshots {
     pub bridge_behavior: Option<LifecycleRecordSnapshot>,
     /// `OXOB` record body (tag and positional ordering removed).
     #[serde(default)]
-    pub object_xfer: Option<LifecycleRecordSnapshot>,
+    pub object_xfer: Option<ObjectXferRecordSnapshot>,
     /// `INFR` record body (tag and positional ordering removed).
     #[serde(default)]
     pub inferno_fire: Option<LifecycleRecordSnapshot>,
@@ -666,7 +645,6 @@ impl LifecycleRecordSnapshots {
             b"DCKQ" => self.dock_queues.as_ref(),
             b"MSRT" => self.module_runtimes.as_ref(),
             b"DPLS" => self.deliver_payloads.as_ref(),
-            b"OXFR" => self.object_module_xfer.as_ref(),
             b"ADPS" => self.auto_deposits.as_ref(),
             b"OCLT" => self.supply_drops.as_ref(),
             b"JTAI" => self.jet_ai.as_ref(),
@@ -680,7 +658,6 @@ impl LifecycleRecordSnapshots {
             b"PDLS" => self.point_defense.as_ref(),
             b"PJST" => self.projectile_streams.as_ref(),
             b"BRBH" => self.bridge_behavior.as_ref(),
-            b"OXOB" => self.object_xfer.as_ref(),
             b"INFR" => self.inferno_fire.as_ref(),
             b"FWAL" => self.firewall.as_ref(),
             b"NMSD" => self.neutron_slow_death.as_ref(),
@@ -712,7 +689,6 @@ impl LifecycleRecordSnapshots {
             b"DCKQ" => &mut self.dock_queues,
             b"MSRT" => &mut self.module_runtimes,
             b"DPLS" => &mut self.deliver_payloads,
-            b"OXFR" => &mut self.object_module_xfer,
             b"ADPS" => &mut self.auto_deposits,
             b"OCLT" => &mut self.supply_drops,
             b"JTAI" => &mut self.jet_ai,
@@ -726,7 +702,6 @@ impl LifecycleRecordSnapshots {
             b"PDLS" => &mut self.point_defense,
             b"PJST" => &mut self.projectile_streams,
             b"BRBH" => &mut self.bridge_behavior,
-            b"OXOB" => &mut self.object_xfer,
             b"INFR" => &mut self.inferno_fire,
             b"FWAL" => &mut self.firewall,
             b"NMSD" => &mut self.neutron_slow_death,
@@ -758,7 +733,6 @@ impl LifecycleRecordSnapshots {
             (*b"DCKQ", self.dock_queues.as_ref()),
             (*b"MSRT", self.module_runtimes.as_ref()),
             (*b"DPLS", self.deliver_payloads.as_ref()),
-            (*b"OXFR", self.object_module_xfer.as_ref()),
             (*b"ADPS", self.auto_deposits.as_ref()),
             (*b"OCLT", self.supply_drops.as_ref()),
             (*b"JTAI", self.jet_ai.as_ref()),
@@ -772,7 +746,6 @@ impl LifecycleRecordSnapshots {
             (*b"PDLS", self.point_defense.as_ref()),
             (*b"PJST", self.projectile_streams.as_ref()),
             (*b"BRBH", self.bridge_behavior.as_ref()),
-            (*b"OXOB", self.object_xfer.as_ref()),
             (*b"INFR", self.inferno_fire.as_ref()),
             (*b"FWAL", self.firewall.as_ref()),
             (*b"NMSD", self.neutron_slow_death.as_ref()),
@@ -847,6 +820,10 @@ impl<'a> LifecycleRecords<'a> {
         }
         if let Some(rows) = &records.subdual {
             super::subdual_persist::validate_typed_payload(rows)?;
+        }
+        super::object_module_xfer_persist::validate_typed_payload(&records.object_module_xfer)?;
+        if let Some(record) = &records.object_xfer {
+            super::object_xfer_persist::validate_typed_payload(record)?;
         }
         for (tag, field) in records.typed_entries() {
             if let Some(record) = field {
@@ -963,28 +940,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
                 _ => None,
             },
             |row| super::ai_team_persist::validate_typed_payload(record.version, row),
-        );
-    }
-    if &tag == b"OXFR" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::ObjectModuleXfer(record) => Some(record),
-                _ => None,
-            },
-            |row| super::object_module_xfer_persist::validate_typed_payload(record.version, row),
-        );
-    }
-    if &tag == b"OXOB" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::ObjectXfer(record) => Some(record),
-                _ => None,
-            },
-            |row| super::object_xfer_persist::validate_typed_payload(record.version, row),
         );
     }
     if &tag == b"MSRT" {
@@ -1344,7 +1299,7 @@ mod tests {
     fn typed_records_round_trip() {
         let snapshot = crate::save_load::snapshot::WorldSnapshot::default();
         assert!(snapshot.lifecycle_records.combat_projectile.is_some());
-        assert!(snapshot.lifecycle_records.object_module_xfer.is_some());
+        assert_eq!(snapshot.lifecycle_records.object_module_xfer, ObjectModuleXferRecordSnapshot::default());
         let encoded = bincode_legacy::serialize(&snapshot.lifecycle_records).unwrap();
         let decoded: LifecycleRecordSnapshots = bincode_legacy::deserialize(&encoded).unwrap();
         assert_eq!(decoded, snapshot.lifecycle_records);
