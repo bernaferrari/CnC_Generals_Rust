@@ -1,6 +1,5 @@
 use crate::game_logic::GameLogic;
 use crate::save_load::*;
-use game_engine::common::system::save_game::GameStateMap as CommonGameStateMap;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Seek, Write};
@@ -240,6 +239,27 @@ fn capture_save_map_archive(
         next_drawable_id: 1,
         source_game_info,
     }
+}
+
+/// Match GameStateMap.cpp's scratch-map cleanup after validating a save.
+fn clear_scratch_maps(save_dir: &Path) -> std::io::Result<()> {
+    let entries = match std::fs::read_dir(save_dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(err),
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file()
+            && path
+                .extension()
+                .and_then(std::ffi::OsStr::to_str)
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("map"))
+        {
+            std::fs::remove_file(path)?;
+        }
+    }
+    Ok(())
 }
 
 fn extract_archived_map(
@@ -1152,13 +1172,8 @@ impl SaveFileManager {
             None
         };
 
-        // Validate the archive before clearing scratch maps. This owner also
-        // clears on drop, so release it before publishing the replacement.
-        {
-            let scratch = CommonGameStateMap::new(self.save_directory.clone());
-            if let Err(err) = scratch.clear_scratch_pad_maps() {
-                log::warn!("Error clearing scratch-pad maps before load: {err}");
-            }
+        if let Err(err) = clear_scratch_maps(&self.save_directory) {
+            log::warn!("Error clearing scratch-pad maps before load: {err}");
         }
         if let Some((map, user_data)) = map_to_extract
             && let Some((extracted, pristine)) =

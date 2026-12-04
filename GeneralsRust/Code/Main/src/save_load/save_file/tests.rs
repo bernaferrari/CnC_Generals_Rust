@@ -196,11 +196,18 @@ fn extensionless_map_source_round_trips_with_a_valid_scratch_name() {
     manager
         .save_game("candidate", &GameLogic::new(), &info)
         .unwrap();
+    let stale_scratch = save_dir.join("stale.MAP");
+    std::fs::write(&stale_scratch, b"previous map fixture").unwrap();
+    let slot = manager.get_save_path("candidate");
+    let original_slot = std::fs::read(&slot).unwrap();
+
     let decoded = manager.load_game_snapshot("candidate").unwrap();
 
     let scratch = save_dir.join("embedded.map");
     assert_eq!(Path::new(&decoded.save_info.map_name), scratch);
     assert_eq!(std::fs::read(scratch).unwrap(), b"map fixture");
+    assert!(!stale_scratch.exists());
+    assert_eq!(std::fs::read(slot).unwrap(), original_slot);
 }
 
 #[test]

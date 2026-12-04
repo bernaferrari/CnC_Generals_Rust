@@ -51,7 +51,6 @@ pub mod xfer_version;
 #[cfg(test)]
 pub mod xfer_tests;
 
-pub mod save_game;
 
 // Re-export commonly used types
 pub use data_chunk_io::{DataChunkInfo, DataChunkInput, DataChunkOutput, DataChunkVersionType};

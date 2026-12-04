@@ -467,7 +467,6 @@ pub fn get_save_load_manager() -> Option<Arc<Mutex<SaveLoadManager>>> {
 }
 
 
-const CHUNK_GAME_STATE_TOKEN: &str = "CHUNK_GameState";
 
 /// Walk C++ TheGameState named chunks: `u8` length + token + `i32` size.
 fn parse_save_info_from_named_chunks(data: &[u8]) -> SaveLoadResult<SaveGameInfo> {
@@ -479,17 +478,8 @@ fn parse_save_info_from_named_chunks(data: &[u8]) -> SaveLoadResult<SaveGameInfo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::common::system::save_game::GameState as CommonGameState;
-    use game_engine::common::system::xfer::Xfer as CommonXfer;
-    use game_engine::common::system::xfer_save::XferSave as CommonXferSave;
     use game_engine::{Snapshot, Xfer, XferSave, XferStatus};
-    use std::io::Cursor;
     use std::time::{SystemTime, UNIX_EPOCH};
-
-    fn write_ascii_token(out: &mut Vec<u8>, token: &str) {
-        out.push(token.len() as u8);
-        out.extend_from_slice(token.as_bytes());
-    }
 
     #[test]
     fn concurrent_slot_replacements_only_publish_complete_saves() {
@@ -515,60 +505,6 @@ mod tests {
         });
         assert!(payloads.contains(&std::fs::read(&slot).unwrap()));
         assert_eq!(std::fs::read_dir(profile.path()).unwrap().count(), 1);
-    }
-
-    #[test]
-    fn save_load_menu_rejects_obsolete_named_chunk_container() {
-        // C++ GameState::getSaveGameInfoFromFile (GameState.cpp:975-1038) walks
-        // u8-len tokens + i32 block sizes. A CHUNK_GameState payload encoded by
-        // the pre-C++ Rust CommonGameState envelope is obsolete: only the
-        // current C++ v2 header is accepted (GameState.cpp:1543).
-        let mut header = CommonGameState::new(SAVE_FILE_VERSION);
-        header.map_name = "SyntheticMap".to_string();
-        header.game_mode = "Normal".to_string();
-        header.timestamp = 1_700_000_000;
-        header.set_metadata("display_name".to_string(), "Chunk Walk".to_string());
-
-        let mut payload = Vec::new();
-        {
-            let mut xfer = CommonXferSave::new(Cursor::new(&mut payload), SAVE_FILE_VERSION);
-            header.xfer(&mut xfer).expect("encode CHUNK_GameState");
-        }
-
-        let mut bytes = Vec::new();
-        write_ascii_token(&mut bytes, "CHUNK_Campaign");
-        bytes.extend_from_slice(&4i32.to_le_bytes());
-        bytes.extend_from_slice(&[0, 0, 0, 0]);
-        write_ascii_token(&mut bytes, CHUNK_GAME_STATE_TOKEN);
-        bytes.extend_from_slice(&(payload.len() as i32).to_le_bytes());
-        bytes.extend_from_slice(&payload);
-        write_ascii_token(&mut bytes, "SG_EOF");
-
-        let dir = std::env::temp_dir().join(format!(
-            "save_info_chunks_{}_{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .expect("time")
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).expect("temp dir");
-        let path = dir.join("00000001.sav");
-        std::fs::write(&path, &bytes).expect("write synthetic sav");
-
-        let manager = SaveLoadManager::new();
-        assert!(matches!(
-            manager.get_save_info_from_file(&path),
-            Err(SaveLoadError::InvalidFormat)
-        ));
-        // The full reader rejects the same obsolete container on the same path.
-        let mut reader = crate::save_load::save_file::SaveFileManager::with_save_directory(&dir);
-        assert!(matches!(
-            reader.load_game_snapshot("00000001"),
-            Err(SaveLoadError::InvalidFormat)
-        ));
-
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
