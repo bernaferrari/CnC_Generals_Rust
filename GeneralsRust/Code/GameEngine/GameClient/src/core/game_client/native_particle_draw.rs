@@ -580,7 +580,7 @@ mod missing_binding_retirement_tests {
             .binding_key(91, 42)
             .unwrap();
         let peer_key = peer.drawables.borrow_native().binding_key(91, 42).unwrap();
-        client.load_post_process().unwrap();
+        client.load_post_process_with_registry(true).unwrap();
         assert!(
             client
                 .drawables
