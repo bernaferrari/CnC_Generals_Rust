@@ -31,7 +31,6 @@ fn roster(world: &GameLogic, producer: ObjectId) -> Vec<u32> {
     capture_lifecycle_tail(world)
         .expect("capture lifecycle tail")
         .spawn_behavior_rosters
-        .expect("new-format save carries the roster section")
         .into_iter()
         .find(|roster| roster.producer_id == producer.0)
         .expect("supported SpawnBehavior producer is persisted, including its ordered children")
@@ -236,8 +235,6 @@ fn spawn_behavior_children_are_admitted_in_order_and_restored_per_receiving_worl
     let spawn_roster = snapshot
         .lifecycle
         .spawn_behavior_rosters
-        .as_mut()
-        .unwrap()
         .iter_mut()
         .find(|roster| roster.producer_id == owner_nest.0)
         .unwrap();
@@ -272,8 +269,6 @@ fn stale_spawn_behavior_ids_survive_save_restore_as_unbound_tombstones() {
     let mut detached = capture_lifecycle_tail(&owner).expect("capture source roster");
     let detached_roster = detached
         .spawn_behavior_rosters
-        .as_mut()
-        .unwrap()
         .iter_mut()
         .find(|roster| roster.producer_id == nest.0)
         .unwrap();
@@ -302,8 +297,7 @@ fn stale_spawn_behavior_ids_survive_save_restore_as_unbound_tombstones() {
     assert!(
         !capture_lifecycle_tail(&owner)
             .unwrap()
-            .spawn_behavior_rosters
-            .unwrap()[0]
+            .spawn_behavior_rosters[0]
             .children
             .iter()
             .find(|child| child.child_id == stale_id.0)
@@ -315,8 +309,6 @@ fn stale_spawn_behavior_ids_survive_save_restore_as_unbound_tombstones() {
     assert!(
         saved_tail
             .spawn_behavior_rosters
-            .as_ref()
-            .unwrap()
             .iter()
             .find(|roster| roster.producer_id == nest.0)
             .unwrap()
@@ -332,8 +324,7 @@ fn stale_spawn_behavior_ids_survive_save_restore_as_unbound_tombstones() {
     assert!(
         bincode_legacy::deserialize::<LifecycleTail>(&encoded)
             .unwrap()
-            .spawn_behavior_rosters
-            .unwrap()[0]
+            .spawn_behavior_rosters[0]
             .children
             .iter()
             .find(|child| child.child_id == stale_id.0)
@@ -353,8 +344,6 @@ fn stale_spawn_behavior_ids_survive_save_restore_as_unbound_tombstones() {
     assert!(
         restored_tail
             .spawn_behavior_rosters
-            .as_ref()
-            .unwrap()
             .iter()
             .find(|roster| roster.producer_id == nest.0)
             .unwrap()
@@ -367,7 +356,6 @@ fn stale_spawn_behavior_ids_survive_save_restore_as_unbound_tombstones() {
     assert!(
         restored_tail
             .spawn_behavior_rosters
-            .unwrap()
             .iter()
             .find(|roster| roster.producer_id == nest.0)
             .unwrap()
@@ -395,7 +383,7 @@ fn producer_cleared_surviving_spawn_remains_live_in_roster_after_restore() {
         owner.host_object_mut(ObjectId(*child)).unwrap().producer_id = None;
     }
     let captured = capture_lifecycle_tail(&owner).expect("capture retained roster entries");
-    let records = &captured.spawn_behavior_rosters.as_ref().unwrap()[0].children;
+    let records = &captured.spawn_behavior_rosters[0].children;
     assert!(records.iter().all(|child| !child.tombstone));
 
     let snapshot = SnapshotBuilder::new()
@@ -431,38 +419,31 @@ fn no_spawner_world() -> GameLogic {
 
 
 #[test]
-fn no_spawner_snapshot_and_legacy_no_roster_restore_remain_supported() {
+fn snapshot_without_spawners_restores_an_empty_roster() {
     let source = no_spawner_world();
     let builder = SnapshotBuilder::new();
-    let modern = builder
+    let snapshot = builder
         .create_world_snapshot(&source)
         .expect("capture no-spawner complete snapshot");
+    assert!(snapshot.lifecycle.spawn_behavior_rosters.is_empty());
     let mut restored = no_spawner_world();
     builder
-        .restore_from_snapshot(&modern, &mut restored)
+        .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore no-spawner complete snapshot");
-
-    let mut legacy_snapshot = modern;
-    legacy_snapshot.lifecycle.spawn_behavior_rosters = None;
-    let mut legacy_receiver = no_spawner_world();
-    builder
-        .restore_from_snapshot(&legacy_snapshot, &mut legacy_receiver)
-        .expect("legacy tails without a supported spawner remain accepted");
 }
 
 #[test]
-fn legacy_supported_spawner_restore_fails_before_replacing_live_objects() {
+fn missing_spawner_roster_fails_before_replacing_live_objects() {
     let mut owner = world("OwnerRosterSoldier");
     let owner_nest = owner
         .create_object_for_player("OwnedRosterNest", 1, Vec3::ZERO)
         .expect("owner SpawnBehavior admitted");
     advance_spawn_updates(&mut owner);
     let builder = SnapshotBuilder::new();
-    let modern = builder
+    let mut incomplete = builder
         .create_world_snapshot(&owner)
         .expect("capture source snapshot");
-    let mut legacy_snapshot = modern;
-    let saved_rosters = legacy_snapshot.lifecycle.spawn_behavior_rosters.take();
+    incomplete.lifecycle.spawn_behavior_rosters.clear();
 
     let mut receiver = world("OwnerRosterSoldier");
     let receiver_nest = receiver
@@ -478,31 +459,16 @@ fn legacy_supported_spawner_restore_fails_before_replacing_live_objects() {
         .current = 83.0;
     let receiver_health = receiver.host_object(receiver_child).unwrap().health.current;
     let error = builder
-        .restore_from_snapshot(&legacy_snapshot, &mut receiver)
-        .expect_err("supported spawner cannot be guessed from legacy save");
+        .restore_from_snapshot(&incomplete, &mut receiver)
+        .expect_err("a supported spawner requires its saved roster");
     assert!(
-        format!("{error}").contains("no ordered SpawnBehavior roster"),
+        format!("{error}").contains("omits supported producer"),
         "unexpected preflight error: {error}"
     );
     assert_eq!(
         receiver.host_object(receiver_child).unwrap().health.current,
         receiver_health,
-        "legacy preflight must fail before replacing receiving children"
-    );
-
-    legacy_snapshot.lifecycle.spawn_behavior_rosters = saved_rosters;
-    legacy_snapshot.lifecycle.spawn_behavior_rosters.as_mut().unwrap()[0]
-        .legacy_without_deadlines = true;
-    let error = builder
-        .restore_from_snapshot(&legacy_snapshot, &mut receiver)
-        .expect_err("the receiving world must require the authored replacement queue");
-    assert!(
-        format!("{error}").contains("lacks saved replacement deadlines"),
-        "unexpected preflight error: {error}"
-    );
-    assert_eq!(
-        receiver.host_object(receiver_child).unwrap().health.current,
-        receiver_health
+        "preflight must fail before replacing receiving children"
     );
 }
 

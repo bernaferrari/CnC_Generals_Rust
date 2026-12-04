@@ -417,39 +417,4 @@ mod tests {
         assert!(read_typed(&storage(invalid)).is_err());
     }
 
-    #[test]
-    fn typed_spawn_roster_round_trips_through_lifecycle_field() {
-        let mut tail = super::super::lifecycle_tail::LifecycleTail::default();
-        tail.spawn_behavior_rosters =
-            Some(vec![super::super::lifecycle_tail::SpawnBehaviorRoster {
-                producer_id: 7,
-                replacement_times: vec![12, 48],
-                legacy_without_deadlines: false,
-                door_state: Some(vec![Some(9), None]),
-                runtime: Some(crate::save_load::snapshot::lifecycle_tail::SpawnBehaviorXferRuntime {
-                    initial_times_inited: true,
-                    spawn_template_name: String::new(),
-                    oneshot_countdown: 2,
-                    frames_to_wait: 7,
-                    first_batch_count: 0,
-                    active: true,
-                    aggregate_health: false,
-                    spawn_count: -1,
-                    self_tasking_spawn_count: 0,
-                }),
-                children: vec![super::super::lifecycle_tail::SpawnBehaviorRosterChild {
-                    child_id: u32::from_le_bytes(*b"WSFL"),
-                    tombstone: true,
-                    slot: Some(2),
-                }],
-            }]);
-        let framed = bincode_legacy::serialize(&tail).unwrap();
-        let decoded: super::super::lifecycle_tail::LifecycleTail =
-            bincode_legacy::deserialize(&framed).unwrap();
-        assert_eq!(decoded.spawn_behavior_rosters, tail.spawn_behavior_rosters);
-        assert!(decoded.envelopes.is_empty());
-        assert!(decoded.contain_links.is_empty());
-        assert!(decoded.producer_links.is_empty());
-        assert!(decoded.railroad_cars.is_empty());
-    }
 }

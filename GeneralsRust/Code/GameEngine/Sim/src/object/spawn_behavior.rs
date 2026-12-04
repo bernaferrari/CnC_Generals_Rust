@@ -1,5 +1,21 @@
 //! Per-producer continuation for the SpawnBehavior module.
 
+/// Scheduler state transferred by SpawnBehavior::xfer (SpawnBehavior.cpp:1071–1125).
+/// The host persists child and door identities alongside this record.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SpawnBehaviorContinuation {
+    pub initial_times_inited: bool,
+    pub spawn_template_name: String,
+    pub oneshot_countdown: i32,
+    pub frames_to_wait: i32,
+    pub first_batch_count: i32,
+    pub replacement_times: Vec<u32>,
+    pub active: bool,
+    pub aggregate_health: bool,
+    pub spawn_count: i32,
+    pub self_tasking_spawn_count: u32,
+}
+
 /// Simulation and scheduler state owned by a single producer. The host retains the
 /// ordered child roster and resolves template names against its own catalog.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,8 +81,40 @@ impl SpawnBehaviorState {
         &self.replacement_times
     }
 
-    pub fn restore_replacement_times(&mut self, times: Vec<u32>) {
-        self.replacement_times = times;
+    pub fn capture_continuation(&self) -> SpawnBehaviorContinuation {
+        SpawnBehaviorContinuation {
+            initial_times_inited: self.initial_times_inited,
+            spawn_template_name: self.template_name.clone(),
+            oneshot_countdown: self.oneshot_remaining,
+            frames_to_wait: self.frames_to_wait,
+            first_batch_count: self.first_batch_count,
+            replacement_times: self.replacement_times.clone(),
+            active: self.active,
+            aggregate_health: self.aggregate_health,
+            spawn_count: self.spawn_count,
+            self_tasking_spawn_count: self.self_tasking_spawn_count,
+        }
+    }
+
+    pub fn from_continuation(
+        saved: SpawnBehaviorContinuation,
+        authored_initial_burst: u32,
+    ) -> Self {
+        Self {
+            template_name: saved.spawn_template_name,
+            first_batch_count: saved.first_batch_count,
+            aggregate_health: saved.aggregate_health,
+            self_tasking_spawn_count: saved.self_tasking_spawn_count,
+            spawn_count: saved.spawn_count,
+            frames_to_wait: saved.frames_to_wait,
+            replacement_times: saved.replacement_times,
+            initial_times_inited: saved.initial_times_inited,
+            active: saved.active,
+            oneshot_remaining: saved.oneshot_countdown,
+            // C++ omits the template iterator and initial-burst countdown.
+            template_index: 0,
+            initial_burst_remaining: authored_initial_burst,
+        }
     }
 
     pub fn consume_replacement_time(&mut self, due_frame: u32) -> bool {

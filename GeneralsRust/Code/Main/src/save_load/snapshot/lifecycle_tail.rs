@@ -1,7 +1,8 @@
-//! v9 world-tail codec for the Entity lifecycle envelope + contain/producer links.
+//! World lifecycle records and receiving-world identity fixups.
 
 use crate::game_logic::{GameLogic, HostRailroadCar, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
+use generals_sim::object::spawn_behavior::{SpawnBehaviorContinuation, SpawnBehaviorState};
 use serde::{Deserialize, Serialize};
 use super::lifecycle_envelope::EntityLifecycleEnvelope;
 
@@ -10,10 +11,8 @@ pub struct LifecycleTail {
     pub envelopes: Vec<EntityLifecycleEnvelope>,
     pub contain_links: Vec<ContainLink>,
     pub producer_links: Vec<ProducerLink>,
-    /// Ordered SpawnBehavior child IDs, corresponding to C++ m_spawnIDs.
-    /// None means a legacy tail that predates the ordered roster contract.
-    /// Some(empty) is a new-format save that authoritatively has no spawners.
-    pub spawn_behavior_rosters: Option<Vec<SpawnBehaviorRoster>>,
+    /// Ordered SpawnBehavior rosters, including the C++ m_spawnIDs list.
+    pub spawn_behavior_rosters: Vec<SpawnBehaviorRoster>,
     /// Session-owned conductor continuations, in object registration order.
     pub railroad_cars: Vec<HostRailroadCar>,
 }
@@ -56,36 +55,10 @@ pub struct ProducerLink {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpawnBehaviorRoster {
     pub producer_id: u32,
-    /// Ordered C++ SpawnBehavior replacement deadlines.
-    pub replacement_times: Vec<u32>,
-    /// Reserved in schema 119. Current snapshots always carry the deadline list.
-    pub legacy_without_deadlines: bool,
-    /// Spawn-point exit occupiers. Cadence belongs to the scalar Xfer runtime
-    /// because SpawnBehavior.cpp:1099 transfers it between one-shot count and
-    /// first-batch count.
-    pub door_state: Option<Vec<Option<u32>>>,
-    /// SpawnBehavior's scalar Xfer continuation. The template iterator and
-    /// initial-burst countdown deliberately are not here: C++ never transfers
-    /// them, so loading restores their constructor values.
-    pub runtime: Option<SpawnBehaviorXferRuntime>,
+    /// Spawn-point exit occupants by slot.
+    pub door_state: Vec<Option<u32>>,
+    pub runtime: SpawnBehaviorContinuation,
     pub children: Vec<SpawnBehaviorRosterChild>,
-}
-
-/// Scalar SpawnBehavior Xfer state in the C++ transfer order
-/// (SpawnBehavior.cpp:1071-1125). The list-valued replacement times and spawn
-/// IDs remain ordered siblings on the roster, and `frames_to_wait` remains
-/// paired with the exit-door continuation that consumes it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SpawnBehaviorXferRuntime {
-    pub initial_times_inited: bool,
-    pub spawn_template_name: String,
-    pub oneshot_countdown: i32,
-    pub frames_to_wait: i32,
-    pub first_batch_count: i32,
-    pub active: bool,
-    pub aggregate_health: bool,
-    pub spawn_count: i32,
-    pub self_tasking_spawn_count: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,13 +67,12 @@ pub struct SpawnBehaviorRosterChild {
     /// A stale C++ m_spawnIDs entry must not bind to a later reused ID.
     pub tombstone: bool,
     /// Exact authored spawn-point slot for Stinger children; None for
-    /// ordinary SpawnBehavior children and legacy roster entries.
+    /// ordinary SpawnBehavior children.
     pub slot: Option<u8>,
 }
 
 pub fn capture_lifecycle_tail(game_logic: &GameLogic) -> SaveLoadResult<LifecycleTail> {
     let mut tail = LifecycleTail::default();
-    tail.spawn_behavior_rosters = Some(Vec::new());
     // CPP GameLogic.cpp3816-3821 never reuses ObjectIDs. These links belong
     // to this Main session; another observer's arena generation cannot author
     // the saved references. Independent GameWorld saves own their generations.
@@ -154,33 +126,26 @@ pub fn capture_lifecycle_tail(game_logic: &GameLogic) -> SaveLoadResult<Lifecycl
                     }
                 })
                 .collect();
-            tail.spawn_behavior_rosters
-                .as_mut()
-                .expect("capture enables the roster section")
-                .push(SpawnBehaviorRoster {
-                    producer_id: object.id.0,
-                    replacement_times: object.spawn_behavior.replacement_times().to_vec(),
-                    legacy_without_deadlines: false,
-                    runtime: Some(SpawnBehaviorXferRuntime {
-                        initial_times_inited: object.spawn_behavior.initial_times_inited,
-                        spawn_template_name: object.spawn_behavior.template_name.clone(),
-                        oneshot_countdown: object.spawn_behavior.oneshot_remaining,
-                        frames_to_wait: object.spawn_behavior.frames_to_wait,
-                        first_batch_count: object.spawn_behavior.first_batch_count,
-                        active: object.spawn_behavior.active,
-                        aggregate_health: object.spawn_behavior.aggregate_health,
-                        spawn_count: object.spawn_behavior.spawn_count,
-                        self_tasking_spawn_count: object.spawn_behavior.self_tasking_spawn_count,
-                    }),
-                    door_state: Some(object.spawn_point_occupants.iter().map(|entry| {
-                        entry.as_ref().and_then(|(id, generation)|
-                            game_logic.host_object(*id)
-                                .filter(|child| *generation != 0
-                                    && child.visual_object_generation == *generation)
-                                .map(|_| id.0))
-                    }).collect()),
-                    children,
-                });
+            tail.spawn_behavior_rosters.push(SpawnBehaviorRoster {
+                producer_id: object.id.0,
+                runtime: object.spawn_behavior.capture_continuation(),
+                door_state: object
+                    .spawn_point_occupants
+                    .iter()
+                    .map(|entry| {
+                        entry.as_ref().and_then(|(id, generation)| {
+                            game_logic
+                                .host_object(*id)
+                                .filter(|child| {
+                                    *generation != 0
+                                        && child.visual_object_generation == *generation
+                                })
+                                .map(|_| id.0)
+                        })
+                    })
+                    .collect(),
+                children,
+            });
         }
     }
     Ok(tail)
@@ -208,19 +173,10 @@ pub(super) fn preflight_spawn_behavior_rosters(
             supported_parents.insert(*id);
         }
     }
-    let Some(rosters) = tail.spawn_behavior_rosters.as_ref() else {
-        if !supported_parents.is_empty() {
-            return Err(SaveLoadError::Corrupted(
-                "legacy save has no ordered SpawnBehavior roster; child order is ambiguous".into(),
-            ));
-        }
-        return Ok(());
-    };
-
     let mut roster_parents = std::collections::HashSet::new();
     let mut roster_children =
         std::collections::HashMap::<ObjectId, std::collections::HashSet<ObjectId>>::new();
-    for roster in rosters {
+    for roster in &tail.spawn_behavior_rosters {
         let parent_id = ObjectId(roster.producer_id);
         let parent = snapshots.get(&parent_id).ok_or_else(|| {
             SaveLoadError::Corrupted(format!(
@@ -235,8 +191,8 @@ pub(super) fn preflight_spawn_behavior_rosters(
             )));
         }
         let is_stinger = receiving.spawn_behavior_parent_uses_spawn_points(&parent.template_name);
-        if let Some(runtime) = roster.runtime.as_ref()
-            && !runtime.spawn_template_name.is_empty()
+        let runtime = &roster.runtime;
+        if !runtime.spawn_template_name.is_empty()
             && !receiving.templates.contains_key(&runtime.spawn_template_name)
         {
             return Err(SaveLoadError::Corrupted(format!(
@@ -244,12 +200,8 @@ pub(super) fn preflight_spawn_behavior_rosters(
                 runtime.spawn_template_name
             )));
         }
-        let occupants = roster.door_state.as_ref().ok_or_else(||
-            SaveLoadError::Corrupted("legacy SpawnBehavior save lacks door state and cadence".into())
-        )?;
-        if roster.runtime.as_ref().is_some_and(|runtime| runtime.frames_to_wait > 15)
-            || occupants.len() > 10
-        {
+        let occupants = &roster.door_state;
+        if runtime.frames_to_wait > 15 || occupants.len() > 10 {
             return Err(SaveLoadError::Corrupted("invalid SpawnPoint door state".into()));
         }
         let mut occupied_ids = std::collections::HashSet::new();
@@ -262,12 +214,6 @@ pub(super) fn preflight_spawn_behavior_rosters(
             }
         }
         let mut live_stinger_slots = std::collections::HashSet::new();
-        if roster.legacy_without_deadlines {
-            return Err(SaveLoadError::Corrupted(format!(
-                "legacy SpawnBehavior roster {} lacks saved replacement deadlines",
-                parent_id.0
-            )));
-        }
         for child_entry in &roster.children {
             let child_id = ObjectId(child_entry.child_id);
             if child_entry.tombstone {
@@ -422,26 +368,9 @@ fn validate_spawn_behavior_rosters(
             .map(|(_, candidate)| candidate)
             .or_else(|| game_logic.host_object(id))
     };
-    let Some(rosters) = tail.spawn_behavior_rosters.as_ref() else {
-        let has_supported_parent = game_logic
-            .host_objects()
-            .registered_values()
-            .any(GameLogic::supports_spawn_behavior_child_roster)
-            || candidates
-                .iter()
-                .any(|(_, candidate)| GameLogic::supports_spawn_behavior_child_roster(candidate));
-        return if has_supported_parent {
-            Err(SaveLoadError::Corrupted(
-                "legacy save has no ordered SpawnBehavior roster; child order is ambiguous".into(),
-            ))
-        } else {
-            Ok(())
-        };
-    };
-
     let mut roster_ids = std::collections::HashSet::new();
-    let mut resolved = Vec::with_capacity(rosters.len());
-    for roster in rosters {
+    let mut resolved = Vec::with_capacity(tail.spawn_behavior_rosters.len());
+    for roster in &tail.spawn_behavior_rosters {
         let producer_id = ObjectId(roster.producer_id);
         if !roster_ids.insert(producer_id) {
             return Err(SaveLoadError::Corrupted(format!(
@@ -461,12 +390,8 @@ fn validate_spawn_behavior_rosters(
                 producer_id.0
             )));
         }
-        let saved_occupants = roster.door_state.as_ref().ok_or_else(||
-            SaveLoadError::Corrupted("legacy SpawnBehavior save lacks door state and cadence".into())
-        )?;
-        let runtime = roster.runtime.as_ref().ok_or_else(||
-            SaveLoadError::Corrupted("legacy SpawnBehavior save lacks initialization and one-shot continuation".into())
-        )?;
+        let saved_occupants = &roster.door_state;
+        let runtime = &roster.runtime;
         // C++ resolves the transferred template through ThingFactory and
         // throws SC_INVALID_DATA when the receiving session lacks that exact
         // case-sensitive name (SpawnBehavior.cpp:1075-1096).
@@ -542,13 +467,7 @@ fn validate_spawn_behavior_rosters(
                 producer_id.0
             )));
         }
-        resolved.push((
-            producer_id,
-            children,
-            roster.replacement_times.clone(),
-            occupants,
-            (*runtime).clone(),
-        ));
+        resolved.push((producer_id, children, occupants, runtime.clone()));
     }
 
     for (producer_id, candidate) in candidates.iter() {
@@ -561,35 +480,18 @@ fn validate_spawn_behavior_rosters(
             )));
         }
     }
-    for (producer_id, children, replacement_times, occupants, runtime) in resolved {
+    for (producer_id, children, occupants, runtime) in resolved {
         let candidate = candidates
             .iter_mut()
             .rev()
             .find(|(candidate_id, _)| *candidate_id == producer_id)
             .map(|(_, candidate)| candidate)
             .expect("candidate producer was validated");
-        // Apply in the observable C++ Xfer order: initial flag, template,
-        // one-shot/cadence/first-batch scalars, replacement list, spawn ID
-        // list, then active/aggregate/count scalars.
-        candidate.spawn_behavior.initial_times_inited = runtime.initial_times_inited;
-        candidate.spawn_behavior.template_name = runtime.spawn_template_name;
-        candidate.spawn_behavior.oneshot_remaining = runtime.oneshot_countdown;
-        candidate.spawn_behavior.frames_to_wait = runtime.frames_to_wait;
-        candidate.spawn_behavior.first_batch_count = runtime.first_batch_count;
-        candidate.spawn_behavior.restore_replacement_times(replacement_times);
-        candidate.restore_spawn_behavior_children(children);
-        candidate.spawn_behavior.active = runtime.active;
-        candidate.spawn_behavior.aggregate_health = runtime.aggregate_health;
-        candidate.spawn_behavior.spawn_count = runtime.spawn_count;
-        candidate.spawn_behavior.self_tasking_spawn_count = runtime.self_tasking_spawn_count;
-        // m_templateNameIterator and m_initialBurstCountdown are constructor
-        // state omitted by SpawnBehavior::xfer. Loading therefore restarts
-        // template rotation at the authored beginning and re-arms the authored
-        // burst countdown even when the source had partially consumed it.
         let authored = GameLogic::resolve_host_spawn_behavior_spec(candidate)
             .expect("supported producer was validated");
-        candidate.spawn_behavior.template_index = 0;
-        candidate.spawn_behavior.initial_burst_remaining = authored.initial_burst as u32;
+        candidate.spawn_behavior =
+            SpawnBehaviorState::from_continuation(runtime, authored.initial_burst as u32);
+        candidate.restore_spawn_behavior_children(children);
         candidate.spawn_point_occupants = occupants;
         candidate.spawn_point_world_poses = None;
     }
@@ -817,9 +719,10 @@ mod tests {
             object.spawn_behavior.active = false;
         }
         let builder = SnapshotBuilder::new();
-        let valid_snapshot = builder.create_world_snapshot(&source).unwrap();
-        let runtime = valid_snapshot.lifecycle.spawn_behavior_rosters.as_ref().unwrap()[0]
-            .runtime.as_ref().unwrap();
+        let captured = builder.create_world_snapshot(&source).unwrap();
+        let valid_snapshot =
+            super::super::WorldSnapshot::from_bytes(&captured.to_bytes().unwrap()).unwrap();
+        let runtime = &valid_snapshot.lifecycle.spawn_behavior_rosters[0].runtime;
         assert_eq!(runtime.initial_times_inited, true);
         assert_eq!(runtime.spawn_template_name, "GLAInfantryStingerSoldier");
         assert_eq!(runtime.oneshot_countdown, -1);
@@ -847,8 +750,9 @@ mod tests {
         assert_eq!(restored.spawn_behavior_children().len(), 1);
 
         let mut missing_snapshot = builder.create_world_snapshot(&source).unwrap();
-        missing_snapshot.lifecycle.spawn_behavior_rosters.as_mut().unwrap()[0]
-            .runtime.as_mut().unwrap().spawn_template_name = "MissingSpawnTemplate".into();
+        missing_snapshot.lifecycle.spawn_behavior_rosters[0]
+            .runtime
+            .spawn_template_name = "MissingSpawnTemplate".into();
         let mut missing_receiver = world();
         let missing_sentinel = missing_receiver.create_object("Sentinel", Team::USA, glam::Vec3::X).unwrap();
         let missing_before = missing_receiver.host_object(missing_sentinel).unwrap().get_position();
@@ -856,8 +760,7 @@ mod tests {
         assert_eq!(missing_receiver.host_object(missing_sentinel).unwrap().get_position(), missing_before);
 
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        snapshot.lifecycle.spawn_behavior_rosters.as_mut().unwrap()[0].door_state =
-            Some(vec![Some(u32::MAX)]);
+        snapshot.lifecycle.spawn_behavior_rosters[0].door_state = vec![Some(u32::MAX)];
         let mut receiver = world();
         let sentinel = receiver.create_object("Sentinel", Team::USA, glam::Vec3::X).unwrap();
         let before = receiver.host_object(sentinel).unwrap().get_position();
@@ -915,7 +818,7 @@ mod tests {
         assert!(decoded.contain_links.is_empty());
         assert!(decoded.producer_links.is_empty());
         assert!(decoded.railroad_cars.is_empty());
-        assert!(decoded.spawn_behavior_rosters.is_none());
+        assert!(decoded.spawn_behavior_rosters.is_empty());
     }
 
     #[test]
@@ -943,12 +846,11 @@ mod tests {
                 producer_generation: 1,
             }],
             railroad_cars: Vec::new(),
-            spawn_behavior_rosters: Some(vec![SpawnBehaviorRoster {
+            spawn_behavior_rosters: vec![SpawnBehaviorRoster {
                 producer_id: 4,
-                replacement_times: vec![5, 8, 21],
-                legacy_without_deadlines: false,
-                door_state: Some(vec![Some(12), None, Some(33)]),
-                runtime: Some(SpawnBehaviorXferRuntime {
+                door_state: vec![Some(12), None, Some(33)],
+                runtime: SpawnBehaviorContinuation {
+                    replacement_times: vec![5, 8, 21],
                     initial_times_inited: true,
                     spawn_template_name: String::new(),
                     oneshot_countdown: 2,
@@ -958,7 +860,7 @@ mod tests {
                     aggregate_health: false,
                     spawn_count: -1,
                     self_tasking_spawn_count: 0,
-                }),
+                },
                 children: vec![
                     SpawnBehaviorRosterChild {
                         child_id: 12,
@@ -976,7 +878,7 @@ mod tests {
                         slot: None,
                     },
                 ],
-            }]),
+            }],
         };
         let bytes = bincode_legacy::serialize(&tail).unwrap();
         let decoded: LifecycleTail = bincode_legacy::deserialize(&bytes).expect("roundtrip");
@@ -985,17 +887,6 @@ mod tests {
         assert_eq!(decoded.spawn_behavior_rosters, tail.spawn_behavior_rosters);
         assert!(decoded.envelopes.is_empty());
         assert!(decoded.railroad_cars.is_empty());
-    }
-
-    #[test]
-    fn legacy_tail_without_roster_section_round_trips_as_none() {
-        let tail = LifecycleTail {
-            spawn_behavior_rosters: None,
-            ..Default::default()
-        };
-        let bytes = bincode_legacy::serialize(&tail).unwrap();
-        let decoded: LifecycleTail = bincode_legacy::deserialize(&bytes).expect("roundtrip");
-        assert_eq!(decoded.spawn_behavior_rosters, None);
     }
 
     #[test]

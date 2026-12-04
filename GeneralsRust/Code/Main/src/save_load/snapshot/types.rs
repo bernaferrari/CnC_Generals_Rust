@@ -137,7 +137,8 @@ use std::time::SystemTime;
 /// Version 139 stores original containment Team references by ID only.
 /// Version 140 removes unused timer phase and superweapon display mirrors.
 /// Version 141 stores an explicit laser classification for every accepted shot.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 141;
+/// Version 142 requires the typed SpawnBehavior roster and scheduler continuation.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 142;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {

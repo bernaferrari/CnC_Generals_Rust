@@ -126,7 +126,6 @@ mod hive_roster {
         capture_lifecycle_tail(world)
             .expect("capture lifecycle tail")
             .spawn_behavior_rosters
-            .expect("new-format save carries the roster section")
             .into_iter()
             .find(|roster| roster.producer_id == producer.0)
             .expect("supported SpawnBehavior producer is persisted, including its ordered children")
@@ -284,11 +283,10 @@ fn stinger_hive_damage_uses_receiving_roster_order_and_death_deadlines() {
     let tail = capture_lifecycle_tail(&first).expect("capture ordered replacement deadline");
     let record = tail
         .spawn_behavior_rosters
-        .unwrap()
         .into_iter()
         .find(|record| record.producer_id == site.0)
         .unwrap();
-    assert_eq!(record.replacement_times, vec![76]);
+    assert_eq!(record.runtime.replacement_times, vec![76]);
     assert_eq!(roster(&peer, peer_site), peer_roster);
     peer.apply_host_hive_damage_from(
         peer_site,
@@ -300,11 +298,10 @@ fn stinger_hive_damage_uses_receiving_roster_order_and_death_deadlines() {
     let peer_tail = capture_lifecycle_tail(&peer).expect("capture peer replacement deadline");
     let peer_record = peer_tail
         .spawn_behavior_rosters
-        .unwrap()
         .into_iter()
         .find(|record| record.producer_id == peer_site.0)
         .unwrap();
-    assert_eq!(peer_record.replacement_times, vec![916]);
+    assert_eq!(peer_record.runtime.replacement_times, vec![916]);
 
     // A matching Stinger name and SpawnBehavior do not change an ActiveBody
     // into HiveStructureBody. C++ virtual dispatch therefore damages the
@@ -355,7 +352,7 @@ fn stinger_hive_damage_uses_receiving_roster_order_and_death_deadlines() {
     assert_eq!(roster(&restored, site), first_roster[1..]);
     let restored_tail = capture_lifecycle_tail(&restored).expect("capture restored state");
     assert_eq!(
-        restored_tail.spawn_behavior_rosters.unwrap()[0].replacement_times,
+        restored_tail.spawn_behavior_rosters[0].runtime.replacement_times,
         vec![76],
         "replacement timing remains part of the receiving object's continuation"
     );
