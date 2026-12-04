@@ -4,7 +4,7 @@ use super::Object;
 use super::entity_lifecycle_residuals::{
     ActiveBodyCrushResidual, PhysicsBehaviorResidual,
 };
-use crate::save_load::snapshot::lifecycle_envelope::EntityLifecycleCodecError;
+use crate::save_load::snapshot::object_lifecycle::ObjectLifecycleError;
 use serde::{Deserialize, Serialize};
 
 /// C++ OverlordContain::xfer portable object and active redirection phase.
@@ -47,10 +47,10 @@ pub(crate) struct ObjectLifecycleComponents {
 }
 
 impl ObjectLifecycleComponents {
-    pub(crate) fn capture(object: &Object) -> Result<Self, EntityLifecycleCodecError> {
+    pub(crate) fn capture(object: &Object) -> Result<Self, ObjectLifecycleError> {
         let physics = PhysicsBehaviorResidual::from_object(object);
         if !physics.valid_for_owner(object.id) {
-            return Err(EntityLifecycleCodecError::InvalidOwnerComponent {
+            return Err(ObjectLifecycleError::InvalidOwnerComponent {
                 component: "physics behavior",
             });
         }
@@ -74,14 +74,14 @@ impl ObjectLifecycleComponents {
         })
     }
 
-    pub(crate) fn validate_for(&self, object: &Object) -> Result<(), EntityLifecycleCodecError> {
+    pub(crate) fn validate_for(&self, object: &Object) -> Result<(), ObjectLifecycleError> {
         if self.physics.as_ref().is_some_and(|state| !state.valid_for_owner(object.id)) {
-            return Err(EntityLifecycleCodecError::InvalidOwnerComponent {
+            return Err(ObjectLifecycleError::InvalidOwnerComponent {
                 component: "physics behavior",
             });
         }
         if self.railed_dock.is_some() && !has_railed_dock(object) {
-            return Err(EntityLifecycleCodecError::InvalidOwnerComponent {
+            return Err(ObjectLifecycleError::InvalidOwnerComponent {
                 component: "railed transport dock",
             });
         }

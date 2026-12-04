@@ -268,7 +268,7 @@ fn authored_cave_index_uses_cached_name_or_calling_object() {
 
 #[test]
 fn train_held_action_before_first_tick_is_owned_and_failed_restore_preserves_peer() {
-    use crate::save_load::snapshot::{apply_lifecycle_tail_to_host, capture_lifecycle_tail};
+    use crate::save_load::snapshot::{SnapshotBuilder, apply_world_lifecycle};
     use generals_sim::scripting::context::ScriptContext;
     let train_content = || {
         world_with(
@@ -316,14 +316,14 @@ fn train_held_action_before_first_tick_is_owned_and_failed_restore_preserves_pee
     assert!(peer.railroad_car(train).is_none());
     peer.set_railroad_held(train, false);
     assert!(!peer.railroad_car(train).unwrap().held);
-    let tail = capture_lifecycle_tail(&owner).expect("valid lifecycle capture");
+    let tail = SnapshotBuilder::new().create_world_snapshot(&owner).expect("valid lifecycle capture");
     owner.set_railroad_held(train, false);
-    apply_lifecycle_tail_to_host(&tail, &mut owner).unwrap();
+    apply_world_lifecycle(&tail, &mut owner).unwrap();
     assert!(owner.railroad_car(train).unwrap().held);
     assert!(!peer.railroad_car(train).unwrap().held);
-    let mut broken = tail.clone();
-    broken.world.railroad_cars.push(broken.world.railroad_cars[0].clone());
-    assert!(apply_lifecycle_tail_to_host(&broken, &mut owner).is_err());
+    let mut broken = tail;
+    broken.lifecycle.railroad_cars.push(broken.lifecycle.railroad_cars[0].clone());
+    assert!(apply_world_lifecycle(&broken, &mut owner).is_err());
     assert!(owner.railroad_car(train).unwrap().held);
     assert!(!peer.railroad_car(train).unwrap().held);
     owner.reset();

@@ -11,7 +11,7 @@ use super::{
     CaptureChannelState, HackerDisableChannelState, Object, alt_turret_persist, parachute_contain,
     turret_runtime_persist,
 };
-use crate::save_load::snapshot::lifecycle_envelope::EntityLifecycleCodecError;
+use crate::save_load::snapshot::object_lifecycle::ObjectLifecycleError;
 use serde::{Deserialize, Serialize};
 
 /// Absent records leave receiving template defaults in place.
@@ -83,7 +83,7 @@ pub(crate) struct ObjectBehaviorRecords {
 }
 
 impl ObjectBehaviorRecords {
-    pub(crate) fn capture(object: &Object) -> Result<Self, EntityLifecycleCodecError> {
+    pub(crate) fn capture(object: &Object) -> Result<Self, ObjectLifecycleError> {
         Ok(Self {
             weapon_slots: WeaponSlotsResidual::present(object)
                 .then(|| WeaponSlotsResidual::from_object(object)),
@@ -168,7 +168,7 @@ impl ObjectBehaviorRecords {
         })
     }
 
-    pub(crate) fn validate_for(&self, object: &Object) -> Result<(), EntityLifecycleCodecError> {
+    pub(crate) fn validate_for(&self, object: &Object) -> Result<(), ObjectLifecycleError> {
         if let Some(slots) = &self.weapon_slots {
             slots.validate()?;
         }
@@ -186,7 +186,7 @@ impl ObjectBehaviorRecords {
             .as_ref()
             .is_some_and(|state| !state.validate())
         {
-            return Err(EntityLifecycleCodecError::InvalidOwnerComponent {
+            return Err(ObjectLifecycleError::InvalidOwnerComponent {
                 component: "slaved update",
             });
         }
@@ -195,14 +195,14 @@ impl ObjectBehaviorRecords {
             .as_ref()
             .is_some_and(|state| !state.validate())
         {
-            return Err(EntityLifecycleCodecError::InvalidOwnerComponent {
+            return Err(ObjectLifecycleError::InvalidOwnerComponent {
                 component: "parachute attachments",
             });
         }
         Ok(())
     }
 
-    pub(crate) fn apply(self, object: &mut Object) -> Result<(), EntityLifecycleCodecError> {
+    pub(crate) fn apply(self, object: &mut Object) -> Result<(), ObjectLifecycleError> {
         if let Some(saved) = self.weapon_slots {
             saved.apply(object);
         }

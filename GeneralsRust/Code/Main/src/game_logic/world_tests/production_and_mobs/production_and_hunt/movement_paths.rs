@@ -1577,7 +1577,7 @@ fn saved_object_keeps_path_extra_distance() {
         unit.path_extra_distance = 80.0;
         unit.is_exact_path = true;
         unit.is_attack_path = false;
-        unit.entity_lifecycle_envelope()
+        unit.capture_object_lifecycle()
             .expect("valid lifecycle capture")
     };
     {
@@ -1585,7 +1585,7 @@ fn saved_object_keeps_path_extra_distance() {
         unit.path_extra_distance = 0.0;
         unit.is_exact_path = false;
         unit.is_attack_path = true;
-        unit.entity_apply_lifecycle_envelope(&envelope)
+        unit.apply_object_lifecycle(&envelope)
             .expect("apply");
         assert!((unit.path_extra_distance - 80.0).abs() < 0.01);
         assert!(unit.is_exact_path);

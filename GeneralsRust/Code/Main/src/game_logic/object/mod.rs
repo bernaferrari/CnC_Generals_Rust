@@ -2738,7 +2738,7 @@ pub(in crate::game_logic) use damage::{BridgeBodyCallbacks, DamageApplication, K
 mod death;
 mod entity_behavior_records;
 pub(crate) use entity_behavior_records::ObjectBehaviorRecords;
-mod entity_lifecycle_envelope;
+mod object_lifecycle;
 mod entity_lifecycle_flight;
 mod entity_lifecycle_inventory;
 pub(crate) use entity_lifecycle_inventory::ObjectLifecycleComponents;

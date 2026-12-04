@@ -9,10 +9,10 @@ fn typed_tracker_restores_continuation_without_idle_reload() {
     source.continuous_fire_level = 1;
     source.continuous_fire_coast_until_frame = 200;
     source.frame_to_force_reload = 150;
-    let bytes = bincode_legacy::serialize(&source.entity_lifecycle_envelope().unwrap()).unwrap();
+    let bytes = bincode_legacy::serialize(&source.capture_object_lifecycle().unwrap()).unwrap();
     let saved = bincode_legacy::deserialize(&bytes).unwrap();
     let mut owner = Object::new(ThingTemplate::new("TrackerOwner"), ObjectId(1), Team::USA);
-    owner.entity_apply_lifecycle_envelope(&saved).unwrap();
+    owner.apply_object_lifecycle(&saved).unwrap();
     assert_eq!(owner.consecutive_shots_at_target, 5);
     assert_eq!(owner.consecutive_shot_target, Some(ObjectId(9)));
     assert_eq!(owner.continuous_fire_coast_until_frame, 200);
@@ -50,14 +50,14 @@ fn malformed_tracker_preflight_does_not_apply_earlier_modules() {
             coast_until_frame: 50,
         },
     ] {
-        let mut envelope = owner.entity_lifecycle_envelope().unwrap();
+        let mut envelope = owner.capture_object_lifecycle().unwrap();
         envelope.components.path_follow = Some(PathFollowResidual {
             path_extra_distance: 99.0,
             is_exact_path: true,
             is_attack_path: false,
         });
         envelope.behaviors.firing_tracker = Some(bad);
-        assert!(owner.entity_apply_lifecycle_envelope(&envelope).is_err());
+        assert!(owner.apply_object_lifecycle(&envelope).is_err());
         assert_eq!(owner.path_extra_distance, 7.0);
         assert_eq!(owner.consecutive_shots_at_target, 2);
     }

@@ -179,8 +179,8 @@ fn physical_retirement_detaches_runtime_leases_before_returning_object() {
 
 #[test]
 fn encoded_lifecycle_continuation_moves_same_birth_attachment_rights_without_touching_peer() {
-    use crate::save_load::snapshot::{apply_lifecycle_tail_to_host, capture_lifecycle_tail};
-    use crate::save_load::snapshot::LifecycleTail;
+    use crate::save_load::snapshot::{SnapshotBuilder, apply_world_lifecycle};
+    use crate::save_load::snapshot::WorldSnapshot;
     let (mut owner, id) = world(Vec3::new(120.0, 0.0, 140.0));
     let (peer, peer_id) = world(Vec3::new(320.0, 0.0, 340.0));
     assert_eq!(id, peer_id);
@@ -193,13 +193,9 @@ fn encoded_lifecycle_continuation_moves_same_birth_attachment_rights_without_tou
         .unwrap()
         .visual_draw_identity_token
         .clone();
-    let tail = capture_lifecycle_tail(&owner).unwrap();
-    let decoded: LifecycleTail =
-        bincode_legacy::deserialize(&bincode_legacy::serialize(&tail).unwrap()).unwrap();
-    // Duplicate envelopes retain the existing ordered last-value-wins policy.
-    let mut duplicate = decoded.clone();
-    duplicate.envelopes.extend(decoded.envelopes);
-    apply_lifecycle_tail_to_host(&duplicate, &mut owner).unwrap();
+    let saved = SnapshotBuilder::new().create_world_snapshot(&owner).unwrap();
+    let decoded = WorldSnapshot::from_bytes(&saved.to_bytes().unwrap()).unwrap();
+    apply_world_lifecycle(&decoded, &mut owner).unwrap();
     let installed = owner.host_object(id).unwrap();
     assert_eq!(installed.visual_object_generation, generation);
     assert!(std::sync::Arc::ptr_eq(

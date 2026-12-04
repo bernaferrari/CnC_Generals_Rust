@@ -4,7 +4,7 @@ use crate::game_logic::{GameLogic, HostRailroadCar, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use generals_sim::object::spawn_behavior::{SpawnBehaviorContinuation, SpawnBehaviorState};
 use serde::{Deserialize, Serialize};
-use super::lifecycle_envelope::EntityLifecycleEnvelope;
+use super::WorldSnapshot;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct WorldLifecycleSnapshot {
@@ -12,13 +12,6 @@ pub struct WorldLifecycleSnapshot {
     pub spawn_behavior_rosters: Vec<SpawnBehaviorRoster>,
     /// Session-owned conductor continuations, in object registration order.
     pub railroad_cars: Vec<HostRailroadCar>,
-}
-
-/// Detached transfers bind lifecycle state to objects already in the receiver.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct LifecycleTail {
-    pub envelopes: Vec<EntityLifecycleEnvelope>,
-    pub world: WorldLifecycleSnapshot,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,22 +31,6 @@ pub struct SpawnBehaviorRosterChild {
     /// Exact authored spawn-point slot for Stinger children; None for
     /// ordinary SpawnBehavior children.
     pub slot: Option<u8>,
-}
-
-pub fn capture_lifecycle_tail(game_logic: &GameLogic) -> SaveLoadResult<LifecycleTail> {
-    let envelopes = game_logic
-        .host_objects()
-        .registered_values()
-        .map(|object| {
-            object.entity_lifecycle_envelope().map_err(|error| {
-                SaveLoadError::Corrupted(format!("lifecycle capture object {}: {error}", object.id.0))
-            })
-        })
-        .collect::<SaveLoadResult<_>>()?;
-    Ok(LifecycleTail {
-        envelopes,
-        world: capture_world_lifecycle(game_logic),
-    })
 }
 
 pub(super) fn capture_world_lifecycle(game_logic: &GameLogic) -> WorldLifecycleSnapshot {
@@ -251,34 +228,15 @@ pub(super) fn preflight_railroad_owners(
     Ok(())
 }
 
-pub fn apply_lifecycle_tail_to_host(
-    tail: &LifecycleTail,
+pub(crate) fn apply_world_lifecycle(
+    snapshot: &WorldSnapshot,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let mut candidates = Vec::new();
-    for envelope in &tail.envelopes {
-        let id = ObjectId(envelope.entity_id);
-        if let Some(object) = game_logic.host_objects().lookup(&id) {
-            let mut candidate = object.clone();
-            candidate.entity_apply_lifecycle_envelope(envelope).map_err(|err| {
-                SaveLoadError::Corrupted(format!("apply lifecycle for object {id}: {err}"))
-            })?;
-            candidates.push((id, candidate));
-        }
-    }
-    apply_receiving_lifecycle(&tail.world, game_logic, candidates)
-}
-
-pub(super) fn apply_world_lifecycle(
-    world_lifecycle: &WorldLifecycleSnapshot,
-    game_logic: &mut GameLogic,
-    objects: &std::collections::BTreeMap<ObjectId, super::object::ObjectSnapshot>,
-) -> SaveLoadResult<()> {
-    let mut candidates = Vec::with_capacity(objects.len());
+    let mut candidates = Vec::with_capacity(snapshot.objects.len());
     // Preserve receiving registration order for lifecycle commits and rider
     // rebinding after all Objects have been installed.
     for (id, object) in game_logic.host_objects().registered() {
-        if let Some(saved) = objects.get(id) {
+        if let Some(saved) = snapshot.objects.get(id) {
             let mut candidate = object.clone();
             candidate.apply_object_lifecycle(&saved.lifecycle).map_err(|err| {
                 SaveLoadError::Corrupted(format!("apply lifecycle for object {id}: {err}"))
@@ -289,7 +247,7 @@ pub(super) fn apply_world_lifecycle(
             candidates.push((*id, candidate));
         }
     }
-    apply_receiving_lifecycle(world_lifecycle, game_logic, candidates)
+    apply_receiving_lifecycle(&snapshot.lifecycle, game_logic, candidates)
 }
 
 fn apply_receiving_lifecycle(
@@ -769,11 +727,11 @@ mod tests {
         let object = original.host_object_mut(id).unwrap();
         object.emp_pulse_spheroid = true;
         object.emp_pulse_spheroid_expires_frame = Some(42);
-        let tail = capture_lifecycle_tail(&original).unwrap();
+        let snapshot = crate::save_load::SnapshotBuilder::new().create_world_snapshot(&original).unwrap();
 
         let (mut restored, restored_id) = make_world();
         assert_eq!(id, restored_id);
-        apply_lifecycle_tail_to_host(&tail, &mut restored).unwrap();
+        apply_world_lifecycle(&snapshot, &mut restored).unwrap();
         restored.frame = 41;
         restored.update_emp_pulse_spheroids().unwrap();
         assert!(restored.host_object(id).unwrap().emp_pulse_spheroid);
@@ -783,7 +741,7 @@ mod tests {
     }
 
     #[test]
-    fn apply_tail_resets_only_driving_railroad_and_restores_saved_conductor() {
+    fn restore_resets_only_driving_railroad_and_restores_saved_conductor() {
         use crate::game_logic::{HostConductorState, HostRailroadCar};
         let mut owner = GameLogic::new();
         let mut peer = GameLogic::new();
@@ -791,7 +749,7 @@ mod tests {
         stale.speed = 9.0;
         owner.restore_railroad_car(stale.clone());
         peer.restore_railroad_car(stale);
-        apply_lifecycle_tail_to_host(&LifecycleTail::default(), &mut owner).unwrap();
+        apply_receiving_lifecycle(&WorldLifecycleSnapshot::default(), &mut owner, Vec::new()).unwrap();
         assert!(owner.railroad_car(ObjectId(99)).is_none());
         assert_eq!(peer.railroad_car(ObjectId(99)).unwrap().speed, 9.0);
         let mut car = HostRailroadCar::new_locomotive(ObjectId(7));
@@ -806,8 +764,8 @@ mod tests {
         );
         owner.objects.insert(ObjectId(7), object);
         owner.restore_railroad_car(car);
-        let tail = capture_lifecycle_tail(&owner).expect("valid lifecycle capture");
-        apply_lifecycle_tail_to_host(&tail, &mut owner).unwrap();
+        let saved = capture_world_lifecycle(&owner);
+        apply_receiving_lifecycle(&saved, &mut owner, Vec::new()).unwrap();
         let restored = owner.railroad_car(ObjectId(7)).unwrap();
         assert_eq!(restored.conductor_state, HostConductorState::WaitAtStation);
         assert_eq!(restored.track_distance, 55.0);

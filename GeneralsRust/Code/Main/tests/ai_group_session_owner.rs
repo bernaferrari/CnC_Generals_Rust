@@ -272,7 +272,7 @@ fn hunt(world: &mut GameLogic) {
 
 #[test]
 fn ordinary_free_will_vehicle_spawn_moves_in_its_own_world() {
-    use generals_main::save_load::snapshot::capture_lifecycle_tail;
+    use generals_main::save_load::SnapshotBuilder;
 
     fn session(path: &std::path::Path) -> (GameLogic, ObjectId) {
         let (mut game, _, _, _) = world(path);
@@ -285,10 +285,9 @@ fn ordinary_free_will_vehicle_spawn_moves_in_its_own_world() {
                 break;
             }
         }
-        let child = capture_lifecycle_tail(&game)
+        let child = SnapshotBuilder::new().create_world_snapshot(&game)
             .unwrap()
-            .spawn_behavior_rosters
-            .unwrap()
+            .lifecycle.spawn_behavior_rosters
             .into_iter()
             .find(|roster| roster.producer_id == parent.0)
             .unwrap()
@@ -335,7 +334,7 @@ fn ordinary_free_will_vehicle_spawn_moves_in_its_own_world() {
 
 #[test]
 fn team_attack_orders_only_spawned_slaves_without_free_will() {
-    use generals_main::save_load::snapshot::capture_lifecycle_tail;
+    use generals_main::save_load::SnapshotBuilder;
 
     fn setup(path: &std::path::Path) -> (GameLogic, ObjectId, ObjectId, ObjectId, Vec<ObjectId>) {
         let (mut game, _, _, _) = world(path);
@@ -357,10 +356,9 @@ fn team_attack_orders_only_spawned_slaves_without_free_will() {
                     break;
                 }
             }
-            let roster = capture_lifecycle_tail(&game)
+            let roster = SnapshotBuilder::new().create_world_snapshot(&game)
                 .unwrap()
-                .spawn_behavior_rosters
-                .unwrap();
+                .lifecycle.spawn_behavior_rosters;
             let child = ObjectId(
                 roster
                     .iter()
@@ -1005,8 +1003,12 @@ fn live_hijacker_ride_leaves_only_its_receiving_ai_group() {
     let map = map_file(root.path());
     let (mut owner, first, second, _) = world(&map);
     let (mut peer, peer_first, peer_second, _) = world(&map);
-    owner.add_player(Player::new(2, Team::GLA, "Hijacker", true));
-    peer.add_player(Player::new(2, Team::GLA, "Hijacker", true));
+    for world in [&mut owner, &mut peer] {
+        world.get_player_mut(1).unwrap().alliance_team = 1;
+        let mut enemy = Player::new(2, Team::GLA, "VehicleOwner", true);
+        enemy.alliance_team = 2;
+        world.add_player(enemy);
+    }
 
     let hijacker = owner
         .create_object_for_player("GLAInfantryHijacker", 1, Vec3::new(100.0, 0.0, 100.0))
@@ -1038,6 +1040,13 @@ fn live_hijacker_ride_leaves_only_its_receiving_ai_group() {
         peer.ai_group_id_of(peer_second)
     );
 
+    assert_eq!(
+        owner.object_relationship(
+            owner.host_object(hijacker).unwrap(),
+            owner.host_object(vehicle).unwrap(),
+        ),
+        game_engine::common::game_common::Relationship::Enemies,
+    );
     owner.queue_command(GameCommand {
         command_type: CommandType::Hijack { target_id: vehicle },
         player_id: 1,

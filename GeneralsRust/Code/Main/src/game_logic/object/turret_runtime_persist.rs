@@ -2,7 +2,7 @@
 //! CPP TurretAI::xfer319–353; authored data is rebuilt, explicit runtime tuning
 //! overrides are saved because the Main setter API makes them observable.
 use super::{Object, turret_runtime::HostTurretExtra};
-use crate::save_load::snapshot::lifecycle_envelope::EntityLifecycleCodecError;
+use crate::save_load::snapshot::object_lifecycle::ObjectLifecycleError;
 use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Tuning {
@@ -62,14 +62,14 @@ impl Persist {
     pub(crate) fn validate_for_owner(
         &self,
         owner: &Object,
-    ) -> Result<(), EntityLifecycleCodecError> {
+    ) -> Result<(), ObjectLifecycleError> {
         validate(self)?;
         if owner.turret_ai.turret_target_id.is_some() && self.runtime.target_pos.is_some() {
             return Err(invalid());
         }
         Ok(())
     }
-    pub(crate) fn apply(self, owner: &mut Object) -> Result<(), EntityLifecycleCodecError> {
+    pub(crate) fn apply(self, owner: &mut Object) -> Result<(), ObjectLifecycleError> {
         self.validate_for_owner(owner)?;
         let mut state = self.runtime;
         // Serde omits immutable data. Restore constructor defaults first,
@@ -100,7 +100,7 @@ impl Persist {
         Ok(())
     }
 }
-pub(crate) fn capture(owner: &Object) -> Result<Persist, EntityLifecycleCodecError> {
+pub(crate) fn capture(owner: &Object) -> Result<Persist, ObjectLifecycleError> {
     let payload = Persist {
         runtime: owner.turret_runtime.snapshot(),
         tuning: owner
@@ -111,12 +111,12 @@ pub(crate) fn capture(owner: &Object) -> Result<Persist, EntityLifecycleCodecErr
     payload.validate_for_owner(owner)?;
     Ok(payload)
 }
-fn invalid() -> EntityLifecycleCodecError {
-    EntityLifecycleCodecError::InvalidOwnerComponent {
+fn invalid() -> ObjectLifecycleError {
+    ObjectLifecycleError::InvalidOwnerComponent {
         component: "turret runtime",
     }
 }
-fn validate(p: &Persist) -> Result<(), EntityLifecycleCodecError> {
+fn validate(p: &Persist) -> Result<(), ObjectLifecycleError> {
     let e = &p.runtime;
     if !e.idle_scan_desired_rad.is_finite() || e.target_pos.is_some_and(|p| !p.is_finite()) {
         return Err(invalid());
@@ -164,14 +164,14 @@ mod tests {
             tuning: None,
         };
         bad.runtime.idle_scan_desired_rad = f32::NAN;
-        let mut envelope = owner.entity_lifecycle_envelope().unwrap();
+        let mut envelope = owner.capture_object_lifecycle().unwrap();
         envelope.components.path_follow = Some(PathFollowResidual {
             path_extra_distance: 99.0,
             is_exact_path: false,
             is_attack_path: false,
         });
         envelope.behaviors.turret_runtime = Some(bad);
-        assert!(owner.entity_apply_lifecycle_envelope(&envelope).is_err());
+        assert!(owner.apply_object_lifecycle(&envelope).is_err());
         assert_eq!(owner.path_extra_distance, 7.0);
         assert_eq!(owner.turret_runtime.enable_sweep_until, 40);
 

@@ -79,10 +79,10 @@ mod client_drawable;
 mod game_client_save;
 mod game_state;
 mod hotkey_squad_persist;
-pub mod lifecycle_envelope;
+pub mod object_lifecycle;
 mod lifecycle_footers;
 mod lifecycle_records;
-mod lifecycle_tail;
+mod world_lifecycle;
 mod object;
 pub(crate) mod world_runtime_persist;
 mod player;
@@ -210,9 +210,9 @@ pub use lifecycle_footers::{
     PlayerAcademyFooterSnapshot,
 };
 pub use lifecycle_records::LifecycleRecordSnapshots;
-pub use lifecycle_tail::{
-    LifecycleTail, WorldLifecycleSnapshot, apply_lifecycle_tail_to_host, capture_lifecycle_tail,
-};
+pub use world_lifecycle::WorldLifecycleSnapshot;
+#[cfg(test)]
+pub(crate) use world_lifecycle::apply_world_lifecycle;
 pub use object::*;
 pub use object_layer_persist::ObjectLayerRecordSnapshot;
 pub use particle_system_save::{

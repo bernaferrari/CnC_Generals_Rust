@@ -119,13 +119,12 @@ mod hive_roster {
     use crate as generals_main;
     use generals_main::game_logic::{GameLogic, ObjectId, Player, Team};
     use generals_main::save_load::SnapshotBuilder;
-    use generals_main::save_load::snapshot::capture_lifecycle_tail;
     use glam::Vec3;
 
     fn roster(world: &GameLogic, producer: ObjectId) -> Vec<u32> {
-        capture_lifecycle_tail(world)
+        SnapshotBuilder::new().create_world_snapshot(world)
             .expect("capture lifecycle tail")
-            .world
+            .lifecycle
             .spawn_behavior_rosters
             .into_iter()
             .find(|roster| roster.producer_id == producer.0)
@@ -281,9 +280,9 @@ fn stinger_hive_damage_uses_receiving_roster_order_and_death_deadlines() {
         Some(shooter),
     ).unwrap();
     assert_eq!(roster(&first, site), first_roster[1..]);
-    let tail = capture_lifecycle_tail(&first).expect("capture ordered replacement deadline");
+    let tail = SnapshotBuilder::new().create_world_snapshot(&first).expect("capture ordered replacement deadline");
     let record = tail
-        .world
+        .lifecycle
         .spawn_behavior_rosters
         .into_iter()
         .find(|record| record.producer_id == site.0)
@@ -297,9 +296,9 @@ fn stinger_hive_damage_uses_receiving_roster_order_and_death_deadlines() {
         None,
         Some(peer_shooter),
     ).unwrap();
-    let peer_tail = capture_lifecycle_tail(&peer).expect("capture peer replacement deadline");
+    let peer_tail = SnapshotBuilder::new().create_world_snapshot(&peer).expect("capture peer replacement deadline");
     let peer_record = peer_tail
-        .world
+        .lifecycle
         .spawn_behavior_rosters
         .into_iter()
         .find(|record| record.producer_id == peer_site.0)
@@ -353,9 +352,9 @@ fn stinger_hive_damage_uses_receiving_roster_order_and_death_deadlines() {
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore ordered child identities and replacement deadline");
     assert_eq!(roster(&restored, site), first_roster[1..]);
-    let restored_tail = capture_lifecycle_tail(&restored).expect("capture restored state");
+    let restored_tail = SnapshotBuilder::new().create_world_snapshot(&restored).expect("capture restored state");
     assert_eq!(
-        restored_tail.world.spawn_behavior_rosters[0].runtime.replacement_times,
+        restored_tail.lifecycle.spawn_behavior_rosters[0].runtime.replacement_times,
         vec![76],
         "replacement timing remains part of the receiving object's continuation"
     );

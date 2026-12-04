@@ -186,7 +186,7 @@ fn overlord_redirection_phase_survives_typed_lifecycle_record() {
     let saved = owner
         .host_object(hull)
         .unwrap()
-        .entity_lifecycle_envelope()
+        .capture_object_lifecycle()
         .expect("valid lifecycle capture");
     let bytes = bincode_legacy::serialize(&saved).unwrap();
     let decoded = bincode_legacy::deserialize(&bytes).unwrap();
@@ -201,17 +201,17 @@ fn overlord_redirection_phase_survives_typed_lifecycle_record() {
     owner
         .host_object_mut(hull)
         .unwrap()
-        .entity_apply_lifecycle_envelope(&decoded)
+        .apply_object_lifecycle(&decoded)
         .unwrap();
     assert_eq!(owner.redirected_containment_owner(hull), payload);
     let outer = owner.host_object_mut(hull).unwrap();
     outer.overlord_redirection_active = false;
     let saved_inactive = outer
-        .entity_lifecycle_envelope()
+        .capture_object_lifecycle()
         .expect("valid lifecycle capture");
     outer.overlord_redirection_active = true;
     outer
-        .entity_apply_lifecycle_envelope(&saved_inactive)
+        .apply_object_lifecycle(&saved_inactive)
         .unwrap();
     assert_eq!(owner.redirected_containment_owner(hull), hull);
     assert_eq!(owner.owned_script_containment(hull).unwrap().max, 1);
@@ -373,17 +373,14 @@ fn authored_payload_contain_death_precedes_instant_death_creation_callback() {
 
 #[test]
 fn malformed_overlord_phase_restore_keeps_running_owner_and_same_id_peer() {
-    use crate::save_load::snapshot::{apply_lifecycle_tail_to_host, capture_lifecycle_tail};
-    let (mut owner, unit, hull, payload) = world();
-    let (peer, peer_unit, peer_hull, peer_payload) = world();
+    use crate::save_load::snapshot::{SnapshotBuilder, apply_world_lifecycle};
+    let (mut owner, unit, hull, payload) = world_with_authored_death_source(AUTHORED_OVERLORD_SOURCE);
+    let (peer, peer_unit, peer_hull, peer_payload) =
+        world_with_authored_death_source(AUTHORED_OVERLORD_SOURCE);
     assert_eq!((unit, hull, payload), (peer_unit, peer_hull, peer_payload));
     enter(&mut owner, unit, hull);
-    let mut tail = capture_lifecycle_tail(&owner).expect("valid lifecycle capture");
-    let envelope = tail
-        .envelopes
-        .iter_mut()
-        .find(|entry| entry.entity_id == hull.0)
-        .unwrap();
+    let mut tail = SnapshotBuilder::new().create_world_snapshot(&owner).expect("valid lifecycle capture");
+    let envelope = &mut tail.objects.get_mut(&hull).unwrap().lifecycle;
     let phase = envelope
         .components
         .overlord_addon
@@ -394,7 +391,7 @@ fn malformed_overlord_phase_restore_keeps_running_owner_and_same_id_peer() {
     // A Helix portable is separate from the passenger roster. This payload
     // is still an ordinary passenger in the receiving Overlord's roster.
     phase.helix_transport = true;
-    let error = apply_lifecycle_tail_to_host(&tail, &mut owner)
+    let error = apply_world_lifecycle(&tail, &mut owner)
         .expect_err("reject an authored containment role with an incompatible receiving roster");
     assert!(error.to_string().contains("has invalid portable structure ID"));
     assert_eq!(owner.redirected_containment_owner(hull), payload);
@@ -406,7 +403,7 @@ fn malformed_overlord_phase_restore_keeps_running_owner_and_same_id_peer() {
 #[test]
 fn active_overlord_restore_rejects_wrong_child_and_admits_object_rosters() {
     use crate::save_load::snapshot::{
-        SnapshotBuilder, WorldSnapshot, apply_lifecycle_tail_to_host, capture_lifecycle_tail,
+        SnapshotBuilder, WorldSnapshot, apply_world_lifecycle,
     };
     let (mut owner, unit, hull, payload) = world_with_authored_death_source(AUTHORED_OVERLORD_SOURCE);
     let (mut peer, peer_unit, peer_hull, peer_payload) =
@@ -417,30 +414,29 @@ fn active_overlord_restore_rejects_wrong_child_and_admits_object_rosters() {
         .create_object_for_player("PhysicalBunkerInfantry", 1, Vec3::ZERO)
         .unwrap();
     assert!(owner.host_object(foreign).is_none());
-    let saved = capture_lifecycle_tail(&owner).expect("valid lifecycle capture");
+    let mut saved = SnapshotBuilder::new()
+        .create_world_snapshot(&owner)
+        .expect("valid lifecycle capture");
+    let valid = saved.objects[&hull].lifecycle.clone();
     for wrong_child in [None, Some(hull), Some(unit), Some(foreign)] {
-        let mut invalid = saved.clone();
         let mut malformed = owner.host_object(hull).unwrap().clone();
         malformed.overlord_portable_occupant = wrong_child;
-        *invalid
-            .envelopes
-            .iter_mut()
-            .find(|entry| entry.entity_id == hull.0)
-            .unwrap() = malformed
-            .entity_lifecycle_envelope()
+        *saved.objects.get_mut(&hull).unwrap().lifecycle = malformed
+            .capture_object_lifecycle()
             .expect("valid lifecycle capture");
-        assert!(apply_lifecycle_tail_to_host(&invalid, &mut owner).is_err());
+        assert!(apply_world_lifecycle(&saved, &mut owner).is_err());
         assert_eq!(owner.redirected_containment_owner(hull), payload);
         assert_eq!(owner.host_object(payload).unwrap().contained_by, Some(hull));
         assert_eq!(owner.host_object(unit).unwrap().contained_by, Some(payload));
         assert_eq!(peer.redirected_containment_owner(peer_hull), peer_payload);
         assert_eq!(peer.host_object(peer_unit).unwrap().contained_by, None);
     }
+    saved.objects.get_mut(&hull).unwrap().lifecycle = valid;
     let builder = SnapshotBuilder::new();
     let bytes = builder.create_world_snapshot(&owner).unwrap().to_bytes().unwrap();
     owner.host_object_mut(hull).unwrap().occupants.clear();
     owner.host_object_mut(payload).unwrap().contained_by = None;
-    assert!(apply_lifecycle_tail_to_host(&saved, &mut owner).is_err());
+    assert!(apply_world_lifecycle(&saved, &mut owner).is_err());
 
     let archive = WorldSnapshot::from_bytes(&bytes).unwrap();
     builder.restore_from_snapshot(&archive, &mut owner).unwrap();

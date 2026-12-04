@@ -3,14 +3,12 @@
 use super::Object;
 use super::entity_behavior_records::ObjectBehaviorRecords;
 use super::entity_lifecycle_inventory::ObjectLifecycleComponents;
-use crate::save_load::snapshot::lifecycle_envelope::{
-    EntityLifecycleCodecError, EntityLifecycleEnvelope, ObjectLifecycleSnapshot,
-};
+use crate::save_load::snapshot::object_lifecycle::{ObjectLifecycleError, ObjectLifecycleSnapshot};
 
 impl Object {
     pub(crate) fn capture_object_lifecycle(
         &self,
-    ) -> Result<ObjectLifecycleSnapshot, EntityLifecycleCodecError> {
+    ) -> Result<ObjectLifecycleSnapshot, ObjectLifecycleError> {
         Ok(ObjectLifecycleSnapshot {
             object_status_bits: self.core.object_status_bits,
             behaviors: Box::new(ObjectBehaviorRecords::capture(self)?),
@@ -18,61 +16,21 @@ impl Object {
         })
     }
 
-    /// Capture lifecycle state for a detached transfer to an existing Object.
-    pub fn entity_lifecycle_envelope(
-        &self,
-    ) -> Result<EntityLifecycleEnvelope, EntityLifecycleCodecError> {
-        let ObjectLifecycleSnapshot { object_status_bits, behaviors, components } =
-            self.capture_object_lifecycle()?;
-        Ok(EntityLifecycleEnvelope {
-            entity_id: self.id.0,
-            destroyed: self.status.destroyed,
-            object_status_bits,
-            behaviors,
-            components,
-        })
-    }
-
     pub(crate) fn apply_object_lifecycle(
         &mut self,
         saved: &ObjectLifecycleSnapshot,
-    ) -> Result<(), EntityLifecycleCodecError> {
-        self.apply_lifecycle(saved.object_status_bits, &saved.behaviors, &saved.components)
-    }
-
-    /// Validate the receiving owner before applying its saved continuations.
-    pub fn entity_apply_lifecycle_envelope(
-        &mut self,
-        envelope: &EntityLifecycleEnvelope,
-    ) -> Result<(), EntityLifecycleCodecError> {
-        if envelope.entity_id != self.id.0 {
-            return Err(EntityLifecycleCodecError::InvalidOwnerComponent {
-                component: "entity identity",
-            });
-        }
-        self.apply_lifecycle(
-            envelope.object_status_bits,
-            &envelope.behaviors,
-            &envelope.components,
-        )?;
-        self.status.destroyed = envelope.destroyed;
-        Ok(())
-    }
-
-    fn apply_lifecycle(
-        &mut self,
-        object_status_bits: u64,
-        behaviors: &ObjectBehaviorRecords,
-        components: &ObjectLifecycleComponents,
-    ) -> Result<(), EntityLifecycleCodecError> {
-        components.validate_for(self)?;
-        behaviors.validate_for(self)?;
-        let projected = crate::game_logic::host_status_bits_upgrade::object_status_mask_from_names(
-            &["STEALTHED", "DETECTED", "BOOBY_TRAPPED"],
-        );
-        self.core.object_status_bits = object_status_bits & !projected;
-        behaviors.clone().apply(self)?;
-        components.apply(self);
+    ) -> Result<(), ObjectLifecycleError> {
+        saved.components.validate_for(self)?;
+        saved.behaviors.validate_for(self)?;
+        let projected =
+            crate::game_logic::host_status_bits_upgrade::object_status_mask_from_names(&[
+                "STEALTHED",
+                "DETECTED",
+                "BOOBY_TRAPPED",
+            ]);
+        self.core.object_status_bits = saved.object_status_bits & !projected;
+        saved.behaviors.as_ref().clone().apply(self)?;
+        saved.components.apply(self);
         Ok(())
     }
 }
@@ -80,7 +38,6 @@ impl Object {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use generals_sim::object::lifetime::LifetimeTimer;
     use crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData;
     use crate::game_logic::host_slow_death::{HostSlowDeathData, HostSlowDeathPhase};
     use crate::game_logic::host_topple::{HostToppleData, HostToppleState};
@@ -89,6 +46,7 @@ mod tests {
         HackerDisableChannelState, Object,
     };
     use crate::game_logic::{ObjectId, Team, ThingTemplate};
+    use generals_sim::object::lifetime::LifetimeTimer;
 
     fn test_object() -> Object {
         Object::new(ThingTemplate::new("TestUnit"), ObjectId(7), Team::USA)
@@ -97,7 +55,6 @@ mod tests {
     #[test]
     fn residual_roundtrip_is_lossless_for_owned_groups() {
         let mut src = test_object();
-        src.status.destroyed = true;
         src.slow_death = Some(HostSlowDeathData {
             phase: HostSlowDeathPhase::Sinking,
             begin_frame: 4,
@@ -150,20 +107,17 @@ mod tests {
         ));
 
         let envelope = src
-            .entity_lifecycle_envelope()
+            .capture_object_lifecycle()
             .expect("valid lifecycle capture");
-        assert!(envelope.destroyed);
         let bytes = bincode_legacy::serialize(&envelope).unwrap();
-        let envelope: EntityLifecycleEnvelope = bincode_legacy::deserialize(&bytes).unwrap();
+        let envelope: ObjectLifecycleSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
 
         let mut dst = test_object();
-        dst.entity_apply_lifecycle_envelope(&envelope)
-            .expect("apply");
+        dst.apply_object_lifecycle(&envelope).expect("apply");
         let again = dst
-            .entity_lifecycle_envelope()
+            .capture_object_lifecycle()
             .expect("valid lifecycle capture");
         assert_eq!(bincode_legacy::serialize(&again).unwrap(), bytes);
-        assert!(dst.status.destroyed);
         assert_eq!(
             dst.slow_death.as_ref().map(|s| s.destroy_at_frame),
             Some(20)
@@ -171,31 +125,6 @@ mod tests {
         assert_eq!(
             dst.lifetime_update.as_ref().map(|l| l.expire_at_frame),
             Some(90)
-        );
-    }
-
-    #[test]
-    fn mismatched_entity_envelope_is_rejected_before_owner_mutation() {
-        let mut source = test_object();
-        source.status.destroyed = true;
-        source.lifetime_update = Some(LifetimeTimer {
-            expire_at_frame: 77,
-            active: true,
-        });
-        let mut envelope = source.entity_lifecycle_envelope().expect("capture");
-        envelope.entity_id = 8;
-
-        let mut receiving = test_object();
-        let before = receiving.entity_lifecycle_envelope().expect("before");
-        assert!(matches!(
-            receiving.entity_apply_lifecycle_envelope(&envelope),
-            Err(EntityLifecycleCodecError::InvalidOwnerComponent {
-                component: "entity identity"
-            })
-        ));
-        assert_eq!(
-            bincode_legacy::serialize(&receiving.entity_lifecycle_envelope().expect("after")).unwrap(),
-            bincode_legacy::serialize(&before).unwrap(),
         );
     }
 
@@ -225,14 +154,13 @@ mod tests {
         src.helix_napalm_bomb_projectile = true;
 
         let envelope = src
-            .entity_lifecycle_envelope()
+            .capture_object_lifecycle()
             .expect("valid lifecycle capture");
         let bytes = bincode_legacy::serialize(&envelope).unwrap();
-        let envelope: EntityLifecycleEnvelope = bincode_legacy::deserialize(&bytes).unwrap();
+        let envelope: ObjectLifecycleSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
 
         let mut dst = test_object();
-        dst.entity_apply_lifecycle_envelope(&envelope)
-            .expect("apply");
+        dst.apply_object_lifecycle(&envelope).expect("apply");
         assert!(dst.fire_weapon_when_dead_fired);
         assert_eq!(dst.create_object_die_transfer_damage, 17.5);
         assert!(!dst.special_power_ready);

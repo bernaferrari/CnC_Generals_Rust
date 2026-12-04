@@ -3,7 +3,7 @@
 
 use super::Object;
 use crate::game_logic::Weapon;
-use crate::save_load::snapshot::lifecycle_envelope::EntityLifecycleCodecError;
+use crate::save_load::snapshot::object_lifecycle::ObjectLifecycleError;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -70,9 +70,9 @@ impl WeaponSlotsResidual {
         }
     }
 
-    pub(crate) fn validate(&self) -> Result<(), EntityLifecycleCodecError> {
+    pub(crate) fn validate(&self) -> Result<(), ObjectLifecycleError> {
         if self.active_slot > 2 {
-            return Err(EntityLifecycleCodecError::InvalidOwnerComponent {
+            return Err(ObjectLifecycleError::InvalidOwnerComponent {
                 component: "weapon slots",
             });
         }
@@ -122,9 +122,9 @@ mod tests {
         let mut restored = Object::new(
             ThingTemplate::new("WeaponClock"), ObjectId(2), Team::USA,
         );
-        let bytes = bincode_legacy::serialize(&source.entity_lifecycle_envelope().unwrap()).unwrap();
+        let bytes = bincode_legacy::serialize(&source.capture_object_lifecycle().unwrap()).unwrap();
         let saved = bincode_legacy::deserialize(&bytes).unwrap();
-        restored.entity_apply_lifecycle_envelope(&saved).unwrap();
+        restored.apply_object_lifecycle(&saved).unwrap();
         let primary = restored.weapon.as_ref().unwrap();
         assert_eq!(primary.next_fire_frame, 123);
         assert_eq!(primary.reload_started_frame, 100);
@@ -148,9 +148,9 @@ mod tests {
         source.secondary_weapon = None;
         source.tertiary_weapon = None;
         source.active_weapon_slot = 0;
-        let saved = source.entity_lifecycle_envelope().unwrap();
+        let saved = source.capture_object_lifecycle().unwrap();
         assert!(saved.behaviors.weapon_slots.is_some(), "condition survives without a weapon");
-        restored.entity_apply_lifecycle_envelope(&saved).unwrap();
+        restored.apply_object_lifecycle(&saved).unwrap();
         assert!(restored.weapon_bonus_target_faerie_fire);
         assert!(restored.weapon_bonus_garrisoned);
         assert!(restored.weapon.is_none());
@@ -171,14 +171,14 @@ mod tests {
             ..Weapon::default()
         });
         owner.path_extra_distance = 7.0;
-        let mut envelope = owner.entity_lifecycle_envelope().unwrap();
+        let mut envelope = owner.capture_object_lifecycle().unwrap();
         envelope.behaviors.weapon_slots.as_mut().unwrap().active_slot = 3;
         envelope.components.path_follow = Some(PathFollowResidual {
             path_extra_distance: 99.0,
             is_exact_path: false,
             is_attack_path: false,
         });
-        assert!(owner.entity_apply_lifecycle_envelope(&envelope).is_err());
+        assert!(owner.apply_object_lifecycle(&envelope).is_err());
         assert_eq!(owner.path_extra_distance, 7.0);
         assert_eq!(owner.weapon.as_ref().unwrap().ammo, Some(1));
         assert_eq!(owner.weapon.as_ref().unwrap().last_fire_time, 0.25);

@@ -24,7 +24,7 @@ fn save_info(filename: &str) -> SaveGameInfo {
 }
 
 #[test]
-fn save_file_roundtrip_preserves_lifecycle_envelope() {
+fn save_file_roundtrip_preserves_typed_lifecycle_records() {
     let save_dir = tempfile::TempDir::new().expect("temp save dir");
     let mut manager = SaveFileManager::with_save_directory(save_dir.path());
     manager.init().expect("init");
@@ -65,9 +65,9 @@ fn save_file_roundtrip_preserves_lifecycle_envelope() {
 
     manager
         .save_game(
-            "lifecycle_tail_rt",
+            "object_lifecycle_rt",
             &source,
-            &save_info("lifecycle_tail_rt"),
+            &save_info("object_lifecycle_rt"),
         )
         .expect("save");
 
@@ -75,7 +75,7 @@ fn save_file_roundtrip_preserves_lifecycle_envelope() {
     crate::fixture_content::admit_fixture_objects(&mut loaded, &content);
     loaded.templates = source.templates.clone();
     manager
-        .load_game("lifecycle_tail_rt", &mut loaded)
+        .load_game("object_lifecycle_rt", &mut loaded)
         .expect("load");
 
     let object = loaded.host_object(id).expect("loaded");
@@ -194,7 +194,6 @@ fn failed_tracker_encoding_rejects_normal_capture_and_save() {
         .create_object("InvalidTracker", Team::USA, Vec3::ZERO)
         .unwrap();
     owner.host_object_mut(id).unwrap().continuous_fire_level = 3;
-    assert!(super::lifecycle_tail::capture_lifecycle_tail(&owner).is_err());
     assert!(
         SnapshotBuilder::new()
             .create_world_snapshot(&owner)

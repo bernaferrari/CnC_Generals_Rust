@@ -329,7 +329,7 @@ impl SnapshotBuilder {
             player_template_bindings: self.snapshot_player_template_bindings(game_logic)?,
             shroud,
             object_sightings,
-            lifecycle: super::super::lifecycle_tail::capture_world_lifecycle(game_logic),
+            lifecycle: super::super::world_lifecycle::capture_world_lifecycle(game_logic),
             camera_continuation: Some(super::super::camera_continuation::capture(game_logic)?),
             player_ranks: self.snapshot_player_ranks(game_logic)?,
             object_instance_guards: self.snapshot_object_instance_guards(game_logic),
@@ -744,7 +744,7 @@ impl SnapshotBuilder {
         let body_rules_candidate =
             super::super::body_rules_persist::prepare_from_snapshot(snapshot)?;
         let decoded_lifecycle = &snapshot.lifecycle;
-        super::super::lifecycle_tail::preflight_railroad_owners(decoded_lifecycle, |id| {
+        super::super::world_lifecycle::preflight_railroad_owners(decoded_lifecycle, |id| {
             snapshot.objects.contains_key(&id)
         })?;
         for (owner, object) in &snapshot.objects {
@@ -759,7 +759,7 @@ impl SnapshotBuilder {
                 )));
             }
         }
-        super::super::lifecycle_tail::preflight_spawn_behavior_rosters(
+        super::super::world_lifecycle::preflight_spawn_behavior_rosters(
             decoded_lifecycle,
             &snapshot.objects,
             game_logic,
@@ -1043,11 +1043,7 @@ impl SnapshotBuilder {
                 }
             }
         }
-        super::super::lifecycle_tail::apply_world_lifecycle(
-            decoded_lifecycle,
-            game_logic,
-            &snapshot.objects,
-        )?;
+        super::super::world_lifecycle::apply_world_lifecycle(snapshot, game_logic)?;
         let mut restored_a10_registry = a10_delivery_candidate.registry;
         for id in &a10_delivery_candidate.live_transport_bindings {
             let actor = game_logic

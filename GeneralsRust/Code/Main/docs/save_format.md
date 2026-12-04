@@ -281,7 +281,9 @@ restore. Save tests exercise typed capture, archive round trips, and restore.
 Archive 14 and schema 145 place each Object's raw status word, physics, and
 behavior continuations in its Object record. Readers use the saved object ID
 and destruction state from that record. SpawnBehavior rosters and railroad
-continuations remain in the typed world record.
+continuations are in the typed world record. The detached Object lifecycle
+wire format has been removed. Behavioral restore tests use the same typed
+records as the save archive.
 
 Archive 13 and schema 144 remove the flattened containment links from the
 lifecycle record. Each Object saves its ordered passenger roster and its

@@ -1569,10 +1569,10 @@ mod tests {
         assert_eq!(queued_names(&source), ["SourceTrainLoop"]);
         assert!(queued_names(&receiver).is_empty());
 
-        use crate::save_load::snapshot::{LifecycleTail, apply_lifecycle_tail_to_host, capture_lifecycle_tail};
-        let bytes = bincode_legacy::serialize(&capture_lifecycle_tail(&source).unwrap()).unwrap();
-        let tail: LifecycleTail = bincode_legacy::deserialize(&bytes).unwrap();
-        apply_lifecycle_tail_to_host(&tail, &mut receiver).unwrap();
+        use crate::save_load::snapshot::{SnapshotBuilder, WorldSnapshot, apply_world_lifecycle};
+        let bytes = SnapshotBuilder::new().create_world_snapshot(&source).unwrap().to_bytes().unwrap();
+        let tail = WorldSnapshot::from_bytes(&bytes).unwrap();
+        apply_world_lifecycle(&tail, &mut receiver).unwrap();
         receiver.update_railroads();
         assert_eq!(queued_names(&receiver), ["ReceivingTrainLoop"]);
         assert_eq!(queued_names(&source), ["SourceTrainLoop"]);
@@ -1590,7 +1590,7 @@ mod tests {
     }
 
     #[test]
-    fn railroad_xfer_fields_survive_lifecycle_envelope() {
+    fn railroad_xfer_fields_survive_typed_lifecycle_snapshot() {
         let mut logic = GameLogic::new();
         let id = spawn_train(&mut logic, "CivilianTrainEngine", Vec3::ZERO);
         logic.inject_railroad_track(id, straight_track(400.0, None));
@@ -1604,12 +1604,12 @@ mod tests {
         let saved_dist = before.track_distance;
         let saved_state = before.conductor_state;
 
-        use crate::save_load::snapshot::{LifecycleTail, apply_lifecycle_tail_to_host, capture_lifecycle_tail};
-        let bytes = bincode_legacy::serialize(&capture_lifecycle_tail(&logic).unwrap()).unwrap();
+        use crate::save_load::snapshot::{SnapshotBuilder, WorldSnapshot, apply_world_lifecycle};
+        let bytes = SnapshotBuilder::new().create_world_snapshot(&logic).unwrap().to_bytes().unwrap();
         logic.railroad_registry_reset();
         assert!(logic.railroad_car(id).is_none());
-        let tail: LifecycleTail = bincode_legacy::deserialize(&bytes).unwrap();
-        apply_lifecycle_tail_to_host(&tail, &mut logic).unwrap();
+        let tail = WorldSnapshot::from_bytes(&bytes).unwrap();
+        apply_world_lifecycle(&tail, &mut logic).unwrap();
 
         let after = logic.railroad_car(id).expect("restored loco");
         assert_eq!(after.conductor_state, saved_state);

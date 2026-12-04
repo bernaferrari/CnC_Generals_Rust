@@ -294,7 +294,7 @@ fn script_flag_and_disabled_mask_are_distinct_and_survive_restore() {
 fn factory_disable_visits_only_its_ordered_spawn_children_in_each_world() {
     use game_engine::common::ini::ini_locomotor::LocomotorStore;
     use generals_main::game_logic::{AIState, ObjectId};
-    use generals_main::save_load::snapshot::{SnapshotBuilder, capture_lifecycle_tail};
+    use generals_main::save_load::snapshot::SnapshotBuilder;
 
     fn world_with_spawns(prefix: &str, has_ai: bool) -> (GameLogic, ObjectId, Vec<ObjectId>) {
         let mut world = GameLogic::new();
@@ -318,17 +318,13 @@ fn factory_disable_visits_only_its_ordered_spawn_children_in_each_world() {
         for _ in 0..32 {
             world.update();
         }
-        let tail = capture_lifecycle_tail(&world).unwrap();
-        let roster = tail
-            .spawn_behavior_rosters
-            .unwrap()
-            .into_iter()
-            .find(|roster| roster.producer_id == factory.0)
-            .unwrap();
-        let children: Vec<_> = roster
-            .children
-            .into_iter()
-            .map(|child| ObjectId(child.child_id))
+        // These are the only births in this fixture. The peer has no authored
+        // AI module, so its active exit movement cannot be captured for save.
+        let children: Vec<_> = world
+            .host_objects()
+            .registered_values()
+            .filter(|child| child.producer_id == Some(factory))
+            .map(|child| child.id)
             .collect();
         assert_eq!(children.len(), 2);
         (world, factory, children)

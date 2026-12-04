@@ -328,12 +328,12 @@ mod tests {
         src.last_damage_timestamp = Some(44);
         src.apply_crush_die_model_conditions();
         let envelope = src
-            .entity_lifecycle_envelope()
+            .capture_object_lifecycle()
             .expect("valid lifecycle capture");
         assert!(envelope.components.active_body.is_some());
 
         let mut dst = test_object();
-        dst.entity_apply_lifecycle_envelope(&envelope)
+        dst.apply_object_lifecycle(&envelope)
             .expect("apply");
         assert!(dst.front_crushed);
         assert!(!dst.back_crushed);
@@ -359,12 +359,12 @@ mod tests {
         src.extra_friction = -0.02;
         src.refresh_model_condition_bits();
         let envelope = src
-            .entity_lifecycle_envelope()
+            .capture_object_lifecycle()
             .expect("valid lifecycle capture");
         assert!(envelope.components.physics.is_some());
 
         let mut dst = test_object();
-        dst.entity_apply_lifecycle_envelope(&envelope)
+        dst.apply_object_lifecycle(&envelope)
             .expect("apply");
         assert_eq!(dst.shock_stun_frames, 40);
         assert!((dst.shock_yaw_rate - 0.3).abs() < 1e-6);
@@ -383,7 +383,7 @@ mod tests {
     fn invalid_physics_is_rejected_before_other_modules_mutate_owner() {
         let mut source = test_object();
         source.front_crushed = true;
-        let envelope = source.entity_lifecycle_envelope().unwrap();
+        let envelope = source.capture_object_lifecycle().unwrap();
         for owner in [false, true] {
             let mut invalid = envelope.clone();
             let physics = invalid.components.physics.as_mut().unwrap();
@@ -393,7 +393,7 @@ mod tests {
                 physics.accel.x = f32::NAN;
             }
             let mut receiver = test_object();
-            assert!(receiver.entity_apply_lifecycle_envelope(&invalid).is_err());
+            assert!(receiver.apply_object_lifecycle(&invalid).is_err());
             assert!(!receiver.front_crushed);
         }
     }

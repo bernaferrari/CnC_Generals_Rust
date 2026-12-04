@@ -1,6 +1,6 @@
 //! Typed records for object snapshots.
 
-use super::{DozerTaskObjectSnapshot, lifecycle_envelope::ObjectLifecycleSnapshot};
+use super::{DozerTaskObjectSnapshot, object_lifecycle::ObjectLifecycleSnapshot};
 use crate::game_logic::host_fire_weapon_when_damaged::HostFireWeaponWhenDamagedData;
 use crate::game_logic::{
     AIState, Experience, GeometryInfo, HackerDisableChannelState, Health, Movement, ObjectId,

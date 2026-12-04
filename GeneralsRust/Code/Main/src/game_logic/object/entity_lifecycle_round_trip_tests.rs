@@ -1,14 +1,14 @@
 //! Native entity lifecycle envelope and attachment round-trip regressions.
 
 use super::Object;
-use crate::save_load::snapshot::lifecycle_envelope::EntityLifecycleEnvelope;
+use crate::save_load::snapshot::object_lifecycle::ObjectLifecycleSnapshot;
 use crate::game_logic::host_bone_fx_damage::HostBoneFxDamageData;
 use generals_sim::object::lifetime::LifetimeTimer;
 use crate::game_logic::host_upgrade_die::HostUpgradeDieData;
 use crate::game_logic::{KindOf, ObjectId, Team, ThingTemplate, Weapon};
 
-fn round_trip_lifecycle_snapshot(object: &Object) -> EntityLifecycleEnvelope {
-    let envelope = object.entity_lifecycle_envelope().expect("capture");
+fn round_trip_lifecycle_snapshot(object: &Object) -> ObjectLifecycleSnapshot {
+    let envelope = object.capture_object_lifecycle().expect("capture");
     let bytes = bincode_legacy::serialize(&envelope).expect("encode saved lifecycle");
     bincode_legacy::deserialize(&bytes).expect("decode saved lifecycle")
 }
@@ -61,13 +61,13 @@ fn boxed_bone_fx_keeps_saved_values_and_absent_default() {
     let mut restored = Object::new(ThingTemplate::new("BoneFxWireTest"), id, Team::USA);
     restored.bone_fx_damage = Some(Box::new(HostBoneFxDamageData::default()));
     restored.bone_fx_damage.as_mut().unwrap().transitions = 2;
-    restored.entity_apply_lifecycle_envelope(&missing).expect("apply absent record");
+    restored.apply_object_lifecycle(&missing).expect("apply absent record");
     assert_eq!(restored.bone_fx_damage.as_ref().unwrap().transitions, 2);
 
     source.bone_fx_damage = Some(Box::new(residual));
     let envelope = round_trip_lifecycle_snapshot(&source);
     restored
-        .entity_apply_lifecycle_envelope(&envelope)
+        .apply_object_lifecycle(&envelope)
         .expect("apply BoneFX envelope");
     let restored_bone = restored.bone_fx_damage.expect("restored BoneFX residual");
     assert_eq!(restored_bone.transitions, 7);

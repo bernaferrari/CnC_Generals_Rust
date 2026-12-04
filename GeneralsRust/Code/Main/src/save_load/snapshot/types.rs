@@ -3,7 +3,7 @@
 use super::camera_continuation::CameraContinuationSnapshot;
 use super::lifecycle_footers::LifecycleFooterSnapshots;
 use super::lifecycle_records::LifecycleRecordSnapshots;
-use super::lifecycle_tail::WorldLifecycleSnapshot;
+use super::world_lifecycle::WorldLifecycleSnapshot;
 use super::player::{PlayerEnergySnapshot, PlayerRankSnapshot, PlayerTemplateBindingSnapshot};
 use super::{
     AIPlayerSnapshot, ClientDrawableWorldSnapshot, CombatParticleRegistrySnapshot,

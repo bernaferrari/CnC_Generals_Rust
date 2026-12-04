@@ -846,7 +846,7 @@ fn overlord_contain_gattling_ocl_case(host_name: &str) {
 #[test]
 fn authored_helix_creation_uses_payload_and_weapon_not_carrier_name() {
     use crate::save_load::snapshot::{
-        SnapshotBuilder, WorldSnapshot, apply_lifecycle_tail_to_host, capture_lifecycle_tail,
+        SnapshotBuilder, WorldSnapshot, apply_world_lifecycle,
     };
     let authored = "Object CustomAirCarrier\n\
          KindOf = VEHICLE AIRCRAFT\n\
@@ -931,10 +931,10 @@ fn authored_helix_creation_uses_payload_and_weapon_not_carrier_name() {
         assert_eq!(receiver.host_object(traveler).unwrap().contained_by, Some(carrier));
     }
     assert_eq!(world.host_object(passenger).unwrap().contained_by, Some(carrier));
-    let saved = capture_lifecycle_tail(&world).unwrap();
+    let saved = SnapshotBuilder::new().create_world_snapshot(&world).unwrap();
     world.host_object_mut(carrier).unwrap().overlord_portable_occupant = None;
     world.host_object_mut(payload).unwrap().contained_by = None;
-    apply_lifecycle_tail_to_host(&saved, &mut world).unwrap();
+    apply_world_lifecycle(&saved, &mut world).unwrap();
     assert_eq!(world.host_object(carrier).unwrap().overlord_portable_occupant, Some(payload));
     assert_eq!(world.host_object(payload).unwrap().contained_by, Some(carrier));
 }

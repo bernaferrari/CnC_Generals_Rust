@@ -7,7 +7,7 @@
 use super::Object;
 use super::turret_ai_state::TurretAiState;
 use super::turret_runtime::HostTurretExtra;
-use crate::save_load::snapshot::lifecycle_envelope::EntityLifecycleCodecError;
+use crate::save_load::snapshot::object_lifecycle::ObjectLifecycleError;
 use serde::{Deserialize, Serialize};
 
 
@@ -21,13 +21,13 @@ pub(crate) fn present(owner: &Object) -> bool {
     owner.alt_turret_ai.is_some() && owner.alt_turret_runtime.is_some()
 }
 
-fn invalid() -> EntityLifecycleCodecError {
-    EntityLifecycleCodecError::InvalidOwnerComponent {
+fn invalid() -> ObjectLifecycleError {
+    ObjectLifecycleError::InvalidOwnerComponent {
         component: "alt turret",
     }
 }
 
-fn validate(p: &Persist) -> Result<(), EntityLifecycleCodecError> {
+fn validate(p: &Persist) -> Result<(), ObjectLifecycleError> {
     let a = &p.ai;
     let e = &p.runtime;
     if !a.turret_angle_deg.is_finite()
@@ -42,7 +42,7 @@ fn validate(p: &Persist) -> Result<(), EntityLifecycleCodecError> {
     Ok(())
 }
 
-pub(crate) fn capture(owner: &Object) -> Result<Persist, EntityLifecycleCodecError> {
+pub(crate) fn capture(owner: &Object) -> Result<Persist, ObjectLifecycleError> {
     let (Some(ai), Some(rt)) = (&owner.alt_turret_ai, &owner.alt_turret_runtime) else {
         return Err(invalid());
     };
@@ -59,7 +59,7 @@ impl Persist {
     pub(crate) fn validate_for_owner(
         &self,
         owner: &Object,
-    ) -> Result<(), EntityLifecycleCodecError> {
+    ) -> Result<(), ObjectLifecycleError> {
         validate(self)?;
         if present(owner) {
             Ok(())
@@ -68,7 +68,7 @@ impl Persist {
         }
     }
 
-    pub(crate) fn apply(self, owner: &mut Object) -> Result<(), EntityLifecycleCodecError> {
+    pub(crate) fn apply(self, owner: &mut Object) -> Result<(), ObjectLifecycleError> {
         self.validate_for_owner(owner)?;
         let defaults = owner.alt_turret_runtime.as_ref().ok_or_else(invalid)?;
         let mut state = self.runtime;
@@ -129,11 +129,11 @@ mod tests {
         rt.target_pos = Some(glam::Vec3::new(10.0, 20.0, 0.0));
         rt.did_fire = true;
         rt.move_loop_playing = true;
-        let envelope = src.entity_lifecycle_envelope().unwrap();
+        let envelope = src.capture_object_lifecycle().unwrap();
         let bytes = bincode_legacy::serialize(&envelope).unwrap();
         let envelope = bincode_legacy::deserialize(&bytes).unwrap();
         let mut dst = alt_owner();
-        dst.entity_apply_lifecycle_envelope(&envelope).unwrap();
+        dst.apply_object_lifecycle(&envelope).unwrap();
         let ai = dst.alt_turret_ai.as_ref().unwrap();
         assert_eq!(ai.turret_angle_deg, 73.0);
         assert_eq!(ai.turret_pitch_deg, 12.0);

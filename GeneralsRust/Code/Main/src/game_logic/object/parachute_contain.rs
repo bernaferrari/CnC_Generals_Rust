@@ -94,7 +94,7 @@ mod tests {
             ..Default::default()
         };
         object.parachute_attachments = Some(state.clone());
-        let envelope = object.entity_lifecycle_envelope().unwrap();
+        let envelope = object.capture_object_lifecycle().unwrap();
         let bytes = bincode_legacy::serialize(&envelope).unwrap();
         let envelope = bincode_legacy::deserialize(&bytes).unwrap();
         let mut loaded = Object::new(
@@ -102,7 +102,7 @@ mod tests {
             ObjectId(44),
             Team::USA,
         );
-        loaded.entity_apply_lifecycle_envelope(&envelope).unwrap();
+        loaded.apply_object_lifecycle(&envelope).unwrap();
         assert_eq!(loaded.parachute_attachments, Some(state));
     }
 }

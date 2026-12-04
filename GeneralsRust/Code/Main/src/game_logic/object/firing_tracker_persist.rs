@@ -2,7 +2,7 @@
 //! shots, victim and coast. Mean/Fast are Object WeaponBonus conditions,
 //! represented by `continuous_fire_level`. Reload/audio timers are not saved.
 use super::super::Object;
-use crate::save_load::snapshot::lifecycle_envelope::EntityLifecycleCodecError;
+use crate::save_load::snapshot::object_lifecycle::ObjectLifecycleError;
 use serde::{Deserialize, Serialize};
 
 
@@ -30,7 +30,7 @@ impl FiringTrackerPersist {
         object.frame_to_force_reload = 0;
     }
 
-    pub(crate) fn capture(object: &Object) -> Result<Self, EntityLifecycleCodecError> {
+    pub(crate) fn capture(object: &Object) -> Result<Self, ObjectLifecycleError> {
         let state = Self {
             consecutive_shots: object.consecutive_shots_at_target,
             consecutive_target: object.consecutive_shot_target,
@@ -41,12 +41,12 @@ impl FiringTrackerPersist {
         Ok(state)
     }
 
-    pub(crate) fn validate(&self) -> Result<(), EntityLifecycleCodecError> {
+    pub(crate) fn validate(&self) -> Result<(), ObjectLifecycleError> {
         if self.consecutive_shots > i32::MAX as u32
             || self.continuous_fire_level > 2
             || self.consecutive_target.is_some_and(|id| id.0 == 0)
         {
-            return Err(EntityLifecycleCodecError::InvalidOwnerComponent {
+            return Err(ObjectLifecycleError::InvalidOwnerComponent {
                 component: "firing tracker",
             });
         }
