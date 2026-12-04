@@ -442,7 +442,7 @@ fn actual_main_completion_continues_through_typed_script_restore() {
             let persist = world_runtime_persist::capture_world_runtime(&source);
             let source_engine = source.take_legacy_script_engine_for_test().unwrap();
             let encoded = bincode_legacy::serialize(&persist).unwrap();
-            let restored_persist: world_runtime::WorldRuntimeSnapshot =
+            let restored_persist: world_runtime_persist::WorldRuntimeSnapshot =
                 bincode_legacy::deserialize(&encoded).unwrap();
             let tail = restored_persist.script_engine_tail.as_ref().unwrap();
             assert_eq!(tail.testing_speech, [(NAME.into(), 20)]);
