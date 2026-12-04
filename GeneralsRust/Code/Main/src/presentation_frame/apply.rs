@@ -934,13 +934,16 @@ impl PresentationFrame {
         let n = events.len();
         for mut event in events {
             event.script_audio_policy = Some(receiving_world.queued_audio_events.policy().clone());
-            let Some(mut event) = crate::game_logic::audio_dispatch_impl::admit_audio_request(
-                event,
-                Some(&locality),
-                &mut |player, position| {
-                    receiving_world.receiving_audio_cell_shroud_clear(player, position)
-                },
-            ) else {
+            let Some(mut event) =
+                crate::game_logic::audio_dispatch_impl::admit_audio_request_with_info_lookup(
+                    event,
+                    Some(&locality),
+                    &mut |player, position| {
+                        receiving_world.receiving_audio_cell_shroud_clear(player, position)
+                    },
+                    |name| audio.receiving_audio_event_info(name),
+                )
+            else {
                 continue;
             };
             receiving_world.bind_receiving_audio_object(&mut event);

@@ -2263,7 +2263,15 @@ impl crate::audio::GameAudio for AudioSubsystem {
         })?;
         self.direct_handles
             .retain(|handle| audio.contains_audio_handle(*handle));
-        let handle = audio.add_audio_event(&audio_event);
+        let handle = if position.is_none() {
+            audio.add_audio_event_for_instance(
+                &audio_event,
+                &game_engine::common::audio::AudioSubmissionLocality::without_player(),
+                &self.instance,
+            )
+        } else {
+            audio.add_audio_event(&audio_event)
+        };
         if (1000..0xFFFF_FFF0).contains(&handle) {
             self.direct_handles.push(handle);
         }
@@ -3321,6 +3329,35 @@ mod client_audio_diagnostic_owner_tests {
         assert_eq!((second[0].1, second[0].2), (0.8, Some((4.0, 5.0, 6.0))));
         assert!(device_a.lock().unwrap().is_currently_playing(first[0].0));
         assert!(device_b.lock().unwrap().is_currently_playing(second[0].0));
+    }
+
+    #[test]
+    fn gui_cues_use_no_player_locality_on_their_receiving_mixer() {
+        use game_engine::common::audio::{AudioEventInfo, ST_PLAYER, ST_UI};
+
+        let receipts = Arc::new(Mutex::new(Vec::new()));
+        let device = receiving_audio(0.4, Arc::clone(&receipts));
+        {
+            let mut mixer = device.lock().unwrap();
+            for (name, flags) in [("UnownedUiCue", ST_PLAYER | ST_UI), ("PlayerCue", ST_PLAYER)] {
+                mixer.register_audio_event_info(AudioEventInfo {
+                    audio_name: name.into(),
+                    sounds: vec!["owned_sample".into()],
+                    type_field: flags,
+                    volume: 1.0,
+                    ..Default::default()
+                });
+            }
+        }
+        let mut client = AudioSubsystem::new().unwrap();
+        client.bind_common_audio_device(Arc::clone(&device));
+        client.play_event("UnownedUiCue", None).unwrap();
+        client.play_event("PlayerCue", None).unwrap();
+        let mut mixer = device.lock().unwrap();
+        assert_eq!(mixer.pending_play_request_count_for("UnownedUiCue"), 1);
+        assert_eq!(mixer.pending_play_request_count_for("PlayerCue"), 0);
+        mixer.process_request_list();
+        assert_eq!(receipts.lock().unwrap().len(), 1);
     }
 
     #[test]

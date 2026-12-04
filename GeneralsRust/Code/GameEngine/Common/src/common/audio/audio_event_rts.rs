@@ -416,6 +416,8 @@ pub struct AudioEventRts {
     pub(crate) playback_sliders: Option<MilesVolumeSliders>,
     /// Identity of the match or UI owner submitting to a shared mixer.
     pub(crate) receiving_instance: Option<Weak<()>>,
+    /// Cell visibility captured when the receiving world admitted this cue.
+    pub(crate) receiving_shroud_clear: Option<bool>,
     pub time_of_day: TimeOfDay,
     pub position_of_audio: Coord3D,
     /// Birth token for an attached object admitted by a native receiving world.
@@ -462,6 +464,7 @@ impl Clone for AudioEventRts {
             owned_mix_dirty: self.owned_mix_dirty,
             playback_sliders: self.playback_sliders,
             receiving_instance: self.receiving_instance.clone(),
+            receiving_shroud_clear: self.receiving_shroud_clear,
             time_of_day: self.time_of_day,
             position_of_audio: Coord3D {
                 x: self.position_of_audio.x,
@@ -537,6 +540,7 @@ impl AudioEventRts {
             owned_mix_dirty: false,
             playback_sliders: None,
             receiving_instance: None,
+            receiving_shroud_clear: None,
             time_of_day: TIME_OF_DAY_AFTERNOON,
             position_of_audio: Coord3D::ZERO,
             receiving_object_identity: None,

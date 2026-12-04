@@ -196,6 +196,14 @@ impl game_client::eva::EvaPlayback for NativeEvaPlayback<'_> {
     }
 }
 impl crate::game_logic::NativeAudioEffects for NativeAudioService<'_> {
+    fn audio_event_info(&self, name: &str) -> Option<game_engine::common::audio::AudioEventInfo> {
+        self.device
+            .lock()
+            .ok()?
+            .find_audio_event_info(name)
+            .map(|info| (*info).clone())
+    }
+
     fn music_track_completed(
         &mut self,
         track: &str,

@@ -83,9 +83,17 @@ impl GameLogic {
     pub(crate) fn process_audio_events_with_receiving_audio(
         &mut self,
         observer_look_at: Option<i32>,
-        audio: Option<&mut dyn super::super::super::NativeAudioEffects>,
+        mut audio: Option<&mut dyn super::super::super::NativeAudioEffects>,
     ) -> Vec<crate::game_logic::audio_dispatch_impl::AdmittedAudioRequest> {
-        self.retry_dropped_ambient_sounds_with_receiving_audio(audio);
+        use crate::game_logic::audio_dispatch_impl::{
+            admit_audio_request_with_info_lookup, lookup_audio_event_info,
+        };
+
+        if let Some(service) = &mut audio {
+            self.retry_dropped_ambient_sounds_with_receiving_audio(Some(&mut **service));
+        } else {
+            self.retry_dropped_ambient_sounds_with_receiving_audio(None);
+        }
         if self.queued_audio_events.is_empty() {
             return Vec::new();
         }
@@ -101,11 +109,21 @@ impl GameLogic {
             for name in names {
                 let mut event = event.clone();
                 event.event_type = name;
-                let Some(mut event) = crate::game_logic::audio_dispatch_impl::admit_audio_request(
+                if !self.uses_legacy_script_bindings() && !event.stop && event.position.is_none() {
+                    event.position = event
+                        .object_id
+                        .and_then(|id| self.objects.get_registered(&id))
+                        .map(|object| object.get_position());
+                }
+                let Some(mut event) = admit_audio_request_with_info_lookup(
                     event,
                     locality.as_ref(),
                     &mut |player, position| {
                         self.receiving_audio_cell_shroud_clear(player, position)
+                    },
+                    |name| match audio.as_deref() {
+                        Some(service) => service.audio_event_info(name),
+                        None => lookup_audio_event_info(name),
                     },
                 ) else {
                     continue;

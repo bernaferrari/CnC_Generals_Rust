@@ -55,6 +55,10 @@ pub(crate) struct AmbientAudioRetryObservation {
 /// One immediate receiving audio admission, borrowed for a synchronous operation.
 /// The service owns its actual pending AR_Play requests; gameplay keeps no receipt log.
 pub(crate) trait NativeAudioEffects {
+    fn audio_event_info(&self, _name: &str) -> Option<game_engine::common::audio::AudioEventInfo> {
+        None
+    }
+
     fn music_track_completed(
         &mut self,
         _track: &str,
@@ -155,6 +159,10 @@ pub(crate) trait NativeAudioEffects {
     );
 }
 impl NativeAudioEffects for game_engine::common::audio::AudioManager {
+    fn audio_event_info(&self, name: &str) -> Option<game_engine::common::audio::AudioEventInfo> {
+        self.find_audio_event_info(name).map(|info| (*info).clone())
+    }
+
     fn add_prepared_audio_event(
         &mut self,
         event: &game_engine::common::audio::AudioEventRts,

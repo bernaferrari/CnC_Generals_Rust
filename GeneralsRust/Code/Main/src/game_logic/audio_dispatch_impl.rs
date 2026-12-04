@@ -592,7 +592,7 @@ pub(crate) fn receiving_submission_locality(
     )
 }
 
-fn lookup_audio_event_info(event_name: &str) -> Option<AudioEventInfo> {
+pub(crate) fn lookup_audio_event_info(event_name: &str) -> Option<AudioEventInfo> {
     let manager = game_engine::common::audio::game_audio::get_global_audio_manager()?;
     let guard = manager.lock().ok()?;
     guard
@@ -809,6 +809,7 @@ pub(crate) fn admit_audio_request_with_info_lookup(
             event.event_type.as_str(),
             "MusicEnable" | "MusicDisable" | "WeaponFireLoopStop" | "AfterburnerStop"
         );
+    let mut position_shroud_clear = None;
     if !removal {
         if is_invented_unit_voice_name(event.event_type.as_str())
             || is_generic_eva_sfx_name(event.event_type.as_str())
@@ -825,12 +826,17 @@ pub(crate) fn admit_audio_request_with_info_lookup(
             event.position,
             info.as_ref(),
             locality,
-            cell_shroud_clear,
+            &mut |player, position| {
+                let clear = cell_shroud_clear(player, position);
+                position_shroud_clear = Some(clear);
+                clear
+            },
         ) {
             return None;
         }
     }
-    let captured = receiving_submission_locality(owner.unwrap_or(-1), locality);
+    let captured = receiving_submission_locality(owner.unwrap_or(-1), locality)
+        .with_position_shroud_clear(position_shroud_clear);
     let object = event
         .object_id
         .filter(|id| id.0 != 0)

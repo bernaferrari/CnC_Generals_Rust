@@ -159,9 +159,31 @@ pub struct AudioSubmissionLocality {
     observer_look_at: Option<Int>,
     local_exists_and_has_team: Bool,
     relationship_to_local: AudioLocalityRelationship,
+    position_shroud_clear: Option<bool>,
 }
 
 impl AudioSubmissionLocality {
+    /// Window cues have no gameplay player. The device still applies the
+    /// authored player restrictions, including the ST_UI exception.
+    pub fn without_player() -> Self {
+        Self {
+            owning_player_index: -1,
+            owning_player_exists: false,
+            local_player_index: None,
+            local_player_active: false,
+            observer_look_at: None,
+            local_exists_and_has_team: false,
+            relationship_to_local: AudioLocalityRelationship::Neutral,
+            position_shroud_clear: None,
+        }
+    }
+
+    /// Carry the driving world's cell observation with a queued submission.
+    pub fn with_position_shroud_clear(mut self, clear: Option<bool>) -> Self {
+        self.position_shroud_clear = clear;
+        self
+    }
+
     pub fn from_resolver(owning_player_index: Int, resolver: &dyn AudioLocalityResolver) -> Self {
         let owning_player_exists = resolver.player_exists(owning_player_index);
         let Some(mut local_player_index) = resolver.get_local_player_index() else {
@@ -173,6 +195,7 @@ impl AudioSubmissionLocality {
                 observer_look_at: resolver.get_observer_look_at_player_index(),
                 local_exists_and_has_team: false,
                 relationship_to_local: AudioLocalityRelationship::Neutral,
+                position_shroud_clear: None,
             };
         };
         let local_player_active = resolver.is_player_active(local_player_index);
@@ -193,6 +216,7 @@ impl AudioSubmissionLocality {
             observer_look_at: resolver.get_observer_look_at_player_index(),
             local_exists_and_has_team,
             relationship_to_local,
+            position_shroud_clear: None,
         }
     }
 
@@ -1196,6 +1220,11 @@ impl AudioManager {
         if let AudioSubmission::Receiving(_, instance) = submission {
             audio_event.admit_instance(instance);
         }
+        if let AudioSubmission::Receiving(locality, _) | AudioSubmission::Explicit(locality) =
+            submission
+        {
+            audio_event.receiving_shroud_clear = locality.position_shroud_clear;
+        }
         if audio_event.get_audio_event_info().is_none() {
             if let Some(info) = self.find_audio_event_info(event_to_add.get_event_name()) {
                 audio_event.set_audio_event_info(info);
@@ -1215,6 +1244,7 @@ impl AudioManager {
         let sound_type = resolved_info.sound_type;
         #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
         if self.browser_audio_content.is_some()
+            && audio_event.receiving_shroud_clear.is_none()
             && audio_event.is_positional_audio()
             && (resolved_info.type_field & super::audio_event_rts::ST_SHROUDED) != 0
             && (resolved_info.type_field & ST_GLOBAL) == 0

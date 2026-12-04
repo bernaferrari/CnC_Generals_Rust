@@ -2806,6 +2806,61 @@ mod tests {
     }
 
     #[test]
+    fn semantic_audio_drains_using_the_receiving_shroud_observation() {
+        use crate::game_logic::AudioEventRequest;
+        use crate::game_logic::audio_dispatch_impl::{
+            LiveAudioLocality, admit_audio_request_with_info_lookup,
+        };
+        use game_engine::common::audio::{
+            AudioEventInfo, AudioManager, AudioShroudResolver, Coord3D, ST_SHROUDED, ST_WORLD,
+            register_audio_shroud_resolver,
+        };
+        use std::sync::{Arc, Mutex};
+
+        struct HiddenFromOtherWorld;
+        impl AudioShroudResolver for HiddenFromOtherWorld {
+            fn is_position_visible_to_local_player(&self, _: &Coord3D) -> bool {
+                false
+            }
+        }
+
+        let _scope = game_engine::common::common_services::CommonServicesScope::new();
+        assert!(register_audio_shroud_resolver(Arc::new(HiddenFromOtherWorld)));
+        let mut device = AudioManager::new();
+        device.init();
+        device.register_audio_event_info(AudioEventInfo {
+            audio_name: "ReceivingShroudCue".into(),
+            sounds: vec!["test_sample".into()],
+            type_field: ST_WORLD | ST_SHROUDED,
+            volume: 1.0,
+            ..Default::default()
+        });
+        let device = Arc::new(Mutex::new(device));
+        let mut audio = AudioManagerSubsystem::new();
+        audio.bind_common_audio_device(Arc::clone(&device));
+        let facts = LiveAudioLocality { local_player_index: 3, ..Default::default() };
+        let position = glam::Vec3::new(5.0, 0.0, 7.0);
+        let admit = |clear| {
+            let mut request = AudioEventRequest::new("ReceivingShroudCue").with_position(position);
+            request.script_audio_policy = Some(Default::default());
+            admit_audio_request_with_info_lookup(
+                request,
+                Some(&facts),
+                &mut |player, observed_position| {
+                    assert_eq!((player, observed_position), (3, position));
+                    clear
+                },
+                |name| audio.receiving_audio_event_info(name),
+            )
+        };
+        assert!(admit(false).is_none());
+        let cue = admit(true).expect("the receiving cell is clear");
+        audio.queue_admitted_event(cue);
+        audio.update_receiving_audio(None, &mut Default::default()).unwrap();
+        assert_eq!(device.lock().unwrap().pending_play_request_count_for("ReceivingShroudCue"), 1);
+    }
+
+    #[test]
     fn native_semantic_audio_limit_is_shared_with_direct_cues_only_inside_one_receiver() {
         use crate::cnc_game_engine::native_audio_effects::NativeAudioService;
         use crate::game_logic::{AudioEventRequest, NativeAudioEffects};

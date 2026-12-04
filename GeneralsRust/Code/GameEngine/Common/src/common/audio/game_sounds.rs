@@ -270,6 +270,7 @@ impl SoundManagerImpl {
             && (event_info.type_field & ST_GLOBAL) == 0
             && event_info.priority != AP_CRITICAL
         {
+            let receiving_shroud_clear = event.receiving_shroud_clear;
             if let Some(pos) = event.get_current_position() {
                 let mut distance = self.listener_position;
                 distance.sub(pos);
@@ -283,10 +284,12 @@ impl SoundManagerImpl {
                         event_info.type_field,
                         true,
                         event_info.priority == AP_CRITICAL,
-                        with_audio_shroud_resolver(|resolver| {
-                            resolver.is_position_visible_to_local_player(pos)
-                        })
-                        .unwrap_or(true),
+                        receiving_shroud_clear.unwrap_or_else(|| {
+                            with_audio_shroud_resolver(|resolver| {
+                                resolver.is_position_visible_to_local_player(pos)
+                            })
+                            .unwrap_or(true)
+                        }),
                     )
                 {
                     return false;

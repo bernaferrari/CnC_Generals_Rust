@@ -484,6 +484,23 @@ impl GameClientFxRuntime for ObjectFxRuntime<'_, '_, '_, '_> {
             .get(&player.unwrap_or(-1))
             .or_else(|| self.services.environment.localities.get(&-1))
             .ok_or("receiving audio locality absent")?;
+        let shroud_clear = self
+            .services
+            .environment
+            .player
+            .zip(input.primary)
+            .map(|(local_player, position)| {
+                let shroud = self
+                    .services
+                    .shroud
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                matches!(
+                    shroud.get_shroud_state(local_player, &position),
+                    generals_sim::shroud::ShroudState::Visible
+                )
+            });
+        let locality = locality.with_position_shroud_clear(shroud_clear);
         let mut selection = super::receiving::FxAudioSelection {
             logic: self.services.logic_random,
             audio: &mut self.services.session.audio_random,
@@ -493,7 +510,7 @@ impl GameClientFxRuntime for ObjectFxRuntime<'_, '_, '_, '_> {
                 name,
                 input.primary.as_ref(),
                 player,
-                locality,
+                &locality,
                 &mut selection,
                 &self.services.audio_policy,
             )

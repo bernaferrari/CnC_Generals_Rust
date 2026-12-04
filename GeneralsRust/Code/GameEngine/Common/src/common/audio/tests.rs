@@ -175,6 +175,44 @@ impl SoundPlaybackHook for VoiceOrderPlayback {
     }
 }
 
+#[test]
+fn receiving_shroud_controls_positional_playback_for_each_instance() {
+    use crate::common::audio::{ST_SHROUDED, ST_WORLD};
+
+    let _services = crate::common::common_services::CommonServicesScope::new();
+    let mut mixer = AudioManager::with_playback_hook(Box::new(VoiceOrderPlayback::default()));
+    mixer.init();
+    let mut info = test_info("ScopedWorldCue", AudioType::SoundEffect, 0, 1);
+    info.type_field = ST_WORLD | ST_SHROUDED;
+    info.delay_min = 40.0;
+    info.delay_max = 40.0;
+    let mut cue = event_with(info, 1.0);
+    cue.set_position(&Coord3D { x: 10.0, y: 0.0, z: 0.0 });
+
+    let first = AudioInstance::default();
+    let second = AudioInstance::default();
+    let locality = AudioSubmissionLocality::without_player();
+    let visible = locality.with_position_shroud_clear(Some(true));
+    let hidden = locality.with_position_shroud_clear(Some(false));
+    let handle = mixer.add_audio_event_for_instance(&cue, &visible, &first);
+    assert!(handle >= AHSV_FIRST_HANDLE);
+    assert_eq!(
+        mixer.add_audio_event_for_instance(&cue, &hidden, &second),
+        AHSV_NO_SOUND
+    );
+    mixer.process_request_list();
+    assert!(!mixer.is_currently_playing(handle));
+    mixer.process_request_list();
+    assert!(mixer.is_currently_playing(handle));
+
+    // A clear cell still does not bypass the original distance cutoff.
+    cue.set_position(&Coord3D { x: 2_000.0, y: 0.0, z: 0.0 });
+    assert_eq!(
+        mixer.add_audio_event_for_instance(&cue, &visible, &second),
+        AHSV_NO_SOUND
+    );
+}
+
 fn voice_order_event(name: &str, object: u32, voice: bool, interrupt: bool, delay: Real) -> AudioEventRts {
     let mut info = test_info(name, AudioType::SoundEffect, if interrupt { AC_INTERRUPT } else { 0 }, 1);
     info.type_field = if voice { 0x10 } else { 0 };

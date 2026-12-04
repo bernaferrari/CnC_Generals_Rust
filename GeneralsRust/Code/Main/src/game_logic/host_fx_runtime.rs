@@ -220,9 +220,18 @@ impl GameClientFxRuntime for HostFxRuntime<'_, '_> {
             .object
             .map(|object| object.player_index)
             .filter(|player| *player >= 0);
+        let shroud_clear = self.world.local_player_id().zip(input.primary).map(
+            |(local_player, position)| {
+                self.world.receiving_audio_cell_shroud_clear(
+                    local_player as i32,
+                    Vec3::new(position.x, position.z, position.y),
+                )
+            },
+        );
         let locality = self
             .world
-            .receiving_audio_locality_for_player(player.unwrap_or(-1));
+            .receiving_audio_locality_for_player(player.unwrap_or(-1))
+            .with_position_shroud_clear(shroud_clear);
         let mut selection = FxAudioSelection {
             logic: &self.world.logic_random,
             audio: &mut self.world.session_view.audio_random,
