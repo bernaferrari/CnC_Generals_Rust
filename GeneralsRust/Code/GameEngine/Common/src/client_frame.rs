@@ -171,46 +171,4 @@ mod tests {
         assert_eq!(value, 7, "operation metadata never changes stream bytes");
         receiving.close().unwrap();
     }
-
-    #[test]
-    fn deep_crc_load_forwards_the_receiving_operation_clock() {
-        use crate::common::system::xfer_crc::XferDeepCRC;
-        let mut receiving = XferDeepCRC::new(XferLoad::new(Cursor::new(7u32.to_le_bytes()), 1));
-        assert_eq!(
-            receiving.client_frame_context(),
-            Err(XferStatus::InvalidData)
-        );
-        receiving
-            .set_client_frame_context(ClientFrameContext::Frame(37))
-            .unwrap();
-        assert_eq!(
-            receiving.client_frame_context(),
-            Ok(ClientFrameContext::Frame(37))
-        );
-        let before = receiving.get_global_crc();
-        receiving
-            .set_client_frame_context(ClientFrameContext::NoPresentation)
-            .unwrap();
-        assert_eq!(
-            receiving.get_global_crc(),
-            before,
-            "clock metadata is not checksummed stream data"
-        );
-        receiving.open("receiving-operation").unwrap();
-        assert_eq!(
-            receiving.client_frame_context(),
-            Err(XferStatus::InvalidData)
-        );
-        receiving
-            .set_client_frame_context(ClientFrameContext::Frame(0))
-            .unwrap();
-        let mut value = 0;
-        receiving.xfer_unsigned_int(&mut value).unwrap();
-        assert_eq!(value, 7);
-        receiving.close().unwrap();
-        assert_eq!(
-            receiving.client_frame_context(),
-            Err(XferStatus::InvalidData)
-        );
-    }
 }

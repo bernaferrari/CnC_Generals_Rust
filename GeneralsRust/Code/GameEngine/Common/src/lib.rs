@@ -61,7 +61,6 @@ pub mod special_power_mask_type;
 pub mod special_power_type;
 pub mod thing_sort;
 pub mod unit_timings;
-pub mod xfer_deep_crc;
 pub use common::*;
 
 // Re-export System components for convenience

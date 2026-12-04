@@ -4,11 +4,11 @@
 **	Copyright 2025 Electronic Arts Inc.
 */
 
-// Integration tests for complete save/load cycle with deep CRC verification
+// Integration tests for native snapshot transfers.
 
 use game_engine::common::crc::{add_crc_word, fold_crc_bytes};
 use game_engine::common::system::{
-    xfer::Xfer, xfer_crc::*, xfer_load::XferLoad, xfer_postprocess::*,
+    xfer::Xfer, xfer_load::XferLoad, xfer_postprocess::*,
     xfer_save::XferSave, xfer_version::*,
 };
 use std::io::Cursor;
@@ -60,93 +60,6 @@ fn test_complete_save_load_cycle() {
 }
 
 #[test]
-fn test_deep_crc_verification() {
-    let mut test_data = TestGameState {
-        frame_number: 999,
-        player_count: 2,
-        map_name: "CRC Test".to_string(),
-        objects: vec![TestObject {
-            id: 100,
-            health: 50.0,
-            position: [1.0, 2.0, 3.0],
-        }],
-    };
-
-    // Save with CRC
-    let mut save_buffer = Vec::new();
-    let saved_crc = {
-        let writer = Cursor::new(&mut save_buffer);
-        let xfer_save = XferSave::new(writer, 1);
-        let mut xfer_crc = XferDeepCRC::new(xfer_save);
-
-        xfer_crc.begin_object("GameState").unwrap();
-        test_data.xfer(&mut xfer_crc).unwrap();
-        let crc = xfer_crc.end_object().unwrap();
-        crc
-    };
-
-    // Load with CRC verification
-    let mut loaded_data = TestGameState::default();
-    {
-        let reader = Cursor::new(&save_buffer);
-        let xfer_load = XferLoad::new(reader, 1);
-        let mut xfer_crc = XferDeepCRC::new(xfer_load);
-
-        xfer_crc.begin_object("GameState").unwrap();
-        loaded_data.xfer(&mut xfer_crc).unwrap();
-        let loaded_crc = xfer_crc.end_object().unwrap();
-
-        assert_eq!(loaded_crc, saved_crc, "CRC mismatch detected");
-        assert!(!xfer_crc.has_corruption());
-    }
-
-    assert_eq!(loaded_data.frame_number, test_data.frame_number);
-}
-
-#[test]
-fn test_corruption_detection() {
-    let mut test_data = TestGameState {
-        frame_number: 555,
-        player_count: 1,
-        map_name: "Corruption Test".to_string(),
-        objects: vec![],
-    };
-
-    // Save with CRC
-    let mut save_buffer = Vec::new();
-    {
-        let writer = Cursor::new(&mut save_buffer);
-        let xfer_save = XferSave::new(writer, 1);
-        let mut xfer_crc = XferDeepCRC::new(xfer_save);
-
-        xfer_crc.begin_object("GameState").unwrap();
-        test_data.xfer(&mut xfer_crc).unwrap();
-        xfer_crc.end_object().unwrap();
-    }
-
-    // Corrupt the data
-    if save_buffer.len() > 10 {
-        save_buffer[10] ^= 0xFF;
-    }
-
-    // Try to load corrupted data
-    let mut loaded_data = TestGameState::default();
-    {
-        let reader = Cursor::new(&save_buffer);
-        let xfer_load = XferLoad::new(reader, 1);
-        let mut xfer_crc = XferDeepCRC::new(xfer_load);
-
-        xfer_crc.begin_object("GameState").unwrap();
-        // Loading may succeed but CRC will differ
-        let _ = loaded_data.xfer(&mut xfer_crc);
-        let _ = xfer_crc.end_object();
-
-        // Note: In a real implementation, we'd verify the CRC here
-        // For this test, we just verify the mechanism works
-    }
-}
-
-#[test]
 fn test_post_load_processing() {
     let mut manager = PostLoadManager::new();
 
@@ -195,40 +108,6 @@ fn test_field_version_tracking() {
     assert!(registry.should_load_field("new_feature", &SaveVersion::new(1, 9, 0, 0))); // Still present
     assert!(!registry.should_load_field("new_feature", &SaveVersion::new(2, 0, 0, 0)));
     // After removed
-}
-
-#[test]
-fn test_hierarchical_crc() {
-    let mut save_buffer = Vec::new();
-    let saved_crcs = {
-        let writer = Cursor::new(&mut save_buffer);
-        let xfer_save = XferSave::new(writer, 1);
-        let mut xfer_deep = XferDeepCRC::new(xfer_save);
-
-        // Create hierarchy: Root -> Child1 -> GrandChild
-        xfer_deep.begin_object("Root").unwrap();
-        let mut root_val = 100u32;
-        xfer_deep.xfer_u32(&mut root_val).unwrap();
-
-        xfer_deep.begin_object("Child1").unwrap();
-        let mut child_val = 200u32;
-        xfer_deep.xfer_u32(&mut child_val).unwrap();
-
-        xfer_deep.begin_object("GrandChild").unwrap();
-        let mut gc_val = 300u32;
-        xfer_deep.xfer_u32(&mut gc_val).unwrap();
-        let gc_crc = xfer_deep.end_object().unwrap();
-        let c1_crc = xfer_deep.end_object().unwrap();
-
-        let root_crc = xfer_deep.end_object().unwrap();
-
-        (root_crc, c1_crc, gc_crc)
-    };
-
-    // Verify all CRCs are different (each level has its own data)
-    assert_ne!(saved_crcs.0, saved_crcs.1);
-    assert_ne!(saved_crcs.1, saved_crcs.2);
-    assert_ne!(saved_crcs.0, saved_crcs.2);
 }
 
 #[test]
