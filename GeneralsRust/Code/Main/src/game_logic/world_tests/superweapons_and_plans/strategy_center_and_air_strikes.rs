@@ -772,6 +772,9 @@ fn strategy_center_stealth_detector_enable_residual() {
     };
 
     let mut game_logic = GameLogic::new();
+    // DetectionRange 500 needs both targets inside the strict playable extent;
+    // the default 512x512 fixture world would reject x=400/600 as off-map.
+    game_logic.override_world_size(2000.0, 2000.0);
     ensure_test_tank_template(&mut game_logic);
     ensure_test_player_for_team(&mut game_logic, Team::USA);
     ensure_test_player_for_team(&mut game_logic, Team::China);
@@ -823,6 +826,9 @@ fn strategy_center_stealth_detector_enable_residual() {
         let e = game_logic.host_object_mut(far_id).expect("far");
         e.apply_grant_stealth(frame);
     }
+    assert!(!game_logic.host_object(sc_id).unwrap().status.off_map);
+    assert!(!game_logic.host_object(near_id).unwrap().status.off_map);
+    assert!(!game_logic.host_object(far_id).unwrap().status.off_map);
 
     // Without S&D: detector off → no residual detect.
     assert!(!game_logic.host_object(sc_id).unwrap().detector.enabled);

@@ -211,7 +211,7 @@ impl GameLogic {
             extra_required: u128,
             extra_forbidden: u128,
         }
-        let mut detectors: Vec<(ObjectId, Team, Option<u32>, Vec3, f32, DetFlags, u32)> =
+        let mut detectors: Vec<(ObjectId, Team, Option<u32>, Vec3, f32, DetFlags, u32, bool)> =
             Vec::new();
         let mut scanned_detector_ids: Vec<ObjectId> = Vec::new();
         for (id, o) in self.objects.registered() {
@@ -280,6 +280,7 @@ impl GameLogic {
                 range,
                 flags,
                 o.detector.rate_frames,
+                o.status.off_map,
             ));
             scanned_detector_ids.push(*id);
         }
@@ -329,7 +330,7 @@ impl GameLogic {
         );
 
         for sid in stealthed_ids {
-            let Some((s_team, s_owner, s_pos, already_detected, s_kind)) =
+            let Some((s_team, s_owner, s_pos, already_detected, s_kind, s_off_map)) =
                 self.objects.get(&sid).map(|o| {
                     (
                         o.team,
@@ -337,6 +338,7 @@ impl GameLogic {
                         o.get_position(),
                         o.status.detected,
                         o.kind_of_cpp_mask(),
+                        o.status.off_map,
                     )
                 })
             else {
@@ -347,12 +349,17 @@ impl GameLogic {
             let mut best_expires: u32 = 0;
             let mut spotting_detectors: Vec<ObjectId> = Vec::new();
             scan_index.for_each_candidate(s_pos, |index| {
-                let (id, det_team, det_owner, det_pos, range, flags, rate) = &detectors[index];
+                let (id, det_team, det_owner, det_pos, range, flags, rate, det_off_map) = &detectors[index];
                 // StealthDetectorUpdate.cpp:179–180 FROM_CENTER_2D.
                 // Reject distant pairs before checking team relations.
                 let within_distance =
                     Object::stealth_detector_distance_2d(*det_pos, s_pos) <= *range;
                 if !within_distance {
+                    return;
+                }
+                // C++ PartitionFilterSameMapStatus compares the detector's and
+                // candidate's owned OFF_MAP bits; it is not a containment test.
+                if *det_off_map != s_off_map {
                     return;
                 }
                 // C++ PartitionFilterRelationship ALLOW_ENEMIES|ALLOW_NEUTRAL.
@@ -436,10 +443,17 @@ impl GameLogic {
                 .map(|(id, _)| *id)
                 .collect();
             for bid in buildings {
-                let Some((b_pos, occupants, b_kind)) = self
+                let Some((b_pos, occupants, b_kind, b_off_map)) = self
                     .objects
                     .get(&bid)
-                    .map(|b| (b.get_position(), b.contained_units(), b.kind_of_cpp_mask()))
+                    .map(|b| {
+                        (
+                            b.get_position(),
+                            b.contained_units(),
+                            b.kind_of_cpp_mask(),
+                            b.status.off_map,
+                        )
+                    })
                 else {
                     continue;
                 };
@@ -470,8 +484,13 @@ impl GameLogic {
                     continue;
                 }
                 scan_index.for_each_candidate(b_pos, |index| {
-                    let (_id, det_team, det_owner, det_pos, range, flags, rate) = &detectors[index];
+                    let (_id, det_team, det_owner, det_pos, range, flags, rate, det_off_map) = &detectors[index];
                     if Object::stealth_detector_distance_2d(*det_pos, b_pos) > *range {
+                        return;
+                    }
+                    // The same-map filter admits or rejects the container candidate
+                    // (`them`) before C++ inspects any contained rider.
+                    if *det_off_map != b_off_map {
                         return;
                     }
                     // C++ applies PartitionFilterAcceptByKindOf to the container `them`.
