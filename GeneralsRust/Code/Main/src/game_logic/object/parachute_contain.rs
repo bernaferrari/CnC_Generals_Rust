@@ -101,7 +101,7 @@ mod tests {
             ObjectId(44),
             Team::USA,
         );
-        super::super::entity_lifecycle_apply::apply_module_states(&mut loaded, &modules).unwrap();
+        super::super::entity_lifecycle_apply::apply_module_states(&mut loaded, &modules, None).unwrap();
         assert_eq!(loaded.parachute_attachments, Some(state));
     }
 }

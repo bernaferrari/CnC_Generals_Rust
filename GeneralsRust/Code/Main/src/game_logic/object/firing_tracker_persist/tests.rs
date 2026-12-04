@@ -77,7 +77,7 @@ fn malformed_tracker_preflight_does_not_apply_earlier_modules() {
         ];
         assert!(
             crate::game_logic::object::entity_lifecycle_apply::apply_module_states(
-                &mut owner, &modules
+                &mut owner, &modules, None,
             )
             .is_err()
         );

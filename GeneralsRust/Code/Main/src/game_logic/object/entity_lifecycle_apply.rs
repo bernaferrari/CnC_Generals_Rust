@@ -33,6 +33,7 @@ pub(crate) fn validate_physics_owner(
 pub(crate) fn apply_module_states(
     object: &mut Object,
     modules: &[EntityModuleState],
+    object_status_bits: Option<u64>,
 ) -> Result<(), EntityLifecycleCodecError> {
     validate_physics_owner(object.id, modules)?;
     let mut rail_dock_seen = false;
@@ -118,6 +119,12 @@ pub(crate) fn apply_module_states(
         weapons_seen = true;
         let _ = super::entity_lifecycle_weapon_slots::decode(&module.payload)?;
     }
+    if let Some(bits) = object_status_bits {
+        let projected = crate::game_logic::host_status_bits_upgrade::object_status_mask_from_names(
+            &["STEALTHED", "DETECTED", "BOOBY_TRAPPED"],
+        );
+        object.core.object_status_bits = bits & !projected;
+    }
     for module in modules {
         apply_one(object, module)?;
     }
@@ -130,13 +137,6 @@ fn apply_one(
 ) -> Result<(), EntityLifecycleCodecError> {
     let payload = module.payload.as_slice();
     match module.tag.as_str() {
-        TAG_STATUS_BITS => {
-            let bits: u64 = decode_payload(payload)?;
-            let projected = crate::game_logic::host_status_bits_upgrade::object_status_mask_from_names(
-                &["STEALTHED", "DETECTED", "BOOBY_TRAPPED"],
-            );
-            object.core.object_status_bits = bits & !projected;
-        }
         TAG_WEAPON_SLOTS => super::entity_lifecycle_weapon_slots::decode(payload)?.apply(object),
         TAG_TURRET_RUNTIME => super::turret_runtime_persist::decode(payload)?.apply(object)?,
         TAG_ALT_TURRET => super::alt_turret_persist::decode(payload)?.apply(object)?,

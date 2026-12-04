@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// Current envelope record version.
-pub const ENTITY_LIFECYCLE_ENVELOPE_VERSION: u8 = 1;
+pub const ENTITY_LIFECYCLE_ENVELOPE_VERSION: u8 = 2;
 
 /// One ordered module-tag + length-delimited payload (C++ xfer v9 block).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,6 +24,8 @@ pub struct EntityLifecycleEnvelope {
     pub entity_id: u32,
     pub destroyed: bool,
     pub destroyed_at_frame: u32,
+    /// C++ Object::xfer transfers m_status on Object, before its modules.
+    pub object_status_bits: u64,
     pub module_states: Vec<EntityModuleState>,
 }
 
@@ -34,6 +36,7 @@ impl Default for EntityLifecycleEnvelope {
             entity_id: 0,
             destroyed: false,
             destroyed_at_frame: 0,
+            object_status_bits: 0,
             module_states: Vec::new(),
         }
     }
@@ -73,6 +76,7 @@ mod tests {
             entity_id: 42,
             destroyed: true,
             destroyed_at_frame: 17,
+            object_status_bits: 0x4000,
             module_states: vec![
                 EntityModuleState {
                     tag: "SlowDeath".to_string(),
@@ -100,6 +104,7 @@ mod tests {
             entity_id: 7,
             destroyed: false,
             destroyed_at_frame: 0,
+            object_status_bits: 0,
             module_states: vec![
                 EntityModuleState {
                     tag: "FutureUnknownModule".to_string(),

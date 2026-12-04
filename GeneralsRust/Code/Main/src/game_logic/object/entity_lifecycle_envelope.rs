@@ -17,6 +17,7 @@ impl Object {
             entity_id: self.id.0,
             destroyed: self.status.destroyed,
             destroyed_at_frame: 0,
+            object_status_bits: self.core.object_status_bits,
             module_states: collect_module_states(self)?,
         })
     }
@@ -31,7 +32,7 @@ impl Object {
                 component: "entity identity",
             });
         }
-        apply_module_states(self, &envelope.module_states)?;
+        apply_module_states(self, &envelope.module_states, Some(envelope.object_status_bits))?;
         self.status.destroyed = envelope.destroyed;
         Ok(())
     }
@@ -41,7 +42,7 @@ impl Object {
 mod tests {
     use super::super::entity_lifecycle_tags::{
         INVENTORY_TAGS, TAG_CAPTURE_CHANNEL, TAG_HACKER_DISABLE_CHANNEL, TAG_LIFETIME,
-        TAG_PHYSICS_BEHAVIOR, TAG_POISONED, TAG_SLOW_DEATH, TAG_STATUS_BITS, TAG_TOPPLE,
+        TAG_PHYSICS_BEHAVIOR, TAG_POISONED, TAG_SLOW_DEATH, TAG_TOPPLE,
     };
     use super::*;
     use generals_sim::object::lifetime::LifetimeTimer;
@@ -126,7 +127,6 @@ mod tests {
         assert_eq!(
             tags,
             vec![
-                TAG_STATUS_BITS,
                 TAG_CAPTURE_CHANNEL,
                 TAG_HACKER_DISABLE_CHANNEL,
                 TAG_TOPPLE,
@@ -209,8 +209,8 @@ mod tests {
             INVENTORY_TAGS,
             super::super::entity_lifecycle_wire_tests::EXPECTED_INVENTORY_TAGS
         );
-        assert_eq!(INVENTORY_TAGS[0], "StatusBits");
-        assert_eq!(INVENTORY_TAGS[1], "WeaponSlots");
+        assert_eq!(INVENTORY_TAGS[0], "WeaponSlots");
+        assert_eq!(INVENTORY_TAGS[1], "TurretRuntime");
         assert_eq!(*INVENTORY_TAGS.last().expect("tags"), "OverlordAddon");
     }
 

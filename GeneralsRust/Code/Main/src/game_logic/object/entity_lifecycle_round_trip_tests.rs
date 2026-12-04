@@ -17,7 +17,6 @@ use crate::game_logic::{KindOf, ObjectId, Team, ThingTemplate, Weapon};
 fn present_groups(object: &Object) -> Vec<&'static str> {
     let mut out = Vec::new();
     let pairs = [
-        (TAG_STATUS_BITS, true),
         (
             TAG_WEAPON_SLOTS,
             super::entity_lifecycle_weapon_slots::WeaponSlotsResidual::present(object),

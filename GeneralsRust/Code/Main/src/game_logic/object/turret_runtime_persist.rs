@@ -201,7 +201,8 @@ mod tests {
         assert!(
             super::super::entity_lifecycle_apply::apply_module_states(
                 &mut owner,
-                &[before, malformed]
+                &[before, malformed],
+                None,
             )
             .is_err()
         );
@@ -214,7 +215,8 @@ mod tests {
         assert!(
             super::super::entity_lifecycle_apply::apply_module_states(
                 &mut owner,
-                &[valid.clone(), valid]
+                &[valid.clone(), valid],
+                None,
             )
             .is_err()
         );

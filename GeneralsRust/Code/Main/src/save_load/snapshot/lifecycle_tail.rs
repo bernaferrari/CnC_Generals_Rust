@@ -27,14 +27,11 @@ pub(super) fn preflight_object_status_bits(
     let mut result = std::collections::HashMap::new();
     for envelope in &tail.envelopes {
         let id = ObjectId(envelope.entity_id);
-        for module in envelope.module_states.iter().filter(|module| module.tag == "StatusBits") {
-            if !objects.contains_key(&id) || result.contains_key(&id) {
-                return Err(SaveLoadError::Corrupted(format!("invalid Object status owner {}", id.0)));
-            }
-            let bits: u64 = bincode_legacy::deserialize(&module.payload).map_err(|error| {
-                SaveLoadError::Corrupted(format!("Object {} status decode: {error}", id.0))
-            })?;
-            result.insert(id, bits);
+        if !objects.contains_key(&id) {
+            return Err(SaveLoadError::Corrupted(format!("invalid Object status owner {}", id.0)));
+        }
+        if result.insert(id, envelope.object_status_bits).is_some() {
+            return Err(SaveLoadError::Corrupted(format!("duplicate lifecycle owner {}", id.0)));
         }
     }
     Ok(result)

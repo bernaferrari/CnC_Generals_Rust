@@ -271,6 +271,11 @@ restore. Save tests exercise typed capture, archive round trips, and restore.
 
 ### Legacy compatibility inventory
 
+Schema 133 stores the Object::xfer status word directly on each typed
+lifecycle record. The receiving snapshot still initializes visibility and the
+status bitmask before module restoration. The `StatusBits` tag and bincode
+payload are retired.
+
 Schema 132 stores the authored MobMemberSlavedUpdate continuation, including
 the slaver and victim IDs, scan cadence, mob state, personal color,
 squirrelliness ratio, self-tasking flag, and catch-up crisis timer. Restore

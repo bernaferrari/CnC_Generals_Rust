@@ -144,7 +144,7 @@ mod tests {
         let modules =
             super::super::entity_lifecycle_inventory::collect_module_states(&src).unwrap();
         let mut dst = alt_owner();
-        super::super::entity_lifecycle_apply::apply_module_states(&mut dst, &modules).unwrap();
+        super::super::entity_lifecycle_apply::apply_module_states(&mut dst, &modules, None).unwrap();
         let ai = dst.alt_turret_ai.as_ref().unwrap();
         assert_eq!(ai.turret_angle_deg, 73.0);
         assert_eq!(ai.turret_pitch_deg, 12.0);
