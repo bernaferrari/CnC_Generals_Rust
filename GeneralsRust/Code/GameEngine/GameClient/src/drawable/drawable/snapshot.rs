@@ -44,8 +44,7 @@ fn load_custom_ambient_info(
 }
 
 impl BasicDrawable {
-    /// Transfer Drawable state while borrowing the receiving audio manager.
-    /// `None` retains the standalone compatibility path.
+    /// Transfer a version 7 Rust positional Drawable record.
     pub(crate) fn xfer_with_audio(
         &mut self,
         xfer: &mut dyn Xfer,
@@ -55,71 +54,13 @@ impl BasicDrawable {
         native_receiving_context: bool,
         disabled_icon_content: DisabledIconContent<'_>,
     ) -> Result<(), String> {
-        self.xfer_drawable_fields(
-            xfer,
-            receiving_audio_device,
-            native_receiving_context,
-            disabled_icon_content,
-            false,
-        )
-    }
-
-    /// Load a record written by C++ Drawable::xfer into a drawable with its
-    /// object and draw modules already attached. Rust-produced records use
-    /// Snapshotable::xfer and have a different wire layout.
-    pub fn load_original_drawable_xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        if xfer.get_xfer_mode() != XferMode::Load {
-            return Err("Original Drawable records require a load stream".into());
-        }
-        self.xfer_drawable_fields(xfer, None, true, DisabledIconContent::Compatibility, true)
-    }
-
-    fn load_original_condition_flags(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // BitFlagsIO.h transfers a version and the names of set bits.
-        let mut version = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("{e:?}"))?;
-        let mut count = 0;
-        xfer.xfer_int(&mut count).map_err(|e| format!("{e:?}"))?;
-        let mut flags = self.model_condition_flags.clone();
-        if count < 0 || count as usize > flags.size() {
-            return Err(format!(
-                "Invalid original Drawable condition flag count {count}"
-            ));
-        }
-        flags.clear();
-        for _ in 0..count {
-            let mut name = String::new();
-            xfer.xfer_ascii_string(&mut name)
-                .map_err(|e| format!("{e:?}"))?;
-            if !flags.set_bit_by_name(&name) {
-                return Err(format!("Unknown original Drawable condition flag {name}"));
-            }
-        }
-        self.replace_model_condition_flags(flags, true);
-        Ok(())
-    }
-
-    fn xfer_drawable_fields(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        receiving_audio_device: Option<
-            &std::sync::Arc<std::sync::Mutex<game_engine::common::audio::AudioManager>>,
-        >,
-        native_receiving_context: bool,
-        disabled_icon_content: DisabledIconContent<'_>,
-        original: bool,
-    ) -> Result<(), String> {
-        // PARITY_NOTE: C++ Drawable::xfer is at version 7 (Drawable.cpp line 4900).
-        // Rust version 3 adds object_id, drawable module stub, and instance_is_identity.
-        // Rust version 4 adds the instance matrix after instance_is_identity.
-        // Rust version 5 adds DrawableInfo shroud status object id.
-        // Rust version 6 stores icons in C++ layout: count byte followed by entries.
-        // Rust version 7 adds the C++ ambient sound tail and stops writing Rust-only tail fields.
         const CURRENT_VERSION: XferVersion = 7;
         let mut version = CURRENT_VERSION;
         xfer.xfer_version(&mut version, CURRENT_VERSION)
             .map_err(|e| format!("{:?}", e))?;
+        if version != CURRENT_VERSION {
+            return Err(format!("Unsupported Rust Drawable version {version}"));
+        }
 
         // --- drawable id (C++ line 4919: xferDrawableID) ---
         let mut id = self.id.0;
@@ -128,39 +69,25 @@ impl BasicDrawable {
         self.id = DrawableId(id);
         self.drawable_info.set_drawable_id(id);
 
-        // --- condition state (C++ version >= 2, line 4924) ---
-        if version >= 2 {
-            if original {
-                self.load_original_condition_flags(xfer)?;
-            } else {
-                let mut flags = self.model_condition_flags.clone();
-                xfer_model_condition_flags(xfer, &mut flags)?;
-                if xfer.get_xfer_mode() == XferMode::Load {
-                    self.replace_model_condition_flags(flags, true);
-                }
-            }
+        // --- condition state (C++ line 4924) ---
+        let mut flags = self.model_condition_flags.clone();
+        xfer_model_condition_flags(xfer, &mut flags)?;
+        if xfer.get_xfer_mode() == XferMode::Load {
+            self.replace_model_condition_flags(flags, true);
         }
 
-        if !original || version >= 5 {
-            let mut transform = Matrix4::translation(self.position).mul(&self.base_transform);
-            xfer_matrix3d(xfer, &mut transform)?;
-            if xfer.get_xfer_mode() == XferMode::Load {
-                self.position = Vector3::new(
-                    transform.elements[0][3],
-                    transform.elements[1][3],
-                    transform.elements[2][3],
-                );
-                transform.elements[0][3] = 0.0;
-                transform.elements[1][3] = 0.0;
-                transform.elements[2][3] = 0.0;
-                self.base_transform = transform;
-            }
-        } else if version >= 3 {
-            xfer_vector3(xfer, &mut self.position)?;
-            let mut orientation = 0.0;
-            xfer.xfer_real(&mut orientation)
-                .map_err(|e| format!("{e:?}"))?;
-            self.base_transform = Matrix4::rotation_z(orientation);
+        let mut transform = Matrix4::translation(self.position).mul(&self.base_transform);
+        xfer_matrix3d(xfer, &mut transform)?;
+        if xfer.get_xfer_mode() == XferMode::Load {
+            self.position = Vector3::new(
+                transform.elements[0][3],
+                transform.elements[1][3],
+                transform.elements[2][3],
+            );
+            transform.elements[0][3] = 0.0;
+            transform.elements[1][3] = 0.0;
+            transform.elements[2][3] = 0.0;
+            self.base_transform = transform;
         }
 
         // --- selection flash envelope (C++ line 4956) ---
@@ -237,21 +164,13 @@ impl BasicDrawable {
             .map_err(|e| format!("{:?}", e))?;
         self.decal_opacity = decal_opacity;
 
-        // --- object id (C++ line 5010: xferObjectID, with validation) ---
-        if original || version >= 3 {
-            let mut object_id = self.object_id.unwrap_or(0);
-            xfer.xfer_object_id(&mut object_id)
-                .map_err(|e| format!("{e:?}"))?;
-            if xfer.get_xfer_mode() == XferMode::Load {
-                let saved = (object_id != 0).then_some(object_id);
-                if original && self.object_id != saved {
-                    return Err(format!(
-                        "Original Drawable {} is attached to the wrong object",
-                        self.id.0
-                    ));
-                }
-                self.object_id = saved;
-            }
+        // --- object id (C++ line 5010: xferObjectID) ---
+        let mut object_id = self.object_id.unwrap_or(0);
+        xfer.xfer_object_id(&mut object_id)
+            .map_err(|e| format!("{e:?}"))?;
+        if xfer.get_xfer_mode() == XferMode::Load {
+            let saved = (object_id != 0).then_some(object_id);
+            self.object_id = saved;
         }
 
         // --- status (C++ line 5059: xferUnsignedInt) ---
@@ -306,9 +225,7 @@ impl BasicDrawable {
         }
 
         // --- drawable modules (C++ line 5130: xferDrawableModules) ---
-        if original || version >= 3 {
-            xfer_drawable_modules(xfer, &mut self.draw_modules)?;
-        }
+        xfer_drawable_modules(xfer, &mut self.draw_modules)?;
 
         // --- stealth look (C++ line 5133: xferUser sizeof StealthLookType) ---
         let mut stealth_look = stealth_look_to_u32(self.stealth_look);
@@ -347,17 +264,12 @@ impl BasicDrawable {
         self.second_material_pass_opacity = second_material_pass_opacity;
 
         // --- instance is identity (C++ line 5152) ---
-        // PARITY_NOTE: Added in version 3. C++ uses xferBool.
-        if original || version >= 3 {
-            let mut instance_is_identity = self.is_instance_identity();
-            xfer.xfer_bool(&mut instance_is_identity)
-                .map_err(|e| format!("{:?}", e))?;
-        }
+        let mut instance_is_identity = self.is_instance_identity();
+        xfer.xfer_bool(&mut instance_is_identity)
+            .map_err(|e| format!("{:?}", e))?;
 
         // --- instance matrix (C++ line 5155) ---
-        if original || version >= 4 {
-            xfer_matrix3d_user(xfer, &mut self.instance_transform)?;
-        }
+        xfer_matrix3d_user(xfer, &mut self.instance_transform)?;
 
         // --- instance scale (C++ line 5158) ---
         let mut instance_scale = self.instance_scale;
@@ -366,14 +278,8 @@ impl BasicDrawable {
         self.instance_scale = instance_scale;
 
         // --- drawable info shroud-status object id (C++ line 5161) ---
-        if original || version >= 5 {
-            xfer.xfer_object_id(&mut self.drawable_info.shroud_status_object_id)
-                .map_err(|e| format!("{:?}", e))?;
-        }
-
-        if original && version < 2 {
-            self.load_original_condition_flags(xfer)?;
-        }
+        xfer.xfer_object_id(&mut self.drawable_info.shroud_status_object_id)
+            .map_err(|e| format!("{:?}", e))?;
 
         // --- expiration date (C++ line 5182: xferUnsignedInt) ---
         let mut expiration = self.expiration_frame.unwrap_or(0);
@@ -386,45 +292,29 @@ impl BasicDrawable {
         };
 
         // --- icon count + icons (C++ line 5185-5267) ---
-        if original || version >= 6 {
-            match xfer.get_xfer_mode() {
-                XferMode::Save | XferMode::Crc => {
-                    let mut empty_icon_info;
-                    let icon_info = match self.icon_info.as_mut() {
-                        Some(icon_info) => icon_info,
-                        None => {
-                            empty_icon_info = IconInfo::new();
-                            &mut empty_icon_info
-                        }
-                    };
-                    icon_info.xfer_cpp_layout(xfer)?;
-                }
-                XferMode::Load => {
-                    let mut icon_info = IconInfo::new();
-                    icon_info.xfer_cpp_layout_with_disabled_content(xfer, disabled_icon_content)?;
-                    self.icon_info = if icon_info.icons.is_empty() {
-                        None
-                    } else {
-                        Some(icon_info)
-                    };
-                }
-                XferMode::Invalid => {
-                    return Err("BasicDrawable::xfer - invalid xfer mode".to_string());
-                }
+        match xfer.get_xfer_mode() {
+            XferMode::Save | XferMode::Crc => {
+                let mut empty_icon_info;
+                let icon_info = match self.icon_info.as_mut() {
+                    Some(icon_info) => icon_info,
+                    None => {
+                        empty_icon_info = IconInfo::new();
+                        &mut empty_icon_info
+                    }
+                };
+                icon_info.xfer_cpp_layout(xfer)?;
             }
-        } else {
-            let mut has_icon_info = self.icon_info.is_some();
-            xfer.xfer_bool(&mut has_icon_info)
-                .map_err(|e| format!("{:?}", e))?;
-            if has_icon_info {
-                if self.icon_info.is_none() {
-                    self.icon_info = Some(IconInfo::new());
-                }
-                if let Some(ref mut icon_info) = self.icon_info {
-                    icon_info.xfer_versioned_with_disabled_content(xfer, disabled_icon_content)?;
-                }
-            } else {
-                self.icon_info = None;
+            XferMode::Load => {
+                let mut icon_info = IconInfo::new();
+                icon_info.xfer_cpp_layout_with_disabled_content(xfer, disabled_icon_content)?;
+                self.icon_info = if icon_info.icons.is_empty() {
+                    None
+                } else {
+                    Some(icon_info)
+                };
+            }
+            XferMode::Invalid => {
+                return Err("BasicDrawable::xfer - invalid xfer mode".to_string());
             }
         }
 
@@ -449,176 +339,127 @@ impl BasicDrawable {
         }
 
         // --- ambient sound enabled (C++ line 5300: version >= 4) ---
-        if version >= 4 {
-            let mut ambient_sound_enabled = self.ambient_sound_enabled;
-            xfer.xfer_bool(&mut ambient_sound_enabled)
-                .map_err(|e| format!("{:?}", e))?;
-            self.ambient_sound_enabled = ambient_sound_enabled;
-        }
+        let mut ambient_sound_enabled = self.ambient_sound_enabled;
+        xfer.xfer_bool(&mut ambient_sound_enabled)
+            .map_err(|e| format!("{:?}", e))?;
+        self.ambient_sound_enabled = ambient_sound_enabled;
 
         // --- ambient sound enabled from script (C++ line 5305: version >= 6) ---
-        if version >= 6 {
-            let mut ambient_sound_enabled_from_script = self.ambient_sound_enabled_from_script;
-            xfer.xfer_bool(&mut ambient_sound_enabled_from_script)
-                .map_err(|e| format!("{:?}", e))?;
-            self.ambient_sound_enabled_from_script = ambient_sound_enabled_from_script;
-        }
+        let mut ambient_sound_enabled_from_script = self.ambient_sound_enabled_from_script;
+        xfer.xfer_bool(&mut ambient_sound_enabled_from_script)
+            .map_err(|e| format!("{:?}", e))?;
+        self.ambient_sound_enabled_from_script = ambient_sound_enabled_from_script;
 
         // --- custom ambient sound info (C++ line 5311: version >= 7) ---
-        if version >= 7 {
-            let mut customized =
-                self.custom_sound_ambient_off || self.custom_sound_ambient_dynamic_info.is_some();
-            xfer.xfer_bool(&mut customized)
+        let mut customized =
+            self.custom_sound_ambient_off || self.custom_sound_ambient_dynamic_info.is_some();
+        xfer.xfer_bool(&mut customized)
+            .map_err(|e| format!("{:?}", e))?;
+
+        if customized {
+            let mut customized_to_silence = self.custom_sound_ambient_off;
+            xfer.xfer_bool(&mut customized_to_silence)
                 .map_err(|e| format!("{:?}", e))?;
 
-            if customized {
-                let mut customized_to_silence = self.custom_sound_ambient_off;
-                xfer.xfer_bool(&mut customized_to_silence)
-                    .map_err(|e| format!("{:?}", e))?;
+            if xfer.get_xfer_mode() == XferMode::Load {
+                self.custom_sound_ambient_off = customized_to_silence;
+                if !customized_to_silence {
+                    let mut base_info_name = String::new();
+                    xfer.xfer_ascii_string(&mut base_info_name)
+                        .map_err(|e| format!("{:?}", e))?;
 
-                if xfer.get_xfer_mode() == XferMode::Load {
-                    self.custom_sound_ambient_off = customized_to_silence;
-                    if !customized_to_silence {
-                        let mut base_info_name = String::new();
-                        xfer.xfer_ascii_string(&mut base_info_name)
-                            .map_err(|e| format!("{:?}", e))?;
-
-                        let compatibility_manager =
-                            if receiving_audio_device.is_none() && !native_receiving_context {
-                                get_global_audio_manager()
-                            } else {
-                                None
-                            };
-                        let base = if let Some(device) = receiving_audio_device {
-                            device
-                                .lock()
-                                .map_err(|_| {
-                                    "receiving drawable audio manager poisoned".to_string()
-                                })?
-                                .find_audio_event_info(&base_info_name)
-                        } else if !native_receiving_context {
-                            match compatibility_manager.as_ref() {
-                                Some(manager) => manager
-                                    .lock()
-                                    .map_err(|_| "ambient audio catalog lock poisoned".to_string())?
-                                    .find_audio_event_info(&base_info_name),
-                                None => None,
-                            }
+                    let compatibility_manager =
+                        if receiving_audio_device.is_none() && !native_receiving_context {
+                            get_global_audio_manager()
                         } else {
                             None
                         };
-                        // No native catalog borrow survives Xfer or callbacks.
-                        let custom_info = load_custom_ambient_info(
-                            xfer,
-                            base.as_deref(),
-                            &base_info_name,
-                            self.id,
-                        )?;
-                        if base.is_some() || native_receiving_context {
-                            // Native events carry their own Arc<AudioEventInfo>
-                            // at submission. Registering this C++ custom name
-                            // in a shared manager aliases same-ID worlds.
-                            if !native_receiving_context {
-                                if let Some(manager) = compatibility_manager.as_ref() {
-                                    manager
-                                        .lock()
-                                        .map_err(|_| {
-                                            "ambient audio catalog lock poisoned".to_string()
-                                        })?
-                                        .register_audio_event_info(
-                                            custom_info.get_audio_event_info().clone(),
-                                        );
-                                }
-                            }
-                            self.custom_sound_ambient_base_name = Some(base_info_name);
-                            self.custom_sound_ambient_dynamic_info = Some(custom_info);
-                            self.custom_sound_ambient_base_resolved = base.is_some();
-                        } else {
-                            self.custom_sound_ambient_base_name = None;
-                            self.custom_sound_ambient_dynamic_info = None;
-                            self.custom_sound_ambient_base_resolved = false;
+                    let base = if let Some(device) = receiving_audio_device {
+                        device
+                            .lock()
+                            .map_err(|_| {
+                                "receiving drawable audio manager poisoned".to_string()
+                            })?
+                            .find_audio_event_info(&base_info_name)
+                    } else if !native_receiving_context {
+                        match compatibility_manager.as_ref() {
+                            Some(manager) => manager
+                                .lock()
+                                .map_err(|_| "ambient audio catalog lock poisoned".to_string())?
+                                .find_audio_event_info(&base_info_name),
+                            None => None,
                         }
+                    } else {
+                        None
+                    };
+                    // No native catalog borrow survives Xfer or callbacks.
+                    let custom_info = load_custom_ambient_info(
+                        xfer,
+                        base.as_deref(),
+                        &base_info_name,
+                        self.id,
+                    )?;
+                    if base.is_some() || native_receiving_context {
+                        // Native events carry their own Arc<AudioEventInfo>
+                        // at submission. Registering this C++ custom name
+                        // in a shared manager aliases same-ID worlds.
+                        if !native_receiving_context {
+                            if let Some(manager) = compatibility_manager.as_ref() {
+                                manager
+                                    .lock()
+                                    .map_err(|_| {
+                                        "ambient audio catalog lock poisoned".to_string()
+                                    })?
+                                    .register_audio_event_info(
+                                        custom_info.get_audio_event_info().clone(),
+                                    );
+                            }
+                        }
+                        self.custom_sound_ambient_base_name = Some(base_info_name);
+                        self.custom_sound_ambient_dynamic_info = Some(custom_info);
+                        self.custom_sound_ambient_base_resolved = base.is_some();
                     } else {
                         self.custom_sound_ambient_base_name = None;
                         self.custom_sound_ambient_dynamic_info = None;
                         self.custom_sound_ambient_base_resolved = false;
                     }
-                } else if !customized_to_silence {
-                    let mut base_info_name = self
-                        .custom_sound_ambient_base_name
-                        .clone()
-                        .or_else(|| {
-                            self.custom_sound_ambient_dynamic_info
-                                .as_ref()
-                                .map(|info| info.get_original_name().to_string())
-                        })
-                        .unwrap_or_default();
-                    xfer.xfer_ascii_string(&mut base_info_name)
-                        .map_err(|e| format!("{:?}", e))?;
-
-                    let Some(custom_info) = self.custom_sound_ambient_dynamic_info.as_mut() else {
-                        return Err(
-                            "BasicDrawable::xfer - missing custom ambient sound data".to_string()
-                        );
-                    };
-                    custom_info
-                        .xfer_no_name(xfer)
-                        .map_err(|e| format!("{:?}", e))?;
+                } else {
+                    self.custom_sound_ambient_base_name = None;
+                    self.custom_sound_ambient_dynamic_info = None;
+                    self.custom_sound_ambient_base_resolved = false;
                 }
-            } else if xfer.get_xfer_mode() == XferMode::Load {
-                self.custom_sound_ambient_off = false;
-                self.custom_sound_ambient_base_name = None;
-                self.custom_sound_ambient_dynamic_info = None;
-                self.custom_sound_ambient_base_resolved = false;
+            } else if !customized_to_silence {
+                let mut base_info_name = self
+                    .custom_sound_ambient_base_name
+                    .clone()
+                    .or_else(|| {
+                        self.custom_sound_ambient_dynamic_info
+                            .as_ref()
+                            .map(|info| info.get_original_name().to_string())
+                    })
+                    .unwrap_or_default();
+                xfer.xfer_ascii_string(&mut base_info_name)
+                    .map_err(|e| format!("{:?}", e))?;
+
+                let Some(custom_info) = self.custom_sound_ambient_dynamic_info.as_mut() else {
+                    return Err(
+                        "BasicDrawable::xfer - missing custom ambient sound data".to_string()
+                    );
+                };
+                custom_info
+                    .xfer_no_name(xfer)
+                    .map_err(|e| format!("{:?}", e))?;
             }
+        } else if xfer.get_xfer_mode() == XferMode::Load {
+            self.custom_sound_ambient_off = false;
+            self.custom_sound_ambient_base_name = None;
+            self.custom_sound_ambient_dynamic_info = None;
+            self.custom_sound_ambient_base_resolved = false;
         }
-
-        // --- Rust-specific fields not in C++ (preserved for old Rust save compatibility) ---
-        if original || version >= 7 {
-            if xfer.get_xfer_mode() == XferMode::Load {
-                self.reset_volatile_shroud_state();
-            }
-            return Ok(());
-        }
-
-        let mut visible = self.visible;
-        xfer.xfer_bool(&mut visible)
-            .map_err(|e| format!("{:?}", e))?;
-        self.visible = visible;
-
-        let mut selected = self.selected;
-        xfer.xfer_bool(&mut selected)
-            .map_err(|e| format!("{:?}", e))?;
-        self.selected = selected;
-
-        let mut selectable = self.selectable;
-        xfer.xfer_bool(&mut selectable)
-            .map_err(|e| format!("{:?}", e))?;
-        self.selectable = selectable;
-
-        let mut opacity = self.opacity;
-        xfer.xfer_real(&mut opacity)
-            .map_err(|e| format!("{:?}", e))?;
-        self.opacity = opacity;
-
-        xfer_vector3(xfer, &mut self.tint_color)?;
-
-        let mut receives_dynamic_lights = self.receives_dynamic_lights;
-        xfer.xfer_bool(&mut receives_dynamic_lights)
-            .map_err(|e| format!("{:?}", e))?;
-        self.receives_dynamic_lights = receives_dynamic_lights;
-
-        xfer_vector3(xfer, &mut self.terrain_decal_size)?;
-
-        let mut current_frame = self.current_frame;
-        xfer.xfer_unsigned_int(&mut current_frame)
-            .map_err(|e| format!("{:?}", e))?;
-        self.current_frame = current_frame;
 
         if xfer.get_xfer_mode() == XferMode::Load {
             self.reset_volatile_shroud_state();
         }
-
         Ok(())
     }
 
@@ -800,7 +641,7 @@ impl Snapshotable for BasicDrawable {
             .map_err(|e| format!("{:?}", e))?;
         if has_icon_info {
             if let Some(ref icon_info) = self.icon_info {
-                Snapshotable::crc(icon_info, xfer)?;
+                icon_info.crc_cpp_layout(xfer)?;
             }
         }
 
@@ -867,82 +708,6 @@ impl Snapshotable for BasicDrawable {
             self.stop_ambient_sound();
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod original_xfer_tests {
-    use super::*;
-    use game_engine::common::system::xfer_load::XferLoad;
-
-    #[test]
-    fn original_drawable_versions_leave_the_following_field_aligned() {
-        for version in [1, 2, 3, 4, 5, 7] {
-            // Drawable.cpp:4890–5360, an unattached drawable without optional
-            // envelopes, modules, icons, or ambient overrides.
-            let mut record = vec![version];
-            record.extend(42_u32.to_le_bytes());
-            let conditions = b"\x01\0\0\0\0";
-            if version >= 2 {
-                record.extend(conditions);
-            }
-            let position = Vector3::new(4.0, 5.0, 6.0);
-            let rotation = Matrix4::rotation_z(0.25);
-            if version >= 5 {
-                record.push(1);
-                let transform = Matrix4::translation(position).mul(&rotation);
-                for value in transform.elements.iter().take(3).flatten() {
-                    record.extend(value.to_le_bytes());
-                }
-            } else if version >= 3 {
-                for value in [position.x, position.y, position.z, 0.25] {
-                    record.extend(value.to_le_bytes());
-                }
-            }
-            record.extend([0; 2]); // Envelopes.
-            record.extend([0; 4 + 6 * 4 + 4]); // Decal, opacity fields, object ID.
-            record.extend([0; 6 * 4 + 1]); // Status fields and locomotor flag.
-            record.extend([1, 2, 0, 0, 0, 0, 0]); // Two empty module buckets.
-            record.extend([0; 3 * 4 + 2 + 4]); // Stealth, flash, hidden and heat vision.
-            record.push(1); // Instance is identity.
-            for value in Matrix4::identity().elements.iter().take(3).flatten() {
-                record.extend(value.to_le_bytes());
-            }
-            record.extend(1.0_f32.to_le_bytes());
-            record.extend(0_u32.to_le_bytes()); // Shroud object ID.
-            if version < 2 {
-                record.extend(conditions);
-            }
-            record.extend(123_u32.to_le_bytes()); // Expiration frame.
-            record.push(0); // Icon count.
-            if version >= 4 {
-                record.push(1);
-            }
-            if version >= 6 {
-                record.push(1);
-            }
-            if version >= 7 {
-                record.push(0);
-            }
-            record.extend(0x1357_ABCD_u32.to_le_bytes());
-
-            let mut drawable = BasicDrawable::new(DrawableId(1));
-            let initial = Vector3::new(1.0, 2.0, 3.0);
-            drawable.position = initial;
-            let mut xfer = XferLoad::new(record.as_slice(), 1);
-            drawable.load_original_drawable_xfer(&mut xfer).unwrap();
-            let mut following = 0;
-            xfer.xfer_unsigned_int(&mut following).unwrap();
-            assert_eq!(following, 0x1357_ABCD, "version {version}");
-            assert_eq!(drawable.expiration_frame, Some(123), "version {version}");
-            assert_eq!(
-                drawable.position,
-                if version >= 3 { position } else { initial }
-            );
-            if version >= 3 {
-                assert_eq!(drawable.base_transform.elements, rotation.elements);
-            }
-        }
     }
 }
 

@@ -4,7 +4,7 @@ use super::*;
 use crate::system::{Anim2D, Anim2DCollection};
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::{Anim2DTemplate, get_anim2d_collection};
-use game_engine::common::system::{Snapshotable, Xfer, XferMode, XferVersion};
+use game_engine::common::system::{Snapshotable, Xfer, XferMode};
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use std::any::Any;
@@ -241,19 +241,6 @@ impl IconInfo {
         self.xfer_icon_entries(xfer, icon_count, disabled_content)
     }
 
-    pub(crate) fn xfer_versioned_with_disabled_content(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        disabled_content: DisabledIconContent<'_>,
-    ) -> Result<(), String> {
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| format!("{:?}", e))?;
-
-        self.xfer_cpp_layout_with_disabled_content(xfer, disabled_content)
-    }
-
     fn xfer_icon_entries(
         &mut self,
         xfer: &mut dyn Xfer,
@@ -331,10 +318,7 @@ impl IconInfo {
 
         Ok(())
     }
-}
-
-impl Snapshotable for IconInfo {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
+    pub(super) fn crc_cpp_layout(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
         let mut icon_count = self.icons.len().min(u8::MAX as usize) as u8;
         xfer.xfer_unsigned_byte(&mut icon_count)
             .map_err(|e| format!("{:?}", e))?;
@@ -365,13 +349,6 @@ impl Snapshotable for IconInfo {
         Ok(())
     }
 
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.xfer_versioned_with_disabled_content(xfer, DisabledIconContent::Compatibility)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
 }
 
 impl BasicDrawable {

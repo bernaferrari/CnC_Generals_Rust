@@ -154,10 +154,9 @@ payload exactly.
 - The live save-slot reader and info scanner accept the GeneralsRust
   `GZHRSAV` archive. They reject the retail C++ named-chunk `.sav` container
   with `InvalidFormat`.
-- `BasicDrawable::load_original_drawable_xfer` reads individual C++ Drawable
-  records through v7 for a drawable with its object and modules already
-  attached. The Drawable snapshot trait reads Rust positional records, which
-  reuse the version numbers with a different layout.
+- The remaining direct Drawable snapshot trait transfers Rust positional v7
+  records. The save-slot reader restores typed Drawable records from the
+  GeneralsRust archive.
 - Archive 8 and world schema 139 are the supported save versions. Schema 117
   removed positional lifecycle bytes. Schema 118 records SpawnBehavior
   continuation separately from constructor-owned state. Schema 119 includes
