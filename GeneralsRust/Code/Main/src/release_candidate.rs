@@ -585,8 +585,22 @@ mod tests {
         );
     }
 
+    fn run_on_harness_stack(body: fn()) {
+        let worker = std::thread::Builder::new()
+            .stack_size(crate::parallel_harness::HARNESS_THREAD_STACK)
+            .spawn(body)
+            .expect("spawn large-stack release candidate test thread");
+        if let Err(panic) = worker.join() {
+            std::panic::resume_unwind(panic);
+        }
+    }
+
     #[test]
     fn release_candidate_package_runs() {
+        run_on_harness_stack(release_candidate_package_runs_body);
+    }
+
+    fn release_candidate_package_runs_body() {
         let report = run_release_candidate_package(2, 5).unwrap();
         assert!(report.soak_ok, "{}", report.detail);
         assert!(report.deterministic_match, "{}", report.detail);
