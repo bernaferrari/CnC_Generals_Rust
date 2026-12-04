@@ -1,10 +1,8 @@
 //! Draw ownership of DynamicShroudClearingRangeUpdate's authored 30 grid decals.
 use crate::game_logic::{GameLogic, ObjectId, ScriptPresentationEffects};
 use game_client::radius_decal::{ShadowHandle, ShadowTypeInfo};
-use gamelogic::object::behavior::dynamic_shroud_clearing_range_update::DynamicShroudClearingRangeUpdateModuleData;
 use generals_sim::object::dynamic_shroud::{
-    grid_decal_planar_position, replay_after_updates, DynamicShroudConfig, DynamicShroudState,
-    GRID_FX_DECAL_COUNT,
+    DynamicShroudConfig, DynamicShroudRuntime, GRID_FX_DECAL_COUNT, grid_decal_planar_positions,
 };
 use std::sync::{Arc, Weak};
 
@@ -28,7 +26,7 @@ struct SpyGrid {
     identity: Weak<()>,
     start_frame: u32,
     config: DynamicShroudConfig,
-    native_range: f32,
+    runtime: DynamicShroudRuntime,
     last_frame: Option<u32>,
     info: ShadowTypeInfo,
     color: u32,
@@ -62,14 +60,14 @@ impl GameLogic {
         else {
             return;
         };
-        let data = module.data.read();
-        let Some(module) = data
-            .as_any()
-            .downcast_ref::<DynamicShroudClearingRangeUpdateModuleData>()
+        let Some(module) = module
+            .data
+            .read()
+            .get_dynamic_shroud_clearing_range_update_config()
         else {
             return;
         };
-        let decal = &module.grid_decal_template;
+        let decal = module.grid_decal_template;
         if decal.texture_name.is_empty() {
             return;
         }
@@ -85,26 +83,31 @@ impl GameLogic {
         } else {
             decal.color
         };
+        let config = DynamicShroudConfig {
+            shrink_delay: module.shrink_delay,
+            shrink_time: module.shrink_time,
+            grow_delay: module.grow_delay,
+            grow_time: module.grow_time,
+            final_vision: module.final_vision,
+            change_interval: module.change_interval,
+            grow_interval: module.grow_interval,
+        };
         self.spy_satellites.grid_decals.0.push(SpyGrid {
             ping,
             identity: Arc::downgrade(&ping_object.visual_draw_identity_token),
             start_frame: self.frame,
-            config: DynamicShroudConfig {
-                shrink_delay: module.shrink_delay,
-                shrink_time: module.shrink_time,
-                grow_delay: module.grow_delay,
-                grow_time: module.grow_time,
-                final_vision: module.final_vision,
-                change_interval: module.change_interval,
-                grow_interval: module.grow_interval,
-            },
-            native_range: ping_object.get_shroud_clearing_range(),
+            config,
+            runtime: DynamicShroudRuntime::new(
+                config,
+                self.frame,
+                ping_object.get_shroud_clearing_range(),
+            ),
             last_frame: None,
             info: ShadowTypeInfo {
                 allow_updates: false,
                 allow_world_align: true,
                 shadow_type: decal.shadow_type,
-                shadow_name: decal.texture_name.clone(),
+                shadow_name: decal.texture_name.into(),
                 size_x: DECAL_WIDTH,
                 size_y: DECAL_WIDTH,
                 offset_x: 0.0,
@@ -134,10 +137,6 @@ impl GameLogic {
             {
                 return false;
             }
-            let elapsed = frame.saturating_sub(grid.start_frame);
-            if elapsed >= grid.config.grow_delay.saturating_add(grid.config.grow_time) {
-                return false;
-            }
             if grid.last_frame == Some(frame) {
                 return true;
             }
@@ -153,26 +152,30 @@ impl GameLogic {
                 }
             }
 
-            let center = object.get_position();
-            let replay = replay_after_updates(grid.config, grid.native_range, elapsed);
-            let grid_frame = replay
-                .last_effects
-                .animate_grid_decals
-                .unwrap_or_else(|| replay.runtime.grid_frame());
-            let opacity = game_engine::base_type::real_to_int(255.0 * grid_frame.opacity);
-            for (i, mark) in grid.marks.iter().enumerate() {
-                if let Some(mark) = mark {
-                    let (x, y) =
-                        grid_decal_planar_position(center.x, center.z, grid_frame.radius, i);
-                    mark.set_position(x, y, 0.0);
-                    mark.set_opacity(opacity);
+            // The creation frame runs the first update, which animates before
+            // increasing vision. Entering Sustaining only kills decals on its
+            // next update, after the last grow frame has been drawn.
+            let next_frame = grid
+                .last_frame
+                .map_or(grid.start_frame, |last| last.saturating_add(1));
+            let mut grid_frame = None;
+            for update_frame in next_frame..=frame {
+                let effects = grid.runtime.update(grid.config, update_frame);
+                if effects.kill_grid_decals {
+                    return false;
                 }
+                grid_frame = effects.animate_grid_decals.or(grid_frame);
             }
-            if !matches!(
-                replay.runtime.state,
-                DynamicShroudState::NotStartedYet | DynamicShroudState::Growing
-            ) {
-                return false;
+            if let Some(grid_frame) = grid_frame {
+                let center = object.get_position();
+                let opacity = game_engine::base_type::real_to_int(255.0 * grid_frame.opacity);
+                let positions = grid_decal_planar_positions(center.x, center.z, grid_frame.radius);
+                for (mark, (x, y)) in grid.marks.iter().zip(positions) {
+                    if let Some(mark) = mark {
+                        mark.set_position(x, y, 0.0);
+                        mark.set_opacity(opacity);
+                    }
+                }
             }
             grid.last_frame = Some(frame);
             true

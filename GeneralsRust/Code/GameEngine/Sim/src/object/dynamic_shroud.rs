@@ -239,22 +239,25 @@ impl DynamicShroudRuntime {
     }
 }
 
-/// C++ `animateGridDecals` planar position for one decal index. `center_x` and
+/// C++ `animateGridDecals` planar positions in decal order. `center_x` and
 /// `center_y` are the caller's original ground-plane coordinates; the function
 /// deliberately does not impose the host's vertical axis convention.
-pub fn grid_decal_planar_position(
+pub fn grid_decal_planar_positions(
     center_x: f32,
     center_y: f32,
     radius: f32,
-    index: usize,
-) -> (f32, f32) {
-    let angle = index as f32 * ((std::f32::consts::PI * 2.0) / GRID_FX_DECAL_COUNT as f32);
-    let x = center_x + angle.sin() * radius;
-    let y = center_y + angle.cos() * radius;
-    (
-        x - (x as i32 % GRID_FX_DECAL_SPACING) as f32,
-        y - (y as i32 % GRID_FX_DECAL_SPACING) as f32,
-    )
+) -> impl ExactSizeIterator<Item = (f32, f32)> {
+    let angle_increment = std::f32::consts::TAU / GRID_FX_DECAL_COUNT as f32;
+    let mut angle = 0.0_f32;
+    (0..GRID_FX_DECAL_COUNT).map(move |_| {
+        let x = center_x + angle.sin() * radius;
+        let y = center_y + angle.cos() * radius;
+        angle += angle_increment;
+        (
+            x - (x as i32 % GRID_FX_DECAL_SPACING) as f32,
+            y - (y as i32 % GRID_FX_DECAL_SPACING) as f32,
+        )
+    })
 }
 
 /// Deterministic replay result for host residuals that persist activation
@@ -380,10 +383,10 @@ mod tests {
 
     #[test]
     fn grid_positions_snap_like_cpp_integer_remainder() {
-        let (x, y) = grid_decal_planar_position(100.0, 200.0, 0.0, 0);
+        let (x, y) = grid_decal_planar_positions(100.0, 200.0, 0.0).next().unwrap();
         assert_eq!(x, 92.0);
         assert_eq!(y, 184.0);
-        let (x2, y2) = grid_decal_planar_position(100.0, 200.0, 10.0, 0);
+        let (x2, y2) = grid_decal_planar_positions(100.0, 200.0, 10.0).next().unwrap();
         assert_eq!(x2, 92.0);
         assert_eq!(y2, 207.0);
     }

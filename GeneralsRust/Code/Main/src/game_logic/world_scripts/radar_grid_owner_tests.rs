@@ -84,12 +84,11 @@ fn archive_entry(files: &mut BigFileSystem, entry: &str) -> Vec<u8> {
 #[test]
 #[ignore = "requires original Zero Hour INI and map archives"]
 fn mounted_radar_scan_reveals_and_detects_without_a_projected_grid() {
-    let content = crate::fixture_content::retail_content_root()
-        .join("Command & Conquer Generals Zero Hour/Data");
     let (radar, movement, map) = {
         let _common = game_engine::common::common_services::CommonServicesScope::new();
         let mut ini = BigFileSystem::new();
-        ini.open_archive_file(content.join("INIZH.big")).unwrap();
+        ini.open_archive_file(crate::fixture_content::retail_zero_hour_big_archive("INIZH.big"))
+            .unwrap();
         let object_lists = archive_entry(&mut ini, "Data/INI/ObjectCreationList.ini");
         let object_lists = String::from_utf8_lossy(&object_lists);
         let scan_list = object_lists
@@ -118,7 +117,8 @@ fn mounted_radar_scan_reveals_and_detects_without_a_projected_grid() {
             .overlay_ini_text(&String::from_utf8_lossy(&game_data))
             .unwrap();
         let mut maps = BigFileSystem::new();
-        maps.open_archive_file(content.join("MapsZH.big")).unwrap();
+        maps.open_archive_file(crate::fixture_content::retail_zero_hour_big_archive("MapsZH.big"))
+            .unwrap();
         let map_bytes = archive_entry(&mut maps, "Maps/Lone Eagle/Lone Eagle.map");
         let mut map = MapLoader::new();
         map.load_map_from_bytes(&map_bytes).unwrap();
@@ -237,12 +237,11 @@ fn mounted_spy_satellite_emits_the_original_30_grid_marks_and_retires_them() {
         0xd5ef57b5, 0xbf795f66,
     ];
 
-    let content = crate::fixture_content::retail_content_root()
-        .join("Command & Conquer Generals Zero Hour/Data");
     let (satellite, movement, map) = {
         let _common = game_engine::common::common_services::CommonServicesScope::new();
         let mut ini = BigFileSystem::new();
-        ini.open_archive_file(content.join("INIZH.big")).unwrap();
+        ini.open_archive_file(crate::fixture_content::retail_zero_hour_big_archive("INIZH.big"))
+            .unwrap();
         let system_ini = archive_entry(&mut ini, "Data/INI/Object/System.ini");
         let system_ini = String::from_utf8_lossy(&system_ini);
         let satellite = system_ini
@@ -260,7 +259,8 @@ fn mounted_spy_satellite_emits_the_original_30_grid_marks_and_retires_them() {
             .overlay_ini_text(&String::from_utf8_lossy(&game_data))
             .unwrap();
         let mut maps = BigFileSystem::new();
-        maps.open_archive_file(content.join("MapsZH.big")).unwrap();
+        maps.open_archive_file(crate::fixture_content::retail_zero_hour_big_archive("MapsZH.big"))
+            .unwrap();
         let map_bytes = archive_entry(&mut maps, "Maps/Lone Eagle/Lone Eagle.map");
         let mut map = MapLoader::new();
         map.load_map_from_bytes(&map_bytes).unwrap();

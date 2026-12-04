@@ -24,7 +24,7 @@ use game_engine::common::thing::module::{
     RadiusDecalTemplateConfig,
 };
 use generals_sim::object::dynamic_shroud::{
-    grid_decal_planar_position, DynamicShroudConfig, DynamicShroudGridFrame, DynamicShroudRuntime,
+    grid_decal_planar_positions, DynamicShroudConfig, DynamicShroudGridFrame, DynamicShroudRuntime,
     GRID_FX_DECAL_COUNT,
 };
 use std::sync::{Arc, RwLock, Weak};
@@ -547,8 +547,8 @@ impl DynamicShroudClearingRangeUpdate {
         let radius = grid.radius;
         let opacity = grid.opacity;
 
-        for (i, decal) in self.grid_decals.iter_mut().enumerate() {
-            let (x, y) = grid_decal_planar_position(center.x, center.y, radius, i);
+        let positions = grid_decal_planar_positions(center.x, center.y, radius);
+        for (decal, (x, y)) in self.grid_decals.iter_mut().zip(positions) {
             decal.set_position(Coord3D::new(x, y, 0.0));
             decal.set_opacity(opacity);
         }
