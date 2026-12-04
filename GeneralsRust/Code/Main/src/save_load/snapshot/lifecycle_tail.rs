@@ -7,31 +7,18 @@ use serde::{Deserialize, Serialize};
 use super::lifecycle_envelope::EntityLifecycleEnvelope;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct LifecycleTail {
-    pub envelopes: Vec<EntityLifecycleEnvelope>,
+pub struct WorldLifecycleSnapshot {
     /// Ordered SpawnBehavior rosters, including the C++ m_spawnIDs list.
     pub spawn_behavior_rosters: Vec<SpawnBehaviorRoster>,
     /// Session-owned conductor continuations, in object registration order.
     pub railroad_cars: Vec<HostRailroadCar>,
 }
 
-/// Object::xfer status belongs to each Object before its team/admission
-/// callbacks. Decode the lifecycle records before retiring the receiving world.
-pub(super) fn preflight_object_status_bits(
-    tail: &LifecycleTail,
-    objects: &std::collections::BTreeMap<ObjectId, super::object::ObjectSnapshot>,
-) -> SaveLoadResult<std::collections::HashMap<ObjectId, u64>> {
-    let mut result = std::collections::HashMap::new();
-    for envelope in &tail.envelopes {
-        let id = ObjectId(envelope.entity_id);
-        if !objects.contains_key(&id) {
-            return Err(SaveLoadError::Corrupted(format!("invalid Object status owner {}", id.0)));
-        }
-        if result.insert(id, envelope.object_status_bits).is_some() {
-            return Err(SaveLoadError::Corrupted(format!("duplicate lifecycle owner {}", id.0)));
-        }
-    }
-    Ok(result)
+/// Detached transfers bind lifecycle state to objects already in the receiver.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LifecycleTail {
+    pub envelopes: Vec<EntityLifecycleEnvelope>,
+    pub world: WorldLifecycleSnapshot,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,21 +41,27 @@ pub struct SpawnBehaviorRosterChild {
 }
 
 pub fn capture_lifecycle_tail(game_logic: &GameLogic) -> SaveLoadResult<LifecycleTail> {
-    let mut tail = LifecycleTail::default();
+    let envelopes = game_logic
+        .host_objects()
+        .registered_values()
+        .map(|object| {
+            object.entity_lifecycle_envelope().map_err(|error| {
+                SaveLoadError::Corrupted(format!("lifecycle capture object {}: {error}", object.id.0))
+            })
+        })
+        .collect::<SaveLoadResult<_>>()?;
+    Ok(LifecycleTail {
+        envelopes,
+        world: capture_world_lifecycle(game_logic),
+    })
+}
+
+pub(super) fn capture_world_lifecycle(game_logic: &GameLogic) -> WorldLifecycleSnapshot {
+    let mut saved = WorldLifecycleSnapshot::default();
     for object in game_logic.host_objects().registered_values() {
         if let Some(car) = game_logic.railroad.get(object.id) {
-            tail.railroad_cars.push(car.capture_continuation());
+            saved.railroad_cars.push(car.capture_continuation());
         }
-        tail.envelopes.push(
-            object
-                .entity_lifecycle_envelope()
-                .map_err(|error| {
-                    SaveLoadError::Corrupted(format!(
-                        "lifecycle capture object {}: {error}",
-                        object.id.0
-                    ))
-                })?,
-        );
         let child_entries = object.spawn_behavior_children_with_slots();
         if !child_entries.is_empty() || GameLogic::supports_spawn_behavior_child_roster(object) {
             // C++ can retain an ID in m_spawnIDs after a removal path that
@@ -87,7 +80,7 @@ pub fn capture_lifecycle_tail(game_logic: &GameLogic) -> SaveLoadResult<Lifecycl
                     }
                 })
                 .collect();
-            tail.spawn_behavior_rosters.push(SpawnBehaviorRoster {
+            saved.spawn_behavior_rosters.push(SpawnBehaviorRoster {
                 producer_id: object.id.0,
                 runtime: object.spawn_behavior.capture_continuation(),
                 door_state: object
@@ -109,13 +102,13 @@ pub fn capture_lifecycle_tail(game_logic: &GameLogic) -> SaveLoadResult<Lifecycl
             });
         }
     }
-    Ok(tail)
+    saved
 }
 
 /// Validate the ordered child identities against detached snapshot records
 /// before SnapshotBuilder replaces any live Object in the receiving world.
 pub(super) fn preflight_spawn_behavior_rosters(
-    tail: &LifecycleTail,
+    tail: &WorldLifecycleSnapshot,
     snapshots: &std::collections::BTreeMap<ObjectId, super::object::ObjectSnapshot>,
     receiving: &GameLogic,
 ) -> SaveLoadResult<()> {
@@ -243,7 +236,7 @@ pub(super) fn preflight_spawn_behavior_rosters(
 
 /// Reject a missing or duplicate car before committing any receiving state.
 pub(super) fn preflight_railroad_owners(
-    tail: &LifecycleTail,
+    tail: &WorldLifecycleSnapshot,
     mut contains_object: impl FnMut(ObjectId) -> bool,
 ) -> SaveLoadResult<()> {
     let mut seen = std::collections::HashSet::new();
@@ -262,62 +255,67 @@ pub fn apply_lifecycle_tail_to_host(
     tail: &LifecycleTail,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    apply_lifecycle_tail_to_host_inner(tail, game_logic, None)
-}
-
-/// A world snapshot already owns visibility in its Object records. Preserve
-/// those values while decoding older lifecycle status masks, before any
-/// candidate is installed or observed by later load continuations.
-pub(super) fn apply_lifecycle_tail_to_host_with_object_snapshots(
-    tail: &LifecycleTail,
-    game_logic: &mut GameLogic,
-    objects: &std::collections::BTreeMap<ObjectId, super::object::ObjectSnapshot>,
-) -> SaveLoadResult<()> {
-    apply_lifecycle_tail_to_host_inner(tail, game_logic, Some(objects))
-}
-
-fn apply_lifecycle_tail_to_host_inner(
-    tail: &LifecycleTail,
-    game_logic: &mut GameLogic,
-    objects: Option<&std::collections::BTreeMap<ObjectId, super::object::ObjectSnapshot>>,
-) -> SaveLoadResult<()> {
-    // Decode the affected component candidates before replacing either owner.
-    // A malformed train continuation cannot clear the running world's cars.
-    preflight_railroad_owners(tail, |id| game_logic.host_objects().lookup(&id).is_some())?;
     let mut candidates = Vec::new();
-    let mut railroad = crate::game_logic::host_railroad::HostRailroadRegistry::default();
-    for car in &tail.railroad_cars {
-        railroad.restore_car(car.clone());
-    }
     for envelope in &tail.envelopes {
         let id = ObjectId(envelope.entity_id);
         if let Some(object) = game_logic.host_objects().lookup(&id) {
             let mut candidate = object.clone();
             candidate.entity_apply_lifecycle_envelope(envelope).map_err(|err| {
-                SaveLoadError::Corrupted(format!("apply envelope {}: {err}", envelope.entity_id))
+                SaveLoadError::Corrupted(format!("apply lifecycle for object {id}: {err}"))
             })?;
-            if let Some(saved) = objects.and_then(|objects| objects.get(&id)) {
-                candidate.set_status_stealthed(saved.status.stealthed);
-                candidate.set_status_detected(saved.status.detected);
-            }
             candidates.push((id, candidate));
         }
     }
-    validate_spawn_behavior_rosters(tail, game_logic, &mut candidates)?;
+    apply_receiving_lifecycle(&tail.world, game_logic, candidates)
+}
+
+pub(super) fn apply_world_lifecycle(
+    world_lifecycle: &WorldLifecycleSnapshot,
+    game_logic: &mut GameLogic,
+    objects: &std::collections::BTreeMap<ObjectId, super::object::ObjectSnapshot>,
+) -> SaveLoadResult<()> {
+    let mut candidates = Vec::with_capacity(objects.len());
+    // Preserve receiving registration order for lifecycle commits and rider
+    // rebinding after all Objects have been installed.
+    for (id, object) in game_logic.host_objects().registered() {
+        if let Some(saved) = objects.get(id) {
+            let mut candidate = object.clone();
+            candidate.apply_object_lifecycle(&saved.lifecycle).map_err(|err| {
+                SaveLoadError::Corrupted(format!("apply lifecycle for object {id}: {err}"))
+            })?;
+            candidate.status.destroyed = saved.status.destroyed;
+            candidate.set_status_stealthed(saved.status.stealthed);
+            candidate.set_status_detected(saved.status.detected);
+            candidates.push((*id, candidate));
+        }
+    }
+    apply_receiving_lifecycle(world_lifecycle, game_logic, candidates)
+}
+
+fn apply_receiving_lifecycle(
+    saved: &WorldLifecycleSnapshot,
+    game_logic: &mut GameLogic,
+    mut candidates: Vec<(ObjectId, crate::game_logic::Object)>,
+) -> SaveLoadResult<()> {
+    preflight_railroad_owners(saved, |id| game_logic.host_objects().lookup(&id).is_some())?;
+    let mut railroad = crate::game_logic::host_railroad::HostRailroadRegistry::default();
+    for car in &saved.railroad_cars {
+        railroad.restore_car(car.clone());
+    }
+    validate_spawn_behavior_rosters(saved, game_logic, &mut candidates)?;
     validate_overlord_containment_candidates(game_logic, &candidates)?;
+    let restored: Vec<_> = candidates.iter().map(|(id, _)| *id).collect();
     commit_lifecycle_candidates(game_logic, candidates)?;
     game_logic.railroad = railroad;
     rebind_helix_portable_structures(game_logic);
-    // Resolve saved rail rider IDs to births in this receiving world only
-    // after all candidate objects and portable structures have been rebound.
-    for envelope in &tail.envelopes {
-        game_logic.railed_dock_rebind_after_load(ObjectId(envelope.entity_id));
+    for id in restored {
+        game_logic.railed_dock_rebind_after_load(id);
     }
     Ok(())
 }
 
 fn validate_spawn_behavior_rosters(
-    tail: &LifecycleTail,
+    tail: &WorldLifecycleSnapshot,
     game_logic: &GameLogic,
     candidates: &mut [(ObjectId, crate::game_logic::Object)],
 ) -> SaveLoadResult<()> {
@@ -690,35 +688,33 @@ mod tests {
         let mut car = HostRailroadCar::new_carriage(ObjectId(7));
         car.speed = 7.0;
         owner.restore_railroad_car(car);
-        let roster = [0u32, u32::MAX]
+        let railroad = [0u32, u32::MAX]
             .into_iter()
             .flat_map(u32::to_le_bytes)
             .collect::<Vec<_>>();
-        let envelope = u32::MAX.to_le_bytes();
-        for bytes in [&roster[..], &envelope[..]] {
+        let roster = u32::MAX.to_le_bytes();
+        for bytes in [&railroad[..], &roster[..]] {
             // Malformed counts are rejected by the serde wire decode before
             // any candidate is installed, exactly like the old positional
             // prefix decoder did.
-            let result = bincode_legacy::deserialize::<LifecycleTail>(bytes)
+            let result = bincode_legacy::deserialize::<WorldLifecycleSnapshot>(bytes)
                 .map_err(|error| SaveLoadError::Corrupted(error.to_string()))
-                .and_then(|tail| apply_lifecycle_tail_to_host(&tail, &mut owner));
+                .and_then(|saved| apply_receiving_lifecycle(&saved, &mut owner, Vec::new()));
             assert!(matches!(result, Err(SaveLoadError::Corrupted(_))));
             let object = owner.host_object(ObjectId(7)).unwrap();
             assert_eq!(object.producer_id, Some(ObjectId(8)));
             assert_eq!(object.occupants, vec![ObjectId(9)]);
             assert_eq!(owner.railroad_car(ObjectId(7)).unwrap().speed, 7.0);
         }
-        let bytes = bincode_legacy::serialize(&LifecycleTail::default()).unwrap();
-        let decoded: LifecycleTail = bincode_legacy::deserialize(&bytes).unwrap();
-        assert!(decoded.envelopes.is_empty());
+        let bytes = bincode_legacy::serialize(&WorldLifecycleSnapshot::default()).unwrap();
+        let decoded: WorldLifecycleSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
         assert!(decoded.railroad_cars.is_empty());
         assert!(decoded.spawn_behavior_rosters.is_empty());
     }
 
     #[test]
     fn encode_decode_preserves_spawn_roster() {
-        let tail = LifecycleTail {
-            envelopes: Vec::new(),
+        let tail = WorldLifecycleSnapshot {
             railroad_cars: Vec::new(),
             spawn_behavior_rosters: vec![SpawnBehaviorRoster {
                 producer_id: 4,
@@ -755,9 +751,8 @@ mod tests {
             }],
         };
         let bytes = bincode_legacy::serialize(&tail).unwrap();
-        let decoded: LifecycleTail = bincode_legacy::deserialize(&bytes).expect("roundtrip");
+        let decoded: WorldLifecycleSnapshot = bincode_legacy::deserialize(&bytes).expect("roundtrip");
         assert_eq!(decoded.spawn_behavior_rosters, tail.spawn_behavior_rosters);
-        assert!(decoded.envelopes.is_empty());
         assert!(decoded.railroad_cars.is_empty());
     }
 

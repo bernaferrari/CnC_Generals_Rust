@@ -4,22 +4,40 @@ use super::Object;
 use super::entity_behavior_records::ObjectBehaviorRecords;
 use super::entity_lifecycle_inventory::ObjectLifecycleComponents;
 use crate::save_load::snapshot::lifecycle_envelope::{
-    EntityLifecycleCodecError, EntityLifecycleEnvelope,
+    EntityLifecycleCodecError, EntityLifecycleEnvelope, ObjectLifecycleSnapshot,
 };
 
 impl Object {
-    /// Capture the Object-owned continuations used after template admission.
-    pub fn entity_lifecycle_envelope(
+    pub(crate) fn capture_object_lifecycle(
         &self,
-    ) -> Result<EntityLifecycleEnvelope, EntityLifecycleCodecError> {
-        Ok(EntityLifecycleEnvelope {
-            entity_id: self.id.0,
-            destroyed: self.status.destroyed,
-            destroyed_at_frame: 0,
+    ) -> Result<ObjectLifecycleSnapshot, EntityLifecycleCodecError> {
+        Ok(ObjectLifecycleSnapshot {
             object_status_bits: self.core.object_status_bits,
             behaviors: Box::new(ObjectBehaviorRecords::capture(self)?),
             components: ObjectLifecycleComponents::capture(self)?,
         })
+    }
+
+    /// Capture lifecycle state for a detached transfer to an existing Object.
+    pub fn entity_lifecycle_envelope(
+        &self,
+    ) -> Result<EntityLifecycleEnvelope, EntityLifecycleCodecError> {
+        let ObjectLifecycleSnapshot { object_status_bits, behaviors, components } =
+            self.capture_object_lifecycle()?;
+        Ok(EntityLifecycleEnvelope {
+            entity_id: self.id.0,
+            destroyed: self.status.destroyed,
+            object_status_bits,
+            behaviors,
+            components,
+        })
+    }
+
+    pub(crate) fn apply_object_lifecycle(
+        &mut self,
+        saved: &ObjectLifecycleSnapshot,
+    ) -> Result<(), EntityLifecycleCodecError> {
+        self.apply_lifecycle(saved.object_status_bits, &saved.behaviors, &saved.components)
     }
 
     /// Validate the receiving owner before applying its saved continuations.
@@ -32,15 +50,29 @@ impl Object {
                 component: "entity identity",
             });
         }
-        envelope.components.validate_for(self)?;
-        envelope.behaviors.validate_for(self)?;
+        self.apply_lifecycle(
+            envelope.object_status_bits,
+            &envelope.behaviors,
+            &envelope.components,
+        )?;
+        self.status.destroyed = envelope.destroyed;
+        Ok(())
+    }
+
+    fn apply_lifecycle(
+        &mut self,
+        object_status_bits: u64,
+        behaviors: &ObjectBehaviorRecords,
+        components: &ObjectLifecycleComponents,
+    ) -> Result<(), EntityLifecycleCodecError> {
+        components.validate_for(self)?;
+        behaviors.validate_for(self)?;
         let projected = crate::game_logic::host_status_bits_upgrade::object_status_mask_from_names(
             &["STEALTHED", "DETECTED", "BOOBY_TRAPPED"],
         );
-        self.core.object_status_bits = envelope.object_status_bits & !projected;
-        (*envelope.behaviors).clone().apply(self)?;
-        envelope.components.apply(self);
-        self.status.destroyed = envelope.destroyed;
+        self.core.object_status_bits = object_status_bits & !projected;
+        behaviors.clone().apply(self)?;
+        components.apply(self);
         Ok(())
     }
 }

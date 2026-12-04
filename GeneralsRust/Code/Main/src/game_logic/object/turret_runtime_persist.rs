@@ -215,12 +215,8 @@ mod mixed_goal_tests {
         world.set_turret_target_object(owner, Some(victim), false);
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&world).unwrap();
-        let component = snapshot
+        let component = snapshot.objects.get_mut(&owner).unwrap()
             .lifecycle
-            .envelopes
-            .iter_mut()
-            .find(|e| e.entity_id == owner.0)
-            .unwrap()
             .behaviors
             .turret_runtime
             .as_mut()

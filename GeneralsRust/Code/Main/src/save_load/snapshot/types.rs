@@ -3,7 +3,7 @@
 use super::camera_continuation::CameraContinuationSnapshot;
 use super::lifecycle_footers::LifecycleFooterSnapshots;
 use super::lifecycle_records::LifecycleRecordSnapshots;
-use super::lifecycle_tail::LifecycleTail;
+use super::lifecycle_tail::WorldLifecycleSnapshot;
 use super::player::{PlayerEnergySnapshot, PlayerRankSnapshot, PlayerTemplateBindingSnapshot};
 use super::{
     AIPlayerSnapshot, ClientDrawableWorldSnapshot, CombatParticleRegistrySnapshot,
@@ -140,7 +140,8 @@ use std::time::SystemTime;
 /// Version 142 requires the typed SpawnBehavior roster and scheduler continuation.
 /// Version 143 stores producer identity directly on the Object record.
 /// Version 144 stores containment rosters only in their Object records.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 144;
+/// Version 145 stores status words and module continuations with each Object.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 145;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {
@@ -315,10 +316,8 @@ pub struct WorldSnapshot {
     /// Geometry of applied object looks and covers in the saved grid.
     pub object_sightings: ObjectSightingsSnapshot,
 
-    /// Typed Object behavior envelopes, SpawnBehavior rosters and railroad
-    /// continuations. Object records own ordinary containment and producer IDs.
-    #[serde(default)]
-    pub lifecycle: LifecycleTail,
+    /// SpawnBehavior rosters and railroad continuations.
+    pub lifecycle: WorldLifecycleSnapshot,
 
     /// v60 camera continuation (was the CAMC positional record heading
     /// `lifecycle_tail`). None models a legacy save without a CAMC record.
@@ -734,7 +733,7 @@ impl Default for WorldSnapshot {
             player_template_bindings: Vec::new(),
             shroud: ShroudSnapshot::default(),
             object_sightings: ObjectSightingsSnapshot::default(),
-            lifecycle: LifecycleTail::default(),
+            lifecycle: WorldLifecycleSnapshot::default(),
             camera_continuation: None,
             player_ranks: Vec::new(),
             object_instance_guards: Vec::new(),

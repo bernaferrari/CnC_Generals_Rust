@@ -329,7 +329,7 @@ impl SnapshotBuilder {
             player_template_bindings: self.snapshot_player_template_bindings(game_logic)?,
             shroud,
             object_sightings,
-            lifecycle: super::super::lifecycle_tail::capture_lifecycle_tail(game_logic)?,
+            lifecycle: super::super::lifecycle_tail::capture_world_lifecycle(game_logic),
             camera_continuation: Some(super::super::camera_continuation::capture(game_logic)?),
             player_ranks: self.snapshot_player_ranks(game_logic)?,
             object_instance_guards: self.snapshot_object_instance_guards(game_logic),
@@ -665,7 +665,6 @@ impl SnapshotBuilder {
             native_lifecycle.records.as_deref(),
             &snapshot.objects,
             game_logic,
-            &snapshot.lifecycle,
         )?;
         let original_disabled = super::super::original_disabled_persist::prepare(
             snapshot.lifecycle_records.original_disabled.as_ref(),
@@ -748,28 +747,17 @@ impl SnapshotBuilder {
         super::super::lifecycle_tail::preflight_railroad_owners(decoded_lifecycle, |id| {
             snapshot.objects.contains_key(&id)
         })?;
-        let object_status_bits = super::super::lifecycle_tail::preflight_object_status_bits(
-            decoded_lifecycle,
-            &snapshot.objects,
-        )?;
-        for envelope in &decoded_lifecycle.envelopes {
-            let owner = ObjectId(envelope.entity_id);
-            let Some(physics) = &envelope.components.physics else {
+        for (owner, object) in &snapshot.objects {
+            let Some(physics) = &object.lifecycle.components.physics else {
                 return Err(SaveLoadError::Corrupted(
                     "snapshot is missing an Object physics lifecycle continuation".into(),
                 ));
             };
-            if !physics.valid_for_owner(owner) {
+            if !physics.valid_for_owner(*owner) {
                 return Err(SaveLoadError::Corrupted(format!(
-                    "invalid physics lifecycle for object {}",
-                    owner.0
+                    "invalid physics lifecycle for object {}", owner.0
                 )));
             }
-        }
-        if decoded_lifecycle.envelopes.len() != snapshot.objects.len() {
-            return Err(SaveLoadError::Corrupted(
-                "snapshot is missing an Object physics lifecycle continuation".into(),
-            ));
         }
         super::super::lifecycle_tail::preflight_spawn_behavior_rosters(
             decoded_lifecycle,
@@ -778,7 +766,6 @@ impl SnapshotBuilder {
         )?;
         let a10_delivery_candidate = super::super::a10_flight_persist::decode_and_validate(
             snapshot,
-            decoded_lifecycle,
             game_logic,
         )?;
         // The candidate already owns the incoming authored graph. TerrainSnapshot
@@ -951,7 +938,6 @@ impl SnapshotBuilder {
                 original_disabled.records,
             ),
             &current_layers,
-            &object_status_bits,
             pathfinder_ready,
             game_logic,
         )?;
@@ -1057,7 +1043,7 @@ impl SnapshotBuilder {
                 }
             }
         }
-        super::super::lifecycle_tail::apply_lifecycle_tail_to_host_with_object_snapshots(
+        super::super::lifecycle_tail::apply_world_lifecycle(
             decoded_lifecycle,
             game_logic,
             &snapshot.objects,

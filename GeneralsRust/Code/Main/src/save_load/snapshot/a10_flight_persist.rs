@@ -8,7 +8,7 @@ use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use generals_sim::a10_delivery::{A10Delivery, A10DeliveryId, A10DeliveryRegistry};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 const MAX_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
 
@@ -251,7 +251,6 @@ fn validate_typed_payload(payload: &A10FlightSnapshot) -> SaveLoadResult<()> {
 /// Validate the typed flight and lighting state before replacing receiving objects.
 pub(super) fn decode_and_validate(
     snapshot: &super::WorldSnapshot,
-    lifecycle: &super::lifecycle_tail::LifecycleTail,
     receiving_world: &GameLogic,
 ) -> SaveLoadResult<Decoded> {
     let objects = &snapshot.objects;
@@ -265,7 +264,7 @@ pub(super) fn decode_and_validate(
         })
         .collect();
     let Some(payload) = snapshot.lifecycle_footers.a10_flight.as_ref() else {
-        if !active_saved.is_empty() || snapshot_has_a10_actor(lifecycle) {
+        if !active_saved.is_empty() || snapshot_has_a10_actor(objects) {
             return Err(corrupted(
                 "saved A10 actor or live strike lacks its flight continuation",
             ));
@@ -289,7 +288,6 @@ pub(super) fn decode_and_validate(
         &live_transport_bindings,
         objects,
         strikes,
-        lifecycle,
     )?;
     let live_strike_ids = registry
         .deliveries
@@ -337,7 +335,6 @@ fn validate_registry(
     live_transport_bindings: &std::collections::BTreeSet<ObjectId>,
     objects: &BTreeMap<ObjectId, super::ObjectSnapshot>,
     strikes: &[HostSpecialPowerStrike],
-    lifecycle: &super::lifecycle_tail::LifecycleTail,
 ) -> SaveLoadResult<()> {
     if registry.next_delivery_id == 0 {
         return Err(corrupted("A10 delivery allocator is zero"));
@@ -346,33 +343,24 @@ fn validate_registry(
     if registry.next_delivery_id <= max_id {
         return Err(corrupted("A10 delivery allocator behind saved IDs"));
     }
-    let envelopes: HashMap<u32, &crate::save_load::snapshot::lifecycle_envelope::EntityLifecycleEnvelope> = lifecycle
-        .envelopes
-        .iter()
-        .map(|e| (e.entity_id, e))
-        .collect();
-    if envelopes.len() != lifecycle.envelopes.len() {
-        return Err(corrupted(
-            "duplicate lifecycle identity while validating A10 bindings",
-        ));
-    }
     let mut strike_owners = HashSet::new();
-    for envelope in &lifecycle.envelopes {
-        let has_transport = envelope.behaviors.a10_strike_transport.is_some();
-        let has_missile = envelope.behaviors.projectile_flight
+    for (id, object) in objects {
+        let behaviors = &object.lifecycle.behaviors;
+        let has_transport = behaviors.a10_strike_transport.is_some();
+        let has_missile = behaviors.projectile_flight
             .as_ref()
             .is_some_and(|projectile| projectile.a10_strike_missile);
         if has_transport
             && !registry
                 .transport_bindings
-                .contains_key(&ObjectId(envelope.entity_id))
+                .contains_key(id)
         {
             return Err(corrupted("saved A10 transport has no delivery binding"));
         }
         if has_missile
             && !registry
                 .missile_bindings
-                .contains_key(&ObjectId(envelope.entity_id))
+                .contains_key(id)
         {
             return Err(corrupted("saved A10 missile has no delivery binding"));
         }
@@ -430,10 +418,7 @@ fn validate_registry(
                 return Err(corrupted("A10 transport binding missing or mismatched"));
             }
             if let Some(object) = objects.get(transport) {
-                let envelope = envelopes.get(&transport.0);
-                let is_a10_transport = envelope.is_some_and(|envelope| {
-                    envelope.behaviors.a10_strike_transport.is_some()
-                });
+                let is_a10_transport = object.lifecycle.behaviors.a10_strike_transport.is_some();
                 if !live_transport_bindings.contains(transport) {
                     if is_a10_transport {
                         return Err(corrupted(
@@ -447,10 +432,7 @@ fn validate_registry(
                         "A10 transport producer does not match delivery source",
                     ));
                 }
-                let envelope = envelopes
-                    .get(&transport.0)
-                    .ok_or_else(|| corrupted("A10 transport lifecycle envelope missing"))?;
-                let residual = envelope.behaviors.a10_strike_transport
+                let residual = object.lifecycle.behaviors.a10_strike_transport
                     .as_ref()
                     .ok_or_else(|| corrupted("A10 transport residual missing"))?;
                 if !residual.move_to.is_finite()
@@ -494,10 +476,7 @@ fn validate_registry(
         }
         // Present historical missiles must still carry the projectile-flight flag.
         if let Some(object) = objects.get(actor) {
-            let envelope = envelopes
-                .get(&actor.0)
-                .ok_or_else(|| corrupted("bound A10 missile envelope missing"))?;
-            let is_a10_missile = envelope.behaviors.projectile_flight
+            let is_a10_missile = object.lifecycle.behaviors.projectile_flight
                 .as_ref()
                 .ok_or_else(|| corrupted("bound A10 missile residual missing"))?
                 .a10_strike_missile;
@@ -526,10 +505,11 @@ fn validate_registry(
     Ok(())
 }
 
-fn snapshot_has_a10_actor(lifecycle: &super::lifecycle_tail::LifecycleTail) -> bool {
-    lifecycle.envelopes.iter().any(|envelope| {
-        envelope.behaviors.a10_strike_transport.is_some()
-            || envelope.behaviors.projectile_flight
+fn snapshot_has_a10_actor(objects: &BTreeMap<ObjectId, super::ObjectSnapshot>) -> bool {
+    objects.values().any(|object| {
+        let behaviors = &object.lifecycle.behaviors;
+        behaviors.a10_strike_transport.is_some()
+            || behaviors.projectile_flight
                 .as_ref()
                 .is_some_and(|projectile| projectile.a10_strike_missile)
     })
@@ -598,7 +578,6 @@ mod tests {
         let snapshot = bincode_legacy::deserialize(&bytes).unwrap();
         let decoded = decode_and_validate(
             &snapshot,
-            &super::super::lifecycle_tail::LifecycleTail::default(),
             &source,
         )
         .unwrap();

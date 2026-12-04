@@ -1126,28 +1126,17 @@ mod tests {
         let valid = builder.create_world_snapshot(&source).unwrap();
         let wire = bincode_legacy::serialize(&valid).unwrap();
 
-        for corruption in 0..4 {
+        for corruption in 0..3 {
             let mut bad = super::super::decode_bincode_world_snapshot(&wire).unwrap();
-            let tail = &mut bad.lifecycle;
-            let envelope = tail.envelopes.iter_mut().find(|entry| entry.entity_id == id.0).unwrap();
-            if corruption == 3 {
-                let mut duplicate = envelope.clone();
-                duplicate.components.physics = None;
-                tail.envelopes.push(duplicate);
-            } else {
-                match corruption {
-                    0 => envelope.components.physics.as_mut().unwrap().accel.x = f32::NAN,
-                    1 => envelope.components.physics.as_mut().unwrap().owner = ObjectId(id.0 + 1),
-                    _ => envelope.components.physics = None,
-                }
+            let saved = bad.objects.get_mut(&id).unwrap();
+            let physics = &mut saved.lifecycle.components.physics;
+            match corruption {
+                0 => physics.as_mut().unwrap().accel.x = f32::NAN,
+                1 => physics.as_mut().unwrap().owner = ObjectId(id.0 + 1),
+                _ => *physics = None,
             }
             let error = builder.restore_from_snapshot(&bad, &mut receiver).unwrap_err();
-            let message = error.to_string();
-            if corruption == 3 {
-                assert!(message.contains("duplicate lifecycle owner"), "{error}");
-            } else {
-                assert!(message.contains("physics lifecycle"), "{error}");
-            }
+            assert!(error.to_string().contains("physics lifecycle"), "{error}");
             assert!(std::sync::Arc::ptr_eq(
                 &identity,
                 &receiver.host_object(id).unwrap().visual_draw_identity_token,

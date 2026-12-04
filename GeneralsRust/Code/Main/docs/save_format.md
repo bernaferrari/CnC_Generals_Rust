@@ -157,7 +157,7 @@ payload exactly.
 - GameClient restores typed Drawable records from the GeneralsRust archive.
   Hosted post-load processing applies the receiving Object transform and
   restarts eligible ambient audio on the receiving mixer.
-- Archive 13 and world schema 144 are the supported save versions. Schema 117
+- Archive 14 and world schema 145 are the supported save versions. Schema 117
   removed positional lifecycle bytes. Schema 118 records SpawnBehavior
   continuation separately from constructor-owned state. Schema 119 includes
   the tertiary weapon leech-range latch in typed WLCH rows. Schema 120
@@ -241,7 +241,7 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break. `validate_world_snapshot_version` accepts exactly world schema 144.
+break. `validate_world_snapshot_version` accepts exactly world schema 145.
 Archive readers reject versions other than 12 before decoding the
 world body, and the world decoder rejects trailing positional bytes.
 The world builder collects lifecycle records directly from their typed
@@ -277,6 +277,11 @@ restore. Save tests exercise typed capture, archive round trips, and restore.
   keeps owner validation. Schema 117 drops the SINI capsule and hex codec.
 
 ### Legacy compatibility inventory
+
+Archive 14 and schema 145 place each Object's raw status word, physics, and
+behavior continuations in its Object record. Readers use the saved object ID
+and destruction state from that record. SpawnBehavior rosters and railroad
+continuations remain in the typed world record.
 
 Archive 13 and schema 144 remove the flattened containment links from the
 lifecycle record. Each Object saves its ordered passenger roster and its
@@ -393,7 +398,6 @@ Missile motion is stored directly as typed fields.
    itself mean old-format compatibility; each call site must be classified
    before removal. No production save path currently emits positional footer
    frames merely because it uses `bincode_legacy`.
-4. `capture_lifecycle_tail` / `apply_lifecycle_tail_to_host` operate on the
-   typed `LifecycleTail` struct stored in current snapshots. Despite the
-   historical name, they are not byte-tail compatibility shims and are not
-   elimination targets under the no-legacy directive.
+4. The detached lifecycle transfer API applies typed continuations to existing
+   objects. The production world archive captures and restores these
+   continuations through the Object records.

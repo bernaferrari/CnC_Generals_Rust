@@ -84,6 +84,9 @@ impl SnapshotBuilder {
                 radius: object.thing().geometry.radius,
             },
             status,
+            lifecycle: Box::new(object.capture_object_lifecycle().map_err(|error| {
+                SaveLoadError::Corrupted(format!("lifecycle capture object {}: {error}", object.id.0))
+            })?),
             // C++ Object::xfer uses getBodyModule()->getHealth() (the live
             // body store). When GameWorld is coupled, that is GW HP — not the
             // mid-frame HashMap field that can lag writeback.

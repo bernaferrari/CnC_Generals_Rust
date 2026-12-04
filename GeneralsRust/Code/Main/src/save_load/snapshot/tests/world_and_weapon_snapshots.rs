@@ -336,15 +336,9 @@ fn object_snapshot_visibility_wins_over_stale_raw_status_bits() {
     let visibility_mask = object_status_mask_from_names(&["STEALTHED", "DETECTED"]);
     let detected_mask = object_status_mask_from_names(&["DETECTED"]);
     for stale_visibility in [0, detected_mask] {
-        let mut tail = snapshot.lifecycle.clone();
-        let envelope = tail
-            .envelopes
-            .iter_mut()
-            .find(|envelope| envelope.entity_id == id.0)
-            .expect("object lifecycle envelope");
-        envelope.object_status_bits =
-            (envelope.object_status_bits & !visibility_mask) | stale_visibility;
-        snapshot.lifecycle = tail;
+        let lifecycle = &mut snapshot.objects.get_mut(&id).unwrap().lifecycle;
+        lifecycle.object_status_bits =
+            (lifecycle.object_status_bits & !visibility_mask) | stale_visibility;
 
         let mut receiving = GameLogic::new();
         receiving.templates = source.templates.clone();

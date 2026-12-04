@@ -125,6 +125,7 @@ mod hive_roster {
     fn roster(world: &GameLogic, producer: ObjectId) -> Vec<u32> {
         capture_lifecycle_tail(world)
             .expect("capture lifecycle tail")
+            .world
             .spawn_behavior_rosters
             .into_iter()
             .find(|roster| roster.producer_id == producer.0)
@@ -282,6 +283,7 @@ fn stinger_hive_damage_uses_receiving_roster_order_and_death_deadlines() {
     assert_eq!(roster(&first, site), first_roster[1..]);
     let tail = capture_lifecycle_tail(&first).expect("capture ordered replacement deadline");
     let record = tail
+        .world
         .spawn_behavior_rosters
         .into_iter()
         .find(|record| record.producer_id == site.0)
@@ -297,6 +299,7 @@ fn stinger_hive_damage_uses_receiving_roster_order_and_death_deadlines() {
     ).unwrap();
     let peer_tail = capture_lifecycle_tail(&peer).expect("capture peer replacement deadline");
     let peer_record = peer_tail
+        .world
         .spawn_behavior_rosters
         .into_iter()
         .find(|record| record.producer_id == peer_site.0)
@@ -352,7 +355,7 @@ fn stinger_hive_damage_uses_receiving_roster_order_and_death_deadlines() {
     assert_eq!(roster(&restored, site), first_roster[1..]);
     let restored_tail = capture_lifecycle_tail(&restored).expect("capture restored state");
     assert_eq!(
-        restored_tail.spawn_behavior_rosters[0].runtime.replacement_times,
+        restored_tail.world.spawn_behavior_rosters[0].runtime.replacement_times,
         vec![76],
         "replacement timing remains part of the receiving object's continuation"
     );

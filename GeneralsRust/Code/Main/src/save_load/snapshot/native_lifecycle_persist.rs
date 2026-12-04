@@ -378,7 +378,6 @@ pub(super) fn validate(
     records: Option<&[Record]>,
     objects: &BTreeMap<ObjectId, ObjectSnapshot>,
     world: &GameLogic,
-    tail: &super::lifecycle_tail::LifecycleTail,
 ) -> SaveLoadResult<HashMap<ObjectId, NativeLifecycleRuntime>> {
     for object in objects.values() {
         let template = super::receiving_template::resolve(world, &object.template_name)?;
@@ -391,13 +390,6 @@ pub(super) fn validate(
             )));
         }
     }
-    let mut envelopes = HashMap::new();
-    for envelope in &tail.envelopes {
-        let id = ObjectId(envelope.entity_id);
-        if !objects.contains_key(&id) || envelopes.insert(id, envelope).is_some() {
-            return Err(corrupted("unknown or duplicate lifecycle owner"));
-        }
-    }
     let Some(records) = records else {
         let mut imported = HashMap::new();
         for (id, object) in objects {
@@ -406,7 +398,7 @@ pub(super) fn validate(
                 .as_deref()
                 .and_then(|template| template.native_lifecycle_definitions.as_deref());
             if definitions.is_some_and(|definitions| definitions.is_empty())
-                && !has_legacy_timer(envelopes.get(id).copied())
+                && !has_legacy_timer(object)
             {
                 imported.insert(*id, NativeLifecycleRuntime {
                     definitions: Box::new([]),
@@ -414,7 +406,7 @@ pub(super) fn validate(
                 });
                 continue;
             }
-            validate_legacy_admission(object, envelopes.get(id).copied(), world)?;
+            validate_legacy_admission(object, world)?;
         }
         return Ok(imported);
     };
@@ -430,8 +422,7 @@ pub(super) fn validate(
             return Err(corrupted("duplicate owner"));
         }
         if record.runtime.is_none() {
-            let envelope = envelopes.get(&id).copied();
-            validate_legacy_admission(object, envelope, world)?;
+            validate_legacy_admission(object, world)?;
         }
         if let Some(runtime) = &record.runtime {
             if !runtime.validate() {
@@ -447,7 +438,7 @@ pub(super) fn validate(
                     object.template_name
                 )));
             }
-            if has_legacy_timer(envelopes.get(&id).copied()) {
+            if has_legacy_timer(object) {
                 return Err(corrupted("native and legacy runtime conflict"));
             }
             runtimes.insert(id, runtime.clone());
@@ -456,10 +447,9 @@ pub(super) fn validate(
     Ok(runtimes)
 }
 
-fn has_legacy_timer(envelope: Option<&crate::save_load::snapshot::lifecycle_envelope::EntityLifecycleEnvelope>) -> bool {
-    envelope.is_some_and(|envelope| {
-        envelope.behaviors.lifetime_update.is_some() || envelope.behaviors.height_die.is_some()
-    })
+fn has_legacy_timer(object: &ObjectSnapshot) -> bool {
+    let behaviors = &object.lifecycle.behaviors;
+    behaviors.lifetime_update.is_some() || behaviors.height_die.is_some()
 }
 
 /// Called only after validate accepted the complete owner roster and objects
@@ -482,7 +472,6 @@ pub(super) fn apply_transport_payload_latches(records: Option<&[Record]>, world:
 /// convert Height's relative altitude history into original absolute position.
 fn validate_legacy_admission(
     object: &ObjectSnapshot,
-    envelope: Option<&crate::save_load::snapshot::lifecycle_envelope::EntityLifecycleEnvelope>,
     world: &GameLogic,
 ) -> SaveLoadResult<()> {
     let template = super::receiving_template::resolve(world, &object.template_name)?;
@@ -492,8 +481,8 @@ fn validate_legacy_admission(
     else {
         return Ok(());
     };
-    let lifetime = envelope.is_some_and(|entry| entry.behaviors.lifetime_update.is_some());
-    let height_die = envelope.is_some_and(|entry| entry.behaviors.height_die.is_some());
+    let lifetime = object.lifecycle.behaviors.lifetime_update.is_some();
+    let height_die = object.lifecycle.behaviors.height_die.is_some();
     let mut definitions = definitions.iter();
     let matching = matches!(
         (definitions.next().map(|definition| &definition.kind), lifetime, height_die),
@@ -527,7 +516,7 @@ mod tests {
         let id = world
             .create_object("PoisonFieldNamedButEmpty", Team::USA, glam::Vec3::ZERO)
             .unwrap();
-        let snapshot = super::super::SnapshotBuilder::new()
+        let mut snapshot = super::super::SnapshotBuilder::new()
             .create_world_snapshot(&world)
             .unwrap();
         let runtime = NativeLifecycleRuntime {
@@ -539,8 +528,7 @@ mod tests {
             runtime: Some(runtime),
             initial_transport_payload_created: false,
         }];
-        let tail = super::super::lifecycle_tail::LifecycleTail::default();
-        let accepted = validate(Some(&records), &snapshot.objects, &world, &tail).unwrap();
+        let accepted = validate(Some(&records), &snapshot.objects, &world).unwrap();
         assert!(accepted[&id].definitions.is_empty());
         assert!(accepted[&id].states.is_empty());
         world
@@ -553,35 +541,22 @@ mod tests {
             runtime: None,
             initial_transport_payload_created: true,
         }];
-        assert!(validate(Some(&legacy), &snapshot.objects, &world, &tail).is_err());
-        assert!(validate(Some(&records), &snapshot.objects, &world, &tail).is_ok());
+        assert!(validate(Some(&legacy), &snapshot.objects, &world).is_err());
+        assert!(validate(Some(&records), &snapshot.objects, &world).is_ok());
         assert!(
-            validate(None, &snapshot.objects, &world, &tail).unwrap()[&id]
+            validate(None, &snapshot.objects, &world).unwrap()[&id]
                 .definitions
                 .is_empty()
         );
 
-        assert!(validate(Some(&[]), &snapshot.objects, &world, &tail).is_err());
-        let mut conflict = super::super::lifecycle_tail::LifecycleTail::default();
-        conflict
-            .envelopes
-            .push(crate::save_load::snapshot::lifecycle_envelope::EntityLifecycleEnvelope {
-                entity_id: id.0,
-                destroyed: false,
-                destroyed_at_frame: 0,
-                object_status_bits: 0,
-                components: Default::default(),
-                behaviors: Box::default(),
-            });
-        conflict.envelopes[0].behaviors.lifetime_update =
+        assert!(validate(Some(&[]), &snapshot.objects, &world).is_err());
+        snapshot.objects.get_mut(&id).unwrap().lifecycle.behaviors.lifetime_update =
             Some(generals_sim::object::lifetime::LifetimeTimer {
                 expire_at_frame: 90,
                 active: true,
             });
-        assert!(validate(Some(&records), &snapshot.objects, &world, &conflict).is_err());
-        let duplicate = conflict.envelopes[0].clone();
-        conflict.envelopes.push(duplicate);
-        assert!(validate(None, &snapshot.objects, &world, &conflict).is_err());
+        assert!(validate(Some(&records), &snapshot.objects, &world).is_err());
+        assert!(validate(None, &snapshot.objects, &world).is_err());
         assert_eq!(
             world.objects[&id].health.current,
             snapshot.objects[&id].health.current

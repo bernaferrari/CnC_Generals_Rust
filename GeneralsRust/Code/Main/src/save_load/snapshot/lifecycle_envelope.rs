@@ -7,12 +7,20 @@ use crate::game_logic::object::{ObjectBehaviorRecords, ObjectLifecycleComponents
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-/// Object lifecycle state in the current world schema.
+/// Required per-Object state. Identity and destruction status belong to
+/// the enclosing Object record.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ObjectLifecycleSnapshot {
+    pub object_status_bits: u64,
+    pub(crate) behaviors: Box<ObjectBehaviorRecords>,
+    pub(crate) components: ObjectLifecycleComponents,
+}
+
+/// A detached transfer identifies the receiving Object explicitly.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EntityLifecycleEnvelope {
     pub entity_id: u32,
     pub destroyed: bool,
-    pub destroyed_at_frame: u32,
     /// C++ Object::xfer transfers m_status on Object, before its modules.
     pub object_status_bits: u64,
     pub(crate) behaviors: Box<ObjectBehaviorRecords>,
@@ -24,7 +32,6 @@ impl Default for EntityLifecycleEnvelope {
         Self {
             entity_id: 0,
             destroyed: false,
-            destroyed_at_frame: 0,
             object_status_bits: 0,
             components: ObjectLifecycleComponents::default(),
             behaviors: Box::default(),
@@ -58,7 +65,6 @@ mod tests {
         let mut envelope = EntityLifecycleEnvelope {
             entity_id: 42,
             destroyed: true,
-            destroyed_at_frame: 17,
             object_status_bits: 0x4000,
             ..Default::default()
         };
@@ -86,12 +92,5 @@ mod tests {
         let mut bytes = bincode_legacy::serialize(&sample_envelope()).unwrap();
         bytes.pop();
         assert!(bincode_legacy::deserialize::<EntityLifecycleEnvelope>(&bytes).is_err());
-    }
-
-    #[test]
-    fn destroyed_timing_matches_deferred_destroy_mark_frame() {
-        let env = sample_envelope();
-        assert!(env.destroyed);
-        assert_eq!(env.destroyed_at_frame, 17);
     }
 }

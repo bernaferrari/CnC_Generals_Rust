@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 pub(super) fn default_object_snapshot() -> ObjectSnapshot {
     ObjectSnapshot {
+        lifecycle: Box::default(),
         id: ObjectId(0),
         template_name: String::new(),
         team: Team::Neutral,

@@ -1,6 +1,6 @@
 //! Typed records for object snapshots.
 
-use super::DozerTaskObjectSnapshot;
+use super::{DozerTaskObjectSnapshot, lifecycle_envelope::ObjectLifecycleSnapshot};
 use crate::game_logic::host_fire_weapon_when_damaged::HostFireWeaponWhenDamagedData;
 use crate::game_logic::{
     AIState, Experience, GeometryInfo, HackerDisableChannelState, Health, Movement, ObjectId,
@@ -75,6 +75,7 @@ pub struct ObjectSnapshot {
     // Physical state
     pub geometry: GeometryInfo,
     pub status: ObjectStatusSnapshot,
+    pub lifecycle: Box<ObjectLifecycleSnapshot>,
     pub health: Health,
     pub movement: Movement,
 

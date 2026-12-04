@@ -160,7 +160,6 @@ impl SnapshotBuilder {
             &HashMap::new(),
             &HashMap::new(),
             &HashMap::new(),
-            &HashMap::new(),
             false,
             game_logic,
         )
@@ -179,7 +178,6 @@ impl SnapshotBuilder {
         geometry: &HashMap<ObjectId, crate::game_logic::HostGeometryInfo>,
         script_status_flags: &HashMap<ObjectId, bool>,
         current_layers: &HashMap<ObjectId, u8>,
-        status_bits: &HashMap<ObjectId, u64>,
         pathfinder_ready: bool,
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
@@ -251,7 +249,6 @@ impl SnapshotBuilder {
                 native_lifecycle.get(&snapshot.id),
                 script_status_flags.get(&snapshot.id).copied(),
                 current_layers.get(&snapshot.id).copied(),
-                status_bits.get(&snapshot.id).copied(),
                 pathfinder_ready,
                 game_logic,
             )?;
@@ -305,7 +302,7 @@ impl SnapshotBuilder {
     ) -> SaveLoadResult<()> {
         validate_object_transform(snapshot)?;
         self.restore_object_with_body_kind(
-            snapshot, None, None, None, None, None, false, game_logic,
+            snapshot, None, None, None, None, false, game_logic,
         )
     }
 
@@ -536,7 +533,6 @@ impl SnapshotBuilder {
         native_lifecycle: Option<&crate::game_logic::native_lifecycle::NativeLifecycleRuntime>,
         script_status_disabled: Option<bool>,
         current_layer: Option<u8>,
-        status_bits: Option<u64>,
         pathfinder_ready: bool,
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
@@ -712,12 +708,10 @@ impl SnapshotBuilder {
 
         // Core gameplay state
         self.restore_object_status(&snapshot.status, &mut object);
-        if let Some(bits) = status_bits {
-            let projected = crate::game_logic::host_status_bits_upgrade::object_status_mask_from_names(
-                &["STEALTHED", "DETECTED", "BOOBY_TRAPPED"],
-            );
-            object.core.object_status_bits = bits & !projected;
-        }
+        let projected = crate::game_logic::host_status_bits_upgrade::object_status_mask_from_names(
+            &["STEALTHED", "DETECTED", "BOOBY_TRAPPED"],
+        );
+        object.core.object_status_bits = snapshot.lifecycle.object_status_bits & !projected;
         if let Some(flag) = script_status_disabled {
             object.status.script_status_disabled = flag;
         }

@@ -59,9 +59,9 @@ fn save_file_roundtrip_preserves_lifecycle_envelope() {
     let snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&source)
         .expect("capture lifecycle");
-    let envelope = snapshot.lifecycle.envelopes.iter().find(|entry| entry.entity_id == id.0).unwrap();
-    assert!(envelope.behaviors.fire_weapon_when_dead.is_some());
-    assert!(envelope.behaviors.projectile_flight.as_ref().unwrap().carpet_bomb_payload);
+    let lifecycle = &snapshot.objects[&id].lifecycle;
+    assert!(lifecycle.behaviors.fire_weapon_when_dead.is_some());
+    assert!(lifecycle.behaviors.projectile_flight.as_ref().unwrap().carpet_bomb_payload);
 
     manager
         .save_game(

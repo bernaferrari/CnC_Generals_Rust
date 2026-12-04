@@ -124,6 +124,7 @@ End
     assert!(peer.host_object(peer_child).is_some());
     let tail = crate::save_load::snapshot::capture_lifecycle_tail(&world).unwrap();
     let roster = tail
+        .world
         .spawn_behavior_rosters
         .into_iter()
         .find(|roster| roster.producer_id == parent.0)
