@@ -53,8 +53,11 @@ fn blast(world: &mut GameLogic) {
     );
 }
 
-fn assert_velocity(world: &GameLogic, expected: Vec3) {
-    let actual = world.objects[&VICTIM].movement.velocity;
+fn assert_shock_acceleration(world: &GameLogic, expected: Vec3) {
+    // PhysicsUpdate.cpp:342-349 admits shock as a force. The observable at
+    // damage admission is pending acceleration; velocity changes only in the
+    // next Physics Euler phase.
+    let actual = world.objects[&VICTIM].physics_accel;
     assert!((actual - expected).length() < 0.001, "expected {expected:?}, got {actual:?}");
 }
 
@@ -63,8 +66,8 @@ fn coincident_owned_area_tapers_unit_up_and_leaves_peer_world_untouched() {
     let mut owner = world(Vec3::ZERO);
     let peer = world(Vec3::ZERO);
     blast(&mut owner);
-    assert_velocity(&owner, Vec3::new(0.0, 30.0, 0.0));
-    assert_velocity(&peer, Vec3::ZERO);
+    assert_shock_acceleration(&owner, Vec3::new(0.0, 30.0, 0.0));
+    assert_shock_acceleration(&peer, Vec3::ZERO);
     assert_eq!(peer.objects[&VICTIM].health.current, 100.0);
     assert!(owner.objects[&VICTIM].health.current < 100.0);
 }
@@ -74,7 +77,7 @@ fn owned_area_uses_strict_componentwise_epsilon_for_shock_direction() {
     // All components are below epsilon, although their combined length exceeds it.
     let mut inside = world(Vec3::splat(0.00009));
     blast(&mut inside);
-    assert_velocity(&inside, Vec3::new(0.0027, 30.0, 0.0027));
+    assert_shock_acceleration(&inside, Vec3::new(0.0027, 30.0, 0.0027));
 
     // Equality on either horizontal component is outside the guard; test both signs.
     for (offset, expected) in [
@@ -84,6 +87,6 @@ fn owned_area_uses_strict_componentwise_epsilon_for_shock_direction() {
     ] {
         let mut owner = world(offset);
         blast(&mut owner);
-        assert_velocity(&owner, expected);
+        assert_shock_acceleration(&owner, expected);
     }
 }

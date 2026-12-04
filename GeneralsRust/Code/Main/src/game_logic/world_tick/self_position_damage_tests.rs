@@ -161,10 +161,10 @@ End
     let outer_victim = &world.objects[&outer];
     assert!(outer_victim.is_shock_stunned());
     // 100 * (1 - (45 / 100) * (1 - 0.5)), mass 1.
-    assert!((outer_victim.movement.velocity - Vec3::new(77.5, 77.5, 0.0)).length() < 0.001);
+    assert!((outer_victim.physics_accel - Vec3::new(77.5, 77.5, 0.0)).length() < 0.001);
     for id in [outside, ally] {
         assert_eq!(world.objects[&id].health.current, 200.0);
-        assert_eq!(world.objects[&id].movement.velocity, Vec3::ZERO);
+        assert_eq!(world.objects[&id].physics_accel, Vec3::ZERO);
         assert!(!world.objects[&id].is_shock_stunned());
     }
 }

@@ -1123,14 +1123,14 @@ fn shock_wave_impulse_applies_on_splash_impact() {
     let s1 = logic
         .objects
         .get(&v1)
-        .map(|o| o.movement.velocity.length())
+        .map(|o| o.physics_accel.length())
         .unwrap_or(0.0);
     let s2 = logic
         .objects
         .get(&v2)
-        .map(|o| o.movement.velocity.length())
+        .map(|o| o.physics_accel.length())
         .unwrap_or(0.0);
-    assert!(s1 > 0.0, "near velocity {s1}");
+    assert!(s1 > 0.0, "near shock acceleration {s1}");
     assert!(s2 < s1 * 0.1, "far much weaker {s2} near {s1}");
     assert!(s2 < 1e-2, "far essentially unshocked {s2}");
     let _ = compute_shock_wave_force(
