@@ -6,7 +6,6 @@
 //! positional bincode framing is not state and finite f32 values retain exact
 //! IEEE bits.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_radar_scan::HostRadarScanRegistry;
 use crate::game_logic::host_spy_drone::HostSpyDroneRegistry;
 use crate::game_logic::host_spy_satellite::{
@@ -20,8 +19,6 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-const DSCR_MAGIC: &[u8; 4] = b"DSCR";
-const DSCR_VERSION: u32 = 1;
 
 /// World-owned radar, spy satellite, and spy drone shroud state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -33,7 +30,7 @@ pub struct DynamicShroudRegistrySnapshot {
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<DynamicShroudRegistrySnapshot>> {
     let payload = DynamicShroudRegistrySnapshot {
         radar: game_logic.radar_scans.snapshot(),
         satellites: game_logic.spy_satellites.snapshot(),
@@ -49,30 +46,18 @@ pub(super) fn capture_record(
         return Ok(None);
     }
     validate_typed_payload(&payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::dynamic_shroud(
-        DSCR_VERSION,
-        payload,
-    )))
+    Ok(Some(payload))
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&DynamicShroudRegistrySnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(record) = records.get(DSCR_MAGIC) else {
+    let Some(payload) = saved else {
         game_logic.radar_scans.clear();
         game_logic.spy_satellites.clear();
         game_logic.spy_drones.clear();
         return Ok(());
-    };
-    if record.version() != DSCR_VERSION {
-        return Err(corrupted(format!(
-            "unknown DSCR record version {}",
-            record.version()
-        )));
-    }
-    let LifecycleRecordPayload::DynamicShroud(payload) = record.payload() else {
-        return Err(corrupted("invalid typed dynamic-shroud representation"));
     };
     validate_typed_payload(payload)?;
     game_logic.radar_scans = HostRadarScanRegistry::from_snapshot(&payload.radar);
@@ -159,6 +144,7 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::save_load::snapshot::lifecycle_records::LifecycleRecords;
     use crate::game_logic::host_spy_satellite::SpySatelliteSnapshot;
     use generals_sim::shroud::{radar_scan::RadarScanSnapshot, spy_drone::SpyDroneSnapshot};
 
@@ -241,11 +227,10 @@ mod tests {
         let mut save = super::super::WorldSnapshot::default();
         let snapshot = sample_payload();
         save.lifecycle_records.dynamic_shroud = Some(
-            super::super::LifecycleRecordSnapshot::dynamic_shroud(DSCR_VERSION, snapshot.clone()),
+            snapshot.clone(),
         );
-        let records = LifecycleRecords::from_typed(&save.lifecycle_records).unwrap();
         let mut receiving = GameLogic::new();
-        apply(&records, &mut receiving).unwrap();
+        apply(save.lifecycle_records.dynamic_shroud.as_ref(), &mut receiving).unwrap();
         assert_eq!(receiving.radar_scans.snapshot(), snapshot.radar);
         assert_eq!(receiving.spy_satellites.snapshot(), snapshot.satellites);
         assert_eq!(receiving.spy_drones.snapshot(), snapshot.drones);
@@ -314,7 +299,7 @@ mod tests {
                 stealth_detector_applied: true,
                 last_applied_radius: 150.0,
             });
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        apply(None, &mut logic).expect("apply");
         assert_eq!(logic.radar_scans.active_count(), 0);
         assert_eq!(logic.spy_satellites.active_count(), 0);
         assert!(logic.spy_drones.last().is_none());
@@ -326,28 +311,7 @@ mod tests {
         payload.radar.active.push(payload.radar.active[0].clone());
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.lifecycle_records.dynamic_shroud =
-            Some(crate::save_load::snapshot::LifecycleRecordSnapshot::dynamic_shroud(1, payload));
+            Some(payload);
         assert!(LifecycleRecords::from_typed(&snapshot.lifecycle_records).is_err());
-    }
-
-    #[test]
-    fn dscr_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::DynamicShroud(sample_payload());
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Err(error) => error,
-            Ok(_) => panic!("wrong-tag DSCR payload must be rejected"),
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
     }
 }

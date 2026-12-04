@@ -96,59 +96,29 @@ pub enum LifecycleRecordPayload {
     /// Schema-74 typed ProductionUpdate door rows. Positional bincode framing
     /// and byte order are not state.
     ProductionDoors(Vec<ProductionDoorRecordSnapshot>),
-    /// Schema-74 typed StealthDetector rows; ranges retain exact IEEE bits.
-    StealthDetectors(Vec<StealthDetectorRecordSnapshot>),
     /// Schema-75 typed stealth-grant rows; pulse phase values retain exact IEEE bits.
     StealthGrants(Vec<StealthGrantRecordSnapshot>),
-    /// Schema-76 typed Inferno fire-zone registry state; positions/radii/damage
-    /// values retain exact IEEE bits.
-    InfernoFires(InfernoFireRecordSnapshot),
-    /// Schema-77 typed GPS-scrambler registry state; locations/radii retain exact
-    /// IEEE bits.
-    GpsScramblers(GpsScramblerRecordSnapshot),
-    /// Schema-78 typed Angry Mob registry state; positions/damage totals retain
-    /// exact IEEE bits.
-    AngryMobs(AngryMobRecordSnapshot),
-    /// Schema-79 typed FireWall registry state; positions/radii/damage retain
-    /// exact IEEE bits.
-    FireWalls(FireWallRecordSnapshot),
-    /// Schema-80 typed Helix napalm registry state; positions/radii/damage retain
-    /// exact IEEE bits.
-    HelixNapalm(HelixNapalmRecordSnapshot),
     /// Schema-81 typed CarpetBomb registry state; target positions retain exact
     /// IEEE bits.
     CarpetBombDrops(CarpetBombRecordSnapshot),
-    /// Schema-82 typed NeutronMissileSlowDeath continuation; positions/scorch/damage
-    /// totals retain exact IEEE bits.
-    NeutronSlowDeaths(NeutronSlowDeathRecordSnapshot),
     /// Schema-84 typed supply-drop registry state.
     SupplyDropZones(SupplyDropZoneRegistrySnapshot),
     /// Schema-85 typed player general display-name rows.
     PlayerGeneralNames(Vec<PlayerGeneralNameSnapshot>),
     /// Schema-86 typed point-defense module rows.
     PointDefenseRows(Vec<PointDefenseRecordSnapshot>),
-    /// Schema-87 typed money/salvage crate registry state; exact IEEE bits.
-    MoneyCrates(MoneyCrateRegistrySnapshot),
-    /// Schema-88 typed DynamicShroud registry state; exact IEEE bits.
-    DynamicShroud(DynamicShroudRegistrySnapshot),
     /// Schema-89 typed Strategy Center battle-plan registry and object bonus rows.
     BattlePlans(BattlePlanRecordSnapshot),
     /// Schema-90 typed dock approach queue and active-docker rows.
     DockQueues(DockQueueRecordSnapshot),
-    /// Schema-91 typed garrison firepoint rows; exact IEEE bits.
-    GarrisonFirepoints(Vec<GarrisonFirepointRecordSnapshot>),
     /// Schema-92 typed projectile-stream rows; exact IEEE bits.
     ProjectileStreams(Vec<ProjectileStreamRecordSnapshot>),
-    /// Schema-93 typed AutoDeposit registry state; exact IEEE bits.
-    AutoDeposits(AutoDepositRecordSnapshot),
     /// Schema-94 typed original-disabled rows.
     OriginalDisabled(OriginalDisabledSnapshot),
     /// Schema-95 typed JetAI rows; exact IEEE bits.
     JetAis(JetAiRecordSnapshot),
     /// Schema-96 typed ChinookAI rows; exact IEEE bits.
     ChinookAis(ChinookAiRecordSnapshot),
-    /// Schema-97 typed hacker-income registry state; exact IEEE bits.
-    HackerIncome(HackerIncomeRecordSnapshot),
     /// Schema-98 typed combat projectile arena, geometry, and missile motion; exact IEEE bits.
     CombatProjectiles(CombatProjectileRecordSnapshot),
     /// Schema-99 typed native partition continuation; scalar stamps retain exact IEEE bits.
@@ -283,13 +253,6 @@ impl LifecycleRecordSnapshot {
         }
     }
 
-    pub fn stealth_detectors(version: u32, payload: Vec<StealthDetectorRecordSnapshot>) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::StealthDetectors(payload),
-        }
-    }
-
     pub fn stealth_grants(version: u32, payload: Vec<StealthGrantRecordSnapshot>) -> Self {
         Self {
             version,
@@ -297,52 +260,10 @@ impl LifecycleRecordSnapshot {
         }
     }
 
-    pub fn inferno_fires(version: u32, payload: InfernoFireRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::InfernoFires(payload),
-        }
-    }
-
-    pub fn gps_scramblers(version: u32, payload: GpsScramblerRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::GpsScramblers(payload),
-        }
-    }
-
-    pub fn angry_mobs(version: u32, payload: AngryMobRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::AngryMobs(payload),
-        }
-    }
-
-    pub fn fire_walls(version: u32, payload: FireWallRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::FireWalls(payload),
-        }
-    }
-
-    pub fn helix_napalm(version: u32, payload: HelixNapalmRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::HelixNapalm(payload),
-        }
-    }
-
     pub fn carpet_bomb_drops(version: u32, payload: CarpetBombRecordSnapshot) -> Self {
         Self {
             version,
             payload: LifecycleRecordPayload::CarpetBombDrops(payload),
-        }
-    }
-
-    pub fn neutron_slow_deaths(version: u32, payload: NeutronSlowDeathRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::NeutronSlowDeaths(payload),
         }
     }
 
@@ -367,20 +288,6 @@ impl LifecycleRecordSnapshot {
         }
     }
 
-    pub fn money_crates(version: u32, payload: MoneyCrateRegistrySnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::MoneyCrates(payload),
-        }
-    }
-
-    pub fn dynamic_shroud(version: u32, payload: DynamicShroudRegistrySnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::DynamicShroud(payload),
-        }
-    }
-
     pub fn battle_plans(version: u32, payload: BattlePlanRecordSnapshot) -> Self {
         Self {
             version,
@@ -395,27 +302,10 @@ impl LifecycleRecordSnapshot {
         }
     }
 
-    pub fn garrison_firepoints(
-        version: u32,
-        payload: Vec<GarrisonFirepointRecordSnapshot>,
-    ) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::GarrisonFirepoints(payload),
-        }
-    }
-
     pub fn projectile_streams(version: u32, payload: Vec<ProjectileStreamRecordSnapshot>) -> Self {
         Self {
             version,
             payload: LifecycleRecordPayload::ProjectileStreams(payload),
-        }
-    }
-
-    pub fn auto_deposits(version: u32, payload: AutoDepositRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::AutoDeposits(payload),
         }
     }
 
@@ -437,13 +327,6 @@ impl LifecycleRecordSnapshot {
         Self {
             version,
             payload: LifecycleRecordPayload::ChinookAis(payload),
-        }
-    }
-
-    pub fn hacker_income(version: u32, payload: HackerIncomeRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::HackerIncome(payload),
         }
     }
 
@@ -531,9 +414,8 @@ pub struct LifecycleRecordSnapshots {
     /// `OXFR` record body (tag and positional ordering removed).
     #[serde(default)]
     pub object_module_xfer: ObjectModuleXferRecordSnapshot,
-    /// `ADPS` record body (tag and positional ordering removed).
     #[serde(default)]
-    pub auto_deposits: Option<LifecycleRecordSnapshot>,
+    pub auto_deposits: Option<AutoDepositRecordSnapshot>,
     /// `OCLT` record body (tag and positional ordering removed).
     #[serde(default)]
     pub supply_drops: Option<LifecycleRecordSnapshot>,
@@ -543,26 +425,20 @@ pub struct LifecycleRecordSnapshots {
     /// `CHNK` record body (tag and positional ordering removed).
     #[serde(default)]
     pub chinook_ai: Option<LifecycleRecordSnapshot>,
-    /// `HKIN` record body (tag and positional ordering removed).
     #[serde(default)]
-    pub hacker_income: Option<LifecycleRecordSnapshot>,
+    pub hacker_income: Option<HackerIncomeRecordSnapshot>,
     #[serde(default)]
     pub warehouse_crippling: Option<Vec<WarehouseCripplingRecordSnapshot>>,
-    /// `FSGM` record body (tag and positional ordering removed).
     #[serde(default)]
-    pub helix_napalm: Option<LifecycleRecordSnapshot>,
-    /// `MCRT` record body (tag and positional ordering removed).
+    pub helix_napalm: Option<HelixNapalmRecordSnapshot>,
     #[serde(default)]
-    pub money_crates: Option<LifecycleRecordSnapshot>,
-    /// `GPSG` record body (tag and positional ordering removed).
+    pub money_crates: Option<MoneyCrateRegistrySnapshot>,
     #[serde(default)]
-    pub gps_scrambler: Option<LifecycleRecordSnapshot>,
-    /// `DSCR` record body (tag and positional ordering removed).
+    pub gps_scrambler: Option<GpsScramblerRecordSnapshot>,
     #[serde(default)]
-    pub dynamic_shroud: Option<LifecycleRecordSnapshot>,
-    /// `AMOB` record body (tag and positional ordering removed).
+    pub dynamic_shroud: Option<DynamicShroudRegistrySnapshot>,
     #[serde(default)]
-    pub angry_mob: Option<LifecycleRecordSnapshot>,
+    pub angry_mob: Option<AngryMobRecordSnapshot>,
     #[serde(default)]
     pub power_plant_rods: Option<Vec<PowerPlantRodsRecordSnapshot>>,
     #[serde(default)]
@@ -581,15 +457,12 @@ pub struct LifecycleRecordSnapshots {
     /// `OXOB` record body (tag and positional ordering removed).
     #[serde(default)]
     pub object_xfer: Option<ObjectXferRecordSnapshot>,
-    /// `INFR` record body (tag and positional ordering removed).
     #[serde(default)]
-    pub inferno_fire: Option<LifecycleRecordSnapshot>,
-    /// `FWAL` record body (tag and positional ordering removed).
+    pub inferno_fire: Option<InfernoFireRecordSnapshot>,
     #[serde(default)]
-    pub firewall: Option<LifecycleRecordSnapshot>,
-    /// `NMSD` record body (tag and positional ordering removed).
+    pub firewall: Option<FireWallRecordSnapshot>,
     #[serde(default)]
-    pub neutron_slow_death: Option<LifecycleRecordSnapshot>,
+    pub neutron_slow_death: Option<NeutronSlowDeathRecordSnapshot>,
     /// `STLG` record body (tag and positional ordering removed).
     #[serde(default)]
     pub stealth_grant: Option<LifecycleRecordSnapshot>,
@@ -599,12 +472,10 @@ pub struct LifecycleRecordSnapshots {
     /// `SCKP` record body (tag and positional ordering removed).
     #[serde(default)]
     pub score_keeper: Option<LifecycleRecordSnapshot>,
-    /// `GFPT` record body (tag and positional ordering removed).
     #[serde(default)]
-    pub garrison_firepoint: Option<LifecycleRecordSnapshot>,
-    /// `SDEN` record body (tag and positional ordering removed).
+    pub garrison_firepoint: Option<Vec<GarrisonFirepointRecordSnapshot>>,
     #[serde(default)]
-    pub stealth_detector: Option<LifecycleRecordSnapshot>,
+    pub stealth_detector: Option<Vec<StealthDetectorRecordSnapshot>>,
 }
 
 impl LifecycleRecordSnapshots {
@@ -625,27 +496,15 @@ impl LifecycleRecordSnapshots {
             b"DCKQ" => self.dock_queues.as_ref(),
             b"MSRT" => self.module_runtimes.as_ref(),
             b"DPLS" => self.deliver_payloads.as_ref(),
-            b"ADPS" => self.auto_deposits.as_ref(),
             b"OCLT" => self.supply_drops.as_ref(),
             b"JTAI" => self.jet_ai.as_ref(),
             b"CHNK" => self.chinook_ai.as_ref(),
-            b"HKIN" => self.hacker_income.as_ref(),
-            b"FSGM" => self.helix_napalm.as_ref(),
-            b"MCRT" => self.money_crates.as_ref(),
-            b"GPSG" => self.gps_scrambler.as_ref(),
-            b"DSCR" => self.dynamic_shroud.as_ref(),
-            b"AMOB" => self.angry_mob.as_ref(),
             b"PDLS" => self.point_defense.as_ref(),
             b"PJST" => self.projectile_streams.as_ref(),
             b"BRBH" => self.bridge_behavior.as_ref(),
-            b"INFR" => self.inferno_fire.as_ref(),
-            b"FWAL" => self.firewall.as_ref(),
-            b"NMSD" => self.neutron_slow_death.as_ref(),
             b"STLG" => self.stealth_grant.as_ref(),
             b"WLCH" => self.weapon_leech.as_ref(),
             b"SCKP" => self.score_keeper.as_ref(),
-            b"GFPT" => self.garrison_firepoint.as_ref(),
-            b"SDEN" => self.stealth_detector.as_ref(),
             _ => None,
         }
     }
@@ -667,27 +526,15 @@ impl LifecycleRecordSnapshots {
             b"DCKQ" => &mut self.dock_queues,
             b"MSRT" => &mut self.module_runtimes,
             b"DPLS" => &mut self.deliver_payloads,
-            b"ADPS" => &mut self.auto_deposits,
             b"OCLT" => &mut self.supply_drops,
             b"JTAI" => &mut self.jet_ai,
             b"CHNK" => &mut self.chinook_ai,
-            b"HKIN" => &mut self.hacker_income,
-            b"FSGM" => &mut self.helix_napalm,
-            b"MCRT" => &mut self.money_crates,
-            b"GPSG" => &mut self.gps_scrambler,
-            b"DSCR" => &mut self.dynamic_shroud,
-            b"AMOB" => &mut self.angry_mob,
             b"PDLS" => &mut self.point_defense,
             b"PJST" => &mut self.projectile_streams,
             b"BRBH" => &mut self.bridge_behavior,
-            b"INFR" => &mut self.inferno_fire,
-            b"FWAL" => &mut self.firewall,
-            b"NMSD" => &mut self.neutron_slow_death,
             b"STLG" => &mut self.stealth_grant,
             b"WLCH" => &mut self.weapon_leech,
             b"SCKP" => &mut self.score_keeper,
-            b"GFPT" => &mut self.garrison_firepoint,
-            b"SDEN" => &mut self.stealth_detector,
             _ => return None,
         })
     }
@@ -709,27 +556,15 @@ impl LifecycleRecordSnapshots {
             (*b"DCKQ", self.dock_queues.as_ref()),
             (*b"MSRT", self.module_runtimes.as_ref()),
             (*b"DPLS", self.deliver_payloads.as_ref()),
-            (*b"ADPS", self.auto_deposits.as_ref()),
             (*b"OCLT", self.supply_drops.as_ref()),
             (*b"JTAI", self.jet_ai.as_ref()),
             (*b"CHNK", self.chinook_ai.as_ref()),
-            (*b"HKIN", self.hacker_income.as_ref()),
-            (*b"FSGM", self.helix_napalm.as_ref()),
-            (*b"MCRT", self.money_crates.as_ref()),
-            (*b"GPSG", self.gps_scrambler.as_ref()),
-            (*b"DSCR", self.dynamic_shroud.as_ref()),
-            (*b"AMOB", self.angry_mob.as_ref()),
             (*b"PDLS", self.point_defense.as_ref()),
             (*b"PJST", self.projectile_streams.as_ref()),
             (*b"BRBH", self.bridge_behavior.as_ref()),
-            (*b"INFR", self.inferno_fire.as_ref()),
-            (*b"FWAL", self.firewall.as_ref()),
-            (*b"NMSD", self.neutron_slow_death.as_ref()),
             (*b"STLG", self.stealth_grant.as_ref()),
             (*b"WLCH", self.weapon_leech.as_ref()),
             (*b"SCKP", self.score_keeper.as_ref()),
-            (*b"GFPT", self.garrison_firepoint.as_ref()),
-            (*b"SDEN", self.stealth_detector.as_ref()),
         ]
     }
 
@@ -804,6 +639,42 @@ impl<'a> LifecycleRecords<'a> {
         super::native_die_persist::validate_typed_payload(&records.native_die)?;
         if let Some(record) = &records.ai_teams {
             super::ai_team_persist::validate_typed_payload(record)?;
+        }
+        if let Some(row) = &records.auto_deposits {
+            super::auto_deposit_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &records.stealth_detector {
+            super::stealth_detector_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &records.helix_napalm {
+            super::helix_napalm_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &records.garrison_firepoint {
+            super::garrison_firepoint_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &records.money_crates {
+            super::money_crate_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &records.angry_mob {
+            super::angry_mob_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &records.dynamic_shroud {
+            super::dynamic_shroud_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &records.inferno_fire {
+            super::inferno_fire_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &records.firewall {
+            super::firewall_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &records.neutron_slow_death {
+            super::neutron_slow_death_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &records.hacker_income {
+            super::hacker_income_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &records.gps_scrambler {
+            super::gps_scrambler_persist::validate_typed_payload(row)?;
         }
         for (tag, field) in records.typed_entries() {
             if let Some(record) = field {
@@ -986,72 +857,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             super::production_door_persist::validate_typed_payload,
         );
     }
-    if &tag == b"SDEN" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::StealthDetectors(records) => Some(records),
-                _ => None,
-            },
-            super::stealth_detector_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"INFR" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::InfernoFires(record) => Some(record),
-                _ => None,
-            },
-            super::inferno_fire_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"GPSG" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::GpsScramblers(record) => Some(record),
-                _ => None,
-            },
-            super::gps_scrambler_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"AMOB" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::AngryMobs(record) => Some(record),
-                _ => None,
-            },
-            super::angry_mob_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"FWAL" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::FireWalls(record) => Some(record),
-                _ => None,
-            },
-            super::firewall_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"FSGM" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::HelixNapalm(record) => Some(record),
-                _ => None,
-            },
-            super::helix_napalm_persist::validate_typed_payload,
-        );
-    }
     if &tag == b"CBPD" {
         return validate_promoted(
             tag,
@@ -1061,17 +866,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
                 _ => None,
             },
             super::carpet_bomb_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"NMSD" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::NeutronSlowDeaths(record) => Some(record),
-                _ => None,
-            },
-            super::neutron_slow_death_persist::validate_typed_payload,
         );
     }
     if &tag == b"OCLT" {
@@ -1107,28 +901,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             super::point_defense_persist::validate_typed_payload,
         );
     }
-    if &tag == b"MCRT" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::MoneyCrates(record) => Some(record),
-                _ => None,
-            },
-            super::money_crate_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"DSCR" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::DynamicShroud(record) => Some(record),
-                _ => None,
-            },
-            super::dynamic_shroud_persist::validate_typed_payload,
-        );
-    }
     if &tag == b"BPPL" {
         return validate_promoted(
             tag,
@@ -1151,17 +923,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             super::dock_queue_persist::validate_typed_payload,
         );
     }
-    if &tag == b"GFPT" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::GarrisonFirepoints(records) => Some(records),
-                _ => None,
-            },
-            super::garrison_firepoint_persist::validate_typed_payload,
-        );
-    }
     if &tag == b"ODIS" {
         return validate_promoted(
             tag,
@@ -1171,17 +932,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
                 _ => None,
             },
             |typed| super::original_disabled_persist::validate_typed_payload(record.version, typed),
-        );
-    }
-    if &tag == b"ADPS" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::AutoDeposits(record) => Some(record),
-                _ => None,
-            },
-            super::auto_deposit_persist::validate_typed_payload,
         );
     }
     if &tag == b"PJST" {
@@ -1215,17 +965,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
                 _ => None,
             },
             super::chinook_ai_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"HKIN" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::HackerIncome(record) => Some(record),
-                _ => None,
-            },
-            super::hacker_income_persist::validate_typed_payload,
         );
     }
     if &tag == b"STLG" {

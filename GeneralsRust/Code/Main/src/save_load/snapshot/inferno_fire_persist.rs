@@ -9,46 +9,30 @@
 //! The world snapshot captures the ordered registry directly from its Sim owner.
 //! Restore replaces the live registry and never re-runs `spawn_zone`.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_inferno_cannon::HostInfernoFireZoneRegistry;
 use crate::game_logic::GameLogic;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 pub use generals_sim::inferno_fire::{InfernoFireRecordSnapshot, InfernoFireZoneSnapshot};
 use std::collections::HashSet;
 
-const INFR_MAGIC: &[u8; 4] = b"INFR";
-const INFR_VERSION: u32 = 1;
-
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<InfernoFireRecordSnapshot>> {
     let payload = game_logic.inferno_fire_zones.snapshot();
     if payload.zones.is_empty() && payload.zones_spawned == 0 {
         return Ok(None);
     }
     validate_typed_payload(&payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::inferno_fires(
-        INFR_VERSION,
-        payload,
-    )))
+    Ok(Some(payload))
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&InfernoFireRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(record) = records.get(INFR_MAGIC) else {
+    let Some(snapshot) = saved else {
         game_logic.inferno_fire_zones.clear();
         return Ok(());
-    };
-    if record.version() != INFR_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown INFR record version {}",
-            record.version()
-        )));
-    }
-    let LifecycleRecordPayload::InfernoFires(snapshot) = record.payload() else {
-        return Err(corrupted("invalid typed inferno-fire representation"));
     };
     validate_typed_payload(snapshot)?;
     game_logic.inferno_fire_zones = HostInfernoFireZoneRegistry::from_snapshot(snapshot);
@@ -133,11 +117,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(INFR_MAGIC)
-                .is_some(),
-            "the snapshot must capture the active fire zone"
+            snapshot.lifecycle_records.inferno_fire.is_some(),
+            "inferno fire continuation must be captured"
         );
 
         let mut restored = GameLogic::new();
@@ -159,7 +140,7 @@ mod tests {
         logic
             .inferno_fire_zones
             .spawn_zone(ObjectId(1), Team::China, Vec3::ZERO, 0, false);
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        apply(None, &mut logic).expect("apply");
         assert_eq!(logic.inferno_fire_zones.active_count(), 0);
     }
 
@@ -184,15 +165,7 @@ mod tests {
         );
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let LifecycleRecordPayload::InfernoFires(payload) = &mut snapshot
-            .lifecycle_records
-            .inferno_fire
-            .as_mut()
-            .unwrap()
-            .payload
-        else {
-            panic!("schema-76 INFR payload must be typed state");
-        };
+        let payload = snapshot.lifecycle_records.inferno_fire.as_mut().unwrap();
         payload.zones[0].radius_bits = f32::NAN.to_bits();
 
         let mut receiving = GameLogic::new();
@@ -222,26 +195,5 @@ mod tests {
         payload.zones[1].source_object = ObjectId(8);
         let error = validate_typed_payload(&payload).unwrap_err();
         assert!(error.to_string().contains("duplicate"), "{error}");
-    }
-
-    #[test]
-    fn inferno_fire_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::InfernoFires(sample_payload());
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Ok(_) => panic!("semantic INFR payload on CPRJ must be rejected"),
-            Err(error) => error,
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
     }
 }

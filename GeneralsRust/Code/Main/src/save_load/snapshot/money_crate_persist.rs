@@ -5,7 +5,6 @@
 //! order was never semantic; the migration boundary canonicalizes crate rows by
 //! ObjectId while all finite f32 values retain exact IEEE bits.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::GameLogic;
 use crate::game_logic::host_money_crate::HostMoneyCrateRegistry;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
@@ -13,39 +12,24 @@ use generals_sim::money_crate::MoneyCrateRegistrySnapshot;
 use glam::Vec3;
 use std::collections::HashSet;
 
-const MCRT_MAGIC: &[u8; 4] = b"MCRT";
-const MCRT_VERSION: u32 = 2;
-
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<MoneyCrateRegistrySnapshot>> {
     let payload = game_logic.host_money_crates.snapshot();
     if payload.crates.is_empty() && payload.pickups == 0 {
         return Ok(None);
     }
     validate_typed_payload(&payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::money_crates(
-        MCRT_VERSION,
-        payload,
-    )))
+    Ok(Some(payload))
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&MoneyCrateRegistrySnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(record) = records.get(MCRT_MAGIC) else {
+    let Some(payload) = saved else {
         game_logic.host_money_crates.clear();
         return Ok(());
-    };
-    if record.version() != MCRT_VERSION {
-        return Err(corrupted(format!(
-            "unknown MCRT record version {}",
-            record.version()
-        )));
-    }
-    let LifecycleRecordPayload::MoneyCrates(payload) = record.payload() else {
-        return Err(corrupted("invalid typed money-crate representation"));
     };
     validate_typed_payload(payload)?;
     game_logic.host_money_crates = HostMoneyCrateRegistry::from_snapshot(payload);
@@ -106,6 +90,7 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::save_load::snapshot::lifecycle_records::LifecycleRecords;
     use crate::game_logic::ObjectId;
     use generals_sim::money_crate::{
         MoneyCrateEntrySnapshot, MoneyFloatingTextSnapshot, MoneyPickUpAnimSnapshot,
@@ -170,11 +155,10 @@ mod tests {
         let payload = sample_payload();
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.lifecycle_records.money_crates = Some(
-            super::super::LifecycleRecordSnapshot::money_crates(MCRT_VERSION, payload.clone()),
+            payload.clone(),
         );
-        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
         let mut game = GameLogic::new();
-        apply(&records, &mut game).unwrap();
+        apply(snapshot.lifecycle_records.money_crates.as_ref(), &mut game).unwrap();
         assert_eq!(game.host_money_crates.snapshot(), payload);
     }
 
@@ -206,11 +190,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(MCRT_MAGIC)
-                .is_some(),
-            "Money crate state must be captured as a typed lifecycle record"
+            snapshot.lifecycle_records.money_crates.is_some(),
+            "money_crates continuation must be captured"
         );
 
         let mut restored = GameLogic::new();
@@ -240,7 +221,7 @@ mod tests {
         logic
             .host_money_crates
             .register_supply_drop_crate(ObjectId(7));
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        apply(None, &mut logic).expect("apply");
         assert_eq!(logic.host_money_crates.crate_count(), 0);
     }
 
@@ -250,28 +231,7 @@ mod tests {
         payload.crates.push(payload.crates[0].clone());
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.lifecycle_records.money_crates =
-            Some(crate::save_load::snapshot::LifecycleRecordSnapshot::money_crates(2, payload));
+            Some(payload);
         assert!(LifecycleRecords::from_typed(&snapshot.lifecycle_records).is_err());
-    }
-
-    #[test]
-    fn mcrt_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::MoneyCrates(sample_payload());
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Err(error) => error,
-            Ok(_) => panic!("wrong-tag MCRT payload must be rejected"),
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
     }
 }

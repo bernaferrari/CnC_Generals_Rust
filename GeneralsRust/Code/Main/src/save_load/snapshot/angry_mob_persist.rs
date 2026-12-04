@@ -1,46 +1,30 @@
 //! Persist residual Angry Mob combat cadence. SpawnBehavior children and
 //! replacement deadlines are persisted by the canonical lifecycle roster.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::GameLogic;
 use crate::game_logic::host_angry_mob::HostAngryMobRegistry;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use generals_sim::angry_mob::AngryMobRecordSnapshot;
 use std::collections::HashSet;
 
-const AMOB_MAGIC: &[u8; 4] = b"AMOB";
-const AMOB_VERSION: u32 = 2;
-
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<AngryMobRecordSnapshot>> {
     let payload = game_logic.angry_mobs.snapshot();
     if payload.active.is_empty() && payload.members_spawned == 0 {
         return Ok(None);
     }
     validate_typed_payload(&payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::angry_mobs(
-        AMOB_VERSION,
-        payload,
-    )))
+    Ok(Some(payload))
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&AngryMobRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(record) = records.get(AMOB_MAGIC) else {
+    let Some(payload) = saved else {
         game_logic.angry_mobs.clear();
         return Ok(());
-    };
-    if record.version() != AMOB_VERSION {
-        return Err(corrupted(format!(
-            "unknown AMOB record version {}",
-            record.version()
-        )));
-    }
-    let LifecycleRecordPayload::AngryMobs(payload) = record.payload() else {
-        return Err(corrupted("invalid typed angry-mob representation"));
     };
     validate_typed_payload(payload)?;
     game_logic.angry_mobs = HostAngryMobRegistry::from_snapshot(payload);
@@ -126,11 +110,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(AMOB_MAGIC)
-                .is_some(),
-            "AMOB suffix must be appended to lifecycle tail"
+            snapshot.lifecycle_records.angry_mob.is_some(),
+            "angry mob continuation must be captured"
         );
 
         let mut restored = GameLogic::new();
@@ -165,34 +146,17 @@ mod tests {
     #[test]
     fn absent_suffix_clears_stale_angry_mobs() {
         let mut logic = seed_source();
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        apply(None, &mut logic).expect("apply");
         assert_eq!(logic.angry_mobs.active_count(), 0);
     }
 
-    #[test]
-    fn previous_angry_mob_record_version_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.angry_mob = Some(
-            super::super::LifecycleRecordSnapshot::angry_mobs(1, sample_payload()),
-        );
-        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
-        assert!(apply(&records, &mut GameLogic::new()).is_err());
-    }
 
     #[test]
     fn malformed_typed_angry_mob_rejects_before_receiver_mutation() {
         let source = seed_source();
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let LifecycleRecordPayload::AngryMobs(payload) = &mut snapshot
-            .lifecycle_records
-            .angry_mob
-            .as_mut()
-            .unwrap()
-            .payload
-        else {
-            panic!("schema-78 AMOB payload must be typed state");
-        };
+        let payload = snapshot.lifecycle_records.angry_mob.as_mut().unwrap();
         payload.active[0].position_bits[0] = f32::NAN.to_bits();
 
         let mut receiving = GameLogic::new();
@@ -219,26 +183,5 @@ mod tests {
         payload.active.push(sample_mob(ObjectId(7)));
         let error = validate_typed_payload(&payload).unwrap_err();
         assert!(error.to_string().contains("duplicate"), "{error}");
-    }
-
-    #[test]
-    fn angry_mob_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::AngryMobs(sample_payload());
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Ok(_) => panic!("semantic AMOB payload on CPRJ must be rejected"),
-            Err(error) => error,
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
     }
 }

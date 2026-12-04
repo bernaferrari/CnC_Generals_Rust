@@ -10,7 +10,6 @@
 //!
 //! Restore writes completed-blast clocks only; it never calls `begin`.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_neutron_missile_slow_death::HostNeutronMissileSlowDeathData;
 use crate::game_logic::special_power_strikes::HostNeutronSlowDeathMeta;
 use crate::game_logic::{GameLogic, ObjectId, Team};
@@ -19,8 +18,6 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-const NMSD_MAGIC: &[u8; 4] = b"NMSD";
-const NMSD_VERSION: u32 = 1;
 
 /// Schema-82 typed NeutronMissileSlowDeath continuation. Positional bincode
 /// framing is not typed state; positions, scorch size, and damage totals retain
@@ -85,36 +82,24 @@ impl NeutronSlowDeathMetaSnapshot {
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<NeutronSlowDeathRecordSnapshot>> {
     let payload = capture(game_logic);
     if payload.fields.is_empty() && payload.spawned_total == 0 {
         return Ok(None);
     }
     validate_typed_payload(&payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::neutron_slow_deaths(
-        NMSD_VERSION,
-        payload,
-    )))
+    Ok(Some(payload))
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&NeutronSlowDeathRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(record) = records.get(NMSD_MAGIC) else {
+    let Some(typed) = saved else {
         game_logic
             .special_power_strikes_mut()
             .restore_neutron_slow_death_persist(0, 0, Vec::new(), Vec::new());
         return Ok(());
-    };
-    if record.version() != NMSD_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown NMSD suffix version {}",
-            record.version()
-        )));
-    }
-    let LifecycleRecordPayload::NeutronSlowDeaths(typed) = record.payload() else {
-        return Err(corrupted("invalid typed neutron-slow-death representation"));
     };
     validate_typed_payload(typed)?;
     game_logic
@@ -312,11 +297,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(NMSD_MAGIC)
-                .is_some(),
-            "NMSD suffix must be appended to lifecycle tail"
+            snapshot.lifecycle_records.neutron_slow_death.is_some(),
+            "neutron slow death continuation must be captured"
         );
 
         let mut restored = GameLogic::new();
@@ -347,7 +329,7 @@ mod tests {
         logic
             .special_power_strikes_mut()
             .spawn_neutron_slow_death_field(ObjectId(4), Team::USA, Vec3::ZERO, 0, 1);
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        apply(None, &mut logic).expect("apply");
         assert_eq!(
             logic
                 .special_power_strikes()
@@ -370,15 +352,7 @@ mod tests {
             );
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let LifecycleRecordPayload::NeutronSlowDeaths(payload) = &mut snapshot
-            .lifecycle_records
-            .neutron_slow_death
-            .as_mut()
-            .unwrap()
-            .payload
-        else {
-            panic!("schema-82 NMSD payload must be typed state");
-        };
+        let payload = snapshot.lifecycle_records.neutron_slow_death.as_mut().unwrap();
         payload.metas[0].position_bits[0] = f32::NAN.to_bits();
 
         let mut receiving = GameLogic::new();
@@ -417,26 +391,5 @@ mod tests {
         let mut mismatch = sample_typed_payload();
         mismatch.metas.clear();
         assert!(validate_typed_payload(&mismatch).is_err());
-    }
-
-    #[test]
-    fn neutron_slow_death_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::NeutronSlowDeaths(sample_typed_payload());
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Ok(_) => panic!("semantic NMSD payload on CPRJ must be rejected"),
-            Err(error) => error,
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
     }
 }

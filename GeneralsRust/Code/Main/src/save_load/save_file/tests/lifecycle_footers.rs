@@ -445,15 +445,11 @@ fn versioned_archive_roundtrip_preserves_typed_stealth_detector_record() {
     }
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let typed = snapshot
+    let rows = snapshot
         .lifecycle_records
         .stealth_detector
-        .clone()
+        .as_ref()
         .expect("typed SDEN continuation must be captured");
-    let crate::save_load::snapshot::LifecycleRecordPayload::StealthDetectors(rows) = &typed.payload
-    else {
-        panic!("typed SDEN payload expected");
-    };
     assert_eq!(rows[0].object_id, detector);
     assert_eq!(rows[0].detection_range_bits, 500.0f32.to_bits());
 
@@ -461,7 +457,7 @@ fn versioned_archive_roundtrip_preserves_typed_stealth_detector_record() {
     let archive = decode_versioned_archive(&encoded);
     assert_eq!(
         archive.snapshot.lifecycle_records.stealth_detector.as_ref(),
-        Some(&typed),
+        Some(rows),
         "typed SDEN state must survive compressed archive encoding"
     );
     assert_eq!(
@@ -607,15 +603,11 @@ fn versioned_archive_roundtrip_preserves_typed_helix_napalm_record() {
     );
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let typed = snapshot
+    let payload = snapshot
         .lifecycle_records
         .helix_napalm
-        .clone()
+        .as_ref()
         .expect("typed FSGM continuation must be captured");
-    let crate::save_load::snapshot::LifecycleRecordPayload::HelixNapalm(payload) = &typed.payload
-    else {
-        panic!("typed FSGM payload expected");
-    };
     assert_eq!(payload.active.len(), 1);
     assert_eq!(payload.active[0].position_bits[0], 120.0f32.to_bits());
 
@@ -623,7 +615,7 @@ fn versioned_archive_roundtrip_preserves_typed_helix_napalm_record() {
     let archive = decode_versioned_archive(&encoded);
     assert_eq!(
         archive.snapshot.lifecycle_records.helix_napalm.as_ref(),
-        Some(&typed),
+        Some(payload),
         "typed FSGM state must survive compressed archive encoding"
     );
     assert_eq!(
@@ -656,15 +648,11 @@ fn versioned_archive_roundtrip_preserves_typed_firewall_record() {
     );
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let typed = snapshot
+    let payload = snapshot
         .lifecycle_records
         .firewall
-        .clone()
+        .as_ref()
         .expect("typed FWAL continuation must be captured");
-    let crate::save_load::snapshot::LifecycleRecordPayload::FireWalls(payload) = &typed.payload
-    else {
-        panic!("typed FWAL payload expected");
-    };
     assert_eq!(payload.active.len(), 1);
     assert_eq!(payload.active[0].target_position_bits[0], 80.0f32.to_bits());
     assert!(!payload.active[0].segments.is_empty());
@@ -673,7 +661,7 @@ fn versioned_archive_roundtrip_preserves_typed_firewall_record() {
     let archive = decode_versioned_archive(&encoded);
     assert_eq!(
         archive.snapshot.lifecycle_records.firewall.as_ref(),
-        Some(&typed),
+        Some(payload),
         "typed FWAL state must survive compressed archive encoding"
     );
     assert_eq!(
@@ -708,15 +696,11 @@ fn versioned_archive_roundtrip_preserves_typed_angry_mob_record() {
     source.angry_mobs.members_spawned = 5;
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let typed = snapshot
+    let payload = snapshot
         .lifecycle_records
         .angry_mob
-        .clone()
+        .as_ref()
         .expect("typed AMOB continuation must be captured");
-    let crate::save_load::snapshot::LifecycleRecordPayload::AngryMobs(payload) = &typed.payload
-    else {
-        panic!("typed AMOB payload expected");
-    };
     assert_eq!(payload.active.len(), 1);
     assert_eq!(payload.active[0].position_bits[0], 40.0f32.to_bits());
     assert_eq!(
@@ -728,7 +712,7 @@ fn versioned_archive_roundtrip_preserves_typed_angry_mob_record() {
     let archive = decode_versioned_archive(&encoded);
     assert_eq!(
         archive.snapshot.lifecycle_records.angry_mob.as_ref(),
-        Some(&typed),
+        Some(payload),
         "typed AMOB state must survive compressed archive encoding"
     );
     assert_eq!(
@@ -760,15 +744,11 @@ fn versioned_archive_roundtrip_preserves_typed_inferno_fire_record() {
     );
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let typed = snapshot
+    let payload = snapshot
         .lifecycle_records
         .inferno_fire
-        .clone()
+        .as_ref()
         .expect("typed INFR continuation must be captured");
-    let crate::save_load::snapshot::LifecycleRecordPayload::InfernoFires(payload) = &typed.payload
-    else {
-        panic!("typed INFR payload expected");
-    };
     assert_eq!(payload.zones.len(), 1);
     assert_eq!(payload.zones[0].source_object, ObjectId(7));
     assert_eq!(payload.zones[0].damage_per_tick_bits, 7.5f32.to_bits());
@@ -777,7 +757,7 @@ fn versioned_archive_roundtrip_preserves_typed_inferno_fire_record() {
     let archive = decode_versioned_archive(&encoded);
     assert_eq!(
         archive.snapshot.lifecycle_records.inferno_fire.as_ref(),
-        Some(&typed),
+        Some(payload),
         "typed INFR state must survive compressed archive encoding"
     );
     assert_eq!(
@@ -817,15 +797,11 @@ fn versioned_archive_roundtrip_preserves_typed_gps_scrambler_record() {
     );
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let typed = snapshot
+    let payload = snapshot
         .lifecycle_records
         .gps_scrambler
-        .clone()
+        .as_ref()
         .expect("typed GPSG continuation must be captured");
-    let crate::save_load::snapshot::LifecycleRecordPayload::GpsScramblers(payload) = &typed.payload
-    else {
-        panic!("typed GPSG payload expected");
-    };
     assert_eq!(payload.activations.len(), 1);
     assert_eq!(payload.activations[0].radius_bits, 50.0f32.to_bits());
 
@@ -833,7 +809,7 @@ fn versioned_archive_roundtrip_preserves_typed_gps_scrambler_record() {
     let archive = decode_versioned_archive(&encoded);
     assert_eq!(
         archive.snapshot.lifecycle_records.gps_scrambler.as_ref(),
-        Some(&typed),
+        Some(payload),
         "typed GPSG state must survive compressed archive encoding"
     );
     assert_eq!(encode_versioned_archive(&archive), encoded);

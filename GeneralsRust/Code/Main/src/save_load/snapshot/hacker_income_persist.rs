@@ -9,16 +9,12 @@
 //! and snapshot never rebound, so a field-hacking Hacker stopped (or
 //! restarted unpack) and the cash interval reset (field 60f / IC 54f).
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_hacker_income::{
     HackerInternetPhase, HostHackerFloatingText, HostHackerIncomeRegistry, PendingHackerCommand,
 };
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-
-const HKIN_MAGIC: &[u8; 4] = b"HKIN";
-const HKIN_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 struct HackerIncomePersistPayload {
@@ -38,7 +34,7 @@ impl HackerIncomePersistPayload {
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<HackerIncomeRecordSnapshot>> {
     let payload = capture(game_logic);
     if payload.is_empty() {
         return Ok(None);
@@ -47,26 +43,17 @@ pub(super) fn capture_record(
         registry: payload.registry.into_save_record(),
     };
     validate_typed_payload(&typed)?;
-    Ok(Some(super::LifecycleRecordSnapshot::hacker_income(
-        HKIN_VERSION,
-        typed,
-    )))
+    Ok(Some(typed))
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&HackerIncomeRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
     // Validate the complete record before replacing the receiving registry.
-    let Some(record) = records.get(HKIN_MAGIC) else {
+    let Some(row) = saved else {
         game_logic.hacker_income.clear();
         return Ok(());
-    };
-    if record.version() != HKIN_VERSION {
-        return Err(corrupted("invalid typed hacker-income version"));
-    }
-    let LifecycleRecordPayload::HackerIncome(row) = record.payload() else {
-        return Err(corrupted("invalid typed hacker-income representation"));
     };
     validate_typed_payload(row)?;
     game_logic.hacker_income = HostHackerIncomeRegistry::from_save_record(&row.registry);
@@ -292,11 +279,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(HKIN_MAGIC)
-                .is_some(),
-            "HKIN suffix must be appended to lifecycle tail"
+            snapshot.lifecycle_records.hacker_income.is_some(),
+            "hacker income continuation must be captured"
         );
 
         let mut restored = GameLogic::new();
@@ -347,7 +331,7 @@ mod tests {
     fn absent_record_clears_stale_hacker_income() {
         let mut logic = GameLogic::new();
         logic.hacker_income.start_hacking(ObjectId(3), 0, 10, 60);
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        apply(None, &mut logic).expect("apply");
         assert!(!logic.hacker_income.is_hacking(ObjectId(3)));
         assert!(logic.hacker_income.pack_phase(ObjectId(3)).is_none());
     }
@@ -357,7 +341,7 @@ mod tests {
 mod derived_ai_idle_native_tests {
     use super::*;
     #[test]
-    fn native_v2_round_trips_ai_idle_pack_and_rejects_v1_without_mutation() {
+    fn restores_ai_idle_pack_and_its_deadline() {
         use crate::game_logic::ObjectId;
         use crate::game_logic::host_hacker_income::PendingHackerCommand;
         let id = ObjectId(42);
@@ -379,21 +363,7 @@ mod derived_ai_idle_native_tests {
                 .hacker_income
                 .request_pack(id, 1, 30, PendingHackerCommand::Stop)
         );
-        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
-        apply(&records, &mut restored).unwrap();
-        assert_eq!(
-            restored.hacker_income.peek_pending_command(id),
-            Some(PendingHackerCommand::AiIdle)
-        );
-        assert_eq!(restored.hacker_income.peek_pack_until(id), Some(40));
-        snapshot
-            .lifecycle_records
-            .hacker_income
-            .as_mut()
-            .unwrap()
-            .version = 1;
-        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
-        assert!(apply(&records, &mut restored).is_err());
+        apply(snapshot.lifecycle_records.hacker_income.as_ref(), &mut restored).unwrap();
         assert_eq!(
             restored.hacker_income.peek_pending_command(id),
             Some(PendingHackerCommand::AiIdle)

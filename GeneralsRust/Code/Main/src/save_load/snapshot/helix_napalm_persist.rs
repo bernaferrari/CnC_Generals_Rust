@@ -4,46 +4,30 @@
 //! radii/direction, particle ids, `m_effectsFired`, `m_scorchPlaced`, and
 //! `m_lastDamageFrame`. Restore replaces the live registry and never re-drops.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::GameLogic;
 use crate::game_logic::host_helix_napalm::HostHelixNapalmRegistry;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 pub use generals_sim::helix_napalm::{HelixFirestormSnapshot, HelixNapalmRecordSnapshot};
 use std::collections::HashSet;
 
-const FSGM_MAGIC: &[u8; 4] = b"FSGM";
-const FSGM_VERSION: u32 = 1;
-
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<HelixNapalmRecordSnapshot>> {
     let payload = game_logic.helix_napalm.snapshot();
     if payload.active.is_empty() && payload.drops == 0 && payload.zones_spawned == 0 {
         return Ok(None);
     }
     validate_typed_payload(&payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::helix_napalm(
-        FSGM_VERSION,
-        payload,
-    )))
+    Ok(Some(payload))
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&HelixNapalmRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(record) = records.get(FSGM_MAGIC) else {
+    let Some(payload) = saved else {
         game_logic.helix_napalm.clear();
         return Ok(());
-    };
-    if record.version() != FSGM_VERSION {
-        return Err(corrupted(format!(
-            "unknown FSGM record version {}",
-            record.version()
-        )));
-    }
-    let LifecycleRecordPayload::HelixNapalm(payload) = record.payload() else {
-        return Err(corrupted("invalid typed helix-napalm representation"));
     };
     validate_typed_payload(payload)?;
     game_logic.helix_napalm = HostHelixNapalmRegistry::from_snapshot(payload);
@@ -154,12 +138,7 @@ mod tests {
         let source = seed_source();
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
-        assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(FSGM_MAGIC)
-                .is_some()
-        );
+        assert!(snapshot.lifecycle_records.helix_napalm.is_some());
         let mut restored = GameLogic::new();
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
@@ -178,7 +157,7 @@ mod tests {
     #[test]
     fn absent_suffix_clears_stale_firestorm() {
         let mut logic = seed_source();
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        apply(None, &mut logic).expect("apply");
         assert_eq!(logic.helix_napalm.active_count(), 0);
     }
 
@@ -187,15 +166,7 @@ mod tests {
         let source = seed_source();
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let LifecycleRecordPayload::HelixNapalm(payload) = &mut snapshot
-            .lifecycle_records
-            .helix_napalm
-            .as_mut()
-            .unwrap()
-            .payload
-        else {
-            panic!("schema-80 FSGM payload must be typed state");
-        };
+        let payload = snapshot.lifecycle_records.helix_napalm.as_mut().unwrap();
         payload.active[0].position_bits[0] = f32::NAN.to_bits();
         let mut receiving = seed_source();
         let error = builder
@@ -215,26 +186,5 @@ mod tests {
         payload.active.push(duplicate);
         let error = validate_typed_payload(&payload).unwrap_err();
         assert!(error.to_string().contains("duplicate"), "{error}");
-    }
-
-    #[test]
-    fn helix_napalm_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::HelixNapalm(sample_payload());
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Ok(_) => panic!("semantic FSGM payload on CPRJ must be rejected"),
-            Err(error) => error,
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
     }
 }

@@ -981,23 +981,12 @@ mod tests {
     }
 
     #[test]
-    fn schema91_typed_gfpt_round_trips() {
+    fn direct_garrison_firepoint_round_trips() {
         let sample = schema91_gfpt_sample();
         let records = round_trip_records(|records| {
-            records.garrison_firepoint = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::garrison_firepoints(
-                    1,
-                    sample.clone(),
-                ),
-            );
+            records.garrison_firepoint = Some(sample.clone());
         });
-        let typed = records.garrison_firepoint.as_ref().unwrap();
-        let crate::save_load::snapshot::LifecycleRecordPayload::GarrisonFirepoints(payload) =
-            &typed.payload
-        else {
-            panic!("GFPT must lift to typed rows");
-        };
-        assert_eq!(payload, &sample);
+        assert_eq!(records.garrison_firepoint, Some(sample));
     }
 
     fn schema95_jtai_sample() -> crate::save_load::snapshot::jet_ai_persist::JetAiRecordSnapshot {
@@ -1086,24 +1075,12 @@ mod tests {
     }
 
     #[test]
-    fn schema97_typed_hkin_round_trips() {
+    fn direct_hacker_income_round_trips() {
         let sample = schema97_hkin_sample();
         let records = round_trip_records(|records| {
-            records.hacker_income = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::hacker_income(
-                    2,
-                    sample.clone(),
-                ),
-            );
+            records.hacker_income = Some(sample.clone());
         });
-        let typed = records.hacker_income.as_ref().unwrap();
-        let crate::save_load::snapshot::LifecycleRecordPayload::HackerIncome(payload) =
-            &typed.payload
-        else {
-            panic!("HKIN must lift to typed state")
-        };
-        assert_eq!(payload, &sample);
-        assert_eq!(typed.version, 2);
+        assert_eq!(records.hacker_income, Some(sample));
     }
 
     fn schema98_cprj_sample()

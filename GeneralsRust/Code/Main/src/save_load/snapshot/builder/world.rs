@@ -1096,20 +1096,41 @@ impl SnapshotBuilder {
         super::super::module_runtime_persist::apply(&records, game_logic)?;
         super::super::deliver_payload_persist::apply(&records, game_logic)?;
         super::super::object_module_xfer_persist::apply(game_logic, module_continuations.clone())?;
-        super::super::auto_deposit_persist::apply(&records, game_logic)?;
+        super::super::auto_deposit_persist::apply(
+            snapshot.lifecycle_records.auto_deposits.as_ref(),
+            game_logic,
+        )?;
         super::super::supply_drop_persist::apply(&records, game_logic)?;
         super::super::jet_ai_persist::apply(&records, game_logic)?;
         super::super::chinook_ai_persist::apply(&records, game_logic)?;
-        super::super::hacker_income_persist::apply(&records, game_logic)?;
+        super::super::hacker_income_persist::apply(
+            snapshot.lifecycle_records.hacker_income.as_ref(),
+            game_logic,
+        )?;
         super::super::warehouse_crippling_persist::apply(
             snapshot.lifecycle_records.warehouse_crippling.as_deref(),
             game_logic,
         );
-        super::super::helix_napalm_persist::apply(&records, game_logic)?;
-        super::super::money_crate_persist::apply(&records, game_logic)?;
-        super::super::gps_scrambler_persist::apply(&records, game_logic)?;
-        super::super::dynamic_shroud_persist::apply(&records, game_logic)?;
-        super::super::angry_mob_persist::apply(&records, game_logic)?;
+        super::super::helix_napalm_persist::apply(
+            snapshot.lifecycle_records.helix_napalm.as_ref(),
+            game_logic,
+        )?;
+        super::super::money_crate_persist::apply(
+            snapshot.lifecycle_records.money_crates.as_ref(),
+            game_logic,
+        )?;
+        super::super::gps_scrambler_persist::apply(
+            snapshot.lifecycle_records.gps_scrambler.as_ref(),
+            game_logic,
+        )?;
+        super::super::dynamic_shroud_persist::apply(
+            snapshot.lifecycle_records.dynamic_shroud.as_ref(),
+            game_logic,
+        )?;
+        super::super::angry_mob_persist::apply(
+            snapshot.lifecycle_records.angry_mob.as_ref(),
+            game_logic,
+        )?;
         super::super::power_plant_rods_persist::apply(power_plant_rods, game_logic);
         super::super::cleanup_hazard_persist::apply(
             snapshot.lifecycle_records.cleanup_hazard.as_deref(),
@@ -1141,9 +1162,18 @@ impl SnapshotBuilder {
             game_logic,
         );
         super::super::ai_player_queue_persist::apply_from_snapshot(snapshot, game_logic)?;
-        super::super::inferno_fire_persist::apply(&records, game_logic)?;
-        super::super::firewall_persist::apply(&records, game_logic)?;
-        super::super::neutron_slow_death_persist::apply(&records, game_logic)?;
+        super::super::inferno_fire_persist::apply(
+            snapshot.lifecycle_records.inferno_fire.as_ref(),
+            game_logic,
+        )?;
+        super::super::firewall_persist::apply(
+            snapshot.lifecycle_records.firewall.as_ref(),
+            game_logic,
+        )?;
+        super::super::neutron_slow_death_persist::apply(
+            snapshot.lifecycle_records.neutron_slow_death.as_ref(),
+            game_logic,
+        )?;
         super::super::stealth_grant_persist::apply(stealth_grants, game_logic);
         super::super::weapon_leech_persist::apply(&records, game_logic)?;
         super::super::score_keeper_persist::apply(&records, game_logic)?;
@@ -1167,8 +1197,14 @@ impl SnapshotBuilder {
         // Terrain's saved active boundary is restored after the shroud grid.
         // Preserve saved object bits while making future pose changes use it.
         game_logic.sync_receiving_map_extent();
-        super::super::garrison_firepoint_persist::apply(&records, game_logic)?;
-        super::super::stealth_detector_persist::apply(&records, game_logic)?;
+        super::super::garrison_firepoint_persist::apply(
+            snapshot.lifecycle_records.garrison_firepoint.as_deref(),
+            game_logic,
+        )?;
+        super::super::stealth_detector_persist::apply(
+            snapshot.lifecycle_records.stealth_detector.as_deref(),
+            game_logic,
+        )?;
 
         game_logic
             .combat_system

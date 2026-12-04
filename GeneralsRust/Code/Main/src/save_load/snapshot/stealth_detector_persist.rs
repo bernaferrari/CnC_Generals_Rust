@@ -13,14 +13,11 @@
 //! until the player re-picks the plan. The typed record restores the enabled
 //! flag, range, rate, and scan clock without reapplying the battle plan.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-const SDEN_MAGIC: &[u8; 4] = b"SDEN";
-const SDEN_VERSION: u32 = 1;
 
 /// Schema-74 typed StealthDetector row. Positional bincode framing is not
 /// typed state; detection range retains exact IEEE bits.
@@ -41,36 +38,23 @@ impl StealthDetectorRecordSnapshot {
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<Vec<StealthDetectorRecordSnapshot>>> {
     let objects = capture(game_logic);
     if objects.is_empty() {
         return Ok(None);
     }
     validate_typed_payload(&objects)?;
-    Ok(Some(super::LifecycleRecordSnapshot::stealth_detectors(
-        SDEN_VERSION,
-        objects,
-    )))
+    Ok(Some(objects))
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&[StealthDetectorRecordSnapshot]>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(record) = records.get(SDEN_MAGIC) else {
+    let Some(objects) = saved else {
         return Ok(());
     };
-    if record.version() != SDEN_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown SDEN suffix version {}",
-            record.version()
-        )));
-    }
-    let objects = match record.payload() {
-        LifecycleRecordPayload::StealthDetectors(rows) => rows.clone(),
-        _ => return Err(corrupted("invalid typed stealth-detector representation")),
-    };
-    validate_typed_payload(&objects)?;
+    validate_typed_payload(objects)?;
     apply_payload(game_logic, objects);
     Ok(())
 }
@@ -122,7 +106,7 @@ pub(super) fn validate_typed_payload(
     Ok(())
 }
 
-fn apply_payload(game_logic: &mut GameLogic, objects: Vec<StealthDetectorRecordSnapshot>) {
+fn apply_payload(game_logic: &mut GameLogic, objects: &[StealthDetectorRecordSnapshot]) {
     for entry in objects {
         let Some(object) = game_logic.host_object_mut(entry.object_id) else {
             continue;
@@ -178,11 +162,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(SDEN_MAGIC)
-                .is_some(),
-            "SDEN suffix must be appended to lifecycle tail"
+            snapshot.lifecycle_records.stealth_detector.is_some(),
+            "stealth detector continuation must be captured"
         );
 
         let mut restored = GameLogic::new();
@@ -217,7 +198,7 @@ mod tests {
         let id = logic
             .create_object("AmericaStrategyCenter", Team::USA, Vec3::ZERO)
             .expect("center");
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        apply(None, &mut logic).expect("apply");
         let object = logic.host_object(id).expect("center");
         assert!(!object.is_detector);
         assert_eq!(object.detection_rate_frames, 0);
@@ -256,15 +237,7 @@ mod tests {
             .next_detection_scan_frame = 42;
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let LifecycleRecordPayload::StealthDetectors(rows) = &mut snapshot
-            .lifecycle_records
-            .stealth_detector
-            .as_mut()
-            .unwrap()
-            .payload
-        else {
-            panic!("schema-74 SDEN payload must be typed rows");
-        };
+        let rows = snapshot.lifecycle_records.stealth_detector.as_mut().unwrap();
         rows[0].detection_range_bits = f32::NAN.to_bits();
 
         let mut receiving = GameLogic::new();
@@ -302,26 +275,5 @@ mod tests {
         let rows = vec![sample_row(ObjectId(7)), sample_row(ObjectId(7))];
         let error = validate_typed_payload(&rows).unwrap_err();
         assert!(error.to_string().contains("duplicate"), "{error}");
-    }
-
-    #[test]
-    fn stealth_detector_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::StealthDetectors(vec![sample_row(ObjectId(7))]);
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Ok(_) => panic!("semantic SDEN payload on CPRJ must be rejected"),
-            Err(error) => error,
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
     }
 }

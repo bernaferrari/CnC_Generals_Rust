@@ -11,46 +11,30 @@
 //!
 //! The world snapshot captures the ordered registry directly from its Sim owner.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_gps_scrambler::HostGpsScramblerRegistry;
 use crate::game_logic::GameLogic;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 pub use generals_sim::gps_scrambler::{GpsScramblerRecordSnapshot, GpsScramblerSnapshot};
 use std::collections::HashSet;
 
-const GPSG_MAGIC: &[u8; 4] = b"GPSG";
-const GPSG_VERSION: u32 = 1;
-
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<GpsScramblerRecordSnapshot>> {
     let payload = game_logic.gps_scramblers.snapshot();
     if payload.activations.is_empty() && payload.activation_count == 0 {
         return Ok(None);
     }
     validate_typed_payload(&payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::gps_scramblers(
-        GPSG_VERSION,
-        payload,
-    )))
+    Ok(Some(payload))
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&GpsScramblerRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(record) = records.get(GPSG_MAGIC) else {
+    let Some(snapshot) = saved else {
         game_logic.gps_scramblers.clear();
         return Ok(());
-    };
-    if record.version() != GPSG_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown GPSG record version {}",
-            record.version()
-        )));
-    }
-    let LifecycleRecordPayload::GpsScramblers(snapshot) = record.payload() else {
-        return Err(corrupted("invalid typed GPS-scrambler representation"));
     };
     validate_typed_payload(snapshot)?;
     game_logic.gps_scramblers = HostGpsScramblerRegistry::from_snapshot(snapshot);
@@ -140,11 +124,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(GPSG_MAGIC)
-                .is_some(),
-            "the snapshot must capture the active GPS pulse"
+            snapshot.lifecycle_records.gps_scrambler.is_some(),
+            "gps scrambler continuation must be captured"
         );
 
         let mut restored = GameLogic::new();
@@ -168,7 +149,7 @@ mod tests {
     #[test]
     fn absent_record_clears_stale_gps_pulses() {
         let mut logic = seed_source();
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        apply(None, &mut logic).expect("apply");
         assert!(logic.gps_scramblers.activations().is_empty());
         assert_eq!(logic.gps_scramblers.activation_count(), 0);
     }
@@ -187,15 +168,7 @@ mod tests {
         let source = seed_source();
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let LifecycleRecordPayload::GpsScramblers(payload) = &mut snapshot
-            .lifecycle_records
-            .gps_scrambler
-            .as_mut()
-            .unwrap()
-            .payload
-        else {
-            panic!("schema-77 GPSG payload must be typed state");
-        };
+        let payload = snapshot.lifecycle_records.gps_scrambler.as_mut().unwrap();
         payload.activations[0].radius_bits = f32::NAN.to_bits();
 
         let mut receiving = seed_source();
@@ -219,26 +192,5 @@ mod tests {
         payload.activations[1].caster_id = Some(ObjectId(8));
         let error = validate_typed_payload(&payload).unwrap_err();
         assert!(error.to_string().contains("duplicate"), "{error}");
-    }
-
-    #[test]
-    fn gps_scrambler_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::GpsScramblers(sample_payload());
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Ok(_) => panic!("semantic GPSG payload on CPRJ must be rejected"),
-            Err(error) => error,
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
     }
 }

@@ -5,7 +5,6 @@
 //! positional bincode framing, byte order, and f32 representations are
 //! representation details. Every cached position retains exact IEEE bits.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::buildings::{BuildingData, BuildingType};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
@@ -13,8 +12,6 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-const GFPT_MAGIC: &[u8; 4] = b"GFPT";
-const GFPT_VERSION: u32 = 1;
 
 /// Schema-91 typed garrison firepoint rows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,16 +30,13 @@ pub struct GarrisonFirepointRecordSnapshot {
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<Vec<GarrisonFirepointRecordSnapshot>>> {
     let payload = capture(game_logic);
     if payload.is_empty() {
         return Ok(None);
     }
     validate_typed_payload(&payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::garrison_firepoints(
-        GFPT_VERSION,
-        payload,
-    )))
+    Ok(Some(payload))
 }
 
 pub fn validate_typed_payload(rows: &[GarrisonFirepointRecordSnapshot]) -> SaveLoadResult<()> {
@@ -80,21 +74,12 @@ pub fn validate_typed_payload(rows: &[GarrisonFirepointRecordSnapshot]) -> SaveL
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&[GarrisonFirepointRecordSnapshot]>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(record) = records.get(GFPT_MAGIC) else {
+    let Some(rows) = saved else {
         clear_firepoint_state(game_logic);
         return Ok(());
-    };
-    if record.version() != GFPT_VERSION {
-        return Err(corrupted(format!(
-            "unsupported version {}",
-            record.version()
-        )));
-    }
-    let LifecycleRecordPayload::GarrisonFirepoints(rows) = record.payload() else {
-        return Err(corrupted("invalid typed garrison-firepoint representation"));
     };
     validate_typed_payload(rows)?;
     clear_firepoint_state(game_logic);
@@ -274,11 +259,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(GFPT_MAGIC)
-                .is_some(),
-            "GFPT suffix must be appended to lifecycle tail"
+            snapshot.lifecycle_records.garrison_firepoint.is_some(),
+            "garrison firepoint continuation must be captured"
         );
 
         let mut restored = GameLogic::new();
@@ -322,7 +304,7 @@ mod tests {
                 bd.garrison_point_occupant = vec![Some(ObjectId(99))];
             }
         }
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        apply(None, &mut logic).expect("apply");
         let bunker = logic.host_object(bunker_id).expect("bunker");
         let slots = bunker
             .building_data
@@ -372,10 +354,7 @@ mod tests {
         rows.push(rows[0].clone());
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.lifecycle_records.garrison_firepoint = Some(
-            crate::save_load::snapshot::LifecycleRecordSnapshot::garrison_firepoints(
-                GFPT_VERSION,
-                rows,
-            ),
+            rows,
         );
         let mut receiving = GameLogic::new();
         receiving.frame = 913;
@@ -388,26 +367,5 @@ mod tests {
         );
         assert_eq!(receiving.frame, 913);
         assert!(receiving.objects.registered_is_empty());
-    }
-
-    #[test]
-    fn gfpt_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::GarrisonFirepoints(sample_rows());
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Err(error) => error,
-            Ok(_) => panic!("wrong-tag GFPT payload must be rejected"),
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
     }
 }

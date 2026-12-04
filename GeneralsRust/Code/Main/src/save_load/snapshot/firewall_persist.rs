@@ -6,7 +6,6 @@
 //! Live stores activate/expires/next_tick/segments on `GameLogic.fire_walls`.
 //! Restore replaces the live registry and never re-runs `activate`.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::GameLogic;
 use crate::game_logic::host_firewall::HostFireWallRegistry;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
@@ -15,39 +14,24 @@ pub use generals_sim::firewall::{
 };
 use std::collections::HashSet;
 
-const FWAL_MAGIC: &[u8; 4] = b"FWAL";
-const FWAL_VERSION: u32 = 1;
-
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<FireWallRecordSnapshot>> {
     let payload = game_logic.fire_walls.snapshot();
     if payload.active.is_empty() && payload.activations == 0 {
         return Ok(None);
     }
     validate_typed_payload(&payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::fire_walls(
-        FWAL_VERSION,
-        payload,
-    )))
+    Ok(Some(payload))
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&FireWallRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(record) = records.get(FWAL_MAGIC) else {
+    let Some(payload) = saved else {
         game_logic.fire_walls.clear();
         return Ok(());
-    };
-    if record.version() != FWAL_VERSION {
-        return Err(corrupted(format!(
-            "unknown FWAL record version {}",
-            record.version()
-        )));
-    }
-    let LifecycleRecordPayload::FireWalls(payload) = record.payload() else {
-        return Err(corrupted("invalid typed firewall representation"));
     };
     validate_typed_payload(payload)?;
     game_logic.fire_walls = HostFireWallRegistry::from_snapshot(payload);
@@ -146,12 +130,7 @@ mod tests {
         let source = seed_source();
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
-        assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(FWAL_MAGIC)
-                .is_some()
-        );
+        assert!(snapshot.lifecycle_records.firewall.is_some());
         let mut restored = GameLogic::new();
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
@@ -167,7 +146,7 @@ mod tests {
     #[test]
     fn absent_suffix_clears_stale_firewall() {
         let mut logic = seed_source();
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        apply(None, &mut logic).expect("apply");
         assert_eq!(logic.fire_walls.active_count(), 0);
     }
 
@@ -176,15 +155,7 @@ mod tests {
         let source = seed_source();
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let LifecycleRecordPayload::FireWalls(payload) = &mut snapshot
-            .lifecycle_records
-            .firewall
-            .as_mut()
-            .unwrap()
-            .payload
-        else {
-            panic!("schema-79 FWAL payload must be typed state");
-        };
+        let payload = snapshot.lifecycle_records.firewall.as_mut().unwrap();
         payload.active[0].target_position_bits[0] = f32::NAN.to_bits();
         let mut receiving = seed_source();
         let error = builder
@@ -204,26 +175,5 @@ mod tests {
         payload.active.push(duplicate);
         let error = validate_typed_payload(&payload).unwrap_err();
         assert!(error.to_string().contains("duplicate"), "{error}");
-    }
-
-    #[test]
-    fn firewall_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::FireWalls(sample_payload());
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Ok(_) => panic!("semantic FWAL payload on CPRJ must be rejected"),
-            Err(error) => error,
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
     }
 }

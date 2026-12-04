@@ -8,14 +8,10 @@
 //! re-armed the 12s clock and could pay $1000 again; Black Markets restarted
 //! the 2s cash clock.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_oil_derrick::HostAutoDepositFloatingText;
 use crate::game_logic::{GameLogic, HostBlackMarketRegistry, HostOilDerrickRegistry, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-
-const ADPS_MAGIC: &[u8; 4] = b"ADPS";
-const ADPS_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 struct AutoDepositPersistPayload {
@@ -35,7 +31,7 @@ impl AutoDepositPersistPayload {
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<AutoDepositRecordSnapshot>> {
     let payload = capture(game_logic);
     if payload.is_empty() {
         return Ok(None);
@@ -45,27 +41,18 @@ pub(super) fn capture_record(
         black_markets: payload.black_markets.into_save_record(),
     };
     validate_typed_payload(&typed)?;
-    Ok(Some(super::LifecycleRecordSnapshot::auto_deposits(
-        ADPS_VERSION,
-        typed,
-    )))
+    Ok(Some(typed))
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&AutoDepositRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
     // Fail-closed: a reused GameLogic must not keep pre-load deposit clocks.
     game_logic.oil_derricks.clear();
     game_logic.black_markets.clear();
-    let Some(record) = records.get(ADPS_MAGIC) else {
+    let Some(row) = saved else {
         return Ok(());
-    };
-    if record.version() != ADPS_VERSION {
-        return Err(corrupted("invalid typed auto-deposit version"));
-    }
-    let LifecycleRecordPayload::AutoDeposits(row) = record.payload() else {
-        return Err(corrupted("invalid typed auto-deposit representation"));
     };
     validate_typed_payload(row)?;
     game_logic.oil_derricks = HostOilDerrickRegistry::from_save_record(&row.oil_derricks);
@@ -228,11 +215,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(ADPS_MAGIC)
-                .is_some(),
-            "ADPS suffix must be appended to lifecycle tail"
+            snapshot.lifecycle_records.auto_deposits.is_some(),
+            "auto_deposits continuation must be captured"
         );
 
         let mut restored = GameLogic::new();
@@ -262,7 +246,7 @@ mod tests {
         let mut logic = GameLogic::new();
         logic.oil_derricks.set_next_deposit(ObjectId(3), 12);
         logic.black_markets.set_next_deposit(ObjectId(4), 6);
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        apply(None, &mut logic).expect("apply");
         assert!(logic.oil_derricks.peek_next_deposit(ObjectId(3)).is_none());
         assert!(logic.black_markets.peek_next_deposit(ObjectId(4)).is_none());
     }
