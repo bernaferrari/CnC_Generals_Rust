@@ -11,9 +11,8 @@ pub mod campaign_xfer;
 pub mod game_state;
 
 pub use game_state::{
-    GameState, SAVELOAD_BLOCK_NAMES, SaveCode, SaveDate,
-    SaveFileType, SaveGameInfo, SaveLoadLayoutType, SnapshotType, format_mission_save_description,
-    register_partition_manager_update, register_world_dict_map_name,
+    GameState, SaveCode, SaveDate, SaveFileType, SaveGameInfo, SaveLoadLayoutType,
+    format_mission_save_description,
 };
 
 pub use campaign_xfer::{
@@ -106,7 +105,6 @@ pub fn init_game_state(save_directory: PathBuf) {
     let services = crate::common::common_services::common_services();
     let mut state = services.system.game_state.lock();
     state.reset_for_init(save_directory);
-    state.init();
 }
 
 pub fn register_object_id_counter_hooks(

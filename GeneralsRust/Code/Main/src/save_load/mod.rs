@@ -453,7 +453,6 @@ pub fn get_save_load_manager() -> Option<Arc<Mutex<SaveLoadManager>>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::{Snapshot, Xfer, XferSave, XferStatus};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
@@ -541,49 +540,6 @@ mod tests {
         );
         assert_eq!(campaign_header_from_campaign_manager(None), (None, None));
     }
-    #[test]
-    fn snapshot_version_starts_at_one_like_cpp_placeholder() {
-        // C++ empty Snapshot::xfer (StateMachine.h:388) starts `XferVersion v = cv`
-        // with cv=1 so save writes 1. Live NullSnapshot now does the same.
-        struct VersionSnapshot;
-        impl Snapshot for VersionSnapshot {
-            fn crc(&mut self, _xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-                Ok(())
-            }
-            fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-                let mut version: u8 = 1;
-                xfer.xfer_version(&mut version, 1)
-            }
-            fn load_post_process(&mut self) -> Result<(), XferStatus> {
-                Ok(())
-            }
-        }
-
-        let dir = std::env::temp_dir().join(format!(
-            "null_snapshot_ver_{}_{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .expect("time")
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).expect("temp dir");
-        let path = dir.join("version.bin");
-        let mut snapshot = VersionSnapshot;
-        let mut xfer = XferSave::new();
-        xfer.open(path.to_string_lossy().into_owned())
-            .expect("open");
-        snapshot.xfer(&mut xfer).expect("xfer version");
-        xfer.close().expect("close");
-        let bytes = std::fs::read(&path).expect("read");
-        assert_eq!(
-            bytes,
-            vec![1u8],
-            "placeholder snapshot must write version 1"
-        );
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
     #[test]
     fn mission_save_description_formats_gui_mission_save_like_cpp() {
         assert_eq!(

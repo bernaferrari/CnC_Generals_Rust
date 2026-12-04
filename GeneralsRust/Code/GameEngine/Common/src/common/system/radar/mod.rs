@@ -21,7 +21,6 @@ pub use draw_events::play_radar_event_chirp;
 mod map_source;
 mod objects;
 mod owned;
-mod snapshot;
 mod terrain;
 mod try_event;
 mod window;
@@ -37,7 +36,6 @@ pub use objects::{
     RadarDataSink, RadarObjectInsert, RadarObjectProvider, register_radar_data_sink,
     register_radar_object_provider, resolve_radar_object_color,
 };
-pub use snapshot::{ensure_the_radar_snapshot_block, register_the_radar_snapshot_block};
 pub use terrain::{
     RadarBridgeSample, RadarTerrainPaintSource, register_radar_terrain_paint_source,
 };
@@ -1244,7 +1242,6 @@ impl RadarSystem {
 
     /// Update radar per frame (matches C++ Radar::update)
     pub fn update(&mut self, current_frame: u32) {
-        snapshot::ensure_the_radar_snapshot_block();
         self.current_frame = current_frame;
         if self.radar_window.is_none() {
             self.bind_left_hud_window();
@@ -1283,7 +1280,6 @@ impl RadarSystem {
         self.bind_left_hud_window();
         self.admit_new_map(map_min, map_max, terrain_heights);
         self.refresh_terrain();
-        snapshot::ensure_the_radar_snapshot_block();
     }
 
     /// Add object to radar (matches C++ Radar::addObject)
@@ -2851,28 +2847,12 @@ pub fn get_radar_system() -> Arc<RwLock<RadarSystem>> {
 pub fn radar_system_for(
     services: &crate::common::common_services::CommonServices,
 ) -> Arc<RwLock<RadarSystem>> {
-    let created = {
-        let mut guard = services
+    Arc::clone(
+        services
             .system
             .radar_system
             .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        if guard.is_none() {
-            *guard = Some(Arc::new(RwLock::new(RadarSystem::new())));
-            true
-        } else {
-            false
-        }
-    };
-    if created {
-        snapshot::register_radar_snapshot_block_in(&mut services.system.game_state.lock());
-    }
-    services
-        .system
-        .radar_system
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .as_ref()
-        .expect("radar_system")
-        .clone()
+            .unwrap_or_else(|error| error.into_inner())
+            .get_or_insert_with(|| Arc::new(RwLock::new(RadarSystem::new()))),
+    )
 }

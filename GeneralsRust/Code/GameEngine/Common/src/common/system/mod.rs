@@ -62,10 +62,10 @@ pub use geometry::{
 pub use radar::{
     RadarBridgeSample, RadarDataSink, RadarEventFeedback, RadarEventOwner, RadarMapSource, RadarObjectInsert,
     RadarObjectProvider, RadarTerrainPaintSource, RadarVictimInfo, RadarWindowGeom,
-    RadarWindowSource, ensure_the_radar_snapshot_block, register_radar_data_sink,
+    RadarWindowSource, register_radar_data_sink,
     register_radar_event_feedback, register_radar_map_source, register_radar_object_provider,
     register_radar_terrain_paint_source, register_radar_window_source,
-    register_the_radar_snapshot_block, resolve_radar_object_color,
+    resolve_radar_object_color,
 };
 pub use registry::{
     get_registry_game_name, get_registry_language, get_registry_map_pack_version,

@@ -2283,50 +2283,28 @@ fn indexed_radar_refresh_keeps_order_and_rebinds_loaded_rows() {
         assert!(linear.remove_object(3));
         refresh_pair(&mut indexed, &mut linear, object(3, 20.0, false));
 
-        for cpp_chunk in [false, true] {
-            let mut saved = new_radar();
-            saved.add_object(object(4, 31.0, false));
-            saved.add_object(object(3, 32.0, false));
-            let mut linear_load = new_radar();
-            if cpp_chunk {
-                use crate::System::{
-                    xfer::Xfer as CppXfer, xfer_load::XferLoad as CppLoad,
-                    xfer_save::XferSave as CppSave,
-                };
-                let dir = tempfile::tempdir().unwrap();
-                let path = dir.path().join("radar.xfer").to_str().unwrap().to_owned();
-                let mut writer = CppSave::new();
-                CppXfer::open(&mut writer, path.clone()).unwrap();
-                saved.xfer_cpp_chunk(&mut writer).unwrap();
-                CppXfer::close(&mut writer).unwrap();
-                for radar in [&mut indexed, &mut linear_load] {
-                    let mut reader = CppLoad::new();
-                    CppXfer::open(&mut reader, path.clone()).unwrap();
-                    radar.xfer_cpp_chunk(&mut reader).unwrap();
-                    CppXfer::close(&mut reader).unwrap();
-                }
-            } else {
-                let mut bytes = Cursor::new(Vec::new());
-                saved.xfer(&mut XferSave::new(&mut bytes, 1)).unwrap();
-                let bytes = bytes.into_inner();
-                for radar in [&mut indexed, &mut linear_load] {
-                    radar.xfer(&mut XferLoad::new(&bytes[..], 1)).unwrap();
-                }
-            }
-            assert!(!indexed.object_indices.valid);
-            indexed.prepare_live_object_refresh();
-            // The C++ chunk stores only ID and color, so both restored lists
-            // receive the corresponding live registrations before updates.
-            let spec = objects::insert_spec_from_object(object(3, 34.0, false));
-            indexed.add_live_object(spec.clone());
-            linear_load.add_live_object(spec);
-            refresh_pair(&mut indexed, &mut linear_load, object(3, 33.0, false));
-            let rows = &indexed.object_list;
-            // Both formats restore ID and color. The previous row remains at
-            // Invalid priority, ahead of the re-listed Unit with ID 3.
-            assert_eq!(rows[0].object_id, 4);
-            assert_eq!(rows[1].object_id, 3);
-            assert_eq!(rows[1].radar_pos.x, 33);
+        let mut saved = new_radar();
+        saved.add_object(object(4, 31.0, false));
+        saved.add_object(object(3, 32.0, false));
+        let mut linear_load = new_radar();
+        let mut bytes = Cursor::new(Vec::new());
+        saved.xfer(&mut XferSave::new(&mut bytes, 1)).unwrap();
+        let bytes = bytes.into_inner();
+        for radar in [&mut indexed, &mut linear_load] {
+            radar.xfer(&mut XferLoad::new(&bytes[..], 1)).unwrap();
         }
+        assert!(!indexed.object_indices.valid);
+        indexed.prepare_live_object_refresh();
+        // The object records store ID and color, so both restored lists
+        // receive the corresponding live registrations before updates.
+        let spec = objects::insert_spec_from_object(object(3, 34.0, false));
+        indexed.add_live_object(spec.clone());
+        linear_load.add_live_object(spec);
+        refresh_pair(&mut indexed, &mut linear_load, object(3, 33.0, false));
+        let rows = &indexed.object_list;
+        // The previous row remains at Invalid priority, ahead of the re-listed Unit with ID 3.
+        assert_eq!(rows[0].object_id, 4);
+        assert_eq!(rows[1].object_id, 3);
+        assert_eq!(rows[1].radar_pos.x, 33);
     });
 }

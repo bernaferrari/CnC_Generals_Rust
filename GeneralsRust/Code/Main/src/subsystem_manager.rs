@@ -11,6 +11,7 @@ use game_engine::common::system::{
     local_file_system::LocalFileSystem,
     subsystem_interface::SubsystemInterface as CommonSubsystemInterface,
 };
+#[cfg(test)]
 use game_engine::get_game_state;
 use log::{debug, error, info, warn};
 use std::any::{Any, TypeId};
@@ -1332,8 +1333,6 @@ impl SubsystemInterface for GameStateSubsystem {
 
     fn reset(&mut self) -> Result<()> {
         info!("Resetting GameState subsystem");
-        let mut state = get_game_state();
-        state.reset();
         Ok(())
     }
 
@@ -1343,8 +1342,6 @@ impl SubsystemInterface for GameStateSubsystem {
 
     fn shutdown(&mut self) -> Result<()> {
         info!("Shutting down GameState subsystem");
-        let mut state = get_game_state();
-        state.reset();
         Ok(())
     }
 }

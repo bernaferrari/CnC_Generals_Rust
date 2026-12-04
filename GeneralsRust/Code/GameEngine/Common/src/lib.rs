@@ -72,7 +72,6 @@ pub use System::{
     SaveGameInfo,
     SaveLoadLayoutType,
     Snapshot,
-    SnapshotType,
     // Xfer system
     Xfer,
     XferLoad,

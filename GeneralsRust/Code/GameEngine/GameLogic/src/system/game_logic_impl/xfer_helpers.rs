@@ -523,6 +523,7 @@ fn xfer_sighting_info(
     Ok(())
 }
 
+#[cfg(test)]
 fn xfer_partition_state(logic: &mut GameLogic, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
     let shroud_manager = get_shroud_manager();
     let mut shroud = shroud_manager.lock().map_err(|_| XferStatus::InvalidData)?;
@@ -643,47 +644,7 @@ fn xfer_partition_state_with_owner(
 #[path = "partition_xfer_owner_tests.rs"]
 mod partition_xfer_owner_tests;
 
-fn xfer_sides_list_runtime_state(
-    sides: &RwLock<crate::sides_list::SidesList>,
-    xfer: &mut dyn Xfer,
-) -> Result<(), XferStatus> {
-    use crate::scripting::XferSnapshot;
-
-    let current_version: XferVersion = 1;
-    let mut version = current_version;
-    xfer.xfer_version(&mut version, current_version)?;
-
-    let mut sides = sides.write().map_err(|_| XferStatus::InvalidData)?;
-    let mut side_count = sides.get_num_sides() as i32;
-    xfer.xfer_int(&mut side_count)?;
-    if side_count != sides.get_num_sides() as i32 {
-        return Err(XferStatus::InvalidData);
-    }
-
-    // SidesList.cpp:841–861 restores mutable script state onto the lists
-    // already decoded from the receiving map.
-    for idx in 0..side_count as usize {
-        let side = sides
-            .get_side_info_mut(idx)
-            .ok_or(XferStatus::InvalidData)?;
-        let list = side.get_script_list_mut();
-        let mut present = list.is_some();
-        xfer.xfer_bool(&mut present)?;
-        if present != list.is_some() {
-            return Err(XferStatus::InvalidData);
-        }
-        if let Some(list) = list {
-            list.xfer(&mut CommonXferBridge { inner: xfer })
-                .map_err(|error| {
-                    warn!("Core side {idx} script list Xfer failed: {error:?}");
-                    XferStatus::InvalidData
-                })?;
-        }
-    }
-
-    Ok(())
-}
-
+#[cfg(test)]
 fn xfer_terrain_logic_runtime_state(
     logic: &Mutex<GameLogic>,
     terrain: &RwLock<crate::terrain::TerrainLogic>,

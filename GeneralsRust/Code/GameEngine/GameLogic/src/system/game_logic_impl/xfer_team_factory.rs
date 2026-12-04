@@ -1,4 +1,5 @@
 /// C++ `TeamFactory::crc` / `TeamPrototype::crc` / `Team::crc` are empty.
+#[cfg(test)]
 fn xfer_team_factory_crc(_xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
     Ok(())
 }
@@ -6,6 +7,7 @@ fn xfer_team_factory_crc(_xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
 /// C++ `TeamFactory::xfer` version 1 (Team.cpp:409): uniqueTeamID, prototype
 /// count, then each prototype ID + `xferSnapshot(TeamPrototype)`.
 /// Does **not** persist `uniqueTeamPrototypeID`.
+#[cfg(test)]
 fn xfer_team_factory_runtime_state(
     factory: &mut crate::team::TeamFactory,
     xfer: &mut dyn Xfer,

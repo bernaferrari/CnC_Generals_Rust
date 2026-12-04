@@ -178,6 +178,10 @@ payload exactly.
   streams and original load side effects. The typed Garrison Team identity
   footer supplies the same records to archive and direct transfers.
 
+The save archive captures and applies its own typed fields on the receiving
+world. Its load path rebuilds the partition and radar object rows from the
+restored world while preserving saved partition data and radar events.
+
 ## Typed lifecycle state
 
 Current world snapshots carry lifecycle state in these typed fields.

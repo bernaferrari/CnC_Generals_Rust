@@ -2,116 +2,18 @@
 // Author: Ported from C++ (Colin Day, September 2002)
 // Desc: Game state singleton from which to load and save the game state
 
-use super::super::xfer::*;
 use chrono::{Datelike, Local, Timelike};
 use std::path::{Path, PathBuf};
 
 // ------------------------------------------------------------------------------------------------
 // Constants
 // ------------------------------------------------------------------------------------------------
-const GAME_STATE_BLOCK_STRING: &str = "CHUNK_GameState";
-const CAMPAIGN_BLOCK_STRING: &str = "CHUNK_Campaign";
-
 const PORTABLE_SAVE: &str = "Save\\";
 const PORTABLE_MAPS: &str = "Maps\\";
 const PORTABLE_USER_MAPS: &str = "UserData\\Maps\\";
 
 /// C++ CampaignManager.h:111 `INVALID_MISSION_NUMBER`.
 const INVALID_MISSION_NUMBER: i32 = -1;
-
-/// C++ `GameState::init` snapshot table (`GameState.cpp:289-305`).
-pub const SAVELOAD_BLOCK_NAMES: &[&str] = &[
-    GAME_STATE_BLOCK_STRING,
-    CAMPAIGN_BLOCK_STRING,
-    "CHUNK_GameStateMap",
-    "CHUNK_TerrainLogic",
-    "CHUNK_TeamFactory",
-    "CHUNK_Players",
-    "CHUNK_GameLogic",
-    "CHUNK_Radar",
-    "CHUNK_ScriptEngine",
-    "CHUNK_SidesList",
-    "CHUNK_TacticalView",
-    "CHUNK_GameClient",
-    "CHUNK_InGameUI",
-    "CHUNK_Partition",
-    "CHUNK_ParticleSystem",
-    "CHUNK_TerrainVisual",
-    "CHUNK_GhostObject",
-];
-
-const DEEP_CRC_LOGIC_ONLY_BLOCK_NAMES: &[&str] = &[
-    "CHUNK_TeamFactory",
-    "CHUNK_Players",
-    "CHUNK_GameLogic",
-    "CHUNK_ScriptEngine",
-    "CHUNK_SidesList",
-    "CHUNK_Partition",
-];
-
-type PartitionUpdateFn = dyn Fn() + Send + Sync + 'static;
-type WorldDictMapNameFn = dyn Fn() -> Option<String> + Send + Sync + 'static;
-
-pub(crate) struct PostLoadHooks {
-    pub partition_update: Option<Box<PartitionUpdateFn>>,
-    pub world_dict_map_name: Option<Box<WorldDictMapNameFn>>,
-}
-
-impl Default for PostLoadHooks {
-    fn default() -> Self {
-        Self {
-            partition_update: None,
-            world_dict_map_name: None,
-        }
-    }
-}
-
-fn post_load_hooks() -> std::sync::Arc<std::sync::Mutex<PostLoadHooks>> {
-    std::sync::Arc::clone(
-        &crate::common::common_services::common_services()
-            .system
-            .post_load_hooks,
-    )
-}
-
-/// Register `ThePartitionManager->update()` (GameState.cpp:1529).
-/// Must run after snapshot post-process and before the script engine's first run.
-/// Production wires this from GameLogic `install_save_game_counter_integration`.
-pub fn register_partition_manager_update(update_fn: impl Fn() + Send + Sync + 'static) {
-    if let Ok(mut hooks) = post_load_hooks().lock() {
-        hooks.partition_update = Some(Box::new(update_fn));
-    }
-}
-
-/// Register `MapObject::getWorldDict()->getAsciiString(TheKey_mapName)` (GameState.cpp:1588-1590).
-pub fn register_world_dict_map_name(
-    lookup_fn: impl Fn() -> Option<String> + Send + Sync + 'static,
-) {
-    if let Ok(mut hooks) = post_load_hooks().lock() {
-        hooks.world_dict_map_name = Some(Box::new(lookup_fn));
-    }
-}
-
-fn world_dict_map_label() -> Option<String> {
-    post_load_hooks()
-        .lock()
-        .ok()
-        .and_then(|hooks| {
-            hooks
-                .world_dict_map_name
-                .as_ref()
-                .and_then(|lookup| lookup())
-        })
-        .filter(|label| !label.is_empty())
-}
-
-fn notify_partition_manager_update() {
-    if let Ok(hooks) = post_load_hooks().lock() {
-        if let Some(update_fn) = hooks.partition_update.as_ref() {
-            update_fn();
-        }
-    }
-}
 
 // ------------------------------------------------------------------------------------------------
 // Save/Load Layout Type
@@ -329,153 +231,27 @@ pub enum SaveCode {
     Error,
 }
 
-// ------------------------------------------------------------------------------------------------
-// Snapshot Type
-// ------------------------------------------------------------------------------------------------
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SnapshotType {
-    SaveLoad,
-    DeepCrcLogicOnly,
-    DeepCrc,
-}
-
-fn known_block_names(which: SnapshotType) -> &'static [&'static str] {
-    match which {
-        SnapshotType::SaveLoad => SAVELOAD_BLOCK_NAMES,
-        SnapshotType::DeepCrcLogicOnly | SnapshotType::DeepCrc => DEEP_CRC_LOGIC_ONLY_BLOCK_NAMES,
-    }
-}
-
-const SNAPSHOT_MAX: usize = 3;
-
-// ------------------------------------------------------------------------------------------------
-// Snapshot Block - Associates a snapshot with its block name
-// ------------------------------------------------------------------------------------------------
-struct SnapshotBlock {
-    snapshot: Box<dyn Snapshot + Send>,
-    block_name: String,
-}
-
-#[derive(Default)]
-struct NullSnapshot;
-
-impl Snapshot for NullSnapshot {
-    fn crc(&mut self, _xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-        // C++ Snapshot placeholders (SuccessState etc.) start version at currentVersion=1
-        // so XferSave writes 1. Starting at 0 made unregistered blocks write [0x00].
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), XferStatus> {
-        Ok(())
-    }
-}
-
-// ------------------------------------------------------------------------------------------------
-// GameState - Main save/load management structure
-// ------------------------------------------------------------------------------------------------
+/// Application save metadata and path resolution. The offline save archive
+/// captures and restores subsystem state explicitly on its receiving owners.
 pub struct GameState {
-    snapshot_block_lists: [Vec<SnapshotBlock>; SNAPSHOT_MAX],
     game_info: SaveGameInfo,
-    snapshot_post_process_list: Vec<(SnapshotType, usize)>,
     save_directory: PathBuf,
 }
 
 impl GameState {
-    fn ensure_snapshot_block_order(&mut self, which: SnapshotType) {
-        let index = which as usize;
-        let ordered_names = known_block_names(which);
-        if ordered_names.is_empty() {
-            return;
-        }
-
-        for name in ordered_names {
-            let exists = self.snapshot_block_lists[index]
-                .iter()
-                .any(|block| block.block_name.eq_ignore_ascii_case(name));
-            if !exists {
-                self.snapshot_block_lists[index].push(SnapshotBlock {
-                    snapshot: Box::<NullSnapshot>::default(),
-                    block_name: (*name).to_string(),
-                });
-            }
-        }
-
-        self.snapshot_block_lists[index].sort_by_key(|block| {
-            ordered_names
-                .iter()
-                .position(|name| block.block_name.eq_ignore_ascii_case(name))
-                .unwrap_or(usize::MAX)
-        });
-    }
-
-    /// Create a new GameState instance
     pub fn new(save_directory: PathBuf) -> Self {
         Self {
-            snapshot_block_lists: [Vec::new(), Vec::new(), Vec::new()],
             game_info: SaveGameInfo::default(),
-            snapshot_post_process_list: Vec::new(),
             save_directory,
         }
     }
 
-    /// Initialize the game state system
-    pub fn init(&mut self) {
-        // C++ parity: register and keep canonical snapshot block ordering at init time.
-        self.ensure_snapshot_block_order(SnapshotType::SaveLoad);
-        self.ensure_snapshot_block_order(SnapshotType::DeepCrcLogicOnly);
-    }
-
-    /// Reset runtime state for a fresh initialization while preserving registered snapshot blocks.
+    /// Reset metadata for a fresh initialization. A match reset keeps it.
     pub fn reset_for_init(&mut self, save_directory: PathBuf) {
-        self.game_info = SaveGameInfo::default();
-        self.snapshot_post_process_list.clear();
-        self.save_directory = save_directory;
+        *self = Self::new(save_directory);
     }
 
-    /// Reset the game state
-    pub fn reset(&mut self) {
-        self.snapshot_post_process_list.clear();
-    }
-
-    /// Add a snapshot block to the system
-    pub fn add_snapshot_block(
-        &mut self,
-        block_name: String,
-        snapshot: Box<dyn Snapshot + Send>,
-        which: SnapshotType,
-    ) {
-        if block_name.is_empty() {
-            eprintln!("addSnapshotBlock: Invalid parameters");
-            return;
-        }
-
-        let index = which as usize;
-        if let Some(existing) = self.snapshot_block_lists[index]
-            .iter_mut()
-            .find(|block| block.block_name.eq_ignore_ascii_case(&block_name))
-        {
-            existing.snapshot = snapshot;
-            existing.block_name = block_name;
-            self.ensure_snapshot_block_order(which);
-            return;
-        }
-
-        self.snapshot_block_lists[index].push(SnapshotBlock {
-            snapshot,
-            block_name,
-        });
-        self.ensure_snapshot_block_order(which);
-    }
-
-    /// Find a snapshot block by token
-    #[allow(dead_code)]
+    /// Get the active save metadata.
     pub fn get_save_game_info(&self) -> &SaveGameInfo {
         &self.game_info
     }
@@ -635,24 +411,6 @@ impl GameState {
         path.to_lowercase()
     }
 
-    /// Post process after loading.
-    /// C++ `GameState::gameStatePostProcessLoad` (GameState.cpp:1505-1531):
-    /// drain registered snapshots, then `ThePartitionManager->update()`.
-    /// Public like C++ `GameState.h:188`.
-    pub fn game_state_post_process_load(&mut self) -> Result<(), XferStatus> {
-        for (which, index) in std::mem::take(&mut self.snapshot_post_process_list) {
-            if let Some(block) = self.snapshot_block_lists[which as usize].get_mut(index) {
-                block.snapshot.load_post_process()?;
-            }
-        }
-        notify_partition_manager_update();
-        Ok(())
-    }
-
-    /// Add snapshot for post processing
-    pub fn add_post_process_snapshot(&mut self, which: SnapshotType, index: usize) {
-        self.snapshot_post_process_list.push((which, index));
-    }
 }
 
 #[cfg(test)]
@@ -675,26 +433,6 @@ mod tests {
         ));
         fs::create_dir_all(&path).expect("create temp save dir");
         path
-    }
-
-    #[test]
-    fn post_process_load_invokes_partition_manager_update() {
-        use crate::common::common_services::{CommonServices, with_common_services};
-        use std::sync::Arc;
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        let services = Arc::new(CommonServices::new());
-        let calls = Arc::new(AtomicUsize::new(0));
-        let observed = Arc::clone(&calls);
-        with_common_services(&services, || {
-            register_partition_manager_update(move || {
-                observed.fetch_add(1, Ordering::SeqCst);
-            });
-
-            let mut state = GameState::new(PathBuf::new());
-            state.game_state_post_process_load().expect("post process");
-        });
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 
     #[test]

@@ -39,7 +39,6 @@ use ww3d_animation::AnimatedSoundMgr;
 use crate::System::SaveGame::{
     GameState, RuntimeIdCounterHooks, SaveLoadLifecycleHooks,
 };
-use crate::System::SaveGame::game_state::PostLoadHooks;
 use crate::common::thing::thing::ThingTerrainProviders;
 use crate::common::thing::thing_factory::ThingBridgeSlots;
 use parking_lot::RwLock as ParkingRwLock;
@@ -148,7 +147,6 @@ pub struct SystemStores {
     /// `TheTerrainVisual`); GameClient downcasts.
     pub terrain_visual_any: Mutex<Option<std::sync::Arc<dyn std::any::Any + Send + Sync>>>,
     /// SaveGame post-load partition / world-dict hooks.
-    pub post_load_hooks: Arc<Mutex<PostLoadHooks>>,
     /// C++ ThePlayerList academy peer counters (advice #31/#32).
     pub academy_local_player_mines: AtomicU32,
     pub academy_neutral_vehicles_sniped: AtomicU32,
@@ -181,8 +179,7 @@ impl SystemStores {
             global_data: Mutex::new(None),
             game_state: {
                 // Avoid get_global_data during CommonServices construction.
-                let mut state = GameState::new(std::path::PathBuf::from("UserData/Save"));
-                state.init();
+                let state = GameState::new(std::path::PathBuf::from("UserData/Save"));
                 Arc::new(ParkingMutex::new(state))
             },
             radar_system: Mutex::new(None),
@@ -225,7 +222,6 @@ impl SystemStores {
             speech_registry: Arc::new(ParkingRwLock::new(std::collections::HashMap::new())),
             effects_next_handle: std::sync::atomic::AtomicU32::new(10000),
             terrain_visual_any: Mutex::new(None),
-            post_load_hooks: Arc::new(Mutex::new(PostLoadHooks::default())),
             academy_local_player_mines: AtomicU32::new(0),
             academy_neutral_vehicles_sniped: AtomicU32::new(0),
             thing_terrain: Arc::new(ThingTerrainProviders::default()),

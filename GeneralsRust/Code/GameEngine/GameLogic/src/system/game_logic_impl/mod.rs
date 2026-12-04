@@ -106,7 +106,6 @@ use crate::system::shroud_manager::{ShroudManagerHostExt, get_shroud_manager};
 use crate::team::{Team, flush_pending_team_script_events, get_team_factory};
 use crate::terrain::{TerrainDynamicWaterSnapshotEntry, get_terrain_logic};
 use crate::weapon::WeaponBonusSet;
-use game_engine::System::SaveGame::register_partition_manager_update;
 use game_engine::System::XferVersion;
 use game_engine::System::{
     register_object_id_counter_hooks, register_save_load_lifecycle_hooks,

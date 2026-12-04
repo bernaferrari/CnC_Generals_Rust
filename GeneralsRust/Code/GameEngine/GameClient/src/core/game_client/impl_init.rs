@@ -1114,7 +1114,6 @@ impl GameClient {
     }
 
     pub fn init_game_subsystems(&mut self) -> GameClientResult<()> {
-        register_game_client_snapshot_block();
         crate::snow::register_weather_definition_parser();
         if self.input_authority == ClientInputAuthority::StandaloneCore {
             {
@@ -1136,7 +1135,6 @@ impl GameClient {
 
         if let Some(terrain_visual) = self.subsystem_manager.terrain_visual.as_ref() {
             let terrain_visual = Arc::clone(terrain_visual);
-            register_terrain_visual_snapshot_block();
             let _ = register_terrain_tree_hook(Arc::new(move |event| {
                 if let Ok(mut terrain) = terrain_visual.lock() {
                     match event {
@@ -1214,8 +1212,6 @@ impl GameClient {
         if self.subsystem_manager.in_game_ui.is_none() {
             let mut ui = InGameUISubsystem::default();
             ui.init()?;
-            crate::core::subsystems::register_in_game_ui_snapshot_block();
-            register_radar_snapshot_block();
             let mut ui = ui;
             if self.input_authority == ClientInputAuthority::NativeHosted {
                 ui.admit_native_control_bar_transport();
@@ -1242,7 +1238,6 @@ impl GameClient {
         // persona table, which also serves headless Skirmish validation.
         self.menu_manager.init_challenge_generals();
 
-        crate::core::subsystems::register_tactical_view_snapshot_block();
 
         // Observer-locality and tactical-view audio hooks are installed by
         // bind_visual_world into the exact admitted world; installing them

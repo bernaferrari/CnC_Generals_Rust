@@ -14,7 +14,6 @@ use std::sync::{Arc, Mutex};
 use crate::ClientInstant as Instant;
 
 use crate::{
-    display::view::{Point3, with_tactical_view, with_tactical_view_ref},
     drawable::Drawable,
     game_text::GameText,
     helpers::{PendingCommand, PendingSpecialPower},
@@ -772,12 +771,6 @@ impl XferSnapshotTrait for InGameUISnapshot<'_> {
         Ok(())
     }
 }
-fn xfer_in_game_ui_state(
-    ui: &mut InGameUISubsystem,
-    xfer: &mut dyn Xfer,
-) -> Result<(), XferStatus> {
-    ui.snapshot_parts().0.xfer(xfer)
-}
 fn radar_ping_kind_to_u8(kind: RadarPingKind) -> u8 {
     match kind {
         RadarPingKind::Generic => 0,
@@ -849,145 +842,6 @@ impl XferSnapshotTrait for RadarSnapshot<'_> {
         Ok(())
     }
 }
-fn xfer_radar_state(ui: &mut InGameUISubsystem, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-    ui.snapshot_parts().1.xfer(xfer)
-}
-
-// Immutable chunk contract, with no retained UI or process-selected receiver.
-struct ReceivingUiSnapshotRequired;
-impl XferSnapshotTrait for ReceivingUiSnapshotRequired {
-    fn requires_operation_owner(&self) -> bool {
-        true
-    }
-    fn crc(&mut self, _: &mut dyn Xfer) -> Result<(), XferStatus> {
-        Err(XferStatus::InvalidData)
-    }
-    fn xfer(&mut self, _: &mut dyn Xfer) -> Result<(), XferStatus> {
-        Err(XferStatus::InvalidData)
-    }
-    fn load_post_process(&mut self) -> Result<(), XferStatus> {
-        Err(XferStatus::InvalidData)
-    }
-}
-pub fn register_in_game_ui_snapshot_block() {
-    game_engine::System::get_game_state().add_snapshot_block(
-        "CHUNK_InGameUI".into(),
-        Box::new(ReceivingUiSnapshotRequired),
-        game_engine::System::SnapshotType::SaveLoad,
-    );
-}
-pub fn register_radar_snapshot_block() {
-    game_engine::System::get_game_state().add_snapshot_block(
-        "CHUNK_Radar".into(),
-        Box::new(ReceivingUiSnapshotRequired),
-        game_engine::System::SnapshotType::SaveLoad,
-    );
-}
-
-fn xfer_tactical_view_state(xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-    // C++ View::xfer (View.cpp:236-256): version, angle, then look-at xyz.
-    let current_version: XferVersion = 1;
-    let mut version = current_version;
-    xfer.xfer_version(&mut version, current_version)?;
-
-    let mut angle = with_tactical_view_ref(|view| view.angle());
-    xfer.xfer_real(&mut angle)?;
-
-    let mut position = with_tactical_view_ref(|view| *view.position());
-    xfer.xfer_real(&mut position.x)?;
-    xfer.xfer_real(&mut position.y)?;
-    xfer.xfer_real(&mut position.z)?;
-
-    with_tactical_view(|view| {
-        view.set_angle(angle);
-        view.look_at(&Point3::new(position.x, position.y, position.z));
-    });
-
-    Ok(())
-}
-
-struct TacticalViewSnapshotBridge;
-
-impl XferSnapshotTrait for TacticalViewSnapshotBridge {
-    fn crc(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-        self.xfer(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-        xfer_tactical_view_state(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), XferStatus> {
-        Ok(())
-    }
-}
-
-pub fn register_tactical_view_snapshot_block() {
-    let mut state = game_engine::System::get_game_state();
-    state.add_snapshot_block(
-        "CHUNK_TacticalView".to_string(),
-        Box::new(TacticalViewSnapshotBridge),
-        game_engine::System::SnapshotType::SaveLoad,
-    );
-}
-
-// Immutable contract marker. An operation must supply the receiving Client loan.
-// Missing ownership is an error, never a singleton lookup or successful no-op.
-struct GameClientSnapshotBridge;
-
-impl XferSnapshotTrait for GameClientSnapshotBridge {
-    fn requires_operation_owner(&self) -> bool {
-        true
-    }
-    fn crc(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-        self.xfer(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-        let _ = xfer;
-        Err(XferStatus::InvalidData)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), XferStatus> {
-        Err(XferStatus::InvalidData)
-    }
-}
-
-pub fn register_game_client_snapshot_block() {
-    let mut state = game_engine::System::get_game_state();
-    state.add_snapshot_block(
-        "CHUNK_GameClient".to_string(),
-        Box::new(GameClientSnapshotBridge),
-        game_engine::System::SnapshotType::SaveLoad,
-    );
-}
-
-/// Global chunk metadata carries no mutable terrain recipient. Main's native
-/// archive passes its receiving height/water/scorch state through Xfer context.
-struct TerrainVisualSnapshotBridge;
-impl XferSnapshotTrait for TerrainVisualSnapshotBridge {
-    fn requires_operation_owner(&self) -> bool {
-        true
-    }
-    fn crc(&mut self, _xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-        Err(XferStatus::InvalidData)
-    }
-    fn xfer(&mut self, _xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-        Err(XferStatus::InvalidData)
-    }
-    fn load_post_process(&mut self) -> Result<(), XferStatus> {
-        Err(XferStatus::InvalidData)
-    }
-}
-pub fn register_terrain_visual_snapshot_block() {
-    let mut state = game_engine::System::get_game_state();
-    state.add_snapshot_block(
-        "CHUNK_TerrainVisual".to_string(),
-        Box::new(TerrainVisualSnapshotBridge),
-        game_engine::System::SnapshotType::SaveLoad,
-    );
-}
-
 /// Thin wrapper around the existing font library module.
 #[derive(Default)]
 pub struct FontLibrarySubsystem {
@@ -3132,21 +2986,6 @@ mod radar_presentation_tests {
         ui.set_radar_presentation(frozen.clone());
         assert_eq!(ui.admit_radar_draw(&frozen), 0);
         assert_eq!(ui.take_radar_acknowledgments().len(), 1);
-    }
-}
-
-#[cfg(test)]
-mod missing_client_snapshot_tests {
-    use super::*;
-    #[test]
-    fn game_client_snapshot_marker_rejects_missing_receiver() {
-        crate::test_support::ensure_ambient_host();
-        let mut marker = GameClientSnapshotBridge;
-        assert!(marker.requires_operation_owner());
-        let mut writer = game_engine::System::xfer_save::XferSave::new();
-        assert_eq!(marker.xfer(&mut writer), Err(XferStatus::InvalidData));
-        assert_eq!(marker.crc(&mut writer), Err(XferStatus::InvalidData));
-        assert_eq!(marker.load_post_process(), Err(XferStatus::InvalidData));
     }
 }
 
