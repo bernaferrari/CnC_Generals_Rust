@@ -2438,15 +2438,63 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let object_positions: Vec<(ObjectId, Vec3, Team, bool)> = self
+        {
+            use crate::game_logic::host_nuke_cannon::{
+                MEDIUM_RADIATION_FIELD_MAX_HEALTH, MEDIUM_RADIATION_FIELD_OBJECT,
+            };
+            use crate::game_logic::world_objects::contamination_field_objects::ContaminationFieldObjectKind;
+
+            let pending: Vec<(u32, ObjectId, Team, Vec3, u32)> = self
+                .nuke_cannon_residual
+                .active_zones()
+                .iter()
+                .filter(|zone| zone.object_id.is_none())
+                .map(|zone| {
+                    (
+                        zone.id,
+                        zone.source_object,
+                        zone.source_team,
+                        zone.position,
+                        zone.expires_frame,
+                    )
+                })
+                .collect();
+            for (zone_id, source, team, position, expires_frame) in pending {
+                if let Some(object_id) = self.spawn_contamination_field_object_with_effects(
+                    ContaminationFieldObjectKind::Radiation,
+                    MEDIUM_RADIATION_FIELD_OBJECT,
+                    team,
+                    position,
+                    source,
+                    expires_frame,
+                    MEDIUM_RADIATION_FIELD_MAX_HEALTH,
+                    presentation_effects,
+                ) {
+                    self.nuke_cannon_residual
+                        .bind_radiation_object(zone_id, object_id);
+                }
+            }
+        }
+
+        let object_positions: Vec<(ObjectId, Vec3, Team, bool, f32, f32, bool)> = self
             .objects
             .registered()
-            .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
+            .map(|(id, obj)| {
+                (
+                    *id,
+                    obj.get_position(),
+                    obj.team,
+                    obj.is_alive(),
+                    obj.geometry_info().center_height(),
+                    obj.geometry_info().bounding_sphere_radius(),
+                    obj.is_significantly_above_terrain(),
+                )
+            })
             .collect();
 
         let plans = self
             .nuke_cannon_residual
-            .plan_due_ticks(self.frame, &object_positions);
+            .plan_due_ticks_with_geometry(self.frame, &object_positions);
         let frame = self.frame;
 
         for plan in plans {

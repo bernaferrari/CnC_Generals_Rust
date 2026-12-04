@@ -194,6 +194,10 @@ pub const TOXIN_SPRAY_ACCEPTABLE_AIM_DELTA_DEG: f32 = 180.0;
 
 /// Contaminate OCL residual names (FireOCLAfterWeaponCooldown).
 pub const TOXIN_OCL_POISON_FIELD_MEDIUM: &str = "OCL_PoisonFieldMedium";
+/// Retail objects spawned by the medium poison-field OCL family.
+pub const TOXIN_POISON_FIELD_MEDIUM_OBJECT: &str = "PoisonFieldMedium";
+pub const TOXIN_POISON_FIELD_UPGRADED_MEDIUM_OBJECT: &str = "PoisonFieldUpgradedMedium";
+pub const TOXIN_POISON_FIELD_GAMMA_MEDIUM_OBJECT: &str = "Chem_PoisonFieldGammaMedium";
 pub const TOXIN_OCL_POISON_FIELD_UPGRADED_MEDIUM: &str = "OCL_PoisonFieldUpgradedMedium";
 pub const TOXIN_OCL_POISON_FIELD_GAMMA_MEDIUM: &str = "OCL_PoisonFieldGammaMedium";
 pub const TOXIN_OCL_POISON_FIELD_SMALL: &str = "OCL_PoisonFieldSmall";
@@ -568,6 +572,9 @@ pub struct HostToxinTractorPoisonZone {
     pub activate_frame: u32,
     pub expires_frame: u32,
     pub next_tick_frame: u32,
+    /// Live OCL field object bound before this zone's first tick.
+    #[serde(default)]
+    pub object_id: Option<ObjectId>,
     /// Anthrax residual tier for this field (Beta/Gamma use upgraded DoT).
     pub anthrax_tier: AnthraxResidualTier,
     pub total_damage_applied: f32,
@@ -713,6 +720,7 @@ impl HostToxinTractorRegistry {
             activate_frame,
             expires_frame: activate_frame.saturating_add(life),
             next_tick_frame: activate_frame,
+            object_id: None,
             anthrax_tier: anthrax,
             total_damage_applied: 0.0,
             damage_applications: 0,
@@ -728,6 +736,67 @@ impl HostToxinTractorRegistry {
 
     pub fn record_gamma_stream_fire(&mut self) {
         self.gamma_stream_fires = self.gamma_stream_fires.saturating_add(1);
+    }
+
+    pub fn bind_toxin_object(&mut self, zone_id: u32, object_id: ObjectId) -> bool {
+        if let Some(zone) = self.active.iter_mut().find(|z| z.id == zone_id) {
+            if zone.object_id.is_none() {
+                zone.object_id = Some(object_id);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Weapon.cpp FROM_BOUNDINGSPHERE_3D victim admission for one due tick.
+    /// Tuple: id, position, team, alive, victim center height, victim bounding-sphere radius,
+    /// and isSignificantlyAboveTerrain.
+    pub fn plan_due_ticks_with_geometry(
+        &self,
+        current_frame: u32,
+        object_positions: &[(ObjectId, Vec3, super::Team, bool, f32, f32, bool)],
+    ) -> Vec<HostToxinTractorPoisonTickPlan> {
+        let mut plans = Vec::new();
+        for zone in &self.active {
+            if !zone.is_due_tick(current_frame) {
+                continue;
+            }
+            let mut hits = Vec::new();
+            for &(id, pos, _team, alive, center_height, sphere_radius, above_terrain) in
+                object_positions
+            {
+                if !alive
+                    || above_terrain
+                    || id == zone.source_object
+                    || zone.object_id == Some(id)
+                {
+                    continue;
+                }
+                let victim_center = pos + Vec3::Y * center_height;
+                let admitted = generals_sim::object::sphere_edge_distance_squared(
+                    zone.position.distance_squared(victim_center),
+                    sphere_radius,
+                ) < zone.radius * zone.radius;
+                if admitted {
+                    hits.push(HostToxinTractorPoisonHit {
+                        target_id: id,
+                        damage: zone.damage_per_tick,
+                        zone_id: zone.id,
+                    });
+                }
+            }
+            plans.push(HostToxinTractorPoisonTickPlan {
+                zone_id: zone.id,
+                source_object: zone.object_id.unwrap_or(zone.source_object),
+                source_team: zone.source_team,
+                hits,
+                death_type: crate::game_logic::host_poisoned_behavior::death_type_for_anthrax_tier(
+                    zone.anthrax_tier,
+                ),
+            });
+        }
+        plans.sort_by_key(|p| p.zone_id);
+        plans
     }
 
     pub fn plan_due_ticks(
