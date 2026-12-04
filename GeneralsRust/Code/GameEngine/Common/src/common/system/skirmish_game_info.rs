@@ -199,7 +199,7 @@ impl GameInfoFields for CommonFields<'_> {
 mod tests {
     use super::*;
     #[test]
-    fn source_v4_literal_field_order_matches_both_existing_xfer_adapters() {
+    fn source_v4_matches_literal_field_order() {
         let mut info = SkirmishGameInfo::default();
         info.preorder_mask = 0x12345678;
         info.crc_interval = 77;
@@ -257,11 +257,6 @@ mod tests {
         expected.push(1);
         expected.extend_from_slice(&0xf1234567u32.to_le_bytes());
         assert_eq!(info.encode().unwrap(), expected);
-        assert_eq!(
-            info.encode_xfer_bytes(),
-            expected,
-            "legacy System adapter delegates the same field walk"
-        );
         assert_eq!(SkirmishGameInfo::decode(&expected).unwrap(), info);
     }
     #[test]

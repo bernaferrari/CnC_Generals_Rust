@@ -3,14 +3,13 @@
 // Desc: Chunk in the save game file that will hold a pristine version of the map file
 
 use super::super::xfer::*;
-use super::super::xfer_load::XferLoad;
-use super::super::xfer_save::XferSave;
+use super::campaign_xfer::ChallengeGameInfoXfer as SkirmishGameInfoSnapshot;
 use super::game_state::{GameState, SaveCode};
 use super::{
     get_game_state, get_runtime_drawable_id_counter, get_runtime_object_id_counter,
-    notify_begin_load, notify_end_load, notify_get_game_mode, notify_get_skirmish_payload,
-    notify_post_load_refresh, notify_set_game_mode, notify_set_loading_save,
-    notify_set_skirmish_payload, notify_start_new_game_from_save, set_runtime_drawable_id_counter,
+    notify_begin_load, notify_capture_skirmish_lobby, notify_end_load, notify_get_game_mode,
+    notify_post_load_refresh, notify_restore_skirmish_lobby, notify_set_game_mode,
+    notify_set_loading_save, notify_start_new_game_from_save, set_runtime_drawable_id_counter,
     set_runtime_object_id_counter,
 };
 use crate::common::ini::ini_game_data::get_global_data;
@@ -18,11 +17,6 @@ use std::path::{Path, PathBuf};
 
 const GAME_SKIRMISH_MODE: i32 = 2;
 
-const SKIRMISH_MAX_SLOTS: i32 = 8;
-const SKIRMISH_GAME_INFO_VERSION: XferVersion = 4;
-use super::campaign_xfer::{
-    ChallengeGameInfoXfer as SkirmishGameInfoSnapshot, ChallengeSlotXfer as SkirmishSlotSnapshot,
-};
 impl Snapshot for SkirmishGameInfoSnapshot {
     fn crc(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
         self.xfer(xfer)
@@ -33,62 +27,6 @@ impl Snapshot for SkirmishGameInfoSnapshot {
     fn load_post_process(&mut self) -> Result<(), XferStatus> {
         Ok(())
     }
-}
-
-fn unique_skirmish_scratch_path(label: &str) -> PathBuf {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    std::env::temp_dir().join(format!(
-        "skirmish_xfer_{}_{}_{}.bin",
-        label,
-        std::process::id(),
-        stamp
-    ))
-}
-
-fn encode_skirmish_snapshot(info: &SkirmishGameInfoSnapshot) -> Vec<u8> {
-    let path = unique_skirmish_scratch_path("enc");
-    let mut copy = info.clone();
-    {
-        let mut xfer = XferSave::new();
-        if xfer.open(path.to_string_lossy().into_owned()).is_err() {
-            return Vec::new();
-        }
-        if copy.xfer(&mut xfer).is_err() {
-            let _ = xfer.close();
-            let _ = std::fs::remove_file(&path);
-            return Vec::new();
-        }
-        let _ = xfer.close();
-    }
-    let bytes = std::fs::read(&path).unwrap_or_default();
-    let _ = std::fs::remove_file(&path);
-    bytes
-}
-
-fn try_decode_skirmish_snapshot(bytes: &[u8]) -> Option<SkirmishGameInfoSnapshot> {
-    // Only accept a C++ SkirmishGameInfo stream (GameInfo.cpp:1490, version 4).
-    // Legacy hook blobs that started with a u32 length must not be parsed as v1.
-    if bytes.first().copied() != Some(SKIRMISH_GAME_INFO_VERSION) || bytes.len() < 16 {
-        return None;
-    }
-    let path = unique_skirmish_scratch_path("dec");
-    std::fs::write(&path, bytes).ok()?;
-    let mut info = SkirmishGameInfoSnapshot::default();
-    let decoded = {
-        let mut xfer = XferLoad::new();
-        if xfer.open(path.to_string_lossy().into_owned()).is_err() {
-            None
-        } else {
-            let ok = info.xfer(&mut xfer).is_ok();
-            let _ = xfer.close();
-            ok.then_some(info)
-        }
-    };
-    let _ = std::fs::remove_file(&path);
-    decoded
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -328,9 +266,9 @@ impl SavedMapRuntime for ActiveMapHooks {
     fn capture_saved_map(&mut self) -> Result<SavedMapState, XferStatus> {
         let game_mode = notify_get_game_mode().unwrap_or(0);
         let skirmish = if game_mode == GAME_SKIRMISH_MODE {
-            notify_get_skirmish_payload().as_deref().and_then(try_decode_skirmish_snapshot)
+            notify_capture_skirmish_lobby()
         } else {
-            notify_set_skirmish_payload(None);
+            notify_restore_skirmish_lobby(None);
             None
         };
         Ok(SavedMapState {
@@ -354,7 +292,7 @@ impl SavedMapRuntime for ActiveMapHooks {
         notify_set_game_mode(saved.game_mode);
         set_runtime_object_id_counter(saved.next_object_id);
         set_runtime_drawable_id_counter(saved.next_drawable_id);
-        notify_set_skirmish_payload(saved.skirmish.as_ref().map(encode_skirmish_snapshot));
+        notify_restore_skirmish_lobby(saved.skirmish);
         notify_start_new_game_from_save();
         notify_post_load_refresh();
         Ok(())
@@ -433,7 +371,7 @@ mod tests {
     }
 
     #[test]
-    fn load_refreshes_new_game_after_skirmish_payload() {
+    fn restores_the_saved_skirmish_lobby_before_starting_the_loaded_map() {
         let _guard = test_guard();
         let save_dir = unique_temp_save_dir("load_refresh");
         let map_path = save_dir.join("FrozenValley.map");
@@ -493,11 +431,26 @@ mod tests {
             })),
         );
 
+        let mut saved_lobby = SkirmishGameInfoSnapshot {
+            map_name: "Maps/Frozen Valley/Frozen Valley.map".into(),
+            seed: 0x5EED,
+            starting_cash: 12_000,
+            ..Default::default()
+        };
+        saved_lobby.slots[0].name = "Host".into();
+        saved_lobby.slots[0].state = 5;
+        let expected_lobby_bytes = saved_lobby.encode().expect("encode v4 skirmish fixture");
         register_save_load_skirmish_hooks(
-            Some(Arc::new(|| Some(vec![1, 2, 3, 4]))),
+            Some(Arc::new({
+                let saved_lobby = saved_lobby.clone();
+                move || Some(saved_lobby.clone())
+            })),
             Some(Arc::new({
                 let event_log = Arc::clone(&event_log);
-                move |_| push_event(&event_log, "set_skirmish_payload")
+                move |restored| {
+                    assert_eq!(restored.as_ref(), Some(&saved_lobby));
+                    push_event(&event_log, "restore_skirmish_lobby");
+                }
             })),
         );
 
@@ -523,6 +476,10 @@ mod tests {
         // saves still contain this field before the embedded map block.
         let mut v1_bytes = fs::read(&save_path).expect("read production v2 save");
         assert_eq!(v1_bytes.first(), Some(&2), "writer stores GameStateMap v2");
+        assert!(
+            v1_bytes.ends_with(&expected_lobby_bytes),
+            "embedded lobby uses the original v4 field stream"
+        );
         v1_bytes[0] = 1;
         let v1_save_path = save_dir.join("stored_v1.sav");
         fs::write(&v1_save_path, v1_bytes).expect("write stored-v1 fixture");
@@ -541,10 +498,10 @@ mod tests {
         }
 
         let events = event_log.lock().expect("event log lock").clone();
-        let payload_idx = events
+        let lobby_idx = events
             .iter()
-            .position(|event| event == "set_skirmish_payload")
-            .expect("skirmish payload event");
+            .position(|event| event == "restore_skirmish_lobby")
+            .expect("skirmish lobby restoration");
         let start_idx = events
             .iter()
             .position(|event| event == "start_new_game")
@@ -554,7 +511,7 @@ mod tests {
             .position(|event| event == "post_load_refresh")
             .expect("post_load_refresh event");
 
-        assert!(payload_idx < start_idx);
+        assert!(lobby_idx < start_idx);
         assert!(start_idx < refresh_idx);
 
         // The current v2 stream above remains the normal round-trip control.
@@ -584,63 +541,6 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(save_dir);
-    }
-
-    #[test]
-    fn skirmish_branch_writes_versioned_snapshot_not_u32_len_prefix() {
-        // C++ GameStateMap.cpp:396-406 xfers TheSkirmishGameInfo as a Snapshot
-        // (GameInfo.cpp:1488 starts with XferVersion=4). Pre-fix Rust wrote
-        // u32 payload_len + raw bytes, which C++ cannot parse.
-        let mut info = SkirmishGameInfoSnapshot::default();
-        info.seed = 0x11;
-        info.map_name = "AlpineAssault.map".to_string();
-        let encoded = encode_skirmish_snapshot(&info);
-        assert_eq!(
-            encoded.first().copied(),
-            Some(SKIRMISH_GAME_INFO_VERSION),
-            "C++ SkirmishGameInfo::xfer starts with version byte 4"
-        );
-        assert!(
-            encoded.len() > 4,
-            "snapshot must be the versioned field stream, not u32-len + 0 bytes"
-        );
-        let decoded = try_decode_skirmish_snapshot(&encoded).expect("decode versioned snapshot");
-        assert_eq!(decoded.seed, 0x11);
-        assert_eq!(decoded.map_name, "AlpineAssault.map");
-        assert!(try_decode_skirmish_snapshot(&[1, 2, 3, 4]).is_none());
-    }
-
-    #[test]
-    fn production_hook_v4_bytes_populate_skirmish_snapshot() {
-        // hq-6rwbw: hook payload must be GameInfo.cpp:1488 v4 xfer, not bincode.
-        let mut live = crate::System::ChallengeGameInfoXfer::default();
-        live.seed = 0x5EED;
-        live.map_name = "UserData\\Maps\\Custom\\Custom.map".to_string();
-        live.starting_cash = 12_000;
-        live.slots[0].name = "Host".to_string();
-        live.slots[0].state = 5;
-        let hook_bytes = live.encode_xfer_bytes();
-        assert_eq!(
-            hook_bytes.first().copied(),
-            Some(SKIRMISH_GAME_INFO_VERSION)
-        );
-        let decoded = try_decode_skirmish_snapshot(&hook_bytes)
-            .expect("GameStateMap must accept the same v4 bytes the live hook emits");
-        assert_eq!(decoded.seed, 0x5EED);
-        assert_eq!(decoded.map_name, "UserData\\Maps\\Custom\\Custom.map");
-        assert_eq!(decoded.starting_cash, 12_000);
-        assert_eq!(decoded.slots[0].name, "Host");
-        assert_eq!(decoded.slots[0].state, 5);
-        assert!(
-            try_decode_skirmish_snapshot(&bincode_like_blob()).is_none(),
-            "bincode hook blobs must not decode as SkirmishGameInfo v4"
-        );
-    }
-
-    fn bincode_like_blob() -> Vec<u8> {
-        // bincode structs typically do not start with xfer version byte 4
-        // plus a valid GameInfo field stream.
-        vec![0x00, 0x01, 0x02, 0x03, 0x10, 0x00, 0x00, 0x00]
     }
 }
 

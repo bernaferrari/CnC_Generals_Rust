@@ -35,8 +35,8 @@ type GetGameModeHook = Arc<dyn Fn() -> i32 + Send + Sync>;
 type SetGameModeHook = Arc<dyn Fn(i32) + Send + Sync>;
 type StartNewGameFromSaveHook = Arc<dyn Fn() + Send + Sync>;
 type PostLoadRefreshHook = Arc<dyn Fn() + Send + Sync>;
-type GetSkirmishPayloadHook = Arc<dyn Fn() -> Option<Vec<u8>> + Send + Sync>;
-type SetSkirmishPayloadHook = Arc<dyn Fn(Option<Vec<u8>>) + Send + Sync>;
+type CaptureSkirmishLobbyHook = Arc<dyn Fn() -> Option<ChallengeGameInfoXfer> + Send + Sync>;
+type RestoreSkirmishLobbyHook = Arc<dyn Fn(Option<ChallengeGameInfoXfer>) + Send + Sync>;
 type ClearGameDataHook = Arc<dyn Fn() + Send + Sync>;
 type MissionStartArgsHook = Arc<dyn Fn() -> (i32, i32) + Send + Sync>;
 type SaveLockGhostObjectsHook = Arc<dyn Fn(bool) + Send + Sync>;
@@ -63,8 +63,8 @@ pub(crate) struct SaveLoadLifecycleHooks {
     set_game_mode: Option<SetGameModeHook>,
     start_new_game_from_save: Option<StartNewGameFromSaveHook>,
     post_load_refresh: Option<PostLoadRefreshHook>,
-    get_skirmish_payload: Option<GetSkirmishPayloadHook>,
-    set_skirmish_payload: Option<SetSkirmishPayloadHook>,
+    capture_skirmish_lobby: Option<CaptureSkirmishLobbyHook>,
+    restore_skirmish_lobby: Option<RestoreSkirmishLobbyHook>,
     clear_game_data: Option<ClearGameDataHook>,
     mission_start_args: Option<MissionStartArgsHook>,
     save_lock_ghost_objects: Option<SaveLockGhostObjectsHook>,
@@ -177,12 +177,12 @@ pub fn register_save_lock_ghost_objects_hook(
 }
 
 pub fn register_save_load_skirmish_hooks(
-    get_skirmish_payload: Option<GetSkirmishPayloadHook>,
-    set_skirmish_payload: Option<SetSkirmishPayloadHook>,
+    capture_skirmish_lobby: Option<CaptureSkirmishLobbyHook>,
+    restore_skirmish_lobby: Option<RestoreSkirmishLobbyHook>,
 ) {
     if let Ok(mut hooks) = save_load_hooks().lock() {
-        hooks.get_skirmish_payload = get_skirmish_payload;
-        hooks.set_skirmish_payload = set_skirmish_payload;
+        hooks.capture_skirmish_lobby = capture_skirmish_lobby;
+        hooks.restore_skirmish_lobby = restore_skirmish_lobby;
     }
 }
 pub fn register_save_load_campaign_hooks(get_campaign_snapshot: Option<CampaignSnapshotHook>) {
@@ -317,19 +317,19 @@ pub(crate) fn notify_save_lock_ghost_objects(enable: bool) {
     }
 }
 
-pub(crate) fn notify_get_skirmish_payload() -> Option<Vec<u8>> {
+pub(crate) fn notify_capture_skirmish_lobby() -> Option<ChallengeGameInfoXfer> {
     let hooks_arc = save_load_hooks();
     let hooks = hooks_arc.lock().ok()?;
     hooks
-        .get_skirmish_payload
+        .capture_skirmish_lobby
         .as_ref()
         .and_then(|callback| callback())
 }
 
-pub(crate) fn notify_set_skirmish_payload(payload: Option<Vec<u8>>) {
+pub(crate) fn notify_restore_skirmish_lobby(lobby: Option<ChallengeGameInfoXfer>) {
     if let Ok(hooks) = save_load_hooks().lock() {
-        if let Some(callback) = hooks.set_skirmish_payload.as_ref() {
-            callback(payload);
+        if let Some(callback) = hooks.restore_skirmish_lobby.as_ref() {
+            callback(lobby);
         }
     }
 }

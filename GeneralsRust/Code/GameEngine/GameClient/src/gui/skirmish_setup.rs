@@ -125,11 +125,8 @@ pub fn snapshot_skirmish_lobby(setup: &SkirmishSetup) -> ChallengeGameInfoXfer {
 }
 
 /// C++ GameStateMap.cpp:406 `xferSnapshot(TheSkirmishGameInfo)` restore.
-pub fn restore_skirmish_lobby(setup: &mut SkirmishSetup, payload: Option<Vec<u8>>) {
-    if let Some(bytes) = payload {
-        let Some(snapshot) = ChallengeGameInfoXfer::decode_xfer_bytes(&bytes) else {
-            return;
-        };
+pub fn restore_skirmish_lobby(setup: &mut SkirmishSetup, lobby: Option<ChallengeGameInfoXfer>) {
+    if let Some(snapshot) = lobby {
         let gi = setup.game_info_mut().game_info_mut();
         gi.reset();
         gi.set_crc_interval(snapshot.crc_interval);

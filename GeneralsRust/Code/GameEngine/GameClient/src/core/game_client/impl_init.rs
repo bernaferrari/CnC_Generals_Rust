@@ -693,13 +693,11 @@ impl GameClient {
         register_save_load_skirmish_hooks(
             Some(Arc::new(move || {
                 let setup = save_setup.lock().unwrap_or_else(|e| e.into_inner());
-                let bytes =
-                    crate::gui::skirmish_setup::snapshot_skirmish_lobby(&setup).encode_xfer_bytes();
-                if bytes.is_empty() { None } else { Some(bytes) }
+                Some(crate::gui::skirmish_setup::snapshot_skirmish_lobby(&setup))
             })),
-            Some(Arc::new(move |payload| {
+            Some(Arc::new(move |lobby| {
                 let mut setup = load_setup.lock().unwrap_or_else(|e| e.into_inner());
-                crate::gui::skirmish_setup::restore_skirmish_lobby(&mut setup, payload);
+                crate::gui::skirmish_setup::restore_skirmish_lobby(&mut setup, lobby);
             })),
         );
     }
