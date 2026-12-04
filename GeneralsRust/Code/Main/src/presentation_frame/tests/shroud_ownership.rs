@@ -121,6 +121,23 @@ fn world_with_enemy() -> (GameLogic, ObjectId) {
     logic.clear_all_players();
     logic.add_player(Player::new(0, Team::USA, "Local", true));
     logic.add_player(Player::new(1, Team::China, "Enemy", false));
+    // GameStateMap.cpp:396-415 saves the initial lobby for every skirmish.
+    let mut config = crate::skirmish_config::golden_skirmish_config("ShroudOwnerFixture.map");
+    config.slots[0].player_name = "Local".into();
+    config.slots[0].team = 0;
+    config.slots[1].player_template =
+        crate::skirmish_config::SkirmishPlayerTemplateSelection::exact_template_name("FactionChina");
+    config.slots[1].faction = "China".into();
+    config.slots[1].player_name = "Enemy".into();
+    config.slots[1].team = 1;
+    logic.initial_skirmish_admission = Some(Box::new(
+        crate::skirmish_config::saved_admission::SavedSkirmishAdmission {
+            config,
+            source: None,
+            local_slot: Some(0),
+            local_slot_from_client: false,
+        },
+    ));
     let id = logic
         .create_object("ShroudOwnerUnit", Team::China, Vec3::ZERO)
         .unwrap();
