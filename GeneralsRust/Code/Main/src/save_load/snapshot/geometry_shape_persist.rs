@@ -208,7 +208,7 @@ mod tests {
         );
     }
     #[test]
-    fn geometry_record_rejects_unknown_version_and_cross_roster() {
+    fn geometry_record_rejects_invalid_rows_and_cross_roster() {
         let mut world = GameLogic::new();
         world.templates.insert(
             "GeometryRecord".into(),
@@ -220,11 +220,7 @@ mod tests {
         let snapshot = SnapshotBuilder::new()
             .create_world_snapshot(&world)
             .unwrap();
-        let captured = capture_record(&world);
-        let mut wrong = captured.clone();
-        wrong.version += 1;
-        assert!(prepare(Some(&wrong)).is_err());
-        let mut records = prepare(Some(&captured)).unwrap().unwrap().to_vec();
+        let mut records = capture_record(&world);
         validate(Some(&records), &snapshot.objects).unwrap();
         records.push(records[0]);
         assert!(validate(Some(&records), &snapshot.objects).is_err());

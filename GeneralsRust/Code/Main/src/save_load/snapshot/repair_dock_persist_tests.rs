@@ -170,9 +170,7 @@ fn absent_repair_cache_record_resets_previous_session_only() {
         .get_mut(&id)
         .unwrap()
         .restore_repair_dock_state(3.0, Some(ObjectId(42)), 9.0);
-    let decoded = decode(&LifecycleRecords::default()).unwrap();
-    assert!(decoded.records.is_none());
-    apply(decoded.records.as_deref(), &mut receiving);
+    apply(None, &mut receiving);
     assert_eq!(receiving.objects[&id].repair_dock_last_id, None);
     assert_eq!(receiving.objects[&id].repair_dock_health_per_frame, 0.0);
     assert_eq!(
