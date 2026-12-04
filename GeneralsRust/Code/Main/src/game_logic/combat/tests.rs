@@ -3374,11 +3374,7 @@ pub(in crate::game_logic) mod tests {
         let aircraft = ObjectId(3);
         let flare = ObjectId(4);
         let shot_id = ObjectId(100_006);
-        let report_frame = (1..1000).find(|&frame| {
-            report_missile_for_countermeasures(
-                &mut HostCountermeasuresRegistry::new(), aircraft, shot_id, frame, true,
-            )
-        }).expect("a deterministic countermeasure report diverts");
+        let report_frame = 10;
         for follows in [false, true] {
             let mut objects = crate::game_logic::HostObjectStore::new();
             let mut victim = make_obj("Aircraft", aircraft, Team::USA,
@@ -3407,8 +3403,11 @@ pub(in crate::game_logic) mod tests {
             // Production reporting now happens synchronously when the projectile
             // materializes. This update-only fixture models the already-launched
             // missile state that follows an admitted report.
+            let random = game_engine::common::random_value::SessionRandom::default();
+            random.script_raw([0]);
             assert!(report_missile_for_countermeasures(
                 &mut registry, aircraft, shot_id, report_frame, true,
+                &random,
             ));
             missile.frames_till_decoyed = report_frame + MISSILE_DECOY_DELAY_FRAMES;
             missile.cm_reported = true;

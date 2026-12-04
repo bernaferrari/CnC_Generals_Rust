@@ -2500,7 +2500,14 @@ fn countermeasures_diverts_projectile_direct_hits() {
     // Unit residual: pure diversion rolls (registry path).
     let mut any = false;
     for f in 0..100u32 {
-        if try_divert_missile(&mut logic.countermeasures, air, ObjectId(500 + f), f, true) {
+        if try_divert_missile(
+            &mut logic.countermeasures,
+            air,
+            ObjectId(500 + f),
+            f,
+            true,
+            &logic.logic_random,
+        ) {
             any = true;
         }
     }

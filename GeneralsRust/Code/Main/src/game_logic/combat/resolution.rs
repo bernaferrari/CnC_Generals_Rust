@@ -1069,9 +1069,10 @@ impl generals_sim::combat::countermeasure_diversion::CountermeasureDiversionWorl
             .objects
             .registered()
             .filter(|(_, object)| {
-                object.countermeasure_flare
-                    && object.producer_id == Some(victim_id)
-                    && object.is_alive()
+                // C++ `findObjectByID` does not screen the flare's health or
+                // death state; CountermeasuresBehavior removes IDs only after
+                // the object itself can no longer be resolved.
+                object.countermeasure_flare && object.producer_id == Some(victim_id)
             })
             .map(|(id, object)| {
                 let position = object.get_position();

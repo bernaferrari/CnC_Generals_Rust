@@ -96,17 +96,30 @@ pub fn select_newest_volley_countermeasure(
 ) -> Option<ObjectId> {
     const CPP_CLOSEST_DIST_SEED_SQUARED: f32 = 1e15;
     let max_check = volley_size.max(1) as usize;
-    for recorded_id in recorded_flare_ids.iter().rev().take(max_check) {
-        let Some(&(flare_id, flare_x, flare_z)) = candidates
+    let Some(mut index) = recorded_flare_ids.len().checked_sub(1) else {
+        return None;
+    };
+    for _ in 0..max_check {
+        let recorded_id = recorded_flare_ids[index];
+        if let Some(&(flare_id, flare_x, flare_z)) = candidates
             .iter()
-            .find(|(candidate_id, _, _)| candidate_id == recorded_id)
-        else {
-            continue;
-        };
-        let dx = flare_x - victim_xz.0;
-        let dz = flare_z - victim_xz.1;
-        let distance_squared = dx * dx + dz * dz;
-        return (distance_squared < CPP_CLOSEST_DIST_SEED_SQUARED).then_some(flare_id);
+            .find(|(candidate_id, _, _)| *candidate_id == recorded_id)
+        {
+            let dx = flare_x - victim_xz.0;
+            let dz = flare_z - victim_xz.1;
+            let distance_squared = dx * dx + dz * dz;
+            if distance_squared < CPP_CLOSEST_DIST_SEED_SQUARED {
+                return Some(flare_id);
+            }
+            // C++ only decrements the reverse iterator in the missing-object
+            // branch. A resolvable flare that fails the 1e15 admission check
+            // is therefore examined repeatedly and never exposes older flares.
+        } else {
+            if index == 0 {
+                break;
+            }
+            index -= 1;
+        }
     }
     None
 }
@@ -211,6 +224,27 @@ mod tests {
         assert!(projectile.no_damage);
         assert_eq!(world.victim_queries, 1);
         assert_eq!(world.selection_queries, 1);
+    }
+
+
+    #[test]
+    fn selector_failed_distance_on_newest_flare_does_not_expose_older_flare() {
+        let old = ObjectId(1);
+        let newest = ObjectId(2);
+        // The retail loop initializes closestDist to 1e15 and decrements the
+        // object iterator only when lookup fails. A resolvable newest flare at
+        // the boundary/NaN therefore blocks older flares instead of falling through.
+        for bad_x in [1e15, f32::NAN] {
+            assert_eq!(
+                select_newest_volley_countermeasure(
+                    &[old, newest],
+                    4,
+                    (0.0, 0.0),
+                    &[(old, 1.0, 0.0), (newest, bad_x, 0.0)],
+                ),
+                None
+            );
+        }
     }
 
     #[test]

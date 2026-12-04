@@ -989,6 +989,7 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
                     frame,
                     has_active_countermeasures,
                     Some(template_name.as_str()),
+                    random,
                 ) {
                     proj.frames_till_decoyed = frame.saturating_add(
                         crate::game_logic::host_countermeasures::MISSILE_DECOY_DELAY_FRAMES,
