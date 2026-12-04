@@ -9,14 +9,10 @@
 //!
 //! Restore writes the latch only; it never re-runs pre-fire / fire.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecordSnapshot, LifecycleRecords};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 
-const WLCH_MAGIC: &[u8; 4] = b"WLCH";
-const WLCH_VERSION: u32 = 2;
-const WLCH_VERSION_ONE: u32 = 1;
 
 /// Schema-71 typed weapon leech-range latch row, extended at schema 119 with
 /// the tertiary latch. Positional bincode framing is not typed state; each row
@@ -30,33 +26,21 @@ pub struct WeaponLeechRecordSnapshot {
     pub leech_range_active_tertiary: bool,
 }
 
-pub(super) fn capture_record(game_logic: &GameLogic) -> Option<LifecycleRecordSnapshot> {
+pub(super) fn capture_record(game_logic: &GameLogic) -> Option<Vec<WeaponLeechRecordSnapshot>> {
     let records = capture(game_logic);
     if records.is_empty() {
         return None;
     }
-    Some(LifecycleRecordSnapshot::weapon_leeches(
-        WLCH_VERSION,
-        records,
-    ))
+    Some(records)
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&[WeaponLeechRecordSnapshot]>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
     reset_weapon_leech(game_logic);
-    let Some(record) = records.get(WLCH_MAGIC) else {
+    let Some(rows) = saved else {
         return Ok(());
-    };
-    if !matches!(record.version(), WLCH_VERSION_ONE | WLCH_VERSION) {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown WLCH suffix version {}",
-            record.version()
-        )));
-    }
-    let LifecycleRecordPayload::WeaponLeeches(rows) = record.payload() else {
-        return Err(corrupted("invalid typed weapon-leech representation"));
     };
     validate_typed_payload(rows)?;
     apply_payload(game_logic, rows);
@@ -160,10 +144,7 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(WLCH_MAGIC)
-                .is_some(),
+            snapshot.lifecycle_records.weapon_leech.is_some(),
             "WLCH typed record must be captured"
         );
 
@@ -206,7 +187,7 @@ mod tests {
             object.leech_range_active_secondary = true;
             object.leech_range_active_tertiary = true;
         }
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        apply(None, &mut logic).expect("apply");
         let object = logic.host_object(id).expect("terrorist");
         assert!(!object.leech_range_active_primary);
         assert!(!object.leech_range_active_secondary);
@@ -230,14 +211,11 @@ mod tests {
             .leech_range_active_primary = true;
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let record = snapshot
+        let rows = snapshot
             .lifecycle_records
             .weapon_leech
             .as_mut()
             .expect("typed WLCH record");
-        let LifecycleRecordPayload::WeaponLeeches(rows) = &mut record.payload else {
-            panic!("schema-71 WLCH payload must be typed rows");
-        };
         rows.push(rows[0]);
 
         let mut receiving = GameLogic::new();

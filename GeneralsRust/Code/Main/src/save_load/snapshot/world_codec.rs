@@ -16,7 +16,7 @@ pub(super) fn decode_exact<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Save
 }
 
 pub(crate) fn validate_decoded_world_snapshot(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
-    super::lifecycle_records::LifecycleRecords::from_typed(&snapshot.lifecycle_records)?;
+    snapshot.lifecycle_records.validate()?;
     if let Some(native_lifecycle) = &snapshot.lifecycle_records.native_lifecycle {
         super::native_lifecycle_persist::validate_typed_payload(native_lifecycle)?;
     }
@@ -901,23 +901,12 @@ mod tests {
     }
 
     #[test]
-    fn schema89_typed_bppl_round_trips() {
+    fn direct_battle_plans_round_trips() {
         let sample = schema89_bppl_sample();
         let records = round_trip_records(|records| {
-            records.battle_plans = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::battle_plans(
-                    1,
-                    sample.clone(),
-                ),
-            );
+            records.battle_plans = Some(sample.clone());
         });
-        let typed = records.battle_plans.as_ref().unwrap();
-        let crate::save_load::snapshot::LifecycleRecordPayload::BattlePlans(payload) =
-            &typed.payload
-        else {
-            panic!("BPPL must lift to typed state");
-        };
-        assert_eq!(payload, &sample);
+        assert_eq!(records.battle_plans, Some(sample));
     }
 
     fn schema90_dckq_sample()
@@ -948,20 +937,12 @@ mod tests {
     }
 
     #[test]
-    fn schema90_typed_dckq_round_trips() {
+    fn direct_dock_queues_round_trips() {
         let sample = schema90_dckq_sample();
         let records = round_trip_records(|records| {
-            records.dock_queues = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::dock_queues(1, sample.clone()),
-            );
+            records.dock_queues = Some(sample.clone());
         });
-        let typed = records.dock_queues.as_ref().unwrap();
-        let crate::save_load::snapshot::LifecycleRecordPayload::DockQueues(payload) =
-            &typed.payload
-        else {
-            panic!("DCKQ must lift to typed state");
-        };
-        assert_eq!(payload, &sample);
+        assert_eq!(records.dock_queues, Some(sample));
     }
 
     fn schema91_gfpt_sample()
@@ -1006,20 +987,12 @@ mod tests {
     }
 
     #[test]
-    fn schema95_typed_jtai_round_trips() {
+    fn direct_jet_ai_round_trips() {
         let sample = schema95_jtai_sample();
         let records = round_trip_records(|records| {
-            records.jet_ai = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::jet_ais(4, sample.clone()),
-            );
+            records.jet_ai = Some(sample.clone());
         });
-        let typed = records.jet_ai.as_ref().unwrap();
-        let crate::save_load::snapshot::LifecycleRecordPayload::JetAis(payload) = &typed.payload
-        else {
-            panic!("JTAI must lift to typed rows")
-        };
-        assert_eq!(payload, &sample);
-        assert_eq!(typed.version, 4);
+        assert_eq!(records.jet_ai, Some(sample));
     }
 
     fn schema96_chnk_sample()
@@ -1040,21 +1013,12 @@ mod tests {
     }
 
     #[test]
-    fn schema96_typed_chnk_round_trips() {
+    fn direct_chinook_ai_round_trips() {
         let sample = schema96_chnk_sample();
         let records = round_trip_records(|records| {
-            records.chinook_ai = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::chinook_ais(3, sample.clone()),
-            );
+            records.chinook_ai = Some(sample.clone());
         });
-        let typed = records.chinook_ai.as_ref().unwrap();
-        let crate::save_load::snapshot::LifecycleRecordPayload::ChinookAis(payload) =
-            &typed.payload
-        else {
-            panic!("CHNK must lift to typed rows")
-        };
-        assert_eq!(payload, &sample);
-        assert_eq!(typed.version, 3);
+        assert_eq!(records.chinook_ai, Some(sample));
     }
 
     fn schema97_hkin_sample()
@@ -1092,31 +1056,24 @@ mod tests {
             },
             bindings: Vec::new(),
             projectile_team_ids: Vec::new(),
-            geometries: Some(Vec::new()),
-            motions: Some(Vec::new()),
-            actor_templates: Some(Vec::new()),
+            geometries: Vec::new(),
+            motions: Vec::new(),
+            actor_templates: Vec::new(),
         }
     }
 
     #[test]
-    fn schema98_typed_cprj_round_trips() {
-        let sample = schema98_cprj_sample();
-        let records = round_trip_records(|records| {
-            records.combat_projectile = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::combat_projectiles(
-                    10,
-                    sample.clone(),
-                ),
-            );
-        });
-        let typed = records.combat_projectile.as_ref().unwrap();
-        let crate::save_load::snapshot::LifecycleRecordPayload::CombatProjectiles(payload) =
-            &typed.payload
-        else {
-            panic!("CPRJ must lift to typed state")
+    fn projectile_record_round_trips() {
+        use crate::save_load::snapshot::combat_projectile_persist::CombatContinuationSnapshot;
+
+        let sample = CombatContinuationSnapshot {
+            flights: schema98_cprj_sample(),
+            effects: None,
         };
-        assert_eq!(payload, &sample);
-        assert_eq!(typed.version, 10);
+        let records = round_trip_records(|records| {
+            records.combat_projectile = Some(sample.clone());
+        });
+        assert_eq!(records.combat_projectile, Some(sample));
     }
 
     fn schema99_pcoi_sample()
@@ -1125,31 +1082,19 @@ mod tests {
             modules: Vec::new(),
             cells: Vec::new(),
             dirty: Vec::new(),
-            observations: Some(Vec::new()),
-            scalar_stamps: Some(Vec::new()),
-            scalar_cells: Some(None),
+            observations: Vec::new(),
+            scalar_stamps: Vec::new(),
+            scalar_cells: None,
         }
     }
 
     #[test]
-    fn schema99_typed_pcoi_round_trips() {
+    fn partition_record_round_trips() {
         let sample = schema99_pcoi_sample();
         let records = round_trip_records(|records| {
-            records.partition_continuation = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::partition_continuation(
-                    3,
-                    sample.clone(),
-                ),
-            );
+            records.partition_continuation = Some(sample.clone());
         });
-        let typed = records.partition_continuation.as_ref().unwrap();
-        let crate::save_load::snapshot::LifecycleRecordPayload::PartitionContinuation(payload) =
-            &typed.payload
-        else {
-            panic!("PCOI must lift to typed state")
-        };
-        assert_eq!(payload, &sample);
-        assert_eq!(typed.version, 3);
+        assert_eq!(records.partition_continuation, Some(sample));
     }
 
     fn native_lifecycle_sample()
@@ -1200,11 +1145,11 @@ mod tests {
         crate::save_load::snapshot::special_power_cooldown_persist::SpecialPowerCooldownRecordSnapshot {
             player_timers: Vec::new(),
             object_timers: Vec::new(),
-            object_pauses: Some(Vec::new()),
-            authored_player_timers: Some(Vec::new()),
-            authored_object_timers: Some(Vec::new()),
-            authored_object_pauses: Some(Vec::new()),
-            public_timer_registrations: Some(Vec::new()),
+            object_pauses: Vec::new(),
+            authored_player_timers: Vec::new(),
+            authored_object_timers: Vec::new(),
+            authored_object_pauses: Vec::new(),
+            public_timer_registrations: Vec::new(),
         }
     }
 
@@ -1223,58 +1168,21 @@ mod tests {
     }
 
     #[test]
-    fn schema102_typed_spcd_round_trips() {
+    fn special_power_cooldown_record_round_trips() {
         let sample = schema102_spcd_sample();
         let records = round_trip_records(|records| {
-            records.special_power_cooldowns = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::special_power_cooldowns(
-                    4,
-                    sample.clone(),
-                ),
-            );
+            records.special_power_cooldowns = Some(sample.clone());
         });
-        let typed = records.special_power_cooldowns.as_ref().unwrap();
-        let crate::save_load::snapshot::LifecycleRecordPayload::SpecialPowerCooldowns(payload) =
-            &typed.payload
-        else {
-            panic!("SPCD must lift to typed state")
-        };
-        assert_eq!(payload, &sample);
-        assert_eq!(typed.version, 4);
+        assert_eq!(records.special_power_cooldowns, Some(sample));
     }
 
     #[test]
-    fn schema103_typed_hsqd_round_trips() {
+    fn control_group_record_round_trips() {
         let sample = schema103_hsqd_sample();
         let records = round_trip_records(|records| {
-            records.hotkey_squads = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::hotkey_squads(
-                    1,
-                    sample.clone(),
-                ),
-            );
+            records.hotkey_squads = Some(sample.clone());
         });
-        let typed = records.hotkey_squads.as_ref().unwrap();
-        let crate::save_load::snapshot::LifecycleRecordPayload::HotkeySquads(payload) =
-            &typed.payload
-        else {
-            panic!("HSQD must lift to typed state")
-        };
-        assert_eq!(payload, &sample);
-        assert_eq!(typed.version, 1);
-    }
-
-    #[test]
-    fn wrong_semantic_payload_on_tagged_record_is_rejected() {
-        let mut snapshot = crate::save_load::snapshot::WorldSnapshot::default();
-        snapshot.lifecycle_records.special_power_cooldowns = Some(
-            crate::save_load::snapshot::LifecycleRecordSnapshot::hotkey_squads(
-                1,
-                schema103_hsqd_sample(),
-            ),
-        );
-        let error = validate_decoded_world_snapshot(&snapshot).unwrap_err();
-        assert!(error.to_string().contains("semantic payload on the wrong record"), "{error}");
+        assert_eq!(records.hotkey_squads, Some(sample));
     }
 
     #[test]
@@ -1282,7 +1190,6 @@ mod tests {
         use crate::save_load::snapshot::{
             ability_hijack_persist::AbilityHijackRecordSnapshot,
             weapon_set_persist::{WeaponSetObjectSnapshot, WeaponSetRecordSnapshot},
-            LifecycleRecordPayload, LifecycleRecordSnapshot,
         };
         use crate::game_logic::{ObjectId, Team};
         use generals_sim::combat::booby_trap::{
@@ -1308,22 +1215,13 @@ mod tests {
         }] };
         let sabl = AbilityHijackRecordSnapshot::default();
         let records = round_trip_records(|records| {
-            records.booby_traps = Some(LifecycleRecordSnapshot::booby_traps(2, btry.clone()));
-            records.weapon_sets = Some(LifecycleRecordSnapshot::weapon_sets(4, wsfl.clone()));
-            records.ability_hijack = Some(LifecycleRecordSnapshot::ability_hijacks(2, sabl.clone()));
+            records.booby_traps = Some(btry.clone());
+            records.weapon_sets = Some(wsfl.clone());
+            records.ability_hijack = Some(sabl.clone());
         });
-        for (record, expect) in [
-            (records.booby_traps.as_ref().unwrap(), "BTRY"),
-            (records.weapon_sets.as_ref().unwrap(), "WSFL"),
-            (records.ability_hijack.as_ref().unwrap(), "SABL"),
-        ] {
-            match (&record.payload, expect) {
-                (LifecycleRecordPayload::BoobyTraps(payload), "BTRY") => assert_eq!(payload, &btry),
-                (LifecycleRecordPayload::WeaponSets(payload), "WSFL") => assert_eq!(payload, &wsfl),
-                (LifecycleRecordPayload::AbilityHijacks(payload), "SABL") => assert_eq!(payload, &sabl),
-                other => panic!("{expect} lifted to wrong representation: {other:?}"),
-            }
-        }
+        assert_eq!(records.booby_traps, Some(btry));
+        assert_eq!(records.ability_hijack, Some(sabl));
+        assert_eq!(records.weapon_sets, Some(wsfl));
     }
 
     #[test]
@@ -1333,7 +1231,6 @@ mod tests {
         use crate::save_load::snapshot::deliver_payload_persist::{
             DeliverPayloadRecordSnapshot, ParadropMissionSnapshot,
         };
-        use crate::save_load::snapshot::{LifecycleRecordPayload, LifecycleRecordSnapshot};
         let sample = DeliverPayloadRecordSnapshot {
             paradrop_next_id: 1,
             paradrop_missions: vec![ParadropMissionSnapshot {
@@ -1358,17 +1255,9 @@ mod tests {
             ..Default::default()
         };
         let records = round_trip_records(|records| {
-            records.deliver_payloads = Some(LifecycleRecordSnapshot::deliver_payloads(
-                1,
-                sample.clone(),
-            ));
+            records.deliver_payloads = Some(sample.clone());
         });
-        let typed = records.deliver_payloads.as_ref().unwrap();
-        let LifecycleRecordPayload::DeliverPayloads(payload) = &typed.payload else {
-            panic!("DPLS must lift to typed state")
-        };
-        assert_eq!(payload, &sample);
-        assert_eq!(typed.version, 1);
+        assert_eq!(records.deliver_payloads, Some(sample));
     }
 
     #[test]
@@ -1381,7 +1270,6 @@ mod tests {
         use crate::save_load::snapshot::score_keeper_persist::{
             ScoreKeeperPlayerSnapshot, ScoreKeeperRecordSnapshot,
         };
-        use crate::save_load::snapshot::{LifecycleRecordPayload, LifecycleRecordSnapshot};
 
         let msrt = ModuleRuntimeRecordSnapshot {
             checkpoints: vec![CheckpointSnapshot {
@@ -1408,32 +1296,11 @@ mod tests {
             }],
         };
         let records = round_trip_records(|records| {
-            records.module_runtimes = Some(LifecycleRecordSnapshot::module_runtimes(1, msrt.clone()));
-            records.score_keeper = Some(LifecycleRecordSnapshot::score_keepers(1, sckp.clone()));
+            records.module_runtimes = Some(msrt.clone());
+            records.score_keeper = Some(sckp.clone());
         });
-        let typed = records.module_runtimes.as_ref().unwrap();
-        let LifecycleRecordPayload::ModuleRuntimes(payload) = &typed.payload else {
-            panic!("MSRT must lift to typed state")
-        };
-        assert_eq!(payload, &msrt);
-        let typed = records.score_keeper.as_ref().unwrap();
-        let LifecycleRecordPayload::ScoreKeepers(payload) = &typed.payload else {
-            panic!("SCKP must lift to typed state")
-        };
-        assert_eq!(payload, &sckp);
-    }
-
-    #[test]
-    fn schema108_109_wrong_semantic_payload_on_record_is_rejected() {
-        let mut snapshot = crate::save_load::snapshot::WorldSnapshot::default();
-        snapshot.lifecycle_records.module_runtimes = Some(
-            crate::save_load::snapshot::LifecycleRecordSnapshot::score_keepers(
-                1,
-                Default::default(),
-            ),
-        );
-        let error = validate_decoded_world_snapshot(&snapshot).unwrap_err();
-        assert!(error.to_string().contains("semantic payload on the wrong record"), "{error}");
+        assert_eq!(records.module_runtimes, Some(msrt));
+        assert_eq!(records.score_keeper, Some(sckp));
     }
 
     #[test]
@@ -1443,7 +1310,6 @@ mod tests {
         use generals_sim::bridge_behavior::{
             BridgeRegistrySnapshot, BridgeSpanEntrySnapshot, BridgeSpanSnapshot,
         };
-        use crate::save_load::snapshot::{LifecycleRecordPayload, LifecycleRecordSnapshot};
 
         let brbh = BridgeBehaviorRecordSnapshot {
             registry: BridgeRegistrySnapshot {
@@ -1476,12 +1342,8 @@ mod tests {
             map_bridges: Vec::new(),
         };
         let records = round_trip_records(|records| {
-            records.bridge_behavior = Some(LifecycleRecordSnapshot::bridge_behavior(2, brbh.clone()));
+            records.bridge_behavior = Some(brbh.clone());
         });
-        let typed = records.bridge_behavior.as_ref().unwrap();
-        let LifecycleRecordPayload::BridgeBehavior(payload) = &typed.payload else {
-            panic!("BRBH must lift to typed state")
-        };
-        assert_eq!(payload, &brbh);
+        assert_eq!(records.bridge_behavior, Some(brbh));
     }
 }

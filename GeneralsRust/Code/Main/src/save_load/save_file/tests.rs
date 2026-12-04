@@ -1131,15 +1131,7 @@ fn cprj_pcoi_nlfc_archive_round_trip_uses_typed_records_without_legacy_frames() 
     assert!(snapshot.lifecycle_records.combat_projectile.is_some());
     assert!(snapshot.lifecycle_records.partition_continuation.is_some());
     assert!(snapshot.lifecycle_records.native_lifecycle.is_some());
-    let crate::save_load::snapshot::LifecycleRecordPayload::CombatProjectiles(cprj) = &snapshot
-        .lifecycle_records
-        .combat_projectile
-        .as_ref()
-        .unwrap()
-        .payload
-    else {
-        panic!("CPRJ must emit typed state")
-    };
+    let cprj = &snapshot.lifecycle_records.combat_projectile.as_ref().unwrap().flights;
     assert_eq!(cprj.arena.projectiles.len(), 1);
     assert_eq!(
         cprj.arena.projectiles[0].position_bits[0],
@@ -1339,15 +1331,11 @@ fn ndie_spcd_archive_round_trip_uses_typed_records_without_legacy_frames() {
             .any(|row| row.object_id == removal_id && !row.after_death)
     );
 
-    let crate::save_load::snapshot::LifecycleRecordPayload::SpecialPowerCooldowns(spcd) = &snapshot
+    let spcd = snapshot
         .lifecycle_records
         .special_power_cooldowns
         .as_ref()
-        .expect("typed SPCD record")
-        .payload
-    else {
-        panic!("SPCD must emit typed state")
-    };
+        .expect("typed special-power cooldown record");
     macro_rules! timer_bits {
         ($rows:expr, $owner:expr, $name:expr) => {
             $rows
@@ -1368,7 +1356,7 @@ fn ndie_spcd_archive_round_trip_uses_typed_records_without_legacy_frames() {
     );
     assert_eq!(
         timer_bits!(
-            spcd.object_pauses.as_ref().unwrap(),
+            &spcd.object_pauses,
             power_id.0,
             "SpySatellite"
         ),
@@ -1376,7 +1364,7 @@ fn ndie_spcd_archive_round_trip_uses_typed_records_without_legacy_frames() {
     );
     assert_eq!(
         timer_bits!(
-            spcd.authored_player_timers.as_ref().unwrap(),
+            &spcd.authored_player_timers,
             0,
             "specialpowerparticlecannon"
         ),
@@ -1384,7 +1372,7 @@ fn ndie_spcd_archive_round_trip_uses_typed_records_without_legacy_frames() {
     );
     assert_eq!(
         timer_bits!(
-            spcd.authored_object_timers.as_ref().unwrap(),
+            &spcd.authored_object_timers,
             power_id.0,
             "3"
         ),
@@ -1392,7 +1380,7 @@ fn ndie_spcd_archive_round_trip_uses_typed_records_without_legacy_frames() {
     );
     assert_eq!(
         timer_bits!(
-            spcd.authored_object_pauses.as_ref().unwrap(),
+            &spcd.authored_object_pauses,
             power_id.0,
             "3"
         ),
@@ -1400,7 +1388,7 @@ fn ndie_spcd_archive_round_trip_uses_typed_records_without_legacy_frames() {
     );
     assert_eq!(
         timer_bits!(
-            spcd.public_timer_registrations.as_ref().unwrap(),
+            &spcd.public_timer_registrations,
             power_id.0,
             "3"
         ),
@@ -1549,10 +1537,7 @@ fn btry_archive_round_trip_uses_typed_record_without_legacy_frame() {
         .booby_traps
         .clone()
         .expect("typed BTRY record");
-    let crate::save_load::snapshot::LifecycleRecordPayload::BoobyTraps(btry) = &typed.payload
-    else {
-        panic!("BTRY must emit typed state")
-    };
+    let btry = &typed;
     assert_eq!(btry.plants.len(), 1);
     let plant = &btry.plants[0];
     assert_eq!(plant.structure_id, structure_id);
@@ -1658,10 +1643,7 @@ fn wsfl_archive_round_trip_uses_typed_record_without_legacy_frame() {
         .weapon_sets
         .clone()
         .expect("typed WSFL record");
-    let crate::save_load::snapshot::LifecycleRecordPayload::WeaponSets(wsfl) = &typed.payload
-    else {
-        panic!("WSFL must emit typed state")
-    };
+    let wsfl = &typed;
     let row = wsfl
         .objects
         .iter()
@@ -1881,10 +1863,7 @@ fn sabl_archive_round_trip_uses_typed_record_without_legacy_frame() {
         .ability_hijack
         .clone()
         .expect("typed SABL record");
-    let crate::save_load::snapshot::LifecycleRecordPayload::AbilityHijacks(sabl) = &typed.payload
-    else {
-        panic!("SABL must emit typed state")
-    };
+    let sabl = &typed;
     let ranger_row = sabl
         .abilities
         .iter()
@@ -2074,10 +2053,7 @@ fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
         .deliver_payloads
         .clone()
         .expect("typed DPLS record");
-    let crate::save_load::snapshot::LifecycleRecordPayload::DeliverPayloads(dpls) = &typed.payload
-    else {
-        panic!("DPLS must emit typed state")
-    };
+    let dpls = &typed;
     assert_eq!(dpls.paradrop_missions.len(), 1);
     assert_eq!(dpls.paradrop_missions[0].id, paradrop_id);
     assert_eq!(
@@ -2259,17 +2235,13 @@ fn msrt_sckp_archive_round_trip_uses_typed_records_without_legacy_frames() {
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let typed = snapshot.lifecycle_records.module_runtimes.clone().expect("typed MSRT record");
-    let crate::save_load::snapshot::LifecycleRecordPayload::ModuleRuntimes(msrt) = &typed.payload else {
-        panic!("MSRT must emit typed state")
-    };
+    let msrt = &typed;
     let checkpoint = msrt.checkpoints.iter().find(|row| row.object_id == gate).expect("checkpoint row");
     assert_eq!(checkpoint.max_minor_radius_bits, (-0.0f32).to_bits());
     assert_eq!(checkpoint.path_radius_bits, 1.0e-42f32.to_bits());
     assert_eq!(checkpoint.vision_range_bits, f32::MIN_POSITIVE.to_bits());
     let typed = snapshot.lifecycle_records.score_keeper.clone().expect("typed SCKP record");
-    let crate::save_load::snapshot::LifecycleRecordPayload::ScoreKeepers(sckp) = &typed.payload else {
-        panic!("SCKP must emit typed state")
-    };
+    let sckp = &typed;
     assert_eq!(sckp.players.len(), 1);
     assert_eq!(sckp.players[0].money_earned, 500);
     assert_eq!(sckp.players[0].units_destroyed, 2);
@@ -2367,9 +2339,7 @@ fn brbh_archive_round_trip_uses_typed_record_without_legacy_frame() {
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let typed = snapshot.lifecycle_records.bridge_behavior.clone().expect("typed BRBH record");
-    let crate::save_load::snapshot::LifecycleRecordPayload::BridgeBehavior(brbh) = &typed.payload else {
-        panic!("BRBH must emit typed state")
-    };
+    let brbh = &typed;
     assert_eq!(brbh.registry.spans.len(), 1);
     let row = &brbh.registry.spans[0].span;
     assert_eq!(row.from_left_bits[0], (-0.0f32).to_bits());

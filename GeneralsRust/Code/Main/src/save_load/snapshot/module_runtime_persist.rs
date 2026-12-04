@@ -12,7 +12,6 @@
 //!
 //! The typed record rebinds this work to the receiving world.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_checkpoint_update::HostCheckpointUpdateData;
 use crate::game_logic::host_countermeasures::{
     HostCountermeasuresState, PendingCountermeasureFlareSpawn,
@@ -22,8 +21,6 @@ use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 
-const MSRT_MAGIC: &[u8; 4] = b"MSRT";
-const MSRT_VERSION: u32 = 1;
 
 struct RuntimeModuleState {
     countermeasures: Vec<RuntimeCountermeasures>,
@@ -233,18 +230,8 @@ fn typed_to_runtime(payload: &ModuleRuntimeRecordSnapshot) -> RuntimeModuleState
 }
 
 pub(crate) fn validate_typed_payload(
-    version: u32,
     payload: &ModuleRuntimeRecordSnapshot,
 ) -> SaveLoadResult<()> {
-    if version != MSRT_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown MSRT suffix version {version}"
-        )));
-    }
-    validate_rows(payload)
-}
-
-fn validate_rows(payload: &ModuleRuntimeRecordSnapshot) -> SaveLoadResult<()> {
     let mut ids = std::collections::HashSet::new();
     for row in &payload.countermeasures {
         if !ids.insert(row.object_id) {
@@ -282,7 +269,7 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<ModuleRuntimeRecordSnapshot>> {
     let payload = capture(game_logic);
     if payload.countermeasures.is_empty()
         && payload.checkpoints.is_empty()
@@ -291,32 +278,20 @@ pub(super) fn capture_record(
     {
         return Ok(None);
     }
-    validate_typed_payload(MSRT_VERSION, &payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::module_runtimes(
-        MSRT_VERSION,
-        payload,
-    )))
+    validate_typed_payload(&payload)?;
+    Ok(Some(payload))
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&ModuleRuntimeRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(record) = records.get(MSRT_MAGIC) else {
+    let Some(typed) = saved else {
         // Fail-closed: a reused GameLogic must not keep pre-load flare states.
         game_logic.countermeasures.clear();
         return Ok(());
     };
-    if record.version() != MSRT_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown MSRT suffix version {}",
-            record.version()
-        )));
-    }
-    let LifecycleRecordPayload::ModuleRuntimes(typed) = record.payload() else {
-        return Err(corrupted("invalid typed module-runtime representation"));
-    };
-    validate_typed_payload(record.version(), typed)?;
+    validate_typed_payload(typed)?;
     // Validation is complete; only now may the receiving registry be cleared.
     game_logic.countermeasures.clear();
     apply_payload(game_logic, typed_to_runtime(typed));
@@ -436,13 +411,8 @@ mod tests {
 
     #[test]
     fn absent_suffix_is_ignored() {
-        assert!(
-            LifecycleRecords::default()
-                .get(MSRT_MAGIC)
-                .is_none()
-        );
         let mut logic = GameLogic::new();
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        apply(None, &mut logic).expect("apply");
         assert!(logic.countermeasures.aircraft_ids().is_empty());
     }
 
@@ -523,11 +493,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(MSRT_MAGIC)
-                .is_some(),
-            "MSRT suffix must be appended to lifecycle tail"
+            snapshot.lifecycle_records.module_runtimes.is_some(),
+            "module_runtimes continuation must be captured"
         );
 
         let mut restored = GameLogic::new();
@@ -623,12 +590,11 @@ mod typed_wire_tests {
         let sample = sample();
         let mut duplicate = sample.clone();
         duplicate.checkpoints.push(duplicate.checkpoints[0].clone());
-        assert!(validate_typed_payload(MSRT_VERSION, &duplicate).is_err());
-        assert!(validate_typed_payload(MSRT_VERSION + 1, &sample).is_err());
+        assert!(validate_typed_payload(&duplicate).is_err());
 
         let mut nan = sample;
         nan.checkpoints[0].path_radius_bits = f32::NAN.to_bits();
-        assert!(validate_typed_payload(MSRT_VERSION, &nan).is_err());
+        assert!(validate_typed_payload(&nan).is_err());
     }
 
 
@@ -645,11 +611,9 @@ mod typed_wire_tests {
         payload.checkpoints[0].path_radius_bits = f32::NAN.to_bits();
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.lifecycle_records.module_runtimes = Some(
-            super::super::LifecycleRecordSnapshot::module_runtimes(MSRT_VERSION, payload),
+            payload,
         );
-        if let Ok(records) = LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            assert!(apply(&records, &mut receiving).is_err());
-        }
+        assert!(apply(snapshot.lifecycle_records.module_runtimes.as_ref(), &mut receiving).is_err());
         assert_eq!(receiving.countermeasures.get(owner).unwrap().available, before.available);
         assert_eq!(receiving.countermeasures.get(owner).unwrap().active, before.active);
     }

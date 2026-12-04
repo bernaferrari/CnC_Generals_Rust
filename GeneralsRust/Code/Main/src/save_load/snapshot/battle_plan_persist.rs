@@ -5,7 +5,6 @@
 //! positional bincode framing, byte order, and f32 byte representations are
 //! representation details. Exact IEEE bits are retained for sight scalars.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_strategy_center::{
     HostBattlePlan, HostBattlePlanDoor, HostBattlePlanRegistry, HostBattlePlanTransition,
 };
@@ -14,8 +13,6 @@ use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-const BPPL_MAGIC: &[u8; 4] = b"BPPL";
-const BPPL_VERSION: u32 = 1;
 
 /// Schema-89 typed BattlePlanUpdate registry and object bonus state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -89,7 +86,7 @@ pub struct BattlePlanObjectBonusSnapshot {
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<BattlePlanRecordSnapshot>> {
     let payload = capture(game_logic);
     if payload.registry.active_by_player.is_empty()
         && payload.registry.selections.is_empty()
@@ -99,10 +96,7 @@ pub(super) fn capture_record(
         return Ok(None);
     }
     validate_typed_payload(&payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::battle_plans(
-        BPPL_VERSION,
-        payload,
-    )))
+    Ok(Some(payload))
 }
 
 pub fn validate_typed_payload(snapshot: &BattlePlanRecordSnapshot) -> SaveLoadResult<()> {
@@ -147,21 +141,12 @@ pub fn validate_typed_payload(snapshot: &BattlePlanRecordSnapshot) -> SaveLoadRe
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&BattlePlanRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(record) = records.get(BPPL_MAGIC) else {
+    let Some(payload) = saved else {
         clear_battle_plan_state(game_logic);
         return Ok(());
-    };
-    if record.version() != BPPL_VERSION {
-        return Err(corrupted(format!(
-            "unsupported version {}",
-            record.version()
-        )));
-    }
-    let LifecycleRecordPayload::BattlePlans(payload) = record.payload() else {
-        return Err(corrupted("invalid typed battle-plan representation"));
     };
     validate_typed_payload(payload)?;
     clear_battle_plan_state(game_logic);
@@ -234,7 +219,6 @@ mod tests {
 
     #[test]
     fn absent_record_is_ignored() {
-        assert!(LifecycleRecords::default().get(BPPL_MAGIC).is_none());
     }
 
     #[test]
@@ -262,11 +246,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(BPPL_MAGIC)
-                .is_some(),
-            "the battle plan must be stored in the typed record"
+            snapshot.lifecycle_records.battle_plans.is_some(),
+            "battle_plans continuation must be captured"
         );
 
         let mut restored = GameLogic::new();
@@ -356,7 +337,7 @@ mod tests {
         let mut logic = GameLogic::new();
         logic.add_player(Player::new(0, Team::USA, "USA", true));
         logic.activate_battle_plan(0, HostBattlePlan::Bombardment, None);
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        apply(None, &mut logic).expect("apply");
         assert_eq!(logic.battle_plans().active_plan_for_player(0), None);
     }
 
@@ -368,10 +349,7 @@ mod tests {
             .push(payload.object_bonuses[0].clone());
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.lifecycle_records.battle_plans = Some(
-            crate::save_load::snapshot::LifecycleRecordSnapshot::battle_plans(
-                BPPL_VERSION,
-                payload,
-            ),
+            payload,
         );
         let mut receiving = GameLogic::new();
         receiving.frame = 913;
@@ -384,26 +362,5 @@ mod tests {
         );
         assert_eq!(receiving.frame, 913);
         assert!(receiving.objects.registered_is_empty());
-    }
-
-    #[test]
-    fn bppl_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::BattlePlans(sample_payload());
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Err(error) => error,
-            Ok(_) => panic!("wrong-tag BPPL payload must be rejected"),
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
     }
 }

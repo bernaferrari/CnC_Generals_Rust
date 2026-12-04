@@ -288,44 +288,6 @@ fn script_flag_and_disabled_mask_are_distinct_and_survive_restore() {
             .status
             .disabled_script_disabled
     );
-
-    // ODIS v1 contained only the disabled mask. Its only possible script
-    // interpretation is the same bit; keep it readable after the split.
-    let mut old = builder.create_world_snapshot(&restored_b).unwrap();
-    use generals_main::save_load::LifecycleRecordPayload;
-    let record = old.lifecycle_records.original_disabled.as_mut().unwrap();
-    record.version = 1;
-    let LifecycleRecordPayload::OriginalDisabled(disabled) = &mut record.payload else {
-        panic!("expected typed original disabled state");
-    };
-    assert_eq!(disabled.records.len(), 1);
-    let row = &mut disabled.records[0];
-    assert_eq!(row.object_id, id.0);
-    row.awestruck = false;
-    row.brainwashed = false;
-    row.awestruck_until = 0;
-    row.brainwashed_until = 0;
-    row.script_status_disabled = None;
-    disabled.held_deadlines.clear();
-    disabled.inactive_underpowered.clear();
-    disabled.script_disables.clear();
-    let mut legacy_receiver = world("Beta");
-    builder
-        .restore_from_snapshot(&old, &mut legacy_receiver)
-        .unwrap();
-    assert!(
-        legacy_receiver
-            .host_object(id)
-            .unwrap()
-            .is_script_disabled()
-    );
-    assert!(
-        legacy_receiver
-            .host_object(id)
-            .unwrap()
-            .status
-            .disabled_script_disabled
-    );
 }
 
 #[test]

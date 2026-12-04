@@ -1,30 +1,25 @@
 //! Save and restore shared cooldowns, authored SpecialPower timers, and general names.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::command_system::SpecialPowerType;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-const SPCD_MAGIC: &[u8; 4] = b"SPCD";
-const SPCD_VERSION: u32 = 4;
 const SPCD_MAX_TABLE_ENTRIES: u32 = 1 << 20;
 
 type TimerTable = Vec<(u32, Vec<(String, f32)>)>;
 
-/// Schema-102 typed SPCD continuation. Counted-table framing is not wire
-/// state; timer values retain exact IEEE bits. Optional tables preserve the
-/// original v1-v4 outer shape losslessly (notably v1's optional pauses table).
+/// Cooldowns, authored timer pause counts, and public timer registrations.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct SpecialPowerCooldownRecordSnapshot {
     pub player_timers: Vec<SpecialPowerTimerRowSnapshot>,
     pub object_timers: Vec<SpecialPowerTimerRowSnapshot>,
-    pub object_pauses: Option<Vec<SpecialPowerTimerRowSnapshot>>,
-    pub authored_player_timers: Option<Vec<SpecialPowerTimerRowSnapshot>>,
-    pub authored_object_timers: Option<Vec<SpecialPowerTimerRowSnapshot>>,
-    pub authored_object_pauses: Option<Vec<SpecialPowerTimerRowSnapshot>>,
-    pub public_timer_registrations: Option<Vec<SpecialPowerTimerRowSnapshot>>,
+    pub object_pauses: Vec<SpecialPowerTimerRowSnapshot>,
+    pub authored_player_timers: Vec<SpecialPowerTimerRowSnapshot>,
+    pub authored_object_timers: Vec<SpecialPowerTimerRowSnapshot>,
+    pub authored_object_pauses: Vec<SpecialPowerTimerRowSnapshot>,
+    pub public_timer_registrations: Vec<SpecialPowerTimerRowSnapshot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,60 +92,17 @@ fn validate_table(rows: &[SpecialPowerTimerRowSnapshot]) -> SaveLoadResult<()> {
     Ok(())
 }
 
-fn validate_optional_table(
-    rows: Option<&Vec<SpecialPowerTimerRowSnapshot>>,
-    required: bool,
-) -> SaveLoadResult<()> {
-    match (rows, required) {
-        (Some(rows), _) => validate_table(rows),
-        (None, true) => Err(SaveLoadError::Corrupted(
-            "SPCD table missing for record version".into(),
-        )),
-        (None, false) => Ok(()),
-    }
-}
-
-pub(crate) fn validate_typed_payload(
-    version: u32,
-    row: &SpecialPowerCooldownRecordSnapshot,
-) -> SaveLoadResult<()> {
-    if version == 0 || version > SPCD_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown SPCD suffix version {version}"
-        )));
-    }
-    validate_table(&row.player_timers)?;
-    validate_table(&row.object_timers)?;
-    validate_optional_table(row.object_pauses.as_ref(), version >= 2)?;
+pub(crate) fn validate_typed_payload(row: &SpecialPowerCooldownRecordSnapshot) -> SaveLoadResult<()> {
     for table in [
-        row.authored_player_timers.as_ref(),
-        row.authored_object_timers.as_ref(),
-        row.authored_object_pauses.as_ref(),
+        &row.player_timers,
+        &row.object_timers,
+        &row.object_pauses,
+        &row.authored_player_timers,
+        &row.authored_object_timers,
+        &row.authored_object_pauses,
+        &row.public_timer_registrations,
     ] {
-        validate_optional_table(table, version >= 3)?;
-    }
-    validate_optional_table(row.public_timer_registrations.as_ref(), version >= 4)?;
-    if version == 1 {
-        // v1 is the only version whose pauses table is genuinely optional.
-    } else if version == 2
-        && (row.authored_player_timers.is_some()
-            || row.authored_object_timers.is_some()
-            || row.authored_object_pauses.is_some()
-            || row.public_timer_registrations.is_some())
-        || version == 3 && row.public_timer_registrations.is_some()
-    {
-        return Err(SaveLoadError::Corrupted(
-            "SPCD table present before its record version".into(),
-        ));
-    }
-    if version < 3
-        && (row.authored_player_timers.is_some()
-            || row.authored_object_timers.is_some()
-            || row.authored_object_pauses.is_some())
-    {
-        return Err(SaveLoadError::Corrupted(
-            "SPCD authored table present before v3".into(),
-        ));
+        validate_table(table)?;
     }
     Ok(())
 }
@@ -190,35 +142,22 @@ pub struct PlayerGeneralNameSnapshot {
 /// The general display name written by C++ Player::xfer.
 pub(super) fn capture_general_names(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<Vec<PlayerGeneralNameSnapshot>>> {
     let rows = capture_player_general_names(game_logic);
     if rows.is_empty() {
         return Ok(None);
     }
     validate_player_general_names(&rows)?;
-    Ok(Some(super::LifecycleRecordSnapshot::player_general_names(
-        1, rows,
-    )))
+    Ok(Some(rows))
 }
 
 pub(super) fn apply_player_general_names(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&[PlayerGeneralNameSnapshot]>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(record) = records.get(b"PGNM") else {
+    let Some(rows) = saved else {
         clear_player_general_names(game_logic);
         return Ok(());
-    };
-    if record.version() != 1 {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown PGNM suffix version {}",
-            record.version()
-        )));
-    }
-    let LifecycleRecordPayload::PlayerGeneralNames(rows) = record.payload() else {
-        return Err(SaveLoadError::Corrupted(
-            "invalid typed player-general-name representation".into(),
-        ));
     };
     validate_player_general_names(rows)?;
     clear_player_general_names(game_logic);
@@ -272,7 +211,7 @@ pub(super) fn validate_player_general_names(
 
 pub(super) fn capture_cooldowns(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<SpecialPowerCooldownRecordSnapshot>> {
     let players = capture_player_timers(game_logic);
     let objects = capture_object_maps(game_logic);
     let pauses = capture_object_pauses(game_logic);
@@ -292,228 +231,77 @@ pub(super) fn capture_cooldowns(
     let rows = SpecialPowerCooldownRecordSnapshot {
         player_timers: table_to_typed(players),
         object_timers: table_to_typed(objects),
-        object_pauses: Some(table_to_typed(pauses)),
-        authored_player_timers: Some(table_to_typed(authored_players)),
-        authored_object_timers: Some(table_to_typed(authored_objects)),
-        authored_object_pauses: Some(table_to_typed(authored_pauses)),
-        public_timer_registrations: Some(table_to_typed(registrations)),
+        object_pauses: table_to_typed(pauses),
+        authored_player_timers: table_to_typed(authored_players),
+        authored_object_timers: table_to_typed(authored_objects),
+        authored_object_pauses: table_to_typed(authored_pauses),
+        public_timer_registrations: table_to_typed(registrations),
     };
-    validate_typed_payload(SPCD_VERSION, &rows)?;
-    Ok(Some(
-        super::LifecycleRecordSnapshot::special_power_cooldowns(SPCD_VERSION, rows),
-    ))
+    validate_typed_payload(&rows)?;
+    Ok(Some(rows))
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&SpecialPowerCooldownRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(record) = records.get(SPCD_MAGIC) else {
+    let Some(typed) = saved else {
         clear_cooldown_state(game_logic);
         return Ok(());
     };
-    let version = record.version();
-    let LifecycleRecordPayload::SpecialPowerCooldowns(typed) = record.payload() else {
-        return Err(SaveLoadError::Corrupted(
-            "invalid typed special-power-cooldown representation".into(),
-        ));
-    };
-    validate_typed_payload(version, typed)?;
-    let players = table_from_typed(&typed.player_timers);
-    let objects = table_from_typed(&typed.object_timers);
-    let pauses = typed
-        .object_pauses
-        .as_ref()
-        .map(|rows| table_from_typed(rows))
-        .unwrap_or_default();
-    let authored = match (
-        typed.authored_player_timers.as_ref(),
-        typed.authored_object_timers.as_ref(),
-        typed.authored_object_pauses.as_ref(),
-    ) {
-        (Some(players), Some(objects), Some(pauses)) => Some((
-            table_from_typed(players),
-            table_from_typed(objects),
-            table_from_typed(pauses),
-        )),
-        _ => None,
-    };
-    let registrations = typed
-        .public_timer_registrations
-        .as_ref()
-        .map(|rows| table_from_typed(rows));
+    validate_typed_payload(typed)?;
     clear_cooldown_state(game_logic);
-    apply_player_timers(game_logic, &players);
-    apply_object_maps(game_logic, &objects);
-    apply_object_pauses(game_logic, &pauses);
-    if version < 3 {
-        migrate_legacy_authored_timers(game_logic, &players, &objects, &pauses);
+    apply_player_timers(game_logic, &table_from_typed(&typed.player_timers));
+    apply_object_maps(game_logic, &table_from_typed(&typed.object_timers));
+    apply_object_pauses(game_logic, &table_from_typed(&typed.object_pauses));
+    for (id, timers) in table_from_typed(&typed.authored_player_timers) {
+        if let Some(player) = game_logic.get_player_mut(id) {
+            player.authored_special_power_timers = timers.into_iter().collect();
+        }
     }
-    if let Some((players, objects, pauses)) = authored {
-        for (id, timers) in players {
-            if let Some(player) = game_logic.get_player_mut(id) {
-                player.authored_special_power_timers = timers.into_iter().collect();
-            }
-        }
-        for (id, timers) in objects {
-            if let Some(object) = game_logic.host_object_mut(ObjectId(id)) {
-                object.authored_special_power_timers.clear();
-                for (index, remaining) in timers {
-                    if let Ok(index) = index.parse() {
-                        object
-                            .authored_special_power_timers
-                            .entry(index)
-                            .or_default()
-                            .0 = remaining;
-                    }
+    for (id, timers) in table_from_typed(&typed.authored_object_timers) {
+        if let Some(object) = game_logic.host_object_mut(ObjectId(id)) {
+            object.authored_special_power_timers.clear();
+            for (index, remaining) in timers {
+                if let Ok(index) = index.parse() {
+                    object
+                        .authored_special_power_timers
+                        .entry(index)
+                        .or_default()
+                        .0 = remaining;
                 }
-            }
-        }
-        for (id, timers) in pauses {
-            if let Some(object) = game_logic.host_object_mut(ObjectId(id)) {
-                for (index, count) in timers {
-                    if let Ok(index) = index.parse() {
-                        object
-                            .authored_special_power_timers
-                            .entry(index)
-                            .or_default()
-                            .1 = count as u32;
-                    }
-                }
-                object.refresh_special_power_aggregate_cooldown();
             }
         }
     }
-    if let Some(registrations) = registrations {
-        let ids: Vec<_> = game_logic
-            .host_objects()
-            .registered_values()
-            .map(|o| o.id)
-            .collect();
-        for id in ids {
-            if let Some(object) = game_logic.host_object_mut(id) {
-                object.authored_public_timer_registered.clear();
-                object.authored_public_timer_hidden_by_science.clear();
-            }
-        }
-        for (id, entries) in registrations {
-            if let Some(object) = game_logic.host_object_mut(ObjectId(id)) {
-                for (index, hidden) in entries {
-                    if let Ok(index) = index.parse() {
-                        object.authored_public_timer_registered.insert(index);
-                        if hidden != 0.0 {
-                            object.authored_public_timer_hidden_by_science.insert(index);
-                        }
-                    }
+    for (id, timers) in table_from_typed(&typed.authored_object_pauses) {
+        if let Some(object) = game_logic.host_object_mut(ObjectId(id)) {
+            for (index, count) in timers {
+                if let Ok(index) = index.parse() {
+                    object
+                        .authored_special_power_timers
+                        .entry(index)
+                        .or_default()
+                        .1 = count as u32;
                 }
             }
+            object.refresh_special_power_aggregate_cooldown();
         }
-    } else {
-        // Historical snapshots had no registration table. Preserve their
-        // visible rows, and reconstruct C++ loadPostProcess registrations.
-        let ids: Vec<_> = game_logic
-            .host_objects()
-            .registered_values()
-            .map(|o| o.id)
-            .collect();
-        for id in ids {
-            if let Some(object) = game_logic.host_object_mut(id) {
-                let indices: Vec<_> = object
-                    .thing()
-                    .template
-                    .special_power_modules
-                    .iter()
-                    .filter(|module| module.public_timer)
-                    .map(|module| module.source_index)
-                    .collect();
-                object.authored_public_timer_registered.extend(indices);
+    }
+    for (id, entries) in table_from_typed(&typed.public_timer_registrations) {
+        if let Some(object) = game_logic.host_object_mut(ObjectId(id)) {
+            for (index, hidden) in entries {
+                if let Ok(index) = index.parse() {
+                    object.authored_public_timer_registered.insert(index);
+                    if hidden != 0.0 {
+                        object.authored_public_timer_hidden_by_science.insert(index);
+                    }
+                }
             }
         }
     }
     Ok(())
 }
 
-fn migrate_legacy_authored_timers(
-    game_logic: &mut GameLogic,
-    players: &[(u32, Vec<(String, f32)>)],
-    objects: &[(u32, Vec<(String, f32)>)],
-    pauses: &[(u32, Vec<(String, f32)>)],
-) {
-    let mut shared = Vec::new();
-    for object in game_logic.host_objects().registered_values() {
-        let Some(owner) = game_logic.player_owner_for_host_object(object) else {
-            continue;
-        };
-        let player_timers = players.iter().find(|(id, _)| *id == owner);
-        for module in &object.thing().template.special_power_modules {
-            let Some(power) = module.command_power.as_ref() else {
-                continue;
-            };
-            if module.shared_n_sync {
-                if let Some((_, timers)) = player_timers {
-                    if let Some((_, remaining)) = timers.iter().find(|(name, _)| {
-                        special_power_from_persist_name(name).as_ref() == Some(power)
-                    }) {
-                        shared.push((
-                            owner,
-                            module.special_power_template.to_ascii_lowercase(),
-                            *remaining,
-                            power.clone(),
-                        ));
-                    }
-                }
-            }
-        }
-    }
-    for (owner, template, remaining, power) in shared {
-        if let Some(player) = game_logic.get_player_mut(owner) {
-            player
-                .authored_special_power_timers
-                .insert(template, remaining);
-            player.shared_special_power_cooldowns.remove(&power);
-        }
-    }
-    for (id, timers) in objects {
-        if let Some(object) = game_logic.host_object_mut(ObjectId(*id)) {
-            for (name, remaining) in timers {
-                if let Some(power) = special_power_from_persist_name(name) {
-                    if object
-                        .thing()
-                        .template
-                        .special_power_module_for_command(&power)
-                        .is_some()
-                    {
-                        object.special_power_cooldowns.remove(&power);
-                    }
-                    object.set_special_power_ready_seconds(&power, *remaining);
-                }
-            }
-        }
-    }
-    for (id, timers) in pauses {
-        if let Some(object) = game_logic.host_object_mut(ObjectId(*id)) {
-            for (name, count) in timers {
-                let Some(power) = special_power_from_persist_name(name) else {
-                    continue;
-                };
-                let Some(index) = object
-                    .thing()
-                    .template
-                    .special_power_module_for_command(&power)
-                    .map(|m| m.source_index)
-                else {
-                    continue;
-                };
-                object
-                    .authored_special_power_timers
-                    .entry(index)
-                    .or_default()
-                    .1 = *count as u32;
-                object.special_power_paused.remove(&power);
-            }
-        }
-    }
-}
 
 fn capture_public_timer_registrations(game_logic: &GameLogic) -> Vec<(u32, Vec<(String, f32)>)> {
     let mut rows: Vec<_> = game_logic
@@ -735,15 +523,10 @@ mod tests {
     use super::*;
 
     fn apply_record(
-        record: Option<super::super::LifecycleRecordSnapshot>,
+        record: Option<SpecialPowerCooldownRecordSnapshot>,
         world: &mut GameLogic,
     ) -> SaveLoadResult<()> {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.special_power_cooldowns = record;
-        apply(
-            &LifecycleRecords::from_typed(&snapshot.lifecycle_records)?,
-            world,
-        )
+        apply(record.as_ref(), world)
     }
 
     #[test]
@@ -754,9 +537,8 @@ mod tests {
         world.get_player_mut(1).unwrap().general_name = "将軍".into();
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.lifecycle_records.player_general_names = capture_general_names(&world).unwrap();
-        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
         world.get_player_mut(1).unwrap().general_name.clear();
-        apply_player_general_names(&records, &mut world).unwrap();
+        apply_player_general_names(snapshot.lifecycle_records.player_general_names.as_deref(), &mut world).unwrap();
         assert_eq!(world.get_player(1).unwrap().general_name, "将軍");
     }
 
@@ -967,40 +749,6 @@ mod tests {
     }
 
     #[test]
-    fn typed_v1_restores_shared_cooldowns_with_optional_pause_rows() {
-        use crate::game_logic::{Player, Team, ThingTemplate};
-
-        for with_pauses in [false, true] {
-            let mut receiving = GameLogic::new();
-            receiving.add_player(Player::new(1, Team::USA, "USA", true));
-            receiving
-                .templates
-                .insert("PauseOwner".into(), ThingTemplate::new("PauseOwner"));
-            let id = receiving
-                .create_object("PauseOwner", Team::USA, glam::Vec3::ZERO)
-                .unwrap();
-            let row = SpecialPowerCooldownRecordSnapshot {
-                player_timers: table_to_typed(vec![(1, vec![("ParticleCannon".into(), 77.5)])]),
-                object_pauses: with_pauses
-                    .then(|| table_to_typed(vec![(id.0, vec![("NuclearMissile".into(), 2.0)])])),
-                ..Default::default()
-            };
-            let record = super::super::LifecycleRecordSnapshot::special_power_cooldowns(1, row);
-            apply_record(Some(record), &mut receiving).unwrap();
-            let player = receiving.get_player(1).unwrap();
-            assert_eq!(
-                player.shared_special_power_cooldowns[&SpecialPowerType::ParticleCannon],
-                77.5
-            );
-            let object = receiving.host_object(id).unwrap();
-            assert_eq!(
-                object.is_special_power_countdown_paused(&SpecialPowerType::NuclearMissile),
-                with_pauses
-            );
-        }
-    }
-
-    #[test]
     fn snapshot_round_trips_shared_and_object_special_power_cooldowns() {
         use crate::command_system::SpecialPowerType;
         use crate::game_logic::{Player, Team, ThingTemplate};
@@ -1034,10 +782,7 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(SPCD_MAGIC)
-                .is_some(),
+            snapshot.lifecycle_records.special_power_cooldowns.is_some(),
             "SPCD typed record must be present"
         );
 
@@ -1105,20 +850,13 @@ mod tests {
             true,
         ));
         world.get_player_mut(1).unwrap().general_name = "old".into();
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.player_general_names = Some(
-            crate::save_load::snapshot::LifecycleRecordSnapshot::player_general_names(1, rows),
-        );
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Err(error) => error,
-            Ok(_) => panic!("duplicate typed PGNM rows must be rejected"),
-        };
+        let error = apply_player_general_names(Some(&rows), &mut world).unwrap_err();
         assert!(error.to_string().contains("duplicate"), "{error}");
         assert_eq!(world.get_player(1).unwrap().general_name, "old");
     }
 
     #[test]
-    fn absent_pgnm_clears_stale_names_and_wrong_tag_is_rejected() {
+    fn absent_pgnm_clears_stale_names() {
         let mut world = GameLogic::new();
         world.add_player(crate::game_logic::Player::new(
             1,
@@ -1127,26 +865,8 @@ mod tests {
             true,
         ));
         world.get_player_mut(1).unwrap().general_name = "old".into();
-        apply_player_general_names(&LifecycleRecords::default(), &mut world).unwrap();
+        apply_player_general_names(None, &mut world).unwrap();
         assert!(world.get_player(1).unwrap().general_name.is_empty());
-
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::PlayerGeneralNames(sample_general_names());
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Err(error) => error,
-            Ok(_) => panic!("wrong-tag PGNM payload must be rejected"),
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
     }
 }
 
@@ -1174,14 +894,14 @@ mod schema102_typed_tests {
                 owner_id: 42,
                 timers: vec![timer("Authored", 0x3f80_0001)],
             }],
-            object_pauses: Some(vec![SpecialPowerTimerRowSnapshot {
+            object_pauses: vec![SpecialPowerTimerRowSnapshot {
                 owner_id: 42,
                 timers: vec![timer("Authored", 2.0f32.to_bits())],
-            }]),
-            authored_player_timers: Some(Vec::new()),
-            authored_object_timers: Some(Vec::new()),
-            authored_object_pauses: Some(Vec::new()),
-            public_timer_registrations: Some(Vec::new()),
+            }],
+            authored_player_timers: Vec::new(),
+            authored_object_timers: Vec::new(),
+            authored_object_pauses: Vec::new(),
+            public_timer_registrations: Vec::new(),
         }
     }
 
@@ -1194,16 +914,15 @@ mod schema102_typed_tests {
     }
 
     #[test]
-    fn spcd_typed_rejects_duplicates_nonfinite_and_wrong_version_shape() {
+    fn spcd_typed_rejects_duplicate_and_nonfinite_tables() {
         let row = sample();
         let mut duplicate = row.clone();
         duplicate
             .player_timers
             .push(duplicate.player_timers[0].clone());
-        assert!(validate_typed_payload(SPCD_VERSION, &duplicate).is_err());
+        assert!(validate_typed_payload(&duplicate).is_err());
         let mut nonfinite = row.clone();
         nonfinite.player_timers[0].timers[0].value_bits = f32::INFINITY.to_bits();
-        assert!(validate_typed_payload(SPCD_VERSION, &nonfinite).is_err());
-        assert!(validate_typed_payload(3, &row).is_err());
+        assert!(validate_typed_payload(&nonfinite).is_err());
     }
 }

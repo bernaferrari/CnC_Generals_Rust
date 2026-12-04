@@ -109,9 +109,7 @@ impl SnapshotBuilder {
         }
         // Validate detached lifecycle state before changing receiving terrain.
         super::super::player_team_chunks::validate_world_capsule(snapshot)?;
-        let _ = super::super::lifecycle_records::LifecycleRecords::from_typed(
-            &snapshot.lifecycle_records,
-        )?;
+        snapshot.lifecycle_records.validate()?;
         snapshot.lifecycle_footers.validate()?;
         // Native input owns squads; validate its typed wire before world mutation.
         let _ = super::super::hotkey_squad_persist::read_typed_control_groups(
@@ -467,12 +465,14 @@ impl SnapshotBuilder {
                 &object.template_name,
             )?;
         }
-        let records = super::super::lifecycle_records::LifecycleRecords::from_typed(
-            &snapshot.lifecycle_records,
-        )?;
+        snapshot.lifecycle_records.validate()?;
         snapshot.lifecycle_footers.validate()?;
         let bridge_behavior =
-            super::super::bridge_behavior_persist::prepare(&records, snapshot, game_logic)?;
+            super::super::bridge_behavior_persist::prepare(
+                snapshot.lifecycle_records.bridge_behavior.as_ref(),
+                snapshot,
+                game_logic,
+            )?;
         let hotkey_groups =
             super::super::hotkey_squad_persist::read_typed_control_groups(&snapshot.lifecycle_records)?;
         let module_continuations = &snapshot.lifecycle_records.object_module_xfer;
@@ -627,14 +627,19 @@ impl SnapshotBuilder {
         let particle_attachments =
             super::super::combat_particle_attachment_persist::decode_and_validate(snapshot)?;
         let projectile_continuation =
-            super::super::combat_projectile_persist::decode(&records, snapshot.version >= 28)?;
+            super::super::combat_projectile_persist::decode(
+                snapshot.lifecycle_records.combat_projectile.as_ref(),
+                snapshot.version >= 28,
+            )?;
         projectile_continuation.validate_world_objects(&snapshot.objects)?;
         let mut pending = std::borrow::Cow::Borrowed(&snapshot.pending_combat);
         if let Some(statuses) = &projectile_continuation.queued_statuses {
             pending.to_mut().restore_damage_statuses(statuses).map_err(|error| SaveLoadError::Corrupted(error.into()))?;
         }
         let partition_continuation =
-            super::super::partition_continuation_persist::decode(&records)?;
+            super::super::partition_continuation_persist::decode(
+                snapshot.lifecycle_records.partition_continuation.as_ref(),
+            )?;
         super::super::partition_continuation_persist::validate(
             partition_continuation.state.as_ref(),
             &snapshot.objects,
@@ -693,13 +698,18 @@ impl SnapshotBuilder {
         let native_die =
             super::super::native_die_persist::decode(&snapshot.lifecycle_records.native_die)?;
         let stealth_grants =
-            super::super::stealth_grant_persist::prepare(&records, &snapshot.objects)?;
+            super::super::stealth_grant_persist::prepare(
+                snapshot.lifecycle_records.stealth_grant.as_deref(),
+                &snapshot.objects,
+            )?;
         let power_plant_rods =
             super::super::power_plant_rods_persist::prepare(
                 snapshot.lifecycle_records.power_plant_rods.as_deref(),
                 &snapshot.objects,
             )?;
-        let weapon_sets = super::super::weapon_set_persist::prepare(&records)?;
+        let weapon_sets = super::super::weapon_set_persist::prepare(
+            snapshot.lifecycle_records.weapon_sets.as_ref(),
+        )?;
         let object_continuations = snapshot.lifecycle_records.object_xfer.as_ref();
         let death_states = super::super::object_module_xfer_persist::saved_death_states(
             module_continuations,
@@ -725,7 +735,7 @@ impl SnapshotBuilder {
             snapshot,
         )?;
         let carpet_delivery = super::super::carpet_bomb_persist::prepare(
-            &records,
+            snapshot.lifecycle_records.carpet_bomb.as_ref(),
             &snapshot.special_power_strikes.strikes,
         )?;
 
@@ -1072,15 +1082,28 @@ impl SnapshotBuilder {
         game_logic
             .special_power_strikes_mut()
             .reconcile_a10_delivery_ownership(&a10_delivery_candidate.live_strike_ids);
-        super::super::special_power_cooldown_persist::apply(&records, game_logic)?;
-        super::super::special_power_cooldown_persist::apply_player_general_names(
-            &records, game_logic,
+        super::super::special_power_cooldown_persist::apply(
+            snapshot.lifecycle_records.special_power_cooldowns.as_ref(),
+            game_logic,
         )?;
-        super::super::battle_plan_persist::apply(&records, game_logic)?;
+        super::super::special_power_cooldown_persist::apply_player_general_names(
+            snapshot.lifecycle_records.player_general_names.as_deref(),
+            game_logic,
+        )?;
+        super::super::battle_plan_persist::apply(
+            snapshot.lifecycle_records.battle_plans.as_ref(),
+            game_logic,
+        )?;
         super::super::subdual_persist::apply(subdual, game_logic)?;
-        super::super::booby_trap_persist::apply(&records, game_logic)?;
+        super::super::booby_trap_persist::apply(
+            snapshot.lifecycle_records.booby_traps.as_ref(),
+            game_logic,
+        )?;
         super::super::carpet_bomb_persist::apply(carpet_delivery, game_logic)?;
-        super::super::production_door_persist::apply(&records, game_logic)?;
+        super::super::production_door_persist::apply(
+            snapshot.lifecycle_records.production_doors.as_deref(),
+            game_logic,
+        )?;
         super::super::rebuild_hole_persist::apply(
             snapshot.lifecycle_records.rebuild_holes.as_deref(),
             game_logic,
@@ -1091,18 +1114,39 @@ impl SnapshotBuilder {
             game_logic,
             Some(&complete_object_records),
         );
-        super::super::ability_hijack_persist::apply(&records, game_logic)?;
-        super::super::dock_queue_persist::apply(&records, game_logic)?;
-        super::super::module_runtime_persist::apply(&records, game_logic)?;
-        super::super::deliver_payload_persist::apply(&records, game_logic)?;
+        super::super::ability_hijack_persist::apply(
+            snapshot.lifecycle_records.ability_hijack.as_ref(),
+            game_logic,
+        )?;
+        super::super::dock_queue_persist::apply(
+            snapshot.lifecycle_records.dock_queues.as_ref(),
+            game_logic,
+        )?;
+        super::super::module_runtime_persist::apply(
+            snapshot.lifecycle_records.module_runtimes.as_ref(),
+            game_logic,
+        )?;
+        super::super::deliver_payload_persist::apply(
+            snapshot.lifecycle_records.deliver_payloads.as_ref(),
+            game_logic,
+        )?;
         super::super::object_module_xfer_persist::apply(game_logic, module_continuations.clone())?;
         super::super::auto_deposit_persist::apply(
             snapshot.lifecycle_records.auto_deposits.as_ref(),
             game_logic,
         )?;
-        super::super::supply_drop_persist::apply(&records, game_logic)?;
-        super::super::jet_ai_persist::apply(&records, game_logic)?;
-        super::super::chinook_ai_persist::apply(&records, game_logic)?;
+        super::super::supply_drop_persist::apply(
+            snapshot.lifecycle_records.supply_drops.as_ref(),
+            game_logic,
+        )?;
+        super::super::jet_ai_persist::apply(
+            snapshot.lifecycle_records.jet_ai.as_ref(),
+            game_logic,
+        )?;
+        super::super::chinook_ai_persist::apply(
+            snapshot.lifecycle_records.chinook_ai.as_ref(),
+            game_logic,
+        )?;
         super::super::hacker_income_persist::apply(
             snapshot.lifecycle_records.hacker_income.as_ref(),
             game_logic,
@@ -1136,8 +1180,14 @@ impl SnapshotBuilder {
             snapshot.lifecycle_records.cleanup_hazard.as_deref(),
             game_logic,
         );
-        super::super::point_defense_persist::apply(&records, game_logic)?;
-        super::super::projectile_stream_persist::apply(&records, game_logic)?;
+        super::super::point_defense_persist::apply(
+            snapshot.lifecycle_records.point_defense.as_deref(),
+            game_logic,
+        )?;
+        super::super::projectile_stream_persist::apply(
+            snapshot.lifecycle_records.projectile_streams.as_deref(),
+            game_logic,
+        )?;
         super::super::transport_exit_persist::apply(
             snapshot.lifecycle_records.transport_exit.as_deref(),
             game_logic,
@@ -1175,8 +1225,14 @@ impl SnapshotBuilder {
             game_logic,
         )?;
         super::super::stealth_grant_persist::apply(stealth_grants, game_logic);
-        super::super::weapon_leech_persist::apply(&records, game_logic)?;
-        super::super::score_keeper_persist::apply(&records, game_logic)?;
+        super::super::weapon_leech_persist::apply(
+            snapshot.lifecycle_records.weapon_leech.as_deref(),
+            game_logic,
+        )?;
+        super::super::score_keeper_persist::apply(
+            snapshot.lifecycle_records.score_keeper.as_ref(),
+            game_logic,
+        )?;
 
         self.sync_all_garrisoned_units_from_occupants(game_logic);
         self.restore_game_logic_persist_tail(snapshot, game_logic);

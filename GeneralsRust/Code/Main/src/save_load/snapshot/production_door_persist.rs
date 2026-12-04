@@ -9,15 +9,12 @@
 //! Both save entry points preserve the receiving per-door phases, deadlines
 //! and hold flags together with the active exit and construction deadline.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use generals_sim::production::ProductionDoorState;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-const PDRP_MAGIC: &[u8; 4] = b"PDRP";
-pub(super) const PDRP_VERSION: u32 = 3;
 
 /// Typed continuation of the four ProductionUpdate doors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,27 +27,21 @@ pub struct ProductionDoorRecordSnapshot {
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<Vec<ProductionDoorRecordSnapshot>>> {
     let objects = capture(game_logic);
     if objects.is_empty() {
         return Ok(None);
     }
     validate_typed_payload(&objects)?;
-    Ok(Some(super::LifecycleRecordSnapshot::production_doors(
-        PDRP_VERSION,
-        objects,
-    )))
+    Ok(Some(objects))
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&[ProductionDoorRecordSnapshot]>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(record) = records.get(PDRP_MAGIC) else {
+    let Some(rows) = saved else {
         return Ok(());
-    };
-    let LifecycleRecordPayload::ProductionDoors(rows) = record.payload() else {
-        return Err(corrupted("invalid typed production-door representation"));
     };
     validate_typed_payload(rows)?;
     apply_payload(game_logic, rows);
@@ -160,11 +151,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(PDRP_MAGIC)
-                .is_some(),
-            "the snapshot must carry the receiving door schedule"
+            snapshot.lifecycle_records.production_doors.is_some(),
+            "production_doors continuation must be captured"
         );
 
         let mut restored = GameLogic::new();
@@ -262,9 +250,7 @@ mod tests {
             .production_doors
             .as_mut()
             .unwrap();
-        let LifecycleRecordPayload::ProductionDoors(rows) = &mut record.payload else {
-            panic!("production-door payload must be typed rows");
-        };
+        let rows = record;
         rows[0].object_id = ObjectId(0);
 
         let (mut receiving, receiving_factory) = world_with_factory();
@@ -294,26 +280,5 @@ mod tests {
         let rows = vec![sample_row(ObjectId(7)), sample_row(ObjectId(7))];
         let error = validate_typed_payload(&rows).unwrap_err();
         assert!(error.to_string().contains("duplicate"), "{error}");
-    }
-
-    #[test]
-    fn production_door_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::ProductionDoors(vec![sample_row(ObjectId(7))]);
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Ok(_) => panic!("semantic PDRP payload on CPRJ must be rejected"),
-            Err(error) => error,
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
     }
 }

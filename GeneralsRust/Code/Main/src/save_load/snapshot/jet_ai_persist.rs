@@ -11,34 +11,28 @@
 //! JTAI v4 carries the engine ambient latch. World snapshot version 52
 //! requires this layout for serialized JetAI state.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::object::{HostJetAi, HostJetPendingResume};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 
-const JTAI_MAGIC: &[u8; 4] = b"JTAI";
-const JTAI_VERSION: u32 = 4;
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<JetAiRecordSnapshot>> {
     let typed = capture(game_logic);
     if typed.objects.is_empty() {
         return Ok(None);
     }
     validate_typed_payload(&typed)?;
-    Ok(Some(super::LifecycleRecordSnapshot::jet_ais(
-        JTAI_VERSION,
-        typed,
-    )))
+    Ok(Some(typed))
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&JetAiRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(record) = records.get(JTAI_MAGIC) else {
+    let Some(typed) = saved else {
         let object_ids: Vec<_> = game_logic
             .host_objects()
             .registered_keys()
@@ -50,12 +44,6 @@ pub(super) fn apply(
             }
         }
         return Ok(());
-    };
-    if record.version() != JTAI_VERSION {
-        return Err(corrupted("invalid typed JetAi version"));
-    }
-    let LifecycleRecordPayload::JetAis(typed) = record.payload() else {
-        return Err(corrupted("invalid typed JetAi representation"));
     };
     validate_typed_payload(typed)?;
     apply_payload(game_logic, typed);
@@ -323,11 +311,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(JTAI_MAGIC)
-                .is_some(),
-            "JTAI suffix must be appended to lifecycle tail"
+            snapshot.lifecycle_records.jet_ai.is_some(),
+            "jet_ai continuation must be captured"
         );
 
         let mut restored = GameLogic::new();
@@ -368,8 +353,7 @@ mod tests {
 
     #[test]
     fn absent_suffix_is_ignored() {
-        assert!(LifecycleRecords::default().get(JTAI_MAGIC).is_none());
-        apply(&LifecycleRecords::default(), &mut GameLogic::new()).expect("apply");
+        apply(None, &mut GameLogic::new()).expect("apply");
     }
 }
 
@@ -377,7 +361,7 @@ mod tests {
 mod derived_ai_idle_native_tests {
     use super::*;
     #[test]
-    fn typed_ai_idle_round_trips_and_rejects_old_versions_without_mutation() {
+    fn typed_ai_idle_round_trips() {
         use crate::game_logic::{Player, Team, ThingTemplate};
         let mut source = GameLogic::new();
         source.add_player(Player::new(1, Team::USA, "Owner", true));
@@ -402,23 +386,11 @@ mod derived_ai_idle_native_tests {
             .expect("object");
         assert_eq!(id, restored_id);
         restored.host_object_mut(id).unwrap().jet_ai = HostJetAi::default();
-        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
-        apply(&records, &mut restored).unwrap();
+        apply(snapshot.lifecycle_records.jet_ai.as_ref(), &mut restored).unwrap();
         assert_eq!(
             restored.host_object(id).unwrap().jet_ai.pending_resume,
             crate::game_logic::object::HostJetPendingResume::AiIdle
         );
-        let prior = restored.host_object(id).unwrap().jet_ai.clone();
-        snapshot.lifecycle_records.jet_ai = Some(super::super::LifecycleRecordSnapshot::jet_ais(
-            JTAI_VERSION - 1,
-            capture(&source),
-        ));
-        assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .and_then(|records| apply(&records, &mut restored))
-                .is_err()
-        );
-        assert_eq!(restored.host_object(id).unwrap().jet_ai, prior);
     }
 }
 

@@ -90,7 +90,6 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::save_load::snapshot::lifecycle_records::LifecycleRecords;
     use crate::game_logic::ObjectId;
     use generals_sim::money_crate::{
         MoneyCrateEntrySnapshot, MoneyFloatingTextSnapshot, MoneyPickUpAnimSnapshot,
@@ -232,6 +231,6 @@ mod tests {
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.lifecycle_records.money_crates =
             Some(payload);
-        assert!(LifecycleRecords::from_typed(&snapshot.lifecycle_records).is_err());
+        assert!(snapshot.lifecycle_records.validate().is_err());
     }
 }

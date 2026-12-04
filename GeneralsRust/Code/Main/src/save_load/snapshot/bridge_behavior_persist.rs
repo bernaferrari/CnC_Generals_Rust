@@ -18,7 +18,6 @@
 //! reconstructed object IDs and pathfinder layers are not source identities.
 //! Restore replaces the live registry and never calls `create_scaffolding`.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_bridge_behavior::bridge_deck_corners;
 use crate::game_logic::{GameLogic, KindOf, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
@@ -28,8 +27,6 @@ use generals_sim::bridge_behavior::{
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-const BRBH_MAGIC: &[u8; 4] = b"BRBH";
-const BRBH_VERSION: u32 = 2;
 
 /// Typed bridge state and the map's stable source identities.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -45,23 +42,11 @@ pub struct BridgeMapBindingSnapshot {
     pub object_id: u32,
 }
 
-pub(crate) fn validate_typed_payload(
-    version: u32,
-    payload: &BridgeBehaviorRecordSnapshot,
-) -> SaveLoadResult<()> {
-    if version != BRBH_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown BRBH suffix version {version}"
-        )));
-    }
-    validate_rows(payload)
-}
-
 fn finite_vec3(bits: [u32; 3]) -> bool {
     bits.iter().all(|bits| f32::from_bits(*bits).is_finite())
 }
 
-fn validate_rows(payload: &BridgeBehaviorRecordSnapshot) -> SaveLoadResult<()> {
+pub(crate) fn validate_typed_payload(payload: &BridgeBehaviorRecordSnapshot) -> SaveLoadResult<()> {
     let mut keys = HashSet::new();
     let mut span_ids = HashSet::new();
     for entry in &payload.registry.spans {
@@ -119,14 +104,11 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<BridgeBehaviorRecordSnapshot>> {
     let payload = capture(game_logic);
     // Even an empty table matters: all source bridges may have been deleted.
-    validate_typed_payload(BRBH_VERSION, &payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::bridge_behavior(
-        BRBH_VERSION,
-        payload,
-    )))
+    validate_typed_payload(&payload)?;
+    Ok(Some(payload))
 }
 
 pub(super) struct PreparedBridgeBehavior {
@@ -144,7 +126,7 @@ impl PreparedBridgeBehavior {
 /// Validate the saved associations against the receiving map and snapshot
 /// before the live objects, bridge registry or pathfinder can be changed.
 pub(super) fn prepare(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&BridgeBehaviorRecordSnapshot>,
     snapshot: &super::WorldSnapshot,
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<PreparedBridgeBehavior>> {
@@ -168,7 +150,7 @@ pub(super) fn prepare(
             "duplicate map bridge source {source:?} in receiving terrain"
         )));
     }
-    let Some(record) = records.get(BRBH_MAGIC) else {
+    let Some(typed) = saved else {
         return if decks.is_empty() {
             Ok(None)
         } else {
@@ -178,16 +160,7 @@ pub(super) fn prepare(
         };
     };
 
-    if record.version() != BRBH_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown BRBH suffix version {}",
-            record.version()
-        )));
-    }
-    let LifecycleRecordPayload::BridgeBehavior(typed) = record.payload() else {
-        return Err(corrupted("invalid typed bridge-behavior representation"));
-    };
-    validate_typed_payload(record.version(), typed)?;
+    validate_typed_payload(typed)?;
     let registry = HostBridgeBehaviorRegistry::from_snapshot(&typed.registry);
     let mut bindings = BTreeMap::new();
     let mut actors = HashSet::with_capacity(typed.map_bridges.len());
@@ -292,14 +265,11 @@ pub(crate) fn mutate_saved_bridge_bindings_for_test(
     snapshot: &mut super::WorldSnapshot,
     mutate: impl FnOnce(&mut Vec<(i32, Option<usize>, u32)>),
 ) {
-    let typed = snapshot
+    let payload = snapshot
         .lifecycle_records
         .bridge_behavior
         .as_mut()
         .expect("typed BRBH record");
-    let LifecycleRecordPayload::BridgeBehavior(payload) = &mut typed.payload else {
-        panic!("BRBH test mutation requires typed state")
-    };
     let mut rows: Vec<(i32, Option<usize>, u32)> = payload
         .map_bridges
         .iter()
@@ -362,10 +332,7 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(BRBH_MAGIC)
-                .is_some(),
+            snapshot.lifecycle_records.bridge_behavior.is_some(),
             "BRBH suffix must be appended to lifecycle tail"
         );
 
@@ -414,8 +381,7 @@ mod tests {
         );
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&logic).expect("snapshot");
-        let records = LifecycleRecords::default();
-        assert!(prepare(&records, &snapshot, &logic).unwrap().is_none());
+        assert!(prepare(None, &snapshot, &logic).unwrap().is_none());
         assert!(logic.bridge_behavior.span(ObjectId(3)).is_some());
         assert!(!logic.bridge_behavior.is_scaffold_present(ObjectId(3)));
     }
@@ -490,19 +456,18 @@ mod typed_tests {
     }
 
     #[test]
-    fn typed_payload_rejects_invalid_version_and_rows() {
+    fn typed_payload_rejects_duplicate_and_nonfinite_rows() {
         let sample = sample();
         let mut duplicate = sample.clone();
         duplicate
             .registry
             .spans
             .push(duplicate.registry.spans[0].clone());
-        assert!(validate_typed_payload(BRBH_VERSION, &duplicate).is_err());
-        assert!(validate_typed_payload(BRBH_VERSION + 1, &sample).is_err());
+        assert!(validate_typed_payload(&duplicate).is_err());
 
         let mut nan = sample;
         nan.registry.spans[0].span.scaffold_anims[0].vertical_speed_bits = f32::NAN.to_bits();
-        assert!(validate_typed_payload(BRBH_VERSION, &nan).is_err());
+        assert!(validate_typed_payload(&nan).is_err());
     }
 
     #[test]

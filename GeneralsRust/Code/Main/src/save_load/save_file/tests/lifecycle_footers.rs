@@ -109,10 +109,6 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
     assert_eq!(typed_repair[0].last_repair.0, 900);
     assert_eq!(typed_repair[0].health_per_frame_bits, 0.25f32.to_bits());
     assert_eq!(typed_transport_exit[0].frame_exit_not_busy, 88);
-    assert!(matches!(
-        typed_weapon_leech.payload,
-        crate::save_load::snapshot::LifecycleRecordPayload::WeaponLeeches(_)
-    ));
 
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
     let archive = decode_versioned_archive(&encoded);
@@ -152,7 +148,7 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         "typed WLCH state must survive compressed archive encoding"
     );
     assert_eq!(id, typed_transport_exit[0].object_id);
-    assert_eq!(id, typed_weapon_leech_id(&typed_weapon_leech));
+    assert_eq!(id, typed_weapon_leech[0].object_id);
     assert_eq!(
         encode_versioned_archive(&archive),
         encoded,
@@ -160,15 +156,6 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
     );
 }
 
-fn typed_weapon_leech_id(
-    record: &crate::save_load::snapshot::LifecycleRecordSnapshot,
-) -> crate::game_logic::ObjectId {
-    let crate::save_load::snapshot::LifecycleRecordPayload::WeaponLeeches(rows) = &record.payload
-    else {
-        panic!("typed WLCH payload expected");
-    };
-    rows[0].object_id
-}
 
 #[test]
 fn versioned_archive_roundtrip_preserves_typed_warehouse_crippling_record() {
@@ -393,10 +380,7 @@ fn versioned_archive_roundtrip_preserves_typed_production_door_record() {
         .production_doors
         .clone()
         .expect("typed PDRP continuation must be captured");
-    let crate::save_load::snapshot::LifecycleRecordPayload::ProductionDoors(rows) = &typed.payload
-    else {
-        panic!("typed PDRP payload expected");
-    };
+    let rows = &typed;
     assert_eq!(rows[0].object_id, factory);
     assert_eq!(rows[0].doors.phases, [1, 0, 0, 0]);
     assert_eq!(rows[0].doors.phase_end_frames, [140, 0, 0, 0]);
@@ -554,10 +538,7 @@ fn versioned_archive_roundtrip_preserves_typed_stealth_grant_record() {
         .stealth_grant
         .clone()
         .expect("typed STLG continuation must be captured");
-    let crate::save_load::snapshot::LifecycleRecordPayload::StealthGrants(rows) = &typed.payload
-    else {
-        panic!("typed STLG payload expected");
-    };
+    let rows = &typed;
     assert_eq!(rows[0].object_id, grant);
     assert_eq!(rows[0].pulse_phase_bits, 1.25f32.to_bits());
 

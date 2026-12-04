@@ -51,7 +51,7 @@ fn typed_squads_round_trip_every_player_and_explicit_empty_owner() {
 fn failed_typed_squad_candidate_leaves_valid_owner_intact() {
     let valid = records(&owned(&[42]));
     let mut failed = valid.clone();
-    failed.hotkey_squads.as_mut().unwrap().version = u32::MAX;
+    failed.hotkey_squads.as_mut().unwrap().players[0].squads.pop();
     assert!(read_typed_control_groups(&failed).is_err());
     assert_eq!(
         read_typed_control_groups(&valid).unwrap().unwrap()[&0][&3],

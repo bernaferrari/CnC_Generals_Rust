@@ -9,7 +9,6 @@
 //! vehicle. Schema 106 stores those rows as typed lifecycle state with exact
 //! finite IEEE bits.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_hero_abilities::{LeftoverSaChannel, LeftoverSaKind, LeftoverSaPhase};
 use crate::game_logic::{
     CaptureChannelPhase, CaptureChannelState, GameLogic, ObjectId, PendingSpecialAbility,
@@ -18,8 +17,6 @@ use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-const SABL_MAGIC: &[u8; 4] = b"SABL";
-const SABL_VERSION: u32 = 2;
 
 /// Schema-106 typed SABL continuation. Positional bincode framing is not wire
 /// state; finite f32 values retain exact IEEE bits, including -0.0 and
@@ -100,36 +97,24 @@ impl HijackRowSnapshot {
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<AbilityHijackRecordSnapshot>> {
     let payload = capture(game_logic);
     if payload.abilities.is_empty() && payload.hijackers.is_empty() {
         return Ok(None);
     }
-    validate_typed_payload(SABL_VERSION, &payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::ability_hijacks(
-        SABL_VERSION,
-        payload,
-    )))
+    validate_typed_payload(&payload)?;
+    Ok(Some(payload))
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&AbilityHijackRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(record) = records.get(SABL_MAGIC) else {
+    let Some(payload) = saved else {
         clear_absent(game_logic);
         return Ok(());
     };
-    if record.version() != SABL_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown SABL record version {}",
-            record.version()
-        )));
-    }
-    let LifecycleRecordPayload::AbilityHijacks(payload) = record.payload() else {
-        return Err(corrupted("invalid typed ability-hijack representation"));
-    };
-    validate_typed_payload(record.version(), payload)?;
+    validate_typed_payload(payload)?;
     apply_payload(game_logic, payload);
     Ok(())
 }
@@ -272,18 +257,8 @@ fn capture(game_logic: &GameLogic) -> AbilityHijackRecordSnapshot {
 }
 
 pub(crate) fn validate_typed_payload(
-    version: u32,
     payload: &AbilityHijackRecordSnapshot,
 ) -> SaveLoadResult<()> {
-    if version != SABL_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown SABL record version {version}"
-        )));
-    }
-    validate_rows(payload)
-}
-
-fn validate_rows(payload: &AbilityHijackRecordSnapshot) -> SaveLoadResult<()> {
     let mut abilities = HashSet::with_capacity(payload.abilities.len());
     for entry in &payload.abilities {
         if entry.object_id.0 == 0 || !abilities.insert(entry.object_id) {
@@ -438,15 +413,6 @@ mod tests {
     };
     use glam::Vec3;
 
-    #[test]
-    fn absent_suffix_is_ignored() {
-        assert!(
-            LifecycleRecords::default()
-                .get(SABL_MAGIC)
-                .is_none()
-        );
-    }
-
     /// Ranger, Burton and the barracks come from authored INI in every world;
     /// the infantry own AIUpdateInterface so their AI state is saved and restored.
     fn admit_ability_owners(world: &mut GameLogic) {
@@ -542,11 +508,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(SABL_MAGIC)
-                .is_some(),
-            "SABL suffix must be appended to lifecycle tail"
+            snapshot.lifecycle_records.ability_hijack.is_some(),
+            "ability_hijack continuation must be captured"
         );
 
         let mut restored = GameLogic::new();
@@ -653,11 +616,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(SABL_MAGIC)
-                .is_some(),
-            "SABL suffix must be appended to lifecycle tail"
+            snapshot.lifecycle_records.ability_hijack.is_some(),
+            "ability_hijack continuation must be captured"
         );
 
         let mut restored = GameLogic::new();
@@ -727,13 +687,12 @@ mod typed_contract_tests {
     #[test]
     fn typed_payload_rejects_invalid_rows_and_version() {
         let typed = payload();
-        validate_typed_payload(SABL_VERSION, &typed).unwrap();
+        validate_typed_payload(&typed).unwrap();
         let mut duplicate = typed.clone();
         duplicate.abilities.push(duplicate.abilities[0].clone());
-        assert!(validate_typed_payload(SABL_VERSION, &duplicate).is_err());
+        assert!(validate_typed_payload(&duplicate).is_err());
         let mut nan = typed.clone();
         nan.abilities[0].capture_flash_phase_bits = f32::NAN.to_bits();
-        assert!(validate_typed_payload(SABL_VERSION, &nan).is_err());
-        assert!(validate_typed_payload(1, &typed).is_err());
+        assert!(validate_typed_payload(&nan).is_err());
     }
 }

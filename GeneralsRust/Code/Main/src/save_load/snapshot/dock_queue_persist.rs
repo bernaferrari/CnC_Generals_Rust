@@ -5,7 +5,6 @@
 //! bincode framing, zero-id sentinels, byte order, and f32 representations are
 //! representation details. Waiting bone positions retain exact IEEE bits.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use generals_sim::docking::{DYNAMIC_APPROACH_VECTOR_FLAG, DockApproachQueue};
@@ -13,8 +12,6 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-const DCKQ_MAGIC: &[u8; 4] = b"DCKQ";
-const DCKQ_VERSION: u32 = 1;
 
 /// Schema-90 typed dock queue and active-docker state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -43,16 +40,13 @@ pub struct DockActiveSnapshot {
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<DockQueueRecordSnapshot>> {
     let payload = capture(game_logic);
     if payload.queues.is_empty() && payload.active.is_empty() {
         return Ok(None);
     }
     validate_typed_payload(&payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::dock_queues(
-        DCKQ_VERSION,
-        payload,
-    )))
+    Ok(Some(payload))
 }
 
 pub fn validate_typed_payload(snapshot: &DockQueueRecordSnapshot) -> SaveLoadResult<()> {
@@ -107,21 +101,12 @@ pub fn validate_typed_payload(snapshot: &DockQueueRecordSnapshot) -> SaveLoadRes
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&DockQueueRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(record) = records.get(DCKQ_MAGIC) else {
+    let Some(typed) = saved else {
         clear_dock_state(game_logic);
         return Ok(());
-    };
-    if record.version() != DCKQ_VERSION {
-        return Err(corrupted(format!(
-            "unsupported version {}",
-            record.version()
-        )));
-    }
-    let LifecycleRecordPayload::DockQueues(typed) = record.payload() else {
-        return Err(corrupted("invalid typed dock-queue representation"));
     };
     validate_typed_payload(typed)?;
     clear_dock_state(game_logic);
@@ -225,9 +210,8 @@ mod tests {
             dock_queues: capture_record(&source).unwrap(),
             ..Default::default()
         };
-        let records = LifecycleRecords::from_typed(&owner).unwrap();
         let mut receiver = GameLogic::new();
-        apply(&records, &mut receiver).unwrap();
+        apply(owner.dock_queues.as_ref(), &mut receiver).unwrap();
 
         let restored = receiver.host_dock_approach_queue_snapshot();
         assert_eq!(
@@ -255,8 +239,7 @@ mod tests {
 
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.lifecycle_records.dock_queues = capture_record(&world_a).unwrap();
-        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
-        apply(&records, &mut world_a).expect("restore A's queue");
+        apply(snapshot.lifecycle_records.dock_queues.as_ref(), &mut world_a).expect("restore A's queue");
 
         let restored_a = world_a.host_dock_approach_queue_snapshot();
         assert_eq!(restored_a.len(), 1);
@@ -387,12 +370,7 @@ mod tests {
 
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("capture");
-        assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(DCKQ_MAGIC)
-                .is_some()
-        );
+        assert!(snapshot.lifecycle_records.dock_queues.is_some());
 
         // Authored definitions are not serialized; the loading game admits
         // the same INI before the save is applied.
@@ -498,7 +476,7 @@ mod tests {
         payload.queues.push(payload.queues[0].clone());
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.lifecycle_records.dock_queues = Some(
-            crate::save_load::snapshot::LifecycleRecordSnapshot::dock_queues(DCKQ_VERSION, payload),
+            payload,
         );
         let mut receiving = GameLogic::new();
         receiving.frame = 913;
@@ -511,26 +489,5 @@ mod tests {
         );
         assert_eq!(receiving.frame, 913);
         assert!(receiving.objects.registered_is_empty());
-    }
-
-    #[test]
-    fn dckq_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::DockQueues(sample_payload());
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Err(error) => error,
-            Ok(_) => panic!("wrong-tag DCKQ payload must be rejected"),
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
     }
 }

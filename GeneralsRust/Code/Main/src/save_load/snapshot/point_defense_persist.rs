@@ -7,15 +7,12 @@
 //! migration boundary with the receiving world's/snapshot's frame using the
 //! same saturating subtraction previously performed in `apply`.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_point_defense::PointDefenseState;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-const PDLS_MAGIC: &[u8; 4] = b"PDLS";
-pub(super) const PDLS_VERSION: u32 = 3;
 
 /// Schema-86 typed point-defense row for one Object. Positional bincode
 /// framing is not state; module countdowns are relative frame counts.
@@ -58,16 +55,13 @@ impl From<PointDefenseState> for PointDefenseStateSnapshot {
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<Vec<PointDefenseRecordSnapshot>>> {
     let rows = capture(game_logic);
     if rows.is_empty() {
         return Ok(None);
     }
     validate_typed_payload(&rows)?;
-    Ok(Some(super::LifecycleRecordSnapshot::point_defense_rows(
-        PDLS_VERSION,
-        rows,
-    )))
+    Ok(Some(rows))
 }
 
 fn capture(world: &GameLogic) -> Vec<PointDefenseRecordSnapshot> {
@@ -90,18 +84,12 @@ fn capture(world: &GameLogic) -> Vec<PointDefenseRecordSnapshot> {
     rows
 }
 
-pub(super) fn apply(records: &LifecycleRecords<'_>, world: &mut GameLogic) -> SaveLoadResult<()> {
-    let Some(record) = records.get(PDLS_MAGIC) else {
+pub(super) fn apply(saved: Option<&[PointDefenseRecordSnapshot]>, world: &mut GameLogic) -> SaveLoadResult<()> {
+    let Some(rows) = saved else {
         for object in world.objects.registered_values_mut() {
             object.point_defense_states.clear();
         }
         return Ok(());
-    };
-    if record.version() != PDLS_VERSION {
-        return Err(corrupted("invalid typed point-defense version"));
-    }
-    let LifecycleRecordPayload::PointDefenseRows(rows) = record.payload() else {
-        return Err(corrupted("invalid typed point-defense representation"));
     };
     validate_typed_payload(rows)?;
     for row in rows {
@@ -205,12 +193,8 @@ mod tests {
         }];
         let mut snapshot = super::super::WorldSnapshot::default();
         let mut record = capture_record(&source).unwrap().unwrap();
-        let LifecycleRecordPayload::PointDefenseRows(rows) = &mut record.payload else {
-            panic!("expected typed point-defense rows");
-        };
-        rows[0].object_id = ObjectId(9999);
+        record[0].object_id = ObjectId(9999);
         snapshot.lifecycle_records.point_defense = Some(record);
-        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
         let (mut restored, other_id) = world();
         restored
             .host_object_mut(other_id)
@@ -219,7 +203,7 @@ mod tests {
             next_shot: 55,
             ..Default::default()
         }];
-        assert!(apply(&records, &mut restored).is_err());
+        assert!(apply(snapshot.lifecycle_records.point_defense.as_deref(), &mut restored).is_err());
         assert_eq!(
             restored.host_object(other_id).unwrap().point_defense_states[0].next_shot,
             55
@@ -243,10 +227,9 @@ mod tests {
         ];
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.lifecycle_records.point_defense = capture_record(&source).unwrap();
-        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
         let (mut restored, other_id) = world();
         assert_eq!(id, other_id);
-        apply(&records, &mut restored).unwrap();
+        apply(snapshot.lifecycle_records.point_defense.as_deref(), &mut restored).unwrap();
         let states = &restored.host_object(id).unwrap().point_defense_states;
         assert_eq!(
             (
@@ -258,7 +241,7 @@ mod tests {
             (17, 4, Some(ObjectId(99)), true)
         );
         assert_eq!(states[1].next_shot, 31);
-        apply(&LifecycleRecords::default(), &mut restored).unwrap();
+        apply(None, &mut restored).unwrap();
         assert!(
             restored
                 .host_object(id)
@@ -269,27 +252,6 @@ mod tests {
         assert_eq!(
             source.host_object(id).unwrap().point_defense_states[1].next_shot,
             31
-        );
-    }
-
-    #[test]
-    fn pdls_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::PointDefenseRows(sample_rows(ObjectId(7)));
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Err(error) => error,
-            Ok(_) => panic!("wrong-tag PDLS payload must be rejected"),
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
         );
     }
 }

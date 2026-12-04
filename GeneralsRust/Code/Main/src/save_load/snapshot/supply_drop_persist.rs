@@ -5,7 +5,6 @@
 //! `m_currentPlayerColor`. Live host stores the per-zone next-drop frame on
 //! `HostSupplyDropZoneRegistry`. Schema 84 stores that registry as typed state.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::GameLogic;
 use crate::game_logic::host_supply_drop_zone::HostSupplyDropZoneRegistry;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
@@ -14,13 +13,11 @@ pub use generals_sim::supply_drop_zone::{
 };
 use std::collections::HashSet;
 
-const OCLT_MAGIC: &[u8; 4] = b"OCLT";
-const OCLT_VERSION: u32 = 1;
 const MAX_NEXT_DROPS: usize = (16 * 1024 * 1024 - 24) / 8;
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<SupplyDropZoneRegistrySnapshot>> {
     let payload = game_logic.supply_drop_zones.snapshot();
     if payload.drops == 0
         && payload.flights_started == 0
@@ -31,25 +28,16 @@ pub(super) fn capture_record(
         return Ok(None);
     }
     validate_typed_payload(&payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::supply_drop_zones(
-        OCLT_VERSION,
-        payload,
-    )))
+    Ok(Some(payload))
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&SupplyDropZoneRegistrySnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(record) = records.get(OCLT_MAGIC) else {
+    let Some(payload) = saved else {
         game_logic.supply_drop_zones.clear();
         return Ok(());
-    };
-    if record.version() != OCLT_VERSION {
-        return Err(SaveLoadError::Corrupted("invalid OCLT version".into()));
-    }
-    let LifecycleRecordPayload::SupplyDropZones(payload) = record.payload() else {
-        return Err(corrupted("invalid typed supply-drop representation"));
     };
     validate_typed_payload(payload)?;
     game_logic.supply_drop_zones = HostSupplyDropZoneRegistry::from_snapshot(payload);
@@ -91,11 +79,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(OCLT_MAGIC)
-                .is_some(),
-            "Supply-drop timers must be captured as typed records"
+            snapshot.lifecycle_records.supply_drops.is_some(),
+            "supply_drops continuation must be captured"
         );
 
         let mut restored = GameLogic::new();
@@ -125,7 +110,7 @@ mod tests {
     fn absent_suffix_clears_stale_supply_drop_timer() {
         let mut logic = GameLogic::new();
         logic.supply_drop_zones.set_next_drop(ObjectId(3), 100);
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        apply(None, &mut logic).expect("apply");
         assert!(
             logic
                 .supply_drop_zones
@@ -161,12 +146,10 @@ mod tests {
         let mut snapshot = super::super::WorldSnapshot::default();
         let mut payload = sample_supply_drop();
         payload.next_drops.push(payload.next_drops[0]);
-        snapshot.lifecycle_records.supply_drops = Some(
-            crate::save_load::snapshot::LifecycleRecordSnapshot::supply_drop_zones(1, payload),
-        );
+        snapshot.lifecycle_records.supply_drops = Some(payload);
         let mut receiving = GameLogic::new();
         receiving.supply_drop_zones.set_next_drop(ObjectId(3), 100);
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
+        let error = match snapshot.lifecycle_records.validate() {
             Err(error) => error,
             Ok(_) => panic!("duplicate typed OCLT rows must be rejected"),
         };
@@ -174,27 +157,6 @@ mod tests {
         assert_eq!(
             receiving.supply_drop_zones.peek_next_drop(ObjectId(3)),
             Some(100)
-        );
-    }
-
-    #[test]
-    fn oclt_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::SupplyDropZones(sample_supply_drop());
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Err(error) => error,
-            Ok(_) => panic!("wrong-tag OCLT payload must be rejected"),
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
         );
     }
 }

@@ -1,6 +1,6 @@
 use generals_sim::weapon::WeaponSetType;
 use generals_main::game_logic::{GameLogic, ObjectId, Player, Team, ThingTemplate};
-use generals_main::save_load::snapshot::{LifecycleRecordPayload, SnapshotBuilder, WorldSnapshot};
+use generals_main::save_load::snapshot::{SnapshotBuilder, WorldSnapshot};
 use glam::Vec3;
 
 fn world() -> (GameLogic, ObjectId) {
@@ -22,11 +22,7 @@ fn typed_wsfl_row_count(snapshot: &WorldSnapshot) -> usize {
         .weapon_sets
         .as_ref()
         .expect("typed WSFL continuation");
-    assert_eq!(record.version, 4);
-    match &record.payload {
-        LifecycleRecordPayload::WeaponSets(payload) => payload.objects.len(),
-        other => panic!("WSFL typed payload has wrong representation: {other:?}"),
-    }
+    record.objects.len()
 }
 
 fn receiving_world() -> (GameLogic, ObjectId) {
@@ -67,10 +63,7 @@ fn malformed_or_duplicate_wsfl_rows_are_rejected_before_receiving_world_mutation
             .apply_salvage_weapon_upgrade(0);
         let builder = SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).expect("snapshot");
-        let record = snapshot.lifecycle_records.weapon_sets.as_mut().unwrap();
-        let LifecycleRecordPayload::WeaponSets(payload) = &mut record.payload else {
-            panic!("expected typed weapon sets");
-        };
+        let payload = snapshot.lifecycle_records.weapon_sets.as_mut().unwrap();
         if malformed_kind == "duplicate" {
             payload.objects.push(payload.objects[0].clone());
         } else {
@@ -91,7 +84,7 @@ fn malformed_or_duplicate_wsfl_rows_are_rejected_before_receiving_world_mutation
         assert_eq!(
             receiving.host_objects().registered_keys().count(),
             object_count,
-            "invalid WSFL framing must be rejected before replacing receiving objects"
+            "invalid weapon set rows must be rejected before replacing receiving objects"
         );
         assert_eq!(
             receiving

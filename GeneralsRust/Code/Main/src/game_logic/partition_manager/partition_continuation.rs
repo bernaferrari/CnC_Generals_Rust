@@ -18,9 +18,7 @@ pub(crate) struct PartitionContinuation {
     dirty: Vec<(u32, bool, bool)>,
     observations: Vec<(u32, Option<(i32, i32)>)>,
     scalar_stamps: Vec<(u32, super::HostPartitionAffectStamp, bool)>,
-    legacy_scalar_history: bool,
     scalar_cells: Option<generals_sim::shroud::HostScalarGridSnapshot>,
-    scalar_grid_required: bool,
 }
 impl PartitionContinuation {
     pub(crate) fn into_save_record(self) -> crate::save_load::snapshot::PartitionContinuationRecordSnapshot {
@@ -33,8 +31,8 @@ impl PartitionContinuation {
             modules: self.modules,
             cells: self.cells,
             dirty: self.dirty,
-            observations: Some(self.observations),
-            scalar_stamps: Some(self.scalar_stamps.into_iter().map(|(id, stamp, applied)| {
+            observations: self.observations,
+            scalar_stamps: self.scalar_stamps.into_iter().map(|(id, stamp, applied)| {
                 (id, PartitionAffectStampSnapshot {
                     x_bits: stamp.x.to_bits(),
                     z_bits: stamp.z.to_bits(),
@@ -43,39 +41,22 @@ impl PartitionContinuation {
                     threat: stamp.threat,
                     mask: stamp.mask,
                 }, applied)
-            }).collect()),
-            scalar_cells: Some(self.scalar_cells.map(|grid| {
+            }).collect(),
+            scalar_cells: self.scalar_cells.map(|grid| {
                 let ([width, height], cells) = grid.into_parts();
                 PartitionScalarGridSnapshot { width, height, cells }
-            })),
+            }),
         }
     }
 
 
-    pub(crate) fn from_native_v1(
-        modules: Vec<(u32, Vec<(i32, i32)>)>,
-        cells: Vec<((i32, i32), Vec<u32>)>,
-        dirty: Vec<(u32, bool, bool)>,
-    ) -> Self {
-        let observations = modules.iter().map(|(id, _)| (*id, None)).collect();
-        Self {
-            modules,
-            cells,
-            dirty,
-            observations,
-            scalar_stamps: Vec::new(),
-            legacy_scalar_history: true,
-            scalar_cells: None,
-            scalar_grid_required: false,
-        }
-    }
-    pub(crate) fn from_save_record_v2_or_later(
+    pub(crate) fn from_save_record(
         modules: Vec<(u32, Vec<(i32, i32)>)>,
         cells: Vec<((i32, i32), Vec<u32>)>,
         dirty: Vec<(u32, bool, bool)>,
         observations: Vec<(u32, Option<(i32, i32)>)>,
         scalar_stamps: Vec<(u32, super::HostPartitionAffectStamp, bool)>,
-        scalar_cells: Option<Option<generals_sim::shroud::HostScalarGridSnapshot>>,
+        scalar_cells: Option<generals_sim::shroud::HostScalarGridSnapshot>,
     ) -> Self {
         Self {
             modules,
@@ -83,13 +64,11 @@ impl PartitionContinuation {
             dirty,
             observations,
             scalar_stamps,
-            legacy_scalar_history: false,
-            scalar_grid_required: scalar_cells.is_some(),
-            scalar_cells: scalar_cells.flatten(),
+            scalar_cells,
         }
     }
     pub(crate) fn validate_cell_bounds(&self, dimensions: Option<[u32; 2]>) -> Result<(), String> {
-        if self.scalar_grid_required && dimensions.is_some() && self.scalar_cells.is_none() {
+        if dimensions.is_some() && self.scalar_cells.is_none() {
             return Err("native scalar cell totals missing from saved receiving grid".into());
         }
         if let Some(cells) = &self.scalar_cells {
@@ -225,9 +204,7 @@ impl GameLogic {
             dirty,
             observations,
             scalar_stamps,
-            legacy_scalar_history: false,
             scalar_cells: partition.capture_scalar_grid()?,
-            scalar_grid_required: true,
         };
         result.validate(&self.objects.registered_keys().map(|id| id.0).collect())?;
         Ok(result)
@@ -237,7 +214,6 @@ impl GameLogic {
         state: PartitionContinuation,
     ) -> Result<(), String> {
         state.validate(&self.objects.registered_keys().map(|id| id.0).collect())?;
-        let legacy_scalar_history = state.legacy_scalar_history;
         self.objects
             .retire_owned_scalar_stamps(&mut self.partition_manager);
         self.partition_manager.clear_registered_objects();
@@ -301,17 +277,6 @@ impl GameLogic {
                 check_collisions,
                 birth: Arc::downgrade(&actor.visual_draw_identity_token),
             }));
-        }
-        if legacy_scalar_history {
-            for id in self.objects.ordered_ids().to_vec() {
-                let actor = self.objects.get_mut(&id).expect("legacy scalar actor");
-                actor.cache_initial_partition_scalar_payload(&self.partition_manager);
-                self.partition_manager.mark_receiving_object_dirty(
-                    id.0,
-                    &actor.visual_draw_identity_token,
-                    true,
-                );
-            }
         }
         Ok(())
     }

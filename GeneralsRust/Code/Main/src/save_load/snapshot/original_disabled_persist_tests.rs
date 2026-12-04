@@ -110,7 +110,7 @@ fn invalid_disabled_owner_rosters_reject() {
         brainwashed: false,
         awestruck_until: 9,
         brainwashed_until: 0,
-        script_status_disabled: Some(false),
+        script_status_disabled: false,
     };
     assert!(
         validate(Some(&[record.clone(), record.clone()]), &[], &snapshot.objects).is_err()
@@ -211,10 +211,7 @@ fn malformed_complete_roster_leaves_direct_receiver_unchanged() {
     let (source, _) = owner();
     let builder = super::super::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let record = snapshot.lifecycle_records.original_disabled.as_mut().unwrap();
-    let LifecycleRecordPayload::OriginalDisabled(typed) = &mut record.payload else {
-        panic!("the saved disabled roster must be typed");
-    };
+    let typed = snapshot.lifecycle_records.original_disabled.as_mut().unwrap();
     typed.records.clear();
     let (mut receiver, id) = owner();
     receiver.frame = 99;

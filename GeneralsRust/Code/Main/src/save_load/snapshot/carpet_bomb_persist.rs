@@ -7,7 +7,6 @@
 //! `HostCarpetBombFlightRegistry.pending_drops`, which was live-only — save
 //! mid-run wiped the queue and cancelled the rest of the stick.
 //!
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_carpet_bomb_flight::{
     HostCarpetBombFlightRegistry, PendingCarpetBombDrop,
 };
@@ -17,8 +16,6 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-const CBPD_MAGIC: &[u8; 4] = b"CBPD";
-const CBPD_VERSION: u32 = 2;
 // Version 1 did not record launch faction. It cannot recover that faction if
 // the launcher or transport changed hands, so decoding it must fail closed.
 
@@ -57,7 +54,7 @@ impl CarpetBombDropSnapshot {
 
 pub(super) fn capture_record(
     world: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<CarpetBombRecordSnapshot>> {
     let registry = &world.carpet_bomb_flight_reg;
     if registry.pending_drops.is_empty()
         && registry.transports_spawned == 0
@@ -86,34 +83,16 @@ pub(super) fn capture_record(
             .collect(),
     };
     validate_typed_payload(&payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::carpet_bomb_drops(
-        CBPD_VERSION,
-        payload,
-    )))
-}
-
-fn decode(records: &LifecycleRecords<'_>) -> SaveLoadResult<Option<CarpetBombRecordSnapshot>> {
-    let Some(record) = records.get(CBPD_MAGIC) else {
-        return Ok(None);
-    };
-    if record.version() != CBPD_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown CBPD record version {}",
-            record.version()
-        )));
-    }
-    let LifecycleRecordPayload::CarpetBombDrops(payload) = record.payload() else {
-        return Err(corrupted("invalid typed carpet-bomb representation"));
-    };
-    validate_typed_payload(payload)?;
-    Ok(Some(payload.clone()))
+    Ok(Some(payload))
 }
 
 pub(super) fn prepare(
-    records: &LifecycleRecords<'_>,
+    payload: Option<&CarpetBombRecordSnapshot>,
     strikes: &[crate::game_logic::special_power_strikes::HostSpecialPowerStrike],
 ) -> SaveLoadResult<Option<CarpetBombRecordSnapshot>> {
-    let payload = decode(records)?;
+    if let Some(row) = payload {
+        validate_typed_payload(row)?;
+    }
     if strikes.iter().any(|strike| {
         strike.live_carpet_delivery
             && strike.phase == crate::game_logic::special_power_strikes::HostStrikePhase::Queued
@@ -123,7 +102,7 @@ pub(super) fn prepare(
             "live carpet delivery has no pending-flight continuation".into(),
         ));
     }
-    Ok(payload)
+    Ok(payload.cloned())
 }
 
 pub(super) fn apply(
@@ -359,10 +338,7 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(CBPD_MAGIC)
-                .is_some(),
+            snapshot.lifecycle_records.carpet_bomb.is_some(),
             "the pending flight must be stored in the typed record"
         );
 
@@ -407,15 +383,6 @@ mod tests {
         assert!(apply(Some(payload), &mut restored).is_err());
     }
 
-    #[test]
-    fn factionless_version_one_delivery_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.carpet_bomb = Some(
-            super::super::LifecycleRecordSnapshot::carpet_bomb_drops(1, sample_typed_payload()),
-        );
-        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
-        assert!(decode(&records).is_err());
-    }
 
     #[test]
     fn absent_record_clears_stale_pending_drops() {
@@ -463,10 +430,7 @@ mod tests {
         let mut world = GameLogic::new();
         apply(Some(payload.clone()), &mut world).unwrap();
         let record = capture_record(&world).unwrap().unwrap();
-        assert_eq!(
-            record.payload,
-            LifecycleRecordPayload::CarpetBombDrops(payload)
-        );
+        assert_eq!(record, payload);
     }
 
     #[test]
@@ -485,15 +449,7 @@ mod tests {
             });
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let LifecycleRecordPayload::CarpetBombDrops(payload) = &mut snapshot
-            .lifecycle_records
-            .carpet_bomb
-            .as_mut()
-            .unwrap()
-            .payload
-        else {
-            panic!("schema-81 CBPD payload must be typed state");
-        };
+        let payload = snapshot.lifecycle_records.carpet_bomb.as_mut().unwrap();
         payload.pending_drops[0].target_bits[0] = f32::NAN.to_bits();
 
         let mut receiving = GameLogic::new();
@@ -530,24 +486,4 @@ mod tests {
         assert!(error.to_string().contains("duplicate"), "{error}");
     }
 
-    #[test]
-    fn carpet_bomb_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::CarpetBombDrops(sample_typed_payload());
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Ok(_) => panic!("semantic CBPD payload on CPRJ must be rejected"),
-            Err(error) => error,
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
-    }
 }

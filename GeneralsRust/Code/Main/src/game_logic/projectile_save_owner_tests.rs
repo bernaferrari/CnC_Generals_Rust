@@ -148,13 +148,7 @@ fn corrupted_projectile_template_cannot_rebind_a_live_actor() {
     let (mut original, _, _) = launch(0);
     let id = original.combat_system.projectiles_snapshot()[0].id;
     let mut saved = encoded_snapshot(&original);
-    use crate::save_load::snapshot::LifecycleRecordPayload;
-    let payload = &mut saved.lifecycle_records.combat_projectile.as_mut().unwrap().payload;
-    let flights = match payload {
-        LifecycleRecordPayload::CombatProjectiles(flights) => flights,
-        LifecycleRecordPayload::CombatContinuation((flights, _)) => flights,
-        _ => panic!("expected projectile continuation"),
-    };
+    let flights = &mut saved.lifecycle_records.combat_projectile.as_mut().unwrap().flights;
     let flight = flights.arena.projectiles.iter_mut().find(|shot| shot.id == id).unwrap();
     assert_eq!(flight.projectile_object_name, "SameMissile");
     flight.projectile_object_name = "OtherMissil".into();
@@ -298,7 +292,7 @@ fn encoded_missing_target_keeps_actual_missile_retirement_without_body_damage() 
 fn corrupt_present_projectile_frame_rejects_before_receiver_mutation() {
     let (original, _, _) = launch(0);
     let mut saved = encoded_snapshot(&original);
-    saved.lifecycle_records.combat_projectile.as_mut().unwrap().version = 99;
+    saved.lifecycle_records.combat_projectile.as_mut().unwrap().flights.motions.clear();
     let (mut receiver, _, target) = launch(1000);
     let before = arena_bytes(&receiver);
     let frame = receiver.frame;

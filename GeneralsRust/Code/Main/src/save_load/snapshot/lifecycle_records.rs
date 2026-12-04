@@ -1,37 +1,4 @@
-//! Typed lifecycle record fields and their in-memory tag index.
-//!
-//! Schema 61 stores every prefix record as a named serde field. Schema 68
-//! stores each field as an explicit module version plus typed payload-framing
-//! state instead of the former uniform opaque byte body. Schema 69 begins
-//! semantic payload promotion with BDKD Body-kind rows; schema 70 adds
-//! OLYR Object-layer, GMSH geometry and RDCK repair-cache rows; schema 71 adds
-//! TXEB transport-exit and WLCH weapon-leech rows; schema 72 adds WHCR
-//! warehouse-crippling and CLHA cleanup-hazard rows; schema 73 adds PPRD
-//! power-plant rod rows and RHBH rebuild-hole rows; schema 75 adds TRAI
-//! turret-aim and STLG stealth-grant rows; schema 76 adds INFR inferno-fire
-//! rows; schema 77 adds GPSG GPS-scrambler rows; schema 78 adds AMOB
-//! angry-mob rows; schema 79 adds FWAL firewall rows; schema 80 adds FSGM
-//! Helix-napalm rows; schema 81 adds CBPD
-//! carpet-bomb rows; schema 82 adds NMSD neutron-slow-death rows;
-//! schema 83 adds SUBD subdual rows; schema 84 adds OCLT supply-drop rows;
-//! schema 85 adds PGNM player-general-name rows; schema 86 adds PDLS
-//! point-defense rows; schema 87 adds MCRT money-crate registry state; schema 88
-//! adds DSCR dynamic-shroud registry state; schema 89 adds BPPL
-//! Strategy Center battle-plan state; schema 90 adds DCKQ dock queue
-//! continuation state; schema 91 adds GFPT garrison firepoint rows; schema 92 adds PJST
-//! projectile-stream rows; schema 93 adds ADPS AutoDeposit registry state; schema 94
-//! adds ODIS original-disabled rows; schema 95 adds JTAI JetAI rows;
-//! schema 96 adds CHNK ChinookAI rows; schema 97 adds HKIN hacker-income state.
-//! Schema 98 adds CPRJ combat projectiles, schema 99 adds PCOI partition
-//! continuation, and schema 100 adds NLFC native lifecycle state. Schema 101
-//! adds NDIE native die receipts, schema 102 adds SPCD special-power cooldown
-//! tables, and schema 103 adds HSQD hotkey-squad rows. Schema 104 adds
-//! BTRY booby-trap rows, schema 105 adds WSFL weapon-set rows, and schema 106
-//! adds SABL ability/hijack rows; schema 108 adds MSRT module-runtime rows; schema 109 adds SCKP score-keeper rows; schema 110 adds BRBH bridge-behavior rows; schema 111 adds TMAI AI/team/order/path runtime rows; schema 112 adds OXFR object-module xfer rows; schema 113 adds OXOB object residual xfer rows.
-//! Tags, positional
-//! ordering, duplicate scanning, redundant payload lengths, and the OXFR end
-//! locator are representation details of the legacy byte container and are not
-//! part of the typed wire value.
+//! Typed continuations captured from one world and validated before restore.
 
 use super::ability_hijack_persist::AbilityHijackRecordSnapshot;
 use generals_sim::angry_mob::AngryMobRecordSnapshot;
@@ -41,7 +8,7 @@ use super::booby_trap_persist::BoobyTrapRecordSnapshot;
 use super::body_kind_persist::BodyKindRecordSnapshot;
 use super::carpet_bomb_persist::CarpetBombRecordSnapshot;
 use super::chinook_ai_persist::ChinookAiRecordSnapshot;
-use super::combat_projectile_persist::CombatProjectileRecordSnapshot;
+use super::combat_projectile_persist::CombatContinuationSnapshot;
 use super::cleanup_hazard_persist::CleanupHazardRecordSnapshot;
 use super::deliver_payload_persist::DeliverPayloadRecordSnapshot;
 use super::dock_queue_persist::DockQueueRecordSnapshot;
@@ -84,266 +51,16 @@ use super::warehouse_crippling_persist::WarehouseCripplingRecordSnapshot;
 use super::weapon_leech_persist::WeaponLeechRecordSnapshot;
 use super::weapon_set_persist::WeaponSetRecordSnapshot;
 use crate::game_logic::ObjectId;
-use crate::save_load::{SaveLoadError, SaveLoadResult};
+use crate::save_load::SaveLoadResult;
 use serde::{Deserialize, Serialize};
 
-/// Snapshot state for lifecycle modules still using the tag index.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum LifecycleRecordPayload {
-    /// Schema-71 typed weapon leech-range latch rows. Positional bincode framing
-    /// is not state.
-    WeaponLeeches(Vec<WeaponLeechRecordSnapshot>),
-    /// Schema-74 typed ProductionUpdate door rows. Positional bincode framing
-    /// and byte order are not state.
-    ProductionDoors(Vec<ProductionDoorRecordSnapshot>),
-    /// Schema-75 typed stealth-grant rows; pulse phase values retain exact IEEE bits.
-    StealthGrants(Vec<StealthGrantRecordSnapshot>),
-    /// Schema-81 typed CarpetBomb registry state; target positions retain exact
-    /// IEEE bits.
-    CarpetBombDrops(CarpetBombRecordSnapshot),
-    /// Schema-84 typed supply-drop registry state.
-    SupplyDropZones(SupplyDropZoneRegistrySnapshot),
-    /// Schema-85 typed player general display-name rows.
-    PlayerGeneralNames(Vec<PlayerGeneralNameSnapshot>),
-    /// Schema-86 typed point-defense module rows.
-    PointDefenseRows(Vec<PointDefenseRecordSnapshot>),
-    /// Schema-89 typed Strategy Center battle-plan registry and object bonus rows.
-    BattlePlans(BattlePlanRecordSnapshot),
-    /// Schema-90 typed dock approach queue and active-docker rows.
-    DockQueues(DockQueueRecordSnapshot),
-    /// Schema-92 typed projectile-stream rows; exact IEEE bits.
-    ProjectileStreams(Vec<ProjectileStreamRecordSnapshot>),
-    /// Schema-94 typed original-disabled rows.
-    OriginalDisabled(OriginalDisabledSnapshot),
-    /// Schema-95 typed JetAI rows; exact IEEE bits.
-    JetAis(JetAiRecordSnapshot),
-    /// Schema-96 typed ChinookAI rows; exact IEEE bits.
-    ChinookAis(ChinookAiRecordSnapshot),
-    /// Schema-98 typed combat projectile arena, geometry, and missile motion; exact IEEE bits.
-    CombatProjectiles(CombatProjectileRecordSnapshot),
-    /// Schema-99 typed native partition continuation; scalar stamps retain exact IEEE bits.
-    PartitionContinuation(PartitionContinuationRecordSnapshot),
-    /// Schema-102 typed special-power cooldown counted tables; exact IEEE bits.
-    SpecialPowerCooldowns(SpecialPowerCooldownRecordSnapshot),
-    /// Schema-103 typed hotkey-squad rows.
-    HotkeySquads(HotkeySquadRecordSnapshot),
-    /// Schema-104 typed booby-trap registry/status rows; exact IEEE bits.
-    BoobyTraps(BoobyTrapRecordSnapshot),
-    /// Schema-105 typed weapon-set rows.
-    WeaponSets(WeaponSetRecordSnapshot),
-    /// Schema-106 typed ability/hijack rows; exact IEEE bits.
-    AbilityHijacks(AbilityHijackRecordSnapshot),
-    /// Schema-107 typed deliver-payload mission state; exact IEEE bits.
-    DeliverPayloads(DeliverPayloadRecordSnapshot),
-    /// Schema-108 typed module runtime state; exact IEEE bits.
-    ModuleRuntimes(ModuleRuntimeRecordSnapshot),
-    /// Schema-109 typed score-keeper rows.
-    ScoreKeepers(ScoreKeeperRecordSnapshot),
-    /// Schema-110 typed bridge-behavior state; exact IEEE bits.
-    BridgeBehavior(BridgeBehaviorRecordSnapshot),
-    CombatContinuation(super::combat_projectile_persist::CombatContinuationSnapshot),
-}
-
-/// One module-owned lifecycle record. The tag and positional ordering remain
-/// named serde identity; the version and payload framing are explicit state.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LifecycleRecordSnapshot {
-    pub version: u32,
-    pub payload: LifecycleRecordPayload,
-}
-
-impl LifecycleRecordSnapshot {
-    pub fn combat_projectiles(
-        version: u32,
-        payload: CombatProjectileRecordSnapshot,
-    ) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::CombatProjectiles(payload),
-        }
-    }
-
-    pub fn partition_continuation(
-        version: u32,
-        payload: PartitionContinuationRecordSnapshot,
-    ) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::PartitionContinuation(payload),
-        }
-    }
-
-    pub fn special_power_cooldowns(
-        version: u32,
-        payload: SpecialPowerCooldownRecordSnapshot,
-    ) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::SpecialPowerCooldowns(payload),
-        }
-    }
-
-    pub fn hotkey_squads(version: u32, payload: HotkeySquadRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::HotkeySquads(payload),
-        }
-    }
-
-    pub fn booby_traps(version: u32, payload: BoobyTrapRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::BoobyTraps(payload),
-        }
-    }
-
-    pub fn weapon_sets(version: u32, payload: WeaponSetRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::WeaponSets(payload),
-        }
-    }
-
-    pub fn ability_hijacks(version: u32, payload: AbilityHijackRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::AbilityHijacks(payload),
-        }
-    }
-
-    pub fn deliver_payloads(version: u32, payload: DeliverPayloadRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::DeliverPayloads(payload),
-        }
-    }
-
-    pub fn module_runtimes(version: u32, payload: ModuleRuntimeRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::ModuleRuntimes(payload),
-        }
-    }
-
-    pub fn score_keepers(version: u32, payload: ScoreKeeperRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::ScoreKeepers(payload),
-        }
-    }
-
-    pub fn bridge_behavior(version: u32, payload: BridgeBehaviorRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::BridgeBehavior(payload),
-        }
-    }
-
-    pub fn weapon_leeches(version: u32, payload: Vec<WeaponLeechRecordSnapshot>) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::WeaponLeeches(payload),
-        }
-    }
-
-    pub fn production_doors(version: u32, payload: Vec<ProductionDoorRecordSnapshot>) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::ProductionDoors(payload),
-        }
-    }
-
-    pub fn stealth_grants(version: u32, payload: Vec<StealthGrantRecordSnapshot>) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::StealthGrants(payload),
-        }
-    }
-
-    pub fn carpet_bomb_drops(version: u32, payload: CarpetBombRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::CarpetBombDrops(payload),
-        }
-    }
-
-    pub fn supply_drop_zones(version: u32, payload: SupplyDropZoneRegistrySnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::SupplyDropZones(payload),
-        }
-    }
-
-    pub fn player_general_names(version: u32, payload: Vec<PlayerGeneralNameSnapshot>) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::PlayerGeneralNames(payload),
-        }
-    }
-
-    pub fn point_defense_rows(version: u32, payload: Vec<PointDefenseRecordSnapshot>) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::PointDefenseRows(payload),
-        }
-    }
-
-    pub fn battle_plans(version: u32, payload: BattlePlanRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::BattlePlans(payload),
-        }
-    }
-
-    pub fn dock_queues(version: u32, payload: DockQueueRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::DockQueues(payload),
-        }
-    }
-
-    pub fn projectile_streams(version: u32, payload: Vec<ProjectileStreamRecordSnapshot>) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::ProjectileStreams(payload),
-        }
-    }
-
-    pub fn original_disabled(version: u32, payload: OriginalDisabledSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::OriginalDisabled(payload),
-        }
-    }
-
-    pub fn jet_ais(version: u32, payload: JetAiRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::JetAis(payload),
-        }
-    }
-
-    pub fn chinook_ais(version: u32, payload: ChinookAiRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::ChinookAis(payload),
-        }
-    }
-
-}
-
-/// Typed lifecycle prefix records in canonical legacy write order. Every
-/// field is optional because presence is observable for several modules: an
-/// absent record is not always equivalent to a present empty one. Serde
-/// struct order is fixed, so the archive encoding remains deterministic.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LifecycleRecordSnapshots {
-    /// `CPRJ` record body (tag and positional ordering removed).
+    /// Live projectile flights and pending combat effects.
     #[serde(default)]
-    pub combat_projectile: Option<LifecycleRecordSnapshot>,
-    /// `PCOI` record body (tag and positional ordering removed).
+    pub combat_projectile: Option<CombatContinuationSnapshot>,
     #[serde(default)]
-    pub partition_continuation: Option<LifecycleRecordSnapshot>,
+    pub partition_continuation: Option<PartitionContinuationRecordSnapshot>,
     /// Mutable shape and exact extents for each saved Object.
     #[serde(default)]
     pub geometry_shapes: Option<Vec<GeometryShapeRecordSnapshot>>,
@@ -353,9 +70,8 @@ pub struct LifecycleRecordSnapshots {
     /// Native lifecycle continuation and transport payload latches.
     #[serde(default)]
     pub native_lifecycle: Option<NativeLifecycleRecordSnapshot>,
-    /// `ODIS` record body (tag and positional ordering removed).
     #[serde(default)]
-    pub original_disabled: Option<LifecycleRecordSnapshot>,
+    pub original_disabled: Option<OriginalDisabledSnapshot>,
     /// Runtime RepairDock cache and authored duration.
     #[serde(default)]
     pub repair_dock: Option<Vec<RepairDockRecordSnapshot>>,
@@ -368,63 +84,48 @@ pub struct LifecycleRecordSnapshots {
     /// Native Die receipts, SlowDeath flight, and pending physical removals.
     #[serde(default)]
     pub native_die: NativeDieRecordSnapshot,
-    /// `SPCD` record body (tag and positional ordering removed).
     #[serde(default)]
-    pub special_power_cooldowns: Option<LifecycleRecordSnapshot>,
-    /// `PGNM` record body (tag and positional ordering removed).
+    pub special_power_cooldowns: Option<SpecialPowerCooldownRecordSnapshot>,
     #[serde(default)]
-    pub player_general_names: Option<LifecycleRecordSnapshot>,
-    /// `BPPL` record body (tag and positional ordering removed).
+    pub player_general_names: Option<Vec<PlayerGeneralNameSnapshot>>,
     #[serde(default)]
-    pub battle_plans: Option<LifecycleRecordSnapshot>,
+    pub battle_plans: Option<BattlePlanRecordSnapshot>,
     #[serde(default)]
     pub subdual: Option<Vec<SubdualRecordSnapshot>>,
-    /// `HSQD` record body (tag and positional ordering removed).
     #[serde(default)]
-    pub hotkey_squads: Option<LifecycleRecordSnapshot>,
-    /// `BTRY` record body (tag and positional ordering removed).
+    pub hotkey_squads: Option<HotkeySquadRecordSnapshot>,
     #[serde(default)]
-    pub booby_traps: Option<LifecycleRecordSnapshot>,
-    /// `CBPD` record body (tag and positional ordering removed).
+    pub booby_traps: Option<BoobyTrapRecordSnapshot>,
     #[serde(default)]
-    pub carpet_bomb: Option<LifecycleRecordSnapshot>,
-    /// `PDRP` record body (tag and positional ordering removed).
+    pub carpet_bomb: Option<CarpetBombRecordSnapshot>,
     #[serde(default)]
-    pub production_doors: Option<LifecycleRecordSnapshot>,
+    pub production_doors: Option<Vec<ProductionDoorRecordSnapshot>>,
     #[serde(default)]
     pub rebuild_holes: Option<Vec<RebuildHoleRecordSnapshot>>,
-    /// `WSFL` record body (tag and positional ordering removed).
     #[serde(default)]
-    pub weapon_sets: Option<LifecycleRecordSnapshot>,
-    /// `SABL` record body (tag and positional ordering removed).
+    pub weapon_sets: Option<WeaponSetRecordSnapshot>,
     #[serde(default)]
-    pub ability_hijack: Option<LifecycleRecordSnapshot>,
+    pub ability_hijack: Option<AbilityHijackRecordSnapshot>,
     /// AI orders, waypoint identities, and pathing continuation.
     #[serde(default)]
     pub ai_teams: Option<AiTeamRecordSnapshot>,
-    /// `DCKQ` record body (tag and positional ordering removed).
     #[serde(default)]
-    pub dock_queues: Option<LifecycleRecordSnapshot>,
-    /// `MSRT` record body (tag and positional ordering removed).
+    pub dock_queues: Option<DockQueueRecordSnapshot>,
     #[serde(default)]
-    pub module_runtimes: Option<LifecycleRecordSnapshot>,
-    /// `DPLS` record body (tag and positional ordering removed).
+    pub module_runtimes: Option<ModuleRuntimeRecordSnapshot>,
     #[serde(default)]
-    pub deliver_payloads: Option<LifecycleRecordSnapshot>,
+    pub deliver_payloads: Option<DeliverPayloadRecordSnapshot>,
     /// `OXFR` record body (tag and positional ordering removed).
     #[serde(default)]
     pub object_module_xfer: ObjectModuleXferRecordSnapshot,
     #[serde(default)]
     pub auto_deposits: Option<AutoDepositRecordSnapshot>,
-    /// `OCLT` record body (tag and positional ordering removed).
     #[serde(default)]
-    pub supply_drops: Option<LifecycleRecordSnapshot>,
-    /// `JTAI` record body (tag and positional ordering removed).
+    pub supply_drops: Option<SupplyDropZoneRegistrySnapshot>,
     #[serde(default)]
-    pub jet_ai: Option<LifecycleRecordSnapshot>,
-    /// `CHNK` record body (tag and positional ordering removed).
+    pub jet_ai: Option<JetAiRecordSnapshot>,
     #[serde(default)]
-    pub chinook_ai: Option<LifecycleRecordSnapshot>,
+    pub chinook_ai: Option<ChinookAiRecordSnapshot>,
     #[serde(default)]
     pub hacker_income: Option<HackerIncomeRecordSnapshot>,
     #[serde(default)]
@@ -443,17 +144,14 @@ pub struct LifecycleRecordSnapshots {
     pub power_plant_rods: Option<Vec<PowerPlantRodsRecordSnapshot>>,
     #[serde(default)]
     pub cleanup_hazard: Option<Vec<CleanupHazardRecordSnapshot>>,
-    /// `PDLS` record body (tag and positional ordering removed).
     #[serde(default)]
-    pub point_defense: Option<LifecycleRecordSnapshot>,
-    /// `PJST` record body (tag and positional ordering removed).
+    pub point_defense: Option<Vec<PointDefenseRecordSnapshot>>,
     #[serde(default)]
-    pub projectile_streams: Option<LifecycleRecordSnapshot>,
+    pub projectile_streams: Option<Vec<ProjectileStreamRecordSnapshot>>,
     #[serde(default)]
     pub transport_exit: Option<Vec<TransportExitRecordSnapshot>>,
-    /// `BRBH` record body (tag and positional ordering removed).
     #[serde(default)]
-    pub bridge_behavior: Option<LifecycleRecordSnapshot>,
+    pub bridge_behavior: Option<BridgeBehaviorRecordSnapshot>,
     /// `OXOB` record body (tag and positional ordering removed).
     #[serde(default)]
     pub object_xfer: Option<ObjectXferRecordSnapshot>,
@@ -463,15 +161,12 @@ pub struct LifecycleRecordSnapshots {
     pub firewall: Option<FireWallRecordSnapshot>,
     #[serde(default)]
     pub neutron_slow_death: Option<NeutronSlowDeathRecordSnapshot>,
-    /// `STLG` record body (tag and positional ordering removed).
     #[serde(default)]
-    pub stealth_grant: Option<LifecycleRecordSnapshot>,
-    /// `WLCH` record body (tag and positional ordering removed).
+    pub stealth_grant: Option<Vec<StealthGrantRecordSnapshot>>,
     #[serde(default)]
-    pub weapon_leech: Option<LifecycleRecordSnapshot>,
-    /// `SCKP` record body (tag and positional ordering removed).
+    pub weapon_leech: Option<Vec<WeaponLeechRecordSnapshot>>,
     #[serde(default)]
-    pub score_keeper: Option<LifecycleRecordSnapshot>,
+    pub score_keeper: Option<ScoreKeeperRecordSnapshot>,
     #[serde(default)]
     pub garrison_firepoint: Option<Vec<GarrisonFirepointRecordSnapshot>>,
     #[serde(default)]
@@ -479,513 +174,159 @@ pub struct LifecycleRecordSnapshots {
 }
 
 impl LifecycleRecordSnapshots {
-    fn get_typed(&self, tag: &[u8; 4]) -> Option<&LifecycleRecordSnapshot> {
-        match tag {
-            b"CPRJ" => self.combat_projectile.as_ref(),
-            b"PCOI" => self.partition_continuation.as_ref(),
-            b"ODIS" => self.original_disabled.as_ref(),
-            b"SPCD" => self.special_power_cooldowns.as_ref(),
-            b"PGNM" => self.player_general_names.as_ref(),
-            b"BPPL" => self.battle_plans.as_ref(),
-            b"HSQD" => self.hotkey_squads.as_ref(),
-            b"BTRY" => self.booby_traps.as_ref(),
-            b"CBPD" => self.carpet_bomb.as_ref(),
-            b"PDRP" => self.production_doors.as_ref(),
-            b"WSFL" => self.weapon_sets.as_ref(),
-            b"SABL" => self.ability_hijack.as_ref(),
-            b"DCKQ" => self.dock_queues.as_ref(),
-            b"MSRT" => self.module_runtimes.as_ref(),
-            b"DPLS" => self.deliver_payloads.as_ref(),
-            b"OCLT" => self.supply_drops.as_ref(),
-            b"JTAI" => self.jet_ai.as_ref(),
-            b"CHNK" => self.chinook_ai.as_ref(),
-            b"PDLS" => self.point_defense.as_ref(),
-            b"PJST" => self.projectile_streams.as_ref(),
-            b"BRBH" => self.bridge_behavior.as_ref(),
-            b"STLG" => self.stealth_grant.as_ref(),
-            b"WLCH" => self.weapon_leech.as_ref(),
-            b"SCKP" => self.score_keeper.as_ref(),
-            _ => None,
-        }
-    }
-
-    fn field_mut(&mut self, tag: &[u8; 4]) -> Option<&mut Option<LifecycleRecordSnapshot>> {
-        Some(match tag {
-            b"CPRJ" => &mut self.combat_projectile,
-            b"PCOI" => &mut self.partition_continuation,
-            b"ODIS" => &mut self.original_disabled,
-            b"SPCD" => &mut self.special_power_cooldowns,
-            b"PGNM" => &mut self.player_general_names,
-            b"BPPL" => &mut self.battle_plans,
-            b"HSQD" => &mut self.hotkey_squads,
-            b"BTRY" => &mut self.booby_traps,
-            b"CBPD" => &mut self.carpet_bomb,
-            b"PDRP" => &mut self.production_doors,
-            b"WSFL" => &mut self.weapon_sets,
-            b"SABL" => &mut self.ability_hijack,
-            b"DCKQ" => &mut self.dock_queues,
-            b"MSRT" => &mut self.module_runtimes,
-            b"DPLS" => &mut self.deliver_payloads,
-            b"OCLT" => &mut self.supply_drops,
-            b"JTAI" => &mut self.jet_ai,
-            b"CHNK" => &mut self.chinook_ai,
-            b"PDLS" => &mut self.point_defense,
-            b"PJST" => &mut self.projectile_streams,
-            b"BRBH" => &mut self.bridge_behavior,
-            b"STLG" => &mut self.stealth_grant,
-            b"WLCH" => &mut self.weapon_leech,
-            b"SCKP" => &mut self.score_keeper,
-            _ => return None,
-        })
-    }
-
-    fn typed_entries(&self) -> Vec<([u8; 4], Option<&LifecycleRecordSnapshot>)> {
-        vec![
-            (*b"CPRJ", self.combat_projectile.as_ref()),
-            (*b"PCOI", self.partition_continuation.as_ref()),
-            (*b"ODIS", self.original_disabled.as_ref()),
-            (*b"SPCD", self.special_power_cooldowns.as_ref()),
-            (*b"PGNM", self.player_general_names.as_ref()),
-            (*b"BPPL", self.battle_plans.as_ref()),
-            (*b"HSQD", self.hotkey_squads.as_ref()),
-            (*b"BTRY", self.booby_traps.as_ref()),
-            (*b"CBPD", self.carpet_bomb.as_ref()),
-            (*b"PDRP", self.production_doors.as_ref()),
-            (*b"WSFL", self.weapon_sets.as_ref()),
-            (*b"SABL", self.ability_hijack.as_ref()),
-            (*b"DCKQ", self.dock_queues.as_ref()),
-            (*b"MSRT", self.module_runtimes.as_ref()),
-            (*b"DPLS", self.deliver_payloads.as_ref()),
-            (*b"OCLT", self.supply_drops.as_ref()),
-            (*b"JTAI", self.jet_ai.as_ref()),
-            (*b"CHNK", self.chinook_ai.as_ref()),
-            (*b"PDLS", self.point_defense.as_ref()),
-            (*b"PJST", self.projectile_streams.as_ref()),
-            (*b"BRBH", self.bridge_behavior.as_ref()),
-            (*b"STLG", self.stealth_grant.as_ref()),
-            (*b"WLCH", self.weapon_leech.as_ref()),
-            (*b"SCKP", self.score_keeper.as_ref()),
-        ]
-    }
-
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct LifecycleRecord<'a>(&'a LifecycleRecordSnapshot);
-
-impl<'a> LifecycleRecord<'a> {
-    pub(super) fn version(self) -> u32 {
-        self.0.version
-    }
-
-    pub(super) fn payload(self) -> &'a LifecycleRecordPayload {
-        &self.0.payload
-    }
-}
-
-pub(super) enum LifecycleRecords<'a> {
-    #[cfg(test)]
-    Empty,
-    Typed(&'a LifecycleRecordSnapshots),
-}
-
-#[cfg(test)]
-impl Default for LifecycleRecords<'_> {
-    fn default() -> Self {
-        Self::Empty
-    }
-}
-
-impl<'a> LifecycleRecords<'a> {
-    /// Validate each typed module record before creating a receiving world.
-    pub(super) fn from_typed(records: &'a LifecycleRecordSnapshots) -> SaveLoadResult<Self> {
-        if let Some(rows) = &records.body_kinds {
+    /// Validate each world continuation before creating a receiving world.
+    pub(super) fn validate(&self) -> SaveLoadResult<()> {
+        if let Some(rows) = &self.body_kinds {
             super::body_kind_persist::validate_typed_payload(rows)?;
         }
-        if let Some(rows) = &records.object_order {
+        if let Some(rows) = &self.object_order {
             super::object_order_persist::validate_typed_payload(rows)?;
         }
-        if let Some(rows) = &records.object_layers {
+        if let Some(rows) = &self.object_layers {
             super::object_layer_persist::validate_typed_payload(rows)?;
         }
-        if let Some(rows) = &records.geometry_shapes {
+        if let Some(rows) = &self.geometry_shapes {
             super::geometry_shape_persist::validate_typed_payload(rows)?;
         }
-        if let Some(rows) = &records.repair_dock {
+        if let Some(rows) = &self.repair_dock {
             super::repair_dock_persist::validate_typed_payload(rows)?;
         }
-        if let Some(rows) = &records.transport_exit {
+        if let Some(rows) = &self.transport_exit {
             super::transport_exit_persist::validate_typed_payload(rows)?;
         }
-        if let Some(rows) = &records.rebuild_holes {
+        if let Some(rows) = &self.rebuild_holes {
             super::rebuild_hole_persist::validate_typed_payload(rows)?;
         }
-        if let Some(rows) = &records.power_plant_rods {
+        if let Some(rows) = &self.power_plant_rods {
             super::power_plant_rods_persist::validate_typed_payload(rows)?;
         }
-        if let Some(rows) = &records.warehouse_crippling {
+        if let Some(rows) = &self.warehouse_crippling {
             super::warehouse_crippling_persist::validate_typed_payload(rows)?;
         }
-        if let Some(rows) = &records.cleanup_hazard {
+        if let Some(rows) = &self.cleanup_hazard {
             super::cleanup_hazard_persist::validate_typed_payload(rows)?;
         }
-        if let Some(rows) = &records.subdual {
+        if let Some(rows) = &self.subdual {
             super::subdual_persist::validate_typed_payload(rows)?;
         }
-        super::object_module_xfer_persist::validate_typed_payload(&records.object_module_xfer)?;
-        if let Some(record) = &records.object_xfer {
+        super::object_module_xfer_persist::validate_typed_payload(&self.object_module_xfer)?;
+        if let Some(record) = &self.object_xfer {
             super::object_xfer_persist::validate_typed_payload(record)?;
         }
-        super::native_die_persist::validate_typed_payload(&records.native_die)?;
-        if let Some(record) = &records.ai_teams {
+        super::native_die_persist::validate_typed_payload(&self.native_die)?;
+        if let Some(record) = &self.ai_teams {
             super::ai_team_persist::validate_typed_payload(record)?;
         }
-        if let Some(row) = &records.auto_deposits {
+        if let Some(row) = &self.auto_deposits {
             super::auto_deposit_persist::validate_typed_payload(row)?;
         }
-        if let Some(row) = &records.stealth_detector {
+        if let Some(row) = &self.stealth_detector {
             super::stealth_detector_persist::validate_typed_payload(row)?;
         }
-        if let Some(row) = &records.helix_napalm {
+        if let Some(row) = &self.helix_napalm {
             super::helix_napalm_persist::validate_typed_payload(row)?;
         }
-        if let Some(row) = &records.garrison_firepoint {
+        if let Some(row) = &self.garrison_firepoint {
             super::garrison_firepoint_persist::validate_typed_payload(row)?;
         }
-        if let Some(row) = &records.money_crates {
+        if let Some(row) = &self.money_crates {
             super::money_crate_persist::validate_typed_payload(row)?;
         }
-        if let Some(row) = &records.angry_mob {
+        if let Some(row) = &self.angry_mob {
             super::angry_mob_persist::validate_typed_payload(row)?;
         }
-        if let Some(row) = &records.dynamic_shroud {
+        if let Some(row) = &self.dynamic_shroud {
             super::dynamic_shroud_persist::validate_typed_payload(row)?;
         }
-        if let Some(row) = &records.inferno_fire {
+        if let Some(row) = &self.inferno_fire {
             super::inferno_fire_persist::validate_typed_payload(row)?;
         }
-        if let Some(row) = &records.firewall {
+        if let Some(row) = &self.firewall {
             super::firewall_persist::validate_typed_payload(row)?;
         }
-        if let Some(row) = &records.neutron_slow_death {
+        if let Some(row) = &self.neutron_slow_death {
             super::neutron_slow_death_persist::validate_typed_payload(row)?;
         }
-        if let Some(row) = &records.hacker_income {
+        if let Some(row) = &self.hacker_income {
             super::hacker_income_persist::validate_typed_payload(row)?;
         }
-        if let Some(row) = &records.gps_scrambler {
+        if let Some(row) = &self.gps_scrambler {
             super::gps_scrambler_persist::validate_typed_payload(row)?;
         }
-        for (tag, field) in records.typed_entries() {
-            if let Some(record) = field {
-                validate_typed_snapshot(tag, record)?;
-            }
+        if let Some(row) = &self.supply_drops {
+            super::supply_drop_persist::validate_typed_payload(row)?;
         }
-        Ok(Self::Typed(records))
-    }
-
-    pub(super) fn get(&self, tag: &[u8; 4]) -> Option<LifecycleRecord<'a>> {
-        match self {
-            #[cfg(test)]
-            Self::Empty => None,
-            Self::Typed(records) => records.get_typed(tag).map(LifecycleRecord),
+        if let Some(row) = &self.battle_plans {
+            super::battle_plan_persist::validate_typed_payload(row)?;
         }
-    }
-}
-
-fn validate_promoted<T: ?Sized>(
-    tag: [u8; 4],
-    record: &LifecycleRecordSnapshot,
-    select: impl FnOnce(&LifecycleRecordPayload) -> Option<&T>,
-    validate: impl FnOnce(&T) -> SaveLoadResult<()>,
-) -> SaveLoadResult<()> {
-    let payload = select(&record.payload)
-        .ok_or_else(|| corrupted(tag, "semantic payload on the wrong record"))?;
-    validate(payload)
-}
-
-fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> SaveLoadResult<()> {
-    if &tag == b"SPCD" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::SpecialPowerCooldowns(record) => Some(record),
-                _ => None,
-            },
-            |row| super::special_power_cooldown_persist::validate_typed_payload(record.version, row),
-        );
-    }
-    if &tag == b"HSQD" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::HotkeySquads(record) => Some(record),
-                _ => None,
-            },
-            |row| super::hotkey_squad_persist::validate_typed_payload(record.version, row),
-        );
-    }
-    if &tag == b"BTRY" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::BoobyTraps(record) => Some(record),
-                _ => None,
-            },
-            |row| super::booby_trap_persist::validate_typed_payload(record.version, row),
-        );
-    }
-    if &tag == b"WSFL" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::WeaponSets(record) => Some(record),
-                _ => None,
-            },
-            |row| super::weapon_set_persist::validate_typed_payload(record.version, row),
-        );
-    }
-    if &tag == b"SABL" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::AbilityHijacks(record) => Some(record),
-                _ => None,
-            },
-            |row| super::ability_hijack_persist::validate_typed_payload(record.version, row),
-        );
-    }
-    if &tag == b"DPLS" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::DeliverPayloads(record) => Some(record),
-                _ => None,
-            },
-            |row| super::deliver_payload_persist::validate_typed_payload(record.version, row),
-        );
-    }
-    if &tag == b"MSRT" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::ModuleRuntimes(record) => Some(record),
-                _ => None,
-            },
-            |row| super::module_runtime_persist::validate_typed_payload(record.version, row),
-        );
-    }
-    if &tag == b"SCKP" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::ScoreKeepers(record) => Some(record),
-                _ => None,
-            },
-            |row| super::score_keeper_persist::validate_typed_payload(record.version, row),
-        );
-    }
-    if &tag == b"BRBH" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::BridgeBehavior(record) => Some(record),
-                _ => None,
-            },
-            |row| super::bridge_behavior_persist::validate_typed_payload(record.version, row),
-        );
-    }
-    if &tag == b"CPRJ" {
-        if let LifecycleRecordPayload::CombatContinuation(row) = &record.payload {
-            return super::combat_projectile_persist::decode_continuation(record.version, row).map(|_| ());
+        if let Some(row) = &self.production_doors {
+            super::production_door_persist::validate_typed_payload(row)?;
         }
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::CombatProjectiles(record) => Some(record),
-                _ => None,
-            },
-            |row| super::combat_projectile_persist::validate_typed_payload(record.version, row),
-        );
-    }
-    if &tag == b"PCOI" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::PartitionContinuation(record) => Some(record),
-                _ => None,
-            },
-            |row| super::partition_continuation_persist::validate_typed_payload(record.version, row),
-        );
-    }
-    if &tag == b"WLCH" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::WeaponLeeches(records) => Some(records),
-                _ => None,
-            },
-            super::weapon_leech_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"PDRP" {
-        if record.version != super::production_door_persist::PDRP_VERSION {
-            return Err(corrupted(
-                tag,
-                format!("unsupported door record version {}", record.version),
-            ));
+        if let Some(row) = &self.dock_queues {
+            super::dock_queue_persist::validate_typed_payload(row)?;
         }
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::ProductionDoors(records) => Some(records),
-                _ => None,
-            },
-            super::production_door_persist::validate_typed_payload,
-        );
+        if let Some(row) = &self.jet_ai {
+            super::jet_ai_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &self.chinook_ai {
+            super::chinook_ai_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &self.point_defense {
+            super::point_defense_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &self.projectile_streams {
+            super::projectile_stream_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &self.ability_hijack {
+            super::ability_hijack_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &self.deliver_payloads {
+            super::deliver_payload_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &self.module_runtimes {
+            super::module_runtime_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &self.score_keeper {
+            super::score_keeper_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &self.booby_traps {
+            super::booby_trap_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &self.weapon_sets {
+            super::weapon_set_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &self.stealth_grant {
+            super::stealth_grant_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &self.weapon_leech {
+            super::weapon_leech_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &self.hotkey_squads {
+            super::hotkey_squad_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &self.carpet_bomb {
+            super::carpet_bomb_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &self.partition_continuation {
+            super::partition_continuation_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &self.original_disabled {
+            super::original_disabled_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &self.bridge_behavior {
+            super::bridge_behavior_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &self.special_power_cooldowns {
+            super::special_power_cooldown_persist::validate_typed_payload(row)?;
+        }
+        if let Some(row) = &self.player_general_names {
+            super::special_power_cooldown_persist::validate_player_general_names(row)?;
+        }
+        if let Some(row) = &self.combat_projectile {
+            super::combat_projectile_persist::validate_typed_payload(row)?;
+        }
+        Ok(())
     }
-    if &tag == b"CBPD" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::CarpetBombDrops(record) => Some(record),
-                _ => None,
-            },
-            super::carpet_bomb_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"OCLT" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::SupplyDropZones(record) => Some(record),
-                _ => None,
-            },
-            super::supply_drop_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"PGNM" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::PlayerGeneralNames(records) => Some(records),
-                _ => None,
-            },
-            super::special_power_cooldown_persist::validate_player_general_names,
-        );
-    }
-    if &tag == b"PDLS" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::PointDefenseRows(records) => Some(records),
-                _ => None,
-            },
-            super::point_defense_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"BPPL" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::BattlePlans(record) => Some(record),
-                _ => None,
-            },
-            super::battle_plan_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"DCKQ" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::DockQueues(record) => Some(record),
-                _ => None,
-            },
-            super::dock_queue_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"ODIS" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::OriginalDisabled(record) => Some(record),
-                _ => None,
-            },
-            |typed| super::original_disabled_persist::validate_typed_payload(record.version, typed),
-        );
-    }
-    if &tag == b"PJST" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::ProjectileStreams(records) => Some(records),
-                _ => None,
-            },
-            super::projectile_stream_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"JTAI" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::JetAis(record) => Some(record),
-                _ => None,
-            },
-            super::jet_ai_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"CHNK" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::ChinookAis(record) => Some(record),
-                _ => None,
-            },
-            super::chinook_ai_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"STLG" {
-        return validate_promoted(
-            tag,
-            record,
-            |payload| match payload {
-                LifecycleRecordPayload::StealthGrants(records) => Some(records),
-                _ => None,
-            },
-            super::stealth_grant_persist::validate_typed_payload,
-        );
-    }
-    Err(corrupted(tag, "unrecognized typed lifecycle field"))
-}
-
-fn corrupted(tag: [u8; 4], message: impl std::fmt::Display) -> SaveLoadError {
-    SaveLoadError::Corrupted(format!(
-        "{} lifecycle record: {message}",
-        String::from_utf8_lossy(&tag)
-    ))
 }
 
 #[cfg(test)]
@@ -1002,22 +343,4 @@ mod tests {
         assert_eq!(decoded, snapshot.lifecycle_records);
     }
 
-    #[test]
-    fn mismatched_typed_payload_rejects_before_restore_mutates_receiver() {
-        let mut snapshot = crate::save_load::snapshot::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .expect("default typed combat projectile")
-            .payload = LifecycleRecordPayload::WeaponLeeches(Vec::new());
-        let mut receiving = crate::game_logic::GameLogic::new();
-        receiving.frame = 913;
-        let error = crate::save_load::snapshot::SnapshotBuilder::new()
-            .restore_from_snapshot(&snapshot, &mut receiving)
-            .unwrap_err();
-        assert!(error.to_string().contains("CPRJ"), "{error}");
-        assert_eq!(receiving.frame, 913);
-        assert!(receiving.objects.registered_is_empty());
-    }
 }

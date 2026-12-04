@@ -144,7 +144,6 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::save_load::snapshot::lifecycle_records::LifecycleRecords;
     use crate::game_logic::host_spy_satellite::SpySatelliteSnapshot;
     use generals_sim::shroud::{radar_scan::RadarScanSnapshot, spy_drone::SpyDroneSnapshot};
 
@@ -312,6 +311,6 @@ mod tests {
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.lifecycle_records.dynamic_shroud =
             Some(payload);
-        assert!(LifecycleRecords::from_typed(&snapshot.lifecycle_records).is_err());
+        assert!(snapshot.lifecycle_records.validate().is_err());
     }
 }

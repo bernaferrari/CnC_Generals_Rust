@@ -7,14 +7,11 @@
 //! Pulse phase and rate are restored together, as in StealthUpdate::xfer.
 
 use super::ObjectSnapshot;
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-const STLG_MAGIC: &[u8; 4] = b"STLG";
-const STLG_VERSION: u32 = 3;
 
 /// Schema-75 typed stealth-grant row. Positional bincode framing is not
 /// typed state; pulse phase values retain exact IEEE bits.
@@ -39,40 +36,23 @@ impl StealthGrantRecordSnapshot {
     }
 }
 
-pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<Vec<StealthGrantRecordSnapshot>>> {
     let objects = capture(game_logic);
     if objects.is_empty() {
         return Ok(None);
     }
     validate_typed_payload(&objects)?;
-    Ok(Some(super::LifecycleRecordSnapshot::stealth_grants(
-        STLG_VERSION,
-        objects,
-    )))
+    Ok(Some(objects))
 }
 
 pub(super) fn prepare(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&[StealthGrantRecordSnapshot]>,
     objects: &BTreeMap<ObjectId, ObjectSnapshot>,
 ) -> SaveLoadResult<Option<Vec<StealthGrantRecordSnapshot>>> {
-    let Some(record) = records.get(STLG_MAGIC) else {
+    let Some(rows) = saved else {
         return Ok(None);
     };
-    if record.version() != STLG_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown STLG record version {}",
-            record.version()
-        )));
-    }
-    let rows = match record.payload() {
-        LifecycleRecordPayload::StealthGrants(rows) => rows.clone(),
-        _ => {
-            return Err(SaveLoadError::Corrupted(
-                "invalid typed stealth-grant representation".into(),
-            ));
-        }
-    };
-    validate_typed_payload(&rows)?;
+    validate_typed_payload(rows)?;
     let mut seen = HashSet::with_capacity(objects.len());
     if rows.len() != objects.len()
         || rows.iter().any(|entry| {
@@ -83,7 +63,7 @@ pub(super) fn prepare(
             "STLG roster does not match world objects".into(),
         ));
     }
-    Ok(Some(rows))
+    Ok(Some(rows.to_vec()))
 }
 
 fn capture(game_logic: &GameLogic) -> Vec<StealthGrantRecordSnapshot> {
@@ -171,7 +151,7 @@ mod tests {
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
             prepare(
-                &LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap(),
+                snapshot.lifecycle_records.stealth_grant.as_deref(),
                 &snapshot.objects
             )
             .unwrap()
@@ -281,15 +261,7 @@ mod tests {
         let second = world.create_object("Worker", Team::GLA, Vec3::X).unwrap();
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&world).unwrap();
-        let LifecycleRecordPayload::StealthGrants(rows) = &mut snapshot
-            .lifecycle_records
-            .stealth_grant
-            .as_mut()
-            .unwrap()
-            .payload
-        else {
-            panic!("schema-75 STLG payload must be typed rows");
-        };
+        let rows = snapshot.lifecycle_records.stealth_grant.as_mut().unwrap();
         rows[1].object_id = rows[0].object_id;
 
         world.host_object_mut(first).unwrap().stealth_frames_granted = 900;
@@ -328,7 +300,7 @@ mod tests {
             let object = logic.host_object_mut(id).expect("worker");
             object.stealth_frames_granted = 600;
         }
-        let payload = prepare(&LifecycleRecords::default(), &BTreeMap::new()).unwrap();
+        let payload = prepare(None, &BTreeMap::new()).unwrap();
         apply(payload, &mut logic);
         let object = logic.host_object(id).expect("worker");
         assert_eq!(object.stealth_frames_granted, 0);
@@ -371,15 +343,7 @@ mod tests {
             .stealth_frames_granted = 42;
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let LifecycleRecordPayload::StealthGrants(rows) = &mut snapshot
-            .lifecycle_records
-            .stealth_grant
-            .as_mut()
-            .unwrap()
-            .payload
-        else {
-            panic!("schema-75 STLG payload must be typed rows");
-        };
+        let rows = snapshot.lifecycle_records.stealth_grant.as_mut().unwrap();
         rows[0].pulse_phase_bits = f32::NAN.to_bits();
 
         let mut receiving = GameLogic::new();
@@ -417,25 +381,5 @@ mod tests {
         assert!(error.to_string().contains("duplicate"), "{error}");
     }
 
-    #[test]
-    fn stealth_grant_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::StealthGrants(vec![sample_row(ObjectId(7))]);
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Ok(_) => panic!("semantic STLG payload on CPRJ must be rejected"),
-            Err(error) => error,
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
-    }
 
 }

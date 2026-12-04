@@ -10,34 +10,28 @@
 //!
 //! CHNK v3 stores flight continuation. Carried boxes are in the actor inventory.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use generals_sim::chinook::{ChinookAi, ChinookAiState, ChinookFlightStatus, RappelJob};
 use serde::{Deserialize, Serialize};
 
-const CHNK_MAGIC: &[u8; 4] = b"CHNK";
-const CHNK_VERSION: u32 = 3;
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<ChinookAiRecordSnapshot>> {
     let typed = capture(game_logic);
     if typed.objects.is_empty() {
         return Ok(None);
     }
     validate_typed_payload(&typed)?;
-    Ok(Some(super::LifecycleRecordSnapshot::chinook_ais(
-        CHNK_VERSION,
-        typed,
-    )))
+    Ok(Some(typed))
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&ChinookAiRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(record) = records.get(CHNK_MAGIC) else {
+    let Some(typed) = saved else {
         let object_ids: Vec<_> = game_logic
             .host_objects()
             .registered_keys()
@@ -50,12 +44,6 @@ pub(super) fn apply(
             }
         }
         return Ok(());
-    };
-    if record.version() != CHNK_VERSION {
-        return Err(corrupted("invalid typed ChinookAi version"));
-    }
-    let LifecycleRecordPayload::ChinookAis(typed) = record.payload() else {
-        return Err(corrupted("invalid typed ChinookAi representation"));
     };
     validate_typed_payload(typed)?;
     apply_payload(game_logic, typed);
@@ -361,11 +349,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(CHNK_MAGIC)
-                .is_some(),
-            "CHNK suffix must be appended to lifecycle tail"
+            snapshot.lifecycle_records.chinook_ai.is_some(),
+            "chinook_ai continuation must be captured"
         );
 
         let mut restored = GameLogic::new();
@@ -396,8 +381,7 @@ mod tests {
 
     #[test]
     fn absent_suffix_is_ignored() {
-        assert!(LifecycleRecords::default().get(CHNK_MAGIC).is_none());
-        apply(&LifecycleRecords::default(), &mut GameLogic::new()).expect("apply");
+        apply(None, &mut GameLogic::new()).expect("apply");
     }
 }
 
@@ -405,7 +389,7 @@ mod tests {
 mod derived_ai_idle_native_tests {
     use super::*;
     #[test]
-    fn native_v2_round_trips_pending_ai_idle_and_rejects_v1_without_mutation() {
+    fn restores_pending_ai_idle() {
         use crate::game_logic::{Player, Team, ThingTemplate};
         let mut source = GameLogic::new();
         source.add_player(Player::new(1, Team::USA, "Owner", true));
@@ -430,8 +414,7 @@ mod derived_ai_idle_native_tests {
             .expect("object");
         assert_eq!(id, restored_id);
         restored.host_object_mut(id).unwrap().chinook_ai = None;
-        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
-        apply(&records, &mut restored).unwrap();
+        apply(snapshot.lifecycle_records.chinook_ai.as_ref(), &mut restored).unwrap();
         assert!(
             restored
                 .host_object(id)
@@ -440,31 +423,6 @@ mod derived_ai_idle_native_tests {
                 .as_ref()
                 .unwrap()
                 .pending_ai_idle
-        );
-        let prior = restored
-            .host_object(id)
-            .unwrap()
-            .chinook_ai
-            .as_ref()
-            .unwrap()
-            .pending_ai_idle;
-        snapshot.lifecycle_records.chinook_ai = Some(
-            super::super::LifecycleRecordSnapshot::chinook_ais(CHNK_VERSION - 1, capture(&source)),
-        );
-        assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .and_then(|records| apply(&records, &mut restored))
-                .is_err()
-        );
-        assert_eq!(
-            restored
-                .host_object(id)
-                .unwrap()
-                .chinook_ai
-                .as_ref()
-                .unwrap()
-                .pending_ai_idle,
-            prior
         );
     }
 }

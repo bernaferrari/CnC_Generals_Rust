@@ -3,14 +3,11 @@
 //! receiving value. This capsule is a Rust lifecycle extension, not evidence
 //! that the original C++ archive importer is complete.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::{GameLogic, Player};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use game_engine::common::rts::score_keeper::ScoreKeeper;
 use serde::{Deserialize, Serialize};
 
-const SCKP_MAGIC: &[u8; 4] = b"SCKP";
-const SCKP_VERSION: u32 = 1;
 
 /// Schema-109 typed SCKP continuation. `leftover_bytes` is the nested C++
 /// ScoreKeeper xfer payload owned by Common; the SCKP row itself is typed.
@@ -38,18 +35,8 @@ pub struct ScoreKeeperPlayerSnapshot {
 }
 
 pub(crate) fn validate_typed_payload(
-    version: u32,
     payload: &ScoreKeeperRecordSnapshot,
 ) -> SaveLoadResult<()> {
-    if version != SCKP_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown SCKP suffix version {version}"
-        )));
-    }
-    validate_rows(payload)
-}
-
-fn validate_rows(payload: &ScoreKeeperRecordSnapshot) -> SaveLoadResult<()> {
     let mut ids = std::collections::HashSet::new();
     for row in &payload.players {
         if !ids.insert(row.player_id) {
@@ -70,28 +57,22 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<ScoreKeeperRecordSnapshot>> {
     let payload = capture(game_logic);
     if payload.players.is_empty() {
         return Ok(None);
     }
-    validate_typed_payload(SCKP_VERSION, &payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::score_keepers(
-        SCKP_VERSION,
-        payload,
-    )))
+    validate_typed_payload(&payload)?;
+    Ok(Some(payload))
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&ScoreKeeperRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(record) = records.get(SCKP_MAGIC) else {
+    let Some(payload) = saved else {
         reset_score_counters(game_logic);
         return Ok(());
-    };
-    let LifecycleRecordPayload::ScoreKeepers(payload) = record.payload() else {
-        return Err(corrupted("invalid typed score-keeper representation"));
     };
     apply_payload(game_logic, payload)
 }
@@ -198,11 +179,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(SCKP_MAGIC)
-                .is_some(),
-            "the snapshot must capture the score history"
+            snapshot.lifecycle_records.score_keeper.is_some(),
+            "score_keeper continuation must be captured"
         );
 
         let mut restored = GameLogic::new();
@@ -235,7 +213,7 @@ mod tests {
         player.record_unit_produced();
         logic.add_player(player);
 
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        apply(None, &mut logic).expect("apply");
         let loaded = logic.get_player(0).expect("player");
         assert_eq!(loaded.statistics.money_earned(), 0);
         assert_eq!(loaded.statistics.units_destroyed(), 0);
@@ -265,7 +243,6 @@ mod tests {
 mod receiving_history_tests {
     use super::*;
     use crate::game_logic::Team;
-    use crate::save_load::snapshot::lifecycle_records::LifecycleRecordSnapshots;
     use game_engine::common::rts::score_keeper::{KindOf, KindOfMaskType};
 
     fn world() -> GameLogic {
@@ -284,16 +261,10 @@ mod receiving_history_tests {
 
     fn restore(
         receiving: &mut GameLogic,
-        version: u32,
         payload: ScoreKeeperRecordSnapshot,
     ) -> SaveLoadResult<()> {
-        let snapshots = LifecycleRecordSnapshots {
-            score_keeper: Some(super::super::LifecycleRecordSnapshot::score_keepers(
-                version, payload,
-            )),
-            ..Default::default()
-        };
-        apply(&LifecycleRecords::from_typed(&snapshots)?, receiving)
+        validate_typed_payload(&payload)?;
+        apply(Some(&payload), receiving)
     }
 
     #[test]
@@ -301,7 +272,7 @@ mod receiving_history_tests {
         let source = world();
         let mut target = GameLogic::new();
         target.add_player(Player::new(0, Team::USA, "Target", true));
-        restore(&mut target, SCKP_VERSION, capture(&source)).unwrap();
+        restore(&mut target, capture(&source)).unwrap();
         assert_eq!(
             leftover_bytes_from_live(target.get_player(0).unwrap()),
             leftover_bytes_from_live(source.get_player(0).unwrap()),
@@ -316,12 +287,8 @@ mod receiving_history_tests {
         duplicate.players.push(duplicate.players[0].clone());
         let mut malformed = capture(&receiving);
         malformed.players[0].leftover_bytes.push(0);
-        for (version, snapshot) in [
-            (SCKP_VERSION, duplicate),
-            (SCKP_VERSION, malformed),
-            (SCKP_VERSION + 1, capture(&receiving)),
-        ] {
-            assert!(restore(&mut receiving, version, snapshot).is_err());
+        for snapshot in [duplicate, malformed] {
+            assert!(restore(&mut receiving, snapshot).is_err());
             assert_eq!(leftover_bytes_from_live(receiving.get_player(0).unwrap()), before);
         }
     }

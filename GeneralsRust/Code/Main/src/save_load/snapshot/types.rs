@@ -125,7 +125,8 @@ use std::time::SystemTime;
 /// Version 127 stores Object and Object-module continuations without historical layouts.
 /// Version 128 stores AI orders and native Die continuations directly.
 /// Version 129 stores twelve gameplay continuations without record framing.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 129;
+/// Version 130 stores all lifecycle continuations directly without record tags.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 130;
 pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = WORLD_SNAPSHOT_BINCODE_VERSION;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.

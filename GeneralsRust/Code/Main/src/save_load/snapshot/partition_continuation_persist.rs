@@ -1,30 +1,23 @@
 //! Exact native partition history. PCOI is a native extension, not original wire parity.
 use super::ObjectSnapshot;
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::partition_manager::PartitionContinuation;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
-const TAG: &[u8; 4] = b"PCOI";
-const VERSION: u32 = 3;
 pub(super) struct Decoded {
     pub state: Option<PartitionContinuation>,
 }
 
-/// Schema-98 typed native partition continuation. Positional bincode framing
-/// is not wire state; scalar-stamp positions/ranges retain exact IEEE bits.
-/// `None` on `observations`/`scalar_stamps` means the historical v1/v2 outer
-/// shape did not contain that field at all. `scalar_cells` is nested so v2's
-/// absent field remains distinct from v3's present-but-empty grid Option.
+/// Partition registrations, dirty work, and scalar grid data for one world.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PartitionContinuationRecordSnapshot {
     pub modules: Vec<(u32, Vec<(i32, i32)>)>,
     pub cells: Vec<((i32, i32), Vec<u32>)>,
     pub dirty: Vec<(u32, bool, bool)>,
-    pub observations: Option<Vec<(u32, Option<(i32, i32)>)>>,
-    pub scalar_stamps: Option<Vec<(u32, PartitionAffectStampSnapshot, bool)>>,
-    pub scalar_cells: Option<Option<PartitionScalarGridSnapshot>>,
+    pub observations: Vec<(u32, Option<(i32, i32)>)>,
+    pub scalar_stamps: Vec<(u32, PartitionAffectStampSnapshot, bool)>,
+    pub scalar_cells: Option<PartitionScalarGridSnapshot>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -45,34 +38,8 @@ pub struct PartitionScalarGridSnapshot {
 }
 
 pub(crate) fn validate_typed_payload(
-    version: u32,
     row: &PartitionContinuationRecordSnapshot,
 ) -> SaveLoadResult<()> {
-    if !matches!(version, 1 | 2 | VERSION) {
-        return Err(corrupted("unknown version"));
-    }
-    match version {
-        1 if row.observations.is_some()
-            || row.scalar_stamps.is_some()
-            || row.scalar_cells.is_some() =>
-        {
-            return Err(corrupted("v1 partition record carries later fields"));
-        }
-        2 if row.observations.is_none()
-            || row.scalar_stamps.is_none()
-            || row.scalar_cells.is_some() =>
-        {
-            return Err(corrupted("v2 partition record has invalid field shape"));
-        }
-        VERSION
-            if row.observations.is_none()
-                || row.scalar_stamps.is_none()
-                || row.scalar_cells.is_none() =>
-        {
-            return Err(corrupted("v3 partition record has invalid field shape"));
-        }
-        _ => {}
-    }
     let mut modules = HashSet::new();
     for (id, cells) in &row.modules {
         if *id == 0 || !modules.insert(*id) {
@@ -85,17 +52,17 @@ pub(crate) fn validate_typed_payload(
             }
         }
     }
-    if let Some(observations) = &row.observations {
+    {
         let mut seen = HashSet::new();
-        for (id, _) in observations {
+        for (id, _) in &row.observations {
             if !modules.contains(id) || !seen.insert(*id) {
                 return Err(corrupted("invalid or duplicate partition observation"));
             }
         }
     }
-    if let Some(stamps) = &row.scalar_stamps {
+    {
         let mut seen = HashSet::new();
-        for (id, stamp, _) in stamps {
+        for (id, stamp, _) in &row.scalar_stamps {
             let finite = [stamp.x_bits, stamp.z_bits, stamp.range_bits]
                 .iter()
                 .all(|bits| f32::from_bits(*bits).is_finite());
@@ -112,7 +79,7 @@ pub(crate) fn validate_typed_payload(
             }
         }
     }
-    if let Some(Some(grid)) = &row.scalar_cells {
+    if let Some(grid) = &row.scalar_cells {
         if grid.width == 0 || grid.height == 0 {
             return Err(corrupted("invalid partition scalar grid"));
         }
@@ -134,43 +101,26 @@ pub(crate) fn validate_typed_payload(
 }
 
 fn state_from_typed(
-    version: u32,
     row: &PartitionContinuationRecordSnapshot,
 ) -> SaveLoadResult<PartitionContinuation> {
-    validate_typed_payload(version, row)?;
-    if version == 1 {
-        return Ok(PartitionContinuation::from_native_v1(
-            row.modules.clone(),
-            row.cells.clone(),
-            row.dirty.clone(),
-        ));
-    }
-
-    let observations = row
-        .observations
-        .clone()
-        .expect("validated partition observations");
+    validate_typed_payload(row)?;
     let scalar_stamps = row
         .scalar_stamps
-        .as_ref()
-        .expect("validated partition scalar stamps")
         .iter()
         .map(|(id, stamp, applied)| (*id, stamp_to_native(*stamp), *applied))
         .collect();
     let scalar_cells = row.scalar_cells.as_ref().map(|grid| {
-        grid.as_ref().map(|grid| {
-            generals_sim::shroud::HostScalarGridSnapshot::from_parts(
-                [grid.width, grid.height],
-                grid.cells.clone(),
-            )
-        })
+        generals_sim::shroud::HostScalarGridSnapshot::from_parts(
+            [grid.width, grid.height],
+            grid.cells.clone(),
+        )
     });
 
-    Ok(PartitionContinuation::from_save_record_v2_or_later(
+    Ok(PartitionContinuation::from_save_record(
         row.modules.clone(),
         row.cells.clone(),
         row.dirty.clone(),
-        observations,
+        row.observations.clone(),
         scalar_stamps,
         scalar_cells,
     ))
@@ -189,23 +139,15 @@ fn stamp_to_native(
     }
 }
 
-pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::LifecycleRecordSnapshot> {
+pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<PartitionContinuationRecordSnapshot> {
     let state = world.capture_partition_continuation().map_err(corrupted)?;
     let payload = state.into_save_record();
-    validate_typed_payload(VERSION, &payload)?;
-    Ok(super::LifecycleRecordSnapshot::partition_continuation(
-        VERSION, payload,
-    ))
+    validate_typed_payload(&payload)?;
+    Ok(payload)
 }
-pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
-    let Some(record) = records.get(TAG) else {
-        return Ok(Decoded { state: None });
-    };
-    let LifecycleRecordPayload::PartitionContinuation(row) = record.payload() else {
-        return Err(corrupted("invalid typed partition representation"));
-    };
+pub(super) fn decode(record: Option<&PartitionContinuationRecordSnapshot>) -> SaveLoadResult<Decoded> {
     Ok(Decoded {
-        state: Some(state_from_typed(record.version(), row)?),
+        state: record.map(state_from_typed).transpose()?,
     })
 }
 pub(super) fn validate(
@@ -234,10 +176,10 @@ mod tests {
     use crate::game_logic::{Team, ThingTemplate};
     use crate::save_load::SnapshotBuilder;
     #[test]
-    fn malformed_native_partition_frame_fails_before_receiving_roster_retirement() {
+    fn malformed_partition_record_fails_before_receiving_roster_retirement() {
         crate::game_logic::game_logic::pose_owner_tests::isolated_at(
             module_path!(),
-            "malformed_native_partition_frame_fails_before_receiving_roster_retirement",
+            "malformed_partition_record_fails_before_receiving_roster_retirement",
             || {
                 let mut owner = GameLogic::new();
                 owner.templates.insert(
@@ -255,7 +197,8 @@ mod tests {
                     .partition_continuation
                     .as_mut()
                     .unwrap()
-                    .version = u32::MAX;
+                    .modules
+                    .push((0, Vec::new()));
                 assert!(
                     builder
                         .restore_from_snapshot(&snapshot, &mut owner)
@@ -304,38 +247,27 @@ mod tests {
                 let builder = SnapshotBuilder::new();
                 for kind in 0..4 {
                     let mut snapshot = builder.create_world_snapshot(&owner).unwrap();
-                    let record = snapshot
+                    let row = snapshot
                         .lifecycle_records
                         .partition_continuation
-                        .as_ref()
+                        .as_mut()
                         .unwrap();
-                    assert_eq!(record.version, VERSION);
-                    let mut row = match &record.payload {
-                        LifecycleRecordPayload::PartitionContinuation(row) => row.clone(),
-                        _ => panic!("PCOI capture must be typed"),
-                    };
                     match kind {
                         0 => {
-                            row.scalar_cells.as_mut().unwrap().as_mut().unwrap().width = 1;
+                            row.scalar_cells.as_mut().unwrap().width = 1;
                         }
                         1 => {
-                            row.scalar_cells.as_mut().unwrap().as_mut().unwrap().cells[0].0 =
+                            row.scalar_cells.as_mut().unwrap().cells[0].0 =
                                 u32::MAX;
                         }
                         2 => {
                             let cells =
-                                &mut row.scalar_cells.as_mut().unwrap().as_mut().unwrap().cells;
+                                &mut row.scalar_cells.as_mut().unwrap().cells;
                             let first = cells[0].clone();
                             cells.push(first);
                         }
-                        _ => row.scalar_stamps.as_mut().unwrap()[0].0 = u32::MAX,
+                        _ => row.scalar_stamps[0].0 = u32::MAX,
                     }
-                    snapshot
-                        .lifecycle_records
-                        .partition_continuation
-                        .as_mut()
-                        .unwrap()
-                        .payload = LifecycleRecordPayload::PartitionContinuation(row);
                     assert!(
                         builder
                             .restore_from_snapshot(&snapshot, &mut owner)
@@ -364,8 +296,8 @@ mod typed_wire_tests {
             modules: vec![(7, vec![(1, 2), (3, 4)])],
             cells: vec![((1, 2), vec![7])],
             dirty: vec![(7, true, false)],
-            observations: Some(vec![(7, Some((1, 2)))]),
-            scalar_stamps: Some(vec![(
+            observations: vec![(7, Some((1, 2)))],
+            scalar_stamps: vec![(
                 7,
                 PartitionAffectStampSnapshot {
                     x_bits: (-0.0f32).to_bits(),
@@ -376,8 +308,8 @@ mod typed_wire_tests {
                     mask: 5,
                 },
                 true,
-            )]),
-            scalar_cells: Some(Some(PartitionScalarGridSnapshot {
+            )],
+            scalar_cells: Some(PartitionScalarGridSnapshot {
                 width: 2,
                 height: 2,
                 cells: vec![(
@@ -389,7 +321,7 @@ mod typed_wire_tests {
                     },
                     [0u32; 16],
                 )],
-            })),
+            }),
         }
     }
 
@@ -397,7 +329,7 @@ mod typed_wire_tests {
     fn typed_partition_state_restores_exact_ieee_bits_and_cell_order() {
         let typed = sample();
         assert_eq!(
-            state_from_typed(VERSION, &typed)
+            state_from_typed(&typed)
                 .unwrap()
                 .into_save_record(),
             typed
@@ -405,35 +337,12 @@ mod typed_wire_tests {
     }
 
     #[test]
-    fn older_typed_versions_preserve_their_omitted_grid_semantics() {
-        let mut v1 = sample();
-        v1.observations = None;
-        v1.scalar_stamps = None;
-        v1.scalar_cells = None;
-        let old = state_from_typed(1, &v1).unwrap();
-        old.validate_cell_bounds(Some([8, 8])).unwrap();
-        assert_eq!(old.into_save_record().observations, Some(vec![(7, None)]));
-
-        let mut v2 = sample();
-        v2.scalar_cells = None;
-        let old = state_from_typed(2, &v2).unwrap();
-        old.validate_cell_bounds(Some([8, 8])).unwrap();
-        let recaptured = old.into_save_record();
-        assert_eq!(recaptured.scalar_cells, Some(None));
-        assert_eq!(recaptured.scalar_stamps, v2.scalar_stamps);
-    }
-
-    #[test]
-    fn malformed_rows_reject_duplicates_bad_versions_nonfinite_floats_and_wrong_shapes() {
+    fn malformed_rows_reject_duplicates_and_nonfinite_floats() {
         let mut duplicate = sample();
         duplicate.modules.push((7, Vec::new()));
-        assert!(validate_typed_payload(VERSION, &duplicate).is_err());
+        assert!(validate_typed_payload(&duplicate).is_err());
         let mut nonfinite = sample();
-        nonfinite.scalar_stamps.as_mut().unwrap()[0].1.range_bits = f32::INFINITY.to_bits();
-        assert!(validate_typed_payload(VERSION, &nonfinite).is_err());
-        let mut wrong_shape = sample();
-        wrong_shape.scalar_cells = None;
-        assert!(validate_typed_payload(VERSION, &wrong_shape).is_err());
-        assert!(validate_typed_payload(4, &sample()).is_err());
+        nonfinite.scalar_stamps[0].1.range_bits = f32::INFINITY.to_bits();
+        assert!(validate_typed_payload(&nonfinite).is_err());
     }
 }

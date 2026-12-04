@@ -1,12 +1,11 @@
 //! Persist the receiving player's ordered C++ hotkey squads as typed records.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecordSnapshots};
+use super::lifecycle_records::LifecycleRecordSnapshots;
 use crate::game_logic::GameLogic;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
-const HSQD_VERSION: u32 = 1;
 const NUM_HOTKEY_SQUADS: usize = 10;
 
 /// Schema-103 typed HSQD continuation. Positional bincode framing is not wire
@@ -23,18 +22,8 @@ pub struct HotkeySquadPlayerSnapshot {
 }
 
 pub(crate) fn validate_typed_payload(
-    version: u32,
     payload: &HotkeySquadRecordSnapshot,
 ) -> SaveLoadResult<()> {
-    if version != HSQD_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown HSQD suffix version {version}"
-        )));
-    }
-    validate_hotkey_rows(payload)
-}
-
-fn validate_hotkey_rows(payload: &HotkeySquadRecordSnapshot) -> SaveLoadResult<()> {
     let mut owners = std::collections::HashSet::new();
     for player in &payload.players {
         if player.player_index < 0
@@ -51,18 +40,15 @@ fn validate_hotkey_rows(payload: &HotkeySquadRecordSnapshot) -> SaveLoadResult<(
 
 fn typed_record_from_rows(
     payload: HotkeySquadRecordSnapshot,
-) -> SaveLoadResult<super::LifecycleRecordSnapshot> {
-    validate_hotkey_rows(&payload)?;
-    Ok(super::LifecycleRecordSnapshot::hotkey_squads(
-        HSQD_VERSION,
-        payload,
-    ))
+) -> SaveLoadResult<HotkeySquadRecordSnapshot> {
+    validate_typed_payload(&payload)?;
+    Ok(payload)
 }
 
 /// Build the schema-103 typed record owned by one save candidate.
 pub fn typed_control_groups_record(
     owned: &ControlGroupSave,
-) -> SaveLoadResult<super::LifecycleRecordSnapshot> {
+) -> SaveLoadResult<HotkeySquadRecordSnapshot> {
     owned.validate()?;
     let mut players = Vec::with_capacity(owned.players.len());
     for (&player_index, groups) in &owned.players {
@@ -115,15 +101,10 @@ impl ControlGroupSave {
 pub fn read_typed_control_groups(
     records: &LifecycleRecordSnapshots,
 ) -> SaveLoadResult<Option<HashMap<i32, HashMap<u8, Vec<u32>>>>> {
-    let Some(record) = &records.hotkey_squads else {
+    let Some(payload) = &records.hotkey_squads else {
         return Ok(None);
     };
-    let LifecycleRecordPayload::HotkeySquads(payload) = &record.payload else {
-        return Err(SaveLoadError::Corrupted(
-            "invalid typed hotkey-squad representation".into(),
-        ));
-    };
-    validate_typed_payload(record.version, payload)?;
+    validate_typed_payload(payload)?;
     Ok(Some(
         payload
             .players
@@ -264,9 +245,9 @@ mod schema103_typed_tests {
         let row = sample();
         let mut duplicate = row.clone();
         duplicate.players.push(duplicate.players[0].clone());
-        assert!(validate_typed_payload(HSQD_VERSION, &duplicate).is_err());
+        assert!(validate_typed_payload(&duplicate).is_err());
         let mut slots = row;
         slots.players[0].squads.pop();
-        assert!(validate_typed_payload(HSQD_VERSION, &slots).is_err());
+        assert!(validate_typed_payload(&slots).is_err());
     }
 }

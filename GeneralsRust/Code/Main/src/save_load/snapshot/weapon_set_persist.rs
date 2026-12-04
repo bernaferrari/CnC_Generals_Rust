@@ -2,14 +2,11 @@
 //! WSFL v4 carries the active armor upgrade independently of its trigger or latch.
 //! Drawable::xfer restores the entire model mask after simulation state is loaded.
 //! Schema 105 stores those rows as typed lifecycle state.
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-const WSFL_MAGIC: &[u8; 4] = b"WSFL";
-const WSFL_VERSION: u32 = 4;
 
 /// Schema-105 typed WSFL rows. Positional bincode framing is not wire state;
 /// row order and all bitmask values remain explicit semantic state.
@@ -40,40 +37,22 @@ pub struct WeaponSetObjectSnapshot {
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<WeaponSetRecordSnapshot>> {
     let payload = capture(game_logic);
     if payload.objects.is_empty() {
         return Ok(None);
     }
-    validate_typed_payload(WSFL_VERSION, &payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::weapon_sets(
-        WSFL_VERSION,
-        payload,
-    )))
+    validate_typed_payload(&payload)?;
+    Ok(Some(payload))
 }
 
 pub(super) fn prepare(
-    records: &LifecycleRecords<'_>,
+    payload: Option<&WeaponSetRecordSnapshot>,
 ) -> SaveLoadResult<Option<WeaponSetRecordSnapshot>> {
-    let Some(record) = records.get(WSFL_MAGIC) else {
-        return Ok(None);
-    };
-    if record.version() != WSFL_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown WSFL suffix version {}",
-            record.version()
-        )));
+    if let Some(row) = payload {
+        validate_typed_payload(row)?;
     }
-    let typed = match record.payload() {
-        LifecycleRecordPayload::WeaponSets(payload) => payload.clone(),
-        _ => {
-            return Err(SaveLoadError::Corrupted(
-                "invalid typed weapon-set representation".into(),
-            ));
-        }
-    };
-    validate_typed_payload(record.version(), &typed)?;
-    Ok(Some(typed))
+    Ok(payload.cloned())
 }
 
 pub(super) fn apply(
@@ -143,18 +122,8 @@ fn capture(game_logic: &GameLogic) -> WeaponSetRecordSnapshot {
 }
 
 pub(crate) fn validate_typed_payload(
-    version: u32,
     payload: &WeaponSetRecordSnapshot,
 ) -> SaveLoadResult<()> {
-    if version != WSFL_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown WSFL suffix version {version}"
-        )));
-    }
-    validate_rows(payload)
-}
-
-fn validate_rows(payload: &WeaponSetRecordSnapshot) -> SaveLoadResult<()> {
     let mut seen = HashSet::with_capacity(payload.objects.len());
     for entry in &payload.objects {
         if entry.object_id.0 == 0 || !seen.insert(entry.object_id) {
@@ -264,10 +233,7 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .expect("typed lifecycle records")
-                .get(WSFL_MAGIC)
-                .is_some(),
+            snapshot.lifecycle_records.weapon_sets.is_some(),
             "the snapshot must capture the weapon-set state"
         );
 
@@ -332,21 +298,20 @@ mod typed_contract_tests {
     }
 
     #[test]
-    fn typed_weapon_sets_reject_invalid_rows_and_versions() {
+    fn typed_weapon_sets_reject_invalid_rows() {
         let typed = WeaponSetRecordSnapshot {
             objects: vec![row()],
         };
-        validate_typed_payload(WSFL_VERSION, &typed).unwrap();
+        validate_typed_payload(&typed).unwrap();
         let duplicate = WeaponSetRecordSnapshot {
             objects: vec![row(), row()],
         };
-        assert!(validate_typed_payload(WSFL_VERSION, &duplicate).is_err());
+        assert!(validate_typed_payload(&duplicate).is_err());
         let mut invalid = row();
         invalid.armor_crate_upgrade = 3;
         let invalid = WeaponSetRecordSnapshot {
             objects: vec![invalid],
         };
-        assert!(validate_typed_payload(WSFL_VERSION, &invalid).is_err());
-        assert!(validate_typed_payload(3, &typed).is_err());
+        assert!(validate_typed_payload(&invalid).is_err());
     }
 }

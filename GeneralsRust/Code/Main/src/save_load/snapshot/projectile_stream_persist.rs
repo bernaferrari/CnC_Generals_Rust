@@ -13,7 +13,6 @@
 //! Restore replaces the live registry and never calls `add_projectile`, so
 //! a load cannot insert a retarget hole or re-create the trail.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use generals_sim::combat::projectile_stream::{
@@ -21,38 +20,27 @@ use generals_sim::combat::projectile_stream::{
 };
 use serde::{Deserialize, Serialize};
 
-const PJST_MAGIC: &[u8; 4] = b"PJST";
-pub(crate) const PJST_VERSION: u32 = 2;
 
 pub(crate) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<Vec<ProjectileStreamRecordSnapshot>>> {
     let registry = &game_logic.projectile_streams;
     if registry.is_empty() {
         return Ok(None);
     }
     let payload = registry_to_rows(registry);
     validate_typed_payload(&payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::projectile_streams(
-        PJST_VERSION,
-        payload,
-    )))
+    Ok(Some(payload))
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&[ProjectileStreamRecordSnapshot]>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
     // Fail-closed: a reused GameLogic must not keep the previous trail.
     game_logic.projectile_streams.clear();
-    let Some(record) = records.get(PJST_MAGIC) else {
+    let Some(rows) = saved else {
         return Ok(());
-    };
-    if record.version() != PJST_VERSION {
-        return Err(corrupted("invalid typed projectile-stream version"));
-    }
-    let LifecycleRecordPayload::ProjectileStreams(rows) = record.payload() else {
-        return Err(corrupted("invalid typed projectile-stream representation"));
     };
     validate_typed_payload(rows)?;
     game_logic.projectile_streams.restore(rows_to_streams(rows));
@@ -154,15 +142,10 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 
 #[cfg(test)]
 pub(crate) fn apply_record(
-    record: Option<super::LifecycleRecordSnapshot>,
+    record: Option<Vec<ProjectileStreamRecordSnapshot>>,
     world: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let mut snapshot = super::WorldSnapshot::default();
-    snapshot.lifecycle_records.projectile_streams = record;
-    apply(
-        &LifecycleRecords::from_typed(&snapshot.lifecycle_records)?,
-        world,
-    )
+    apply(record.as_deref(), world)
 }
 
 #[cfg(test)]

@@ -1,15 +1,10 @@
 //! Original disabled-mask state absent from the positional host status.
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecordSnapshot};
 use super::ObjectSnapshot;
 use crate::game_logic::object::ScriptDisable;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
-const VERSION_WITH_SCRIPT_STATUS: u32 = 2;
-const VERSION_WITH_HELD_DEADLINES: u32 = 3;
-const VERSION_WITH_UNDERPOWERED_DEADLINE: u32 = 4;
-pub(crate) const VERSION: u32 = 5;
 #[derive(Default)]
 pub(super) struct DisabledContinuation<'a> {
     pub records: Option<&'a [OriginalDisabledObjectSnapshot]>,
@@ -18,7 +13,7 @@ pub(super) struct DisabledContinuation<'a> {
     pub script_disables: &'a [OriginalDisabledScriptDisableSnapshot],
 }
 
-pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::LifecycleRecordSnapshot> {
+pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<OriginalDisabledSnapshot> {
     use game_engine::common::game_common::{FOREVER, NEVER};
 
     let mut records = Vec::with_capacity(world.host_objects().registered_len());
@@ -32,7 +27,7 @@ pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::Lifecyc
             brainwashed: object.status.disabled_brainwashed,
             awestruck_until: object.status.disabled_awestruck_until_frame,
             brainwashed_until: object.status.disabled_brainwashed_until_frame,
-            script_status_disabled: Some(object.status.script_status_disabled),
+            script_status_disabled: object.status.script_status_disabled,
         });
         let deadline = object.held_disable_deadline();
         let implied = if object.status.disabled_held { FOREVER } else { NEVER };
@@ -66,28 +61,17 @@ pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::Lifecyc
     held_deadlines.sort_by_key(|entry| entry.object_id);
     script_disables.sort_by_key(|entry| entry.object_id);
     inactive_underpowered.sort_unstable();
-    // Most HELD deadlines follow directly from the saved mask bit.
-    let version = if !script_disables.is_empty() {
-        VERSION
-    } else if !inactive_underpowered.is_empty() {
-        VERSION_WITH_UNDERPOWERED_DEADLINE
-    } else if held_deadlines.is_empty() {
-        VERSION_WITH_SCRIPT_STATUS
-    } else {
-        VERSION_WITH_HELD_DEADLINES
-    };
     let snapshot = OriginalDisabledSnapshot {
         records,
         held_deadlines,
         inactive_underpowered,
         script_disables,
     };
-    validate_typed_payload(version, &snapshot)?;
-    Ok(super::LifecycleRecordSnapshot::original_disabled(version, snapshot))
+    validate_typed_payload(&snapshot)?;
+    Ok(snapshot)
 }
 
-/// Schema-94 typed disabled-state continuation. The record version determines
-/// which optional fields the receiving world may restore.
+/// The original disabled-state bits and deadline overrides for this world.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OriginalDisabledSnapshot {
     pub records: Vec<OriginalDisabledObjectSnapshot>,
@@ -103,7 +87,7 @@ pub struct OriginalDisabledObjectSnapshot {
     pub brainwashed: bool,
     pub awestruck_until: u32,
     pub brainwashed_until: u32,
-    pub script_status_disabled: Option<bool>,
+    pub script_status_disabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,26 +105,12 @@ pub struct OriginalDisabledScriptDisableSnapshot {
 }
 
 pub(crate) fn validate_typed_payload(
-    version: u32,
     typed: &OriginalDisabledSnapshot,
 ) -> SaveLoadResult<()> {
-    if !matches!(
-        version,
-        1 | VERSION_WITH_SCRIPT_STATUS | VERSION_WITH_HELD_DEADLINES
-            | VERSION_WITH_UNDERPOWERED_DEADLINE | VERSION
-    ) {
-        return Err(corrupted("unknown version"));
-    }
     let mut seen = HashSet::new();
     for row in &typed.records {
         if row.object_id == 0 || !seen.insert(row.object_id) {
             return Err(corrupted("invalid or duplicate owner"));
-        }
-        if version == 1 && row.script_status_disabled.is_some() {
-            return Err(corrupted("v1 row carries script status"));
-        }
-        if version >= VERSION_WITH_SCRIPT_STATUS && row.script_status_disabled.is_none() {
-            return Err(corrupted("missing script status"));
         }
     }
     seen.clear();
@@ -161,28 +131,16 @@ pub(crate) fn validate_typed_payload(
             return Err(corrupted("invalid or duplicate script-disable owner"));
         }
     }
-    if version < VERSION_WITH_UNDERPOWERED_DEADLINE && !typed.inactive_underpowered.is_empty() {
-        return Err(corrupted("inactive underpowered rows on an older record"));
-    }
-    if version < VERSION && !typed.script_disables.is_empty() {
-        return Err(corrupted("script-disable rows on an older record"));
-    }
-    if version < VERSION_WITH_HELD_DEADLINES && !typed.held_deadlines.is_empty() {
-        return Err(corrupted("held deadline rows on an older record"));
-    }
     Ok(())
 }
 
 pub(super) fn prepare(
-    record: Option<&LifecycleRecordSnapshot>,
+    record: Option<&OriginalDisabledSnapshot>,
 ) -> SaveLoadResult<DisabledContinuation<'_>> {
-    let Some(record) = record else {
+    let Some(typed) = record else {
         return Ok(DisabledContinuation::default());
     };
-    let LifecycleRecordPayload::OriginalDisabled(typed) = &record.payload else {
-        return Err(corrupted("invalid typed original-disabled representation"));
-    };
-    validate_typed_payload(record.version, typed)?;
+    validate_typed_payload(typed)?;
     Ok(DisabledContinuation {
         records: Some(&typed.records),
         held_deadlines: &typed.held_deadlines,
@@ -297,11 +255,7 @@ pub(super) fn script_status_flags(records: Option<&[OriginalDisabledObjectSnapsh
     records
         .into_iter()
         .flatten()
-        .filter_map(|record| {
-            record
-                .script_status_disabled
-                .map(|flag| (ObjectId(record.object_id), flag))
-        })
+        .map(|record| (ObjectId(record.object_id), record.script_status_disabled))
         .collect()
 }
 pub(super) fn apply(records: Option<&[OriginalDisabledObjectSnapshot]>, world: &mut GameLogic) {
@@ -320,9 +274,7 @@ pub(super) fn apply(records: Option<&[OriginalDisabledObjectSnapshot]>, world: &
             object.status.disabled_brainwashed = record.brainwashed;
             object.status.disabled_awestruck_until_frame = record.awestruck_until;
             object.status.disabled_brainwashed_until_frame = record.brainwashed_until;
-            if let Some(script_status_disabled) = record.script_status_disabled {
-                object.status.script_status_disabled = script_status_disabled;
-            }
+            object.status.script_status_disabled = record.script_status_disabled;
         }
     }
 }
@@ -345,7 +297,7 @@ mod typed_record_tests {
                 brainwashed: false,
                 awestruck_until: 99,
                 brainwashed_until: 0,
-                script_status_disabled: Some(true),
+                script_status_disabled: true,
             }],
             held_deadlines: vec![OriginalDisabledHeldDeadlineSnapshot {
                 object_id: 7,
@@ -362,23 +314,11 @@ mod typed_record_tests {
     }
 
     #[test]
-    fn duplicate_owner_and_version_shape_errors_reject() {
+    fn duplicate_owner_is_rejected() {
         let typed = typed();
         let mut duplicate = typed.clone();
         duplicate.records.push(duplicate.records[0].clone());
-        assert!(validate_typed_payload(VERSION, &duplicate).is_err());
-        assert!(validate_typed_payload(VERSION_WITH_SCRIPT_STATUS, &typed).is_err());
+        assert!(validate_typed_payload(&duplicate).is_err());
     }
 
-    #[test]
-    fn version_one_preserves_the_receiving_script_status() {
-        let mut typed = typed();
-        typed.records[0].script_status_disabled = None;
-        typed.held_deadlines.clear();
-        typed.inactive_underpowered.clear();
-        typed.script_disables.clear();
-        let record = LifecycleRecordSnapshot::original_disabled(1, typed);
-        let disabled = prepare(Some(&record)).unwrap();
-        assert!(script_status_flags(disabled.records).is_empty());
-    }
 }

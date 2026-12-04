@@ -11,7 +11,6 @@
 //!
 //! The typed record rebinds this work to the receiving world.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_leaflet_drop::HostLeafletDropMission;
 use crate::game_logic::host_paradrop::HostParadropMission;
 use crate::game_logic::host_sneak_attack::{HostSneakAttackMission, PendingSneakShockwave};
@@ -19,8 +18,6 @@ use crate::game_logic::GameLogic;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 
-const DPLS_MAGIC: &[u8; 4] = b"DPLS";
-const DPLS_VERSION: u32 = 1;
 
 struct RuntimeDeliverPayload {
     paradrop_next_id: u32,
@@ -299,18 +296,8 @@ fn typed_to_runtime(payload: &DeliverPayloadRecordSnapshot) -> RuntimeDeliverPay
 }
 
 pub(crate) fn validate_typed_payload(
-    version: u32,
     payload: &DeliverPayloadRecordSnapshot,
 ) -> SaveLoadResult<()> {
-    if version != DPLS_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown DPLS suffix version {version}"
-        )));
-    }
-    validate_rows(payload)
-}
-
-fn validate_rows(payload: &DeliverPayloadRecordSnapshot) -> SaveLoadResult<()> {
     let mut ids = std::collections::HashSet::new();
     for row in &payload.paradrop_missions {
         if !ids.insert(row.id) || row.unit_template.is_empty() || !finite_vec3(row.target_position_bits) {
@@ -381,39 +368,27 @@ impl DeliverPayloadRecordSnapshot {
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<DeliverPayloadRecordSnapshot>> {
     let payload = capture(game_logic);
     if payload.is_empty() {
         return Ok(None);
     }
-    validate_typed_payload(DPLS_VERSION, &payload)?;
-    Ok(Some(super::LifecycleRecordSnapshot::deliver_payloads(
-        DPLS_VERSION,
-        payload,
-    )))
+    validate_typed_payload(&payload)?;
+    Ok(Some(payload))
 }
 
 pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
+    saved: Option<&DeliverPayloadRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
     // Fail-closed: a reused GameLogic must not keep pre-load mid-flight drops.
-    let Some(record) = records.get(DPLS_MAGIC) else {
+    let Some(typed) = saved else {
         game_logic.host_paradrops.clear();
         game_logic.host_leaflet_drops.clear();
         game_logic.host_sneak_attacks.clear();
         return Ok(());
     };
-    if record.version() != DPLS_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown DPLS suffix version {}",
-            record.version()
-        )));
-    }
-    let LifecycleRecordPayload::DeliverPayloads(typed) = record.payload() else {
-        return Err(corrupted("invalid typed deliver-payload representation"));
-    };
-    validate_typed_payload(record.version(), typed)?;
+    validate_typed_payload(typed)?;
     game_logic.host_paradrops.clear();
     game_logic.host_leaflet_drops.clear();
     game_logic.host_sneak_attacks.clear();
@@ -497,7 +472,7 @@ mod tests {
             0,
             PARADROP_RESIDUAL_TEMPLATE,
         );
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        apply(None, &mut logic).expect("apply");
         assert_eq!(logic.host_paradrops.pending_count(), 0);
         assert_eq!(logic.host_leaflet_drops.pending_count(), 0);
         assert_eq!(logic.host_sneak_attacks.pending_count(), 0);
@@ -550,11 +525,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(DPLS_MAGIC)
-                .is_some(),
-            "DPLS suffix must be appended to lifecycle tail"
+            snapshot.lifecycle_records.deliver_payloads.is_some(),
+            "deliver_payloads continuation must be captured"
         );
 
         let mut loaded = GameLogic::new();
@@ -696,22 +668,22 @@ mod typed_wire_tests {
         duplicate
             .paradrop_missions
             .push(duplicate.paradrop_missions[0].clone());
-        assert!(validate_typed_payload(DPLS_VERSION, &duplicate).is_err());
+        assert!(validate_typed_payload(&duplicate).is_err());
         let mut duplicate_pulse = sample_payload();
         duplicate_pulse
             .sneak_pending_shockwaves
             .push(duplicate_pulse.sneak_pending_shockwaves[0].clone());
-        assert!(validate_typed_payload(DPLS_VERSION, &duplicate_pulse).is_err());
+        assert!(validate_typed_payload(&duplicate_pulse).is_err());
         let mut nan = sample_payload();
         nan.sneak_missions[0].placement_angle_bits = f32::NAN.to_bits();
-        assert!(validate_typed_payload(DPLS_VERSION, &nan).is_err());
+        assert!(validate_typed_payload(&nan).is_err());
         let mut negative = sample_payload();
         negative.sneak_pending_shockwaves[0].radius_bits = (-1.0f32).to_bits();
-        assert!(validate_typed_payload(DPLS_VERSION, &negative).is_err());
+        assert!(validate_typed_payload(&negative).is_err());
     }
 
     #[test]
-    fn malformed_or_wrong_version_dpls_rejects_before_receiver_mutation() {
+    fn malformed_dpls_rejects_before_receiver_mutation() {
         let mut target = GameLogic::new();
         target.host_paradrops.queue(
             HostParadropKind::AmericaParadrop,
@@ -725,36 +697,7 @@ mod typed_wire_tests {
 
         let mut payload = sample_payload();
         payload.paradrop_missions[0].target_position_bits[0] = f32::NAN.to_bits();
-        for (version, payload) in [(DPLS_VERSION, payload), (DPLS_VERSION + 1, sample_payload())] {
-            let mut snapshot = super::super::WorldSnapshot::default();
-            snapshot.lifecycle_records.deliver_payloads = Some(
-                super::super::LifecycleRecordSnapshot::deliver_payloads(version, payload),
-            );
-            if let Ok(records) = LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-                assert!(apply(&records, &mut target).is_err());
-            }
-            assert_eq!(target.host_paradrops.pending_count(), 1);
-        }
-    }
-
-    #[test]
-    fn dpls_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::DeliverPayloads(sample_payload());
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Err(error) => error,
-            Ok(_) => panic!("wrong-tag DPLS payload must be rejected"),
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
+        assert!(apply(Some(&payload), &mut target).is_err());
+        assert_eq!(target.host_paradrops.pending_count(), 1);
     }
 }

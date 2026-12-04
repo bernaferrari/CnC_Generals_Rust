@@ -86,11 +86,7 @@ fn owned_control_groups_actual_archives_keep_empty_and_peer_groups_detached() {
         .hotkey_squads
         .as_ref()
         .expect("typed HSQD record");
-    let crate::save_load::snapshot::LifecycleRecordPayload::HotkeySquads(rows) =
-        &typed_hsqd.payload
-    else {
-        panic!("HSQD must emit typed state")
-    };
+    let rows = typed_hsqd;
     assert_eq!(rows.players[0].player_index, 0);
     assert_eq!(rows.players[0].squads[3], [42, 99]);
     assert_eq!(rows.players[0].squads.len(), 10);
@@ -101,7 +97,9 @@ fn owned_control_groups_actual_archives_keep_empty_and_peer_groups_detached() {
         .hotkey_squads
         .as_mut()
         .unwrap()
-        .version = u32::MAX;
+        .players[0]
+        .squads
+        .pop();
     assert!(read_typed_control_groups(&corrupted.lifecycle_records).is_err());
     assert_eq!(
         read_typed_control_groups(&loaded_a.lifecycle_records)
