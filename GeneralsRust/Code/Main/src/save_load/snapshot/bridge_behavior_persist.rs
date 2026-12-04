@@ -184,7 +184,7 @@ pub(super) fn prepare(
             record.version()
         )));
     }
-    let Some(LifecycleRecordPayload::BridgeBehavior(typed)) = record.typed_payload() else {
+    let LifecycleRecordPayload::BridgeBehavior(typed) = record.payload() else {
         return Err(corrupted("invalid typed bridge-behavior representation"));
     };
     validate_typed_payload(record.version(), typed)?;

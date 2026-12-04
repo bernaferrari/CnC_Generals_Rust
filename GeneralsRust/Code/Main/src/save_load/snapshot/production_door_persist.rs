@@ -49,7 +49,7 @@ pub(super) fn apply(
     let Some(record) = records.get(PDRP_MAGIC) else {
         return Ok(());
     };
-    let Some(LifecycleRecordPayload::ProductionDoors(rows)) = record.typed_payload() else {
+    let LifecycleRecordPayload::ProductionDoors(rows) = record.payload() else {
         return Err(corrupted("invalid typed production-door representation"));
     };
     validate_typed_payload(rows)?;

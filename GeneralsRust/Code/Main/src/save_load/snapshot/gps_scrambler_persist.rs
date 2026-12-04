@@ -49,7 +49,7 @@ pub(super) fn apply(
             record.version()
         )));
     }
-    let Some(LifecycleRecordPayload::GpsScramblers(snapshot)) = record.typed_payload() else {
+    let LifecycleRecordPayload::GpsScramblers(snapshot) = record.payload() else {
         return Err(corrupted("invalid typed GPS-scrambler representation"));
     };
     validate_typed_payload(snapshot)?;

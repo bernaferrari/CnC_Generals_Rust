@@ -100,7 +100,7 @@ pub(super) fn apply(records: &LifecycleRecords<'_>, world: &mut GameLogic) -> Sa
     if record.version() != PDLS_VERSION {
         return Err(corrupted("invalid typed point-defense version"));
     }
-    let Some(LifecycleRecordPayload::PointDefenseRows(rows)) = record.typed_payload() else {
+    let LifecycleRecordPayload::PointDefenseRows(rows) = record.payload() else {
         return Err(corrupted("invalid typed point-defense representation"));
     };
     validate_typed_payload(rows)?;
@@ -275,7 +275,6 @@ mod tests {
     #[test]
     fn pdls_payload_on_wrong_record_is_rejected() {
         let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.combat_projectile = Some(Default::default());
         snapshot
             .lifecycle_records
             .combat_projectile

@@ -102,7 +102,7 @@ fn decode(records: &LifecycleRecords<'_>) -> SaveLoadResult<Option<CarpetBombRec
             record.version()
         )));
     }
-    let Some(LifecycleRecordPayload::CarpetBombDrops(payload)) = record.typed_payload() else {
+    let LifecycleRecordPayload::CarpetBombDrops(payload) = record.payload() else {
         return Err(corrupted("invalid typed carpet-bomb representation"));
     };
     validate_typed_payload(payload)?;
@@ -533,7 +533,6 @@ mod tests {
     #[test]
     fn carpet_bomb_payload_on_wrong_record_is_rejected() {
         let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.combat_projectile = Some(Default::default());
         snapshot
             .lifecycle_records
             .combat_projectile

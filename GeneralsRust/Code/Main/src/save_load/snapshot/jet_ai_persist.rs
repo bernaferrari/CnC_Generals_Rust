@@ -54,7 +54,7 @@ pub(super) fn apply(
     if record.version() != JTAI_VERSION {
         return Err(corrupted("invalid typed JetAi version"));
     }
-    let Some(LifecycleRecordPayload::JetAis(typed)) = record.typed_payload() else {
+    let LifecycleRecordPayload::JetAis(typed) = record.payload() else {
         return Err(corrupted("invalid typed JetAi representation"));
     };
     validate_typed_payload(typed)?;

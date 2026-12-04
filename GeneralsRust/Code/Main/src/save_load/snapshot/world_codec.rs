@@ -433,45 +433,6 @@ mod tests {
         );
     }
 
-    fn typed_turret_aim_snapshot() -> WorldSnapshot {
-        let mut source = crate::game_logic::GameLogic::new();
-        source.templates.insert(
-            "TurretArchive".to_string(),
-            crate::game_logic::ThingTemplate::new("TurretArchive"),
-        );
-        let turret = source
-            .create_object(
-                "TurretArchive",
-                crate::game_logic::Team::USA,
-                glam::Vec3::ZERO,
-            )
-            .unwrap();
-        let object = source.host_object_mut(turret).unwrap();
-        object.turret_ai.turret_angle_deg = 45.0;
-        object.turret_ai.turret_pitch_deg = 8.0;
-        object.turret_ai.turret_substate = crate::game_logic::object::TurretSubState::Aim;
-        object.turret_ai.turret_target_id = Some(crate::game_logic::ObjectId(9));
-        crate::save_load::snapshot::SnapshotBuilder::new()
-            .create_world_snapshot(&source)
-            .unwrap()
-    }
-
-    #[test]
-    fn typed_turret_aim_record_round_trips() {
-        let snapshot = typed_turret_aim_snapshot();
-        let typed = snapshot
-            .lifecycle_records
-            .turret_aim
-            .clone()
-            .expect("typed TRAI record");
-        let snapshot = round_trip(&snapshot);
-        assert_eq!(
-            snapshot.lifecycle_records.turret_aim.as_ref(),
-            Some(&typed),
-            "typed save must preserve rows"
-        );
-    }
-
     fn typed_stealth_grant_snapshot() -> WorldSnapshot {
         let mut source = crate::game_logic::GameLogic::new();
         source.templates.insert(

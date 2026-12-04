@@ -66,8 +66,8 @@ pub(super) fn apply(
             record.version()
         )));
     }
-    let objects = match record.typed_payload() {
-        Some(LifecycleRecordPayload::StealthDetectors(rows)) => rows.clone(),
+    let objects = match record.payload() {
+        LifecycleRecordPayload::StealthDetectors(rows) => rows.clone(),
         _ => return Err(corrupted("invalid typed stealth-detector representation")),
     };
     validate_typed_payload(&objects)?;

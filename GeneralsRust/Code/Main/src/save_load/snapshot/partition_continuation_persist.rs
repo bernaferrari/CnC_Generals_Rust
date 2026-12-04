@@ -201,7 +201,7 @@ pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
     let Some(record) = records.get(TAG) else {
         return Ok(Decoded { state: None });
     };
-    let Some(LifecycleRecordPayload::PartitionContinuation(row)) = record.typed_payload() else {
+    let LifecycleRecordPayload::PartitionContinuation(row) = record.payload() else {
         return Err(corrupted("invalid typed partition representation"));
     };
     Ok(Decoded {

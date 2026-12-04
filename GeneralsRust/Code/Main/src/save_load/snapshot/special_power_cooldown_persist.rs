@@ -215,7 +215,7 @@ pub(super) fn apply_player_general_names(
             record.version()
         )));
     }
-    let Some(LifecycleRecordPayload::PlayerGeneralNames(rows)) = record.typed_payload() else {
+    let LifecycleRecordPayload::PlayerGeneralNames(rows) = record.payload() else {
         return Err(SaveLoadError::Corrupted(
             "invalid typed player-general-name representation".into(),
         ));
@@ -313,7 +313,7 @@ pub(super) fn apply(
         return Ok(());
     };
     let version = record.version();
-    let Some(LifecycleRecordPayload::SpecialPowerCooldowns(typed)) = record.typed_payload() else {
+    let LifecycleRecordPayload::SpecialPowerCooldowns(typed) = record.payload() else {
         return Err(SaveLoadError::Corrupted(
             "invalid typed special-power-cooldown representation".into(),
         ));
@@ -1131,7 +1131,6 @@ mod tests {
         assert!(world.get_player(1).unwrap().general_name.is_empty());
 
         let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.combat_projectile = Some(Default::default());
         snapshot
             .lifecycle_records
             .combat_projectile

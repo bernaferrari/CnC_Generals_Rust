@@ -54,7 +54,7 @@ pub(super) fn apply(
     if record.version() != CHNK_VERSION {
         return Err(corrupted("invalid typed ChinookAi version"));
     }
-    let Some(LifecycleRecordPayload::ChinookAis(typed)) = record.typed_payload() else {
+    let LifecycleRecordPayload::ChinookAis(typed) = record.payload() else {
         return Err(corrupted("invalid typed ChinookAi representation"));
     };
     validate_typed_payload(typed)?;

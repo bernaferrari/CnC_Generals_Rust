@@ -313,9 +313,9 @@ pub(super) fn decode(
         });
     };
     let version = record.version();
-    match record.typed_payload() {
-        Some(LifecycleRecordPayload::CombatContinuation(row)) => decode_continuation(version, row),
-        Some(LifecycleRecordPayload::CombatProjectiles(row)) => decoded_from_typed(version, row),
+    match record.payload() {
+        LifecycleRecordPayload::CombatContinuation(row) => decode_continuation(version, row),
+        LifecycleRecordPayload::CombatProjectiles(row) => decoded_from_typed(version, row),
         _ => Err(corrupted("projectile continuation must carry a typed payload")),
     }
 }

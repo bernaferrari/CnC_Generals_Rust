@@ -216,7 +216,6 @@ impl SnapshotBuilder {
             supply_drops: snapshot::supply_drop_persist::capture_record(game_logic)?,
             warehouse_crippling: snapshot::warehouse_crippling_persist::capture_record(game_logic)?,
             transport_exit: snapshot::transport_exit_persist::capture_record(game_logic)?,
-            turret_aim: snapshot::turret_aim_persist::capture_record(game_logic)?,
             stealth_grant: snapshot::stealth_grant_persist::capture_record(game_logic)?,
             stealth_detector: snapshot::stealth_detector_persist::capture_record(game_logic)?,
             battle_plans: snapshot::battle_plan_persist::capture_record(game_logic)?,
@@ -698,7 +697,10 @@ impl SnapshotBuilder {
         let stealth_grants =
             super::super::stealth_grant_persist::prepare(&records, &snapshot.objects)?;
         let power_plant_rods =
-            super::super::power_plant_rods_persist::prepare(&records, &snapshot.objects)?;
+            super::super::power_plant_rods_persist::prepare(
+                snapshot.lifecycle_records.power_plant_rods.as_deref(),
+                &snapshot.objects,
+            )?;
         let weapon_sets = super::super::weapon_set_persist::prepare(&records)?;
         let object_continuations = super::super::object_xfer_persist::prepare(&records)?;
         let death_states = super::super::object_module_xfer_persist::saved_death_states(
@@ -721,7 +723,7 @@ impl SnapshotBuilder {
             snapshot,
         )?;
         let subdual = super::super::subdual_persist::prepare(
-            snapshot.lifecycle_records.subdual.as_ref(),
+            snapshot.lifecycle_records.subdual.as_deref(),
             snapshot,
         )?;
         let carpet_delivery = super::super::carpet_bomb_persist::prepare(
@@ -1077,7 +1079,10 @@ impl SnapshotBuilder {
         super::super::booby_trap_persist::apply(&records, game_logic)?;
         super::super::carpet_bomb_persist::apply(carpet_delivery, game_logic)?;
         super::super::production_door_persist::apply(&records, game_logic)?;
-        super::super::rebuild_hole_persist::apply(&records, game_logic)?;
+        super::super::rebuild_hole_persist::apply(
+            snapshot.lifecycle_records.rebuild_holes.as_deref(),
+            game_logic,
+        );
         let drawable_conditions = super::super::weapon_set_persist::apply(weapon_sets, game_logic);
         super::super::ai_team_persist::apply_prepared(
             ai_team_candidate,
@@ -1094,27 +1099,29 @@ impl SnapshotBuilder {
         super::super::jet_ai_persist::apply(&records, game_logic)?;
         super::super::chinook_ai_persist::apply(&records, game_logic)?;
         super::super::hacker_income_persist::apply(&records, game_logic)?;
-        super::super::warehouse_crippling_persist::apply(&records, game_logic)?;
+        super::super::warehouse_crippling_persist::apply(
+            snapshot.lifecycle_records.warehouse_crippling.as_deref(),
+            game_logic,
+        );
         super::super::helix_napalm_persist::apply(&records, game_logic)?;
         super::super::money_crate_persist::apply(&records, game_logic)?;
         super::super::gps_scrambler_persist::apply(&records, game_logic)?;
         super::super::dynamic_shroud_persist::apply(&records, game_logic)?;
         super::super::angry_mob_persist::apply(&records, game_logic)?;
         super::super::power_plant_rods_persist::apply(power_plant_rods, game_logic);
-        super::super::cleanup_hazard_persist::apply(&records, game_logic)?;
+        super::super::cleanup_hazard_persist::apply(
+            snapshot.lifecycle_records.cleanup_hazard.as_deref(),
+            game_logic,
+        );
         super::super::point_defense_persist::apply(&records, game_logic)?;
         super::super::projectile_stream_persist::apply(&records, game_logic)?;
-        super::super::transport_exit_persist::apply(&records, game_logic)?;
+        super::super::transport_exit_persist::apply(
+            snapshot.lifecycle_records.transport_exit.as_deref(),
+            game_logic,
+        );
         let map_bridge_bindings = bridge_behavior
             .map(|saved| saved.apply(game_logic))
             .unwrap_or_default();
-        // C++ has ONE TurretAI::xfer per module; here TRAI (15-field subset,
-        // resets all objects first) must run BEFORE OXOB (47 fields incl. all
-        // 15 turret fields, captured for every object). OXOB is the final
-        // turret authority — running TRAI after it zeroed OXOB-restored
-        // idle-scan/hold/substate state for objects outside TRAI's capture
-        // predicate. TRAI stays ahead only for legacy tails without OXOB.
-        super::super::turret_aim_persist::apply(&records, game_logic)?;
         super::super::player_academy_persist::apply_from_snapshot(snapshot, game_logic)?;
         super::super::construction_completion_persist::apply_from_snapshot(snapshot, game_logic)?;
         let transport_projection =

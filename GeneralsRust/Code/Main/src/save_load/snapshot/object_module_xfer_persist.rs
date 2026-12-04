@@ -603,7 +603,7 @@ pub(super) fn prepare(
         return Ok(None);
     };
     let version = record.version();
-    let Some(LifecycleRecordPayload::ObjectModuleXfer(snapshot)) = record.typed_payload() else {
+    let LifecycleRecordPayload::ObjectModuleXfer(snapshot) = record.payload() else {
         return Err(SaveLoadError::Corrupted("invalid typed module continuation".into()));
     };
     validate_typed_payload(version, snapshot)?;

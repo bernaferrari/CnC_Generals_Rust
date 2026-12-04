@@ -64,8 +64,8 @@ pub(super) fn prepare(
             record.version()
         )));
     }
-    let typed = match record.typed_payload() {
-        Some(LifecycleRecordPayload::WeaponSets(payload)) => payload.clone(),
+    let typed = match record.payload() {
+        LifecycleRecordPayload::WeaponSets(payload) => payload.clone(),
         _ => {
             return Err(SaveLoadError::Corrupted(
                 "invalid typed weapon-set representation".into(),

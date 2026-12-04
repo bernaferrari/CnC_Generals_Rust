@@ -126,7 +126,7 @@ pub(super) fn apply(
             record.version()
         )));
     }
-    let Some(LifecycleRecordPayload::AbilityHijacks(payload)) = record.typed_payload() else {
+    let LifecycleRecordPayload::AbilityHijacks(payload) = record.payload() else {
         return Err(corrupted("invalid typed ability-hijack representation"));
     };
     validate_typed_payload(record.version(), payload)?;

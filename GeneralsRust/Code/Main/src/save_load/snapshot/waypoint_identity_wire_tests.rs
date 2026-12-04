@@ -165,7 +165,7 @@ fn assert_full_snapshot_waypoint_preflight_preserves_receiver(
         .get(TMAI_MAGIC)
         .unwrap();
     assert_eq!(record.version(), TMAI_VERSION);
-    let Some(LifecycleRecordPayload::AiTeams(typed)) = record.typed_payload() else {
+    let LifecycleRecordPayload::AiTeams(typed) = record.payload() else {
         panic!("TMAI must be typed")
     };
     let mut payload = match typed_to_legacy_envelope(typed) {

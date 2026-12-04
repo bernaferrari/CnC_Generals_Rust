@@ -90,7 +90,7 @@ pub(super) fn apply(
         reset_score_counters(game_logic);
         return Ok(());
     };
-    let Some(LifecycleRecordPayload::ScoreKeepers(payload)) = record.typed_payload() else {
+    let LifecycleRecordPayload::ScoreKeepers(payload) = record.payload() else {
         return Err(corrupted("invalid typed score-keeper representation"));
     };
     apply_payload(game_logic, payload)

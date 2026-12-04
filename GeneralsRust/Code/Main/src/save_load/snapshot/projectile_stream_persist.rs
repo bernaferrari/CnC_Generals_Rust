@@ -51,7 +51,7 @@ pub(super) fn apply(
     if record.version() != PJST_VERSION {
         return Err(corrupted("invalid typed projectile-stream version"));
     }
-    let Some(LifecycleRecordPayload::ProjectileStreams(rows)) = record.typed_payload() else {
+    let LifecycleRecordPayload::ProjectileStreams(rows) = record.payload() else {
         return Err(corrupted("invalid typed projectile-stream representation"));
     };
     validate_typed_payload(rows)?;

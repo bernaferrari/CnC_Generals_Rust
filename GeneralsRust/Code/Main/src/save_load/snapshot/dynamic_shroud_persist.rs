@@ -71,7 +71,7 @@ pub(super) fn apply(
             record.version()
         )));
     }
-    let Some(LifecycleRecordPayload::DynamicShroud(payload)) = record.typed_payload() else {
+    let LifecycleRecordPayload::DynamicShroud(payload) = record.payload() else {
         return Err(corrupted("invalid typed dynamic-shroud representation"));
     };
     validate_typed_payload(payload)?;
@@ -333,7 +333,6 @@ mod tests {
     #[test]
     fn dscr_payload_on_wrong_record_is_rejected() {
         let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.combat_projectile = Some(Default::default());
         snapshot
             .lifecycle_records
             .combat_projectile

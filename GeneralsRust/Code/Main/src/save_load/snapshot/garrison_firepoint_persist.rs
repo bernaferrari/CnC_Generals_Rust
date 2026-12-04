@@ -93,7 +93,7 @@ pub(super) fn apply(
             record.version()
         )));
     }
-    let Some(LifecycleRecordPayload::GarrisonFirepoints(rows)) = record.typed_payload() else {
+    let LifecycleRecordPayload::GarrisonFirepoints(rows) = record.payload() else {
         return Err(corrupted("invalid typed garrison-firepoint representation"));
     };
     validate_typed_payload(rows)?;
@@ -393,7 +393,6 @@ mod tests {
     #[test]
     fn gfpt_payload_on_wrong_record_is_rejected() {
         let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.combat_projectile = Some(Default::default());
         snapshot
             .lifecycle_records
             .combat_projectile

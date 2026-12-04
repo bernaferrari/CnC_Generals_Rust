@@ -39,7 +39,7 @@ pub(super) fn apply(
             record.version()
         )));
     }
-    let Some(LifecycleRecordPayload::AngryMobs(payload)) = record.typed_payload() else {
+    let LifecycleRecordPayload::AngryMobs(payload) = record.payload() else {
         return Err(corrupted("invalid typed angry-mob representation"));
     };
     validate_typed_payload(payload)?;

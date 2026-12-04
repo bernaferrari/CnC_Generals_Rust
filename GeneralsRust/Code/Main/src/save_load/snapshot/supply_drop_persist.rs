@@ -48,7 +48,7 @@ pub(super) fn apply(
     if record.version() != OCLT_VERSION {
         return Err(SaveLoadError::Corrupted("invalid OCLT version".into()));
     }
-    let Some(LifecycleRecordPayload::SupplyDropZones(payload)) = record.typed_payload() else {
+    let LifecycleRecordPayload::SupplyDropZones(payload) = record.payload() else {
         return Err(corrupted("invalid typed supply-drop representation"));
     };
     validate_typed_payload(payload)?;
@@ -180,7 +180,6 @@ mod tests {
     #[test]
     fn oclt_payload_on_wrong_record_is_rejected() {
         let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.combat_projectile = Some(Default::default());
         snapshot
             .lifecycle_records
             .combat_projectile

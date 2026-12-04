@@ -49,7 +49,7 @@ pub(super) fn apply(
         clear_absent(game_logic);
         return Ok(());
     };
-    let Some(LifecycleRecordPayload::BoobyTraps(payload)) = record.typed_payload() else {
+    let LifecycleRecordPayload::BoobyTraps(payload) = record.payload() else {
         return Err(corrupted("invalid typed booby-trap representation"));
     };
     validate_typed_payload(record.version(), payload)?;

@@ -44,7 +44,7 @@ pub(super) fn apply(
             record.version()
         )));
     }
-    let Some(LifecycleRecordPayload::MoneyCrates(payload)) = record.typed_payload() else {
+    let LifecycleRecordPayload::MoneyCrates(payload) = record.payload() else {
         return Err(corrupted("invalid typed money-crate representation"));
     };
     validate_typed_payload(payload)?;
@@ -257,7 +257,6 @@ mod tests {
     #[test]
     fn mcrt_payload_on_wrong_record_is_rejected() {
         let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.combat_projectile = Some(Default::default());
         snapshot
             .lifecycle_records
             .combat_projectile

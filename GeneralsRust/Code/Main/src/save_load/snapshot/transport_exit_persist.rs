@@ -13,13 +13,9 @@
 //! so older decoders ignore the extra bytes. No WorldSnapshot version bump.
 //! Restore writes the clock only; it never re-runs `exitObjectViaDoor`.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-
-const TXEB_MAGIC: &[u8; 4] = b"TXEB";
-const TXEB_VERSION: u32 = 1;
 
 /// Schema-71 typed transport exit-busy row. Positional bincode framing is
 /// not typed state; each row is the owning Object and its absolute exit-busy
@@ -30,42 +26,18 @@ pub struct TransportExitRecordSnapshot {
     pub frame_exit_not_busy: u32,
 }
 
-pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<Vec<TransportExitRecordSnapshot>>> {
     let records = capture(game_logic);
     if records.is_empty() {
         return Ok(None);
     }
     validate_typed_payload(&records)?;
-    Ok(Some(super::LifecycleRecordSnapshot::transport_exits(
-        TXEB_VERSION,
-        records,
-    )))
+    Ok(Some(records))
 }
 
-pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
-    game_logic: &mut GameLogic,
-) -> SaveLoadResult<()> {
-    // Fail-closed: reconstructed transports start idle; a reused GameLogic
-    // must not keep the previous session's exit delay.
+pub(super) fn apply(rows: Option<&[TransportExitRecordSnapshot]>, game_logic: &mut GameLogic) {
     reset_exit_busy(game_logic);
-    let Some(record) = records.get(TXEB_MAGIC) else {
-        return Ok(());
-    };
-    if record.version() != TXEB_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown TXEB record version {}",
-            record.version()
-        )));
-    }
-    let rows = match record.typed_payload() {
-        Some(LifecycleRecordPayload::TransportExits(rows)) => rows.clone(),
-        _ => {
-            return Err(corrupted("invalid typed transport-exit representation"));
-        }
-    };
-    apply_payload(game_logic, rows);
-    Ok(())
+    apply_payload(game_logic, rows.unwrap_or_default());
 }
 
 fn capture(game_logic: &GameLogic) -> Vec<TransportExitRecordSnapshot> {
@@ -118,7 +90,7 @@ fn reset_exit_busy(game_logic: &mut GameLogic) {
     }
 }
 
-fn apply_payload(game_logic: &mut GameLogic, payload: Vec<TransportExitRecordSnapshot>) {
+fn apply_payload(game_logic: &mut GameLogic, payload: &[TransportExitRecordSnapshot]) {
     for entry in payload {
         let Some(object) = game_logic.host_object_mut(entry.object_id) else {
             continue;
@@ -160,11 +132,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(TXEB_MAGIC)
-                .is_some(),
-            "TXEB suffix must be appended to lifecycle tail"
+            snapshot.lifecycle_records.transport_exit.is_some(),
+            "transport_exit rows must be captured"
         );
 
         let mut restored = GameLogic::new();
@@ -198,7 +167,7 @@ mod tests {
             let object = logic.host_object_mut(transport).expect("transport obj");
             object.frame_exit_not_busy = 44;
         }
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        apply(None, &mut logic);
         let object = logic.host_object(transport).expect("transport");
         assert_eq!(object.frame_exit_not_busy, 0);
     }
@@ -237,14 +206,11 @@ mod tests {
             .frame_exit_not_busy = 88;
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let record = snapshot
+        let rows = snapshot
             .lifecycle_records
             .transport_exit
             .as_mut()
             .expect("typed TXEB record");
-        let LifecycleRecordPayload::TransportExits(rows) = &mut record.payload else {
-            panic!("schema-71 TXEB payload must be typed rows");
-        };
         rows.push(rows[0]);
 
         let mut receiving = GameLogic::new();

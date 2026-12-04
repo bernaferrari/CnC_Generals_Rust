@@ -388,7 +388,7 @@ pub(super) fn prepare(
         return Ok(None);
     };
     let version = record.version();
-    let Some(LifecycleRecordPayload::ObjectXfer(snapshot)) = record.typed_payload() else {
+    let LifecycleRecordPayload::ObjectXfer(snapshot) = record.payload() else {
         return Err(SaveLoadError::Corrupted("invalid typed object continuation".into()));
     };
     validate_typed_payload(version, snapshot)?;
@@ -433,6 +433,17 @@ pub(super) fn validate_owned_object_continuations_before_restore(
         ));
     }
     let payload = &wire.prior;
+    let mut owners = std::collections::HashSet::with_capacity(payload.objects.len());
+    if payload.objects.len() != snapshot.objects.len()
+        || payload.objects.iter().any(|row| {
+            let id = ObjectId(row.object_id);
+            !snapshot.objects.contains_key(&id) || !owners.insert(id)
+        })
+    {
+        return Err(SaveLoadError::Corrupted(
+            "invalid or incomplete object runtime continuation owners".into(),
+        ));
+    }
     let mut ids = std::collections::HashSet::new();
     for (id, _) in &payload.passenger_fire_permissions {
         if !ids.insert(*id) || !snapshot.objects.contains_key(&ObjectId(*id)) {

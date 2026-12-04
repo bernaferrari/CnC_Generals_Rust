@@ -47,7 +47,7 @@ pub(super) fn apply(
             record.version()
         )));
     }
-    let Some(LifecycleRecordPayload::InfernoFires(snapshot)) = record.typed_payload() else {
+    let LifecycleRecordPayload::InfernoFires(snapshot) = record.payload() else {
         return Err(corrupted("invalid typed inferno-fire representation"));
     };
     validate_typed_payload(snapshot)?;

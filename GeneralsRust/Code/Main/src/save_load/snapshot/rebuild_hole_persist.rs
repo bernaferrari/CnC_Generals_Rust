@@ -11,14 +11,10 @@
 //! Append a tagged suffix after the historical v9 contain/producer payload
 //! so older decoders ignore the extra bytes. No world snapshot version bump.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-
-const RHBH_MAGIC: &[u8; 4] = b"RHBH";
-const RHBH_VERSION: u32 = 1;
 
 /// Schema-73 typed RebuildHole row. The legacy zero id and empty-string
 /// sentinels are represented as `None` in typed state.
@@ -35,7 +31,7 @@ pub struct RebuildHoleRecordSnapshot {
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<Vec<RebuildHoleRecordSnapshot>>> {
     let mut objects = capture(game_logic);
     if objects.is_empty() {
         return Ok(None);
@@ -47,28 +43,11 @@ pub(super) fn capture_record(
         row.rebuild_reconstructing_id = row.rebuild_reconstructing_id.filter(|id| id.0 != 0);
     }
     validate_typed_payload(&objects)?;
-    Ok(Some(super::LifecycleRecordSnapshot::rebuild_holes(RHBH_VERSION, objects)))
+    Ok(Some(objects))
 }
 
-pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
-    game_logic: &mut GameLogic,
-) -> SaveLoadResult<()> {
-    let Some(record) = records.get(RHBH_MAGIC) else {
-        return Ok(());
-    };
-    if record.version() != RHBH_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown RHBH record version {}",
-            record.version()
-        )));
-    }
-    let rows = match record.typed_payload() {
-        Some(LifecycleRecordPayload::RebuildHoles(rows)) => rows.clone(),
-        _ => return Err(corrupted("invalid typed rebuild-hole representation")),
-    };
-    apply_payload(game_logic, rows);
-    Ok(())
+pub(super) fn apply(rows: Option<&[RebuildHoleRecordSnapshot]>, game_logic: &mut GameLogic) {
+    apply_payload(game_logic, rows.unwrap_or_default());
 }
 
 fn capture(game_logic: &GameLogic) -> Vec<RebuildHoleRecordSnapshot> {
@@ -122,13 +101,13 @@ pub(super) fn validate_typed_payload(rows: &[RebuildHoleRecordSnapshot]) -> Save
     Ok(())
 }
 
-fn apply_payload(game_logic: &mut GameLogic, rows: Vec<RebuildHoleRecordSnapshot>) {
+fn apply_payload(game_logic: &mut GameLogic, rows: &[RebuildHoleRecordSnapshot]) {
     for entry in rows {
         let Some(object) = game_logic.host_object_mut(entry.object_id) else {
             continue;
         };
         object.is_rebuild_hole = entry.is_rebuild_hole;
-        object.rebuild_template_name = entry.rebuild_template_name;
+        object.rebuild_template_name.clone_from(&entry.rebuild_template_name);
         object.rebuild_ready_frame = entry.rebuild_ready_frame;
         object.rebuild_spawner_id = entry.rebuild_spawner_id;
         object.rebuild_worker_id = entry.rebuild_worker_id;
@@ -148,16 +127,7 @@ mod tests {
 
     #[test]
     fn absent_suffix_is_ignored() {
-        assert!(
-            LifecycleRecords::default()
-                .get(RHBH_MAGIC)
-                .is_none()
-        );
-        apply(
-            &LifecycleRecords::default(),
-            &mut GameLogic::new(),
-        )
-        .expect("apply");
+        apply(None, &mut GameLogic::new());
     }
 
     #[test]
@@ -183,11 +153,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(RHBH_MAGIC)
-                .is_some(),
-            "RHBH suffix must be appended to lifecycle tail"
+            snapshot.lifecycle_records.rebuild_holes.is_some(),
+            "rebuild_holes rows must be captured"
         );
 
         let mut restored = GameLogic::new();
@@ -241,10 +208,7 @@ mod tests {
         source.host_object_mut(hole_id).unwrap().is_rebuild_hole = true;
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let record = snapshot.lifecycle_records.rebuild_holes.as_mut().unwrap();
-        let LifecycleRecordPayload::RebuildHoles(rows) = &mut record.payload else {
-            panic!("schema-73 RHBH payload must be typed rows");
-        };
+        let rows = snapshot.lifecycle_records.rebuild_holes.as_mut().unwrap();
         rows[0].rebuild_worker_id = Some(ObjectId(0));
         let mut receiving = GameLogic::new();
         receiving.frame = 913;
@@ -259,37 +223,6 @@ mod tests {
         );
         assert_eq!(receiving.frame, 913);
         assert!(receiving.objects.registered_is_empty());
-    }
-
-    #[test]
-    fn rebuild_hole_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::RebuildHoles(vec![
-            RebuildHoleRecordSnapshot {
-                object_id: ObjectId(7),
-                is_rebuild_hole: true,
-                rebuild_template_name: None,
-                rebuild_ready_frame: 0,
-                rebuild_spawner_id: None,
-                rebuild_worker_id: None,
-                rebuild_reconstructing_id: None,
-            },
-        ]);
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Ok(_) => panic!("semantic RHBH payload on CPRJ must be rejected"),
-            Err(error) => error,
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
     }
 
 }

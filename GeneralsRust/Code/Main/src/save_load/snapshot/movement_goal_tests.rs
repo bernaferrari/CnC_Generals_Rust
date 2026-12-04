@@ -46,8 +46,8 @@ fn movement_goal_round_trip_retains_missing_target_and_future_goal() {
         .unwrap();
     assert_eq!(record.version(), TMAI_VERSION);
     assert!(matches!(
-        record.typed_payload(),
-        Some(LifecycleRecordPayload::AiTeams(AiTeamRecordSnapshot::V19(_)))
+        record.payload(),
+        LifecycleRecordPayload::AiTeams(AiTeamRecordSnapshot::V19(_))
     ));
     let mut restored = ranger_logic();
     builder

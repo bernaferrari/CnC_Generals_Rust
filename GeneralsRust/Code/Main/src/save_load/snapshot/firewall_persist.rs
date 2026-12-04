@@ -46,7 +46,7 @@ pub(super) fn apply(
             record.version()
         )));
     }
-    let Some(LifecycleRecordPayload::FireWalls(payload)) = record.typed_payload() else {
+    let LifecycleRecordPayload::FireWalls(payload) = record.payload() else {
         return Err(corrupted("invalid typed firewall representation"));
     };
     validate_typed_payload(payload)?;

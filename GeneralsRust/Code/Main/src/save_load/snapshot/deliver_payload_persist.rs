@@ -410,7 +410,7 @@ pub(super) fn apply(
             record.version()
         )));
     }
-    let Some(LifecycleRecordPayload::DeliverPayloads(typed)) = record.typed_payload() else {
+    let LifecycleRecordPayload::DeliverPayloads(typed) = record.payload() else {
         return Err(corrupted("invalid typed deliver-payload representation"));
     };
     validate_typed_payload(record.version(), typed)?;
@@ -740,7 +740,6 @@ mod typed_wire_tests {
     #[test]
     fn dpls_payload_on_wrong_record_is_rejected() {
         let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.combat_projectile = Some(Default::default());
         snapshot
             .lifecycle_records
             .combat_projectile

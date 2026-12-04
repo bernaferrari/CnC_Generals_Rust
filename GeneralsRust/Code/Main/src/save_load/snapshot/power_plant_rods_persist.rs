@@ -15,14 +15,11 @@
 //! `begin_power_plant_rods_extend` or `enable_overcharge`.
 
 use super::ObjectSnapshot;
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
+
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
-
-const PPRD_MAGIC: &[u8; 4] = b"PPRD";
-const PPRD_VERSION: u32 = 1;
 
 /// Schema-73 typed PowerPlant rod row. Positional bincode framing and byte
 /// order are not typed state.
@@ -35,37 +32,20 @@ pub struct PowerPlantRodsRecordSnapshot {
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<Vec<PowerPlantRodsRecordSnapshot>>> {
     let plants = capture(game_logic);
     if plants.is_empty() {
         return Ok(None);
     }
     validate_typed_payload(&plants)?;
-    Ok(Some(super::LifecycleRecordSnapshot::power_plant_rods(
-        PPRD_VERSION,
-        plants,
-    )))
+    Ok(Some(plants))
 }
 
-pub(super) fn prepare(
-    records: &LifecycleRecords<'_>,
+pub(super) fn prepare<'a>(
+    rows: Option<&'a [PowerPlantRodsRecordSnapshot]>,
     objects: &BTreeMap<ObjectId, ObjectSnapshot>,
-) -> SaveLoadResult<Vec<PowerPlantRodsRecordSnapshot>> {
-    let Some(record) = records.get(PPRD_MAGIC) else {
-        return Ok(Vec::new());
-    };
-    if record.version() != PPRD_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown PPRD record version {}",
-            record.version()
-        )));
-    }
-    let plants = match record.typed_payload() {
-        Some(LifecycleRecordPayload::PowerPlantRods(rows)) => rows.clone(),
-        _ => {
-            return Err(corrupted("invalid typed power-plant-rods representation"));
-        }
-    };
+) -> SaveLoadResult<&'a [PowerPlantRodsRecordSnapshot]> {
+    let plants = rows.unwrap_or_default();
     let mut seen = HashSet::with_capacity(plants.len());
     if plants.iter().any(|plant| {
         let id = plant.object_id;
@@ -109,7 +89,7 @@ pub(super) fn validate_typed_payload(
     Ok(())
 }
 
-pub(super) fn apply(plants: Vec<PowerPlantRodsRecordSnapshot>, game_logic: &mut GameLogic) {
+pub(super) fn apply(plants: &[PowerPlantRodsRecordSnapshot], game_logic: &mut GameLogic) {
     for object in game_logic.host_objects_mut().registered_values_mut() {
         object.power_plant_rods_extended = false;
         object.power_plant_rods_done_frame = 0;
@@ -156,11 +136,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(PPRD_MAGIC)
-                .is_some(),
-            "PPRD suffix must be appended to lifecycle tail"
+            snapshot.lifecycle_records.power_plant_rods.is_some(),
+            "power_plant_rods rows must be captured"
         );
 
         let mut restored = GameLogic::new();
@@ -198,7 +175,7 @@ mod tests {
     #[test]
     fn power_plant_rods_save_restores_deadline_that_equals_record_marker() {
         let (mut source, plant) = world_with_plant();
-        let deadline = u32::from_le_bytes(*PPRD_MAGIC);
+        let deadline = u32::from_le_bytes(*b"PPRD");
         source.frame = deadline - 30;
         assert!(source.begin_power_plant_rods_extend(plant));
         assert_eq!(
@@ -246,7 +223,7 @@ mod tests {
     #[test]
     fn power_plant_rods_save_ignores_marker_in_unrelated_timer() {
         let (mut source, plant) = world_with_plant();
-        let timer = u32::from_le_bytes(*PPRD_MAGIC);
+        let timer = u32::from_le_bytes(*b"PPRD");
         source
             .host_object_mut(plant)
             .unwrap()
@@ -270,16 +247,10 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
 
-        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
-        let mut rows = prepare(&records, &snapshot.objects).unwrap();
+        let mut rows = snapshot.lifecycle_records.power_plant_rods.clone().unwrap();
         rows.push(rows[0]);
         let mut duplicate_object = snapshot;
-        duplicate_object
-            .lifecycle_records
-            .power_plant_rods
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::PowerPlantRods(rows);
+        duplicate_object.lifecycle_records.power_plant_rods = Some(rows);
 
         let (mut restored, _) = world_with_plant();
         restored.frame = 60;
@@ -318,14 +289,11 @@ mod tests {
         assert!(source.begin_power_plant_rods_extend(plant));
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let record = snapshot
+        let rows = snapshot
             .lifecycle_records
             .power_plant_rods
             .as_mut()
             .unwrap();
-        let LifecycleRecordPayload::PowerPlantRods(rows) = &mut record.payload else {
-            panic!("schema-73 PPRD payload must be typed rows");
-        };
         rows[0].object_id = ObjectId(0);
         let (mut receiving, receiving_plant) = world_with_plant();
         receiving.frame = 60;
@@ -350,33 +318,6 @@ mod tests {
     }
 
     #[test]
-    fn power_plant_rods_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::PowerPlantRods(vec![
-            PowerPlantRodsRecordSnapshot {
-                object_id: ObjectId(7),
-                rods_extended: true,
-                done_frame: 120,
-            },
-        ]);
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Ok(_) => panic!("semantic PPRD payload on CPRJ must be rejected"),
-            Err(error) => error,
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
-    }
-
-    #[test]
     fn absent_suffix_clears_stale_rods() {
         let mut logic = GameLogic::new();
         logic.templates.insert(
@@ -392,7 +333,7 @@ mod tests {
             object.power_plant_rods_extended = true;
             object.power_plant_rods_done_frame = 44;
         }
-        apply(Vec::new(), &mut logic);
+        apply(&[], &mut logic);
         let object = logic.host_object(plant).expect("plant");
         assert!(!object.power_plant_rods_extended);
         assert_eq!(object.power_plant_rods_done_frame, 0);

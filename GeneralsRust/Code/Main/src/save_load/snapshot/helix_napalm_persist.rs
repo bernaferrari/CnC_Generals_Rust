@@ -42,7 +42,7 @@ pub(super) fn apply(
             record.version()
         )));
     }
-    let Some(LifecycleRecordPayload::HelixNapalm(payload)) = record.typed_payload() else {
+    let LifecycleRecordPayload::HelixNapalm(payload) = record.payload() else {
         return Err(corrupted("invalid typed helix-napalm representation"));
     };
     validate_typed_payload(payload)?;

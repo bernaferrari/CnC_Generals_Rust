@@ -313,7 +313,7 @@ pub(super) fn apply(
             record.version()
         )));
     }
-    let Some(LifecycleRecordPayload::ModuleRuntimes(typed)) = record.typed_payload() else {
+    let LifecycleRecordPayload::ModuleRuntimes(typed) = record.payload() else {
         return Err(corrupted("invalid typed module-runtime representation"));
     };
     validate_typed_payload(record.version(), typed)?;

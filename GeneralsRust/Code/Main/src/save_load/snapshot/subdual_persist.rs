@@ -12,13 +12,11 @@
 //! Restore writes the subdual pool/countdown only; it never re-runs damage or
 //! healing. Schema 83 stores the rows as typed state.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecordSnapshot};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-const SUBD_VERSION: u32 = 1;
 // Preserve the existing maximum number of saved subdual owners.
 const MAX_SUBDUAL_ROWS: usize = 1_398_100;
 
@@ -39,30 +37,21 @@ impl SubdualRecordSnapshot {
     }
 }
 
-pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<Vec<SubdualRecordSnapshot>>> {
     let rows = capture(game_logic);
     if rows.is_empty() {
         return Ok(None);
     }
     validate_typed_payload(&rows)?;
-    Ok(Some(super::LifecycleRecordSnapshot::subdual_rows(
-        SUBD_VERSION,
-        rows,
-    )))
+    Ok(Some(rows))
 }
 
-pub(super) fn prepare(
-    record: Option<&LifecycleRecordSnapshot>,
+pub(super) fn prepare<'a>(
+    rows: Option<&'a [SubdualRecordSnapshot]>,
     snapshot: &super::WorldSnapshot,
-) -> SaveLoadResult<Option<Vec<SubdualRecordSnapshot>>> {
-    let Some(record) = record else {
+) -> SaveLoadResult<Option<&'a [SubdualRecordSnapshot]>> {
+    let Some(rows) = rows else {
         return Ok(None);
-    };
-    if record.version != SUBD_VERSION {
-        return Err(corrupted("unsupported subdual record version"));
-    }
-    let LifecycleRecordPayload::SubdualRows(rows) = &record.payload else {
-        return Err(corrupted("invalid typed subdual representation"));
     };
     validate_typed_payload(rows)?;
     if rows
@@ -73,18 +62,18 @@ pub(super) fn prepare(
             "SUBD references no saved receiving actor".into(),
         ));
     }
-    Ok(Some(rows.clone()))
+    Ok(Some(rows))
 }
 
 pub(super) fn apply(
-    payload: Option<Vec<SubdualRecordSnapshot>>,
+    payload: Option<&[SubdualRecordSnapshot]>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
     let Some(payload) = payload else {
         reset_subdual(game_logic);
         return Ok(());
     };
-    validate_typed_payload(&payload)?;
+    validate_typed_payload(payload)?;
     // Complete owner validation before assigning or clearing any pool/countdown.
     if payload
         .iter()
@@ -156,7 +145,7 @@ fn reset_subdual(game_logic: &mut GameLogic) {
     }
 }
 
-fn apply_payload(game_logic: &mut GameLogic, payload: Vec<SubdualRecordSnapshot>) {
+fn apply_payload(game_logic: &mut GameLogic, payload: &[SubdualRecordSnapshot]) {
     for entry in payload {
         let Some(object) = game_logic.host_object_mut(entry.object_id) else {
             continue;
@@ -173,7 +162,7 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::save_load::snapshot::lifecycle_records::LifecycleRecords;
+
     use crate::game_logic::{Player, Team, ThingTemplate};
     use glam::Vec3;
 
@@ -208,9 +197,8 @@ mod tests {
                 healing_step_countdown: u32::MAX,
             },
         ];
-        let record = LifecycleRecordSnapshot::subdual_rows(SUBD_VERSION, rows.clone());
-        assert!(prepare(Some(&record), &snapshot).is_err());
-        assert!(apply(Some(rows), &mut world).is_err());
+        assert!(prepare(Some(&rows), &snapshot).is_err());
+        assert!(apply(Some(&rows), &mut world).is_err());
         let actor = world.host_object(id).unwrap();
         assert_eq!(
             (actor.subdual_damage, actor.subdual_heal_countdown),
@@ -251,7 +239,7 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            prepare(snapshot.lifecycle_records.subdual.as_ref(), &snapshot)
+            prepare(snapshot.lifecycle_records.subdual.as_deref(), &snapshot)
                 .unwrap()
                 .is_some(),
             "SUBD typed record must be present"
@@ -310,11 +298,7 @@ mod tests {
         source.host_object_mut(id).unwrap().subdual_heal_countdown = 8;
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let LifecycleRecordPayload::SubdualRows(rows) =
-            &mut snapshot.lifecycle_records.subdual.as_mut().unwrap().payload
-        else {
-            panic!("schema-83 SUBD payload must be typed rows");
-        };
+        let rows = snapshot.lifecycle_records.subdual.as_mut().unwrap();
         rows[0].current_subdual_damage_bits = f32::NAN.to_bits();
 
         let mut receiving = GameLogic::new();
@@ -371,25 +355,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn subdual_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.combat_projectile = Some(Default::default());
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::SubdualRows(sample_subdual_rows());
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Err(error) => error,
-            Ok(_) => panic!("wrong-tag SUBD payload must be rejected"),
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
-    }
 }

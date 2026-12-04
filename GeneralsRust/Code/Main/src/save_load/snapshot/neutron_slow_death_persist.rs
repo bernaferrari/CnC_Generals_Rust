@@ -113,7 +113,7 @@ pub(super) fn apply(
             record.version()
         )));
     }
-    let Some(LifecycleRecordPayload::NeutronSlowDeaths(typed)) = record.typed_payload() else {
+    let LifecycleRecordPayload::NeutronSlowDeaths(typed) = record.payload() else {
         return Err(corrupted("invalid typed neutron-slow-death representation"));
     };
     validate_typed_payload(typed)?;
@@ -422,7 +422,6 @@ mod tests {
     #[test]
     fn neutron_slow_death_payload_on_wrong_record_is_rejected() {
         let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.combat_projectile = Some(Default::default());
         snapshot
             .lifecycle_records
             .combat_projectile

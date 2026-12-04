@@ -64,7 +64,7 @@ pub(super) fn apply(
     if record.version() != ADPS_VERSION {
         return Err(corrupted("invalid typed auto-deposit version"));
     }
-    let Some(LifecycleRecordPayload::AutoDeposits(row)) = record.typed_payload() else {
+    let LifecycleRecordPayload::AutoDeposits(row) = record.payload() else {
         return Err(corrupted("invalid typed auto-deposit representation"));
     };
     validate_typed_payload(row)?;

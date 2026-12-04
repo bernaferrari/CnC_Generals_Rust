@@ -160,7 +160,7 @@ pub(super) fn apply(
             record.version()
         )));
     }
-    let Some(LifecycleRecordPayload::BattlePlans(payload)) = record.typed_payload() else {
+    let LifecycleRecordPayload::BattlePlans(payload) = record.payload() else {
         return Err(corrupted("invalid typed battle-plan representation"));
     };
     validate_typed_payload(payload)?;
@@ -389,7 +389,6 @@ mod tests {
     #[test]
     fn bppl_payload_on_wrong_record_is_rejected() {
         let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.combat_projectile = Some(Default::default());
         snapshot
             .lifecycle_records
             .combat_projectile

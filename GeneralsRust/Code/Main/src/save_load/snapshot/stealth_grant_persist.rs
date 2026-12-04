@@ -64,8 +64,8 @@ pub(super) fn prepare(
             record.version()
         )));
     }
-    let rows = match record.typed_payload() {
-        Some(LifecycleRecordPayload::StealthGrants(rows)) => rows.clone(),
+    let rows = match record.payload() {
+        LifecycleRecordPayload::StealthGrants(rows) => rows.clone(),
         _ => {
             return Err(SaveLoadError::Corrupted(
                 "invalid typed stealth-grant representation".into(),

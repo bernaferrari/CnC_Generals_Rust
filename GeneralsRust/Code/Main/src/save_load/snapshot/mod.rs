@@ -139,7 +139,6 @@ mod stealth_detector_persist;
 mod stealth_grant_persist;
 mod supply_drop_persist;
 mod transport_exit_persist;
-mod turret_aim_persist;
 mod warehouse_crippling_persist;
 mod weapon_leech_persist;
 

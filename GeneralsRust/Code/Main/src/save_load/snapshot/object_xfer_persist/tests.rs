@@ -15,6 +15,40 @@ fn typed_record(wire: ObjectXferPersistWire) -> LifecycleRecordSnapshot {
 }
 
 #[test]
+fn malformed_turret_state_rejects_before_replacing_receiving_objects() {
+    let mut world = GameLogic::new();
+    let template = crate::game_logic::ThingTemplate::new("TurretOwner");
+    world.templates.insert(template.name.clone(), template);
+    let id = world.create_object("TurretOwner", Team::USA, Vec3::ZERO).unwrap();
+    world.host_object_mut(id).unwrap().turret_ai.turret_angle_deg = 34.0;
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let valid = builder.create_world_snapshot(&world).unwrap();
+
+    for (mutate, expected) in [
+        (
+            (|rows: &mut Vec<ObjectXferPersist>| rows.clear()) as fn(&mut Vec<ObjectXferPersist>),
+            "invalid or incomplete object runtime continuation owners",
+        ),
+        (
+            |rows| rows[0].turret_angle_deg = f32::NAN,
+            "non-finite runtime scalar",
+        ),
+    ] {
+        let mut snapshot = valid.clone();
+        let record = snapshot.lifecycle_records.object_xfer.as_mut().unwrap();
+        let LifecycleRecordPayload::ObjectXfer(ObjectXferRecordSnapshot::V28(wire)) =
+            &mut record.payload
+        else {
+            panic!("expected the current object runtime record");
+        };
+        mutate(&mut wire.prior.objects);
+        let error = builder.restore_from_snapshot(&snapshot, &mut world).unwrap_err();
+        assert!(error.to_string().contains(expected), "{error}");
+        assert_eq!(world.host_object(id).unwrap().turret_ai.turret_angle_deg, 34.0);
+    }
+}
+
+#[test]
 fn malformed_body_history_owner_preserves_receiving_history_and_pose() {
     let mut receiving = GameLogic::new();
     receiving.templates.insert(

@@ -108,10 +108,7 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
     assert_eq!(typed_geometry[0].object_id, id);
     assert_eq!(typed_repair[0].last_repair.0, 900);
     assert_eq!(typed_repair[0].health_per_frame_bits, 0.25f32.to_bits());
-    assert!(matches!(
-        typed_transport_exit.payload,
-        crate::save_load::snapshot::LifecycleRecordPayload::TransportExits(_)
-    ));
+    assert_eq!(typed_transport_exit[0].frame_exit_not_busy, 88);
     assert!(matches!(
         typed_weapon_leech.payload,
         crate::save_load::snapshot::LifecycleRecordPayload::WeaponLeeches(_)
@@ -154,23 +151,13 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         Some(&typed_weapon_leech),
         "typed WLCH state must survive compressed archive encoding"
     );
-    assert_eq!(id, typed_transport_exit_id(&typed_transport_exit));
+    assert_eq!(id, typed_transport_exit[0].object_id);
     assert_eq!(id, typed_weapon_leech_id(&typed_weapon_leech));
     assert_eq!(
         encode_versioned_archive(&archive),
         encoded,
         "compressed archive must re-encode to exact bits after typed decode"
     );
-}
-
-fn typed_transport_exit_id(
-    record: &crate::save_load::snapshot::LifecycleRecordSnapshot,
-) -> crate::game_logic::ObjectId {
-    let crate::save_load::snapshot::LifecycleRecordPayload::TransportExits(rows) = &record.payload
-    else {
-        panic!("typed TXEB payload expected");
-    };
-    rows[0].object_id
 }
 
 fn typed_weapon_leech_id(
@@ -202,13 +189,8 @@ fn versioned_archive_roundtrip_preserves_typed_warehouse_crippling_record() {
         .warehouse_crippling
         .clone()
         .expect("typed WHCR continuation must be captured");
-    let crate::save_load::snapshot::LifecycleRecordPayload::WarehouseCrippling(rows) =
-        &typed.payload
-    else {
-        panic!("typed WHCR payload expected");
-    };
-    assert_eq!(rows[0].object_id, warehouse);
-    assert_eq!(rows[0].last_health_bits, 200.0f32.to_bits());
+    assert_eq!(typed[0].object_id, warehouse);
+    assert_eq!(typed[0].last_health_bits, 200.0f32.to_bits());
 
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
     let archive = decode_versioned_archive(&encoded);
@@ -296,10 +278,7 @@ fn versioned_archive_roundtrip_preserves_typed_power_plant_rods_record() {
         .power_plant_rods
         .clone()
         .expect("typed PPRD continuation must be captured");
-    let crate::save_load::snapshot::LifecycleRecordPayload::PowerPlantRods(rows) = &typed.payload
-    else {
-        panic!("typed PPRD payload expected");
-    };
+    let rows = &typed;
     assert_eq!(rows[0].object_id, plant);
     assert!(rows[0].rods_extended);
     assert_eq!(rows[0].done_frame, 120);
@@ -354,10 +333,7 @@ fn versioned_archive_roundtrip_preserves_typed_rebuild_hole_record() {
         .rebuild_holes
         .clone()
         .expect("typed RHBH continuation must be captured");
-    let crate::save_load::snapshot::LifecycleRecordPayload::RebuildHoles(rows) = &typed.payload
-    else {
-        panic!("typed RHBH payload expected");
-    };
+    let rows = &typed;
     assert_eq!(rows[0].object_id, hole);
     assert_eq!(
         rows[0].rebuild_template_name.as_deref(),
@@ -508,7 +484,7 @@ fn versioned_archive_roundtrip_preserves_typed_stealth_detector_record() {
 }
 
 #[test]
-fn versioned_archive_roundtrip_preserves_typed_turret_aim_record() {
+fn versioned_archive_roundtrip_restores_turret_aim_from_object_runtime() {
     let mut source = GameLogic::new();
     source.templates.insert(
         "TurretArchive".to_string(),
@@ -530,30 +506,9 @@ fn versioned_archive_roundtrip_preserves_typed_turret_aim_record() {
     }
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let typed = snapshot
-        .lifecycle_records
-        .turret_aim
-        .clone()
-        .expect("typed TRAI continuation must be captured");
-    let crate::save_load::snapshot::LifecycleRecordPayload::TurretAims(rows) = &typed.payload
-    else {
-        panic!("typed TRAI payload expected");
-    };
-    assert_eq!(rows[0].object_id, turret);
-    assert_eq!(rows[0].turret_angle_deg_bits, 45.0f32.to_bits());
-
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
     let archive = decode_versioned_archive(&encoded);
-    assert_eq!(
-        archive.snapshot.lifecycle_records.turret_aim.as_ref(),
-        Some(&typed),
-        "typed TRAI state must survive compressed archive encoding"
-    );
-    assert_eq!(
-        encode_versioned_archive(&archive),
-        encoded,
-        "compressed archive must re-encode to exact bits after typed TRAI decode"
-    );
+    assert_eq!(encode_versioned_archive(&archive), encoded);
 
     let mut restored = GameLogic::new();
     restored.templates = source.templates.clone();

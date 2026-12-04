@@ -12,14 +12,10 @@
 //! Restore always clears this world's map first so a load cannot leak its
 //! previous heal cadence into the restored state.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_supply_gather::WarehouseCripplingState;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-
-const WHCR_MAGIC: &[u8; 4] = b"WHCR";
-const WHCR_VERSION: u32 = 1;
 
 /// Schema-72 typed warehouse-crippling heal-clock row. `last_health` retains
 /// exact IEEE bits; positional bincode framing is not typed state.
@@ -37,43 +33,17 @@ impl WarehouseCripplingRecordSnapshot {
     }
 }
 
-pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+pub(super) fn capture_record(game_logic: &GameLogic) -> SaveLoadResult<Option<Vec<WarehouseCripplingRecordSnapshot>>> {
     let states = capture(game_logic);
     if states.is_empty() {
         return Ok(None);
     }
     validate_typed_payload(&states)?;
-    Ok(Some(super::LifecycleRecordSnapshot::warehouse_crippling(
-        WHCR_VERSION,
-        states,
-    )))
+    Ok(Some(states))
 }
 
-pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
-    game_logic: &mut GameLogic,
-) -> SaveLoadResult<()> {
-    // Always drop this world's previous clocks first (C++ module state is per-object).
-    game_logic.restore_warehouse_crippling_states(Vec::new());
-    let Some(record) = records.get(WHCR_MAGIC) else {
-        return Ok(());
-    };
-    if record.version() != WHCR_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown WHCR record version {}",
-            record.version()
-        )));
-    }
-    let states = match record.typed_payload() {
-        Some(LifecycleRecordPayload::WarehouseCrippling(rows)) => rows.clone(),
-        _ => {
-            return Err(corrupted(
-                "invalid typed warehouse-crippling representation",
-            ));
-        }
-    };
-    apply_payload(game_logic, states);
-    Ok(())
+pub(super) fn apply(rows: Option<&[WarehouseCripplingRecordSnapshot]>, game_logic: &mut GameLogic) {
+    apply_payload(game_logic, rows.unwrap_or_default());
 }
 
 fn capture(game_logic: &GameLogic) -> Vec<WarehouseCripplingRecordSnapshot> {
@@ -106,9 +76,9 @@ pub(super) fn validate_typed_payload(
     Ok(())
 }
 
-fn apply_payload(game_logic: &mut GameLogic, states: Vec<WarehouseCripplingRecordSnapshot>) {
+fn apply_payload(game_logic: &mut GameLogic, states: &[WarehouseCripplingRecordSnapshot]) {
     let restored = states
-        .into_iter()
+        .iter()
         .map(|entry| {
             (
                 entry.object_id,
@@ -158,10 +128,7 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(WHCR_MAGIC)
-                .is_some(),
+            snapshot.lifecycle_records.warehouse_crippling.is_some(),
             "WHCR typed record must be captured"
         );
 
@@ -228,7 +195,7 @@ mod tests {
                 next_healing_frame: 90,
             },
         )]);
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        apply(None, &mut logic);
         assert!(logic.snapshot_warehouse_crippling_states().is_empty());
     }
 
@@ -267,14 +234,11 @@ mod tests {
         )]);
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let record = snapshot
+        let rows = snapshot
             .lifecycle_records
             .warehouse_crippling
             .as_mut()
             .expect("typed WHCR record");
-        let LifecycleRecordPayload::WarehouseCrippling(rows) = &mut record.payload else {
-            panic!("schema-72 WHCR payload must be typed rows");
-        };
         rows.push(rows[0]);
 
         let mut receiving = GameLogic::new();
@@ -287,30 +251,4 @@ mod tests {
         assert!(receiving.objects.registered_is_empty());
     }
 
-    #[test]
-    fn warehouse_crippling_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .expect("default CPRJ record")
-            .payload =
-            LifecycleRecordPayload::WarehouseCrippling(vec![WarehouseCripplingRecordSnapshot {
-                object_id: ObjectId(7),
-                last_health_bits: 200.0f32.to_bits(),
-                healing_suppressed_until_frame: 100,
-                next_healing_frame: 100,
-            }]);
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Ok(_) => panic!("semantic WHCR payload on CPRJ must be rejected"),
-            Err(error) => error,
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
-    }
 }

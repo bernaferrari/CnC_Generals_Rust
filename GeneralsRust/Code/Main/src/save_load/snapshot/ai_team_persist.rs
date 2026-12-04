@@ -1226,8 +1226,8 @@ pub(super) fn prepare(
     let Some(record) = records.get(TMAI_MAGIC) else {
         return Ok(None);
     };
-    let typed = match record.typed_payload() {
-        Some(LifecycleRecordPayload::AiTeams(payload)) => payload.clone(),
+    let typed = match record.payload() {
+        LifecycleRecordPayload::AiTeams(payload) => payload.clone(),
         _ => {
             return Err(SaveLoadError::Corrupted(
                 "invalid typed TMAI representation".into(),

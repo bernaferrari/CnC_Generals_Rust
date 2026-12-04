@@ -80,7 +80,6 @@ use super::stealth_grant_persist::StealthGrantRecordSnapshot;
 use super::subdual_persist::SubdualRecordSnapshot;
 use super::supply_drop_persist::SupplyDropZoneRegistrySnapshot;
 use super::transport_exit_persist::TransportExitRecordSnapshot;
-use super::turret_aim_persist::TurretAimRecordSnapshot;
 use super::warehouse_crippling_persist::WarehouseCripplingRecordSnapshot;
 use super::weapon_leech_persist::WeaponLeechRecordSnapshot;
 use super::weapon_set_persist::WeaponSetRecordSnapshot;
@@ -88,37 +87,17 @@ use crate::game_logic::ObjectId;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 
-/// Snapshot state owned by each lifecycle module. The first two variants
-/// reserve the original archive discriminants and are rejected on restore.
+/// Snapshot state for lifecycle modules still using the tag index.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LifecycleRecordPayload {
-    LengthPrefixed(Vec<u8>),
-    CountedTables(Vec<u8>),
-    /// Schema-71 typed transport exit-busy rows. Positional bincode framing
-    /// is not state.
-    TransportExits(Vec<TransportExitRecordSnapshot>),
     /// Schema-71 typed weapon leech-range latch rows. Positional bincode framing
     /// is not state.
     WeaponLeeches(Vec<WeaponLeechRecordSnapshot>),
-    /// Schema-72 typed warehouse-crippling heal-clock rows. Positional bincode
-    /// framing is not state; last-health values retain exact IEEE bits.
-    WarehouseCrippling(Vec<WarehouseCripplingRecordSnapshot>),
-    /// Schema-72 typed CleanupHazard area-order rows. Positional bincode framing
-    /// is not state; location/move-range values retain exact IEEE bits.
-    CleanupHazards(Vec<CleanupHazardRecordSnapshot>),
-    /// Schema-73 typed PowerPlant rod rows. Positional bincode framing and
-    /// byte order are not state.
-    PowerPlantRods(Vec<PowerPlantRodsRecordSnapshot>),
-    /// Schema-73 typed RebuildHole rows. Positional bincode framing, byte
-    /// order, and legacy empty/zero sentinels are not state.
-    RebuildHoles(Vec<RebuildHoleRecordSnapshot>),
     /// Schema-74 typed ProductionUpdate door rows. Positional bincode framing
     /// and byte order are not state.
     ProductionDoors(Vec<ProductionDoorRecordSnapshot>),
     /// Schema-74 typed StealthDetector rows; ranges retain exact IEEE bits.
     StealthDetectors(Vec<StealthDetectorRecordSnapshot>),
-    /// Schema-75 typed TurretAI rows; angles retain exact IEEE bits.
-    TurretAims(Vec<TurretAimRecordSnapshot>),
     /// Schema-75 typed stealth-grant rows; pulse phase values retain exact IEEE bits.
     StealthGrants(Vec<StealthGrantRecordSnapshot>),
     /// Schema-76 typed Inferno fire-zone registry state; positions/radii/damage
@@ -142,8 +121,6 @@ pub enum LifecycleRecordPayload {
     /// Schema-82 typed NeutronMissileSlowDeath continuation; positions/scorch/damage
     /// totals retain exact IEEE bits.
     NeutronSlowDeaths(NeutronSlowDeathRecordSnapshot),
-    /// Schema-83 typed subdual rows; damage pools retain exact IEEE bits.
-    SubdualRows(Vec<SubdualRecordSnapshot>),
     /// Schema-84 typed supply-drop registry state.
     SupplyDropZones(SupplyDropZoneRegistrySnapshot),
     /// Schema-85 typed player general display-name rows.
@@ -331,48 +308,10 @@ impl LifecycleRecordSnapshot {
         }
     }
 
-    pub fn transport_exits(version: u32, payload: Vec<TransportExitRecordSnapshot>) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::TransportExits(payload),
-        }
-    }
-
     pub fn weapon_leeches(version: u32, payload: Vec<WeaponLeechRecordSnapshot>) -> Self {
         Self {
             version,
             payload: LifecycleRecordPayload::WeaponLeeches(payload),
-        }
-    }
-
-    pub fn warehouse_crippling(
-        version: u32,
-        payload: Vec<WarehouseCripplingRecordSnapshot>,
-    ) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::WarehouseCrippling(payload),
-        }
-    }
-
-    pub fn cleanup_hazards(version: u32, payload: Vec<CleanupHazardRecordSnapshot>) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::CleanupHazards(payload),
-        }
-    }
-
-    pub fn power_plant_rods(version: u32, payload: Vec<PowerPlantRodsRecordSnapshot>) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::PowerPlantRods(payload),
-        }
-    }
-
-    pub fn rebuild_holes(version: u32, payload: Vec<RebuildHoleRecordSnapshot>) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::RebuildHoles(payload),
         }
     }
 
@@ -387,13 +326,6 @@ impl LifecycleRecordSnapshot {
         Self {
             version,
             payload: LifecycleRecordPayload::StealthDetectors(payload),
-        }
-    }
-
-    pub fn turret_aims(version: u32, payload: Vec<TurretAimRecordSnapshot>) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::TurretAims(payload),
         }
     }
 
@@ -450,13 +382,6 @@ impl LifecycleRecordSnapshot {
         Self {
             version,
             payload: LifecycleRecordPayload::NeutronSlowDeaths(payload),
-        }
-    }
-
-    pub fn subdual_rows(version: u32, payload: Vec<SubdualRecordSnapshot>) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::SubdualRows(payload),
         }
     }
 
@@ -563,15 +488,6 @@ impl LifecycleRecordSnapshot {
 
 }
 
-impl Default for LifecycleRecordSnapshot {
-    fn default() -> Self {
-        Self {
-            version: 0,
-            payload: LifecycleRecordPayload::LengthPrefixed(Vec::new()),
-        }
-    }
-}
-
 /// Typed lifecycle prefix records in canonical legacy write order. Every
 /// field is optional because presence is observable for several modules: an
 /// absent record is not always equivalent to a present empty one. Serde
@@ -617,9 +533,8 @@ pub struct LifecycleRecordSnapshots {
     /// `BPPL` record body (tag and positional ordering removed).
     #[serde(default)]
     pub battle_plans: Option<LifecycleRecordSnapshot>,
-    /// `SUBD` record body (tag and positional ordering removed).
     #[serde(default)]
-    pub subdual: Option<LifecycleRecordSnapshot>,
+    pub subdual: Option<Vec<SubdualRecordSnapshot>>,
     /// `HSQD` record body (tag and positional ordering removed).
     #[serde(default)]
     pub hotkey_squads: Option<LifecycleRecordSnapshot>,
@@ -632,9 +547,8 @@ pub struct LifecycleRecordSnapshots {
     /// `PDRP` record body (tag and positional ordering removed).
     #[serde(default)]
     pub production_doors: Option<LifecycleRecordSnapshot>,
-    /// `RHBH` record body (tag and positional ordering removed).
     #[serde(default)]
-    pub rebuild_holes: Option<LifecycleRecordSnapshot>,
+    pub rebuild_holes: Option<Vec<RebuildHoleRecordSnapshot>>,
     /// `WSFL` record body (tag and positional ordering removed).
     #[serde(default)]
     pub weapon_sets: Option<LifecycleRecordSnapshot>,
@@ -671,9 +585,8 @@ pub struct LifecycleRecordSnapshots {
     /// `HKIN` record body (tag and positional ordering removed).
     #[serde(default)]
     pub hacker_income: Option<LifecycleRecordSnapshot>,
-    /// `WHCR` record body (tag and positional ordering removed).
     #[serde(default)]
-    pub warehouse_crippling: Option<LifecycleRecordSnapshot>,
+    pub warehouse_crippling: Option<Vec<WarehouseCripplingRecordSnapshot>>,
     /// `FSGM` record body (tag and positional ordering removed).
     #[serde(default)]
     pub helix_napalm: Option<LifecycleRecordSnapshot>,
@@ -689,21 +602,18 @@ pub struct LifecycleRecordSnapshots {
     /// `AMOB` record body (tag and positional ordering removed).
     #[serde(default)]
     pub angry_mob: Option<LifecycleRecordSnapshot>,
-    /// `PPRD` record body (tag and positional ordering removed).
     #[serde(default)]
-    pub power_plant_rods: Option<LifecycleRecordSnapshot>,
-    /// `CLHA` record body (tag and positional ordering removed).
+    pub power_plant_rods: Option<Vec<PowerPlantRodsRecordSnapshot>>,
     #[serde(default)]
-    pub cleanup_hazard: Option<LifecycleRecordSnapshot>,
+    pub cleanup_hazard: Option<Vec<CleanupHazardRecordSnapshot>>,
     /// `PDLS` record body (tag and positional ordering removed).
     #[serde(default)]
     pub point_defense: Option<LifecycleRecordSnapshot>,
     /// `PJST` record body (tag and positional ordering removed).
     #[serde(default)]
     pub projectile_streams: Option<LifecycleRecordSnapshot>,
-    /// `TXEB` record body (tag and positional ordering removed).
     #[serde(default)]
-    pub transport_exit: Option<LifecycleRecordSnapshot>,
+    pub transport_exit: Option<Vec<TransportExitRecordSnapshot>>,
     /// `BRBH` record body (tag and positional ordering removed).
     #[serde(default)]
     pub bridge_behavior: Option<LifecycleRecordSnapshot>,
@@ -719,9 +629,6 @@ pub struct LifecycleRecordSnapshots {
     /// `NMSD` record body (tag and positional ordering removed).
     #[serde(default)]
     pub neutron_slow_death: Option<LifecycleRecordSnapshot>,
-    /// `TRAI` record body (tag and positional ordering removed).
-    #[serde(default)]
-    pub turret_aim: Option<LifecycleRecordSnapshot>,
     /// `STLG` record body (tag and positional ordering removed).
     #[serde(default)]
     pub stealth_grant: Option<LifecycleRecordSnapshot>,
@@ -749,12 +656,10 @@ impl LifecycleRecordSnapshots {
             b"SPCD" => self.special_power_cooldowns.as_ref(),
             b"PGNM" => self.player_general_names.as_ref(),
             b"BPPL" => self.battle_plans.as_ref(),
-            b"SUBD" => self.subdual.as_ref(),
             b"HSQD" => self.hotkey_squads.as_ref(),
             b"BTRY" => self.booby_traps.as_ref(),
             b"CBPD" => self.carpet_bomb.as_ref(),
             b"PDRP" => self.production_doors.as_ref(),
-            b"RHBH" => self.rebuild_holes.as_ref(),
             b"WSFL" => self.weapon_sets.as_ref(),
             b"SABL" => self.ability_hijack.as_ref(),
             b"TMAI" => self.ai_teams.as_ref(),
@@ -767,23 +672,18 @@ impl LifecycleRecordSnapshots {
             b"JTAI" => self.jet_ai.as_ref(),
             b"CHNK" => self.chinook_ai.as_ref(),
             b"HKIN" => self.hacker_income.as_ref(),
-            b"WHCR" => self.warehouse_crippling.as_ref(),
             b"FSGM" => self.helix_napalm.as_ref(),
             b"MCRT" => self.money_crates.as_ref(),
             b"GPSG" => self.gps_scrambler.as_ref(),
             b"DSCR" => self.dynamic_shroud.as_ref(),
             b"AMOB" => self.angry_mob.as_ref(),
-            b"PPRD" => self.power_plant_rods.as_ref(),
-            b"CLHA" => self.cleanup_hazard.as_ref(),
             b"PDLS" => self.point_defense.as_ref(),
             b"PJST" => self.projectile_streams.as_ref(),
-            b"TXEB" => self.transport_exit.as_ref(),
             b"BRBH" => self.bridge_behavior.as_ref(),
             b"OXOB" => self.object_xfer.as_ref(),
             b"INFR" => self.inferno_fire.as_ref(),
             b"FWAL" => self.firewall.as_ref(),
             b"NMSD" => self.neutron_slow_death.as_ref(),
-            b"TRAI" => self.turret_aim.as_ref(),
             b"STLG" => self.stealth_grant.as_ref(),
             b"WLCH" => self.weapon_leech.as_ref(),
             b"SCKP" => self.score_keeper.as_ref(),
@@ -802,12 +702,10 @@ impl LifecycleRecordSnapshots {
             b"SPCD" => &mut self.special_power_cooldowns,
             b"PGNM" => &mut self.player_general_names,
             b"BPPL" => &mut self.battle_plans,
-            b"SUBD" => &mut self.subdual,
             b"HSQD" => &mut self.hotkey_squads,
             b"BTRY" => &mut self.booby_traps,
             b"CBPD" => &mut self.carpet_bomb,
             b"PDRP" => &mut self.production_doors,
-            b"RHBH" => &mut self.rebuild_holes,
             b"WSFL" => &mut self.weapon_sets,
             b"SABL" => &mut self.ability_hijack,
             b"TMAI" => &mut self.ai_teams,
@@ -820,23 +718,18 @@ impl LifecycleRecordSnapshots {
             b"JTAI" => &mut self.jet_ai,
             b"CHNK" => &mut self.chinook_ai,
             b"HKIN" => &mut self.hacker_income,
-            b"WHCR" => &mut self.warehouse_crippling,
             b"FSGM" => &mut self.helix_napalm,
             b"MCRT" => &mut self.money_crates,
             b"GPSG" => &mut self.gps_scrambler,
             b"DSCR" => &mut self.dynamic_shroud,
             b"AMOB" => &mut self.angry_mob,
-            b"PPRD" => &mut self.power_plant_rods,
-            b"CLHA" => &mut self.cleanup_hazard,
             b"PDLS" => &mut self.point_defense,
             b"PJST" => &mut self.projectile_streams,
-            b"TXEB" => &mut self.transport_exit,
             b"BRBH" => &mut self.bridge_behavior,
             b"OXOB" => &mut self.object_xfer,
             b"INFR" => &mut self.inferno_fire,
             b"FWAL" => &mut self.firewall,
             b"NMSD" => &mut self.neutron_slow_death,
-            b"TRAI" => &mut self.turret_aim,
             b"STLG" => &mut self.stealth_grant,
             b"WLCH" => &mut self.weapon_leech,
             b"SCKP" => &mut self.score_keeper,
@@ -855,12 +748,10 @@ impl LifecycleRecordSnapshots {
             (*b"SPCD", self.special_power_cooldowns.as_ref()),
             (*b"PGNM", self.player_general_names.as_ref()),
             (*b"BPPL", self.battle_plans.as_ref()),
-            (*b"SUBD", self.subdual.as_ref()),
             (*b"HSQD", self.hotkey_squads.as_ref()),
             (*b"BTRY", self.booby_traps.as_ref()),
             (*b"CBPD", self.carpet_bomb.as_ref()),
             (*b"PDRP", self.production_doors.as_ref()),
-            (*b"RHBH", self.rebuild_holes.as_ref()),
             (*b"WSFL", self.weapon_sets.as_ref()),
             (*b"SABL", self.ability_hijack.as_ref()),
             (*b"TMAI", self.ai_teams.as_ref()),
@@ -873,23 +764,18 @@ impl LifecycleRecordSnapshots {
             (*b"JTAI", self.jet_ai.as_ref()),
             (*b"CHNK", self.chinook_ai.as_ref()),
             (*b"HKIN", self.hacker_income.as_ref()),
-            (*b"WHCR", self.warehouse_crippling.as_ref()),
             (*b"FSGM", self.helix_napalm.as_ref()),
             (*b"MCRT", self.money_crates.as_ref()),
             (*b"GPSG", self.gps_scrambler.as_ref()),
             (*b"DSCR", self.dynamic_shroud.as_ref()),
             (*b"AMOB", self.angry_mob.as_ref()),
-            (*b"PPRD", self.power_plant_rods.as_ref()),
-            (*b"CLHA", self.cleanup_hazard.as_ref()),
             (*b"PDLS", self.point_defense.as_ref()),
             (*b"PJST", self.projectile_streams.as_ref()),
-            (*b"TXEB", self.transport_exit.as_ref()),
             (*b"BRBH", self.bridge_behavior.as_ref()),
             (*b"OXOB", self.object_xfer.as_ref()),
             (*b"INFR", self.inferno_fire.as_ref()),
             (*b"FWAL", self.firewall.as_ref()),
             (*b"NMSD", self.neutron_slow_death.as_ref()),
-            (*b"TRAI", self.turret_aim.as_ref()),
             (*b"STLG", self.stealth_grant.as_ref()),
             (*b"WLCH", self.weapon_leech.as_ref()),
             (*b"SCKP", self.score_keeper.as_ref()),
@@ -908,11 +794,8 @@ impl<'a> LifecycleRecord<'a> {
         self.0.version
     }
 
-    pub(super) fn typed_payload(self) -> Option<&'a LifecycleRecordPayload> {
-        match self.0.payload {
-            LifecycleRecordPayload::LengthPrefixed(_) | LifecycleRecordPayload::CountedTables(_) => None,
-            _ => Some(&self.0.payload),
-        }
+    pub(super) fn payload(self) -> &'a LifecycleRecordPayload {
+        &self.0.payload
     }
 }
 
@@ -947,6 +830,24 @@ impl<'a> LifecycleRecords<'a> {
         if let Some(rows) = &records.repair_dock {
             super::repair_dock_persist::validate_typed_payload(rows)?;
         }
+        if let Some(rows) = &records.transport_exit {
+            super::transport_exit_persist::validate_typed_payload(rows)?;
+        }
+        if let Some(rows) = &records.rebuild_holes {
+            super::rebuild_hole_persist::validate_typed_payload(rows)?;
+        }
+        if let Some(rows) = &records.power_plant_rods {
+            super::power_plant_rods_persist::validate_typed_payload(rows)?;
+        }
+        if let Some(rows) = &records.warehouse_crippling {
+            super::warehouse_crippling_persist::validate_typed_payload(rows)?;
+        }
+        if let Some(rows) = &records.cleanup_hazard {
+            super::cleanup_hazard_persist::validate_typed_payload(rows)?;
+        }
+        if let Some(rows) = &records.subdual {
+            super::subdual_persist::validate_typed_payload(rows)?;
+        }
         for (tag, field) in records.typed_entries() {
             if let Some(record) = field {
                 validate_typed_snapshot(tag, record)?;
@@ -967,74 +868,12 @@ impl<'a> LifecycleRecords<'a> {
 fn validate_promoted<T: ?Sized>(
     tag: [u8; 4],
     record: &LifecycleRecordSnapshot,
-    family: &str,
     select: impl FnOnce(&LifecycleRecordPayload) -> Option<&T>,
     validate: impl FnOnce(&T) -> SaveLoadResult<()>,
 ) -> SaveLoadResult<()> {
-    let Some(payload) = select(&record.payload) else {
-        if is_semantic_payload(&record.payload) {
-            return Err(corrupted(tag, "semantic payload on the wrong record"));
-        }
-        return Err(corrupted(
-            tag,
-            format!("invalid payload representation on the promoted {family} record"),
-        ));
-    };
+    let payload = select(&record.payload)
+        .ok_or_else(|| corrupted(tag, "semantic payload on the wrong record"))?;
     validate(payload)
-}
-
-fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
-    matches!(
-        payload,
-        LifecycleRecordPayload::TransportExits(_)
-            | LifecycleRecordPayload::WeaponLeeches(_)
-            | LifecycleRecordPayload::WarehouseCrippling(_)
-            | LifecycleRecordPayload::CleanupHazards(_)
-            | LifecycleRecordPayload::PowerPlantRods(_)
-            | LifecycleRecordPayload::RebuildHoles(_)
-            | LifecycleRecordPayload::ProductionDoors(_)
-            | LifecycleRecordPayload::StealthDetectors(_)
-            | LifecycleRecordPayload::TurretAims(_)
-            | LifecycleRecordPayload::StealthGrants(_)
-            | LifecycleRecordPayload::InfernoFires(_)
-            | LifecycleRecordPayload::GpsScramblers(_)
-            | LifecycleRecordPayload::AngryMobs(_)
-            | LifecycleRecordPayload::FireWalls(_)
-            | LifecycleRecordPayload::HelixNapalm(_)
-            | LifecycleRecordPayload::CarpetBombDrops(_)
-            | LifecycleRecordPayload::NeutronSlowDeaths(_)
-            | LifecycleRecordPayload::SubdualRows(_)
-            | LifecycleRecordPayload::SupplyDropZones(_)
-            | LifecycleRecordPayload::PlayerGeneralNames(_)
-            | LifecycleRecordPayload::PointDefenseRows(_)
-            | LifecycleRecordPayload::MoneyCrates(_)
-            | LifecycleRecordPayload::DynamicShroud(_)
-            | LifecycleRecordPayload::BattlePlans(_)
-            | LifecycleRecordPayload::DockQueues(_)
-            | LifecycleRecordPayload::GarrisonFirepoints(_)
-            | LifecycleRecordPayload::ProjectileStreams(_)
-            | LifecycleRecordPayload::AutoDeposits(_)
-            | LifecycleRecordPayload::OriginalDisabled(_)
-            | LifecycleRecordPayload::JetAis(_)
-            | LifecycleRecordPayload::ChinookAis(_)
-            | LifecycleRecordPayload::HackerIncome(_)
-            | LifecycleRecordPayload::CombatProjectiles(_)
-            | LifecycleRecordPayload::CombatContinuation(_)
-            | LifecycleRecordPayload::PartitionContinuation(_)
-            | LifecycleRecordPayload::NativeDies(_)
-            | LifecycleRecordPayload::SpecialPowerCooldowns(_)
-            | LifecycleRecordPayload::HotkeySquads(_)
-            | LifecycleRecordPayload::BoobyTraps(_)
-            | LifecycleRecordPayload::WeaponSets(_)
-            | LifecycleRecordPayload::AbilityHijacks(_)
-            | LifecycleRecordPayload::DeliverPayloads(_)
-            | LifecycleRecordPayload::AiTeams(_)
-            | LifecycleRecordPayload::ObjectModuleXfer(_)
-            | LifecycleRecordPayload::ObjectXfer(_)
-            | LifecycleRecordPayload::ModuleRuntimes(_)
-            | LifecycleRecordPayload::ScoreKeepers(_)
-            | LifecycleRecordPayload::BridgeBehavior(_)
-    )
 }
 
 fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> SaveLoadResult<()> {
@@ -1042,7 +881,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "native-die",
             |payload| match payload {
                 LifecycleRecordPayload::NativeDies(record) => Some(record),
                 _ => None,
@@ -1054,7 +892,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "special-power-cooldown",
             |payload| match payload {
                 LifecycleRecordPayload::SpecialPowerCooldowns(record) => Some(record),
                 _ => None,
@@ -1066,7 +903,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "hotkey-squad",
             |payload| match payload {
                 LifecycleRecordPayload::HotkeySquads(record) => Some(record),
                 _ => None,
@@ -1078,7 +914,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "booby-trap",
             |payload| match payload {
                 LifecycleRecordPayload::BoobyTraps(record) => Some(record),
                 _ => None,
@@ -1090,7 +925,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "weapon-set",
             |payload| match payload {
                 LifecycleRecordPayload::WeaponSets(record) => Some(record),
                 _ => None,
@@ -1102,7 +936,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "ability-hijack",
             |payload| match payload {
                 LifecycleRecordPayload::AbilityHijacks(record) => Some(record),
                 _ => None,
@@ -1114,7 +947,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "deliver-payload",
             |payload| match payload {
                 LifecycleRecordPayload::DeliverPayloads(record) => Some(record),
                 _ => None,
@@ -1126,7 +958,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "AI-team",
             |payload| match payload {
                 LifecycleRecordPayload::AiTeams(record) => Some(record),
                 _ => None,
@@ -1138,7 +969,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "object-module-xfer",
             |payload| match payload {
                 LifecycleRecordPayload::ObjectModuleXfer(record) => Some(record),
                 _ => None,
@@ -1150,7 +980,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "object-xfer",
             |payload| match payload {
                 LifecycleRecordPayload::ObjectXfer(record) => Some(record),
                 _ => None,
@@ -1162,7 +991,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "module-runtime",
             |payload| match payload {
                 LifecycleRecordPayload::ModuleRuntimes(record) => Some(record),
                 _ => None,
@@ -1174,7 +1002,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "score-keeper",
             |payload| match payload {
                 LifecycleRecordPayload::ScoreKeepers(record) => Some(record),
                 _ => None,
@@ -1186,7 +1013,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "bridge-behavior",
             |payload| match payload {
                 LifecycleRecordPayload::BridgeBehavior(record) => Some(record),
                 _ => None,
@@ -1201,7 +1027,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "combat-projectile",
             |payload| match payload {
                 LifecycleRecordPayload::CombatProjectiles(record) => Some(record),
                 _ => None,
@@ -1213,7 +1038,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "partition-continuation",
             |payload| match payload {
                 LifecycleRecordPayload::PartitionContinuation(record) => Some(record),
                 _ => None,
@@ -1221,52 +1045,15 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             |row| super::partition_continuation_persist::validate_typed_payload(record.version, row),
         );
     }
-    if &tag == b"TXEB" {
-        return validate_promoted(
-            tag,
-            record,
-            "transport-exit",
-            |payload| match payload {
-                LifecycleRecordPayload::TransportExits(records) => Some(records),
-                _ => None,
-            },
-            super::transport_exit_persist::validate_typed_payload,
-        );
-    }
     if &tag == b"WLCH" {
         return validate_promoted(
             tag,
             record,
-            "weapon-leech",
             |payload| match payload {
                 LifecycleRecordPayload::WeaponLeeches(records) => Some(records),
                 _ => None,
             },
             super::weapon_leech_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"WHCR" {
-        return validate_promoted(
-            tag,
-            record,
-            "warehouse-crippling",
-            |payload| match payload {
-                LifecycleRecordPayload::WarehouseCrippling(records) => Some(records),
-                _ => None,
-            },
-            super::warehouse_crippling_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"CLHA" {
-        return validate_promoted(
-            tag,
-            record,
-            "cleanup-hazard",
-            |payload| match payload {
-                LifecycleRecordPayload::CleanupHazards(records) => Some(records),
-                _ => None,
-            },
-            super::cleanup_hazard_persist::validate_typed_payload,
         );
     }
     if &tag == b"PDRP" {
@@ -1279,7 +1066,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "production-door",
             |payload| match payload {
                 LifecycleRecordPayload::ProductionDoors(records) => Some(records),
                 _ => None,
@@ -1291,7 +1077,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "stealth-detector",
             |payload| match payload {
                 LifecycleRecordPayload::StealthDetectors(records) => Some(records),
                 _ => None,
@@ -1303,7 +1088,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "inferno-fire",
             |payload| match payload {
                 LifecycleRecordPayload::InfernoFires(record) => Some(record),
                 _ => None,
@@ -1315,7 +1099,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "GPS-scrambler",
             |payload| match payload {
                 LifecycleRecordPayload::GpsScramblers(record) => Some(record),
                 _ => None,
@@ -1327,7 +1110,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "angry-mob",
             |payload| match payload {
                 LifecycleRecordPayload::AngryMobs(record) => Some(record),
                 _ => None,
@@ -1339,7 +1121,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "firewall",
             |payload| match payload {
                 LifecycleRecordPayload::FireWalls(record) => Some(record),
                 _ => None,
@@ -1351,7 +1132,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "helix-napalm",
             |payload| match payload {
                 LifecycleRecordPayload::HelixNapalm(record) => Some(record),
                 _ => None,
@@ -1363,7 +1143,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "carpet-bomb",
             |payload| match payload {
                 LifecycleRecordPayload::CarpetBombDrops(record) => Some(record),
                 _ => None,
@@ -1375,7 +1154,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "neutron-slow-death",
             |payload| match payload {
                 LifecycleRecordPayload::NeutronSlowDeaths(record) => Some(record),
                 _ => None,
@@ -1383,23 +1161,10 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
             super::neutron_slow_death_persist::validate_typed_payload,
         );
     }
-    if &tag == b"SUBD" {
-        return validate_promoted(
-            tag,
-            record,
-            "subdual",
-            |payload| match payload {
-                LifecycleRecordPayload::SubdualRows(records) => Some(records),
-                _ => None,
-            },
-            super::subdual_persist::validate_typed_payload,
-        );
-    }
     if &tag == b"OCLT" {
         return validate_promoted(
             tag,
             record,
-            "supply-drop",
             |payload| match payload {
                 LifecycleRecordPayload::SupplyDropZones(record) => Some(record),
                 _ => None,
@@ -1411,7 +1176,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "player-general-name",
             |payload| match payload {
                 LifecycleRecordPayload::PlayerGeneralNames(records) => Some(records),
                 _ => None,
@@ -1423,7 +1187,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "point-defense",
             |payload| match payload {
                 LifecycleRecordPayload::PointDefenseRows(records) => Some(records),
                 _ => None,
@@ -1435,7 +1198,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "money-crate",
             |payload| match payload {
                 LifecycleRecordPayload::MoneyCrates(record) => Some(record),
                 _ => None,
@@ -1447,7 +1209,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "dynamic-shroud",
             |payload| match payload {
                 LifecycleRecordPayload::DynamicShroud(record) => Some(record),
                 _ => None,
@@ -1459,7 +1220,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "battle-plan",
             |payload| match payload {
                 LifecycleRecordPayload::BattlePlans(record) => Some(record),
                 _ => None,
@@ -1471,7 +1231,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "dock-queue",
             |payload| match payload {
                 LifecycleRecordPayload::DockQueues(record) => Some(record),
                 _ => None,
@@ -1483,7 +1242,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "garrison-firepoint",
             |payload| match payload {
                 LifecycleRecordPayload::GarrisonFirepoints(records) => Some(records),
                 _ => None,
@@ -1495,7 +1253,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "original-disabled",
             |payload| match payload {
                 LifecycleRecordPayload::OriginalDisabled(record) => Some(record),
                 _ => None,
@@ -1507,7 +1264,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "auto-deposit",
             |payload| match payload {
                 LifecycleRecordPayload::AutoDeposits(record) => Some(record),
                 _ => None,
@@ -1519,7 +1275,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "projectile-stream",
             |payload| match payload {
                 LifecycleRecordPayload::ProjectileStreams(records) => Some(records),
                 _ => None,
@@ -1531,7 +1286,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "JetAI",
             |payload| match payload {
                 LifecycleRecordPayload::JetAis(record) => Some(record),
                 _ => None,
@@ -1543,7 +1297,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "ChinookAI",
             |payload| match payload {
                 LifecycleRecordPayload::ChinookAis(record) => Some(record),
                 _ => None,
@@ -1555,7 +1308,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "hacker-income",
             |payload| match payload {
                 LifecycleRecordPayload::HackerIncome(record) => Some(record),
                 _ => None,
@@ -1567,48 +1319,11 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
         return validate_promoted(
             tag,
             record,
-            "stealth-grant",
             |payload| match payload {
                 LifecycleRecordPayload::StealthGrants(records) => Some(records),
                 _ => None,
             },
             super::stealth_grant_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"TRAI" {
-        return validate_promoted(
-            tag,
-            record,
-            "turret-aim",
-            |payload| match payload {
-                LifecycleRecordPayload::TurretAims(records) => Some(records),
-                _ => None,
-            },
-            super::turret_aim_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"PPRD" {
-        return validate_promoted(
-            tag,
-            record,
-            "power-plant-rods",
-            |payload| match payload {
-                LifecycleRecordPayload::PowerPlantRods(records) => Some(records),
-                _ => None,
-            },
-            super::power_plant_rods_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"RHBH" {
-        return validate_promoted(
-            tag,
-            record,
-            "rebuild-hole",
-            |payload| match payload {
-                LifecycleRecordPayload::RebuildHoles(records) => Some(records),
-                _ => None,
-            },
-            super::rebuild_hole_persist::validate_typed_payload,
         );
     }
     Err(corrupted(tag, "unrecognized typed lifecycle field"))
@@ -1636,14 +1351,14 @@ mod tests {
     }
 
     #[test]
-    fn malformed_typed_body_rejects_before_restore_mutates_receiver() {
+    fn mismatched_typed_payload_rejects_before_restore_mutates_receiver() {
         let mut snapshot = crate::save_load::snapshot::WorldSnapshot::default();
         snapshot
             .lifecycle_records
             .combat_projectile
             .as_mut()
             .expect("default typed combat projectile")
-            .payload = LifecycleRecordPayload::CountedTables(Vec::new());
+            .payload = LifecycleRecordPayload::WeaponLeeches(Vec::new());
         let mut receiving = crate::game_logic::GameLogic::new();
         receiving.frame = 913;
         let error = crate::save_load::snapshot::SnapshotBuilder::new()

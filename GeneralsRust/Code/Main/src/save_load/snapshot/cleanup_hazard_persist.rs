@@ -6,15 +6,11 @@
 //! Live stores the order on `GameLogic.cleanup_areas` as `HostCleanupAreaOrder`.
 //! Schema 72 records these orders as typed rows.
 
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::host_cleanup_area::HostCleanupAreaOrder;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-
-const CLHA_MAGIC: &[u8; 4] = b"CLHA";
-const CLHA_VERSION: u32 = 1;
 
 /// Schema-72 typed CleanupHazard order. Vec3/move-range values retain exact
 /// IEEE bits; positional bincode framing is not typed state.
@@ -43,42 +39,19 @@ impl CleanupHazardRecordSnapshot {
 
 pub(super) fn capture_record(
     game_logic: &GameLogic,
-) -> SaveLoadResult<Option<super::LifecycleRecordSnapshot>> {
+) -> SaveLoadResult<Option<Vec<CleanupHazardRecordSnapshot>>> {
     let orders = capture(game_logic);
     if orders.is_empty() {
         return Ok(None);
     }
     validate_typed_payload(&orders)?;
-    Ok(Some(super::LifecycleRecordSnapshot::cleanup_hazards(
-        CLHA_VERSION,
-        orders,
-    )))
+    Ok(Some(orders))
 }
 
-pub(super) fn apply(
-    records: &LifecycleRecords<'_>,
-    game_logic: &mut GameLogic,
-) -> SaveLoadResult<()> {
-    // Fail-closed: a reused GameLogic must not keep the previous dest.
-    game_logic.cleanup_areas.restore_orders(Vec::new());
-    let Some(record) = records.get(CLHA_MAGIC) else {
-        return Ok(());
-    };
-    if record.version() != CLHA_VERSION {
-        return Err(SaveLoadError::Corrupted(format!(
-            "unknown CLHA record version {}",
-            record.version()
-        )));
-    }
-    let orders = match record.typed_payload() {
-        Some(LifecycleRecordPayload::CleanupHazards(rows)) => rows.clone(),
-        _ => {
-            return Err(corrupted("invalid typed cleanup-hazard representation"));
-        }
-    };
+pub(super) fn apply(rows: Option<&[CleanupHazardRecordSnapshot]>, game_logic: &mut GameLogic) {
     game_logic.cleanup_areas.restore_orders(
-        orders
-            .into_iter()
+        rows.unwrap_or_default()
+            .iter()
             .map(|order| HostCleanupAreaOrder {
                 caster_id: order.caster_id,
                 player_id: order.player_id,
@@ -88,7 +61,6 @@ pub(super) fn apply(
             })
             .collect(),
     );
-    Ok(())
 }
 
 fn capture(game_logic: &GameLogic) -> Vec<CleanupHazardRecordSnapshot> {
@@ -152,10 +124,7 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(CLHA_MAGIC)
-                .is_some()
+            snapshot.lifecycle_records.cleanup_hazard.is_some()
         );
         let mut restored = GameLogic::new();
         restored
@@ -190,7 +159,7 @@ mod tests {
     fn absent_suffix_clears_stale_cleanup_orders() {
         let mut logic = GameLogic::new();
         logic.cleanup_areas.set_cleanup_area_parameters(order());
-        apply(&LifecycleRecords::default(), &mut logic).expect("apply");
+        apply(None, &mut logic);
         assert!(logic.cleanup_areas.orders().is_empty());
     }
 
@@ -218,10 +187,7 @@ mod tests {
         source.cleanup_areas.set_cleanup_area_parameters(order());
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let record = snapshot.lifecycle_records.cleanup_hazard.as_mut().unwrap();
-        let LifecycleRecordPayload::CleanupHazards(rows) = &mut record.payload else {
-            panic!("schema-72 CLHA payload must be typed rows");
-        };
+        let rows = snapshot.lifecycle_records.cleanup_hazard.as_mut().unwrap();
         rows.push(rows[0]);
         let mut receiving = GameLogic::new();
         receiving.frame = 913;
@@ -236,30 +202,4 @@ mod tests {
         assert!(receiving.objects.registered_is_empty());
     }
 
-    #[test]
-    fn cleanup_hazard_payload_on_wrong_record_is_rejected() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot
-            .lifecycle_records
-            .combat_projectile
-            .as_mut()
-            .unwrap()
-            .payload = LifecycleRecordPayload::CleanupHazards(vec![CleanupHazardRecordSnapshot {
-            caster_id: ObjectId(7),
-            player_id: 1,
-            location_bits: [0, 0, 0],
-            move_range_bits: 50.0f32.to_bits(),
-            next_shot_frame: 4,
-        }]);
-        let error = match LifecycleRecords::from_typed(&snapshot.lifecycle_records) {
-            Ok(_) => panic!("semantic CLHA payload on CPRJ must be rejected"),
-            Err(error) => error,
-        };
-        assert!(
-            error
-                .to_string()
-                .contains("semantic payload on the wrong record"),
-            "{error}"
-        );
-    }
 }

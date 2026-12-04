@@ -120,7 +120,7 @@ pub(super) fn apply(
             record.version()
         )));
     }
-    let Some(LifecycleRecordPayload::DockQueues(typed)) = record.typed_payload() else {
+    let LifecycleRecordPayload::DockQueues(typed) = record.payload() else {
         return Err(corrupted("invalid typed dock-queue representation"));
     };
     validate_typed_payload(typed)?;
@@ -516,7 +516,6 @@ mod tests {
     #[test]
     fn dckq_payload_on_wrong_record_is_rejected() {
         let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.combat_projectile = Some(Default::default());
         snapshot
             .lifecycle_records
             .combat_projectile

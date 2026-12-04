@@ -456,7 +456,7 @@ pub(super) fn decode(records_index: &LifecycleRecords) -> SaveLoadResult<Decoded
         });
     };
     let version = record.version();
-    let Some(LifecycleRecordPayload::NativeDies(typed)) = record.typed_payload() else {
+    let LifecycleRecordPayload::NativeDies(typed) = record.payload() else {
         return Err(corrupted("invalid typed native Die representation"));
     };
     let (records, removals) = rows_from_typed(version, typed)?;

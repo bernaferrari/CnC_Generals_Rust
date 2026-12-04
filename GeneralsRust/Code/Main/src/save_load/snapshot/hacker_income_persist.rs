@@ -65,7 +65,7 @@ pub(super) fn apply(
     if record.version() != HKIN_VERSION {
         return Err(corrupted("invalid typed hacker-income version"));
     }
-    let Some(LifecycleRecordPayload::HackerIncome(row)) = record.typed_payload() else {
+    let LifecycleRecordPayload::HackerIncome(row) = record.payload() else {
         return Err(corrupted("invalid typed hacker-income representation"));
     };
     validate_typed_payload(row)?;
