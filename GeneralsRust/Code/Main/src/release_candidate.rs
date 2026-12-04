@@ -7,7 +7,7 @@ use crate::authoritative_world::{AuthorityProbe, advance_authority_frames};
 use crate::deterministic_trace::{TraceScenario, run_trace_scenario};
 use crate::effects::particle_system::{ParticleSystem, ParticleSystemTemplate};
 use crate::game_logic::GameLogic;
-use crate::game_logic::Resources;
+use crate::game_logic::{Resources, Team};
 use crate::golden_campaign::run_golden_campaign;
 use crate::golden_skirmish::{boot_definitions_world, run_golden_skirmish_with_definitions};
 use crate::parallel_harness::RetailWorldDefinitions;
@@ -598,6 +598,22 @@ mod tests {
     #[test]
     fn release_candidate_package_runs() {
         run_on_harness_stack(release_candidate_package_runs_body);
+    }
+
+    #[test]
+    fn soak_spawns_admitted_retail_object() {
+        run_on_harness_stack(|| {
+            let definitions = RetailWorldDefinitions::load_for_verification().unwrap();
+            let cfg = definitions.skirmish_config("RCSoakTest");
+            let mut logic = boot_definitions_world(&definitions).unwrap();
+            apply_skirmish_config(&mut logic, &cfg).unwrap();
+            assert!(
+                logic
+                    .create_object("AmericaInfantryRanger", Team::USA, Vec3::ZERO)
+                    .is_some(),
+                "retail boot must spawn admitted production content"
+            );
+        });
     }
 
     fn release_candidate_package_runs_body() {
