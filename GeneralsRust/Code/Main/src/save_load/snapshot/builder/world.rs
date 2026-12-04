@@ -111,6 +111,7 @@ impl SnapshotBuilder {
         super::super::player_team_chunks::validate_world_capsule(snapshot)?;
         snapshot.lifecycle_records.validate()?;
         snapshot.lifecycle_footers.validate()?;
+        super::super::mob_member_persist::validate(snapshot)?;
         // Native input owns squads; validate its typed wire before world mutation.
         let _ = super::super::hotkey_squad_persist::read_typed_control_groups(
             &snapshot.lifecycle_records,
@@ -228,6 +229,7 @@ impl SnapshotBuilder {
             gps_scrambler: snapshot::gps_scrambler_persist::capture_record(game_logic)?,
             dynamic_shroud: snapshot::dynamic_shroud_persist::capture_record(game_logic)?,
             angry_mob: snapshot::angry_mob_persist::capture_record(game_logic)?,
+            mob_members: snapshot::mob_member_persist::capture(game_logic),
             power_plant_rods: snapshot::power_plant_rods_persist::capture_record(game_logic)?,
             cleanup_hazard: snapshot::cleanup_hazard_persist::capture_record(game_logic)?,
             point_defense: snapshot::point_defense_persist::capture_record(game_logic)?,
@@ -467,6 +469,7 @@ impl SnapshotBuilder {
         }
         snapshot.lifecycle_records.validate()?;
         snapshot.lifecycle_footers.validate()?;
+        super::super::mob_member_persist::validate(snapshot)?;
         let bridge_behavior =
             super::super::bridge_behavior_persist::prepare(
                 snapshot.lifecycle_records.bridge_behavior.as_ref(),
@@ -1175,6 +1178,10 @@ impl SnapshotBuilder {
             snapshot.lifecycle_records.angry_mob.as_ref(),
             game_logic,
         )?;
+        super::super::mob_member_persist::apply(
+            &snapshot.lifecycle_records.mob_members,
+            game_logic,
+        );
         super::super::power_plant_rods_persist::apply(power_plant_rods, game_logic);
         super::super::cleanup_hazard_persist::apply(
             snapshot.lifecycle_records.cleanup_hazard.as_deref(),

@@ -141,6 +141,8 @@ pub struct LifecycleRecordSnapshots {
     #[serde(default)]
     pub angry_mob: Option<AngryMobRecordSnapshot>,
     #[serde(default)]
+    pub mob_members: Vec<super::mob_member_persist::MobMemberRecord>,
+    #[serde(default)]
     pub power_plant_rods: Option<Vec<PowerPlantRodsRecordSnapshot>>,
     #[serde(default)]
     pub cleanup_hazard: Option<Vec<CleanupHazardRecordSnapshot>>,

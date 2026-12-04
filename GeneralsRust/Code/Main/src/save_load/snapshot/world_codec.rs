@@ -17,6 +17,7 @@ pub(super) fn decode_exact<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Save
 
 pub(crate) fn validate_decoded_world_snapshot(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
     snapshot.lifecycle_records.validate()?;
+    super::mob_member_persist::validate(snapshot)?;
     if let Some(native_lifecycle) = &snapshot.lifecycle_records.native_lifecycle {
         super::native_lifecycle_persist::validate_typed_payload(native_lifecycle)?;
     }

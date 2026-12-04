@@ -2496,7 +2496,7 @@ mod spawn_behavior_parity {
             .mob_member_slaved_updates
             .get_valid_mut(id, generation, epoch)
             .expect("constructed member module")
-            .frames_to_wait = frames;
+            .state.frames_to_wait = frames;
     }
 
     fn force_member_scan(logic: &mut GameLogic, id: ObjectId) {
@@ -2539,7 +2539,7 @@ mod spawn_behavior_parity {
         let members = live_members(&owner, nid);
         let initial: Vec<i32> = members
             .iter()
-            .map(|id| member_module(&owner, *id).frames_to_wait)
+            .map(|id| member_module(&owner, *id).state.frames_to_wait)
             .collect();
         assert!(
             initial.iter().collect::<std::collections::BTreeSet<_>>().len() > 1,
@@ -2558,15 +2558,66 @@ mod spawn_behavior_parity {
         set_member_frames(&mut peer, mid, 14);
 
         owner.update_angry_mob_member_follow();
-        assert_eq!(member_module(&owner, mid).frames_to_wait, 15);
+        assert_eq!(member_module(&owner, mid).state.frames_to_wait, 15);
         assert_eq!(
             owner.host_object(mid).unwrap().model_condition_bits & firing_bits,
             0,
             "pre-throttle player-upgrade weapon maintenance runs on a non-scan frame"
         );
         owner.update_angry_mob_member_follow();
-        assert_eq!(member_module(&owner, mid).frames_to_wait, 0);
-        assert_eq!(member_module(&peer, mid).frames_to_wait, 14);
+        assert_eq!(member_module(&owner, mid).state.frames_to_wait, 0);
+        assert_eq!(member_module(&peer, mid).state.frames_to_wait, 14);
+    }
+
+    #[test]
+    fn mob_member_save_restore_resumes_the_original_throttle_without_rng_draws() {
+        use crate::save_load::snapshot::{SnapshotBuilder, decode_bincode_world_snapshot};
+
+        let (mut source, nexus) = make_nexus_logic_with_member_fields("Squirrelliness = 0.5\n");
+        let (mut receiver, receiver_nexus) =
+            make_nexus_logic_with_member_fields("Squirrelliness = 0.5\n");
+        assert_eq!(nexus, receiver_nexus);
+        fill_initial_members(&mut source, nexus);
+        fill_initial_members(&mut receiver, receiver_nexus);
+        let members = live_members(&source, nexus);
+        let member = members[0];
+        let victim = members[1];
+        let generation = source.host_object(member).unwrap().visual_object_generation;
+        let state = source
+            .mob_member_slaved_updates
+            .get_valid_mut(member, generation, source.visual_world_epoch)
+            .unwrap();
+        state.state.frames_to_wait = 14;
+        state.state.primary_victim = Some(victim);
+        state.state.catch_up_crisis_timer = 3;
+        let original_color = state.state.personal_color_bits;
+        let original_ratio = state.state.squirrelliness_ratio();
+        source.objects.get_mut(&member).unwrap().mob_member_self_tasking = true;
+        set_member_frames(&mut receiver, member, 1);
+
+        let builder = SnapshotBuilder::new();
+        let snapshot = builder.create_world_snapshot(&source).unwrap();
+        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
+        builder.restore_from_snapshot(&decoded, &mut receiver).unwrap();
+
+        let restored = receiver.host_object(member).unwrap();
+        assert!(restored.angry_mob_member);
+        assert_eq!(restored.angry_mob_nexus_id, Some(nexus));
+        assert!(restored.mob_member_self_tasking);
+        let module = member_module(&receiver, member);
+        assert_eq!(module.state.frames_to_wait, 14);
+        assert_eq!(module.state.primary_victim, Some(victim));
+        assert_eq!(module.state.catch_up_crisis_timer, 3);
+        assert_eq!(module.state.personal_color_bits, original_color);
+        assert_eq!(module.state.squirrelliness_ratio().to_bits(), original_ratio.to_bits());
+        assert_eq!(receiver.logic_random.seed_words(), source.logic_random.seed_words());
+
+        source.update_angry_mob_member_follow();
+        receiver.update_angry_mob_member_follow();
+        assert_eq!(member_module(&source, member).state.frames_to_wait, 15);
+        assert_eq!(member_module(&receiver, member).state.frames_to_wait, 15);
+        assert_eq!(receiver.logic_random.seed_words(), source.logic_random.seed_words());
     }
 
     #[test]
@@ -2588,13 +2639,13 @@ mod spawn_behavior_parity {
         owner.objects.get_mut(&nid).unwrap().target = Some(victim);
         force_member_scan(&mut owner, mid);
         owner.update_angry_mob_member_follow();
-        assert_eq!(member_module(&owner, mid).primary_victim, Some(victim));
+        assert_eq!(member_module(&owner, mid).state.primary_victim, Some(victim));
 
         owner.objects.get_mut(&nid).unwrap().target = None;
         force_member_scan(&mut owner, mid);
         owner.update_angry_mob_member_follow();
         assert_eq!(
-            member_module(&owner, mid).primary_victim,
+            member_module(&owner, mid).state.primary_victim,
             Some(victim),
             "clearing the master's current victim does not evict member memory"
         );
@@ -2604,8 +2655,8 @@ mod spawn_behavior_parity {
         set_test_ai_state(&mut owner, nid, AIState::Idle);
         force_member_scan(&mut owner, mid);
         owner.update_angry_mob_member_follow();
-        assert_eq!(member_module(&owner, mid).primary_victim, None);
-        assert_eq!(member_module(&peer, mid).primary_victim, None);
+        assert_eq!(member_module(&owner, mid).state.primary_victim, None);
+        assert_eq!(member_module(&peer, mid).state.primary_victim, None);
     }
 
     #[test]
@@ -2662,7 +2713,7 @@ mod spawn_behavior_parity {
             force_member_scan(&mut owner, mid);
             owner.update_angry_mob_member_follow();
             if expected < 3 {
-                assert_eq!(member_module(&owner, mid).catch_up_crisis_timer, expected);
+                assert_eq!(member_module(&owner, mid).state.catch_up_crisis_timer, expected);
                 assert!(!owner.host_object(mid).unwrap().status.on_die_started);
                 clear_test_member_motion(&mut owner, mid);
                 owner.set_fixture_object_position(mid, glam::Vec3::new(200.0, 0.0, 0.0));

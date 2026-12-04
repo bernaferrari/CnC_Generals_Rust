@@ -1,12 +1,13 @@
 //! Per-world state for authored MobMemberSlavedUpdate instances.
 
 use generals_game_domain::ObjectId;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// C++ `MobStates` (`MobMemberSlavedUpdate.h:58-65`). The current source
 /// update never writes most of these states, but the module serializes the
 /// slot and `doCatchUpLogic` writes `CatchingUp` when used.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MobMemberMobState {
     #[default]
     None,
@@ -14,6 +15,23 @@ pub enum MobMemberMobState {
     CatchupNow,
     CatchingUp,
     Attack,
+}
+
+/// Simulation continuation written by the original update module.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobMemberSlavedUpdateState {
+    pub frames_to_wait: i32,
+    pub mob_state: MobMemberMobState,
+    pub personal_color_bits: [u32; 3],
+    pub primary_victim: Option<ObjectId>,
+    squirrelliness_ratio_bits: u32,
+    pub catch_up_crisis_timer: u32,
+}
+
+impl MobMemberSlavedUpdateState {
+    pub fn squirrelliness_ratio(&self) -> f32 {
+        f32::from_bits(self.squirrelliness_ratio_bits)
+    }
 }
 
 /// Runtime fields of one receiving MobMemberSlavedUpdate module.
@@ -25,12 +43,7 @@ pub enum MobMemberMobState {
 pub struct MobMemberSlavedUpdateRuntime {
     generation: u64,
     epoch: u64,
-    pub frames_to_wait: i32,
-    pub mob_state: MobMemberMobState,
-    pub personal_color: [u8; 3],
-    pub primary_victim: Option<ObjectId>,
-    pub squirrelliness_ratio: f32,
-    pub catch_up_crisis_timer: u32,
+    pub state: MobMemberSlavedUpdateState,
 }
 
 impl MobMemberSlavedUpdateRuntime {
@@ -38,18 +51,29 @@ impl MobMemberSlavedUpdateRuntime {
         generation: u64,
         epoch: u64,
         frames_to_wait: i32,
-        personal_color: [u8; 3],
+        personal_color: [f32; 3],
         squirrelliness_ratio: f32,
     ) -> Self {
+        Self::bind(
+            generation,
+            epoch,
+            MobMemberSlavedUpdateState {
+                frames_to_wait,
+                mob_state: MobMemberMobState::None,
+                personal_color_bits: personal_color.map(f32::to_bits),
+                primary_victim: None,
+                squirrelliness_ratio_bits: squirrelliness_ratio.to_bits(),
+                catch_up_crisis_timer: 0,
+            },
+        )
+    }
+
+    /// Attach saved state to the current Object lifetime.
+    pub fn bind(generation: u64, epoch: u64, state: MobMemberSlavedUpdateState) -> Self {
         Self {
             generation,
             epoch,
-            frames_to_wait,
-            mob_state: MobMemberMobState::None,
-            personal_color,
-            primary_victim: None,
-            squirrelliness_ratio,
-            catch_up_crisis_timer: 0,
+            state,
         }
     }
 

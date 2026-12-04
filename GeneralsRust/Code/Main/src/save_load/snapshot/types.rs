@@ -127,7 +127,8 @@ use std::time::SystemTime;
 /// Version 129 stores twelve gameplay continuations without record framing.
 /// Version 130 stores all lifecycle continuations directly without record tags.
 /// Version 131 stores ScoreKeeper history as typed counters and template maps.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 131;
+/// Version 132 preserves the authored mob member update continuation.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 132;
 pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = WORLD_SNAPSHOT_BINCODE_VERSION;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.

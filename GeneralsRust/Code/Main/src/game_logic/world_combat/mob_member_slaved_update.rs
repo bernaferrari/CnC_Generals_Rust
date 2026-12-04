@@ -85,9 +85,9 @@ impl GameLogic {
         }
         let frames_to_wait = self.logic_random.next_int(0, 20);
         let personal_color = [
-            (self.logic_random.next_real(0.2, 0.4) * 255.0) as u8,
-            (self.logic_random.next_real(0.2, 0.4) * 255.0) as u8,
-            (self.logic_random.next_real(0.2, 0.4) * 255.0) as u8,
+            self.logic_random.next_real(0.2, 0.4),
+            self.logic_random.next_real(0.2, 0.4),
+            self.logic_random.next_real(0.2, 0.4),
         ];
         self.mob_member_slaved_updates.insert(
             id,
@@ -218,17 +218,16 @@ impl GameLogic {
             }
         }
 
-        let mut run_scan = false;
-        if let Some(state) = self.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
-            state.frames_to_wait += 1;
-            if state.frames_to_wait >= 16 {
-                state.frames_to_wait = 0;
-                run_scan = true;
-            }
-        }
-        if !run_scan {
+        let Some(runtime) = self.mob_member_slaved_updates.get_valid_mut(id, generation, epoch)
+        else {
+            return Ok(());
+        };
+        runtime.state.frames_to_wait += 1;
+        if runtime.state.frames_to_wait < 16 {
             return Ok(());
         }
+        runtime.state.frames_to_wait = 0;
+        let squirrelliness_ratio = runtime.state.squirrelliness_ratio();
 
         let (
             member_pos,
@@ -276,14 +275,14 @@ impl GameLogic {
         };
 
         if let Some(victim) = master_victim {
-            if let Some(state) = self.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
-                state.primary_victim = Some(victim);
+            if let Some(runtime) = self.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
+                runtime.state.primary_victim = Some(victim);
             }
         }
         let primary_victim = self
             .mob_member_slaved_updates
             .get_valid(id, generation, epoch)
-            .and_then(|state| state.primary_victim)
+            .and_then(|runtime| runtime.state.primary_victim)
             .filter(|victim| self.objects.get(victim).is_some());
 
         let catch_up_radius_squared = member_pos.distance_squared(master_pos);
@@ -319,10 +318,10 @@ impl GameLogic {
             if catch_up_radius_squared > (facts.must_catch_up_radius * 3.0).powi(2) {
                 let mut kill = false;
                 let mut beeline = false;
-                if let Some(state) = self.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
-                    state.catch_up_crisis_timer += 1;
-                    kill = state.catch_up_crisis_timer > facts.catch_up_crisis_bail_time;
-                    beeline = !kill && state.catch_up_crisis_timer > facts.catch_up_crisis_bail_time / 3;
+                if let Some(runtime) = self.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
+                    runtime.state.catch_up_crisis_timer += 1;
+                    kill = runtime.state.catch_up_crisis_timer > facts.catch_up_crisis_bail_time;
+                    beeline = !kill && runtime.state.catch_up_crisis_timer > facts.catch_up_crisis_bail_time / 3;
                 }
                 if kill {
                     self.kill_mob_member_like_object_kill(id, effects)?;
@@ -336,8 +335,8 @@ impl GameLogic {
         }
 
         if member_moving {
-            if let Some(state) = self.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
-                state.catch_up_crisis_timer = 0;
+            if let Some(runtime) = self.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
+                runtime.state.catch_up_crisis_timer = 0;
             }
             match self.logic_random.next_int(0, 10) {
                 1 => self.apply_host_locomotor_set_at_cell(
@@ -360,8 +359,8 @@ impl GameLogic {
             return Ok(());
         }
 
-        if let Some(state) = self.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
-            state.catch_up_crisis_timer = 0;
+        if let Some(runtime) = self.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
+            runtime.state.catch_up_crisis_timer = 0;
         }
         if !GameLogic::supports_spawn_behavior_child_roster(
             self.objects.get(&master_id).expect("master presence checked"),
@@ -374,16 +373,16 @@ impl GameLogic {
                 object.last_command_source =
                     crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
             }
-            if let Some(state) = self.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
-                state.primary_victim = None;
+            if let Some(runtime) = self.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
+                runtime.state.primary_victim = None;
             }
             return Ok(());
         }
 
         let may_self_task = spawn_count != 0
-            && facts.squirrelliness != 0.0
+            && squirrelliness_ratio != 0.0
             && master_last_source == crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI
-            && (self_tasking_count as f32 / spawn_count as f32) < facts.squirrelliness;
+            && (self_tasking_count as f32 / spawn_count as f32) < squirrelliness_ratio;
         let mut victim = member_victim;
         if may_self_task
             && member_last_source != crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI
@@ -392,8 +391,8 @@ impl GameLogic {
                 if victim != Some(new_target) {
                     victim = Some(new_target);
                     self.mob_member_ai_attack_object(id, new_target, effects)?;
-                    if let Some(state) = self.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
-                        state.mob_state = MobMemberMobState::None;
+                    if let Some(runtime) = self.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
+                        runtime.state.mob_state = MobMemberMobState::None;
                     }
                     if let Some(object) = self.objects.get_mut(&id) {
                         object.mob_member_self_tasking = true;

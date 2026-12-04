@@ -101,6 +101,7 @@ mod world_codec;
 pub(crate) mod ai_player_queue_persist;
 mod ai_team_persist;
 mod angry_mob_persist;
+mod mob_member_persist;
 mod attack_state_persist;
 mod auto_deposit_persist;
 pub(crate) use auto_deposit_persist::{BlackMarketRegistrySnapshot, OilDerrickRegistrySnapshot};
