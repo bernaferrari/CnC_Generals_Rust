@@ -40,7 +40,10 @@ fn firewall_black_napalm_upgraded_segments_and_damage() {
         .activate_firewall(caster, Vec3::new(80.0, 0.0, 0.0))
         .expect("firewall");
     assert!(logic.fire_walls().upgraded_activations >= 1);
-    assert!(logic.fire_walls().upgraded_activations >= 1 || logic.dragon_tank_residual_black_napalm_upgrades > 0);
+    assert!(
+        logic.fire_walls().upgraded_activations >= 1
+            || logic.dragon_tank_residual_black_napalm_upgrades > 0
+    );
 
     let upgraded_segments = logic
         .objects
@@ -74,7 +77,10 @@ fn firewall_black_napalm_upgraded_segments_and_damage() {
             || hp_after + 0.01 < hp_before,
         "upgraded wall should apply 5 dmg residual, before={hp_before} after={hp_after}"
     );
-    assert!(logic.fire_walls().damage_applications >= 1 && logic.fire_walls().total_damage_applied > 0.0);
+    assert!(
+        logic.fire_walls().damage_applications >= 1
+            && logic.fire_walls().total_damage_applied > 0.0
+    );
 }
 
 #[test]
@@ -318,11 +324,13 @@ fn firewall_special_power_applies_line_fire_damage() {
         "units off the fire line must not take residual FireWall damage"
     );
     assert!(
-        game_logic.fire_walls().damage_applications >= 1 && game_logic.fire_walls().total_damage_applied > 0.0,
+        game_logic.fire_walls().damage_applications >= 1
+            && game_logic.fire_walls().total_damage_applied > 0.0,
         "FireWall damage honesty after tick"
     );
     assert!(
-        game_logic.fire_walls().activations >= 1 && game_logic.fire_walls().damage_applications >= 1,
+        game_logic.fire_walls().activations >= 1
+            && game_logic.fire_walls().damage_applications >= 1,
         "combined FireWall host path honesty"
     );
 
