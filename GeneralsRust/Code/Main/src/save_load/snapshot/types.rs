@@ -118,7 +118,9 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// applied object sightings and the pending shot's launch Team and weapon
 /// details inside the same typed world record used by archives and direct Xfer.
 /// Version 121 uses the four door hold flags without serializing door 1 twice.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 121;
+/// Version 122 puts compatibility damage reaction and its pending shot in
+/// the object row. The authored temporary Weapon runtime has one saved copy.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 122;
 pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = WORLD_SNAPSHOT_BINCODE_VERSION;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.

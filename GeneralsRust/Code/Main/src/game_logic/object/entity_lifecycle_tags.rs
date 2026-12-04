@@ -37,8 +37,6 @@ pub const TAG_POISONED: &str = "PoisonedBehavior";
 pub const TAG_DEFECTION: &str = "ObjectDefectionHelper";
 /// C++ FireWeaponPower residual.
 pub const TAG_FIRE_WEAPON_POWER: &str = "FireWeaponPower";
-/// FireWeaponWhenDamaged + temporary weapon runtime + pending name.
-pub const TAG_FIRE_WEAPON_WHEN_DAMAGED: &str = "FireWeaponWhenDamaged";
 /// C++ TransitionDamageFX residual.
 pub const TAG_TRANSITION_DAMAGE_FX: &str = "TransitionDamageFX";
 /// C++ FXListDie residual.
@@ -166,7 +164,6 @@ pub const INVENTORY_TAGS: &[&str] = &[
     TAG_POISONED,
     TAG_DEFECTION,
     TAG_FIRE_WEAPON_POWER,
-    TAG_FIRE_WEAPON_WHEN_DAMAGED,
     TAG_TRANSITION_DAMAGE_FX,
     TAG_FX_LIST_DIE,
     TAG_CREATE_OBJECT_DIE,

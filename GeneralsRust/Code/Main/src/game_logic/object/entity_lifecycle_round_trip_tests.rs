@@ -19,7 +19,7 @@ fn present_groups(
     railroad: Option<&crate::game_logic::host_railroad::HostRailroadCar>,
 ) -> Vec<&'static str> {
     let mut out = Vec::new();
-    let pairs: [(&'static str, bool); 69] = [
+    let pairs = [
         (TAG_STATUS_BITS, true),
         (
             TAG_WEAPON_SLOTS,
@@ -56,11 +56,6 @@ fn present_groups(
         (TAG_POISONED, object.poisoned_behavior.is_some()),
         (TAG_DEFECTION, object.defection_helper.is_some()),
         (TAG_FIRE_WEAPON_POWER, object.fire_weapon_power.is_some()),
-        (
-            TAG_FIRE_WEAPON_WHEN_DAMAGED,
-            object.fire_weapon_when_damaged.is_some()
-                || object.pending_fire_when_damaged_weapon.is_some(),
-        ),
         (
             TAG_TRANSITION_DAMAGE_FX,
             object.transition_damage_fx.is_some(),

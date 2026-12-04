@@ -8,17 +8,8 @@ use super::entity_lifecycle_residuals::{
     SpecialPowerCooldownResidual, WeaponLockResidual,
 };
 use super::entity_lifecycle_tags::*;
-use crate::game_logic::host_fire_weapon_when_damaged::HostFireWeaponWhenDamagedData;
-use crate::game_logic::host_temporary_weapon_behavior::TemporaryWeaponRuntimeBundle;
 use crate::save_load::snapshot::lifecycle_envelope::{EntityLifecycleCodecError, EntityModuleState};
 use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct FireWeaponWhenDamagedBundle {
-    pub data: Option<HostFireWeaponWhenDamagedData>,
-    pub runtime: TemporaryWeaponRuntimeBundle,
-    pub pending_weapon: Option<String>,
-}
 
 /// C++ OverlordContain::xfer portable object and active redirection phase.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -145,18 +136,6 @@ pub(crate) fn collect_module_states(
     push_opt(&mut out, TAG_POISONED, &object.poisoned_behavior)?;
     push_opt(&mut out, TAG_DEFECTION, &object.defection_helper)?;
     push_opt(&mut out, TAG_FIRE_WEAPON_POWER, &object.fire_weapon_power)?;
-    if object.fire_weapon_when_damaged.is_some()
-        || object.pending_fire_when_damaged_weapon.is_some()
-    {
-        out.push(EntityModuleState {
-            tag: TAG_FIRE_WEAPON_WHEN_DAMAGED.to_string(),
-            payload: encode_payload(&FireWeaponWhenDamagedBundle {
-                data: object.fire_weapon_when_damaged.clone(),
-                runtime: object.temporary_weapon_runtime.clone(),
-                pending_weapon: object.pending_fire_when_damaged_weapon.clone(),
-            })?,
-        });
-    }
     push_opt(
         &mut out,
         TAG_TRANSITION_DAMAGE_FX,

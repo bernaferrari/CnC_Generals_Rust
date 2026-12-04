@@ -1,9 +1,7 @@
 //! Apply known envelope tags onto a Main `Object`. Unknown tags are skipped.
 
 use super::Object;
-use super::entity_lifecycle_inventory::{
-    FireWeaponWhenDamagedBundle, decode_firing_tracker, decode_payload,
-};
+use super::entity_lifecycle_inventory::{decode_firing_tracker, decode_payload};
 use super::entity_lifecycle_projectiles::ProjectileFlightResiduals;
 use super::entity_lifecycle_residuals::{
     ActiveBodyCrushResidual, CreateObjectDieTransferResidual, EmoticonSurrenderResidual,
@@ -171,12 +169,6 @@ fn apply_one(
         TAG_POISONED => object.poisoned_behavior = Some(decode_payload(payload)?),
         TAG_DEFECTION => object.defection_helper = Some(decode_payload(payload)?),
         TAG_FIRE_WEAPON_POWER => object.fire_weapon_power = Some(decode_payload(payload)?),
-        TAG_FIRE_WEAPON_WHEN_DAMAGED => {
-            let bundle: FireWeaponWhenDamagedBundle = decode_payload(payload)?;
-            object.fire_weapon_when_damaged = bundle.data;
-            object.temporary_weapon_runtime = bundle.runtime;
-            object.pending_fire_when_damaged_weapon = bundle.pending_weapon;
-        }
         TAG_TRANSITION_DAMAGE_FX => object.transition_damage_fx = Some(decode_payload(payload)?),
         TAG_FX_LIST_DIE => object.fx_list_die = Some(decode_payload(payload)?),
         TAG_CREATE_OBJECT_DIE => object.create_object_die = Some(decode_payload(payload)?),

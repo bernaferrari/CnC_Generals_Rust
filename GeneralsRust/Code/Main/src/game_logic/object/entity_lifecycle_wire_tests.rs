@@ -5,7 +5,7 @@ use crate::save_load::snapshot::lifecycle_envelope::{
     ENTITY_LIFECYCLE_ENVELOPE_VERSION, EntityLifecycleEnvelope, EntityModuleState,
 };
 
-const EXPECTED_INVENTORY_LEN: usize = 72;
+const EXPECTED_INVENTORY_LEN: usize = 71;
 
 pub(super) const EXPECTED_INVENTORY_TAGS: &[&str] = &[
     "StatusBits",
@@ -26,7 +26,6 @@ pub(super) const EXPECTED_INVENTORY_TAGS: &[&str] = &[
     "PoisonedBehavior",
     "ObjectDefectionHelper",
     "FireWeaponPower",
-    "FireWeaponWhenDamaged",
     "TransitionDamageFX",
     "FXListDie",
     "CreateObjectDie",

@@ -751,6 +751,15 @@ impl SnapshotBuilder {
             object.temporary_weapon_runtime =
                 generals_sim::weapon::temporary::TemporaryWeaponRuntimeBundle::default();
         }
+        object.fire_weapon_when_damaged = snapshot
+            .damage_reaction_fallback
+            .as_ref()
+            .and_then(|fallback| fallback.state.clone());
+        object.pending_fire_when_damaged_weapon = snapshot
+            .damage_reaction_fallback
+            .as_ref()
+            .and_then(|fallback| fallback.pending_weapon.clone());
+
         // v7 carries the C++ client-only SuspendFXFrame in a parallel object
         // tail.  Older streams intentionally leave the zero sentinel, while
         // a short/misaligned tail never manufactures a frame for a slot that

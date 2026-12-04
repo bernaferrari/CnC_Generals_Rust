@@ -1127,13 +1127,31 @@ fn authored_reaction_delivers_receiving_fire_ocl_and_private_clock_in_two_worlds
     assert_eq!(state.ammo_in_clip, 1);
     assert_eq!(state.last_fire_frame, 10);
     assert_eq!(state.when_we_can_fire_again, 28);
-    world.frame = 27;
-    authored_temporary_hit(&mut world, source);
-    assert_eq!(temporary_children(&world), 1);
-    world.frame = 28;
-    authored_temporary_hit(&mut world, source);
-    assert_eq!(temporary_children(&world), 2);
-    assert_eq!(world.objects[&victim].health.current, 66.0);
+    use crate::save_load::{Snapshot, SnapshotBuilder, WorldSnapshot, XferLoad, XferSave};
+    use std::io::Cursor;
+
+    let builder = SnapshotBuilder::new();
+    let mut snapshot = builder.create_world_snapshot(&world).unwrap();
+    let mut bytes = Cursor::new(Vec::new());
+    snapshot.xfer(&mut XferSave::new(&mut bytes)).unwrap();
+    let mut loaded_snapshot = WorldSnapshot::default();
+    loaded_snapshot
+        .xfer(&mut XferLoad::new(Cursor::new(bytes.into_inner())))
+        .unwrap();
+    let (mut restored, _, _) = authored_temporary_world(modules, &weapon(17));
+    builder
+        .restore_from_snapshot(&loaded_snapshot, &mut restored)
+        .unwrap();
+
+    for world in [&mut world, &mut restored] {
+        world.frame = 27;
+        authored_temporary_hit(world, source);
+        assert_eq!(temporary_children(world), 1);
+        world.frame = 28;
+        authored_temporary_hit(world, source);
+        assert_eq!(temporary_children(world), 2);
+        assert_eq!(world.objects[&victim].health.current, 66.0);
+    }
     peer.frame = 100;
     authored_temporary_hit(&mut peer, peer_source);
     assert_eq!(peer.objects[&peer_victim].health.current, 71.0);
