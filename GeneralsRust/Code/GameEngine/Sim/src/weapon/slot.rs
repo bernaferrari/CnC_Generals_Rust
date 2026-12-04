@@ -107,11 +107,6 @@ impl Weapon {
         // authored zero delay; no synthetic one-second cooldown is added.
         let reload_time = delay_frames.max(0) as f32 / FPS;
         let pre_attack_delay = (wt.pre_attack_delay.max(0) as f32) / FPS;
-        let projectile_speed = if wt.weapon_speed >= 999_999.0 {
-            0.0
-        } else {
-            wt.weapon_speed
-        };
         let suspend_fx_frame = 0; // Immutable stat lookup has no installed owner deadline.
         // Keep authored range values, as WeaponTemplate does in C++.
         // Runtime applies RANGE first, then one quarter-cell deduction
@@ -149,7 +144,7 @@ impl Weapon {
             // arbitrary non-air mask (for example AntiProjectile) as ground
             // let point-defense-only weapons attack ordinary units.
             can_target_ground: wt.anti_mask.contains(WeaponAntiMask::GROUND),
-            projectile_speed,
+            projectile_speed: wt.weapon_speed,
             pre_attack_delay,
             splash_radius: wt.primary_damage_radius.max(0.0),
             reloading_clip: false,

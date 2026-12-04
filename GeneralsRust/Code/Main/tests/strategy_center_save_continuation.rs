@@ -5,8 +5,6 @@
 //! This is Rust continuation evidence, not C++ save-byte compatibility.
 use game_engine::common::ini::ini_locomotor::LocomotorStore;
 use game_engine::common::game_common::Relationship;
-use gamelogic::object::armor::{TheArmorStore, load_armor_templates_from_str};
-use gamelogic::weapon::{with_weapon_store, with_weapon_store_mut};
 use generals_main::command_system::{CommandType, GameCommand, ModifierKeys};
 use generals_main::game_logic::host_strategy_center::{HostBattlePlan, HostBattlePlanTransition};
 use generals_main::game_logic::object::TurretSubState;
@@ -16,19 +14,20 @@ use generals_main::game_logic::{
 use generals_main::save_load::{
     GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo, SnapshotBuilder,
 };
+use generals_sim::armor::ArmorDefinitions;
 use glam::Vec3;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::Write;
 use std::path::Path;
 use std::process::Command;
+use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
 const CENTER: &str = "AmericaStrategyCenter";
 const GROUND: &str = "StrategySaveGroundTarget";
 const ANCHOR: &str = "StrategySaveEnemyAnchor";
-// No object references this entry. Its public parser admission also confines
-// an incidental leftover ActiveBody constructor to this exact in-memory catalog.
+// An unused entry exercises admission of the same owned armor catalog in both processes.
 const ARMOR_INI: &str = "Armor StrategySaveUnusedArmor\nArmor = DEFAULT 100%\nEnd\n";
 const LOCOMOTOR_PATH: &str = "windows_game/extracted_big_files/INIZH/Data/INI/Locomotor.ini";
 // Exact fields produced for these two names by seed_known_host_locomotors.
@@ -118,7 +117,8 @@ const CASES: [Case; 5] = [
     Case {
         name: "automatic_cooldown",
         explicit: false,
-        checkpoint: 257,
+        // The frame-256 shot applies its queued damage on frame 258.
+        checkpoint: 259,
         end: 480,
     },
     Case {
@@ -137,16 +137,8 @@ const CASES: [Case; 5] = [
 
 fn catalog_world() -> GameLogic {
     assert!(generals_main::assets::get_asset_manager().is_none());
-    gamelogic::initialize_weapon_store().unwrap();
-    with_weapon_store_mut(|store| {
-        assert_eq!(store.get_template_count(), 0);
-        // The three admitted scenario objects have no named weapons. Unused
-        // GLA support definitions retain their normal names. Complete this
-        // empty weapon catalog before any object construction.
-        store.mark_host_bootstrap_complete();
-    })
-    .unwrap();
-    assert_eq!(load_armor_templates_from_str(ARMOR_INI, None).unwrap(), 1);
+    let armor = ArmorDefinitions::load_from_str(ARMOR_INI).unwrap();
+    assert_eq!(armor.len(), 1);
     assert_eq!(fs::read_to_string(LOCOMOTOR_PATH).unwrap(), LOCOMOTOR_INI);
     // Verify the exact authored file parses before entering the bootstrap.
     // The bootstrap reads this same first candidate, stops after success,
@@ -155,6 +147,7 @@ fn catalog_world() -> GameLogic {
     assert_eq!(locomotors.apply_source(LOCOMOTOR_INI).unwrap(), 2);
     assert_eq!(locomotors.get_template_names().len(), 2);
     let mut logic = GameLogic::new();
+    logic.admit_armor_definitions(Arc::new(armor));
     logic.admit_locomotor_definitions(locomotors).unwrap();
     assert!(logic.templates.is_empty());
     // BattlePlanUpdate::onObjectCreated disables the selected turret in C++.
@@ -168,6 +161,7 @@ fn catalog_world() -> GameLogic {
     logic
         .admit_object_ini_sources([("StrategySaveObjects.ini".into(), objects)])
         .unwrap();
+    logic.admit_receiving_weapon_snapshot(Vec::new()).unwrap();
     logic.ensure_ai_faction_templates(Team::GLA);
     assert_eq!(
         logic.host_ai_player_count(),
@@ -201,16 +195,6 @@ fn assert_catalog(logic: &GameLogic) {
             .expect("fixture must not contend for the native template factory")
             .is_none()
     );
-    with_weapon_store(|store| {
-        assert!(store.host_bootstrap_is_complete());
-        assert_eq!(
-            store.get_template_count(),
-            0,
-            "unnamed fixture gained weapon definitions"
-        );
-    })
-    .unwrap();
-    assert_eq!(TheArmorStore::template_count(), 1);
     let mut names: Vec<_> = logic.templates.keys().map(String::as_str).collect();
     names.sort_unstable();
     assert_eq!(names, EXPECTED_TEMPLATES);
