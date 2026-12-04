@@ -102,7 +102,7 @@ pub use ime_manager::{
     simulate_ime_prepare_composition_cycle, simulate_ime_reset, simulate_ime_result_string,
     simulate_ime_start_composition, simulate_ime_update_composition,
 };
-pub mod challenge_game_info;
+mod challenge_game_info;
 pub mod ingame_ui;
 pub mod integrated_ui_system;
 pub mod lan_preferences;
@@ -174,11 +174,6 @@ pub use font::{
 pub use header_template::{HeaderTemplate, HeaderTemplateManager, get_header_template_manager};
 
 // Re-export shell system types for convenience
-pub use challenge_game_info::{
-    challenge_game_info_exists, clear_challenge_game_info, ensure_challenge_game_info,
-    init_challenge_game_info, restore_map_and_template, set_challenge_slot0_and_map,
-    snapshot_map_and_template, with_challenge_game_info, with_challenge_game_info_mut,
-};
 pub use custom_match_preferences::CustomMatchPreferencesStore;
 pub use lan_preferences::LanPreferences;
 pub use lan_setup::get_lan_setup;

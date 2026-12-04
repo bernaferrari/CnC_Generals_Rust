@@ -25,6 +25,43 @@ pub struct SkirmishSlot {
     pub orig_player_template: i32,
 }
 
+impl SkirmishSlot {
+    const CLOSED: i32 = 1;
+    const EASY_AI: i32 = 2;
+    const PLAYER: i32 = 5;
+
+    pub fn closed() -> Self {
+        Self {
+            state: Self::CLOSED,
+            color: -1,
+            start_pos: -1,
+            player_template: -1,
+            team_number: -1,
+            orig_color: -1,
+            orig_start_pos: -1,
+            orig_player_template: -1,
+            ..Self::default()
+        }
+    }
+
+    pub fn human(name: String, player_template: i32) -> Self {
+        Self {
+            state: Self::PLAYER,
+            name,
+            player_template,
+            ..Self::closed()
+        }
+    }
+
+    pub fn is_human(&self) -> bool {
+        self.state == Self::PLAYER
+    }
+
+    pub fn is_occupied(&self) -> bool {
+        matches!(self.state, Self::EASY_AI..=Self::PLAYER)
+    }
+}
+
 /// C++ `SkirmishGameInfo::xfer` payload used as `TheChallengeGameInfo`.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SkirmishGameInfo {

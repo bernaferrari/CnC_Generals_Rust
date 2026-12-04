@@ -914,11 +914,10 @@ impl CnCGameEngine {
             // TheChallengeGameInfo takes part in GameLogic's random color and
             // start selection before map sides and starting units are loaded.
             let manager = self.game_client.campaign_manager_mut();
+            let local_slot = manager.challenge_local_slot_index()
+                .ok_or("Challenge GameInfo has no local slot")?;
             let info = manager.challenge_game_info_mut()
-                .ok_or("Challenge start has no receiving GameInfo")?
-                .game_info_mut();
-            let local_slot = usize::try_from(info.get_local_slot_num())
-                .map_err(|_| "Challenge GameInfo has no local slot")?;
+                .ok_or("Challenge start has no receiving GameInfo")?;
             let count = self.game_logic.multiplayer_definitions.as_ref()
                 .map(|settings| settings.get_num_colors())
                 .unwrap_or_else(|| game_engine::common::ini::ini_multiplayer::with_multiplayer_settings(|settings| settings.get_num_colors()));
@@ -927,10 +926,9 @@ impl CnCGameEngine {
             }
             let mut slots = Vec::new();
             let mut colors = Vec::new();
-            for index in 0..crate::ui::skirmish_menu::MAX_SLOTS {
-                let Some(slot) = info.get_slot(index) else { continue };
+            for (index, slot) in info.slots.iter().enumerate() {
                 if !slot.is_occupied() { continue; }
-                if slot.get_player_template() < 0 {
+                if slot.player_template < 0 {
                     return Err("Challenge GameInfo has unresolved player template".into());
                 }
                 slots.push(crate::skirmish_config::SkirmishSlotConfig {
@@ -939,25 +937,24 @@ impl CnCGameEngine {
                     is_active: true,
                     player_template: crate::skirmish_config::SkirmishPlayerTemplateSelection::Exact {
                         template_name: String::new(),
-                        template_index: slot.get_player_template(),
+                        template_index: slot.player_template,
                     },
                     faction: String::new(),
                     color_rgb: (0, 0, 0),
-                    team: slot.get_team_number(),
-                    start_position: slot.get_start_pos(),
+                    team: slot.team_number,
+                    start_position: slot.start_pos,
                     player_name: String::new(),
                     ai_difficulty: None,
                 });
-                colors.push(slot.get_color());
+                colors.push(slot.color);
             }
             resolve_challenge_slot_randomness(
                 &mut slots, &mut colors, count, &map_name, &self.game_logic.logic_random,
             )?;
             for (slot, &color) in slots.iter().zip(&colors) {
-                if let Some(target) = info.get_slot_mut(slot.slot_index) {
-                    target.set_color(color);
-                    target.set_start_pos(slot.start_position);
-                }
+                let target = &mut info.slots[slot.slot_index];
+                target.color = color;
+                target.start_pos = slot.start_position;
             }
             let local_index = slots.iter().position(|slot| slot.slot_index == local_slot && slot.is_human)
                 .ok_or("Challenge local GameInfo slot is not human")?;

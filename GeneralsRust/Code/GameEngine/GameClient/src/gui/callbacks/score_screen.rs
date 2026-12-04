@@ -235,9 +235,11 @@ fn score_screen_local_slot_template_index(
         return index;
     }
     manager
-        .and_then(CampaignManager::challenge_game_info)
-        .map(|info| from_info(info.game_info()))
-        .flatten()
+        .and_then(|manager| {
+            let index = manager.challenge_local_slot_index()?;
+            let info = manager.challenge_game_info()?;
+            Some(info.slots[index].player_template)
+        })
         .unwrap_or(-1)
 }
 
@@ -341,7 +343,7 @@ fn start_next_campaign_game(effects: &mut WindowEventEffects<'_>) {
         // new input, including zero, before the old match is cleared.
         game_info_starting_cash = manager
             .challenge_game_info()
-            .map(|info| info.game_info().get_starting_cash().count_money());
+            .map(|info| info.starting_cash);
     }
 
     if let Some(data) = game_engine::common::ini::get_global_data() {

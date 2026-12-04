@@ -185,7 +185,7 @@ pub struct CampaignManager {
     campaign_list: Vec<Campaign>,
     current_campaign: Option<usize>,
     current_mission: Option<usize>,
-    challenge_game_info: Option<game_network::SkirmishGameInfo>,
+    challenge_game_info: Option<game_engine::System::ChallengeGameInfoXfer>,
     victorious: bool,
     current_rank_points: i32,
     difficulty: GameDifficulty,
@@ -525,20 +525,30 @@ impl CampaignManager {
         self.xfer_challenge_generals_player_template_num
     }
 
-    pub fn challenge_game_info(&self) -> Option<&game_network::SkirmishGameInfo> {
+    pub fn challenge_game_info(&self) -> Option<&game_engine::System::ChallengeGameInfoXfer> {
         self.challenge_game_info.as_ref()
     }
 
-    pub fn challenge_game_info_mut(&mut self) -> Option<&mut game_network::SkirmishGameInfo> {
+    pub fn challenge_game_info_mut(&mut self) -> Option<&mut game_engine::System::ChallengeGameInfoXfer> {
         self.challenge_game_info.as_mut()
     }
 
+    pub fn challenge_local_slot_index(&self) -> Option<usize> {
+        let info = self.challenge_game_info.as_ref()?;
+        // Challenge slots have no network endpoint. Original getLocalSlotNum
+        // selects the first human with the local IP, which is zero here.
+        if !info.in_game || info.local_ip != 0 {
+            return None;
+        }
+        info.slots.iter().position(|slot| slot.is_human())
+    }
+
     pub fn init_challenge_game_info(&mut self) {
-        crate::gui::challenge_game_info::init_challenge_game_info(&mut self.challenge_game_info);
+        self.challenge_game_info = Some(super::challenge_game_info::new_challenge_game_info());
     }
 
     pub fn clear_challenge_game_info(&mut self) {
-        crate::gui::challenge_game_info::clear_challenge_game_info(&mut self.challenge_game_info);
+        self.challenge_game_info = None;
     }
 
     pub fn set_challenge_slot0_and_map(
@@ -547,12 +557,13 @@ impl CampaignManager {
         display_name: String,
         template_num: i32,
     ) {
-        crate::gui::challenge_game_info::set_challenge_slot0_and_map(
-            &mut self.challenge_game_info,
-            map,
-            display_name,
-            template_num,
+        let info = self.challenge_game_info.get_or_insert_with(
+            super::challenge_game_info::new_challenge_game_info,
         );
+        let mut slot = game_engine::System::ChallengeSlotXfer::human(display_name, template_num);
+        slot.is_accepted = true;
+        info.slots[0] = slot;
+        info.map_name = map;
     }
 
     /// C++ `CampaignManager::xfer` fields written inside `GameLogic::xfer`.
@@ -569,15 +580,8 @@ impl CampaignManager {
             .get_current_campaign()
             .map(|campaign| campaign.is_challenge_campaign)
             .unwrap_or(false);
-        let challenge_info = if is_challenge {
-            Some(
-                crate::gui::challenge_game_info::snapshot_challenge_game_info(
-                    self.challenge_game_info.as_ref(),
-                ),
-            )
-        } else {
-            None
-        };
+        let challenge_info =
+            is_challenge.then(|| self.challenge_game_info.clone().unwrap_or_default());
         // The challenge template is retained on this receiving manager when
         // selection is admitted; capture must not sample another session.
         let generals_template = self.xfer_challenge_generals_player_template_num;
@@ -657,22 +661,11 @@ impl CampaignManager {
             2 => GameDifficulty::Hard,
             _ => GameDifficulty::Normal,
         };
-        if state.is_challenge {
-            if let Some(info) = state.challenge_info {
-                crate::gui::challenge_game_info::restore_challenge_game_info(
-                    &mut self.challenge_game_info,
-                    info,
-                );
-            } else {
-                crate::gui::challenge_game_info::ensure_challenge_game_info(
-                    &mut self.challenge_game_info,
-                );
-            }
-        } else {
-            crate::gui::challenge_game_info::clear_challenge_game_info(
-                &mut self.challenge_game_info,
-            );
-        }
+        self.challenge_game_info = state.is_challenge.then(|| {
+            state
+                .challenge_info
+                .unwrap_or_else(super::challenge_game_info::new_challenge_game_info)
+        });
         self.xfer_challenge_generals_player_template_num = state.generals_template;
     }
 
@@ -716,25 +709,17 @@ impl CampaignManager {
                 .unwrap_or(false);
             xfer.xfer_bool(&mut is_challenge)?;
             if is_challenge {
-                if xfer.is_loading() {
-                    crate::gui::challenge_game_info::ensure_challenge_game_info(
-                        &mut self.challenge_game_info,
-                    );
-                }
-                let mut info = crate::gui::challenge_game_info::snapshot_challenge_game_info(
-                    self.challenge_game_info.as_ref(),
-                );
+                let mut info = if xfer.is_loading() {
+                    super::challenge_game_info::new_challenge_game_info()
+                } else {
+                    self.challenge_game_info.clone().unwrap_or_default()
+                };
                 xfer.xfer_challenge_game_info(&mut info)?;
                 if xfer.is_loading() {
-                    crate::gui::challenge_game_info::restore_challenge_game_info(
-                        &mut self.challenge_game_info,
-                        info,
-                    );
+                    self.challenge_game_info = Some(info);
                 }
             } else if xfer.is_loading() {
-                crate::gui::challenge_game_info::clear_challenge_game_info(
-                    &mut self.challenge_game_info,
-                );
+                self.clear_challenge_game_info();
             }
         }
 

@@ -440,7 +440,7 @@ fn start_challenge_game(
     // application can replace the shell's GameInfo.
     let game_info_starting_cash = campaign_manager
         .challenge_game_info()
-        .map(|info| info.game_info().get_starting_cash().count_money());
+        .map(|info| info.starting_cash);
 
     if effects.input_authority() == crate::core::game_client::ClientInputAuthority::StandaloneCore {
         if let Some(data) = get_global_data() {
@@ -1056,7 +1056,7 @@ mod tests {
         );
         let challenge_map = campaign_manager
             .challenge_game_info()
-            .map(|info| info.game_info().get_map().to_string())
+            .map(|info| info.map_name.clone())
             .unwrap_or_default();
         assert_ne!(
             challenge_map, "maps\\skirmish_only.map",
@@ -1078,15 +1078,7 @@ mod tests {
         );
         let after = campaign_manager
             .challenge_game_info()
-            .map(|info| {
-                (
-                    info.game_info().get_map().to_string(),
-                    info.game_info()
-                        .get_slot(0)
-                        .map(|s| s.get_player_template())
-                        .unwrap_or(-1),
-                )
-            })
+            .map(|info| (info.map_name.as_str(), info.slots[0].player_template))
             .unwrap();
         assert_eq!(after.0, "maps\\GC_ChemGeneral.map");
         assert_eq!(after.1, 3);
