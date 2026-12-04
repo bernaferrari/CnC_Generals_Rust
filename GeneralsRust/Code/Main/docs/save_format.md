@@ -157,7 +157,7 @@ payload exactly.
 - GameClient restores typed Drawable records from the GeneralsRust archive.
   Hosted post-load processing applies the receiving Object transform and
   restarts eligible ambient audio on the receiving mixer.
-- Archive 12 and world schema 143 are the supported save versions. Schema 117
+- Archive 13 and world schema 144 are the supported save versions. Schema 117
   removed positional lifecycle bytes. Schema 118 records SpawnBehavior
   continuation separately from constructor-owned state. Schema 119 includes
   the tertiary weapon leech-range latch in typed WLCH rows. Schema 120
@@ -241,7 +241,7 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break. `validate_world_snapshot_version` accepts exactly world schema 143.
+break. `validate_world_snapshot_version` accepts exactly world schema 144.
 Archive readers reject versions other than 12 before decoding the
 world body, and the world decoder rejects trailing positional bytes.
 The world builder collects lifecycle records directly from their typed
@@ -277,6 +277,12 @@ restore. Save tests exercise typed capture, archive round trips, and restore.
   keeps owner validation. Schema 117 drops the SINI capsule and hex codec.
 
 ### Legacy compatibility inventory
+
+Archive 13 and schema 144 remove the flattened containment links from the
+lifecycle record. Each Object saves its ordered passenger roster and its
+independent contained-by pointer. Loading restores these two facts separately,
+so a Helix's portable structure keeps its parent without taking a passenger
+seat. The Listening Outpost module record retains its capacity and identity.
 
 Archive 12 and schema 143 store producer identity in each Object record.
 A10 admission reads that field, and restore retains IDs of destroyed producers.

@@ -528,10 +528,8 @@ pub struct Force {
 /// Contain module snapshot
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContainModuleSnapshot {
-    pub contained_objects: Vec<ObjectId>,
     pub max_capacity: usize,
     pub contain_type: String,
-    pub exit_positions: Vec<glam::Vec3>,
 }
 
 /// Upgrade module snapshot

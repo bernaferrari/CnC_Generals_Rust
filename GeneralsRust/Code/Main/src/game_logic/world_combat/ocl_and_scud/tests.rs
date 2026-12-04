@@ -845,20 +845,26 @@ fn overlord_contain_gattling_ocl_case(host_name: &str) {
 
 #[test]
 fn authored_helix_creation_uses_payload_and_weapon_not_carrier_name() {
-    use crate::save_load::snapshot::{apply_lifecycle_tail_to_host, capture_lifecycle_tail};
-    let mut world = GameLogic::new();
-    world.admit_object_ini_sources([(
-        "AuthoredHelixPayload.ini".into(),
-        "Object CustomAirCarrier\n\
+    use crate::save_load::snapshot::{
+        SnapshotBuilder, WorldSnapshot, apply_lifecycle_tail_to_host, capture_lifecycle_tail,
+    };
+    let authored = "Object CustomAirCarrier\n\
          KindOf = VEHICLE AIRCRAFT\n\
          WeaponSet\n Conditions = None\n Weapon = PRIMARY HelixMinigunWeapon\n End\n\
          Behavior = HelixContain Cargo\n Slots = 2\n AllowInsideKindOf = INFANTRY\n\
          PayloadTemplateName = CustomPortableGun\n PayloadTemplateName = CustomPassenger CustomPassenger\n End\nEnd\n\
          Object CustomPortableGun\n KindOf = VEHICLE PORTABLE_STRUCTURE\n End\n\
          Object CustomPassenger\n KindOf = INFANTRY\n TransportSlotCount = 1\n End\n\
-         Object ChinaVehicleHelix\n KindOf = VEHICLE AIRCRAFT\n End\n".into(),
-    )]).unwrap();
-    world.add_player(crate::game_logic::Player::new(1, Team::China, "Owner", true));
+         Object ChinaVehicleHelix\n KindOf = VEHICLE AIRCRAFT\n End\n";
+    let session = || {
+        let mut world = GameLogic::new();
+        world
+            .admit_object_ini_sources([("AuthoredHelixPayload.ini".into(), authored.into())])
+            .unwrap();
+        world.add_player(crate::game_logic::Player::new(1, Team::China, "Owner", true));
+        world
+    };
+    let mut world = session();
     let carrier = world.create_object_for_player("CustomAirCarrier", 1, Vec3::ZERO).unwrap();
     let decoy = world.create_object_for_player("ChinaVehicleHelix", 1, Vec3::ZERO).unwrap();
     let host = world.host_object(carrier).unwrap();
@@ -877,9 +883,56 @@ fn authored_helix_creation_uses_payload_and_weapon_not_carrier_name() {
     assert!(!named.is_helix_transport);
     assert!(named.overlord_portable_occupant.is_none());
     assert_eq!(named.authored_weapon_name_for_slot(0), None);
+    let expected_passengers = host.contained_units();
+    let mut receiver = session();
+    let peer_carrier = receiver
+        .create_object_for_player("CustomAirCarrier", 1, Vec3::X)
+        .unwrap();
+    assert_eq!(peer_carrier, carrier);
+    receiver.host_object_mut(carrier).unwrap().occupants.reverse();
+
+    let builder = SnapshotBuilder::new();
+    let archive = builder.create_world_snapshot(&world).unwrap().to_bytes().unwrap();
+    let snapshot = WorldSnapshot::from_bytes(&archive).unwrap();
+
+    let peer = receiver.host_object(carrier).unwrap();
+    let peer_passengers = peer.contained_units();
+    let peer_position = peer.get_position();
+    let mut duplicate = WorldSnapshot::from_bytes(&archive).unwrap();
+    duplicate
+        .objects
+        .get_mut(&carrier)
+        .unwrap()
+        .contained_objects
+        .push(passenger);
+    let mut cycle = WorldSnapshot::from_bytes(&archive).unwrap();
+    cycle.objects.get_mut(&carrier).unwrap().container_object = Some(payload);
+    for (malformed, reason) in [
+        (duplicate, "appears more than once"),
+        (cycle, "contains a cycle"),
+    ] {
+        let error = builder
+            .restore_from_snapshot(&malformed, &mut receiver)
+            .unwrap_err();
+        assert!(error.to_string().contains(reason), "{error}");
+        let untouched = receiver.host_object(carrier).unwrap();
+        assert_eq!(untouched.contained_units(), peer_passengers);
+        assert_eq!(untouched.get_position(), peer_position);
+    }
+
+    builder.restore_from_snapshot(&snapshot, &mut receiver).unwrap();
+
+    let restored = receiver.host_object(carrier).unwrap();
+    assert_eq!(restored.contained_units(), expected_passengers);
+    assert_eq!(restored.overlord_portable_occupant, Some(payload));
+    assert_eq!(receiver.host_object(payload).unwrap().contained_by, Some(carrier));
+    assert!(!receiver.host_object(payload).unwrap().is_held_disabled());
+    for traveler in expected_passengers {
+        assert_eq!(receiver.host_object(traveler).unwrap().contained_by, Some(carrier));
+    }
+    assert_eq!(world.host_object(passenger).unwrap().contained_by, Some(carrier));
     let saved = capture_lifecycle_tail(&world).unwrap();
-    assert!(!saved.contain_links.iter().any(|link| link.occupant_id == payload.0));
-    world.host_object_mut(carrier).unwrap().occupants.clear();
+    world.host_object_mut(carrier).unwrap().overlord_portable_occupant = None;
     world.host_object_mut(payload).unwrap().contained_by = None;
     apply_lifecycle_tail_to_host(&saved, &mut world).unwrap();
     assert_eq!(world.host_object(carrier).unwrap().overlord_portable_occupant, Some(payload));
@@ -888,7 +941,7 @@ fn authored_helix_creation_uses_payload_and_weapon_not_carrier_name() {
 
 #[test]
 fn authored_overlord_initial_payload_redirects_after_bunker_is_installed() {
-    use crate::save_load::snapshot::{apply_lifecycle_tail_to_host, capture_lifecycle_tail};
+    use crate::save_load::snapshot::{SnapshotBuilder, WorldSnapshot};
     let mut world = GameLogic::new();
     world.admit_object_ini_sources([(
         "AuthoredOverlordPayload.ini".into(),
@@ -910,10 +963,12 @@ fn authored_overlord_initial_payload_redirects_after_bunker_is_installed() {
     assert_eq!(world.host_object(passenger).unwrap().contained_by, Some(bunker));
     assert!(world.host_object(passenger).unwrap().is_held_disabled());
     assert!(world.host_object(named).unwrap().occupants.is_empty());
-    let saved = capture_lifecycle_tail(&world).unwrap();
+    let builder = SnapshotBuilder::new();
+    let bytes = builder.create_world_snapshot(&world).unwrap().to_bytes().unwrap();
     world.host_object_mut(bunker).unwrap().occupants.clear();
     world.host_object_mut(passenger).unwrap().contained_by = None;
-    apply_lifecycle_tail_to_host(&saved, &mut world).unwrap();
+    let saved = WorldSnapshot::from_bytes(&bytes).unwrap();
+    builder.restore_from_snapshot(&saved, &mut world).unwrap();
     assert_eq!(world.host_object(passenger).unwrap().contained_by, Some(bunker));
     assert_eq!(world.host_object(bunker).unwrap().contained_units(), vec![passenger]);
 }

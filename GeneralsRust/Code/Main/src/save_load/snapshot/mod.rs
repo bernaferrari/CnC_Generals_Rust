@@ -211,7 +211,7 @@ pub use lifecycle_footers::{
 };
 pub use lifecycle_records::LifecycleRecordSnapshots;
 pub use lifecycle_tail::{
-    ContainLink, LifecycleTail, apply_lifecycle_tail_to_host, capture_lifecycle_tail,
+    LifecycleTail, apply_lifecycle_tail_to_host, capture_lifecycle_tail,
 };
 pub use object::*;
 pub use object_layer_persist::ObjectLayerRecordSnapshot;

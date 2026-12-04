@@ -9,7 +9,6 @@ use super::lifecycle_envelope::EntityLifecycleEnvelope;
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct LifecycleTail {
     pub envelopes: Vec<EntityLifecycleEnvelope>,
-    pub contain_links: Vec<ContainLink>,
     /// Ordered SpawnBehavior rosters, including the C++ m_spawnIDs list.
     pub spawn_behavior_rosters: Vec<SpawnBehaviorRoster>,
     /// Session-owned conductor continuations, in object registration order.
@@ -35,14 +34,6 @@ pub(super) fn preflight_object_status_bits(
     Ok(result)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ContainLink {
-    pub container_id: u32,
-    pub occupant_id: u32,
-    pub container_generation: u32,
-    pub occupant_generation: u32,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpawnBehaviorRoster {
     pub producer_id: u32,
@@ -64,10 +55,6 @@ pub struct SpawnBehaviorRosterChild {
 
 pub fn capture_lifecycle_tail(game_logic: &GameLogic) -> SaveLoadResult<LifecycleTail> {
     let mut tail = LifecycleTail::default();
-    // CPP GameLogic.cpp3816-3821 never reuses ObjectIDs. These links belong
-    // to this Main session; another observer's arena generation cannot author
-    // the saved references. Independent GameWorld saves own their generations.
-    let generation_for = |_host: ObjectId| 1;
     for object in game_logic.host_objects().registered_values() {
         if let Some(car) = game_logic.railroad.get(object.id) {
             tail.railroad_cars.push(car.capture_continuation());
@@ -82,15 +69,6 @@ pub fn capture_lifecycle_tail(game_logic: &GameLogic) -> SaveLoadResult<Lifecycl
                     ))
                 })?,
         );
-        let entity_generation = generation_for(object.id);
-        for occupant in &object.occupants {
-            tail.contain_links.push(ContainLink {
-                container_id: object.id.0,
-                occupant_id: occupant.0,
-                container_generation: entity_generation,
-                occupant_generation: generation_for(*occupant),
-            });
-        }
         let child_entries = object.spawn_behavior_children_with_slots();
         if !child_entries.is_empty() || GameLogic::supports_spawn_behavior_child_roster(object) {
             // C++ can retain an ID in m_spawnIDs after a removal path that
@@ -326,12 +304,12 @@ fn apply_lifecycle_tail_to_host_inner(
         }
     }
     validate_spawn_behavior_rosters(tail, game_logic, &mut candidates)?;
-    validate_overlord_containment_candidates(tail, game_logic, &candidates)?;
+    validate_overlord_containment_candidates(game_logic, &candidates)?;
     commit_lifecycle_candidates(game_logic, candidates)?;
     game_logic.railroad = railroad;
-    apply_host_contain_fixup(tail, game_logic);
+    rebind_helix_portable_structures(game_logic);
     // Resolve saved rail rider IDs to births in this receiving world only
-    // after all candidate objects and containment links have been installed.
+    // after all candidate objects and portable structures have been rebound.
     for envelope in &tail.envelopes {
         game_logic.railed_dock_rebind_after_load(ObjectId(envelope.entity_id));
     }
@@ -525,22 +503,22 @@ fn commit_lifecycle_candidates(
     Ok(())
 }
 
-/// Validate secondary payload identity against this candidate session before
-/// any object or conductor is replaced. Saved links are admitted at the same
-/// commit boundary, so they can restore an otherwise detached live roster.
+/// Validate payload identity against the receiving Object rosters before
+/// committing the detached behavior candidates.
 fn validate_overlord_containment_candidates(
-    tail: &LifecycleTail,
     game_logic: &GameLogic,
     candidates: &[(ObjectId, crate::game_logic::Object)],
 ) -> SaveLoadResult<()> {
+    let candidates: std::collections::HashMap<_, _> =
+        candidates.iter().map(|(id, object)| (*id, object)).collect();
     let object = |id: ObjectId| {
-        candidates
-            .iter()
-            .rev()
-            .find(|(candidate_id, _)| *candidate_id == id)
-            .map(|(_, candidate)| candidate)
-            .or_else(|| game_logic.host_object(id))
+        candidates.get(&id).copied().or_else(|| game_logic.host_object(id))
     };
+    let ordinary_passengers: std::collections::HashSet<_> = game_logic
+        .host_objects()
+        .registered_values()
+        .flat_map(|owner| owner.occupants.iter().copied())
+        .collect();
     let mut helix_portables = std::collections::HashSet::new();
     for id in game_logic.host_objects().registered_keys().copied() {
         let owner = object(id).expect("existing candidate owner");
@@ -550,7 +528,7 @@ fn validate_overlord_containment_candidates(
                     && object(child_id).is_some_and(|child| {
                         child.is_kind_of(crate::game_logic::KindOf::PortableStructure)
                     })
-                    && !tail.contain_links.iter().any(|link| link.occupant_id == child_id.0);
+                    && !ordinary_passengers.contains(&child_id);
                 if !valid {
                     return Err(SaveLoadError::Corrupted(format!(
                         "Helix {} has invalid portable structure ID", id.0
@@ -568,19 +546,7 @@ fn validate_overlord_containment_candidates(
             .filter(|child_id| *child_id != id)
             .and_then(|child_id| object(child_id).map(|child| (child_id, child)))
             .is_some_and(|(child_id, child)| {
-                let saved_owner = tail
-                    .contain_links
-                    .iter()
-                    .rev()
-                    .find(|link| link.occupant_id == child_id.0)
-                    .map(|link| ObjectId(link.container_id));
-                let effective_owner = saved_owner.or(child.contained_by);
-                let literal_member = owner.contained_units().contains(&child_id)
-                    || tail
-                        .contain_links
-                        .iter()
-                        .any(|link| link.container_id == id.0 && link.occupant_id == child_id.0);
-                effective_owner == Some(id) && literal_member
+                child.contained_by == Some(id) && owner.occupants.contains(&child_id)
             });
         if !valid {
             return Err(SaveLoadError::Corrupted(format!(
@@ -592,34 +558,7 @@ fn validate_overlord_containment_candidates(
     Ok(())
 }
 
-fn apply_host_contain_fixup(tail: &LifecycleTail, game_logic: &mut GameLogic) {
-    for link in &tail.contain_links {
-        let container = ObjectId(link.container_id);
-        let occupant = ObjectId(link.occupant_id);
-        let container_live = game_logic.host_object(container).is_some();
-        let occupant_live = game_logic.host_object(occupant).is_some();
-        if !container_live || !occupant_live {
-            log::warn!(
-                "contain fixup orphan container={} occupant={}",
-                link.container_id,
-                link.occupant_id
-            );
-            continue;
-        }
-        if let Some(obj) = game_logic.host_object_mut(occupant) {
-            obj.contained_by = Some(container);
-        }
-        if let Some(obj) = game_logic.host_object_mut(container) {
-            if !obj.occupants.contains(&occupant) {
-                obj.occupants.push(occupant);
-            }
-            if let Some(building) = obj.building_data.as_mut() {
-                if !building.garrisoned_units.contains(&occupant) {
-                    building.garrisoned_units.push(occupant);
-                }
-            }
-        }
-    }
+fn rebind_helix_portable_structures(game_logic: &mut GameLogic) {
     // HelixContain::xfer stores its portable ID separately from the
     // TransportContain list. Restore only friend_setContainedBy; this is not
     // an OpenContain insertion and must not affect the passenger roster.
@@ -737,7 +676,7 @@ mod tests {
 
 
     #[test]
-    fn corrupt_link_counts_reject_before_allocation_and_preserve_receiver() {
+    fn corrupt_lifecycle_counts_reject_before_allocation_and_preserve_receiver() {
         use crate::game_logic::{HostRailroadCar, Object, Team, ThingTemplate};
         let mut owner = GameLogic::new();
         let mut object = Object::new(
@@ -751,12 +690,12 @@ mod tests {
         let mut car = HostRailroadCar::new_carriage(ObjectId(7));
         car.speed = 7.0;
         owner.restore_railroad_car(car);
-        let contain = [0u32, u32::MAX]
+        let roster = [0u32, u32::MAX]
             .into_iter()
             .flat_map(u32::to_le_bytes)
             .collect::<Vec<_>>();
         let envelope = u32::MAX.to_le_bytes();
-        for bytes in [&contain[..], &envelope[..]] {
+        for bytes in [&roster[..], &envelope[..]] {
             // Malformed counts are rejected by the serde wire decode before
             // any candidate is installed, exactly like the old positional
             // prefix decoder did.
@@ -772,28 +711,14 @@ mod tests {
         let bytes = bincode_legacy::serialize(&LifecycleTail::default()).unwrap();
         let decoded: LifecycleTail = bincode_legacy::deserialize(&bytes).unwrap();
         assert!(decoded.envelopes.is_empty());
-        assert!(decoded.contain_links.is_empty());
         assert!(decoded.railroad_cars.is_empty());
         assert!(decoded.spawn_behavior_rosters.is_empty());
     }
 
     #[test]
-    fn absent_lifecycle_field_defaults_to_empty_tail() {
-        let tail = LifecycleTail::default();
-        assert!(tail.envelopes.is_empty());
-        assert!(tail.contain_links.is_empty());
-    }
-
-    #[test]
-    fn encode_decode_preserves_containment_and_spawn_roster() {
+    fn encode_decode_preserves_spawn_roster() {
         let tail = LifecycleTail {
             envelopes: Vec::new(),
-            contain_links: vec![ContainLink {
-                container_id: 4,
-                occupant_id: 5,
-                container_generation: 1,
-                occupant_generation: 1,
-            }],
             railroad_cars: Vec::new(),
             spawn_behavior_rosters: vec![SpawnBehaviorRoster {
                 producer_id: 4,
@@ -831,7 +756,6 @@ mod tests {
         };
         let bytes = bincode_legacy::serialize(&tail).unwrap();
         let decoded: LifecycleTail = bincode_legacy::deserialize(&bytes).expect("roundtrip");
-        assert_eq!(decoded.contain_links, tail.contain_links);
         assert_eq!(decoded.spawn_behavior_rosters, tail.spawn_behavior_rosters);
         assert!(decoded.envelopes.is_empty());
         assert!(decoded.railroad_cars.is_empty());
@@ -986,56 +910,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn capture_keeps_contain_roster_across_same_id_peer_rebirth() {
-        use crate::game_logic::{Object, Team, ThingTemplate};
-
-        let id = ObjectId(9);
-        let mut logic = GameLogic::new();
-        let mut object = Object::new(ThingTemplate::new("CivilianTrainEngine"), id, Team::USA);
-        object.occupants.push(ObjectId(5));
-        assert_eq!(logic.try_add_object(object).unwrap(), id);
-
-        let tail = capture_lifecycle_tail(&logic).expect("valid lifecycle capture");
-        let bytes = bincode_legacy::serialize(&tail).unwrap();
-        let restored: LifecycleTail = bincode_legacy::deserialize(&bytes).unwrap();
-        assert_eq!(restored.contain_links, tail.contain_links);
-        assert_eq!(restored.envelopes[0].entity_id, id.0);
-        let mut peer = GameLogic::new();
-        let spawn_peer = |peer: &mut GameLogic, occupant| {
-            let mut actor = Object::new(ThingTemplate::new("Peer"), id, Team::China);
-            actor.occupants.push(ObjectId(occupant));
-            assert_eq!(peer.try_add_object(actor).unwrap(), id);
-        };
-        spawn_peer(&mut peer, 88);
-        let birth = peer.host_object(id).unwrap().visual_object_generation;
-        peer.clear_all_objects();
-        assert!(peer.host_object(id).is_none());
-        spawn_peer(&mut peer, 77);
-        assert_ne!(
-            peer.host_object(id).unwrap().visual_object_generation,
-            birth
-        );
-
-        let recaptured = capture_lifecycle_tail(&logic).expect("valid lifecycle capture");
-        assert_eq!(bincode_legacy::serialize(&recaptured).unwrap(), bytes);
-        assert_eq!(
-            capture_lifecycle_tail(&peer)
-                .expect("valid lifecycle capture")
-                .contain_links[0]
-                .occupant_id,
-            77
-        );
-        peer.reset();
-        drop(peer);
-        let recaptured = capture_lifecycle_tail(&logic).expect("valid lifecycle capture");
-        assert_eq!(bincode_legacy::serialize(&recaptured).unwrap(), bytes);
-
-        assert_eq!(tail.contain_links.len(), 1);
-        assert_eq!(tail.contain_links[0].container_generation, 1);
-        // Every saved reference belongs to the same monotonic Main identity space.
-        assert_eq!(tail.contain_links[0].occupant_generation, 1);
-    }
     fn continuation_owner() -> GameLogic {
         use crate::game_logic::{Object, Team, ThingTemplate};
         let mut owner = GameLogic::new();

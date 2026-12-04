@@ -139,7 +139,8 @@ use std::time::SystemTime;
 /// Version 141 stores an explicit laser classification for every accepted shot.
 /// Version 142 requires the typed SpawnBehavior roster and scheduler continuation.
 /// Version 143 stores producer identity directly on the Object record.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 143;
+/// Version 144 stores containment rosters only in their Object records.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 144;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {
@@ -314,9 +315,8 @@ pub struct WorldSnapshot {
     /// Geometry of applied object looks and covers in the saved grid.
     pub object_sightings: ObjectSightingsSnapshot,
 
-    /// v9 Entity lifecycle envelopes + contain/producer links + SpawnBehavior
-    /// rosters. Typed serde since schema 59; before that it was the leading
-    /// hand-rolled positional section of `lifecycle_tail`.
+    /// Typed Object behavior envelopes, SpawnBehavior rosters and railroad
+    /// continuations. Object records own ordinary containment and producer IDs.
     #[serde(default)]
     pub lifecycle: LifecycleTail,
 

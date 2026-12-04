@@ -183,7 +183,7 @@ impl SnapshotBuilder {
         pathfinder_ready: bool,
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
-        self.validate_object_restore_admission(objects, game_logic)?;
+        let containment_parents = self.validate_object_restore_admission(objects, game_logic)?;
         super::object_order_persist::validate(saved_order, objects)?;
         self.validate_receiving_object_templates(objects, game_logic)?;
         let ids: Vec<ObjectId> = match saved_order {
@@ -258,7 +258,14 @@ impl SnapshotBuilder {
             max_id = max_id.max(id.0);
         }
 
-        // Fix up container relationships once all objects exist.
+        // OpenContain restored the ordered passenger rosters with their
+        // objects. Resolve the independent parent pointers before callbacks.
+        for (child, parent) in containment_parents {
+            if let Some(object) = game_logic.host_object_mut(child) {
+                object.contained_by = Some(parent);
+            }
+        }
+
         for snapshot in objects.values() {
             self.restore_object_references(snapshot, game_logic)?;
         }
@@ -306,7 +313,7 @@ impl SnapshotBuilder {
         &self,
         objects: &BTreeMap<ObjectId, ObjectSnapshot>,
         game_logic: &GameLogic,
-    ) -> SaveLoadResult<()> {
+    ) -> SaveLoadResult<HashMap<ObjectId, ObjectId>> {
         // SnapshotBuilder has no native receiver. Production restores into a
         // detached candidate; live replacement must explicitly retire through
         // the receiving engine first, before this method mutates any state.
@@ -519,8 +526,7 @@ impl SnapshotBuilder {
                 ));
             }
         }
-        super::containment_admission::validate(objects)?;
-        Ok(())
+        super::containment_admission::resolve_parents(objects)
     }
 
     fn restore_object_with_body_kind(
@@ -1384,26 +1390,6 @@ impl SnapshotBuilder {
         snapshot: &ObjectSnapshot,
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
-        if let Some(container_id) = snapshot.container_object {
-            if game_logic.host_object(container_id).is_some() {
-                if let Some(container) = game_logic.host_object_mut(container_id) {
-                    if !container.occupants.contains(&snapshot.id) {
-                        container.occupants.push(snapshot.id);
-                    }
-                    Self::rebuild_garrisoned_units_from_occupants(container);
-                }
-                if let Some(occupant) = game_logic.host_object_mut(snapshot.id) {
-                    occupant.contained_by = Some(container_id);
-                }
-            } else {
-                log::warn!(
-                    "contain fixup orphan container={} occupant={}",
-                    container_id.0,
-                    snapshot.id.0
-                );
-            }
-        }
-
         // Rebuild the runtime-only pending command only after all object
         // snapshots exist.  A source-backed HDB channel may survive save/load
         // while approaching, unpacking, preparing, or packing; an absent or

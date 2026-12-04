@@ -261,9 +261,7 @@ fn overlord_on_die_deactivates_then_completes_installed_payload_before_removal()
     assert!(owner.host_object(unit).is_some());
 }
 
-#[test]
-fn authored_payload_contain_death_precedes_instant_death_creation_callback() {
-    let authored_source = r#"
+const AUTHORED_OVERLORD_SOURCE: &str = r#"
 Object PhysicalBunkerInfantry
   KindOf = INFANTRY SELECTABLE CAN_ATTACK
   TransportSlotCount = 1
@@ -319,8 +317,11 @@ Object PayloadDeathWitness
  End
 End
 "#;
-    let (mut owner, unit, hull, child) = world_with_authored_death_source(authored_source);
-    let peer_source = authored_source.replace("100%", "25%");
+
+#[test]
+fn authored_payload_contain_death_precedes_instant_death_creation_callback() {
+    let (mut owner, unit, hull, child) = world_with_authored_death_source(AUTHORED_OVERLORD_SOURCE);
+    let peer_source = AUTHORED_OVERLORD_SOURCE.replace("100%", "25%");
     let (peer, _, _, _) = world_with_authored_death_source(&peer_source);
     assert_eq!(
         peer.templates["ChinaTankOverlordBattleBunker"]
@@ -391,10 +392,10 @@ fn malformed_overlord_phase_restore_keeps_running_owner_and_same_id_peer() {
     assert!(phase.redirection_active);
     assert_eq!(phase.portable_occupant, Some(payload));
     // A Helix portable is separate from the passenger roster. This payload
-    // is still listed as a direct containment link from the Overlord.
+    // is still an ordinary passenger in the receiving Overlord's roster.
     phase.helix_transport = true;
     let error = apply_lifecycle_tail_to_host(&tail, &mut owner)
-        .expect_err("reject an authored containment role with incompatible saved links");
+        .expect_err("reject an authored containment role with an incompatible receiving roster");
     assert!(error.to_string().contains("has invalid portable structure ID"));
     assert_eq!(owner.redirected_containment_owner(hull), payload);
     assert_eq!(owner.host_object(unit).unwrap().contained_by, Some(payload));
@@ -403,10 +404,13 @@ fn malformed_overlord_phase_restore_keeps_running_owner_and_same_id_peer() {
 }
 
 #[test]
-fn active_overlord_restore_rejects_wrong_child_and_admits_saved_links() {
-    use crate::save_load::snapshot::{apply_lifecycle_tail_to_host, capture_lifecycle_tail};
-    let (mut owner, unit, hull, payload) = world();
-    let (mut peer, peer_unit, peer_hull, peer_payload) = world();
+fn active_overlord_restore_rejects_wrong_child_and_admits_object_rosters() {
+    use crate::save_load::snapshot::{
+        SnapshotBuilder, WorldSnapshot, apply_lifecycle_tail_to_host, capture_lifecycle_tail,
+    };
+    let (mut owner, unit, hull, payload) = world_with_authored_death_source(AUTHORED_OVERLORD_SOURCE);
+    let (mut peer, peer_unit, peer_hull, peer_payload) =
+        world_with_authored_death_source(AUTHORED_OVERLORD_SOURCE);
     assert_eq!((unit, hull, payload), (peer_unit, peer_hull, peer_payload));
     enter(&mut owner, unit, hull);
     let foreign = peer
@@ -432,10 +436,14 @@ fn active_overlord_restore_rejects_wrong_child_and_admits_saved_links() {
         assert_eq!(peer.redirected_containment_owner(peer_hull), peer_payload);
         assert_eq!(peer.host_object(peer_unit).unwrap().contained_by, None);
     }
-    // Detached restore candidates use the actual saved containment links.
+    let builder = SnapshotBuilder::new();
+    let bytes = builder.create_world_snapshot(&owner).unwrap().to_bytes().unwrap();
     owner.host_object_mut(hull).unwrap().occupants.clear();
     owner.host_object_mut(payload).unwrap().contained_by = None;
-    apply_lifecycle_tail_to_host(&saved, &mut owner).unwrap();
+    assert!(apply_lifecycle_tail_to_host(&saved, &mut owner).is_err());
+
+    let archive = WorldSnapshot::from_bytes(&bytes).unwrap();
+    builder.restore_from_snapshot(&archive, &mut owner).unwrap();
     assert_eq!(owner.redirected_containment_owner(hull), payload);
     assert!(
         owner

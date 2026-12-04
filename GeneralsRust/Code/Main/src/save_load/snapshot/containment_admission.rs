@@ -1,59 +1,56 @@
-//! Validate the saved explicit contained-item graph before any receiving retirement.
+//! Resolve saved Object containment before retiring the receiving roster.
+
 use super::ObjectSnapshot;
 use crate::game_logic::ObjectId;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use std::collections::{BTreeMap, HashMap, HashSet};
-pub(super) fn validate(objects: &BTreeMap<ObjectId, ObjectSnapshot>) -> SaveLoadResult<()> {
-    // Match restore_object_references: an older payload may carry an inverse
-    // container reference not yet present in its container's explicit list.
-    // This temporary validation graph is not a runtime hierarchy or index.
-    let mut lists: HashMap<_, _> = objects
-        .iter()
-        .map(|(id, record)| (*id, record.contained_objects.clone()))
-        .collect();
-    for (id, record) in objects {
-        if let Some(container) = record.container_object {
-            if let Some(items) = lists.get_mut(&container) {
-                if !items.contains(id) {
-                    items.push(*id);
-                }
-            }
-        }
-    }
-    let mut done = HashSet::new();
-    let mut active = HashSet::new();
-    for root in objects.keys().copied() {
-        if done.contains(&root) {
-            continue;
-        }
-        let mut stack = vec![(root, 0usize)];
-        active.insert(root);
-        while let Some((id, next)) = stack.last_mut() {
-            let items = &lists[id];
-            if *next == items.len() {
-                let id = *id;
-                stack.pop();
-                active.remove(&id);
-                done.insert(id);
-                continue;
-            }
-            let child = items[*next];
-            *next += 1;
-            if !objects.contains_key(&child) {
+
+pub(super) fn resolve_parents(
+    objects: &BTreeMap<ObjectId, ObjectSnapshot>,
+) -> SaveLoadResult<HashMap<ObjectId, ObjectId>> {
+    let mut parents = HashMap::new();
+    // OpenContain::loadPostProcess restores its ordered list and sets the
+    // reverse references for its ordinary passengers.
+    for (container, object) in objects {
+        for child in &object.contained_objects {
+            if !objects.contains_key(child) {
                 return Err(SaveLoadError::Corrupted(format!(
                     "contained item {child} has no saved Object"
                 )));
             }
-            if active.contains(&child) {
+            if parents.insert(*child, *container).is_some() {
+                return Err(SaveLoadError::Corrupted(format!(
+                    "contained item {child} appears more than once in saved rosters"
+                )));
+            }
+        }
+    }
+    // Object::loadPostProcess also resolves its independent contained-by
+    // pointer. A Helix portable structure has this pointer without a seat.
+    for (id, object) in objects {
+        if let Some(container) = object.container_object
+            && objects.contains_key(&container)
+        {
+            parents.entry(*id).or_insert(container);
+        }
+    }
+
+    let mut done = HashSet::new();
+    let mut active = HashSet::new();
+    for root in parents.keys().copied() {
+        let mut current = root;
+        while !done.contains(&current) {
+            if !active.insert(current) {
                 return Err(SaveLoadError::Corrupted(
                     "saved contained-item roster contains a cycle".into(),
                 ));
             }
-            if !done.contains(&child) {
-                active.insert(child);
-                stack.push((child, 0));
-            }
+            let Some(parent) = parents.get(&current) else {
+                break;
+            };
+            current = *parent;
         }
+        done.extend(active.drain());
     }
-    Ok(())
+    Ok(parents)
 }

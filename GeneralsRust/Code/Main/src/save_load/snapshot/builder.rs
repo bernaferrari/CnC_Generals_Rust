@@ -438,10 +438,8 @@ impl SnapshotBuilder {
             modules.insert(
                 "Contain".to_string(),
                 ModuleSnapshot::Contain(ContainModuleSnapshot {
-                    contained_objects: object.occupants.clone(),
                     max_capacity: object.max_transport,
                     contain_type: "ListeningOutpost".to_string(),
-                    exit_positions: Vec::new(),
                 }),
             );
         }
