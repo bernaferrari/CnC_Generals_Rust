@@ -84,6 +84,14 @@ Weapon ScatterTableGun\n\
   ScatterTarget = X:0 Y:50\n\
   ScatterTargetScalar = 1\n\
 End\n\
+Weapon ScatterSequenceGun\n\
+  PrimaryDamage = 10\n\
+  AttackRange = 200\n\
+  ScatterTarget = X:1 Y:2\n\
+  ScatterTarget = X:3 Y:4\n\
+  ScatterTarget = X:5 Y:6\n\
+  ScatterTargetScalar = 2\n\
+End\n\
 Weapon LaserCoordGun\n\
   PrimaryDamage = 25\n\
   PrimaryDamageRadius = 120\n\
@@ -1037,4 +1045,57 @@ fn delayed_direct_hit_honors_radius_damage_angle_at_impact() {
         step(&mut world, &[shooter, victim]);
     }
     assert_eq!(hp(&world, victim), 500.0 - 25.0);
+}
+
+#[test]
+fn scatter_sequence_continues_identically_after_same_id_world_restore() {
+    const SHOOTER: &str = "ScatterSequenceShooter";
+    const GUN: &str = "ScatterSequenceGun";
+    fn with_scatter_sequence(seed: u32) -> (GameLogic, ObjectId) {
+        let mut world = world(SHOOTER, GUN);
+        let shooter = world.create_object(SHOOTER, Team::China, Vec3::ZERO).unwrap();
+        world.set_logic_random_seed(seed);
+        (world, shooter)
+    }
+
+    fn draw(world: &mut GameLogic, shooter: ObjectId) -> Option<glam::Vec2> {
+        let rng = world.logic_random.clone();
+        world.objects.get_mut(&shooter).unwrap().take_scatter_table_offset(0, Some(GUN), Some(&rng))
+    }
+
+    let (mut owner, shooter) = with_scatter_sequence(17);
+    let (mut peer, peer_shooter) = with_scatter_sequence(93);
+    assert_eq!(shooter, peer_shooter);
+    let mut owner_control = owner.logic_random.snapshot();
+    let peer_before = peer.logic_random.seed_words();
+    let mut expected = vec![glam::Vec2::new(2.0, 4.0), glam::Vec2::new(6.0, 8.0), glam::Vec2::new(10.0, 12.0)];
+    let first = owner_control.next_int(0, 2) as usize;
+    assert_eq!(draw(&mut owner, shooter), Some(expected.swap_remove(first)));
+    assert_eq!(owner.logic_random.seed_words(), owner_control.seed_words());
+    assert_eq!(peer.logic_random.seed_words(), peer_before);
+    assert!(draw(&mut peer, peer_shooter).is_some());
+    assert_eq!(owner.logic_random.seed_words(), owner_control.seed_words());
+
+    let builder = crate::save_load::SnapshotBuilder::new();
+    let checkpoint = builder.create_world_snapshot(&owner).unwrap();
+    let encoded = bincode_legacy::serialize(&checkpoint).unwrap();
+    let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
+    builder.restore_from_snapshot(&decoded, &mut peer).unwrap();
+    for last in [1, 0] {
+        let position = owner_control.next_int(0, last) as usize;
+        let offset = expected.swap_remove(position);
+        assert_eq!(draw(&mut owner, shooter), Some(offset));
+        assert_eq!(draw(&mut peer, shooter), Some(offset));
+        assert_eq!(owner.logic_random.seed_words(), owner_control.seed_words());
+        assert_eq!(peer.logic_random.seed_words(), owner_control.seed_words());
+    }
+
+    let exhausted_seed = owner_control.seed_words();
+    assert_eq!(draw(&mut owner, shooter), None);
+    assert_eq!(draw(&mut peer, shooter), None);
+    assert_eq!(owner.logic_random.seed_words(), exhausted_seed);
+    assert_eq!(peer.logic_random.seed_words(), exhausted_seed);
+    owner.objects.get_mut(&shooter).unwrap().rebuild_scatter_targets_unused(0, Some(GUN));
+    assert!(draw(&mut owner, shooter).is_some());
+    assert_eq!(draw(&mut peer, shooter), None);
 }

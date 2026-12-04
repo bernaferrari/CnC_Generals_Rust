@@ -461,6 +461,9 @@ fn observe(logic: &GameLogic, ids: Ids, processed: Option<u32>) -> Value {
     let pending = serde_json::to_value(&snapshot.pending_combat).unwrap();
     let mut projectiles = logic.combat_system().projectiles_snapshot();
     projectiles.sort_by_key(|p| p.id);
+    let scatter = [0, 1, 2].map(|slot| center.weapon_scatter_targets_remaining(slot));
+    let scatter_unused = scatter.map(|targets| targets.unwrap_or_default());
+    let scatter_inited = scatter.map(|targets| targets.is_some());
     json!({
         "processed_frame":processed,"next_frame":next,"simulation_time_next_frame":float(frame_time(next)),
         "persisted":{
@@ -497,7 +500,7 @@ fn observe(logic: &GameLogic, ids: Ids, processed: Option<u32>) -> Value {
             "pre_attack_ready_at":float(center.pre_attack_ready_at),
             "consecutive_shot_target":center.consecutive_shot_target.map(|id|id.0),
             "max_shots":center.max_shots_to_fire,"last_fire_frame":center.last_fire_frame,
-            "scatter_unused":center.weapon_scatter_targets_unused,"scatter_inited":center.weapon_scatter_targets_inited
+            "scatter_unused":scatter_unused,"scatter_inited":scatter_inited
         },
         "body_observations":{
             "attack_substate":format!("{:?}",center.attack_substate()),

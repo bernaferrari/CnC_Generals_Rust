@@ -13,6 +13,7 @@ mod firing;
 mod ini;
 mod pitch;
 mod range;
+mod scatter_targets;
 mod selection;
 mod set_flags;
 mod sets;
@@ -66,6 +67,7 @@ pub use range::{
     bridge_abutment_distance_2d, goal_destination_attack_range, goal_destination_minimum_range,
     within_attack_range_exact, within_goal_destination_attack_range_squared,
 };
+pub use scatter_targets::ScatterTargets;
 pub use selection::{
     WeaponCandidate, WeaponChoiceCriteria, WeaponSelection, WeaponSelectionDecision,
     WeaponSelectionHost, WeaponSelectionQuery, WeaponSelectionVictimFacts,

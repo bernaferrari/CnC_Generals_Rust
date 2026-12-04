@@ -347,12 +347,7 @@ impl Weapon {
         pick: impl FnOnce(i32) -> usize,
         ground_height: impl FnOnce(f32, f32) -> Option<f32>,
     ) -> Option<Coord3D> {
-        if self.scatter_targets_unused.is_empty() {
-            return None;
-        }
-        let last = self.scatter_targets_unused.len() as i32 - 1;
-        let random_pick = pick(last);
-        let target_index = self.scatter_targets_unused.swap_remove(random_pick) as usize;
+        let target_index = self.scatter_targets_unused.take(pick, Some)?;
         let Some(scatter_target) = self.template.scatter_targets.get(target_index).copied() else {
             return None;
         };

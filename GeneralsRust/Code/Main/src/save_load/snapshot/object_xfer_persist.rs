@@ -609,8 +609,12 @@ fn capture(game_logic: &GameLogic) -> ObjectXferPersistPayload {
             which_exit_path: object.exit_path_cursor.saved(),
             cheer_timer: object.cheer_timer,
             special_cheering: object_has_special_cheering(object),
-            weapon_scatter_targets_unused: object.weapon_scatter_targets_unused.clone(),
-            weapon_scatter_targets_inited: object.weapon_scatter_targets_inited,
+            weapon_scatter_targets_unused: std::array::from_fn(|slot| {
+                object.weapon_scatter_targets_remaining(slot as u8).unwrap_or_default().to_vec()
+            }),
+            weapon_scatter_targets_inited: std::array::from_fn(|slot| {
+                object.weapon_scatter_targets_remaining(slot as u8).is_some()
+            }),
             weapon_bonus_horde: object.weapon_bonus_horde,
             weapon_bonus_enthusiastic: object.weapon_bonus_enthusiastic,
             weapon_bonus_subliminal: object.weapon_bonus_subliminal,
@@ -879,8 +883,7 @@ fn reset_object_xfer(game_logic: &mut GameLogic) {
         object.open_contain_rally_point = None;
         object.cheer_timer = 0.0;
         set_object_special_cheering(object, false);
-        object.weapon_scatter_targets_unused = Default::default();
-        object.weapon_scatter_targets_inited = [false; 3];
+        object.weapon_scatter_targets = Default::default();
         object.weapon_bonus_horde = false;
         object.weapon_bonus_nationalism = false;
         object.weapon_bonus_fanaticism = false;
@@ -1024,8 +1027,11 @@ fn apply_payload(
                 generals_sim::containment_exit::ExitPathCursor::from_saved(entry.which_exit_path);
             object.cheer_timer = entry.cheer_timer;
             set_object_special_cheering(object, entry.special_cheering);
-            object.weapon_scatter_targets_unused = entry.weapon_scatter_targets_unused;
-            object.weapon_scatter_targets_inited = entry.weapon_scatter_targets_inited;
+            let mut remaining = entry.weapon_scatter_targets_unused.into_iter();
+            object.weapon_scatter_targets = entry.weapon_scatter_targets_inited.map(|initialized| {
+                let unused = remaining.next().unwrap_or_default();
+                initialized.then(|| generals_sim::weapon::ScatterTargets::from_remaining(unused))
+            });
             object.weapon_bonus_horde = entry.weapon_bonus_horde;
             object.weapon_bonus_enthusiastic = entry.weapon_bonus_enthusiastic;
             object.weapon_bonus_subliminal = entry.weapon_bonus_subliminal;

@@ -1891,10 +1891,17 @@ impl Object {
                     .map(|targets| targets.len())
                     .unwrap_or(0)
             });
-        self.weapon_scatter_targets_unused[index] = (0..count)
-            .filter_map(|idx| i32::try_from(idx).ok())
-            .collect();
-        self.weapon_scatter_targets_inited[index] = true;
+        self.weapon_scatter_targets[index]
+            .get_or_insert_with(Default::default)
+            .rebuild(count);
+    }
+
+    /// Remaining authored targets. None denotes a slot awaiting initialization.
+    pub fn weapon_scatter_targets_remaining(&self, slot: u8) -> Option<&[i32]> {
+        self.weapon_scatter_targets
+            .get(usize::from(slot))?
+            .as_ref()
+            .map(generals_sim::weapon::ScatterTargets::remaining)
     }
 
     /// C++ Weapon.cpp:2584-2609 — one unused ScatterTarget per shot.
@@ -1906,46 +1913,39 @@ impl Object {
     ) -> Option<glam::Vec2> {
         let name = weapon_name?;
         let native = self.selected_native_weapon_rule(slot);
-        let targets = native
+        let legacy = if native.is_none() {
+            crate::game_logic::weapon_bootstrap::host_scatter_targets_for_weapon_name(name)
+        } else {
+            Vec::new()
+        };
+        let count = native
             .as_ref()
-            .map(|rule| {
-                rule.scatter_targets
-                    .iter()
-                    .map(|point| (point.x, point.y))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_else(|| {
-                crate::game_logic::weapon_bootstrap::host_scatter_targets_for_weapon_name(name)
-            });
-        if targets.is_empty() {
+            .map_or(legacy.len(), |rule| rule.scatter_targets.len());
+        if count == 0 {
             return None;
         }
-        let index = usize::from(slot);
-        if index >= 3 {
-            return None;
-        }
-        if !self.weapon_scatter_targets_inited[index] {
-            self.rebuild_scatter_targets_unused(slot, Some(name));
-        }
-        if self.weapon_scatter_targets_unused[index].is_empty() {
-            return None;
-        }
-        let last = self.weapon_scatter_targets_unused[index].len() as i32 - 1;
-        let pick = random.map_or_else(
-            || game_engine::common::random_value::get_game_logic_random_value(0, last),
-            |random| random.next_int(0, last),
-        ) as usize;
-        let target_index = self.weapon_scatter_targets_unused[index][pick] as usize;
-        let (offset_x, offset_y) = *targets.get(target_index)?;
+        let sequence = self.weapon_scatter_targets.get_mut(usize::from(slot))?;
+        let sequence = sequence.get_or_insert_with(|| {
+            let mut sequence = generals_sim::weapon::ScatterTargets::default();
+            sequence.rebuild(count);
+            sequence
+        });
+        let (offset_x, offset_y) = sequence.take(
+            |last| random.map_or_else(
+                || game_engine::common::random_value::get_game_logic_random_value(0, last),
+                |random| random.next_int(0, last),
+            ) as usize,
+            |index| match &native {
+                Some(rule) => rule.scatter_targets.get(index).map(|point| (point.x, point.y)),
+                None => legacy.get(index).copied(),
+            },
+        )?;
         let scalar = native
             .as_ref()
             .map(|rule| rule.scatter_target_scalar)
             .unwrap_or_else(|| {
-                crate::game_logic::weapon_bootstrap::host_scatter_target_scalar_for_weapon_name(
-                    name,
-                )
+                crate::game_logic::weapon_bootstrap::host_scatter_target_scalar_for_weapon_name(name)
             });
-        self.weapon_scatter_targets_unused[index].swap_remove(pick);
         Some(glam::Vec2::new(offset_x * scalar, offset_y * scalar))
     }
 }

@@ -91,7 +91,7 @@ pub struct Weapon {
     pub(crate) num_shots_for_current_barrel: i32,
 
     /// Unused scatter targets tracking
-    pub(crate) scatter_targets_unused: Vec<i32>,
+    pub(crate) scatter_targets_unused: generals_sim::weapon::ScatterTargets,
 
     /// Whether weapon is pitch limited
     pub(crate) pitch_limited: bool,
@@ -162,7 +162,7 @@ impl Weapon {
             max_shot_count: NO_MAX_SHOTS_LIMIT,
             current_barrel: 0,
             num_shots_for_current_barrel: shots_per_barrel,
-            scatter_targets_unused: Vec::new(),
+            scatter_targets_unused: Default::default(),
             pitch_limited,
             leech_weapon_range_active: false,
             barrel_count: 1,
@@ -1076,10 +1076,8 @@ impl Weapon {
 
     /// C++ Weapon::rebuildScatterTargets (Weapon.cpp:1864).
     fn rebuild_scatter_targets(&mut self) {
-        self.scatter_targets_unused.clear();
-        for i in 0..self.template.get_scatter_targets_count() {
-            self.scatter_targets_unused.push(i as i32);
-        }
+        self.scatter_targets_unused
+            .rebuild(self.template.get_scatter_targets_count());
     }
 
     /// Get weapon status

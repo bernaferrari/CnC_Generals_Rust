@@ -199,8 +199,8 @@ fn snapshot_round_trips_object_xfer_clocks() {
         object.cheer_timer = 1.5;
         object.model_condition_bits |=
             1u128 << crate::game_logic::host_enum_table_residual::special_cheering_model_bit();
-        object.weapon_scatter_targets_unused = [vec![2, 0], vec![1], Vec::new()];
-        object.weapon_scatter_targets_inited = [true, true, false];
+        object.weapon_scatter_targets = [Some(vec![2, 0]), Some(vec![1]), None]
+            .map(|remaining| remaining.map(generals_sim::weapon::ScatterTargets::from_remaining));
         object.weapon_bonus_horde = true;
         object.weapon_bonus_enthusiastic = true;
         object.weapon_bonus_subliminal = true;
@@ -264,10 +264,9 @@ fn snapshot_round_trips_object_xfer_clocks() {
         "SPECIAL_CHEERING must survive load"
     );
     assert_eq!(
-        loaded.weapon_scatter_targets_unused,
-        [vec![2, 0], vec![1], Vec::new()]
+        [0, 1, 2].map(|slot| loaded.weapon_scatter_targets_remaining(slot)),
+        [Some(&[2, 0][..]), Some(&[1][..]), None]
     );
-    assert_eq!(loaded.weapon_scatter_targets_inited, [true, true, false]);
     assert!(loaded.weapon_bonus_horde);
     assert!(loaded.weapon_bonus_enthusiastic);
     assert!(loaded.weapon_bonus_subliminal);
@@ -368,8 +367,8 @@ fn absent_suffix_clears_stale_object_xfer() {
         object.cheer_timer = 2.0;
         object.model_condition_bits |=
             1u128 << crate::game_logic::host_enum_table_residual::special_cheering_model_bit();
-        object.weapon_scatter_targets_unused = [vec![3], Vec::new(), Vec::new()];
-        object.weapon_scatter_targets_inited = [true, false, false];
+        object.weapon_scatter_targets = [Some(vec![3]), None, None]
+            .map(|remaining| remaining.map(generals_sim::weapon::ScatterTargets::from_remaining));
         object.weapon_bonus_horde = true;
         object.weapon_bonus_enthusiastic = true;
         object.weapon_bonus_subliminal = true;
@@ -405,12 +404,8 @@ fn absent_suffix_clears_stale_object_xfer() {
     assert_eq!(object.cheer_timer, 0.0);
     assert!(!object_has_special_cheering(&object));
     assert!(
-        object
-            .weapon_scatter_targets_unused
-            .iter()
-            .all(Vec::is_empty)
+        [0, 1, 2].iter().all(|&slot| object.weapon_scatter_targets_remaining(slot).is_none())
     );
-    assert_eq!(object.weapon_scatter_targets_inited, [false, false, false]);
     assert!(!object.weapon_bonus_horde);
     assert!(!object.weapon_bonus_enthusiastic);
     assert!(!object.weapon_bonus_subliminal);
@@ -517,8 +512,8 @@ fn oxob_round_trips_cheer_scatter_horde_bonus() {
         object.cheer_timer = 2.25;
         object.model_condition_bits |=
             1u128 << crate::game_logic::host_enum_table_residual::special_cheering_model_bit();
-        object.weapon_scatter_targets_unused = [vec![4, 1, 0], Vec::new(), vec![2]];
-        object.weapon_scatter_targets_inited = [true, false, true];
+        object.weapon_scatter_targets = [Some(vec![4, 1, 0]), None, Some(vec![2])]
+            .map(|remaining| remaining.map(generals_sim::weapon::ScatterTargets::from_remaining));
         object.weapon_bonus_horde = true;
         object.weapon_bonus_enthusiastic = true;
         object.weapon_bonus_subliminal = true;
@@ -539,10 +534,9 @@ fn oxob_round_trips_cheer_scatter_horde_bonus() {
     assert!((loaded.cheer_timer - 2.25).abs() < 1e-4);
     assert!(object_has_special_cheering(&loaded));
     assert_eq!(
-        loaded.weapon_scatter_targets_unused,
-        [vec![4, 1, 0], Vec::new(), vec![2]]
+        [0, 1, 2].map(|slot| loaded.weapon_scatter_targets_remaining(slot)),
+        [Some(&[4, 1, 0][..]), None, Some(&[2][..])]
     );
-    assert_eq!(loaded.weapon_scatter_targets_inited, [true, false, true]);
     assert!(loaded.weapon_bonus_horde);
     assert!(loaded.weapon_bonus_enthusiastic);
     assert!(loaded.weapon_bonus_subliminal);

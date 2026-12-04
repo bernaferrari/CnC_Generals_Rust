@@ -1463,13 +1463,10 @@ pub struct Object {
     /// muzzle/FX state.
     #[serde(default)]
     pub weapon_barrel_states: [WeaponBarrelState; 3],
-    /// C++ `Weapon::m_scatterTargetsUnused` per WeaponSet slot. Rebuilt on
-    /// clip reload; exhausted mid-clip falls back to ScatterRadius.
+    /// C++ Weapon scatter sequence per slot. An initialized, empty table
+    /// falls back to ScatterRadius until the clip or weapon changes.
     #[serde(default)]
-    pub weapon_scatter_targets_unused: [Vec<i32>; 3],
-    /// Whether this slot has rebuilt its unused scatter table this clip.
-    #[serde(default)]
-    pub weapon_scatter_targets_inited: [bool; 3],
+    pub(crate) weapon_scatter_targets: [Option<generals_sim::weapon::ScatterTargets>; 3],
 
     /// C++ Weapon PRE_ATTACK residual: target being wound up against.
     #[serde(default)]

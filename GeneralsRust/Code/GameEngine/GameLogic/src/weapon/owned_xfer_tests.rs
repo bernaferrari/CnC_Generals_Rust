@@ -107,18 +107,27 @@ fn saved_projectile_stream_fixup_uses_only_the_receiving_object_store() {
     let template = test_weapon_template("OwnedGun", 4);
     let mut source = Weapon::new_at(template.clone(), WeaponSlotType::Primary, 40);
     source.projectile_stream_id = 77;
+    source.scatter_targets_unused = generals_sim::weapon::ScatterTargets::from_remaining(vec![2, 0, 1]);
     let mut bytes = Vec::new();
     source
         .xfer_with_templates(&mut XferSave::new(Cursor::new(&mut bytes), 1), &mut |_| {
             panic!("saving does not resolve definitions")
         })
         .unwrap();
+    // The version-3 weapon record ends with the original scatter list and two flags.
+    let mut scatter_suffix = 3u16.to_le_bytes().to_vec();
+    for index in [2i32, 0, 1] {
+        scatter_suffix.extend_from_slice(&index.to_le_bytes());
+    }
+    scatter_suffix.extend_from_slice(&[0, 0]);
+    assert!(bytes.ends_with(&scatter_suffix));
     let mut receiver = Weapon::new_at(template.clone(), WeaponSlotType::Primary, 40);
     receiver
         .xfer_with_templates(&mut XferLoad::new(Cursor::new(&bytes), 1), &mut |_| {
             Ok(Some(template.clone()))
         })
         .unwrap();
+    assert_eq!(receiver.crc_snapshot_fields().scatter_targets_unused, vec![2, 0, 1]);
     receiver.load_post_process_with_objects(&mut |id| {
         assert_eq!(id, 77);
         true

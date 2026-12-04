@@ -2891,13 +2891,13 @@ fn cpp_parity_reload_with_bonus_propagates_shared_reload() {
     template.scatter_targets = vec![Coord2D { x: 1.0, y: 0.0 }, Coord2D { x: 0.0, y: 1.0 }];
     let mut firing = Weapon::new(Arc::new(template), WeaponSlotType::Primary);
     firing.ammo_in_clip = 1;
-    firing.scatter_targets_unused.clear();
+    firing.scatter_targets_unused = Default::default();
     firing
         .reload_with_bonus(0, &WeaponBonus::new(), false)
         .unwrap();
     assert_eq!(firing.ammo_in_clip, 4);
     assert_eq!(firing.load_status(), WeaponStatus::ReloadingClip);
-    assert_eq!(firing.scatter_targets_unused, vec![0, 1]);
+    assert_eq!(firing.scatter_targets_unused.remaining(), &[0, 1]);
 }
 #[test]
 fn cpp_parity_is_damage_weapon_matches_cpp_special_cases() {

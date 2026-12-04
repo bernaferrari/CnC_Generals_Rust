@@ -200,8 +200,7 @@ impl Object {
         let authored_config_changed = source_weapon_name.is_some()
             && self.weapon_barrel_states[index].shots_per_barrel != shots_per_barrel;
         if source_changed {
-            self.weapon_scatter_targets_unused[index].clear();
-            self.weapon_scatter_targets_inited[index] = false;
+            self.weapon_scatter_targets[index] = None;
         }
         let state = &mut self.weapon_barrel_states[index];
         if source_changed || authored_config_changed {

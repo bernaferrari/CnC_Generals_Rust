@@ -67,7 +67,7 @@ impl Weapon {
             max_shot_count: self.max_shot_count,
             cur_barrel: self.current_barrel,
             num_shots_for_cur_barrel: self.num_shots_for_current_barrel,
-            scatter_targets_unused: self.scatter_targets_unused.clone(),
+            scatter_targets_unused: self.scatter_targets_unused.remaining().to_vec(),
             pitch_limited: self.pitch_limited,
             leech_weapon_range_active: self.leech_weapon_range_active,
         }
@@ -222,20 +222,23 @@ impl Weapon {
         xfer.xfer_int(&mut self.num_shots_for_current_barrel)
             .map_err(|e| e.to_string())?;
 
-        let mut scatter_count = self.scatter_targets_unused.len().min(u16::MAX as usize) as u16;
+        let mut scatter_count = self.scatter_targets_unused.remaining().len().min(u16::MAX as usize) as u16;
         xfer.xfer_unsigned_short(&mut scatter_count)
             .map_err(|e| e.to_string())?;
 
         if xfer.get_xfer_mode() == XferMode::Load {
-            self.scatter_targets_unused.clear();
+            let mut remaining = Vec::with_capacity(scatter_count as usize);
             for _ in 0..scatter_count {
                 let mut value = 0;
                 xfer.xfer_int(&mut value).map_err(|e| e.to_string())?;
-                self.scatter_targets_unused.push(value);
+                remaining.push(value);
             }
+            self.scatter_targets_unused =
+                generals_sim::weapon::ScatterTargets::from_remaining(remaining);
         } else {
             for &entry in self
                 .scatter_targets_unused
+                .remaining()
                 .iter()
                 .take(scatter_count as usize)
             {
