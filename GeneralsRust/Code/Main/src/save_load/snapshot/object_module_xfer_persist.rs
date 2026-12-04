@@ -1298,13 +1298,8 @@ mod tests {
 
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
-        assert!(
-            LifecycleRecords::from_typed(&snapshot.lifecycle_records)
-                .unwrap()
-                .get(OXFR_MAGIC)
-                .is_some(),
-            "OXFR typed record must be present"
-        );
+        let modules = &snapshot.lifecycle_records.object_module_xfer;
+        assert_eq!(modules.off_map.len(), snapshot.objects.len());
 
         let mut loaded = GameLogic::new();
         loaded.templates = source.templates.clone();

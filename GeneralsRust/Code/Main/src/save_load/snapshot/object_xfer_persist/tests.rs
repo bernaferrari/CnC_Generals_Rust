@@ -225,17 +225,8 @@ fn snapshot_round_trips_object_xfer_clocks() {
 
     let builder = super::super::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
-    assert!(
-        prepare(
-            &super::super::lifecycle_records::LifecycleRecords::from_typed(
-                &snapshot.lifecycle_records,
-            )
-            .unwrap(),
-        )
-        .unwrap()
-        .is_some(),
-        "OXOB typed record must be present"
-    );
+    let record = snapshot.lifecycle_records.object_xfer.as_ref().unwrap();
+    assert!(record.prior.objects.iter().any(|row| row.object_id == id.0));
 
     // The loading game owns the same authored INI before the save is applied.
     let mut restored = GameLogic::new();
