@@ -31,10 +31,11 @@ impl GameLogic {
             let mut fired = zone.leftover_effects_fired;
             let position = zone.position;
             let radius = zone.radius;
+            let black_napalm = zone.black_napalm;
             let definition = if fired {
                 FirestormVisualDefinition::default()
             } else {
-                self.helix_firestorm_visual_definition(zone.black_napalm)
+                self.helix_firestorm_visual_definition(black_napalm)
             };
 
             update_firestorm_visuals(
