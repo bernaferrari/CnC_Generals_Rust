@@ -9,7 +9,7 @@ fn snapshot_restores_session_clock_and_partial_fixed_step() {
     assert!(initial.accumulated_time_seconds > 0.0);
     let saved_time = original.get_total_play_time();
     let builder = SnapshotBuilder::new();
-    let mut snapshot = builder.create_world_snapshot(&original).unwrap();
+    let snapshot = builder.create_world_snapshot(&original).unwrap();
     let bytes = snapshot.to_bytes().unwrap();
     let mut snapshot = WorldSnapshot::from_bytes(&bytes).unwrap();
 
@@ -217,7 +217,7 @@ fn simulation_clock_follows_logic_steps_not_presentation_timestamps() {
     assert!(saw_ai_update, "the owned AI must actually update");
 
     let builder = SnapshotBuilder::new();
-    let mut snapshot = builder.create_world_snapshot(&first).unwrap();
+    let snapshot = builder.create_world_snapshot(&first).unwrap();
     let bytes = snapshot.to_bytes().unwrap();
     let mut snapshot = WorldSnapshot::from_bytes(&bytes).unwrap();
     let mut restored = GameLogic::new();

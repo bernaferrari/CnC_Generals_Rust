@@ -137,9 +137,9 @@ fn append_while_waiting_survives_the_pending_path_result() {
     let builder = generals_main::save_load::SnapshotBuilder::new();
     assert!(world.append_unit_waypoint(id, second));
     assert!(world.append_unit_waypoint(id, third));
-    let mut snapshot = builder.create_world_snapshot(&world).unwrap();
+    let snapshot = builder.create_world_snapshot(&world).unwrap();
     let bytes = snapshot.to_bytes().unwrap();
-    let mut snapshot = WorldSnapshot::from_bytes(&bytes).unwrap();
+    let snapshot = WorldSnapshot::from_bytes(&bytes).unwrap();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
@@ -410,7 +410,7 @@ fn waypoints_are_traversed_in_order_by_the_owning_world() {
         .create_world_snapshot(&world)
         .expect("capture route");
     let bytes = snapshot.to_bytes().expect("write route");
-    let mut snapshot = WorldSnapshot::from_bytes(&bytes).expect("read route");
+    let snapshot = WorldSnapshot::from_bytes(&bytes).expect("read route");
     let unit = world.host_object(id).unwrap();
     let saved_motion = (
         unit.get_position(),

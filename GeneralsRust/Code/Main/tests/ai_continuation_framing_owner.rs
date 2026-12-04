@@ -47,7 +47,7 @@ fn live_ai_continuation_round_trips_without_touching_a_peer() {
         "this witness exercises the former one-byte limit"
     );
     let bytes = snapshot.to_bytes().unwrap();
-    let mut decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
+    let decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
     let mut restored = world();
     builder
         .restore_from_snapshot(&decoded, &mut restored)

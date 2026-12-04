@@ -126,7 +126,7 @@ fn queued_ordinary_path_uses_controller_type_and_survives_save_load() {
 
     // Save before the queued search executes and resume it in another session.
     let builder = generals_main::save_load::SnapshotBuilder::new();
-    let mut saved = builder.create_world_snapshot(&no_controller).unwrap();
+    let saved = builder.create_world_snapshot(&no_controller).unwrap();
     let bytes = saved.to_bytes().unwrap();
     let saved = generals_main::save_load::WorldSnapshot::from_bytes(&bytes).unwrap();
     let (mut restored, restored_id) = world(&map, true);

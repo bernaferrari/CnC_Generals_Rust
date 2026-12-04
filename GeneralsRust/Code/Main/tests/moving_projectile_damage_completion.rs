@@ -164,9 +164,9 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
     );
     {
         use generals_main::save_load::{ WorldSnapshot};
-        let mut xfer_source = builder.create_world_snapshot(&running.world).unwrap();
+        let xfer_source = builder.create_world_snapshot(&running.world).unwrap();
         let stream = xfer_source.to_bytes().unwrap();
-        let mut xfer_snapshot = WorldSnapshot::from_bytes(&stream).unwrap();
+        let xfer_snapshot = WorldSnapshot::from_bytes(&stream).unwrap();
         let mut xfer_receiver = make(THROTTLE_MS);
         builder
             .restore_from_snapshot(&xfer_snapshot, &mut xfer_receiver.world)

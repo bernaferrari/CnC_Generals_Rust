@@ -10,7 +10,7 @@ use gamelogic::scripting::{
 use generals_main::{
     game_logic::{BuildingData, BuildingType, GameLogic, GameMode, ObjectId, Player, Team},
     save_load::{
-        Snapshot, SnapshotBuilder, WORLD_SNAPSHOT_BINCODE_VERSION,
+        SnapshotBuilder, WORLD_SNAPSHOT_BINCODE_VERSION,
         snapshot::WorldSnapshot,
     },
 };
@@ -307,7 +307,7 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
     // Direct Xfer must carry the same Team identity and Object completion.
     let mut direct: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
     let direct_bytes = direct.to_bytes().unwrap();
-    let mut direct_decoded = WorldSnapshot::from_bytes(&direct_bytes).unwrap();
+    let direct_decoded = WorldSnapshot::from_bytes(&direct_bytes).unwrap();
     assert_eq!(direct_decoded.version, WORLD_SNAPSHOT_BINCODE_VERSION);
     assert_typed_continuations(&direct_decoded);
     let (mut direct_restored, _, _) = world(root.path(), "Receiving");

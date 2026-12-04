@@ -1461,7 +1461,7 @@ fn transport_exit_door_continues_across_bincode_and_typed_world() {
         321.0
     );
     let binary = clone_bincode_snapshot(&snapshot);
-    let mut source = clone_bincode_snapshot(&snapshot);
+    let source = clone_bincode_snapshot(&snapshot);
     let bytes = source.to_bytes().unwrap();
     let mut direct = WorldSnapshot::from_bytes(&bytes).unwrap();
     let (mut first, _, _) = world(&map, false);
@@ -1848,7 +1848,6 @@ fn current_default_snapshot_roundtrips_and_restores() {
     let mut direct_source = WorldSnapshot::default();
     let direct_bytes = direct_source.to_bytes().expect("current default snapshot writes as direct Xfer");
     assert_eq!(direct_source.version, WORLD_SNAPSHOT_BINCODE_VERSION);
-    direct_bytes.set_position(0);
     let mut direct_decoded = WorldSnapshot::from_bytes(&direct_bytes).expect("current default snapshot reads as direct Xfer");
     assert_eq!(direct_decoded.version, WORLD_SNAPSHOT_BINCODE_VERSION);
     assert!(

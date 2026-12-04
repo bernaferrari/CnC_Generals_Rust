@@ -181,9 +181,9 @@ fn mark_unit_moving(world: &mut GameLogic, id: ObjectId) {
 
 fn xfer_world_snapshot(world: &GameLogic) -> generals_main::save_load::WorldSnapshot {
     use generals_main::save_load::{ WorldSnapshot};
-    let mut snapshot = SnapshotBuilder::new().create_world_snapshot(world).unwrap();
+    let snapshot = SnapshotBuilder::new().create_world_snapshot(world).unwrap();
     let bytes = snapshot.to_bytes().unwrap();
-    let mut loaded = WorldSnapshot::from_bytes(&bytes).unwrap();
+    let loaded = WorldSnapshot::from_bytes(&bytes).unwrap();
     loaded
 }
 
@@ -1654,9 +1654,9 @@ fn queued_search_uses_the_current_owners_locomotor_surfaces() {
     // tunneling from the invalid start and may reach the requested goal.
     let builder = generals_main::save_load::SnapshotBuilder::new();
     use generals_main::save_load::{ WorldSnapshot};
-    let mut snapshot = builder.create_world_snapshot(&changed).unwrap();
+    let snapshot = builder.create_world_snapshot(&changed).unwrap();
     let bytes = snapshot.to_bytes().unwrap();
-    let mut snapshot = WorldSnapshot::from_bytes(&bytes).unwrap();
+    let snapshot = WorldSnapshot::from_bytes(&bytes).unwrap();
     let mut restored = world(&map);
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
