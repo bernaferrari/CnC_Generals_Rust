@@ -988,6 +988,121 @@ fn neutron_missile_slow_death_multi_blast() {
 }
 
 #[test]
+fn neutron_missile_blast6_waits_for_strict_fractional_delay_and_then_places_scorch() {
+    use crate::game_logic::combat_particles::CombatParticleKind;
+    use crate::game_logic::{KindOf, Team, ThingTemplate};
+
+    let mut logic = GameLogic::new();
+    let mut victim_template = ThingTemplate::new("NeutronTimingVictim");
+    victim_template.set_health(5000.0);
+    victim_template.add_kind_of(KindOf::Vehicle);
+    victim_template.add_kind_of(KindOf::Attackable);
+    logic
+        .templates
+        .insert("NeutronTimingVictim".into(), victim_template);
+    let victim = logic
+        .create_object(
+            "NeutronTimingVictim",
+            Team::USA,
+            glam::Vec3::new(10.0, 0.0, 0.0),
+        )
+        .unwrap();
+
+    logic.special_power_strikes.spawn_neutron_slow_death_field(
+        ObjectId(9_002),
+        Team::China,
+        glam::Vec3::ZERO,
+        logic.frame,
+        1,
+    );
+
+    // C++ Blast1Delay/Blast6Delay are parseDurationReal fractional frames and
+    // update uses strict `elapsed > delay`: 1180ms is 35.4 frames, so elapsed
+    // 35 must not fire, while elapsed 36 is the first firing frame.
+    for _ in 0..35 {
+        logic.frame = logic.frame.saturating_add(1);
+        logic.update_neutron_slow_death_fields();
+    }
+    assert_eq!(logic.objects[&victim].health.current, 5000.0);
+    assert_eq!(
+        logic
+            .combat_particles()
+            .systems_of_kind(CombatParticleKind::DeathExplosion)
+            .len(),
+        0,
+        "zero-damage shock/scorch rings must not place the ground scorch"
+    );
+
+    logic.frame = logic.frame.saturating_add(1);
+    logic.update_neutron_slow_death_fields();
+    assert!(logic.objects[&victim].health.current < 5000.0);
+    assert_eq!(
+        logic
+            .combat_particles()
+            .systems_of_kind(CombatParticleKind::DeathExplosion)
+            .len(),
+        1,
+        "the first nonzero Blast6 damage application places the single scorch"
+    );
+}
+
+#[test]
+fn neutron_missile_blast6_min_damage_floor_uses_3d_distance_inside_strict_2d_scan() {
+    use crate::game_logic::{KindOf, Team, ThingTemplate};
+
+    let mut logic = GameLogic::new();
+    let mut victim_template = ThingTemplate::new("NeutronAltitudeVictim");
+    victim_template.set_health(1000.0);
+    victim_template.add_kind_of(KindOf::Vehicle);
+    victim_template.add_kind_of(KindOf::Attackable);
+    logic
+        .templates
+        .insert("NeutronAltitudeVictim".into(), victim_template);
+
+    let high = logic
+        .create_object(
+            "NeutronAltitudeVictim",
+            Team::USA,
+            glam::Vec3::new(100.0, 300.0, 0.0),
+        )
+        .unwrap();
+    logic.set_fixture_object_position(high, glam::Vec3::new(100.0, 300.0, 0.0));
+    let edge = logic
+        .create_object(
+            "NeutronAltitudeVictim",
+            Team::USA,
+            glam::Vec3::new(210.0, 0.0, 0.0),
+        )
+        .unwrap();
+
+    logic.special_power_strikes.spawn_neutron_slow_death_field(
+        ObjectId(9_003),
+        Team::China,
+        glam::Vec3::ZERO,
+        logic.frame,
+        1,
+    );
+    for _ in 0..36 {
+        logic.frame = logic.frame.saturating_add(1);
+        logic.update_neutron_slow_death_fields();
+    }
+
+    // Candidate selection is FROM_CENTER_2D, but falloff is the 3D vector.
+    // At XY=100/Y=300 the 3D distance is beyond outer 210; C++ does not reject
+    // it. Negative interpolation is floored at Blast6MinDamage = 300.
+    let high_damage = 1000.0 - logic.objects[&high].health.current;
+    assert!(
+        (high_damage - 300.0).abs() < 0.5,
+        "high target must receive the min-damage floor, got {high_damage}"
+    );
+    // PartitionManager's center-distance test is strict `<`, not `<=`.
+    assert_eq!(
+        logic.objects[&edge].health.current, 1000.0,
+        "target exactly at outer radius 210 must be outside the blast scan"
+    );
+}
+
+#[test]
 fn wave_guide_moves_and_damages_after_dam_die() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = GameLogic::new();
