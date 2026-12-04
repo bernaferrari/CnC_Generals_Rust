@@ -3451,3 +3451,217 @@ fn battle_plan_mid_unpack_reselect_waits_for_active_and_idle_update_boundaries()
         Some(HostBattlePlan::HoldTheLine)
     );
 }
+
+fn admit_battle_plan_strategy_center_template(logic: &mut GameLogic) {
+    if logic.templates.contains_key("AmericaStrategyCenter") {
+        return;
+    }
+    let mut template = ThingTemplate::new("AmericaStrategyCenter");
+    template
+        .add_kind_of(KindOf::Structure)
+        .add_kind_of(KindOf::FSStrategyCenter)
+        .add_kind_of(KindOf::Selectable)
+        .set_health(1500.0);
+    logic
+        .templates
+        .insert("AmericaStrategyCenter".to_string(), template);
+}
+
+#[test]
+fn battle_plan_duplicate_hold_the_line_counts_transition_once_and_invert_at_zero() {
+    use crate::game_logic::host_strategy_center::{HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR, HostBattlePlan};
+
+    let mut logic = GameLogic::new();
+    ensure_test_tank_template(&mut logic);
+    ensure_test_player_for_team(&mut logic, Team::USA);
+    admit_battle_plan_strategy_center_template(&mut logic);
+
+    let member = logic
+        .create_object_for_player("TestTank", 0, Vec3::new(50.0, 0.0, 0.0))
+        .expect("member");
+    logic
+        .host_object_mut(member)
+        .expect("member")
+        .body_damage_scalar = 2.0;
+    let center_a = logic
+        .create_object_for_player("AmericaStrategyCenter", 0, Vec3::new(-100.0, 0.0, 0.0))
+        .expect("center a");
+    let center_b = logic
+        .create_object_for_player("AmericaStrategyCenter", 0, Vec3::new(100.0, 0.0, 0.0))
+        .expect("center b");
+
+    assert!(logic.activate_battle_plan(0, HostBattlePlan::HoldTheLine, Some(center_a)));
+    advance_battle_plan_door_to_active(&mut logic);
+    assert_eq!(logic.battle_plans().battle_plan_count_for_player(0, HostBattlePlan::HoldTheLine), 1);
+    let expected = 2.0 * HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR;
+    assert!(
+        (logic.host_object(member).expect("member").body_damage_scalar - expected).abs() < 0.0001,
+        "0→1 applies HoldTheLine once to the persistent body scalar"
+    );
+    assert!(logic.host_object(member).expect("member").weapon_bonus_battle_plan_hold_the_line);
+
+    assert!(logic.activate_battle_plan(0, HostBattlePlan::HoldTheLine, Some(center_b)));
+    advance_battle_plan_door_to_active(&mut logic);
+    assert_eq!(logic.battle_plans().battle_plan_count_for_player(0, HostBattlePlan::HoldTheLine), 2);
+    assert!(
+        (logic.host_object(member).expect("member").body_damage_scalar - expected).abs() < 0.0001,
+        "1→2 is not a retail bonus application transition"
+    );
+
+    logic.destroy_object(center_a).expect("destroy first center");
+    assert_eq!(logic.battle_plans().battle_plan_count_for_player(0, HostBattlePlan::HoldTheLine), 1);
+    assert!(
+        (logic.host_object(member).expect("member").body_damage_scalar - expected).abs() < 0.0001,
+        "2→1 must not invert or multiply the persistent scalar"
+    );
+    assert!(logic.host_object(member).expect("member").weapon_bonus_battle_plan_hold_the_line);
+
+    logic.destroy_object(center_b).expect("destroy second center");
+    assert_eq!(logic.battle_plans().battle_plan_count_for_player(0, HostBattlePlan::HoldTheLine), 0);
+    let restored_scalar = logic.host_object(member).expect("member").body_damage_scalar;
+    assert!(
+        (restored_scalar - 2.0).abs() < 0.0001,
+        "1→0 applies the inverted scalar and restores the pre-plan product; got {restored_scalar}"
+    );
+    assert!(!logic.host_object(member).expect("member").weapon_bonus_battle_plan_hold_the_line);
+}
+
+#[test]
+fn battle_plan_independent_plan_counts_coexist_and_new_object_gets_accumulated_rows() {
+    use crate::game_logic::host_strategy_center::{HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR, HostBattlePlan};
+
+    let mut logic = GameLogic::new();
+    ensure_test_tank_template(&mut logic);
+    ensure_test_player_for_team(&mut logic, Team::USA);
+    admit_battle_plan_strategy_center_template(&mut logic);
+
+    let hold_center = logic
+        .create_object_for_player("AmericaStrategyCenter", 0, Vec3::new(-100.0, 0.0, 0.0))
+        .expect("hold center");
+    let bombardment_center = logic
+        .create_object_for_player("AmericaStrategyCenter", 0, Vec3::new(100.0, 0.0, 0.0))
+        .expect("bombardment center");
+
+    assert!(logic.activate_battle_plan(0, HostBattlePlan::HoldTheLine, Some(hold_center)));
+    advance_battle_plan_door_to_active(&mut logic);
+    assert!(logic.activate_battle_plan(0, HostBattlePlan::Bombardment, Some(bombardment_center)));
+    advance_battle_plan_door_to_active(&mut logic);
+
+    assert_eq!(logic.battle_plans().battle_plan_count_for_player(0, HostBattlePlan::HoldTheLine), 1);
+    assert_eq!(logic.battle_plans().battle_plan_count_for_player(0, HostBattlePlan::Bombardment), 1);
+    assert_eq!(logic.battle_plans().num_battle_plans_active_for_player(0), 2);
+
+    let member = logic
+        .create_object_for_player("TestTank", 0, Vec3::new(50.0, 0.0, 0.0))
+        .expect("created while both plans are active");
+    let object = logic.host_object(member).expect("member");
+    assert!(object.weapon_bonus_battle_plan_hold_the_line);
+    assert!(object.weapon_bonus_battle_plan_bombardment);
+    assert!(
+        (object.body_damage_scalar - HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR).abs() < 0.0001,
+        "creation receives the player's accumulated plan row once"
+    );
+
+    logic.destroy_object(hold_center).expect("destroy hold center");
+    assert_eq!(logic.battle_plans().battle_plan_count_for_player(0, HostBattlePlan::HoldTheLine), 0);
+    assert_eq!(
+        logic.battle_plans().battle_plan_count_for_player(0, HostBattlePlan::Bombardment),
+        1,
+        "independent Bombardment count survives HoldTheLine removal"
+    );
+    assert!(
+        (logic.host_object(member).expect("member").body_damage_scalar - 1.0).abs() < 0.0001,
+        "HoldTheLine removal still inverts only its persistent armor scalar"
+    );
+}
+
+#[test]
+fn battle_plan_search_and_destroy_delete_inverts_persistent_sight_not_zeroes() {
+    use crate::game_logic::host_strategy_center::{HostBattlePlan, SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR};
+
+    let mut logic = GameLogic::new();
+    ensure_test_tank_template(&mut logic);
+    ensure_test_player_for_team(&mut logic, Team::USA);
+    admit_battle_plan_strategy_center_template(&mut logic);
+
+    let member = logic
+        .create_object_for_player("TestTank", 0, Vec3::new(50.0, 0.0, 0.0))
+        .expect("member");
+    {
+        let object = logic.host_object_mut(member).expect("member");
+        object.vision_range = 200.0;
+        object.shroud_clearing_range = 150.0;
+    }
+    let center = logic
+        .create_object_for_player("AmericaStrategyCenter", 0, Vec3::new(0.0, 0.0, 0.0))
+        .expect("center");
+
+    assert!(logic.activate_battle_plan(0, HostBattlePlan::SearchAndDestroy, Some(center)));
+    advance_battle_plan_door_to_active(&mut logic);
+    {
+        let object = logic.host_object(member).expect("member");
+        assert!((object.vision_range - 200.0 * SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR).abs() < 0.001);
+        assert!((object.shroud_clearing_range - 150.0 * SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR).abs() < 0.001);
+        assert!((object.battle_plan_sight_scalar_applied - SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR).abs() < 0.001);
+        assert!(object.weapon_bonus_battle_plan_search_and_destroy);
+    }
+
+    logic.destroy_object(center).expect("destroy center");
+    let object = logic.host_object(member).expect("member");
+    assert!(
+        (object.vision_range - 200.0).abs() < 0.001,
+        "vision inversion restores 200; got {}",
+        object.vision_range
+    );
+    assert!(
+        (object.shroud_clearing_range - 150.0).abs() < 0.001,
+        "shroud inversion restores 150; got {}",
+        object.shroud_clearing_range
+    );
+    assert!((object.battle_plan_sight_scalar_applied - 1.0).abs() < 0.001);
+    assert!(!object.weapon_bonus_battle_plan_search_and_destroy);
+}
+
+#[test]
+fn battle_plan_team_departure_inverts_and_entry_reapplies_accumulated_bonus() {
+    use crate::game_logic::host_strategy_center::{HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR, HostBattlePlan};
+
+    let mut logic = GameLogic::new();
+    ensure_test_tank_template(&mut logic);
+    logic.add_player(Player::new(0, Team::USA, "Original", true));
+    logic.add_player(Player::new(1, Team::USA, "Second", false));
+    admit_battle_plan_strategy_center_template(&mut logic);
+
+    let member = logic
+        .create_object_for_player("TestTank", 0, Vec3::new(50.0, 0.0, 0.0))
+        .expect("member");
+    logic
+        .host_object_mut(member)
+        .expect("member")
+        .body_damage_scalar = 2.0;
+    let center = logic
+        .create_object_for_player("AmericaStrategyCenter", 0, Vec3::new(0.0, 0.0, 0.0))
+        .expect("center");
+    assert!(logic.activate_battle_plan(0, HostBattlePlan::HoldTheLine, Some(center)));
+    advance_battle_plan_door_to_active(&mut logic);
+    let buffed = 2.0 * HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR;
+    assert!((logic.host_object(member).expect("member").body_damage_scalar - buffed).abs() < 0.0001);
+
+    assert!(logic.transfer_object_to_player(member, 1).expect("transfer away"));
+    {
+        let object = logic.host_object(member).expect("member");
+        assert!(
+            (object.body_damage_scalar - 2.0).abs() < 0.0001,
+            "team departure inverts the accumulated persistent scalar"
+        );
+        assert!(!object.has_battle_plan_bonus());
+    }
+
+    assert!(logic.transfer_object_to_player(member, 0).expect("transfer back"));
+    let object = logic.host_object(member).expect("member");
+    assert!(
+        (object.body_damage_scalar - buffed).abs() < 0.0001,
+        "team entry reapplies the accumulated persistent scalar"
+    );
+    assert!(object.weapon_bonus_battle_plan_hold_the_line);
+}
