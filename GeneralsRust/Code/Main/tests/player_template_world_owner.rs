@@ -51,8 +51,8 @@ fn world(start_money: u32, map: &std::path::Path) -> GameLogic {
             "Selected.ini".into(),
             "Object SelectedObject\n KindOf = SELECTABLE VEHICLE\n CommandSet = SharedSet\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\n\
              Object OwnedBuilder\n KindOf = SELECTABLE VEHICLE DOZER\n CommandSet = SharedBuilderSet\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = DozerAIUpdate BuilderAI\n End\nEnd\n\
-             Object OwnedSite\n KindOf = STRUCTURE SELECTABLE IMMOBILE\n BuildCost = 300\n BuildTime = 1\n Body = ActiveBody BodyTag\n MaxHealth = 500\n InitialHealth = 500\n End\nEnd\n\
-             Object PeerSite\n KindOf = STRUCTURE SELECTABLE IMMOBILE\n BuildCost = 300\n BuildTime = 1\n Body = ActiveBody BodyTag\n MaxHealth = 500\n InitialHealth = 500\n End\nEnd\n\
+             Object OwnedSite\n KindOf = STRUCTURE SELECTABLE IMMOBILE\n Geometry = BOX\n GeometryMajorRadius = 8\n GeometryMinorRadius = 8\n GeometryHeight = 4\n BuildCost = 300\n BuildTime = 1\n Body = ActiveBody BodyTag\n MaxHealth = 500\n InitialHealth = 500\n End\nEnd\n\
+             Object PeerSite\n KindOf = STRUCTURE SELECTABLE IMMOBILE\n Geometry = BOX\n GeometryMajorRadius = 8\n GeometryMinorRadius = 8\n GeometryHeight = 4\n BuildCost = 300\n BuildTime = 1\n Body = ActiveBody BodyTag\n MaxHealth = 500\n InitialHealth = 500\n End\nEnd\n\
              Object ShortcutOwner\n KindOf = STRUCTURE SELECTABLE\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = SpecialAbility SourcePower\n SpecialPowerTemplate = SpecialPowerSpySatellite\n End\nEnd\n".into(),
         ), (
             "SupplyOwner.ini".into(),
