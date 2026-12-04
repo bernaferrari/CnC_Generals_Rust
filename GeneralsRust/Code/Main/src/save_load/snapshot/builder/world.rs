@@ -657,13 +657,14 @@ impl SnapshotBuilder {
             &snapshot.objects,
             game_logic,
         )?;
-        let native_lifecycle = super::super::native_lifecycle_persist::decode(&records)?;
+        let native_lifecycle = super::super::native_lifecycle_persist::prepare(
+            snapshot.lifecycle_records.native_lifecycle.as_ref(),
+        )?;
         let native_lifecycle_runtimes = super::super::native_lifecycle_persist::validate(
             native_lifecycle.records.as_deref(),
             &snapshot.objects,
             game_logic,
             &snapshot.lifecycle,
-            native_lifecycle.predates_emp,
         )?;
         let original_disabled = super::super::original_disabled_persist::prepare(
             snapshot.lifecycle_records.original_disabled.as_ref(),
@@ -861,9 +862,8 @@ impl SnapshotBuilder {
         // This direct API mutates the receiver below and may subsequently fail.
         // Its transient result must not describe the previous world after a
         // partial restore. Production loading isolates this work in a candidate.
-        if let Some(value) = native_lifecycle.hulk_max_lifetime_override {
-            game_logic.native_hulk_max_lifetime_override = value;
-        }
+        game_logic.native_hulk_max_lifetime_override =
+            native_lifecycle.hulk_max_lifetime_override.unwrap_or(-1);
         game_logic.initial_skirmish_admission = initial_skirmish;
         game_logic.clear_victory_observation();
         // These are transient UI births, not snapshot state. Clear for every
@@ -1162,11 +1162,6 @@ impl SnapshotBuilder {
         // Terrain's saved active boundary is restored after the shroud grid.
         // Preserve saved object bits while making future pose changes use it.
         game_logic.sync_receiving_map_extent();
-        // Historical native saves may carry a stale global adapter in v18.
-        // NLFC already owns the receiving native value and takes precedence.
-        if let Some(value) = native_lifecycle.hulk_max_lifetime_override {
-            game_logic.native_hulk_max_lifetime_override = value;
-        }
         super::super::garrison_firepoint_persist::apply(&records, game_logic)?;
         super::super::stealth_detector_persist::apply(&records, game_logic)?;
 

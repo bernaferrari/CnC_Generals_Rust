@@ -17,6 +17,9 @@ pub(super) fn decode_exact<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Save
 
 pub(crate) fn validate_decoded_world_snapshot(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
     super::lifecycle_records::LifecycleRecords::from_typed(&snapshot.lifecycle_records)?;
+    if let Some(native_lifecycle) = &snapshot.lifecycle_records.native_lifecycle {
+        super::native_lifecycle_persist::validate_typed_payload(native_lifecycle)?;
+    }
     snapshot.lifecycle_footers.validate()?;
     snapshot
         .object_sightings
@@ -1211,7 +1214,7 @@ mod tests {
         assert_eq!(typed.version, 3);
     }
 
-    fn schema100_nlfc_sample()
+    fn native_lifecycle_sample()
     -> crate::save_load::snapshot::native_lifecycle_persist::NativeLifecycleRecordSnapshot {
         crate::save_load::snapshot::native_lifecycle_persist::NativeLifecycleRecordSnapshot {
             hulk_max_lifetime_override: -1,
@@ -1239,31 +1242,19 @@ mod tests {
                             ],
                         },
                     ),
-                    initial_transport_payload_created: Some(false),
+                    initial_transport_payload_created: false,
                 },
             ],
         }
     }
 
     #[test]
-    fn schema100_typed_nlfc_round_trips() {
-        let sample = schema100_nlfc_sample();
+    fn native_lifecycle_round_trips_as_a_direct_record() {
+        let sample = native_lifecycle_sample();
         let records = round_trip_records(|records| {
-            records.native_lifecycle = Some(
-                crate::save_load::snapshot::LifecycleRecordSnapshot::native_lifecycle(
-                    3,
-                    sample.clone(),
-                ),
-            );
+            records.native_lifecycle = Some(sample.clone());
         });
-        let typed = records.native_lifecycle.as_ref().unwrap();
-        let crate::save_load::snapshot::LifecycleRecordPayload::NativeLifecycle(payload) =
-            &typed.payload
-        else {
-            panic!("NLFC must lift to typed state")
-        };
-        assert_eq!(payload, &sample);
-        assert_eq!(typed.version, 3);
+        assert_eq!(records.native_lifecycle, Some(sample));
     }
 
     fn schema101_ndie_sample()

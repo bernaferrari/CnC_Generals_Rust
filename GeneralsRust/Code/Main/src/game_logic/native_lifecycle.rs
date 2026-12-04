@@ -1,8 +1,8 @@
 //! Object-owned authored update modules. Each slot retains its own continuation;
 //! immediate engine effects run after ending the bounded Object borrow.
 use super::native_lifecycle_definition::{
-    EmpUpdateDefinition, FireOclAfterCooldownDefinition, HeightDieDefinition,
-    NativeLifecycleDefinition, NativeLifecycleKind,
+    FireOclAfterCooldownDefinition, HeightDieDefinition, NativeLifecycleDefinition,
+    NativeLifecycleKind,
 };
 use super::{GameLogic, KindOf, Object, ObjectId};
 use generals_sim::object::lifetime::LifetimeFrameRange;
@@ -45,18 +45,6 @@ pub(crate) struct EmpUpdateState {
     pub(crate) die_frame: u32,
     pub(crate) current_scale: f32,
     pub(crate) target_scale: f32,
-}
-
-impl EmpUpdateState {
-    pub(crate) fn import_inactive(definition: &EmpUpdateDefinition) -> Self {
-        Self {
-            active: false,
-            fade_frame: 0,
-            die_frame: 0,
-            current_scale: definition.start_scale,
-            target_scale: definition.start_scale,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

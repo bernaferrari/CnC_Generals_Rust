@@ -1145,15 +1145,7 @@ fn cprj_pcoi_nlfc_archive_round_trip_uses_typed_records_without_legacy_frames() 
         cprj.arena.projectiles[0].position_bits[0],
         (-0.0f32).to_bits()
     );
-    let crate::save_load::snapshot::LifecycleRecordPayload::NativeLifecycle(nlfc) = &snapshot
-        .lifecycle_records
-        .native_lifecycle
-        .as_ref()
-        .unwrap()
-        .payload
-    else {
-        panic!("NLFC must emit typed state")
-    };
+    let nlfc = snapshot.lifecycle_records.native_lifecycle.as_ref().unwrap();
     assert_eq!(nlfc.records.len(), 1);
 
     let save_info = fixture_save_info();

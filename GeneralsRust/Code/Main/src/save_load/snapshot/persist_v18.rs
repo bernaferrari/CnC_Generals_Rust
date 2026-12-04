@@ -198,7 +198,6 @@ pub struct WorldPersistV18 {
     pub show_behind_building_markers: bool,
     pub draw_icon_ui: bool,
     pub show_dynamic_lod: bool,
-    pub script_hulk_max_lifetime_override: i32,
     pub control_bar_overrides: Vec<(String, String)>,
     pub rank_points_to_add_at_game_start: i32,
     pub named_timer_last_flash_frame: i32,
@@ -247,7 +246,6 @@ impl Default for WorldPersistV18 {
             show_behind_building_markers: true,
             draw_icon_ui: true,
             show_dynamic_lod: true,
-            script_hulk_max_lifetime_override: -1,
             control_bar_overrides: Vec::new(),
             rank_points_to_add_at_game_start: 0,
             named_timer_last_flash_frame: 0,
@@ -427,7 +425,6 @@ fn capture_persist_v18_impl(
     persist.show_behind_building_markers = game_logic.show_behind_building_markers();
     persist.draw_icon_ui = game_logic.get_draw_icon_ui();
     persist.show_dynamic_lod = game_logic.show_dynamic_lod();
-    persist.script_hulk_max_lifetime_override = game_logic.native_hulk_max_lifetime_override;
     persist.rank_points_to_add_at_game_start = game_logic.rank_points_to_add_at_game_start();
     persist.buildable_overrides = game_logic.snapshot_buildable_status_overrides();
     persist.control_bar_overrides = game_logic
@@ -758,7 +755,6 @@ pub(super) fn apply_world_runtime(
     game_logic.set_draw_icon_ui(persist.draw_icon_ui);
     game_logic.set_show_behind_building_markers(persist.show_behind_building_markers);
     game_logic.set_show_dynamic_lod(persist.show_dynamic_lod);
-    game_logic.native_hulk_max_lifetime_override = persist.script_hulk_max_lifetime_override;
     game_logic.set_rank_points_to_add_at_game_start(persist.rank_points_to_add_at_game_start);
     game_logic.restore_buildable_status_overrides(persist.buildable_overrides.clone());
     game_logic.restore_control_bar_overrides_raw(
@@ -1179,7 +1175,6 @@ mod tests {
         assert_eq!(persist.rank_level_limit, 1000);
         assert!(persist.draw_icon_ui);
         assert!(persist.show_behind_building_markers);
-        assert_eq!(persist.script_hulk_max_lifetime_override, -1);
         assert!(persist.named_timer_display_shown);
         assert!(!persist.radar_hidden);
         assert!(!persist.radar_forced);

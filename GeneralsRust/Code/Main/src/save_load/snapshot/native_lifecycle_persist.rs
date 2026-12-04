@@ -1,6 +1,5 @@
-//! Native authored module identity and continuation, at a structural tail boundary.
+//! Native authored module identity and continuation.
 //! None is legacy/unbound; Some(empty) is an explicitly empty native roster.
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use super::ObjectSnapshot;
 use crate::game_logic::native_lifecycle::{EmpUpdateState, NativeLifecycleRuntime, NativeLifecycleState};
 use crate::game_logic::native_lifecycle_definition::{EmpUpdateDefinition, FireOclAfterCooldownDefinition, FireWeaponUpdateDefinition, HeightDieDefinition, NativeLifecycleDefinition, NativeLifecycleKind};
@@ -9,17 +8,12 @@ use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-const TAG: &[u8; 4] = b"NLFC";
-const VERSION: u32 = 3;
-
 pub(super) struct Record {
     object_id: u32,
     runtime: Option<NativeLifecycleRuntime>,
     initial_transport_payload_created: bool,
 }
-/// Schema-100 typed native lifecycle continuation. Positional bincode framing
-/// is not wire state; HeightDie/EMP floats retain exact IEEE bits. A `None`
-/// transport latch is the v1 outer shape, not a semantic payload-created value.
+/// Native lifecycle continuation. HeightDie and EMP floats retain their exact IEEE bits.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NativeLifecycleRecordSnapshot {
     pub hulk_max_lifetime_override: i32,
@@ -30,7 +24,7 @@ pub struct NativeLifecycleRecordSnapshot {
 pub struct NativeLifecycleObjectSnapshot {
     pub object_id: u32,
     pub runtime: Option<NativeLifecycleRuntimeSnapshot>,
-    pub initial_transport_payload_created: Option<bool>,
+    pub initial_transport_payload_created: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,20 +107,11 @@ pub struct EmpUpdateStateSnapshot {
     pub target_scale_bits: u32,
 }
 
-pub(crate) fn validate_typed_payload(
-    version: u32,
-    row: &NativeLifecycleRecordSnapshot,
-) -> SaveLoadResult<()> {
-    if !matches!(version, 1 | 2 | VERSION) {
-        return Err(corrupted("unknown version"));
-    }
+pub(super) fn validate_typed_payload(row: &NativeLifecycleRecordSnapshot) -> SaveLoadResult<()> {
     let mut seen = HashSet::new();
     for record in &row.records {
         if record.object_id == 0 || !seen.insert(record.object_id) {
             return Err(corrupted("invalid or duplicate native lifecycle owner"));
-        }
-        if (version == 1) == record.initial_transport_payload_created.is_some() {
-            return Err(corrupted("invalid transport-latch field shape for record version"));
         }
         if let Some(runtime) = &record.runtime {
             validate_runtime_typed(runtime)?;
@@ -207,16 +192,12 @@ fn validate_runtime_typed(runtime: &NativeLifecycleRuntimeSnapshot) -> SaveLoadR
     Ok(())
 }
 
-pub(super) fn records_from_typed(
-    version: u32,
-    row: &NativeLifecycleRecordSnapshot,
-) -> SaveLoadResult<Vec<Record>> {
-    validate_typed_payload(version, row)?;
+fn records_from_typed(row: &NativeLifecycleRecordSnapshot) -> SaveLoadResult<Vec<Record>> {
+    validate_typed_payload(row)?;
     Ok(row.records.iter().map(|record| Record {
         object_id: record.object_id,
         runtime: record.runtime.as_ref().map(runtime_from_typed),
-        // v1 historically means the old factory already created its payload.
-        initial_transport_payload_created: record.initial_transport_payload_created.unwrap_or(true),
+        initial_transport_payload_created: record.initial_transport_payload_created,
     }).collect())
 }
 
@@ -365,17 +346,16 @@ fn state_from_typed(state: &NativeLifecycleStateSnapshot) -> NativeLifecycleStat
 pub(super) struct Decoded {
     pub records: Option<Vec<Record>>,
     pub hulk_max_lifetime_override: Option<i32>,
-    pub predates_emp: bool,
 }
 
-pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::LifecycleRecordSnapshot> {
+pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<NativeLifecycleRecordSnapshot> {
     let mut records: Vec<_> = world
         .host_objects()
         .registered()
         .map(|(id, object)| NativeLifecycleObjectSnapshot {
             object_id: id.0,
             runtime: object.native_lifecycle.as_ref().map(runtime_to_typed),
-            initial_transport_payload_created: Some(object.initial_transport_payload_created),
+            initial_transport_payload_created: object.initial_transport_payload_created,
         })
         .collect();
     records.sort_by_key(|record| record.object_id);
@@ -383,26 +363,14 @@ pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<super::Lifecyc
         hulk_max_lifetime_override: world.native_hulk_max_lifetime_override,
         records,
     };
-    validate_typed_payload(VERSION, &payload)?;
-    Ok(super::LifecycleRecordSnapshot::native_lifecycle(VERSION, payload))
+    validate_typed_payload(&payload)?;
+    Ok(payload)
 }
 
-pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
-    let Some(record) = records.get(TAG) else {
-        return Ok(Decoded {
-            records: None,
-            hulk_max_lifetime_override: None,
-            predates_emp: true,
-        });
-    };
-    let version = record.version();
-    let Some(LifecycleRecordPayload::NativeLifecycle(typed)) = record.typed_payload() else {
-        return Err(corrupted("invalid typed native lifecycle representation"));
-    };
+pub(super) fn prepare(saved: Option<&NativeLifecycleRecordSnapshot>) -> SaveLoadResult<Decoded> {
     Ok(Decoded {
-        records: Some(records_from_typed(version, typed)?),
-        hulk_max_lifetime_override: Some(typed.hulk_max_lifetime_override),
-        predates_emp: version < VERSION,
+        records: saved.map(records_from_typed).transpose()?,
+        hulk_max_lifetime_override: saved.map(|record| record.hulk_max_lifetime_override),
     })
 }
 
@@ -411,7 +379,6 @@ pub(super) fn validate(
     objects: &BTreeMap<ObjectId, ObjectSnapshot>,
     world: &GameLogic,
     tail: &super::lifecycle_tail::LifecycleTail,
-    predates_emp: bool,
 ) -> SaveLoadResult<HashMap<ObjectId, NativeLifecycleRuntime>> {
     for object in objects.values() {
         let template = super::receiving_template::resolve(world, &object.template_name)?;
@@ -460,14 +427,16 @@ pub(super) fn validate(
             let definitions = template
                 .as_deref()
                 .and_then(|template| template.native_lifecycle_definitions.as_deref());
-            let old_runtime = has_legacy_timer(envelopes.get(id).copied());
-            if !old_runtime {
-                if let Some(runtime) = definitions.and_then(import_pre_emp_empty_runtime) {
-                    imported.insert(*id, runtime);
-                    continue;
-                }
+            if definitions.is_some_and(|definitions| definitions.is_empty())
+                && !has_legacy_timer(envelopes.get(id).copied())
+            {
+                imported.insert(*id, NativeLifecycleRuntime {
+                    definitions: Box::new([]),
+                    states: Box::new([]),
+                });
+                continue;
             }
-            validate_legacy_admission(object, envelopes.get(id).copied(), world, true)?;
+            validate_legacy_admission(object, envelopes.get(id).copied(), world)?;
         }
         return Ok(imported);
     };
@@ -484,19 +453,7 @@ pub(super) fn validate(
         }
         if record.runtime.is_none() {
             let envelope = envelopes.get(&id).copied();
-            if predates_emp && !has_legacy_timer(envelope) {
-                let template = super::receiving_template::resolve(world, &object.template_name)?;
-                let runtime = template
-                    .as_deref()
-                    .and_then(|template| template.native_lifecycle_definitions.as_deref())
-                    .filter(|definitions| !definitions.is_empty())
-                    .and_then(import_pre_emp_empty_runtime);
-                if let Some(runtime) = runtime {
-                    runtimes.insert(id, runtime);
-                    continue;
-                }
-            }
-            validate_legacy_admission(object, envelope, world, predates_emp)?;
+            validate_legacy_admission(object, envelope, world)?;
         }
         if let Some(runtime) = &record.runtime {
             if !runtime.validate() {
@@ -506,24 +463,16 @@ pub(super) fn validate(
             let loaded = template
                 .as_deref()
                 .and_then(|template| template.native_lifecycle_definitions.as_deref());
-            let runtime = match loaded {
-                Some(loaded) if loaded != runtime.definitions.as_ref() => {
-                    if predates_emp {
-                        expand_pre_emp_runtime(runtime, loaded)
-                    } else {
-                        None
-                    }
-                    .ok_or_else(|| corrupted(format!(
-                        "receiving definitions differ for {}",
-                        object.template_name
-                    )))?
-                }
-                _ => runtime.clone(),
-            };
+            if loaded.is_some_and(|definitions| definitions != runtime.definitions.as_ref()) {
+                return Err(corrupted(format!(
+                    "receiving definitions differ for {}",
+                    object.template_name
+                )));
+            }
             if has_legacy_timer(envelopes.get(&id).copied()) {
                 return Err(corrupted("native and legacy runtime conflict"));
             }
-            runtimes.insert(id, runtime);
+            runtimes.insert(id, runtime.clone());
         }
     }
     Ok(runtimes)
@@ -534,57 +483,6 @@ fn has_legacy_timer(envelope: Option<&crate::save_load::snapshot::lifecycle_enve
         envelope.module_states.iter().any(|module| {
             matches!(module.tag.as_str(), "LifetimeUpdate" | "HeightDieUpdate")
         })
-    })
-}
-
-fn import_pre_emp_empty_runtime(
-    definitions: &[NativeLifecycleDefinition],
-) -> Option<NativeLifecycleRuntime> {
-    expand_pre_emp_runtime(
-        &NativeLifecycleRuntime {
-            definitions: Box::new([]),
-            states: Box::new([]),
-        },
-        definitions,
-    )
-}
-
-/// Pre-EMP snapshots have no birth clock or random history for these newly
-/// installed modules. Their existing effects were inert. Retain that behavior
-/// without accepting any other missing or changed authored module.
-fn expand_pre_emp_runtime(
-    old: &NativeLifecycleRuntime,
-    definitions: &[NativeLifecycleDefinition],
-) -> Option<NativeLifecycleRuntime> {
-    let is_emp = |definition: &NativeLifecycleDefinition| {
-        matches!(&definition.kind, NativeLifecycleKind::Emp(_))
-    };
-    if !definitions
-        .iter()
-        .filter(|definition| !is_emp(definition))
-        .eq(old.definitions.iter())
-    {
-        return None;
-    }
-    let mut old_states = old.states.iter().cloned();
-    let states = definitions
-        .iter()
-        .enumerate()
-        .map(|(index, definition)| {
-            if let NativeLifecycleKind::Emp(emp) = &definition.kind {
-                Some(NativeLifecycleState::Emp(EmpUpdateState::import_inactive(emp)))
-            } else {
-                let mut state = old_states.next()?;
-                if let NativeLifecycleState::FireWeapon { weapon: Some(weapon), .. } = &mut state {
-                    weapon.key.module_source_index = index as u32;
-                }
-                Some(state)
-            }
-        })
-        .collect::<Option<Box<_>>>()?;
-    Some(NativeLifecycleRuntime {
-        definitions: definitions.into(),
-        states,
     })
 }
 
@@ -610,7 +508,6 @@ fn validate_legacy_admission(
     object: &ObjectSnapshot,
     envelope: Option<&crate::save_load::snapshot::lifecycle_envelope::EntityLifecycleEnvelope>,
     world: &GameLogic,
-    predates_emp: bool,
 ) -> SaveLoadResult<()> {
     let template = super::receiving_template::resolve(world, &object.template_name)?;
     let Some(definitions) = template
@@ -627,9 +524,7 @@ fn validate_legacy_admission(
             _ => None,
         })
         .collect();
-    let mut definitions = definitions.iter().filter(|definition| {
-        !predates_emp || !matches!(&definition.kind, NativeLifecycleKind::Emp(_))
-    });
+    let mut definitions = definitions.iter();
     let matching = matches!(
         (definitions.next().map(|definition| &definition.kind), tags.as_slice()),
         (Some(NativeLifecycleKind::Lifetime(_)), ["LifetimeUpdate"])
@@ -657,23 +552,8 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 }
 
 #[cfg(test)]
-fn decode_record(record: super::LifecycleRecordSnapshot) -> SaveLoadResult<Decoded> {
-    let mut snapshot = super::WorldSnapshot::default();
-    snapshot.lifecycle_records.native_lifecycle = Some(record);
-    decode(&LifecycleRecords::from_typed(&snapshot.lifecycle_records)?)
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn typed_empty_roster_is_bound_and_unknown_version_is_rejected() {
-        let mut record = capture_record(&GameLogic::new()).unwrap();
-        assert!(decode_record(record.clone()).unwrap().records.unwrap().is_empty());
-        record.version = VERSION + 1;
-        assert!(decode_record(record).is_err());
-    }
 
     #[test]
     fn bound_empty_roster_survives_and_rejects_legacy_conflicts_before_mutation() {
@@ -699,7 +579,7 @@ mod tests {
             initial_transport_payload_created: false,
         }];
         let tail = super::super::lifecycle_tail::LifecycleTail::default();
-        let accepted = validate(Some(&records), &snapshot.objects, &world, &tail, false).unwrap();
+        let accepted = validate(Some(&records), &snapshot.objects, &world, &tail).unwrap();
         assert!(accepted[&id].definitions.is_empty());
         assert!(accepted[&id].states.is_empty());
         world
@@ -712,15 +592,15 @@ mod tests {
             runtime: None,
             initial_transport_payload_created: true,
         }];
-        assert!(validate(Some(&legacy), &snapshot.objects, &world, &tail, false).is_err());
-        assert!(validate(Some(&records), &snapshot.objects, &world, &tail, false).is_ok());
+        assert!(validate(Some(&legacy), &snapshot.objects, &world, &tail).is_err());
+        assert!(validate(Some(&records), &snapshot.objects, &world, &tail).is_ok());
         assert!(
-            validate(None, &snapshot.objects, &world, &tail, false).unwrap()[&id]
+            validate(None, &snapshot.objects, &world, &tail).unwrap()[&id]
                 .definitions
                 .is_empty()
         );
 
-        assert!(validate(Some(&[]), &snapshot.objects, &world, &tail, false).is_err());
+        assert!(validate(Some(&[]), &snapshot.objects, &world, &tail).is_err());
         let mut conflict = super::super::lifecycle_tail::LifecycleTail::default();
         conflict
             .envelopes
@@ -740,55 +620,15 @@ mod tests {
                     .unwrap(),
                 }],
             });
-        assert!(validate(Some(&records), &snapshot.objects, &world, &conflict, false).is_err());
+        assert!(validate(Some(&records), &snapshot.objects, &world, &conflict).is_err());
         let duplicate = conflict.envelopes[0].module_states[0].clone();
         conflict.envelopes[0].module_states.push(duplicate);
-        assert!(validate(None, &snapshot.objects, &world, &conflict, false).is_err());
+        assert!(validate(None, &snapshot.objects, &world, &conflict).is_err());
         assert_eq!(
             world.objects[&id].health.current,
             snapshot.objects[&id].health.current
         );
     }
-
-    #[test]
-    fn older_snapshots_import_new_emp_slots_without_replaying_a_pulse() {
-        use crate::game_logic::Team;
-
-        let mut world = GameLogic::new();
-        let sources = crate::assets::ReceivingObjectContent::from_sources([(
-            "old-pulse.ini".into(),
-            "Object OldPulse\n Behavior = EMPUpdate Stamp\n  StartScale = 0.25\n  Lifetime = 500\n  StartFadeTime = 100\n End\nEnd\n".into(),
-        )])
-        .unwrap();
-        world.admit_receiving_module_content(sources).unwrap();
-        let id = world.create_object("OldPulse", Team::USA, glam::Vec3::ZERO).unwrap();
-        let original = super::super::SnapshotBuilder::new().create_world_snapshot(&world).unwrap();
-        let old_runtime = NativeLifecycleRuntime {
-            definitions: Box::new([]),
-            states: Box::new([]),
-        };
-        let fixture = NativeLifecycleRecordSnapshot {
-            hulk_max_lifetime_override: -1,
-            records: vec![NativeLifecycleObjectSnapshot {
-                object_id: id.0,
-                runtime: Some(runtime_to_typed(&old_runtime)),
-                initial_transport_payload_created: Some(true),
-            }],
-        };
-        let tail = super::super::lifecycle_tail::LifecycleTail::default();
-        let old = decode_record(super::super::LifecycleRecordSnapshot::native_lifecycle(2, fixture)).unwrap();
-        assert!(old.predates_emp);
-        for roster in [old.records.as_deref(), None] {
-            let imported = validate(roster, &original.objects, &world, &tail, true).unwrap();
-            let [NativeLifecycleState::Emp(state)] = &*imported[&id].states else {
-                panic!("expected one receiving EMP update");
-            };
-            assert_eq!((state.active, state.fade_frame, state.die_frame), (false, 0, 0));
-            assert_eq!((state.current_scale, state.target_scale), (0.25, 0.25));
-        }
-        assert!(validate(old.records.as_deref(), &original.objects, &world, &tail, false).is_err());
-    }
-
 }
 
 #[cfg(test)]
@@ -819,7 +659,8 @@ mod transport_payload_continuation_tests {
                         .get_mut(&id)
                         .unwrap()
                         .initial_transport_payload_created = completed;
-                    let decoded = decode_record(capture_record(&world).unwrap()).unwrap();
+                    let saved = capture_record(&world).unwrap();
+                    let decoded = prepare(Some(&saved)).unwrap();
                     let records = decoded.records.as_deref().unwrap();
                     assert_eq!(records.len(), 1);
                     assert_eq!(records[0].initial_transport_payload_created, completed);
@@ -839,26 +680,7 @@ mod transport_payload_continuation_tests {
             },
         );
     }
-
-    #[test]
-    fn version_one_import_marks_old_factory_payload_as_already_created() {
-        let payload = NativeLifecycleRecordSnapshot {
-            hulk_max_lifetime_override: 17,
-            records: vec![NativeLifecycleObjectSnapshot {
-                object_id: 7,
-                runtime: None,
-                initial_transport_payload_created: None,
-            }],
-        };
-        let decoded = decode_record(super::super::LifecycleRecordSnapshot::native_lifecycle(1, payload)).unwrap();
-        assert_eq!(decoded.hulk_max_lifetime_override, Some(17));
-        let record = &decoded.records.unwrap()[0];
-        assert_eq!(record.object_id, 7);
-        assert!(record.initial_transport_payload_created);
-        assert!(record.runtime.is_none());
-    }
 }
-
 
 #[cfg(test)]
 mod typed_wire_tests {
@@ -909,7 +731,7 @@ mod typed_wire_tests {
                         },
                     ],
                 }),
-                initial_transport_payload_created: Some(false),
+                initial_transport_payload_created: false,
             }],
         }
     }
@@ -917,25 +739,21 @@ mod typed_wire_tests {
     #[test]
     fn typed_payload_preserves_runtime_order_and_bits() {
         let typed = sample();
-        let mut records = records_from_typed(VERSION, &typed).unwrap();
+        let mut records = records_from_typed(&typed).unwrap();
         let actual = records.remove(0).runtime.unwrap();
         assert_eq!(Some(runtime_to_typed(&actual)), typed.records[0].runtime);
     }
 
     #[test]
-    fn malformed_rows_reject_duplicates_bad_versions_shape_mismatch_and_nonfinite_height() {
+    fn malformed_rows_reject_duplicate_owners_and_mismatched_module_state() {
         let mut duplicate = sample();
         duplicate.records.push(duplicate.records[0].clone());
-        assert!(validate_typed_payload(VERSION, &duplicate).is_err());
+        assert!(validate_typed_payload(&duplicate).is_err());
         let mut mismatch = sample();
         mismatch.records[0].runtime.as_mut().unwrap().states[0] = NativeLifecycleStateSnapshot::Deletion {
             die_frame: 90,
             active: true,
         };
-        assert!(validate_typed_payload(VERSION, &mismatch).is_err());
-        let mut wrong_shape = sample();
-        wrong_shape.records[0].initial_transport_payload_created = None;
-        assert!(validate_typed_payload(VERSION, &wrong_shape).is_err());
-        assert!(validate_typed_payload(4, &sample()).is_err());
+        assert!(validate_typed_payload(&mismatch).is_err());
     }
 }

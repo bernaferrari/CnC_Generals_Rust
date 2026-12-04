@@ -189,8 +189,6 @@ pub enum LifecycleRecordPayload {
     CombatProjectiles(CombatProjectileRecordSnapshot),
     /// Schema-99 typed native partition continuation; scalar stamps retain exact IEEE bits.
     PartitionContinuation(PartitionContinuationRecordSnapshot),
-    /// Schema-100 typed native lifecycle continuation; exact IEEE bits.
-    NativeLifecycle(NativeLifecycleRecordSnapshot),
     /// Schema-101 typed native die receipts and slow-death continuations; exact IEEE bits.
     NativeDies(NativeDieRecordSnapshot),
     /// Schema-102 typed special-power cooldown counted tables; exact IEEE bits.
@@ -246,13 +244,6 @@ impl LifecycleRecordSnapshot {
         Self {
             version,
             payload: LifecycleRecordPayload::PartitionContinuation(payload),
-        }
-    }
-
-    pub fn native_lifecycle(version: u32, payload: NativeLifecycleRecordSnapshot) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::NativeLifecycle(payload),
         }
     }
 
@@ -647,9 +638,9 @@ pub struct LifecycleRecordSnapshots {
     /// `BDKD` record body (tag and positional ordering removed).
     #[serde(default)]
     pub body_kinds: Option<LifecycleRecordSnapshot>,
-    /// `NLFC` record body (tag and positional ordering removed).
+    /// Native lifecycle continuation and transport payload latches.
     #[serde(default)]
-    pub native_lifecycle: Option<LifecycleRecordSnapshot>,
+    pub native_lifecycle: Option<NativeLifecycleRecordSnapshot>,
     /// `ODIS` record body (tag and positional ordering removed).
     #[serde(default)]
     pub original_disabled: Option<LifecycleRecordSnapshot>,
@@ -803,7 +794,6 @@ impl LifecycleRecordSnapshots {
             b"PCOI" => self.partition_continuation.as_ref(),
             b"GMSH" => self.geometry_shapes.as_ref(),
             b"BDKD" => self.body_kinds.as_ref(),
-            b"NLFC" => self.native_lifecycle.as_ref(),
             b"ODIS" => self.original_disabled.as_ref(),
             b"RDCK" => self.repair_dock.as_ref(),
             b"OLST" => self.object_order.as_ref(),
@@ -862,7 +852,6 @@ impl LifecycleRecordSnapshots {
             b"PCOI" => &mut self.partition_continuation,
             b"GMSH" => &mut self.geometry_shapes,
             b"BDKD" => &mut self.body_kinds,
-            b"NLFC" => &mut self.native_lifecycle,
             b"ODIS" => &mut self.original_disabled,
             b"RDCK" => &mut self.repair_dock,
             b"OLST" => &mut self.object_order,
@@ -921,7 +910,6 @@ impl LifecycleRecordSnapshots {
             (*b"PCOI", self.partition_continuation.as_ref()),
             (*b"GMSH", self.geometry_shapes.as_ref()),
             (*b"BDKD", self.body_kinds.as_ref()),
-            (*b"NLFC", self.native_lifecycle.as_ref()),
             (*b"ODIS", self.original_disabled.as_ref()),
             (*b"RDCK", self.repair_dock.as_ref()),
             (*b"OLST", self.object_order.as_ref()),
@@ -1086,7 +1074,6 @@ fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
             | LifecycleRecordPayload::CombatProjectiles(_)
             | LifecycleRecordPayload::CombatContinuation(_)
             | LifecycleRecordPayload::PartitionContinuation(_)
-            | LifecycleRecordPayload::NativeLifecycle(_)
             | LifecycleRecordPayload::NativeDies(_)
             | LifecycleRecordPayload::SpecialPowerCooldowns(_)
             | LifecycleRecordPayload::HotkeySquads(_)
@@ -1285,18 +1272,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
                 _ => None,
             },
             |row| super::partition_continuation_persist::validate_typed_payload(record.version, row),
-        );
-    }
-    if &tag == b"NLFC" {
-        return validate_promoted(
-            tag,
-            record,
-            "native-lifecycle",
-            |payload| match payload {
-                LifecycleRecordPayload::NativeLifecycle(record) => Some(record),
-                _ => None,
-            },
-            |row| super::native_lifecycle_persist::validate_typed_payload(record.version, row),
         );
     }
     if &tag == b"BDKD" {

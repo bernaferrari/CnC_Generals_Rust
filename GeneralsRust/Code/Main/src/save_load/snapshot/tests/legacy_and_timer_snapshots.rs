@@ -994,7 +994,8 @@ fn snapshot_round_trips_v18_ui_script_radar_water_drawable() {
             let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
             assert_eq!(snapshot.persist_v18.rank_level_limit, 8);
             assert!(!snapshot.persist_v18.draw_icon_ui);
-            assert_eq!(snapshot.persist_v18.script_hulk_max_lifetime_override, 42);
+            let lifecycle = snapshot.lifecycle_records.native_lifecycle.as_ref().unwrap();
+            assert_eq!(lifecycle.hulk_max_lifetime_override, 42);
             assert_eq!(snapshot.persist_v18.rank_points_to_add_at_game_start, 15);
             assert!(!snapshot.persist_v18.named_timer_display_shown);
             assert_eq!(snapshot.persist_v18.named_timers[0].name, "LaunchClock");
