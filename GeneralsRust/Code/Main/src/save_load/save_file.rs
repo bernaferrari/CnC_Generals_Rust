@@ -990,18 +990,23 @@ impl SaveFileManager {
 
     pub(super) fn get_save_info_from_path(save_path: &Path) -> SaveLoadResult<SaveGameInfo> {
         let mut file = File::open(save_path)?;
-        if let Some(mut metadata) = generals_save::read_metadata::<SaveListMetadata>(&mut file)? {
+        let mut info = if let Some(mut metadata) =
+            generals_save::read_metadata::<SaveListMetadata>(&mut file)?
+        {
             validate_archive_version(metadata.version)?;
             metadata.info.pristine_map_name = metadata.pristine_map_name;
-            return Ok(metadata.info);
-        }
-        file.rewind()?;
-        let archive = read_versioned_save_archive(file)?;
-        Ok(archive_info(
-            archive.save_info,
-            archive.pristine_map_name,
-            archive.campaign_state.as_ref(),
-        ))
+            metadata.info
+        } else {
+            file.rewind()?;
+            let archive = read_versioned_save_archive(file)?;
+            archive_info(
+                archive.save_info,
+                archive.pristine_map_name,
+                archive.campaign_state.as_ref(),
+            )
+        };
+        info.display_name = cpp_display_label(&info);
+        Ok(info)
     }
 
     /// List all available save files
