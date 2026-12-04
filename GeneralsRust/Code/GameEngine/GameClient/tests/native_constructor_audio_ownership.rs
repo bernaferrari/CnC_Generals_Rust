@@ -1,25 +1,22 @@
 //! The production GameClient admission path submits constructor audio to the
 //! explicitly bound receiving manager, even for same-ID peer Drawables.
 use game_client_rust::core::game_client::{
-    ClientInputAuthority, GameClient, NativeDrawableBirthContext, NativeParticleRetirementService,
+    ClientInputAuthority, GameClient, GameClientArchive, NativeDrawableBirthContext,
+    NativeParticleRetirementService,
     PresentationDrawPhysics, PresentationDrawableSync, PresentationModuleAdmission,
     ReceivingDrawablePolicy,
 };
-use game_client_rust::drawable::drawable::Drawable;
+use game_client_rust::drawable::drawable::{CustomAmbientArchive, DynamicAudioOverrideArchive};
 use game_engine::common::audio::audio_event_rts::{AC_LOOP, ST_GLOBAL};
-use game_engine::common::audio::dynamic_audio_event_info::DynamicAudioEventInfo;
 use game_engine::common::audio::game_audio::{AudioLocalityRelationship, AudioLocalityResolver};
 use game_engine::common::audio::{AudioEventInfo, AudioManager, SoundPlaybackHook};
 use game_engine::common::common_services::CommonServicesScope;
 use game_engine::common::ini::INILoadType;
 use game_engine::common::name_key_generator::NameKeyNamespace;
-use game_engine::common::system::xfer_load::XferLoad;
-use game_engine::common::system::xfer_save::XferSave;
 use game_engine::common::thing::module::StaticGameLodLevel;
 use game_engine::common::thing::module_factory::ModuleFactory;
 use game_engine::common::thing::receiving_module_content::ReceivingModuleContent;
 use game_engine::common::thing::thing_template::AdmittedReceivingTemplate;
-use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 
 struct Players;
@@ -204,11 +201,11 @@ fn tod_recording_audio(
 }
 
 #[test]
-fn native_xfer_custom_ambient_isolated_for_same_id_clients_sharing_manager() {
+fn native_archive_custom_ambient_isolated_for_same_id_clients_sharing_manager() {
     let _services = CommonServicesScope::new();
     let played = Arc::new(Mutex::new(Vec::new()));
     let device = Arc::new(Mutex::new(shared_custom_audio(Arc::clone(&played))));
-    let mut a = client(Arc::clone(&device));
+    let mut a = unbound_client();
     let mut b = client(Arc::clone(&device));
     let (mut content_a, plan_a) = admitted();
     let (mut content_b, plan_b) = admitted();
@@ -246,27 +243,27 @@ fn native_xfer_custom_ambient_isolated_for_same_id_clients_sharing_manager() {
         ..Default::default()
     };
     let custom_name = format!(" CUSTOM {} {}", id_a.0 as i32, base.audio_name);
-    let bytes_a = custom_snapshot(
-        a.find_drawable_by_id_mut(id_a).unwrap().as_mut(),
-        &base,
-        0.25,
-    );
-    let bytes_b = custom_snapshot(
-        b.find_drawable_by_id_mut(id_b).unwrap().as_mut(),
-        &base,
-        0.75,
-    );
+    let archive_a = custom_archive(&mut a, &base, 0.25, (true, true));
+    let archive_b = custom_archive(&mut b, &base, 0.75, (true, true));
 
-    // A restores without an audio service. Its authored override must remain
-    // on the Drawable until native postprocess retries with the bound manager.
-    a.find_drawable_by_id_mut(id_a)
-        .unwrap()
-        .xfer_snapshot_for_native_load(&mut XferLoad::new(Cursor::new(bytes_a), 1), None)
-        .unwrap();
-    b.find_drawable_by_id_mut(id_b)
-        .unwrap()
-        .xfer_snapshot_for_native_load(&mut XferLoad::new(Cursor::new(bytes_b), 1), Some(&device))
-        .unwrap();
+    // The first receiver binds its audio service after archive admission.
+    a.restore_from_archive_with_receiving_content_and_indicator_colors(
+        &archive_a,
+        Some(&mut content_a),
+        policy,
+        |_| Ok((255, 255, 255)),
+    )
+    .unwrap();
+    b.restore_from_archive_with_receiving_content_and_indicator_colors(
+        &archive_b,
+        Some(&mut content_b),
+        policy,
+        |_| Ok((255, 255, 255)),
+    )
+    .unwrap();
+    assert_eq!(a.get_drawable_for_object(77), Some(id_a));
+    assert_eq!(b.get_drawable_for_object(77), Some(id_b));
+    a.bind_native_audio_device(Arc::clone(&device));
 
     let locality = game_engine::common::audio::AudioSubmissionLocality::from_resolver(1, &Players);
     let postprocess = |world: &mut GameClient, id| {
@@ -350,17 +347,18 @@ fn assert_native_custom_retry_respects_saved_ambient_flags(
     let device = Arc::new(Mutex::new(shared_custom_audio(Arc::clone(&played))));
     let mut world = client(Arc::clone(&device));
     let (mut content, plan) = admitted();
+    let policy = ReceivingDrawablePolicy {
+        time_of_day: Some(game_client_rust::system::TimeOfDay::Night),
+        use_draw_module_lod: true,
+        static_game_lod: StaticGameLodLevel::High,
+        use_tree_sway: true,
+    };
     world
         .sync_presentation_drawables_observed_with_content(
             [entry(plan)],
             0,
             content.module_factory_mut(),
-            ReceivingDrawablePolicy {
-                time_of_day: Some(game_client_rust::system::TimeOfDay::Night),
-                use_draw_module_lod: true,
-                static_game_lod: StaticGameLodLevel::High,
-                use_tree_sway: true,
-            },
+            policy,
             |_| {},
         )
         .unwrap();
@@ -376,18 +374,21 @@ fn assert_native_custom_retry_respects_saved_ambient_flags(
         ..Default::default()
     };
     let custom_name = format!(" CUSTOM {} {}", id.0 as i32, base.audio_name);
-    let bytes = custom_snapshot_with_ambient_flags(
-        world.find_drawable_by_id_mut(id).unwrap().as_mut(),
+    let archive = custom_archive(
+        &mut world,
         &base,
         0.4,
-        ambient_enabled,
-        ambient_enabled_from_script,
+        (ambient_enabled, ambient_enabled_from_script),
     );
     world
-        .find_drawable_by_id_mut(id)
-        .unwrap()
-        .xfer_snapshot_for_native_load(&mut XferLoad::new(Cursor::new(bytes), 1), Some(&device))
+        .restore_from_archive_with_receiving_content_and_indicator_colors(
+            &archive,
+            Some(&mut content),
+            policy,
+            |_| Ok((255, 255, 255)),
+        )
         .unwrap();
+    assert_eq!(world.get_drawable_for_object(77), Some(id));
     let locality = game_engine::common::audio::AudioSubmissionLocality::from_resolver(1, &Players);
     world
         .load_drawable_post_process_with_native_audio_in_order(
@@ -434,17 +435,18 @@ fn native_custom_retry_keeps_post_load_permanent_only_gate() {
     let device = Arc::new(Mutex::new(shared_custom_audio(Arc::clone(&played))));
     let mut world = client(Arc::clone(&device));
     let (mut content, plan) = admitted();
+    let policy = ReceivingDrawablePolicy {
+        time_of_day: Some(game_client_rust::system::TimeOfDay::Night),
+        use_draw_module_lod: true,
+        static_game_lod: StaticGameLodLevel::High,
+        use_tree_sway: true,
+    };
     world
         .sync_presentation_drawables_observed_with_content(
             [entry(plan)],
             0,
             content.module_factory_mut(),
-            ReceivingDrawablePolicy {
-                time_of_day: Some(game_client_rust::system::TimeOfDay::Night),
-                use_draw_module_lod: true,
-                static_game_lod: StaticGameLodLevel::High,
-                use_tree_sway: true,
-            },
+            policy,
             |_| {},
         )
         .unwrap();
@@ -460,16 +462,16 @@ fn native_custom_retry_keeps_post_load_permanent_only_gate() {
         ..Default::default()
     };
     let custom_name = format!(" CUSTOM {} {}", id.0 as i32, one_shot_base.audio_name);
-    let bytes = custom_snapshot(
-        world.find_drawable_by_id_mut(id).unwrap().as_mut(),
-        &one_shot_base,
-        0.6,
-    );
+    let archive = custom_archive(&mut world, &one_shot_base, 0.6, (true, true));
     world
-        .find_drawable_by_id_mut(id)
-        .unwrap()
-        .xfer_snapshot_for_native_load(&mut XferLoad::new(Cursor::new(bytes), 1), Some(&device))
+        .restore_from_archive_with_receiving_content_and_indicator_colors(
+            &archive,
+            Some(&mut content),
+            policy,
+            |_| Ok((255, 255, 255)),
+        )
         .unwrap();
+    assert_eq!(world.get_drawable_for_object(77), Some(id));
     let locality = game_engine::common::audio::AudioSubmissionLocality::from_resolver(1, &Players);
     world
         .load_drawable_post_process_with_native_audio_in_order(
@@ -525,43 +527,31 @@ impl SoundPlaybackHook for PlayedDefinition {
     }
 }
 
-fn custom_snapshot(drawable: &mut dyn Drawable, base: &AudioEventInfo, volume: f32) -> Vec<u8> {
-    custom_snapshot_with_ambient_flags(drawable, base, volume, true, true)
-}
-
-fn custom_snapshot_with_ambient_flags(
-    drawable: &mut dyn Drawable,
+fn custom_archive(
+    client: &mut GameClient,
     base: &AudioEventInfo,
     volume: f32,
-    ambient_enabled: bool,
-    ambient_enabled_from_script: bool,
-) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    {
-        let mut save = XferSave::new(Cursor::new(&mut bytes), 1);
-        drawable.xfer_snapshot(&mut save).unwrap();
-    }
-    // Version 7 ends at the custom-ambient presence bit. Replace the false bit
-    // and append the existing C++-shaped name plus DynamicAudioEventInfo tail.
-    assert!(bytes.len() >= 3);
-    assert_eq!(&bytes[bytes.len() - 3..], &[1, 1, 0]);
-    let flags_at = bytes.len() - 3;
-    bytes[flags_at] = u8::from(ambient_enabled);
-    bytes[flags_at + 1] = u8::from(ambient_enabled_from_script);
-    assert_eq!(bytes.pop(), Some(0), "expected version-7 custom flag tail");
-    bytes.extend_from_slice(&[1, 0]); // customized=true, silence=false
-    bytes.push(base.audio_name.len() as u8);
-    bytes.extend_from_slice(base.audio_name.as_bytes());
-    let mut custom = DynamicAudioEventInfo::from_base_info(base);
-    custom.override_audio_name(" CUSTOM 77 SharedAmbientBase");
-    custom.override_volume(volume);
-    let mut override_bytes = Vec::new();
-    {
-        let mut save = XferSave::new(Cursor::new(&mut override_bytes), 1);
-        custom.xfer_no_name(&mut save).unwrap();
-    }
-    bytes.extend_from_slice(&override_bytes);
-    bytes
+    (gameplay_enabled, script_enabled): (bool, bool),
+) -> GameClientArchive {
+    let mut archive = client.capture_archive().unwrap();
+    let [entry] = archive.drawables.as_mut_slice() else {
+        panic!("fixture must have one admitted Drawable");
+    };
+    entry.drawable.ambient_sound_enabled = gameplay_enabled;
+    entry.drawable.ambient_sound_enabled_from_script = script_enabled;
+    entry.drawable.custom_ambient = CustomAmbientArchive::Custom {
+        base_name: base.audio_name.clone(),
+        overrides: DynamicAudioOverrideArchive {
+            loop_flag: None,
+            loop_count: None,
+            volume: Some(volume),
+            min_volume: None,
+            min_range: None,
+            max_range: None,
+            priority: None,
+        },
+    };
+    archive
 }
 
 fn entry(plan: Arc<AdmittedReceivingTemplate>) -> PresentationDrawableSync {
@@ -620,10 +610,15 @@ fn entry(plan: Arc<AdmittedReceivingTemplate>) -> PresentationDrawableSync {
     }
 }
 
-fn client(audio: Arc<Mutex<AudioManager>>) -> GameClient {
+fn unbound_client() -> GameClient {
     let mut client =
         GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted).unwrap();
     client.particle_systems_mut().finish_definition_admission();
+    client
+}
+
+fn client(audio: Arc<Mutex<AudioManager>>) -> GameClient {
+    let mut client = unbound_client();
     client.bind_native_audio_device(audio);
     client
 }
@@ -1115,7 +1110,7 @@ fn live_ambient_retirement_preflights_unavailable_owner_and_retries() {
 }
 
 #[test]
-fn drawable_xfer_restore_stops_and_restarts_only_on_receiving_world_audio() {
+fn drawable_archive_restore_stops_and_restarts_only_on_receiving_world_audio() {
     let _services = CommonServicesScope::new();
     let events_a = Arc::new(Mutex::new(Vec::new()));
     let events_b = Arc::new(Mutex::new(Vec::new()));
@@ -1132,58 +1127,45 @@ fn drawable_xfer_restore_stops_and_restarts_only_on_receiving_world_audio() {
         static_game_lod: StaticGameLodLevel::High,
         use_tree_sway: true,
     };
-    let make_aux = |client: &mut GameClient,
-                    content: &mut ModuleFactory,
-                    plan: Arc<AdmittedReceivingTemplate>| {
-        let (_, mut owner, ..) = client.split_render_bridge_drawables_and_ui_renderer();
-        owner
-            .create_auxiliary_drawable_with_locality(
-                plan,
-                content,
-                1.0,
-                policy,
-                game_client_rust::core::game_client::NativeDrawableBirthContext {
-                    loading_map: false,
-                    in_load_game: false,
-                },
-                9,
+    for (client, content, plan, x) in [
+        (&mut a, &mut content_a, plan_a, 7.0),
+        (&mut b, &mut content_b, plan_b, 2.0),
+    ] {
+        let mut visual = entry(plan);
+        visual.model_condition_bits = 0;
+        visual.body_damage_state = 0;
+        client
+            .sync_presentation_drawables_observed_with_content(
+                [visual],
                 0,
-                Some(&locality),
-                |_| Ok(()),
+                content.module_factory_mut(),
+                policy,
+                |_| {},
             )
-            .unwrap()
-    };
-    let receipt_a = make_aux(&mut a, content_a.module_factory_mut(), plan_a);
-    let receipt_b = make_aux(&mut b, content_b.module_factory_mut(), plan_b);
-    assert_eq!(receipt_a.drawable_id(), receipt_b.drawable_id());
-    for (client, receipt, x) in [(&mut a, &receipt_a, 7.0), (&mut b, &receipt_b, 2.0)] {
-        let drawable = client
-            .find_drawable_by_id_mut(receipt.drawable_id())
             .unwrap();
-        drawable.set_object_id(Some(444));
-        drawable.set_position(game_client_rust::drawable::Vector3::new(x, 0.0, 0.0));
+        let id = client.get_drawable_for_object(77).unwrap();
+        client
+            .find_drawable_by_id_mut(id)
+            .unwrap()
+            .set_position(game_client_rust::drawable::Vector3::new(x, 0.0, 0.0));
     }
+    let id_a = a.get_drawable_for_object(77).unwrap();
+    let id_b = b.get_drawable_for_object(77).unwrap();
+    assert_eq!(id_a, id_b);
     device_a.lock().unwrap().process_request_list();
     device_b.lock().unwrap().process_request_list();
     assert_eq!(events_a.lock().unwrap().len(), 1);
     assert_eq!(events_b.lock().unwrap().len(), 1);
 
-    // The serialized Drawable state is restored into the same-ID peer through
-    // the public production Drawable Xfer hook used by GameClient's roster.
-    let bytes = {
-        let drawable = a.find_drawable_by_id_mut(receipt_a.drawable_id()).unwrap();
-        let mut bytes = Vec::new();
-        let mut save = XferSave::new(Cursor::new(&mut bytes), 1);
-        drawable.xfer_snapshot(&mut save).unwrap();
-        bytes
-    };
-    {
-        let drawable = b.find_drawable_by_id_mut(receipt_b.drawable_id()).unwrap();
-        let mut load = XferLoad::new(Cursor::new(bytes.as_slice()), 1);
-        drawable
-            .xfer_snapshot_for_native_load(&mut load, Some(&device_b))
-            .unwrap();
-    }
+    let archive = a.capture_archive().unwrap();
+    b.restore_from_archive_with_receiving_content_and_indicator_colors(
+        &archive,
+        Some(&mut content_b),
+        policy,
+        |_| Ok((255, 255, 255)),
+    )
+    .unwrap();
+    assert_eq!(b.get_drawable_for_object(77), Some(id_b));
     device_b.lock().unwrap().process_request_list();
     assert_eq!(
         events_a.lock().unwrap().len(),
@@ -1196,26 +1178,25 @@ fn drawable_xfer_restore_stops_and_restarts_only_on_receiving_world_audio() {
         "restore stops peer's old loop"
     );
 
-    b.load_drawable_post_process_with_native_audio_in_order(
-        &[receipt_b.drawable_id()],
+    b.load_drawable_post_process_with_native_audio(
         Some(game_client_rust::system::TimeOfDay::Night),
         |_| locality,
         |object_id| {
-            (object_id == Some(444))
+            (object_id == Some(77))
                 .then(|| glam::Mat4::from_translation(glam::Vec3::new(20.0, 3.0, 0.0)))
         },
     )
     .unwrap();
     device_b.lock().unwrap().process_request_list();
     assert_eq!(
-        a.find_drawable_by_id(receipt_a.drawable_id())
+        a.find_drawable_by_id(id_a)
             .unwrap()
             .get_position()
             .x,
         7.0
     );
     assert_eq!(
-        b.find_drawable_by_id(receipt_b.drawable_id())
+        b.find_drawable_by_id(id_b)
             .unwrap()
             .get_position()
             .x,
@@ -1661,7 +1642,7 @@ fn compatibility_visual_can_be_admitted_without_an_ambient_template() {
 }
 
 #[test]
-fn native_xfer_restore_defers_constructor_audio_and_restarts_only_permanent_ambient() {
+fn native_archive_restore_defers_constructor_audio_and_restarts_only_permanent_ambient() {
     let _services = CommonServicesScope::new();
     let source_events = Arc::new(Mutex::new(Vec::new()));
     let source_device = Arc::new(Mutex::new(recording_audio(Arc::clone(&source_events))));
@@ -1779,10 +1760,14 @@ fn native_xfer_restore_defers_constructor_audio_and_restarts_only_permanent_ambi
 }
 
 #[test]
-fn beacon_authored_admission_uses_receiving_logic_frame_and_xfer_restores_it() {
+fn beacon_authored_admission_uses_receiving_logic_frame_and_archive_restores_it() {
     let _services = CommonServicesScope::new();
     use game_client_rust::drawable::BasicDrawable;
     use game_client_rust::drawable::BeaconClientUpdateModule;
+    use gamelogic::object::draw::drawable_archive::{
+        capture_drawable_module_state, restore_drawable_module_state,
+    };
+    use generals_presentation::drawable_state::{BeaconUpdateState, DrawableModuleState};
 
     fn beacon_content() -> (ReceivingModuleContent, Arc<AdmittedReceivingTemplate>) {
         let mut factory = ModuleFactory::new_receiving(NameKeyNamespace::new());
@@ -1819,16 +1804,15 @@ fn beacon_authored_admission_uses_receiving_logic_frame_and_xfer_restores_it() {
             .expect("actual admitted beacon module");
         operation(module)
     }
-    fn snapshot(client: &mut GameClient) -> Vec<u8> {
-        let mut bytes = Vec::new();
+    fn capture(client: &mut GameClient) -> BeaconUpdateState {
         with_beacon(client, |module| {
-            let mut save = XferSave::new(Cursor::new(&mut bytes), 1);
-            module.xfer(&mut save).unwrap();
-        });
-        bytes
-    }
-    fn saved_pulse(bytes: &[u8]) -> u32 {
-        u32::from_le_bytes(bytes[bytes.len() - 4..].try_into().unwrap())
+            let Some(DrawableModuleState::Beacon(state)) =
+                capture_drawable_module_state(module).unwrap()
+            else {
+                panic!("installed beacon owns a typed continuation");
+            };
+            state
+        })
     }
 
     let mut first =
@@ -1874,16 +1858,14 @@ fn beacon_authored_admission_uses_receiving_logic_frame_and_xfer_restores_it() {
         first.get_drawable_for_object(77),
         peer.get_drawable_for_object(77)
     );
-    let saved_a = snapshot(&mut first);
-    let saved_b = snapshot(&mut peer);
-    assert_eq!(saved_a.len(), 11, "versions, particle ID, and pulse frame");
-    assert_eq!(&saved_a[..3], &[1, 1, 1]);
-    assert_eq!(saved_pulse(&saved_a), 37);
-    assert_eq!(saved_pulse(&saved_b), 900);
+    let saved_a = capture(&mut first);
+    let saved_b = capture(&mut peer);
+    assert_eq!(saved_a.last_radar_pulse, 37);
+    assert_eq!(saved_b.last_radar_pulse, 900);
+    let continuation = DrawableModuleState::Beacon(saved_a.clone());
     with_beacon(&mut peer, |module| {
-        let mut load = XferLoad::new(Cursor::new(saved_a.as_slice()), 1);
-        module.xfer(&mut load).unwrap();
+        restore_drawable_module_state(module, &continuation).unwrap();
     });
-    assert_eq!(saved_pulse(&snapshot(&mut peer)), 37);
-    assert_eq!(saved_pulse(&snapshot(&mut first)), 37);
+    assert_eq!(capture(&mut peer), saved_a);
+    assert_eq!(capture(&mut first), saved_a);
 }
