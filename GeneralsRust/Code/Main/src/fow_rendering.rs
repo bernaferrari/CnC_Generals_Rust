@@ -33,9 +33,7 @@
 
 use crate::game_logic::ObjectId as ObjectID;
 use generals_sim::object::ObjectShroudStatus;
-use gamelogic::system::shroud_manager::{
-    ShroudHostStealthQueries, ShroudManager, ShroudState,
-};
+use generals_sim::shroud::{ShroudManager, ShroudState};
 use log::{trace, warn};
 use std::sync::Arc;
 
@@ -924,60 +922,6 @@ impl FOWRenderingBridge {
         } else if shroud.is_none() {
             trace!("Shroud manager unavailable, using default visibility for object {object_id}");
         }
-        visibility
-    }
-
-    /// Get visibility state considering stealth/detection systems
-    ///
-    /// This variant checks stealth systems in addition to basic FOW.
-    /// Objects may be visible in FOW but invisible due to stealth.
-    ///
-    /// # Arguments
-    ///
-    /// * `player_id` - Which player is viewing
-    /// * `object_id` - Which object to check
-    ///
-    /// # Returns
-    ///
-    /// ObjectVisibility with stealth considerations applied
-    pub fn get_object_visibility_with_stealth(
-        shroud: Option<&ShroudManager>,
-        player_id: u32,
-        object_id: ObjectID,
-    ) -> ObjectVisibility {
-        // Start with basic FOW visibility
-        let mut visibility = Self::get_object_visibility(shroud, player_id, object_id);
-
-        // If not visible due to FOW, stealth doesn't matter
-        if visibility.visibility_alpha <= 0.0 {
-            return visibility;
-        }
-
-        // Check stealth system - this would check if object is stealthed
-        // and whether the player has detection capability
-        if let Some(shroud_mgr) = shroud {
-            if !shroud_runtime_active(&shroud_mgr, player_id) {
-                return visibility;
-            }
-
-            match shroud_mgr.can_see_object_with_stealth(
-                player_id,
-                object_id.0,
-                &ShroudHostStealthQueries,
-            ) {
-                Ok(can_see_with_stealth) => {
-                    if !can_see_with_stealth {
-                        // Object is stealthed and not detected
-                        visibility.visibility_alpha = 0.0;
-                    }
-                }
-                Err(_) => {
-                    // On error, keep current visibility
-                    // (fail-open for gameplay)
-                }
-            }
-        }
-
         visibility
     }
 
