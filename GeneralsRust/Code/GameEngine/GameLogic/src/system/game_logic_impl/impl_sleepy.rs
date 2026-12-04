@@ -571,7 +571,7 @@ impl GameLogic {
                     minefield: minefield.as_mut().map(|services| MinefieldWindow {
                         services: &mut **services,
                         objects: &self.objects,
-                        next_object_id: &mut self.next_object_id,
+                        object_ids: &mut self.object_ids,
                         effects: &mut minefield_effects,
                         born: Vec::new(),
                     }),
@@ -930,7 +930,7 @@ impl GameLogic {
                         minefield: minefield.as_mut().map(|services| MinefieldWindow {
                             services: &mut **services,
                             objects: &self.objects,
-                            next_object_id: &mut self.next_object_id,
+                            object_ids: &mut self.object_ids,
                             effects: &mut minefield_effects,
                             born: Vec::new(),
                         }),

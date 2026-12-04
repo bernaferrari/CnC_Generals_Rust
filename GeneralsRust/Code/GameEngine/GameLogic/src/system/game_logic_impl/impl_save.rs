@@ -245,15 +245,14 @@ impl GameLogic {
     /// has transferred, then remake the IDs and heap (GameLogic.cpp:4996–5071).
     pub fn load_post_process(&mut self) -> Result<(), XferStatus> {
         self.validate_restored_team_members()?;
-        self.next_object_id = INVALID_ID;
-        for obj_id in &self.all_objects {
-            if *obj_id >= self.next_object_id {
-                self.next_object_id = obj_id.saturating_add(1);
-            }
-        }
-        if self.next_object_id == INVALID_ID {
-            self.next_object_id = 1;
-        }
+        let next = self
+            .all_objects
+            .iter()
+            .copied()
+            .max()
+            .unwrap_or(INVALID_ID)
+            .saturating_add(1);
+        self.set_object_id_counter(next);
         self.rebuild_sleepy_updates_after_load();
         self.rebind_cave_trackers_after_restore()?;
         Ok(())

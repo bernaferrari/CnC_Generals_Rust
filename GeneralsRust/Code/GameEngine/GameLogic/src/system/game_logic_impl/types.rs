@@ -262,7 +262,7 @@ pub struct GameLogic {
     crc_interval: UnsignedInt,
 
     // Object management
-    next_object_id: ObjectID,
+    object_ids: ObjectIds,
     all_objects: Vec<ObjectID>,
     dead_objects: Vec<ObjectID>,
     objects: HashMap<ObjectID, Arc<RwLock<Object>>>,
@@ -385,7 +385,7 @@ impl GameLogic {
             random_seed: 0,
             crc_cache: 0,
             crc_interval: game_engine::common::crc_debug::replay_crc_interval() as UnsignedInt,
-            next_object_id: 1,
+            object_ids: ObjectIds::default(),
             all_objects: Vec::new(),
             dead_objects: Vec::new(),
             objects: HashMap::new(),

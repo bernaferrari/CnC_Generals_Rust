@@ -1,3 +1,15 @@
+/// Legacy snapshots expose a nonzero next counter even immediately after wrap.
+fn allocate_legacy_object_id(
+    ids: &mut ObjectIds,
+    mut is_in_use: impl FnMut(ObjectID) -> bool,
+) -> ObjectID {
+    let id = ids.allocate(|id| is_in_use(id.0));
+    if ids.next().0 == INVALID_ID {
+        *ids = ObjectIds::default();
+    }
+    id.0
+}
+
 #[cfg(test)]
 thread_local! {
     /// Test-only: queue this id from inside processDestroyList, matching C++
@@ -701,37 +713,25 @@ impl GameLogic {
     ///
     /// ## C++ Reference: GameLogic::allocateObjectID() (GameLogic.cpp)
     pub fn allocate_object_id(&mut self) -> ObjectID {
-        // Ordinary C++ construction consumes one counter value. Explicit
-        // restored/direct admissions can also reserve identities; never alias
-        // a live object after a counter reset or integer wrap.
-        loop {
-            let id = self.next_object_id;
-            self.next_object_id = self.next_object_id.wrapping_add(1).max(1);
-            if id != INVALID_ID && !self.objects.contains_key(&id) {
-                return id;
-            }
-        }
+        allocate_legacy_object_id(&mut self.object_ids, |id| {
+            self.objects.contains_key(&id)
+        })
     }
 
     pub(crate) fn observe_object_id(&mut self, id: ObjectID) {
-        if id >= self.next_object_id {
-            self.next_object_id = id.wrapping_add(1).max(1);
+        if id >= self.get_object_id_counter() {
+            self.set_object_id_counter(id.wrapping_add(1));
         }
     }
 
     /// Get the next object-id counter value (C++ GameLogic::getObjectIDCounter).
     pub fn get_object_id_counter(&self) -> ObjectID {
-        self.next_object_id
+        self.object_ids.next().0
     }
 
     /// Set the next object-id counter value (C++ GameLogic::setObjectIDCounter).
     pub fn set_object_id_counter(&mut self, next_object_id: ObjectID) {
-        let normalized = if next_object_id == 0 || next_object_id == INVALID_ID {
-            1
-        } else {
-            next_object_id
-        };
-        self.next_object_id = normalized;
+        self.object_ids = ObjectIds::from_next(SimObjectId(next_object_id.max(1)));
     }
 
     /// Get the first object (for iteration)
@@ -1108,7 +1108,7 @@ impl GameLogic {
         self.objects.clear();
 
         // Reset object ID counter
-        self.next_object_id = 1;
+        self.object_ids = ObjectIds::default();
 
         // Clear event and command queues
         self.event_queue.clear();
@@ -1167,8 +1167,8 @@ impl GameLogic {
         let id = if object_id == INVALID_ID {
             self.allocate_object_id()
         } else {
-            if object_id >= self.next_object_id {
-                self.next_object_id = object_id + 1;
+            if object_id >= self.get_object_id_counter() {
+                self.set_object_id_counter(object_id + 1);
             }
             object_id
         };
@@ -1227,7 +1227,7 @@ impl GameLogic {
         self.sleepy_updates.clear();
         self.formation_manager = crate::commands::FormationManager::new();
         if !loading_save_game {
-            self.next_object_id = 1;
+            self.object_ids = ObjectIds::default();
         }
     }
 

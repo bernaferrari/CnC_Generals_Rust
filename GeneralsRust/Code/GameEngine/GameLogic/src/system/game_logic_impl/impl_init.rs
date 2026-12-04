@@ -292,7 +292,7 @@ impl GameLogic {
         self.is_in_update = false;
         self.last_update_was_empty_noop = false;
         self.empty_world_tick = 0;
-        self.next_object_id = 1;
+        self.object_ids = ObjectIds::default();
         self.all_objects.clear();
         self.dead_objects.clear();
         self.objects.clear();

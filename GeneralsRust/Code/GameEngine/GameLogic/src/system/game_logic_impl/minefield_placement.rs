@@ -282,24 +282,16 @@ pub(super) enum MinefieldEffect {
 pub(super) struct MinefieldWindow<'a> {
     pub services: &'a mut dyn MinefieldPlacementServices,
     pub objects: &'a ObjectMap,
-    pub next_object_id: &'a mut ObjectID,
+    pub object_ids: &'a mut ObjectIds,
     pub effects: &'a mut Vec<MinefieldEffect>,
     pub born: Vec<(ObjectID, Arc<RwLock<Object>>)>,
 }
 
 impl MinefieldWindow<'_> {
     fn allocate(&mut self) -> ObjectID {
-        // Same rule as GameLogic::allocate_object_id, also skipping same-update births.
-        loop {
-            let id = *self.next_object_id;
-            *self.next_object_id = id.wrapping_add(1).max(1);
-            if id != INVALID_ID
-                && !self.objects.contains_key(&id)
-                && !self.born.iter().any(|(b, _)| *b == id)
-            {
-                return id;
-            }
-        }
+        allocate_legacy_object_id(self.object_ids, |id| {
+            self.objects.contains_key(&id) || self.born.iter().any(|(born_id, _)| *born_id == id)
+        })
     }
 }
 
@@ -324,7 +316,7 @@ impl OwnedMinefieldServices for MinefieldWindow<'_> {
     ) -> Result<u32, MinefieldServiceError> {
         let [x, y, z] = position;
         // Validation precedes allocation: a rejected spot consumes no identity.
-        let next = *self.next_object_id;
+        let next = self.object_ids.next();
         let id = self.allocate();
         let view = MinefieldView { objects: self.objects, born: &self.born };
         match self
@@ -337,7 +329,7 @@ impl OwnedMinefieldServices for MinefieldWindow<'_> {
                 Ok(id)
             }
             Err(error) => {
-                *self.next_object_id = next;
+                *self.object_ids = ObjectIds::from_next(next);
                 Err(error)
             }
         }

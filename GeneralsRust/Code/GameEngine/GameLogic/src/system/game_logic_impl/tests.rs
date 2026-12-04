@@ -454,6 +454,13 @@ mod tests {
         assert_eq!(id1, 1);
         assert_eq!(id2, 2);
         assert_ne!(id1, id2);
+
+        let mut peer = GameLogic::new();
+        peer.set_object_id_counter(ObjectID::MAX);
+        assert_eq!(peer.allocate_object_id(), ObjectID::MAX);
+        assert_eq!(peer.get_object_id_counter(), 1);
+        assert_eq!(peer.allocate_object_id(), id1);
+        assert_eq!(logic.get_object_id_counter(), 3);
     }
 
     #[test]
@@ -1510,7 +1517,7 @@ mod tests {
         save_logic.frame = 9;
         save_logic.set_superweapon_restriction(3);
         save_logic.set_rank_level_limit(8);
-        save_logic.next_object_id = 99;
+        save_logic.set_object_id_counter(99);
         let mut load_logic = GameLogic::new_with_engine_stores(receiving.clone());
         let saved_file = std::env::temp_dir().join(format!(
             "generals_core_xfer_sales_{}.bin",
@@ -1534,7 +1541,7 @@ mod tests {
         assert_eq!(load_logic.frame, 9);
         assert_eq!(load_logic.get_superweapon_restriction(), 3);
         assert_eq!(load_logic.get_rank_level_limit(), 8);
-        assert_eq!(load_logic.next_object_id, 1);
+        assert_eq!(load_logic.get_object_id_counter(), 1);
         assert_eq!(read(&source), (vec![(88, 33), (77, 12)], 41, 600));
         assert_eq!(read(&receiving), (vec![(88, 33), (77, 12)], 41, 600));
         assert_eq!(read(&peer), (vec![(98, 91), (99, 90)], 71, 61));
@@ -1710,18 +1717,18 @@ mod tests {
         let mut logic = GameLogic::new();
         logic.set_dimensions(1024.0, 768.0);
         logic.frame = 99;
-        logic.next_object_id = 42;
+        logic.set_object_id_counter(42);
 
         logic.set_defaults(true);
 
         assert_eq!(logic.frame, 0);
         assert_eq!(logic.get_width(), 64.0);
         assert_eq!(logic.get_height(), 64.0);
-        assert_eq!(logic.next_object_id, 42);
+        assert_eq!(logic.get_object_id_counter(), 42);
 
         logic.set_defaults(false);
 
-        assert_eq!(logic.next_object_id, 1);
+        assert_eq!(logic.get_object_id_counter(), 1);
     }
 
     #[test]

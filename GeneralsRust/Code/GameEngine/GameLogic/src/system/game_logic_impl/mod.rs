@@ -118,6 +118,8 @@ use game_engine::common::rts::energy::{
 use game_engine::common::rts::handles::{ObjectHandle, PlayerHandle};
 use game_engine::common::system::build_assistant::init_build_assistant;
 use game_engine::{Snapshot as XferSnapshotTrait, Xfer, XferMode, XferStatus};
+use generals_game_domain::ObjectId as SimObjectId;
+use generals_sim::object::ObjectIds;
 use log::{debug, info, trace, warn};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::Ordering;

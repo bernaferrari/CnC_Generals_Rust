@@ -509,7 +509,7 @@ mod object_block_tests {
 
         let receiving_logic = with_active_stores(&receiving, get_game_logic);
         let mut logic = receiving_logic.lock().unwrap();
-        logic.next_object_id = BIRTH;
+        logic.set_object_id_counter(BIRTH);
         with_active_stores(&peer, || {
             let peer_logic = get_game_logic();
             let template =
@@ -544,7 +544,7 @@ mod object_block_tests {
             ));
             assert!(world.object_registry().get_object(BIRTH).is_none());
             assert_eq!(logic.iter_all_object_ids().collect::<Vec<_>>(), [ID]);
-            assert_eq!(logic.next_object_id, BIRTH + 1);
+            assert_eq!(logic.get_object_id_counter(), BIRTH + 1);
             assert_eq!(
                 world.scripts().engine().read().unwrap().as_ref().unwrap().get_frame_object_count_changed(),
                 FRAME
@@ -653,7 +653,7 @@ mod object_block_tests {
         ));
 
         let mut receiver = GameLogic::new_with_engine_stores(receiving.clone());
-        receiver.next_object_id = BIRTH;
+        receiver.set_object_id_counter(BIRTH);
         with_active_stores(&peer, || {
             assert_eq!(load_templates_from_ini_text(authored, "peer.ini"), 1);
             let template =
@@ -695,7 +695,7 @@ mod object_block_tests {
 
             std::fs::remove_file(&saved_file).unwrap();
             assert_eq!(receiver.get_object_count(), 0);
-            assert_eq!(receiver.next_object_id, BIRTH);
+            assert_eq!(receiver.get_object_id_counter(), BIRTH);
             assert!(receiving_team.read().unwrap().get_members().is_empty());
             assert!(receiving.services().object_registry().get_object(ID).is_none());
             assert!(Arc::ptr_eq(
