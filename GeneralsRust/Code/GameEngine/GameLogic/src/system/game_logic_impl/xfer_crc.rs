@@ -1,7 +1,7 @@
 pub struct LogicXferCrc {
     identifier: String,
     options: u32,
-    crc: u32,
+    crc: game_engine::common::crc::WordCrc,
 }
 
 impl LogicXferCrc {
@@ -9,16 +9,16 @@ impl LogicXferCrc {
         Self {
             identifier: String::new(),
             options: 0,
-            crc: 0,
+            crc: game_engine::common::crc::WordCrc::default(),
         }
     }
 
     pub fn get_crc(&self) -> u32 {
-        self.crc.to_be()
+        self.crc.digest()
     }
 
     fn update_crc(&mut self, data: &[u8]) {
-        self.crc = game_engine::common::system::xfer_crc::fold_crc_bytes(self.crc, data);
+        self.crc.update(data);
     }
 }
 
@@ -52,7 +52,7 @@ impl Xfer for LogicXferCrc {
     fn open(&mut self, identifier: String) -> Result<(), XferStatus> {
         self.identifier = identifier;
         // C++ XferCRC::open resets the accumulator.
-        self.crc = 0;
+        self.crc.clear();
         Ok(())
     }
 
@@ -132,7 +132,7 @@ impl game_engine::common::system::xfer::Xfer for LogicXferCrc {
 
     fn open(&mut self, identifier: &str) -> Result<(), game_engine::common::system::xfer::XferStatus> {
         self.identifier = identifier.to_string();
-        self.crc = 0;
+        self.crc.clear();
         Ok(())
     }
 

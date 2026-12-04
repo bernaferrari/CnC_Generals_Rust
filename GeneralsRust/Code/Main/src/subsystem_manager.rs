@@ -65,7 +65,7 @@ pub trait SubsystemInterface: Send + Sync + Any {
     fn shutdown(&mut self) -> Result<()>;
 
     /// Optional save/load CRC hook for systems that mirror C++ XferCRC initialization.
-    fn calculate_xfer_crc(&self) -> Option<u32> {
+    fn calculate_ini_crc(&self) -> Option<u32> {
         None
     }
 
@@ -398,8 +398,7 @@ impl SubsystemInterface for GlobalDataSubsystem {
 
         // C++ parity: GameEngine.cpp lines 314-530
         // XferCRC wraps INI loading, accumulating CRC over every line.
-        let xfer_crc = self.calculate_xfer_crc();
-        self.ini_crc = xfer_crc.unwrap_or_else(|| global_data.calculate_crc());
+        self.ini_crc = self.calculate_ini_crc().unwrap_or_else(|| global_data.calculate_crc());
         global_data.ini_crc = self.ini_crc;
         if let Some(root) = self.user_data_root.as_deref() {
             global_data.admit_user_data_root(root);
@@ -418,17 +417,12 @@ impl SubsystemInterface for GlobalDataSubsystem {
         Ok(())
     }
 
-    fn calculate_xfer_crc(&self) -> Option<u32> {
+    fn calculate_ini_crc(&self) -> Option<u32> {
         use game_engine::common::ini::{INI, INILoadType};
-        use game_engine::common::system::xfer_crc::XferCRC;
-        use game_engine::common::system::xfer_load::XferLoad;
-        use std::io::Cursor;
-
-        let inner = XferLoad::new(Cursor::new(Vec::new()), 1);
-        let xfer_crc = XferCRC::new(inner);
+        use game_engine::common::crc::WordCrc;
 
         let mut ini = INI::new();
-        ini.set_xfer(xfer_crc);
+        ini.set_line_crc(WordCrc::default());
 
         let ini_paths = [
             "Data/INI/Default/GameData.ini",
@@ -450,10 +444,7 @@ impl SubsystemInterface for GlobalDataSubsystem {
             }
         }
 
-        ini.take_xfer().and_then(|mut xfer_crc| {
-            xfer_crc.close().ok()?;
-            Some(xfer_crc.get_crc())
-        })
+        ini.take_line_crc().map(|crc| crc.digest())
     }
 
     fn reset(&mut self) -> Result<()> {

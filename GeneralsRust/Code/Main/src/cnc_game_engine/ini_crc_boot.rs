@@ -4,11 +4,8 @@
 //! `XferCRC`. GameData-only hashing is not the MP/replay identity.
 
 use game_engine::common::ini::{INI, INILoadType};
-use game_engine::common::system::Xfer;
-use game_engine::common::system::xfer_crc::XferCRC;
-use game_engine::common::system::xfer_load::XferLoad;
+use game_engine::common::crc::WordCrc;
 use log::debug;
-use std::io::Cursor;
 use std::path::Path;
 
 /// C++ GameEngine.cpp initSubsystem / ini.load order that feeds XferCRC.
@@ -66,10 +63,8 @@ fn calculate_ini_crc(
     mut load_text: impl FnMut(&str) -> Option<String>,
     object_sources: Option<&[(String, String)]>,
 ) -> u32 {
-    let inner = XferLoad::new(Cursor::new(Vec::new()), 1);
-    let xfer_crc = XferCRC::new(inner);
     let mut ini = INI::new();
-    ini.set_xfer(xfer_crc);
+    ini.set_line_crc(WordCrc::default());
 
     for path in GAME_ENGINE_INI_CRC_PATHS {
         if *path == "Data/INI/Default/Object.ini" {
@@ -101,12 +96,7 @@ fn calculate_ini_crc(
         feed_ini_path(&mut ini, "Data/INI/GameDataDebug.ini", &mut load_text);
     }
 
-    let crc = ini.take_xfer().and_then(|mut xfer_crc| {
-        xfer_crc.close().ok()?;
-        Some(xfer_crc.get_crc())
-    });
-    ini.clear_xfer();
-    crc.unwrap_or(0)
+    ini.take_line_crc().map_or(0, |crc| crc.digest())
 }
 
 fn feed_ini_path(ini: &mut INI, path: &str, load_text: &mut impl FnMut(&str) -> Option<String>) {

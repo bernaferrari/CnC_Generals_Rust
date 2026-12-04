@@ -481,7 +481,7 @@ mod tests {
 
         // Leftover 1–3 bytes: both Xfer stacks must match fold_crc_bytes + getCRC htonl.
         let mut leftover = [0x11u8, 0x22, 0x33, 0x44, 0xAB];
-        let expected = game_engine::common::system::xfer_crc::fold_crc_bytes(0, &leftover).to_be();
+        let expected = game_engine::common::crc::fold_crc_bytes(0, &leftover).to_be();
         let mut system_left = LogicXferCrc::new();
         Xfer::xfer_implementation(&mut system_left, &mut leftover).expect("system leftover");
         let mut common_left = LogicXferCrc::new();

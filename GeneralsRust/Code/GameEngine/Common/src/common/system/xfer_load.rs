@@ -4,9 +4,7 @@
 
 use super::snapshot::Snapshotable;
 use super::xfer::{Xfer, XferBlockSize, XferMode, XferStatus};
-use super::xfer_crc::{CorruptionEntry, XferDeepCRC};
-use std::collections::HashMap;
-use std::io::{self, Cursor, Read, Seek, SeekFrom};
+use std::io::{self, Read};
 
 /// Load operation with versioning and CRC verification
 pub struct XferLoad<R: Read> {
@@ -46,120 +44,6 @@ impl<R: Read> XferLoad<R> {
     /// a failed exact read. Use the reader's cursor for strict end-of-record checks.
     pub fn bytes_read(&self) -> u64 {
         self.bytes_read
-    }
-}
-
-/// Load operation with deep CRC verification and corruption recovery
-pub struct XferLoadWithCRC<R: Read + Seek> {
-    reader: R,
-    version: u32,
-    crc_verifier: Option<XferDeepCRC<XferLoad<Cursor<Vec<u8>>>>>,
-    checkpoint_map: HashMap<String, LoadCheckpoint>,
-    corruption_recovery_enabled: bool,
-}
-
-/// Checkpoint for recovery
-#[derive(Debug, Clone)]
-pub struct LoadCheckpoint {
-    pub position: u64,
-    pub object_path: String,
-    pub expected_crc: u32,
-}
-
-impl<R: Read + Seek> XferLoadWithCRC<R> {
-    pub fn new(reader: R, version: u32) -> Self {
-        Self {
-            reader,
-            version,
-            crc_verifier: None,
-            checkpoint_map: HashMap::new(),
-            corruption_recovery_enabled: true,
-        }
-    }
-
-    pub fn enable_crc_verification(&mut self) {
-        let load_xfer = XferLoad::new(Cursor::new(Vec::new()), self.version);
-        self.crc_verifier = Some(XferDeepCRC::new(load_xfer));
-    }
-
-    pub fn set_corruption_recovery(&mut self, enabled: bool) {
-        self.corruption_recovery_enabled = enabled;
-    }
-
-    /// Create checkpoint for potential rollback
-    pub fn create_checkpoint(&mut self, object_path: &str) -> io::Result<()> {
-        let position = self.reader.stream_position()?;
-        let checkpoint = LoadCheckpoint {
-            position,
-            object_path: object_path.to_string(),
-            expected_crc: 0, // Will be filled in later
-        };
-        self.checkpoint_map
-            .insert(object_path.to_string(), checkpoint);
-        Ok(())
-    }
-
-    /// Rollback to checkpoint on corruption
-    pub fn rollback_to_checkpoint(&mut self, object_path: &str) -> io::Result<()> {
-        if let Some(checkpoint) = self.checkpoint_map.get(object_path) {
-            self.reader.seek(SeekFrom::Start(checkpoint.position))?;
-            Ok(())
-        } else {
-            Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("No checkpoint found for {}", object_path),
-            ))
-        }
-    }
-
-    /// Verify loaded data CRC
-    pub fn verify_crc(&self, expected_crc: u32) -> Result<(), CorruptionEntry> {
-        if let Some(verifier) = &self.crc_verifier {
-            let actual_crc = verifier.get_global_crc();
-            if actual_crc != expected_crc {
-                return Err(CorruptionEntry {
-                    object_path: "global".to_string(),
-                    expected_crc,
-                    actual_crc,
-                    field_name: None,
-                });
-            }
-        }
-        Ok(())
-    }
-
-    /// Get corruption log
-    pub fn get_corruption_log(&self) -> Vec<CorruptionEntry> {
-        if let Some(verifier) = &self.crc_verifier {
-            verifier.get_corruption_log().to_vec()
-        } else {
-            Vec::new()
-        }
-    }
-
-    /// Check if corruption was detected
-    pub fn has_corruption(&self) -> bool {
-        if let Some(verifier) = &self.crc_verifier {
-            verifier.has_corruption()
-        } else {
-            false
-        }
-    }
-
-    /// Attempt to recover from corruption by skipping corrupted object
-    pub fn attempt_recovery(&mut self, corrupted_path: &str) -> io::Result<bool> {
-        if !self.corruption_recovery_enabled {
-            return Ok(false);
-        }
-
-        // Try to find next valid checkpoint
-        if self.rollback_to_checkpoint(corrupted_path).is_ok() {
-            log::warn!("Rolled back to checkpoint: {}", corrupted_path);
-            return Ok(true);
-        }
-
-        log::error!("Cannot recover from corruption at: {}", corrupted_path);
-        Ok(false)
     }
 }
 

@@ -6,8 +6,9 @@
 
 // Integration tests for complete save/load cycle with deep CRC verification
 
+use game_engine::common::crc::{add_crc_word, fold_crc_bytes};
 use game_engine::common::system::{
-    xfer::Xfer, xfer_crc::*, xfer_load::XferLoad, xfer_load::XferLoadWithCRC, xfer_postprocess::*,
+    xfer::Xfer, xfer_crc::*, xfer_load::XferLoad, xfer_postprocess::*,
     xfer_save::XferSave, xfer_version::*,
 };
 use std::io::Cursor;
@@ -228,24 +229,6 @@ fn test_hierarchical_crc() {
     assert_ne!(saved_crcs.0, saved_crcs.1);
     assert_ne!(saved_crcs.1, saved_crcs.2);
     assert_ne!(saved_crcs.0, saved_crcs.2);
-}
-
-#[test]
-fn test_checkpoint_and_recovery() {
-    let data = vec![1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-    let cursor = Cursor::new(data);
-    let mut loader = XferLoadWithCRC::new(cursor, 1);
-
-    // Create checkpoint
-    loader.create_checkpoint("test_object").unwrap();
-
-    // Read some data
-    // ... (would read actual data here)
-
-    // Rollback to checkpoint
-    loader.rollback_to_checkpoint("test_object").unwrap();
-
-    // Should be back at checkpoint position
 }
 
 #[test]

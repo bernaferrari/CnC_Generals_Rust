@@ -16,9 +16,7 @@ use crate::common::game_common;
 use crate::common::rts::player_template::PlayerTemplateStore;
 use crate::common::system::file::FileAccess;
 use crate::common::system::file_system::get_file_system;
-use crate::common::system::xfer::Xfer;
-use crate::common::system::xfer_crc::XferCRC;
-use crate::common::system::xfer_load::XferLoad;
+use crate::common::crc::WordCrc;
 use std::io::Cursor;
 
 /// INI constant defines
@@ -231,7 +229,7 @@ pub struct INI {
     particle_definitions_admitted: bool,
     /// C++ INI.cpp:458-463 feeds the active load's CRC, in line order.
     /// This parser already has exclusive access through `&mut self`.
-    xfer: Option<XferCRC<XferLoad<Cursor<Vec<u8>>>>>,
+    line_crc: Option<WordCrc>,
     script_template_definitions: Vec<super::ini_script::ScriptTemplateDefinition>,
     // Explicit engine-owner target for AIData content loading.
     ai_data_store_target: Option<Arc<RwLock<super::ini_ai_data::AIDataStore>>>,
@@ -1348,7 +1346,7 @@ impl INI {
             player_templates_admitted: false,
             locomotor_definitions_admitted: false,
             particle_definitions_admitted: false,
-            xfer: None,
+            line_crc: None,
             script_template_definitions: Vec::new(),
             ai_data_store_target: None,
             owned_ai_data_store_target: None,
@@ -1477,17 +1475,14 @@ impl INI {
         self.tolerant_blocks = tolerant;
     }
 
-    /// C++ parity: INI.cpp line 48, 331
-    pub fn set_xfer(&mut self, xfer: XferCRC<XferLoad<Cursor<Vec<u8>>>>) {
-        self.xfer = Some(xfer);
+    /// Attach the driving load's accumulator, including any previous sources.
+    pub fn set_line_crc(&mut self, crc: WordCrc) {
+        self.line_crc = Some(crc);
     }
 
-    pub fn clear_xfer(&mut self) {
-        self.xfer = None;
-    }
-
-    pub fn take_xfer(&mut self) -> Option<XferCRC<XferLoad<Cursor<Vec<u8>>>>> {
-        self.xfer.take()
+    /// Detach the accumulator to finish or resume it on another parser.
+    pub fn take_line_crc(&mut self) -> Option<WordCrc> {
+        self.line_crc.take()
     }
 
     /// Move completed script-label blocks to the driving engine, in source order.
@@ -2219,11 +2214,9 @@ impl INI {
             }
         }
 
-        // C++ parity: INI.cpp lines 458-463
-        // if (s_xfer) { s_xfer->xferUser(m_buffer, sizeof(char) * strlen(m_buffer)); }
-        if let Some(xfer) = self.xfer.as_mut() {
-            let mut bytes = self.buffer.as_bytes().to_vec();
-            let _ = xfer.xfer_user(&mut bytes);
+        // C++ INI.cpp:458-463 transfers each normalized line separately.
+        if let Some(crc) = self.line_crc.as_mut() {
+            crc.update(self.buffer.as_bytes());
         }
 
         Ok(())

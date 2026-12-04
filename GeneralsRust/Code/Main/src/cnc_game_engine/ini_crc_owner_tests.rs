@@ -44,7 +44,7 @@ fn boot_and_subsystem_crc_keep_cpp_line_boundaries() {
     // C++ addCRC/xferImplementation/getCRC on six separately normalized lines.
     let expected = 0xf31b_8e8au32.to_be();
     assert_eq!(
-        GlobalDataSubsystem::new().calculate_xfer_crc(),
+        GlobalDataSubsystem::new().calculate_ini_crc(),
         Some(expected)
     );
     assert_eq!(calculate_game_engine_ini_crc(|_| None), expected);
@@ -107,7 +107,7 @@ fn crc_accounting_does_not_readmit_native_object_modules_or_change_game_data() {
     *get_thing_factory().unwrap() = Some(factory);
     let game_data = game_engine::common::ini::ini_game_data::ensure_global_data();
     game_data.write().windowed = false;
-    assert!(GlobalDataSubsystem::new().calculate_xfer_crc().is_some());
+    assert!(GlobalDataSubsystem::new().calculate_ini_crc().is_some());
     assert!(
         !game_data.read().windowed,
         "subsystem CRC must not reapply GameData"
@@ -227,7 +227,7 @@ fn captured_object_crc_uses_exact_frozen_order_without_object_reread() {
     );
     // Independent ordered transfer, not the production path enumerator.
     let mut ini = INI::new();
-    ini.set_xfer(XferCRC::new(XferLoad::new(Cursor::new(Vec::new()), 1)));
+    ini.set_line_crc(WordCrc::default());
     for text in [
         BEFORE,
         sources[0].1.as_str(),
@@ -238,9 +238,7 @@ fn captured_object_crc_uses_exact_frozen_order_without_object_reread() {
         ini.with_inline_source(text, INI::consume_remaining_lines)
             .unwrap();
     }
-    let mut xfer = ini.take_xfer().unwrap();
-    xfer.close().unwrap();
-    assert_eq!(crc, xfer.get_crc());
+    assert_eq!(crc, ini.take_line_crc().unwrap().digest());
     let mut reversed = sources.clone();
     reversed.swap(1, 2);
     let reordered = calculate_game_engine_ini_crc_with_object_sources(

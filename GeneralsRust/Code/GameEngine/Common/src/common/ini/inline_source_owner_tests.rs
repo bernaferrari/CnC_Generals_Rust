@@ -133,7 +133,7 @@ fn inline_reader_file_and_cursor_preserve_lines_and_cpp_crc() {
     let mut inline = INI::new();
     let mut file = INI::new();
     for ini in [&mut inline, &mut file] {
-        ini.set_xfer(XferCRC::new(XferLoad::new(Cursor::new(Vec::new()), 1)));
+        ini.set_line_crc(WordCrc::default());
     }
     fn read_all(ini: &mut INI) -> INIResult<Vec<String>> {
         let mut lines = Vec::new();
@@ -156,8 +156,8 @@ fn inline_reader_file_and_cursor_preserve_lines_and_cpp_crc() {
     expected.push("End".to_string());
     assert_eq!(inline_lines, expected);
     assert_eq!(file_lines, expected);
-    let inline_crc = inline.take_xfer().unwrap().get_crc();
-    let file_crc = file.take_xfer().unwrap().get_crc();
+    let inline_crc = inline.take_line_crc().unwrap().digest();
+    let file_crc = file.take_line_crc().unwrap().digest();
     assert_eq!(inline_crc, file_crc);
     assert_eq!(
         inline_crc,

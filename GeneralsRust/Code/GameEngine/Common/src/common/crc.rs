@@ -8,6 +8,50 @@
 // A class encapsulating CRC calculation
 // Author: Matthew D. Campbell, October 2001
 
+/// C++ `XferCRC::addCRC` (XferCRC.cpp): `htonl` then rotate-add with high bit.
+pub fn add_crc_word(crc: u32, word: u32) -> u32 {
+    let word = word.to_be();
+    let hibit = u32::from((crc & 0x8000_0000) != 0);
+    crc.wrapping_shl(1).wrapping_add(word).wrapping_add(hibit)
+}
+
+/// C++ `XferCRC::xferImplementation`: full words via `addCRC`, leftover `htonl` then `addCRC`
+/// (so leftover is byte-swapped twice).
+pub fn fold_crc_bytes(mut crc: u32, data: &[u8]) -> u32 {
+    let (words, leftover) = data.as_chunks::<4>();
+    for word in words {
+        crc = add_crc_word(crc, u32::from_ne_bytes(*word));
+    }
+    if !leftover.is_empty() {
+        let mut word = 0u32;
+        for (index, byte) in leftover.iter().enumerate() {
+            word = word.wrapping_add((*byte as u32) << (index * 8));
+        }
+        crc = add_crc_word(crc, word.to_be());
+    }
+
+    crc
+}
+
+/// Rolling CRC used for C++ INI and snapshot transfers. Each update is a
+/// distinct transfer because its partial word is flushed at that boundary.
+#[derive(Debug, Default)]
+pub struct WordCrc(u32);
+
+impl WordCrc {
+    pub fn update(&mut self, bytes: &[u8]) {
+        self.0 = fold_crc_bytes(self.0, bytes);
+    }
+
+    pub fn digest(&self) -> u32 {
+        self.0.to_be()
+    }
+
+    pub fn clear(&mut self) {
+        self.0 = 0;
+    }
+}
+
 mod sealed {
     pub trait Sealed {}
 

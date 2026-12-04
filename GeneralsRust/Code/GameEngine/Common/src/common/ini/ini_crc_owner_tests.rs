@@ -2,7 +2,7 @@
 use super::*;
 
 fn install(ini: &mut INI) {
-    ini.set_xfer(XferCRC::new(XferLoad::new(Cursor::new(Vec::new()), 1)));
+    ini.set_line_crc(WordCrc::default());
 }
 
 fn read_all(ini: &mut INI) -> INIResult<()> {
@@ -13,14 +13,12 @@ fn read_all(ini: &mut INI) -> INIResult<()> {
 }
 
 // Consume the accumulator without retaining a parser borrow.
-fn take(ini: &mut INI) -> XferCRC<XferLoad<Cursor<Vec<u8>>>> {
-    ini.take_xfer().unwrap()
+fn take(ini: &mut INI) -> WordCrc {
+    ini.take_line_crc().unwrap()
 }
 
 fn finish(ini: &mut INI) -> u32 {
-    let mut crc = take(ini);
-    crc.close().unwrap();
-    crc.get_crc()
+    take(ini).digest()
 }
 
 #[test]
@@ -45,8 +43,8 @@ fn clear_and_reinstall_do_not_reuse_the_previous_crc_stream() {
     install(&mut ini);
     ini.with_inline_source("Discarded = 19\n", read_all)
         .unwrap();
-    ini.clear_xfer();
-    assert!(ini.take_xfer().is_none());
+    let _ = ini.take_line_crc();
+    assert!(ini.take_line_crc().is_none());
     ini.with_inline_source("Untracked = 31\n", read_all)
         .unwrap();
     install(&mut ini);
@@ -60,8 +58,8 @@ fn taking_the_accumulator_moves_the_same_stream_to_another_parser() {
     let mut b = INI::new();
     install(&mut a);
     a.with_inline_source("Prefix = 1\n", read_all).unwrap();
-    b.set_xfer(take(&mut a));
-    assert!(a.take_xfer().is_none());
+    b.set_line_crc(take(&mut a));
+    assert!(a.take_line_crc().is_none());
     a.with_inline_source("No longer tracked = 22\n", read_all)
         .unwrap();
     b.with_inline_source("Suffix = 2\n", read_all).unwrap();

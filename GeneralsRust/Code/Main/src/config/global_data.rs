@@ -3,14 +3,10 @@ use anyhow::Result;
 use crc32fast::Hasher;
 use game_engine::common::global_data as runtime_global_data;
 use game_engine::common::ini::{INI, INILoadType};
-use game_engine::common::system::Xfer;
 use game_engine::common::system::file::FileAccess;
 use game_engine::common::system::file_system::get_file_system;
-use game_engine::common::system::xfer_crc::XferCRC;
-use game_engine::common::system::xfer_load::XferLoad;
 use log::{debug, error, info, warn};
 use std::collections::HashMap;
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 /// Global game data system - matches C++ GlobalData functionality
@@ -804,7 +800,7 @@ impl ConfigurationSystem {
 
         // C++ parity: GameEngine.cpp lines 314-530 — XferCRC wraps all INI loading,
         // accumulating CRC over every line read, then stores in TheWritableGlobalData->m_iniCRC.
-        self.global_data.ini_crc = self.calculate_xfer_crc();
+        self.global_data.ini_crc = self.calculate_boot_ini_crc();
         self.global_data.sync_runtime_view();
 
         // Validate configuration
@@ -821,7 +817,7 @@ impl ConfigurationSystem {
     }
 
     /// C++ parity: GameEngine.cpp lines 314-530
-    fn calculate_xfer_crc(&self) -> u32 {
+    fn calculate_boot_ini_crc(&self) -> u32 {
         crate::cnc_game_engine::ini_crc_boot::calculate_game_engine_ini_crc(|path| {
             crate::cnc_game_engine::CnCGameEngine::read_startup_ini_from_disk(path)
         })

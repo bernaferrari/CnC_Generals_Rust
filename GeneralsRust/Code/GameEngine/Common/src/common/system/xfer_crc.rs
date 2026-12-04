@@ -7,32 +7,7 @@ use super::xfer::{Xfer, XferBlockSize, XferMode, XferStatus};
 use std::collections::BTreeMap;
 use std::io;
 
-/// C++ `XferCRC::addCRC` (XferCRC.cpp): `htonl` then rotate-add with high bit.
-pub fn add_crc_word(crc: u32, word: u32) -> u32 {
-    let word = word.to_be();
-    let hibit = u32::from((crc & 0x8000_0000) != 0);
-    crc.wrapping_shl(1).wrapping_add(word).wrapping_add(hibit)
-}
-
-/// C++ `XferCRC::xferImplementation`: full words via `addCRC`, leftover `htonl` then `addCRC`
-/// (so leftover is byte-swapped twice).
-pub fn fold_crc_bytes(mut crc: u32, data: &[u8]) -> u32 {
-    let full_words = data.len() / 4;
-    for chunk in data[..full_words * 4].chunks_exact(4) {
-        crc = add_crc_word(crc, u32::from_ne_bytes(chunk.try_into().unwrap()));
-    }
-
-    let leftover = &data[full_words * 4..];
-    if !leftover.is_empty() {
-        let mut word = 0u32;
-        for (index, byte) in leftover.iter().enumerate() {
-            word = word.wrapping_add((*byte as u32) << (index * 8));
-        }
-        crc = add_crc_word(crc, word.to_be());
-    }
-
-    crc
-}
+use crate::common::crc::{add_crc_word, fold_crc_bytes, WordCrc};
 
 fn utf16_le_bytes(data: &str) -> Vec<u8> {
     data.encode_utf16()
@@ -44,24 +19,24 @@ fn utf16_le_bytes(data: &str) -> Vec<u8> {
 pub struct XferCRC<X: Xfer> {
     #[allow(dead_code)] // C++ parity: inner Xfer is stored for potential future delegation
     inner: X,
-    crc: u32,
+    crc: WordCrc,
 }
 
 impl<X: Xfer> XferCRC<X> {
     pub fn new(inner: X) -> Self {
-        Self { inner, crc: 0 }
+        Self { inner, crc: WordCrc::default() }
     }
 
     pub fn get_crc(&self) -> u32 {
-        self.crc.to_be()
+        self.crc.digest()
     }
 
     pub fn reset_crc(&mut self) {
-        self.crc = 0;
+        self.crc.clear();
     }
 
     fn update_crc(&mut self, data: &[u8]) {
-        self.crc = fold_crc_bytes(self.crc, data);
+        self.crc.update(data);
     }
 }
 
