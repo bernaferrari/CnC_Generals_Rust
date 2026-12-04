@@ -1,16 +1,10 @@
 //! Saved module identity is immutable reconstruction input, not another Body.
-//! The frame follows CPRJ at the structural lifecycle boundary. Old positional
-//! Object/Thing records and world versions remain unchanged.
 use super::ObjectSnapshot;
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::thing::BodyKind;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
-
-const TAG: &[u8; 4] = b"BDKD";
-const VERSION: u32 = 1;
 
 /// Schema-69 typed Body module class. The legacy byte payload used numeric
 /// wire values; typed storage makes invalid class values unrepresentable.
@@ -30,15 +24,7 @@ pub struct BodyKindRecordSnapshot {
     pub kind: Option<BodyKindSnapshot>,
 }
 
-pub(super) struct Decoded {
-    pub records: Option<Vec<BodyKindRecordSnapshot>>,
-}
-
-pub(super) fn capture_record(world: &GameLogic) -> super::LifecycleRecordSnapshot {
-    super::LifecycleRecordSnapshot::body_kinds(VERSION, capture_typed_records(world))
-}
-
-fn capture_typed_records(world: &GameLogic) -> Vec<BodyKindRecordSnapshot> {
+pub(super) fn capture_record(world: &GameLogic) -> Vec<BodyKindRecordSnapshot> {
     let mut records: Vec<_> = world
         .host_objects()
         .registered()
@@ -80,24 +66,6 @@ pub(super) fn validate_typed_payload(records: &[BodyKindRecordSnapshot]) -> Save
         }
     }
     Ok(())
-}
-
-/// The tagged-record index owns framing; never search for a tag inside user
-/// strings or positional payloads — only the indexed record can be BDKD.
-pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
-    let Some(record) = records.get(TAG) else {
-        return Ok(Decoded { records: None });
-    };
-    if record.version() != VERSION {
-        return Err(corrupted("unknown body-kind version"));
-    }
-    let records = match record.typed_payload() {
-        Some(LifecycleRecordPayload::BodyKinds(records)) => records.clone(),
-        _ => return Err(corrupted("invalid typed body-kind representation")),
-    };
-    Ok(Decoded {
-        records: Some(records),
-    })
 }
 
 pub(super) fn validate(
@@ -154,16 +122,6 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn body_kind_record_rejects_an_unknown_version() {
-        let mut snapshot = super::super::WorldSnapshot::default();
-        snapshot.lifecycle_records.body_kinds = Some(
-            super::super::LifecycleRecordSnapshot::body_kinds(99, Vec::new()),
-        );
-        let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
-        assert!(decode(&records).is_err());
-    }
 
     #[test]
     fn body_kind_roster_rejects_missing_duplicate_unknown_and_invalid_owners() {
@@ -234,14 +192,11 @@ mod tests {
             .unwrap();
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let record = snapshot
+        let rows = snapshot
             .lifecycle_records
             .body_kinds
             .as_mut()
             .expect("typed BDKD record");
-        let LifecycleRecordPayload::BodyKinds(rows) = &mut record.payload else {
-            panic!("schema-69 BDKD payload must be typed rows");
-        };
         rows.push(rows[0]);
 
         let mut receiving = GameLogic::new();

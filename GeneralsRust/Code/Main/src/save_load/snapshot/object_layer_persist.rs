@@ -1,12 +1,9 @@
 //! Object.cpp:4248 transfers the current layer separately from destination.
 use super::ObjectSnapshot;
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecordSnapshot, LifecycleRecords};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-const TAG: &[u8; 4] = b"OLYR";
-const VERSION: u32 = 1;
 const GROUND: u8 = 1;
 const LAST_LAYER: u8 = 15;
 
@@ -18,11 +15,7 @@ pub struct ObjectLayerRecordSnapshot {
     pub layer: u8,
 }
 
-pub(super) struct Decoded {
-    pub records: Option<Vec<ObjectLayerRecordSnapshot>>,
-}
-
-pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<LifecycleRecordSnapshot> {
+pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<Vec<ObjectLayerRecordSnapshot>> {
     let mut records = Vec::new();
     for (id, object) in world.objects.registered() {
         if object.pathfind_layer > LAST_LAYER {
@@ -36,7 +29,7 @@ pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<LifecycleRecor
         }
     }
     records.sort_unstable_by_key(|record| record.object_id);
-    Ok(LifecycleRecordSnapshot::object_layers(VERSION, records))
+    Ok(records)
 }
 
 /// Validate object-independent typed shape before any receiving world is
@@ -49,22 +42,6 @@ pub(super) fn validate_typed_payload(records: &[ObjectLayerRecordSnapshot]) -> S
         }
     }
     Ok(())
-}
-
-pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
-    let Some(record) = records.get(TAG) else {
-        return Ok(Decoded { records: None });
-    };
-    if record.version() != VERSION {
-        return Err(corrupted("invalid version"));
-    }
-    let records = match record.typed_payload() {
-        Some(LifecycleRecordPayload::ObjectLayers(records)) => records.clone(),
-        _ => return Err(corrupted("invalid typed Object-layer representation")),
-    };
-    Ok(Decoded {
-        records: Some(records),
-    })
 }
 
 pub(super) fn validate(
@@ -108,14 +85,11 @@ mod tests {
         source.host_object_mut(id).unwrap().pathfind_layer = 3;
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let record = snapshot
+        let rows = snapshot
             .lifecycle_records
             .object_layers
             .as_mut()
             .expect("typed OLYR record");
-        let LifecycleRecordPayload::ObjectLayers(rows) = &mut record.payload else {
-            panic!("schema-70 OLYR payload must be typed rows");
-        };
         rows.push(rows[0]);
 
         let mut receiving = GameLogic::new();

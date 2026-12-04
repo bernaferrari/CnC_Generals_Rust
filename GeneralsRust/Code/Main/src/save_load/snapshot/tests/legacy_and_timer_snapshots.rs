@@ -5,7 +5,7 @@ use super::*;
 fn direct_xfer_rejects_old_rust_outer_versions() {
     use crate::save_load::{SaveLoadError, Xfer, XferLoad, XferSave};
     use std::io::Cursor;
-    for version in 1..23 {
+    for version in 1..crate::save_load::snapshot::WORLD_SNAPSHOT_BINCODE_VERSION {
         let mut source = WorldSnapshot::default();
         source.version = version;
         let mut output = Cursor::new(Vec::new());

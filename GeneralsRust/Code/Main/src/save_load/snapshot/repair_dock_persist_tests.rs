@@ -17,9 +17,7 @@ fn replace_records(
     snapshot: &mut super::super::WorldSnapshot,
     records: &[RepairDockRecordSnapshot],
 ) {
-    snapshot.lifecycle_records.repair_dock = Some(
-        super::super::LifecycleRecordSnapshot::repair_docks(VERSION, records.to_vec()),
-    );
+    snapshot.lifecycle_records.repair_dock = Some(records.to_vec());
 }
 
 #[test]
@@ -184,16 +182,6 @@ fn absent_repair_cache_record_resets_previous_session_only() {
             .repair_dock_frames_for_full_heal,
         Some(3.0)
     );
-}
-
-#[test]
-fn repair_cache_rejects_an_unknown_typed_record_version() {
-    let mut snapshot = super::super::WorldSnapshot::default();
-    snapshot.lifecycle_records.repair_dock = Some(
-        super::super::LifecycleRecordSnapshot::repair_docks(VERSION + 1, Vec::new()),
-    );
-    let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
-    assert!(decode(&records).is_err());
 }
 
 #[test]
@@ -427,15 +415,11 @@ fn malformed_typed_repair_dock_rejects_before_receiver_mutation() {
     let (source, _) = owner(3.0);
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let record = snapshot
+    let rows = snapshot
         .lifecycle_records
         .repair_dock
         .as_mut()
         .expect("typed RDCK record");
-    let crate::save_load::snapshot::LifecycleRecordPayload::RepairDocks(rows) = &mut record.payload
-    else {
-        panic!("schema-70 RDCK payload must be typed rows");
-    };
     rows[0].frames_bits = f32::NAN.to_bits();
 
     let (mut receiver, same_id) = owner(3.0);

@@ -122,7 +122,8 @@ pub const WORLD_SNAPSHOT_PARTICLE_DRIVE_SETTINGS_VERSION: u32 = 38;
 /// the object row. The authored temporary Weapon runtime has one saved copy.
 /// Version 123 stores typed railroad continuations on the world lifecycle record.
 /// Version 124 stores native lifecycle state and its transport latch directly.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 124;
+/// Version 125 stores Object order, layers, geometry, Body kinds and RepairDock caches directly.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 125;
 pub const WORLD_SNAPSHOT_DIRECT_XFER_VERSION: u32 = WORLD_SNAPSHOT_BINCODE_VERSION;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.

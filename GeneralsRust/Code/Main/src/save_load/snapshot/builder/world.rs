@@ -644,16 +644,13 @@ impl SnapshotBuilder {
             &snapshot.objects,
             &snapshot.shroud,
         )?;
-        let geometry_shapes = super::super::geometry_shape_persist::prepare(
-            snapshot.lifecycle_records.geometry_shapes.as_ref(),
-        )?;
+        let geometry_shapes = snapshot.lifecycle_records.geometry_shapes.as_deref();
         super::super::geometry_shape_persist::validate(
             geometry_shapes,
             &snapshot.objects,
         )?;
-        let body_definitions = super::super::body_kind_persist::decode(&records)?;
         let body_kinds = super::super::body_kind_persist::validate(
-            body_definitions.records.as_deref(),
+            snapshot.lifecycle_records.body_kinds.as_deref(),
             &snapshot.objects,
             game_logic,
         )?;
@@ -682,20 +679,19 @@ impl SnapshotBuilder {
             original_disabled.script_disables,
             &snapshot.objects,
         )?;
-        let repair_dock = super::super::repair_dock_persist::decode(&records)?;
+        let repair_dock = snapshot.lifecycle_records.repair_dock.as_deref();
         super::super::repair_dock_persist::validate(
-            repair_dock.records.as_deref(),
+            repair_dock,
             &snapshot.objects,
             game_logic,
         )?;
-        let object_order = super::super::object_order_persist::decode(&records)?;
+        let object_order = snapshot.lifecycle_records.object_order.as_deref();
         super::super::object_order_persist::validate(
-            object_order.saved_order.as_deref(),
+            object_order,
             &snapshot.objects,
         )?;
-        let object_layers = super::super::object_layer_persist::decode(&records)?;
         let current_layers = super::super::object_layer_persist::validate(
-            object_layers.records.as_deref(),
+            snapshot.lifecycle_records.object_layers.as_deref(),
             &snapshot.objects,
         )?;
         let native_die = super::super::native_die_persist::decode(&records)?;
@@ -942,7 +938,7 @@ impl SnapshotBuilder {
             snapshot.next_object_id,
             &body_kinds,
             &native_lifecycle_runtimes,
-            object_order.saved_order.as_deref(),
+            object_order,
             &super::super::geometry_shape_persist::shapes(geometry_shapes),
             &super::super::original_disabled_persist::script_status_flags(
                 original_disabled.records,
@@ -970,7 +966,7 @@ impl SnapshotBuilder {
             original_disabled.records,
             game_logic,
         );
-        super::super::repair_dock_persist::apply(repair_dock.records.as_deref(), game_logic);
+        super::super::repair_dock_persist::apply(repair_dock, game_logic);
         super::super::native_die_persist::apply(native_die_runtimes, game_logic);
         self.restore_object_instance_guards(snapshot, game_logic)?;
         self.restore_overcharge_active(snapshot, game_logic)?;
@@ -1220,7 +1216,7 @@ impl SnapshotBuilder {
         let restored_team_energy = super::super::player_team_chunks::apply_members(
             game_logic,
             &player_team_chunks,
-            object_order.saved_order.as_deref(),
+            object_order,
         )?;
         if !restored_team_energy {
             game_logic.restore_player_power();

@@ -106,29 +106,15 @@ fn typed_order_requires_exact_roster_coverage() {
 }
 
 #[test]
-fn typed_order_rejects_an_unknown_record_version() {
-    let mut snapshot = super::super::WorldSnapshot::default();
-    snapshot.lifecycle_records.object_order = Some(
-        LifecycleRecordSnapshot::object_order(VERSION + 1, vec![ObjectId(9)]),
-    );
-    let records = LifecycleRecords::from_typed(&snapshot.lifecycle_records).unwrap();
-    assert!(decode(&records).is_err());
-}
-
-#[test]
 fn invalid_order_is_rejected_before_mutating_receiving_world() {
     let source = world();
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let payload = &mut snapshot
+    let order = snapshot
         .lifecycle_records
         .object_order
         .as_mut()
-        .unwrap()
-        .payload;
-    let crate::save_load::snapshot::LifecycleRecordPayload::ObjectOrder(order) = payload else {
-        panic!("schema-69 OLST payload must be typed object IDs");
-    };
+        .unwrap();
     // Duplicate the first row in typed state.
     order[1] = order[0];
     let mut receiving = world();

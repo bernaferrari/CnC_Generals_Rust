@@ -1,12 +1,10 @@
 //! Actual mutable Thing geometry, separate from legacy positional bounds caches.
 //! The world snapshot carries each registered Object's shape as a typed record.
 use super::ObjectSnapshot;
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecordSnapshot};
 use crate::game_logic::{GameLogic, HostGeometryInfo, HostGeometryType, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
-const VERSION: u32 = 1;
 
 /// Schema-70 typed geometry class. Legacy bincode used numeric variant
 /// indices; typed storage makes invalid classes unrepresentable.
@@ -76,7 +74,7 @@ fn runtime_type(kind: GeometryTypeSnapshot) -> HostGeometryType {
     }
 }
 
-pub(super) fn capture_record(world: &GameLogic) -> super::LifecycleRecordSnapshot {
+pub(super) fn capture_record(world: &GameLogic) -> Vec<GeometryShapeRecordSnapshot> {
     let mut records: Vec<_> = world
         .host_objects()
         .registered()
@@ -86,7 +84,7 @@ pub(super) fn capture_record(world: &GameLogic) -> super::LifecycleRecordSnapsho
         })
         .collect();
     records.sort_by_key(|record| record.object_id);
-    super::LifecycleRecordSnapshot::geometry_shapes(VERSION, records)
+    records
 }
 
 /// Validate object-independent typed shape before any receiving world is
@@ -113,21 +111,6 @@ pub(super) fn validate_typed_payload(
         }
     }
     Ok(())
-}
-
-pub(super) fn prepare(
-    record: Option<&LifecycleRecordSnapshot>,
-) -> SaveLoadResult<Option<&[GeometryShapeRecordSnapshot]>> {
-    let Some(record) = record else {
-        return Ok(None);
-    };
-    if record.version != VERSION {
-        return Err(corrupted("unknown version"));
-    }
-    let LifecycleRecordPayload::GeometryShapes(rows) = &record.payload else {
-        return Err(corrupted("invalid typed geometry representation"));
-    };
-    Ok(Some(rows))
 }
 
 pub(super) fn validate(
@@ -267,10 +250,8 @@ mod tests {
             },
         }];
 
-        let record = LifecycleRecordSnapshot::geometry_shapes(VERSION, rows.clone());
-        let bytes = bincode_legacy::serialize(&record).unwrap();
-        let decoded: LifecycleRecordSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
-        let decoded_rows = prepare(Some(&decoded)).unwrap().unwrap();
+        let bytes = bincode_legacy::serialize(&rows).unwrap();
+        let decoded_rows: Vec<GeometryShapeRecordSnapshot> = bincode_legacy::deserialize(&bytes).unwrap();
         assert_eq!(decoded_rows, rows);
         assert_eq!(decoded_rows[0].shape.to_runtime().height.to_bits(), (-0.0f32).to_bits());
     }
@@ -287,14 +268,11 @@ mod tests {
             .unwrap();
         let builder = SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-        let record = snapshot
+        let rows = snapshot
             .lifecycle_records
             .geometry_shapes
             .as_mut()
             .expect("typed GMSH record");
-        let LifecycleRecordPayload::GeometryShapes(rows) = &mut record.payload else {
-            panic!("schema-70 GMSH payload must be typed rows");
-        };
         rows[0].shape.minor_radius_bits = f32::NAN.to_bits();
 
         let mut receiving = GameLogic::new();

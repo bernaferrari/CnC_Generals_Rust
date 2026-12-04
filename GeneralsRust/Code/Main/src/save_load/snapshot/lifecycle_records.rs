@@ -94,19 +94,6 @@ use serde::{Deserialize, Serialize};
 pub enum LifecycleRecordPayload {
     LengthPrefixed(Vec<u8>),
     CountedTables(Vec<u8>),
-    BodyKinds(Vec<BodyKindRecordSnapshot>),
-    /// Schema-69 typed global Object admission order, oldest-to-newest as the
-    /// owner stored it. Positional framing and byte order are not state.
-    ObjectOrder(Vec<ObjectId>),
-    /// Schema-70 typed non-ground Object pathing layers. Positional fixed-row
-    /// framing and byte order are not state.
-    ObjectLayers(Vec<ObjectLayerRecordSnapshot>),
-    /// Schema-70 typed mutable Object geometry. Positional bincode framing and
-    /// byte order are not state; finite f32 values retain exact IEEE bits.
-    GeometryShapes(Vec<GeometryShapeRecordSnapshot>),
-    /// Schema-70 typed repair-dock continuation cache. Positional bincode
-    /// framing is not state; f32 durations/rates retain exact IEEE bits.
-    RepairDocks(Vec<RepairDockRecordSnapshot>),
     /// Schema-71 typed transport exit-busy rows. Positional bincode framing
     /// is not state.
     TransportExits(Vec<TransportExitRecordSnapshot>),
@@ -341,41 +328,6 @@ impl LifecycleRecordSnapshot {
         Self {
             version,
             payload: LifecycleRecordPayload::ObjectXfer(payload),
-        }
-    }
-
-    pub fn body_kinds(version: u32, payload: Vec<BodyKindRecordSnapshot>) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::BodyKinds(payload),
-        }
-    }
-
-    pub fn object_order(version: u32, payload: Vec<ObjectId>) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::ObjectOrder(payload),
-        }
-    }
-
-    pub fn object_layers(version: u32, payload: Vec<ObjectLayerRecordSnapshot>) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::ObjectLayers(payload),
-        }
-    }
-
-    pub fn geometry_shapes(version: u32, payload: Vec<GeometryShapeRecordSnapshot>) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::GeometryShapes(payload),
-        }
-    }
-
-    pub fn repair_docks(version: u32, payload: Vec<RepairDockRecordSnapshot>) -> Self {
-        Self {
-            version,
-            payload: LifecycleRecordPayload::RepairDocks(payload),
         }
     }
 
@@ -632,27 +584,27 @@ pub struct LifecycleRecordSnapshots {
     /// `PCOI` record body (tag and positional ordering removed).
     #[serde(default)]
     pub partition_continuation: Option<LifecycleRecordSnapshot>,
-    /// `GMSH` record body (tag and positional ordering removed).
+    /// Mutable shape and exact extents for each saved Object.
     #[serde(default)]
-    pub geometry_shapes: Option<LifecycleRecordSnapshot>,
-    /// `BDKD` record body (tag and positional ordering removed).
+    pub geometry_shapes: Option<Vec<GeometryShapeRecordSnapshot>>,
+    /// Body module class for each saved Object.
     #[serde(default)]
-    pub body_kinds: Option<LifecycleRecordSnapshot>,
+    pub body_kinds: Option<Vec<BodyKindRecordSnapshot>>,
     /// Native lifecycle continuation and transport payload latches.
     #[serde(default)]
     pub native_lifecycle: Option<NativeLifecycleRecordSnapshot>,
     /// `ODIS` record body (tag and positional ordering removed).
     #[serde(default)]
     pub original_disabled: Option<LifecycleRecordSnapshot>,
-    /// `RDCK` record body (tag and positional ordering removed).
+    /// Runtime RepairDock cache and authored duration.
     #[serde(default)]
-    pub repair_dock: Option<LifecycleRecordSnapshot>,
-    /// `OLST` record body (tag and positional ordering removed).
+    pub repair_dock: Option<Vec<RepairDockRecordSnapshot>>,
+    /// Explicit global Object admission order.
     #[serde(default)]
-    pub object_order: Option<LifecycleRecordSnapshot>,
-    /// `OLYR` record body (tag and positional ordering removed).
+    pub object_order: Option<Vec<ObjectId>>,
+    /// Current pathing layers for non-ground Objects.
     #[serde(default)]
-    pub object_layers: Option<LifecycleRecordSnapshot>,
+    pub object_layers: Option<Vec<ObjectLayerRecordSnapshot>>,
     /// `NDIE` record body (tag and positional ordering removed).
     #[serde(default)]
     pub native_die: Option<LifecycleRecordSnapshot>,
@@ -792,12 +744,7 @@ impl LifecycleRecordSnapshots {
         match tag {
             b"CPRJ" => self.combat_projectile.as_ref(),
             b"PCOI" => self.partition_continuation.as_ref(),
-            b"GMSH" => self.geometry_shapes.as_ref(),
-            b"BDKD" => self.body_kinds.as_ref(),
             b"ODIS" => self.original_disabled.as_ref(),
-            b"RDCK" => self.repair_dock.as_ref(),
-            b"OLST" => self.object_order.as_ref(),
-            b"OLYR" => self.object_layers.as_ref(),
             b"NDIE" => self.native_die.as_ref(),
             b"SPCD" => self.special_power_cooldowns.as_ref(),
             b"PGNM" => self.player_general_names.as_ref(),
@@ -850,12 +797,7 @@ impl LifecycleRecordSnapshots {
         Some(match tag {
             b"CPRJ" => &mut self.combat_projectile,
             b"PCOI" => &mut self.partition_continuation,
-            b"GMSH" => &mut self.geometry_shapes,
-            b"BDKD" => &mut self.body_kinds,
             b"ODIS" => &mut self.original_disabled,
-            b"RDCK" => &mut self.repair_dock,
-            b"OLST" => &mut self.object_order,
-            b"OLYR" => &mut self.object_layers,
             b"NDIE" => &mut self.native_die,
             b"SPCD" => &mut self.special_power_cooldowns,
             b"PGNM" => &mut self.player_general_names,
@@ -908,12 +850,7 @@ impl LifecycleRecordSnapshots {
         vec![
             (*b"CPRJ", self.combat_projectile.as_ref()),
             (*b"PCOI", self.partition_continuation.as_ref()),
-            (*b"GMSH", self.geometry_shapes.as_ref()),
-            (*b"BDKD", self.body_kinds.as_ref()),
             (*b"ODIS", self.original_disabled.as_ref()),
-            (*b"RDCK", self.repair_dock.as_ref()),
-            (*b"OLST", self.object_order.as_ref()),
-            (*b"OLYR", self.object_layers.as_ref()),
             (*b"NDIE", self.native_die.as_ref()),
             (*b"SPCD", self.special_power_cooldowns.as_ref()),
             (*b"PGNM", self.player_general_names.as_ref()),
@@ -995,6 +932,21 @@ impl Default for LifecycleRecords<'_> {
 impl<'a> LifecycleRecords<'a> {
     /// Validate each typed module record before creating a receiving world.
     pub(super) fn from_typed(records: &'a LifecycleRecordSnapshots) -> SaveLoadResult<Self> {
+        if let Some(rows) = &records.body_kinds {
+            super::body_kind_persist::validate_typed_payload(rows)?;
+        }
+        if let Some(rows) = &records.object_order {
+            super::object_order_persist::validate_typed_payload(rows)?;
+        }
+        if let Some(rows) = &records.object_layers {
+            super::object_layer_persist::validate_typed_payload(rows)?;
+        }
+        if let Some(rows) = &records.geometry_shapes {
+            super::geometry_shape_persist::validate_typed_payload(rows)?;
+        }
+        if let Some(rows) = &records.repair_dock {
+            super::repair_dock_persist::validate_typed_payload(rows)?;
+        }
         for (tag, field) in records.typed_entries() {
             if let Some(record) = field {
                 validate_typed_snapshot(tag, record)?;
@@ -1034,12 +986,7 @@ fn validate_promoted<T: ?Sized>(
 fn is_semantic_payload(payload: &LifecycleRecordPayload) -> bool {
     matches!(
         payload,
-        LifecycleRecordPayload::BodyKinds(_)
-            | LifecycleRecordPayload::ObjectOrder(_)
-            | LifecycleRecordPayload::ObjectLayers(_)
-            | LifecycleRecordPayload::GeometryShapes(_)
-            | LifecycleRecordPayload::RepairDocks(_)
-            | LifecycleRecordPayload::TransportExits(_)
+        LifecycleRecordPayload::TransportExits(_)
             | LifecycleRecordPayload::WeaponLeeches(_)
             | LifecycleRecordPayload::WarehouseCrippling(_)
             | LifecycleRecordPayload::CleanupHazards(_)
@@ -1272,66 +1219,6 @@ fn validate_typed_snapshot(tag: [u8; 4], record: &LifecycleRecordSnapshot) -> Sa
                 _ => None,
             },
             |row| super::partition_continuation_persist::validate_typed_payload(record.version, row),
-        );
-    }
-    if &tag == b"BDKD" {
-        return validate_promoted(
-            tag,
-            record,
-            "Body-kind",
-            |payload| match payload {
-                LifecycleRecordPayload::BodyKinds(records) => Some(records),
-                _ => None,
-            },
-            super::body_kind_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"OLST" {
-        return validate_promoted(
-            tag,
-            record,
-            "Object-order",
-            |payload| match payload {
-                LifecycleRecordPayload::ObjectOrder(order) => Some(order),
-                _ => None,
-            },
-            super::object_order_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"OLYR" {
-        return validate_promoted(
-            tag,
-            record,
-            "Object-layer",
-            |payload| match payload {
-                LifecycleRecordPayload::ObjectLayers(records) => Some(records),
-                _ => None,
-            },
-            super::object_layer_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"GMSH" {
-        return validate_promoted(
-            tag,
-            record,
-            "geometry",
-            |payload| match payload {
-                LifecycleRecordPayload::GeometryShapes(records) => Some(records),
-                _ => None,
-            },
-            super::geometry_shape_persist::validate_typed_payload,
-        );
-    }
-    if &tag == b"RDCK" {
-        return validate_promoted(
-            tag,
-            record,
-            "repair-dock",
-            |payload| match payload {
-                LifecycleRecordPayload::RepairDocks(records) => Some(records),
-                _ => None,
-            },
-            super::repair_dock_persist::validate_typed_payload,
         );
     }
     if &tag == b"TXEB" {

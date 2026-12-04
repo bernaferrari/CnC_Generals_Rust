@@ -102,26 +102,12 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         .weapon_leech
         .clone()
         .expect("typed WLCH continuation must be captured");
-    assert!(matches!(
-        typed.payload,
-        crate::save_load::snapshot::LifecycleRecordPayload::BodyKinds(_)
-    ));
-    assert!(matches!(
-        typed_order.payload,
-        crate::save_load::snapshot::LifecycleRecordPayload::ObjectOrder(_)
-    ));
-    assert!(matches!(
-        typed_layers.payload,
-        crate::save_load::snapshot::LifecycleRecordPayload::ObjectLayers(_)
-    ));
-    assert!(matches!(
-        typed_geometry.payload,
-        crate::save_load::snapshot::LifecycleRecordPayload::GeometryShapes(_)
-    ));
-    assert!(matches!(
-        typed_repair.payload,
-        crate::save_load::snapshot::LifecycleRecordPayload::RepairDocks(_)
-    ));
+    assert_eq!(typed[0].object_id, id);
+    assert_eq!(typed_order, [id]);
+    assert_eq!((typed_layers[0].object_id, typed_layers[0].layer), (id, 3));
+    assert_eq!(typed_geometry[0].object_id, id);
+    assert_eq!(typed_repair[0].last_repair.0, 900);
+    assert_eq!(typed_repair[0].health_per_frame_bits, 0.25f32.to_bits());
     assert!(matches!(
         typed_transport_exit.payload,
         crate::save_load::snapshot::LifecycleRecordPayload::TransportExits(_)
@@ -168,9 +154,6 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         Some(&typed_weapon_leech),
         "typed WLCH state must survive compressed archive encoding"
     );
-    assert_eq!(id.0, typed_object_id(&typed));
-    assert_eq!(id, typed_order_id(&typed_order));
-    assert_eq!(id, typed_layer_id(&typed_layers));
     assert_eq!(id, typed_transport_exit_id(&typed_transport_exit));
     assert_eq!(id, typed_weapon_leech_id(&typed_weapon_leech));
     assert_eq!(
@@ -178,34 +161,6 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         encoded,
         "compressed archive must re-encode to exact bits after typed decode"
     );
-}
-
-fn typed_object_id(record: &crate::save_load::snapshot::LifecycleRecordSnapshot) -> u32 {
-    let crate::save_load::snapshot::LifecycleRecordPayload::BodyKinds(rows) = &record.payload
-    else {
-        panic!("typed BDKD payload expected");
-    };
-    rows[0].object_id.0
-}
-
-fn typed_order_id(
-    record: &crate::save_load::snapshot::LifecycleRecordSnapshot,
-) -> crate::game_logic::ObjectId {
-    let crate::save_load::snapshot::LifecycleRecordPayload::ObjectOrder(order) = &record.payload
-    else {
-        panic!("typed OLST payload expected");
-    };
-    order[0]
-}
-
-fn typed_layer_id(
-    record: &crate::save_load::snapshot::LifecycleRecordSnapshot,
-) -> crate::game_logic::ObjectId {
-    let crate::save_load::snapshot::LifecycleRecordPayload::ObjectLayers(rows) = &record.payload
-    else {
-        panic!("typed OLYR payload expected");
-    };
-    rows[0].object_id
 }
 
 fn typed_transport_exit_id(

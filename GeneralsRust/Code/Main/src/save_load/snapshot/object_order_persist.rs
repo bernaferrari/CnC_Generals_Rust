@@ -2,20 +2,12 @@
 //! recreates them in that order; registerObject prepends each new Object.
 //! Keep this order independent of the ID lookup table and native map encoding.
 use super::ObjectSnapshot;
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecordSnapshot, LifecycleRecords};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-const TAG: &[u8; 4] = b"OLST";
-const VERSION: u32 = 1;
-
-pub(super) struct Decoded {
-    pub saved_order: Option<Vec<ObjectId>>,
-}
-
-pub(super) fn capture_record(world: &GameLogic) -> LifecycleRecordSnapshot {
-    LifecycleRecordSnapshot::object_order(VERSION, world.objects.ordered_ids().to_vec())
+pub(super) fn capture_record(world: &GameLogic) -> Vec<ObjectId> {
+    world.objects.ordered_ids().to_vec()
 }
 
 /// Validate object-independent typed shape before any receiving world is
@@ -28,25 +20,6 @@ pub(super) fn validate_typed_payload(order: &[ObjectId]) -> SaveLoadResult<()> {
         }
     }
     Ok(())
-}
-
-/// The tagged-record index owns framing, versioning and duplicate rejection;
-/// never search inside an opaque module payload for a tag: its bytes may
-/// legitimately contain these letters.
-pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
-    let Some(record) = records.get(TAG) else {
-        return Ok(Decoded { saved_order: None });
-    };
-    if record.version() != VERSION {
-        return Err(corrupted("invalid version"));
-    }
-    let saved_order = match record.typed_payload() {
-        Some(LifecycleRecordPayload::ObjectOrder(order)) => order.clone(),
-        _ => return Err(corrupted("invalid typed Object-order representation")),
-    };
-    Ok(Decoded {
-        saved_order: Some(saved_order),
-    })
 }
 
 pub(super) fn validate(

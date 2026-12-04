@@ -2,14 +2,10 @@
 //! Authored duration reconstructs immutable module identity. The cached rate
 //! preserves IEEE values, including division by authored zero duration.
 use super::ObjectSnapshot;
-use super::lifecycle_records::{LifecycleRecordPayload, LifecycleRecords};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
-
-const TAG: &[u8; 4] = b"RDCK";
-const VERSION: u32 = 1;
 
 /// One typed repair-dock cache row. Durations and rates retain exact IEEE bits:
 /// legacy runtime semantics deliberately permit zero/negative durations and raw
@@ -34,11 +30,7 @@ impl RepairDockRecordSnapshot {
     }
 }
 
-pub(super) struct Decoded {
-    pub records: Option<Vec<RepairDockRecordSnapshot>>,
-}
-
-pub(super) fn capture_record(world: &GameLogic) -> super::LifecycleRecordSnapshot {
+pub(super) fn capture_record(world: &GameLogic) -> Vec<RepairDockRecordSnapshot> {
     let mut records: Vec<_> = world
         .host_objects()
         .registered()
@@ -56,7 +48,7 @@ pub(super) fn capture_record(world: &GameLogic) -> super::LifecycleRecordSnapsho
         })
         .collect();
     records.sort_by_key(|entry| entry.object_id);
-    super::LifecycleRecordSnapshot::repair_docks(VERSION, records)
+    records
 }
 
 /// Validate object-independent typed state before mutating a receiver. Cached
@@ -73,23 +65,6 @@ pub(super) fn validate_typed_payload(records: &[RepairDockRecordSnapshot]) -> Sa
         }
     }
     Ok(())
-}
-
-/// The tagged-record index owns framing; the module payload is bincode-exact.
-pub(super) fn decode(records: &LifecycleRecords) -> SaveLoadResult<Decoded> {
-    let Some(record) = records.get(TAG) else {
-        return Ok(Decoded { records: None });
-    };
-    if record.version() != VERSION {
-        return Err(corrupted("unknown version"));
-    }
-    let records = match record.typed_payload() {
-        Some(LifecycleRecordPayload::RepairDocks(records)) => records.clone(),
-        _ => return Err(corrupted("invalid typed repair-dock representation")),
-    };
-    Ok(Decoded {
-        records: Some(records),
-    })
 }
 
 pub(super) fn validate(

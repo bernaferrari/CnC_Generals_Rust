@@ -353,7 +353,7 @@ mod tests {
         let bytes = bincode_legacy::serialize(&storage).unwrap();
         let loaded: LifecycleRecordSnapshots = bincode_legacy::deserialize(&bytes).unwrap();
         let records = LifecycleRecords::from_typed(&loaded).unwrap();
-        assert!(records.get(b"OLYR").is_some());
+        assert_eq!(loaded.object_layers, storage.object_layers);
         let restored = decode(&records, true).unwrap();
         let mut world = GameLogic::new();
         world.combat_system.restore_live_projectile_arena(restored.arena);
