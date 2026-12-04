@@ -133,7 +133,7 @@ impl GameLogic {
             let mut factory = self.team_factory.lock().map_err(|_| {
                 invalid("receiving TeamFactory is unavailable before Player admission")
             })?;
-            for team in factory.get_all_teams() {
+            for team in factory.instances().snapshot() {
                 team.read()
                     .map_err(|_| invalid("receiving Team is unavailable before Player admission"))?
                     .validate_creation_snapshot()
@@ -405,7 +405,7 @@ mod tests {
                 owner.ensure_host_default_team(2);
                 let factory = owner.team_factory.lock().unwrap();
                 for (id, name) in [(1, "teamFirstAuthored"), (2, "teamSecondAuthored")] {
-                    let teams = factory.find_team_instances(name);
+                    let teams = factory.instances().snapshot_for_prototype(name);
                     assert_eq!(teams.len(), 1);
                     assert_eq!(
                         teams[0].read().unwrap().get_controlling_player_id(),
@@ -487,7 +487,7 @@ mod reordered_civilian_tests {
                 {
                     let factory = owner.team_factory.lock().unwrap();
                     assert_eq!(
-                        factory.find_team_instances("teamCivilianA")[0]
+                        factory.instances().snapshot_for_prototype("teamCivilianA")[0]
                             .read()
                             .unwrap()
                             .get_controlling_player_id(),
@@ -513,7 +513,7 @@ mod reordered_civilian_tests {
                 assert_eq!(owner.get_player(2).unwrap().resources.supplies, 10_011);
                 let factory = owner.team_factory.lock().unwrap();
                 for (name, id) in [("teamCivilianB", 1), ("teamCivilianA", 2)] {
-                    let teams = factory.find_team_instances(name);
+                    let teams = factory.instances().snapshot_for_prototype(name);
                     assert_eq!(teams.len(), 1);
                     assert_eq!(
                         teams[0].read().unwrap().get_controlling_player_id(),

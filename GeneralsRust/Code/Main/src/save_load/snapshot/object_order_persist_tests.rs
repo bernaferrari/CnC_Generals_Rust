@@ -56,7 +56,8 @@ fn restored_team_roster_follows_object_admission_even_after_a_member_rejoined() 
         .team_factory
         .lock()
         .unwrap()
-        .find_team_by_id(team_id)
+        .instances()
+        .find_by_id(team_id)
         .unwrap();
     {
         let mut team = source_team.write().unwrap();
@@ -79,7 +80,8 @@ fn restored_team_roster_follows_object_admission_even_after_a_member_rejoined() 
         .team_factory
         .lock()
         .unwrap()
-        .find_team_by_id(team_id)
+        .instances()
+        .find_by_id(team_id)
         .unwrap();
     // Object.cpp:853 prepends at setOrRestoreTeam. Team.cpp:2679–2724
     // only checks the incoming IDs and performs no later reorder.

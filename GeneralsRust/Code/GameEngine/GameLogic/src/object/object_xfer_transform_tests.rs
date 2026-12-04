@@ -160,5 +160,5 @@ fn unresolved_saved_team_is_an_error_in_the_exact_receiving_factory() {
         resolve_saved_team(&receiver, 71).unwrap_err(),
         "missing saved team 71"
     );
-    assert!(peer.find_team_by_id(71).is_none());
+    assert!(peer.instances().find_by_id(71).is_none());
 }

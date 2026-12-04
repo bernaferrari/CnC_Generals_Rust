@@ -32,7 +32,7 @@ impl AIPlayer {
                         .team_factory
                         .lock()
                         .unwrap_or_else(|poison| poison.into_inner());
-                    let destination = team.team_id.and_then(|id| factory.find_team_by_id(id));
+                    let destination = team.team_id.and_then(|id| factory.instances().find_by_id(id));
                     let name = destination
                         .as_ref()
                         .map(|team| {
@@ -303,7 +303,7 @@ impl GameLogic {
                     let factory = team_factory
                         .lock()
                         .unwrap_or_else(|poison| poison.into_inner());
-                    for team in factory.get_all_teams() {
+                    for team in factory.instances().snapshot() {
                         let mut team = team.write().unwrap_or_else(|poison| poison.into_inner());
                         if team.get_id() == team_id {
                             team.add_member(unit_id.0);

@@ -157,7 +157,7 @@ impl GameLogic {
                 .owned_team_prototypes_for_controller(player.id)
                 .iter()
                 .any(|owned| std::sync::Arc::ptr_eq(owned, &prototype));
-            let instances_match = factory.find_team_instances(&name).iter().all(|team| {
+            let instances_match = factory.instances().snapshot_for_prototype(&name).iter().all(|team| {
                 team.read()
                     .map(|team| team.get_controlling_player_id() == Some(player.id))
                     .unwrap_or(false)

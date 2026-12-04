@@ -236,7 +236,7 @@ impl TeamFactoryHandle {
     /// Resolve a team without constructing `TeamFactoryGuard`: its Drop
     /// intentionally drains queued factory callbacks after unlocking.
     fn resolve_team_without_flushing(&self, team_id: TeamID) -> Option<Arc<RwLock<Team>>> {
-        self.with_read_without_flushing(|factory| factory.find_team_by_id(team_id))
+        self.with_read_without_flushing(|factory| factory.instances().find_by_id(team_id))
             .unwrap_or_else(|error| error.into_inner())
     }
 
@@ -458,7 +458,8 @@ pub fn with_team<R>(team_id: TeamID, f: impl FnOnce(&mut Team) -> R) -> Option<R
     let team = published_team_factory
         .lock()
         .ok()?
-        .find_team_by_id(team_id)?;
+        .instances()
+        .find_by_id(team_id)?;
     let mut guard = team.write().ok()?;
     Some(f(&mut guard))
 }

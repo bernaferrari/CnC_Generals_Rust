@@ -1531,7 +1531,8 @@ fn leftover_team_sequential_progresses_when_host_members_idle() {
     sequence.team_to_exec_on = get_team_factory()
         .lock()
         .unwrap()
-        .find_team_instances("HostSeqTeam")[0]
+        .instances()
+        .snapshot_for_prototype("HostSeqTeam")[0]
         .read()
         .ok()
         .map(|team| team.get_id());

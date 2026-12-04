@@ -442,7 +442,8 @@ fn retry_with_different_map_retires_previous_authored_owners() {
                 .team_factory
                 .lock()
                 .unwrap()
-                .find_team_by_id(lobby_team_id)
+                .instances()
+                .find_by_id(lobby_team_id)
                 .unwrap();
             lobby_team
                 .write()

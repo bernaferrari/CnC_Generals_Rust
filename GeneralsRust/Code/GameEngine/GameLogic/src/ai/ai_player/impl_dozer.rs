@@ -1013,7 +1013,7 @@ impl AIPlayer {
             let Ok(factory_guard) = published_team_factory.lock() else {
                 continue;
             };
-            let instances = factory_guard.find_team_instances(&name);
+            let instances = factory_guard.instances().snapshot_for_prototype(&name);
             drop(factory_guard);
 
             for team_arc in instances {

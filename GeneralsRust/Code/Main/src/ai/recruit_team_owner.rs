@@ -22,7 +22,8 @@ impl GameLogic {
                 };
                 if prototype.is_singleton()
                     && definitions
-                        .find_team_instances(name)
+                        .instances()
+                        .snapshot_for_prototype(name)
                         .first()
                         .is_some_and(|team| {
                             team.read()
@@ -60,7 +61,8 @@ impl GameLogic {
         let prototype = factory
             .with_read_without_flushing(|definitions| {
                 definitions
-                    .find_team_by_id(identity)
+                    .instances()
+                    .find_by_id(identity)
                     .filter(|current| std::sync::Arc::ptr_eq(current, &created))?;
                 definitions.find_team_prototype(name)
             })
@@ -75,7 +77,8 @@ impl GameLogic {
             .team_factory
             .with_read_without_flushing(|definitions| {
                 definitions
-                    .find_team_by_id(identity)
+                    .instances()
+                    .find_by_id(identity)
                     .is_some_and(|current| std::sync::Arc::ptr_eq(&current, &created))
             })
             .unwrap_or_else(|error| error.into_inner())
@@ -109,7 +112,8 @@ impl GameLogic {
                     if let Some(source) = factory
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
-                        .find_team_by_id(previous)
+                        .instances()
+                        .find_by_id(previous)
                     {
                         source
                             .write()
@@ -332,8 +336,8 @@ mod tests {
         assert!(world.script_interpreter().is_some());
         assert!(world.ai_manager.ai_players[&1].team_ready_queue.is_empty());
         let factory = world.team_factory.lock().unwrap();
-        assert!(factory.find_team_instances("MainRecruit").is_empty());
-        assert!(factory.find_team_instances("NestedRecruit").is_empty());
+        assert!(factory.instances().snapshot_for_prototype("MainRecruit").is_empty());
+        assert!(factory.instances().snapshot_for_prototype("NestedRecruit").is_empty());
     }
     #[test]
     fn receiving_recruit_moves_actual_roster_and_prepends_current_frame_node() {

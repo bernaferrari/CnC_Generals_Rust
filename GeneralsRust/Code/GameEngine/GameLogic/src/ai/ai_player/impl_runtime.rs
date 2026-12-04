@@ -71,7 +71,7 @@ impl AIPlayer {
         let Ok(factory) = published_team_factory.lock() else {
             return false;
         };
-        let Some(team_arc) = factory.find_team_instances(team_name).into_iter().next() else {
+        let Some(team_arc) = factory.instances().first_for_prototype(team_name) else {
             return false;
         };
         drop(factory);
@@ -89,7 +89,7 @@ impl AIPlayer {
         let Ok(factory) = published_team_factory.lock() else {
             return true;
         };
-        let Some(team_arc) = factory.find_team_instances(team_name).into_iter().next() else {
+        let Some(team_arc) = factory.instances().first_for_prototype(team_name) else {
             return true;
         };
         drop(factory);
@@ -221,7 +221,7 @@ impl AIPlayer {
                 } else if let Some(team_name) = team_q.team_name.as_deref() {
                     if let Ok(factory) = get_team_factory().lock() {
                         if let Some(team_arc) =
-                            factory.find_team_instances(team_name).into_iter().next()
+                            factory.instances().first_for_prototype(team_name)
                         {
                             drop(factory);
                             if let Ok(mut tg) = team_arc.write() {

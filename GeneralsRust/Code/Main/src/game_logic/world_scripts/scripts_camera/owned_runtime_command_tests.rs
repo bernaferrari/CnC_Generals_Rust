@@ -567,7 +567,8 @@ fn team_transfer_updates_sibling_owner_views_and_preserves_selected_team_scope()
         .team_factory
         .with_read_without_flushing(|factory| {
             factory
-                .find_team_instances("TransferTeam")
+                .instances()
+                .snapshot_for_prototype("TransferTeam")
                 .first()
                 .and_then(|team| team.read().ok().map(|team| team.get_id()))
         })
@@ -594,10 +595,10 @@ fn team_transfer_updates_sibling_owner_views_and_preserves_selected_team_scope()
     assert_eq!(owner.host_object(sibling_unit).unwrap().team, Team::China);
     assert_eq!(owner.host_object(unit).unwrap().formation_id, 19);
     let factory = owner.team_factory.lock().unwrap();
-    let team = factory.find_team_by_id(team_id).unwrap();
+    let team = factory.instances().find_by_id(team_id).unwrap();
     assert_eq!(team.read().unwrap().get_controlling_player_id(), Some(2));
     assert_eq!(team.read().unwrap().get_members(), &[unit.0]);
-    let sibling = factory.find_team_by_id(sibling_team_id).unwrap();
+    let sibling = factory.instances().find_by_id(sibling_team_id).unwrap();
     assert_eq!(sibling.read().unwrap().get_controlling_player_id(), Some(2));
     assert_eq!(sibling.read().unwrap().get_members(), &[sibling_unit.0]);
     assert_ne!(team_id, sibling_team_id);
@@ -1068,7 +1069,7 @@ fn team_move_admits_roster_order_before_waypoint_and_keeps_membership_when_missi
     assert!(first.0 < second.0, "registration order is ascending ObjectId");
     {
         let factory = owner.team_factory.lock().unwrap();
-        let team = factory.find_team_by_id(team_id).expect("team");
+        let team = factory.instances().find_by_id(team_id).expect("team");
         let mut team = team.write().unwrap();
         team.add_member(second.0);
         assert_eq!(

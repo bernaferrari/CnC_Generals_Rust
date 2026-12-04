@@ -1258,7 +1258,8 @@ fn actual_team_failure_stops_native_shell_and_fast_forward(engine: &mut CnCGameE
         .team_factory
         .lock()
         .unwrap()
-        .get_all_teams()
+        .instances()
+        .snapshot()
         .into_iter()
         .find(|team| team.read().unwrap().get_name().as_str() == "DriverFailureTeam")
         .unwrap();
@@ -1301,7 +1302,8 @@ fn actual_team_failure_stops_native_shell_and_fast_forward(engine: &mut CnCGameE
         .team_factory
         .lock()
         .unwrap()
-        .find_team_by_id(identity)
+        .instances()
+        .find_by_id(identity)
         .unwrap();
     assert!(std::sync::Arc::ptr_eq(&same, &team));
     let interpreter = engine.game_logic.script_interpreter().unwrap();

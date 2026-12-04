@@ -892,7 +892,7 @@ impl AiProbe {
             .collect();
         let teams = logic
             .team_factory
-            .with_read_without_flushing(|factory| factory.get_all_teams())
+            .with_read_without_flushing(|factory| factory.instances().snapshot())
             .unwrap_or_else(|error| error.into_inner());
         for team in teams {
             let team = team.read().unwrap_or_else(|error| error.into_inner());

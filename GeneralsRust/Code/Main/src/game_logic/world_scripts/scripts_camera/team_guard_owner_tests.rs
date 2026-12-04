@@ -164,13 +164,13 @@ fn team_guard_missing_exact_identity_never_creates_or_uses_faction_census() {
     let (mut world, id, _) = world();
     world.host_object_mut(id).unwrap().team_instance_name = "MissingTeam".into();
     team(&world, "GuardRoster", &[id], false, true);
-    let before = world.team_factory.lock().unwrap().get_all_teams().len();
+    let before = world.team_factory.lock().unwrap().instances().snapshot().len();
     for name in ["MissingTeam", "guardroster", " GuardRoster ", THIS_TEAM] {
         assert_eq!(execute(&mut world, name), 1);
         assert_eq!(world.host_object(id).unwrap().active_guard_position(), None);
     }
     assert_eq!(
-        world.team_factory.lock().unwrap().get_all_teams().len(),
+        world.team_factory.lock().unwrap().instances().snapshot().len(),
         before
     );
 }

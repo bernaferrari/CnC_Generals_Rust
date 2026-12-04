@@ -36,7 +36,7 @@ fn xfer_game_logic_objects_load(
         .get_id();
     let registered_team = world
         .team_factory()
-        .with_read_without_flushing(|factory| factory.find_team_by_id(default_team_id))
+        .with_read_without_flushing(|factory| factory.instances().find_by_id(default_team_id))
         .map_err(|_| XferStatus::InvalidData)?;
     if !registered_team.is_some_and(|team| Arc::ptr_eq(&team, &default_team)) {
         warn!(

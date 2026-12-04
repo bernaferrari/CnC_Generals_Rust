@@ -824,7 +824,7 @@ impl TheThingFactory {
         let team_arc = published_team_factory
             .lock()
             .ok()
-            .and_then(|factory| factory.find_team_by_id(team.get_id()));
+            .and_then(|factory| factory.instances().find_by_id(team.get_id()));
 
         let mut flags = ObjectCreationFlags::from_template();
         flags.status_mask = status_bits;
@@ -987,7 +987,7 @@ impl TheThingFactory {
             get_team_factory()
                 .lock()
                 .ok()
-                .and_then(|factory| factory.find_team_by_id(team.get_id()))
+                .and_then(|factory| factory.instances().find_by_id(team.get_id()))
         });
 
         let mut flags = ObjectCreationFlags::from_template();

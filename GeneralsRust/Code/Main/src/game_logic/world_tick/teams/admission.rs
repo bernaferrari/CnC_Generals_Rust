@@ -41,7 +41,7 @@ impl ObjectDeathNotificationHost for OwnedObjectDeathNotificationHost<'_, '_, '_
             .team_factory
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let team = factory.find_team_by_id(team_id)?;
+        let team = factory.instances().find_by_id(team_id)?;
         let team = team.read().unwrap_or_else(|error| error.into_inner());
         Some(TeamObjectDeathScript {
             name: team.object_death_script().unwrap_or("").to_owned(),
@@ -196,7 +196,8 @@ impl GameLogic {
             .team_factory
             .lock()
             .unwrap_or_else(|error| error.into_inner())
-            .find_team_by_id(identity?)?;
+            .instances()
+            .find_by_id(identity?)?;
         let mut guard = team.write().unwrap_or_else(|error| error.into_inner());
         if !guard.has_member(id.0) {
             return None;
@@ -255,7 +256,8 @@ impl GameLogic {
                 self.team_factory
                     .lock()
                     .unwrap_or_else(|error| error.into_inner())
-                    .find_team_by_id(id)
+                    .instances()
+                    .find_by_id(id)
                     .map(|identity| (id, identity))
             });
         let destination_id =
@@ -282,7 +284,8 @@ impl GameLogic {
                         .team_factory
                         .lock()
                         .unwrap_or_else(|error| error.into_inner())
-                        .find_team_by_id(id);
+                        .instances()
+                        .find_by_id(id);
                     if current.is_none_or(|current| !std::sync::Arc::ptr_eq(&current, &team)) {
                         return Ok(());
                     }
@@ -302,8 +305,8 @@ impl GameLogic {
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
             (
-                factory.find_team_by_id(source_id),
-                factory.find_team_by_id(destination_id),
+                factory.instances().find_by_id(source_id),
+                factory.instances().find_by_id(destination_id),
             )
         };
         let (Some(source), Some(destination)) = (source, destination) else {
@@ -336,10 +339,12 @@ impl GameLogic {
                 .team_factory
                 .with_read_without_flushing(|factory| {
                     factory
-                        .find_team_by_id(source_id)
+                        .instances()
+                        .find_by_id(source_id)
                         .is_some_and(|team| std::sync::Arc::ptr_eq(&team, &source))
                         && factory
-                            .find_team_by_id(destination_id)
+                            .instances()
+                            .find_by_id(destination_id)
                             .is_some_and(|team| std::sync::Arc::ptr_eq(&team, &destination))
                 })
                 .unwrap_or_else(|error| error.into_inner());
@@ -385,7 +390,8 @@ impl GameLogic {
             .team_factory
             .with_read_without_flushing(|factory| {
                 factory
-                    .find_team_by_id(source_id)
+                    .instances()
+                    .find_by_id(source_id)
                     .is_some_and(|team| std::sync::Arc::ptr_eq(&team, &source))
             })
             .unwrap_or_else(|error| error.into_inner());
@@ -403,7 +409,8 @@ impl GameLogic {
             .team_factory
             .lock()
             .unwrap_or_else(|error| error.into_inner())
-            .find_team_by_id(destination_id)
+            .instances()
+            .find_by_id(destination_id)
         {
             if std::sync::Arc::ptr_eq(&team, &destination) {
                 team.write()

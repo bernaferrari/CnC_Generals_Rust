@@ -1225,7 +1225,7 @@ impl ScriptConditionEvaluator<'_> {
 
         // C++ evaluateHasUnits iterates every prototype instance for non-THIS names.
         if let Ok(factory) = get_team_factory().lock() {
-            for team_arc in factory.find_team_instances(&team_name) {
+            for team_arc in factory.instances().snapshot_for_prototype(&team_name) {
                 if let Ok(team) = team_arc.read() {
                     if team.has_any_units() {
                         return Ok(ScriptConditionResult::True);

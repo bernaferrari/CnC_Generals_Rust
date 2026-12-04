@@ -352,7 +352,7 @@ impl GameLogic {
         object_id: ObjectId,
     ) -> Option<std::sync::Arc<std::sync::RwLock<gamelogic::team::Team>>> {
         let identity = self.objects.get(&object_id)?.team_instance_id?;
-        self.team_factory.lock().ok()?.find_team_by_id(identity)
+        self.team_factory.lock().ok()?.instances().find_by_id(identity)
     }
 
     #[cfg(test)]
@@ -384,7 +384,7 @@ impl GameLogic {
             .get(&actor)
             .expect("actor")
             .team_instance_id
-            .and_then(|identity| factory.find_team_by_id(identity));
+            .and_then(|identity| factory.instances().find_by_id(identity));
         if let Some(previous) = previous {
             previous.write().expect("previous Team").remove_member(actor.0);
         }

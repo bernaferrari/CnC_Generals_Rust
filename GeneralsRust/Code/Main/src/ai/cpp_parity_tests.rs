@@ -1488,7 +1488,8 @@ fn queue_units_recruits_existing_idle_units() {
         .team_factory
         .lock()
         .expect("world team factory")
-        .find_team_by_id(dest_id)
+        .instances()
+        .find_by_id(dest_id)
         .and_then(|arc| arc.read().ok().map(|tg| tg.get_members().to_vec()))
         .unwrap_or_default();
     assert!(
@@ -1936,7 +1937,8 @@ fn recruit_waiting_work_orders_joins_destination_team_instance() {
         .team_factory
         .lock()
         .expect("world team factory")
-        .find_team_instances("HQ_6_RecruitDest")
+        .instances()
+        .snapshot_for_prototype("HQ_6_RecruitDest")
         .into_iter()
         .flat_map(|arc| {
             arc.read()

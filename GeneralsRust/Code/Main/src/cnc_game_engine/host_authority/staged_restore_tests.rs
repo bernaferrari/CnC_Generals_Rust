@@ -614,7 +614,7 @@ fn forced_post_restore_failure_restores_globals_and_tls_effect_queues() {
                     .lock()
                     .map(|teams| {
                         (
-                            teams.get_all_teams().len(),
+                            teams.instances().snapshot().len(),
                             teams.get_next_team_id(),
                             teams.get_next_team_prototype_id(),
                         )

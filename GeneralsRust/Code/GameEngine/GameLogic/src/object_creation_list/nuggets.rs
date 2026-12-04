@@ -300,7 +300,7 @@ impl LegacyGenericObjectCreation for GenericObjectCreationNugget {
                     let team = published_team_factory
                         .lock()
                         .ok()
-                        .and_then(|factory| factory.find_team_by_id(team_id));
+                        .and_then(|factory| factory.instances().find_by_id(team_id));
                     if let Some(obj) = team.and_then(|team| {
                         spawn_with_source(ctx, &mut source_obj, container_tmpl, &team).ok()
                     }) {
@@ -349,7 +349,7 @@ impl LegacyGenericObjectCreation for GenericObjectCreationNugget {
             let team = published_team_factory
                 .lock()
                 .ok()
-                .and_then(|factory| factory.find_team_by_id(team_id));
+                .and_then(|factory| factory.instances().find_by_id(team_id));
             let Some(debris) =
                 team.and_then(|team| spawn_with_source(ctx, &mut source_obj, tmpl, &team).ok())
             else {
@@ -1547,7 +1547,8 @@ mod tests {
             let canonical = published_team_factory
                 .lock()
                 .expect("team factory")
-                .find_team_by_id(team_id);
+                .instances()
+                .find_by_id(team_id);
             if canonical
                 .as_ref()
                 .is_some_and(|entry| Arc::ptr_eq(entry, &team))

@@ -852,7 +852,7 @@ impl Player {
     pub fn heal_all_objects(&mut self) {
         if let Ok(factory) = get_team_factory().lock() {
             for prototype in &self.player_team_prototypes {
-                for team in factory.find_team_instances(prototype.get_name().as_str()) {
+                for team in factory.instances().snapshot_for_prototype(prototype.get_name().as_str()) {
                     if let Ok(mut team_guard) = team.write() {
                         team_guard.heal_all_objects();
                     }

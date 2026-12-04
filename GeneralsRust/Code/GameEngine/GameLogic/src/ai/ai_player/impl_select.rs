@@ -134,7 +134,7 @@ impl AIPlayer {
             };
             (
                 proto.evaluate_production_condition(),
-                factory_guard.find_team_instances(team_name).len() as i32,
+                factory_guard.instances().snapshot_for_prototype(team_name).len() as i32,
                 proto.get_max_instances(),
             )
         };

@@ -8,11 +8,7 @@
 pub struct TeamFactory {
     catalog: TeamPrototypeCatalog,
     team_ids: TeamIdAllocator,
-    teams: HashMap<TeamID, Arc<RwLock<Team>>>,
-    /// CPP TeamInstanceList admission order; IDs do not encode list position.
-    instance_order: Vec<TeamID>,
-    /// The same admission order within each prototype, for script queries.
-    instances_by_prototype: HashMap<String, Vec<TeamID>>,
+    teams: TeamInstanceRoster<Team>,
     pending_create_action_scripts: Vec<String>,
     pending_generic_script_evals: Vec<PendingTeamGenericScriptEval>,
     /// Host `Player::preTeamDestroy` notes for this factory instance.
@@ -57,9 +53,7 @@ impl TeamFactory {
         Self {
             catalog: TeamPrototypeCatalog::new(),
             team_ids: TeamIdAllocator::new(),
-            teams: HashMap::new(),
-            instance_order: Vec::new(),
-            instances_by_prototype: HashMap::new(),
+            teams: TeamInstanceRoster::default(),
             pending_create_action_scripts: Vec::new(),
             pending_generic_script_evals: Vec::new(),
             host_pre_team_destroy: Vec::new(),
@@ -85,8 +79,6 @@ impl TeamFactory {
     fn init_with_host(&mut self, host: &mut dyn TeamCatalogHost) {
         self.catalog.clear_with_host(host);
         self.teams.clear();
-        self.instance_order.clear();
-        self.instances_by_prototype.clear();
         self.team_ids.reset();
         self.pending_create_action_scripts.clear();
         self.pending_generic_script_evals.clear();
@@ -103,8 +95,6 @@ impl TeamFactory {
     pub fn reset_with_host(&mut self, host: &mut dyn TeamCatalogHost) {
         self.catalog.clear_with_host(host);
         self.teams.clear();
-        self.instance_order.clear();
-        self.instances_by_prototype.clear();
         self.team_ids.reset();
         self.pending_create_action_scripts.clear();
         self.pending_generic_script_evals.clear();
@@ -179,7 +169,7 @@ impl TeamFactory {
 
         // C++ parity: remove empty active non-singleton teams that are not default teams.
         let mut teams_to_remove = Vec::new();
-        for (team_id, team_arc) in &self.teams {
+        for (team_id, team_arc) in self.teams.iter() {
             let Ok(team_guard) = team_arc.read() else {
                 continue;
             };
@@ -216,7 +206,7 @@ impl TeamFactory {
         if self.find_team_prototype(prototype)?.is_singleton() {
             return None;
         }
-        self.find_team_instances(prototype)
+        self.instances().snapshot_for_prototype(prototype)
             .into_iter()
             .find_map(|team| {
                 let team = team.read().ok()?;
@@ -357,47 +347,17 @@ impl TeamFactory {
         self.catalog.find_team_prototype(name)
     }
 
-    /// CPP Team.cpp:1315 prepends newly constructed instances. Restoring an
-    /// existing saved ID does not relink it (Team.cpp:1249-1258).
-    fn admit_team_instance(&mut self, id: TeamID, team: Arc<RwLock<Team>>) {
-        if self.teams.insert(id, team.clone()).is_none() {
-            self.instance_order.insert(0, id);
-            let guard = team.read().unwrap_or_else(|err| err.into_inner());
-            self.instances_by_prototype
-                .entry(guard.get_name().to_string())
-                .or_default()
-                .insert(0, id);
-        } else {
-            self.rebuild_prototype_instance_order();
-        }
+    /// The receiving world's simulation-owned instance table.
+    pub fn instances(&self) -> &TeamInstanceRoster<Team> {
+        &self.teams
     }
 
-    fn rebuild_prototype_instance_order(&mut self) {
-        self.instances_by_prototype.clear();
-        for &id in &self.instance_order {
-            let team = self.teams[&id].read().unwrap_or_else(|err| err.into_inner());
-            self.instances_by_prototype
-                .entry(team.get_name().to_string())
-                .or_default()
-                .push(id);
-        }
+    fn admit_team_instance(&mut self, id: TeamID, team: Arc<RwLock<Team>>) {
+        self.teams.admit(id, team, |team| team.get_name().as_str());
     }
 
     fn remove_team_instance(&mut self, id: TeamID) {
-        let Some(team) = self.teams.remove(&id) else {
-            return;
-        };
-        self.instance_order.retain(|admitted| *admitted != id);
-        let team = team.read().unwrap_or_else(|err| err.into_inner());
-        let name = team.get_name().as_str();
-        if let std::collections::hash_map::Entry::Occupied(mut entry) =
-            self.instances_by_prototype.entry(name.to_owned())
-        {
-            entry.get_mut().retain(|admitted| *admitted != id);
-            if entry.get().is_empty() {
-                entry.remove_entry();
-            }
-        }
+        self.teams.remove(id, |team| team.get_name().as_str());
     }
 
     /// CPP ScriptEngine.cpp:5933 resolves an existing team without creating it.
@@ -415,7 +375,7 @@ impl TeamFactory {
             return Ok(None);
         }
         let mut selected: Option<(bool, Vec<ObjectID>)> = None;
-        for id in &self.instance_order {
+        for id in self.teams.ordered_ids() {
             let team = self.teams.get(id).ok_or_else(|| {
                 crate::GameLogicError::Configuration(format!(
                     "Script team instance order references missing instance {id}"
@@ -490,7 +450,7 @@ impl TeamFactory {
     pub fn owned_team_instances_for_controller(&self, controller: u32) -> Vec<Arc<RwLock<Team>>> {
         self.owned_team_prototypes_for_controller(controller)
             .into_iter()
-            .flat_map(|prototype| self.find_team_instances(prototype.get_name().as_str()))
+            .flat_map(|prototype| self.instances().snapshot_for_prototype(prototype.get_name().as_str()))
             .collect()
     }
 
@@ -504,7 +464,7 @@ impl TeamFactory {
         self.owned_team_prototypes_for_controller(controller)
             .into_iter()
             .flat_map(|prototype| {
-                self.find_team_instances(prototype.get_name().as_str())
+                self.instances().snapshot_for_prototype(prototype.get_name().as_str())
                     .into_iter()
                     .map(move |team| (Arc::clone(&prototype), team))
             })
@@ -524,7 +484,7 @@ impl TeamFactory {
             .catalog
             .owns_prototype_for_controller(controller, prototype)
         {
-            self.find_team_instances(name)
+            self.instances().snapshot_for_prototype(name)
         } else {
             Vec::new()
         }
@@ -539,7 +499,8 @@ impl TeamFactory {
         let name = prototype.get_name().as_str();
         self.catalog.owns_prototype(prototype)
             && self
-                .instance_order
+                .teams
+                .ordered_ids()
                 .iter()
                 .filter_map(|id| self.teams.get(id))
                 .any(|current| {
@@ -588,7 +549,7 @@ impl TeamFactory {
         prototype: &TeamPrototype,
         team_id: TeamID,
     ) -> Option<Arc<RwLock<Team>>> {
-        if let Some(existing) = self.find_team_by_id(team_id) {
+        if let Some(existing) = self.instances().find_by_id(team_id) {
             return Some(existing);
         }
 
@@ -616,18 +577,8 @@ impl TeamFactory {
         self.team_ids.restore_after_load(self.teams.keys().copied());
     }
 
-    /// Find team by ID
-    pub fn find_team_by_id(&self, team_id: TeamID) -> Option<Arc<RwLock<Team>>> {
-        self.teams.get(&team_id).cloned()
-    }
-
     fn find_existing_team_by_name(&self, name: &str) -> Option<Arc<RwLock<Team>>> {
-        self.instances_by_prototype
-            .get(name)?
-            .iter()
-            .filter_map(|id| self.teams.get(id))
-            .find(|team| !team.is_poisoned())
-            .cloned()
+        self.teams.first_for_prototype(name)
     }
 
     /// Create team from prototype name
@@ -729,21 +680,6 @@ impl TeamFactory {
         self.create_inactive_team_with_owned_effects(name)
     }
 
-    /// Find all team instances that were created from the same prototype name.
-    ///
-    /// C++ Reference: `TeamPrototype::iterate_TeamInstanceList()` used by
-    /// `ScriptEngine::executeScript()` when `conditionTeamName` is set.
-    pub fn find_team_instances(&self, prototype_name: &str) -> Vec<Arc<RwLock<Team>>> {
-        self.instances_by_prototype
-            .get(prototype_name)
-            .into_iter()
-            .flatten()
-            .filter_map(|id| self.teams.get(id))
-            .filter(|team| !team.is_poisoned())
-            .cloned()
-            .collect()
-    }
-
     /// C++ `Team::setControllingPlayer` changes the shared prototype's owner:
     /// remove it from the old Player list, append it to the destination list,
     /// and make every concrete instance observe the new controller. Return
@@ -759,7 +695,7 @@ impl TeamFactory {
             Ok(team) => team.get_name().to_string(),
             Err(error) => error.into_inner().get_name().to_string(),
         };
-        if !self.instance_order.contains(&team_id) {
+        if !self.teams.ordered_ids().contains(&team_id) {
             return None;
         }
         if !self.catalog.transfer_prototype_controller(&name, controller) {
@@ -768,7 +704,7 @@ impl TeamFactory {
 
         let mut selected_members = None;
         let mut all_member_ids = Vec::new();
-        for id in self.instance_order.iter().copied() {
+        for id in self.teams.ordered_ids().iter().copied() {
             let Some(instance) = self.teams.get(&id) else {
                 continue;
             };
@@ -808,31 +744,6 @@ impl TeamFactory {
     /// controller value of `None`.
     pub fn restore_prototype_controller(&mut self, name: &str, controller: Option<u32>) -> bool {
         self.catalog.restore_prototype_controller(name, controller)
-    }
-
-    /// C++ DLINK_ITERATOR rereads the current instance's next link after a
-    /// synchronous script callback. Use the live admission order, without
-    /// retaining a roster or team guard across that callback. A removed cursor
-    /// ends the walk; it can never be rebound to another same-name instance.
-    pub fn condition_team_after(
-        &self,
-        prototype_name: &str,
-        after: Option<TeamID>,
-    ) -> Option<TeamID> {
-        let instances = self.instances_by_prototype.get(prototype_name)?;
-        let start = match after {
-            Some(id) => instances.iter().position(|live| *live == id)? + 1,
-            None => 0,
-        };
-        instances.get(start).copied()
-    }
-
-    /// Return all live team instances.
-    pub fn get_all_teams(&self) -> Vec<Arc<RwLock<Team>>> {
-        self.instance_order
-            .iter()
-            .filter_map(|id| self.teams.get(id).cloned())
-            .collect()
     }
 
     /// Adjust production priority for a team prototype at runtime.
@@ -1159,53 +1070,19 @@ mod canonical_find_order_tests {
         }
         assert_eq!(
             factory
-                .find_team_instances("SharedName")
+                .instances()
+                .snapshot_for_prototype("SharedName")
                 .iter()
                 .map(team_id)
                 .collect::<Vec<_>>(),
             [29, 17, 11]
         );
 
-        // Form a valid explicit restored list whose head is guaranteed to
-        // differ from this HashMap's first same-name value. This avoids a
-        // probabilistic red control based on whichever random hash order occurs.
-        let hash_first = factory
-            .teams
-            .values()
-            .find(|team| team.read().unwrap().get_name() == "SharedName")
-            .map(team_id)
-            .unwrap();
-        let expected_head = *factory
-            .instance_order
-            .iter()
-            .find(|id| **id != hash_first)
-            .unwrap();
-        let mut explicit_restore_order = vec![expected_head];
-        explicit_restore_order.extend(
-            factory
-                .instance_order
-                .iter()
-                .copied()
-                .filter(|id| *id != expected_head),
-        );
-        factory.instance_order = explicit_restore_order;
-        factory.rebuild_prototype_instance_order();
-        assert_eq!(factory.instance_order.len(), 3);
-        assert_eq!(
-            factory
-                .instance_order
-                .iter()
-                .copied()
-                .collect::<HashSet<_>>()
-                .len(),
-            3
-        );
-
-        let count_before = factory.find_team_instances("SharedName").len();
+        let count_before = factory.instances().snapshot_for_prototype("SharedName").len();
         let found = factory.find_team("SharedName").unwrap();
-        assert_eq!(team_id(&found), expected_head);
+        assert_eq!(team_id(&found), 29);
         assert_eq!(
-            factory.find_team_instances("SharedName").len(),
+            factory.instances().snapshot_for_prototype("SharedName").len(),
             count_before
         );
     }
@@ -1226,7 +1103,7 @@ mod canonical_find_order_tests {
             )
             .unwrap();
         assert_eq!(init_effects, ["SingletonCreate"]);
-        let existing = factory.find_team_instances("SharedSingleton")[0].clone();
+        let existing = factory.instances().snapshot_for_prototype("SharedSingleton")[0].clone();
         assert_eq!(
             existing.read().unwrap().get_controlling_player_id(),
             Some(7)
@@ -1239,7 +1116,7 @@ mod canonical_find_order_tests {
         assert_eq!(effects, ["SingletonCreate"]);
         let found = factory.find_team("SharedSingleton").unwrap();
         assert!(Arc::ptr_eq(&existing, &found));
-        assert_eq!(factory.find_team_instances("SharedSingleton").len(), 1);
+        assert_eq!(factory.instances().snapshot_for_prototype("SharedSingleton").len(), 1);
         assert!(factory.drain_pending_create_action_scripts().is_empty());
     }
 }

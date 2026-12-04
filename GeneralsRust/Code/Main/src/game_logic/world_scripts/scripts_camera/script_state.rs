@@ -947,7 +947,7 @@ impl GameLogic {
         }
         let destination = self
             .team_factory
-            .with_read_without_flushing(|factory| factory.find_team_by_id(destination_id))
+            .with_read_without_flushing(|factory| factory.instances().find_by_id(destination_id))
             .map_err(|_| {
                 generals_sim::GameLogicError::Threading("receiving TeamFactory lock poisoned".into())
             })?
@@ -1002,7 +1002,8 @@ impl GameLogic {
                 .team_factory
                 .with_read_without_flushing(|factory| {
                     factory
-                        .find_team_by_id(destination_id)
+                        .instances()
+                        .find_by_id(destination_id)
                         .is_some_and(|current| {
                             destination_birth.ptr_eq(&std::sync::Arc::downgrade(&current))
                                 && current.read().is_ok_and(|team| {

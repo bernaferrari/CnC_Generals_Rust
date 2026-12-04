@@ -30,7 +30,8 @@ impl GameLogic {
                 self.team_factory
                     .lock()
                     .unwrap_or_else(|error| error.into_inner())
-                    .find_team_by_id(id)
+                    .instances()
+                    .find_by_id(id)
             });
             // C++ always has m_team here. A stale reference cannot authorize
             // manufacturing another instance or executing a creation callback.
@@ -191,7 +192,8 @@ mod tests {
             .team_factory
             .lock()
             .unwrap()
-            .find_team_by_id(id)
+            .instances()
+            .find_by_id(id)
             .unwrap()
             .read()
             .unwrap()
@@ -261,7 +263,8 @@ mod tests {
             .team_factory
             .lock()
             .unwrap()
-            .find_team_instances("ReadyTeam")
+            .instances()
+            .snapshot_for_prototype("ReadyTeam")
             .len();
         world.frame = 9999;
         world.check_owned_ai_ready_teams(1);
@@ -270,7 +273,8 @@ mod tests {
                 .team_factory
                 .lock()
                 .unwrap()
-                .find_team_instances("ReadyTeam")
+                .instances()
+                .snapshot_for_prototype("ReadyTeam")
                 .len(),
             before
         );
@@ -291,7 +295,8 @@ mod tests {
             .team_factory
             .lock()
             .unwrap()
-            .find_team_by_id(id)
+            .instances()
+            .find_by_id(id)
             .unwrap()
             .write()
             .unwrap()

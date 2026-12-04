@@ -18,9 +18,8 @@ impl GameLogic {
             factory
                 .with_read_without_flushing(|factory| {
                     factory
-                        .find_team_instances(name)
-                        .into_iter()
-                        .next()
+                        .instances()
+                        .first_for_prototype(name)
                         .map(|team| {
                             team.read()
                                 .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -147,9 +146,9 @@ fn owned_source_team_override(
     let (source, target) = team_factory
         .with_read_without_flushing(|factory| {
             let resolve = |id: Option<u32>, name: &str| match id {
-                Some(id) => factory.find_team_by_id(id),
+                Some(id) => factory.instances().find_by_id(id),
                 None if !name.trim().is_empty() => {
-                    factory.find_team_instances(name).into_iter().next()
+                    factory.instances().first_for_prototype(name)
                 }
                 None => None,
             };
@@ -482,7 +481,7 @@ impl GameLogic {
         let requested_owner = self
             .team_factory
             .with_read_without_flushing(|factory| {
-                factory.find_team_by_id(destination).and_then(|team| {
+                factory.instances().find_by_id(destination).and_then(|team| {
                     team.read()
                         .ok()
                         .and_then(|team| team.get_controlling_player_id())

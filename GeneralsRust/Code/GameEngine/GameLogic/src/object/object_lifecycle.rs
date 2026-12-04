@@ -1076,7 +1076,7 @@ impl Object {
         }
         if let Some(id) = self.team_id {
             if let Ok(factory) = crate::team::get_team_factory().lock() {
-                if let Some(team) = factory.find_team_by_id(id) {
+                if let Some(team) = factory.instances().find_by_id(id) {
                     return Some(team);
                 }
             }
@@ -1866,7 +1866,7 @@ impl Object {
         // flush so a busy script engine does not drop every pending team script.
         if let Some(world) = self.owning_world_services() {
             let team = self.team_pin.clone().or_else(|| {
-                world.team_factory().lock().ok()?.find_team_by_id(self.team_id?)
+                world.team_factory().lock().ok()?.instances().find_by_id(self.team_id?)
             });
             if let Some(team) = team
                 && let Ok(team) = team.read()

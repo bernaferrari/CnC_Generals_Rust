@@ -59,7 +59,7 @@ impl UnitCrateFixture {
         let team_id = {
             let factory = get_team_factory();
             let factory = factory.lock().expect("fixture team factory read");
-            (0x71C0_0000..0x71C0_0100).find(|id| factory.find_team_by_id(*id).is_none())
+            (0x71C0_0000..0x71C0_0100).find(|id| factory.instances().find_by_id(*id).is_none())
         }
         .expect("unused unit-crate fixture team ID");
         let team = Arc::new(RwLock::new(Team::new(

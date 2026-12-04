@@ -88,9 +88,10 @@ impl GameLogic {
         let (team, previous) = {
             let factory = self.team_factory.lock().map_err(|e| e.to_string())?;
             let team = factory
-                .find_team_by_id(destination)
+                .instances()
+                .find_by_id(destination)
                 .ok_or("saved Team is absent from the receiving factory")?;
-            (team, old_id.and_then(|old| factory.find_team_by_id(old)))
+            (team, old_id.and_then(|old| factory.instances().find_by_id(old)))
         };
         if let Some(previous) = previous {
             previous

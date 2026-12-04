@@ -19,7 +19,7 @@ impl GameLogic {
             return Ok(());
         };
         let mut factory = self.team_factory.lock().map_err(threading)?;
-        let Some(team) = factory.find_team_by_id(id) else {
+        let Some(team) = factory.instances().find_by_id(id) else {
             return Ok(());
         };
 
@@ -47,7 +47,7 @@ impl GameLogic {
                     && let Some(prototype) = factory.find_team_prototype(&prototype_name)
                     && prototype.get_attack_priority_name().as_str() != set
                 {
-                    for instance in factory.find_team_instances(&prototype_name) {
+                    for instance in factory.instances().snapshot_for_prototype(&prototype_name) {
                         let instance = instance.read().map_err(threading)?;
                         if instance.get_id() != id {
                             siblings.extend_from_slice(instance.get_members());

@@ -121,7 +121,8 @@ fn build_and_recruit_use_literal_prototypes_even_with_a_calling_team() {
             .team_factory
             .lock()
             .unwrap()
-            .find_team_instances("OwnedSquad")
+            .instances()
+            .snapshot_for_prototype("OwnedSquad")
             .len();
         let mut request = action(kind, ParameterType::Team, THIS_TEAM);
         if kind == ScriptActionType::RecruitTeam {
@@ -148,7 +149,8 @@ fn build_and_recruit_use_literal_prototypes_even_with_a_calling_team() {
                 .team_factory
                 .lock()
                 .unwrap()
-                .find_team_instances("OwnedSquad")
+                .instances()
+                .snapshot_for_prototype("OwnedSquad")
                 .len(),
             instances,
             "{kind:?} looks up a literal TeamPrototype, even under a calling Team"
@@ -213,7 +215,8 @@ fn authored_build_recruit_and_supply_actions_mutate_only_the_borrowed_world() {
         .team_factory
         .lock()
         .unwrap()
-        .find_team_by_id(recruited_id)
+        .instances()
+        .find_by_id(recruited_id)
         .unwrap();
     assert_eq!(recruited.read().unwrap().get_members(), &[unit.0]);
     assert_eq!(
@@ -658,7 +661,8 @@ fn ordinary_script_nearest_team_queues_one_typed_priority_pad_only_after_relocat
         .team_factory
         .lock()
         .unwrap()
-        .find_team_by_id(77)
+        .instances()
+        .find_by_id(77)
         .unwrap()
         .write()
         .unwrap()
@@ -1079,7 +1083,8 @@ fn partial_authored_button_executes_actual_power_for_first_valid_owned_team_memb
         .team_factory
         .lock()
         .unwrap()
-        .find_team_by_id(91)
+        .instances()
+        .find_by_id(91)
         .unwrap()
         .write()
         .unwrap()

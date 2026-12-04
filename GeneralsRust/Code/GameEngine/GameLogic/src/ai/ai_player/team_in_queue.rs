@@ -245,7 +245,7 @@ impl TeamInQueue {
                 self.team = None;
                 self.team_name = None;
             } else if let Ok(factory) = get_team_factory().lock() {
-                if let Some(arc) = factory.find_team_by_id(team_id) {
+                if let Some(arc) = factory.instances().find_by_id(team_id) {
                     self.team_name = arc.read().ok().map(|g| g.get_name().to_string());
                     self.team = Some(arc);
                 } else {

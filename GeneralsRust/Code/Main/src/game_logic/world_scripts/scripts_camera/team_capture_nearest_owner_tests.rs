@@ -37,7 +37,8 @@ fn add_non_ai_roster_member(world: &mut GameLogic, team_id: u32) -> ObjectId {
     world.host_object_mut(id).unwrap().team_instance_name = "CaptureRoster".into();
     let mut factory = world.team_factory.lock().unwrap();
     factory
-        .find_team_by_id(team_id)
+        .instances()
+        .find_by_id(team_id)
         .unwrap()
         .write()
         .unwrap()

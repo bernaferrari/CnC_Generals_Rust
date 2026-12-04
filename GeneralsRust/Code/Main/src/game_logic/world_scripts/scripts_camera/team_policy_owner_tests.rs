@@ -108,7 +108,8 @@ fn recruitability(world: &GameLogic, team: u32) -> (bool, bool) {
         .team_factory
         .lock()
         .unwrap()
-        .find_team_by_id(team)
+        .instances()
+        .find_by_id(team)
         .unwrap();
     let team = team.read().unwrap();
     (team.is_recruitability_set(), team.is_recruitable())
@@ -290,7 +291,8 @@ fn authored_team_priorities_survive_sync_and_save_without_rewriting_siblings() {
             .team_factory
             .lock()
             .unwrap()
-            .find_team_instances("UnusedPolicy")
+            .instances()
+            .snapshot_for_prototype("UnusedPolicy")
             .is_empty()
     );
 

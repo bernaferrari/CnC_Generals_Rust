@@ -46,7 +46,8 @@ impl CompletionFixture {
             let team_unused = published_team_factory
                 .lock()
                 .unwrap()
-                .find_team_by_id(team_id)
+                .instances()
+                .find_by_id(team_id)
                 .is_none();
             if objects_unused && team_unused {
                 break;

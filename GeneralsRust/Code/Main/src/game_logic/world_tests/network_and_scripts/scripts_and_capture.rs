@@ -3330,9 +3330,8 @@ fn live_team_garrison_specific_building_drains_ai_enter() {
                 .unwrap();
             assert!(effects.is_empty());
             factory
-                .find_team_instances("USA_Infantry")
-                .into_iter()
-                .next()
+                .instances()
+                .first_for_prototype("USA_Infantry")
                 .unwrap()
                 .read()
                 .unwrap()
@@ -3359,7 +3358,8 @@ fn live_team_garrison_specific_building_drains_ai_enter() {
             .team_factory
             .lock()
             .unwrap()
-            .find_team_by_id(team_id)
+            .instances()
+            .find_by_id(team_id)
             .unwrap()
             .read()
             .unwrap()

@@ -593,7 +593,8 @@ impl GameLogic {
             let still_admitted = factory
                 .lock()
                 .unwrap_or_else(|error| error.into_inner())
-                .find_team_by_id(team_id)
+                .instances()
+                .find_by_id(team_id)
                 .filter(|current| std::sync::Arc::ptr_eq(current, &created));
             if let Some(ai) = self.ai_manager.ai_players.get_mut(&player) {
                 if let Some(index) = ai
@@ -613,7 +614,7 @@ impl GameLogic {
         }
         // Never attach a removed/replaced team or another node after a callback.
         let admitted_actions = factory.lock().ok().and_then(|definitions| {
-            let current = definitions.find_team_by_id(team_id)?;
+            let current = definitions.instances().find_by_id(team_id)?;
             if !std::sync::Arc::ptr_eq(&current, &created) {
                 return None;
             }
@@ -842,9 +843,8 @@ impl GameLogic {
             let destination = factory
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .find_team_instances(&default)
-                .into_iter()
-                .next();
+                .instances()
+                .first_for_prototype(&default);
             if destination
                 .as_ref()
                 .and_then(|t| t.read().ok().map(|t| t.get_id()))
@@ -859,7 +859,8 @@ impl GameLogic {
             let source_team = factory
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .find_team_by_id(source);
+                .instances()
+                .find_by_id(source);
             let Some(source_team) = source_team else {
                 return;
             };
@@ -1179,7 +1180,8 @@ mod tests {
             .team_factory
             .lock()
             .unwrap()
-            .find_team_by_id(parent_id)
+            .instances()
+            .find_by_id(parent_id)
             .unwrap()
             .write()
             .unwrap()
@@ -1324,7 +1326,7 @@ mod tests {
 
         let (child_id, child_identity) = {
             let factory = world.team_factory.lock().unwrap();
-            let child = factory.find_team_instances("Child").pop().unwrap();
+            let child = factory.instances().snapshot_for_prototype("Child").pop().unwrap();
             let child_id = child.read().unwrap().get_id();
             (child_id, child)
         };
@@ -1369,10 +1371,10 @@ mod tests {
             2
         );
         let factory = world.team_factory.lock().unwrap();
-        let child_now = factory.find_team_by_id(child_id).unwrap();
+        let child_now = factory.instances().find_by_id(child_id).unwrap();
         assert!(std::sync::Arc::ptr_eq(&child_identity, &child_now));
-        assert_eq!(factory.find_team_instances("Child").len(), 1);
-        assert_eq!(factory.find_team_instances("PeerChild").len(), 1);
+        assert_eq!(factory.instances().snapshot_for_prototype("Child").len(), 1);
+        assert_eq!(factory.instances().snapshot_for_prototype("PeerChild").len(), 1);
         assert_eq!(
             world.ai_manager.ai_players[&1]
                 .team_queue
@@ -2029,7 +2031,8 @@ mod tests {
             .team_factory
             .lock()
             .unwrap()
-            .find_team_by_id(team_id)
+            .instances()
+            .find_by_id(team_id)
             .unwrap();
         team.write().unwrap().remove_member(unit.0);
         team.write().unwrap().add_member(no_ai.0);

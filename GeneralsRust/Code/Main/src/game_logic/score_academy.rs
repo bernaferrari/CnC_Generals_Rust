@@ -40,7 +40,7 @@ impl GameLogic {
                 // queried; a valid Team with no controller also has no player
                 // fallback.
                 let target_team = player.default_team_id.and_then(|team_id| {
-                    let team = self.team_factory.lock().ok()?.find_team_by_id(team_id)?;
+                    let team = self.team_factory.lock().ok()?.instances().find_by_id(team_id)?;
                     let controller_id = team.read().ok()?.get_controlling_player_id();
                     Some((team_id, controller_id))
                 });
@@ -218,7 +218,8 @@ mod receiving_roster_relationship_tests {
             .team_factory
             .lock()
             .unwrap()
-            .find_team_by_id(target_team)
+            .instances()
+            .find_by_id(target_team)
             .expect("admitted target Team");
         target_team_arc
             .write()
@@ -281,7 +282,8 @@ mod receiving_roster_relationship_tests {
             .team_factory
             .lock()
             .unwrap()
-            .find_team_by_id(target_team)
+            .instances()
+            .find_by_id(target_team)
             .unwrap()
             .write()
             .unwrap()

@@ -213,7 +213,7 @@ mod tests {
             )
             .expect("prototype should be created");
 
-        assert!(factory.get_all_teams().is_empty());
+        assert!(factory.instances().snapshot().is_empty());
 
         let team = factory
             .find_team("AutoCreateTeam")
@@ -221,7 +221,7 @@ mod tests {
         let team_name = team.read().expect("team read lock").get_name().to_string();
 
         assert_eq!(team_name, "AutoCreateTeam");
-        assert_eq!(factory.get_all_teams().len(), 1);
+        assert_eq!(factory.instances().snapshot().len(), 1);
     }
 
     #[test]
@@ -786,10 +786,10 @@ mod tests {
         let _team = factory
             .create_team("TempTeam")
             .expect("team should be created");
-        assert_eq!(factory.get_all_teams().len(), 1);
+        assert_eq!(factory.instances().snapshot().len(), 1);
 
         factory.update(&crate::scripting::HostScriptQuery::published_for_test());
-        assert!(factory.get_all_teams().is_empty());
+        assert!(factory.instances().snapshot().is_empty());
     }
 
     #[test]

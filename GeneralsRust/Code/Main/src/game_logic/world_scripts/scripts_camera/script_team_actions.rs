@@ -154,7 +154,7 @@ impl GameLogic {
                 .team_factory
                 .lock()
                 .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?;
-            let Some(team) = factory.find_team_by_id(team) else {
+            let Some(team) = factory.instances().find_by_id(team) else {
                 return Ok(());
             };
             team.read()
@@ -585,7 +585,8 @@ impl GameLogic {
                 .team_factory
                 .lock()
                 .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?
-                .find_team_by_id(id)
+                .instances()
+                .find_by_id(id)
             {
                 if !std::sync::Arc::ptr_eq(&current, &team) {
                     return Ok(());
@@ -602,7 +603,8 @@ impl GameLogic {
             .team_factory
             .lock()
             .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?
-            .find_team_by_id(team_id)
+            .instances()
+            .find_by_id(team_id)
             .filter(|current| {
                 created_identity
                     .as_ref()
@@ -676,7 +678,7 @@ impl GameLogic {
         let selected = {
             let mut factory = self.team_factory.lock().ok()?;
             if let Some((id, _)) = resolved {
-                factory.find_team_by_id(id).map(|team| (team, Vec::new()))
+                factory.instances().find_by_id(id).map(|team| (team, Vec::new()))
             } else {
                 factory
                     .find_team_with_owned_effects(team_name)
@@ -691,7 +693,7 @@ impl GameLogic {
                 log::error!("script object creation callback failed: {error}");
                 return None;
             }
-            let current = self.team_factory.lock().ok()?.find_team_by_id(identity)?;
+            let current = self.team_factory.lock().ok()?.instances().find_by_id(identity)?;
             if !std::sync::Arc::ptr_eq(&current, &selected) {
                 return None;
             }
@@ -796,7 +798,8 @@ impl GameLogic {
             .team_factory
             .lock()
             .unwrap_or_else(|error| error.into_inner())
-            .find_team_by_id(identity);
+            .instances()
+            .find_by_id(identity);
         if current.is_none_or(|current| !std::sync::Arc::ptr_eq(&current, &team)) {
             return;
         }
@@ -846,7 +849,8 @@ impl GameLogic {
                 .team_factory
                 .lock()
                 .unwrap_or_else(|error| error.into_inner())
-                .find_team_by_id(identity)
+                .instances()
+                .find_by_id(identity)
             {
                 if !std::sync::Arc::ptr_eq(&current, &team) {
                     return;
@@ -1197,7 +1201,7 @@ impl GameLogic {
             let factory = self.team_factory.lock().map_err(|error| {
                 generals_sim::GameLogicError::Threading(error.to_string())
             })?;
-            let Some(team) = factory.find_team_by_id(team_id) else {
+            let Some(team) = factory.instances().find_by_id(team_id) else {
                 return Ok(());
             };
             let team = team.read().map_err(|error| {

@@ -226,7 +226,7 @@ fn xfer_sequential_head(
         if team != TEAM_ID_INVALID {
             let world = engine.owning_world_services().ok_or(XferStatus::InvalidData)?;
             let exists = world.team_factory()
-                .with_read_without_flushing(|factory| factory.find_team_by_id(team).is_some())
+                .with_read_without_flushing(|factory| factory.instances().find_by_id(team).is_some())
                 .map_err(|_| XferStatus::InvalidData)?;
             if !exists {
                 return Err(XferStatus::InvalidData);

@@ -74,7 +74,7 @@ impl ExactWorldPlayerRoster {
             .with_read_without_flushing(|factory| {
                 let mut ids = Vec::new();
                 for prototype_name in prototype_names {
-                    for team in factory.find_team_instances(&prototype_name) {
+                    for team in factory.instances().snapshot_for_prototype(&prototype_name) {
                         let team = match team.read() {
                             Ok(team) => team,
                             Err(poisoned) => poisoned.into_inner(),

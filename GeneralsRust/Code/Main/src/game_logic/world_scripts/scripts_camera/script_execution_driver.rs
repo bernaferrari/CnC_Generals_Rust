@@ -239,7 +239,8 @@ impl<'a> HostScriptExecutionDriver<'a> {
             .team_factory
             .lock()
             .expect("owned script team factory")
-            .find_team_by_id(id)
+            .instances()
+            .find_by_id(id)
     }
 }
 
@@ -3051,7 +3052,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         self.world
             .team_factory
             .with_read_without_flushing(|factory| {
-                let Some(team) = factory.find_team_by_id(id) else {
+                let Some(team) = factory.instances().find_by_id(id) else {
                     return Ok(ScriptOwnerQuery::Missing);
                 };
                 let team = team.read().map_err(|error| {
@@ -3148,7 +3149,8 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         }
         ScriptOwnerQuery::Present(
             factory
-                .find_team_instances(name)
+                .instances()
+                .snapshot_for_prototype(name)
                 .iter()
                 .map(|team| team.read().expect("owned script team instance").get_id())
                 .collect(),
@@ -3227,7 +3229,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
             .expect("owned condition-team cursor");
         if factory.find_team_prototype(name).is_none()
             || after.is_some_and(|id| {
-                factory.find_team_by_id(id).is_none_or(|team| {
+                factory.instances().find_by_id(id).is_none_or(|team| {
                     team.read()
                         .expect("owned condition-team identity")
                         .get_name()
@@ -3237,7 +3239,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         {
             return ScriptOwnerQuery::Missing;
         }
-        ScriptOwnerQuery::Present(factory.condition_team_after(name, after))
+        ScriptOwnerQuery::Present(factory.instances().condition_after(name, after))
     }
 
     fn team_current_player(&self, id: u32) -> ScriptOwnerQuery<Option<String>> {

@@ -73,7 +73,8 @@ impl BorrowedAiWorld<'_> {
             if !self
                 .services
                 .teams
-                .find_team_by_id(team.get_id())
+                .instances()
+                .find_by_id(team.get_id())
                 .is_some_and(|actual| Arc::ptr_eq(&actual, &default))
             {
                 return Err("SpyVision default team belongs to another factory".into());

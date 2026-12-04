@@ -556,7 +556,8 @@ fn actual_team_creation_panic_retains_exact_team_partial_native_life_and_peer() 
         .team_factory
         .lock()
         .unwrap()
-        .get_all_teams()
+        .instances()
+        .snapshot()
         .into_iter()
         .find(|team| team.read().unwrap().get_name().as_str() == "NativePanicTeam")
         .unwrap();
@@ -592,7 +593,8 @@ fn actual_team_creation_panic_retains_exact_team_partial_native_life_and_peer() 
         .team_factory
         .lock()
         .unwrap()
-        .find_team_by_id(exact.read().unwrap().get_id())
+        .instances()
+        .find_by_id(exact.read().unwrap().get_id())
         .unwrap();
     assert!(std::sync::Arc::ptr_eq(&same, &exact));
     assert_eq!(

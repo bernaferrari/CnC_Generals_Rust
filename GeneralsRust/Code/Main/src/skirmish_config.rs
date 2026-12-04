@@ -2334,7 +2334,7 @@ mod resolved_player_identity_tests {
                 let observer = world.replay_observer_player_id().unwrap();
                 assert_eq!(observer, 2);
                 let factory = world.team_factory.lock().unwrap();
-                let teams = factory.find_team_instances("teamReplayObserver");
+                let teams = factory.instances().snapshot_for_prototype("teamReplayObserver");
                 assert_eq!(teams.len(), 1);
                 assert_eq!(
                     teams[0].read().unwrap().get_controlling_player_id(),

@@ -196,7 +196,8 @@ impl AITeamQueue {
     ) -> Option<String> {
         team_factory.lock().ok().and_then(|factory| {
             factory
-                .find_team_by_id(team_id)
+                .instances()
+                .find_by_id(team_id)
                 .and_then(|arc| arc.read().ok().map(|t| t.get_name().to_string()))
         })
     }

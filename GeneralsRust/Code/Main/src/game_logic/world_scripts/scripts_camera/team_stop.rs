@@ -60,7 +60,7 @@ impl GameLogic {
                 .team_factory
                 .lock()
                 .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?;
-            let Some(source) = factory.find_team_by_id(source_id) else {
+            let Some(source) = factory.instances().find_by_id(source_id) else {
                 return Ok(());
             };
             let source = source
@@ -84,7 +84,7 @@ impl GameLogic {
                 .team_factory
                 .lock()
                 .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?;
-            let Some(source) = factory.find_team_by_id(source_id) else {
+            let Some(source) = factory.instances().find_by_id(source_id) else {
                 return Ok(());
             };
             let Some(destination) = factory.find_team(&default_name) else {

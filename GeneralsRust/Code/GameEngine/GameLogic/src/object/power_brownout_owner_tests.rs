@@ -41,9 +41,8 @@ impl Match {
             .init_team_owned("PowerTeam".into(), "Owner".into(), true, None, Some(0))
             .unwrap();
         let team = teams
-            .find_team_instances("PowerTeam")
-            .into_iter()
-            .next()
+            .instances()
+            .first_for_prototype("PowerTeam")
             .unwrap();
         let mut factory = ObjectFactory::new();
         let mut identity_owner = crate::system::game_logic::GameLogic::new();

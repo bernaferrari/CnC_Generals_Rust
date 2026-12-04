@@ -303,7 +303,7 @@ fn executor_named_attack_team_validates_team_and_sets_max_shots() {
             _calling: Option<crate::team::TeamID>,
             _condition: Option<crate::team::TeamID>,
         ) -> Option<GameLogicResult<()>> {
-            if unit == "ExecutorTeamAttacker" && !self.factory.find_team_instances(team).is_empty()
+            if unit == "ExecutorTeamAttacker" && !self.factory.instances().snapshot_for_prototype(team).is_empty()
             {
                 self.object.leave_group();
                 crate::scripting::executor::actions_named::issue_borrowed_named_attack_team(
@@ -400,7 +400,7 @@ fn executor_team_attack_named_ignores_stale_target_tracker_id() {
             _calling: Option<crate::team::TeamID>,
             _condition: Option<crate::team::TeamID>,
         ) -> Option<GameLogicResult<()>> {
-            let Some(_team) = self.factory.find_team_instances(team).into_iter().next() else {
+            let Some(_team) = self.factory.instances().first_for_prototype(team) else {
                 return Some(Ok(()));
             };
             let Some(target) = self.named.get(target).copied() else {
@@ -875,7 +875,7 @@ fn executor_team_stop_and_disband_missing_local_team_cannot_select_same_id_peer(
             _disband: bool,
         ) -> Option<GameLogicResult<()>> {
             assert!(
-                self.factory.find_team_instances(team).is_empty(),
+                self.factory.instances().snapshot_for_prototype(team).is_empty(),
                 "only this owner is searched"
             );
             Some(Ok(()))
@@ -922,7 +922,8 @@ fn executor_team_stop_and_disband_missing_local_team_cannot_select_same_id_peer(
     assert!(
         local
             .factory
-            .find_team_instances("ExecutorDisbandSource")
+            .instances()
+            .snapshot_for_prototype("ExecutorDisbandSource")
             .is_empty()
     );
 }
@@ -988,9 +989,8 @@ fn executor_team_stop_sequential_script_requires_live_team() {
             assert!(!starting, "this action stops rather than starts a script");
             Some(Ok(self
                 .factory
-                .find_team_instances(name)
-                .into_iter()
-                .next()
+                .instances()
+                .first_for_prototype(name)
                 .map(|team| team.read().unwrap().get_id())))
         }
     }
@@ -2376,9 +2376,8 @@ fn active_team_sequential_actions_keep_cxx_lookup_idle_append_order() {
         ) -> Option<GameLogicResult<Option<TeamID>>> {
             let team = self
                 .factory
-                .find_team_instances(name)
-                .into_iter()
-                .next()
+                .instances()
+                .first_for_prototype(name)
                 .unwrap();
             let id = team.read().unwrap().get_id();
             if starting {

@@ -2295,7 +2295,7 @@ mod tests {
             assert_eq!(original_name(&cave_a).as_deref(), Some("CaveTeamA"));
             assert_eq!(original_name(&cave_b).as_deref(), Some("CaveTeamB"));
             assert!(
-                crate::team::TheTeamFactory().lock().expect("process factory").find_team_by_id(TEAM).is_none(),
+                crate::team::TheTeamFactory().lock().expect("process factory").instances().find_by_id(TEAM).is_none(),
                 "world teams never land in the process-wide factory"
             );
 

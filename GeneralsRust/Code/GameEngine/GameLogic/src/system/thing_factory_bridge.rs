@@ -94,7 +94,7 @@ impl TeamInstanceLookupHost for GameLogicObjectCreator {
         self.team_factory
             .lock()
             .ok()
-            .and_then(|factory| factory.find_team_by_id(team_id))
+            .and_then(|factory| factory.instances().find_by_id(team_id))
     }
 }
 

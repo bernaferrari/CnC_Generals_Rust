@@ -339,7 +339,8 @@ fn sighting_relationship_precedence_and_defection_use_owned_maps() {
             .team_factory
             .lock()
             .unwrap()
-            .find_team_by_id(source_team)
+            .instances()
+            .find_by_id(source_team)
             .unwrap();
         world.players.get_mut(&2).unwrap().is_alive = false;
         both(&mut world, true); // defeated player still has relationships

@@ -192,7 +192,7 @@ impl Player {
         let mut member_ids: Vec<ObjectID> = Vec::new();
         if let Ok(factory) = get_team_factory().lock() {
             for prototype in &self.player_team_prototypes {
-                for team in factory.find_team_instances(prototype.get_name().as_str()) {
+                for team in factory.instances().snapshot_for_prototype(prototype.get_name().as_str()) {
                     if let Ok(team_guard) = team.read() {
                         member_ids.extend_from_slice(team_guard.get_members());
                     }
@@ -240,7 +240,7 @@ impl Player {
         let mut teams: Vec<Arc<RwLock<Team>>> = Vec::new();
         if let Ok(factory) = get_team_factory().lock() {
             for prototype in &self.player_team_prototypes {
-                teams.extend(factory.find_team_instances(prototype.get_name().as_str()));
+                teams.extend(factory.instances().snapshot_for_prototype(prototype.get_name().as_str()));
             }
         }
         if teams.is_empty() {

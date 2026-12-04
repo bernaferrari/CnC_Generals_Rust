@@ -169,7 +169,7 @@ End
         const CONTINUATION_TEAM_ID: crate::team::TeamID = 91_401;
         let factory = crate::team::get_team_factory();
         let mut teams = factory.lock().unwrap();
-        if let Some(team) = teams.find_team_by_id(CONTINUATION_TEAM_ID) {
+        if let Some(team) = teams.instances().find_by_id(CONTINUATION_TEAM_ID) {
             return team;
         }
         let prototype = teams

@@ -60,7 +60,8 @@ impl MapObjectBirth {
             .team_factory
             .lock()
             .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?
-            .find_team_by_id(id);
+            .instances()
+            .find_by_id(id);
         if current.is_none_or(|current| !Arc::ptr_eq(&current, &self.team)) {
             return Err(generals_sim::GameLogicError::Configuration(
                 "map Team was retired before activation".into(),
@@ -143,7 +144,8 @@ impl GameLogic {
                     .team_factory
                     .lock()
                     .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?
-                    .find_team_by_id(identity)
+                    .instances()
+                    .find_by_id(identity)
                     .ok_or_else(|| {
                         invalid("receiving neutral default Team identity disappeared")
                     })?;
@@ -161,7 +163,8 @@ impl GameLogic {
             .team_factory
             .lock()
             .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?
-            .find_team_by_id(identity);
+            .instances()
+            .find_by_id(identity);
         if current.is_none_or(|current| !Arc::ptr_eq(&current, &team)) {
             return Err(invalid(
                 "map Team was retired during its creation callbacks",
@@ -302,7 +305,8 @@ mod tests {
             .team_factory
             .lock()
             .unwrap()
-            .find_team_by_id(actor.team_instance_id.unwrap())
+            .instances()
+            .find_by_id(actor.team_instance_id.unwrap())
             .unwrap();
         assert_eq!(team.read().unwrap().get_controlling_player_id(), Some(2));
         assert_eq!(team.read().unwrap().get_members(), [id.0]);
@@ -590,7 +594,8 @@ mod tests {
                 .team_factory
                 .lock()
                 .unwrap()
-                .find_team_instances("ExactMapTeam")[0]
+                .instances()
+                .snapshot_for_prototype("ExactMapTeam")[0]
                 .clone();
             let actor = world.host_object(id).unwrap();
             assert_eq!(actor.owner_player_id, Some(0));
@@ -698,7 +703,8 @@ mod tests {
                 .team_factory
                 .lock()
                 .unwrap()
-                .find_team_instances("ExactMapTeam")[0]
+                .instances()
+                .snapshot_for_prototype("ExactMapTeam")[0]
                 .clone();
             assert_eq!(world.host_objects().registered_len(), 1);
             let actor = world.host_objects().registered_values().next().unwrap();
@@ -766,7 +772,8 @@ mod tests {
             let factory = world.team_factory.lock().unwrap();
             assert!(
                 !factory
-                    .find_team_by_id(old_team)
+                    .instances()
+                    .find_by_id(old_team)
                     .unwrap()
                     .read()
                     .unwrap()
@@ -774,7 +781,8 @@ mod tests {
             );
             assert!(
                 factory
-                    .find_team_by_id(expected_team)
+                    .instances()
+                    .find_by_id(expected_team)
                     .unwrap()
                     .read()
                     .unwrap()
@@ -783,7 +791,8 @@ mod tests {
             if inactive {
                 assert!(
                     !factory
-                        .find_team_by_id(destination)
+                        .instances()
+                        .find_by_id(destination)
                         .unwrap()
                         .read()
                         .unwrap()
@@ -857,7 +866,8 @@ mod tests {
             let factory = world.team_factory.lock().unwrap();
             assert!(
                 factory
-                    .find_team_by_id(old_team)
+                    .instances()
+                    .find_by_id(old_team)
                     .unwrap()
                     .read()
                     .unwrap()
@@ -866,7 +876,8 @@ mod tests {
             for team in [neutral, destination] {
                 assert!(
                     !factory
-                        .find_team_by_id(team)
+                        .instances()
+                        .find_by_id(team)
                         .unwrap()
                         .read()
                         .unwrap()

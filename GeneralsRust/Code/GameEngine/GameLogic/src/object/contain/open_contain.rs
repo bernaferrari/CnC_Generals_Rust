@@ -816,7 +816,7 @@ impl OpenContain {
         &self,
         team_id: crate::team::TeamID,
     ) -> Option<Arc<RwLock<crate::team::Team>>> {
-        self.owning_world()?.team_factory().lock().ok()?.find_team_by_id(team_id)
+        self.owning_world()?.team_factory().lock().ok()?.instances().find_by_id(team_id)
     }
 
     /// C++ `TheGlobalData->m_maxTunnelCapacity` of the owning world

@@ -286,7 +286,7 @@ impl GameLogic {
         };
         let teams = world
             .team_factory()
-            .with_read_without_flushing(crate::team::TeamFactory::get_all_teams)
+            .with_read_without_flushing(|factory| factory.instances().snapshot())
             .map_err(|_| XferStatus::InvalidData)?;
         for team in teams {
             struct RestoredTeamHost<'a> {

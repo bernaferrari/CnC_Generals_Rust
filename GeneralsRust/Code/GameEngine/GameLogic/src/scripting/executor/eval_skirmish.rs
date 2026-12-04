@@ -546,7 +546,7 @@ impl ScriptConditionEvaluator<'_> {
 
         let mut count = 0;
         if let Ok(factory) = get_team_factory().lock() {
-            for team_arc in factory.get_all_teams() {
+            for team_arc in factory.instances().snapshot() {
                 let Ok(team_guard) = team_arc.read() else {
                     continue;
                 };
@@ -670,7 +670,7 @@ impl ScriptConditionEvaluator<'_> {
 
         let mut count = 0;
         if let Ok(factory) = get_team_factory().lock() {
-            for team_arc in factory.get_all_teams() {
+            for team_arc in factory.instances().snapshot() {
                 let Ok(team_guard) = team_arc.read() else {
                     continue;
                 };
@@ -744,7 +744,7 @@ impl ScriptConditionEvaluator<'_> {
 
         let mut count = 0;
         if let Ok(factory) = get_team_factory().lock() {
-            for team_arc in factory.get_all_teams() {
+            for team_arc in factory.instances().snapshot() {
                 let Ok(team_guard) = team_arc.read() else {
                     continue;
                 };
@@ -853,7 +853,7 @@ impl ScriptConditionEvaluator<'_> {
         let mut any_changes = condition.custom_data == 0;
         if !any_changes {
             if let Ok(factory) = get_team_factory().lock() {
-                for team_arc in factory.get_all_teams() {
+                for team_arc in factory.instances().snapshot() {
                     let Ok(team_guard) = team_arc.read() else {
                         continue;
                     };
@@ -889,7 +889,7 @@ impl ScriptConditionEvaluator<'_> {
 
         let mut count = 0;
         if let Ok(factory) = get_team_factory().lock() {
-            for team_arc in factory.get_all_teams() {
+            for team_arc in factory.instances().snapshot() {
                 let Ok(team_guard) = team_arc.read() else {
                     continue;
                 };
@@ -1052,7 +1052,7 @@ impl ScriptConditionEvaluator<'_> {
         let discovered_by_index = discovered_by.get_player_index();
 
         if let Ok(factory) = get_team_factory().lock() {
-            for team_arc in factory.get_all_teams() {
+            for team_arc in factory.instances().snapshot() {
                 let Ok(team_guard) = team_arc.read() else {
                     continue;
                 };
@@ -1164,7 +1164,7 @@ impl ScriptConditionEvaluator<'_> {
         let mut any_changes = condition.custom_data == 0;
         if !any_changes {
             if let Ok(factory) = get_team_factory().lock() {
-                for team_arc in factory.get_all_teams() {
+                for team_arc in factory.instances().snapshot() {
                     let Ok(team_guard) = team_arc.read() else {
                         continue;
                     };
@@ -1318,7 +1318,7 @@ impl ScriptConditionEvaluator<'_> {
         let mut any_changes = condition.custom_data == 0;
         if !any_changes {
             if let Ok(factory) = get_team_factory().lock() {
-                for team_arc in factory.get_all_teams() {
+                for team_arc in factory.instances().snapshot() {
                     let Ok(team_guard) = team_arc.read() else {
                         continue;
                     };

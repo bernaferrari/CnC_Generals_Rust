@@ -406,7 +406,7 @@ fn team_state_condition_compares_the_literal_authored_value() {
     let (mut world, unit, _) = world();
     super::condition_cursor_control_tests::admit(&world, "LiteralStateTeam", 95, Some(unit));
     let factory = world.team_factory.lock().unwrap();
-    let team = factory.find_team_instances("LiteralStateTeam").remove(0);
+    let team = factory.instances().snapshot_for_prototype("LiteralStateTeam").remove(0);
     drop(factory);
     team.write().unwrap().set_state(THIS_PLAYER.into());
 
@@ -758,7 +758,8 @@ fn authored_team_state_conditions_use_the_receiving_team_instance() {
     for (logic, state) in [(&owner, "OwnerState"), (&peer, "PeerState")] {
         let factory = logic.team_factory.lock().unwrap();
         factory
-            .find_team_instances("StatefulTeam")
+            .instances()
+            .snapshot_for_prototype("StatefulTeam")
             .first()
             .unwrap()
             .write()

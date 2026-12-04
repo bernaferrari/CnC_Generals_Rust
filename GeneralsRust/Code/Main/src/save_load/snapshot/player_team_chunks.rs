@@ -323,7 +323,7 @@ pub(super) fn plan_saved_player_admission(
             || factory
                 .find_team_prototype_by_id(admission.prototype_id)
                 .is_some()
-            || factory.find_team_by_id(admission.team_id).is_some()
+            || factory.instances().find_by_id(admission.team_id).is_some()
         {
             return Ok(Vec::new());
         }
@@ -465,7 +465,7 @@ pub(super) fn validate_definitions_with_planned_admission(
                     "Saved instance has no loaded map prototype".into(),
                 ));
             }
-            if let Some(live) = factory.find_team_by_id(team.team_id) {
+            if let Some(live) = factory.instances().find_by_id(team.team_id) {
                 if live
                     .read()
                     .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?
@@ -521,7 +521,7 @@ fn resolve_player_team_relations(
                     let instances = world
                         .team_factory
                         .with_read_without_flushing(|factory| {
-                            factory.find_team_instances(&relation.team_name)
+                            factory.instances().snapshot_for_prototype(&relation.team_name)
                         })
                         .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
                     for team in instances {
@@ -609,7 +609,8 @@ pub(super) fn apply_before_objects(
             .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
         let prototype = factory.find_team_prototype(&name);
         let candidates = factory
-            .find_team_instances(&name)
+            .instances()
+            .snapshot_for_prototype(&name)
             .into_iter()
             .filter(|team| {
                 team.read().is_ok_and(|team| {
@@ -666,7 +667,7 @@ pub(super) fn apply_before_objects(
         let expected_owner = player
             .script_identity()
             .ok_or_else(|| SaveLoadError::Corrupted("Missing Player Team owner identity".into()))?;
-        let Some(team) = factory.find_team_by_id(identity) else {
+        let Some(team) = factory.instances().find_by_id(identity) else {
             return Err(SaveLoadError::Corrupted(format!(
                 "Missing default Team {identity} for Player {player_id}"
             )));
@@ -725,7 +726,8 @@ pub(super) fn apply_members(
             .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?;
         for saved in &teams.teams {
             let team = factory
-                .find_team_by_id(saved.team_id)
+                .instances()
+                .find_by_id(saved.team_id)
                 .ok_or_else(|| SaveLoadError::Corrupted("Restored team is absent".into()))?;
             team.write()
                 .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?
@@ -760,7 +762,8 @@ pub(super) fn apply_members(
                 members
             };
             let live = factory
-                .find_team_by_id(team.team_id)
+                .instances()
+                .find_by_id(team.team_id)
                 .ok_or_else(|| SaveLoadError::Corrupted("Restored team is absent".into()))?;
             live.write()
                 .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?

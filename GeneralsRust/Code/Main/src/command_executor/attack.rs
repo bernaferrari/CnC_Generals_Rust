@@ -984,7 +984,7 @@ impl crate::game_logic::GameLogic {
                 .team_factory
                 .lock()
                 .ok()
-                .and_then(|factory| factory.find_team_by_id(id))
+                .and_then(|factory| factory.instances().find_by_id(id))
                 .and_then(|team| team.read().ok().map(|team| team.get_members().to_vec()))
                 .unwrap_or_default();
         }

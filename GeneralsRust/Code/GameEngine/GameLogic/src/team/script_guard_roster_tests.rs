@@ -180,7 +180,7 @@ fn restored_ids_follow_admission_order_instead_of_numeric_order() {
     let mut factory = factory("Guard", false);
     insert_team(&mut factory, "Guard", 9, true, &[901]);
     insert_team(&mut factory, "Guard", 7, true, &[701, 702]);
-    assert_eq!(factory.instance_order, vec![7, 9]);
+    assert_eq!(factory.teams.ordered_ids(), vec![7, 9]);
     assert_eq!(
         factory.script_team_member_ids("Guard", false).unwrap(),
         Some(vec![702, 701])
@@ -198,7 +198,7 @@ fn restoring_existing_id_preserves_its_instance_list_position() {
         .create_team_on_prototype_with_id(&prototype, 9)
         .unwrap();
     assert!(Arc::ptr_eq(&first, &restored));
-    assert_eq!(factory.instance_order, vec![7, 9]);
+    assert_eq!(factory.teams.ordered_ids(), vec![7, 9]);
     assert_eq!(
         factory.script_team_member_ids("Guard", false).unwrap(),
         Some(vec![701])
@@ -212,7 +212,7 @@ fn finalized_owned_deletion_removes_only_that_instance_from_order() {
     insert_team(&mut factory, "Guard", 7, true, &[701]);
     let deletion = factory.prepare_host_team_deletion(7).unwrap();
     assert!(factory.finalize_host_team_deletion(deletion));
-    assert_eq!(factory.instance_order, vec![9]);
+    assert_eq!(factory.teams.ordered_ids(), vec![9]);
     assert_eq!(
         factory.script_team_member_ids("Guard", false).unwrap(),
         Some(vec![901])
@@ -225,11 +225,11 @@ fn init_and_reset_clear_admitted_instance_order() {
     let mut factory = TeamFactory::new();
     insert_team(&mut factory, "Calling", 9, true, &[901]);
     factory.init();
-    assert!(factory.instance_order.is_empty());
+    assert!(factory.teams.ordered_ids().is_empty());
     assert!(factory.teams.is_empty());
     insert_team(&mut factory, "Calling", 7, true, &[701]);
     factory.reset();
-    assert!(factory.instance_order.is_empty());
+    assert!(factory.teams.ordered_ids().is_empty());
     assert!(factory.teams.is_empty());
 }
 
@@ -239,12 +239,12 @@ fn condition_cursor_uses_live_prototype_order_after_admission_and_deletion() {
     insert_team(&mut factory, "Guard", 9, true, &[]);
     insert_team(&mut factory, "Unrelated", 6, true, &[]);
     insert_team(&mut factory, "Guard", 7, true, &[]);
-    let cursor = factory.condition_team_after("Guard", None).unwrap();
+    let cursor = factory.instances().condition_after("Guard", None).unwrap();
     assert_eq!(cursor, 7);
     insert_team(&mut factory, "Guard", 4, true, &[]);
-    assert_eq!(factory.condition_team_after("Guard", Some(cursor)), Some(9));
+    assert_eq!(factory.instances().condition_after("Guard", Some(cursor)), Some(9));
     let deletion = factory.prepare_host_team_deletion(cursor).unwrap();
     assert!(factory.finalize_host_team_deletion(deletion));
-    assert_eq!(factory.condition_team_after("Guard", Some(cursor)), None);
-    assert_eq!(factory.condition_team_after("Guard", Some(4)), Some(9));
+    assert_eq!(factory.instances().condition_after("Guard", Some(cursor)), None);
+    assert_eq!(factory.instances().condition_after("Guard", Some(4)), Some(9));
 }

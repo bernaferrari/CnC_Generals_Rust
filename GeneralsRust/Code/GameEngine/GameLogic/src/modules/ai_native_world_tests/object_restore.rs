@@ -283,7 +283,7 @@ pub(super) fn prepare_with_templates(
 }
 
 pub(super) fn admit_prepared_match(game: &mut NativeMatch, catalog: &Catalog) -> Result<(), String> {
-    let team = game.teams.find_team_by_id(1).unwrap();
+    let team = game.teams.instances().find_by_id(1).unwrap();
     for owner in [game.source.clone(), game.target.clone()] {
         transfer(game, catalog, 17, |services| {
             services.admit_prepared_object(&owner, team.clone())

@@ -106,7 +106,7 @@ fn native_ai_military_admission_borrows_ui_for_creation_and_admitted_callbacks()
     {
         let mut factory = owner.team_factory.lock().unwrap();
         let mut prototype = (*factory.find_team_prototype("Parent").unwrap()).clone();
-        assert_eq!(factory.find_team_instances("Parent").len(), 1);
+        assert_eq!(factory.instances().snapshot_for_prototype("Parent").len(), 1);
         prototype.set_max_instances(2);
         factory.replace_team_prototype(prototype);
     }

@@ -317,7 +317,8 @@ fn object(template: &Arc<dyn ThingTemplate>) -> Arc<RwLock<Object>> {
     let team = published_team_factory
         .lock()
         .unwrap()
-        .find_team_by_id(91311)
+        .instances()
+        .find_by_id(91311)
         .unwrap();
     let object =
         Object::new_with_id(template.clone(), ID, ObjectStatusMaskType::NONE, Some(team)).unwrap();

@@ -105,7 +105,7 @@ fn xfer_team_prototype_snapshot(
 
     let proto_name = prototype.get_name().to_string();
     // CPP Team.cpp:1213 follows the admitted prototype instance list.
-    let instances = factory.find_team_instances(&proto_name);
+    let instances = factory.instances().snapshot_for_prototype(&proto_name);
     let mut instance_count = instances.len() as u16;
     xfer.xfer_unsigned_short(&mut instance_count)?;
 
@@ -127,7 +127,8 @@ fn xfer_team_prototype_snapshot(
             let mut team_id = 0u32;
             xfer.xfer_unsigned_int(&mut team_id)?;
             let team_arc = factory
-                .find_team_by_id(team_id)
+                .instances()
+                .find_by_id(team_id)
                 .or_else(|| {
                     factory.create_team_on_prototype_with_id(live_prototype.as_ref(), team_id)
                 })

@@ -798,7 +798,8 @@ fn team_attitude_modifies_dead_immobile_ai_but_skips_non_ai_and_missing_context(
         .team_factory
         .lock()
         .unwrap()
-        .find_team_by_id(id)
+        .instances()
+        .find_by_id(id)
         .unwrap()
         .write()
         .unwrap()
@@ -877,7 +878,8 @@ fn sequence_script_idle_rejects_dead_sleep_surrender_and_projectile_members() {
             .team_factory
             .lock()
             .unwrap()
-            .find_team_by_id(team_id)
+            .instances()
+            .find_by_id(team_id)
             .unwrap()
             .write()
             .unwrap()

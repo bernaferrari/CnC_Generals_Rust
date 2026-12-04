@@ -241,8 +241,8 @@ fn native_authored_merge_uses_borrowed_interpreter_then_retires_source_and_activ
         .unwrap();
     assert!(world.session_scripts.is_some());
     let factory = world.team_factory.lock().unwrap();
-    assert!(factory.find_team_by_id(source_id).is_none());
-    let team = factory.find_team_instances("CreatedTeam").remove(0);
+    assert!(factory.instances().find_by_id(source_id).is_none());
+    let team = factory.instances().snapshot_for_prototype("CreatedTeam").remove(0);
     let team = team.read().unwrap();
     assert!(team.is_active());
     assert_eq!(team.get_members(), [unit.0]);
@@ -353,7 +353,7 @@ fn native_nested_authored_create_keeps_current_interpreter_and_exact_team_identi
             world.admit_team_for_host_object(unit, Some(world.script_execution_for(engine)), true);
             assert_eq!(world.session_view.impulse.intensity, 2.0);
             let factory = world.team_factory.lock().unwrap();
-            let inner = factory.find_team_instances("InnerTeam").remove(0);
+            let inner = factory.instances().snapshot_for_prototype("InnerTeam").remove(0);
             let inner = inner.read().unwrap();
             assert_eq!(inner.get_members().len(), 1);
             let member = ObjectId(inner.get_members()[0]);
@@ -386,7 +386,8 @@ fn native_death_notification_never_creates_or_retargets_a_same_name_team() {
             .team_factory
             .lock()
             .unwrap()
-            .find_team_instances("MissingResident")
+            .instances()
+            .snapshot_for_prototype("MissingResident")
             .is_empty(),
         "death lookup cannot create a non-singleton or run its create action"
     );
@@ -534,7 +535,8 @@ fn native_authored_reinforcement_keeps_condition_team_and_runs_callback_before_f
             .team_factory
             .lock()
             .unwrap()
-            .find_team_instances("ReinforcementTeam")[0]
+            .instances()
+            .snapshot_for_prototype("ReinforcementTeam")[0]
             .read()
             .unwrap()
             .is_active()
@@ -640,7 +642,7 @@ fn native_authored_reinforcement_keeps_condition_team_and_runs_callback_before_f
         "null-calling-team create action retains the outer condition team"
     );
     let factory = world.team_factory.lock().unwrap();
-    let instances = factory.find_team_instances("ReinforcementTeam");
+    let instances = factory.instances().snapshot_for_prototype("ReinforcementTeam");
     assert_eq!(instances.len(), 1);
     let team = instances[0].read().unwrap();
     assert!(team.is_active());
@@ -662,7 +664,8 @@ fn native_authored_reinforcement_keeps_condition_team_and_runs_callback_before_f
         peer.team_factory
             .lock()
             .unwrap()
-            .find_team_instances("ReinforcementTeam")
+            .instances()
+            .snapshot_for_prototype("ReinforcementTeam")
             .is_empty()
     );
     assert!(
@@ -699,7 +702,7 @@ fn native_merge_missing_source_still_creates_inactive_destination_and_runs_recei
         "borrowed callback must not leave a delayed duplicate"
     );
     let factory = world.team_factory.lock().unwrap();
-    let instances = factory.find_team_instances("MissingSourceDestination");
+    let instances = factory.instances().snapshot_for_prototype("MissingSourceDestination");
     assert_eq!(instances.len(), 1);
     let destination = instances[0].read().unwrap();
     assert!(
@@ -707,7 +710,7 @@ fn native_merge_missing_source_still_creates_inactive_destination_and_runs_recei
         "null-source return occurs before final activation"
     );
     assert!(destination.get_members().is_empty());
-    assert!(factory.find_team_instances("AbsentSource").is_empty());
+    assert!(factory.instances().snapshot_for_prototype("AbsentSource").is_empty());
     assert_eq!(peer.session_view.impulse.intensity, 0.0);
     assert!(peer.pending_screen_shakes.is_empty());
 }

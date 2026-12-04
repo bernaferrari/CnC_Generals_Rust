@@ -32,7 +32,8 @@ fn same_faction_player_transfer_moves_roster_before_capture_once_and_isolates_pe
     let factory = game.team_factory.lock().unwrap();
     assert!(
         !factory
-            .find_team_by_id(previous)
+            .instances()
+            .find_by_id(previous)
             .unwrap()
             .read()
             .unwrap()
@@ -40,7 +41,8 @@ fn same_faction_player_transfer_moves_roster_before_capture_once_and_isolates_pe
     );
     assert_eq!(
         factory
-            .find_team_by_id(destination)
+            .instances()
+            .find_by_id(destination)
             .unwrap()
             .read()
             .unwrap()
@@ -217,7 +219,7 @@ fn structure_capture_score_obeys_scoring_flag_and_exact_same_team_no_op() {
                 Some(0),
             )
             .unwrap();
-        let instance = factory.find_team_instances("SameOwnerCapture").remove(0);
+        let instance = factory.instances().snapshot_for_prototype("SameOwnerCapture").remove(0);
         let identity = instance.read().unwrap().get_id();
         identity
     };
@@ -237,7 +239,8 @@ fn default_team_lookup_and_rejected_defect_do_not_activate_saved_inactive_team()
         .team_factory
         .lock()
         .unwrap()
-        .find_team_by_id(identity)
+        .instances()
+        .find_by_id(identity)
         .unwrap();
     instance.write().unwrap().restore_save_script_state(
         false,

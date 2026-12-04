@@ -21,7 +21,8 @@ impl EmptyTeamSweepHost for OwnedEmptyTeamSweepHost<'_, '_> {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         factory
-            .find_team_instances(prototype)
+            .instances()
+            .snapshot_for_prototype(prototype)
             .into_iter()
             .map(|team| {
                 team.read()
@@ -37,7 +38,7 @@ impl EmptyTeamSweepHost for OwnedEmptyTeamSweepHost<'_, '_> {
             .team_factory
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let team = factory.find_team_by_id(team_id)?;
+        let team = factory.instances().find_by_id(team_id)?;
         let (empty, active, controller) = {
             let team = team.read().unwrap_or_else(|error| error.into_inner());
             (
@@ -199,13 +200,15 @@ impl GameLogic {
                     .team_factory
                     .lock()
                     .unwrap_or_else(|error| error.into_inner())
-                    .condition_team_after(&name, None);
+                    .instances()
+                    .condition_after(&name, None);
                 while let Some(id) = cursor {
                     let Some(team) = self
                         .team_factory
                         .lock()
                         .unwrap_or_else(|error| error.into_inner())
-                        .find_team_by_id(id)
+                        .instances()
+                        .find_by_id(id)
                     else {
                         break;
                     };
@@ -213,7 +216,8 @@ impl GameLogic {
                         .team_factory
                         .lock()
                         .unwrap_or_else(|error| error.into_inner())
-                        .condition_team_after(&name, Some(id));
+                        .instances()
+                        .condition_after(&name, Some(id));
                     let mut step = TeamStateStep::default();
                     while step != TeamStateStep::Done {
                         let (members, needs_enemy_sighting) = {
@@ -239,7 +243,8 @@ impl GameLogic {
                             .team_factory
                             .lock()
                             .unwrap_or_else(|error| error.into_inner())
-                            .find_team_by_id(id);
+                            .instances()
+                            .find_by_id(id);
                         if !current.is_some_and(|current| Arc::ptr_eq(&current, &team)) {
                             break;
                         }
@@ -248,10 +253,10 @@ impl GameLogic {
                         .team_factory
                         .lock()
                         .unwrap_or_else(|error| error.into_inner());
-                    cursor = if factory.find_team_by_id(id).is_some() {
-                        factory.condition_team_after(&name, Some(id))
+                    cursor = if factory.instances().find_by_id(id).is_some() {
+                        factory.instances().condition_after(&name, Some(id))
                     } else {
-                        successor.filter(|id| factory.find_team_by_id(*id).is_some())
+                        successor.filter(|id| factory.instances().find_by_id(*id).is_some())
                     };
                 }
                 // TeamPrototype::updateState removes empty active non-singletons,

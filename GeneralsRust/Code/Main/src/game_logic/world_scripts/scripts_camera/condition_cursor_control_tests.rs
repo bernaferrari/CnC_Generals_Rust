@@ -76,7 +76,8 @@ impl ScriptExecutionDriver for Callback<'_> {
         }
         ScriptOwnerQuery::Present(
             factory
-                .find_team_instances(name)
+                .instances()
+                .snapshot_for_prototype(name)
                 .iter()
                 .map(|team| team.read().unwrap().get_id())
                 .collect(),

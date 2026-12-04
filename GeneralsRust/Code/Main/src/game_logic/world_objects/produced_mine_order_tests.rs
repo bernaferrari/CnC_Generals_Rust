@@ -53,7 +53,7 @@ fn produced_mines_capture_in_registration_order_and_prepend_roster_synchronously
         );
         let destination = world.host_default_team_id(1).unwrap();
         let factory = world.team_factory.lock().unwrap();
-        let team = factory.find_team_by_id(destination).unwrap();
+        let team = factory.instances().find_by_id(destination).unwrap();
         assert_eq!(
             team.read().unwrap().get_members(),
             &[first.0, second.0, third.0, producer.0]
@@ -67,7 +67,8 @@ fn produced_mines_capture_in_registration_order_and_prepend_roster_synchronously
         let peer_factory = peer.team_factory.lock().unwrap();
         assert!(
             !peer_factory
-                .find_team_by_id(peer_destination)
+                .instances()
+                .find_by_id(peer_destination)
                 .unwrap()
                 .read()
                 .unwrap()
@@ -77,7 +78,8 @@ fn produced_mines_capture_in_registration_order_and_prepend_roster_synchronously
         let peer_origin = peer.objects[&third].team_instance_id.unwrap();
         assert!(
             peer_factory
-                .find_team_by_id(peer_origin)
+                .instances()
+                .find_by_id(peer_origin)
                 .unwrap()
                 .read()
                 .unwrap()

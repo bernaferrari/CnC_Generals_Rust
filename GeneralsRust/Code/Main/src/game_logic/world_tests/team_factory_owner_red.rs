@@ -65,12 +65,12 @@ fn host_team_activation_uses_the_driving_world_factory() {
                         .get_production_priority(),
                     11
                 );
-                assert!(factory_a.find_team_by_id(team_a_id).is_some());
+                assert!(factory_a.instances().find_by_id(team_a_id).is_some());
             }
             {
                 let factory_b = world_b.team_factory.lock().expect("world B factory");
                 assert!(factory_b.find_team_prototype("SharedTeam").is_none());
-                assert!(factory_b.find_team_by_id(team_b_id).is_none());
+                assert!(factory_b.instances().find_by_id(team_b_id).is_none());
             }
 
             // Model the old Main consumer's ambient factory selection: world B is the
@@ -111,7 +111,8 @@ fn host_team_activation_uses_the_driving_world_factory() {
                     .team_factory
                     .lock()
                     .expect("world A factory")
-                    .find_team_by_id(team_a_id)
+                    .instances()
+                    .find_by_id(team_a_id)
                     .is_some()
             );
             assert_ne!(TEAM_ID_INVALID, object_id.0);

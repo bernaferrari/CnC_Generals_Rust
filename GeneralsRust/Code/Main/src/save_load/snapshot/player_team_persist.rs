@@ -242,7 +242,7 @@ fn science_type_from_name(name: &str) -> game_engine::common::rts::ScienceType {
 fn team_name_for_id(team_factory: &gamelogic::team::TeamFactoryHandle, team_id: u32) -> String {
     team_factory
         .with_read_without_flushing(|factory| {
-            factory.find_team_by_id(team_id).map(|team| {
+            factory.instances().find_by_id(team_id).map(|team| {
                 team.read()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
                     .get_name()
@@ -350,7 +350,7 @@ pub(super) fn capture_team_factory_chunk(
         .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?;
     let unique_team_id = factory.get_next_team_id();
     let mut teams = Vec::new();
-    for team_arc in factory.get_all_teams() {
+    for team_arc in factory.instances().snapshot() {
         let team = team_arc
             .read()
             .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?;
@@ -687,15 +687,14 @@ pub(super) fn apply_teams_to_leftover(
                     .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?,
             )
         } else if team_persist.team_id != 0 {
-            factory.find_team_by_id(team_persist.team_id)
+            factory.instances().find_by_id(team_persist.team_id)
         } else {
             None
         }
         .or_else(|| {
             factory
-                .find_team_instances(&team_persist.team_name)
-                .into_iter()
-                .next()
+                .instances()
+                .first_for_prototype(&team_persist.team_name)
         });
         let Some(team_arc) = team_arc else {
             continue;
@@ -710,9 +709,8 @@ pub(super) fn apply_teams_to_leftover(
                     rel.team_id
                 } else if !rel.team_name.trim().is_empty() {
                     factory
-                        .find_team_instances(&rel.team_name)
-                        .into_iter()
-                        .next()
+                        .instances()
+                        .first_for_prototype(&rel.team_name)
                         .and_then(|other| other.read().ok().map(|t| t.get_id()))
                         .unwrap_or(0)
                 } else {
@@ -1180,7 +1178,8 @@ mod tests {
             42
         );
         let restored = destination_factory
-            .find_team_by_id(source_team_id)
+            .instances()
+            .find_by_id(source_team_id)
             .expect("destination team instance");
         let restored = restored.read().expect("restored team");
         assert!(restored.is_active());

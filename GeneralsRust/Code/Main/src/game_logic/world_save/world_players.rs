@@ -620,7 +620,7 @@ impl GameLogic {
         let team_count = self
             .team_factory
             .try_lock()
-            .map(|factory| factory.get_all_teams().len())
+            .map(|factory| factory.instances().len())
             .unwrap_or(0);
 
         log::info!(
@@ -1243,7 +1243,8 @@ impl GameLogic {
                 };
                 let previous_ids = if default_player_id.is_some() {
                     factory
-                        .find_team_instances(&name)
+                        .instances()
+                        .snapshot_for_prototype(&name)
                         .iter()
                         .filter_map(|team| team.read().ok().map(|team| team.get_id()))
                         .collect::<std::collections::HashSet<_>>()
@@ -1265,7 +1266,8 @@ impl GameLogic {
                 let admitted_default_id = if singleton {
                     default_player_id.and_then(|player_id| {
                         let candidates = factory
-                            .find_team_instances(&name)
+                            .instances()
+                            .snapshot_for_prototype(&name)
                             .into_iter()
                             .filter_map(|team| {
                                 let team = team.read().ok()?;
@@ -1415,7 +1417,7 @@ mod map_singleton_owner_tests {
         let second = world.host_default_team_id(1).expect("rebound default Team");
         assert_ne!(first, second, "new factory admission order changes Team ID");
         let factory = world.team_factory.lock().unwrap();
-        let exact = factory.find_team_by_id(second).expect("bound Team exists");
+        let exact = factory.instances().find_by_id(second).expect("bound Team exists");
         let exact = exact.read().unwrap();
         assert_eq!(exact.get_name().as_str(), "teamMapOwner");
         assert_eq!(exact.get_controlling_player_id(), Some(1));

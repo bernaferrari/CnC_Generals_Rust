@@ -191,7 +191,8 @@ impl OwnedPowerBrownout<'_> {
                 .get_id();
             if !self
                 .teams
-                .find_team_by_id(id)
+                .instances()
+                .find_by_id(id)
                 .is_some_and(|owned| Arc::ptr_eq(&owned, &team))
             {
                 return Err("power receiver belongs to another TeamFactory".into());
@@ -520,7 +521,8 @@ impl PowerBrownoutServices for OwnedPowerBrownout<'_> {
         let id = team.read().map_err(|_| "power team poisoned")?.get_id();
         if self
             .teams
-            .find_team_by_id(id)
+            .instances()
+            .find_by_id(id)
             .is_some_and(|owned| Arc::ptr_eq(&owned, team))
         {
             Ok(())

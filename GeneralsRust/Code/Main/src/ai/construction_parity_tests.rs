@@ -555,7 +555,8 @@ fn scripted_external_energy_birth_executes_actual_owned_team_actions_before_memb
             .team_factory
             .lock()
             .unwrap()
-            .find_team_by_id(team_id)
+            .instances()
+            .find_by_id(team_id)
             .unwrap()
             .read()
             .unwrap()
@@ -602,7 +603,8 @@ fn failed_actual_team_script_retains_partial_script_team_owner_without_publishin
     );
     let factory = world.team_factory.lock().unwrap();
     let teams = factory
-        .get_all_teams()
+        .instances()
+        .snapshot()
         .into_iter()
         .filter(|team| team.read().unwrap().get_name().as_str() == "ExternalEnergyTeam")
         .collect::<Vec<_>>();
@@ -680,7 +682,8 @@ fn external_energy_missing_interpreter_rejects_before_actual_team_creation() {
     let factory = world.team_factory.lock().unwrap();
     assert!(
         !factory
-            .get_all_teams()
+            .instances()
+            .snapshot()
             .iter()
             .any(|team| team.read().unwrap().get_name().as_str() == "ExternalEnergyTeam")
     );
@@ -696,7 +699,8 @@ fn scripted_external_energy_allows_real_nested_member_while_creation_is_running(
         .team_factory
         .lock()
         .unwrap()
-        .find_team_by_id(team_id)
+        .instances()
+        .find_by_id(team_id)
         .unwrap();
     let team = team.read().unwrap();
     assert_eq!(
@@ -736,7 +740,8 @@ fn running_actual_team_creation_cannot_be_snapshot_as_ready() {
         .team_factory
         .lock()
         .unwrap()
-        .find_team_by_id(team_id)
+        .instances()
+        .find_by_id(team_id)
         .unwrap();
     team.write().unwrap().begin_creation_actions();
     let error = crate::save_load::SnapshotBuilder::new()
@@ -771,9 +776,8 @@ fn actual_singleton_factory_reuses_running_identity_and_executes_its_creation_ac
             .unwrap();
         assert_eq!(initial, ["SingletonCreate"]);
         factory
-            .find_team_instances("ActualSingleton")
-            .into_iter()
-            .next()
+            .instances()
+            .first_for_prototype("ActualSingleton")
             .unwrap()
     };
     let mut increment = ScriptAction::new(ScriptActionType::IncrementCounter);
@@ -836,7 +840,8 @@ fn actual_singleton_factory_reuses_running_identity_and_executes_its_creation_ac
             .team_factory
             .lock()
             .unwrap()
-            .find_team_instances("ActualSingleton")
+            .instances()
+            .snapshot_for_prototype("ActualSingleton")
             .len(),
         1
     );

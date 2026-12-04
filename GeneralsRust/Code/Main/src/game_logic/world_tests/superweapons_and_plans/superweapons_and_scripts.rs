@@ -3580,9 +3580,8 @@ fn script_named_use_command_button_stops_live_unit() {
             .unwrap();
         assert!(effects.is_empty());
         let team = factory
-            .find_team_instances("teamAmerica")
-            .into_iter()
-            .next()
+            .instances()
+            .first_for_prototype("teamAmerica")
             .unwrap();
         let id = team.read().unwrap().get_id();
         id
@@ -3609,7 +3608,8 @@ fn script_named_use_command_button_stops_live_unit() {
             .team_factory
             .lock()
             .unwrap()
-            .find_team_by_id(team_id)
+            .instances()
+            .find_by_id(team_id)
             .unwrap()
             .read()
             .unwrap()

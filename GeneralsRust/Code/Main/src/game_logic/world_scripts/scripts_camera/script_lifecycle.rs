@@ -26,7 +26,7 @@ impl generals_sim::team_lifecycle::TeamLifecycleHost for OwnedTeamLifecycleHost<
             .team_factory
             .lock()
             .expect("owned lifecycle roster");
-        let Some(team) = factory.find_team_by_id(self.team_id) else {
+        let Some(team) = factory.instances().find_by_id(self.team_id) else {
             return Vec::new();
         };
         team.read()
@@ -77,7 +77,8 @@ impl generals_sim::team_lifecycle::TeamLifecycleHost for OwnedTeamLifecycleHost<
             .team_factory
             .lock()
             .expect("owned lifecycle transfer source")
-            .find_team_by_id(self.team_id);
+            .instances()
+            .find_by_id(self.team_id);
         if let Some((object, ownership_events, partition)) = self
             .world
             .host_object_ownership_partition_mut(ObjectId(object_id))
@@ -238,7 +239,7 @@ impl GameLogic {
         };
         let (name, controller) = {
             let factory = self.team_factory.lock().expect("owned lifecycle team");
-            let Some(team) = factory.find_team_by_id(team_id) else {
+            let Some(team) = factory.instances().find_by_id(team_id) else {
                 return Ok(());
             };
             let team = team.read().expect("owned lifecycle identity");

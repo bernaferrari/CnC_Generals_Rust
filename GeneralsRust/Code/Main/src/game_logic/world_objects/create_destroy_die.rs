@@ -1085,7 +1085,7 @@ impl GameLogic {
                 error: generals_sim::GameLogicError::Threading(error.to_string()),
                 committed: None,
             })?;
-            let selected = factory.find_team_by_id(identity).ok_or_else(|| CheckedFactoryError {
+            let selected = factory.instances().find_by_id(identity).ok_or_else(|| CheckedFactoryError {
                 error: generals_sim::GameLogicError::Configuration(
                     "projectile's captured Team identity is missing".into(),
                 ),
@@ -1997,7 +1997,7 @@ impl GameLogic {
                     .team_factory
                     .lock()
                     .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?;
-                let selected = factory.find_team_by_id(identity).ok_or_else(|| {
+                let selected = factory.instances().find_by_id(identity).ok_or_else(|| {
                     generals_sim::GameLogicError::Configuration(
                         "constructor exact Team identity is missing".into(),
                     )

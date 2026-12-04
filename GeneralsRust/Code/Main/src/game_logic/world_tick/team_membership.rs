@@ -35,7 +35,7 @@ impl GameLogic {
             .unwrap_or_else(|error| error.into_inner());
         ensure_default_team_definition(&mut factory, &name, &owner_name, player_id);
         let team = if let Some(identity) = existing_id {
-            let Some(team) = factory.find_team_by_id(identity) else {
+            let Some(team) = factory.instances().find_by_id(identity) else {
                 return;
             };
             if !team.read().is_ok_and(|team| {
@@ -46,7 +46,7 @@ impl GameLogic {
             }
             team
         } else {
-            let candidates = factory.find_team_instances(&name);
+            let candidates = factory.instances().snapshot_for_prototype(&name);
             match candidates.as_slice() {
                 [team] => team.clone(),
                 [] => {

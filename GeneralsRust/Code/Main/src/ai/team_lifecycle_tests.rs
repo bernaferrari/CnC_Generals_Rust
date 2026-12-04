@@ -172,7 +172,8 @@ fn deletion_notifies_scripts_and_owned_players_before_members_and_metadata() {
                         .team_factory
                         .lock()
                         .unwrap()
-                        .find_team_by_id(deleted)
+                        .instances()
+                        .find_by_id(deleted)
                         .is_some()
                 );
                 assert_eq!(
@@ -218,7 +219,8 @@ fn deletion_notifies_scripts_and_owned_players_before_members_and_metadata() {
                     .team_factory
                     .lock()
                     .unwrap()
-                    .find_team_by_id(id)
+                    .instances()
+                    .find_by_id(id)
                     .is_none()
             );
             assert!(
@@ -236,7 +238,8 @@ fn deletion_notifies_scripts_and_owned_players_before_members_and_metadata() {
                     .team_factory
                     .lock()
                     .unwrap()
-                    .find_team_by_id(id)
+                    .instances()
+                    .find_by_id(id)
                     .is_some()
             );
             assert_eq!(
@@ -315,7 +318,8 @@ fn actual_ai_disband_purges_preceding_current_and_following_borrowed_players() {
                     .team_factory
                     .lock()
                     .unwrap()
-                    .find_team_by_id(unrelated_id)
+                    .instances()
+                    .find_by_id(unrelated_id)
                     .is_some()
             );
             // Preserve the separate legacy no-identity notification adapter.
@@ -333,7 +337,8 @@ fn actual_ai_disband_purges_preceding_current_and_following_borrowed_players() {
                     .team_factory
                     .lock()
                     .unwrap()
-                    .find_team_by_id(id)
+                    .instances()
+                    .find_by_id(id)
                     .is_none()
             );
             assert_eq!(
@@ -342,9 +347,8 @@ fn actual_ai_disband_purges_preceding_current_and_following_borrowed_players() {
             );
             let factory = world.team_factory.lock().unwrap();
             let default = factory
-                .find_team_instances("teamTeamOwner")
-                .into_iter()
-                .next()
+                .instances()
+                .first_for_prototype("teamTeamOwner")
                 .unwrap();
             assert!(default.read().unwrap().get_members().contains(&unit.0));
             drop(factory);
@@ -363,7 +367,8 @@ fn actual_ai_disband_purges_preceding_current_and_following_borrowed_players() {
                     .team_factory
                     .lock()
                     .unwrap()
-                    .find_team_by_id(id)
+                    .instances()
+                    .find_by_id(id)
                     .is_some()
             );
             assert_eq!(
@@ -393,7 +398,8 @@ fn singleton_disband_transfers_members_without_destruction_callbacks() {
                     .team_factory
                     .lock()
                     .unwrap()
-                    .find_team_by_id(id)
+                    .instances()
+                    .find_by_id(id)
                     .is_some()
             );
             assert_eq!(

@@ -211,7 +211,7 @@ End
                 (hull_team, hull, true),
                 (hull_team, payload, false),
             ] {
-                let team = factory.find_team_by_id(team).unwrap();
+                let team = factory.instances().find_by_id(team).unwrap();
                 assert_eq!(team.read().unwrap().has_member(member.0), expected);
             }
         }

@@ -140,7 +140,8 @@ fn different_script_identity_cannot_replace_live_same_id_player_or_default_team(
         .team_factory
         .lock()
         .unwrap()
-        .find_team_by_id(team_id)
+        .instances()
+        .find_by_id(team_id)
         .unwrap();
     owner.get_player_mut(1).unwrap().resources.supplies = 123;
     let error = owner
@@ -164,7 +165,8 @@ fn different_script_identity_cannot_replace_live_same_id_player_or_default_team(
         .team_factory
         .lock()
         .unwrap()
-        .find_team_by_id(team_id)
+        .instances()
+        .find_by_id(team_id)
         .unwrap();
     assert!(std::sync::Arc::ptr_eq(&same, &exact));
     assert_eq!(same.read().unwrap().get_members(), [id.0]);
@@ -206,7 +208,7 @@ fn actual_civilian_dict_identity_precedes_default_team_but_deposit_remains_after
     let factory = owner.team_factory.lock().unwrap();
     let prototype = factory.find_team_prototype("teamAuthoredCivilian").unwrap();
     assert_eq!(prototype.get_owner_name().as_str(), "AuthoredCivilian");
-    let teams = factory.find_team_instances("teamAuthoredCivilian");
+    let teams = factory.instances().snapshot_for_prototype("teamAuthoredCivilian");
     assert_eq!(teams.len(), 1);
     assert_eq!(
         teams[0].read().unwrap().get_controlling_player_id(),

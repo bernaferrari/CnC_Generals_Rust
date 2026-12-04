@@ -401,7 +401,7 @@ impl Snapshotable for Player {
             xfer.xfer_u32(&mut team_id).map_err(|e| e.to_string())?;
             if xfer.get_xfer_mode() == XferMode::Load {
                 self.default_team = team_factory()
-                    .with_read_without_flushing(|factory| factory.find_team_by_id(team_id))
+                    .with_read_without_flushing(|factory| factory.instances().find_by_id(team_id))
                     .map_err(|_| "Player::xfer - cannot lock TeamFactory".to_string())?;
             }
         }

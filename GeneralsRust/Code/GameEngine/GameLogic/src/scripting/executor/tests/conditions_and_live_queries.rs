@@ -1057,13 +1057,13 @@ fn create_object_admits_only_the_borrowed_creation_owner() {
         Some(7)
     );
     assert!(
-        owner.factory.find_team_instances("teamAmerica")[0]
+        owner.factory.instances().snapshot_for_prototype("teamAmerica")[0]
             .read()
             .unwrap()
             .has_member(8790)
     );
     assert!(peer.object.is_none());
-    assert!(peer.factory.find_team_instances("teamAmerica").is_empty());
+    assert!(peer.factory.instances().snapshot_for_prototype("teamAmerica").is_empty());
 }
 
 #[test]

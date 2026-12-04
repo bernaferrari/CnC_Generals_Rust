@@ -301,7 +301,7 @@ impl AIPlayer {
         self.team_factory
             .lock()
             .ok()
-            .map(|factory| factory.find_team_by_id(id).is_none())
+            .map(|factory| factory.instances().find_by_id(id).is_none())
             .unwrap_or(false)
     }
 
@@ -312,7 +312,7 @@ impl AIPlayer {
         self.team_factory
             .lock()
             .ok()
-            .and_then(|factory| factory.find_team_by_id(id))
+            .and_then(|factory| factory.instances().find_by_id(id))
             .and_then(|arc| arc.read().ok().map(|tg| tg.get_members().to_vec()))
             .unwrap_or_default()
     }
@@ -396,7 +396,7 @@ impl AIPlayer {
         dest_team_name: &str,
     ) {
         if let Ok(factory) = self.team_factory.lock() {
-            for team in factory.get_all_teams() {
+            for team in factory.instances().snapshot() {
                 if let Ok(mut tg) = team.write() {
                     if dest_team_id != Some(tg.get_id()) {
                         tg.remove_member(unit_id.0);
@@ -404,7 +404,7 @@ impl AIPlayer {
                 }
             }
             if let Some(id) = dest_team_id {
-                if let Some(arc) = factory.find_team_by_id(id) {
+                if let Some(arc) = factory.instances().find_by_id(id) {
                     if let Ok(mut tg) = arc.write() {
                         tg.add_member(unit_id.0);
                     }
@@ -465,9 +465,8 @@ impl AIPlayer {
             .team_factory
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .find_team_instances(&default_name)
-            .into_iter()
-            .next();
+            .instances()
+            .first_for_prototype(&default_name);
         let default_id = default_arc
             .as_ref()
             .and_then(|arc| arc.read().ok().map(|tg| tg.get_id()));
@@ -488,7 +487,7 @@ impl AIPlayer {
             }
         }
         if let Ok(factory) = self.team_factory.lock() {
-            if let Some(src) = factory.find_team_by_id(src_id) {
+            if let Some(src) = factory.instances().find_by_id(src_id) {
                 if let Ok(mut sg) = src.write() {
                     for mid in &member_ids {
                         sg.remove_member(*mid);
@@ -670,9 +669,8 @@ impl AIPlayer {
         let mut activated_id = None;
         if let Ok(mut factory) = self.team_factory.lock() {
             let team_arc = factory
-                .find_team_instances(&team.name)
-                .into_iter()
-                .next()
+                .instances()
+                .first_for_prototype(&team.name)
                 .or_else(|| factory.create_inactive_team(&team.name));
             if let Some(team_arc) = team_arc {
                 if let Ok(mut tg) = team_arc.write() {
@@ -1730,7 +1728,7 @@ impl AIPlayer {
         let Some(proto) = guard.find_team_prototype(team_name) else {
             return false;
         };
-        let instances = guard.find_team_instances(team_name).len() as i32;
+        let instances = guard.instances().for_prototype(team_name).count() as i32;
         if instances >= proto.get_max_instances() {
             return false;
         }
@@ -1781,7 +1779,7 @@ impl AIPlayer {
                 .team_factory
                 .lock()
                 .ok()
-                .map(|factory| factory.find_team_instances(&cand.name))
+                .map(|factory| factory.instances().snapshot_for_prototype(&cand.name))
                 .unwrap_or_default();
             for inst in instances {
                 let Ok(tg) = inst.read() else {
@@ -2013,9 +2011,9 @@ impl AIPlayer {
         // Both regular and skirmish recruitment consult the object's actual
         // Team. Older name-only rows can still resolve their prototype.
         let team = team_id
-            .and_then(|id| factory.find_team_by_id(id))
+            .and_then(|id| factory.instances().find_by_id(id))
             .filter(|team| team.read().ok().is_some_and(|team| team.get_name() == name))
-            .or_else(|| factory.find_team_instances(name).into_iter().next());
+            .or_else(|| factory.instances().first_for_prototype(name));
         if let Some(team) = team {
             if let Ok(tg) = team.read() {
                 return (

@@ -238,7 +238,7 @@ impl ScriptActionDispatcher<'_> {
         let mut team_member_lists: Vec<Vec<crate::common::ObjectID>> = Vec::new();
         if let Ok(factory) = get_team_factory().lock() {
             for prototype in player_guard.get_player_team_prototypes() {
-                for team in factory.find_team_instances(prototype.get_name().as_str()) {
+                for team in factory.instances().snapshot_for_prototype(prototype.get_name().as_str()) {
                     if let Ok(team_guard) = team.read() {
                         team_member_lists.push(team_guard.get_members().to_vec());
                     }

@@ -22,7 +22,7 @@ fn roster(world: &mut GameLogic, first: ObjectId, second: ObjectId, reversed: bo
     }
     let mut factory = world.team_factory.lock().unwrap();
     for prototype in factory.list_team_prototypes_in_admission_order() {
-        for team in factory.find_team_instances(prototype.get_name().as_str()) {
+        for team in factory.instances().snapshot_for_prototype(prototype.get_name().as_str()) {
             let mut team = team.write().unwrap();
             team.remove_member(first.0);
             team.remove_member(second.0);
@@ -98,7 +98,8 @@ fn fresh_candidate_admits_missing_instances_in_cpp_saved_visitation_order() {
     let factory = loaded.team_factory.lock().unwrap();
     assert_eq!(
         factory
-            .find_team_instances("SavedRoster")
+            .instances()
+            .snapshot_for_prototype("SavedRoster")
             .iter()
             .map(|t| t.read().unwrap().get_id())
             .collect::<Vec<_>>(),
@@ -106,7 +107,8 @@ fn fresh_candidate_admits_missing_instances_in_cpp_saved_visitation_order() {
     );
     assert_eq!(
         factory
-            .find_team_by_id(10)
+            .instances()
+            .find_by_id(10)
             .unwrap()
             .read()
             .unwrap()
@@ -131,7 +133,8 @@ fn fresh_candidate_admits_missing_instances_in_cpp_saved_visitation_order() {
     let factory = loaded.team_factory.lock().unwrap();
     assert_eq!(
         factory
-            .find_team_by_id(90)
+            .instances()
+            .find_by_id(90)
             .unwrap()
             .read()
             .unwrap()
@@ -140,7 +143,8 @@ fn fresh_candidate_admits_missing_instances_in_cpp_saved_visitation_order() {
     );
     assert_eq!(
         factory
-            .find_team_by_id(10)
+            .instances()
+            .find_by_id(10)
             .unwrap()
             .read()
             .unwrap()
@@ -215,7 +219,8 @@ fn inactive_singleton_keeps_its_saved_head_and_does_not_activate_on_restore() {
     );
     let factory = loaded.team_factory.lock().unwrap();
     let instance = factory
-        .find_team_by_id(10)
+        .instances()
+        .find_by_id(10)
         .expect("inactive saved instance");
     let instance = instance.read().unwrap();
     assert!(!instance.is_active());
@@ -266,7 +271,8 @@ fn existing_instances_are_not_relinked_when_saved_data_is_applied() {
     let factory = loaded.team_factory.lock().unwrap();
     assert_eq!(
         factory
-            .find_team_instances("SavedRoster")
+            .instances()
+            .snapshot_for_prototype("SavedRoster")
             .iter()
             .map(|t| t.read().unwrap().get_id())
             .collect::<Vec<_>>(),
@@ -297,7 +303,8 @@ fn rejected_missing_map_definition_leaves_running_owner_unchanged() {
         live.team_factory
             .lock()
             .unwrap()
-            .find_team_instances("SavedRoster")
+            .instances()
+            .snapshot_for_prototype("SavedRoster")
             .is_empty()
     );
 }

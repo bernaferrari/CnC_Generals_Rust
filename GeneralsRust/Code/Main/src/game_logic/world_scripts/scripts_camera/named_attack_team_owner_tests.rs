@@ -171,13 +171,15 @@ fn team_stop_disband_stops_then_recruits_and_merges_actual_owned_rosters() {
     {
         let factory = owner.team_factory.lock().unwrap();
         factory
-            .find_team_by_id(source_id)
+            .instances()
+            .find_by_id(source_id)
             .unwrap()
             .write()
             .unwrap()
             .set_controlling_player_id(Some(1));
         factory
-            .find_team_by_id(default_id)
+            .instances()
+            .find_by_id(default_id)
             .unwrap()
             .write()
             .unwrap()
@@ -230,7 +232,8 @@ fn team_stop_disband_stops_then_recruits_and_merges_actual_owned_rosters() {
     let factory = owner.team_factory.lock().unwrap();
     assert!(
         !factory
-            .find_team_by_id(source_id)
+            .instances()
+            .find_by_id(source_id)
             .unwrap()
             .read()
             .unwrap()
@@ -238,7 +241,8 @@ fn team_stop_disband_stops_then_recruits_and_merges_actual_owned_rosters() {
     );
     assert!(
         factory
-            .find_team_by_id(default_id)
+            .instances()
+            .find_by_id(default_id)
             .unwrap()
             .read()
             .unwrap()
@@ -318,7 +322,8 @@ fn create_object_uses_exact_team_controller_before_factory_admission() {
             .team_factory
             .lock()
             .unwrap()
-            .find_team_instances("CreatedSquad")[0]
+            .instances()
+            .snapshot_for_prototype("CreatedSquad")[0]
             .read()
             .unwrap()
             .has_member(id.0)
@@ -328,7 +333,8 @@ fn create_object_uses_exact_team_controller_before_factory_admission() {
         peer.team_factory
             .lock()
             .unwrap()
-            .find_team_instances("CreatedSquad")
+            .instances()
+            .snapshot_for_prototype("CreatedSquad")
             .is_empty()
     );
 }

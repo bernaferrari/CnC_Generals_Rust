@@ -90,7 +90,7 @@ impl GameLogic {
                 } else {
                     let mut selected = None;
                     for id in [calling_team, condition_team].into_iter().flatten() {
-                        let Some(team) = factory.find_team_by_id(id) else {
+                        let Some(team) = factory.instances().find_by_id(id) else {
                             continue;
                         };
                         let team = team.read().map_err(|error| {
@@ -104,14 +104,14 @@ impl GameLogic {
                     selected
                 };
                 let team = if let Some(id) = contextual {
-                    factory.find_team_by_id(id)
+                    factory.instances().find_by_id(id)
                 } else if raw_team == generals_sim::scripting::program::THIS_TEAM {
                     None
                 } else {
                     let Some(prototype) = factory.find_team_prototype(raw_team) else {
                         return Ok(None);
                     };
-                    let Some(team) = factory.find_team_instances(raw_team).into_iter().next()
+                    let Some(team) = factory.instances().first_for_prototype(raw_team)
                     else {
                         return Ok(None);
                     };
@@ -147,7 +147,7 @@ impl GameLogic {
 
         self.team_factory
             .with_read_without_flushing(|factory| {
-                let Some(team) = factory.find_team_by_id(team_id) else {
+                let Some(team) = factory.instances().find_by_id(team_id) else {
                     return Ok(None);
                 };
                 let team = team
@@ -209,7 +209,7 @@ impl GameLogic {
 
         let source_team = self
             .team_factory
-            .with_read_without_flushing(|factory| factory.find_team_by_id(source_id))
+            .with_read_without_flushing(|factory| factory.instances().find_by_id(source_id))
             .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?;
         let Some(source_team) = source_team else {
             return Ok(());

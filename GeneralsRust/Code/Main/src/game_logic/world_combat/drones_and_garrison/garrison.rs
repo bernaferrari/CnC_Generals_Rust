@@ -627,9 +627,8 @@ impl GameLogic {
                         .lock()
                         .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?;
                     let default_team = factory
-                        .find_team_instances(&name)
-                        .into_iter()
-                        .next()
+                        .instances()
+                        .first_for_prototype(&name)
                         .ok_or_else(|| {
                             generals_sim::GameLogicError::Configuration(
                                 "Garrison controller has no receiving default Team".into(),

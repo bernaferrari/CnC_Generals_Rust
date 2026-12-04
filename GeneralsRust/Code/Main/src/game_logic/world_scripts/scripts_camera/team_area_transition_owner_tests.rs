@@ -64,7 +64,8 @@ fn team_event_marker_survives_roster_removal_until_script_state_phase() {
         .team_factory
         .lock()
         .unwrap()
-        .find_team_by_id(team_id)
+        .instances()
+        .find_by_id(team_id)
         .unwrap()
         .read()
         .unwrap()
@@ -77,7 +78,8 @@ fn team_event_marker_survives_roster_removal_until_script_state_phase() {
         .team_factory
         .lock()
         .unwrap()
-        .find_team_by_id(team_id)
+        .instances()
+        .find_by_id(team_id)
         .unwrap()
         .write()
         .unwrap()
@@ -86,7 +88,8 @@ fn team_event_marker_survives_roster_removal_until_script_state_phase() {
         .team_factory
         .lock()
         .unwrap()
-        .find_team_by_id(team_id)
+        .instances()
+        .find_by_id(team_id)
         .unwrap()
         .read()
         .unwrap()
@@ -97,7 +100,8 @@ fn team_event_marker_survives_roster_removal_until_script_state_phase() {
             .team_factory
             .lock()
             .unwrap()
-            .find_team_by_id(team_id)
+            .instances()
+            .find_by_id(team_id)
             .unwrap()
             .read()
             .unwrap()

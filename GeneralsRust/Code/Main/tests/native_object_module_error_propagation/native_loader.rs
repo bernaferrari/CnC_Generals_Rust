@@ -196,7 +196,8 @@ pub(super) fn execute(case: &str) {
     let team = published_team_factory
         .lock()
         .unwrap()
-        .find_team_by_id(91311)
+        .instances()
+        .find_by_id(91311)
         .unwrap();
     // A native Object record is born through the factory route. C++ creates the
     // AI state machine in onObjectCreated, and AIUpdateInterface::xfer then

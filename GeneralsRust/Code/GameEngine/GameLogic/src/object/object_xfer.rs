@@ -54,7 +54,8 @@ fn resolve_saved_team(
     team_id: crate::team::TeamID,
 ) -> Result<Arc<RwLock<crate::team::Team>>, String> {
     factory
-        .find_team_by_id(team_id)
+        .instances()
+        .find_by_id(team_id)
         .ok_or_else(|| format!("missing saved team {team_id}"))
 }
 

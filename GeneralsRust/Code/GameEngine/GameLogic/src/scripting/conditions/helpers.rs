@@ -477,7 +477,7 @@ impl HostScriptQuery {
         });
         if ids.is_empty() {
             if let Ok(factory) = crate::team::get_team_factory().lock() {
-                for team in factory.find_team_instances(team_name) {
+                for team in factory.instances().snapshot_for_prototype(team_name) {
                     if let Ok(team_guard) = team.read() {
                         ids.extend(team_guard.get_members().iter().copied());
                     }

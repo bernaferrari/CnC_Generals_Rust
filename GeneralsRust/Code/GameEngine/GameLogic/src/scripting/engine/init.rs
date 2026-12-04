@@ -212,7 +212,7 @@ impl ScriptEngine {
     }
 
     fn standalone_team_by_id(&self, id: TeamID) -> Option<Arc<RwLock<crate::team::Team>>> {
-        self.team_factory.with_read_without_flushing(|factory| factory.find_team_by_id(id))
+        self.team_factory.with_read_without_flushing(|factory| factory.instances().find_by_id(id))
             .ok().flatten()
     }
 
@@ -223,17 +223,17 @@ impl ScriptEngine {
         let (calling, condition) = (self.get_calling_team_id(), self.get_condition_team_id());
         self.team_factory.with_read_without_flushing(|factory| {
             if raw == crate::scripting::core::THIS_TEAM {
-                return factory.find_team_by_id(calling.or(condition)?);
+                return factory.instances().find_by_id(calling.or(condition)?);
             }
             for id in [calling, condition].into_iter().flatten() {
-                if let Some(team) = factory.find_team_by_id(id) {
+                if let Some(team) = factory.instances().find_by_id(id) {
                     let matches = team.read().ok().is_some_and(|team| team.get_name() == raw);
                     if matches {
                         return Some(team);
                     }
                 }
             }
-            let team = factory.find_team_instances(raw).into_iter().next()?;
+            let team = factory.instances().first_for_prototype(raw)?;
             if factory.find_team_prototype(raw).is_some_and(|proto| proto.is_singleton())
                 && !team.read().ok().is_some_and(|team| team.is_active())
             {

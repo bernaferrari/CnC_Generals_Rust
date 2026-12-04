@@ -127,7 +127,7 @@ impl<'engine> ScriptProgramFallback<'engine> for LegacyScriptProgram<'engine> {
             .team_factory
             .lock()
             .ok()
-            .and_then(|factory| factory.condition_team_after(name, after))
+            .and_then(|factory| factory.instances().condition_after(name, after))
     }
 
     fn resolve_sequence_actors(

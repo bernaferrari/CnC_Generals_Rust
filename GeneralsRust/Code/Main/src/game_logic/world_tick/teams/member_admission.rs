@@ -135,7 +135,7 @@ impl GameLogic {
         // Check capability before constructing a new effectful Team. Existing
         // instances (including a Running synchronous outer creation) remain
         // admissible and never replay their creation actions.
-        let existing_by_name = factory.get_all_teams().into_iter().any(|team| {
+        let existing_by_name = factory.instances().snapshot().into_iter().any(|team| {
             team.read()
                 .unwrap_or_else(|error| error.into_inner())
                 .get_name()
@@ -144,7 +144,7 @@ impl GameLogic {
         });
         let exact_matches = target
             .previous
-            .and_then(|id| factory.find_team_by_id(id))
+            .and_then(|id| factory.instances().find_by_id(id))
             .is_some_and(|team| {
                 team.read()
                     .unwrap_or_else(|error| error.into_inner())
@@ -168,7 +168,8 @@ impl GameLogic {
         let selected = match target.previous {
             Some(identity) => {
                 let existing = factory
-                    .find_team_by_id(identity)
+                    .instances()
+                    .find_by_id(identity)
                     .ok_or_else(|| invalid("requested exact Team instance is missing"))?;
                 let same = existing
                     .read()
@@ -224,7 +225,8 @@ impl GameLogic {
         prepared: &PreparedHostTeamAdmission,
     ) -> bool {
         factory
-            .find_team_by_id(prepared.identity)
+            .instances()
+            .find_by_id(prepared.identity)
             .is_some_and(|current| {
                 std::sync::Arc::ptr_eq(&current, &prepared.team)
                     && current
@@ -282,13 +284,13 @@ impl GameLogic {
         factory: &gamelogic::team::TeamFactory,
         activate: bool,
     ) -> bool {
-        let was_member = factory.get_all_teams().iter().any(|team| {
+        let was_member = factory.instances().snapshot().iter().any(|team| {
             team.read()
                 .unwrap_or_else(|error| error.into_inner())
                 .get_members()
                 .contains(&id.0)
         });
-        for previous in factory.get_all_teams() {
+        for previous in factory.instances().snapshot() {
             if !std::sync::Arc::ptr_eq(&previous, &prepared.team) {
                 previous
                     .write()
@@ -319,7 +321,7 @@ impl GameLogic {
     pub(crate) fn team_creation_error(&self) -> Option<generals_sim::GameLogicError> {
         let teams = match self
             .team_factory
-            .with_read_without_flushing(|factory| factory.get_all_teams())
+            .with_read_without_flushing(|factory| factory.instances().snapshot())
         {
             Ok(teams) => teams,
             Err(_) => {
@@ -355,7 +357,7 @@ impl GameLogic {
             .lock()
             .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?;
         if !creates_new
-            && factory.get_all_teams().iter().any(|team| {
+            && factory.instances().snapshot().iter().any(|team| {
                 team.read()
                     .unwrap_or_else(|error| error.into_inner())
                     .get_name()

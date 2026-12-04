@@ -40,7 +40,7 @@ fn live_cursor_is_owned_and_wrong_prototype_or_missing_ids_are_final() {
         ScriptOwnerQuery::Missing
     );
     let mut factory = first.team_factory.lock().unwrap();
-    assert_eq!(factory.condition_team_after("Copies", Some(15)), None);
+    assert_eq!(factory.instances().condition_after("Copies", Some(15)), None);
     let deletion = factory.prepare_host_team_deletion(20).unwrap();
     factory.finalize_host_team_deletion(deletion);
     drop(factory);

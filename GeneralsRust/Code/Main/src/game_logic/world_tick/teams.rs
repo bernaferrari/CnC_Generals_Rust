@@ -1481,7 +1481,7 @@ impl GameLogic {
         let source_owner = self
             .team_factory
             .with_read_without_flushing(|factory| -> generals_sim::GameLogicResult<Option<u32>> {
-                let Some(team) = factory.find_team_by_id(team_id) else {
+                let Some(team) = factory.instances().find_by_id(team_id) else {
                     return Ok(None);
                 };
                 let team = team

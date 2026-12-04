@@ -109,7 +109,8 @@ fn actual_team_state_callback_delivers_each_ui_action_before_returning() {
                     .team_factory
                     .lock()
                     .unwrap()
-                    .find_team_by_id(team)
+                    .instances()
+                    .find_by_id(team)
                     .unwrap()
                     .read()
                     .unwrap()
@@ -191,7 +192,8 @@ fn actual_merge_destination_creation_delivers_nested_ui_before_parent_continues(
                     .team_factory
                     .lock()
                     .unwrap()
-                    .find_team_by_id(source)
+                    .instances()
+                    .find_by_id(source)
                     .is_none()
             );
             assert!(owner.session_view.pending_letterbox_visibility.is_empty());
@@ -257,7 +259,8 @@ fn empty_team_deletion_cleans_only_the_running_interpreters_sequence() {
                     .team_factory
                     .lock()
                     .unwrap()
-                    .find_team_by_id(team)
+                    .instances()
+                    .find_by_id(team)
                     .is_none()
             );
             assert!(!running.has_active_sequential_script_for_team(team));
@@ -274,7 +277,8 @@ fn empty_team_deletion_cleans_only_the_running_interpreters_sequence() {
                     .team_factory
                     .lock()
                     .unwrap()
-                    .find_team_by_id(second_team)
+                    .instances()
+                    .find_by_id(second_team)
                     .is_some(),
                 "the same numeric Team identity in the second world must survive"
             );
@@ -312,7 +316,8 @@ fn team_phase_rejects_a_driver_bound_to_a_different_interpreter() {
                     .team_factory
                     .lock()
                     .unwrap()
-                    .find_team_by_id(team)
+                    .instances()
+                    .find_by_id(team)
                     .unwrap()
                     .read()
                     .unwrap()
@@ -339,7 +344,8 @@ fn nested_team_subroutine_uses_the_live_controllers_script_identity() {
                 .team_factory
                 .lock()
                 .unwrap()
-                .find_team_by_id(id)
+                .instances()
+                .find_by_id(id)
                 .unwrap();
             let _ = team
                 .write()

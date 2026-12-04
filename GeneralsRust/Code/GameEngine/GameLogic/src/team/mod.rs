@@ -57,7 +57,7 @@ include!("team_state.rs");
 mod state_owned;
 use generals_sim::scripting::team_scripts::{TeamScriptHooks, TeamScriptState};
 use generals_sim::team_catalog::{TeamCatalogHost, TeamIdAllocator, TeamPrototypeCatalog};
-use generals_sim::team_instance::{TeamRosterValidationHost, TeamRosterXfer};
+use generals_sim::team_instance::{TeamInstanceRoster, TeamRosterValidationHost, TeamRosterXfer};
 pub use generals_sim::team::*;
 pub use generals_sim::scripting::team_scripts::{TeamStateObservation, TeamStateStep};
 include!("team_members.rs");

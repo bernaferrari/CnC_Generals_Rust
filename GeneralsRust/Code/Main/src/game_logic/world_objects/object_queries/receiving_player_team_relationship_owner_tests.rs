@@ -42,9 +42,8 @@ fn receiving_relationship_ignores_foreign_core_team_override() {
                 .team_factory
                 .lock()
                 .unwrap()
-                .find_team_instances("SameTeam")
-                .into_iter()
-                .next()
+                .instances()
+                .first_for_prototype("SameTeam")
                 .unwrap();
             let mut foreign = gamelogic::player::Player::new(0);
             foreign.init_from_dict_defaults();

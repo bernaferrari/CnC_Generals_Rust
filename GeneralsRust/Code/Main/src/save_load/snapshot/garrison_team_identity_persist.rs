@@ -33,7 +33,7 @@ pub(super) fn capture_footer(
                 let receiving_name = world
                     .team_factory
                     .with_read_without_flushing(|factory| {
-                        factory.find_team_by_id(team_instance_id).and_then(|team| {
+                        factory.instances().find_by_id(team_instance_id).and_then(|team| {
                             team.read().ok().map(|team| team.get_name().to_owned())
                         })
                     })
@@ -156,7 +156,8 @@ pub(super) fn apply_rows(
             .team_factory
             .with_read_without_flushing(|factory| {
                 factory
-                    .find_team_by_id(row.team_instance_id)
+                    .instances()
+                    .find_by_id(row.team_instance_id)
                     .and_then(|team| team.read().ok().map(|team| team.get_name().to_owned()))
             })
             .map_err(|_| invalid())?

@@ -34,9 +34,8 @@ impl AIPlayer {
             if team_q.team.is_none() {
                 team_q.team = get_team_factory().lock().ok().and_then(|mut factory| {
                     factory
-                        .find_team_instances(&team_name)
-                        .into_iter()
-                        .next()
+                        .instances()
+                        .first_for_prototype(&team_name)
                         .or_else(|| factory.find_team(&team_name))
                 });
             }

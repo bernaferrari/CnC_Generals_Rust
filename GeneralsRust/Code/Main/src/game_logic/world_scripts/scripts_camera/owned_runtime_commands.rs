@@ -12,7 +12,7 @@ impl GameLogic {
             .team_factory
             .lock()
             .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?;
-        let Some(team) = factory.find_team_by_id(identity) else {
+        let Some(team) = factory.instances().find_by_id(identity) else {
             return Ok(None);
         };
         let team = team
@@ -295,7 +295,7 @@ impl GameLogic {
         };
         let selected_team = self
             .team_factory
-            .with_read_without_flushing(|factory| factory.find_team_by_id(team_id))
+            .with_read_without_flushing(|factory| factory.instances().find_by_id(team_id))
             .map_err(|_| {
                 generals_sim::GameLogicError::Threading("receiving TeamFactory lock poisoned".into())
             })?
@@ -345,7 +345,7 @@ impl GameLogic {
             let same_team = self
                 .team_factory
                 .with_read_without_flushing(|factory| {
-                    factory.find_team_by_id(team_id).is_some_and(|team| {
+                    factory.instances().find_by_id(team_id).is_some_and(|team| {
                         selected_team_birth.ptr_eq(&std::sync::Arc::downgrade(&team))
                     })
                 })

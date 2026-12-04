@@ -14,7 +14,7 @@ impl Team {
         let new_team_arc = published_team_factory
             .lock()
             .ok()
-            .and_then(|factory| factory.find_team_by_id(new_team.id));
+            .and_then(|factory| factory.instances().find_by_id(new_team.id));
 
         let members = self.members.clone();
         for object_id in members {
@@ -260,7 +260,7 @@ impl Team {
         };
 
         let mut shared = Vec::new();
-        for team_arc in factory.get_all_teams() {
+        for team_arc in factory.instances().snapshot() {
             let Ok(team_guard) = team_arc.read() else {
                 continue;
             };

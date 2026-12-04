@@ -1335,7 +1335,7 @@ impl GameLogic {
         };
         let new_owner = {
             let factory = self.team_factory.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(team) = factory.find_team_by_id(destination) else {
+            let Some(team) = factory.instances().find_by_id(destination) else {
                 return Ok(());
             };
             let owner = team

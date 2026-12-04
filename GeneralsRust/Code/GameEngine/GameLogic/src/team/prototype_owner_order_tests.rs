@@ -116,7 +116,7 @@ fn owned_singleton_init_returns_effects_before_next_prototype_admission() {
         .unwrap();
     assert_eq!(effects, ["FirstInit"]);
     assert_eq!(owner.prototype_names(), ["First"]);
-    let team = owner.find_team_instances("First")[0].clone();
+    let team = owner.instances().snapshot_for_prototype("First")[0].clone();
     assert_eq!(team.read().unwrap().get_controlling_player_id(), Some(7));
     assert!(!team.read().unwrap().is_active());
     assert!(owner.drain_pending_create_action_scripts().is_empty());
@@ -126,6 +126,6 @@ fn owned_singleton_init_returns_effects_before_next_prototype_admission() {
         .init_team_owned_with_effects("First".into(), "Peer".into(), false, Some(&dict), Some(9))
         .unwrap();
     assert!(effects.is_empty());
-    assert!(peer.find_team_instances("First").is_empty());
+    assert!(peer.instances().snapshot_for_prototype("First").is_empty());
     assert!(peer.drain_pending_create_action_scripts().is_empty());
 }

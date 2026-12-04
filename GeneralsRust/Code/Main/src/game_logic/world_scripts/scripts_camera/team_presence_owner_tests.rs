@@ -73,7 +73,8 @@ fn team_presence_reads_exact_owned_roster_creation_phase_and_inert_unit_differen
         .team_factory
         .lock()
         .unwrap()
-        .find_team_by_id(id)
+        .instances()
+        .find_by_id(id)
         .unwrap();
     team.write()
         .unwrap()

@@ -51,7 +51,7 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
             .team_factory
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        factory.find_team_by_id(team).and_then(|team| {
+        factory.instances().find_by_id(team).and_then(|team| {
             team.read()
                 .unwrap_or_else(|e| e.into_inner())
                 .get_controlling_player_id()
@@ -82,7 +82,7 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
             .team_factory
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let team_handle = factory.find_team_by_id(team)?;
+        let team_handle = factory.instances().find_by_id(team)?;
         let selected = team_handle.read().unwrap_or_else(|e| e.into_inner());
         let name = selected.get_name().as_str().to_owned();
         let owner = selected.get_controlling_player_id()?;
@@ -113,7 +113,7 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
             .team_factory
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        factory.find_team_by_id(team).is_some()
+        factory.instances().find_by_id(team).is_some()
     }
 
     fn unbound_cleanup_teams(&mut self, _object_id: u32, destination: u32) -> Vec<u32> {
@@ -123,7 +123,8 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         factory
-            .get_all_teams()
+            .instances()
+            .snapshot()
             .into_iter()
             .filter_map(|team| {
                 let id = team.read().unwrap_or_else(|e| e.into_inner()).get_id();
@@ -138,7 +139,7 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
             .team_factory
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let Some(team) = factory.find_team_by_id(team) else {
+        let Some(team) = factory.instances().find_by_id(team) else {
             return false;
         };
         let mut team = team.write().unwrap_or_else(|e| e.into_inner());
@@ -175,7 +176,7 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
             .team_factory
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let Some(team) = factory.find_team_by_id(team) else {
+        let Some(team) = factory.instances().find_by_id(team) else {
             return false;
         };
         let mut team = team.write().unwrap_or_else(|e| e.into_inner());
@@ -504,7 +505,8 @@ impl GameLogic {
             .lock()
             .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?;
         let team = factory
-            .find_team_by_id(destination)
+            .instances()
+            .find_by_id(destination)
             .ok_or_else(|| invalid("Garrison destination Team is absent from receiving factory"))?;
         let selected = team
             .read()
@@ -554,9 +556,8 @@ impl GameLogic {
             .lock()
             .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?;
         let instance = factory
-            .find_team_instances(&name)
-            .into_iter()
-            .next()
+            .instances()
+            .first_for_prototype(&name)
             .ok_or_else(|| {
                 invalid("inactive controller requires an admitted neutral default Team")
             })?;
@@ -583,7 +584,7 @@ impl GameLogic {
         let expected_name = self.default_host_team_instance_name(Some(player_id), player.team);
         let expected_owner = player.script_identity()?;
         let factory = self.team_factory.lock().unwrap_or_else(|e| e.into_inner());
-        let instance = factory.find_team_by_id(identity)?;
+        let instance = factory.instances().find_by_id(identity)?;
         let instance = instance.read().unwrap_or_else(|e| e.into_inner());
         if instance.get_name().as_str() != expected_name
             || instance.get_controlling_player_id() != Some(player_id)
@@ -607,8 +608,8 @@ impl GameLogic {
         target: u32,
     ) -> Option<game_engine::common::game_common::Relationship> {
         let factory = self.team_factory.lock().unwrap_or_else(|e| e.into_inner());
-        let source_team = factory.find_team_by_id(source)?;
-        let target_team = factory.find_team_by_id(target)?;
+        let source_team = factory.instances().find_by_id(source)?;
+        let target_team = factory.instances().find_by_id(target)?;
         drop(factory);
         let source_team = source_team.read().unwrap_or_else(|e| e.into_inner());
         let (relation, target_owner) = if source == target {

@@ -801,7 +801,8 @@ fn same_player_hostile_team_slave_defects_to_exact_master_instance_before_repair
     game.team_factory
         .lock()
         .unwrap()
-        .find_team_by_id(destination)
+        .instances()
+        .find_by_id(destination)
         .unwrap()
         .write()
         .unwrap()
@@ -822,7 +823,8 @@ fn same_player_hostile_team_slave_defects_to_exact_master_instance_before_repair
     let factory = game.team_factory.lock().unwrap();
     assert!(
         !factory
-            .find_team_by_id(old)
+            .instances()
+            .find_by_id(old)
             .unwrap()
             .read()
             .unwrap()
@@ -830,7 +832,8 @@ fn same_player_hostile_team_slave_defects_to_exact_master_instance_before_repair
     );
     assert_eq!(
         factory
-            .find_team_by_id(destination)
+            .instances()
+            .find_by_id(destination)
             .unwrap()
             .read()
             .unwrap()
@@ -852,7 +855,8 @@ fn slave_defect_uses_original_contained_sold_and_construction_status_gates() {
         game.team_factory
             .lock()
             .unwrap()
-            .find_team_by_id(destination)
+            .instances()
+            .find_by_id(destination)
             .unwrap()
             .write()
             .unwrap()

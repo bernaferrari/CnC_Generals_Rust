@@ -183,7 +183,8 @@ fn team_discovery_and_status_use_live_ordered_membership() {
                 .team_factory
                 .lock()
                 .unwrap()
-                .find_team_by_id(retired_empty)
+                .instances()
+                .find_by_id(retired_empty)
                 .is_none()
         );
         // Query the just-created empty team before the next team-state phase
@@ -213,7 +214,8 @@ fn team_discovery_and_status_use_live_ordered_membership() {
             .team_factory
             .lock()
             .unwrap()
-            .find_team_by_id(id)
+            .instances()
+            .find_by_id(id)
             .unwrap();
         team.write().unwrap().add_member(u32::MAX);
         assert!(

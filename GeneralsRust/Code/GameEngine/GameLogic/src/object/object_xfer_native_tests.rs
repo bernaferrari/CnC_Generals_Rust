@@ -499,17 +499,18 @@ fn fresh_body_object_xfer_preserves_actual_matrix_health_helpers_and_receiving_t
     let team = object.get_team().unwrap();
     assert!(Arc::ptr_eq(
         &team,
-        &candidate.teams.find_team_by_id(1).unwrap()
+        &candidate.teams.instances().find_by_id(1).unwrap()
     ));
     assert!(!Arc::ptr_eq(
         &team,
-        &sender.teams.find_team_by_id(1).unwrap()
+        &sender.teams.instances().find_by_id(1).unwrap()
     ));
     assert!(team.read().unwrap().get_members().contains(&91));
     assert!(
         !candidate
             .teams
-            .find_team_by_id(2)
+            .instances()
+            .find_by_id(2)
             .unwrap()
             .read()
             .unwrap()
@@ -552,7 +553,8 @@ fn failed_fresh_object_load_does_not_mutate_same_id_live_peer() {
     );
     assert!(
         live.teams
-            .find_team_by_id(1)
+            .instances()
+            .find_by_id(1)
             .unwrap()
             .read()
             .unwrap()
@@ -906,7 +908,7 @@ fn unmanned_neutral_kill_pilot_aftermath_survives_object_xfer_round_trip() {
     let receiving = Definitions::new(75.0);
     let mut sender = Candidate::new();
     let source = sender.prepare_source(&definitions);
-    let neutral = sender.teams.find_team_by_id(2).unwrap();
+    let neutral = sender.teams.instances().find_by_id(2).unwrap();
     {
         let mut object = source.write().unwrap();
         object.set_disabled_unmanned();
@@ -936,7 +938,7 @@ fn unmanned_neutral_kill_pilot_aftermath_survives_object_xfer_round_trip() {
     let team = object.get_team().unwrap();
     assert!(Arc::ptr_eq(
         &team,
-        &candidate.teams.find_team_by_id(2).unwrap()
+        &candidate.teams.instances().find_by_id(2).unwrap()
     ));
     assert!(team.read().unwrap().get_members().contains(&object.get_id()));
     });

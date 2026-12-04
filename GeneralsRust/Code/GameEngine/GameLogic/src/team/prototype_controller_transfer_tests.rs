@@ -62,11 +62,11 @@ fn transferring_a_prototype_appends_to_new_owner_and_updates_all_siblings_in_pla
     assert_eq!(moved.get_id(), prototype_id);
     assert!(Arc::ptr_eq(&prototype, &moved));
     assert!(Arc::ptr_eq(
-        &factory.find_team_by_id(first_id).unwrap(),
+        &factory.instances().find_by_id(first_id).unwrap(),
         &first
     ));
     assert!(Arc::ptr_eq(
-        &factory.find_team_by_id(second_id).unwrap(),
+        &factory.instances().find_by_id(second_id).unwrap(),
         &second
     ));
     assert_eq!(first.read().unwrap().get_controlling_player_id(), Some(2));
@@ -163,7 +163,7 @@ fn prototype_controller_transfer_keeps_unrelated_factory_callbacks_pending() {
     let team_id = {
         let factory = &mut handle.inner.inner.lock().unwrap().factory;
         factory.init_team_owned("Owned".into(), "First".into(), true, None, Some(1));
-        let team_id = factory.find_team_instances("Owned")[0]
+        let team_id = factory.instances().snapshot_for_prototype("Owned")[0]
             .read()
             .unwrap()
             .get_id();

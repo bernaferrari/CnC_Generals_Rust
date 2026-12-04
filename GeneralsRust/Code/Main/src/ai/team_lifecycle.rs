@@ -56,7 +56,7 @@ impl<N> TeamDepartureHost for OwnedTeamDestructionHost<'_, '_, N> {
             .team_factory
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let Some(team) = factory.find_team_by_id(team) else {
+        let Some(team) = factory.instances().find_by_id(team) else {
             return false;
         };
         let mut team = team.write().unwrap_or_else(|error| error.into_inner());
@@ -143,7 +143,7 @@ where
             .team_factory
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        factory.find_team_by_id(team).and_then(|team| {
+        factory.instances().find_by_id(team).and_then(|team| {
             team.read()
                 .unwrap_or_else(|error| error.into_inner())
                 .get_members()
