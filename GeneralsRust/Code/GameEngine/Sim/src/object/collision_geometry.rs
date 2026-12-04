@@ -5,7 +5,7 @@
 //!
 //! Matches C++ PartitionManager.cpp collision geometry handling
 
-use super::Coord3D;
+pub use generals_game_domain::primitives::Coord3D;
 use serde::{Deserialize, Serialize};
 use std::f32::consts::PI;
 
@@ -53,7 +53,7 @@ pub struct GeometryInfo {
 impl GeometryInfo {
     /// Copy the canonical definition without conflating horizontal extents
     /// with Z height or changing authored numeric values.
-    pub(crate) fn from_engine_geometry(shape: &game_engine::common::system::GeometryInfo) -> Self {
+    pub fn from_engine_geometry(shape: &game_engine::common::system::GeometryInfo) -> Self {
         use game_engine::common::system::GeometryType as EngineGeometryType;
         Self {
             geom_type: match shape.geometry_type {

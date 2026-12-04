@@ -787,7 +787,7 @@ impl Object {
     /// C++ `iteratePotentialCollisions` after the contact numeric range test.
     pub(in crate::game_logic) fn contact_weapon_touches_structure(&self, other: &Object) -> bool {
         use crate::game_logic::host_squish_collide::authored_crusher_geometry;
-        use gamelogic::object::collide::{
+        use generals_sim::object::collision_geometry::{
             CollideInfo, CollideLocAndNormal, Coord3D, collide_test_dispatch,
         };
         let src_info = &(*self.geometry_info());

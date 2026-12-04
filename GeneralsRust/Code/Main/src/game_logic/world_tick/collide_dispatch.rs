@@ -7,9 +7,9 @@ use generals_sim::object::collision_weapon::{CollisionWeapon, CollisionWeaponGat
 use generals_sim::object::ObjectStatusMaskType;
 
 /// Convert a host object into C++ `CollideInfo` inputs (XY = host XZ, Z = host Y).
-pub fn host_object_collide_geom(obj: &Object) -> (gamelogic::object::collide::GeometryInfo, f32) {
+pub fn host_object_collide_geom(obj: &Object) -> (generals_sim::object::collision_geometry::GeometryInfo, f32) {
     use crate::game_logic::HostGeometryType;
-    use gamelogic::object::collide::GeometryInfo;
+    use generals_sim::object::collision_geometry::GeometryInfo;
     let angle = obj.get_orientation();
     let authored = obj.geometry_info();
     if authored.authored || obj.thing().template.receiving_object_definition.is_some() {
@@ -87,7 +87,7 @@ pub fn host_object_footprint(obj: &Object) -> HostPartitionFootprint {
 
 /// C++ `PartitionData::collidesWith` using host pose (Y-up → collide Z-up).
 pub fn host_geom_collides(a: &Object, b: &Object) -> Option<(glam::Vec3, glam::Vec3)> {
-    use gamelogic::object::collide::{
+    use generals_sim::object::collision_geometry::{
         CollideInfo, CollideLocAndNormal, Coord3D, collide_test_dispatch,
     };
     // C++ PartitionData::collidesWith (PartitionManager.cpp:1932-1933).
@@ -204,7 +204,7 @@ mod tests {
         use crate::game_logic::{
             HostGeometryInfo, HostGeometryType, KindOf, Object, ObjectId, Team, ThingTemplate,
         };
-        use gamelogic::object::collide::GeometryType;
+        use generals_sim::object::collision_geometry::GeometryType;
 
         let mut template = ThingTemplate::new("AmericaTankBattleMaster");
         template.add_kind_of(KindOf::Vehicle);

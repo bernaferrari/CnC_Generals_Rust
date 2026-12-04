@@ -6,6 +6,7 @@ pub mod ai;
 pub mod body;
 pub mod body_damage;
 pub mod collision_avoidance;
+pub mod collision_geometry;
 pub mod collision_weapon;
 mod core;
 pub use self::core::{ObjectCore, ObjectStatus, PilotFindVehicleState};

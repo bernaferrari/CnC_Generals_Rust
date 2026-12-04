@@ -11,7 +11,6 @@
 //! The collision system matches C++ PartitionManager.cpp functionality
 
 pub mod collide_module;
-pub mod collision_geometry;
 pub mod collision_response;
 pub mod collision_system;
 pub mod crate_collide;
@@ -22,6 +21,8 @@ pub mod partition_filters;
 pub mod partition_manager;
 pub mod partition_shroud;
 pub mod squish_collide;
+
+pub use generals_sim::object::collision_geometry;
 
 // Re-export key collision types for convenience
 pub use collision_geometry::{

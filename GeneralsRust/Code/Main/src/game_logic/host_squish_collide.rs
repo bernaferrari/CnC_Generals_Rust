@@ -56,7 +56,7 @@ pub fn squish_geom_collides(
     victim_angle: f32,
     victim_height: f32,
 ) -> bool {
-    use gamelogic::object::collide::GeometryInfo;
+    use generals_sim::object::collision_geometry::GeometryInfo;
     squish_geom_collides_with(
         crusher_pos,
         crusher_angle,
@@ -77,9 +77,9 @@ pub fn authored_crusher_geometry(
     info: &crate::game_logic::HostGeometryInfo,
     fallback_major: f32,
     fallback_height: f32,
-) -> gamelogic::object::collide::GeometryInfo {
+) -> generals_sim::object::collision_geometry::GeometryInfo {
     use crate::game_logic::HostGeometryType;
-    use gamelogic::object::collide::GeometryInfo;
+    use generals_sim::object::collision_geometry::GeometryInfo;
     if info.authored {
         match info.geom_type {
             HostGeometryType::Sphere => GeometryInfo::new_sphere(info.major_radius, info.is_small),
@@ -109,12 +109,12 @@ pub fn authored_crusher_geometry(
 pub fn squish_geom_collides_with(
     crusher_pos: (f32, f32, f32),
     crusher_angle: f32,
-    crusher_geom: gamelogic::object::collide::GeometryInfo,
+    crusher_geom: generals_sim::object::collision_geometry::GeometryInfo,
     victim_pos: (f32, f32, f32),
     victim_angle: f32,
     victim_height: f32,
 ) -> bool {
-    use gamelogic::object::collide::{
+    use generals_sim::object::collision_geometry::{
         CollideInfo, CollideLocAndNormal, Coord3D, GeometryInfo, collide_test_dispatch,
     };
     let geom_victim =
@@ -287,7 +287,7 @@ mod tests {
 
     #[test]
     fn crusher_uses_authored_box_not_cylinder() {
-        use gamelogic::object::collide::GeometryInfo;
+        use generals_sim::object::collision_geometry::GeometryInfo;
         // Long thin BOX: major 8 (X), minor 2 (Z). Side point is outside BOX
         // but inside a cylinder of the major/selection radius.
         let mut box_geom = GeometryInfo::new_box(16.0, 4.0, true);

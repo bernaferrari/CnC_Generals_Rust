@@ -91,7 +91,7 @@ impl GameLogic {
         candidates: impl IntoIterator<Item = ObjectId>,
         skip: &[ObjectId],
     ) -> bool {
-        use gamelogic::object::collide::{CollideInfo, Coord3D, GeometryInfo, collide_test_dispatch};
+        use generals_sim::object::collision_geometry::{CollideInfo, Coord3D, GeometryInfo, collide_test_dispatch};
         let probe = GeometryInfo::new_sphere(5.0, true);
         let probe_info = CollideInfo::new(Coord3D::new(position.x, position.z, position.y), probe, angle);
         for id in candidates {

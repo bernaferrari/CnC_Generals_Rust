@@ -1,6 +1,6 @@
 //! C++ PartitionFilterWouldCollide geometry for the owning status callback.
 use crate::game_logic::{HostGeometryInfo, HostGeometryType};
-use gamelogic::object::collide::{
+use generals_sim::object::collision_geometry::{
     CollideInfo, Coord3D, GeometryInfo as CollisionGeometry, collide_test_dispatch,
 };
 use generals_sim::object::sphere_edge_distance_squared;
