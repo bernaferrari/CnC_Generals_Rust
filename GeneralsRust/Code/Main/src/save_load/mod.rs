@@ -377,27 +377,9 @@ impl SaveLoadManager {
         Ok(())
     }
 
-    /// Get save file information from file.
-    ///
-    /// C++ `GameState::getSaveGameInfoFromFile` (GameState.cpp:948-1048) walks
-    /// named chunks (`xferAsciiString` token + `beginBlock` i32 size) and
-    /// xfers only `CHUNK_GameState`. Do not bincode the first 1024 bytes —
-    /// host/Popup `.sav` tokens are not a `SaveGameInfo` record.
-    pub fn get_save_info_from_file(&self, path: &PathBuf) -> SaveLoadResult<SaveGameInfo> {
-        use std::fs::File;
-        use std::io::Read;
-
-        let mut file = File::open(path)?;
-        let mut buffer = Vec::new();
-        file.read_to_end(&mut buffer)?;
-
-        let data = if compression::is_compressed(&buffer)? {
-            compression::decompress(&buffer)?
-        } else {
-            buffer
-        };
-
-        parse_save_info_from_named_chunks(&data)
+    /// Read the archive's bounded save-list metadata when present.
+    pub fn get_save_info_from_file(&self, path: &std::path::Path) -> SaveLoadResult<SaveGameInfo> {
+        SaveFileManager::get_save_info_from_path(path)
     }
 
     /// Check if save file exists
@@ -468,13 +450,6 @@ pub fn get_save_load_manager() -> Option<Arc<Mutex<SaveLoadManager>>> {
 
 
 
-/// Walk C++ TheGameState named chunks: `u8` length + token + `i32` size.
-fn parse_save_info_from_named_chunks(data: &[u8]) -> SaveLoadResult<SaveGameInfo> {
-    // C++ `GameState::getSaveGameInfoFromFile` xfers only CHUNK_GameState
-    // with `GameState::xfer` v2. Host writes that header (version byte 2).
-    crate::save_load::save_file::parse_named_chunk_save_info(data)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -508,7 +483,7 @@ mod tests {
     }
 
     #[test]
-    fn save_load_menu_lists_current_game_state_header() {
+    fn save_load_menu_lists_current_archive_metadata() {
         use crate::save_load::save_file::SaveFileManager;
         let dir = std::env::temp_dir().join(format!(
             "menu_v2_{}_{}",
@@ -541,7 +516,7 @@ mod tests {
         let manager = SaveLoadManager::new();
         let info = manager
             .get_save_info_from_file(&path)
-            .expect("SaveLoadMenu must list host v2 CHUNK_GameState");
+            .expect("SaveLoadMenu must list the current archive");
         assert_eq!(info.description, "Host V2");
         assert_eq!(info.save_type, SaveFileType::Normal);
         assert_eq!(info.campaign_side.as_deref(), Some("America"));

@@ -2311,7 +2311,9 @@ fn msrt_sckp_archive_round_trip_uses_typed_records_without_legacy_frames() {
 }
 
 #[test]
-fn named_chunk_save_info_derives_cpp_display_label_from_description() {
+fn archive_metadata_derives_cpp_display_label_from_description() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("display-label.sav");
     let source = GameLogic::new();
     let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
         .create_world_snapshot(&source)
@@ -2320,13 +2322,15 @@ fn named_chunk_save_info_derives_cpp_display_label_from_description() {
     info.display_name = "Authored row label that C++ never saved".into();
     info.description = "Player-entered save description".into();
     let archive = encode_snapshot_archive(&snapshot, &info);
-    let parsed = parse_named_chunk_save_info(&archive).expect("parse save info");
+    std::fs::write(&path, archive).unwrap();
+    let parsed = SaveFileManager::get_save_info_from_path(&path).unwrap();
     assert_eq!(parsed.display_name, "Player-entered save description");
 
     info.description.clear();
     info.map_name = "Maps/Naval/NavalExample.map".into();
     let archive = encode_snapshot_archive(&snapshot, &info);
-    let parsed = parse_named_chunk_save_info(&archive).expect("parse fallback save info");
+    std::fs::write(&path, archive).unwrap();
+    let parsed = SaveFileManager::get_save_info_from_path(&path).unwrap();
     assert_eq!(parsed.display_name, "NavalExample.map");
 }
 

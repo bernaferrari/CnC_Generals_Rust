@@ -176,20 +176,6 @@ pub(crate) fn rewrite_versioned_save_archive(
     std::fs::write(path, encoded).expect("write mutated archive");
 }
 
-pub(crate) fn parse_named_chunk_save_info(data: &[u8]) -> SaveLoadResult<SaveGameInfo> {
-    if data.len() >= 8 && &data[..8] == VERSIONED_SAVE_MAGIC {
-        let archive = decode_versioned_save_archive(data)?;
-        let mut info = archive.save_info;
-        info.pristine_map_name = archive.pristine_map_name;
-        if let Some(campaign) = archive.campaign_state.as_ref() {
-            info.difficulty = campaign_difficulty(campaign);
-        }
-        info.display_name = cpp_display_label(&info);
-        return Ok(info);
-    }
-    Err(SaveLoadError::InvalidFormat)
-}
-
 fn capture_save_map_archive(
     save_info: &SaveGameInfo,
     save_directory: &Path,
@@ -999,10 +985,10 @@ impl SaveFileManager {
     /// Get save file info without loading the entire file
     pub fn get_save_info(&self, filename: &str) -> SaveLoadResult<SaveGameInfo> {
         let save_path = self.get_save_path(filename);
-        self.get_save_info_from_path(&save_path)
+        Self::get_save_info_from_path(&save_path)
     }
 
-    fn get_save_info_from_path(&self, save_path: &Path) -> SaveLoadResult<SaveGameInfo> {
+    pub(super) fn get_save_info_from_path(save_path: &Path) -> SaveLoadResult<SaveGameInfo> {
         let mut file = File::open(save_path)?;
         if let Some(mut metadata) = generals_save::read_metadata::<SaveListMetadata>(&mut file)? {
             validate_archive_version(metadata.version)?;
