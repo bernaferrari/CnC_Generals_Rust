@@ -3,7 +3,7 @@
 use super::*;
 use crate::system::map_loader::{BridgeData, MapData};
 use generals_sim::terrain::TerrainHeightMap;
-use math_utilities::Vector3;
+use glam::Vec3 as Vector3;
 
 impl TerrainLogic {
     pub fn new() -> Self {

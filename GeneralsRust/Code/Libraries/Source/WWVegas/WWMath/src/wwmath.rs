@@ -3,7 +3,6 @@
 //! This module provides the fundamental mathematical constants and utility functions
 //! that are used throughout the WWMath library, converted from the original C++ wwmath.h.
 
-use std::sync::OnceLock;
 
 /// Mathematical constants from the original WWMath library
 pub const EPSILON: f32 = 0.0001f32;
@@ -20,17 +19,7 @@ pub const OO_SQRT3: f32 = 1.0_f32 / SQRT3;
 pub const RAD_TO_DEG: f32 = 180.0f32 / PI;
 pub const DEG_TO_RAD: f32 = PI / 180.0f32;
 
-/// Table sizes for fast trigonometry functions
-pub const ARC_TABLE_SIZE: usize = 1024;
-pub use ww3d_core::trig::SIN_TABLE_SIZE;
-
-/// Lookup tables for fast trigonometry (immutable after first init).
-struct TrigTables {
-    acos: Vec<f32>,
-    asin: Vec<f32>,
-}
-
-static TRIG_TABLES: OnceLock<TrigTables> = OnceLock::new();
+pub use ww3d_core::trig::{ARC_TABLE_SIZE, SIN_TABLE_SIZE};
 
 /// MSVC-style LCG state for `WWMath::Random_Float` (owned; not a process global).
 #[derive(Debug, Clone, Copy)]
@@ -66,35 +55,9 @@ impl WWMath {
     pub const OO_SQRT2: f32 = OO_SQRT2;
     pub const OO_SQRT3: f32 = OO_SQRT3;
 
-    /// Initialize the WWMath subsystem and precompute lookup tables
+    /// Initialize the WWMath subsystem and precompute lookup tables.
     pub fn init() {
-        let _ = Self::trig_tables();
-        let _ = ww3d_core::trig::fast_sin(0.0);
-    }
-
-    fn build_trig_tables() -> TrigTables {
-        let mut acos = vec![0.0; ARC_TABLE_SIZE];
-        let mut asin = vec![0.0; ARC_TABLE_SIZE];
-        for a in 0..ARC_TABLE_SIZE {
-            let cv = (a as f32 - ARC_TABLE_SIZE as f32 / 2.0)
-                * (1.0 / (ARC_TABLE_SIZE as f32 / 2.0));
-            acos[a] = cv.acos();
-            asin[a] = cv.asin();
-        }
-
-        TrigTables { acos, asin }
-    }
-
-    fn trig_tables() -> &'static TrigTables {
-        TRIG_TABLES.get_or_init(Self::build_trig_tables)
-    }
-
-    fn acos_table() -> &'static [f32] {
-        Self::trig_tables().acos.as_slice()
-    }
-
-    fn asin_table() -> &'static [f32] {
-        Self::trig_tables().asin.as_slice()
+        ww3d_core::trig::initialize_tables();
     }
 
     /// Shutdown the WWMath subsystem
@@ -396,27 +359,12 @@ impl WWMath {
 
     /// Interpolate the original arc-cosine table, using acos at the endpoints.
     pub fn fast_acos(val: f32) -> f32 {
-        if Self::fabs(val) > 0.975 {
-            return Self::acos(val);
-        }
-        Self::interpolate_arc_table(val, Self::acos_table())
+        ww3d_core::trig::fast_acos(val)
     }
 
     /// Interpolate the original arc-sine table, using asin at the endpoints.
     pub fn fast_asin(val: f32) -> f32 {
-        if Self::fabs(val) > 0.975 {
-            return Self::asin(val);
-        }
-        Self::interpolate_arc_table(val, Self::asin_table())
-    }
-
-    fn interpolate_arc_table(val: f32, table: &[f32]) -> f32 {
-        const MIDPOINT: i32 = ARC_TABLE_SIZE as i32 / 2;
-        let scaled = val * MIDPOINT as f32;
-        let base = Self::float_to_int_floor(scaled);
-        let frac = scaled - base as f32;
-        let idx0 = (base + MIDPOINT) as usize;
-        (1.0 - frac) * table[idx0] + frac * table[idx0 + 1]
+        ww3d_core::trig::fast_asin(val)
     }
 
     /// Convert radians to degrees

@@ -7,8 +7,8 @@
 //! intentional corrections to the original adaptive random-seek bugs.
 
 use glam::Quat;
-use math_utilities::wwmath::{EPSILON2, WWMath};
 use std::sync::LazyLock;
+use ww3d_core::trig::{fast_acos, fast_sin};
 
 const FLAG: u32 = 0x8000_0000;
 const PACKET_SIZE: usize = 9;
@@ -82,19 +82,20 @@ impl BitChannelKind {
 /// Source Fast_Slerp: hemisphere correction, epsilon-squared linear branch,
 /// and no normalization of authored/compressed values.
 pub fn fast_slerp(a: Quat, b: Quat, t: f32) -> Quat {
+    const EPSILON_SQUARED: f32 = 0.0001_f32 * 0.0001_f32;
     let mut cosine = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
     let flip = cosine < 0.0;
     if flip {
         cosine = -cosine;
     }
-    let (beta, alpha) = if 1.0 - cosine < EPSILON2 {
+    let (beta, alpha) = if 1.0 - cosine < EPSILON_SQUARED {
         (1.0 - t, t)
     } else {
-        let theta = WWMath::fast_acos(cosine);
-        let inverse_sine = 1.0 / WWMath::fast_sin(theta);
+        let theta = fast_acos(cosine);
+        let inverse_sine = 1.0 / fast_sin(theta);
         (
-            WWMath::fast_sin(theta - t * theta) * inverse_sine,
-            WWMath::fast_sin(t * theta) * inverse_sine,
+            fast_sin(theta - t * theta) * inverse_sine,
+            fast_sin(t * theta) * inverse_sine,
         )
     };
     let alpha = if flip { -alpha } else { alpha };

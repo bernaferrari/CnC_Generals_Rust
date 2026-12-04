@@ -24,7 +24,6 @@ generals-sim = { path = "../Sim" }
 game_network = { path = "../GameNetwork", optional = true }
 
 # Math and geometry
-math_utilities = { path = "../../Libraries/Source/WWVegas/WWMath" }
 glam = {workspace = true, features = ["serde"]}
 
 # Synchronization and collections
