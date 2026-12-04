@@ -359,7 +359,9 @@ impl Object {
         let Some(ts) = self.last_damage_timestamp else {
             return false;
         };
-        if ts == u32::MAX || ts.saturating_add(1) < now {
+        // C++ evaluates unsigned `m_lastDamageTimestamp >= now - 1`; frame zero
+        // wraps to FOREVER, so a frame-zero timestamp is not yet a reveal.
+        if ts == u32::MAX || ts < now.wrapping_sub(1) {
             return false;
         }
         match self.last_healing_timestamp {
@@ -1215,6 +1217,22 @@ mod stealth_grant_tests {
         assert!(!unit.stealth_taking_non_healing_damage(12));
         unit.last_healing_timestamp = Some(10);
         assert!(!unit.stealth_taking_non_healing_damage(10));
+    }
+
+    #[test]
+    fn stealth_taking_damage_uses_cpp_unsigned_frame_zero_boundary() {
+        let mut unit = Object::new(
+            ThingTemplate::new("TestTank"),
+            super::ObjectId(8),
+            super::Team::USA,
+        );
+        unit.last_damage_timestamp = Some(0);
+        assert!(
+            !unit.stealth_taking_non_healing_damage(0),
+            "C++ unsigned `now - 1` wraps to FOREVER on frame zero"
+        );
+        assert!(unit.stealth_taking_non_healing_damage(1));
+        assert!(!unit.stealth_taking_non_healing_damage(2));
     }
 
     #[test]

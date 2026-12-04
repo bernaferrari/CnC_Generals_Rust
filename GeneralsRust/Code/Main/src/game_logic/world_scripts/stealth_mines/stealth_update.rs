@@ -274,12 +274,10 @@ impl GameLogic {
             && obj.passengers_allowed_to_fire
             && obj.contained_unit_ids().iter().any(|rider| {
                 self.objects.get(rider).is_some_and(|rider| {
-                    rider.is_alive()
-                        && (rider.status.attacking
-                            || matches!(
-                                rider.ai_state(),
-                                AIState::Attacking | AIState::AttackMoving | AIState::AttackingGround
-                            ))
+                    // C++ StealthUpdate.cpp:277-286 checks exactly
+                    // OBJECT_STATUS_IS_ATTACKING on each passenger. Host AI-state
+                    // attack bookkeeping is separate and must not widen the trigger.
+                    rider.is_alive() && rider.status.attacking
                 })
             });
         // NO_BLACK_MARKET (StealthUpdate.cpp:280-292) is reached only after

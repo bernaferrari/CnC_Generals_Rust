@@ -890,13 +890,9 @@ impl Object {
         true
     }
 
-    /// C++ `StealthDetectorUpdate` ctor: random first wake so detectors do not
-    /// all scan / IR-ping on the same frame.
-    ///
-    /// `setSDEnabled(true)` stays `next_detection_scan_frame = 0` (immediate).
-    pub fn apply_stealth_detector_ctor_stagger(&mut self, frame: u32) {
+    fn prepare_stealth_detector_ctor_stagger(&mut self) -> bool {
         if !self.is_detector {
-            return;
+            return false;
         }
         if self.detection_rate_frames == 0 {
             // StealthDetectorUpdateModuleData ctor: m_updateRate = 1 unless authored.
@@ -905,11 +901,33 @@ impl Object {
             self.detection_rate_frames = rate;
         }
         self.apply_leftover_extra_detect_kindof();
-        self.next_detection_scan_frame =
-            crate::game_logic::host_strategy_center::stealth_detector_ctor_next_scan_frame(
-                self.detection_rate_frames,
-                frame,
-            );
+        true
+    }
+
+    /// Apply the constructor wake after the caller has consumed exactly one
+    /// game-logic random integer for it.
+    pub(crate) fn apply_stealth_detector_ctor_stagger_with_delay(
+        &mut self,
+        frame: u32,
+        first_wake_delay: u32,
+    ) {
+        if self.prepare_stealth_detector_ctor_stagger() {
+            self.next_detection_scan_frame = frame.saturating_add(first_wake_delay.max(1));
+        }
+    }
+
+    /// Legacy/test helper using the shared compatibility stream. Production
+    /// object construction consumes the owning world's logic stream instead.
+    ///
+    /// `setSDEnabled(true)` stays `next_detection_scan_frame = 0` (immediate).
+    pub fn apply_stealth_detector_ctor_stagger(&mut self, frame: u32) {
+        if !self.prepare_stealth_detector_ctor_stagger() {
+            return;
+        }
+        let delay = crate::game_logic::host_strategy_center::stealth_detector_ctor_first_wake_delay(
+            self.detection_rate_frames,
+        );
+        self.next_detection_scan_frame = frame.saturating_add(delay);
     }
 
     pub fn set_entity_power(&mut self, provided: i32, consumed: i32) {

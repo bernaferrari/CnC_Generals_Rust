@@ -2514,9 +2514,16 @@ impl GameLogic {
             );
             object.ensure_height_die(self.frame);
             if object.is_detector {
-                // C++ StealthDetectorUpdate ctor: UPDATE_SLEEP(GameLogicRandomValue(1, rate))
-                // so detectors do not IR-ping / scan in lockstep on the spawn frame.
-                object.apply_stealth_detector_ctor_stagger(self.frame);
+                // C++ StealthDetectorUpdate.cpp:67-70 consumes one
+                // GameLogicRandomValue(1, rate) from the owning logic stream.
+                // The draw matters even when rate == 1 and the value is fixed.
+                let rate = object
+                    .authored_stealth_detector()
+                    .map_or(object.detection_rate_frames.max(1), |data| {
+                        data.update_rate.max(1)
+                    });
+                let delay = self.logic_random.next_int(1, rate as i32).max(1) as u32;
+                object.apply_stealth_detector_ctor_stagger_with_delay(self.frame, delay);
             }
             if let Some(data) = object.thing().template.contain_module.parachute.as_ref() {
                 // GameLogicRandomValueReal returns immediately for a zero-width
