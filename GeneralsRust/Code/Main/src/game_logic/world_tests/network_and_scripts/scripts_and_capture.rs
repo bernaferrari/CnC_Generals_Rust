@@ -815,8 +815,9 @@ fn propaganda_tower_residual_recovers_hp_and_sets_enthusiastic() {
         && game_logic.propaganda_residual_buffs() == 0);
 
     // Several logic frames of residual pulse (no command — continuous AoE).
-    // C++ attemptHealingFromSoleBenefactor needs now > expiration (0) to claim.
-    game_logic.frame = 1;
+    // C++ attemptHealingFromSoleBenefactor needs now > expiration (0) to claim;
+    // frame 60 is also the first scan for a tower present since frame zero.
+    game_logic.frame = 60;
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     for _ in 0..30 {
         game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
@@ -890,8 +891,9 @@ fn propaganda_two_towers_heal_through_sole_benefactor_claim() {
         let _ = unit.take_damage(60.0, 0, health_events);
     }
     let before = game_logic.host_object(unit_id).unwrap().health.current;
-    // C++ attemptHealingFromSoleBenefactor needs now > expiration (0) to claim.
-    game_logic.frame = 1;
+    // C++ attemptHealingFromSoleBenefactor needs now > expiration (0) to claim;
+    // frame 60 is also the first scan for a tower present since frame zero.
+    game_logic.frame = 60;
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     let unit = game_logic.host_object(unit_id).unwrap();
@@ -960,6 +962,7 @@ fn propaganda_tower_residual_out_of_range_then_in_range() {
         .current;
 
     // Out of residual radius (150): no heal / no buff.
+    game_logic.frame = 60;
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     for _ in 0..15 {
         game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
@@ -1081,6 +1084,7 @@ fn propaganda_tower_residual_skips_enemy_units() {
         .health
         .current;
 
+    game_logic.frame = 60;
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     for _ in 0..30 {
         game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
@@ -1226,8 +1230,9 @@ fn propaganda_tower_name_residual_helix_propaganda_heals() {
         .health
         .current;
 
-    // C++ attemptHealingFromSoleBenefactor needs now > expiration (0) to claim.
-    game_logic.frame = 1;
+    // C++ attemptHealingFromSoleBenefactor needs now > expiration (0) to claim;
+    // frame 60 is also the first scan for a tower present since frame zero.
+    game_logic.frame = 60;
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     for _ in 0..30 {
         game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();

@@ -671,8 +671,10 @@ impl GameLogic {
     ///
     /// C++ PropagandaTowerBehavior on ChinaSpeakerTower ModuleTag_06:
     /// Radius=150, HealPercentEachSecond=2% (4% upgraded), ENTHUSIASTIC / SUBLIMINAL.
-    /// Membership follows `m_scanDelayInFrames` (2000ms). Sold / double-contained
-    /// sources `removeAllInfluence`. ALLOW_ALLIES. SCORE + hasAnyDamageWeapon.
+    /// Membership follows `m_scanDelayInFrames` (2000ms). Sold / disabled /
+    /// double-contained sources `removeAllInfluence`; a single-contained vehicle
+    /// source returns from doScan but keeps existing influence. ALLOW_ALLIES.
+    /// SCORE + hasAnyDamageWeapon.
     /// Enclosed riders (`contained_by`) are not partition-registered
     /// (C++ OpenContain::addToContain → unRegisterObject); live snaps them
     /// to the hull so they must be excluded from the radius scan.
@@ -691,14 +693,12 @@ impl GameLogic {
         dt: f32,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::host_overlord_addons::overlord_propaganda_heal_amount;
         use crate::game_logic::host_propaganda::{
-            HOST_PROPAGANDA_DELAY_BETWEEN_UPDATES_FRAMES, HOST_PROPAGANDA_TOWER_RADIUS,
-            PROPAGANDA_PULSE_FX, PROPAGANDA_UPGRADED_PULSE_FX, UPGRADE_CHINA_SUBLIMINAL_MESSAGING,
-            host_has_any_damage_weapon, in_propaganda_radius_2d, is_legal_propaganda_target,
-            is_propaganda_score_kind, is_propaganda_tower, is_subliminal_upgrade_active,
-            propaganda_applies_weapon_bonus, propaganda_heal_amount,
-            propaganda_source_suppressed, should_play_propaganda_pulse_fx,
+            PropagandaTowerRules, host_has_any_damage_weapon, in_propaganda_radius_2d,
+            is_legal_propaganda_target, is_propaganda_score_kind, is_propaganda_tower,
+            is_subliminal_upgrade_active, propaganda_applies_weapon_bonus,
+            propaganda_double_contained, propaganda_scan_suppressed_in_container,
+            should_play_propaganda_pulse_fx,
         };
         use game_engine::common::game_common::Relationship;
 
@@ -712,12 +712,15 @@ impl GameLogic {
             x: f32,
             z: f32,
             upgraded: bool,
-            overlord_style: bool,
+            rules: PropagandaTowerRules,
             owner: Option<u32>,
             stealthed: bool,
             detected: bool,
             contained_by: Option<ObjectId>,
+            off_map: bool,
             inactive: bool,
+            scan_suppressed: bool,
+            clears_influence: bool,
         }
 
         let mut towers: Vec<TowerSnap> = Vec::new();
@@ -733,39 +736,52 @@ impl GameLogic {
                 .and_then(|cid| self.objects.get(&cid))
                 .and_then(|c| c.contained_by)
                 .is_some();
-            let suppressed = propaganda_source_suppressed(
+            let double_contained =
+                propaganda_double_contained(obj.contained_by.is_some(), container_nested);
+            let scan_suppressed = propaganda_scan_suppressed_in_container(
                 obj.contained_by.is_some(),
-                container_nested,
                 obj.is_kind_of(KindOf::Vehicle),
                 obj.is_kind_of(KindOf::PortableStructure),
             );
             let inactive = !obj.is_alive()
                 || obj.status.under_construction
-                || obj.construction_percent + 0.001 < 1.0
                 || obj.status.sold
                 || obj.has_disabled_type_except_held()
-                || suppressed;
-            let overlord_style = obj.is_kind_of(KindOf::PortableStructure)
-                || obj.authors_innate_propaganda_tower();
+                || double_contained;
+            let overlord_style =
+                obj.is_kind_of(KindOf::PortableStructure) || obj.authors_innate_propaganda_tower();
+            let rules = obj
+                .thing()
+                .template
+                .receiving_object_definition
+                .as_deref()
+                .and_then(|definition| {
+                    definition.behavior_modules.iter().find(|module| {
+                        module
+                            .class_name
+                            .eq_ignore_ascii_case("PropagandaTowerBehavior")
+                    })
+                })
+                .map(PropagandaTowerRules::from_module)
+                .unwrap_or_else(|| {
+                    PropagandaTowerRules::fixture_residual(&obj.template_name, overlord_style)
+                });
             let controlling = obj.owner_player_id.and_then(|pid| {
                 self.players
                     .get(&pid)
                     .filter(|p| p.is_alive && p.team == obj.team)
             });
-            let player_has = |names: &[&str]| {
-                controlling.is_some_and(|p| {
-                    names.iter().any(|name| {
-                        p.unlocked_sciences.iter().any(|s| s == *name)
-                            || p.completed_upgrades.iter().any(|s| s == *name)
-                    })
-                })
-            };
-            // C++ PropagandaTowerBehavior::effectLogic:275
-            // getControllingPlayer()->hasUpgradeComplete(m_upgradeRequired)
-            // with UpgradeRequired=Upgrade_ChinaSubliminalMessaging. Addon
-            // install tags (Overlord/Helix propaganda) are not this upgrade.
-            let upgraded =
-                is_subliminal_upgrade_active(player_has(&[UPGRADE_CHINA_SUBLIMINAL_MESSAGING]));
+            // C++ Player::hasUpgradeComplete tests only m_upgradesCompleted;
+            // sciences are not implicit upgrades. Retail subliminal messaging
+            // is a PLAYER upgrade, so the controlling player's completed set is
+            // the key. Object-upgrade keying remains a documented residual.
+            let player_has_upgrade = !rules.upgrade_required.is_empty()
+                && controlling.is_some_and(|p| {
+                    p.completed_upgrades
+                        .iter()
+                        .any(|s| s == &rules.upgrade_required)
+                });
+            let upgraded = is_subliminal_upgrade_active(player_has_upgrade);
             let pos = obj.get_position();
             towers.push(TowerSnap {
                 id: *id,
@@ -773,26 +789,38 @@ impl GameLogic {
                 x: pos.x,
                 z: pos.z,
                 upgraded,
-                overlord_style,
+                rules,
                 owner: obj.owner_player_id,
                 stealthed: obj.status.stealthed,
                 detected: obj.status.detected,
                 contained_by: obj.contained_by,
+                off_map: obj.status.off_map,
                 inactive,
+                scan_suppressed,
+                clears_influence: obj.status.sold
+                    || obj.has_disabled_type_except_held()
+                    || double_contained,
             });
         }
 
         let frame = self.frame;
-        let delay = HOST_PROPAGANDA_DELAY_BETWEEN_UPDATES_FRAMES;
         let local_pid = self.local_player_id();
         let mut heal_ticks: u32 = 0;
         let mut buff_ticks: u32 = 0;
         for tower in &towers {
             if tower.inactive {
-                self.remove_propaganda_tower_influence(tower.id);
+                // SOLD, non-HELD disabled, and double-contain call
+                // removeAllInfluence. Under-construction and death merely
+                // return; death influence is cleared by the onDie path.
+                if tower.clears_influence {
+                    self.remove_propaganda_tower_influence(tower.id);
+                }
                 continue;
             }
-            if self.propaganda_scan.should_scan(tower.id, frame, delay) {
+            if self
+                .propaganda_scan
+                .should_scan(tower.id, frame, tower.rules.scan_delay_frames)
+            {
                 // doScan plays its FX before membership removals.
                 let container = tower.contained_by.and_then(|cid| self.objects.get(&cid));
                 let do_fx = should_play_propaganda_pulse_fx(
@@ -803,63 +831,82 @@ impl GameLogic {
                     container.is_some_and(|c| c.status.stealthed),
                     container.is_some_and(|c| c.status.detected),
                 );
-                if do_fx {
-                    let fx = if tower.upgraded {
-                        PROPAGANDA_UPGRADED_PULSE_FX
-                    } else {
-                        PROPAGANDA_PULSE_FX
-                    };
-                    let _ = self.dispatch_fx_list_at_host_object_with_effects(
-                        fx,
-                        tower.id,
-                        None,
-                        presentation_effects,
-                    );
-                }
+                if tower.scan_suppressed {
+                    // doScan returns before FX/membership, but update still
+                    // records the scan frame and existing influence persists.
+                    self.propaganda_scan.mark_scanned(tower.id, frame);
+                } else {
+                    if do_fx {
+                        let fx = if tower.upgraded {
+                            tower.rules.upgraded_pulse_fx.as_str()
+                        } else {
+                            tower.rules.pulse_fx.as_str()
+                        };
+                        if !fx.is_empty() {
+                            let _ = self.dispatch_fx_list_at_host_object_with_effects(
+                                fx,
+                                tower.id,
+                                None,
+                                presentation_effects,
+                            );
+                        }
+                    }
 
-                let candidates = self.partition_manager.ids_in_radius_iterator_order(
-                    tower.x, tower.z, HOST_PROPAGANDA_TOWER_RADIUS, |_| true,
-                );
-                let mut new_inside = Vec::new();
-                for raw in candidates {
-                    let target_id = ObjectId(raw);
-                    let Some(target) = self.objects.get(&target_id) else {
-                        continue;
-                    };
-                    // Enclosed riders are not eligible partition scan members.
-                    if target.contained_by.is_some() {
-                        continue;
+                    let candidates = self.partition_manager.ids_in_radius_iterator_order(
+                        tower.x,
+                        tower.z,
+                        tower.rules.radius,
+                        |_| true,
+                    );
+                    let mut new_inside = Vec::new();
+                    for raw in candidates {
+                        let target_id = ObjectId(raw);
+                        let Some(target) = self.objects.get(&target_id) else {
+                            continue;
+                        };
+                        // Enclosed riders are not eligible partition scan members.
+                        if target.contained_by.is_some() {
+                            continue;
+                        }
+                        // PartitionFilterSameMapStatus: an off-map emitter cannot
+                        // affect on-map objects, or vice versa.
+                        if target.status.off_map != tower.off_map {
+                            continue;
+                        }
+                        let is_ally = match (tower.owner, target.owner_player_id) {
+                            (Some(a), Some(b)) => {
+                                self.player_relationship(a, b) == Relationship::Allies
+                            }
+                            _ => tower.team == target.team && tower.team != Team::Neutral,
+                        };
+                        if !is_legal_propaganda_target(
+                            target.is_kind_of(KindOf::Structure),
+                            target.is_alive(),
+                            is_ally,
+                            target_id == tower.id && !tower.rules.affects_self,
+                        ) {
+                            continue;
+                        }
+                        let pos = target.get_position();
+                        if in_propaganda_radius_2d(
+                            (tower.x, tower.z),
+                            (pos.x, pos.z),
+                            tower.rules.radius,
+                        ) {
+                            new_inside.push(target_id);
+                        }
                     }
-                    let is_ally = match (tower.owner, target.owner_player_id) {
-                        (Some(a), Some(b)) => self.player_relationship(a, b) == Relationship::Allies,
-                        _ => tower.team == target.team && tower.team != Team::Neutral,
-                    };
-                    if !is_legal_propaganda_target(
-                        target.is_kind_of(KindOf::Structure),
-                        target.is_alive(),
-                        is_ally,
-                        target_id == tower.id && !tower.overlord_style,
-                        target.status.under_construction,
-                    ) {
-                        continue;
+                    // C++ prepends each partition result to newInsideList.
+                    new_inside.reverse();
+                    for index in 0..self.propaganda_scan.inside(tower.id).len() {
+                        let target_id = self.propaganda_scan.inside(tower.id)[index];
+                        if !new_inside.contains(&target_id) {
+                            self.set_propaganda_weapon_conditions(target_id, false, false);
+                        }
                     }
-                    let pos = target.get_position();
-                    if in_propaganda_radius_2d(
-                        (tower.x, tower.z), (pos.x, pos.z), HOST_PROPAGANDA_TOWER_RADIUS,
-                    ) {
-                        new_inside.push(target_id);
-                    }
+                    self.propaganda_scan.set_inside(tower.id, new_inside);
+                    self.propaganda_scan.mark_scanned(tower.id, frame);
                 }
-                // C++ prepends each partition result to newInsideList.
-                new_inside.reverse();
-                for index in 0..self.propaganda_scan.inside(tower.id).len() {
-                    let target_id = self.propaganda_scan.inside(tower.id)[index];
-                    if !new_inside.contains(&target_id) {
-                        self.set_propaganda_weapon_conditions(target_id, false, false);
-                    }
-                }
-                self.propaganda_scan.set_inside(tower.id, new_inside);
-                self.propaganda_scan.mark_scanned(tower.id, frame);
             }
 
             // effectLogic grants ENTHUSIASTIC, then (only when upgraded)
@@ -889,8 +936,11 @@ impl GameLogic {
                     .into_iter()
                     .any(|slot| target.weapon_slot(slot).is_some_and(|w| w.damage > 0.0));
                 if propaganda_applies_weapon_bonus(host_has_any_damage_weapon(
-                    bound_damage, unarmed_worker, authored,
-                )) && self.set_propaganda_weapon_conditions(target_id, true, tower.upgraded) {
+                    bound_damage,
+                    unarmed_worker,
+                    authored,
+                )) && self.set_propaganda_weapon_conditions(target_id, true, tower.upgraded)
+                {
                     buff_ticks = buff_ticks.saturating_add(1);
                 }
                 // Preserve continuous healing and the sole-benefactor claim:
@@ -900,12 +950,17 @@ impl GameLogic {
                         continue;
                     };
                     let max_hp = target.health.maximum.max(target.max_health);
-                    let heal_amt = if tower.overlord_style {
-                        overlord_propaganda_heal_amount(max_hp, tower.upgraded, dt)
+                    let percent = if tower.upgraded {
+                        tower.rules.upgraded_heal_percent_per_second
                     } else {
-                        propaganda_heal_amount(max_hp, tower.upgraded, dt)
+                        tower.rules.heal_percent_per_second
                     };
-                    if !target.claim_healing_benefactor(tower.id, delay, frame) {
+                    let heal_amt = percent * max_hp * dt;
+                    if !target.claim_healing_benefactor(
+                        tower.id,
+                        tower.rules.scan_delay_frames,
+                        frame,
+                    ) {
                         continue;
                     }
                     (heal_amt > 0.0 && target.health.current + 0.01 < target.health.maximum)
@@ -1244,7 +1299,6 @@ impl GameLogic {
     pub fn host_radar(&self) -> &crate::game_logic::host_radar::HostRadarRegistry {
         &self.host_radar
     }
-
 }
 
 #[cfg(test)]
@@ -1296,7 +1350,8 @@ mod tests {
         rule.max_delay_between_shots = 900;
         rule.clip_size = 0;
         rule.projectile_name = "NONE".into();
-        game.admit_receiving_weapon_snapshot(vec![(rule.name.clone(), rule)]).unwrap();
+        game.admit_receiving_weapon_snapshot(vec![(rule.name.clone(), rule)])
+            .unwrap();
         // Receiving admission is authoritative for every spawned object; a
         // synthetic host template cannot supply a missing tower definition.
         // Author the behavior as well as the body so production discovers the
@@ -1313,9 +1368,12 @@ mod tests {
                  Behavior = PropagandaTowerBehavior Tower\nRadius = 150\n\
                  DelayBetweenUpdates = 2000\nHealPercentEachSecond = 2%\n\
                  UpgradedHealPercentEachSecond = 4%\n\
-                 UpgradeRequired = Upgrade_ChinaSubliminalMessaging\nEnd\nEnd\n".into(),
-            )]).unwrap(),
-        ).unwrap();
+                 UpgradeRequired = Upgrade_ChinaSubliminalMessaging\nEnd\nEnd\n"
+                    .into(),
+            )])
+            .unwrap(),
+        )
+        .unwrap();
         for id in [1, 2] {
             let mut player = Player::new(id, Team::China, "TowerOwner", id == 1);
             player.alliance_team = 1;
@@ -1328,30 +1386,39 @@ mod tests {
         enemy.alliance_team = 3;
         game.add_player(enemy);
         for owner in [1, 2] {
-            game.create_object_for_player("ChinaSpeakerTower", owner, Vec3::ZERO).unwrap();
+            game.create_object_for_player("ChinaSpeakerTower", owner, Vec3::ZERO)
+                .unwrap();
         }
-        let towers: Vec<_> = game.objects.registered()
+        let towers: Vec<_> = game
+            .objects
+            .registered()
             .filter(|(_, object)| object.template_name == "ChinaSpeakerTower")
-            .map(|(id, _)| *id).collect();
+            .map(|(id, _)| *id)
+            .collect();
         let mut recipients = Vec::new();
         for x in [10.0, 20.0] {
-            recipients.push(game.create_object_for_player(
-                "PropagandaClockActor", 1, Vec3::new(x, 0.0, 0.0),
-            ).unwrap());
+            recipients.push(
+                game.create_object_for_player("PropagandaClockActor", 1, Vec3::new(x, 0.0, 0.0))
+                    .unwrap(),
+            );
         }
-        let enemy = game.create_object_for_player(
-            "PropagandaClockActor", 3, Vec3::new(400.0, 0.0, 0.0),
-        ).unwrap();
-        game.frame = 15;
+        let enemy = game
+            .create_object_for_player("PropagandaClockActor", 3, Vec3::new(400.0, 0.0, 0.0))
+            .unwrap();
+        game.frame = 60;
         for &recipient in &recipients {
             assert!(game.fire_owned_passive_weapon(recipient, enemy, 0, Vec3::ZERO));
             game.host_object_mut(recipient).unwrap().health.current = 40.0;
         }
-        game.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        game.update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
         // Lock the source contract: doScan prepends its partition iterator.
-        let mut inside: Vec<_> = game.partition_manager
+        let mut inside: Vec<_> = game
+            .partition_manager
             .ids_in_radius_iterator_order(0.0, 0.0, 150.0, |id| recipients.contains(&ObjectId(id)))
-            .into_iter().map(ObjectId).collect();
+            .into_iter()
+            .map(ObjectId)
+            .collect();
         inside.reverse();
         assert_eq!(inside.len(), 2);
         game.logic_random.seed_random(0x51A7);
@@ -1419,14 +1486,28 @@ mod tests {
             // Two towers still deliver only the first benefactor's one tick.
             assert!((target.health.current - (40.0 + 4.0 / 30.0)).abs() < 0.0001);
         }
-        let deadlines: Vec<_> = inside.iter()
-            .map(|id| game.host_object(*id).unwrap().weapon_slot(0).unwrap().next_fire_frame)
+        let deadlines: Vec<_> = inside
+            .iter()
+            .map(|id| {
+                game.host_object(*id)
+                    .unwrap()
+                    .weapon_slot(0)
+                    .unwrap()
+                    .next_fire_frame
+            })
             .collect();
         game.frame += 1;
         game.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
         assert_eq!(game.logic_random.seed_words(), expected.seed_words());
         for (&id, deadline) in inside.iter().zip(deadlines) {
-            assert_eq!(game.host_object(id).unwrap().weapon_slot(0).unwrap().next_fire_frame, deadline);
+            assert_eq!(
+                game.host_object(id)
+                    .unwrap()
+                    .weapon_slot(0)
+                    .unwrap()
+                    .next_fire_frame,
+                deadline
+            );
         }
     }
 
@@ -1438,9 +1519,15 @@ mod tests {
                 game.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
                 game.frame += 60;
                 if disabled {
-                    game.host_object_mut(towers[leaving_index]).unwrap().status.disabled_emp = true;
+                    game.host_object_mut(towers[leaving_index])
+                        .unwrap()
+                        .status
+                        .disabled_emp = true;
                 } else {
-                    game.set_fixture_object_position(towers[leaving_index], Vec3::new(1000.0, 0.0, 0.0));
+                    game.set_fixture_object_position(
+                        towers[leaving_index],
+                        Vec3::new(1000.0, 0.0, 0.0),
+                    );
                 }
                 let expected = game_engine::common::random_value::SessionRandom::from_state(
                     game.logic_random.snapshot(),
@@ -1498,8 +1585,14 @@ mod tests {
         game.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
         for tower in towers {
             let owner = game.host_object(tower).unwrap().owner_player_id.unwrap();
-            game.get_player_mut(owner).unwrap().completed_upgrades.clear();
-            game.get_player_mut(owner).unwrap().unlocked_sciences.clear();
+            game.get_player_mut(owner)
+                .unwrap()
+                .completed_upgrades
+                .clear();
+            game.get_player_mut(owner)
+                .unwrap()
+                .unlocked_sciences
+                .clear();
         }
         let before = game.logic_random.seed_words();
         game.frame += 1;
@@ -1529,7 +1622,10 @@ mod tests {
             let _ = unit.take_damage(40.0, 0, &mut health_events);
         }
 
-        logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        logic.frame = 60;
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
         logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
         {
             let unit = logic.host_object(unit_id).expect("unit");
@@ -1545,7 +1641,9 @@ mod tests {
             tower.set_status_disabled_emp(true);
             assert!(tower.is_disabled());
         }
-        logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
         logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
         {
             let unit = logic.host_object(unit_id).expect("unit");
@@ -1567,7 +1665,9 @@ mod tests {
             tower.contained_by = Some(ObjectId(99));
             assert!(!tower.is_disabled());
         }
-        logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
         logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
         {
             let unit = logic.host_object(unit_id).expect("unit");
@@ -1597,7 +1697,10 @@ mod tests {
             let _ = unit.take_damage(40.0, 0, &mut health_events);
         }
 
-        logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        logic.frame = 60;
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
         logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
         {
             let unit = logic.host_object(unit_id).expect("unit");
@@ -1613,7 +1716,9 @@ mod tests {
             tower.set_status_sold(true);
             assert!(tower.is_alive(), "sold tower is still alive during sell");
         }
-        logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
         logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
         {
             let unit = logic.host_object(unit_id).expect("unit");
@@ -1657,7 +1762,10 @@ mod tests {
             let _ = unit.take_damage(40.0, 0, &mut health_events);
         }
         let before = logic.host_object(unit_id).expect("unit").health.current;
-        logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        logic.frame = 60;
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
         logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
         let unit = logic.host_object(unit_id).expect("unit");
         assert!(!unit.weapon_bonus_enthusiastic);
@@ -1674,7 +1782,10 @@ mod tests {
         let unit_id = logic
             .create_object("TestInfantry", Team::China, Vec3::new(250.0, 0.0, 0.0))
             .expect("unit");
-        logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        logic.frame = 60;
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
         logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
         assert!(
             !logic
@@ -1684,7 +1795,9 @@ mod tests {
         );
 
         logic.set_fixture_object_position(unit_id, Vec3::new(20.0, 0.0, 0.0));
-        logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
         logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
         assert!(
             !logic
@@ -1696,7 +1809,9 @@ mod tests {
 
         logic.frame +=
             crate::game_logic::host_propaganda::HOST_PROPAGANDA_DELAY_BETWEEN_UPDATES_FRAMES;
-        logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
         logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
         assert!(
             logic
@@ -1706,7 +1821,9 @@ mod tests {
         );
 
         logic.set_fixture_object_position(unit_id, Vec3::new(300.0, 0.0, 0.0));
-        logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
         logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
         assert!(
             logic
@@ -1717,7 +1834,9 @@ mod tests {
         );
         logic.frame +=
             crate::game_logic::host_propaganda::HOST_PROPAGANDA_DELAY_BETWEEN_UPDATES_FRAMES;
-        logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
         logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
         assert!(
             !logic
@@ -1760,11 +1879,76 @@ mod tests {
             let _ = unit.take_damage(30.0, 0, &mut health_events);
         }
         let before = logic.host_object(unit_id).unwrap().health.current;
-        logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        logic.frame = 60;
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
         logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
         let unit = logic.host_object(unit_id).unwrap();
         assert!(!unit.weapon_bonus_enthusiastic);
         assert!((unit.health.current - before).abs() < 0.01);
+    }
+
+    /// PropagandaTowerBehavior.cpp:413-437 returns from doScan for a carried
+    /// vehicle source before FX/membership. Unlike the double-contain branch
+    /// at lines 190-198 it does not remove influence already acquired.
+    #[test]
+    fn emperor_single_containment_suppresses_scan_but_preserves_influence() {
+        let mut health_events = crate::game_logic::HostHealthEvents::default();
+        let mut logic = GameLogic::new();
+        insert_speaker_and_infantry(&mut logic);
+        let mut emp = ThingTemplate::new("Tank_ChinaTankEmperor");
+        emp.add_kind_of(KindOf::Vehicle)
+            .add_kind_of(KindOf::Attackable)
+            .set_health(1100.0);
+        logic.templates.insert("Tank_ChinaTankEmperor".into(), emp);
+        let mut helix = ThingTemplate::new("ChinaVehicleHelix");
+        helix.add_kind_of(KindOf::Vehicle).set_health(300.0);
+        logic.templates.insert("ChinaVehicleHelix".into(), helix);
+
+        let helix_id = logic
+            .create_object("ChinaVehicleHelix", Team::China, Vec3::new(0.0, 0.0, 0.0))
+            .expect("helix");
+        let emp_id = logic
+            .create_object(
+                "Tank_ChinaTankEmperor",
+                Team::China,
+                Vec3::new(0.0, 0.0, 0.0),
+            )
+            .expect("emperor");
+        let unit_id = logic
+            .create_object("TestInfantry", Team::China, Vec3::new(15.0, 0.0, 0.0))
+            .expect("unit");
+        {
+            let unit = logic.host_object_mut(unit_id).unwrap();
+            let _ = unit.take_damage(30.0, 0, &mut health_events);
+        }
+
+        logic.frame = 60;
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
+        logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
+        assert!(
+            logic
+                .host_object(unit_id)
+                .unwrap()
+                .weapon_bonus_enthusiastic,
+            "uncontained Emperor scan must acquire the beneficiary"
+        );
+        let hp_before_contain = logic.host_object(unit_id).unwrap().health.current;
+
+        logic.host_object_mut(emp_id).unwrap().contained_by = Some(helix_id);
+        logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
+        let unit = logic.host_object(unit_id).unwrap();
+        assert!(
+            unit.weapon_bonus_enthusiastic,
+            "single containment suppresses scanning but must not remove influence"
+        );
+        assert!(
+            unit.health.current > hp_before_contain,
+            "existing inside-list effectLogic continues while doScan is suppressed"
+        );
     }
 
     #[test]
@@ -1784,7 +1968,10 @@ mod tests {
         let unit_id = logic
             .create_object_for_player("TestInfantry", 2, Vec3::new(20.0, 0.0, 0.0))
             .expect("ally");
-        logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        logic.frame = 60;
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
         logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
         assert!(
             logic
@@ -1830,8 +2017,10 @@ mod tests {
             let _ = d.take_damage(80.0, 0, &mut health_events);
         }
         let dozer_before = logic.host_object(dozer_id).unwrap().health.current;
-        logic.frame = 1;
-        logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        logic.frame = 60;
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
         logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
         assert!(
             !logic
@@ -1889,7 +2078,10 @@ mod tests {
             Some(7)
         );
 
-        logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        logic.frame = 60;
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
         logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
         {
             let unit = logic.host_object(unit_id).expect("unit");
@@ -1909,7 +2101,9 @@ mod tests {
                 crate::game_logic::host_propaganda::UPGRADE_CHINA_SUBLIMINAL_MESSAGING,
             );
         }
-        logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
         logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
         {
             let unit = logic.host_object(unit_id).expect("unit");
@@ -2437,5 +2631,256 @@ mod tests {
         );
     }
 
+    fn admit_propaganda_fixture(logic: &mut GameLogic, object_ini: &str) {
+        logic
+            .admit_receiving_module_content(
+                crate::assets::ReceivingObjectContent::from_sources([(
+                    "propaganda-parity.ini".into(),
+                    object_ini.into(),
+                )])
+                .unwrap(),
+            )
+            .unwrap();
+    }
 
+    fn propaganda_target_weapon() -> crate::game_logic::Weapon {
+        crate::game_logic::Weapon {
+            damage: 10.0,
+            range: 100.0,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn propaganda_constructor_scan_waits_for_delay_from_frame_zero() {
+        // PropagandaTowerBehavior.cpp:104 zeroes m_lastScanFrame and
+        // update():194 scans only when now - m_lastScanFrame >= scanDelay.
+        // Therefore a tower present from frame zero has no frame-one pulse.
+        let mut logic = GameLogic::new();
+        admit_propaganda_fixture(
+            &mut logic,
+            "Object ChinaSpeakerTower\nKindOf = STRUCTURE SELECTABLE\n\
+             Body = ActiveBody BodyTag\nMaxHealth = 300\nInitialHealth = 300\nEnd\n\
+             Behavior = PropagandaTowerBehavior Tower\nRadius = 150\n\
+             DelayBetweenUpdates = 2000\nHealPercentEachSecond = 2%\n\
+             UpgradedHealPercentEachSecond = 4%\nEnd\nEnd\n\
+             Object TestInfantry\nKindOf = INFANTRY SCORE CAN_ATTACK\n\
+             Body = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nEnd\n",
+        );
+        logic
+            .create_object("ChinaSpeakerTower", Team::China, Vec3::ZERO)
+            .unwrap();
+        let target = logic
+            .create_object("TestInfantry", Team::China, Vec3::new(20.0, 0.0, 0.0))
+            .unwrap();
+        crate::fixture_content::arm_with_stats(
+            logic.host_object_mut(target).unwrap(),
+            propaganda_target_weapon(),
+        );
+        logic.host_object_mut(target).unwrap().health.current = 50.0;
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
+
+        logic.frame = 59;
+        logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
+        assert!(!logic.host_object(target).unwrap().weapon_bonus_enthusiastic);
+        assert_eq!(logic.host_object(target).unwrap().health.current, 50.0);
+
+        logic.frame = 60;
+        logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
+        assert!(logic.host_object(target).unwrap().weapon_bonus_enthusiastic);
+        assert!(logic.host_object(target).unwrap().health.current > 50.0);
+    }
+
+    #[test]
+    fn propaganda_authored_module_data_controls_radius_delay_and_heal() {
+        // buildFieldParse lines 79-86 are per-module data, not speaker-tower
+        // constants: this fixture intentionally differs from retail 150/60/2%.
+        let mut logic = GameLogic::new();
+        admit_propaganda_fixture(
+            &mut logic,
+            "Object CustomSpeaker\nKindOf = STRUCTURE SELECTABLE\n\
+             Body = ActiveBody BodyTag\nMaxHealth = 300\nInitialHealth = 300\nEnd\n\
+             Behavior = PropagandaTowerBehavior Tower\nRadius = 80\n\
+             DelayBetweenUpdates = 900\nHealPercentEachSecond = 3%\n\
+             UpgradedHealPercentEachSecond = 6%\nEnd\nEnd\n\
+             Object TestInfantry\nKindOf = INFANTRY SCORE CAN_ATTACK\n\
+             Body = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nEnd\n",
+        );
+        logic
+            .create_object("CustomSpeaker", Team::China, Vec3::ZERO)
+            .unwrap();
+        let target = logic
+            .create_object("TestInfantry", Team::China, Vec3::new(100.0, 0.0, 0.0))
+            .unwrap();
+        crate::fixture_content::arm_with_stats(
+            logic.host_object_mut(target).unwrap(),
+            propaganda_target_weapon(),
+        );
+        logic.host_object_mut(target).unwrap().health.current = 50.0;
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
+
+        // 900ms -> 27 logic frames. At frame 26 there has been no first scan;
+        // at frame 27 the target at x=100 is outside authored radius 80 even
+        // though it would be inside the legacy speaker residual radius 150.
+        logic.frame = 26;
+        logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
+        assert!(!logic.host_object(target).unwrap().weapon_bonus_enthusiastic);
+        logic.frame = 27;
+        logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
+        assert!(!logic.host_object(target).unwrap().weapon_bonus_enthusiastic);
+
+        {
+            let (unit, partition_unit) = logic.host_object_and_partition_mut(target).unwrap();
+            unit.set_position_with_partition_owner(
+                Vec3::new(70.0, 0.0, 0.0),
+                0,
+                &mut Default::default(),
+                partition_unit,
+            );
+        }
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
+        logic.frame = 53;
+        logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
+        assert!(
+            !logic.host_object(target).unwrap().weapon_bonus_enthusiastic,
+            "entry still waits for the next 27-frame scan"
+        );
+        logic.frame = 54;
+        logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
+        let after = logic.host_object(target).unwrap().health.current;
+        assert!(logic.host_object(target).unwrap().weapon_bonus_enthusiastic);
+        assert!(
+            (after - 50.1).abs() < 0.002,
+            "one frame at 3%/sec of 100 HP must heal 0.1, got {after}"
+        );
+    }
+
+    #[test]
+    fn propaganda_scan_does_not_reject_under_construction_beneficiary() {
+        // The C++ scan filter has alliance/alive/map/structure/self tests only
+        // (PropagandaTowerBehavior.cpp:480-502); UNDER_CONSTRUCTION is absent.
+        let mut logic = GameLogic::new();
+        admit_propaganda_fixture(
+            &mut logic,
+            "Object ChinaSpeakerTower\nKindOf = STRUCTURE SELECTABLE\n\
+             Body = ActiveBody BodyTag\nMaxHealth = 300\nInitialHealth = 300\nEnd\n\
+             Behavior = PropagandaTowerBehavior Tower\nRadius = 150\n\
+             DelayBetweenUpdates = 2000\nHealPercentEachSecond = 2%\nEnd\nEnd\n\
+             Object TestInfantry\nKindOf = INFANTRY SCORE CAN_ATTACK\n\
+             Body = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nEnd\n",
+        );
+        logic
+            .create_object("ChinaSpeakerTower", Team::China, Vec3::ZERO)
+            .unwrap();
+        let target = logic
+            .create_object("TestInfantry", Team::China, Vec3::new(20.0, 0.0, 0.0))
+            .unwrap();
+        crate::fixture_content::arm_with_stats(
+            logic.host_object_mut(target).unwrap(),
+            propaganda_target_weapon(),
+        );
+        {
+            let unit = logic.host_object_mut(target).unwrap();
+            unit.health.current = 50.0;
+            unit.status.under_construction = true;
+        }
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
+        logic.frame = 60;
+        logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
+        assert!(logic.host_object(target).unwrap().weapon_bonus_enthusiastic);
+        assert!(logic.host_object(target).unwrap().health.current > 50.0);
+    }
+
+    #[test]
+    fn propaganda_scan_requires_same_off_map_status() {
+        // PartitionFilterSameMapStatus is part of doScan's filter chain
+        // (PropagandaTowerBehavior.cpp:460-468).
+        let mut logic = GameLogic::new();
+        admit_propaganda_fixture(
+            &mut logic,
+            "Object ChinaSpeakerTower
+KindOf = STRUCTURE SELECTABLE
+             Body = ActiveBody BodyTag
+MaxHealth = 300
+InitialHealth = 300
+End
+             Behavior = PropagandaTowerBehavior Tower
+Radius = 150
+             DelayBetweenUpdates = 2000
+HealPercentEachSecond = 2%
+End
+End
+             Object TestInfantry
+KindOf = INFANTRY SCORE CAN_ATTACK
+             Body = ActiveBody BodyTag
+MaxHealth = 100
+InitialHealth = 100
+End
+End
+",
+        );
+        logic
+            .create_object("ChinaSpeakerTower", Team::China, Vec3::ZERO)
+            .unwrap();
+        let target = logic
+            .create_object("TestInfantry", Team::China, Vec3::new(20.0, 0.0, 0.0))
+            .unwrap();
+        crate::fixture_content::arm_with_stats(
+            logic.host_object_mut(target).unwrap(),
+            propaganda_target_weapon(),
+        );
+        {
+            let unit = logic.host_object_mut(target).unwrap();
+            unit.health.current = 50.0;
+            unit.status.off_map = true;
+        }
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
+        logic.frame = 60;
+        logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
+        assert!(!logic.host_object(target).unwrap().weapon_bonus_enthusiastic);
+        assert_eq!(logic.host_object(target).unwrap().health.current, 50.0);
+    }
+
+    #[test]
+    fn propaganda_authored_affects_self_buffs_and_heals_source() {
+        // Emperor's retail innate module authors AffectsSelf = Yes. C++ does
+        // not derive that bit from OverlordContain or vehicle shape.
+        let mut logic = GameLogic::new();
+        admit_propaganda_fixture(
+            &mut logic,
+            "Object SelfSpeaker\nKindOf = VEHICLE SCORE CAN_ATTACK SELECTABLE\n\
+             Body = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\n\
+             Behavior = PropagandaTowerBehavior Tower\nRadius = 20\n\
+             DelayBetweenUpdates = 1000\nHealPercentEachSecond = 1%\n\
+             AffectsSelf = Yes\nEnd\nEnd\n",
+        );
+        let source = logic
+            .create_object("SelfSpeaker", Team::China, Vec3::ZERO)
+            .unwrap();
+        crate::fixture_content::arm_with_stats(
+            logic.host_object_mut(source).unwrap(),
+            propaganda_target_weapon(),
+        );
+        logic.host_object_mut(source).unwrap().health.current = 50.0;
+        logic
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
+        logic.frame = 30;
+        logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
+        assert!(logic.host_object(source).unwrap().weapon_bonus_enthusiastic);
+        assert!(
+            logic.host_object(source).unwrap().health.current > 50.0,
+            "AffectsSelf source must receive its own heal"
+        );
+    }
 }

@@ -320,15 +320,6 @@ impl PropagandaTowerBehavior {
                         return false;
                     }
 
-                    if tower.is_kind_of(KindOf::Vehicle)
-                        && !tower.is_kind_of(KindOf::PortableStructure)
-                    {
-                        return false;
-                    }
-
-                    if container_guard.get_contained_by().is_some() {
-                        return false;
-                    }
                 }
             }
         }
@@ -344,7 +335,14 @@ impl PropagandaTowerBehavior {
     }
 
     fn effect_logic(&self, tower: &Object, target: &mut Object, giving: Bool) {
-        let effect_upgraded = self.is_upgrade_present(tower);
+        // PropagandaTowerBehavior.cpp:275 keys the effect to the controlling
+        // player's completed upgrade even when doScan used the upgrade's
+        // PLAYER/OBJECT type switch only for pulse-FX selection.
+        let effect_upgraded = self.upgrade_required.as_ref().is_some_and(|upgrade| {
+            tower
+                .with_controlling_player(|player_guard| player_guard.has_upgrade_complete(upgrade))
+                .unwrap_or(false)
+        });
 
         if giving {
             if target.has_any_damage_weapon() {
@@ -401,6 +399,22 @@ impl PropagandaTowerBehavior {
 
         let upgrade_present = self.is_upgrade_present(tower);
 
+        // PropagandaTowerBehavior.cpp:413-437 returns from doScan (not merely
+        // FX suppression) for a vehicle source inside a transport, or for a
+        // portable tower whose container is itself contained.
+        if let Some(container_id) = tower.get_contained_by() {
+            if tower.is_kind_of(KindOf::Vehicle) && !tower.is_kind_of(KindOf::PortableStructure) {
+                return;
+            }
+            if let Some(container) = TheGameLogic::find_object_by_id(container_id) {
+                if let Ok(container_guard) = container.read() {
+                    if container_guard.get_contained_by().is_some() {
+                        return;
+                    }
+                }
+            }
+        }
+
         if self.should_play_fx(tower) {
             let data = self.module_data.read();
             let fx = if upgrade_present {
@@ -452,6 +466,8 @@ impl PropagandaTowerBehavior {
             }
         }
 
+        // C++ prepends every partition hit to newInsideList.
+        new_inside.reverse();
         self.inside_list = new_inside;
     }
 
@@ -469,8 +485,15 @@ impl PropagandaTowerBehavior {
             let Ok(mut guard) = obj.write() else {
                 continue;
             };
-            if !self.should_affect(tower, &guard) {
-                self.effect_logic(tower, &mut guard, false);
+            // update() removes missing/non-SCORE entries from the linked
+            // list, but it does not rerun the scan filter on existing members.
+            // Alliance, death, off-map, structure and self state are therefore
+            // scan-time facts until the next DelayBetweenUpdates rescan.
+            let score_kind = guard.is_kind_of(KindOf::Score)
+                || guard.is_kind_of(KindOf::ScoreCreate)
+                || guard.is_kind_of(KindOf::ScoreDestroy)
+                || guard.is_kind_of(KindOf::CountsForVictory);
+            if !score_kind {
                 continue;
             }
             self.effect_logic(tower, &mut guard, true);

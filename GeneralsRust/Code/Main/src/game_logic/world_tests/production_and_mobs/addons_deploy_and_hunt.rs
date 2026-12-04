@@ -849,8 +849,8 @@ fn overlord_propaganda_addon_residual_heals_allies() {
         a.health.current = a.health.maximum * 0.5;
     }
     let hp_before = game_logic.host_object(ally_id).unwrap().health.current;
-    // Pulse residual for 1 second (30 frames @ 1/30).
-    game_logic.frame = 1;
+    // Pulse residual for 1 second (30 frames @ 1/30); frame 60 is first scan.
+    game_logic.frame = 60;
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     for _ in 0..30 {
         game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
@@ -982,7 +982,7 @@ fn emperor_innate_propaganda_and_helix_transport_residual() {
     }
     let hp_before = game_logic.host_object(ally_id).unwrap().health.current;
     // C++ attemptHealingFromSoleBenefactor needs now > expiration (0) to claim.
-    game_logic.frame = 1;
+    game_logic.frame = 60;
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     for _ in 0..30 {
         game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
