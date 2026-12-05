@@ -23,7 +23,7 @@ const HOST_WANDER_CELL: f32 = 10.0;
 
 use generals_sim::object::ai::{
     WanderInPlace, WanderPath, WanderState, repulsor_scan_interval, sample_wander_group_offset,
-    step_repulsor_timer,
+    sample_wander_in_place_offset, step_repulsor_timer,
 };
 
 fn leftover_apply_wander_group_offset(pos: glam::Vec3, offset: glam::Vec2) -> glam::Vec3 {
@@ -37,23 +37,14 @@ fn leftover_wander_has_repulsor(logic: &GameLogic, id: ObjectId, vision: f32) ->
     logic.find_closest_repulsor(id, vision).is_some()
 }
 
-/// C++ AIWanderInPlaceState reads the currently selected locomotor, with a
-/// three-cell fallback only when the object has no locomotor.
-fn host_wander_about_point_delta(obj: &crate::game_logic::object::Object) -> i32 {
-    obj.selected_locomotor_definition.map_or(3, |binding| {
-        ((binding.wander_about_point_radius / HOST_WANDER_CELL) + 0.5).floor() as i32
-    })
-}
-
 fn host_wander_choose_hop(
     random: &game_engine::common::random_value::SessionRandom,
     obj: &crate::game_logic::object::Object,
     origin: glam::Vec3,
 ) -> glam::Vec3 {
-    let delta = host_wander_about_point_delta(obj);
-    let ox = random.next_int(-delta, delta) as f32 * HOST_WANDER_CELL;
-    let oz = random.next_int(-delta, delta) as f32 * HOST_WANDER_CELL;
-    glam::Vec3::new(origin.x + ox, origin.y, origin.z + oz)
+    let radius = obj.selected_locomotor_definition.map(|binding| binding.wander_about_point_radius);
+    let offset = sample_wander_in_place_offset(radius, |min, max| random.next_int(min, max));
+    leftover_apply_wander_group_offset(origin, offset)
 }
 
 fn host_wander_horiz_dist_sq(a: glam::Vec3, b: glam::Vec3) -> f32 {
@@ -1210,12 +1201,7 @@ impl GameLogic {
         if let Some(object) = self.host_object_mut(id) {
             object
                 .unit_ai_runtime
-                .set_wander(Some(WanderState::InPlace(WanderInPlace {
-                    origin,
-                    hop: dest,
-                    timer: 0,
-                    wait_frames: repulsor_scan_interval(id.0),
-                })));
+                .set_wander(Some(WanderState::InPlace(WanderInPlace::new(origin, dest, id.0))));
         }
         if host_wander_horiz_dist_sq(dest, origin) > 0.25 {
             let _ = self.unit_command_move_to(id, dest);
@@ -1267,158 +1253,127 @@ impl GameLogic {
     pub(super) fn tick_host_wander_in_place(&mut self) {
         let mut flee = Vec::new();
 
-        let path_sessions: Vec<(u32, i32, i32)> = self
-            .objects
-            .registered()
-            .filter_map(|(id, object)| {
-                object
-                    .unit_ai_runtime
-                    .wander_path()
-                    .map(|state| (id.0, state.timer, state.wait_frames))
-            })
-            .collect();
+        let mut path_sessions = Vec::new();
+        let mut sessions = Vec::new();
+        for (&id, object) in self.objects.registered() {
+            match object.unit_ai_runtime.wander() {
+                Some(WanderState::Path(state)) => path_sessions.push((id, state)),
+                Some(WanderState::InPlace(state)) => sessions.push((id, state)),
+                None => {}
+            }
+        }
         if !path_sessions.is_empty() {
             let mut path_drop = Vec::new();
             let mut path_timers = Vec::new();
-            for (raw, timer, wait) in path_sessions {
-                let id = ObjectId(raw);
+            for (id, state) in path_sessions {
                 let Some(obj) = self.host_object(id) else {
-                    path_drop.push(raw);
+                    path_drop.push(id);
                     continue;
                 };
                 if !obj.is_alive() {
-                    path_drop.push(raw);
+                    path_drop.push(id);
                     continue;
                 }
                 if !matches!(obj.ai_state(), AIState::Idle | AIState::Moving) {
-                    path_drop.push(raw);
+                    path_drop.push(id);
                     continue;
                 }
                 let can_be = obj.is_kind_of(KindOf::CanBeRepulsed);
                 let vision = obj.vision_range;
-                let (new_timer, scan) = step_repulsor_timer(can_be, timer, wait);
+                let (new_timer, scan) = step_repulsor_timer(can_be, state.timer, state.wait_frames);
                 if scan && leftover_wander_has_repulsor(self, id, vision) {
-                    path_drop.push(raw);
-                    flee.push(raw);
+                    path_drop.push(id);
+                    flee.push(id);
                     continue;
                 }
                 let stopped = !obj.status.moving && obj.movement.target_position.is_none();
                 if stopped && matches!(obj.ai_state(), AIState::Idle) {
-                    path_drop.push(raw);
+                    path_drop.push(id);
                     continue;
                 }
-                path_timers.push((raw, new_timer));
+                path_timers.push((id, new_timer));
             }
-            for raw in path_drop {
-                if let Some(object) = self.host_object_mut(ObjectId(raw)) {
+            for id in path_drop {
+                if let Some(object) = self.host_object_mut(id) {
                     object.unit_ai_runtime.set_wander(None);
                 }
             }
-            for (raw, timer) in path_timers {
-                if let Some(object) = self.host_object_mut(ObjectId(raw)) {
+            for (id, timer) in path_timers {
+                if let Some(object) = self.host_object_mut(id) {
                     object.unit_ai_runtime.set_wander_timer(timer);
                 }
             }
         }
 
-        let sessions: Vec<(u32, glam::Vec3, glam::Vec3, i32, i32)> = self
-            .objects
-            .registered()
-            .filter_map(|(id, object)| {
-                object.unit_ai_runtime.wander_in_place().map(|state| {
-                    (
-                        id.0,
-                        state.origin,
-                        state.hop,
-                        state.timer,
-                        state.wait_frames,
-                    )
-                })
-            })
-            .collect();
         if sessions.is_empty() {
-            for raw in flee {
-                let _ = self.host_wander_fail_to_repulse(ObjectId(raw));
+            for id in flee {
+                let _ = self.host_wander_fail_to_repulse(id);
             }
             return;
         }
         let mut drop = Vec::new();
         let mut reissue = Vec::new();
         let mut keep_timers = Vec::new();
-        for (raw, origin, hop, timer, wait) in sessions {
-            let id = ObjectId(raw);
+        for (id, mut state) in sessions {
             let Some(obj) = self.host_object(id) else {
-                drop.push(raw);
+                drop.push(id);
                 continue;
             };
             if !obj.is_alive() {
-                drop.push(raw);
+                drop.push(id);
                 continue;
             }
             if !matches!(obj.ai_state(), AIState::Idle | AIState::Moving) {
-                drop.push(raw);
+                drop.push(id);
                 continue;
             }
             let can_be = obj.is_kind_of(KindOf::CanBeRepulsed);
             let vision = obj.vision_range;
-            let (new_timer, scan) = step_repulsor_timer(can_be, timer, wait);
-            if scan && leftover_wander_has_repulsor(self, id, vision) {
-                drop.push(raw);
-                flee.push(raw);
+            if state.tick_repulsor_timer(can_be) && leftover_wander_has_repulsor(self, id, vision) {
+                drop.push(id);
+                flee.push(id);
                 continue;
             }
             if let Some(dest) = obj.requested_destination.or(obj.movement.target_position) {
-                if host_wander_horiz_dist_sq(dest, hop) > (3.0 * HOST_WANDER_CELL).powi(2) {
-                    drop.push(raw);
+                if host_wander_horiz_dist_sq(dest, state.hop) > (3.0 * HOST_WANDER_CELL).powi(2) {
+                    drop.push(id);
                     continue;
                 }
             }
             let pos = obj.get_position();
-            let near = host_wander_horiz_dist_sq(pos, hop) <= HOST_WANDER_CELL * HOST_WANDER_CELL;
+            let near = host_wander_horiz_dist_sq(pos, state.hop) <= HOST_WANDER_CELL * HOST_WANDER_CELL;
             let stopped = !obj.status.moving && obj.movement.target_position.is_none();
             if near || (stopped && matches!(obj.ai_state(), AIState::Idle)) {
-                reissue.push((
-                    raw,
-                    origin,
-                    host_wander_choose_hop(&self.logic_random, obj, origin),
-                    new_timer,
-                    wait,
-                ));
+                state.hop = host_wander_choose_hop(&self.logic_random, obj, state.origin);
+                reissue.push((id, state));
             } else {
-                keep_timers.push((raw, new_timer));
+                keep_timers.push((id, state.timer));
             }
         }
         {
-            for raw in drop {
-                if let Some(object) = self.host_object_mut(ObjectId(raw)) {
+            for id in drop {
+                if let Some(object) = self.host_object_mut(id) {
                     object.unit_ai_runtime.set_wander(None);
                 }
             }
-            for (raw, origin, hop, timer, wait) in &reissue {
-                if let Some(object) = self.host_object_mut(ObjectId(*raw)) {
-                    object
-                        .unit_ai_runtime
-                        .set_wander(Some(WanderState::InPlace(WanderInPlace {
-                            origin: *origin,
-                            hop: *hop,
-                            timer: *timer,
-                            wait_frames: *wait,
-                        })));
+            for &(id, state) in &reissue {
+                if let Some(object) = self.host_object_mut(id) {
+                    object.unit_ai_runtime.set_wander(Some(WanderState::InPlace(state)));
                 }
             }
-            for (raw, timer) in keep_timers {
-                if let Some(object) = self.host_object_mut(ObjectId(raw)) {
+            for (id, timer) in keep_timers {
+                if let Some(object) = self.host_object_mut(id) {
                     object.unit_ai_runtime.set_wander_timer(timer);
                 }
             }
         }
-        for (raw, origin, hop, _, _) in reissue {
-            if host_wander_horiz_dist_sq(hop, origin) > 0.25 {
-                let _ = self.unit_command_move_to(ObjectId(raw), hop);
+        for (id, state) in reissue {
+            if host_wander_horiz_dist_sq(state.hop, state.origin) > 0.25 {
+                let _ = self.unit_command_move_to(id, state.hop);
             }
         }
-        for raw in flee {
-            let _ = self.host_wander_fail_to_repulse(ObjectId(raw));
+        for id in flee {
+            let _ = self.host_wander_fail_to_repulse(id);
         }
     }
 
@@ -2164,10 +2119,6 @@ mod tests {
         let hop = logic
             .test_wander_in_place_hop(id)
             .expect("wander session started");
-        assert_eq!(
-            host_wander_about_point_delta(logic.host_object(id).unwrap()),
-            5
-        );
         // C++ AIStates.cpp:4661-4670 samples each horizontal axis separately.
         // WanderAboutPointRadius bounds a square, whose corners exceed a
         // circle of that radius; a radial test rejects valid C++ hops.
@@ -2205,16 +2156,6 @@ mod tests {
             .expect("C++ never leaves wander-in-place until told");
         // The update branch repeats the same independent-axis sampling.
         assert_hop(next);
-    }
-
-    #[test]
-    fn wander_in_place_delta_falls_back_to_three_cells_without_loco() {
-        let mut tmpl = ThingTemplate::new("NoLocoWanderUnit");
-        tmpl.add_kind_of(KindOf::Infantry);
-        let mut obj = crate::game_logic::object::Object::new(tmpl, ObjectId(42), Team::USA);
-        obj.cur_locomotor_name = None;
-        obj.jet_ai.cur_locomotor_set = None;
-        assert_eq!(host_wander_about_point_delta(&obj), 3);
     }
 
     #[test]

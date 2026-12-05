@@ -69,7 +69,7 @@ pub enum GuardPhase {
 }
 
 /// C++ AIWander state data belongs to the admitted object's machine.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct WanderInPlace {
     pub origin: Vec3,
     pub hop: Vec3,
@@ -169,6 +169,10 @@ impl UnitAiRuntime {
 
     pub fn set_guard_anchor(&mut self, anchor: Option<Vec3>) {
         self.machine.guard.anchor = anchor;
+    }
+
+    pub fn wander(&self) -> Option<WanderState> {
+        self.machine.wander
     }
 
     pub fn wander_in_place(&self) -> Option<WanderInPlace> {
@@ -386,4 +390,7 @@ mod states;
 pub use states::{AIState, AttackSubState, GUARD_CHASE_PHASE_RETALIATE, GuardChasePhase};
 
 mod waypoint_motion;
-pub use waypoint_motion::{PanicRuntime, repulsor_scan_interval, sample_wander_group_offset, step_repulsor_timer};
+pub use waypoint_motion::{
+    PanicRuntime, repulsor_scan_interval, sample_wander_group_offset, sample_wander_in_place_offset,
+    step_repulsor_timer, try_sample_wander_in_place_offset,
+};

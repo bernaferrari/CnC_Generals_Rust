@@ -576,6 +576,41 @@ fn idle_state_snapshot_roundtrip_preserves_runtime_flags() {
 }
 
 #[test]
+fn wander_in_place_restores_legacy_origin_timer_and_movement_goal() {
+    let _guard = test_guard();
+    let machine = StateMachine::new(None, "wander-in-place");
+    let origin = Coord3D::new(70.0, 40.0, 5.0);
+    let goal = Coord3D::new(80.0, 60.0, 5.0);
+    let mut legacy_movement = AIMoveToState::new(&machine);
+    legacy_movement.goal_position = goal;
+    let mut legacy = Cursor::new(Vec::new());
+    {
+        let mut save = XferSave::new(&mut legacy, 1);
+        save.xfer_version(&mut 1, 1).unwrap();
+        Snapshotable::xfer(&mut legacy_movement, &mut save).unwrap();
+        for mut axis in [origin.x, origin.y, origin.z] {
+            Xfer::xfer_real(&mut save, &mut axis).unwrap();
+        }
+        save.xfer_int(&mut 16).unwrap();
+        save.xfer_int(&mut 4).unwrap();
+    }
+
+    let mut wander = AIWanderInPlaceState::new(&machine);
+    let old_bytes = legacy.into_inner();
+    let mut load = XferLoad::new(Cursor::new(old_bytes.clone()), 1);
+    wander.xfer_snapshot(&mut load).expect("read legacy wander");
+    assert_eq!(wander.continuation.origin, origin);
+    assert_eq!(wander.continuation.hop, goal);
+    assert_eq!(wander.continuation.wait_frames, 16);
+    assert_eq!(wander.continuation.timer, 4);
+    let mut encoded = Cursor::new(Vec::new());
+    wander
+        .xfer_snapshot(&mut XferSave::new(&mut encoded, 1))
+        .expect("write legacy wander");
+    assert_eq!(encoded.into_inner(), old_bytes);
+}
+
+#[test]
 fn wander_and_panic_state_snapshot_roundtrip_preserves_runtime_fields() {
     let _guard = test_guard();
     let source_machine = StateMachine::new(None, "wander-source");

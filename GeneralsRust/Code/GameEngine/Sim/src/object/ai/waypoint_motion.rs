@@ -1,7 +1,8 @@
 //! C++ wander and panic waypoint continuations.
 use crate::pathfinding::PATHFIND_CELL_SIZE_F;
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
+use std::convert::Infallible;
 
 /// C++ `AIPanicState` plus its `AIFollowWaypointPathState` continuation.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -76,6 +77,48 @@ pub fn sample_wander_group_offset(width: f32, mut random: impl FnMut(i32, i32) -
     Vec2::new(x, y)
 }
 
+impl super::WanderInPlace {
+    pub fn new(origin: Vec3, hop: Vec3, object_id: u32) -> Self {
+        Self {
+            origin,
+            hop,
+            timer: 0,
+            wait_frames: repulsor_scan_interval(object_id),
+        }
+    }
+
+    pub fn tick_repulsor_timer(&mut self, can_be_repulsed: bool) -> bool {
+        let (timer, scan) = step_repulsor_timer(can_be_repulsed, self.timer, self.wait_frames);
+        self.timer = timer;
+        scan
+    }
+}
+
+/// C++ `AIWanderInPlaceState` draws two offsets around its fixed origin.
+pub fn sample_wander_in_place_offset(
+    radius: Option<f32>,
+    mut draw: impl FnMut(i32, i32) -> i32,
+) -> Vec2 {
+    match try_sample_wander_in_place_offset(radius, |min, max| Ok::<_, Infallible>(draw(min, max)))
+    {
+        Ok(offset) => offset,
+        Err(never) => match never {},
+    }
+}
+
+/// Use the selected locomotor's radius, with three cells for no locomotor.
+pub fn try_sample_wander_in_place_offset<E>(
+    radius: Option<f32>,
+    mut draw: impl FnMut(i32, i32) -> Result<i32, E>,
+) -> Result<Vec2, E> {
+    let delta = radius.map_or(3, |radius| {
+        ((radius / PATHFIND_CELL_SIZE_F) + 0.5).floor() as i32
+    });
+    let x = draw(-delta, delta)? as f32 * PATHFIND_CELL_SIZE_F;
+    let y = draw(-delta, delta)? as f32 * PATHFIND_CELL_SIZE_F;
+    Ok(Vec2::new(x, y))
+}
+
 impl super::UnitAiRuntime {
     pub fn panic(&self) -> Option<&PanicRuntime> {
         self.panic.as_ref()
@@ -91,5 +134,42 @@ impl super::UnitAiRuntime {
 
     pub fn take_panic(&mut self) -> Option<PanicRuntime> {
         self.panic.take()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wander_in_place_distinguishes_zero_radius_from_missing_locomotor() {
+        let mut default_calls = Vec::new();
+        let offset = sample_wander_in_place_offset(None, |min, max| {
+            default_calls.push((min, max));
+            if default_calls.len() == 1 { min } else { max }
+        });
+        assert_eq!(default_calls, [(-3, 3), (-3, 3)]);
+        assert_eq!(offset, Vec2::new(-30.0, 30.0));
+
+        let mut zero_calls = Vec::new();
+        assert_eq!(
+            sample_wander_in_place_offset(Some(0.0), |min, max| {
+                zero_calls.push((min, max));
+                0
+            }),
+            Vec2::ZERO,
+        );
+        assert_eq!(zero_calls, [(0, 0), (0, 0)]);
+    }
+
+    #[test]
+    fn wander_in_place_stops_on_the_first_rejected_draw() {
+        let mut calls = Vec::new();
+        let offset = try_sample_wander_in_place_offset(Some(15.0), |min, max| {
+            calls.push((min, max));
+            Err("owner unavailable")
+        });
+        assert_eq!(offset, Err("owner unavailable"));
+        assert_eq!(calls, [(-2, 2)]);
     }
 }
