@@ -349,20 +349,60 @@ impl WW3DAssetManager {
     fn parse_object_ini_sources(
         sources: &[(&String, String)],
     ) -> Vec<(IniParser, usize, Vec<String>)> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
         let worker_count = std::thread::available_parallelism()
             .map(|count| count.get())
             .unwrap_or(4)
             .min(sources.len().max(1));
-        let chunk_size = sources.len().max(1).div_ceil(worker_count);
+        // Longest-processing-time-first scheduling: static contiguous chunks let
+        // one worker inherit several large faction INIs while its peers idle.
+        // Pulling single files largest-first keeps the makespan near the
+        // largest file instead of the largest accumulated chunk.  Every file
+        // is still parsed whole by one parser, so intra-file override
+        // semantics are unchanged.
+        let mut schedule: Vec<usize> = (0..sources.len()).collect();
+        schedule.sort_by_key(|&idx| std::cmp::Reverse(sources[idx].1.len()));
+        let schedule = &schedule;
+        let next = AtomicUsize::new(0);
+        let next_ref = &next;
         std::thread::scope(|scope| {
-            let handles: Vec<_> = sources
-                .chunks(chunk_size)
-                .map(|chunk| scope.spawn(move || Self::parse_object_ini_chunk(chunk)))
+            let handles: Vec<_> = (0..worker_count)
+                .map(|_| {
+                    scope.spawn(move || {
+                        let mut local = Vec::new();
+                        loop {
+                            let ticket = next_ref.fetch_add(1, Ordering::Relaxed);
+                            if ticket >= schedule.len() {
+                                break;
+                            }
+                            let file_index = schedule[ticket];
+                            let (ini_file, content) = &sources[file_index];
+                            let mut parser = IniParser::new();
+                            let mut errors = Vec::new();
+                            let mut loaded = 0usize;
+                            match parser.parse_ini_content(content, ini_file) {
+                                Ok(count) => {
+                                    debug!("✅ Loaded {} objects from {}", count, ini_file);
+                                    loaded = count;
+                                }
+                                Err(error) => errors.push(format!("{ini_file}: {error}")),
+                            }
+                            local.push((file_index, parser, loaded, errors));
+                        }
+                        local
+                    })
+                })
                 .collect();
-            // Join in source order so later files keep precedence.
-            handles
+            let mut indexed: Vec<(usize, IniParser, usize, Vec<String>)> = handles
                 .into_iter()
                 .filter_map(|handle| handle.join().ok())
+                .flatten()
+                .collect();
+            // Fold back in original source order so later files keep precedence.
+            indexed.sort_by_key(|(file_index, ..)| *file_index);
+            indexed
+                .into_iter()
+                .map(|(_, parser, loaded, errors)| (parser, loaded, errors))
                 .collect()
         })
     }
