@@ -7,10 +7,7 @@
 // Integration tests for native snapshot transfers.
 
 use game_engine::common::crc::{add_crc_word, fold_crc_bytes};
-use game_engine::common::system::{
-    xfer::Xfer, xfer_load::XferLoad, xfer_postprocess::*,
-    xfer_save::XferSave, xfer_version::*,
-};
+use game_engine::common::system::{xfer::Xfer, xfer_load::XferLoad, xfer_save::XferSave};
 use std::io::Cursor;
 
 #[test]
@@ -57,57 +54,6 @@ fn test_complete_save_load_cycle() {
     assert_eq!(loaded_data.player_count, test_data.player_count);
     assert_eq!(loaded_data.map_name, test_data.map_name);
     assert_eq!(loaded_data.objects.len(), test_data.objects.len());
-}
-
-#[test]
-fn test_post_load_processing() {
-    let mut manager = PostLoadManager::new();
-
-    // Register processors with different priorities
-    manager.register(TestPostLoadProcessor::new("low", 100));
-    manager.register(TestPostLoadProcessor::new("high", 10));
-    manager.register(TestPostLoadProcessor::new("medium", 50));
-
-    assert_eq!(manager.processor_count(), 3);
-
-    // Execute all - should process in priority order
-    manager.execute_all().unwrap();
-    assert_eq!(manager.processed_count(), 3);
-}
-
-#[test]
-fn test_version_compatibility() {
-    let compat = VersionCompatibility::new(SaveVersion::new(1, 5, 0, 0));
-
-    // Same version
-    assert!(compat.is_compatible(&SaveVersion::new(1, 5, 0, 0)));
-
-    // Older minor version (backward compat)
-    assert!(compat.is_compatible(&SaveVersion::new(1, 4, 0, 0)));
-
-    // Newer minor version within range (forward compat)
-    assert!(compat.is_compatible(&SaveVersion::new(1, 6, 0, 0)));
-
-    // Different major version
-    assert!(!compat.is_compatible(&SaveVersion::new(2, 0, 0, 0)));
-}
-
-#[test]
-fn test_field_version_tracking() {
-    let mut registry = FieldRegistry::new();
-
-    // Register a field that was added in version 1.5
-    let field = FieldVersion::new("new_feature".to_string(), SaveVersion::new(1, 5, 0, 0))
-        .with_removal(SaveVersion::new(2, 0, 0, 0));
-
-    registry.register_field(field);
-
-    // Check field existence across versions
-    assert!(!registry.should_load_field("new_feature", &SaveVersion::new(1, 0, 0, 0))); // Before added
-    assert!(registry.should_load_field("new_feature", &SaveVersion::new(1, 5, 0, 0))); // When added
-    assert!(registry.should_load_field("new_feature", &SaveVersion::new(1, 9, 0, 0))); // Still present
-    assert!(!registry.should_load_field("new_feature", &SaveVersion::new(2, 0, 0, 0)));
-    // After removed
 }
 
 #[test]
@@ -209,33 +155,5 @@ impl TestObject {
         xfer.xfer_f32(&mut self.position[1])?;
         xfer.xfer_f32(&mut self.position[2])?;
         Ok(())
-    }
-}
-
-struct TestPostLoadProcessor {
-    name: String,
-    priority: u32,
-    processed: bool,
-}
-
-impl TestPostLoadProcessor {
-    fn new(name: &str, priority: u32) -> Self {
-        Self {
-            name: name.to_string(),
-            priority,
-            processed: false,
-        }
-    }
-}
-
-impl PostLoadProcessor for TestPostLoadProcessor {
-    fn post_load_process(&mut self) -> std::io::Result<()> {
-        self.processed = true;
-        println!("Processed: {} (priority {})", self.name, self.priority);
-        Ok(())
-    }
-
-    fn post_load_priority(&self) -> u32 {
-        self.priority
     }
 }

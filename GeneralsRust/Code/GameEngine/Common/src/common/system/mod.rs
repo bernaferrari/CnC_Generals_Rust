@@ -44,9 +44,7 @@ pub mod upgrade;
 pub mod xfer;
 pub mod xfer_crc;
 pub mod xfer_load;
-pub mod xfer_postprocess;
 pub mod xfer_save;
-pub mod xfer_version;
 
 #[cfg(test)]
 pub mod xfer_tests;
