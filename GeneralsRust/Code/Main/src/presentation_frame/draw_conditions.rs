@@ -1,14 +1,14 @@
 //! Pure condition-bank projection shared by live camera queries and frozen Draw inputs.
 use super::*;
-use crate::game_logic::host_animation_steering::HostAnimSteerTurnAnim;
 use crate::game_logic::object::WeaponFireStatus;
+use generals_sim::object::animation_steering::SteeringAnimation;
 use generals_sim::weapon::WeaponSlotType;
 
 pub(super) struct DrawConditionFacts {
     pub active_weapon_slot: WeaponSlotType,
     pub ai_state: crate::game_logic::AIState,
     pub airborne_target: bool,
-    pub anim_steer_turn: HostAnimSteerTurnAnim,
+    pub anim_steer_turn: SteeringAnimation,
     pub armed: bool,
     pub armor_crate_upgrade: u8,
     pub attacking: bool,

@@ -72,11 +72,11 @@ impl DrawConditionFacts {
                 bits &= !(1u128 << b);
             }
             match self.anim_steer_turn {
-                HostAnimSteerTurnAnim::CenterToRight => bits |= 1u128 << ctr,
-                HostAnimSteerTurnAnim::CenterToLeft => bits |= 1u128 << ctl,
-                HostAnimSteerTurnAnim::LeftToCenter => bits |= 1u128 << ltc,
-                HostAnimSteerTurnAnim::RightToCenter => bits |= 1u128 << rtc,
-                HostAnimSteerTurnAnim::Invalid => {}
+                SteeringAnimation::CenterToRight => bits |= 1u128 << ctr,
+                SteeringAnimation::CenterToLeft => bits |= 1u128 << ctl,
+                SteeringAnimation::LeftToCenter => bits |= 1u128 << ltc,
+                SteeringAnimation::RightToCenter => bits |= 1u128 << rtc,
+                SteeringAnimation::Invalid => {}
             }
         }
 

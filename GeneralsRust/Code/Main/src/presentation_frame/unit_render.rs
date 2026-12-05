@@ -1,6 +1,6 @@
 use super::*;
-use crate::game_logic::host_animation_steering::HostAnimSteerTurnAnim;
 use crate::game_logic::object::WeaponFireStatus;
+use generals_sim::object::animation_steering::SteeringAnimation;
 use generals_sim::weapon::WeaponSlotType;
 
 #[cfg(feature = "game_client")]
@@ -844,7 +844,7 @@ impl UnitRenderInput {
                 self.ai_state_ordinal,
             ),
             airborne_target: self.airborne_target,
-            anim_steer_turn: HostAnimSteerTurnAnim::from_ordinal(self.anim_steer_turn),
+            anim_steer_turn: SteeringAnimation::from_ordinal(self.anim_steer_turn),
             armed: self.armed,
             armor_crate_upgrade: self.armor_crate_upgrade,
             attacking: self.attacking,

@@ -2281,7 +2281,7 @@ fn animation_steering_battle_bus_turn_conditions() {
     use crate::game_logic::host_animation_steering::{
         BATTLE_BUS_MIN_TRANSITION_FRAMES, BATTLE_BUS_MIN_TRANSITION_MS,
     };
-    use crate::game_logic::object::PhysicsTurningType;
+    use generals_sim::object::animation_steering::{PhysicsTurningType, SteeringAnimation};
 
     let mut logic = GameLogic::new();
     logic
@@ -2320,8 +2320,8 @@ End
         logic.host_object(id).and_then(|o| o
             .animation_steering
             .as_ref()
-            .and_then(|a| a.active_condition.clone())),
-        Some("CENTER_TO_RIGHT".to_string())
+            .map(|a| a.current_turn_anim)),
+        Some(SteeringAnimation::CenterToRight)
     );
 
     {
@@ -2334,16 +2334,16 @@ End
         logic.host_object(id).and_then(|o| o
             .animation_steering
             .as_ref()
-            .and_then(|a| a.active_condition.clone())),
-        Some("RIGHT_TO_CENTER".to_string())
+            .map(|a| a.current_turn_anim)),
+        Some(SteeringAnimation::RightToCenter)
     );
     assert_eq!(logic.animation_steering_reg.transitions, 2);
 }
 
 #[test]
 fn animation_steering_uses_the_receiving_authored_module_and_duration() {
-    use crate::game_logic::host_animation_steering::HostAnimSteerTurnAnim;
-    use crate::game_logic::object::PhysicsTurningType;
+    use crate::save_load::{SnapshotBuilder, WorldSnapshot};
+    use generals_sim::object::animation_steering::{PhysicsTurningType, SteeringAnimation};
 
     let fixture = |milliseconds| {
         let mut world = GameLogic::new();
@@ -2396,13 +2396,13 @@ End
         let object = world.host_object_mut(id).unwrap();
         assert_eq!(
             object.animation_steering.as_ref().unwrap().current_turn_anim,
-            HostAnimSteerTurnAnim::Invalid
+            SteeringAnimation::Invalid
         );
         object.has_drawable = true;
         world.update_animation_steering();
         let object = world.host_object_mut(id).unwrap();
         let data = object.animation_steering.as_ref().unwrap();
-        assert_eq!(data.current_turn_anim, HostAnimSteerTurnAnim::CenterToRight);
+        assert_eq!(data.current_turn_anim, SteeringAnimation::CenterToRight);
         assert_eq!(data.next_transition_frame, expected_frames);
         object.physics_turning = PhysicsTurningType::TurnNone;
         world.set_current_frame(2);
@@ -2411,8 +2411,22 @@ End
     let turn = |world: &GameLogic| {
         world.host_object(id).unwrap().animation_steering.as_ref().unwrap().current_turn_anim
     };
-    assert_eq!(turn(&owner), HostAnimSteerTurnAnim::RightToCenter);
-    assert_eq!(turn(&peer), HostAnimSteerTurnAnim::CenterToRight);
+    assert_eq!(turn(&owner), SteeringAnimation::RightToCenter);
+    assert_eq!(turn(&peer), SteeringAnimation::CenterToRight);
+
+    let builder = SnapshotBuilder::new();
+    let bytes = builder.create_world_snapshot(&peer).unwrap().to_bytes().unwrap();
+    let saved = WorldSnapshot::from_bytes(&bytes).unwrap();
+    let (mut receiving, _) = fixture(80);
+    builder.restore_from_snapshot(&saved, &mut receiving).unwrap();
+    assert_eq!(turn(&receiving), SteeringAnimation::CenterToRight);
+
+    for world in [&mut peer, &mut receiving] {
+        world.set_current_frame(3);
+        world.update_animation_steering();
+        assert_eq!(turn(world), SteeringAnimation::RightToCenter);
+    }
+    assert_eq!(turn(&owner), SteeringAnimation::RightToCenter);
 }
 
 #[test]

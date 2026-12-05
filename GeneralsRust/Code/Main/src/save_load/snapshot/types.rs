@@ -142,7 +142,9 @@ use std::time::SystemTime;
 /// Version 145 stores status words and module continuations with each Object.
 /// Version 146 stores SpawnBehavior on its Object and railroad records on the world.
 /// Version 147 stores each Player's ordered supply registrations.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 148;
+/// Version 148 stores fixed-size vision-spy reference counts.
+/// Version 149 derives the steering model condition from the saved animation phase.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 149;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {

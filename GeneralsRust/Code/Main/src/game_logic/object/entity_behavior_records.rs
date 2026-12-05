@@ -12,6 +12,7 @@ use super::{
     turret_runtime_persist,
 };
 use crate::save_load::snapshot::object_lifecycle::ObjectLifecycleError;
+use generals_sim::object::animation_steering::AnimationSteering;
 use serde::{Deserialize, Serialize};
 
 /// Absent records leave receiving template defaults in place.
@@ -56,7 +57,7 @@ pub(crate) struct ObjectBehaviorRecords {
     pub(crate) base_regenerate: Option<crate::game_logic::host_base_regenerate::HostBaseRegenerateData>,
     pub(crate) default_auto_heal: Option<crate::game_logic::host_heal::HostDefaultAutoHealData>,
     pub(crate) enemy_near: Option<crate::game_logic::host_enemy_near::HostEnemyNearData>,
-    pub(crate) animation_steering: Option<crate::game_logic::host_animation_steering::HostAnimationSteeringData>,
+    pub(crate) animation_steering: Option<AnimationSteering>,
     pub(crate) float_update: Option<crate::game_logic::host_float_update::HostFloatUpdateData>,
     pub(crate) prone_update: Option<crate::game_logic::host_prone_update::HostProneUpdateData>,
     pub(crate) radius_decal_update: Option<crate::game_logic::host_radius_decal_update::HostRadiusDecalUpdateData>,
@@ -132,7 +133,7 @@ impl ObjectBehaviorRecords {
             base_regenerate: object.base_regenerate.clone(),
             default_auto_heal: object.default_auto_heal.clone(),
             enemy_near: object.enemy_near.clone(),
-            animation_steering: object.animation_steering.clone(),
+            animation_steering: object.animation_steering,
             float_update: object.float_update.clone(),
             prone_update: object.prone_update.clone(),
             radius_decal_update: object.radius_decal_update.clone(),

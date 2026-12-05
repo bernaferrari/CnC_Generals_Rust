@@ -8,6 +8,9 @@ use crate::object::Object as GameObject;
 use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::system::{Snapshotable, Xfer};
+use generals_sim::object::animation_steering::{
+    AnimationSteering, PhysicsTurningType, SteeringAnimation,
+};
 use std::sync::{Arc, RwLock, Weak};
 
 #[derive(Clone, Debug)]
@@ -57,8 +60,7 @@ pub struct AnimationSteeringUpdate {
     object_id: ObjectID,
     module_data: game_engine::common::thing::module::ModuleDataHandle,
     next_call_frame_and_phase: UnsignedInt,
-    current_turn_anim: ModelConditionFlags,
-    next_transition_frame: UnsignedInt,
+    steering: AnimationSteering,
 }
 
 impl AnimationSteeringUpdate {
@@ -78,8 +80,7 @@ impl AnimationSteeringUpdate {
                 .unwrap_or(crate::common::INVALID_ID),
             module_data,
             next_call_frame_and_phase: 0,
-            current_turn_anim: ModelConditionFlags::Invalid,
-            next_transition_frame: 0,
+            steering: AnimationSteering::default(),
         })
     }
 }
@@ -109,7 +110,7 @@ impl UpdateModuleInterface for AnimationSteeringUpdate {
         };
 
         let now = TheGameLogic::get_frame();
-        if now < self.next_transition_frame {
+        if now < self.steering.next_transition_frame {
             return UpdateSleepTime::None;
         }
 
@@ -118,60 +119,50 @@ impl UpdateModuleInterface for AnimationSteeringUpdate {
             .map(|guard| guard.get_turning())
             .unwrap_or(0.0);
 
-        let turn_state = if current_turn < 0.0 {
-            ModelConditionFlags::CenterToRight
+        let turning = if current_turn < 0.0 {
+            PhysicsTurningType::TurnNegative
         } else if current_turn > 0.0 {
-            ModelConditionFlags::CenterToLeft
+            PhysicsTurningType::TurnPositive
         } else {
-            ModelConditionFlags::Invalid
+            PhysicsTurningType::TurnNone
         };
 
         let mut drawable_guard = match drawable_arc.write() {
             Ok(guard) => guard,
             Err(_) => return UpdateSleepTime::None,
         };
-        let transition_frames = self.module_data.read()
+        self.steering.transition_frames = self
+            .module_data
+            .read()
             .downcast_ref::<AnimationSteeringUpdateModuleData>()
-            .expect("Invalid module data").transition_frames;
+            .expect("Invalid module data")
+            .transition_frames;
 
-        if self.current_turn_anim == ModelConditionFlags::Invalid {
-            if turn_state == ModelConditionFlags::CenterToRight {
+        match self.steering.tick(now, turning) {
+            Some(SteeringAnimation::CenterToRight) => {
                 drawable_guard.set_model_condition_state(ModelConditionFlags::CenterToRight);
-                self.next_transition_frame = now + transition_frames;
-                self.current_turn_anim = ModelConditionFlags::CenterToRight;
-            } else if turn_state == ModelConditionFlags::CenterToLeft {
-                drawable_guard.set_model_condition_state(ModelConditionFlags::CenterToLeft);
-                self.next_transition_frame = now + transition_frames;
-                self.current_turn_anim = ModelConditionFlags::CenterToLeft;
             }
-        } else if self.current_turn_anim == ModelConditionFlags::CenterToRight {
-            if turn_state != ModelConditionFlags::CenterToRight {
+            Some(SteeringAnimation::CenterToLeft) => {
+                drawable_guard.set_model_condition_state(ModelConditionFlags::CenterToLeft);
+            }
+            Some(SteeringAnimation::RightToCenter) => {
                 drawable_guard.clear_and_set_model_condition_state(
                     ModelConditionFlags::CenterToRight,
                     ModelConditionFlags::RightToCenter,
                 );
-                self.next_transition_frame = now + transition_frames;
-                self.current_turn_anim = ModelConditionFlags::RightToCenter;
             }
-        } else if self.current_turn_anim == ModelConditionFlags::CenterToLeft {
-            if turn_state != ModelConditionFlags::CenterToLeft {
+            Some(SteeringAnimation::LeftToCenter) => {
                 drawable_guard.clear_and_set_model_condition_state(
                     ModelConditionFlags::CenterToLeft,
                     ModelConditionFlags::LeftToCenter,
                 );
-                self.next_transition_frame = now + transition_frames;
-                self.current_turn_anim = ModelConditionFlags::LeftToCenter;
             }
-        } else if self.current_turn_anim == ModelConditionFlags::LeftToCenter
-            || self.current_turn_anim == ModelConditionFlags::RightToCenter
-        {
-            if turn_state == ModelConditionFlags::Invalid {
+            Some(SteeringAnimation::Invalid) => {
                 drawable_guard.clear_model_condition_flags(
                     ModelConditionFlags::LeftToCenter | ModelConditionFlags::RightToCenter,
                 );
-                self.next_transition_frame = now;
-                self.current_turn_anim = ModelConditionFlags::Invalid;
             }
+            None => {}
         }
 
         UpdateSleepTime::None

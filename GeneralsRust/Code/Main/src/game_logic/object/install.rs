@@ -596,7 +596,7 @@ impl Object {
     pub fn install_animation_steering_if_needed(&mut self) {
         if self.animation_steering.is_none() {
             self.animation_steering =
-                crate::game_logic::host_animation_steering::HostAnimationSteeringData::from_authored(
+                crate::game_logic::host_animation_steering::authored_animation_steering(
                     self.get_template(),
                 );
         }

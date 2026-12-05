@@ -248,32 +248,7 @@ pub enum ObjectType {
     Neutral,
 }
 
-/// C++ PhysicsTurningType residual.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[repr(i8)]
-pub enum PhysicsTurningType {
-    TurnNegative = -1,
-    #[default]
-    TurnNone = 0,
-    TurnPositive = 1,
-}
-
-impl PhysicsTurningType {
-    pub fn to_ordinal(self) -> i8 {
-        match self {
-            PhysicsTurningType::TurnNegative => -1,
-            PhysicsTurningType::TurnNone => 0,
-            PhysicsTurningType::TurnPositive => 1,
-        }
-    }
-    pub fn from_ordinal(v: i8) -> Self {
-        match v {
-            -1 => PhysicsTurningType::TurnNegative,
-            1 => PhysicsTurningType::TurnPositive,
-            _ => PhysicsTurningType::TurnNone,
-        }
-    }
-}
+pub use generals_sim::object::animation_steering::PhysicsTurningType;
 
 /// C++ `LocomotorBehaviorZ` (`Locomotor.h:68-78`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -2062,7 +2037,7 @@ pub struct Object {
     /// C++ AnimationSteeringUpdate residual (Battle Bus turn anims).
     #[serde(default)]
     pub animation_steering:
-        Option<crate::game_logic::host_animation_steering::HostAnimationSteeringData>,
+        Option<generals_sim::object::animation_steering::AnimationSteering>,
     /// C++ FloatUpdate residual (boat sway / water snap).
     #[serde(default)]
     pub float_update: Option<crate::game_logic::host_float_update::HostFloatUpdateData>,

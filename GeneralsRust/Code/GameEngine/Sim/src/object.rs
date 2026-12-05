@@ -3,6 +3,7 @@
 use std::fmt;
 
 pub mod ai;
+pub mod animation_steering;
 pub mod body;
 pub mod body_damage;
 pub mod collision_avoidance;
