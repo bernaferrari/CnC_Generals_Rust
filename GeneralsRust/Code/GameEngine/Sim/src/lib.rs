@@ -3,6 +3,7 @@
 #![cfg_attr(not(test), deny(dead_code, clippy::unwrap_used))]
 
 pub mod a10_delivery;
+pub mod ai_player_snapshot;
 pub mod angry_mob;
 pub mod armor;
 pub mod battle_plan;

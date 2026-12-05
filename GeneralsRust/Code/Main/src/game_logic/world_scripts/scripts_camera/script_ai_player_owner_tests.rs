@@ -38,27 +38,18 @@ fn action_chain(player: &str) -> ScriptAction {
     repair
 }
 
-fn foreign_controller_snapshot(id: u32) -> Vec<u8> {
-    use game_engine::common::system::Xfer;
-    use gamelogic::common::Snapshot;
-    let mut bytes = Vec::new();
-    let mut save =
-        game_engine::system::xfer_save::XferSave::new(std::io::Cursor::new(&mut bytes), 1);
-    save.open("foreign_ai_owner").unwrap();
+fn foreign_controller_snapshot(id: u32) -> generals_sim::ai_player_snapshot::AiPlayerContinuation {
     gamelogic::ai::integration::with_ai_integration_mut(|manager| {
         manager
             .with_ai_player_mut(id, |player| {
                 let gamelogic::ai::integration::IntegratedAiPlayer::Standard(player) = player else {
                     panic!("expected the installed standard AI");
                 };
-                player.xfer(&mut save);
+                player.capture_continuation()
             })
-            .unwrap();
+            .unwrap()
     })
-    .unwrap();
-    save.close().unwrap();
-    drop(save);
-    bytes
+    .unwrap()
 }
 
 fn install_foreign_player(id: u32, name: &str) {

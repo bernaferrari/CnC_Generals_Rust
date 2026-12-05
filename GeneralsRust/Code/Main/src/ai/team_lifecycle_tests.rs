@@ -73,27 +73,18 @@ fn controller(world: &GameLogic, pid: u32, id: u32, unit: ObjectId, active: bool
     ai
 }
 
-fn foreign_controller_bytes() -> Vec<u8> {
-    use game_engine::common::system::Xfer;
-    use gamelogic::common::Snapshot;
-    let mut bytes = Vec::new();
-    let mut xfer =
-        game_engine::system::xfer_save::XferSave::new(std::io::Cursor::new(&mut bytes), 1);
-    xfer.open("foreign_team_ai").unwrap();
+fn foreign_controller_snapshot() -> generals_sim::ai_player_snapshot::AiPlayerContinuation {
     gamelogic::ai::integration::with_ai_integration_mut(|manager| {
         manager
             .with_ai_player_mut(1, |player| {
                 let gamelogic::ai::integration::IntegratedAiPlayer::Standard(player) = player else {
                     panic!("expected the installed standard AI");
                 };
-                player.xfer(&mut xfer);
+                player.capture_continuation()
             })
-            .unwrap();
+            .unwrap()
     })
-    .unwrap();
-    xfer.close().unwrap();
-    drop(xfer);
-    bytes
+    .unwrap()
 }
 
 fn install_foreign(id: u32, unit: ObjectId) -> Arc<RwLock<gamelogic::object::Object>> {
@@ -143,7 +134,7 @@ fn deletion_notifies_scripts_and_owned_players_before_members_and_metadata() {
             let (second, other_id, other_unit) = owner_world(false);
             assert_eq!((id, unit), (other_id, other_unit));
             let foreign = install_foreign(id, unit);
-            let foreign_before = foreign_controller_bytes();
+            let foreign_before = foreign_controller_snapshot();
             *gamelogic::scripting::engine::get_script_engine()
                 .write()
                 .unwrap() = Some(script_engine(id));
@@ -238,7 +229,7 @@ fn deletion_notifies_scripts_and_owned_players_before_members_and_metadata() {
             );
             assert_eq!(world.host_object(unit).unwrap().owner_player_id, None);
             assert_eq!(foreign.read().unwrap().get_team_id(), Some(id));
-            assert_eq!(foreign_controller_bytes(), foreign_before);
+            assert_eq!(foreign_controller_snapshot(), foreign_before);
             assert!(
                 second
                     .team_factory
@@ -269,7 +260,7 @@ fn actual_ai_disband_purges_preceding_current_and_following_borrowed_players() {
             let (mut world, id, unit) = owner_world(false);
             let (second, other_id, other_unit) = owner_world(false);
             let foreign = install_foreign(id, unit);
-            let before = foreign_controller_bytes();
+            let before = foreign_controller_snapshot();
             world.install_owned_script_engine(script_engine(id));
             let unrelated = world
                 .team_factory
@@ -366,7 +357,7 @@ fn actual_ai_disband_purges_preceding_current_and_following_borrowed_players() {
                     .has_team(id)
             );
             assert_eq!(foreign.read().unwrap().get_team_id(), Some(id));
-            assert_eq!(foreign_controller_bytes(), before);
+            assert_eq!(foreign_controller_snapshot(), before);
             assert_eq!((id, unit), (other_id, other_unit));
             assert!(
                 second
