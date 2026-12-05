@@ -141,7 +141,8 @@ use std::time::SystemTime;
 /// Version 144 stores containment rosters only in their Object records.
 /// Version 145 stores status words and module continuations with each Object.
 /// Version 146 stores SpawnBehavior on its Object and railroad records on the world.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 146;
+/// Version 147 stores each Player's ordered supply registrations.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 147;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {

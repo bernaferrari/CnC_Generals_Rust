@@ -22,7 +22,7 @@ use decoded::{SaveArchiveRef, SaveMapArchive};
 /// `VERSIONED_SAVE_ARCHIVE_VERSION` is the schema version decoded *inside*
 /// that envelope.
 pub(crate) const VERSIONED_SAVE_MAGIC: &[u8; 8] = generals_save::SAVE_MAGIC;
-pub(crate) const VERSIONED_SAVE_ARCHIVE_VERSION: u32 = 15;
+pub(crate) const VERSIONED_SAVE_ARCHIVE_VERSION: u32 = 16;
 
 /// Stored game-mode integers written by `GameStateMap::xfer` v2
 /// (`GameLogic.h`, `GameStateMap.cpp:324-329`).

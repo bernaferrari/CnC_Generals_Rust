@@ -116,17 +116,6 @@ pub trait TeamProductionConditionHost {
     fn controlling_player_difficulty(&mut self, player_name: Option<&str>) -> Difficulty;
 }
 
-/// Explicit read-only player-roster services needed by team-prototype Xfer.
-///
-/// The simulation owns the C++ fallback rules (empty or unknown owners use the
-/// neutral player; missing roster data serializes as `-1`). Implementations
-/// only answer lookups against the owning world's already-bound player list.
-pub trait TeamOwnerXferHost {
-    fn player_index_for_name(&mut self, player_name: &str) -> Option<Int>;
-    fn neutral_player_index(&mut self) -> Option<Int>;
-    fn player_name_for_index(&mut self, player_index: Int) -> Option<String>;
-}
-
 /// Team prototype (matching C++ TeamPrototype functionality)
 /// Runtime state for C++ `TeamPrototype::evaluateProductionCondition`.
 #[derive(Debug, Default)]
@@ -360,41 +349,6 @@ impl TeamPrototype {
     /// Set controlling owner/player name from team definition.
     pub fn set_owner_name(&mut self, owner_name: AsciiString) {
         self.owner_name = owner_name;
-    }
-
-    /// Resolve the owner index written by C++ `TeamPrototype::xfer`.
-    ///
-    /// `TeamFactory::initTeam` binds an empty or unknown owner to the neutral
-    /// player, so save-side resolution preserves that fallback here rather than
-    /// in the host adapter. A missing roster still serializes as `-1`, which is
-    /// the existing Rust representation of C++'s null `m_owningPlayer`.
-    pub fn xfer_owning_player_index_with_host(&self, host: &mut dyn TeamOwnerXferHost) -> Int {
-        let owner_name = self.owner_name.as_str();
-        if owner_name.is_empty() {
-            return host.neutral_player_index().unwrap_or(-1);
-        }
-        host.player_index_for_name(owner_name)
-            .or_else(|| host.neutral_player_index())
-            .unwrap_or(-1)
-    }
-
-    /// Resolve the owner name read by C++ `TeamPrototype::xfer` through the
-    /// receiving roster. Negative or unknown indices have no C++ Player pointer;
-    /// Rust represents that absence with the prototype's empty owner name.
-    pub fn bind_owner_from_xfer_player_index_with_host(
-        &mut self,
-        player_index: Int,
-        host: &mut dyn TeamOwnerXferHost,
-    ) {
-        if player_index < 0 {
-            self.set_owner_name(String::new().into());
-            return;
-        }
-        self.set_owner_name(
-            host.player_name_for_index(player_index)
-                .unwrap_or_default()
-                .into(),
-        );
     }
 
     /// Check if prototype is singleton
@@ -794,70 +748,6 @@ impl TeamPrototype {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[derive(Default)]
-    struct FixtureOwnerXferHost {
-        by_name: HashMap<String, Int>,
-        neutral: Option<Int>,
-        by_index: HashMap<Int, String>,
-    }
-
-    impl TeamOwnerXferHost for FixtureOwnerXferHost {
-        fn player_index_for_name(&mut self, player_name: &str) -> Option<Int> {
-            self.by_name.get(player_name).copied()
-        }
-
-        fn neutral_player_index(&mut self) -> Option<Int> {
-            self.neutral
-        }
-
-        fn player_name_for_index(&mut self, player_index: Int) -> Option<String> {
-            self.by_index.get(&player_index).cloned()
-        }
-    }
-
-    #[test]
-    fn xfer_owner_index_resolution_keeps_neutral_fallback_in_sim() {
-        let mut host = FixtureOwnerXferHost {
-            by_name: HashMap::from([("OwningPlayer".to_string(), 3)]),
-            neutral: Some(0),
-            by_index: HashMap::new(),
-        };
-        let mut prototype = TeamPrototype::new("Owned".into());
-        prototype.set_owner_name("OwningPlayer".into());
-        assert_eq!(prototype.xfer_owning_player_index_with_host(&mut host), 3);
-
-        prototype.set_owner_name("UnknownPlayer".into());
-        assert_eq!(prototype.xfer_owning_player_index_with_host(&mut host), 0);
-
-        prototype.set_owner_name(String::new().into());
-        assert_eq!(prototype.xfer_owning_player_index_with_host(&mut host), 0);
-
-        host.neutral = None;
-        prototype.set_owner_name("UnknownPlayer".into());
-        assert_eq!(prototype.xfer_owning_player_index_with_host(&mut host), -1);
-    }
-
-    #[test]
-    fn xfer_owner_index_bind_uses_only_the_supplied_receiving_roster() {
-        let mut host = FixtureOwnerXferHost {
-            by_name: HashMap::new(),
-            neutral: None,
-            by_index: HashMap::from([(2, "ReceivingOwner".to_string())]),
-        };
-        let mut prototype = TeamPrototype::new("Owned".into());
-        prototype.set_owner_name("PreviousOwner".into());
-
-        prototype.bind_owner_from_xfer_player_index_with_host(2, &mut host);
-        assert_eq!(prototype.get_owner_name().as_str(), "ReceivingOwner");
-
-        prototype.bind_owner_from_xfer_player_index_with_host(-1, &mut host);
-        assert_eq!(prototype.get_owner_name().as_str(), "");
-
-        prototype.set_owner_name("PreviousOwner".into());
-        prototype.bind_owner_from_xfer_player_index_with_host(99, &mut host);
-        assert_eq!(prototype.get_owner_name().as_str(), "");
-    }
 
     #[test]
     fn detached_clone_uses_independent_runtime_caches() {

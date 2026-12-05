@@ -312,7 +312,7 @@ impl Snapshotable for Team {
         }
 
         if let Some(saved_member_ids) = saved_member_ids {
-            self.saved_member_ids.replace_saved_member_ids(saved_member_ids);
+            self.stage_saved_members(saved_member_ids);
         }
         Ok(())
     }
@@ -324,6 +324,10 @@ impl Snapshotable for Team {
 }
 
 impl Team {
+    pub(crate) fn stage_saved_members(&mut self, member_ids: Vec<ObjectID>) {
+        self.saved_member_ids.replace_saved_member_ids(member_ids);
+    }
+
     /// Team.cpp:2682–2724. Object restore builds the live roster before the
     /// saved IDs are checked. Saved order and duplicates do not replay joins.
     pub(crate) fn validate_restored_members(

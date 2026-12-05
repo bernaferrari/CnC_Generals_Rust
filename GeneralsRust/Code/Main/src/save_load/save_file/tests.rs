@@ -484,6 +484,45 @@ fn supply_drop_archive_round_trip_uses_typed_oclt_without_legacy_frame() {
 }
 
 #[test]
+fn archive_restores_ordered_player_supply_registrations() {
+    let mut source = GameLogic::new();
+    source.add_player(Player::new(0, Team::USA, "Supply owner", true));
+    let player = source.get_player_mut(0).unwrap();
+    let centers = [ObjectId(202), ObjectId(84)];
+    let warehouses = [ObjectId(301), ObjectId(101)];
+    for id in centers {
+        player.add_supply_center(id);
+    }
+    for id in warehouses {
+        player.add_supply_warehouse(id);
+    }
+
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let saved = builder.create_world_snapshot(&source).unwrap();
+    let archive = encode_snapshot_archive(&saved, &fixture_save_info());
+    let decoded = decode_versioned_archive(&archive);
+    assert_eq!(
+        encode_snapshot_archive(&decoded.snapshot, &fixture_save_info()),
+        archive
+    );
+
+    let mut receiving = GameLogic::new();
+    receiving.add_player(Player::new(0, Team::USA, "Supply owner", true));
+    let player = receiving.get_player_mut(0).unwrap();
+    player.add_supply_center(ObjectId(901));
+    player.add_supply_warehouse(ObjectId(802));
+    builder
+        .restore_from_snapshot(&decoded.snapshot, &mut receiving)
+        .unwrap();
+
+    // C++ ResourceGatheringManager::xfer transfers ordered ObjectIDs. Missing
+    // Objects are culled during dock lookup, so loading alone keeps the IDs.
+    let restored = receiving.get_player(0).unwrap();
+    assert_eq!(restored.resource_supply_centers, centers);
+    assert_eq!(restored.resource_supply_warehouses, warehouses);
+}
+
+#[test]
 fn player_general_name_archive_round_trip_uses_typed_pgnm_without_legacy_frame() {
     let mut source = GameLogic::new();
     source.add_player(crate::game_logic::Player::new(

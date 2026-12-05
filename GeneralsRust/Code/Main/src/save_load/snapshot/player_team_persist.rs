@@ -6,7 +6,7 @@ use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 
 
-const PLAYERS_CHUNK_VERSION: u8 = 9;
+const PLAYERS_CHUNK_VERSION: u8 = 10;
 const TEAM_FACTORY_CHUNK_VERSION: u8 = 9;
 const MAX_ATTACKED_BY: usize = 16;
 const MAX_GENERIC_SCRIPTS: usize = 16;
@@ -70,6 +70,9 @@ pub struct PlayerRuntimePersist {
     pub host_alliance_team: Option<i32>,
     pub(crate) host_side_identity: Option<HostSideIdentityPersist>,
     pub host_default_team_id: Option<u32>,
+    /// C++ ResourceGatheringManager.cpp:244 transfers both lists in registration order.
+    pub supply_warehouses: Vec<ObjectId>,
+    pub supply_centers: Vec<ObjectId>,
 }
 
 impl Default for PlayerRuntimePersist {
@@ -101,6 +104,8 @@ impl Default for PlayerRuntimePersist {
             host_alliance_team: None,
             host_side_identity: None,
             host_default_team_id: None,
+            supply_warehouses: Vec::new(),
+            supply_centers: Vec::new(),
         }
     }
 }
@@ -284,6 +289,10 @@ pub(super) fn capture_players_chunk(game_logic: &GameLogic) -> PlayersChunkPersi
             start_position: player.start_position,
         });
         slot.host_default_team_id = player.default_team_id;
+        slot.supply_warehouses
+            .clone_from(&player.resource_supply_warehouses);
+        slot.supply_centers
+            .clone_from(&player.resource_supply_centers);
         slot.sciences = player.unlocked_sciences.iter().cloned().collect();
         slot.sciences_disabled = player.sciences_disabled.iter().cloned().collect();
         slot.sciences_hidden = player.sciences_hidden.iter().cloned().collect();
@@ -440,6 +449,10 @@ pub(super) fn apply_player_to_live(game_logic: &mut GameLogic, persist: &PlayerR
         player.start_position = identity.start_position;
     }
     player.default_team_id = persist.host_default_team_id;
+    player.resource_supply_warehouses
+        .clone_from(&persist.supply_warehouses);
+    player.resource_supply_centers
+        .clone_from(&persist.supply_centers);
     player.sciences_disabled = persist.sciences_disabled.iter().cloned().collect();
     player.sciences_hidden = persist.sciences_hidden.iter().cloned().collect();
     for name in &persist.sciences {

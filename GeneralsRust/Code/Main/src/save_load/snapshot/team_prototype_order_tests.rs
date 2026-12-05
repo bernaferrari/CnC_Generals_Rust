@@ -1,14 +1,14 @@
 //! The typed team-factory record carries visitation order, never alphabetic or ID order.
 use super::player_team_persist::{
-    apply_teams_to_leftover, capture_team_factory_chunk, TeamFactoryChunkPersist,
+    TeamFactoryChunkPersist, apply_teams_to_leftover, capture_team_factory_chunk,
 };
 use crate::game_logic::GameLogic;
 
-fn definitions(world: &GameLogic) {
+fn definitions(world: &GameLogic, owner: &str, controller: u32) {
     let mut factory = world.team_factory.lock().unwrap();
     for name in ["Zulu", "Alpha"] {
         factory
-            .init_team_owned(name.into(), "Owner".into(), false, None, Some(7))
+            .init_team_owned(name.into(), owner.into(), false, None, Some(controller))
             .unwrap();
     }
 }
@@ -17,9 +17,9 @@ fn team_prototype_admission_order_round_trips_typed_record() {
     let source = GameLogic::new();
     let destination = GameLogic::new();
     let peer = GameLogic::new();
-    for world in [&source, &destination, &peer] {
-        definitions(world);
-    }
+    definitions(&source, "SourceOwner", 7);
+    definitions(&destination, "ReceivingOwner", 2);
+    definitions(&peer, "PeerOwner", 3);
     source
         .team_factory
         .lock()
@@ -46,13 +46,20 @@ fn team_prototype_admission_order_round_trips_typed_record() {
         peer.team_factory.lock().unwrap().prototype_names(),
         ["Zulu", "Alpha"]
     );
+    let factory = destination.team_factory.lock().unwrap();
+    let restored = factory.owned_team_prototypes_for_controller(7);
+    assert_eq!(restored.len(), 2);
+    assert!(
+        restored
+            .iter()
+            .all(|prototype| prototype.get_owner_name().as_str() == "ReceivingOwner")
+    );
+    assert!(factory.owned_team_prototypes_for_controller(2).is_empty());
     assert_eq!(
-        destination
-            .team_factory
+        peer.team_factory
             .lock()
             .unwrap()
-            .owned_team_prototypes_for_controller(7)
-            .len(),
-        2
+            .admitted_prototype_controller("Alpha"),
+        Some(Some(3))
     );
 }
