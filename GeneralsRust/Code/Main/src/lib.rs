@@ -1,5 +1,3 @@
-// Auto-trait (Send/Sync) proofs for the async engine traits walk the shared
-// retail texture cache (wgpu handles) deeper than the default 128 levels.
 #![allow(clippy::pedantic)]
 #![allow(clippy::nursery)]
 #![allow(clippy::cargo)]
@@ -34,7 +32,6 @@ extern crate ww3d_renderer_3d as ww3d_renderer_3d;
 pub mod assets;
 pub mod cnc_game_engine;
 pub mod fow_rendering;
-pub mod game_engine;
 pub mod game_logic;
 pub mod game_results_queue;
 pub mod graphics;
@@ -124,7 +121,6 @@ pub mod selection_renderer;
 pub mod unit_control;
 pub mod unit_input_handler;
 pub mod visual_dispatch;
-pub mod win32_game_engine;
 
 // Playability integration
 pub mod ai_skirmish_activity;
@@ -154,17 +150,14 @@ pub mod skirmish_config;
 pub mod command_line;
 pub mod debug_system;
 pub mod deterministic_trace;
-pub mod engine_factory;
 pub mod platform;
 pub mod single_instance;
-pub mod subsystem_interfaces;
 pub mod subsystem_manager;
 pub mod version;
 
 // Re-export main functionality
 pub use ::game_engine::common::frame_clock::FrameClock;
 pub use fow_rendering::*;
-pub use game_engine::*;
 pub use localization::*;
 pub use resource::*;
 pub use ui::*;
@@ -182,16 +175,13 @@ pub use save_load::*;
 pub use selection_renderer::*;
 pub use unit_control::*;
 pub use unit_input_handler::*;
-pub use win32_game_engine::*;
 
 // Re-export new modules
 pub use command_line::*;
 pub use debug_system::*;
 pub use deterministic_trace::*;
-pub use engine_factory::*;
 pub use platform::*;
 pub use single_instance::*;
-pub use subsystem_interfaces::*;
 pub use subsystem_manager::*;
 pub use version::*;
 

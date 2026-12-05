@@ -121,7 +121,6 @@ scoped-tls = "1.0.1"
 # Math & random
 rand = { version = "0.10.2", features = ["std", "std_rng"] }
 glam = { version = "0.33.7", features = ["serde", "bytemuck"] }
-ultraviolet = { version = "0.10.0", features = ["serde", "bytemuck"] }
 wide = "1.7.0"
 
 # UI & graphics

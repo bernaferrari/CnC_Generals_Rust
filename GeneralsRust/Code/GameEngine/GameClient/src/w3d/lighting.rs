@@ -1,8 +1,7 @@
 //! W3D Advanced Lighting System
 
 use bytemuck::{Pod, Zeroable};
-use std::sync::Arc;
-use ultraviolet::{Vec3, Vec4};
+use glam::Vec3;
 use wgpu::{Buffer, Device, Queue};
 
 /// Light data for GPU
@@ -55,7 +54,7 @@ impl W3DLight {
     pub fn directional(direction: Vec3, color: Vec3, intensity: f32) -> Self {
         Self {
             position: Vec3::new(0.0, 0.0, 0.0),
-            direction: direction.normalized(),
+            direction: direction.normalize(),
             color,
             intensity,
             range: f32::INFINITY,
@@ -95,7 +94,7 @@ impl W3DLight {
     ) -> Self {
         Self {
             position,
-            direction: direction.normalized(),
+            direction: direction.normalize(),
             color,
             intensity,
             range,

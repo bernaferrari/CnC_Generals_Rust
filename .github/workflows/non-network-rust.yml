@@ -322,24 +322,24 @@ jobs:
       - name: Check native Main executable
         run: cargo check --locked -p generals_main --bin generals
 
-      - name: Run exact shared factory registry guard on Windows
+      - name: Run exact startup window parity guard on Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          cargo test --locked -p generals_main --lib engine_factory::tests::startup_factory_registry_does_not_duplicate_cross_platform_fallback -- --exact 2>&1 | Tee-Object -Variable factoryOutput
+          cargo test --locked -p generals_main --lib win_main::tests::startup_window_attributes_match_cpp_semantics -- --exact 2>&1 | Tee-Object -Variable startupOutput
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not ($factoryOutput -match '^test result: ok\. 1 passed; 0 failed;')) {
-            throw 'Expected exactly one passing shared factory registry guard'
+          if (-not ($startupOutput -match '^test result: ok\. 1 passed; 0 failed;')) {
+            throw 'Expected exactly one passing startup window parity guard'
           }
 
-      - name: Run containing shared factory tests on Windows
+      - name: Run containing WinMain startup tests on Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          cargo test --locked -p generals_main --lib engine_factory::tests:: 2>&1 | Tee-Object -Variable factoryOutput
+          cargo test --locked -p generals_main --lib win_main::tests:: 2>&1 | Tee-Object -Variable startupOutput
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not ($factoryOutput -match '^test result: ok\. 11 passed; 0 failed;')) {
-            throw 'Expected all eleven shared factory API tests to pass'
+          if (-not ($startupOutput -match '^test result: ok\. 4 passed; 0 failed;')) {
+            throw 'Expected all four WinMain startup tests to pass'
           }
 
   required:

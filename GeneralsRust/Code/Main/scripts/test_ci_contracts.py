@@ -126,17 +126,17 @@ class NonNetworkCiContracts(unittest.TestCase):
         self.assertNotIn("if:", selected[0])
         self.assertNotIn("--no-default-features", selected[0])
 
-    def test_windows_factory_commands_require_actual_positive_test_counts(self) -> None:
+    def test_windows_startup_commands_require_actual_positive_test_counts(self) -> None:
         runtime = workflow_jobs(self.source)["runtime-platforms"]
         steps = re.split(r"^      - name: ", runtime, flags=re.MULTILINE)[1:]
         expected = {
-            "Run exact shared factory registry guard on Windows": (
-                "engine_factory::tests::startup_factory_registry_does_not_duplicate_cross_platform_fallback -- --exact",
+            "Run exact startup window parity guard on Windows": (
+                "win_main::tests::startup_window_attributes_match_cpp_semantics -- --exact",
                 "1",
             ),
-            "Run containing shared factory tests on Windows": (
-                "engine_factory::tests::",
-                "11",
+            "Run containing WinMain startup tests on Windows": (
+                "win_main::tests::",
+                "4",
             ),
         }
         for name, (arguments, count) in expected.items():
@@ -147,9 +147,9 @@ class NonNetworkCiContracts(unittest.TestCase):
                 self.assertIn("if: runner.os == 'Windows'", step)
                 self.assertIn("shell: pwsh", step)
                 self.assertIn(f"cargo test --locked -p generals_main --lib {arguments}", step)
-                self.assertIn("2>&1 | Tee-Object -Variable factoryOutput", step)
+                self.assertIn("2>&1 | Tee-Object -Variable startupOutput", step)
                 self.assertIn("if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }", step)
-                self.assertIn(f"if (-not ($factoryOutput -match '^test result: ok\\. {count} passed; 0 failed;'))", step)
+                self.assertIn(f"if (-not ($startupOutput -match '^test result: ok\\. {count} passed; 0 failed;'))", step)
                 self.assertIn("throw 'Expected", step)
 
 

@@ -14,11 +14,11 @@
 //! performs the equivalent data flow: collecting particle data from active
 //! ParticleSystem instances and submitting it to the ParticleRenderer.
 
-use crate::effects::decals::DecalRenderItem;
 use crate::effects::particle_manager::ParticleSystemManager;
 use crate::effects::particle_renderer::{ParticleRenderer, ParticleUniforms};
-use crate::system::smudge::get_smudge_manager;
+use crate::system::smudge::SmudgeManager;
 use game_engine::common::random_value::RandomState;
+use std::sync::{Arc, Mutex};
 
 /// W3D Particle System Bridge
 ///
@@ -70,6 +70,7 @@ impl W3DParticleSystemBridge {
         depth_view: &wgpu::TextureView,
         uniforms: &ParticleUniforms,
         client_random: &mut RandomState,
+        smudge_manager: &Arc<Mutex<SmudgeManager>>,
         tracer_ray_input: &crate::effects::particle_renderer::TracerRayFxRenderInput<'_>,
         ground_height: Option<&crate::effects::particle_renderer::ParticleGroundHeight<'_>>,
     ) {
@@ -96,10 +97,18 @@ impl W3DParticleSystemBridge {
             smudge_manager,
         );
 
-        let smudges = collect_manager_smudge_render_items_on(smudge_manager);
+        let smudges = smudge_manager
+            .lock()
+            .map(|manager| manager.collect_decal_render_items())
+            .unwrap_or_default();
         if !smudges.is_empty() {
             renderer.render_decals_with_ground_height(
-                encoder, view, depth_view, &smudges, uniforms, ground_height,
+                encoder,
+                view,
+                depth_view,
+                &smudges,
+                uniforms,
+                ground_height,
             );
         }
         renderer.render_tracer_and_ray_fx(encoder, view, depth_view, uniforms, tracer_ray_input);
@@ -118,14 +127,6 @@ impl W3DParticleSystemBridge {
     pub fn is_ready_to_render(&self) -> bool {
         self.ready_to_render
     }
-}
-
-fn collect_manager_smudge_render_items() -> Vec<DecalRenderItem> {
-    let __smudge = get_smudge_manager();
-    let Ok(manager) = __smudge.lock() else {
-        return Vec::new();
-    };
-    manager.collect_decal_render_items()
 }
 
 impl Default for W3DParticleSystemBridge {

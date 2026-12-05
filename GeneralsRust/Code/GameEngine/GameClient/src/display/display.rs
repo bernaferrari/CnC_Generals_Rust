@@ -1098,6 +1098,7 @@ impl Display {
                     &self.depth_view,
                     &uniforms,
                     client_random,
+                    smudge_manager,
                     tracer_ray_input,
                     particle_ground_height,
                 );

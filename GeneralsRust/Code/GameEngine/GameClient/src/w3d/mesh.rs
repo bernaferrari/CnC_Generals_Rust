@@ -4,7 +4,6 @@ use super::{W3DConfig, W3DResult};
 use bytemuck::{Pod, Zeroable};
 use std::sync::Arc;
 use thiserror::Error;
-use ultraviolet::{Vec2, Vec3};
 use wgpu::{Buffer, BufferUsages, Device, util::DeviceExt};
 
 #[derive(Error, Debug)]

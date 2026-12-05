@@ -60,7 +60,6 @@ chrono = { workspace = true }
 
 # 3D Math and linear algebra  
 glam = {workspace = true, features = ["serde"]}
-ultraviolet = {workspace = true, features = ["serde", "bytemuck"]}
 
 # Graphics and rendering (wgpu is the device backend; do not add Direct3D crates)
 wgpu = {workspace = true, features = ["wgsl", "spirv"]}
