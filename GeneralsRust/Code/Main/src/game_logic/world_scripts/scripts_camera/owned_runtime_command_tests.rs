@@ -1327,3 +1327,107 @@ fn skirmish_most_valuable_button_runs_on_its_exact_calling_roster() {
         ScriptActionType::SkirmishPerformCommandbuttonOnMostValuableObject,
     );
 }
+
+#[test]
+fn scripted_paradrop_uses_the_authored_button_during_recharge() {
+    use game_engine::map_data::{MapData, MapWaypoint};
+
+    let mut world = GameLogic::new();
+    world.add_player(Player::new(1, Team::USA, "Paradrops", false));
+    crate::fixture_content::admit_fixture_content_with_actions(
+        &mut world,
+        &[FixtureObject::new("OwnedParadropCenter")
+            .kind_of("STRUCTURE COMMANDCENTER")
+            .health(1000.0)
+            .field("CommandSet = OwnedParadropSet")
+            .module(
+                "Behavior = OCLSpecialPower ModuleTag_Paradrop\n\
+                 SpecialPowerTemplate = SuperweaponParadropAmerica\n\
+                 OCL = SUPERWEAPON_Paradrop1\n\
+                 CreateLocation = CREATE_AT_EDGE_NEAR_SOURCE\nEnd",
+            ),
+        ],
+        &[],
+        "SpecialPower SuperweaponParadropAmerica\n\
+         Enum = SPECIAL_PARADROP_AMERICA\n\
+         ReloadTime = 240000\n\
+         SharedSyncedTimer = Yes\nEnd\n\
+         CommandButton Command_Paradrop\n\
+         Command = SPECIAL_POWER\n\
+         SpecialPower = SuperweaponParadropAmerica\n\
+         Options = NEED_SPECIAL_POWER_SCIENCE NEED_TARGET_POS\nEnd\n\
+         CommandSet OwnedParadropSet\n6 = Command_Paradrop\nEnd\n",
+    );
+    let center = world
+        .create_object_for_player("OwnedParadropCenter", 1, Vec3::new(30.0, 0.0, 30.0))
+        .unwrap();
+    world.host_object_mut(center).unwrap().name = "Paradroppers".into();
+    world.initialize_receiving_named_cache_for_fixture();
+    assert_eq!(
+        world.host_object_id_by_script_name("Paradroppers"),
+        Some(center)
+    );
+    let mut map = MapData::new();
+    map.width = 64;
+    map.height = 64;
+    map.heightmap = vec![0; 4096];
+    map.boundaries = vec![glam::IVec2::new(64, 64)];
+    map.waypoints.push(MapWaypoint {
+        id: 1,
+        name: "Drop Here".into(),
+        location: Vec3::new(100.0, 140.0, 0.0),
+        path_label1: String::new(),
+        path_label2: String::new(),
+        path_label3: String::new(),
+        bi_directional: false,
+    });
+    world
+        .world_services
+        .terrain()
+        .write()
+        .unwrap()
+        .load_map_data(map);
+
+    let mut action = ScriptAction::new(ScriptActionType::NamedUseCommandbuttonAbilityAtWaypoint);
+    for (kind, name) in [
+        (ParameterType::Unit, "Paradroppers"),
+        (ParameterType::CommandbuttonAbility, "Command_Paradrop"),
+        (ParameterType::Waypoint, "Drop Here"),
+    ] {
+        action
+            .add_parameter(Parameter::with_string(kind, name.into()))
+            .unwrap();
+    }
+    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let issue = |world: &mut GameLogic| {
+        let frame = generals_sim::scripting::context::ScriptContext::at_frame(world.frame);
+        engine
+            .friend_execute_action_with_driver_checked(
+                &action,
+                None,
+                frame,
+                &mut super::script_execution_driver::HostScriptExecutionDriver::with_interpreter(
+                    world, &engine,
+                ),
+            )
+            .unwrap();
+    };
+    let power = crate::command_system::SpecialPowerType::Paradrop;
+    assert!(world.is_special_power_ready_for(center, &power));
+    assert!(world.consume_special_power_charge_for(center, &power));
+    assert!(!world.is_special_power_ready_for(center, &power));
+    issue(&mut world);
+    let first = world.host_paradrops().get(1).expect("scripted paradrop");
+    assert_eq!(first.source_object, center);
+    assert_eq!(first.source_owner_player_id, Some(1));
+    assert_eq!(first.target_position, Vec3::new(100.0, 0.0, 140.0));
+    assert_eq!(first.unit_count, 5);
+
+    // Script dispatch skips the player admission gate on the second cast too.
+    issue(&mut world);
+    assert_eq!(world.paradrop_mission_unit_count(2), Some(5));
+
+    world.set_control_bar_override("OwnedParadropSet", 5, None);
+    issue(&mut world);
+    assert_eq!(world.paradrop_mission_unit_count(3), None);
+}

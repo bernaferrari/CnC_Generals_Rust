@@ -64,7 +64,12 @@ impl<'a> CommandExecutor<'a> {
                     .and_then(|module| module.command_power.clone())
             });
             if let Some(power) = power {
-                result = self.execute_special_power(&[id], &power, &target)?;
+                result = if matches!(&target, PowerTarget::Location(_)) {
+                    // Object::doCommandButtonAtPosition sets forced for CMD_FROM_SCRIPT.
+                    self.execute_special_power_with_position_policy(&[id], &power, &target, true)?
+                } else {
+                    self.execute_special_power(&[id], &power, &target)?
+                };
             }
         }
         Ok(result)

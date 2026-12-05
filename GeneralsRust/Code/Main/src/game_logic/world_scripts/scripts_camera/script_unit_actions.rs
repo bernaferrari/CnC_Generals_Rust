@@ -164,6 +164,32 @@ impl GameLogic {
         } else {
             None
         };
+        if let Button::NamedAtWaypoint { .. } = request
+            && let Some(definition) = self.admitted_command_button(button)
+            && definition.command.eq_ignore_ascii_case("SPECIAL_POWER")
+        {
+            // ScriptActions::doNamedUseCommandButtonAbilityAtWaypoint searches
+            // the object's effective command set before issuing the power.
+            let set = source
+                .command_set_override
+                .as_deref()
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned)
+                .or_else(|| self.command_set_for_template(&source.template_name));
+            if set
+                .and_then(|name| self.effective_command_slots(&name))
+                .is_some_and(|slots| slots.iter().flatten().any(|name| name == button))
+            {
+                let _ = CommandExecutor::new_with_target_policy_and_effects(
+                    self,
+                    player,
+                    interpreter,
+                    effects.reborrow(),
+                )
+                .execute_authored_command_button(&members, &definition, position, None);
+            }
+            return Ok(());
+        }
         let _ = CommandExecutor::new_with_target_policy_and_effects(
             self,
             player,

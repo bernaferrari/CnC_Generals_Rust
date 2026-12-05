@@ -94,6 +94,14 @@ impl GameLogic {
         if !self.is_special_power_ready_for(object_id, power) {
             return false;
         }
+        self.start_special_power_recharge_for(object_id, power)
+    }
+
+    pub(crate) fn start_special_power_recharge_for(
+        &mut self,
+        object_id: ObjectId,
+        power: &crate::command_system::SpecialPowerType,
+    ) -> bool {
         let (owner_id, team, parsed_module) = match self.host_object(object_id) {
             Some(o) => (
                 self.player_owner_for_host_object(o),

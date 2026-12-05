@@ -276,6 +276,16 @@ impl<'a> CommandExecutor<'a> {
         power_type: &SpecialPowerType,
         target: &PowerTarget,
     ) -> generals_sim::GameLogicResult<CommandResult> {
+        self.execute_special_power_with_position_policy(units, power_type, target, false)
+    }
+
+    pub(super) fn execute_special_power_with_position_policy(
+        &mut self,
+        units: &[ObjectId],
+        power_type: &SpecialPowerType,
+        target: &PowerTarget,
+        forced_script_position: bool,
+    ) -> generals_sim::GameLogicResult<CommandResult> {
         let _bind = self.bind_services();
         // C++ CommandXlat.cpp:1055-1078 NEED_TARGET_POS: unit under the cursor
         // is only object-in-way. Leftover canDoSpecialPowerAtObject is FALSE;
@@ -318,7 +328,9 @@ impl<'a> CommandExecutor<'a> {
             // gate: their ground clicks fall through to the per-caster loop below,
             // where each power's doSpecialPowerAtLocation residual is a no-op
             // (CashHackSpecialPower.cpp:76-82) and nothing is issued or consumed.
-            if generals_sim::command::special_power_is_location_target_only(power_type) {
+            if !forced_script_position
+                && generals_sim::command::special_power_is_location_target_only(power_type)
+            {
                 let player_index = {
                     let src = self.special_power_source_object(units, power_type);
                     src.and_then(|id| {
@@ -392,6 +404,7 @@ impl<'a> CommandExecutor<'a> {
             .filter(|&id| {
                 self.game_logic.host_object(id).is_some_and(|o| {
                     o.is_alive()
+                        && (!forced_script_position || !o.is_disabled())
                         && (o
                             .thing()
                             .template
@@ -484,10 +497,9 @@ impl<'a> CommandExecutor<'a> {
         let mut any = false;
         for &unit_id in &casters {
             // SharedSyncedTimer residual: player-wide gate for superweapons.
-            let ready = self
-                .game_logic
-                .is_special_power_ready_for(unit_id, power_type);
-            if !ready {
+            if !forced_script_position
+                && !self.game_logic.is_special_power_ready_for(unit_id, power_type)
+            {
                 continue;
             }
             // C++ ActionManager::canDoSpecialPowerAtObject leftover click gates.
@@ -542,14 +554,15 @@ impl<'a> CommandExecutor<'a> {
             {
                 continue;
             }
-            if !consume_at_prep
-                && !consume_after_valid_object
-                && !never_consume
-                && !self
-                    .game_logic
-                    .consume_special_power_charge_for(unit_id, power_type)
-            {
-                continue;
+            if !consume_at_prep && !consume_after_valid_object && !never_consume {
+                let started = if forced_script_position {
+                    self.game_logic.start_special_power_recharge_for(unit_id, power_type)
+                } else {
+                    self.game_logic.consume_special_power_charge_for(unit_id, power_type)
+                };
+                if !started {
+                    continue;
+                }
             }
             // Object::doSpecialPower dispatches to the power module even when
             // the caster has no AI. SpecialAbilityUpdate itself requires an
