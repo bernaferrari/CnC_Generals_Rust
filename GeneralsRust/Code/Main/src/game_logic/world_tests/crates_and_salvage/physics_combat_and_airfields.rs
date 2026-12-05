@@ -2030,6 +2030,24 @@ fn airfield_runway_reservation_limits_parallel_takeoff() {
             "afterburners only at PauseBeforeTakeoff"
         );
     }
+    let queued_column = logic.airfield_runways.slots(af).iter()
+        .position(|slot| slot.next_takeoff == Some(jets[2]))
+        .expect("third jet holds a takeoff queue place");
+    let queued = logic.airfield_runways.slots(af)[queued_column];
+    let builder = crate::save_load::SnapshotBuilder::new();
+    let archive = builder.create_world_snapshot(&logic).unwrap().to_bytes().unwrap();
+    let saved = crate::save_load::snapshot::WorldSnapshot::from_bytes(&archive).unwrap();
+    let mut restored = GameLogic::new();
+    restored.templates = logic.templates.clone();
+    builder.restore_from_snapshot(&saved, &mut restored).unwrap();
+    assert_eq!(restored.airfield_runways.slots(af), logic.airfield_runways.slots(af));
+    restored.transfer_runway_reservation_to_next_in_line(queued.occupant.unwrap());
+    let promoted = restored.airfield_runways.slots(af)[queued_column];
+    assert_eq!(promoted.occupant, Some(jets[2]));
+    assert_eq!(promoted.next_takeoff, None);
+    assert!(promoted.was_in_line);
+    assert_eq!(logic.airfield_runways.slots(af)[queued_column], queued);
+
     // Move first jet clear and tick → frees a runway for third.
     // C++ ParkingPlaceBehavior releases a runway only once the holder is
     // airborne beyond the clear distance.
@@ -2047,10 +2065,11 @@ fn airfield_runway_reservation_limits_parallel_takeoff() {
     // next-in-line jet (ParkingPlaceBehavior m_nextInLineForTakeoff), so the
     // behavioral check is that jets[0] no longer holds a runway.
     let held: std::collections::HashSet<ObjectId> = logic
-        .runway_reservations
-        .get(&af)
-        .map(|slots| slots.iter().flatten().copied().collect())
-        .unwrap_or_default();
+        .airfield_runways
+        .slots(af)
+        .iter()
+        .filter_map(|slot| slot.occupant)
+        .collect();
     assert!(
         !held.contains(&jets[0]),
         "cleared jet must release its runway"
@@ -2174,10 +2193,10 @@ fn airfield_runway_blocks_rtb_landing_when_busy() {
         // Landing runway released after dock.
         assert!(
             logic
-                .runway_reservations
-                .get(&af)
-                .map(|s| !s.iter().any(|x| *x == Some(jet)))
-                .unwrap_or(true)
+                .airfield_runways
+                .slots(af)
+                .iter()
+                .all(|slot| slot.occupant != Some(jet))
         );
     }
 }

@@ -487,12 +487,7 @@ pub struct GameLogic {
     pub(super) airfield_parking_spaces:
         std::collections::HashMap<ObjectId, Vec<AirfieldParkingSpace>>,
     /// C++ ParkingPlaceBehavior runway in-use residual (airfield → runway slots → jet).
-    pub(super) runway_reservations: std::collections::HashMap<ObjectId, Vec<Option<ObjectId>>>,
-    /// C++ `RunwayInfo::m_nextInLineForTakeoff` (same length as `runway_reservations`).
-    pub(super) airfield_runway_next_in_line:
-        std::collections::HashMap<ObjectId, Vec<Option<ObjectId>>>,
-    /// C++ `RunwayInfo::m_wasInLine` (same length as `runway_reservations`).
-    pub(super) airfield_runway_was_in_line: std::collections::HashMap<ObjectId, Vec<bool>>,
+    pub(super) airfield_runways: generals_sim::airfield_runways::AirfieldRunways,
     /// C++ `HeliTakeoffOrLandingState` two-point climb/descent (NeedsRunway=No).
     pub(super) heli_takeoff_or_landing:
         std::collections::HashMap<ObjectId, HostHeliTakeoffOrLanding>,

@@ -150,7 +150,7 @@ use std::time::SystemTime;
 /// Version 155 stores active panic state directly as a typed Object module.
 /// Version 156 moves neutron and cruise missile flight to the object roster.
 /// Version 160 stores polygon water elevations and water-transition names.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 162;
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 163;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {
@@ -642,19 +642,6 @@ pub struct AirfieldParkingFieldSnapshot {
     pub spaces: Vec<AirfieldParkingSpaceSnapshot>,
 }
 
-/// C++ `RunwayInfo::m_inUseBy` / `m_nextInLineForTakeoff`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct AirfieldRunwaySnapshot {
-    pub airfield_id: ObjectId,
-    pub occupants: Vec<Option<ObjectId>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct AirfieldRunwayWasInLineSnapshot {
-    pub airfield_id: ObjectId,
-    pub was_in_line: Vec<bool>,
-}
-
 /// C++ `Object` hangar index written by ParkingPlace / FlightDeck reserve.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct AirfieldJetStallSnapshot {
@@ -701,16 +688,19 @@ pub struct FlightDeckPersistSnapshot {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct AirfieldParkingWorldSnapshot {
     pub fields: Vec<AirfieldParkingFieldSnapshot>,
-    pub runways: Vec<AirfieldRunwaySnapshot>,
-    pub next_in_line: Vec<AirfieldRunwaySnapshot>,
-    pub was_in_line: Vec<AirfieldRunwayWasInLineSnapshot>,
+    pub runways: Vec<generals_sim::airfield_runways::AirfieldRunwayReservations>,
     pub jet_stalls: Vec<AirfieldJetStallSnapshot>,
     pub flight_decks: Vec<FlightDeckPersistSnapshot>,
     pub healing: Vec<generals_sim::airfield_healing::AirfieldHealing>,
 }
 
 impl AirfieldParkingWorldSnapshot {
-    pub(crate) fn validate_healing(&self) -> SaveLoadResult<()> {
+    pub(crate) fn validate(&self) -> SaveLoadResult<()> {
+        if !generals_sim::airfield_runways::AirfieldRunways::validate_snapshot(&self.runways) {
+            return Err(crate::save_load::SaveLoadError::Corrupted(
+                "invalid airfield runway reservations".into(),
+            ));
+        }
         if !generals_sim::airfield_healing::AirfieldHealingRoster::validate_snapshot(&self.healing) {
             return Err(crate::save_load::SaveLoadError::Corrupted(
                 "invalid airfield healing continuation".into(),

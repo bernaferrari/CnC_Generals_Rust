@@ -27,26 +27,8 @@ impl GameLogic {
                 }
             }
         }
-        if let Some(runways) = self.runway_reservations.get_mut(&airfield_id) {
-            for (index, runway) in runways.iter_mut().enumerate() {
-                if runway.is_some_and(|id| !live(id)) {
-                    *runway = None;
-                    if let Some(was) = self
-                        .airfield_runway_was_in_line
-                        .get_mut(&airfield_id)
-                        .and_then(|rows| rows.get_mut(index))
-                    {
-                        *was = false;
-                    }
-                }
-            }
-        }
-        if let Some(next) = self.airfield_runway_next_in_line.get_mut(&airfield_id) {
-            for slot in next {
-                if slot.is_some_and(|id| !live(id)) {
-                    *slot = None;
-                }
-            }
+        for runway in self.airfield_runways.slots_mut(airfield_id) {
+            runway.purge_dead(live);
         }
         self.airfield_healing.retain_healees(airfield_id, self.frame, live);
         self.sync_airfield_hangar_doors(airfield_id);

@@ -446,39 +446,7 @@ impl GameLogic {
 
     /// C++ `ParkingPlaceBehavior::transferRunwayReservationToNextInLineForTakeoff`.
     pub(crate) fn transfer_runway_reservation_to_next_in_line(&mut self, jet_id: ObjectId) {
-        let airfields: Vec<ObjectId> = self.runway_reservations.keys().copied().collect();
-        for af_id in airfields {
-            let Some(slots) = self.runway_reservations.get(&af_id) else {
-                continue;
-            };
-            let Some(idx) = slots.iter().position(|s| *s == Some(jet_id)) else {
-                continue;
-            };
-            let next = self
-                .airfield_runway_next_in_line
-                .get(&af_id)
-                .and_then(|next| next.get(idx))
-                .copied()
-                .flatten();
-            let Some(next_id) = next else {
-                continue;
-            };
-            if let Some(slots) = self.runway_reservations.get_mut(&af_id) {
-                if idx < slots.len() {
-                    slots[idx] = Some(next_id);
-                }
-            }
-            if let Some(queue) = self.airfield_runway_next_in_line.get_mut(&af_id) {
-                if idx < queue.len() {
-                    queue[idx] = None;
-                }
-            }
-            if let Some(was) = self.airfield_runway_was_in_line.get_mut(&af_id) {
-                if idx < was.len() {
-                    was[idx] = true;
-                }
-            }
-        }
+        self.airfield_runways.transfer_to_next(jet_id);
     }
 
     pub(in crate::game_logic) fn receiving_jet_producer_location_owned(&mut self, id: ObjectId) {
@@ -1099,19 +1067,8 @@ impl GameLogic {
         };
         info.runway_approach.y =
             runway_end.y + metadata.approach_height + metadata.landing_deck_height_offset;
-        if self
-            .airfield_runway_was_in_line
-            .get(&airfield_id)
-            .and_then(|flags| flags.get(col))
-            .copied()
-            .unwrap_or(false)
-            && self
-                .runway_reservations
-                .get(&airfield_id)
-                .and_then(|slots| slots.get(col))
-                .copied()
-                .flatten()
-                == Some(jet_id)
+        if self.airfield_runways.slots(airfield_id).get(col)
+            .is_some_and(|slot| slot.was_in_line && slot.occupant == Some(jet_id))
         {
             info.runway_start = info.runway_prep;
         }
@@ -1142,33 +1099,7 @@ impl GameLogic {
         if runway_count == 0 {
             return None;
         }
-        {
-            let slots = self
-                .runway_reservations
-                .entry(airfield_id)
-                .or_insert_with(|| vec![None; runway_count]);
-            if slots.len() != runway_count {
-                slots.resize(runway_count, None);
-            }
-        }
-        {
-            let next = self
-                .airfield_runway_next_in_line
-                .entry(airfield_id)
-                .or_insert_with(|| vec![None; runway_count]);
-            if next.len() != runway_count {
-                next.resize(runway_count, None);
-            }
-        }
-        {
-            let was = self
-                .airfield_runway_was_in_line
-                .entry(airfield_id)
-                .or_insert_with(|| vec![false; runway_count]);
-            if was.len() != runway_count {
-                was.resize(runway_count, false);
-            }
-        }
+        self.airfield_runways.ensure_layout(airfield_id, runway_count);
         Some(runway_count)
     }
 
@@ -1191,9 +1122,9 @@ impl GameLogic {
     }
 
     fn jet_holds_airfield_runway(&self, airfield_id: ObjectId, jet_id: ObjectId) -> bool {
-        self.runway_reservations
-            .get(&airfield_id)
-            .is_some_and(|slots| slots.iter().any(|slot| *slot == Some(jet_id)))
+        self.airfield_runways.slots(airfield_id)
+            .iter()
+            .any(|slot| slot.occupant == Some(jet_id))
     }
 
 
@@ -2118,32 +2049,6 @@ impl GameLogic {
             .unwrap_or(0)
     }
 
-    /// Ensure runway slots are sized from the same authored ParkingPlace
-    /// metadata.  `HasRunways = No` yields no synthetic runway.
-    pub(crate) fn airfield_runway_slots_mut(
-        &mut self,
-        airfield_id: ObjectId,
-    ) -> Option<&mut Vec<Option<ObjectId>>> {
-        let runway_count = self
-            .objects
-            .get(&airfield_id)
-            .filter(|object| Self::has_usable_airfield_parking_behavior(object))
-            .and_then(|object| object.thing().template.parking_place.as_ref())
-            .and_then(|metadata| metadata.runway_count())?;
-        if runway_count == 0 {
-            return None;
-        }
-        let slots = self
-            .runway_reservations
-            .entry(airfield_id)
-            .or_insert_with(|| vec![None; runway_count]);
-        if slots.len() != runway_count {
-            slots.resize(runway_count, None);
-            slots.truncate(runway_count);
-        }
-        Some(slots)
-    }
-
     /// C++ ParkingPlaceBehavior::transferRunwayReservationToNext / reserve residual.
     ///
     /// Returns runway index when a free runway is reserved for `jet_id`.
@@ -2168,103 +2073,26 @@ impl GameLogic {
         // docked jet always has a stall→runway mapping. Rebuild the host
         // table the same way before the column lookup.
         self.normalize_airfield_parking_spaces(airfield_id);
-        if let Some(slots) = self.runway_reservations.get(&airfield_id) {
-            if let Some(idx) = slots.iter().position(|s| *s == Some(jet_id)) {
-                return Some(idx);
-            }
+        if let Some(index) = self.airfield_runways.slots(airfield_id)
+            .iter().position(|slot| slot.occupant == Some(jet_id))
+        {
+            return Some(index);
         }
         // C++: no stall → DEBUG_CRASH and false. Never first-free across columns.
         let column = self.airfield_parking_runway_column(airfield_id, jet_id)?;
-        let in_use = self
-            .runway_reservations
-            .get(&airfield_id)
-            .and_then(|slots| slots.get(column))
-            .copied()
-            .flatten();
-        if in_use == Some(jet_id) {
-            return Some(column);
-        }
-        if in_use.is_none() {
-            if let Some(slots) = self.runway_reservations.get_mut(&airfield_id) {
-                if let Some(slot) = slots.get_mut(column) {
-                    *slot = Some(jet_id);
-                }
-            }
-            let was_in_line = self
-                .airfield_runway_next_in_line
-                .get(&airfield_id)
-                .and_then(|next| next.get(column))
-                .copied()
-                .flatten()
-                == Some(jet_id);
-            if let Some(next) = self.airfield_runway_next_in_line.get_mut(&airfield_id) {
-                if let Some(slot) = next.get_mut(column) {
-                    if *slot == Some(jet_id) {
-                        *slot = None;
-                    }
-                }
-            }
-            if let Some(was) = self.airfield_runway_was_in_line.get_mut(&airfield_id) {
-                if let Some(flag) = was.get_mut(column) {
-                    *flag = was_in_line;
-                }
-            }
-            return Some(column);
-        }
-        if !for_landing {
-            let next_free = self
-                .airfield_runway_next_in_line
-                .get(&airfield_id)
-                .and_then(|next| next.get(column))
-                .copied()
-                .flatten()
-                .is_none();
-            if next_free {
-                if let Some(next) = self.airfield_runway_next_in_line.get_mut(&airfield_id) {
-                    if let Some(slot) = next.get_mut(column) {
-                        *slot = Some(jet_id);
-                    }
-                }
-            }
-        }
-        None
+        let slot = self.airfield_runways.slots_mut(airfield_id).get_mut(column)?;
+        slot.reserve(jet_id, for_landing).then_some(column)
     }
 
     /// Release any runway held by this jet (all airfields).
     pub(crate) fn release_airfield_runway_for_jet(&mut self, jet_id: ObjectId) {
-        for slots in self.runway_reservations.values_mut() {
-            for s in slots.iter_mut() {
-                if *s == Some(jet_id) {
-                    *s = None;
-                }
-            }
-        }
-        for next in self.airfield_runway_next_in_line.values_mut() {
-            for s in next.iter_mut() {
-                if *s == Some(jet_id) {
-                    *s = None;
-                }
-            }
-        }
-        for (airfield_id, slots) in self.runway_reservations.iter() {
-            if let Some(was) = self.airfield_runway_was_in_line.get_mut(airfield_id) {
-                for (idx, holder) in slots.iter().enumerate() {
-                    if holder.is_none() {
-                        if let Some(flag) = was.get_mut(idx) {
-                            *flag = false;
-                        }
-                    }
-                }
-            }
-        }
+        self.airfield_runways.release_aircraft(jet_id);
     }
 
     /// Count reserved runways at airfield.
     pub(crate) fn airfield_runway_reserved_count(&self, airfield_id: ObjectId) -> usize {
-        self.runway_reservations
-            .get(&airfield_id)
-            .map(|s| s.iter().filter(|x| x.is_some()).count())
-            .unwrap_or(0)
+        self.airfield_runways.slots(airfield_id)
+            .iter().filter(|slot| slot.occupant.is_some()).count()
     }
 
     /// C++ JetAIUpdate runway takeoff residual: reserve runway, taxi to prep, then climb.
@@ -2392,12 +2220,8 @@ impl GameLogic {
             .copied()
             .take(taxi.len().saturating_sub(1))
             .collect();
-        let waited = self
-            .airfield_runway_was_in_line
-            .get(&af_id)
-            .and_then(|flags| flags.get(runway_idx))
-            .copied()
-            .unwrap_or(false);
+        let waited = self.airfield_runways.slots(af_id).get(runway_idx)
+            .is_some_and(|slot| slot.was_in_line);
         // C++ taxi is ground SET_TAXIING — do not lift to ApproachHeight yet.
         if !self.uncontain_jet_for_ground_taxi(jet_id) {
             self.release_airfield_runway_for_jet(jet_id);
@@ -2452,22 +2276,17 @@ impl GameLogic {
         use crate::game_logic::host_dock_contain_exit_heal_residual::PARKING_PLACE_RUNWAY_CLEAR_DIST;
         let clear_sq = PARKING_PLACE_RUNWAY_CLEAR_DIST * PARKING_PLACE_RUNWAY_CLEAR_DIST;
         let mut to_clear: Vec<(ObjectId, usize, bool)> = Vec::new();
-        let airfields: Vec<ObjectId> = self.runway_reservations.keys().copied().collect();
+        let airfields: Vec<ObjectId> = self.airfield_runways.ids().collect();
         for af_id in airfields {
             let af_pos = match self.objects.get(&af_id) {
                 Some(o) if Self::has_usable_airfield_parking_behavior(o) => o.get_position(),
                 _ => {
-                    self.runway_reservations.remove(&af_id);
-                    self.airfield_runway_next_in_line.remove(&af_id);
-                    self.airfield_runway_was_in_line.remove(&af_id);
+                    self.airfield_runways.remove(af_id);
                     continue;
                 }
             };
-            let Some(slots) = self.runway_reservations.get(&af_id) else {
-                continue;
-            };
-            for (idx, holder) in slots.iter().enumerate() {
-                let Some(jet_id) = *holder else {
+            for (idx, slot) in self.airfield_runways.slots(af_id).iter().enumerate() {
+                let Some(jet_id) = slot.occupant else {
                     continue;
                 };
                 let (clear, dead) = match self.objects.get(&jet_id) {
@@ -2490,27 +2309,8 @@ impl GameLogic {
             }
         }
         for (af_id, idx, dead) in to_clear {
-            let next = self
-                .airfield_runway_next_in_line
-                .get(&af_id)
-                .and_then(|next| next.get(idx))
-                .copied()
-                .flatten()
-                .filter(|_| !dead);
-            if let Some(slots) = self.runway_reservations.get_mut(&af_id) {
-                if idx < slots.len() {
-                    slots[idx] = next;
-                }
-            }
-            if let Some(queue) = self.airfield_runway_next_in_line.get_mut(&af_id) {
-                if idx < queue.len() {
-                    queue[idx] = None;
-                }
-            }
-            if let Some(was) = self.airfield_runway_was_in_line.get_mut(&af_id) {
-                if idx < was.len() {
-                    was[idx] = next.is_some();
-                }
+            if let Some(slot) = self.airfield_runways.slots_mut(af_id).get_mut(idx) {
+                slot.complete_reservation(!dead);
             }
         }
     }
@@ -3444,49 +3244,17 @@ impl GameLogic {
         }
     }
 
-    pub fn snapshot_runway_reservations(&self) -> Vec<(ObjectId, Vec<Option<ObjectId>>)> {
-        let mut rows: Vec<_> = self
-            .runway_reservations
-            .iter()
-            .map(|(&id, slots)| (id, slots.clone()))
-            .collect();
-        rows.sort_by_key(|(id, _)| id.0);
-        rows
+    pub(crate) fn snapshot_airfield_runways(
+        &self,
+    ) -> Vec<generals_sim::airfield_runways::AirfieldRunwayReservations> {
+        self.airfield_runways.snapshot()
     }
 
-    pub fn restore_runway_reservations(&mut self, rows: Vec<(ObjectId, Vec<Option<ObjectId>>)>) {
-        self.runway_reservations = rows.into_iter().collect();
-    }
-
-    pub fn snapshot_airfield_runway_next_in_line(&self) -> Vec<(ObjectId, Vec<Option<ObjectId>>)> {
-        let mut rows: Vec<_> = self
-            .airfield_runway_next_in_line
-            .iter()
-            .map(|(&id, slots)| (id, slots.clone()))
-            .collect();
-        rows.sort_by_key(|(id, _)| id.0);
-        rows
-    }
-
-    pub fn restore_airfield_runway_next_in_line(
+    pub(crate) fn restore_airfield_runways(
         &mut self,
-        rows: Vec<(ObjectId, Vec<Option<ObjectId>>)>,
+        rows: &[generals_sim::airfield_runways::AirfieldRunwayReservations],
     ) {
-        self.airfield_runway_next_in_line = rows.into_iter().collect();
-    }
-
-    pub fn snapshot_airfield_runway_was_in_line(&self) -> Vec<(ObjectId, Vec<bool>)> {
-        let mut rows: Vec<_> = self
-            .airfield_runway_was_in_line
-            .iter()
-            .map(|(&id, slots)| (id, slots.clone()))
-            .collect();
-        rows.sort_by_key(|(id, _)| id.0);
-        rows
-    }
-
-    pub fn restore_airfield_runway_was_in_line(&mut self, rows: Vec<(ObjectId, Vec<bool>)>) {
-        self.airfield_runway_was_in_line = rows.into_iter().collect();
+        self.airfield_runways.restore(rows);
     }
 }
 

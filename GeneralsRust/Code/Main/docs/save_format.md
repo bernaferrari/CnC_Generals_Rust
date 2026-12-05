@@ -157,7 +157,7 @@ payload exactly.
 - GameClient restores typed Drawable records from the GeneralsRust archive.
   Hosted post-load processing applies the receiving Object transform and
   restarts eligible ambient audio on the receiving mixer.
-- Archive 21 and world schema 162 are the supported save versions. Schema 117
+- Archive 21 and world schema 163 are the supported save versions. Schema 117
   removed positional lifecycle bytes. Schema 118 records SpawnBehavior
   continuation separately from constructor-owned state. Schema 119 includes
   the tertiary weapon leech-range latch in typed WLCH rows. Schema 120
@@ -239,7 +239,7 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break. `validate_world_snapshot_version` accepts exactly world schema 162.
+break. `validate_world_snapshot_version` accepts exactly world schema 163.
 Archive readers reject versions other than 21 before decoding the
 world body, and the world decoder rejects trailing positional bytes.
 The world builder collects lifecycle records directly from their typed
@@ -468,3 +468,7 @@ A restored plane resumes approach, release, or departure from that mission.
 World schema 162 stores command bar overrides as command set, slot, and an
 optional button. A record without a button removes its slot. An omitted slot
 retains its authored button. Restore rejects invalid or duplicated slots.
+
+World schema 163 stores each land runway's current aircraft, next takeoff,
+and queue flag together in one typed row. Restore rejects duplicate airfield
+rows and invalid runway identities.

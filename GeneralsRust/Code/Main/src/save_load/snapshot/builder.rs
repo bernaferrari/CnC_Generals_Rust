@@ -1946,32 +1946,7 @@ impl SnapshotBuilder {
                         .collect(),
                 })
                 .collect(),
-            runways: game_logic
-                .snapshot_runway_reservations()
-                .into_iter()
-                .map(|(airfield_id, occupants)| AirfieldRunwaySnapshot {
-                    airfield_id,
-                    occupants,
-                })
-                .collect(),
-            next_in_line: game_logic
-                .snapshot_airfield_runway_next_in_line()
-                .into_iter()
-                .map(|(airfield_id, occupants)| AirfieldRunwaySnapshot {
-                    airfield_id,
-                    occupants,
-                })
-                .collect(),
-            was_in_line: game_logic
-                .snapshot_airfield_runway_was_in_line()
-                .into_iter()
-                .map(
-                    |(airfield_id, was_in_line)| AirfieldRunwayWasInLineSnapshot {
-                        airfield_id,
-                        was_in_line,
-                    },
-                )
-                .collect(),
+            runways: game_logic.snapshot_airfield_runways(),
             jet_stalls,
             flight_decks: game_logic.snapshot_flight_deck_occupancy(),
             healing: game_logic.snapshot_airfield_healing(),
@@ -2004,30 +1979,7 @@ impl SnapshotBuilder {
                 })
                 .collect(),
         );
-        game_logic.restore_runway_reservations(
-            snapshot
-                .airfield_parking
-                .runways
-                .iter()
-                .map(|runway| (runway.airfield_id, runway.occupants.clone()))
-                .collect(),
-        );
-        game_logic.restore_airfield_runway_next_in_line(
-            snapshot
-                .airfield_parking
-                .next_in_line
-                .iter()
-                .map(|runway| (runway.airfield_id, runway.occupants.clone()))
-                .collect(),
-        );
-        game_logic.restore_airfield_runway_was_in_line(
-            snapshot
-                .airfield_parking
-                .was_in_line
-                .iter()
-                .map(|runway| (runway.airfield_id, runway.was_in_line.clone()))
-                .collect(),
-        );
+        game_logic.restore_airfield_runways(&snapshot.airfield_parking.runways);
         for stall in &snapshot.airfield_parking.jet_stalls {
             if let Some(object) = game_logic.host_object_mut(stall.object_id) {
                 object.airfield_parking_space_index = stall.space_index;

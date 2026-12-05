@@ -275,9 +275,7 @@ impl GameLogic {
             ecm_residual_jams: 0,
             microwaves: crate::game_logic::host_microwave::HostMicrowaveRegistry::new(),
             airfield_parking_spaces: std::collections::HashMap::new(),
-            runway_reservations: std::collections::HashMap::new(),
-            airfield_runway_next_in_line: std::collections::HashMap::new(),
-            airfield_runway_was_in_line: std::collections::HashMap::new(),
+            airfield_runways: Default::default(),
             heli_takeoff_or_landing: std::collections::HashMap::new(),
             airfield_healing: Default::default(),
 
@@ -1078,9 +1076,7 @@ impl GameLogic {
         self.ecm_residual_jams = 0;
         self.microwaves.clear();
         self.airfield_parking_spaces.clear();
-        self.runway_reservations.clear();
-        self.airfield_runway_next_in_line.clear();
-        self.airfield_runway_was_in_line.clear();
+        self.airfield_runways.clear();
         self.heli_takeoff_or_landing.clear();
         self.airfield_healing.clear();
 

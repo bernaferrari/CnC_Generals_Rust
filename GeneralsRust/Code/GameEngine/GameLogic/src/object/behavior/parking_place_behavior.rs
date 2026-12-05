@@ -79,12 +79,7 @@ struct RunwayInfo {
     start: Coord3D,
     /// Runway end position
     end: Coord3D,
-    /// Object currently using runway
-    in_use_by: ObjectID,
-    /// Next object waiting for takeoff
-    next_in_line_for_takeoff: ObjectID,
-    /// Whether current user was in line
-    was_in_line: Bool,
+    reservation: generals_sim::airfield_runways::RunwaySlot<ObjectID>,
 }
 
 /// Healing information structure
@@ -491,9 +486,7 @@ impl ParkingPlaceBehavior {
                 self.runways.push(RunwayInfo {
                     start,
                     end,
-                    in_use_by: OBJECT_INVALID_ID,
-                    next_in_line_for_takeoff: OBJECT_INVALID_ID,
-                    was_in_line: false,
+                    reservation: Default::default(),
                 });
             }
         }
@@ -527,23 +520,11 @@ impl ParkingPlaceBehavior {
         }
 
         for runway in &mut self.runways {
-            if runway.in_use_by != OBJECT_INVALID_ID {
-                let is_dead = TheGameLogic::find_object_by_id(runway.in_use_by)
-                    .and_then(|obj| obj.read().ok().map(|g| g.is_effectively_dead()))
-                    .unwrap_or(true);
-                if is_dead {
-                    runway.in_use_by = OBJECT_INVALID_ID;
-                    runway.was_in_line = false;
-                }
-            }
-            if runway.next_in_line_for_takeoff != OBJECT_INVALID_ID {
-                let is_dead = TheGameLogic::find_object_by_id(runway.next_in_line_for_takeoff)
-                    .and_then(|obj| obj.read().ok().map(|g| g.is_effectively_dead()))
-                    .unwrap_or(true);
-                if is_dead {
-                    runway.next_in_line_for_takeoff = OBJECT_INVALID_ID;
-                }
-            }
+            runway.reservation.purge_dead(|id| {
+                TheGameLogic::find_object_by_id(id)
+                    .and_then(|object| object.read().ok().map(|object| !object.is_effectively_dead()))
+                    .unwrap_or(false)
+            });
         }
 
         // Purge dead from healing list
@@ -734,7 +715,7 @@ impl ParkingPlaceBehavior {
         info.runway_takeoff_dist = (dx * dx + dy * dy + dz * dz).sqrt();
 
         for rw in &self.runways {
-            if rw.in_use_by == id && rw.was_in_line {
+            if rw.reservation.occupant == Some(id) && rw.reservation.was_in_line {
                 info.runway_start = info.runway_prep;
             }
         }
@@ -783,27 +764,9 @@ impl ParkingPlaceBehavior {
             return false;
         };
 
-        if let Some(runway) = self.runways.get_mut(runway_idx as usize) {
-            if runway.in_use_by == id {
-                return true;
-            } else if runway.in_use_by == OBJECT_INVALID_ID {
-                runway.in_use_by = id;
-
-                if runway.next_in_line_for_takeoff == id {
-                    runway.next_in_line_for_takeoff = OBJECT_INVALID_ID;
-                    runway.was_in_line = true;
-                } else {
-                    runway.was_in_line = false;
-                }
-
-                return true;
-            } else if !for_landing && runway.next_in_line_for_takeoff == OBJECT_INVALID_ID {
-                runway.next_in_line_for_takeoff = id;
-                return false; // yes, that's right (C++ comment line 498)
-            }
-        }
-
-        false
+        id != OBJECT_INVALID_ID
+            && self.runways.get_mut(runway_idx as usize)
+                .is_some_and(|runway| runway.reservation.reserve(id, for_landing))
     }
 
     /// Release runway reservation
@@ -813,13 +776,7 @@ impl ParkingPlaceBehavior {
         self.purge_dead();
 
         for runway in &mut self.runways {
-            if runway.in_use_by == id {
-                runway.in_use_by = OBJECT_INVALID_ID;
-                runway.was_in_line = false;
-            }
-            if runway.next_in_line_for_takeoff == id {
-                runway.next_in_line_for_takeoff = OBJECT_INVALID_ID;
-            }
+            runway.reservation.release(id);
         }
     }
 
@@ -1088,9 +1045,9 @@ impl Snapshotable for ParkingPlaceBehavior {
         xfer.xfer_unsigned_byte(&mut runways_count)
             .map_err(|e| e.to_string())?;
         for runway in self.runways.iter().take(runways_count as usize) {
-            let mut in_use_by = runway.in_use_by;
-            let mut next_in_line = runway.next_in_line_for_takeoff;
-            let mut was_in_line = runway.was_in_line;
+            let mut in_use_by = runway.reservation.occupant.unwrap_or(OBJECT_INVALID_ID);
+            let mut next_in_line = runway.reservation.next_takeoff.unwrap_or(OBJECT_INVALID_ID);
+            let mut was_in_line = runway.reservation.was_in_line;
             xfer.xfer_object_id(&mut in_use_by)
                 .map_err(|e| e.to_string())?;
             xfer.xfer_object_id(&mut next_in_line)
@@ -1171,9 +1128,9 @@ impl Snapshotable for ParkingPlaceBehavior {
             .map_err(|e| e.to_string())?;
         if xfer.get_xfer_mode() == XferMode::Save {
             for runway in self.runways.iter().take(runways_count as usize) {
-                let mut in_use_by = runway.in_use_by;
-                let mut next_in_line = runway.next_in_line_for_takeoff;
-                let mut was_in_line = runway.was_in_line;
+                let mut in_use_by = runway.reservation.occupant.unwrap_or(OBJECT_INVALID_ID);
+                let mut next_in_line = runway.reservation.next_takeoff.unwrap_or(OBJECT_INVALID_ID);
+                let mut was_in_line = runway.reservation.was_in_line;
                 xfer.xfer_object_id(&mut in_use_by)
                     .map_err(|e| e.to_string())?;
                 xfer.xfer_object_id(&mut next_in_line)
@@ -1193,9 +1150,10 @@ impl Snapshotable for ParkingPlaceBehavior {
                 xfer.xfer_bool(&mut was_in_line)
                     .map_err(|e| e.to_string())?;
                 if let Some(runway) = self.runways.get_mut(index) {
-                    runway.in_use_by = in_use_by;
-                    runway.next_in_line_for_takeoff = next_in_line;
-                    runway.was_in_line = was_in_line;
+                    runway.reservation.occupant = (in_use_by != OBJECT_INVALID_ID).then_some(in_use_by);
+                    runway.reservation.next_takeoff =
+                        (next_in_line != OBJECT_INVALID_ID).then_some(next_in_line);
+                    runway.reservation.was_in_line = was_in_line;
                 }
             }
         }
@@ -1851,7 +1809,7 @@ impl ParkingPlaceBehavior {
         info.runway_takeoff_dist = (dx * dx + dy * dy + dz * dz).sqrt();
 
         for rw in &self.runways {
-            if rw.in_use_by == id && rw.was_in_line {
+            if rw.reservation.occupant == Some(id) && rw.reservation.was_in_line {
                 info.runway_start = info.runway_prep;
                 info.runway_landing_start = info.runway_prep;
             }
@@ -1946,17 +1904,15 @@ impl ParkingPlaceBehaviorInterfaceTrait for ParkingPlaceBehavior {
         };
 
         let _ = reservation_type;
-        runway.in_use_by
+        runway.reservation.occupant.unwrap_or(OBJECT_INVALID_ID)
     }
 
     fn transfer_runway_reservation_to_next_in_line_for_takeoff(&mut self, id: ObjectID) {
         self.build_info();
         self.purge_dead();
         for runway in &mut self.runways {
-            if runway.in_use_by == id && runway.next_in_line_for_takeoff != OBJECT_INVALID_ID {
-                runway.in_use_by = runway.next_in_line_for_takeoff;
-                runway.was_in_line = true;
-                runway.next_in_line_for_takeoff = OBJECT_INVALID_ID;
+            if runway.reservation.occupant == Some(id) && runway.reservation.next_takeoff.is_some() {
+                runway.reservation.complete_reservation(true);
             }
         }
     }
