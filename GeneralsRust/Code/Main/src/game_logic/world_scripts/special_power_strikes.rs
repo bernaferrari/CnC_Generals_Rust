@@ -388,8 +388,7 @@ impl GameLogic {
                         if let Some(mid) = spawned {
                             let live = self
                                 .objects
-                                .get(&mid)
-                                .and_then(|o| o.neutron_missile_update.as_ref())
+                                .neutron_missile_flight(mid)
                                 .is_some_and(|d| !d.is_cruise);
                             if live {
                                 if let Some(s) = self.special_power_strikes.get_mut(id) {

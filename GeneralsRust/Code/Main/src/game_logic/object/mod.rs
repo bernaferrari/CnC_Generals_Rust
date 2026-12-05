@@ -1720,10 +1720,6 @@ pub struct Object {
     #[serde(default)]
     pub fuel_air_gas_slow_death:
         Option<crate::game_logic::host_fuel_air_gas_slow_death::HostFuelAirGasSlowDeathData>,
-    /// C++ NeutronMissileUpdate residual flight.
-    #[serde(default)]
-    pub neutron_missile_update:
-        Option<crate::game_logic::host_neutron_missile_update::HostNeutronMissileUpdateData>,
     /// C++ MissileLauncherBuildingUpdate door state (Scud Storm / Nuke silo).
     #[serde(default)]
     pub missile_launcher_building: Option<

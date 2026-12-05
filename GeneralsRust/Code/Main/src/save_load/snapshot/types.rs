@@ -148,7 +148,8 @@ use std::time::SystemTime;
 /// Version 151 also writes the scripted camera continuation directly.
 /// Version 154 stores the receiving cleanup projectile flight with its object.
 /// Version 155 stores active panic state directly as a typed Object module.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 155;
+/// Version 156 moves neutron and cruise missile flight to the object roster.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 156;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {

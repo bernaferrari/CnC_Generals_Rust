@@ -1815,10 +1815,8 @@ fn cruise_missile_moab_impact_not_neutron_field() {
         .expect("cruise");
     assert!(
         logic
-            .host_object(proj)
-            .unwrap()
-            .neutron_missile_update
-            .as_ref()
+            .objects
+            .neutron_missile_flight(proj)
             .map(|d| d.is_cruise)
             .unwrap_or(false)
     );
@@ -1913,8 +1911,72 @@ fn neutron_missile_live_jitter_rng_draw_count_matches_retail_window() {
 }
 
 #[test]
+fn neutron_missile_resumes_flight_and_rng_after_encoded_world_restore() {
+    use crate::fixture_content::{FixtureObject, admit_fixture_content};
+    use crate::save_load::{SnapshotBuilder, snapshot::decode_bincode_world_snapshot};
+
+    fn world() -> GameLogic {
+        let mut world = GameLogic::new();
+        admit_fixture_content(
+            &mut world,
+            &[
+                FixtureObject::new("ChinaNuclearMissileLauncher").kind_of("STRUCTURE").health(5000.0),
+                FixtureObject::new("NeutronMissile").kind_of("PROJECTILE").health(100.0),
+            ],
+            &[],
+        );
+        world
+    }
+
+    let mut running = world();
+    let launcher = running
+        .create_object("ChinaNuclearMissileLauncher", Team::China, Vec3::new(0.0, 20.0, 0.0))
+        .unwrap();
+    let aim = Vec3::new(200.0, 0.0, 0.0);
+    let missile = running.execute_ocl_fire_weapon(
+        "SUPERWEAPON_NeutronMissile", launcher, Vec3::ZERO, aim,
+    ).unwrap();
+    for frame in 1..=3 {
+        running.set_current_frame(frame);
+        running.update_neutron_missile_flights().unwrap();
+    }
+    assert!(running.objects.neutron_missile_flight(missile).unwrap().is_armed);
+
+    let builder = SnapshotBuilder::new();
+    let bytes = bincode_legacy::serialize(&builder.create_world_snapshot(&running).unwrap()).unwrap();
+    let saved = decode_bincode_world_snapshot(&bytes).unwrap();
+    let mut restored = world();
+    builder.restore_from_snapshot(&saved, &mut restored).unwrap();
+
+    for frame in 4..=600 {
+        for world in [&mut running, &mut restored] {
+            world.set_current_frame(frame);
+            world.update_neutron_missile_flights().unwrap();
+            world.process_destroy_list();
+        }
+        assert_eq!(
+            running.objects.neutron_missile_flight(missile),
+            restored.objects.neutron_missile_flight(missile),
+            "missile state diverged on frame {frame}",
+        );
+        assert_eq!(
+            running.logic_random.seed_words(), restored.logic_random.seed_words(),
+            "missile RNG diverged on frame {frame}",
+        );
+        let running_position = running.host_object(missile).map(|object| object.get_position());
+        assert_eq!(running_position, restored.host_object(missile).map(|object| object.get_position()));
+        if running_position.is_none() {
+            assert!(running.neutron_missile_update_reg.grounded > 0);
+            assert_eq!(restored.neutron_missile_update_reg.grounded, running.neutron_missile_update_reg.grounded);
+            return;
+        }
+    }
+    panic!("neutron missile must finish its ordinary impact path");
+}
+
+#[test]
 fn neutron_missile_object_collision_uses_authored_geometry_narrow_phase() {
-    use crate::game_logic::host_neutron_missile_update::{
+    use generals_sim::combat::neutron_missile::{
         NEUTRON_DEFAULT_BOUNDING_SPHERE, NeutronMissileFlightPhase,
     };
     use crate::game_logic::{HostGeometryInfo, HostGeometryType, KindOf};
@@ -1969,8 +2031,7 @@ fn neutron_missile_object_collision_uses_authored_geometry_narrow_phase() {
             > NEUTRON_DEFAULT_BOUNDING_SPHERE
     );
     {
-        let o = logic.host_object_mut(proj).unwrap();
-        let data = o.neutron_missile_update.as_mut().unwrap();
+        let (_, data) = logic.objects.object_and_neutron_missile_flight_mut(proj).unwrap();
         data.phase = NeutronMissileFlightPhase::AttackDive;
         data.reached_intermediate = true;
         data.is_armed = true;
@@ -2080,9 +2141,8 @@ fn neutron_missile_loft_reaches_ground() {
         .expect("missile");
     assert!(
         logic
-            .host_object(proj)
-            .unwrap()
-            .neutron_missile_update
+            .objects
+            .neutron_missile_flight(proj)
             .is_some()
     );
     assert!(

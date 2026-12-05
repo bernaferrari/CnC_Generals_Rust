@@ -378,30 +378,6 @@ impl Object {
         }
     }
 
-    /// C++ NeutronMissileUpdate residual install when target known.
-    pub fn ensure_neutron_missile_update(
-        &mut self,
-        target: glam::Vec3,
-        launcher: Option<crate::game_logic::ObjectId>,
-        now: u32,
-    ) {
-        if self.neutron_missile_update.is_some() {
-            return;
-        }
-        let launch = self.get_position();
-        if let Some(data) =
-            crate::game_logic::host_neutron_missile_update::HostNeutronMissileUpdateData::for_template(
-                &self.template_name,
-                launch,
-                target,
-                launcher.map(|id| id.0),
-                now,
-            )
-        {
-            self.neutron_missile_update = Some(data);
-        }
-    }
-
     pub fn tick_height_die(&mut self, current_frame: u32, terrain_height: f32) -> bool {
         self.tick_height_die_with_ini(current_frame, terrain_height, self.legacy_height_die_ini())
     }

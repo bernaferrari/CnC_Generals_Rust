@@ -10,6 +10,7 @@ pub mod historic_damage;
 pub mod missile_goal;
 pub mod missile_launch;
 pub mod missile_motion;
+pub mod neutron_missile;
 pub mod projectile;
 pub mod projectile_arena;
 pub mod projectile_contact;

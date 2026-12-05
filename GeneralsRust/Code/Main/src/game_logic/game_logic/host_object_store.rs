@@ -1,6 +1,7 @@
 //! Application adapters for the receiving simulation's live Object roster.
 
 use super::prelude::*;
+use generals_sim::combat::neutron_missile::NeutronMissileFlight;
 use generals_sim::object::{ConstructorLookupError, ConstructorLookupReceipt};
 use generals_sim::object::{ObjectIdentity, ObjectRoster, RosterEntry};
 
@@ -96,6 +97,29 @@ impl HostObjectStore {
         flight: Option<generals_sim::object::CleanupStreamFlight>,
     ) {
         self.0.replace_cleanup_stream_flight(id, flight);
+    }
+
+    pub(crate) fn has_neutron_missile_flights(&self) -> bool {
+        self.0.has_neutron_missile_flights()
+    }
+
+    pub(crate) fn neutron_missile_flight(&self, id: ObjectId) -> Option<&NeutronMissileFlight> {
+        self.0.neutron_missile_flight(id)
+    }
+
+    pub(crate) fn object_and_neutron_missile_flight_mut(
+        &mut self,
+        id: ObjectId,
+    ) -> Option<(&mut Object, &mut NeutronMissileFlight)> {
+        self.0.object_and_neutron_missile_flight_mut(id)
+    }
+
+    pub(crate) fn replace_neutron_missile_flight(
+        &mut self,
+        id: ObjectId,
+        flight: Option<NeutronMissileFlight>,
+    ) {
+        self.0.replace_neutron_missile_flight(id, flight);
     }
 
     pub(crate) fn generated_minefield(&self, id: ObjectId) -> Option<&generals_sim::object::GeneratedMinefield> {
@@ -362,6 +386,10 @@ impl<'a> HostObjectRead<'a> {
         self, id: ObjectId,
     ) -> Option<generals_sim::object::CleanupStreamFlight> {
         self.store.cleanup_stream_flight(id)
+    }
+
+    pub(crate) fn neutron_missile_flight(self, id: ObjectId) -> Option<&'a NeutronMissileFlight> {
+        self.store.neutron_missile_flight(id)
     }
 
     pub(crate) fn generated_minefield(self, id: ObjectId) -> Option<&'a generals_sim::object::GeneratedMinefield> {

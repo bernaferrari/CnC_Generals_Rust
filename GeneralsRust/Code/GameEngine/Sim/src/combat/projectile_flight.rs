@@ -11,6 +11,20 @@ use glam::{Mat4, Vec3, Vec4};
 const MISSILE_DEFAULT_LOCK_DISTANCE: f32 = 75.0;
 const LAYER_GROUND: u8 = 1;
 
+/// Change between the Y-up host and Z-up original matrix conventions.
+pub fn swap_transform_yz(host: Mat4) -> Mat4 {
+    let x = host.x_axis;
+    let y = host.y_axis;
+    let z = host.z_axis;
+    let t = host.w_axis;
+    glam::Mat4::from_cols(
+        glam::Vec4::new(x.x, x.z, x.y, x.w),
+        glam::Vec4::new(z.x, z.z, z.y, z.w),
+        glam::Vec4::new(y.x, y.z, y.y, y.w),
+        glam::Vec4::new(t.x, t.z, t.y, t.w),
+    )
+}
+
 /// Parsed DumbProjectileBehavior flight / warhead fields.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename = "HostDumbProjectileFlight")]

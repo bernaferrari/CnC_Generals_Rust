@@ -921,7 +921,7 @@ impl GameLogic {
             t.set_health(100.0)
                 .add_kind_of(KindOf::Projectile)
                 .add_kind_of(KindOf::Aircraft);
-            if crate::game_logic::host_neutron_missile_update::is_neutron_missile_flight_template(
+            if generals_sim::combat::neutron_missile::is_neutron_missile_flight_template(
                 &plan.projectile_template,
             ) {
                 // Retail WeaponObjects.ini NeutronMissile geometry. This is the
@@ -952,18 +952,26 @@ impl GameLogic {
             .get(&source_id)
             .map(|source| source.movement.velocity)
             .unwrap_or(Vec3::ZERO);
+        let flight = self.objects.get(&id).and_then(|object| {
+            generals_sim::combat::neutron_missile::NeutronMissileFlight::for_template(
+                &object.template_name,
+                object.get_position(),
+                secondary,
+                Some(source_id.0),
+                self.frame,
+            )
+        });
+        let has_flight = flight.is_some();
+        self.objects.replace_neutron_missile_flight(id, flight.map(|mut flight| {
+            // Original projectile launch copies the launcher velocity before the first drift.
+            flight.vel = source_velocity;
+            flight
+        }));
         if let Some(o) = self.objects.get_mut(&id) {
             o.note_producer(source_id);
             let yaw = (secondary.z - primary.z).atan2(secondary.x - primary.x);
             o.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
-            // C++ NeutronMissileUpdate loft residual (preferred over flat smart-bomb).
-            o.ensure_neutron_missile_update(secondary, Some(source_id), self.frame);
-            if let Some(data) = o.neutron_missile_update.as_mut() {
-                // projectileLaunchAtObjectOrPosition copies launcher physics velocity
-                // before the first LAUNCH drift frame.
-                data.vel = source_velocity;
-            }
-            if o.neutron_missile_update.is_some() {
+            if has_flight {
                 self.neutron_missile_update_reg.record_launch();
                 // C++ NeutronMissileUpdate DeliveryDecal residual on the missile itself.
                 let created = o.create_delivery_radius_decal_with_player_view_and_effects(

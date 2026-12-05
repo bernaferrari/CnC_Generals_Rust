@@ -14,9 +14,13 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::host_neutron_missile_update::{
+        use generals_sim::combat::neutron_missile::{
             NeutronMissileFlightPhase, NeutronMissileWorld,
         };
+
+        if !self.objects.has_neutron_missile_flights() {
+            return Ok(());
+        }
 
         // C++ NeutronMissileUpdate::onDie clears the delivery decal even when
         // the missile is killed before its collision/detonation path. Dead
@@ -25,7 +29,7 @@ impl GameLogic {
         let dead_neutron: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.neutron_missile_update.is_some() && !o.is_alive())
+            .filter(|(id, o)| !o.is_alive() && self.objects.neutron_missile_flight(**id).is_some())
             .map(|(id, _)| *id)
             .collect();
         for id in dead_neutron {
@@ -42,7 +46,7 @@ impl GameLogic {
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.neutron_missile_update.is_some() && o.is_alive())
+            .filter(|(id, o)| o.is_alive() && self.objects.neutron_missile_flight(**id).is_some())
             .map(|(id, _)| *id)
             .collect();
         if ids.is_empty() {
@@ -63,7 +67,7 @@ impl GameLogic {
                 let Some(o) = self.objects.get(&id) else {
                     continue;
                 };
-                let data = o.neutron_missile_update.as_ref();
+                let data = self.objects.neutron_missile_flight(id);
                 let launcher = data.and_then(|d| d.launcher_id);
                 let launcher_object = launcher.and_then(|lid| self.objects.get(&ObjectId(lid)));
                 let launch_transform = launcher_object.map(|launcher_obj| {
@@ -96,13 +100,10 @@ impl GameLogic {
                 missing_launcher_destroy,
                 new_pos,
             ) = {
-                let Some(o) = self.objects.get_mut(&id) else {
+                let Some((o, data)) = self.objects.object_and_neutron_missile_flight_mut(id) else {
                     continue;
                 };
                 let producer = o.producer_id.or(producer);
-                let Some(data) = o.neutron_missile_update.as_mut() else {
-                    continue;
-                };
                 let was_inter = data.reached_intermediate;
                 let is_cruise = data.is_cruise;
                 let tick = data.tick_world_with_rng(
@@ -193,20 +194,16 @@ impl GameLogic {
                     .terrain_height_at(new_pos)
                     .unwrap_or_else(|| target.y.max(0.0));
                 let mut detonate = false;
-                if let Some(o) = self.objects.get_mut(&id) {
-                    if let Some(data) = o.neutron_missile_update.as_mut() {
-                        if post_collision.is_some() {
-                            let _ = data.projectile_handle_collision(post_collision);
-                        }
-                        if data.is_armed
-                            && (matches!(data.phase, NeutronMissileFlightPhase::Dead)
-                                || new_pos.y <= terrain_y)
-                        {
-                            data.phase = NeutronMissileFlightPhase::Dead;
-                            detonate = true;
-                        }
+                if let Some((o, data)) = self.objects.object_and_neutron_missile_flight_mut(id) {
+                    if post_collision.is_some() {
+                        let _ = data.projectile_handle_collision(post_collision);
                     }
-                    if detonate {
+                    if data.is_armed
+                        && (matches!(data.phase, NeutronMissileFlightPhase::Dead)
+                            || new_pos.y <= terrain_y)
+                    {
+                        data.phase = NeutronMissileFlightPhase::Dead;
+                        detonate = true;
                         o.movement.velocity = Vec3::ZERO;
                     }
                 }
@@ -253,7 +250,7 @@ impl GameLogic {
                 // the tilted transform is set. No invented DeathExplosion.
                 if launch_fx {
                     let _ = self.dispatch_fx_list_at_host_object_with_effects(
-                        crate::game_logic::host_neutron_missile_update::NEUTRON_LAUNCH_FX,
+                        generals_sim::combat::neutron_missile::NEUTRON_LAUNCH_FX,
                         id,
                         None,
                         presentation_effects,
@@ -261,7 +258,7 @@ impl GameLogic {
                 }
                 if ignition_fx {
                     let _ = self.dispatch_fx_list_at_host_object_with_effects(
-                        crate::game_logic::host_neutron_missile_update::NEUTRON_IGNITION_FX,
+                        generals_sim::combat::neutron_missile::NEUTRON_IGNITION_FX,
                         id,
                         None,
                         presentation_effects,

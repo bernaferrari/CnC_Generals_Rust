@@ -42,7 +42,6 @@ pub(crate) struct ObjectBehaviorRecords {
     pub(crate) slow_death: Option<crate::game_logic::host_slow_death::HostSlowDeathData>,
     pub(crate) height_die: Option<crate::game_logic::host_height_die::HostHeightDieData>,
     pub(crate) fuel_air_gas_slow_death: Option<crate::game_logic::host_fuel_air_gas_slow_death::HostFuelAirGasSlowDeathData>,
-    pub(crate) neutron_missile_update: Option<crate::game_logic::host_neutron_missile_update::HostNeutronMissileUpdateData>,
     pub(crate) missile_launcher_building: Option<crate::game_logic::host_missile_launcher_building_update::HostMissileLauncherBuildingUpdateData>,
     pub(crate) scud_storm_missile_flight: Option<crate::game_logic::host_scud_storm_missile_flight::HostScudStormMissileFlightData>,
     pub(crate) carpet_bomb_transport: Option<crate::game_logic::host_carpet_bomb_flight::HostCarpetBombFlightData>,
@@ -118,7 +117,6 @@ impl ObjectBehaviorRecords {
             slow_death: object.slow_death.clone(),
             height_die: object.height_die.clone(),
             fuel_air_gas_slow_death: object.fuel_air_gas_slow_death.clone(),
-            neutron_missile_update: object.neutron_missile_update.clone(),
             missile_launcher_building: object.missile_launcher_building.clone(),
             scud_storm_missile_flight: object.scud_storm_missile_flight.clone(),
             carpet_bomb_transport: object.carpet_bomb_transport.clone(),
@@ -275,9 +273,6 @@ impl ObjectBehaviorRecords {
         }
         if let Some(saved) = self.fuel_air_gas_slow_death {
             object.fuel_air_gas_slow_death = Some(saved);
-        }
-        if let Some(saved) = self.neutron_missile_update {
-            object.neutron_missile_update = Some(saved);
         }
         if let Some(saved) = self.missile_launcher_building {
             object.missile_launcher_building = Some(saved);

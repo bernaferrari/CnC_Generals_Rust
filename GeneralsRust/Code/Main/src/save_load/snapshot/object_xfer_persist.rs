@@ -75,6 +75,7 @@ pub(super) fn validate_typed_payload(wire: &ObjectXferRecordSnapshot) -> SaveLoa
             && row
                 .maintain_pos
                 .is_none_or(|value| value.iter().all(|value| value.is_finite()))
+            && row.neutron_missile_flight.as_ref().is_none_or(|flight| flight.is_valid())
             && row.cleanup_stream_flight.is_none_or(generals_sim::object::CleanupStreamFlight::is_valid)
             && row.angry_mob_flight.is_none_or(|flight| {
                 flight.from.is_finite() && flight.aim.is_finite()
@@ -186,6 +187,7 @@ struct ObjectXferPersist {
     object_id: u32,
     pilot_find_vehicle: Option<crate::game_logic::PilotFindVehicleState>,
     cleanup_stream_flight: Option<generals_sim::object::CleanupStreamFlight>,
+    neutron_missile_flight: Option<generals_sim::combat::neutron_missile::NeutronMissileFlight>,
     angry_mob_flight: Option<generals_sim::angry_mob::AngryMobProjectileFlight>,
     generated_minefield: Option<generals_sim::object::GeneratedMinefield>,
     disabled_held: bool,
@@ -563,6 +565,16 @@ pub(super) fn apply(
                 entry.object_id
             )));
         }
+        if entry.neutron_missile_flight.as_ref().is_some_and(|flight| {
+            game_logic.host_object(ObjectId(entry.object_id)).is_none_or(|object| {
+                !flight.matches_template(&object.template_name)
+            })
+        }) {
+            return Err(SaveLoadError::Corrupted(format!(
+                "saved object {} does not match its neutron missile template",
+                entry.object_id
+            )));
+        }
         if entry.cleanup_stream_flight.is_some()
             && game_logic.host_object(ObjectId(entry.object_id)).is_none_or(|object| {
                 !object.template_name.eq_ignore_ascii_case(
@@ -629,6 +641,7 @@ fn capture(game_logic: &GameLogic) -> ObjectXferPersistPayload {
             object_id: id.0,
             pilot_find_vehicle: game_logic.host_objects().pilot_find_vehicle(*id),
             cleanup_stream_flight: game_logic.host_objects().cleanup_stream_flight(*id),
+            neutron_missile_flight: game_logic.host_objects().neutron_missile_flight(*id).cloned(),
             angry_mob_flight: game_logic.host_objects().angry_mob_flight(*id),
             generated_minefield: game_logic.host_objects().generated_minefield(*id).cloned(),
             disabled_held: object.status.disabled_held,
@@ -1046,6 +1059,7 @@ fn apply_payload(
             .as_deref()
             .and_then(|name| game_logic.resolve_receiving_locomotor(name));
         game_logic.objects.replace_cleanup_stream_flight(id, entry.cleanup_stream_flight);
+        game_logic.objects.replace_neutron_missile_flight(id, entry.neutron_missile_flight);
         game_logic.objects.replace_angry_mob_flight(id, entry.angry_mob_flight);
         game_logic.objects.replace_generated_minefield(id, entry.generated_minefield.clone());
         if let Some(saved) = entry.pilot_find_vehicle {

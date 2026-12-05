@@ -49,16 +49,7 @@ fn host_to_leftover_coord(pos: Vec3) -> glam::Vec3 {
 /// C++ `Weapon.cpp:939` passes `sourceObj->getDrawable()->getTransformMatrix()`
 /// so ParticleSystem Offset / OrientToObject follow the unit, not world axes.
 pub fn host_to_leftover_mat4(host: glam::Mat4) -> glam::Mat4 {
-    let x = host.x_axis;
-    let y = host.y_axis;
-    let z = host.z_axis;
-    let t = host.w_axis;
-    glam::Mat4::from_cols(
-        glam::Vec4::new(x.x, x.z, x.y, x.w),
-        glam::Vec4::new(z.x, z.z, z.y, z.w),
-        glam::Vec4::new(y.x, y.z, y.y, y.w),
-        glam::Vec4::new(t.x, t.z, t.y, t.w),
-    )
+    generals_sim::combat::projectile_flight::swap_transform_yz(host)
 }
 
 /// C++ `FXList::doFXPos` — run every nugget via the registered GameClient runner.
