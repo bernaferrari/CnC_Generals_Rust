@@ -25,7 +25,7 @@ use crate::common::ini::ini_language::{GlobalLanguage};
 use crate::common::ini::ini_locomotor::{LocomotorStore};
 use crate::common::ini::ini_map_cache::{MapCache};
 use crate::common::ini::ini_map_data::{MapData};
-use crate::common::ini::ini_mapped_image::{ImageCollection};
+use crate::common::ini::ini_mapped_image::{ImageCollection, MappedImageLoadCache};
 use crate::common::ini::ini_misc_audio::{MiscAudio};
 use crate::common::ini::ini_model::{ModelManager};
 use crate::common::ini::ini_mouse::{MouseSettings};
@@ -99,6 +99,11 @@ pub struct IniStores {
     pub particle_system_live_overlay: RwLock<Option<ParticleSystemLiveOverlay>>,
     /// Map-cache display-name text provider (GameTextManager bridge).
     pub game_text_provider: Mutex<Option<Arc<dyn Fn(&str) -> Option<String> + Send + Sync>>>,
+    /// Immutable first successful mapped-image admission for this instance.
+    /// Startup init shims may run after GameClient's one-shot load; this cache
+    /// lets them restore that admission without reading the large loose INI
+    /// tree a second time.
+    pub(crate) mapped_image_load_cache: Mutex<Option<Arc<MappedImageLoadCache>>>,
     /// Authored ChallengeMode.ini personas (C++ TheChallengeGenerals table).
     pub challenge_generals: OnceLock<Result<(String, Arc<ChallengeGenerals>), ChallengeGeneralsLoadError>>,
 }
@@ -149,6 +154,7 @@ impl Default for IniStores {
             extra_block_parsers: RwLock::new(Vec::new()),
             particle_system_live_overlay: RwLock::new(None),
             game_text_provider: Mutex::new(None),
+            mapped_image_load_cache: Mutex::new(None),
             challenge_generals: OnceLock::new(),
         }
     }

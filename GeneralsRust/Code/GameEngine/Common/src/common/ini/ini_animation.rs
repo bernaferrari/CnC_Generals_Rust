@@ -248,6 +248,70 @@ const ANIM_2D_FIELD_PARSE_TABLE: &[FieldParse<Anim2DTemplate>] = &[
     },
 ];
 
+/// Immutable template data captured from an [`Anim2DCollection`] at one
+/// admission boundary. The live collection stores a linked list of lock-shared
+/// templates; this snapshot stores only their authored definition data in
+/// head-to-tail order, so restoring it never shares mutable runtime state.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Anim2DCollectionSnapshot {
+    templates: Vec<Anim2DTemplateSnapshot>,
+}
+
+#[derive(Debug, Clone)]
+struct Anim2DTemplateSnapshot {
+    name: AsciiString,
+    images: Vec<Option<String>>,
+    num_frames: u16,
+    frames_between_updates: u16,
+    anim_mode: Anim2DMode,
+    randomize_start_frame: bool,
+}
+
+impl Anim2DCollectionSnapshot {
+    pub(crate) fn from_collection(collection: &Anim2DCollection) -> Self {
+        let mut templates = Vec::new();
+        let mut current = collection.template_head.clone();
+        while let Some(node) = current {
+            let (snapshot, next) = {
+                let template = node.read();
+                (
+                    Anim2DTemplateSnapshot {
+                        name: template.name.clone(),
+                        images: template.images.clone(),
+                        num_frames: template.num_frames,
+                        frames_between_updates: template.frames_between_updates,
+                        anim_mode: template.anim_mode,
+                        randomize_start_frame: template.randomize_start_frame,
+                    },
+                    template.get_next_template(),
+                )
+            };
+            templates.push(snapshot);
+            current = next;
+        }
+        Self { templates }
+    }
+
+    /// Restore missing definitions without disturbing templates admitted after
+    /// the snapshot. When the destination is empty this reconstructs the exact
+    /// original head-to-tail order: snapshots are stored newest-first, while
+    /// `new_template` inserts at the head, so replay in reverse.
+    pub(crate) fn restore_missing_into(&self, collection: &mut Anim2DCollection) {
+        for snapshot in self.templates.iter().rev() {
+            if collection.find_template(&snapshot.name).is_some() {
+                continue;
+            }
+            let node = collection.new_template(snapshot.name.clone());
+            let mut template = node.write();
+            template.images.clone_from(&snapshot.images);
+            template.num_frames = snapshot.num_frames;
+            template.frames_between_updates = snapshot.frames_between_updates;
+            template.anim_mode = snapshot.anim_mode;
+            template.randomize_start_frame = snapshot.randomize_start_frame;
+        }
+    }
+}
+
 /// Animation template collection (mirrors Anim2DCollection template list).
 #[derive(Debug, Default)]
 pub struct Anim2DCollection {
@@ -302,8 +366,20 @@ pub fn ensure_anim2d_collection() -> Arc<RwLock<Anim2DCollection>> {
 }
 
 pub fn initialize_anim2d_collection() {
+    // Mapped-image INI admission can contain Animation blocks because the C++
+    // INI dispatcher is global rather than file-type specific. GameClient only
+    // performs that admission once; when the startup init shim clears this
+    // collection afterwards, restore the immutable scan-time definitions
+    // instead of depending on a second scan of the large loose image tree.
+    let cached = super::ini_mapped_image::mapped_image_load_cache();
     let collection = ensure_anim2d_collection();
-    collection.write().clear();
+    let mut collection = collection.write();
+    collection.clear();
+    if let Some(cached) = cached {
+        cached
+            .animations
+            .restore_missing_into(&mut collection);
+    }
 }
 
 pub fn get_anim2d_collection() -> Option<Arc<RwLock<Anim2DCollection>>> {

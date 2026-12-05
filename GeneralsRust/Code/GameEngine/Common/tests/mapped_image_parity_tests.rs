@@ -1,4 +1,9 @@
 use game_engine::common::ini::ini::{INI, INILoadType};
+use game_engine::common::ascii_string::AsciiString;
+use game_engine::common::ini::ini_animation::{
+    ensure_anim2d_collection, initialize_anim2d_collection,
+};
+use game_engine::common::ini::ini_game_data::ensure_global_data;
 use game_engine::common::ini::ini_mapped_image::{
     ICoord2D, Image, ensure_mapped_image_collection, init_global_mapped_image_collection,
     parse_image_coords,
@@ -82,6 +87,103 @@ End
     assert!(
         parsed.get_raw_texture_data().is_some(),
         "raw texture payload should remain present after in-place parse"
+    );
+}
+
+#[test]
+fn init_restores_first_load_and_scan_animation_side_effects() {
+    // C++ GameClient.cpp allocates the mapped-image collection, loads it once,
+    // and then initializes Anim2D. The Rust startup bootstrap may call the
+    // subsystem init shims again after that load; those init calls must not
+    // throw away the one-shot admission or force another scan of the loose
+    // MappedImages tree. Removing the fixture before re-init is deliberate:
+    // a rescan cannot rediscover either definition, while the required cached
+    // restore can.
+    let _lock = MAPPED_IMAGE_TEST_LOCK.lock().unwrap();
+
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let root = std::env::temp_dir().join(format!(
+        "mapped-image-cache-{}-{unique}",
+        std::process::id()
+    ));
+    let mapped_dir = root.join("INI").join("MappedImages");
+    std::fs::create_dir_all(&mapped_dir).unwrap();
+    std::fs::write(
+        mapped_dir.join("CacheFixture.ini"),
+        "MappedImage CacheScanFrame000\n\
+           Texture = cache-scan.tga\n\
+           TextureWidth = 512\n\
+           TextureHeight = 512\n\
+           Coords = Left:0 Top:0 Right:32 Bottom:32\n\
+         End\n\
+         Animation CacheScanAnimation\n\
+           NumberImages = 1\n\
+           Image = CacheScanFrame000\n\
+           AnimationMode = LOOP\n\
+           AnimationDelay = 1\n\
+         End\n",
+    )
+    .unwrap();
+
+    initialize_anim2d_collection();
+    init_global_mapped_image_collection();
+    ensure_global_data()
+        .write()
+        .set_path_user_data(root.to_string_lossy().into_owned());
+
+    game_engine::common::ini::ini_mapped_image::ImageCollection::load_global(512);
+
+    let image_before = {
+        let collection = ensure_mapped_image_collection();
+        let collection = collection.read();
+        collection
+            .find_image_by_name("CacheScanFrame000")
+            .cloned()
+            .expect("fixture image must be admitted by the initial load")
+    };
+    {
+        let animations = ensure_anim2d_collection();
+        let animations = animations.read();
+        let template = animations
+            .find_template(&AsciiString::from("CacheScanAnimation"))
+            .expect("Animation block in the scanned INI must keep its parse-time admission");
+        assert_eq!(
+            template.read().get_frame_name(0),
+            Some("CacheScanFrame000")
+        );
+    }
+
+    std::fs::remove_dir_all(&root).unwrap();
+
+    // Same order as initialize_ini_systems: animation init first, mapped-image
+    // init second. Re-init must restore the immutable first-load admission,
+    // not clear it and not rediscover it from the now-deleted loose tree.
+    initialize_anim2d_collection();
+    init_global_mapped_image_collection();
+
+    let image_after = {
+        let collection = ensure_mapped_image_collection();
+        let collection = collection.read();
+        collection
+            .find_image_by_name("CacheScanFrame000")
+            .cloned()
+            .expect("re-init must restore the cached image instead of rescanning")
+    };
+    assert_eq!(image_after.get_filename(), image_before.get_filename());
+    assert_eq!(image_after.get_image_size(), image_before.get_image_size());
+    assert_eq!(image_after.get_texture_size(), image_before.get_texture_size());
+
+    let animations = ensure_anim2d_collection();
+    let animations = animations.read();
+    let template = animations
+        .find_template(&AsciiString::from("CacheScanAnimation"))
+        .expect("re-init must preserve the scan-time Animation admission");
+    assert_eq!(
+        template.read().get_frame_name(0),
+        Some("CacheScanFrame000")
     );
 }
 

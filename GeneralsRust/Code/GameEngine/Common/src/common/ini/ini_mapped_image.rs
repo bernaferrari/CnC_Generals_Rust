@@ -8,6 +8,7 @@
 
 use crate::common::ascii_string::AsciiString;
 use crate::common::ini::ini::{FieldParse, INI, INIError, INILoadType, INIResult};
+use crate::common::ini::ini_animation::Anim2DCollectionSnapshot;
 use crate::common::ini::ini_game_data::get_global_data;
 use crate::common::name_key_generator::{NameKeyGenerator, NameKeyType};
 use parking_lot::RwLock;
@@ -426,6 +427,46 @@ pub fn parse_texture_height(_ini: &mut INI, image: &mut Image, args: &[&str]) ->
     Ok(())
 }
 
+/// Immutable result of the first successful mapped-image admission for one
+/// game instance. `images` is the owned image catalog; `animations` preserves
+/// the Animation definitions admitted as parse-time side effects of the same
+/// INI text. Neither value is mutated after construction.
+#[derive(Debug)]
+pub(crate) struct MappedImageLoadCache {
+    texture_size: i32,
+    images: OwnedMappedImages,
+    pub(crate) animations: Anim2DCollectionSnapshot,
+}
+
+pub(crate) fn mapped_image_load_cache() -> Option<Arc<MappedImageLoadCache>> {
+    let services = crate::common::common_services::try_common_services()?;
+    services
+        .ini
+        .mapped_image_load_cache
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone()
+}
+
+fn store_first_mapped_image_load_cache(cache: MappedImageLoadCache) {
+    let services = crate::common::common_services::common_services();
+    let mut slot = services
+        .ini
+        .mapped_image_load_cache
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if slot.is_none() {
+        *slot = Some(Arc::new(cache));
+    }
+}
+
+fn restore_owned_images(collection: &mut ImageCollection, images: &OwnedMappedImages) {
+    collection.images.clear();
+    for image in images.images.values() {
+        collection.add_image(image.clone());
+    }
+}
+
 /// A collection of images
 ///
 /// Manages a collection of named images for quick lookup and management.
@@ -457,12 +498,22 @@ impl ImageCollection {
     /// Initialize system
     pub fn init(&mut self) {
         self.images.clear();
+        if let Some(cache) = mapped_image_load_cache() {
+            // C++ GameClient allocates and loads TheMappedImageCollection once.
+            // Rust's eager INI init shim can run after that load; init must put
+            // the immutable first admission back rather than making the next
+            // lookup rescan the loose INI tree.
+            restore_owned_images(self, &cache.images);
+        }
         log::debug!("Mapped ImageCollection initialized");
     }
 
     /// Reset system
     pub fn reset(&mut self) {
         self.images.clear();
+        if let Some(cache) = mapped_image_load_cache() {
+            restore_owned_images(self, &cache.images);
+        }
         log::debug!("Mapped ImageCollection reset");
     }
 
@@ -634,6 +685,18 @@ fn load_global_mapped_image_collection(texture_size: i32) {
     if !collection_handle.read().is_empty() {
         return;
     }
+    if let Some(cache) = mapped_image_load_cache()
+        && cache.texture_size == texture_size
+    {
+        let mut collection = collection_handle.write();
+        restore_owned_images(&mut collection, &cache.images);
+        log::debug!(
+            "MappedImage: restored {} cached image(s) for TextureSize_{}",
+            collection.len(),
+            texture_size
+        );
+        return;
+    }
     {
         let mut collection = collection_handle.write();
         collection.clear();
@@ -659,6 +722,28 @@ fn load_global_mapped_image_collection(texture_size: i32) {
         &format!("Data/INI/MappedImages/TextureSize_{texture_size}"),
     );
     load_virtual_mapped_image_directory(&mut ini, "Data/INI/MappedImages/HandCreated");
+
+    // The scan is fail-open per file, so reaching this point is the successful
+    // one-shot admission boundary. Cache only a non-empty result: an early boot
+    // attempt with no available asset roots must remain retryable, while every
+    // later reset of a real admission restores these immutable definitions.
+    let images = {
+        let collection = collection_handle.read();
+        if collection.is_empty() {
+            return;
+        }
+        OwnedMappedImages::from_collection(&collection)
+    };
+    let animations = {
+        let collection = super::ini_animation::ensure_anim2d_collection();
+        let collection = collection.read();
+        Anim2DCollectionSnapshot::from_collection(&collection)
+    };
+    store_first_mapped_image_load_cache(MappedImageLoadCache {
+        texture_size,
+        images,
+        animations,
+    });
 }
 
 /// Ensure the mapped image collection exists and return a handle to it
