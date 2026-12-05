@@ -65,8 +65,6 @@ pub fn decode_saved_game_mode(mode: i32) -> Option<crate::game_logic::GameMode> 
     }
 }
 
-/// C++ `GameState::xfer` writes `GetLocalTime` fields (`GameState.cpp:1562-1582`).
-/// Leftover `SaveDate::from_local_time` already matches that calendar.
 fn map_leaf_name(path: &str) -> String {
     path.replace('/', "\\")
         .rsplit(['\\', '/'])

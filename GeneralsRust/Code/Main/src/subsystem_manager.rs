@@ -3039,24 +3039,24 @@ mod tests {
 
         {
             let state = get_game_state();
-            assert_eq!(state.get_save_game_info().mission_number, 0);
+            assert!(state.get_pristine_map_name().is_empty());
         }
 
         {
             let mut state = get_game_state();
-            state.get_save_game_info_mut().mission_number = 7;
+            state.set_pristine_map_name("Maps/Lone Eagle/Lone Eagle.map".into());
         }
 
         assert!(subsystem.reset().is_ok());
         {
             let state = get_game_state();
-            assert_eq!(state.get_save_game_info().mission_number, 7);
+            assert_eq!(state.get_pristine_map_name(), "Maps/Lone Eagle/Lone Eagle.map");
         }
 
         assert!(subsystem.init().is_ok());
         {
             let state = get_game_state();
-            assert_eq!(state.get_save_game_info().mission_number, 0);
+            assert!(state.get_pristine_map_name().is_empty());
         }
     }
 

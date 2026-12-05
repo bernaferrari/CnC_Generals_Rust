@@ -9,8 +9,8 @@ pub mod campaign_xfer;
 pub mod game_state;
 
 pub use game_state::{
-    GameState, SaveCode, SaveDate, SaveFileType, SaveGameInfo, SaveLoadLayoutType,
-    format_mission_save_description,
+    GameState, SaveFileType, SaveLoadLayoutType, format_mission_save_description,
+    format_save_list_date_time,
 };
 
 pub use campaign_xfer::{

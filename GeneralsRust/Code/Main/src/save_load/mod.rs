@@ -153,14 +153,6 @@ pub enum GameDifficulty {
     Hard,
 }
 
-/// File layout types for save/load UI
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SaveLoadLayoutType {
-    SaveAndLoad,
-    LoadOnly,
-    SaveOnly,
-}
-
 /// C++ `UnicodeString::format(TheGameText->fetch("GUI:MissionSave"), label, n)`.
 pub fn format_mission_save_description(
     format: &str,
@@ -261,15 +253,6 @@ pub fn default_save_edit_description(
         return String::new();
     }
     normalize_default_save_description_from_map_name(map.to_string())
-}
-
-/// C++ listbox columns 1/2 (`GameState.cpp:1176-1206`) from local save date.
-pub fn format_save_list_date_time(time: SystemTime) -> (String, String) {
-    let date = game_engine::System::SaveDate::from_local_time(time);
-    (
-        format!("{:02}:{:02}", date.hour, date.minute),
-        format!("{:04}-{:02}-{:02}", date.year, date.month, date.day),
-    )
 }
 
 /// C++ `MessageBoxOk(GUI:Error, format(GUI:ErrorLoadingGame, filepath))`.
@@ -552,7 +535,7 @@ mod tests {
             ),
             "Mission01"
         );
-        let (time, date) = format_save_list_date_time(UNIX_EPOCH);
+        let (time, date) = game_engine::System::SaveGame::format_save_list_date_time(UNIX_EPOCH);
         assert!(time.contains(':'), "list time column: {time}");
         assert!(date.contains('-'), "list date column: {date}");
         let (title, body) = format_error_loading_game("Save\\00000001.sav", |key| match key {

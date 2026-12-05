@@ -43,6 +43,6 @@ pub use xfer_save::XferSave;
 
 pub use SaveGame::{
     CHALLENGE_MAX_SLOTS, CampaignManagerXferState, ChallengeGameInfoXfer,
-    ChallengeSlotXfer, GameState, SaveCode, SaveDate, SaveFileType, SaveGameInfo,
+    ChallengeSlotXfer, GameState, SaveFileType,
     SaveLoadLayoutType, get_game_state, init_game_state,
 };

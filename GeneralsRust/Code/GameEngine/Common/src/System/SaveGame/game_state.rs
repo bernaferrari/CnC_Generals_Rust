@@ -37,103 +37,13 @@ impl Default for SaveFileType {
     }
 }
 
-// ------------------------------------------------------------------------------------------------
-// Save Date Structure
-// ------------------------------------------------------------------------------------------------
-#[derive(Debug, Clone, Copy, Default)]
-pub struct SaveDate {
-    pub year: u16,
-    pub month: u16,
-    pub day: u16,
-    pub day_of_week: u16,
-    pub hour: u16,
-    pub minute: u16,
-    pub second: u16,
-    pub milliseconds: u16,
-}
-
-impl SaveDate {
-    /// C++ `GetLocalTime` calendar (`GameState.cpp:1562-1582`).
-    /// `day_of_week` matches `SYSTEMTIME.wDayOfWeek` (Sunday = 0).
-    pub fn from_local_time(time: std::time::SystemTime) -> Self {
-        let local = chrono::DateTime::<Local>::from(time);
-        Self {
-            year: local.year() as u16,
-            month: local.month() as u16,
-            day: local.day() as u16,
-            day_of_week: local.weekday().num_days_from_sunday() as u16,
-            hour: local.hour() as u16,
-            minute: local.minute() as u16,
-            second: local.second() as u16,
-            milliseconds: local.timestamp_subsec_millis() as u16,
-        }
-    }
-
-    pub fn now_local() -> Self {
-        Self::from_local_time(std::time::SystemTime::now())
-    }
-
-    /// `GameState::xfer` order: year, month, day, dayOfWeek, hour, minute, second, milliseconds.
-    pub fn to_xfer_fields(self) -> [u16; 8] {
-        [
-            self.year,
-            self.month,
-            self.day,
-            self.day_of_week,
-            self.hour,
-            self.minute,
-            self.second,
-            self.milliseconds,
-        ]
-    }
-
-    /// Check if this date is newer than another
-    pub fn is_newer_than(&self, other: &SaveDate) -> bool {
-        // Year
-        if self.year > other.year {
-            return true;
-        } else if self.year < other.year {
-            return false;
-        }
-
-        // Month
-        if self.month > other.month {
-            return true;
-        } else if self.month < other.month {
-            return false;
-        }
-
-        // Day
-        if self.day > other.day {
-            return true;
-        } else if self.day < other.day {
-            return false;
-        }
-
-        // Hour
-        if self.hour > other.hour {
-            return true;
-        } else if self.hour < other.hour {
-            return false;
-        }
-
-        // Minute
-        if self.minute > other.minute {
-            return true;
-        } else if self.minute < other.minute {
-            return false;
-        }
-
-        // Second
-        if self.second > other.second {
-            return true;
-        } else if self.second < other.second {
-            return false;
-        }
-
-        // Millisecond
-        self.milliseconds > other.milliseconds
-    }
+/// C++ save listbox columns (GameState.cpp:1176–1206) use the local calendar.
+pub fn format_save_list_date_time(time: std::time::SystemTime) -> (String, String) {
+    let local = chrono::DateTime::<Local>::from(time);
+    (
+        format!("{:02}:{:02}", local.hour(), local.minute()),
+        format!("{:04}-{:02}-{:02}", local.year(), local.month(), local.day()),
+    )
 }
 
 /// C++ `UnicodeString::format(TheGameText->fetch("GUI:MissionSave"), label, n)`.
@@ -195,49 +105,17 @@ pub fn format_mission_save_description(
     out
 }
 
-// ------------------------------------------------------------------------------------------------
-// Save Game Info
-// ------------------------------------------------------------------------------------------------
-#[derive(Debug, Clone, Default)]
-pub struct SaveGameInfo {
-    pub save_game_map_name: String,   // Map name of the "scratch pad" map
-    pub pristine_map_name: String,    // Pristine map in the map directory
-    pub map_label: String,            // Pretty name of this level
-    pub date: SaveDate,               // Date of file save
-    pub campaign_side: String,        // Which campaign side we're playing
-    pub mission_number: i32,          // Mission number in campaign
-    pub description: String,          // User description for save game file
-    pub save_file_type: SaveFileType, // Type of save file
-    pub mission_map_name: String,     // Used for mission saves
-}
-
-// ------------------------------------------------------------------------------------------------
-// Save Code (return codes)
-// ------------------------------------------------------------------------------------------------
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SaveCode {
-    Invalid = -1,
-    Ok,
-    NoFileAvailable,
-    FileNotFound,
-    UnableToOpenFile,
-    InvalidXfer,
-    UnknownBlock,
-    InvalidData,
-    Error,
-}
-
-/// Application save metadata and path resolution. The offline save archive
+/// Receiving map identity and save directory. The offline save archive
 /// captures and restores subsystem state explicitly on its receiving owners.
 pub struct GameState {
-    game_info: SaveGameInfo,
+    pristine_map_name: String,
     save_directory: PathBuf,
 }
 
 impl GameState {
     pub fn new(save_directory: PathBuf) -> Self {
         Self {
-            game_info: SaveGameInfo::default(),
+            pristine_map_name: String::new(),
             save_directory,
         }
     }
@@ -247,24 +125,14 @@ impl GameState {
         *self = Self::new(save_directory);
     }
 
-    /// Get the active save metadata.
-    pub fn get_save_game_info(&self) -> &SaveGameInfo {
-        &self.game_info
-    }
-
-    /// Get mutable save game info
-    pub fn get_save_game_info_mut(&mut self) -> &mut SaveGameInfo {
-        &mut self.game_info
-    }
-
-    /// Check if currently in load game
+    /// Remember the pristine map identity for restart.
     pub fn set_pristine_map_name(&mut self, name: String) {
-        self.game_info.pristine_map_name = name;
+        self.pristine_map_name = name;
     }
 
     /// Get pristine map name
     pub fn get_pristine_map_name(&self) -> &str {
-        &self.game_info.pristine_map_name
+        &self.pristine_map_name
     }
 
     /// Get save directory

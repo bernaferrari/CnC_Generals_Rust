@@ -861,26 +861,6 @@ impl TheGameClient {
             .collect()
     }
 
-    /// C++ `GameClient::xfer` objectless drawables (`objectID == INVALID_ID`).
-    /// PUC beams, jet lock-on, Chinook ropes, prison visuals, and FX tracers
-    /// live here rather than on a host Object.
-    pub fn snapshot_objectless_drawables(&self) -> Vec<(u32, DrawableState)> {
-        ClientVisualHandle::new(crate::system::engine_stores::active_services())
-            .snapshot_objectless_drawables()
-    }
-
-    /// Drop objectless DRAWABLE_STATE rows so load can replace the C++ list.
-    pub fn clear_objectless_drawables(&self) {
-        let ids: Vec<u32> = self
-            .snapshot_objectless_drawables()
-            .into_iter()
-            .map(|(id, _)| id)
-            .collect();
-        for id in ids {
-            self.destroy_drawable(id);
-        }
-    }
-
     fn rekey_drawable_in(
         stores: &Arc<crate::system::engine_stores::WorldServices>,
         from: u32,
@@ -903,16 +883,6 @@ impl TheGameClient {
         }
         map.insert(to, state);
         Drawable::retain_restored_drawable_id(stores, to);
-    }
-
-    /// Recreate one objectless drawable at the saved DrawableID so leftover
-    /// PUC / Jet / Chinook / Prison IDs rematch after load.
-    pub fn restore_objectless_drawable(&self, saved_id: u32, state: &DrawableState) {
-        Self::restore_objectless_drawable_in(
-            &crate::system::engine_stores::active_services(),
-            saved_id,
-            state,
-        );
     }
 
     fn restore_objectless_drawable_in(
@@ -976,15 +946,6 @@ impl TheGameClient {
         }
         if let Some(frame) = state.expiration_frame {
             restored.expiration_frame = Some(frame);
-        }
-    }
-
-    pub fn restore_objectless_drawables(
-        &self,
-        entries: impl IntoIterator<Item = (u32, DrawableState)>,
-    ) {
-        for (id, state) in entries {
-            self.restore_objectless_drawable(id, &state);
         }
     }
 

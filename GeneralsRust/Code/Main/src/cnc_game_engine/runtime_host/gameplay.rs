@@ -13,7 +13,7 @@ fn popup_save_load_inventory(
             save.save_info.description
         };
         let (display_time, display_date) =
-            crate::save_load::format_save_list_date_time(save.save_info.save_date);
+            game_engine::System::SaveGame::format_save_list_date_time(save.save_info.save_date);
         PopupSaveLoadEntry {
             filename: save.filename,
             description,

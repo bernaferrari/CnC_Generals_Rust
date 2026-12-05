@@ -67,9 +67,7 @@ pub use common::*;
 pub use System::{
     // Save/Load system
     GameState,
-    SaveCode,
     SaveFileType,
-    SaveGameInfo,
     SaveLoadLayoutType,
     Snapshot,
     // Xfer system

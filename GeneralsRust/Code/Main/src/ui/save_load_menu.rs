@@ -12,6 +12,7 @@ use crate::save_load::{
     SaveFileType, SaveLoadManager, get_save_load_manager, init_save_load_system,
 };
 use log::info;
+use game_engine::System::SaveGame::format_save_list_date_time;
 use std::time::SystemTime;
 
 /// Mode for save/load menu
@@ -889,8 +890,7 @@ impl Renderable for SaveLoadMenu {
                 } else {
                     ""
                 };
-                let (display_time, display_date) =
-                    crate::save_load::format_save_list_date_time(save_entry.timestamp);
+                let (display_time, display_date) = format_save_list_date_time(save_entry.timestamp);
                 // C++ populateSaveGameListbox (GameState.cpp:1194-1206):
                 // mission saves are GameMakeColor(200, 255, 200).
                 let color = if save_entry.save_type == SaveFileType::Mission {
@@ -1119,7 +1119,7 @@ mod tests {
     fn list_render_includes_date_time_and_mission_green() {
         let mut menu = SaveLoadMenu::new(SaveLoadMode::Load);
         menu.push_mission_entry("00000000", "USA Campaign Mission 1");
-        let (time, date) = crate::save_load::format_save_list_date_time(SystemTime::UNIX_EPOCH);
+        let (time, date) = format_save_list_date_time(SystemTime::UNIX_EPOCH);
         let mut sink = Vec::new();
         {
             use std::io::Write;
