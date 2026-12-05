@@ -2723,7 +2723,7 @@ impl GameLogic {
             !was_idle
                 && object.last_command_source
                     == crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI
-                && object.transport_return_state.is_some()
+                && object.transport_movement().state.is_some()
         });
         if temporary_transport {
             self.suspend_transport_for_temporary_move(unit_id);

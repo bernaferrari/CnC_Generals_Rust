@@ -146,7 +146,7 @@ fn execute_combat_drop_uses_hover_not_land_evac() {
             ), Ok(CommandResult::Success)));
     }
     let t = logic.host_object(transport).unwrap();
-    assert!(t.pending_evacuate_on_stop);
+    assert!(t.transport_movement().pending_evacuate);
     let ai = t.chinook_ai.as_ref().expect("chinook_ai");
     assert_eq!(
         ai.state,
@@ -599,7 +599,7 @@ fn execute_exit_staggers_humvee_occupants_and_goes_aggressive() {
         logic
             .host_object(transport)
             .unwrap()
-            .pending_evacuate_on_stop
+            .transport_movement().pending_evacuate
     );
     assert!(logic.host_object(transport).unwrap().frame_exit_not_busy > 0);
     let out = if remaining[0] == a { b } else { a };
@@ -650,7 +650,7 @@ fn execute_exit_holds_battle_bus_in_air() {
         logic
             .host_object(transport)
             .unwrap()
-            .pending_evacuate_on_stop
+            .transport_movement().pending_evacuate
     );
 }
 
@@ -703,7 +703,7 @@ fn execute_exit_keeps_dumping_while_humvee_moves() {
         "ExitDelay dumps one occupant immediately"
     );
     assert!(
-        logic.host_object(transport).unwrap().pending_stream_exit,
+        logic.host_object(transport).unwrap().transport_movement().pending_stream,
         "remaining riders must be marked to stream without a hull stop"
     );
 

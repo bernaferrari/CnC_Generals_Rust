@@ -1125,10 +1125,10 @@ fn move_to_and_evacuate_sets_pending_flag() {
     }
     let t = logic.host_object(transport).unwrap();
     assert!(
-        t.pending_evacuate_on_stop,
+        t.transport_movement().pending_evacuate,
         "should pending evacuate after move command"
     );
-    assert!(!t.pending_exit_after_evacuate);
+    assert!(!t.transport_movement().pending_exit);
 }
 
 #[test]
@@ -1184,7 +1184,9 @@ fn move_to_and_evacuate_unloads_when_path_completes() {
         t.movement.path_cursor = t.movement.path.cursor_at_ordinal(t.movement.path.len().saturating_sub(0));
         // Force index past end
         t.movement.path_cursor = t.movement.path.cursor_at_ordinal(t.movement.path.len());
-        t.pending_evacuate_on_stop = true;
+        t.unit_ai_runtime.update_transport_movement(|movement| {
+            movement.pending_evacuate = true;
+        });
     }
     // Direct evacuate_now residual (arrival hook)
     assert!(logic.evacuate_container_now(transport, false).unwrap());

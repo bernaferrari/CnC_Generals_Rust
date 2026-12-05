@@ -1596,8 +1596,9 @@ impl GameLogic {
                                 obj.movement.path_cursor.advance(&obj.movement.path);
                                 advanced_index_this_frame = true;
                                 obj.note_waypoint_path_arrival();
-                                let do_evac = obj.pending_evacuate_on_stop;
-                                let and_exit = obj.pending_exit_after_evacuate;
+                                let transport = obj.transport_movement();
+                                let do_evac = transport.pending_evacuate;
+                                let and_exit = transport.pending_exit;
                                 if obj.needs_internal_move_arrival_observation() {
                                     plant_goal = obj.movement.path.last().copied();
                                     obj.finish_locomotor_path_leg(
@@ -1706,8 +1707,10 @@ impl GameLogic {
                                     }
                                 }
                                 if do_evac {
-                                    obj.pending_evacuate_on_stop = true;
-                                    obj.pending_exit_after_evacuate = and_exit;
+                                    obj.unit_ai_runtime.update_transport_movement(|movement| {
+                                        movement.pending_evacuate = true;
+                                        movement.pending_exit = and_exit;
+                                    });
                                 }
                                 let z_goal = None;
                                 let _ = obj;
@@ -3482,7 +3485,7 @@ impl GameLogic {
 
     /// C++ AIExitState::update polls isExitBusy / getAiFreeToExit every frame
     /// with no hull-stop requirement. move-to-and-evacuate still waits for
-    /// arrival (`pending_stream_exit` stays false until the first dump).
+    /// the first unload at its destination.
     pub(in super::super) fn drain_pending_transport_exits(&mut self) -> generals_sim::GameLogicResult<()> {
         self.drain_pending_transport_exits_with_effects(&mut Default::default())
     }
@@ -3493,13 +3496,14 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         let mut evac_now: Vec<(ObjectId, bool)> = Vec::new();
         for (id, obj) in self.objects.registered() {
-            if !obj.pending_evacuate_on_stop {
+            let transport = obj.transport_movement();
+            if !transport.pending_evacuate {
                 continue;
             }
             if matches!(
-                obj.transport_return_state,
+                transport.state,
                 Some(
-                    crate::game_logic::host_transport_return::TransportReturnState::TemporaryMove { .. }
+                    generals_sim::object::ai::TransportReturnState::TemporaryMove { .. }
                 )
             ) {
                 continue;
@@ -3515,10 +3519,10 @@ impl GameLogic {
                 continue;
             }
             let stopped = obj.movement.path.is_empty() && !obj.status.moving;
-            let stream = obj.pending_stream_exit
+            let stream = transport.pending_stream
                 && !(obj.transport_delay_exit_in_air() && obj.is_above_terrain_for_exit());
             if stopped || stream {
-                evac_now.push((*id, obj.pending_exit_after_evacuate));
+                evac_now.push((*id, transport.pending_exit));
             }
         }
         for (id, and_exit) in evac_now {

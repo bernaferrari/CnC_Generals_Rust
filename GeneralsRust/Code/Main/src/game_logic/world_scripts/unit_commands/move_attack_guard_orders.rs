@@ -478,7 +478,7 @@ impl GameLogic {
         if let Some(unit) = self.objects.get_mut(&id) {
             unit.last_command_source = source;
             // StateMachine::setGoalObject also preserves a locked parent goal.
-            if unit.transport_return_state.is_none() {
+            if unit.transport_movement().state.is_none() {
                 unit.set_movement_goal_object(None);
             }
         }

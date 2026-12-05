@@ -1,6 +1,6 @@
 use game_engine::common::ini::ini_locomotor::LocomotorStore;
 use game_engine::common::system::DataChunkOutput;
-use generals_main::game_logic::host_transport_return::TransportReturnState;
+use generals_sim::object::ai::TransportReturnState;
 use generals_main::game_logic::{GameLogic, GameMode, Player, Team};
 
 fn map_file(root: &std::path::Path) -> std::path::PathBuf {
@@ -69,8 +69,10 @@ fn transport_return_path_admission_preserves_each_receiving_frame() {
         assert!(logic.unit_command_set_pending_evacuate(id, true, true, true));
         // Model the already-arrived parent state; the public unload operation
         // then runs the actual receiving return continuation.
-        logic.host_object_mut(id).unwrap().transport_return_state =
-            Some(TransportReturnState::MoveAndEvacuate { origin });
+        let unit = logic.host_object_mut(id).unwrap();
+        let mut movement = unit.transport_movement();
+        movement.state = Some(TransportReturnState::MoveAndEvacuate { origin });
+        unit.set_transport_movement(movement);
         logic.evacuate_container_now(id, true).unwrap();
     }
 

@@ -1469,21 +1469,6 @@ pub struct Object {
     /// C++ GuardMode residual (Normal / WithoutPursuit / FlyingUnitsOnly).
     pub guard_mode: GuardMode,
 
-    /// C++ AICMD_MOVE_TO_POSITION_AND_EVACUATE residual — unload on path complete.
-    #[serde(default)]
-    pub pending_evacuate_on_stop: bool,
-    /// C++ AICMD_MOVE_TO_POSITION_AND_EVACUATE_AND_EXIT residual — destroy transport after unload.
-    #[serde(default)]
-    pub pending_exit_after_evacuate: bool,
-    /// Original move/evacuate origin and return-state continuation, owned by this object.
-    #[serde(default)]
-    pub transport_return_state: Option<crate::game_logic::host_transport_return::TransportReturnState>,
-    /// C++ AIExitState::update — riders already ordered out stream one per
-    /// ExitDelay with no hull-stop requirement (hq-ksb4t). Distinct from
-    /// move-to-and-evacuate, which waits for arrival.
-    #[serde(default)]
-    pub pending_stream_exit: bool,
-
     /// C++ TransportContain::m_frameExitNotBusy — next logic frame a rider may exit.
     #[serde(default)]
     pub frame_exit_not_busy: u32,
@@ -2913,6 +2898,17 @@ impl Object {
             Some(p) => DozerDockPointInfo::from_position(p),
             None => DozerDockPointInfo::default(),
         };
+    }
+
+    pub fn transport_movement(&self) -> generals_sim::object::ai::TransportMovement {
+        self.unit_ai_runtime.transport_movement()
+    }
+
+    pub fn set_transport_movement(
+        &mut self,
+        movement: generals_sim::object::ai::TransportMovement,
+    ) {
+        self.unit_ai_runtime.set_transport_movement(movement);
     }
 
     pub fn ai_state(&self) -> AIState {

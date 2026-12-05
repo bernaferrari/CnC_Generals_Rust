@@ -646,7 +646,7 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&id) else {
             return false;
         };
-        if prep_move && obj.transport_return_state.is_some() {
+        if prep_move && obj.transport_movement().state.is_some() {
             // AIUpdate.cpp3042–3048: clear/goal/state setters are locked,
             // but command bookkeeping still executes in its original order.
             obj.num_frames_blocked = 0;
@@ -654,24 +654,26 @@ impl GameLogic {
             obj.is_blocked_and_stuck = false;
             return true;
         }
+        let mut movement = obj.transport_movement();
         if prep_move && pending_evacuate_on_stop && obj.chinook_ai.is_none() {
             if !obj.is_mobile_for_ai_command() {
                 return false;
             }
-            obj.transport_return_state = if pending_exit_after_evacuate {
-                Some(crate::game_logic::host_transport_return::TransportReturnState::MoveAndEvacuate { origin: obj.get_position() })
-            } else {
-                None
-            };
+            movement.state = pending_exit_after_evacuate.then(|| {
+                generals_sim::object::ai::TransportReturnState::MoveAndEvacuate {
+                    origin: obj.get_position(),
+                }
+            });
         } else if !pending_evacuate_on_stop {
-            obj.transport_return_state = None;
+            movement.state = None;
         }
-        obj.pending_evacuate_on_stop = pending_evacuate_on_stop;
-        obj.pending_exit_after_evacuate = pending_exit_after_evacuate;
+        movement.pending_evacuate = pending_evacuate_on_stop;
+        movement.pending_exit = pending_exit_after_evacuate;
         if !pending_evacuate_on_stop || prep_move {
             // Arrival-gated evacuate must not inherit a prior ExitDelay stream.
-            obj.pending_stream_exit = false;
+            movement.pending_stream = false;
         }
+        obj.set_transport_movement(movement);
         if prep_move {
             obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,

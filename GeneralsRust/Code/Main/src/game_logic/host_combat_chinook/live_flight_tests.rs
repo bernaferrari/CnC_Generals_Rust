@@ -426,7 +426,9 @@ fn live_host_chinooks_unstack_landing_dest() {
         {
             let object = logic.host_object_mut(arriving).unwrap();
             assert!(object.cur_locomotor_name.is_some());
-            object.pending_evacuate_on_stop = true;
+            object.unit_ai_runtime.update_transport_movement(|movement| {
+                movement.pending_evacuate = true;
+            });
         }
         // PartitionManager::update fills the cells that findPositionAround's
         // collision query reads (ChinookAIUpdate.cpp:236 picks a clear spot).

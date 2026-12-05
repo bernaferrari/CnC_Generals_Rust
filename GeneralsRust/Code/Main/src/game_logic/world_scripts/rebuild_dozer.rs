@@ -821,7 +821,9 @@ impl GameLogic {
         if walk_exit {
             let n = occupants.len() as u32;
             if let Some(c) = self.objects.get_mut(&container_id) {
-                c.pending_evacuate_on_stop = true;
+                c.unit_ai_runtime.update_transport_movement(|movement| {
+                    movement.pending_evacuate = true;
+                });
             }
             self.capture_kick_outs = self.capture_kick_outs.saturating_add(n);
             return;

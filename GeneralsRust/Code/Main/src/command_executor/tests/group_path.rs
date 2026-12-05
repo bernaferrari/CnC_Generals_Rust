@@ -624,7 +624,7 @@ fn combat_drop_sets_pending_evacuate() {
     }
     let t = logic.host_object(transport).unwrap();
     assert!(
-        t.pending_evacuate_on_stop,
+        t.transport_movement().pending_evacuate,
         "combat drop must pending-evacuate so passengers rappel on arrival"
     );
     assert!(
@@ -750,7 +750,7 @@ fn assert_airborne_evacuation(
             .execute_evacuate(&[id])
             .expect("airborne evacuation command") == crate::command_system::CommandResult::Success);
     let unit = world.host_object(id).unwrap();
-    assert!(unit.pending_evacuate_on_stop, "unload waits for arrival");
+    assert!(unit.transport_movement().pending_evacuate, "unload waits for arrival");
     let ai = unit.chinook_ai.as_ref().unwrap();
     assert_eq!(ai.dest,
         [10.0, 10.0, expected_height],

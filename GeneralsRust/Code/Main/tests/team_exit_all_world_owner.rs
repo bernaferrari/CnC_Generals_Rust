@@ -247,7 +247,7 @@ fn live_team_exit_all_routes_airborne_transport_through_receiving_world() {
     assert!(first.ai_group_id_of(first_aircraft).is_some());
     assert_eq!(second.ai_group_id_of(second_aircraft), None);
     let owner = first.host_object(first_aircraft).unwrap();
-    assert!(owner.pending_evacuate_on_stop);
+    assert!(owner.transport_movement().pending_evacuate);
     assert_eq!(owner.ai_state(), generals_main::game_logic::AIState::Moving);
     assert_eq!(
         owner.last_command_source,
@@ -257,7 +257,7 @@ fn live_team_exit_all_routes_airborne_transport_through_receiving_world() {
         !second
             .host_object(second_aircraft)
             .unwrap()
-            .pending_evacuate_on_stop
+            .transport_movement().pending_evacuate
     );
     assert!(
         !second

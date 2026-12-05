@@ -195,7 +195,7 @@ End
             receiver
                 .host_object(passenger_carrier)
                 .unwrap()
-                .pending_evacuate_on_stop,
+                .transport_movement().pending_evacuate,
             contain_class == "OverlordContain",
             "only the Overlord payload's own TransportContain orders its passenger to exit"
         );

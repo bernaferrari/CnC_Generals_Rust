@@ -1272,7 +1272,7 @@ impl SnapshotBuilder {
                 }
             };
             owner.apply_after_admission(object)?;
-            saved.transport_movement.unwrap_or_default().apply(object);
+            object.set_transport_movement(saved.transport_movement.unwrap_or_default());
             if let Some(ModuleSnapshot::FollowPath(index)) = saved.modules.get("FollowPath") {
                 object
                     .unit_ai_runtime

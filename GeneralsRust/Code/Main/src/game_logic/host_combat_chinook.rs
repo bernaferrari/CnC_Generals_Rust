@@ -693,7 +693,9 @@ mod tests {
             let ai = obj.chinook_ai.as_ref().expect("chinook_ai installed");
             assert_eq!(ai.flight_status, ChinookFlightStatus::Flying);
             assert_eq!(ai.ai_free_to_exit(false), ChinookFreeToExit::WaitToExit);
-            obj.pending_evacuate_on_stop = true;
+            obj.unit_ai_runtime.update_transport_movement(|movement| {
+                movement.pending_evacuate = true;
+            });
         }
         // One logic frame (C++ ChinookAIUpdate::update runs per 1/30s tick);
         // 150 u/s speed moves 5u per tick, so an 80u descent stays Landing.
@@ -797,7 +799,9 @@ mod tests {
                 obj.install_combat_chinook_transport(frame);
             }
             obj.set_carried_supply_boxes(8);
-            obj.pending_evacuate_on_stop = true;
+            obj.unit_ai_runtime.update_transport_movement(|movement| {
+                movement.pending_evacuate = true;
+            });
         }
         assert_eq!(
             logic.host_object(id).unwrap().carried_supply_boxes(),

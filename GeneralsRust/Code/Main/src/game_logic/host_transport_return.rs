@@ -1,24 +1,7 @@
 //! AIStates.cpp:683,3429–3480,3698–3749: move/evacuate → return/delete.
 use crate::game_logic::{AIState, GameLogic, ObjectId};
+use generals_sim::object::ai::TransportReturnState;
 use glam::Vec3;
-use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub enum TransportReturnState {
-    MoveAndEvacuate {
-        origin: Vec3,
-    },
-    MoveAndDelete {
-        origin: Vec3,
-        append_goal: bool,
-    },
-    TemporaryMove {
-        origin: Vec3,
-        returning: bool,
-        append_goal: bool,
-        parent_goal: Vec3,
-    },
-}
 
 impl GameLogic {
     /// CPP clear/setGoal/setState ignore external replacement while locked;
@@ -27,7 +10,7 @@ impl GameLogic {
         let Some(object) = self.host_object_mut(id) else {
             return false;
         };
-        if object.transport_return_state.is_none() {
+        if object.transport_movement().state.is_none() {
             return false;
         }
         object.num_frames_blocked = 0;
@@ -41,65 +24,28 @@ impl GameLogic {
         let Some(object) = self.host_object_mut(id) else {
             return false;
         };
-        let Some(state) = object.transport_return_state else {
+        let Some(state) = object.transport_movement().state else {
             return false;
         };
-        let (origin, returning, append_goal, parent_goal) = match state {
-            TransportReturnState::MoveAndEvacuate { origin } => (
-                origin,
-                false,
-                false,
-                object.requested_destination.unwrap_or(origin),
-            ),
-            TransportReturnState::MoveAndDelete {
-                origin,
-                append_goal,
-            } => (origin, true, append_goal, origin),
-            TransportReturnState::TemporaryMove {
-                origin,
-                returning,
-                append_goal,
-                parent_goal,
-                ..
-            } => (origin, returning, append_goal, parent_goal),
-        };
-        object.transport_return_state = Some(TransportReturnState::TemporaryMove {
-            origin,
-            returning,
-            append_goal,
-            parent_goal,
+        let suspended = state.suspend(object.requested_destination);
+        object.unit_ai_runtime.update_transport_movement(|movement| {
+            movement.state = Some(suspended);
         });
         true
     }
 
     fn resume_transport_after_temporary_move(&mut self, id: ObjectId) {
-        let Some((origin, returning, append_goal, parent_goal)) =
-            self.host_object(id).and_then(|object| {
-                if object.has_temporary_ai_move() {
-                    return None;
-                }
-                match object.transport_return_state {
-                    Some(TransportReturnState::TemporaryMove {
-                        origin,
-                        returning,
-                        append_goal,
-                        parent_goal,
-                        ..
-                    }) => Some((origin, returning, append_goal, parent_goal)),
-                    _ => None,
-                }
-            })
-        else {
+        let Some((parent, parent_goal)) = self.host_object(id).and_then(|object| {
+            if object.has_temporary_ai_move() {
+                return None;
+            }
+            object.transport_movement().state?.resume()
+        }) else {
             return;
         };
         if let Some(object) = self.host_object_mut(id) {
-            object.transport_return_state = Some(if returning {
-                TransportReturnState::MoveAndDelete {
-                    origin,
-                    append_goal,
-                }
-            } else {
-                TransportReturnState::MoveAndEvacuate { origin }
+            object.unit_ai_runtime.update_transport_movement(|movement| {
+                movement.state = Some(parent);
             });
         }
         // AIInternalMoveTo::onExit ends the temporary route. The resumed
@@ -114,7 +60,7 @@ impl GameLogic {
             append_goal,
         }) = self
             .host_object(id)
-            .and_then(|object| object.transport_return_state)
+            .and_then(|object| object.transport_movement().state)
         else {
             return;
         };
@@ -139,9 +85,11 @@ impl GameLogic {
                 object.movement.path_cursor.advance(&object.movement.path);
             }
             object.refresh_follow_path_extra_distance();
-            object.transport_return_state = Some(TransportReturnState::MoveAndDelete {
-                origin,
-                append_goal: false,
+            object.unit_ai_runtime.update_transport_movement(|movement| {
+                movement.state = Some(TransportReturnState::MoveAndDelete {
+                    origin,
+                    append_goal: false,
+                });
             });
         }
         self.resolve_installed_path_layers(id);
@@ -159,7 +107,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         if self.host_object(id).is_some_and(|object| {
             matches!(
-                object.transport_return_state,
+                object.transport_movement().state,
                 Some(TransportReturnState::TemporaryMove { .. })
             )
         }) {
@@ -185,7 +133,7 @@ impl GameLogic {
             self.resume_transport_after_temporary_move(id);
         }
         let Some((state, alive, terminal)) = self.host_object(id).and_then(|object| {
-            object.transport_return_state.map(|state| {
+            object.transport_movement().state.map(|state| {
                 (
                     state,
                     object.is_alive(),
@@ -200,7 +148,9 @@ impl GameLogic {
         };
         if !alive {
             if let Some(object) = self.host_object_mut(id) {
-                object.transport_return_state = None;
+                object.unit_ai_runtime.update_transport_movement(|movement| {
+                    movement.state = None;
+                });
             }
             return Ok(());
         }
@@ -218,8 +168,10 @@ impl GameLogic {
             }
             TransportReturnState::MoveAndDelete { .. } => {
                 if let Some(object) = self.host_object_mut(id) {
-                    object.transport_return_state = None;
-                    object.pending_exit_after_evacuate = false;
+                    object.unit_ai_runtime.update_transport_movement(|movement| {
+                        movement.state = None;
+                        movement.pending_exit = false;
+                    });
                 }
                 // Actual GameLogic destruction at the completed state callback,
                 // never a fabricated health/death flag or end-frame substitute.
@@ -235,10 +187,12 @@ impl GameLogic {
             object.set_adjust_destinations(false);
             object.is_final_goal = false;
             object.allow_invalid_position = true;
-            object.pending_exit_after_evacuate = false;
-            object.transport_return_state = Some(TransportReturnState::MoveAndDelete {
-                origin,
-                append_goal: true,
+            object.unit_ai_runtime.update_transport_movement(|movement| {
+                movement.pending_exit = false;
+                movement.state = Some(TransportReturnState::MoveAndDelete {
+                    origin,
+                    append_goal: true,
+                });
             });
         }
         if self.assign_unit_path(id, origin, &[]) {
@@ -254,7 +208,9 @@ impl GameLogic {
             // AIInternalMoveTo::onEnter failure follows the state's failure
             // transition; it never executes MoveAndDelete::update's destroy.
             if let Some((object, audio_events)) = self.host_object_and_audio_events_mut(id) {
-                object.transport_return_state = None;
+                object.unit_ai_runtime.update_transport_movement(|movement| {
+                    movement.state = None;
+                });
                 object.stop_moving(&mut crate::game_logic::ObjectAudio::queue(audio_events));
             }
         }
@@ -302,9 +258,11 @@ mod tests {
         let origin = logic.host_object(id).unwrap().get_position();
         {
             let object = logic.host_object_mut(id).unwrap();
-            object.transport_return_state = Some(TransportReturnState::MoveAndDelete {
-                origin,
-                append_goal: true,
+            object.unit_ai_runtime.update_transport_movement(|movement| {
+                movement.state = Some(TransportReturnState::MoveAndDelete {
+                    origin,
+                    append_goal: true,
+                });
             });
             object.movement.set_path_coords(vec![origin, origin + Vec3::X]);
             object.status.moving = true;
@@ -352,7 +310,7 @@ mod tests {
             logic.update_movement_for_test(&[id, rider], 1.0 / 30.0);
             let object = logic.host_object(id).unwrap();
             if matches!(
-                object.transport_return_state,
+                object.transport_movement().state,
                 Some(TransportReturnState::MoveAndDelete { .. })
             ) {
                 saw_return = true;
@@ -399,7 +357,7 @@ mod tests {
         assert!(logic.private_move_to_position(id, Vec3::new(900.0, 0.0, 900.0)));
         let owner = logic.host_object(id).unwrap();
         assert_eq!(owner.temporary_ai_move_remaining(logic.frame), 601);
-        let suspended = owner.transport_return_state.unwrap();
+        let suspended = owner.transport_movement().state.unwrap();
         assert_eq!(
             serde_json::from_slice::<TransportReturnState>(
                 &serde_json::to_vec(&suspended).unwrap()
@@ -408,7 +366,7 @@ mod tests {
             suspended
         );
         assert!(
-            matches!(owner.transport_return_state, Some(TransportReturnState::TemporaryMove { origin: saved, returning: false, .. }) if saved == origin)
+            matches!(owner.transport_movement().state, Some(TransportReturnState::TemporaryMove { origin: saved, returning: false, .. }) if saved == origin)
         );
         assert_ne!(
             owner.movement.path.last().copied(),
@@ -431,14 +389,14 @@ mod tests {
         logic.frame = 600;
         logic.finish_transport_return_phase(id).unwrap();
         assert!(matches!(
-            logic.host_object(id).unwrap().transport_return_state,
+            logic.host_object(id).unwrap().transport_movement().state,
             Some(TransportReturnState::TemporaryMove { .. })
         ));
         logic.frame = 900; // A receiving-world jump crosses the absolute deadline.
         logic.finish_transport_return_phase(id).unwrap();
         let owner = logic.host_object(id).unwrap();
         assert_eq!(
-            owner.transport_return_state,
+            owner.transport_movement().state,
             Some(TransportReturnState::MoveAndEvacuate { origin })
         );
         assert!(
@@ -472,11 +430,12 @@ mod tests {
                     crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
                 assert!(source.private_move_to_position(id, Vec3::splat(999.0)));
             } else {
-                source.host_object_mut(id).unwrap().transport_return_state =
-                    Some(TransportReturnState::MoveAndDelete {
-                        origin,
-                        append_goal: true,
-                    });
+                source.host_object_mut(id).unwrap().unit_ai_runtime.update_transport_movement(|movement| {
+                    movement.state = Some(TransportReturnState::MoveAndDelete {
+                            origin,
+                            append_goal: true,
+                        });
+                });
             }
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -490,8 +449,8 @@ mod tests {
                 .restore_from_snapshot(&decoded, &mut receiving)
                 .unwrap();
             assert_eq!(
-                receiving.host_object(id).unwrap().transport_return_state,
-                source.host_object(id).unwrap().transport_return_state
+                receiving.host_object(id).unwrap().transport_movement().state,
+                source.host_object(id).unwrap().transport_movement().state
             );
             assert_eq!(
                 receiving
@@ -503,25 +462,25 @@ mod tests {
                     .unwrap()
                     .temporary_ai_move_remaining(source.frame)
             );
-            assert!(receiving.host_object(id).unwrap().pending_evacuate_on_stop);
+            assert!(receiving.host_object(id).unwrap().transport_movement().pending_evacuate);
             if temporary {
                 receiving.frame = 680;
                 receiving.finish_transport_return_phase(id).unwrap();
                 assert!(matches!(
-                    receiving.host_object(id).unwrap().transport_return_state,
+                    receiving.host_object(id).unwrap().transport_movement().state,
                     Some(TransportReturnState::TemporaryMove { .. })
                 ));
                 receiving.frame = 681;
                 receiving.finish_transport_return_phase(id).unwrap();
                 assert!(matches!(
-                    receiving.host_object(id).unwrap().transport_return_state,
+                    receiving.host_object(id).unwrap().transport_movement().state,
                     Some(TransportReturnState::MoveAndEvacuate { .. })
                 ));
                 assert!(!receiving.host_object(id).unwrap().movement.path.is_empty());
             } else {
                 receiving.prepare_transport_return_path(id);
                 assert!(matches!(
-                    receiving.host_object(id).unwrap().transport_return_state,
+                    receiving.host_object(id).unwrap().transport_movement().state,
                     Some(TransportReturnState::MoveAndDelete {
                         append_goal: false,
                         ..
@@ -540,7 +499,7 @@ mod tests {
             assert!(
                 peer.host_object(id)
                     .unwrap()
-                    .transport_return_state
+                    .transport_movement().state
                     .is_none()
             );
             assert!(!peer.host_object(id).unwrap().status.destroyed);
@@ -554,7 +513,7 @@ mod tests {
         let state = logic
             .host_object(id)
             .unwrap()
-            .transport_return_state
+            .transport_movement().state
             .unwrap();
         let bytes = serde_json::to_vec(&state).unwrap();
         let restored: TransportReturnState = serde_json::from_slice(&bytes).unwrap();
@@ -582,7 +541,7 @@ mod tests {
                 .execute_move_to_and_evacuate(&[id], Vec3::new(70.0, 0.0, 70.0), true).is_ok_and(|r| r == crate::command_system::CommandResult::Success));
         assert_eq!(logic.host_object(id).unwrap().movement.path, path);
         assert_eq!(
-            logic.host_object(id).unwrap().transport_return_state,
+            logic.host_object(id).unwrap().transport_movement().state,
             Some(state)
         );
     }

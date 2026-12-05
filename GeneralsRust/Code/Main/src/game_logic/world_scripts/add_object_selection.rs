@@ -273,10 +273,9 @@ impl GameLogic {
             let panicking_bit = crate::game_logic::host_enum_table_residual::panicking_model_bit();
             object.model_condition_bits &= !(1u128 << panicking_bit);
         }
-        object.unit_ai_runtime =
-            generals_sim::object::ai::UnitAiRuntime::with_auto_acquire(
-                idle_bits & game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE != 0,
-            );
+        object.unit_ai_runtime.reset_control_for_admission(
+            idle_bits & game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE != 0,
+        );
         Ok(())
     }
 

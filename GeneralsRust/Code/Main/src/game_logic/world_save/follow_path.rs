@@ -12,7 +12,7 @@ impl GameLogic {
                 && crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(unit)
                 && unit.selected_locomotor_definition.is_some()
                 && unit.deploy_style.is_none()
-                && unit.transport_return_state.is_none()
+                && unit.transport_movement().state.is_none()
                 && !unit.is_railed_transport()
                 && !unit.has_temporary_ai_move()
                 && !unit.is_exact_path

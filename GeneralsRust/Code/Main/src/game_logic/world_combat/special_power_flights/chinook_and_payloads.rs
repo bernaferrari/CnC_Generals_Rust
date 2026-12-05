@@ -183,7 +183,7 @@ impl GameLogic {
             }) || self
                 .objects
                 .get(&id)
-                .is_some_and(|c| c.pending_evacuate_on_stop);
+                .is_some_and(|c| c.transport_movement().pending_evacuate);
             let (was_landing, was_taking_off, previous_state, entry) = {
                 let Some(obj) = self.objects.get_mut(&id) else {
                     continue;
@@ -301,7 +301,9 @@ impl GameLogic {
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     );
                     obj.status.moving = true;
-                    obj.pending_evacuate_on_stop = evacuating;
+                    obj.unit_ai_runtime.update_transport_movement(|movement| {
+                        movement.pending_evacuate = evacuating;
+                    });
                 }
             }
             if landed {

@@ -839,10 +839,6 @@ impl Object {
             pending_weapon_fire_commit: None,
             guard_radius: 0.0,
             guard_mode: GuardMode::Normal,
-            pending_evacuate_on_stop: false,
-            pending_exit_after_evacuate: false,
-            transport_return_state: None,
-            pending_stream_exit: false,
 
             frame_exit_not_busy: 0,
             exit_path_cursor: Default::default(),
@@ -1602,10 +1598,6 @@ impl Object {
             pending_weapon_fire_commit: None,
             guard_radius: 0.0,
             guard_mode: GuardMode::Normal,
-            pending_evacuate_on_stop: false,
-            pending_exit_after_evacuate: false,
-            transport_return_state: None,
-            pending_stream_exit: false,
 
             frame_exit_not_busy: 0,
             exit_path_cursor: Default::default(),

@@ -1757,7 +1757,7 @@ fn capture_kicks_transport_passengers_but_not_tunnel_pool() {
     assert!(
         logic
             .host_object(tid)
-            .is_some_and(|t| t.pending_evacuate_on_stop),
+            .is_some_and(|t| t.transport_movement().pending_evacuate),
         "manned transport capture walk-exits via pending evacuate"
     );
     let r = logic.host_object(rid).expect("ranger");

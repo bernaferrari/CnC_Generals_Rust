@@ -1355,9 +1355,9 @@ impl Object {
     ) {
         if self.has_temporary_ai_move()
             && !matches!(
-                self.transport_return_state,
+                self.transport_movement().state,
                 Some(
-                    crate::game_logic::host_transport_return::TransportReturnState::TemporaryMove { .. }
+                    generals_sim::object::ai::TransportReturnState::TemporaryMove { .. }
                 )
             )
         {

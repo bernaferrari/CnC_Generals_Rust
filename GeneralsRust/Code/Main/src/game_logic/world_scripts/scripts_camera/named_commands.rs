@@ -408,7 +408,9 @@ impl GameLogic {
                     Self::clear_owned_named_ai_goal(object, frame, &mut audio);
                     object.stop(&mut audio);
                     object.set_ai_state(AIState::Idle, frame, &mut audio);
-                    object.pending_evacuate_on_stop = false;
+                    object.unit_ai_runtime.update_transport_movement(|movement| {
+                        movement.pending_evacuate = false;
+                    });
                 }
             }
             return self.apply_chinook_flight_entry(id, entry, effects);

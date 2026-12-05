@@ -632,7 +632,7 @@ impl GameLogic {
         };
         unit.set_weapon_lock(slot as u8, WeaponLockType::LockedTemporarily);
         unit.last_command_source = crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
-        if unit.transport_return_state.is_none() {
+        if unit.transport_movement().state.is_none() {
             unit.set_movement_goal_object(None);
         }
         self.apply_owned_attack_position(id, location, shots, false)

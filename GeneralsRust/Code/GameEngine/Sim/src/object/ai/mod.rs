@@ -12,6 +12,8 @@ pub struct UnitAiRuntime {
     machine: BaseAiContinuation,
     #[serde(default)]
     panic: Option<PanicRuntime>,
+    #[serde(default)]
+    transport_movement: Option<Box<TransportMovement>>,
     // The index is saved with its explicit FollowPath module. C++ does not
     // transfer the state's constructor-owned retry count (AIStates.cpp:3215).
     #[serde(skip)]
@@ -29,6 +31,7 @@ impl Default for UnitAiRuntime {
         Self {
             machine: BaseAiContinuation::default(),
             panic: None,
+            transport_movement: None,
             follow_path_index: None,
             follow_path_retries: initial_follow_path_retries(),
         }
@@ -394,3 +397,6 @@ pub use waypoint_motion::{
     PanicRuntime, repulsor_scan_interval, sample_wander_group_offset, sample_wander_in_place_offset,
     step_repulsor_timer, try_sample_wander_in_place_offset,
 };
+
+mod transport_movement;
+pub use transport_movement::{TransportMovement, TransportReturnState};

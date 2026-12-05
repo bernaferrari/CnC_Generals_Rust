@@ -42,7 +42,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<bool> {
         if and_exit
             && !self.host_object(container_id).is_some_and(|object| {
-                object.chinook_ai.is_some() || object.transport_return_state.is_some()
+                object.chinook_ai.is_some() || object.transport_movement().state.is_some()
             })
         {
             // Return/delete needs the origin recorded by the actual command.
@@ -273,8 +273,10 @@ impl GameLogic {
                             entry = ai.tick_idle_auto_land();
                         }
                     }
-                    c.pending_evacuate_on_stop = true;
-                    c.pending_exit_after_evacuate = and_exit;
+                    c.unit_ai_runtime.update_transport_movement(|movement| {
+                        movement.pending_evacuate = true;
+                        movement.pending_exit = and_exit;
+                    });
                 }
                 self.apply_chinook_flight_entry(container_id, entry, presentation_effects)?;
                 return Ok(false);
@@ -313,9 +315,11 @@ impl GameLogic {
         if passengers.is_empty() && !and_exit {
             // Still clear pending flags.
             if let Some(c) = self.objects.get_mut(&container_id) {
-                c.pending_evacuate_on_stop = false;
-                c.pending_exit_after_evacuate = false;
-                c.pending_stream_exit = false;
+                c.unit_ai_runtime.update_transport_movement(|movement| {
+                    movement.pending_evacuate = false;
+                    movement.pending_exit = false;
+                    movement.pending_stream = false;
+                });
             }
 
             return Ok(false);
@@ -333,8 +337,10 @@ impl GameLogic {
                 .is_some_and(|c| c.is_transport_exit_busy(self.frame))
         {
             if let Some(c) = self.objects.get_mut(&container_id) {
-                c.pending_evacuate_on_stop = true;
-                c.pending_exit_after_evacuate = and_exit;
+                c.unit_ai_runtime.update_transport_movement(|movement| {
+                    movement.pending_evacuate = true;
+                    movement.pending_exit = and_exit;
+                });
             }
             return Ok(false);
         }
@@ -684,9 +690,11 @@ impl GameLogic {
                 let delay = c.transport_exit_delay_frames();
                 c.frame_exit_not_busy = self.frame.saturating_add(delay);
             }
-            c.pending_evacuate_on_stop = more_remain;
-            c.pending_stream_exit = more_remain;
-            c.pending_exit_after_evacuate = and_exit && !more_remain;
+            c.unit_ai_runtime.update_transport_movement(|movement| {
+                movement.pending_evacuate = more_remain;
+                movement.pending_stream = more_remain;
+                movement.pending_exit = and_exit && !more_remain;
+            });
 
             let contained_count = if more_remain {
                 c.contained_units().len() as u32
@@ -751,8 +759,10 @@ impl GameLogic {
                         entry = ai.tick_idle_auto_land();
                     }
                 }
-                c.pending_evacuate_on_stop = remaining > 0;
-                c.pending_exit_after_evacuate = and_exit && remaining == 0;
+                c.unit_ai_runtime.update_transport_movement(|movement| {
+                    movement.pending_evacuate = remaining > 0;
+                    movement.pending_exit = and_exit && remaining == 0;
+                });
             }
             self.apply_chinook_flight_entry(container_id, entry, presentation_effects)?;
             return Ok(false);
@@ -764,8 +774,10 @@ impl GameLogic {
         });
         if !can_release {
             if let Some(c) = self.objects.get_mut(&container_id) {
-                c.pending_evacuate_on_stop = true;
-                c.pending_exit_after_evacuate = and_exit;
+                c.unit_ai_runtime.update_transport_movement(|movement| {
+                    movement.pending_evacuate = true;
+                    movement.pending_exit = and_exit;
+                });
             }
             return Ok(false);
         }
@@ -837,8 +849,10 @@ impl GameLogic {
                 ai.contained_count = remaining;
             }
             // Stay pending so the next evac call finishes DO_COMBAT_DROP.
-            c.pending_evacuate_on_stop = true;
-            c.pending_exit_after_evacuate = and_exit && !more;
+            c.unit_ai_runtime.update_transport_movement(|movement| {
+                movement.pending_evacuate = true;
+                movement.pending_exit = and_exit && !more;
+            });
         }
 
         Ok(true)

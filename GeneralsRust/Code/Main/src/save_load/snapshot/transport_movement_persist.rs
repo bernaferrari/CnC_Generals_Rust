@@ -2,37 +2,10 @@
 //! destinations belong to the same Object's BaseAI continuation.
 
 use super::{ModuleSnapshot, WorldSnapshot};
-use crate::game_logic::Object;
-use crate::game_logic::host_transport_return::TransportReturnState;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use serde::{Deserialize, Serialize};
+use generals_sim::object::ai::TransportReturnState;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-pub struct TransportMovementSnapshot {
-    pub state: Option<TransportReturnState>,
-    pub pending_evacuate: bool,
-    pub pending_exit: bool,
-    pub pending_stream: bool,
-}
-
-impl TransportMovementSnapshot {
-    pub(super) fn capture(object: &Object) -> Option<Self> {
-        let record = Self {
-            state: object.transport_return_state,
-            pending_evacuate: object.pending_evacuate_on_stop,
-            pending_exit: object.pending_exit_after_evacuate,
-            pending_stream: object.pending_stream_exit,
-        };
-        (record != Self::default()).then_some(record)
-    }
-
-    pub(super) fn apply(self, object: &mut Object) {
-        object.transport_return_state = self.state;
-        object.pending_evacuate_on_stop = self.pending_evacuate;
-        object.pending_exit_after_evacuate = self.pending_exit;
-        object.pending_stream_exit = self.pending_stream;
-    }
-}
+pub use generals_sim::object::ai::TransportMovement as TransportMovementSnapshot;
 
 pub(super) fn validate(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
     let frame = snapshot.frame_number as u32;
@@ -116,7 +89,7 @@ mod tests {
             world
                 .host_object(id)
                 .unwrap()
-                .transport_return_state
+                .transport_movement().state
                 .is_none()
         );
     }

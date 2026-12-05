@@ -741,9 +741,11 @@ impl<'a> CommandExecutor<'a> {
 
         for cid in pending_containers {
             if let Some(c) = self.game_logic.host_object_mut(cid) {
-                c.pending_evacuate_on_stop = true;
-                // C++ orderAllPassengersToExit → AIExitState, no stop required.
-                c.pending_stream_exit = true;
+                // C++ orderAllPassengersToExit enters AIExitState while moving.
+                c.unit_ai_runtime.update_transport_movement(|movement| {
+                    movement.pending_evacuate = true;
+                    movement.pending_stream = true;
+                });
             }
         }
 
