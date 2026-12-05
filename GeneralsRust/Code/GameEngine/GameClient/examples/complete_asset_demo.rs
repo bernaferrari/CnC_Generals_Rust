@@ -74,7 +74,7 @@ async fn demo_big_archive_loading() -> Result<(), Box<dyn std::error::Error + Se
     if big_path.exists() {
         println!("📂 Loading BIG archive: {}", big_path.display());
 
-        let archive = BigArchive::load(&big_path).await?;
+        let archive = BigArchive::load(&big_path)?;
         let stats = archive.get_stats();
 
         println!("   ✓ Archive loaded successfully");
@@ -95,7 +95,7 @@ async fn demo_big_archive_loading() -> Result<(), Box<dyn std::error::Error + Se
         // Extract a sample file
         if let Some(first_file) = files.first() {
             println!("   🔍 Extracting sample file: {}", first_file);
-            match archive.extract_file(first_file).await {
+            match archive.extract_file(first_file) {
                 Ok(data) => {
                     println!("      ✓ Extracted {} bytes", data.len());
                 }
@@ -107,7 +107,7 @@ async fn demo_big_archive_loading() -> Result<(), Box<dyn std::error::Error + Se
 
         // Validate archive integrity
         println!("   🔍 Validating archive integrity...");
-        match archive.validate().await {
+        match archive.validate() {
             Ok(result) => {
                 if result.is_valid {
                     println!("      ✓ Archive integrity validated");
@@ -147,7 +147,7 @@ async fn demo_w3d_model_loading() -> Result<(), Box<dyn std::error::Error + Send
         let file_data = std::fs::read(&mock_w3d_path)?;
         println!("📄 Loading W3D model: {}", mock_w3d_path.display());
 
-        match w3d_loader.load_model(&file_data, &mock_w3d_path).await {
+        match w3d_loader.load_model(&file_data, &mock_w3d_path) {
             Ok(model) => {
                 println!("   ✓ W3D model loaded successfully");
                 println!("   🏗️  Meshes: {}", model.meshes.len());
@@ -230,23 +230,18 @@ async fn demo_audio_system() -> Result<(), Box<dyn std::error::Error + Send + Sy
             ..Default::default()
         };
 
-        match audio_loader
-            .load_audio_asset(&audio_data, &audio_path, settings)
-            .await
-        {
+        match audio_loader.load_audio_asset(&audio_data, &audio_path, settings) {
             Ok(handle) => {
                 println!("   ✓ Audio asset loaded successfully");
 
                 // Play the sound with 3D positioning
                 println!("   🎮 Playing 3D positioned sound...");
-                let instance_id = audio_loader
-                    .play_sound(
-                        handle,
-                        Some(0.8),                          // volume
-                        Some(1.0),                          // pitch
-                        Some(Vector3::new(10.0, 0.0, 5.0)), // 3D position
-                    )
-                    .await?;
+                let instance_id = audio_loader.play_sound(
+                    handle,
+                    Some(0.8),                          // volume
+                    Some(1.0),                          // pitch
+                    Some(Vector3::new(10.0, 0.0, 5.0)), // 3D position
+                )?;
 
                 println!("      ✓ Sound playing (instance ID: {})", instance_id);
 
@@ -547,7 +542,7 @@ async fn demo_validation_system() -> Result<(), Box<dyn std::error::Error + Send
             asset_type
         );
 
-        match validator.validate_asset(&path, data, *asset_type).await {
+        match validator.validate_asset(&path, data, *asset_type) {
             Ok(result) => {
                 if result.is_valid {
                     println!("      ✅ Validation passed");
@@ -641,7 +636,7 @@ async fn demo_localization() -> Result<(), Box<dyn std::error::Error + Send + Sy
     let localization_manager = LocalizationManager::new("english".to_string())?;
 
     println!("🗣️  Initializing localization system...");
-    localization_manager.initialize().await?;
+    localization_manager.initialize()?;
 
     // Show available languages
     let available_languages = localization_manager.get_available_languages();
@@ -690,10 +685,7 @@ async fn demo_localization() -> Result<(), Box<dyn std::error::Error + Send + Sy
         let new_language = &available_languages[1];
         println!("   🔄 Switching to language: {}", new_language.english_name);
 
-        match localization_manager
-            .switch_language(&new_language.code)
-            .await
-        {
+        match localization_manager.switch_language(&new_language.code) {
             Ok(()) => {
                 let text_in_new_lang = localization_manager.get_text("menu.main.title");
                 println!("      ✅ Language switched: \"{}\"", text_in_new_lang);

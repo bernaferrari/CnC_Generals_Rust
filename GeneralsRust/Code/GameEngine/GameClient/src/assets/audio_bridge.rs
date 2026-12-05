@@ -216,7 +216,7 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
                     asset_manager.release_asset(asset_handle);
                     return;
                 }
-                let decoded = asset_manager.decode_audio_asset(asset_handle).await;
+                let decoded = asset_manager.decode_audio_asset(asset_handle);
                 asset_manager.release_asset(asset_handle);
                 let decoded = match decoded {
                     Ok(decoded) => decoded,

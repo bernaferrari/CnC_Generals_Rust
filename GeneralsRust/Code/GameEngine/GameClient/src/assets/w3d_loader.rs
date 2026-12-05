@@ -21,7 +21,7 @@ impl W3DLoader {
 
     /// Parse the bytes supplied by the caller. AssetManager owns the cache and
     /// passes replacement bytes here when a file changes.
-    pub async fn load_model(&self, data: &[u8], path: &Path) -> Result<Arc<W3DModel>, AssetError> {
+    pub fn load_model(&self, data: &[u8], path: &Path) -> Result<Arc<W3DModel>, AssetError> {
         let started = Instant::now();
         let model = ww3d_assets::W3DLoader::load_from_bytes(data).map_err(|error| {
             AssetError::LoadingFailed {

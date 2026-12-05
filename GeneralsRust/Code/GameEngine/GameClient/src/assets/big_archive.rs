@@ -95,7 +95,7 @@ pub enum BigVersion {
 
 impl BigArchive {
     /// Load BIG archive from file
-    pub async fn load<P: AsRef<Path>>(path: P) -> Result<Self, BigError> {
+    pub fn load<P: AsRef<Path>>(path: P) -> Result<Self, BigError> {
         Self::open(path.as_ref())
     }
 
@@ -258,7 +258,7 @@ impl BigArchive {
     }
 
     /// Extract file data from archive
-    pub async fn extract_file<P: AsRef<Path>>(&self, path: P) -> Result<Vec<u8>, BigError> {
+    pub fn extract_file<P: AsRef<Path>>(&self, path: P) -> Result<Vec<u8>, BigError> {
         let path_str = path.as_ref().to_string_lossy();
         let normalized_path = self.normalize_path(&path_str);
 
@@ -386,7 +386,7 @@ impl BigArchive {
     }
 
     /// Find files matching pattern
-    pub async fn find_matching_entries(&self, pattern: &str) -> Result<Vec<PathBuf>, AssetError> {
+    pub fn find_matching_entries(&self, pattern: &str) -> Result<Vec<PathBuf>, AssetError> {
         let mut matches = Vec::new();
 
         for file_name in self.files.keys() {
@@ -464,7 +464,7 @@ impl BigArchive {
     }
 
     /// Validate archive integrity
-    pub async fn validate(&self) -> Result<BigValidationResult, BigError> {
+    pub fn validate(&self) -> Result<BigValidationResult, BigError> {
         let mut result = BigValidationResult {
             is_valid: true,
             errors: Vec::new(),
@@ -508,7 +508,7 @@ impl BigArchive {
         let sample_files: Vec<_> = self.files.keys().take(sample_size).cloned().collect();
 
         for file_name in sample_files {
-            if let Err(e) = self.extract_file(&file_name).await {
+            if let Err(e) = self.extract_file(&file_name) {
                 result
                     .errors
                     .push(format!("Failed to extract '{}': {}", file_name, e));
@@ -593,9 +593,9 @@ mod tests {
                     .into_iter()
                     .find(|path| path.is_file())
                     .unwrap_or_else(|| panic!("missing {name}"));
-                let archive = BigArchive::load(path).await.unwrap();
+                let archive = BigArchive::load(path).unwrap();
                 let member = archive.list_files().into_iter().next().expect("nonempty index");
-                assert!(!archive.extract_file(member).await.unwrap().is_empty());
+                assert!(!archive.extract_file(member).unwrap().is_empty());
             }
         });
     }
@@ -605,16 +605,16 @@ mod tests {
         pollster::block_on(async {
             let mut file = NamedTempFile::new().unwrap();
             file.write_all(&archive_bytes(30, 5)).unwrap();
-            let archive = BigArchive::load(file.path()).await.unwrap();
+            let archive = BigArchive::load(file.path()).unwrap();
             assert!(!archive.get_stats().is_memory_mapped);
-            assert_eq!(archive.extract_file("A.TXT").await.unwrap(), b"hello");
+            assert_eq!(archive.extract_file("A.TXT").unwrap(), b"hello");
 
             file.seek(SeekFrom::Start(30)).unwrap();
             file.write_all(b"world").unwrap();
-            assert_eq!(archive.extract_file("a.txt").await.unwrap(), b"world");
+            assert_eq!(archive.extract_file("a.txt").unwrap(), b"world");
 
             file.as_file().set_len(30).unwrap();
-            assert!(matches!(archive.extract_file("a.txt").await, Err(BigError::Io(_))));
+            assert!(matches!(archive.extract_file("a.txt"), Err(BigError::Io(_))));
         });
     }
 
@@ -636,8 +636,8 @@ mod tests {
             let mut file = NamedTempFile::new().unwrap();
             file.write_all(&bytes).unwrap();
 
-            let archive = BigArchive::load(file.path()).await.unwrap();
-            assert_eq!(archive.extract_file("a.txt").await.unwrap(), b"hello");
+            let archive = BigArchive::load(file.path()).unwrap();
+            assert_eq!(archive.extract_file("a.txt").unwrap(), b"hello");
         });
     }
 
@@ -647,9 +647,9 @@ mod tests {
             let mut file = NamedTempFile::new().unwrap();
             let mut bytes = archive_bytes(30, 6);
             file.write_all(&bytes).unwrap();
-            let archive = BigArchive::load(file.path()).await.unwrap();
+            let archive = BigArchive::load(file.path()).unwrap();
             assert!(matches!(
-                archive.extract_file("a.txt").await,
+                archive.extract_file("a.txt"),
                 Err(BigError::InvalidStructure(_))
             ));
 
@@ -658,7 +658,7 @@ mod tests {
             file.seek(SeekFrom::Start(0)).unwrap();
             file.write_all(&bytes).unwrap();
             assert!(matches!(
-                BigArchive::load(file.path()).await,
+                BigArchive::load(file.path()),
                 Err(BigError::InvalidStructure(_))
             ));
         });

@@ -85,12 +85,12 @@ impl TextureManager {
         TextureHandle(self.next_handle.fetch_add(1, Ordering::Relaxed))
     }
 
-    pub async fn initialize_defaults(&mut self) -> Result<(), TextureError> {
+    pub fn initialize_defaults(&mut self) -> Result<(), TextureError> {
         // No default textures yet – future work will upload them here.
         Ok(())
     }
 
-    pub async fn create_solid_texture(
+    pub fn create_solid_texture(
         &self,
         label: &str,
         color: [u8; 4],
@@ -187,7 +187,7 @@ impl TextureManager {
             .map(|stored| Arc::clone(&stored.view))
     }
 
-    pub async fn load_texture_from_path(&self, path: &Path) -> Result<TextureHandle, TextureError> {
+    pub fn load_texture_from_path(&self, path: &Path) -> Result<TextureHandle, TextureError> {
         let data = std::fs::read(path).map_err(|e| TextureError::LoadingFailed(e.to_string()))?;
         let extension = path
             .extension()

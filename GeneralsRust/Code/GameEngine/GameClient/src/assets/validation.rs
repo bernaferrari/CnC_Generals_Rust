@@ -327,7 +327,7 @@ impl AssetValidator {
     }
 
     /// Validate asset integrity and format
-    pub async fn validate_asset(
+    pub fn validate_asset(
         &self,
         path: &Path,
         data: &[u8],
@@ -352,7 +352,7 @@ impl AssetValidator {
 
         // Security scanning
         if self.security_config.enabled {
-            let security_issues = self.perform_security_scan(path, data).await?;
+            let security_issues = self.perform_security_scan(path, data)?;
             issues.extend(security_issues);
         }
 
@@ -392,7 +392,7 @@ impl AssetValidator {
         }
 
         // Performance validation
-        let performance_issues = self.validate_performance(path, data, asset_type).await;
+        let performance_issues = self.validate_performance(path, data, asset_type);
         issues.extend(performance_issues);
 
         // Generate repair suggestions
@@ -416,8 +416,7 @@ impl AssetValidator {
         };
 
         // Update integrity database
-        self.update_integrity_record(path, &result, asset_type)
-            .await;
+        self.update_integrity_record(path, &result, asset_type);
 
         if is_valid {
             self.store_last_known_good(asset_type, data);
@@ -452,7 +451,7 @@ impl AssetValidator {
     }
 
     /// Perform security scanning
-    async fn perform_security_scan(
+    fn perform_security_scan(
         &self,
         path: &Path,
         data: &[u8],
@@ -491,13 +490,13 @@ impl AssetValidator {
 
         // Check file headers
         if self.security_config.check_file_headers {
-            let header_issues = self.validate_file_headers(data, path).await;
+            let header_issues = self.validate_file_headers(data, path);
             issues.extend(header_issues);
         }
 
         // Scan for embedded content
         if self.security_config.scan_embedded_content {
-            let embedded_issues = self.scan_embedded_content(data).await;
+            let embedded_issues = self.scan_embedded_content(data);
             issues.extend(embedded_issues);
         }
 
@@ -505,7 +504,7 @@ impl AssetValidator {
     }
 
     /// Validate file headers match expected format
-    async fn validate_file_headers(&self, data: &[u8], path: &Path) -> Vec<ValidationIssue> {
+    fn validate_file_headers(&self, data: &[u8], path: &Path) -> Vec<ValidationIssue> {
         let mut issues = Vec::new();
 
         if data.len() < 8 {
@@ -542,7 +541,7 @@ impl AssetValidator {
     }
 
     /// Scan for potentially dangerous embedded content
-    async fn scan_embedded_content(&self, data: &[u8]) -> Vec<ValidationIssue> {
+    fn scan_embedded_content(&self, data: &[u8]) -> Vec<ValidationIssue> {
         let mut issues = Vec::new();
 
         // Look for suspicious patterns
@@ -575,7 +574,7 @@ impl AssetValidator {
     }
 
     /// Validate asset performance characteristics
-    async fn validate_performance(
+    fn validate_performance(
         &self,
         path: &Path,
         data: &[u8],
@@ -606,7 +605,7 @@ impl AssetValidator {
         }
 
         // Check for compression opportunities
-        let compression_ratio = self.estimate_compression_ratio(data).await;
+        let compression_ratio = self.estimate_compression_ratio(data);
         if compression_ratio > 2.0 && !path.to_string_lossy().contains("compressed") {
             issues.push(ValidationIssue {
                 issue_type: ValidationIssueType::PerformanceIssue,
@@ -625,7 +624,7 @@ impl AssetValidator {
     }
 
     /// Estimate potential compression ratio
-    async fn estimate_compression_ratio(&self, data: &[u8]) -> f32 {
+    fn estimate_compression_ratio(&self, data: &[u8]) -> f32 {
         if data.len() < 1024 {
             return 1.0;
         }
@@ -954,7 +953,7 @@ impl AssetValidator {
     }
 
     /// Update integrity database record
-    async fn update_integrity_record(
+    fn update_integrity_record(
         &self,
         path: &Path,
         result: &ValidationResult,

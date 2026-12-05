@@ -613,18 +613,18 @@ impl AssetManager {
             .ok_or_else(|| AudioError::EngineError("Sound instance not found".to_string()))
     }
 
-    pub async fn play_audio_asset(
+    pub fn play_audio_asset(
         &self,
         handle: AssetHandle,
         volume: Option<f32>,
         pitch: Option<f32>,
         position: Option<Vec3>,
     ) -> Result<u64, AudioError> {
-        let decoded = self.decode_audio_asset(handle).await?;
+        let decoded = self.decode_audio_asset(handle)?;
         self.play_decoded_audio_asset(decoded, volume, pitch, position)
     }
 
-    pub(super) async fn decode_audio_asset(
+    pub(super) fn decode_audio_asset(
         &self,
         handle: AssetHandle,
     ) -> Result<AssetHandle, AudioError> {
@@ -701,7 +701,7 @@ impl AssetManager {
         self.load_archives()?;
 
         // Initialize localization
-        self.localization.initialize().await?;
+        self.localization.initialize()?;
 
         // Start streaming system
         self.streaming_manager.start().await?;
@@ -751,7 +751,7 @@ impl AssetManager {
 
         let mut seen = HashSet::new();
         for pattern in &self.config.preload_patterns {
-            let mut paths = self.find_assets_matching_pattern(pattern).await?;
+            let mut paths = self.find_assets_matching_pattern(pattern)?;
             paths.sort_unstable();
             for path in paths {
                 if seen.insert(path.clone()) {
@@ -765,7 +765,7 @@ impl AssetManager {
     }
 
     /// Find assets matching a glob pattern
-    async fn find_assets_matching_pattern(
+    fn find_assets_matching_pattern(
         &self,
         pattern: &str,
     ) -> Result<Vec<PathBuf>, AssetError> {
@@ -774,7 +774,7 @@ impl AssetManager {
         // Search in BIG archives
         let archives = self.big_archives.read().unwrap_or_else(|e| e.into_inner()).clone();
         for archive in archives {
-            let archive_matches = archive.find_matching_entries(pattern).await?;
+            let archive_matches = archive.find_matching_entries(pattern)?;
             matching_assets.extend(archive_matches);
         }
 
@@ -866,9 +866,9 @@ impl AssetManager {
         // Try to load from archives first, then file system
         let (data, used_fallback, last_modified, compression) = self.load_raw_data(&path, allow_fallback).await?;
 
-        self.validate_loaded_asset(&path, &data, asset_type).await?;
+        self.validate_loaded_asset(&path, &data, asset_type)?;
 
-        let model = self.decode_model(asset_type, &path, &data).await?;
+        let model = self.decode_model(asset_type, &path, &data)?;
         let texture = Self::decode_texture(asset_type, &path, &data)?;
         drop(permit);
         let dependencies = self.load_model_textures(model.as_deref(), &path).await;
@@ -946,7 +946,7 @@ impl AssetManager {
         Ok(handle)
     }
 
-    async fn validate_loaded_asset(
+    fn validate_loaded_asset(
         &self,
         path: &Path,
         data: &[u8],
@@ -955,7 +955,7 @@ impl AssetManager {
         if !self.config.enable_validation {
             return Ok(());
         }
-        let verdict = self.validator.validate_asset(path, data, asset_type).await?;
+        let verdict = self.validator.validate_asset(path, data, asset_type)?;
         if verdict.is_valid {
             return Ok(());
         }
@@ -979,9 +979,9 @@ impl AssetManager {
         let asset_type = existing.descriptor.asset_type;
 
         let (data, used_fallback, last_modified, compression) = self.load_raw_data(path, true).await?;
-        self.validate_loaded_asset(path, &data, asset_type).await?;
+        self.validate_loaded_asset(path, &data, asset_type)?;
 
-        let model = self.decode_model(asset_type, path, &data).await?;
+        let model = self.decode_model(asset_type, path, &data)?;
         let texture = Self::decode_texture(asset_type, path, &data)?;
         let dependencies = self.load_model_textures(model.as_deref(), path).await;
         let mut descriptor = existing.descriptor.clone();
@@ -1213,14 +1213,14 @@ impl AssetManager {
         );
     }
 
-    async fn decode_model(
+    fn decode_model(
         &self,
         asset_type: AssetType,
         path: &Path,
         data: &[u8],
     ) -> Result<Option<Arc<W3DModel>>, AssetError> {
         if asset_type == AssetType::Model {
-            self.w3d_loader.load_model(data, path).await.map(Some)
+            self.w3d_loader.load_model(data, path).map(Some)
         } else {
             Ok(None)
         }
@@ -1530,7 +1530,7 @@ impl AssetManager {
             let archives = self.big_archives.read().unwrap_or_else(|e| e.into_inner()).clone();
             for archive in &archives {
                 if let Some(info) = archive.get_file_info(&current)
-                    && let Ok(data) = archive.extract_file(&current).await
+                    && let Ok(data) = archive.extract_file(&current)
                 {
                     let last_modified = std::fs::metadata(archive.archive_path()).ok()
                         .and_then(|metadata| metadata.modified().ok());
@@ -2153,7 +2153,7 @@ mod audio_tests {
                 Err(AssetError::NotFound { .. })
             ));
             assert!(matches!(
-                manager.play_audio_asset(handle, None, None, None).await,
+                manager.play_audio_asset(handle, None, None, None),
                 Err(AudioError::EngineError(message)) if message == "Asset not found"
             ));
             for result in [

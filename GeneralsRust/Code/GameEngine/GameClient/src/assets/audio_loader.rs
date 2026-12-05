@@ -501,7 +501,7 @@ impl AudioLoader {
     }
 
     /// Load audio asset from data
-    pub async fn load_audio_asset(
+    pub fn load_audio_asset(
         &self,
         data: &[u8],
         path: &Path,
@@ -657,7 +657,7 @@ impl AudioLoader {
     }
 
     /// Play audio asset
-    pub async fn play_sound(
+    pub fn play_sound(
         &self,
         asset_handle: AssetHandle,
         volume: Option<f32>,

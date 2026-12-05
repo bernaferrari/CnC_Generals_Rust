@@ -358,11 +358,11 @@ impl LocalizationManager {
     }
 
     /// Initialize localization system
-    pub async fn initialize(&self) -> Result<(), LocalizationError> {
+    pub fn initialize(&self) -> Result<(), LocalizationError> {
         log::info!("Initializing localization system...");
 
         // Discover available language packs
-        self.discover_language_packs().await?;
+        self.discover_language_packs()?;
 
         // Load default language pack
         let current_lang = self
@@ -370,12 +370,12 @@ impl LocalizationManager {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        self.load_language_pack(&current_lang).await?;
+        self.load_language_pack(&current_lang)?;
 
         // Load fallback languages
         for fallback in &self.fallback_languages {
             if fallback != &current_lang {
-                let _ = self.load_language_pack(fallback).await;
+                let _ = self.load_language_pack(fallback);
             }
         }
 
@@ -391,7 +391,7 @@ impl LocalizationManager {
     }
 
     /// Discover available language packs
-    async fn discover_language_packs(&self) -> Result<(), LocalizationError> {
+    fn discover_language_packs(&self) -> Result<(), LocalizationError> {
         if !self.base_path.exists() {
             log::warn!(
                 "Localization directory not found: {}",
@@ -412,7 +412,7 @@ impl LocalizationManager {
             if path.is_file() && path.extension().is_some_and(|ext| ext == "json") {
                 if let Some(lang_code) = path.file_stem().and_then(|s| s.to_str()) {
                     // Try to load language metadata
-                    if let Ok(language_info) = self.load_language_metadata(&path).await {
+                    if let Ok(language_info) = self.load_language_metadata(&path) {
                         available_languages.push(language_info);
                         log::debug!("Discovered language pack: {}", lang_code);
                     }
@@ -441,7 +441,7 @@ impl LocalizationManager {
     }
 
     /// Load language metadata from file
-    async fn load_language_metadata(&self, path: &Path) -> Result<LanguageInfo, LocalizationError> {
+    fn load_language_metadata(&self, path: &Path) -> Result<LanguageInfo, LocalizationError> {
         let content = std::fs::read_to_string(path)?;
         let pack: LanguagePack =
             serde_json::from_str(&content).map_err(|e| LocalizationError::ParseFailed {
@@ -480,7 +480,7 @@ impl LocalizationManager {
     }
 
     /// Load language pack from file
-    pub async fn load_language_pack(&self, language_code: &str) -> Result<(), LocalizationError> {
+    pub fn load_language_pack(&self, language_code: &str) -> Result<(), LocalizationError> {
         let file_path = self.base_path.join(format!("{}.json", language_code));
 
         if !file_path.exists() {
@@ -586,7 +586,7 @@ impl LocalizationManager {
     }
 
     /// Switch to different language
-    pub async fn switch_language(&self, language_code: &str) -> Result<(), LocalizationError> {
+    pub fn switch_language(&self, language_code: &str) -> Result<(), LocalizationError> {
         let old_language = self
             .current_language
             .read()
@@ -610,7 +610,7 @@ impl LocalizationManager {
             .unwrap()
             .contains_key(language_code)
         {
-            self.load_language_pack(language_code).await?;
+            self.load_language_pack(language_code)?;
         }
 
         // Verify language pack is available
@@ -968,7 +968,7 @@ impl LocalizationManager {
     }
 
     /// Export translations to file (for translators)
-    pub async fn export_translations(
+    pub fn export_translations(
         &self,
         language_code: &str,
         output_path: &Path,

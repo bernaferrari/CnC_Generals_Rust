@@ -27,7 +27,7 @@ impl W3DLoader {
         Self {}
     }
 
-    pub async fn load_w3d_file(&self, path: &str) -> W3DResult<Vec<W3DChunk>> {
+    pub fn load_w3d_file(&self, path: &str) -> W3DResult<Vec<W3DChunk>> {
         let bytes = std::fs::read(path)
             .map_err(|err| W3DError::InvalidFormat(format!("Failed to read '{path}': {err}")))?;
 
