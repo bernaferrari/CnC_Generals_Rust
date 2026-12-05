@@ -278,7 +278,9 @@ fn mounted_waypoint_overlay_resolves_and_prepares_base_game_assets() {
         .expect("initialize the receiving asset manager");
     assets.archive_file_system_mut().set_local_search_roots([]);
     for name in ["W3D.big", "Textures.big"] {
-        futures::executor::block_on(assets.archive_file_system_mut().load_big_file(crate::fixture_content::retail_base_big_archive(name)))
+        assets
+            .archive_file_system_mut()
+            .load_big_file(crate::fixture_content::retail_base_big_archive(name))
             .expect("waypoint assets require the mounted base archive");
     }
     let assets = Arc::new(Mutex::new(assets));

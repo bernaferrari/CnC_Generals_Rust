@@ -164,7 +164,7 @@ fn mounted_optimized_map_tree_retires_its_drawable_on_fresh_and_saved_foundation
             let archive = assets.archive_file_system_mut();
             archive.set_local_search_roots(Vec::new());
             for name in ["W3DZH.big", "TerrainZH.big"] {
-                pollster::block_on(archive.load_big_file(retail.join(name))).unwrap();
+                archive.load_big_file(retail.join(name)).unwrap();
             }
             pipeline.bind_application_assets(std::sync::Arc::new(std::sync::Mutex::new(assets)));
 
