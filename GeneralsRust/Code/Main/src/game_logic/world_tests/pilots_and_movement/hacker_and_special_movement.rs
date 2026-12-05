@@ -3004,6 +3004,31 @@ fn active_special_ability_channel_still_cancels_on_replacement_order() {
     assert!(!logic.objects[&id].status.using_ability);
 }
 
+#[test]
+fn emp_mines_do_not_generate_a_field_before_the_mines_upgrade() {
+    use crate::game_logic::host_upgrade_rules::register_test_upgrade;
+    use crate::game_logic::{KindOf, Player, ThingTemplate};
+
+    let mut world = GameLogic::new();
+    register_test_upgrade(&mut world, "Upgrade_ChinaEMPMines", "OBJECT", 0, 0);
+    world.add_player(Player::new(0, Team::China, "owner", true));
+
+    let mut template = ThingTemplate::new("ChinaBarracks");
+    template.set_health(1000.0).add_kind_of(KindOf::Structure);
+    world.templates.insert("ChinaBarracks".into(), template);
+    let barracks = world
+        .create_object_for_player("ChinaBarracks", 0, glam::Vec3::new(100.0, 0.0, 100.0))
+        .unwrap();
+
+    world.apply_upgrade_to_object(barracks, "Upgrade_ChinaEMPMines");
+    world.update();
+
+    assert!(
+        world.objects.registered_values().all(|object| object.mine_data.is_none()),
+        "EMP Mines can only replace a generated field",
+    );
+}
+
 /// hq-2qedt.112 (closes .63/.29 on the Main host path): C++
 /// GenerateMinefieldBehavior::update (GenerateMinefieldBehavior.cpp:437-466)
 /// removes the old mines with TheGameLogic->destroyObject (DESTROYED latch, no
