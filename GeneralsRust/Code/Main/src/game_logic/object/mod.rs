@@ -2140,12 +2140,9 @@ pub struct Object {
     #[serde(default)]
     pub disguise_as_player_id: Option<u32>,
 
-    /// Host residual: bitmask of player indices currently vision-spying this unit
-    /// (C++ Object::m_visionSpiedBy / setVisionSpied for CIA Intelligence SpyVision).
-    /// Fail-closed: not full looking_mask partition maintenance.
-    pub vision_spied_mask: u32,
-    /// C++ `Object::m_visionSpiedBy[MAX_PLAYER_COUNT]` per-player refcount (Object.cpp:5220-5250).
-    pub vision_spied_by: [i32; generals_game_domain::primitives::MAX_PLAYER_COUNT],
+    /// C++ Object::m_visionSpiedBy. Persisted by the world's sparse spy rows.
+    #[serde(skip)]
+    pub(crate) vision_spies: generals_sim::object::VisionSpies,
 
     /// Host residual weapon-bonus flags from PropagandaTowerBehavior.
     /// C++ WEAPONBONUSCONDITION_ENTHUSIASTIC / SUBLIMINAL (rate-of-fire buff near speaker tower).

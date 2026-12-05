@@ -1062,7 +1062,7 @@ impl PresentationFrame {
                 faerie_fire_until_frame: obj.faerie_fire_until_frame,
                 ai_attitude: obj.ai_attitude,
                 camo_friendly_opacity: obj.camo_friendly_opacity,
-                vision_spied_mask: obj.vision_spied_mask,
+                vision_spied_mask: obj.vision_spies.mask(),
                 vision_range: obj.vision_range,
                 shroud_clearing_range: obj.shroud_clearing_range,
                 crusher_level: obj.crusher_level,

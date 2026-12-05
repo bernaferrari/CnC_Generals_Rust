@@ -449,7 +449,7 @@ impl Object {
             let mask = if self.is_kind_of(KindOf::RevealToAll) {
                 crate::common::PLAYERMASK_ALL
             } else {
-                masks.allies | self.vision_spied_mask
+                masks.allies | PlayerMaskType::from_bits_retain(self.vision_spies.mask())
             };
             if services.reveal(&pos, range, mask) {
                 self.partition_last_look.where_pos = pos;

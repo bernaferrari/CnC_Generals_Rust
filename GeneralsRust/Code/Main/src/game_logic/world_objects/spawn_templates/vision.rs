@@ -267,7 +267,7 @@ impl GameLogic {
             stealthed_hidden: object.status.stealthed
                 && !object.status.detected
                 && !object.status.disguised,
-            vision_spied_mask: object.vision_spied_mask,
+            vision_spied_mask: object.vision_spies.mask(),
         }
     }
 

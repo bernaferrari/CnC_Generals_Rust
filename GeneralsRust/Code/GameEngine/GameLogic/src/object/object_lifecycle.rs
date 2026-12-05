@@ -479,8 +479,7 @@ impl Object {
             partition_last_shroud: SightingInfo::new(),
             partition_last_threat: SightingInfo::new(),
             partition_last_value: SightingInfo::new(),
-            vision_spied_by: [0; MAX_PLAYER_COUNT],
-            vision_spied_mask: PlayerMaskType::none(),
+            vision_spies: Default::default(),
             vision_range: thing_template.calc_vision_range(),
             shroud_clearing_range: {
                 let range = thing_template.calc_shroud_clearing_range();

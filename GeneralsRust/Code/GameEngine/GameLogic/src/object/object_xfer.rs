@@ -727,14 +727,16 @@ impl Object {
         xfer_sighting_info(xfer, &mut self.partition_last_shroud)
             .map_err(|error| ObjectXferError::new(self.id, None, "xfer_sighting_info", error))?;
 
-        let mut vision_spied_mask = self.vision_spied_mask.bits() as u16;
-        for value in &mut self.vision_spied_by {
+        let mut vision_spied_mask = self.vision_spies.mask() as u16;
+        let mut vision_spied_by = *self.vision_spies.counts();
+        for value in &mut vision_spied_by {
             xfer.xfer_int(value)
                 .map_err(|error| ObjectXferError::new(self.id, None, "int", error))?;
         }
         xfer.xfer_unsigned_short(&mut vision_spied_mask)
             .map_err(|error| ObjectXferError::new(self.id, None, "vision_spied_mask", error))?;
-        self.vision_spied_mask = PlayerMaskType::from_bits_retain(vision_spied_mask as u32);
+        // Keep the original Xfer layout. The restored counts determine the mask.
+        self.vision_spies = generals_sim::object::VisionSpies::from_counts(vision_spied_by);
 
         xfer.xfer_real(&mut self.vision_range)
             .map_err(|error| ObjectXferError::new(self.id, None, "vision_range", error))?;

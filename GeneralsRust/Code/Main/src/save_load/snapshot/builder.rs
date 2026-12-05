@@ -700,7 +700,7 @@ impl SnapshotBuilder {
         Ok(())
     }
 
-    /// C++ `Object::xfer` `m_visionSpiedMask` (`Object.cpp:4126-4130`).
+    /// Capture C++ Object::m_visionSpiedBy (Object.cpp:4126–4130).
     fn snapshot_vision_spied(&self, game_logic: &GameLogic) -> Vec<ObjectVisionSpiedSnapshot> {
         let mut ids: Vec<ObjectId> = game_logic
             .host_objects()
@@ -713,11 +713,10 @@ impl SnapshotBuilder {
             let Some(object) = game_logic.host_object(id) else {
                 continue;
             };
-            if object.vision_spied_mask != 0 {
+            if !object.vision_spies.is_empty() {
                 entries.push(ObjectVisionSpiedSnapshot {
                     object_id: id,
-                    vision_spied_mask: object.vision_spied_mask,
-                    vision_spied_by: object.vision_spied_by.to_vec(),
+                    spies: object.vision_spies,
                 });
             }
         }
@@ -1259,20 +1258,7 @@ impl SnapshotBuilder {
                 );
                 continue;
             };
-            // Object.cpp:4127 restores counts; legacy mask-only entries imply count 1.
-            object.vision_spied_by = [0; generals_game_domain::primitives::MAX_PLAYER_COUNT];
-            if entry.vision_spied_by.is_empty() {
-                for i in 0..object.vision_spied_by.len() {
-                    if entry.vision_spied_mask & (1u32 << i) != 0 {
-                        object.vision_spied_by[i] = 1;
-                    }
-                }
-            } else {
-                for (dst, src) in object.vision_spied_by.iter_mut().zip(&entry.vision_spied_by) {
-                    *dst = *src;
-                }
-            }
-            object.rebuild_vision_spied_mask();
+            object.vision_spies = entry.spies;
         }
 
         let mut seen_builder = HashSet::new();

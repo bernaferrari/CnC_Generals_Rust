@@ -481,7 +481,7 @@ fn snapshot_round_trips_cia_vision_spied_and_registry() {
         snapshot
             .vision_spied
             .iter()
-            .any(|entry| entry.object_id == enemy && entry.vision_spied_mask != 0)
+            .any(|entry| entry.object_id == enemy && entry.spies.mask() != 0)
     );
     assert_eq!(snapshot.cia_intelligence.active_count(), 1);
 
@@ -496,7 +496,7 @@ fn snapshot_round_trips_cia_vision_spied_and_registry() {
             .host_object(enemy)
             .unwrap()
             .is_vision_spied_by_player(0),
-        "load must keep Object.vision_spied_mask"
+        "load must keep the spy visibility"
     );
     assert_eq!(restored.cia_intelligence().active_count(), 1);
     assert!(restored.cia_intelligence().is_object_vision_spied(0, enemy));
@@ -611,10 +611,11 @@ fn typed_world_round_trips_cia_builder_sell_tail() {
         .unwrap();
     world.builder_tasks.clear();
     world.version = WORLD_SNAPSHOT_BINCODE_VERSION;
+    let mut spies = generals_sim::object::VisionSpies::default();
+    spies.update(0, true);
     world.vision_spied.push(ObjectVisionSpiedSnapshot {
         object_id: ObjectId(7),
-        vision_spied_mask: 1,
-        vision_spied_by: vec![1],
+        spies,
     });
     world.builder_tasks.push(ObjectBuilderTaskSnapshot {
         object_id: scaffold,
@@ -632,8 +633,7 @@ fn typed_world_round_trips_cia_builder_sell_tail() {
         restored.vision_spied,
         vec![ObjectVisionSpiedSnapshot {
             object_id: ObjectId(7),
-            vision_spied_mask: 1,
-            vision_spied_by: vec![1],
+            spies,
         }]
     );
     assert_eq!(
@@ -1254,9 +1254,9 @@ fn snapshot_round_trips_vision_spied_refcounts() {
         .expect("enemy");
     {
         // Two live spy sources on player 0 (Object.cpp:5226 increments).
-        let obj = source.host_object_mut(enemy).unwrap();
-        obj.vision_spied_by[0] = 2;
-        obj.rebuild_vision_spied_mask();
+        let (obj, partition) = source.host_object_and_partition_mut(enemy).unwrap();
+        obj.set_vision_spied_by_player_with_partition_owner(0, true, partition);
+        obj.set_vision_spied_by_player_with_partition_owner(0, true, partition);
     }
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
@@ -1267,7 +1267,34 @@ fn snapshot_round_trips_vision_spied_refcounts() {
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore");
     let obj = restored.host_object(enemy).unwrap();
-    assert_eq!(obj.vision_spied_by[0], 2, "load must keep refcount");
-    assert_eq!(obj.vision_spied_mask, 1);
+    assert_eq!(obj.vision_spies.counts()[0], 2, "load must keep refcount");
+    assert_eq!(obj.vision_spies.mask(), 1);
+    assert!(obj.is_vision_spied_by_player(0));
+}
+
+#[test]
+fn snapshot_keeps_negative_only_vision_spy_counts() {
+    let mut source = GameLogic::new();
+    source
+        .templates
+        .insert("SpyTarget".into(), ThingTemplate::new("SpyTarget"));
+    let id = source
+        .create_object("SpyTarget", Team::China, Vec3::ZERO)
+        .unwrap();
+    let (obj, partition) = source.host_object_and_partition_mut(id).unwrap();
+    obj.set_vision_spied_by_player_with_partition_owner(0, false, partition);
+    assert!(!obj.is_vision_spied_by_player(0));
+    let builder = SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let snapshot = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
+    let mut restored = GameLogic::new();
+    restored.templates = source.templates.clone();
+    builder
+        .restore_from_snapshot(&snapshot, &mut restored)
+        .unwrap();
+    let (obj, partition) = restored.host_object_and_partition_mut(id).unwrap();
+    obj.set_vision_spied_by_player_with_partition_owner(0, true, partition);
+    assert!(!obj.is_vision_spied_by_player(0), "a saved -1 count must return to zero");
+    obj.set_vision_spied_by_player_with_partition_owner(0, true, partition);
     assert!(obj.is_vision_spied_by_player(0));
 }

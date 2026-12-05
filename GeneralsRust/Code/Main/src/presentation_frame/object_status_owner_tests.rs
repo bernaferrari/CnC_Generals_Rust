@@ -352,8 +352,9 @@ fn mine_and_cheer_presentation_keeps_the_object_values() {
 fn camouflage_and_disguise_use_the_receiving_actor() {
     let mut world = world_with_player();
     let id = spawn(&mut world, "MINE SELECTABLE");
-    let object = world.host_object_mut(id).unwrap();
-    object.vision_spied_mask = 0b101;
+    let (object, partition) = world.host_object_and_partition_mut(id).unwrap();
+    object.set_vision_spied_by_player_with_partition_owner(0, true, partition);
+    object.set_vision_spied_by_player_with_partition_owner(2, true, partition);
     object.camo_friendly_opacity = 0.35;
     object.camo_stealth_look = 2;
     object.disguise_as_template = Some("AmericaVehicleHumvee".into());

@@ -1688,12 +1688,13 @@ fn presentation_freezes_continuous_fire_and_camo_residual() {
         .create_object("PresHC", Team::GLA, glam::Vec3::new(5.0, 0.0, 5.0))
         .expect("id");
     {
-        let obj = logic.host_object_mut(id).expect("obj");
+        let (obj, partition) = logic.host_object_and_partition_mut(id).unwrap();
         obj.continuous_fire_level = 2;
         obj.faerie_fire_until_frame = 77;
         obj.ai_attitude = 1;
         obj.camo_friendly_opacity = 0.55;
-        obj.vision_spied_mask = 0b110;
+        obj.set_vision_spied_by_player_with_partition_owner(1, true, partition);
+        obj.set_vision_spied_by_player_with_partition_owner(2, true, partition);
         obj.cheer_timer = 1.25;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();

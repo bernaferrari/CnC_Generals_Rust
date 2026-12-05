@@ -281,8 +281,7 @@ impl GameLogic {
             if let Some(obj) = self.objects.get_mut(&obj_id) {
                 // Clear all spy player bits that no longer have an active residual.
                 // Residual simplification: clear full mask when no active spy covers unit.
-                obj.vision_spied_by = [0; generals_game_domain::primitives::MAX_PLAYER_COUNT];
-                obj.vision_spied_mask = 0;
+                obj.vision_spies = Default::default();
             }
         }
         if let Ok(mut shroud_mgr) = std::sync::Arc::clone(self.world_services.shroud()).lock() {

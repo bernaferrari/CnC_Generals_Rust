@@ -154,7 +154,7 @@ impl ObjectDeathPartitionMaintenanceHost for OwnedObjectDeathPartitionHost<'_> {
             controlling_player_mask: controlling_player.map(|player| 1u32 << player.min(31)),
             controlling_player_index: controlling_player,
             players,
-            vision_spied_mask: object.vision_spied_mask,
+            vision_spied_mask: object.vision_spies.mask(),
             destroyed: object.status.destroyed,
             effectively_dead: object.status.effectively_dead,
             under_construction: object.status.under_construction,

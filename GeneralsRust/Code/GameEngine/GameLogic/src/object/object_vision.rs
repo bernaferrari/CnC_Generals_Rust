@@ -40,29 +40,7 @@ impl Object {
         let Ok(idx) = usize::try_from(spying_player_index) else {
             return false;
         };
-        if idx >= MAX_PLAYER_COUNT {
-            return false;
-        }
-        self.vision_spied_by[idx] = if on {
-            self.vision_spied_by[idx].wrapping_add(1)
-        } else {
-            self.vision_spied_by[idx].wrapping_sub(1)
-        };
-        let refresh = if on {
-            self.vision_spied_by[idx] == 1
-        } else {
-            self.vision_spied_by[idx] == 0
-        };
-        if refresh {
-            let mut mask = PlayerMaskType::none();
-            for i in 0..MAX_PLAYER_COUNT {
-                if self.vision_spied_by[i] > 0 {
-                    mask |= PlayerMaskType::from_bits_truncate(1u32 << i);
-                }
-            }
-            self.vision_spied_mask = mask;
-        }
-        refresh
+        self.vision_spies.update(idx, on)
     }
 
     pub fn set_vision_spied(&mut self, setting: Bool, by_whom: Int) {
@@ -71,11 +49,7 @@ impl Object {
 
     /// Returns true if this object's vision is currently spied by `player_index`.
     pub fn is_vision_spied_by_player(&self, player_index: UnsignedInt) -> bool {
-        let idx = player_index as usize;
-        if idx >= MAX_PLAYER_COUNT {
-            return false;
-        }
-        self.vision_spied_by[idx] > 0
+        self.vision_spies.contains(player_index as usize)
     }
 
     /// Check if this object is visible to a specific player (for rendering)

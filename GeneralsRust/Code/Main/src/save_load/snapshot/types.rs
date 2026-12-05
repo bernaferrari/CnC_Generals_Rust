@@ -142,7 +142,7 @@ use std::time::SystemTime;
 /// Version 145 stores status words and module continuations with each Object.
 /// Version 146 stores SpawnBehavior on its Object and railroad records on the world.
 /// Version 147 stores each Player's ordered supply registrations.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 147;
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 148;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {
@@ -524,14 +524,11 @@ pub struct ObjectOverchargeSnapshot {
     pub overcharge_enabled: bool,
 }
 
-/// C++ `Object::xfer` (`Object.cpp:4126-4130`) `m_visionSpiedMask`.
+/// C++ `Object::xfer` (`Object.cpp:4126-4130`) vision-spy reference counts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ObjectVisionSpiedSnapshot {
     pub object_id: ObjectId,
-    pub vision_spied_mask: u32,
-    /// C++ `Object::xfer` `m_visionSpiedBy[]` counts (Object.cpp:4127).
-    #[serde(default)]
-    pub vision_spied_by: Vec<i32>,
+    pub spies: generals_sim::object::VisionSpies,
 }
 
 /// C++ `Object::xfer` builder provenance; requested Dozer tasks use native module Xfer.

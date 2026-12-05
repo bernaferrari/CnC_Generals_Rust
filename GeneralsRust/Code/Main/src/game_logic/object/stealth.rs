@@ -418,38 +418,16 @@ impl Object {
         partition: Option<&mut crate::game_logic::partition_manager::PartitionManager>,
     ) {
         self.require_partition_owner(partition.as_deref());
-        // C++ Object.cpp:5220-5250: refcount per player; rebuild mask only on 0<->1 edge.
-        let idx = player_id as usize;
-        if idx >= self.vision_spied_by.len() {
-            return;
-        }
-        let count = &mut self.vision_spied_by[idx];
-        *count = if on { count.wrapping_add(1) } else { count.wrapping_sub(1) };
-        let edge = if on { *count == 1 } else { *count == 0 };
-        if edge {
-            self.rebuild_vision_spied_mask();
+        if self.vision_spies.update(player_id as usize, on) {
             if let Some(partition) = partition {
                 self.handle_partition_cell_maintenance_with_partition_owner(partition);
             }
         }
     }
 
-    /// Derive `vision_spied_mask` from `vision_spied_by` counts (Object.cpp:5232-5240).
-    pub fn rebuild_vision_spied_mask(&mut self) {
-        let mut mask = 0u32;
-        for (i, count) in self.vision_spied_by.iter().enumerate() {
-            if *count > 0 {
-                mask |= 1u32 << i;
-            }
-        }
-        self.vision_spied_mask = mask;
-    }
-
-    /// True if `player_id` currently spies this unit (`m_visionSpiedBy[i] > 0`).
+    /// True if the player can use this object's vision.
     pub fn is_vision_spied_by_player(&self, player_id: u32) -> bool {
-        self.vision_spied_by
-            .get(player_id as usize)
-            .is_some_and(|count| *count > 0)
+        self.vision_spies.contains(player_id as usize)
     }
 
     /// C++ `Object::getShroudClearingRange` (Object.cpp:5128-5140).
@@ -1401,9 +1379,9 @@ mod vision_spied_refcount_tests {
         obj.set_vision_spied_by_player(2, true);
         obj.set_vision_spied_by_player(2, false);
         assert!(obj.is_vision_spied_by_player(2), "one spy source still on");
-        assert_eq!(obj.vision_spied_mask, 1 << 2);
+        assert_eq!(obj.vision_spies.mask(), 1 << 2);
         obj.set_vision_spied_by_player(2, false);
         assert!(!obj.is_vision_spied_by_player(2));
-        assert_eq!(obj.vision_spied_mask, 0);
+        assert_eq!(obj.vision_spies.mask(), 0);
     }
 }
