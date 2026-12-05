@@ -7,12 +7,25 @@ use crate::gpui_menu::{
 use game_client::gui::gadgets::{ListBoxItemData, SelectionMode};
 use game_client::gui::window_manager::WindowManager;
 use game_client::gui::{GameWindow, WindowLayout, WindowStatus, WindowWidget};
+use std::path::PathBuf;
+
+struct ShellBackdrop {
+    directory: tempfile::TempDir,
+    capture_requested: bool,
+}
+
+impl ShellBackdrop {
+    fn path(&self) -> PathBuf {
+        self.directory.path().join("shell.png")
+    }
+}
 
 #[derive(Default)]
 pub(super) struct GpuiMenuHost {
     window: Option<MenuWindow>,
     game_window_hidden: bool,
     unavailable: bool,
+    shell_backdrop: Option<ShellBackdrop>,
 }
 
 impl GpuiMenuHost {
@@ -22,6 +35,32 @@ impl GpuiMenuHost {
 
     pub(super) fn owns_input(&self) -> bool {
         self.window.as_ref().is_some_and(MenuWindow::is_presented)
+    }
+
+    fn add_shell_backdrop(&mut self, screen: &mut MenuScreen) {
+        if !screen.uses_shell_scene() || self.unavailable {
+            return;
+        }
+        if self.shell_backdrop.is_none()
+            && let Ok(directory) = tempfile::Builder::new().prefix("generals-gpui-").tempdir()
+        {
+            self.shell_backdrop = Some(ShellBackdrop {
+                directory,
+                capture_requested: false,
+            });
+        }
+        screen.shell_backdrop = self.shell_backdrop.as_ref().map(ShellBackdrop::path);
+    }
+
+    pub(super) fn take_shell_backdrop_capture(&mut self) -> Option<PathBuf> {
+        if !self.owns_input() {
+            return None;
+        }
+        let backdrop = self.shell_backdrop.as_mut()?;
+        if std::mem::replace(&mut backdrop.capture_requested, true) {
+            return None;
+        }
+        Some(backdrop.path())
     }
 
     fn poll(
@@ -78,6 +117,7 @@ impl GpuiMenuHost {
 
     fn close(&mut self, window: &winit::window::Window) {
         self.window = None;
+        self.shell_backdrop = None;
         if std::mem::take(&mut self.game_window_hidden) {
             window.set_visible(true);
             window.focus_window();
@@ -90,7 +130,7 @@ impl CnCGameEngine {
         if self.gpui_menu.is_none() {
             return Ok(());
         }
-        let Some(screen) = active_menu(self) else {
+        let Some(mut screen) = active_menu(self) else {
             if let Some(menu) = self.gpui_menu.as_mut() {
                 menu.close(&self.window);
             }
@@ -99,7 +139,10 @@ impl CnCGameEngine {
         let input = self
             .gpui_menu
             .as_mut()
-            .and_then(|menu| menu.poll(&self.window, &screen));
+            .and_then(|menu| {
+                menu.add_shell_backdrop(&mut screen);
+                menu.poll(&self.window, &screen)
+            });
         let engine = self;
         if let Some((action, edits)) = input {
             let services = std::sync::Arc::clone(&engine.game_logic.world_services);
@@ -227,6 +270,7 @@ fn project_screen(
         return Some(MenuScreen {
             layout: name,
             controls: vec![MenuControl::Credits(credits)],
+            shell_backdrop: None,
         });
     }
     let loading = matches!(
@@ -279,6 +323,7 @@ fn project_screen(
     usable.then_some(MenuScreen {
         layout: name,
         controls,
+        shell_backdrop: None,
     })
 }
 

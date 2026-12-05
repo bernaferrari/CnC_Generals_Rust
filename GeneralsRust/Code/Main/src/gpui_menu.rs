@@ -1,4 +1,5 @@
 //! Native menu presentation. The game process owns the receiving menu and world.
+mod shell_style;
 mod text_input;
 
 use game_client::gui::gadgets::text::ValidationMode;
@@ -11,6 +12,7 @@ use gpui_kit::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Write};
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::time::Duration;
@@ -176,6 +178,7 @@ impl MenuControl {
 pub(crate) struct MenuScreen {
     pub layout: String,
     pub controls: Vec<MenuControl>,
+    pub shell_backdrop: Option<PathBuf>,
 }
 
 enum MenuRow<'a> {
@@ -206,6 +209,14 @@ fn lobby_slot_cell(control: &MenuControl) -> Option<(usize, usize)> {
 }
 
 impl MenuScreen {
+    pub(crate) fn uses_shell_scene(&self) -> bool {
+        matches!(self.layout.as_str(), "mainmenu.wnd" | "singleplayermenu.wnd" | "difficultyselect.wnd")
+    }
+
+    fn shell_backdrop_is_ready(&self) -> bool {
+        self.shell_backdrop.as_ref().is_some_and(|path| path.is_file())
+    }
+
     fn rows(&self) -> Vec<MenuRow<'_>> {
         let mut rows = Vec::new();
         let mut headings = [None; 4];
@@ -468,6 +479,7 @@ impl Drop for MenuWindow {
 struct MenuView {
     frame: MenuFrame,
     last_presented: Option<u64>,
+    shell_backdrop_ready: bool,
     open_choices: Option<String>,
     focus: FocusHandle,
     text_fields: BTreeMap<String, Entity<text_input::TextInput>>,
@@ -506,6 +518,7 @@ impl MenuView {
 impl Render for MenuView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let revision = self.frame.revision;
+        let shell_screen = self.frame.screen.uses_shell_scene();
         let colors = Theme::global(cx).tokens.colors;
         let text_fields = &self.text_fields;
         let open_choices = self.open_choices.as_deref();
@@ -515,13 +528,15 @@ impl Render for MenuView {
                 let _ = write_message(io::stdout().lock(), &MenuEvent::Presented(revision));
             });
         }
-        div()
+        let controls = div()
             .flex()
             .flex_col()
             .gap_2()
-            .size_full()
+            .w_full()
+            .when(!shell_screen, |body| body.h_full())
+            .when(shell_screen, |body| body.min_h(px(0.)))
             .p_6()
-            .bg(colors.background)
+            .when(!shell_screen, |body| body.bg(colors.background))
             .text_color(colors.foreground)
             .id("menu-controls")
             .track_focus(&self.focus)
@@ -662,14 +677,18 @@ impl Render for MenuView {
                             .id(event.element_id())
                             .px_4()
                             .py_2()
-                            .rounded_md()
+                            .rounded_sm()
+                            .when(shell_screen, |button| {
+                                button.border_1().border_color(colors.border).text_center()
+                            })
                             .bg(colors.surface)
                             .child(SharedString::from(format!("{indicator}{text}")));
                         if *enabled {
                             let alternate = alternate.clone();
                             action
                                 .tab_index(index as isize)
-                                .focus(|style| style.bg(colors.accent))
+                                .cursor_pointer()
+                                .focus(|style| style.bg(colors.accent).border_color(colors.primary))
                                 .hover(|style| style.bg(colors.accent))
                                 .on_mouse_up(
                                     gpui::MouseButton::Right,
@@ -687,7 +706,17 @@ impl Render for MenuView {
                             action.text_color(colors.muted_foreground).into_any_element()
                         }
                     }),
+            );
+        if shell_screen {
+            shell_style::render(
+                controls,
+                self.frame.screen.shell_backdrop.as_deref().filter(|_| self.shell_backdrop_ready),
+                &colors,
             )
+            .into_any_element()
+        } else {
+            controls.into_any_element()
+        }
     }
 }
 
@@ -1065,12 +1094,13 @@ fn configure_menu_theme(app: &mut App) {
     let theme = Theme::global_mut(app);
     theme.appearance = ThemeAppearance::Dark;
     let colors = &mut theme.tokens.colors;
-    colors.background = rgb(0x18202b).into();
+    colors.background = rgb(0x101923).into();
+    colors.border = rgb(0x38536b).into();
     colors.foreground = rgb(0xe8edf4).into();
-    colors.surface = rgb(0x2a3849).into();
-    colors.primary = rgb(0x92a9d8).into();
+    colors.surface = rgb(0x1d2e40).into();
+    colors.primary = rgb(0x7acef5).into();
     colors.secondary = rgb(0x32445b).into();
-    colors.accent = rgb(0x3d5168).into();
+    colors.accent = rgb(0x315674).into();
     colors.muted_foreground = rgb(0x8795a7).into();
     colors.surface_foreground = rgb(0xaab9cc).into();
     colors.input = rgb(0x222d3c).into();
@@ -1083,7 +1113,7 @@ pub fn run_child_if_requested() -> bool {
     if std::env::args_os().nth(1).as_deref() != Some(std::ffi::OsStr::new(CHILD_ARGUMENT)) {
         return false;
     }
-    let (send, frames) = mpsc::sync_channel(1);
+    let (send, frames) = mpsc::sync_channel::<MenuFrame>(1);
     std::thread::spawn(move || receive_messages(io::stdin().lock(), send));
     let Ok(initial) = frames.recv() else {
         return true;
@@ -1091,7 +1121,7 @@ pub fn run_child_if_requested() -> bool {
     gpui::application().run(move |app: &mut App| {
         gpui::init(app);
         configure_menu_theme(app);
-        let bounds = Bounds::centered(None, size(px(620.), px(610.)), app);
+        let bounds = Bounds::centered(None, size(px(1024.), px(680.)), app);
         let handle = match app.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -1102,6 +1132,7 @@ pub fn run_child_if_requested() -> bool {
                     let focus = cx.focus_handle();
                     focus.focus(window, cx);
                     let mut view = MenuView {
+                        shell_backdrop_ready: initial.screen.shell_backdrop_is_ready(),
                         frame: initial,
                         last_presented: None,
                         open_choices: None,
@@ -1133,6 +1164,9 @@ pub fn run_child_if_requested() -> bool {
                                     model.text_fields.clear();
                                     model.focus.focus(window, cx);
                                 }
+                                if model.frame.screen.shell_backdrop != frame.screen.shell_backdrop {
+                                    model.shell_backdrop_ready = frame.screen.shell_backdrop_is_ready();
+                                }
                                 model.frame = frame;
                                 model.sync_text_fields(cx);
                                 window.refresh();
@@ -1146,6 +1180,13 @@ pub fn run_child_if_requested() -> bool {
                     Err(mpsc::TryRecvError::Empty) => {}
                     Err(mpsc::TryRecvError::Disconnected) => break,
                 }
+                let _ = handle.update(app, |model, window, cx| {
+                    if !model.shell_backdrop_ready && model.frame.screen.shell_backdrop_is_ready() {
+                        model.shell_backdrop_ready = true;
+                        window.refresh();
+                        cx.notify();
+                    }
+                });
                 timer.timer(Duration::from_millis(16)).await;
             }
             let _ = app.update(|app| app.quit());

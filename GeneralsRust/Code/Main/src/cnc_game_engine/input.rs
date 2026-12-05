@@ -2102,6 +2102,21 @@ impl CnCGameEngine {
         );
         let allow_sync_model_loads = deferred_startup_model_load_budget == 0;
         let skip_world_scene = self.should_skip_world_scene_for_shell_menu();
+        #[cfg(gpui_menu_native)]
+        let capture_shell_backdrop = if self.current_state == GameState::Menu
+            && !skip_world_scene
+            && self.render_pipeline.debug_render_item_count() != 0
+        {
+            self.gpui_menu
+                .as_mut()
+                .and_then(|menu| menu.take_shell_backdrop_capture())
+        } else {
+            None
+        };
+        #[cfg(gpui_menu_native)]
+        if let Some(path) = &capture_shell_backdrop {
+            self.ww3d.lock().make_screenshot(path);
+        }
         let (use_shadow_decals, occluded_luminance) = if skip_world_scene {
             (false, None)
         } else {
@@ -2493,6 +2508,12 @@ impl CnCGameEngine {
             let mut ui_overlay =
                 |frame: &mut ww3d_engine::RenderFrame,
                  radar: Option<&crate::graphics::ui_radar::NativeRadarFrame>| {
+                    // The GPUI shell presents this scene underneath its own
+                    // controls. Capture one frame before drawing WND on top.
+                    #[cfg(gpui_menu_native)]
+                    if capture_shell_backdrop.is_some() {
+                        return Ok(());
+                    }
                     if let Some(ui) = ui_draw.as_mut() {
                         ui.flush(frame, radar)
                     } else {
