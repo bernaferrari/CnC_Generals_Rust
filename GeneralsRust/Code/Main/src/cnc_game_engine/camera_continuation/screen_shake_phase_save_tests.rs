@@ -67,18 +67,18 @@ fn actual_archive_preserves_immediate_shake_active_native_state_and_next_logic_a
                     &info,
                     ClientSaveState {
                         camera: None,
-                        camera_continuation: Some(native_bytes),
+                        camera_continuation: Some(
+                            CnCGameEngine::decode_camera_continuation(&native_bytes).unwrap(),
+                        ),
                         control_groups: None,
                     },
                 )
                 .unwrap();
             let crate::save_load::DecodedGameSave { snapshot, .. } =
                 saves.load_game_snapshot("immediate_shake").unwrap();
-            let native = crate::save_load::snapshot::read_native_camera_continuation(
-                &snapshot,
-            )
-            .unwrap()
-            .unwrap();
+            let native = crate::save_load::snapshot::read_native_camera_continuation(&snapshot)
+                .unwrap()
+                .unwrap();
             let mut restored = GameLogic::new();
             let peer = GameLogic::new();
             let peer_before = peer.capture_camera_continuation().unwrap();

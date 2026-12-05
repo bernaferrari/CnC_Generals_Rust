@@ -2132,7 +2132,7 @@ impl CnCGameEngine {
         };
         let client_save = crate::save_load::snapshot::ClientSaveState {
             camera: Some(camera),
-            camera_continuation: Some(self.capture_camera_continuation()?),
+            camera_continuation: Some(self.capture_native_camera_continuation()?),
             control_groups: None,
         };
         let visual_world = gamelogic::helpers::ClientVisualHandle::new(Arc::clone(

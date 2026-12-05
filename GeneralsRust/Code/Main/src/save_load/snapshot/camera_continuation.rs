@@ -1,19 +1,14 @@
-//! Native camera continuation as a typed WorldSnapshot field (v60+). The
-//! historical CAMC positional record (tag + hex-framed payload) is gone;
-//! logic and native payloads cross the wire as plain bincode byte fields
-//! and are decoded/validated at use sites.
-use crate::cnc_game_engine::{CnCGameEngine, NativeCameraContinuation};
+//! Camera state captured by the logic and native input owners.
+use crate::cnc_game_engine::NativeCameraContinuation;
 use crate::game_logic::{GameLogic, LogicCameraContinuation};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 
-/// Encoded camera continuation: the driving world's logic payload plus the
-/// optional native (engine-side) payload written after world capture.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// The driving world's camera continuation and optional native input state.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CameraContinuationSnapshot {
     pub logic: Vec<u8>,
-    /// Empty means no native sidecar was written.
-    pub native: Vec<u8>,
+    pub(crate) native: Option<NativeCameraContinuation>,
 }
 
 pub(super) struct Decoded {
@@ -29,47 +24,45 @@ pub(super) fn decode(
     snapshot
         .map(|record| {
             let logic = GameLogic::decode_camera_continuation(&record.logic).map_err(invalid)?;
-            let native = (!record.native.is_empty())
-                .then(|| CnCGameEngine::decode_camera_continuation(&record.native))
-                .transpose()
-                .map_err(invalid)?;
-            if let Some(native) = &native {
+            if let Some(native) = &record.native {
+                native.validate().map_err(invalid)?;
                 native
                     .validate_logic_continuation(&logic)
                     .map_err(invalid)?;
             }
-            Ok(Decoded { logic, native })
+            Ok(Decoded {
+                logic,
+                native: record.native.clone(),
+            })
         })
         .transpose()
 }
 pub(super) fn capture(world: &GameLogic) -> SaveLoadResult<CameraContinuationSnapshot> {
     Ok(CameraContinuationSnapshot {
         logic: world.capture_camera_continuation().map_err(invalid)?,
-        native: Vec::new(),
+        native: None,
     })
 }
 /// Writes the native sidecar into the typed field, validating it against the
-/// already-captured logic continuation exactly like the CAMC splice did.
+/// already-captured logic continuation.
 pub(crate) fn write_native_camera_continuation(
     snapshot: &mut super::WorldSnapshot,
-    native: &[u8],
+    native: NativeCameraContinuation,
 ) -> SaveLoadResult<()> {
-    let native_state = CnCGameEngine::decode_camera_continuation(native).map_err(invalid)?;
     let record = snapshot
         .camera_continuation
         .as_mut()
         .ok_or_else(|| invalid("missing logic record"))?;
     let logic = GameLogic::decode_camera_continuation(&record.logic).map_err(invalid)?;
-    native_state
+    native.validate().map_err(invalid)?;
+    native
         .validate_logic_continuation(&logic)
         .map_err(invalid)?;
-    record.native = native.to_vec();
+    record.native = Some(native);
     Ok(())
 }
 /// No persisted flag is needed: the decoded versioned owner record is canonical.
-pub(crate) fn read_owned_session_camera(
-    snapshot: &super::WorldSnapshot,
-) -> SaveLoadResult<bool> {
+pub(crate) fn read_owned_session_camera(snapshot: &super::WorldSnapshot) -> SaveLoadResult<bool> {
     Ok(decode(snapshot.camera_continuation.as_ref())?
         .is_some_and(|state| state.logic.owned_camera_state().is_some()))
 }

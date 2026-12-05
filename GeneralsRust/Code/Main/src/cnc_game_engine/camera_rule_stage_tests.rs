@@ -95,10 +95,11 @@ fn legacy_camera_restore_uses_saved_map_rules_not_active_or_application_maximum(
                 .serialize(&legacy)
                 .unwrap();
             GameLogic::decode_camera_continuation(&logic).unwrap();
-            snapshot.camera_continuation = Some(crate::save_load::snapshot::CameraContinuationSnapshot {
-                logic,
-                native: Vec::new(),
-            });
+            snapshot.camera_continuation =
+                Some(crate::save_load::snapshot::CameraContinuationSnapshot {
+                    logic,
+                    native: None,
+                });
             let info = SaveGameInfo {
                 pristine_map_name: None,
                 filename: "camera".into(),

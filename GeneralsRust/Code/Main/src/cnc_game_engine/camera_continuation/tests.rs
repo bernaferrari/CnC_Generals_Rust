@@ -356,7 +356,10 @@ fn native_camera_continuation_actual_archives_use_one_canonical_pose() {
                         target: [888.0; 3],
                         zoom: 1.2,
                     }),
-                    camera_continuation: Some(codec().serialize(state).unwrap()),
+                    camera_continuation: Some(NativeCameraContinuation(
+                        state.clone(),
+                        NativeCameraExtras::default(),
+                    )),
                     control_groups: None,
                 },
             )
@@ -367,14 +370,12 @@ fn native_camera_continuation_actual_archives_use_one_canonical_pose() {
     let crate::save_load::DecodedGameSave {
         snapshot: saved, ..
     } = saves.load_game_snapshot("native_a").unwrap();
-    let saved_native =
-        crate::save_load::snapshot::read_native_camera_continuation(&saved)
-            .unwrap()
-            .unwrap();
-    let peer_native =
-        crate::save_load::snapshot::read_native_camera_continuation(&peer)
-            .unwrap()
-            .unwrap();
+    let saved_native = crate::save_load::snapshot::read_native_camera_continuation(&saved)
+        .unwrap()
+        .unwrap();
+    let peer_native = crate::save_load::snapshot::read_native_camera_continuation(&peer)
+        .unwrap()
+        .unwrap();
     assert_eq!(
         saved.world_runtime.camera().unwrap(),
         saved_native.camera_persist()

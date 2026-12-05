@@ -46,7 +46,11 @@ fn world(catalog: &game_client::fx_list::FXListStore) -> (GameLogic, crate::game
         let mut shroud = world.world_services.shroud().lock().unwrap();
         shroud.init_shroud_grid(128., 128.);
         shroud.reveal_map_for_player_permanently(1).unwrap();
-        shroud.set_host_object_shroud_status(1, id.0, generals_sim::object::ObjectShroudStatus::Clear);
+        shroud.set_host_object_shroud_status(
+            1,
+            id.0,
+            generals_sim::object::ObjectShroudStatus::Clear,
+        );
     }
     (world, id)
 }
@@ -136,18 +140,19 @@ fn native_die_camera_companion_archive_restores_view_height_and_receipts_without
                     &info,
                     ClientSaveState {
                         camera: None,
-                        camera_continuation: Some(codec().serialize(&state).unwrap()),
+                        camera_continuation: Some(NativeCameraContinuation(
+                            state.clone(),
+                            NativeCameraExtras::default(),
+                        )),
                         control_groups: None,
                     },
                 )
                 .unwrap();
             let crate::save_load::DecodedGameSave { snapshot, .. } =
                 saves.load_game_snapshot("native_die").unwrap();
-            let native = crate::save_load::snapshot::read_native_camera_continuation(
-                &snapshot,
-            )
-            .unwrap()
-            .unwrap();
+            let native = crate::save_load::snapshot::read_native_camera_continuation(&snapshot)
+                .unwrap()
+                .unwrap();
             SnapshotBuilder::new()
                 .restore_from_snapshot(&snapshot, &mut receiving)
                 .unwrap();

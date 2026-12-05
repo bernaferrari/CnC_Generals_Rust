@@ -685,12 +685,10 @@ impl SaveFileManager {
                 }
             }
         }
-        let native_camera = state
-            .camera_continuation
-            .as_deref()
-            .map(crate::cnc_game_engine::CnCGameEngine::decode_camera_continuation)
-            .transpose()
-            .map_err(SaveLoadError::Corrupted)?;
+        let native_camera = state.camera_continuation;
+        if let Some(camera) = &native_camera {
+            camera.validate().map_err(SaveLoadError::Corrupted)?;
+        }
         // Full native continuation is canonical when supplied. Derive the
         // historical View/v18 pose from that same owner, never a second input.
         let camera = native_camera
@@ -715,10 +713,10 @@ impl SaveFileManager {
                 crate::save_load::snapshot::typed_control_groups_record(groups)?,
             );
         }
-        if let Some(bytes) = state.camera_continuation.as_deref() {
+        if let Some(camera) = native_camera {
             crate::save_load::snapshot::write_native_camera_continuation(
                 &mut world_snapshot,
-                bytes,
+                camera,
             )?;
         }
         if save_info.save_type != SaveFileType::Mission {

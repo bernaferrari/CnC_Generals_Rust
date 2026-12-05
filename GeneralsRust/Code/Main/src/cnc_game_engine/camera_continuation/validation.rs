@@ -1,6 +1,57 @@
 //! Detached validation before any owner mutation.
 use super::*;
 
+impl NativeCameraContinuation {
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        let Self(camera, extras) = self;
+        camera.validate_with_completed_view(extras.completed_view)?;
+        extras.constraints.validate()?;
+        if let Some(settings) = extras.camera_settings {
+            settings.validate()?;
+        }
+        if let Some(policy) = extras.shake_policy {
+            policy.validate()?;
+        }
+        if let Some((scroll, previous)) = extras.filter {
+            if !scroll.is_finite() || !previous.is_finite() {
+                return Err("invalid camera filter scroll".into());
+            }
+        }
+        if let Some((enabled, rate)) = extras.fps_limiter {
+            let projected = (enabled && rate > 0).then_some(rate as u32);
+            if camera.script_fps_limit != projected {
+                return Err("native camera limiter projection disagrees".into());
+            }
+        }
+        if let Some(timing) = extras.rotation_timing {
+            timing.validate()?;
+            if timing.duration_seconds().to_bits() != camera.camera_yaw_duration.to_bits()
+                || timing.ease_in().to_bits() != camera.camera_yaw_ease_in.to_bits()
+                || timing.ease_out().to_bits() != camera.camera_yaw_ease_out.to_bits()
+            {
+                return Err("native rotation observation disagrees with canonical timing".into());
+            }
+        }
+        if let Some(registers) = &extras.rotation_registers {
+            let timing = extras
+                .rotation_timing
+                .ok_or("native rotation registers need timing")?;
+            registers.validate_timing(timing)?;
+            let (start, target) =
+                crate::presentation_frame::camera::registers::RotationRegisters::restore(
+                    registers.clone(),
+                )
+                .legacy_scalar(camera.camera_yaw_radians);
+            if start.to_bits() != camera.camera_yaw_start.to_bits()
+                || target.map(f32::to_bits) != camera.camera_yaw_target.map(f32::to_bits)
+            {
+                return Err("native camera register projection disagrees".into());
+            }
+        }
+        Ok(())
+    }
+}
+
 impl CameraState {
     pub(super) fn validate(&self) -> Result<(), String> {
         self.validate_with_completed_view(None)

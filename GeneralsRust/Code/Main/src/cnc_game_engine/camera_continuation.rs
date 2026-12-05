@@ -1,24 +1,27 @@
 //! Native continuation of the session camera and native input adapter. Original View v1
 //! is unchanged; this payload retains state that original Xfer did not promise.
+use super::Instant;
 use super::camera_height::CameraHeightContinuation;
 use super::mouse::LookAtContinuation;
 use super::native_display::{NativeDisplayContinuation, NativeDisplayState};
 use super::{CnCGameEngine, ScriptCameraShaker};
 use crate::presentation_frame::camera::SessionCamera;
+#[cfg(test)]
 use crate::save_load::camera_codec::CameraCodec;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use super::Instant;
 use std::time::Duration;
 
+#[cfg(test)]
 const MAX_BYTES: usize = 1_048_576;
 
-/// Private validated fields prevent mutation between detached decoding and commit.
+/// Native view and input state captured by the receiving engine.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct NativeCameraContinuation(CameraState, NativeCameraExtras);
 
 /// Detached versioned observations; admission writes the existing SessionCamera.
 /// Neither this value nor the historical Native85 record is a runtime owner.
-#[derive(Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct NativeCameraExtras {
     fps_limiter: Option<(bool, i32)>,
     rotation_timing: Option<crate::presentation_frame::camera::rotation::RotationTiming>,
@@ -33,7 +36,7 @@ struct NativeCameraExtras {
     constraints: crate::presentation_frame::camera::constraints::CameraConstraints,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct CameraState {
     completed_eye: Vec3,
     completed_forward: Vec3,
@@ -86,7 +89,7 @@ struct CameraState {
     // types, but never admit them as another mutable camera-default owner.
     host_match_script_camera_max_height: Option<f32>,
     host_match_script_camera_pitch: Option<f32>,
-    keys_pressed: std::collections::HashSet<winit::keyboard::Key>,
+    keys_pressed: std::collections::BTreeSet<winit::keyboard::Key>,
     mouse_position: (f32, f32),
     mouse_cursor_seen: bool,
     mouse_world_position: Vec3,
@@ -137,6 +140,7 @@ fn client_frame(engine: &CnCGameEngine) -> u32 {
     }
 }
 
+#[cfg(test)]
 fn codec() -> CameraCodec<MAX_BYTES> {
     CameraCodec
 }
@@ -299,7 +303,7 @@ impl NativeCameraContinuation {
     }
 }
 impl CnCGameEngine {
-    pub(crate) fn capture_camera_continuation(&self) -> Result<Vec<u8>, String> {
+    fn capture_native_camera_fields(&self) -> Result<CameraState, String> {
         let now = Instant::now();
         let inverse_view = crate::presentation_frame::camera::pose::inverse_camera_transform(
             self.game_logic.session_view.camera.view_matrix,
@@ -484,7 +488,7 @@ impl CnCGameEngine {
                 self.game_logic.script_default_camera_max_height(),
             ),
             host_match_script_camera_pitch: Some(self.game_logic.script_default_camera_pitch()),
-            keys_pressed: self.keys_pressed.clone(),
+            keys_pressed: self.keys_pressed.iter().cloned().collect(),
             mouse_position: self.mouse_position.clone(),
             mouse_cursor_seen: self.mouse_cursor_seen.clone(),
             mouse_world_position: self.mouse_world_position.clone(),
@@ -524,8 +528,44 @@ impl CnCGameEngine {
             last_right_click_time_age: age(now, self.last_right_click_time)?,
             rmb_deselect_down_at_age: age(now, self.rmb_deselect_down_at)?,
         };
-        encode_native_camera(self, &state)
+        Ok(state)
     }
+
+    pub(crate) fn capture_native_camera_continuation(
+        &self,
+    ) -> Result<NativeCameraContinuation, String> {
+        let camera = &self.game_logic.session_view.camera;
+        let continuation = NativeCameraContinuation(
+            self.capture_native_camera_fields()?,
+            NativeCameraExtras {
+                fps_limiter: Some((self.fps_limiter.enabled(), self.fps_limiter.rate())),
+                rotation_timing: Some(camera.rotation),
+                rotation_registers: Some(camera.rotation_registers.capture()),
+                #[cfg(feature = "game_client")]
+                filter: Some((
+                    camera.native_filter_scroll,
+                    camera.native_filter_previous_target,
+                )),
+                #[cfg(not(feature = "game_client"))]
+                filter: None,
+                completed_view: Some(camera.view_matrix),
+                camera_settings: Some(camera.settings),
+                clip_policy: Some(camera.clip_policy),
+                shake_policy: Some(camera.shake_policy),
+                follow_snap_immediate: camera.camera_follow_snap_immediate,
+                constraints: camera.constraints,
+            },
+        );
+        continuation.validate()?;
+        Ok(continuation)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn capture_camera_continuation(&self) -> Result<Vec<u8>, String> {
+        encode_native_camera(self, &self.capture_native_camera_fields()?)
+    }
+
+    #[cfg(test)]
     pub(crate) fn decode_camera_continuation(
         bytes: &[u8],
     ) -> Result<NativeCameraContinuation, String> {
@@ -605,7 +645,7 @@ impl CnCGameEngine {
         // Historical default observations were validated during detached decode.
         // The Logic continuation already admitted the canonical script defaults;
         // old presentation/cache observations must never overwrite them.
-        self.keys_pressed = state.keys_pressed;
+        self.keys_pressed = state.keys_pressed.into_iter().collect();
         self.mouse_position = state.mouse_position;
         self.mouse_cursor_seen = state.mouse_cursor_seen;
         self.mouse_world_position = state.mouse_world_position;
@@ -694,7 +734,9 @@ pub(super) fn cursor_presentation(name: &str) -> Option<(&'static str, winit::wi
 mod tests;
 mod validation;
 
+#[cfg(test)]
 mod filter;
+#[cfg(test)]
 use filter::{decode_native_camera, encode_native_camera};
 
 #[cfg(test)]

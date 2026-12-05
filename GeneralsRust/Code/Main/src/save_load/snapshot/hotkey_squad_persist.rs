@@ -69,8 +69,8 @@ pub fn typed_control_groups_record(
 #[derive(Debug, Clone, Default)]
 pub struct ClientSaveState {
     pub camera: Option<super::CameraPersist>,
-    /// Versioned native camera state captured from the same driving engine.
-    pub camera_continuation: Option<Vec<u8>>,
+    /// Native camera state captured by the driving engine.
+    pub(crate) camera_continuation: Option<crate::cnc_game_engine::NativeCameraContinuation>,
     pub control_groups: Option<ControlGroupSave>,
 }
 

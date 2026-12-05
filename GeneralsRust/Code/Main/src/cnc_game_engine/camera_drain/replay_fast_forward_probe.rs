@@ -1606,7 +1606,7 @@ pub(super) fn run_replay_fast_forward_engine_probe() -> anyhow::Result<()> {
         "native hotkey must not publish into standalone Core configuration"
     );
     let saved = engine
-        .capture_camera_continuation()
+        .capture_native_camera_continuation()
         .map_err(anyhow::Error::msg)?;
     engine.reset_replay_pacing_for_new_game();
     assert!(
@@ -1614,9 +1614,7 @@ pub(super) fn run_replay_fast_forward_engine_probe() -> anyhow::Result<()> {
         "actual receiving new-game reset clears TiVO"
     );
     game_engine::common::global_data::write().tivo_fast_mode = true;
-    engine.admit_camera_continuation(
-        CnCGameEngine::decode_camera_continuation(&saved).map_err(anyhow::Error::msg)?,
-    );
+    engine.admit_camera_continuation(saved);
     assert!(engine.replay_fast_forward);
     assert!(game_engine::common::global_data::read().tivo_fast_mode);
     engine.toggle_replay_fast_forward_hotkey();

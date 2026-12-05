@@ -126,7 +126,7 @@ pub(super) struct LookAtHostModes {
     letterbox_os_cursor_hidden: bool,
 }
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct LookAtContinuation {
     prev_cursor: Option<String>,
     mouse_locked: bool,

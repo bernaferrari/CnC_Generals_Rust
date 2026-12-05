@@ -126,11 +126,7 @@ fn paired_world_snapshot_preserves_full_completed_view_without_peer_or_hag_step(
     decoded.validate_logic_continuation(&logic).unwrap();
     let builder = crate::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    crate::save_load::snapshot::write_native_camera_continuation(
-            &mut snapshot,
-        &native,
-    )
-    .unwrap();
+    crate::save_load::snapshot::write_native_camera_continuation(&mut snapshot, decoded).unwrap();
     let bytes = bincode_legacy::serialize(&snapshot).unwrap();
     let snapshot: crate::save_load::WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
     let mut peer = GameLogic::new();
@@ -140,10 +136,9 @@ fn paired_world_snapshot_preserves_full_completed_view_without_peer_or_hag_step(
     builder
         .restore_from_snapshot(&snapshot, &mut receiving)
         .unwrap();
-    let received =
-        crate::save_load::snapshot::read_native_camera_continuation(&snapshot)
-            .unwrap()
-            .unwrap();
+    let received = crate::save_load::snapshot::read_native_camera_continuation(&snapshot)
+        .unwrap()
+        .unwrap();
     assert_eq!(bits(received.completed_view()), bits(view));
     assert_eq!(bits(receiving.session_view.camera.view_matrix), bits(view));
     assert_eq!(
@@ -230,15 +225,15 @@ fn full_matrix_pairing_detects_handedness_that_eye_forward_up_cannot() {
     let mut snapshot = crate::save_load::SnapshotBuilder::new()
         .create_world_snapshot(&fixture_owner)
         .unwrap();
-    let before = snapshot.camera_continuation.clone();
+    let before = bincode_legacy::serialize(&snapshot.camera_continuation).unwrap();
     assert!(
-        crate::save_load::snapshot::write_native_camera_continuation(
-            &mut snapshot,
-            &bytes
-        )
-        .is_err()
+        crate::save_load::snapshot::write_native_camera_continuation(&mut snapshot, decoded)
+            .is_err()
     );
-    assert_eq!(snapshot.camera_continuation, before);
+    assert_eq!(
+        bincode_legacy::serialize(&snapshot.camera_continuation).unwrap(),
+        before
+    );
     assert_eq!(source.capture_camera_continuation().unwrap(), source_before);
 }
 
