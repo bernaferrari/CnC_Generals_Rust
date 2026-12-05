@@ -20,6 +20,7 @@ const MAX_MESSAGE: usize = 32_768;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum MenuAction {
     Press(String),
+    DismissCredits,
     Select { name: String, index: usize },
     SetSlider { name: String, value: i32 },
 }
@@ -27,6 +28,7 @@ pub(crate) enum MenuAction {
 impl MenuAction {
     fn element_id(&self) -> SharedString {
         match self {
+            Self::DismissCredits => SharedString::from("credits-back"),
             Self::Press(name) => SharedString::from(name.clone()),
             Self::Select { name, index } => SharedString::from(format!("{name}/{index}")),
             Self::SetSlider { name, .. } => SharedString::from(name.clone()),
@@ -89,11 +91,25 @@ pub(crate) struct MenuTextEdit {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct CreditLine {
+    pub text: String,
+    pub second: Option<String>,
+    pub y_thousandths: u16,
+    pub rgba: u32,
+    pub emphasized: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum MenuControl {
     Label(String),
     Choices(MenuChoices),
     Slider(MenuSlider),
     Text(MenuText),
+    Credits(Vec<CreditLine>),
+    Progress {
+        label: String,
+        percent: u8,
+    },
     Action {
         action: MenuAction,
         text: String,
@@ -105,6 +121,7 @@ pub(crate) enum MenuControl {
 impl MenuControl {
     fn permits(&self, requested: &MenuAction) -> bool {
         match (self, requested) {
+            (Self::Credits(_), MenuAction::DismissCredits) => true,
             (
                 Self::Action {
                     action,
@@ -203,6 +220,7 @@ pub(crate) struct MenuWindow {
     incoming: Receiver<MenuEvent>,
     screen: Option<MenuScreen>,
     revision: u64,
+    layout_start: u64,
     presented: bool,
 }
 
@@ -234,6 +252,7 @@ impl MenuWindow {
             incoming,
             screen: None,
             revision: 0,
+            layout_start: 0,
             presented: false,
         })
     }
@@ -254,6 +273,7 @@ impl MenuWindow {
             Ok(()) => {
                 self.revision = revision;
                 if self.screen.as_ref().map(|prior| prior.layout.as_str()) != Some(&screen.layout) {
+                    self.layout_start = revision;
                     log::debug!("GPUI menu received layout {}", screen.layout);
                 }
                 self.screen = Some(screen.clone());
@@ -273,8 +293,24 @@ impl MenuWindow {
         }
         for event in self.incoming.try_iter() {
             match event {
-                MenuEvent::Presented(revision) if revision == self.revision => {
+                MenuEvent::Presented(revision)
+                    if (self.layout_start..=self.revision).contains(&revision) =>
+                {
                     self.presented = true
+                }
+                // The roll advances even while the child processes Escape.
+                MenuEvent::Activate {
+                    action: MenuAction::DismissCredits,
+                    edits,
+                    revision,
+                } if (self.layout_start..=self.revision).contains(&revision)
+                    && edits.is_empty()
+                    && current
+                        .controls
+                        .iter()
+                        .any(|control| matches!(control, MenuControl::Credits(_))) =>
+                {
+                    return Ok(Some((MenuAction::DismissCredits, edits)));
                 }
                 MenuEvent::Activate {
                     revision,
@@ -380,6 +416,17 @@ impl Render for MenuView {
                     window.prevent_default();
                     cx.stop_propagation();
                     cx.notify();
+                } else if event.keystroke.key == "escape"
+                    && view
+                        .frame
+                        .screen
+                        .controls
+                        .iter()
+                        .any(|control| matches!(control, MenuControl::Credits(_)))
+                {
+                    activate(view.frame.revision, MenuAction::DismissCredits, Vec::new());
+                    window.prevent_default();
+                    cx.stop_propagation();
                 } else if event.keystroke.key == "tab" {
                     if event.keystroke.modifiers.shift {
                         window.focus_prev();
@@ -404,6 +451,34 @@ impl Render for MenuView {
                                     .px_4()
                                     .py_2()
                                     .child(SharedString::from(text.clone()))
+                                    .into_any_element();
+                            }
+                            MenuControl::Credits(lines) => {
+                                return render_credits(lines, revision);
+                            }
+                            MenuControl::Progress { label, percent } => {
+                                return div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .children(
+                                        (!label.is_empty())
+                                            .then(|| SharedString::from(label.clone())),
+                                    )
+                                    .child(
+                                        div()
+                                            .h_2()
+                                            .overflow_hidden()
+                                            .rounded_md()
+                                            .bg(rgb(0x2a3849))
+                                            .child(
+                                                div()
+                                                    .h_full()
+                                                    .w(gpui::relative(f32::from(*percent) / 100.0))
+                                                    .bg(rgb(0x92a9d8)),
+                                            ),
+                                    )
+                                    .child(SharedString::from(format!("{percent}%")))
                                     .into_any_element();
                             }
                             MenuControl::Text(text) => {
@@ -462,6 +537,56 @@ impl Render for MenuView {
                     }),
             )
     }
+}
+
+fn render_credits(lines: &[CreditLine], revision: u64) -> gpui::AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .size_full()
+        .child(
+            div()
+                .relative()
+                .flex_1()
+                .overflow_hidden()
+                .children(lines.iter().map(|line| {
+                    let row = div()
+                        .absolute()
+                        .w_full()
+                        .top(gpui::relative(f32::from(line.y_thousandths) / 1_000.0))
+                        .text_color(gpui::rgba(line.rgba))
+                        .text_center();
+                    let row = if line.emphasized {
+                        row.text_lg()
+                    } else {
+                        row.text_sm()
+                    };
+                    if let Some(second) = &line.second {
+                        row.flex()
+                            .child(div().flex_1().child(SharedString::from(line.text.clone())))
+                            .child(div().flex_1().child(SharedString::from(second.clone())))
+                    } else {
+                        row.child(SharedString::from(line.text.clone()))
+                    }
+                })),
+        )
+        .child(
+            div()
+                .id(MenuAction::DismissCredits.element_id())
+                .tab_index(0)
+                .rounded_md()
+                .px_4()
+                .py_2()
+                .bg(rgb(0x2a3849))
+                .focus(|style| style.bg(rgb(0x3d5168)))
+                .hover(|style| style.bg(rgb(0x3d5168)))
+                .child("Back")
+                .on_click(move |_, _, _| {
+                    activate(revision, MenuAction::DismissCredits, Vec::new())
+                }),
+        )
+        .into_any_element()
 }
 
 fn render_choices(

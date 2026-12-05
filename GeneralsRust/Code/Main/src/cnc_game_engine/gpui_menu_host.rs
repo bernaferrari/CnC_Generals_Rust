@@ -1,7 +1,8 @@
 //! Projects the active offline menu into the native GPUI renderer.
 use super::{CnCGameEngine, GameState};
 use crate::gpui_menu::{
-    MenuAction, MenuChoice, MenuChoices, MenuControl, MenuScreen, MenuSlider, MenuText, MenuWindow,
+    CreditLine, MenuAction, MenuChoice, MenuChoices, MenuControl, MenuScreen, MenuSlider, MenuText,
+    MenuWindow,
 };
 use game_client::gui::gadgets::{ListBoxItemData, SelectionMode};
 use game_client::gui::{GameWindow, WindowWidget};
@@ -69,7 +70,17 @@ impl GpuiMenuHost {
                             }
                         }
                         match action {
+                            MenuAction::DismissCredits => {
+                                game_client::gui::callbacks::owned_credits_menu::dismiss_credits(
+                                    effects,
+                                )
+                            }
                             MenuAction::Press(name) => {
+                                if screen.layout == "mainmenu.wnd" {
+                                    game_client::gui::reveal_main_menu_first_input_like_cpp(
+                                        effects,
+                                    );
+                                }
                                 game_client::gui::dispatch_os_click_named_window(&name, effects)
                             }
                             MenuAction::SetSlider { name, value } => {
@@ -112,7 +123,12 @@ fn active_menu(engine: &CnCGameEngine) -> Option<MenuScreen> {
     let state = engine.get_state();
     if !matches!(
         state,
-        GameState::Menu | GameState::InGame | GameState::Paused
+        GameState::Menu
+            | GameState::Loading
+            | GameState::InGame
+            | GameState::Paused
+            | GameState::Victory
+            | GameState::Defeat
     ) {
         return None;
     }
@@ -120,9 +136,10 @@ fn active_menu(engine: &CnCGameEngine) -> Option<MenuScreen> {
         .game_client
         .window_manager_owner_ref()
         .with_manager_ref(|manager| {
+            let display_height = manager.screen_size().1;
             if let Some(modal) = manager.modal_window() {
                 let root = modal.borrow();
-                return project_screen(&root, state);
+                return project_screen(&root, state, display_height);
             }
             for root in manager.get_window_list() {
                 let root = root.borrow();
@@ -140,14 +157,14 @@ fn active_menu(engine: &CnCGameEngine) -> Option<MenuScreen> {
                         .nth(1)
                         .is_some_and(|dir| dir.eq_ignore_ascii_case("menus"))
                 {
-                    return project_screen(&root, state);
+                    return project_screen(&root, state, display_height);
                 }
             }
             None
         })
 }
 
-fn project_screen(root: &GameWindow, state: GameState) -> Option<MenuScreen> {
+fn project_screen(root: &GameWindow, state: GameState, display_height: i32) -> Option<MenuScreen> {
     if root.is_hidden() {
         return None;
     }
@@ -158,6 +175,19 @@ fn project_screen(root: &GameWindow, state: GameState) -> Option<MenuScreen> {
     }
     let name = layout.get_filename().rsplit(['/', '\\']).next()?;
     let name = name.to_ascii_lowercase();
+    if name == "creditsmenu.wnd" && state == GameState::Menu {
+        return Some(MenuScreen {
+            layout: name,
+            controls: vec![MenuControl::Credits(visible_credits(root, display_height)?)],
+        });
+    }
+    let loading = matches!(
+        name.as_str(),
+        "challengeloadscreen.wnd"
+            | "multiplayerloadscreen.wnd"
+            | "shellgameloadscreen.wnd"
+            | "singleplayerloadscreen.wnd"
+    );
     let supported = match name.as_str() {
         "mainmenu.wnd"
         | "singleplayermenu.wnd"
@@ -170,20 +200,49 @@ fn project_screen(root: &GameWindow, state: GameState) -> Option<MenuScreen> {
         | "skirmishmapselectmenu.wnd" => state == GameState::Menu,
         "optionsmenu.wnd" | "quitmenu.wnd" | "quitmessagebox.wnd" | "quitnosave.wnd"
         | "messagebox.wnd" | "popupsaveload.wnd" | "scorescreen.wnd" => true,
-        _ => false,
+        _ => loading && state == GameState::Loading,
     };
     if !supported {
         return None;
     }
     let mut controls = Vec::new();
     collect_controls(root, true, &mut controls)?;
-    controls
+    let usable = controls.iter().any(|control| {
+        if loading {
+            matches!(control, MenuControl::Progress { .. })
+        } else {
+            matches!(control, MenuControl::Action { .. })
+        }
+    });
+    usable.then_some(MenuScreen {
+        layout: name,
+        controls,
+    })
+}
+
+fn visible_credits(window: &GameWindow, display_height: i32) -> Option<Vec<CreditLine>> {
+    if window.is_hidden() {
+        return None;
+    }
+    if let Some(lines) =
+        game_client::gui::callbacks::owned_credits_menu::visible_credits(window, display_height)
+    {
+        return Some(
+            lines
+                .map(|line| CreditLine {
+                    text: line.text.to_owned(),
+                    second: line.second.map(str::to_owned),
+                    y_thousandths: line.y_thousandths,
+                    rgba: line.rgba,
+                    emphasized: line.emphasized,
+                })
+                .collect(),
+        );
+    }
+    window
+        .children()
         .iter()
-        .any(|control| matches!(control, MenuControl::Action { .. }))
-        .then_some(MenuScreen {
-            layout: name,
-            controls,
-        })
+        .find_map(|child| visible_credits(&child.borrow(), display_height))
 }
 
 fn collect_controls(
@@ -273,6 +332,19 @@ fn collect_controls(
             }
             // GPUI owns scrolling. WND-only scrollbar buttons belong to this widget.
             return Some(());
+        }
+        Some(WindowWidget::ProgressBar(progress)) => {
+            let percent = progress.percentage().clamp(0.0, 100.0).round() as u8;
+            let label = if text.is_empty() {
+                progress.text()
+            } else {
+                text
+            };
+            controls.push(MenuControl::Progress {
+                label: label.to_owned(),
+                percent,
+            });
+            None
         }
         Some(WindowWidget::TextEntry(entry)) if !entry.is_password() && !entry.is_multiline() => {
             if name.is_empty() {

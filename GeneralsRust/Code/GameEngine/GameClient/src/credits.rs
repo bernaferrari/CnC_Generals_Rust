@@ -51,6 +51,29 @@ pub struct CreditsLine {
     color: Color,
 }
 
+/// A scroll line projected from the live credits playback.
+pub struct VisibleCreditLine<'a> {
+    pub text: &'a str,
+    pub second: Option<&'a str>,
+    pub y_thousandths: u16,
+    pub rgba: u32,
+    pub emphasized: bool,
+}
+
+fn credit_opacity(y: i32, height: i32) -> f32 {
+    if y < 0 || y > height {
+        return 0.0;
+    }
+    let third = (height / 3).max(1);
+    if y < third {
+        y as f32 / third as f32
+    } else if y > third * 2 {
+        (1.0 - (y - third * 2) as f32 / third as f32).max(0.0)
+    } else {
+        1.0
+    }
+}
+
 impl CreditsLine {
     fn new(style: CreditStyle) -> Self {
         Self {
@@ -223,21 +246,9 @@ impl CreditsManager {
                 (w as i32, h as i32)
             })
             .unwrap_or((1024, 768));
-        let height_chunk = display_height / 3;
-
         for index in &self.displayed_lines {
             let line = &self.credit_lines[*index];
-            let perc = if line.pos_y < height_chunk || line.pos_y > height_chunk * 2 {
-                if line.pos_y < 0 || line.pos_y > display_height {
-                    0.0
-                } else if line.pos_y < height_chunk {
-                    line.pos_y as f32 / height_chunk as f32
-                } else {
-                    1.0 - ((line.pos_y - 2 * height_chunk) as f32 / height_chunk as f32)
-                }
-            } else {
-                1.0
-            };
+            let perc = credit_opacity(line.pos_y, display_height);
 
             let (r, g, b, a) = game_get_color_components(line.color);
             let color = game_make_color(r, g, b, ((a as f32) * perc) as u8);
@@ -287,6 +298,27 @@ impl CreditsManager {
                 CreditStyle::Blank => {}
             }
         }
+    }
+
+    pub fn visible_lines(&self, display_height: i32) -> impl Iterator<Item = VisibleCreditLine<'_>> {
+        let height = display_height.max(1);
+        self.displayed_lines.iter().filter_map(move |&index| {
+            let line = &self.credit_lines[index];
+            if matches!(line.style, CreditStyle::Blank) || !(0..=height).contains(&line.pos_y) {
+                return None;
+            }
+            let (r, g, b, a) = game_get_color_components(line.color);
+            let alpha = (f32::from(a) * credit_opacity(line.pos_y, height)) as u8;
+            let second = (matches!(line.style, CreditStyle::Column) && line.use_second)
+                .then_some(line.second_text.as_str());
+            Some(VisibleCreditLine {
+                text: &line.text,
+                second,
+                y_thousandths: ((i64::from(line.pos_y) * 1_000) / i64::from(height)) as u16,
+                rgba: u32::from_be_bytes([r, g, b, alpha]),
+                emphasized: matches!(line.style, CreditStyle::Title),
+            })
+        })
     }
 
     pub fn is_finished(&self) -> bool {

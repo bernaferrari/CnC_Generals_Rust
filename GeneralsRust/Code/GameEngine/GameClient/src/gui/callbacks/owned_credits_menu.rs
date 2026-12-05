@@ -156,6 +156,34 @@ pub(crate) fn input(
         WindowMsgHandled::Ignored
     }
 }
+pub fn visible_credits(
+    window: &GameWindow,
+    display_height: i32,
+) -> Option<impl Iterator<Item = crate::credits::VisibleCreditLine<'_>>> {
+    let state = window.get_user_data::<CreditsWindowState>()?;
+    Some(state.credits.visible_lines(display_height))
+}
+
+pub fn dismiss_credits(effects: &mut WindowEventEffects<'_>) -> bool {
+    if effects.menu_lifecycle_pending() {
+        return false;
+    }
+    let shown = effects.with_manager_ref(|manager| {
+        manager.find_window_by_name(PARENT).is_some_and(|window| {
+            let window = window.borrow();
+            !window.is_hidden()
+                && window.get_user_data::<CreditsWindowState>().is_some()
+                && window
+                    .get_layout()
+                    .is_some_and(|layout| !layout.borrow().is_hidden())
+        })
+    });
+    if shown {
+        queue_pop(effects);
+    }
+    shown
+}
+
 /// Tooling operations borrow the same actual playback, never a private mirror.
 
 /// Test/tooling: attach an empty credits playback owner to the named parent.
@@ -163,11 +191,9 @@ pub fn attach_credits_playback_for_owner(owner: &WindowManagerOwner) -> bool {
     owner
         .try_with_manager(|manager| {
             let window = manager.find_window_by_name(PARENT)?;
-            window
-                .borrow_mut()
-                .set_user_data(CreditsWindowState {
-                    credits: CreditsManager::new(),
-                });
+            window.borrow_mut().set_user_data(CreditsWindowState {
+                credits: CreditsManager::new(),
+            });
             Some(())
         })
         .flatten()
