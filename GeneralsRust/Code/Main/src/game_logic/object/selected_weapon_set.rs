@@ -360,7 +360,7 @@ impl Object {
     }
     /// Set or clear the authored RiderChange weapon condition.
     pub(crate) fn set_rider_weapon_condition_at_frame(&mut self, condition: Option<&str>, frame: u32) {
-        if let Some(previous) = self.rider_change_weapon_set.take() {
+        if let Some(previous) = self.rider_change.weapon_set.take() {
             if let Some(mask) = weapon_condition_mask(&previous) {
                 self.set_weapon_condition_at_frame(mask.trailing_zeros() as u8, false, frame);
             }
@@ -369,7 +369,7 @@ impl Object {
             if let Some(mask) = weapon_condition_mask(condition) {
                 self.set_weapon_condition_at_frame(mask.trailing_zeros() as u8, true, frame);
             }
-            self.rider_change_weapon_set = Some(condition.to_owned());
+            self.rider_change.weapon_set = Some(condition.to_owned());
         }
     }
 
@@ -382,11 +382,11 @@ impl Object {
             self.set_weapon_condition_at_frame(mask.trailing_zeros() as u8, enabled, frame);
         }
         if enabled {
-            self.rider_change_weapon_set = Some(condition.to_owned());
-        } else if self.rider_change_weapon_set.as_deref()
+            self.rider_change.weapon_set = Some(condition.to_owned());
+        } else if self.rider_change.weapon_set.as_deref()
             .is_some_and(|current| current.eq_ignore_ascii_case(condition))
         {
-            self.rider_change_weapon_set = None;
+            self.rider_change.weapon_set = None;
         }
     }
 }

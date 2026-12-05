@@ -558,7 +558,7 @@ impl Object {
                 return Some(set);
             }
         }
-        self.rider_change_locomotor_set.as_deref()
+        self.rider_change.locomotor_set.as_deref()
     }
 
     /// C++ `friend_setAllowAirLoco(false)` + `chooseLocomotorSet(TAXIING)`.

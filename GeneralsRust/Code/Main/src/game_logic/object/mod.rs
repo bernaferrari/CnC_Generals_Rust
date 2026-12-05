@@ -1269,34 +1269,9 @@ pub struct Object {
     /// Mirrors RiderChangeContain WEAPON_RIDER* residual selection.
     pub combat_cycle_rider: u8,
 
-    /// Active parsed `RiderChangeContain::RiderN` ordinal.  This is separate
-    /// from the older Combat Cycle weapon residual so generic normal Enter
-    /// never has to infer a rider from its template spelling.
+    /// C++ `RiderChangeContain` active rider binding and scuttle state.
     #[serde(default)]
-    pub rider_change_active_slot: Option<u8>,
-    /// The exact active RiderN model-condition mask, retained to clear the
-    /// previous rider before applying a replacement or scuttling on exit.
-    #[serde(default)]
-    pub rider_change_model_condition_mask: u128,
-    /// The exact active RiderN ObjectStatus mask.
-    #[serde(default)]
-    pub rider_change_object_status_mask: u64,
-    /// Frozen active WeaponSet and locomotor set tokens.  The full authored
-    /// roster remains on ThingTemplate; these fields record only runtime
-    /// selection needed to undo/inspect the physical transaction.
-    #[serde(default)]
-    pub rider_change_weapon_set: Option<String>,
-    #[serde(default)]
-    pub rider_change_locomotor_set: Option<String>,
-    /// Exact active primary locomotor selected from the parsed RiderN set.
-    /// This is distinct from the template's default locomotor so a snapshot
-    /// can show whether the authoritative RiderChange transaction actually
-    /// bound the authored SET_NORMAL row.
-    #[serde(default)]
-    pub rider_change_locomotor_name: Option<String>,
-    /// C++ RiderChangeContain m_scuttledOnFrame (zero = not scuttled).
-    #[serde(default)]
-    pub rider_change_scuttled_on_frame: u32,
+    pub rider_change: generals_sim::rider_change::RiderChangeState,
 
     /// Host residual: GLA Tunnel Network structure (`TunnelContain`).
     /// Shared per-team capacity via `HostTunnelNetworkRegistry` (MaxTunnelCapacity=10).

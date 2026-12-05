@@ -125,8 +125,8 @@ End
             world.update_initial_transport_payloads_with_effects(&mut Default::default()).unwrap();
             let bike = &world.objects[&id];
             assert_eq!(bike.occupants.len(), 1);
-            assert_eq!(bike.rider_change_active_slot, Some(2));
-            assert_eq!(bike.rider_change_weapon_set.as_deref(), Some("WEAPON_RIDER2"));
+            assert_eq!(bike.rider_change.active_slot, Some(2));
+            assert_eq!(bike.rider_change.weapon_set.as_deref(), Some("WEAPON_RIDER2"));
             assert!(bike.weapon.is_none(), "an absent authored weapon is not a synthetic MG");
             let rider_id = bike.occupants[0];
             assert_eq!(world.objects[&rider_id].template_name, "CustomVariant");
@@ -192,8 +192,8 @@ End
     assert_eq!(owner.objects[&rider].contained_by, None);
     assert!(!owner.objects[&rider].is_held_disabled());
     assert_eq!(owner.players[&1].power_produced, 20);
-    assert_eq!(owner.objects[&bike].rider_change_active_slot, None);
-    assert_eq!(owner.objects[&bike].rider_change_scuttled_on_frame, owner.frame);
+    assert_eq!(owner.objects[&bike].rider_change.active_slot, None);
+    assert_eq!(owner.objects[&bike].rider_change.scuttled_on_frame, owner.frame);
     assert_eq!(peer.objects[&rider].contained_by, Some(bike));
     assert_eq!(peer.players[&1].power_produced, 0);
 
@@ -213,8 +213,8 @@ End
         assert!(owner.objects[&rider].status.destroyed);
         assert_eq!(owner.objects[&rider].contained_by, None);
         assert!(!owner.objects[&rider].is_held_disabled());
-        assert_eq!(owner.objects[&bike].rider_change_active_slot, None);
-        assert_eq!(owner.objects[&bike].rider_change_scuttled_on_frame, owner.frame);
+        assert_eq!(owner.objects[&bike].rider_change.active_slot, None);
+        assert_eq!(owner.objects[&bike].rider_change.scuttled_on_frame, owner.frame);
     }
 }
 
@@ -366,7 +366,7 @@ End
             assert!(world.objects[&bike].has_object_status_bit("STATUS_RIDER3"));
             world.objects.get_mut(&bike).unwrap()
                 .apply_status_bits_upgrade_masks(&["NO_ATTACK"], &[]);
-            let saved_model_mask = world.objects[&bike].rider_change_model_condition_mask;
+            let saved_model_mask = world.objects[&bike].rider_change.model_condition_mask;
             let builder = crate::save_load::snapshot::SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&world).unwrap();
             builder.restore_from_snapshot(&snapshot, &mut world).unwrap();
@@ -375,7 +375,7 @@ End
             assert!(world.objects[&bike].has_object_status_bit("STATUS_RIDER2"));
             assert!(world.objects[&bike].has_object_status_bit("STATUS_RIDER3"));
             assert!(world.objects[&bike].has_object_status_bit("NO_ATTACK"));
-            assert_eq!(world.objects[&bike].rider_change_model_condition_mask, saved_model_mask);
+            assert_eq!(world.objects[&bike].rider_change.model_condition_mask, saved_model_mask);
             assert_eq!(world.objects[&bike].model_condition_bits & saved_model_mask, saved_model_mask);
             assert!(world.objects[&bike].test_weapon_condition(10));
             assert!(world.objects[&bike].test_weapon_condition(11));

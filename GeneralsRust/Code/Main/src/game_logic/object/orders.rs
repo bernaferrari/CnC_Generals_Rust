@@ -1033,7 +1033,7 @@ impl Object {
         // frames, so ordinary alive/capacity checks alone are insufficient.
         if self.thing.template.contain_module.kind
             == crate::game_logic::ContainModuleKind::RiderChange
-            && self.rider_change_scuttled_on_frame != 0
+            && self.rider_change.is_scuttled()
         {
             return false;
         }
@@ -1724,7 +1724,7 @@ impl Object {
     /// no template basename/legacy transport flag is used to enable Enter.
     #[inline]
     pub fn supports_authored_rider_change_normal_enter(&self) -> bool {
-        self.rider_change_scuttled_on_frame == 0
+        !self.rider_change.is_scuttled()
             && self
                 .thing
                 .template

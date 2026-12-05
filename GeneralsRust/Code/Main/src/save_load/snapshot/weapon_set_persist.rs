@@ -75,12 +75,7 @@ fn clear_absent(game_logic: &mut GameLogic) {
         object.weapon_bonus_elite = false;
         object.weapon_bonus_hero = false;
         object.weapon_bonus_player_upgrade = false;
-        object.rider_change_weapon_set = None;
-        object.rider_change_active_slot = None;
-        object.rider_change_model_condition_mask = 0;
-        object.rider_change_object_status_mask = 0;
-        object.rider_change_locomotor_set = None;
-        object.rider_change_locomotor_name = None;
+        object.rider_change.clear_persisted();
         object.combat_cycle_rider = 0;
         object.applied_upgrades.remove("ARMORSET_CRATEUPGRADE_ONE");
         object.applied_upgrades.remove("ARMORSET_CRATEUPGRADE_TWO");
@@ -109,12 +104,12 @@ fn capture(game_logic: &GameLogic) -> WeaponSetRecordSnapshot {
             weapon_bonus_elite: object.weapon_bonus_elite,
             weapon_bonus_hero: object.weapon_bonus_hero,
             weapon_bonus_player_upgrade: object.weapon_bonus_player_upgrade,
-            rider_change_weapon_set: object.rider_change_weapon_set.clone(),
-            rider_change_active_slot: object.rider_change_active_slot,
-            rider_change_model_condition_mask: object.rider_change_model_condition_mask,
-            rider_change_object_status_mask: object.rider_change_object_status_mask,
-            rider_change_locomotor_set: object.rider_change_locomotor_set.clone(),
-            rider_change_locomotor_name: object.rider_change_locomotor_name.clone(),
+            rider_change_weapon_set: object.rider_change.weapon_set.clone(),
+            rider_change_active_slot: object.rider_change.active_slot,
+            rider_change_model_condition_mask: object.rider_change.model_condition_mask,
+            rider_change_object_status_mask: object.rider_change.object_status_mask,
+            rider_change_locomotor_set: object.rider_change.locomotor_set.clone(),
+            rider_change_locomotor_name: object.rider_change.locomotor_name.clone(),
             combat_cycle_rider: object.combat_cycle_rider,
         });
     }
@@ -158,12 +153,12 @@ fn apply_payload(
         object.weapon_bonus_elite = entry.weapon_bonus_elite;
         object.weapon_bonus_hero = entry.weapon_bonus_hero;
         object.weapon_bonus_player_upgrade = entry.weapon_bonus_player_upgrade;
-        object.rider_change_weapon_set = entry.rider_change_weapon_set;
-        object.rider_change_active_slot = entry.rider_change_active_slot;
-        object.rider_change_model_condition_mask = entry.rider_change_model_condition_mask;
-        object.rider_change_object_status_mask = entry.rider_change_object_status_mask;
-        object.rider_change_locomotor_set = entry.rider_change_locomotor_set;
-        object.rider_change_locomotor_name = entry.rider_change_locomotor_name;
+        object.rider_change.weapon_set = entry.rider_change_weapon_set;
+        object.rider_change.active_slot = entry.rider_change_active_slot;
+        object.rider_change.model_condition_mask = entry.rider_change_model_condition_mask;
+        object.rider_change.object_status_mask = entry.rider_change_object_status_mask;
+        object.rider_change.locomotor_set = entry.rider_change_locomotor_set;
+        object.rider_change.locomotor_name = entry.rider_change_locomotor_name;
         object.combat_cycle_rider = entry.combat_cycle_rider;
 
         object.applied_upgrades.remove("ARMORSET_CRATEUPGRADE_ONE");
@@ -224,9 +219,9 @@ mod tests {
             tech.set_weapon_condition_at_frame(8, true, 0);
             tech.set_rider_weapon_condition_at_frame(Some("WEAPON_RIDER2"), 0);
             let rider1 = crate::game_logic::host_enum_table_residual::model_condition_bit_name_index("RIDER1").unwrap();
-            tech.rider_change_model_condition_mask = 1u128 << rider1;
+            tech.rider_change.model_condition_mask = 1u128 << rider1;
             tech.model_condition_bits |= 1u128 << rider1;
-            tech.rider_change_active_slot = Some(2);
+            tech.rider_change.active_slot = Some(2);
             tech.combat_cycle_rider = 2;
         }
 
@@ -264,9 +259,9 @@ mod tests {
         assert!(loaded.test_weapon_condition(6));
         assert!(loaded.test_weapon_condition(8));
         assert!(loaded.test_weapon_condition(10));
-        assert_ne!(loaded.model_condition_bits & loaded.rider_change_model_condition_mask, 0);
-        assert_eq!(loaded.rider_change_weapon_set.as_deref(), Some("WEAPON_RIDER2"));
-        assert_eq!(loaded.rider_change_active_slot, Some(2));
+        assert_ne!(loaded.model_condition_bits & loaded.rider_change.model_condition_mask, 0);
+        assert_eq!(loaded.rider_change.weapon_set.as_deref(), Some("WEAPON_RIDER2"));
+        assert_eq!(loaded.rider_change.active_slot, Some(2));
         assert_eq!(loaded.combat_cycle_rider, 2);
         assert_eq!(loaded.experience.level, VeterancyLevel::Elite);
     }

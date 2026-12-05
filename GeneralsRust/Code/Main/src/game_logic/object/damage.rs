@@ -682,8 +682,7 @@ impl Object {
                         return DamageApplication::Complete(true);
                     }
                     self.occupants.clear();
-                    self.rider_change_scuttled_on_frame =
-                        self.rider_change_scuttled_on_frame.max(1);
+                    self.rider_change.ensure_scuttled();
                     if amount > 0.0 || context.is_kill() {
                         self.stamp_last_damage_cpp(source, damage_type, frame, context);
                         player_effects(BodyPlayerEffect::AttackedBy {
@@ -1633,7 +1632,7 @@ mod tests {
         assert!((parked.health.current - 150.0).abs() < 1e-3);
         assert!(!parked.is_unmanned());
         assert!(parked.occupants.is_empty());
-        assert!(parked.rider_change_scuttled_on_frame > 0);
+        assert!(parked.rider_change.scuttled_on_frame > 0);
 
         let mut tank = vehicle("Tank", 23, 200.0);
         assert!(!tank.take_damage_from_typed(

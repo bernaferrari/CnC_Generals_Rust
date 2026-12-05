@@ -45,11 +45,10 @@ fn clear_rider_change_runtime_state(
         .map(|bit| 1u128 << bit)
         .unwrap_or(0);
 
-    let model_mask = authored_rider.map_or(container.rider_change_model_condition_mask, |_| authored_model_mask);
-    let rider_status_mask = authored_rider.map_or(container.rider_change_object_status_mask, |_| authored_status_mask);
+    let model_mask = authored_rider.map_or(container.rider_change.model_condition_mask, |_| authored_model_mask);
+    let rider_status_mask = authored_rider.map_or(container.rider_change.object_status_mask, |_| authored_status_mask);
     container.model_condition_bits &= !(model_mask | door_closing_mask);
-    container.rider_change_model_condition_mask &= !model_mask;
-    container.rider_change_object_status_mask &= !rider_status_mask;
+    container.rider_change.clear_masks(model_mask, rider_status_mask);
     let receiving = container.thing().template.has_receiving_weapon_sets();
     if let Some(rider) = authored_rider {
         container.mutate_rider_weapon_condition_at_frame(&rider.weapon_set, false, frame);
@@ -57,10 +56,8 @@ fn clear_rider_change_runtime_state(
         container.set_rider_weapon_condition_at_frame(None, frame);
     }
     container.clear_object_status_mask_bits(rider_status_mask);
-    if authored_rider.is_none_or(|rider| container.rider_change_active_slot == Some(rider.slot)) {
-        container.rider_change_active_slot = None;
-        container.rider_change_locomotor_set = None;
-        container.rider_change_locomotor_name = None;
+    if authored_rider.is_none_or(|rider| container.rider_change.active_slot == Some(rider.slot)) {
+        container.rider_change.clear_active_binding();
         container.combat_cycle_rider = 0;
     }
     if !receiving {
@@ -2581,11 +2578,13 @@ impl GameLogic {
             container.model_condition_bits |= plan.rider.model_condition_mask;
             container.mutate_rider_weapon_condition_at_frame(&plan.rider.weapon_set, true, self.frame);
             container.apply_object_status_mask_bits(plan.rider.object_status_mask);
-            container.rider_change_active_slot = Some(plan.rider.slot);
-            container.rider_change_model_condition_mask |= plan.rider.model_condition_mask;
-            container.rider_change_object_status_mask |= plan.rider.object_status_mask;
-            container.rider_change_locomotor_set = Some(plan.rider.locomotor_set.clone());
-            container.rider_change_locomotor_name = Some(plan.active_locomotor_name.clone());
+            container.rider_change.install_rider(
+                plan.rider.slot,
+                plan.rider.model_condition_mask,
+                plan.rider.object_status_mask,
+                plan.rider.locomotor_set.clone(),
+                plan.active_locomotor_name.clone(),
+            );
             container.set_command_set_override(Some(plan.rider.command_set.clone()));
             if container.status.stealthed {
                 container.set_status_detected(true);
@@ -2813,7 +2812,7 @@ impl GameLogic {
                     );
                 }
             }
-            container.rider_change_scuttled_on_frame = self.frame.max(1);
+            container.rider_change.mark_scuttled(self.frame);
             container.set_status_unselectable(true);
             container.model_condition_bits |= container
                 .thing()

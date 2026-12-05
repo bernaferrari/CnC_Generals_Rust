@@ -19,12 +19,10 @@ impl GameLogic {
                     .template
                     .contain_module
                     .rider_change_scuttle_delay_frames?;
-                let started = object.rider_change_scuttled_on_frame;
                 (object.thing().template.contain_module.kind
                     == crate::game_logic::ContainModuleKind::RiderChange
-                    && started != 0
                     && !object.status.destroyed
-                    && self.frame >= started.saturating_add(delay))
+                    && object.rider_change.is_scuttle_due(self.frame, delay))
                 .then_some(id)
             })
             .collect();

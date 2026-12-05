@@ -47,6 +47,7 @@ pub mod player_init;
 pub mod player_rank;
 pub mod production;
 pub mod recurring;
+pub mod rider_change;
 pub mod science;
 pub mod shroud;
 pub mod sides;

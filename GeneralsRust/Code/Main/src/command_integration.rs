@@ -1465,17 +1465,17 @@ End
             .host_object(bike_id)
             .expect("bike after replacement");
         assert_eq!(bike_after.contained_units(), vec![incoming_rider_id]);
-        assert_eq!(bike_after.rider_change_active_slot, Some(2));
+        assert_eq!(bike_after.rider_change.active_slot, Some(2));
         assert_eq!(
-            bike_after.rider_change_weapon_set.as_deref(),
+            bike_after.rider_change.weapon_set.as_deref(),
             Some("WEAPON_RIDER2")
         );
         assert_eq!(
-            bike_after.rider_change_locomotor_set.as_deref(),
+            bike_after.rider_change.locomotor_set.as_deref(),
             Some("SET_NORMAL")
         );
         assert_eq!(
-            bike_after.rider_change_locomotor_name.as_deref(),
+            bike_after.rider_change.locomotor_name.as_deref(),
             Some("CombatBikeGroundLocomotor"),
             "arrival binds the exact parsed normal primary rather than a name fallback"
         );
@@ -1518,10 +1518,10 @@ End
         // selected RiderN with a rider-name heuristic after the transaction.
         game_logic.refresh_combat_cycle_rider_weapon(bike_id);
         let bike_after_refresh = game_logic.host_object(bike_id).expect("bike after refresh");
-        assert_eq!(bike_after_refresh.rider_change_active_slot, Some(2));
+        assert_eq!(bike_after_refresh.rider_change.active_slot, Some(2));
         assert_eq!(bike_after_refresh.combat_cycle_rider, 2);
         assert_eq!(
-            bike_after_refresh.rider_change_weapon_set.as_deref(),
+            bike_after_refresh.rider_change.weapon_set.as_deref(),
             Some("WEAPON_RIDER2")
         );
 
@@ -1550,11 +1550,11 @@ End
             .expect("bike after SET_SLUGGISH enter");
         assert_eq!(bike_sluggish.contained_units(), vec![slow_rider_id]);
         assert_eq!(
-            bike_sluggish.rider_change_locomotor_set.as_deref(),
+            bike_sluggish.rider_change.locomotor_set.as_deref(),
             Some("SET_SLUGGISH")
         );
         assert_eq!(
-            bike_sluggish.rider_change_locomotor_name.as_deref(),
+            bike_sluggish.rider_change.locomotor_name.as_deref(),
             Some("CombatBikeTerroristGroundLocomotor")
         );
         // INIZH Locomotor.ini CombatBikeTerroristGroundLocomotor Speed=90

@@ -1825,12 +1825,12 @@ fn wsfl_archive_round_trip_uses_typed_record_without_legacy_frame() {
         technical.weapon_bonus_elite = false;
         technical.weapon_bonus_hero = true;
         technical.weapon_bonus_player_upgrade = true;
-        technical.rider_change_weapon_set = Some("WEAPON_RIDER2".into());
-        technical.rider_change_active_slot = Some(2);
-        technical.rider_change_model_condition_mask = 0x77;
-        technical.rider_change_object_status_mask = 0x55;
-        technical.rider_change_locomotor_set = Some("RiderLocomotorSet".into());
-        technical.rider_change_locomotor_name = Some("RiderLocomotor".into());
+        technical.rider_change.weapon_set = Some("WEAPON_RIDER2".into());
+        technical.rider_change.active_slot = Some(2);
+        technical.rider_change.model_condition_mask = 0x77;
+        technical.rider_change.object_status_mask = 0x55;
+        technical.rider_change.locomotor_set = Some("RiderLocomotorSet".into());
+        technical.rider_change.locomotor_name = Some("RiderLocomotor".into());
         technical.combat_cycle_rider = 2;
     }
 
@@ -1900,18 +1900,18 @@ fn wsfl_archive_round_trip_uses_typed_record_without_legacy_frame() {
     assert!(restored.weapon_bonus_hero);
     assert!(restored.weapon_bonus_player_upgrade);
     assert_eq!(
-        restored.rider_change_weapon_set.as_deref(),
+        restored.rider_change.weapon_set.as_deref(),
         Some("WEAPON_RIDER2")
     );
-    assert_eq!(restored.rider_change_active_slot, Some(2));
-    assert_eq!(restored.rider_change_model_condition_mask, 0x77);
-    assert_eq!(restored.rider_change_object_status_mask, 0x55);
+    assert_eq!(restored.rider_change.active_slot, Some(2));
+    assert_eq!(restored.rider_change.model_condition_mask, 0x77);
+    assert_eq!(restored.rider_change.object_status_mask, 0x55);
     assert_eq!(
-        restored.rider_change_locomotor_set.as_deref(),
+        restored.rider_change.locomotor_set.as_deref(),
         Some("RiderLocomotorSet")
     );
     assert_eq!(
-        restored.rider_change_locomotor_name.as_deref(),
+        restored.rider_change.locomotor_name.as_deref(),
         Some("RiderLocomotor")
     );
     assert_eq!(restored.combat_cycle_rider, 2);
