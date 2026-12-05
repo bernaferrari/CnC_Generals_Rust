@@ -101,22 +101,54 @@ impl ReceivingObjectContent {
             gamelogic::contain_module_overrides::register_native_module_overrides(&mut factory)?;
             let mut modules = ReceivingModuleContent::new(factory);
             modules.admit_action_definitions(actions);
-            modules.load_ini_sources(
+            let module_content_started = std::time::Instant::now();
+            let mut module_content_elapsed = std::time::Duration::default();
+            let shared =
+                crate::assets::ww3d_asset_manager::SharedRetailContent::for_current_application();
+            let fingerprint = crate::assets::ww3d_asset_manager::retail_sources_fingerprint(
                 sources.iter().map(|(path, text)| (path.as_str(), text.as_str())),
-                INILoadType::Overwrite,
-            )?;
-            modules.validate_production_prerequisites()?;
-            // Boot projections depend only on the source bytes: engines of
-            // one host share them read-only (map overrides copy on write).
-            let projections = match crate::assets::ww3d_asset_manager::SharedRetailContent::for_current_application() {
-                Some(shared) => shared.object_projections_or_build(
-                    crate::assets::ww3d_asset_manager::retail_sources_fingerprint(
+            );
+            // Module admission and projection construction are independent reads
+            // of the same immutable source bytes. Run the pure projection parse
+            // beside the TLS-bound typed admission, but preserve the original
+            // error precedence: module-content errors are returned first.
+            let mut projection_result = None;
+            let module_result = std::thread::scope(|scope| {
+                let projection_handle = scope.spawn(|| {
+                    let started = std::time::Instant::now();
+                    let build = || ReceivingObjectDefinitions::from_boot_sources(&sources);
+                    let result = match shared.as_ref() {
+                        Some(shared) => shared.object_projections_or_build(fingerprint, build),
+                        None => build(),
+                    };
+                    (result, started.elapsed())
+                });
+                let result = (|| {
+                    modules.load_ini_sources(
                         sources.iter().map(|(path, text)| (path.as_str(), text.as_str())),
-                    ),
-                    || ReceivingObjectDefinitions::from_boot_sources(&sources),
-                ),
-                None => ReceivingObjectDefinitions::from_boot_sources(&sources),
-            }?;
+                        INILoadType::Overwrite,
+                    )?;
+                    modules.validate_production_prerequisites()?;
+                    module_content_elapsed = module_content_started.elapsed();
+                    Ok::<(), ReceivingModuleError>(())
+                })();
+                let projection = projection_handle.join();
+                if result.is_ok() {
+                    projection_result = Some(
+                        projection.unwrap_or_else(|payload| std::panic::resume_unwind(payload)),
+                    );
+                }
+                result
+            });
+            module_result?;
+            let (projection_result, projection_elapsed) = projection_result
+                .expect("projection worker always joins before module admission completes");
+            let projections = projection_result?;
+            log::info!(
+                "Receiving Object admission timing: module-content {:.3}s, projections {:.3}s",
+                module_content_elapsed.as_secs_f64(),
+                projection_elapsed.as_secs_f64(),
+            );
             Ok(Self {
                 modules,
                 projections,
