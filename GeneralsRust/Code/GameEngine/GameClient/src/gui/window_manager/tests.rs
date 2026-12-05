@@ -322,6 +322,10 @@ fn combo_edit_child_draws_from_start_only_when_non_editable_like_cpp() {
             window_type: "COMBOBOX".to_string(),
             status: WindowStatus::ENABLED,
             style: GWS_MOUSE_TRACK | GWS_COMBO_BOX,
+            enabled_text: WindowTextColors {
+                color: 0xFFE0F0C0,
+                border_color: 0xFF323244,
+            },
             size: (120, 20),
             combo_box_data: Some(ComboBoxData {
                 is_editable,
@@ -337,12 +341,22 @@ fn combo_edit_child_draws_from_start_only_when_non_editable_like_cpp() {
         assert_ne!(combo.borrow().instance_data().style & GWS_MOUSE_TRACK, 0);
         let links = combo.borrow().combobox_links().unwrap();
         let edit = combo.borrow().find_child_by_id(links.edit_box).unwrap();
+        let list = combo.borrow().find_child_by_id(links.list_box).unwrap();
+        combo.borrow_mut().combo_box_mut().unwrap().add_item(crate::gui::gadgets::ComboBoxItem::new(10, "$10"));
+        assert!(combo.borrow_mut().combo_box_mut().unwrap().select_item(10));
+        combo.borrow_mut().initialize_combobox_value_text();
         let edit_borrow = edit.borrow();
         let WindowWidget::TextEntry(entry) = edit_borrow.widget().unwrap() else {
             panic!("combo edit child should be a text entry");
         };
 
         assert_eq!(entry.draw_text_from_start(), expected_draw_from_start);
+        assert_eq!(entry.text(), "$10");
+        assert!(edit_borrow.instance_data().display_text.is_some());
+        for child in [&edit, &list] {
+            assert_eq!(child.borrow().get_enabled_text_color(), 0xFFE0F0C0);
+            assert_eq!(child.borrow().get_enabled_text_border_color(), 0xFF323244);
+        }
         assert_eq!(
             edit_borrow.get_status().contains(WindowStatus::NO_INPUT),
             !is_editable

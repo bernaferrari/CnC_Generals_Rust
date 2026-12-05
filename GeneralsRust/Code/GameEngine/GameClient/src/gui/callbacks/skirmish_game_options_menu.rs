@@ -581,6 +581,16 @@ fn populate_slot_controls(
         populate_template_combo(state.combo_box_template_ids[i], receiving_manager);
         populate_team_combo(state.combo_box_team_ids[i], receiving_manager);
         update_slot_selection(state, i, receiving_manager, None, effects);
+        for id in [
+            state.combo_box_player_ids[i],
+            state.combo_box_color_ids[i],
+            state.combo_box_template_ids[i],
+            state.combo_box_team_ids[i],
+        ] {
+            if let Some(window) = receiving_manager.get_window_by_id(id) {
+                window.borrow_mut().initialize_combobox_value_text();
+            }
+        }
     }
 }
 
@@ -666,6 +676,7 @@ fn populate_global_controls(
                 .get_starting_cash();
             let _ = combo.select_item(selected);
         }
+        guard.initialize_combobox_value_text();
     }
 
     if let Some(window) = (|manager: &mut crate::gui::window_manager::WindowManager| {

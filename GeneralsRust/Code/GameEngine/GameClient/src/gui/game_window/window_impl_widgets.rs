@@ -27,6 +27,14 @@ impl GameWindow {
         list_box.borrow_mut().update_listbox_scrollbar(effects);
     }
 
+    pub(crate) fn initialize_combobox_value_text(&mut self) {
+        if let Some(links) = self.combobox_links
+            && let Some(edit) = self.find_child_by_id(links.edit_box)
+        {
+            self.sync_combobox_edit_box(&edit);
+        }
+    }
+
     pub(crate) fn sync_combobox_edit_box(&mut self, edit_box: &Rc<RefCell<GameWindow>>) {
         let Some(WindowWidget::ComboBox(combo)) = self.widget.as_ref() else {
             return;

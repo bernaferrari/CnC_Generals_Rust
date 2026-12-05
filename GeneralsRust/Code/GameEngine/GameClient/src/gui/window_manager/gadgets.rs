@@ -347,6 +347,28 @@ impl WindowManager {
             self.apply_default_draw_callback(&mut list_mut);
         }
 
+        // The original combo constructor propagates its authored text style to
+        // the display entry and the dropdown list before either one draws.
+        {
+            let combo = window.borrow();
+            for child in [&edit, &list] {
+                let mut child = child.borrow_mut();
+                child.set_enabled_text_colors(
+                    combo.get_enabled_text_color(),
+                    combo.get_enabled_text_border_color(),
+                );
+                child.set_disabled_text_colors(
+                    combo.get_disabled_text_color(),
+                    combo.get_disabled_text_border_color(),
+                );
+                child.set_hilite_text_colors(
+                    combo.get_hilite_text_color(),
+                    combo.get_hilite_text_border_color(),
+                );
+            }
+        }
+        edit.borrow_mut().ensure_display_text();
+
         self.create_listbox_scrollbar_children(&list, layout, Some(window_def), effects)?;
 
         window
