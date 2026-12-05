@@ -13,7 +13,6 @@ pub(crate) fn apply_host_locomotor_template_facts(
     object.loco_behavior_z = binding.behavior_z;
     object.loco_appearance = binding.appearance;
     object.airborne_targeting_height = binding.airborne_targeting_height;
-    object.can_move_backward = binding.can_move_backward;
     object.downhill_only = binding.downhill_only;
     object.speed_limit_z = binding.speed_limit_z;
     object.circling_radius = binding.circling_radius;
@@ -22,7 +21,6 @@ pub(crate) fn apply_host_locomotor_template_facts(
     object.stick_to_ground = binding.stick_to_ground;
     object.locomotor_surfaces = binding.locomotor_surfaces;
     object.wander_width_factor = binding.wander_width_factor;
-    object.ultra_accurate_slide_factor = binding.ultra_accurate_slide_factor;
 }
 
 #[cfg(test)]
@@ -63,7 +61,6 @@ mod tests {
         fact!(loco_appearance, appearance);
         assert_eq!(object.selected_locomotor_definition, Some(binding));
         fact!(airborne_targeting_height, airborne_targeting_height);
-        fact!(can_move_backward, can_move_backward);
         fact!(downhill_only, downhill_only);
         assert_eq!(
             object
@@ -79,7 +76,6 @@ mod tests {
         fact!(stick_to_ground, stick_to_ground);
         fact!(locomotor_surfaces, locomotor_surfaces);
         fact!(wander_width_factor, wander_width_factor);
-        fact!(ultra_accurate_slide_factor, ultra_accurate_slide_factor);
         assert_eq!(object.wander_angle_offset, 0.37);
         assert_eq!(object.wander_offset_increment, 0.08);
         assert!(object.wander_offset_increasing);

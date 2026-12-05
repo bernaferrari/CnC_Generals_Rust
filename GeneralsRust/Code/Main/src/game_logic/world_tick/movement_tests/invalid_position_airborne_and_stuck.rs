@@ -429,14 +429,13 @@ fn hover_ultra_accurate_slides_without_yaw() {
     hand_locomotor_with(
         &mut heli,
         LocomotorAppearance::Hover,
-        &["AllowAirborneMotiveForce = Yes"],
+        &["AllowAirborneMotiveForce = Yes", "SlideIntoPlaceTime = 100"],
     );
     heli.set_position(Vec3::new(0.0, 0.0, 0.0));
     heli.set_orientation(0.0);
     heli.ground_height = 0.0;
     heli.loco_appearance = LocomotorAppearance::Hover;
     heli.ultra_accurate = true;
-    heli.ultra_accurate_slide_factor = 3.0;
     heli.movement.max_speed = 150.0;
     heli.movement.acceleration = 10_000.0;
     // Per-frame speed 5 * leftover 3 frames = 15 wu window. Goal at +10 Z
@@ -470,14 +469,13 @@ fn hover_ultra_accurate_slides_without_yaw() {
     hand_locomotor_with(
         &mut braking,
         LocomotorAppearance::Hover,
-        &["AllowAirborneMotiveForce = Yes"],
+        &["AllowAirborneMotiveForce = Yes", "SlideIntoPlaceTime = 100"],
     );
     braking.set_position(Vec3::ZERO);
     braking.set_orientation(0.0);
     braking.ground_height = 0.0;
     braking.loco_appearance = LocomotorAppearance::Hover;
     braking.ultra_accurate = true;
-    braking.ultra_accurate_slide_factor = 3.0;
     braking.movement.max_speed = 150.0;
     braking.movement.acceleration = 10_000.0;
     braking.min_speed = 0.0;
@@ -504,13 +502,16 @@ fn hover_ultra_accurate_slides_without_yaw() {
         Team::USA,
     );
 
-    hand_locomotor(&mut wheels, LocomotorAppearance::WheelsFour);
+    hand_locomotor_with(
+        &mut wheels,
+        LocomotorAppearance::WheelsFour,
+        &["SlideIntoPlaceTime = 100"],
+    );
     wheels.set_position(Vec3::new(0.0, 0.0, 0.0));
     wheels.set_orientation(0.0);
     wheels.ground_height = 0.0;
     wheels.loco_appearance = LocomotorAppearance::WheelsFour;
     wheels.ultra_accurate = true;
-    wheels.ultra_accurate_slide_factor = 3.0;
     wheels.movement.max_speed = 150.0;
     wheels.movement.acceleration = 10_000.0;
     wheels.movement.turn_rate = 10.0;

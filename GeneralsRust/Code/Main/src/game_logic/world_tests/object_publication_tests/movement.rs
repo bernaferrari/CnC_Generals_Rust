@@ -831,7 +831,6 @@ fn publication_preserves_locomotor_height_turning_and_path_state() {
         o.is_approach_path = true;
         o.on_invalid_movement_terrain = true;
         o.was_airborne_last_frame = true;
-        o.can_move_backward = true;
         o.moving_backwards = true;
         o.no_slow_down_as_approaching_dest = true;
         o.turn_pivot_offset = -0.5;

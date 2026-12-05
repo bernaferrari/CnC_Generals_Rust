@@ -618,7 +618,7 @@ impl GameLogic {
             let heading = object.unit_direction_vector_2d();
             let actual = object.forward_speed_2d();
             let mut desired = speed.min(maximum_speed) * dt;
-            let slide = desired * object.ultra_accurate_slide_factor;
+            let slide = desired * object.ultra_accurate_slide_factor();
             let sliding =
                 object.ultra_accurate && offset.x.abs() <= slide && offset.z.abs() <= slide;
             let direction = if sliding {

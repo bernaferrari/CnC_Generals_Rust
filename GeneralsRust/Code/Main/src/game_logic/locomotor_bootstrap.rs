@@ -1404,6 +1404,7 @@ mod tests {
             let mut catalog = LocomotorStore::new_owned();
             let enabled = if works_when_dead { "Yes" } else { "No" };
             let friction = if works_when_dead { 0.25 } else { 0.125 };
+            let slide_millis = if works_when_dead { 100 } else { 200 };
             catalog
                 .apply_source(&format!(
                     "Locomotor {NAME}
@@ -1413,6 +1414,8 @@ mod tests {
                      AllowAirborneMotiveForce = {enabled}
                      Apply2DFrictionWhenAirborne = {enabled}
                      Extra2DFriction = {friction}
+                     CanMoveBackwards = {enabled}
+                     SlideIntoPlaceTime = {slide_millis}
                      End\n"
                 ))
                 .unwrap();
@@ -1434,12 +1437,16 @@ mod tests {
         let builder = crate::save_load::SnapshotBuilder::new();
         let saved = builder.create_world_snapshot(&a).unwrap();
 
-        for (world, enabled, friction) in [(&mut a, true, 0.75), (&mut b, false, 0.625)] {
+        for (world, enabled, friction, slide_frames) in
+            [(&mut a, true, 0.75, 3.0), (&mut b, false, 0.625, 6.0)]
+        {
             let actor = world.host_object_mut(id).unwrap();
             actor.set_ultra_accurate(true);
             assert_eq!(actor.extra_friction, friction);
             assert_eq!(actor.apply_friction_2d_when_airborne, enabled);
             assert_eq!(actor.allows_airborne_motive_force(), enabled);
+            assert_eq!(actor.can_move_backward(), enabled);
+            assert_eq!(actor.ultra_accurate_slide_factor(), slide_frames);
             actor.health.current = 0.0;
             assert_eq!(actor.host_skip_dead_locomotor(), !enabled);
         }
@@ -1449,6 +1456,8 @@ mod tests {
         assert_eq!(restored.extra_friction, 0.25);
         assert!(restored.apply_friction_2d_when_airborne);
         assert!(restored.allows_airborne_motive_force());
+        assert!(restored.can_move_backward());
+        assert_eq!(restored.ultra_accurate_slide_factor(), 3.0);
         restored.health.current = 0.0;
         assert!(!restored.host_skip_dead_locomotor());
         assert!(b.host_object(id).unwrap().host_skip_dead_locomotor());
@@ -1695,9 +1704,9 @@ mod tests {
         let mut obj = Object::new(tmpl, ObjectId(1), Team::USA);
         apply_host_locomotor_binding(&mut obj, &binding);
         assert!(
-            (obj.ultra_accurate_slide_factor - 3.0).abs() < 1e-6,
+            (obj.ultra_accurate_slide_factor() - 3.0).abs() < 1e-6,
             "apply must stamp leftover slide factor, got {}",
-            obj.ultra_accurate_slide_factor
+            obj.ultra_accurate_slide_factor()
         );
 
         let omitted = parse_locomotor_template_definition("NoSlide", &{
@@ -1876,9 +1885,9 @@ mod tests {
                 .expect("create Chinook");
             let obj = logic.objects.get(&id).expect("chinook");
             assert!(
-                (obj.ultra_accurate_slide_factor - 3.0).abs() < 1e-6,
+                (obj.ultra_accurate_slide_factor() - 3.0).abs() < 1e-6,
                 "create_object must stamp Chinook slide factor, got {}",
-                obj.ultra_accurate_slide_factor
+                obj.ultra_accurate_slide_factor()
             );
         });
     }

@@ -2303,7 +2303,7 @@ impl GameLogic {
                                         angle_delta: delta,
                                         on_path_dist,
                                         major_radius: major,
-                                        can_move_backward: obj.can_move_backward,
+                                        can_move_backward: obj.can_move_backward(),
                                         actual_stopped,
                                         moving_backwards: obj.moving_backwards,
                                         doing_three_point_turn: obj.doing_three_point_turn,
@@ -2471,7 +2471,7 @@ impl GameLogic {
                                 let sliding = generals_sim::object::locomotor_motion::evaluate_ultra_accurate_slide(
                                     obj.loco_appearance,
                                     obj.ultra_accurate,
-                                    obj.ultra_accurate_slide_factor,
+                                    obj.ultra_accurate_slide_factor(),
                                     slide_goal_speed,
                                     current_pos,
                                     flat_target,

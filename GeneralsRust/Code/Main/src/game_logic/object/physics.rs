@@ -1012,6 +1012,16 @@ impl Object {
             .is_some_and(|definition| definition.allow_motive_force_while_airborne)
     }
 
+    pub(crate) fn can_move_backward(&self) -> bool {
+        self.locomotor_definition()
+            .is_some_and(|definition| definition.can_move_backward)
+    }
+
+    pub fn ultra_accurate_slide_factor(&self) -> f32 {
+        self.locomotor_definition()
+            .map_or(0.0, |definition| definition.ultra_accurate_slide_factor)
+    }
+
     /// C++ Locomotor::setPhysicsOptions residual.
     pub fn set_locomotor_physics_options(&mut self) {
         // C++ EXTRA_FRIC 0.5 when ULTRA_ACCURATE. Last-writer vs OCL/SlowDeath:

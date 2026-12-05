@@ -629,9 +629,7 @@ impl Object {
             locomotor_goal_type: LocoGoalType::None,
             locomotor_goal_angle: 0.0,
 
-            ultra_accurate_slide_factor: 0.0,
             ultra_accurate: false,
-            can_move_backward: false,
             moving_backwards: false,
             doing_three_point_turn: false,
             no_slow_down_as_approaching_dest: false,
@@ -1390,9 +1388,7 @@ impl Object {
             locomotor_goal_type: LocoGoalType::None,
             locomotor_goal_angle: 0.0,
 
-            ultra_accurate_slide_factor: 0.0,
             ultra_accurate: false,
-            can_move_backward: false,
             moving_backwards: false,
             doing_three_point_turn: false,
             no_slow_down_as_approaching_dest: false,

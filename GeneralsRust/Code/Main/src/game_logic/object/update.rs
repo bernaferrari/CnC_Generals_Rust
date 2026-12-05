@@ -547,7 +547,7 @@ impl Object {
                     desired_speed = turn_speed;
                 }
                 // Reverse residual when goal is behind and can_move_backward.
-                if self.can_move_backward
+                if self.can_move_backward()
                     && actual_speed_is_zero(self)
                     && angle_diff.abs() > std::f32::consts::FRAC_PI_2
                 {

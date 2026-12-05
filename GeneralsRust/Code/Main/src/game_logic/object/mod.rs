@@ -738,15 +738,9 @@ pub struct Object {
     /// C++ Face-position machine goal (`m_obj == false`).
     /// Logic frame last leftover-marched by Face (prevents double apply).
 
-    /// C++ LocomotorTemplate `m_ultraAccurateSlideIntoPlaceFactor`.
-    #[serde(default)]
-    pub ultra_accurate_slide_factor: f32,
     /// C++ ULTRA_ACCURATE flag residual.
     #[serde(default)]
     pub ultra_accurate: bool,
-    /// C++ canMoveBackward residual (wheeled).
-    #[serde(default)]
-    pub can_move_backward: bool,
     /// C++ MOVING_BACKWARDS residual.
     #[serde(default)]
     pub moving_backwards: bool,

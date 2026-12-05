@@ -1016,11 +1016,14 @@ fn wheeled_can_move_backwards_reverses_nearby_rear_goal() {
     let mut tmpl = ThingTemplate::new("Humvee");
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut truck = Object::new(tmpl, id, Team::USA);
-    hand_locomotor(&mut truck, LocomotorAppearance::WheelsFour);
+    hand_locomotor_with(
+        &mut truck,
+        LocomotorAppearance::WheelsFour,
+        &["CanMoveBackwards = Yes"],
+    );
     truck.set_position(Vec3::ZERO);
     truck.set_orientation(0.0);
     truck.loco_appearance = LocomotorAppearance::WheelsFour;
-    truck.can_move_backward = true;
     truck.min_turn_speed = 15.0;
     truck.movement.max_speed = 40.0;
     truck.movement.turn_rate = std::f32::consts::PI;

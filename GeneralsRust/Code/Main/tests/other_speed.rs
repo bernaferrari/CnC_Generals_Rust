@@ -208,7 +208,7 @@ fn run_case(name: &str, assert_original_force: bool) {
         assert_eq!(object.braking, binding.braking);
         assert_eq!(object.movement.turn_rate, binding.movement.turn_rate);
         assert_eq!(
-            object.ultra_accurate_slide_factor,
+            object.ultra_accurate_slide_factor(),
             binding.ultra_accurate_slide_factor
         );
         object.set_ultra_accurate(ultra);
@@ -303,9 +303,9 @@ fn run_case(name: &str, assert_original_force: bool) {
                 (requested - object.get_orientation()).abs() <= object.effective_turn_rate() * DT
             );
         }
-        let threshold = (object.movement.max_speed / 30.0) * object.ultra_accurate_slide_factor;
+        let threshold = (object.movement.max_speed / 30.0) * object.ultra_accurate_slide_factor();
         let admitted_slide = ultra
-            && object.ultra_accurate_slide_factor > 0.0
+            && object.ultra_accurate_slide_factor() > 0.0
             && (target.x - start.x).abs() <= threshold
             && (target.z - start.z).abs() <= threshold;
         assert_eq!(
@@ -332,7 +332,7 @@ fn run_case(name: &str, assert_original_force: bool) {
             object.movement.max_speed.to_bits(),
             (object.effective_acceleration() * DT).to_bits(),
             object.forward_speed_2d().to_bits(),
-            object.ultra_accurate_slide_factor.to_bits(),
+            object.ultra_accurate_slide_factor().to_bits(),
             threshold.to_bits(),
             ultra,
             admitted_slide,
@@ -353,7 +353,7 @@ fn run_case(name: &str, assert_original_force: bool) {
     assert_eq!(object.braking, binding.braking);
     assert_eq!(object.movement.turn_rate, binding.movement.turn_rate);
     assert_eq!(
-        object.ultra_accurate_slide_factor,
+        object.ultra_accurate_slide_factor(),
         binding.ultra_accurate_slide_factor
     );
     assert_eq!(object.movement.target_position, Some(target));
