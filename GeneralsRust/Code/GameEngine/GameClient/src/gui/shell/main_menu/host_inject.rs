@@ -1,4 +1,5 @@
 use super::*;
+use crate::gui::WindowMessage;
 
 /// C++ MainMenuInput `GWM_CHAR` first-run reveal (notShown → DROPDOWN_MAIN).
 /// Does not skip first-run; this *is* the first human keypress.
@@ -277,12 +278,28 @@ pub(super) fn window_is_named_or_descendant(
 /// Return value is hit-test success; `last_os_wnd_widget_tree_click_ok` is Used.
 /// Used is never latched without this hit-test.
 pub fn dispatch_os_click_named_window(name: &str, effects: &mut WindowEventEffects<'_>) -> bool {
+    dispatch_os_named_click(name, WindowMessage::LeftDown, WindowMessage::LeftUp, effects)
+}
+
+pub fn dispatch_os_right_click_named_window(
+    name: &str,
+    effects: &mut WindowEventEffects<'_>,
+) -> bool {
+    dispatch_os_named_click(name, WindowMessage::RightDown, WindowMessage::RightUp, effects)
+}
+
+fn dispatch_os_named_click(
+    name: &str,
+    down_message: WindowMessage,
+    up_message: WindowMessage,
+    effects: &mut WindowEventEffects<'_>,
+) -> bool {
     if effects.menu_lifecycle_pending() {
         return false;
     }
 
     use crate::gui::game_window::WindowInputReturnCode;
-    use crate::gui::{WindowMessage, WindowMsgData};
+    use crate::gui::WindowMsgData;
 
     let owner = effects
         .window_manager_owner
@@ -339,7 +356,7 @@ pub fn dispatch_os_click_named_window(name: &str, effects: &mut WindowEventEffec
     }
     let (down, up) = effects.with_manager(|manager, effects| {
         let down = manager.process_mouse_event_with_delta_and_message_sink(
-            WindowMessage::LeftDown,
+            down_message,
             x,
             y,
             data,
@@ -347,7 +364,7 @@ pub fn dispatch_os_click_named_window(name: &str, effects: &mut WindowEventEffec
             effects,
         );
         let up = manager.process_mouse_event_with_delta_and_message_sink(
-            WindowMessage::LeftUp,
+            up_message,
             x,
             y,
             data,

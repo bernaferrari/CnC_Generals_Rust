@@ -181,7 +181,7 @@ pub use shell::{
     AnimateWindowManager, AnimationType, Color, Coord2D, GameDifficulty, LayoutState,
     ResidualShellMapAction, Shell, ShellError, ShellHandle, ShellMenuScheme,
     ShellMenuSchemeManager, ShowSide, WindowLayout as ShellWindowLayout, WindowRect,
-    clear_deferred_shell_pushes, dispatch_os_click_named_window, drain_deferred_shell_pushes,
+    clear_deferred_shell_pushes, dispatch_os_click_named_window, dispatch_os_right_click_named_window, drain_deferred_shell_pushes,
     drive_os_wnd_open_challenge_menu_like_cpp, drive_os_wnd_open_skirmish_like_cpp,
     drive_os_wnd_start_campaign_like_cpp, drive_os_wnd_start_china_campaign_like_cpp,
     drive_os_wnd_start_gla_campaign_like_cpp, drive_os_wnd_start_usa_campaign_like_cpp,

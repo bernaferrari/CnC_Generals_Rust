@@ -20,6 +20,7 @@ const MAX_MESSAGE: usize = 32_768;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum MenuAction {
     Press(String),
+    RightPress(String),
     DismissCredits,
     Select { name: String, index: usize },
     SetSlider { name: String, value: i32 },
@@ -29,7 +30,7 @@ impl MenuAction {
     fn element_id(&self) -> SharedString {
         match self {
             Self::DismissCredits => SharedString::from("credits-back"),
-            Self::Press(name) => SharedString::from(name.clone()),
+            Self::Press(name) | Self::RightPress(name) => SharedString::from(name.clone()),
             Self::Select { name, index } => SharedString::from(format!("{name}/{index}")),
             Self::SetSlider { name, .. } => SharedString::from(name.clone()),
         }
@@ -112,6 +113,7 @@ pub(crate) enum MenuControl {
     },
     Action {
         action: MenuAction,
+        alternate: Option<MenuAction>,
         text: String,
         enabled: bool,
         selected: Option<bool>,
@@ -125,11 +127,12 @@ impl MenuControl {
             (
                 Self::Action {
                     action,
+                    alternate,
                     enabled: true,
                     ..
                 },
                 _,
-            ) => action == requested,
+            ) => action == requested || alternate.as_ref() == Some(requested),
             (Self::Choices(choices), MenuAction::Select { name, index }) => {
                 choices.enabled
                     && &choices.name == name
@@ -445,7 +448,7 @@ impl Render for MenuView {
                     .iter()
                     .enumerate()
                     .map(move |(index, control)| {
-                        let (event, text, enabled, selected) = match control {
+                        let (event, alternate, text, enabled, selected) = match control {
                             MenuControl::Label(text) => {
                                 return div()
                                     .px_4()
@@ -504,10 +507,11 @@ impl Render for MenuView {
                             }
                             MenuControl::Action {
                                 action,
+                                alternate,
                                 text,
                                 enabled,
                                 selected,
-                            } => (action, text, enabled, selected),
+                            } => (action, alternate, text, enabled, selected),
                         };
                         let event = event.clone();
                         let indicator = match selected {
@@ -523,10 +527,19 @@ impl Render for MenuView {
                             .bg(rgb(0x2a3849))
                             .child(SharedString::from(format!("{indicator}{text}")));
                         if *enabled {
+                            let alternate = alternate.clone();
                             action
                                 .tab_index(index as isize)
                                 .focus(|style| style.bg(rgb(0x3d5168)))
                                 .hover(|style| style.bg(rgb(0x3d5168)))
+                                .on_mouse_up(
+                                    gpui::MouseButton::Right,
+                                    cx.listener(move |view, _, _, cx| {
+                                        if let Some(action) = &alternate {
+                                            activate(revision, action.clone(), view.text_edits(cx));
+                                        }
+                                    }),
+                                )
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     activate(revision, event.clone(), view.text_edits(cx));
                                 }))

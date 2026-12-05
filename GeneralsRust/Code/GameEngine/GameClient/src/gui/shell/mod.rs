@@ -30,7 +30,7 @@ pub use base::{
 // Re-export main menu types
 pub use main_menu::{
     DisplaySettings, DropdownType, GameDifficulty, MainMenu, MainMenuError, MainMenuResult,
-    MainMenuState, ShowSide, clear_deferred_shell_pushes, dispatch_os_click_named_window,
+    MainMenuState, ShowSide, clear_deferred_shell_pushes, dispatch_os_click_named_window, dispatch_os_right_click_named_window,
     drain_deferred_shell_pushes, drive_os_wnd_open_challenge_menu_like_cpp,
     drive_os_wnd_open_skirmish_like_cpp, drive_os_wnd_start_campaign_like_cpp,
     drive_os_wnd_start_china_campaign_like_cpp, drive_os_wnd_start_gla_campaign_like_cpp,

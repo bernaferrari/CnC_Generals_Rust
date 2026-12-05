@@ -301,6 +301,12 @@ mod tests {
                 "missing gadget must not count as a click"
             );
             assert!(
+                !with_menu_effects(client, |effects| {
+                    dispatch_os_right_click_named_window("MainMenu.wnd:MissingHitTest", effects)
+                }),
+                "a context click on a missing gadget must also be ignored"
+            );
+            assert!(
                 !last_os_wnd_widget_tree_click_ok(&owner),
                 "Used must not latch without get_window_under_cursor hit"
             );

@@ -6,7 +6,7 @@ use crate::gpui_menu::{
 };
 use game_client::gui::gadgets::{ListBoxItemData, SelectionMode};
 use game_client::gui::window_manager::WindowManager;
-use game_client::gui::{GameWindow, WindowWidget};
+use game_client::gui::{GameWindow, WindowStatus, WindowWidget};
 
 #[derive(Default)]
 pub(super) struct GpuiMenuHost {
@@ -83,6 +83,11 @@ impl GpuiMenuHost {
                                     );
                                 }
                                 game_client::gui::dispatch_os_click_named_window(&name, effects)
+                            }
+                            MenuAction::RightPress(name) => {
+                                game_client::gui::dispatch_os_right_click_named_window(
+                                    &name, effects,
+                                )
                             }
                             MenuAction::SetSlider { name, value } => {
                                 game_client::gui::game_window::set_named_menu_slider(
@@ -304,9 +309,14 @@ fn collect_controls(
         Some(WindowWidget::ListBox(list))
             if name.eq_ignore_ascii_case("SkirmishGameOptionsMenu.wnd:ListboxInfo") =>
         {
-            for row in 0..list.items().len() as i32 {
-                for column in 0..list.columns() as i32 {
-                    if let Some(key) = game_client::gui::callbacks::skirmish_game_options_menu::battle_honor_tooltip_at(list, row, column) {
+            for (row, item) in list.items().iter().enumerate() {
+                for (column, data) in item.column_data.iter().enumerate() {
+                    if matches!(data, ListBoxItemData::Image { .. })
+                        && let Some(key) =
+                            game_client::gui::callbacks::skirmish_game_options_menu::battle_honor_tooltip_at(
+                                list, row as i32, column as i32,
+                            )
+                    {
                         controls.push(MenuControl::Label(manager.fetch_game_text(key)));
                     }
                 }
@@ -346,6 +356,7 @@ fn collect_controls(
                         name: name.to_owned(),
                         index: row,
                     },
+                    alternate: None,
                     text,
                     enabled: enabled && item.enabled,
                     selected: Some(list.selected_indices().contains(&row)),
@@ -411,11 +422,29 @@ fn collect_controls(
         }
     };
     if let Some((label, selected)) = action {
-        let text = if text.is_empty() { label } else { text };
-        if !name.is_empty() && !text.is_empty() {
+        let label = if text.is_empty() { label } else { text };
+        let label = if let Some(position) = name
+            .strip_prefix("SkirmishGameOptionsMenu.wnd:ButtonMapStartPosition")
+            .and_then(|index| index.parse::<u8>().ok())
+            .filter(|index| *index < 8)
+        {
+            let start = manager.fetch_game_text("TOOLTIP:StartPosition");
+            if label.is_empty() {
+                format!("{start} {}", position + 1)
+            } else {
+                format!("{start} {} ({label})", position + 1)
+            }
+        } else {
+            label.to_owned()
+        };
+        if !name.is_empty() && !label.is_empty() {
             controls.push(MenuControl::Action {
                 action: MenuAction::Press(name.to_owned()),
-                text: text.to_owned(),
+                alternate: window
+                    .get_status()
+                    .contains(WindowStatus::RIGHT_CLICK)
+                    .then(|| MenuAction::RightPress(name.to_owned())),
+                text: label,
                 enabled,
                 selected,
             });
