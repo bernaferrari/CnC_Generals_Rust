@@ -1767,4 +1767,70 @@ mod tests {
         assert_eq!(selected[0], common, "most-used class must take slot 0");
         assert_eq!(selected[1], rare);
     }
+
+    /// Filesystem hydration fans the per-class reads out across worker
+    /// threads; the decoded tiles must be identical to what the serial
+    /// fallback order produced: every resolvable class loads its authored
+    /// pixels, and a missing class contributes nothing instead of aborting
+    /// the pass.
+    #[test]
+    fn filesystem_source_tile_hydration_matches_serial_fallback_results() {
+        crate::test_support::ensure_ambient_host();
+        let tempdir = tempfile::tempdir().expect("temp terrain root");
+        let tga_dir = tempdir.path().join("Art").join("Terrain");
+        std::fs::create_dir_all(&tga_dir).expect("terrain tga dir");
+        let write_tga = |name: &str, color: [u8; 4]| {
+            let image = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+                64, 64, image::Rgba(color),
+            ));
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            image.write_to(&mut bytes, image::ImageFormat::Tga).unwrap();
+            std::fs::write(tga_dir.join(name), bytes.into_inner()).expect("write tga");
+        };
+        write_tga("ParallelHydraAlpha.tga", [200, 10, 20, 255]);
+        write_tga("ParallelHydraBeta.tga", [10, 20, 200, 255]);
+        crate::asset_file_system::add_game_fs_search_roots(&[tempdir.path().to_path_buf()], true);
+
+        let classes = vec![
+            TerrainSourceTileClass {
+                first_tile: 0, num_tiles: 1, width: 1,
+                name: "ParallelHydraAlpha".into(),
+            },
+            TerrainSourceTileClass {
+                first_tile: 1, num_tiles: 1, width: 1,
+                name: "ParallelHydraBeta".into(),
+            },
+            TerrainSourceTileClass {
+                first_tile: 2, num_tiles: 1, width: 1,
+                name: "ParallelHydraMissing".into(),
+            },
+        ];
+
+        let mut visual = TerrainVisualImpl::new();
+        let loaded = visual
+            .load_source_tiles_from_texture_classes(&classes)
+            .expect("filesystem hydration must not error on a missing class");
+        assert_eq!(
+            loaded, 3,
+            "each class contributes exactly one tile; missing art degrades to the C++ stand-in"
+        );
+        // BGRA swizzle: the decoded tile data must match the authored TGA
+        // pixels exactly, whichever worker thread read the bytes.
+        assert_eq!(
+            &visual.source_tiles[0].as_ref().unwrap().data[..4],
+            &[20, 10, 200, 255],
+        );
+        assert_eq!(
+            &visual.source_tiles[1].as_ref().unwrap().data[..4],
+            &[200, 20, 10, 255],
+        );
+        assert!(
+            !visual.stand_in_source_tiles[0] && !visual.stand_in_source_tiles[1],
+            "on-disk classes must resolve to real art"
+        );
+        assert!(
+            visual.stand_in_source_tiles[2],
+            "the unresolvable class must fall back to the flagged stand-in tile"
+        );
+    }
 }

@@ -6,12 +6,18 @@ use game_engine::common::system::file_system::get_file_system;
 pub(crate) fn read_game_fs_bytes(virtual_path: &str) -> Option<Vec<u8>> {
     ensure_game_fs_backends();
     let file_system = get_file_system();
-    let mut fs = file_system.lock().ok()?;
-    let mut file = fs.open_file(
-        virtual_path,
-        game_engine::common::system::file::FileAccess::READ
-            .combine(game_engine::common::system::file::FileAccess::BINARY),
-    )?;
+    let mut file = {
+        let mut fs = file_system.lock().ok()?;
+        fs.open_file(
+            virtual_path,
+            game_engine::common::system::file::FileAccess::READ
+                .combine(game_engine::common::system::file::FileAccess::BINARY),
+        )?
+    };
+    // The opened reader owns an independent file handle/image cursor (BIG
+    // entries clone the underlying handle at open time), so the read does not
+    // need the backend lock. Holding it across the copy serialized every
+    // parallel texture hydration behind one mutex.
     file.read_entire_and_close().ok()
 }
 
@@ -48,6 +54,12 @@ pub(crate) fn add_game_fs_search_roots(roots: &[std::path::PathBuf], reload_arch
 
     guard.clear_cache();
     let _ = CommonSubsystemInterface::init(&mut *guard);
+    drop(guard);
+    // Mounted roots changed: any texture path probed against the previous
+    // mount set may now resolve differently. The terrain resolution cache is
+    // application-scoped like the file system itself, so the invalidation
+    // lands on the same owner.
+    crate::terrain::textures::invalidate_texture_resolution_caches();
 }
 
 fn ensure_game_fs_backends() {

@@ -33,6 +33,56 @@ fn frustum_ground_footprint_center(view: Mat4, projection: Mat4, ground_y: f32) 
     Some((min + max) * 0.5)
 }
 
+/// One unique tile class's hydration inputs, planned on the driving thread so
+/// the byte reads themselves can fan out. Candidates keep their authored
+/// order; `decoded` holds every cache key already present in the texture
+/// system's decoded-image cache; `resolved_path` is the loop-invariant
+/// game-fs resolution for the class (probed once, not once per candidate).
+struct TileClassReadPlan {
+    candidates: Vec<(String, String)>,
+    decoded: std::collections::HashSet<String>,
+    resolved_path: Option<(PathBuf, String)>,
+}
+
+/// Per-class hydration result. `AlreadyResolved` carries no bytes because the
+/// decoded cache already owns the image; `Unresolved` defers to the exact
+/// serial fallback the pre-parallel loop ran inline.
+enum TileClassReadOutcome {
+    Bytes(String, Vec<u8>),
+    AlreadyResolved,
+    Unresolved,
+}
+
+/// Execute one class's ordered fallback chain exactly as the serial loop did:
+/// per candidate — decoded-cache hit, loose file read, invariant resolved-path
+/// hit/file read, then game-fs archive read. Pure IO into owned values; the
+/// only service dependency is the game-fs read, republished by the caller on
+/// worker threads (the shell-worker publishing pattern).
+fn execute_tile_class_read_plan(plan: &TileClassReadPlan) -> TileClassReadOutcome {
+    for (candidate, key) in &plan.candidates {
+        if plan.decoded.contains(key) {
+            return TileClassReadOutcome::AlreadyResolved;
+        }
+        if let Ok(bytes) = std::fs::read(candidate) {
+            return TileClassReadOutcome::Bytes(key.clone(), bytes);
+        }
+        if let Some((path, path_key)) = &plan.resolved_path {
+            if plan.decoded.contains(path_key) {
+                return TileClassReadOutcome::AlreadyResolved;
+            }
+            if path.is_file() {
+                if let Ok(bytes) = std::fs::read(path) {
+                    return TileClassReadOutcome::Bytes(path_key.clone(), bytes);
+                }
+            }
+        }
+        if let Some(bytes) = crate::asset_file_system::read_game_fs_bytes(candidate) {
+            return TileClassReadOutcome::Bytes(key.clone(), bytes);
+        }
+    }
+    TileClassReadOutcome::Unresolved
+}
+
 impl TerrainVisualImpl {
     /// Select the renderer-owned W3D model path instead of compatibility cards.
     pub fn set_native_prop_models(&mut self, enabled: bool) {
@@ -1066,48 +1116,71 @@ impl TerrainVisualImpl {
     ) -> TerrainResult<usize> {
         self.admit_source_tile_classes(classes);
 
-        // Unique class art only. Archive/file reads stay on this thread; CPU
-        // TGA decode fans out (C++ loads lazily and caches TextureClass by name).
+        // Unique class art only. Resolution planning stays on this thread
+        // (decoded-cache peeks borrow `self`, path probes hit the
+        // application-scoped resolution cache); the byte reads then fan out
+        // per class — each class's ordered fallback chain is independent —
+        // and CPU TGA decode fans out after (C++ loads lazily and caches
+        // TextureClass by name).
         let mut seen = std::collections::HashSet::new();
-        let mut pending_bytes: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut unique_classes: Vec<&TerrainSourceTileClass> = Vec::new();
         for class in classes {
-            if !seen.insert(class.name.to_ascii_lowercase()) {
-                continue;
+            if seen.insert(class.name.to_ascii_lowercase()) {
+                unique_classes.push(class);
             }
-            let mut resolved = false;
-            for candidate in self.source_tile_texture_candidates(&class.name) {
-                let key = candidate.replace('\\', "/");
-                if self.texture_system.peek_decoded_image(&key).is_some() {
-                    resolved = true;
-                    break;
-                }
-                if let Ok(bytes) = std::fs::read(&candidate) {
-                    pending_bytes.push((key, bytes));
-                    resolved = true;
-                    break;
-                }
-                if let Some(path) = self.resolve_source_tile_texture_path(&class.name) {
-                    let path_key = path.to_string_lossy().replace('\\', "/");
-                    if self.texture_system.peek_decoded_image(&path_key).is_some() {
-                        resolved = true;
-                        break;
+        }
+        let plans: Vec<TileClassReadPlan> = unique_classes
+            .iter()
+            .map(|class| {
+                let mut decoded = std::collections::HashSet::new();
+                let mut candidates = Vec::new();
+                for candidate in self.source_tile_texture_candidates(&class.name) {
+                    let key = candidate.replace('\\', "/");
+                    if self.texture_system.peek_decoded_image(&key).is_some() {
+                        decoded.insert(key.clone());
                     }
-                    if path.is_file() {
-                        if let Ok(bytes) = std::fs::read(&path) {
-                            pending_bytes.push((path_key, bytes));
-                            resolved = true;
-                            break;
+                    candidates.push((candidate, key));
+                }
+                // The resolved path is invariant across the candidate loop;
+                // hoisting it preserves the exact per-candidate priority order
+                // while probing once per class instead of once per candidate.
+                let resolved_path = self
+                    .resolve_source_tile_texture_path(&class.name)
+                    .map(|path| {
+                        let path_key = path.to_string_lossy().replace('\\', "/");
+                        if self.texture_system.peek_decoded_image(&path_key).is_some() {
+                            decoded.insert(path_key.clone());
                         }
-                    }
+                        (path, path_key)
+                    });
+                TileClassReadPlan {
+                    candidates,
+                    decoded,
+                    resolved_path,
                 }
-                if let Some(bytes) = crate::asset_file_system::read_game_fs_bytes(&candidate) {
-                    pending_bytes.push((key, bytes));
-                    resolved = true;
-                    break;
+            })
+            .collect();
+
+        let services = game_engine::common::common_services::try_common_services();
+        let outcomes: Vec<TileClassReadOutcome> = plans
+            .par_iter()
+            .map(|plan| match &services {
+                Some(services) => game_engine::common::common_services::with_common_services(
+                    services,
+                    || execute_tile_class_read_plan(plan),
+                ),
+                None => execute_tile_class_read_plan(plan),
+            })
+            .collect();
+
+        let mut pending_bytes: Vec<(String, Vec<u8>)> = Vec::new();
+        for (&class, outcome) in unique_classes.iter().zip(outcomes) {
+            match outcome {
+                TileClassReadOutcome::Bytes(key, bytes) => pending_bytes.push((key, bytes)),
+                TileClassReadOutcome::AlreadyResolved => {}
+                TileClassReadOutcome::Unresolved => {
+                    let _ = resolve_image(self, class);
                 }
-            }
-            if !resolved {
-                let _ = resolve_image(self, class);
             }
         }
         if !pending_bytes.is_empty() {

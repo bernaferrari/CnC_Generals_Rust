@@ -274,7 +274,57 @@ pub struct TerrainTextureCaches {
     game_fs_paths: HashMap<String, Option<String>>,
 }
 
+/// Application-scoped owner of the terrain texture resolution caches.
+///
+/// A probe result is a pure function of the owning application's mounted file
+/// system: the search roots and mounted BIG archives never change mid-run
+/// (the same invariant `display/image.rs` already relies on for its once-only
+/// backend mount), and `add_game_fs_search_roots` invalidates this cache on
+/// any explicit remount. Before this cache existed in production, the
+/// non-test fallback below built an *ephemeral* table per call, so every
+/// probe re-ran the full candidate scan — backend iteration, per-root path
+/// probes and BIG open attempts — for every texture in every hydration,
+/// preload and GPU-upload pass (the same repeated-scan shape the boot scan
+/// caches removed elsewhere). The cache lives on the owning application
+/// (never a process static), so two game instances probe independently.
+/// Without published services the probes run uncached, exactly as before.
+pub(crate) struct TerrainTextureResolutionCache {
+    caches: parking_lot::Mutex<TerrainTextureCaches>,
+}
+
+impl Default for TerrainTextureResolutionCache {
+    fn default() -> Self {
+        Self {
+            caches: parking_lot::Mutex::new(TerrainTextureCaches::default()),
+        }
+    }
+}
+
+fn application_resolution_cache() -> Option<Arc<TerrainTextureResolutionCache>> {
+    let services = game_engine::common::common_services::try_common_services()?;
+    Some(
+        services
+            .application
+            .extension(TerrainTextureResolutionCache::default),
+    )
+}
+
+/// Drop every cached resolution for the receiving application. Called when
+/// the engine file system's archive mounts change (explicit re-scan roots);
+/// the next probe re-resolves against the new mount set.
+pub(crate) fn invalidate_texture_resolution_caches() {
+    if let Some(cache) = application_resolution_cache() {
+        let mut caches = cache.caches.lock();
+        caches.resolved_paths.clear();
+        caches.game_fs_paths.clear();
+    }
+}
+
 fn with_texture_caches<R>(f: impl FnOnce(&mut TerrainTextureCaches) -> R) -> R {
+    if let Some(cache) = application_resolution_cache() {
+        let mut guard = cache.caches.lock();
+        return f(&mut guard);
+    }
     #[cfg(test)]
     {
         return TEST_TEXTURE_CACHES.with(|slot| f(&mut slot.borrow_mut()));
@@ -2105,6 +2155,76 @@ mod tests {
         let steep_only = manager.generate_texture_weights(100.0, 0.8, [0.5, 0.5], &rules);
         assert_eq!(steep_only.indices[0], 2);
         assert!((steep_only.weights[0] - 1.0).abs() < 0.001);
+    }
+
+    /// The application-scoped resolution cache must reuse a probe result while
+    /// the mount set is unchanged (the pre-cache production fallback probed
+    /// the whole backend chain every call) and must drop it when the archive
+    /// roots change, so a remount never serves stale resolutions.
+    #[test]
+    fn game_fs_resolution_cache_reuses_results_until_roots_change() {
+        crate::test_support::ensure_ambient_host();
+        let tempdir = tempfile::tempdir().expect("temp probe root");
+        let texture_dir = tempdir.path().join("Art").join("Textures");
+        std::fs::create_dir_all(&texture_dir).expect("probe texture dir");
+        crate::asset_file_system::add_game_fs_search_roots(&[tempdir.path().to_path_buf()], true);
+
+        // First probe of a missing texture caches the negative result.
+        assert!(
+            TerrainTextures::resolve_texture_path("cache_probe_unit.tga").is_none(),
+            "the probe texture does not exist yet"
+        );
+
+        // Creating the file does not change the cached resolution: the mount
+        // set is unchanged, so the cached negative is reused instead of
+        // re-walking every backend candidate.
+        std::fs::write(texture_dir.join("cache_probe_unit.tga"), b"tga")
+            .expect("write probe texture");
+        assert!(
+            TerrainTextures::resolve_texture_path("cache_probe_unit.tga").is_none(),
+            "unchanged mounts reuse the cached resolution"
+        );
+
+        // An explicit remount invalidates the cache (and clears the file
+        // system's own probe cache); the next probe re-scans and observes the
+        // real filesystem state again.
+        crate::asset_file_system::add_game_fs_search_roots(&[tempdir.path().to_path_buf()], true);
+        assert!(
+            TerrainTextures::resolve_texture_path("cache_probe_unit.tga").is_some(),
+            "post-remount probes re-scan against the new mount set"
+        );
+    }
+
+    /// Two applications sharing one process must not share probe results: the
+    /// cache is owned per application instance, never a process static.
+    #[test]
+    fn resolution_cache_is_scoped_per_application() {
+        use game_engine::common::common_services::{CommonServices, with_common_services};
+        let first = Arc::new(CommonServices::new());
+        let second = Arc::new(CommonServices::new());
+        let key = normalized_texture_key("per_application_scope_probe.tga");
+        with_common_services(&first, || {
+            with_texture_caches(|caches| {
+                caches
+                    .game_fs_paths
+                    .insert(key.clone(), Some("Art/Textures/cached.tga".to_string()));
+            });
+        });
+        with_common_services(&second, || {
+            let cached = with_texture_caches(|caches| caches.game_fs_paths.get(&key).cloned());
+            assert!(
+                cached.is_none(),
+                "a second application's cache must not observe the first owner's entries"
+            );
+        });
+        with_common_services(&first, || {
+            let cached = with_texture_caches(|caches| caches.game_fs_paths.get(&key).cloned());
+            assert_eq!(
+                cached,
+                Some(Some("Art/Textures/cached.tga".to_string())),
+                "the owning application keeps its own resolutions"
+            );
+        });
     }
 }
 
