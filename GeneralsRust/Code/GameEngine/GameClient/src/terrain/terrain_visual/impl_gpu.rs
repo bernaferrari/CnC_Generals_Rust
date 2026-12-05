@@ -251,9 +251,9 @@ impl TerrainVisualImpl {
                 let (chunk_vertices, chunk_indices, chunk_base_colors) =
                     match self.chunk_manager.get_chunk(chunk_id) {
                         Some(chunk) => (
-                            chunk.vertices.clone(),
-                            chunk.indices.clone(),
-                            chunk.base_colors.clone(),
+                            chunk.vertices.as_slice(),
+                            chunk.indices.as_slice(),
+                            chunk.base_colors.as_slice(),
                         ),
                         None => continue,
                     };
@@ -262,6 +262,8 @@ impl TerrainVisualImpl {
                 // each cell carries its own tile UVs and texture class. The
                 // shared-vertex grid interpolated UVs across neighbouring
                 // cells (mirrored quarters, one tile repeated everywhere).
+                // Expansion owns only its four-corner output; do not clone the
+                // source shared-vertex mesh merely to read it once.
                 let (mut gpu_vertices, chunk_indices, chunk_base_colors, cell_centers) =
                     expand_cells_to_unique_vertices(
                         chunk_vertices,
@@ -3338,9 +3340,9 @@ fn texture_matches_class_name(texture: &TerrainTexture, class_name: &str) -> boo
 /// Expand the shared-vertex cell grid (`p0 p1 p2 / p0 p2 p3` per cell) into
 /// four vertices per cell. Returns the cell centre (world x/z) per vertex.
 fn expand_cells_to_unique_vertices(
-    vertices: Vec<TerrainVertex>,
-    indices: Vec<u32>,
-    colors: Vec<[f32; 4]>,
+    vertices: &[TerrainVertex],
+    indices: &[u32],
+    colors: &[[f32; 4]],
 ) -> (Vec<TerrainVertex>, Vec<u32>, Vec<[f32; 4]>, Vec<[f32; 2]>) {
     let is_cell_list = indices.len() % 6 == 0
         && indices
@@ -3351,7 +3353,12 @@ fn expand_cells_to_unique_vertices(
             .iter()
             .map(|v| [v.position[0], v.position[2]])
             .collect();
-        return (vertices, indices, colors, centers);
+        return (
+            vertices.to_vec(),
+            indices.to_vec(),
+            colors.to_vec(),
+            centers,
+        );
     }
     let cells = indices.len() / 6;
     let mut out_vertices = Vec::with_capacity(cells * 4);

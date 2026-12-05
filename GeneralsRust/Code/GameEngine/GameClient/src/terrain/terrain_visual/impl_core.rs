@@ -1068,18 +1068,82 @@ impl TerrainVisualImpl {
         mut read_virtual_file: impl FnMut(&str) -> Option<Vec<u8>>,
     ) -> TerrainResult<usize> {
         self.admit_source_tile_classes(classes);
+
+        // Mounted-archive reads stay on the owning reader thread (the reader
+        // may borrow a non-Send archive owner), but the expensive image decode
+        // is pure CPU. Submit each successful first-candidate read to rayon
+        // immediately, so the next serial archive/disk read overlaps decode
+        // and RGBA conversion of the bytes already in flight. Results carry
+        // their original class indices; admission below remains serial and in
+        // exact class order.
+        type DecodedTerrainImage =
+            (std::sync::Arc<image::DynamicImage>, image::RgbaImage);
+        type DecodeResultMessage =
+            (usize, String, Option<DecodedTerrainImage>, Vec<String>);
+        // std::thread::scope (not rayon::scope): the scope closure itself runs on
+        // the driving thread and need not be Send, so the intentionally non-Send
+        // archive reader can stay here; only the spawned decode jobs require Send.
+        let decoded: Vec<DecodeResultMessage> = std::thread::scope(|scope| {
+            let (result_tx, result_rx) = std::sync::mpsc::channel::<DecodeResultMessage>();
+            let mut decode_jobs = 0usize;
+            for (class_index, class) in classes.iter().enumerate() {
+                let mut candidates =
+                    self.source_tile_texture_candidates(&class.name).into_iter();
+                while let Some(candidate) = candidates.next() {
+                    if let Some(bytes) = read_virtual_file(&candidate) {
+                        let remaining = candidates.collect::<Vec<_>>();
+                        let result_tx = result_tx.clone();
+                        scope.spawn(move || {
+                            let image = TerrainTextures::decode_image_from_bytes(
+                                &candidate,
+                                &bytes,
+                            )
+                            .map(|image| {
+                                // RGBA conversion is a large byte-copy/conversion
+                                // for terrain sheets; keep it in the parallel CPU lane.
+                                let rgba = image.to_rgba8();
+                                (std::sync::Arc::new(image), rgba)
+                            });
+                            let _ = result_tx.send((class_index, candidate, image, remaining));
+                        });
+                        decode_jobs += 1;
+                        break;
+                    }
+                }
+            }
+            drop(result_tx);
+            result_rx.iter().take(decode_jobs).collect()
+        });
+        let mut decoded = decoded;
+        decoded.sort_unstable_by_key(|(class_index, _, _, _)| *class_index);
+
+        let mut resolved: Vec<Option<(String, std::sync::Arc<image::DynamicImage>, image::RgbaImage)>> =
+            Vec::new();
+        resolved.resize_with(classes.len(), || None);
+        for (class_index, candidate, image, remaining) in decoded {
+            if let Some((image, rgba)) = image {
+                resolved[class_index] = Some((candidate, image, rgba));
+                continue;
+            }
+            // Preserve the serial fallback contract for corrupt/undecodable
+            // bytes: only then may the next ordered candidate be read.
+            for candidate in remaining {
+                let Some(bytes) = read_virtual_file(&candidate) else {
+                    continue;
+                };
+                if let Some(image) = TerrainTextures::decode_image_from_bytes(&candidate, &bytes) {
+                    let rgba = image.to_rgba8();
+                    resolved[class_index] = Some((candidate, std::sync::Arc::new(image), rgba));
+                    break;
+                }
+            }
+        }
+
         let mut loaded = 0;
         let mut ids = Vec::new();
-        for class in classes {
-            let resolved = self.source_tile_texture_candidates(&class.name).into_iter().find_map(
-                |candidate| {
-                    let bytes = read_virtual_file(&candidate)?;
-                    let image = TerrainTextures::decode_image_from_bytes(&candidate, &bytes)?;
-                    Some((candidate, std::sync::Arc::new(image)))
-                },
-            );
-            if let Some((path, image)) = resolved {
-                loaded += self.load_source_tiles_for_class_with_image(class, Some(image.to_rgba8()))?;
+        for (class_index, class) in classes.iter().enumerate() {
+            if let Some((path, image, rgba)) = resolved[class_index].take() {
+                loaded += self.load_source_tiles_for_class_with_image(class, Some(rgba))?;
                 ids.push(self.texture_system.register_decoded_texture(&class.name, &path, image));
             } else {
                 loaded += self.load_source_tiles_for_class_with_image(class, None)?;
@@ -1283,34 +1347,45 @@ impl TerrainVisualImpl {
             self.source_tiles.resize_with(needed_len, || None);
         }
 
-        let mut count = 0usize;
         if self.stand_in_source_tiles.len() < self.source_tiles.len() {
             self.stand_in_source_tiles
                 .resize(self.source_tiles.len(), false);
         }
-        for tile_row in 0..rows {
-            for tile_col in 0..rows {
+
+        // Tile extraction and mip generation are independent per 64x64 tile.
+        // Build them in parallel but commit them serially in the original
+        // row-major order, preserving exact source_tiles indices and the C++
+        // tile_location_in_texture lattice.
+        let tile_count = rows.saturating_mul(rows);
+        let tiles: Vec<TileData> = (0..tile_count)
+            .into_par_iter()
+            .map(|ordinal| {
+                let tile_row = ordinal / rows;
+                let tile_col = ordinal % rows;
                 let mut tile = TileData::new();
                 if let Some(image) = resolved_image.as_ref() {
-                    // A retry can replace this owner's earlier stand-in tile.
-                    self.stand_in_source_tiles[first_tile + count] = false;
+                    let image_width = image.width() as usize;
+                    let pixels = image.as_raw();
                     for y in 0..64usize {
-                        for x in 0..64usize {
-                            let src_x = tile_col * 64 + x;
-                            let src_y = tile_row * 64 + y;
-                            let rgba = image.get_pixel(src_x as u32, src_y as u32).0;
-                            let dst = (y * 64 + x) * 4;
-                            tile.data[dst] = rgba[2];
-                            tile.data[dst + 1] = rgba[1];
-                            tile.data[dst + 2] = rgba[0];
-                            tile.data[dst + 3] = rgba[3];
+                        let src_row = (tile_row * 64 + y) * image_width + tile_col * 64;
+                        let src_start = src_row * 4;
+                        let src_end = src_start + 64 * 4;
+                        let dst_start = y * 64 * 4;
+                        for (src, dst) in pixels[src_start..src_end]
+                            .chunks_exact(4)
+                            .zip(tile.data[dst_start..dst_start + 64 * 4].chunks_exact_mut(4))
+                        {
+                            dst[0] = src[2];
+                            dst[1] = src[1];
+                            dst[2] = src[0];
+                            dst[3] = src[3];
                         }
                     }
                 } else {
                     // Flagged so the radar paint source reports "no art"
                     // (C++ getSourceTile null path) instead of sampling the
                     // hash placeholder as a terrain color.
-                    let mut hash = 2166136261u32 ^ count as u32;
+                    let mut hash = 2166136261u32 ^ ordinal as u32;
                     for byte in class.name.bytes() {
                         hash = hash.wrapping_mul(16777619) ^ u32::from(byte);
                     }
@@ -1318,13 +1393,18 @@ impl TerrainVisualImpl {
                     for pixel in tile.data.chunks_exact_mut(4) {
                         pixel.copy_from_slice(&[blue, green, red, u8::MAX]);
                     }
-                    self.stand_in_source_tiles[first_tile + count] = true;
                 }
                 tile.tile_location_in_texture = ((tile_col * 64) as i32, (tile_row * 64) as i32);
                 tile.update_mips();
-                self.source_tiles[first_tile + count] = Some(tile);
-                count += 1;
-            }
+                tile
+            })
+            .collect();
+
+        let count = tiles.len();
+        let has_real_image = resolved_image.is_some();
+        for (ordinal, tile) in tiles.into_iter().enumerate() {
+            self.stand_in_source_tiles[first_tile + ordinal] = !has_real_image;
+            self.source_tiles[first_tile + ordinal] = Some(tile);
         }
 
         Ok(count)

@@ -717,6 +717,7 @@ impl CnCGameEngine {
         &mut self,
         pending: PendingMatchStart,
     ) -> Result<(), String> {
+        let completion_started = Instant::now();
         self.require_native_world_boundary("complete parked match")
             .map_err(|error| error.to_string())?;
         let HostStartRequest {
@@ -755,6 +756,7 @@ impl CnCGameEngine {
         // Resetting again here reinitializes the underlying MainMenu while the
         // new mode is Skirmish, causing showShellMap to queue a clear and a
         // shell game that destroy the just-loaded match on its first tick.
+        let reset_started = Instant::now();
         let reset = if pending.source_command {
             Ok(())
         } else if replay_inputs.is_some() {
@@ -768,6 +770,8 @@ impl CnCGameEngine {
         self.reset_replay_pacing_for_new_game();
         // Wave 843/844/871: clear prior match residuals until load completes.
         self.host_clear_match_residuals();
+        let reset_elapsed = reset_started.elapsed();
+        let roster_setup_started = Instant::now();
         info!("host_start_game_from_ui: match residuals cleared");
         if replay_inputs.is_none() && matches!(mode, GameMode::SinglePlayer | GameMode::Shell) {
             // Campaign/Challenge and Shell starts select seed 0 in C++ menus. Admission
@@ -1031,11 +1035,13 @@ impl CnCGameEngine {
             self.show_new_skirmish_load_screen(&map_name)?;
         }
         info!("host_start_game_from_ui: new game started, loading requested map={map_name}");
+        let roster_setup_elapsed = roster_setup_started.elapsed();
 
         // A selected map may be absent or corrupt. Only continue when either
         // that map or the explicit default reached GameLogic's successful load
         // tail; otherwise a Loading screen must return to Menu instead of
         // entering an empty/stale world as the requested map.
+        let map_load_started = Instant::now();
         let Some(loaded_map_name) = self.host_load_map_or_default(&map_name) else {
             error!(
                 "Cannot start {:?}: neither requested map '{}' nor fallback '{}' loaded",
@@ -1044,6 +1050,7 @@ impl CnCGameEngine {
             self.return_to_main_menu_after_match()?;
             return Ok(());
         };
+        let map_load_elapsed = map_load_started.elapsed();
         // C++ GameLogic.cpp:2009-2010 initializes replay controls after map
         // admission/preload and before resetting the tactical startup camera.
         // Apply the effect to this engine's receiving Recorder and UI before
@@ -1086,10 +1093,12 @@ impl CnCGameEngine {
         // Leave Loading BEFORE heightmap/minimap GPU. Windowed sit-through was
         // stuck in Loading because terrain visual never returned.
         info!("host_start_game_from_ui: seeding presentation");
+        let presentation_seed_started = Instant::now();
         if let Err(error) = self.seed_presentation_after_match_start() {
             error!("Match start cannot complete native presentation: {error}");
             return Ok(());
         }
+        let presentation_seed_elapsed = presentation_seed_started.elapsed();
         info!(
             "host_start_game_from_ui: transition to loaded mode {:?}",
             mode
@@ -1113,6 +1122,7 @@ impl CnCGameEngine {
 
         // Update minimap/world bounds and camera to the new map (post-InGame).
         // Wave 455: seed presentation env then apply presentation-only heightmap/skybox hints.
+        let post_ingame_started = Instant::now();
         if let Err(error) = self.ensure_presentation_env_seeded() {
             error!("Match start presentation environment unavailable: {error}");
             return Ok(());
@@ -1123,6 +1133,7 @@ impl CnCGameEngine {
             error!("Match start presentation environment unavailable: {error}");
             return Ok(());
         }
+        let terrain_sync_started = Instant::now();
         Self::sync_render_terrain_visual(
             &mut self.game_logic,
             &mut self.render_pipeline,
@@ -1130,9 +1141,12 @@ impl CnCGameEngine {
             &self.application_assets,
             loaded_map_name.as_str(),
         );
+        let terrain_sync_elapsed = terrain_sync_started.elapsed();
+        let minimap_started = Instant::now();
         if let Err(err) = self.reinitialize_minimap_renderer() {
             warn!("Failed to reinitialize minimap renderer: {}", err);
         }
+        let minimap_elapsed = minimap_started.elapsed();
 
         // Apply map lighting if provided by map settings.
         if let Err(error) = self.ensure_presentation_env_seeded() {
@@ -1204,6 +1218,17 @@ impl CnCGameEngine {
                 info!("Startup asset requests unresolved before first scene draw of '{loaded_map_name}': {misses}");
             }
         }
+        info!(
+            "Match start completion timing: total={:.3}s reset={:.3}s roster_setup={:.3}s map_load={:.3}s presentation_seed={:.3}s post_ingame={:.3}s terrain_sync={:.3}s minimap={:.3}s",
+            completion_started.elapsed().as_secs_f32(),
+            reset_elapsed.as_secs_f32(),
+            roster_setup_elapsed.as_secs_f32(),
+            map_load_elapsed.as_secs_f32(),
+            presentation_seed_elapsed.as_secs_f32(),
+            post_ingame_started.elapsed().as_secs_f32(),
+            terrain_sync_elapsed.as_secs_f32(),
+            minimap_elapsed.as_secs_f32(),
+        );
         Ok(())
     }
 

@@ -44,6 +44,7 @@ impl RenderPipeline {
     pub(crate) fn prepare_native_terrain_cpu(
         env: &crate::presentation_frame::PresentationWorldEnv,
     ) -> Result<Option<game_client::terrain::terrain_visual::TerrainVisualImpl>> {
+        let prepare_started = Instant::now();
         let Some(frozen) = env.runtime_heightmap.as_ref().filter(|map| map.is_usable()) else {
             return Ok(None);
         };
@@ -75,12 +76,20 @@ impl RenderPipeline {
                     Arc::new(game_engine::common::ini::ini_terrain::TerrainTypes::new())
                 }),
         );
+        let heightmap_started = Instant::now();
         visual
             .load_receiving_map_heightmap(frozen.to_height_map(), hint, Some(world_size))
             .map_err(|error| anyhow::anyhow!("Terrain CPU map admission failed: {error}"))?;
+        let heightmap_elapsed = heightmap_started.elapsed();
         for mark in &env.authored_scorches {
             visual.add_scorch(mark.location, mark.radius, mark.kind);
         }
+        info!(
+            "Native terrain CPU preparation timing: total={:.3}s heightmap_chunks={:.3}s chunks={}",
+            prepare_started.elapsed().as_secs_f32(),
+            heightmap_elapsed.as_secs_f32(),
+            visual.debug_total_chunk_count(),
+        );
         Ok(Some(visual))
     }
 
@@ -130,6 +139,11 @@ impl RenderPipeline {
         queue: &Arc<wgpu::Queue>,
         mut read_virtual_file: Option<&mut dyn FnMut(&str) -> Option<Vec<u8>>>,
     ) -> Result<bool> {
+        let hydration_started = Instant::now();
+        let mut init_gpu_elapsed = Duration::ZERO;
+        let mut source_tiles_elapsed = Duration::ZERO;
+        let mut source_tiles_loaded = 0usize;
+        let mut source_tile_classes_count = 0usize;
         // Read immutable presentation inputs before taking the disjoint owner loan.
         let source_tile_classes: Vec<game_client::terrain::terrain_visual::TerrainSourceTileClass> =
             self.presentation_frame
@@ -158,15 +172,19 @@ impl RenderPipeline {
         };
         // init_gpu_resources drops skybox/bind groups; only run once per CPU map.
         if !visual.debug_gpu_resources_ready() {
+            let init_started = Instant::now();
             visual
                 .init_gpu_resources(device.clone(), queue.clone())
                 .map_err(|error| anyhow::anyhow!("Terrain GPU hydration failed: {error}"))?;
+            init_gpu_elapsed = init_started.elapsed();
         }
+        source_tile_classes_count = source_tile_classes.len();
         if !source_tile_classes.is_empty() {
             // Disk-only hydrate must not replace real BIG-backed tiles with
             // grey stand-ins (execute's late GPU path previously had no reader).
             let keep_real = read_virtual_file.is_none() && visual.has_real_source_tiles();
             if !keep_real {
+                let source_started = Instant::now();
                 let source_load = if let Some(read_virtual_file) = read_virtual_file.as_deref_mut()
                 {
                     visual.load_source_tiles_from_texture_classes_with_reader(
@@ -176,8 +194,12 @@ impl RenderPipeline {
                 } else {
                     visual.load_source_tiles_from_texture_classes(&source_tile_classes)
                 };
+                source_tiles_elapsed = source_started.elapsed();
                 match source_load {
-                    Ok(loaded) => debug!("Loaded {loaded} source tiles for receiving terrain"),
+                    Ok(loaded) => {
+                        source_tiles_loaded = loaded;
+                        debug!("Loaded {loaded} source tiles for receiving terrain");
+                    }
                     Err(error) => warn!("Terrain source tile load failed: {error}"),
                 }
             }
@@ -212,6 +234,14 @@ impl RenderPipeline {
             self.radar_terrain_colors_generation.wrapping_add(1);
         self.heightmap_world_size = Some(visual.world_size());
         self.pending_heightmap_hint_load = false;
+        info!(
+            "Native terrain hydration timing: total={:.3}s init_gpu={:.3}s source_tiles={:.3}s classes={} tiles={}",
+            hydration_started.elapsed().as_secs_f32(),
+            init_gpu_elapsed.as_secs_f32(),
+            source_tiles_elapsed.as_secs_f32(),
+            source_tile_classes_count,
+            source_tiles_loaded,
+        );
         Ok(true)
     }
 }
