@@ -305,6 +305,7 @@ jobs:
             libxrandr-dev \
             libxcursor-dev \
             libxkbcommon-dev \
+            libxkbcommon-x11-dev \
             libfontconfig1-dev \
             libfreetype-dev \
             libwayland-dev \
