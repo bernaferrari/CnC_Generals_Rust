@@ -2176,7 +2176,6 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&pid) {
             o.cleanup_stream_projectile = true;
             o.cleanup_stream_aim = Some([aim.x, aim.y, aim.z]);
-            o.cleanup_stream_intended = None;
             o.cleanup_stream_travelled = 0.0;
             o.cleanup_stream_fuel_expires_frame = Some(expires);
             o.cleanup_stream_ignition_frame = Some(ignites);

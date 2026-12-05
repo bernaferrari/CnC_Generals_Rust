@@ -1024,13 +1024,6 @@ pub struct Object {
     /// C++ Weapon maxShotCount residual (-1 = unlimited).
     #[serde(default = "default_max_shots")]
     pub max_shots_to_fire: i32,
-    /// C++ AttackStateMachine current substate residual.
-    /// C++ AIAttackApproachTargetState m_approachTimestamp residual.
-    /// C++ m_prevVictimPos residual (attack approach).
-    /// C++ temporary move-to frames remaining (AI_MOVE_TO temporary state).
-    /// Set when a temporary move times out on the object. The logic tick snaps.
-    #[serde(default)]
-    pub overlay_arrival_snap: bool,
     /// True when the template's AI behavior is WorkerAIUpdate, not DozerAIUpdate.
     #[serde(default)]
     pub worker_ai_update: bool,
@@ -1909,8 +1902,6 @@ pub struct Object {
     pub cleanup_stream_projectile: bool,
     #[serde(default)]
     pub cleanup_stream_aim: Option<[f32; 3]>,
-    #[serde(default)]
-    pub cleanup_stream_intended: Option<u32>,
     #[serde(default)]
     pub cleanup_stream_travelled: f32,
     #[serde(default)]

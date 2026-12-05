@@ -522,7 +522,6 @@ impl Object {
             aurora_bomb_mission_id: None,
             cleanup_stream_projectile: false,
             cleanup_stream_aim: None,
-            cleanup_stream_intended: None,
             cleanup_stream_travelled: 0.0,
             cleanup_stream_fuel_expires_frame: None,
             cleanup_stream_ignition_frame: None,
@@ -703,7 +702,6 @@ impl Object {
             path_timestamp: 0,
             queue_for_path_frame: 0,
             max_shots_to_fire: -1,
-            overlay_arrival_snap: false,
             worker_ai_update,
             body_damage_state: if inactive_body {
                 generals_sim::object::BodyDamageType::Pristine
@@ -1329,7 +1327,6 @@ impl Object {
             aurora_bomb_mission_id: None,
             cleanup_stream_projectile: false,
             cleanup_stream_aim: None,
-            cleanup_stream_intended: None,
             cleanup_stream_travelled: 0.0,
             cleanup_stream_fuel_expires_frame: None,
             cleanup_stream_ignition_frame: None,
@@ -1510,7 +1507,6 @@ impl Object {
             path_timestamp: 0,
             queue_for_path_frame: 0,
             max_shots_to_fire: -1,
-            overlay_arrival_snap: false,
             worker_ai_update,
             body_damage_state: body_damage_policy.classify(initial_health, 100.0),
             move_loop_audio: None,

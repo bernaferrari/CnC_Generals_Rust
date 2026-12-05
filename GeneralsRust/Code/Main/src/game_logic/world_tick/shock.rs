@@ -145,7 +145,6 @@ impl GameLogic {
         let frame = self.frame;
         let locomotors = self.locomotor_definitions.receiving();
         let events = &mut self.queued_audio_events;
-        let mut snap_ids = Vec::new();
         self.objects.for_each_registered_entry_mut(|id, object| {
             object.clear_blocked_frame_state();
             object.tick_move_away_state(locomotors);
@@ -156,17 +155,8 @@ impl GameLogic {
             if physics_due.next_if(|entry| entry.0 == id).is_some() {
                 object.integrate_physics_force_phase(frame);
             }
-            if object.overlay_arrival_snap {
-                snap_ids.push(id);
-            }
         });
         debug_assert!(physics_due.next().is_none());
-        for id in snap_ids {
-            if let Some(o) = self.objects.get_mut(&id) {
-                o.overlay_arrival_snap = false;
-            }
-            self.apply_arrival_goal_snap(id, None);
-        }
         for (id, birth, ground_y) in ground_heights {
             if !self.objects.get(&id).is_some_and(|object| {
                 std::ptr::eq(
