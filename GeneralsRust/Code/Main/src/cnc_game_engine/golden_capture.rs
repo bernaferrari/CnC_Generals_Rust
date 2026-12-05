@@ -38,8 +38,6 @@ pub(crate) struct GoldenCapture {
     freeze_logic_frame: u32,
     settle_presents: u32,
     phase: Phase,
-    /// Shell logic steps run in Menu state (the shell map has no match frame).
-    shell_steps: u32,
 }
 
 impl GoldenCapture {
@@ -60,7 +58,6 @@ impl GoldenCapture {
             freeze_logic_frame: number("GENERALS_GOLDEN_LOGIC_FRAME", 90),
             settle_presents: number("GENERALS_GOLDEN_SETTLE_FRAMES", 4),
             phase: Phase::Running,
-            shell_steps: 0,
         })
     }
 
@@ -136,25 +133,29 @@ impl GoldenCapture {
 }
 
 impl super::CnCGameEngine {
+    fn golden_source_frame(&self) -> Option<u32> {
+        let golden = self.golden_capture.as_ref()?;
+        match (golden.in_shell, self.current_state) {
+            (true, super::GameState::Menu)
+                if self.game_logic.isInShellGame() && self.game_logic.isInGame() =>
+            {
+                // Menu wakeups can skip simulation. Use the installed
+                // shell map's clock so captures land on the requested tick.
+                Some(self.game_logic.get_current_frame() as u32)
+            }
+            (false, super::GameState::InGame) => Some(self.presentation_or_boot_logic_frame()),
+            _ => None,
+        }
+    }
+
     /// Freeze the world once the golden logic frame is reached. Returns true
     /// while frozen: the caller must skip every logic/client update.
     pub(super) fn golden_logic_frozen(&mut self) -> bool {
-        let match_frame = self.presentation_or_boot_logic_frame();
-        let state = self.current_state;
+        let source_frame = self.golden_source_frame();
         let Some(golden) = self.golden_capture.as_mut() else {
             return false;
         };
-        let logic_frame = if golden.in_shell {
-            golden.shell_steps
-        } else {
-            match_frame
-        };
-        let wanted = if golden.in_shell {
-            super::GameState::Menu
-        } else {
-            super::GameState::InGame
-        };
-        if state == wanted && golden.observe_logic_frame(logic_frame) {
+        if source_frame.is_some_and(|frame| golden.observe_logic_frame(frame)) {
             self.ww3d.lock().set_fixed_clock(Some(golden.frozen_clock()));
         }
         golden.logic_frozen()
@@ -162,31 +163,9 @@ impl super::CnCGameEngine {
 
     /// Logic steps the golden capture still allows (`None` = unlimited).
     pub(super) fn golden_remaining_logic_steps(&self) -> Option<usize> {
-        let golden = self.golden_capture.as_ref()?;
-        let wanted = if golden.in_shell {
-            super::GameState::Menu
-        } else {
-            super::GameState::InGame
-        };
-        if self.current_state != wanted {
-            return None;
-        }
-        let logic_frame = if golden.in_shell {
-            golden.shell_steps
-        } else {
-            self.presentation_or_boot_logic_frame()
-        };
-        golden.remaining_logic_steps(logic_frame)
-    }
-
-    /// Count one shell (Menu) logic step toward a shell-map freeze.
-    pub(super) fn golden_note_shell_step(&mut self) {
-        if self.current_state != super::GameState::Menu {
-            return;
-        }
-        if let Some(golden) = self.golden_capture.as_mut() {
-            golden.shell_steps = golden.shell_steps.saturating_add(1);
-        }
+        self.golden_capture
+            .as_ref()?
+            .remaining_logic_steps(self.golden_source_frame()?)
     }
 
     /// Drive the capture after a successful present.
@@ -239,7 +218,6 @@ mod tests {
             freeze_logic_frame: freeze,
             settle_presents: settle,
             phase: Phase::Running,
-            shell_steps: 0,
         }
     }
 

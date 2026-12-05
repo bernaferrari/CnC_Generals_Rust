@@ -1321,7 +1321,6 @@ impl CnCGameEngine {
             if self.golden_remaining_logic_steps() == Some(0) {
                 break;
             }
-            self.golden_note_shell_step();
             // One slow shell step must not be repeated eight times in the same
             // present. That catch-up used to turn a ~100ms tick into a ~900ms
             // update and the next frame then caught up again.
