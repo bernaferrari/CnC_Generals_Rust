@@ -12,7 +12,7 @@
 
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-use generals_sim::chinook::{ChinookAi, ChinookAiState, ChinookFlightStatus, RappelJob};
+use generals_sim::chinook::{ChinookAi, ChinookAiState, ChinookFlightStatus, ChinookPendingCommand, RappelJob};
 use serde::{Deserialize, Serialize};
 
 
@@ -92,10 +92,16 @@ pub struct ChinookAiStateSnapshot {
     pub combat_drop_next_release_frame: u32,
     pub combat_drop_releases: u32,
     pub combat_drop_target: Option<u32>,
-    pub pending_evac_dest_bits: Option<[u32; 3]>,
-    pub pending_evac_and_exit: bool,
-    pub pending_ai_idle: bool,
+    pub pending_command: Option<ChinookPendingCommandSnapshot>,
     pub rappel_into_jobs: Vec<ChinookRappelJobSnapshot>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChinookPendingCommandSnapshot {
+    Idle,
+    Evacuate,
+    MoveTo([u32; 3]),
+    MoveAndEvacuate { dest_bits: [u32; 3], and_exit: bool },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,7 +130,11 @@ pub(crate) fn validate_typed_payload(row: &ChinookAiRecordSnapshot) -> SaveLoadR
         scalar_bits.extend(ai.original_pos_bits);
         scalar_bits.extend(ai.map_lo_bits);
         scalar_bits.extend(ai.map_hi_bits);
-        if let Some(dest) = ai.pending_evac_dest_bits {
+        if let Some(
+            ChinookPendingCommandSnapshot::MoveTo(dest)
+            | ChinookPendingCommandSnapshot::MoveAndEvacuate { dest_bits: dest, .. },
+        ) = ai.pending_command
+        {
             scalar_bits.extend(dest);
         }
         if scalar_bits
@@ -132,9 +142,6 @@ pub(crate) fn validate_typed_payload(row: &ChinookAiRecordSnapshot) -> SaveLoadR
             .any(|bits| !f32::from_bits(*bits).is_finite())
         {
             return Err(corrupted("non-finite ChinookAI floating-point state"));
-        }
-        if ai.pending_ai_idle && (ai.pending_evac_dest_bits.is_some() || ai.pending_evac_and_exit) {
-            return Err(corrupted("conflicting ChinookAI pending commands"));
         }
         if ai.airfield_id == Some(0) || ai.combat_drop_target == Some(0) {
             return Err(corrupted("invalid ChinookAI object reference"));
@@ -180,9 +187,14 @@ fn ai_to_snapshot(ai: &ChinookAi) -> ChinookAiStateSnapshot {
         combat_drop_next_release_frame: ai.combat_drop_next_release_frame,
         combat_drop_releases: ai.combat_drop_releases,
         combat_drop_target: ai.combat_drop_target,
-        pending_evac_dest_bits: ai.pending_evac_dest.map(bits3),
-        pending_evac_and_exit: ai.pending_evac_and_exit,
-        pending_ai_idle: ai.pending_ai_idle,
+        pending_command: ai.pending_command.map(|command| match command {
+            ChinookPendingCommand::Idle => ChinookPendingCommandSnapshot::Idle,
+            ChinookPendingCommand::Evacuate => ChinookPendingCommandSnapshot::Evacuate,
+            ChinookPendingCommand::MoveTo(dest) => ChinookPendingCommandSnapshot::MoveTo(bits3(dest)),
+            ChinookPendingCommand::MoveAndEvacuate { dest, and_exit } => {
+                ChinookPendingCommandSnapshot::MoveAndEvacuate { dest_bits: bits3(dest), and_exit }
+            }
+        }),
         rappel_into_jobs: ai
             .rappel_into_jobs
             .iter()
@@ -223,9 +235,14 @@ fn ai_from_snapshot(ai: &ChinookAiStateSnapshot) -> ChinookAi {
         combat_drop_next_release_frame: ai.combat_drop_next_release_frame,
         combat_drop_releases: ai.combat_drop_releases,
         combat_drop_target: ai.combat_drop_target,
-        pending_evac_dest: ai.pending_evac_dest_bits.map(floats3),
-        pending_evac_and_exit: ai.pending_evac_and_exit,
-        pending_ai_idle: ai.pending_ai_idle,
+        pending_command: ai.pending_command.map(|command| match command {
+            ChinookPendingCommandSnapshot::Idle => ChinookPendingCommand::Idle,
+            ChinookPendingCommandSnapshot::Evacuate => ChinookPendingCommand::Evacuate,
+            ChinookPendingCommandSnapshot::MoveTo(dest) => ChinookPendingCommand::MoveTo(floats3(dest)),
+            ChinookPendingCommandSnapshot::MoveAndEvacuate { dest_bits, and_exit } => {
+                ChinookPendingCommand::MoveAndEvacuate { dest: floats3(dest_bits), and_exit }
+            }
+        }),
         rappel_into_jobs: ai
             .rappel_into_jobs
             .iter()
@@ -307,7 +324,7 @@ fn apply_payload(game_logic: &mut GameLogic, payload: &ChinookAiRecordSnapshot) 
 mod tests {
     use super::*;
     use crate::game_logic::{Player, Team, ThingTemplate};
-    use generals_sim::chinook::{ChinookAiState, ChinookFlightStatus, RappelJob};
+    use generals_sim::chinook::{ChinookAiState, ChinookFlightStatus, ChinookPendingCommand, RappelJob};
     use glam::Vec3;
 
     #[test]
@@ -337,7 +354,10 @@ mod tests {
             ai.combat_drop_next_release_frame = 90;
             ai.combat_drop_releases = 2;
             ai.combat_drop_target = Some(55);
-            ai.pending_evac_dest = Some([10.0, 0.0, 12.0]);
+            ai.pending_command = Some(ChinookPendingCommand::MoveAndEvacuate {
+                dest: [10.0, 0.0, 12.0],
+                and_exit: false,
+            });
             ai.airfield_id = Some(8);
             ai.rappel_into_jobs = vec![RappelJob {
                 rappeller: 101,
@@ -372,7 +392,13 @@ mod tests {
         assert_eq!(ai.combat_drop_next_release_frame, 90);
         assert_eq!(ai.combat_drop_releases, 2);
         assert_eq!(ai.combat_drop_target, Some(55));
-        assert_eq!(ai.pending_evac_dest, Some([10.0, 0.0, 12.0]));
+        assert_eq!(
+            ai.pending_command,
+            Some(ChinookPendingCommand::MoveAndEvacuate {
+                dest: [10.0, 0.0, 12.0],
+                and_exit: false,
+            })
+        );
         assert_eq!(ai.airfield_id, Some(8));
         assert_eq!(ai.rappel_into_jobs.len(), 1);
         assert_eq!(ai.rappel_into_jobs[0].rappeller, 101);
@@ -401,7 +427,7 @@ mod derived_ai_idle_native_tests {
             .expect("object");
         let object = source.host_object_mut(id).unwrap();
         object.install_chinook_transport();
-        object.chinook_ai.as_mut().unwrap().pending_ai_idle = true;
+        object.chinook_ai.as_mut().unwrap().pending_command = Some(ChinookPendingCommand::Idle);
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.lifecycle_records.chinook_ai = capture_record(&source).unwrap();
         let mut restored = GameLogic::new();
@@ -415,14 +441,15 @@ mod derived_ai_idle_native_tests {
         assert_eq!(id, restored_id);
         restored.host_object_mut(id).unwrap().chinook_ai = None;
         apply(snapshot.lifecycle_records.chinook_ai.as_ref(), &mut restored).unwrap();
-        assert!(
+        assert_eq!(
             restored
                 .host_object(id)
                 .unwrap()
                 .chinook_ai
                 .as_ref()
                 .unwrap()
-                .pending_ai_idle
+                .pending_command,
+            Some(ChinookPendingCommand::Idle)
         );
     }
 }
@@ -462,17 +489,20 @@ mod typed_wire_tests {
     }
 
     #[test]
-    fn malformed_rows_reject_duplicates_nonfinite_floats_and_conflicting_commands() {
+    fn malformed_rows_reject_duplicates_and_nonfinite_floats() {
         let mut duplicate = sample();
         duplicate.objects.push(duplicate.objects[0].clone());
         assert!(validate_typed_payload(&duplicate).is_err());
         let mut nonfinite = sample();
         nonfinite.objects[0].ai.pos_bits[1] = f32::INFINITY.to_bits();
         assert!(validate_typed_payload(&nonfinite).is_err());
-        let mut conflict = sample();
-        conflict.objects[0].ai.pending_ai_idle = true;
-        conflict.objects[0].ai.pending_evac_and_exit = true;
-        assert!(validate_typed_payload(&conflict).is_err());
+        let mut bad_command = sample();
+        bad_command.objects[0].ai.pending_command = Some(ChinookPendingCommandSnapshot::MoveTo([
+            f32::NAN.to_bits(),
+            0,
+            0,
+        ]));
+        assert!(validate_typed_payload(&bad_command).is_err());
         let mut duplicate_rappel = sample();
         let job = duplicate_rappel.objects[0].ai.rappel_into_jobs[0];
         duplicate_rappel.objects[0].ai.rappel_into_jobs.push(job);

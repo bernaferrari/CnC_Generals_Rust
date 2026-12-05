@@ -1,6 +1,6 @@
 //! Owned flight transition and save/restore contracts; no movement simulation.
 
-use super::{ChinookAi, ChinookAiState, ChinookEvacuation, ChinookFlightStatus};
+use super::{ChinookAi, ChinookAiState, ChinookEvacuation, ChinookFlightStatus, ChinookPendingCommand};
 
 #[test]
 fn evacuation_entry_waits_for_actual_owner_removal_before_takeoff() {
@@ -57,22 +57,30 @@ fn takeoff_arrival_defers_pending_command_until_next_callback() {
     assert!(ai.update_from_observed_pose().is_none());
     assert_eq!(ai.state, ChinookAiState::Idle);
     assert_eq!(ai.flight_status, ChinookFlightStatus::Flying);
-    assert_eq!(ai.pending_evac_dest, Some(destination));
+    assert_eq!(
+        ai.pending_command,
+        Some(ChinookPendingCommand::MoveAndEvacuate {
+            dest: destination,
+            and_exit: false,
+        })
+    );
 
     ai.parent_idle = true;
     ai.wanting_enter_or_exit = true;
     assert!(ai.update_from_observed_pose().is_none());
     assert_eq!(ai.state, ChinookAiState::MoveToAndEvac);
     assert_eq!(ai.dest, destination);
-    assert!(ai.pending_evac_dest.is_none());
+    assert!(ai.pending_command.is_none());
 }
 
 #[test]
 fn restored_idle_pending_command_precedes_auto_landing() {
     let mut ai = ChinookAi::new_combat([0.0, 0.0, 100.0]);
     let destination = [80.0, 0.0, 0.0];
-    ai.pending_evac_dest = Some(destination);
-    ai.pending_evac_and_exit = true;
+    ai.pending_command = Some(ChinookPendingCommand::MoveAndEvacuate {
+        dest: destination,
+        and_exit: true,
+    });
     ai.wanting_enter_or_exit = true;
     let saved = serde_json::to_string(&ai).expect("save owned flight state");
     let mut loaded: ChinookAi = serde_json::from_str(&saved).expect("restore owned flight state");
@@ -81,7 +89,6 @@ fn restored_idle_pending_command_precedes_auto_landing() {
     assert!(loaded.update_from_observed_pose().is_none());
     assert_eq!(loaded.state, ChinookAiState::MoveToAndEvacAndExit);
     assert_eq!(loaded.dest, destination);
-    assert!(loaded.pending_evac_dest.is_none());
-    assert!(!loaded.pending_evac_and_exit);
+    assert!(loaded.pending_command.is_none());
     assert_eq!(loaded.flight_status, ChinookFlightStatus::Flying);
 }

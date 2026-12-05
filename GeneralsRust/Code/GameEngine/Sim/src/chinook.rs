@@ -97,6 +97,15 @@ pub enum ChinookAiState {
     DoCombatDrop,
 }
 
+/// Commands retained by ChinookAIUpdate::m_pendingCommand while flight changes.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum ChinookPendingCommand {
+    Idle,
+    Evacuate,
+    MoveTo([f32; 3]),
+    MoveAndEvacuate { dest: [f32; 3], and_exit: bool },
+}
+
 /// The receiving Object consumes this result at the state entry boundary.
 /// Landing can complete in the same call, so flight status cannot report it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -159,14 +168,8 @@ pub struct ChinookAi {
     /// C++ `privateCombatDrop` goal object (garrison / structure).
     #[serde(default)]
     pub combat_drop_target: Option<u32>,
-    /// C++ `m_pendingCommand` evac dest (landed takeoff reconstitution).
     #[serde(default)]
-    pub pending_evac_dest: Option<[f32; 3]>,
-    #[serde(default)]
-    pub pending_evac_and_exit: bool,
-    /// C++ stored AICMD_IDLE / CMD_FROM_AI; mutually exclusive with pending evac.
-    #[serde(default)]
-    pub pending_ai_idle: bool,
+    pub pending_command: Option<ChinookPendingCommand>,
     /// In-flight `aiRappelInto` jobs (rappeller, building, dest Y).
     #[serde(default)]
     pub rappel_into_jobs: Vec<RappelJob>,
@@ -226,9 +229,7 @@ impl ChinookAi {
             map_lo: [0.0, 0.0],
             map_hi: [500.0, 500.0],
             combat_drop_target: None,
-            pending_evac_dest: None,
-            pending_evac_and_exit: false,
-            pending_ai_idle: false,
+            pending_command: None,
             rappel_into_jobs: Vec::new(),
         }
     }
@@ -307,16 +308,45 @@ impl ChinookAi {
         ChinookFlightEntry::None
     }
 
+    /// ChinookAIUpdate.cpp:1234–1300. Return a flight entry when the
+    /// receiver must defer a plain AICMD_EVACUATE until after landing.
+    pub fn queue_script_evacuate(&mut self) -> Option<ChinookFlightEntry> {
+        self.airfield_id = None;
+        self.pending_command = (self.flight_status != ChinookFlightStatus::Landed)
+            .then_some(ChinookPendingCommand::Evacuate);
+        match self.flight_status {
+            ChinookFlightStatus::Landed => None,
+            ChinookFlightStatus::Flying => Some(self.enter_state(ChinookAiState::Landing)),
+            ChinookFlightStatus::TakingOff
+            | ChinookFlightStatus::Landing
+            | ChinookFlightStatus::DoingCombatDrop => Some(ChinookFlightEntry::None),
+        }
+    }
+
+    /// ChinookAIUpdate.cpp:1234–1248,1305–1316. Plain movement starts
+    /// only when flying. While landed it must first take off vertically.
+    pub fn defer_script_move(&mut self, dest: [f32; 3]) -> bool {
+        self.airfield_id = None;
+        if self.flight_status == ChinookFlightStatus::Flying {
+            self.pending_command = None;
+            return false;
+        }
+        self.pending_command = Some(ChinookPendingCommand::MoveTo(dest));
+        if self.flight_status == ChinookFlightStatus::Landed {
+            self.enter_state(ChinookAiState::TakingOff);
+        }
+        true
+    }
+
     /// C++ `AICMD_MOVE_TO_POSITION_AND_EVACUATE[_AND_EXIT]`.
     pub fn command_evac(&mut self, dest: [f32; 3], and_exit: bool) {
-        self.pending_ai_idle = false;
+        self.pending_command = None;
         if evac_needs_takeoff_first(
             self.flight_status == ChinookFlightStatus::Landed,
             distance_squared(self.pos, dest),
         ) {
             // C++ stores `m_pendingCommand` then TAKING_OFF; dest is not dropped.
-            self.pending_evac_dest = Some(dest);
-            self.pending_evac_and_exit = and_exit;
+            self.pending_command = Some(ChinookPendingCommand::MoveAndEvacuate { dest, and_exit });
             self.enter_state(ChinookAiState::TakingOff);
             return;
         }
@@ -346,13 +376,13 @@ impl ChinookAi {
 
     /// C++ `privateGetRepaired` → `MOVE_TO_AND_LAND` (not immediate LANDING).
     pub fn command_repair(&mut self, depot: [f32; 3], depot_id: u32) {
-        self.pending_ai_idle = false;
         if matches!(
             self.flight_status,
             ChinookFlightStatus::Landing | ChinookFlightStatus::Landed
         ) {
             return;
         }
+        self.pending_command = None;
         self.airfield_id = Some(depot_id);
         self.dest = depot;
         self.enter_state(ChinookAiState::MoveToAndLand);
@@ -360,7 +390,7 @@ impl ChinookAi {
 
     /// C++ `privateCombatDrop` → `MOVE_TO_COMBAT_DROP` (MoveToBldg height).
     pub fn command_combat_drop(&mut self, dest: [f32; 3], building_height: Option<f32>) {
-        self.pending_ai_idle = false;
+        self.pending_command = None;
         self.dest = dest;
         self.move_to_bldg_old_preferred = self.preferred_height;
         let new_pref = move_to_bldg_preferred_height(
@@ -502,20 +532,20 @@ impl ChinookAi {
     }
 
     /// ChinookAIUpdate.cpp:1067–1088 runs before the parent state update.
-    pub fn prepare_observed_update(&mut self, replayed_idle: bool) -> ChinookFlightEntry {
+    pub fn prepare_observed_update(&mut self, replayed_command: bool) -> ChinookFlightEntry {
         if self.destroyed {
             return ChinookFlightEntry::None;
         }
         // C++ checks base idleness and reconstitutes pending commands before
         // auto-land, then advances the state machine in the parent update.
         // A takeoff completed below is therefore replayed on the next tick.
-        if !replayed_idle && self.state == ChinookAiState::Idle && self.parent_idle {
-            if let Some(dest) = self.pending_evac_dest.take() {
-                let and_exit = self.pending_evac_and_exit;
-                self.pending_evac_and_exit = false;
-                self.command_evac(dest, and_exit);
-            } else {
-                return self.tick_idle_auto_land();
+        if !replayed_command && self.state == ChinookAiState::Idle && self.parent_idle {
+            match self.pending_command {
+                Some(ChinookPendingCommand::MoveAndEvacuate { dest, and_exit }) => {
+                    self.command_evac(dest, and_exit);
+                }
+                None => return self.tick_idle_auto_land(),
+                Some(_) => {}
             }
         }
         ChinookFlightEntry::None

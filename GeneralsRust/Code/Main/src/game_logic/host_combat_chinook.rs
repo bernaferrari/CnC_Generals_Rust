@@ -714,15 +714,27 @@ mod tests {
         ai.flight_status = ChinookFlightStatus::Landed;
         ai.command_evac([80.0, 0.0, 0.0], false);
         assert_eq!(ai.state, ChinookAiState::TakingOff);
-        assert_eq!(ai.pending_evac_dest, Some([80.0, 0.0, 0.0]));
+        assert_eq!(
+            ai.pending_command,
+            Some(generals_sim::chinook::ChinookPendingCommand::MoveAndEvacuate {
+                dest: [80.0, 0.0, 0.0],
+                and_exit: false,
+            })
+        );
         ai.pos = ai.dest;
         assert!(ai.update_from_observed_pose().is_none());
         assert_eq!(ai.state, ChinookAiState::Idle);
-        assert_eq!(ai.pending_evac_dest, Some([80.0, 0.0, 0.0]));
+        assert_eq!(
+            ai.pending_command,
+            Some(generals_sim::chinook::ChinookPendingCommand::MoveAndEvacuate {
+                dest: [80.0, 0.0, 0.0],
+                and_exit: false,
+            })
+        );
         assert!(ai.update_from_observed_pose().is_none());
         assert_eq!(ai.state, ChinookAiState::MoveToAndEvac);
         assert!((ai.dest[0] - 80.0).abs() < 0.01);
-        assert!(ai.pending_evac_dest.is_none());
+        assert!(ai.pending_command.is_none());
     }
 
     #[test]

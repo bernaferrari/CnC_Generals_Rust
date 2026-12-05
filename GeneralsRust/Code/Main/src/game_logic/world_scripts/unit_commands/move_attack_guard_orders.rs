@@ -22,6 +22,13 @@ impl GameLogic {
             return false;
         }
         if let Some(object) = self.objects.get_mut(&id) {
+            let p = object.get_position();
+            if let Some(chinook) = object.chinook_ai.as_mut() {
+                chinook.pos = [p.x, p.z, p.y];
+                if chinook.defer_script_move([destination.x, destination.z, destination.y]) {
+                    return true;
+                }
+            }
             object.last_command_source =
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
         }

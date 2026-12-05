@@ -3508,7 +3508,7 @@ impl GameLogic {
             if obj
                 .chinook_ai
                 .as_ref()
-                .is_some_and(|ai| ai.pending_evac_dest.is_some())
+                .is_some_and(|ai| ai.pending_command.is_some())
             {
                 continue;
             }

@@ -2,6 +2,7 @@
 use super::named_command_test_support::{execute, named_infantry, world_with};
 use crate::fixture_content::FixtureObject;
 use super::*;
+use crate::save_load::snapshot::{SnapshotBuilder, WorldSnapshot};
 use generals_sim::scripting::program::ScriptActionType;
 
 /// The named world plus this file's authored one-seat infantry transport and
@@ -183,6 +184,161 @@ fn false_evacuation_orders_passenger_without_detection_or_instant_unload() {
 }
 
 #[test]
+#[ignore = "requires an installed retail Zero Hour game via GENERALS_RETAIL_CONTENT_ROOT"]
+fn retail_shell_chinook_unloads_all_four_riders_before_script_deletes_it() {
+    use crate::parallel_harness::RetailWorldDefinitions;
+    use std::collections::BTreeSet;
+
+    let defs = RetailWorldDefinitions::load_for_verification().expect("retail definitions");
+    let mut world = defs.boot_skirmish_world().expect("fresh world with retail definitions");
+    world
+        .with_own_services_mut(|world| {
+            world.start_new_game(GameMode::Shell)?;
+            assert!(world.load_map("Maps/ShellMapMD/ShellMapMD.map"));
+            Ok::<_, String>(())
+        })
+        .unwrap();
+
+    let mut aircraft = None;
+    let mut boarded = BTreeSet::new();
+    let mut unloaded = BTreeSet::new();
+    for _ in 0..1000 {
+        world.with_own_services_mut(GameLogic::update);
+        if aircraft.is_none() {
+            aircraft = world.host_objects().registered().find_map(|(&id, object)| {
+                (object.name == "Chinook1").then_some(id)
+            });
+        }
+        let Some(id) = aircraft else {
+            continue;
+        };
+        let Some(chinook) = world.host_object(id) else {
+            assert_eq!(boarded.len(), 4, "the retail reinforcement team boarded");
+            assert_eq!(unloaded, boarded, "all riders exited before the authored deletion");
+            eprintln!("ShellMapMD deleted the empty Chinook at logic frame {}", world.get_current_frame());
+            return;
+        };
+        boarded.extend(chinook.contained_units());
+        unloaded.extend(boarded.iter().copied().filter(|rider| {
+            world.host_object(*rider).is_some_and(|rider| {
+                rider.is_alive() && rider.contained_by.is_none()
+            })
+        }));
+    }
+    panic!("retail ShellMapMD did not complete its scripted Chinook sequence");
+}
+
+#[test]
+fn shell_named_move_replays_after_chinook_takeoff() {
+    use generals_sim::chinook::{ChinookAi, ChinookAiState, ChinookFlightStatus};
+
+    let (mut world, _, _) = world();
+    let transport = transport(&mut world);
+    let mut terrain = game_engine::map_data::MapData::new();
+    terrain.width = 64;
+    terrain.height = 64;
+    terrain.heightmap = vec![0; 64 * 64];
+    terrain.waypoints.push(game_engine::map_data::MapWaypoint {
+        id: 7,
+        name: "DropOffPoint".into(),
+        location: Vec3::new(110.0, 120.0, 0.0),
+        path_label1: String::new(),
+        path_label2: String::new(),
+        path_label3: String::new(),
+        bi_directional: false,
+    });
+    world.world_services.terrain().write().unwrap().load_map_data(terrain);
+
+    let mut ai = ChinookAi::new_vanilla([70.0, 70.0, 0.0]);
+    ai.state = ChinookAiState::TakingOff;
+    ai.flight_status = ChinookFlightStatus::TakingOff;
+    ai.dest = [70.0, 70.0, 30.0];
+    world.host_object_mut(transport).unwrap().chinook_ai = Some(ai);
+
+    assert_eq!(
+        execute(
+            &mut world,
+            &[(ScriptActionType::MoveNamedUnitTo, "NamedTransport", "DropOffPoint")]
+        ),
+        1
+    );
+    let unit = world.host_object(transport).unwrap();
+    assert!(unit.movement.path.is_empty());
+    assert_eq!(unit.requested_destination, None);
+    assert_eq!(unit.chinook_ai.as_ref().unwrap().dest, [70.0, 70.0, 30.0]);
+
+    // Arrival at the vertical takeoff target finishes before the saved
+    // horizontal movement order is admitted on the next tick.
+    world.set_fixture_object_position(transport, Vec3::new(70.0, 30.0, 70.0));
+    world.tick_chinook_ai(1.0 / 30.0).unwrap();
+    let unit = world.host_object(transport).unwrap();
+    assert_eq!(unit.chinook_ai.as_ref().unwrap().flight_status, ChinookFlightStatus::Flying);
+    assert_eq!(unit.requested_destination, None);
+    world.tick_chinook_ai(1.0 / 30.0).unwrap();
+    assert_eq!(
+        world.host_object(transport).unwrap().requested_destination,
+        Some(Vec3::new(110.0, 0.0, 120.0))
+    );
+}
+
+#[test]
+fn shell_named_exit_orders_a_busy_airborne_chinook_to_land_before_riders_exit() {
+    use generals_sim::chinook::{ChinookAi, ChinookFlightStatus};
+
+    let (mut receiving, rider, _) = world();
+    let transport = transport(&mut receiving);
+    load(&mut receiving, rider, transport);
+    receiving.set_fixture_object_position(transport, Vec3::new(70.0, 100.0, 70.0));
+    {
+        let object = receiving.host_object_mut(transport).unwrap();
+        object.chinook_ai = Some(ChinookAi::new_vanilla([70.0, 70.0, 100.0]));
+        object.status.moving = true;
+        object.movement.set_path_coords(vec![
+            Vec3::new(70.0, 100.0, 70.0),
+            Vec3::new(90.0, 100.0, 90.0),
+        ]);
+    }
+
+    // ShellMapMD's "Drop Off Guys 2" issues NAMED_EXIT_ALL regardless of
+    // whether the Chinook finished its earlier MOVE_NAMED_UNIT_TO.
+    evacuate(&mut receiving);
+    let aircraft = receiving.host_object(transport).unwrap();
+    assert_eq!(
+        aircraft.chinook_ai.as_ref().unwrap().flight_status,
+        ChinookFlightStatus::Landing,
+        "ChinookAIUpdate queues AICMD_EVACUATE and interrupts flight to land"
+    );
+    assert!(aircraft.movement.path.is_empty());
+    assert_eq!(
+        receiving.host_object(rider).unwrap().ai_state(),
+        AIState::Garrisoned
+    );
+
+    // Save while the script command is still queued in the aircraft.
+    let builder = SnapshotBuilder::new();
+    let bytes =
+        bincode_legacy::serialize(&builder.create_world_snapshot(&receiving).unwrap()).unwrap();
+    let snapshot: WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
+    let (mut restored, _, _) = world();
+    builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
+
+    let dest = aircraft.chinook_ai.as_ref().unwrap().dest;
+    for world in [&mut receiving, &mut restored] {
+        world.set_fixture_object_position(transport, Vec3::new(dest[0], dest[2], dest[1]));
+        world.tick_chinook_ai(1.0 / 30.0).unwrap();
+        assert_eq!(world.host_object(rider).unwrap().ai_state(), AIState::Garrisoned);
+        world.tick_chinook_ai(1.0 / 30.0).unwrap();
+        let passenger = world.host_object(rider).unwrap();
+        assert_eq!(passenger.ai_state(), AIState::Exiting);
+        assert_eq!(passenger.contained_by, Some(transport));
+        assert!(!passenger.status.detected);
+        world.frame += 1;
+        world.update_support_states(&[rider], 1.0 / 30.0);
+        assert_eq!(world.host_object(rider).unwrap().contained_by, None);
+    }
+}
+
+#[test]
 fn subdued_and_missing_ai_passengers_do_not_receive_exit() {
     let (mut a, id, _) = world();
     let container = transport(&mut a);
@@ -308,57 +464,30 @@ fn passenger_exit_waits_for_the_previous_riders_transport_door() {
 }
 
 #[test]
-fn exit_request_admits_landing_only_at_chinook_update_and_waits_until_landed() {
-    use generals_sim::chinook::{
-        ChinookAi, ChinookAiState, ChinookFlightStatus,
+fn named_exit_during_chinook_takeoff_waits_for_the_current_flight_transition() {
+    use generals_sim::chinook::{ChinookAi, ChinookAiState, ChinookFlightStatus};
+
+    let (mut world, rider, _) = world();
+    let transport = transport(&mut world);
+    load(&mut world, rider, transport);
+    let at_takeoff_target = Vec3::new(70.0, 30.0, 70.0);
+    world.set_fixture_object_position(transport, at_takeoff_target);
+    let mut ai = ChinookAi::new_vanilla([70.0, 70.0, 0.0]);
+    ai.state = ChinookAiState::TakingOff;
+    ai.flight_status = ChinookFlightStatus::TakingOff;
+    ai.dest = [70.0, 70.0, 30.0];
+    world.host_object_mut(transport).unwrap().chinook_ai = Some(ai);
+
+    evacuate(&mut world);
+    let flight_state = |world: &GameLogic| {
+        world.host_object(transport).unwrap().chinook_ai.as_ref().unwrap().flight_status
     };
-    let (mut owner, rider, _) = world();
-    let container = transport(&mut owner);
-    let (hull, fixture_partition_hull) = owner.host_object_and_partition_mut(container).unwrap();
-    hull.set_position_with_partition_owner(
-        Vec3::new(70.0, 30.0, 70.0),
-        0,
-        &mut Default::default(),
-        fixture_partition_hull,
-    );
-    hull.chinook_ai = Some(ChinookAi::new_vanilla([70.0, 70.0, 30.0]));
-    load(&mut owner, rider, container);
-    evacuate(&mut owner);
-    assert_eq!(
-        owner
-            .host_object(container)
-            .unwrap()
-            .chinook_ai
-            .as_ref()
-            .unwrap()
-            .state,
-        ChinookAiState::Idle
-    );
-    owner.update_support_states(&[rider], 1.0 / 30.0);
-    assert_eq!(
-        owner.host_object(rider).unwrap().contained_by,
-        Some(container)
-    );
-    owner
-        .tick_chinook_ai(1.0 / 30.0)
-        .expect("receiving AI operation succeeds");
-    let ai = owner
-        .host_object(container)
-        .unwrap()
-        .chinook_ai
-        .as_ref()
-        .unwrap();
-    assert!(ai.wanting_enter_or_exit);
-    assert_eq!(ai.state, ChinookAiState::Landing);
-    owner
-        .host_object_mut(container)
-        .unwrap()
-        .chinook_ai
-        .as_mut()
-        .unwrap()
-        .flight_status = ChinookFlightStatus::Landed;
-    owner.update_support_states(&[rider], 1.0 / 30.0);
-    assert_eq!(owner.host_object(rider).unwrap().contained_by, None);
+    assert_eq!(flight_state(&world), ChinookFlightStatus::TakingOff);
+    world.tick_chinook_ai(1.0 / 30.0).unwrap();
+    assert_eq!(flight_state(&world), ChinookFlightStatus::Flying);
+    world.tick_chinook_ai(1.0 / 30.0).unwrap();
+    assert_eq!(flight_state(&world), ChinookFlightStatus::Landing);
+    assert_eq!(world.host_object(rider).unwrap().ai_state(), AIState::Garrisoned);
 }
 
 #[test]

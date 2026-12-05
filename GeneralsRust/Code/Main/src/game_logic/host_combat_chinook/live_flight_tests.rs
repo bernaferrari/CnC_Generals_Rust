@@ -281,8 +281,11 @@ fn authored_evacuation_retains_passenger_through_takeoff_and_landing() {
                 .unwrap();
             assert_eq!(ai.state, ChinookAiState::TakingOff);
             assert_eq!(
-                ai.pending_evac_dest,
-                Some([destination.x, destination.z, destination.y])
+                ai.pending_command,
+                Some(generals_sim::chinook::ChinookPendingCommand::MoveAndEvacuate {
+                    dest: [destination.x, destination.z, destination.y],
+                    and_exit: false,
+                })
             );
             logic.update_with_dt(1.0 / 30.0);
             let object = logic.host_object(transport).unwrap();

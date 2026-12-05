@@ -1,7 +1,7 @@
 //! Chinook, listening outpost and troop crawler flows.
 
 use super::*;
-use generals_sim::chinook::ChinookFlightEntry;
+use generals_sim::chinook::{ChinookFlightEntry, ChinookPendingCommand};
 
 impl GameLogic {
     /// Residual Combat Chinook honesty: successful load count.
@@ -144,6 +144,36 @@ impl GameLogic {
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
+            // ChinookAIUpdate.cpp: stored commands run before the parent
+            // update's auto-land and state-machine advance.
+            let command = self
+                .objects
+                .get_mut(&id)
+                .filter(|object| {
+                    object.thing().template.contain_module.kind
+                        != crate::game_logic::ContainModuleKind::None
+                        && !object.status.moving
+                        && object.movement.path.is_empty()
+                })
+                .and_then(|object| object.chinook_ai.as_mut())
+                .filter(|ai| ai.state == generals_sim::chinook::ChinookAiState::Idle)
+                .and_then(|ai| {
+                    ai.pending_command.take_if(|command| {
+                        !matches!(command, ChinookPendingCommand::MoveAndEvacuate { .. })
+                    })
+                });
+            match command {
+                Some(ChinookPendingCommand::Idle) => {
+                    self.unit_command_ai_idle_owned_with_effects(id, presentation_effects)?;
+                }
+                Some(ChinookPendingCommand::Evacuate) => {
+                    self.apply_owned_script_evacuate(id, presentation_effects)?;
+                }
+                Some(ChinookPendingCommand::MoveTo([x, z, y])) => {
+                    self.unit_command_script_move_to(id, Vec3::new(x, y, z));
+                }
+                _ => {}
+            }
             let wanting = self.objects.registered_values().any(|o| {
                 o.target == Some(id)
                     && matches!(
@@ -154,28 +184,6 @@ impl GameLogic {
                 .objects
                 .get(&id)
                 .is_some_and(|c| c.pending_evacuate_on_stop);
-            // ChinookAIUpdate.cpp: stored inherited aiIdle runs before the
-            // parent update's auto-land and state-machine advance.
-            let replay_idle = self.objects.get(&id).is_some_and(|obj| {
-                obj.thing().template.contain_module.kind
-                    != crate::game_logic::ContainModuleKind::None
-                    && !obj.status.moving
-                    && obj.movement.path.is_empty()
-                    && obj.chinook_ai.as_ref().is_some_and(|ai| {
-                        ai.state == generals_sim::chinook::ChinookAiState::Idle
-                            && ai.pending_ai_idle
-                    })
-            });
-            if replay_idle {
-                if let Some(ai) = self
-                    .objects
-                    .get_mut(&id)
-                    .and_then(|obj| obj.chinook_ai.as_mut())
-                {
-                    ai.pending_ai_idle = false;
-                }
-                self.unit_command_ai_idle_owned_with_effects(id, presentation_effects)?;
-            }
             let (was_landing, was_taking_off, previous_state, entry) = {
                 let Some(obj) = self.objects.get_mut(&id) else {
                     continue;
@@ -199,7 +207,7 @@ impl GameLogic {
                     generals_sim::chinook::ChinookFlightStatus::TakingOff
                 );
                 let previous_state = ai.state;
-                let entry = ai.prepare_observed_update(replay_idle);
+                let entry = ai.prepare_observed_update(command.is_some());
                 (was_landing, was_taking_off, previous_state, entry)
             };
             self.apply_chinook_flight_entry(id, entry, presentation_effects)?;

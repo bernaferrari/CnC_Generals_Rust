@@ -383,6 +383,45 @@ impl GameLogic {
         );
     }
 
+    /// ChinookAIUpdate defers inherited privateEvacuate until the landing
+    /// state completes. Ground transports can order their passengers now.
+    pub(in crate::game_logic) fn apply_owned_script_evacuate(
+        &mut self,
+        id: ObjectId,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        use generals_sim::chinook::ChinookFlightEntry;
+
+        let entry = self.host_object_mut(id).and_then(|object| {
+            let pos = object.get_position();
+            let ai = object.chinook_ai.as_mut()?;
+            ai.pos = [pos.x, pos.z, pos.y];
+            ai.queue_script_evacuate()
+        });
+        if let Some(entry) = entry {
+            if entry == ChinookFlightEntry::Landing {
+                // ChinookAIUpdate::setMyState clears the previous flight order.
+                self.drop_jet_targeters_on_attack_exit(id);
+                let frame = self.frame;
+                if let Some((object, events)) = self.host_object_and_audio_events_mut(id) {
+                    let mut audio = crate::game_logic::ObjectAudio::queue(events);
+                    Self::clear_owned_named_ai_goal(object, frame, &mut audio);
+                    object.stop(&mut audio);
+                    object.set_ai_state(AIState::Idle, frame, &mut audio);
+                    object.pending_evacuate_on_stop = false;
+                }
+            }
+            return self.apply_chinook_flight_entry(id, entry, effects);
+        }
+        self.order_owned_passengers_to_exit_with_effects(
+            id,
+            true,
+            crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT,
+            effects,
+        );
+        Ok(())
+    }
+
     /// OpenContain::orderAllPassengersToExit against the actual receiving roster.
     pub(in crate::game_logic) fn order_owned_passengers_to_exit_with_effects(
         &mut self,
@@ -604,8 +643,7 @@ impl GameLogic {
                 // CPP ScriptActions1544: leaveGroup, NORMAL, aiEvacuate(FALSE).
                 self.host_object_leave_group(id);
                 self.apply_unit_locomotor_set(id, "normal");
-                self.order_owned_script_passengers_to_exit(id, true);
-                return Ok(());
+                return self.apply_owned_script_evacuate(id, effects);
             }
             _ => {}
         }

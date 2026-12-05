@@ -1926,7 +1926,7 @@ impl GameLogic {
             let (owner, add) = if let Some(chinook) = &jet.chinook_ai {
                 let owner = ObjectId(chinook.airfield_id?);
                 let landed = chinook.flight_status == generals_sim::chinook::ChinookFlightStatus::Landed;
-                let pending = chinook.pending_evac_dest.is_some() || chinook.pending_ai_idle;
+                let pending = chinook.pending_command.is_some();
                 let full = jet.health.current == jet.health.maximum;
                 (owner, landed && (pending || !full))
             } else {

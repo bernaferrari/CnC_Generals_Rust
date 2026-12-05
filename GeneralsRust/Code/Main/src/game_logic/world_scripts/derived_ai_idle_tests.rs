@@ -265,7 +265,10 @@ fn actual_chinook_idle_replays_before_auto_land_without_touching_peer() {
             .expect("receiving Idle succeeds")
     );
     let ai = world.objects[&id].chinook_ai.as_ref().unwrap();
-    assert!(ai.pending_ai_idle);
+    assert_eq!(
+        ai.pending_command,
+        Some(generals_sim::chinook::ChinookPendingCommand::Idle)
+    );
     assert_eq!(ai.airfield_id, None);
     assert_eq!(world.objects[&id].last_command_source, 71);
     assert_eq!(world.objects[&id].ai_state(), AIState::GuardingArea);
@@ -280,11 +283,11 @@ fn actual_chinook_idle_replays_before_auto_land_without_touching_peer() {
         .tick_chinook_ai_with_effects(1.0 / 30.0, &mut Default::default())
         .expect("receiving AI operation succeeds");
     assert!(
-        !world.objects[&id]
+        world.objects[&id]
             .chinook_ai
             .as_ref()
             .unwrap()
-            .pending_ai_idle
+            .pending_command.is_none()
     );
     assert_eq!(world.objects[&id].ai_state(), AIState::Idle);
     // AIUpdate.cpp privateIdle clears only the state machine; m_guardTargetType
@@ -298,7 +301,7 @@ fn actual_chinook_idle_replays_before_auto_land_without_touching_peer() {
         peer.objects[&peer_id]
             .chinook_ai
             .as_ref()
-            .is_none_or(|ai| !ai.pending_ai_idle)
+            .is_none_or(|ai| ai.pending_command.is_none())
     );
     assert_eq!(peer.objects[&peer_id].ai_state(), AIState::GuardingArea);
     assert_eq!(

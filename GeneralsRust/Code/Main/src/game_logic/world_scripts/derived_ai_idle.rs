@@ -132,12 +132,10 @@ impl GameLogic {
                     generals_sim::chinook::ChinookFlightStatus::TakingOff
                     | generals_sim::chinook::ChinookFlightStatus::Landing
                     | generals_sim::chinook::ChinookFlightStatus::DoingCombatDrop) {
-                    ai.pending_evac_dest = None;
-                    ai.pending_evac_and_exit = false;
-                    ai.pending_ai_idle = true;
+                    ai.pending_command = Some(generals_sim::chinook::ChinookPendingCommand::Idle);
                     return Ok(true);
                 }
-                ai.pending_ai_idle = false;
+                ai.pending_command = None;
             }
         }
         // Assault/Dozer/Worker/Supply/Railed/Deploy/POW source-AI Idle reaches
