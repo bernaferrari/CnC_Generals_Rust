@@ -4,6 +4,7 @@
 
 #[path = "skirmish_battle_honor_display.rs"]
 mod skirmish_battle_honor_display;
+pub use skirmish_battle_honor_display::battle_honor_tooltip_at;
 #[path = "skirmish_map_preview.rs"]
 mod skirmish_map_preview;
 use crate::display::image::get_mapped_image_collection;

@@ -5,6 +5,7 @@ use crate::gpui_menu::{
     MenuWindow,
 };
 use game_client::gui::gadgets::{ListBoxItemData, SelectionMode};
+use game_client::gui::window_manager::WindowManager;
 use game_client::gui::{GameWindow, WindowWidget};
 
 #[derive(Default)]
@@ -136,10 +137,9 @@ fn active_menu(engine: &CnCGameEngine) -> Option<MenuScreen> {
         .game_client
         .window_manager_owner_ref()
         .with_manager_ref(|manager| {
-            let display_height = manager.screen_size().1;
             if let Some(modal) = manager.modal_window() {
                 let root = modal.borrow();
-                return project_screen(&root, state, display_height);
+                return project_screen(&root, state, manager);
             }
             for root in manager.get_window_list() {
                 let root = root.borrow();
@@ -157,14 +157,18 @@ fn active_menu(engine: &CnCGameEngine) -> Option<MenuScreen> {
                         .nth(1)
                         .is_some_and(|dir| dir.eq_ignore_ascii_case("menus"))
                 {
-                    return project_screen(&root, state, display_height);
+                    return project_screen(&root, state, manager);
                 }
             }
             None
         })
 }
 
-fn project_screen(root: &GameWindow, state: GameState, display_height: i32) -> Option<MenuScreen> {
+fn project_screen(
+    root: &GameWindow,
+    state: GameState,
+    manager: &WindowManager,
+) -> Option<MenuScreen> {
     if root.is_hidden() {
         return None;
     }
@@ -178,7 +182,10 @@ fn project_screen(root: &GameWindow, state: GameState, display_height: i32) -> O
     if name == "creditsmenu.wnd" && state == GameState::Menu {
         return Some(MenuScreen {
             layout: name,
-            controls: vec![MenuControl::Credits(visible_credits(root, display_height)?)],
+            controls: vec![MenuControl::Credits(visible_credits(
+                root,
+                manager.screen_size().1,
+            )?)],
         });
     }
     let loading = matches!(
@@ -206,7 +213,7 @@ fn project_screen(root: &GameWindow, state: GameState, display_height: i32) -> O
         return None;
     }
     let mut controls = Vec::new();
-    collect_controls(root, true, &mut controls)?;
+    collect_controls(root, true, manager, &mut controls)?;
     let usable = controls.iter().any(|control| {
         if loading {
             matches!(control, MenuControl::Progress { .. })
@@ -248,6 +255,7 @@ fn visible_credits(window: &GameWindow, display_height: i32) -> Option<Vec<Credi
 fn collect_controls(
     window: &GameWindow,
     parent_enabled: bool,
+    manager: &WindowManager,
     controls: &mut Vec<MenuControl>,
 ) -> Option<()> {
     if window.is_hidden() {
@@ -293,6 +301,18 @@ fn collect_controls(
             }
             None
         }
+        Some(WindowWidget::ListBox(list))
+            if name.eq_ignore_ascii_case("SkirmishGameOptionsMenu.wnd:ListboxInfo") =>
+        {
+            for row in 0..list.items().len() as i32 {
+                for column in 0..list.columns() as i32 {
+                    if let Some(key) = game_client::gui::callbacks::skirmish_game_options_menu::battle_honor_tooltip_at(list, row, column) {
+                        controls.push(MenuControl::Label(manager.fetch_game_text(key)));
+                    }
+                }
+            }
+            return Some(());
+        }
         Some(WindowWidget::ListBox(list)) if list.selection_mode() == SelectionMode::Single => {
             if name.is_empty() {
                 return None;
@@ -316,6 +336,7 @@ fn collect_controls(
                 };
                 if text.is_empty() {
                     if enabled && item.enabled {
+                        log::trace!("GPUI cannot project unlabeled selection {name}[{row}]");
                         return None;
                     }
                     continue;
@@ -401,7 +422,7 @@ fn collect_controls(
         }
     }
     for child in window.children() {
-        collect_controls(&child.borrow(), enabled, controls)?;
+        collect_controls(&child.borrow(), enabled, manager, controls)?;
     }
     Some(())
 }

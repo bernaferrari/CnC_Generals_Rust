@@ -214,20 +214,23 @@ pub fn battle_honor_tooltip(
         set_cursor_tooltip("TOOLTIP:BattleHonors", receiving_mouse);
         return;
     }
-    let honor = match listbox.get_item_data_at(row, col) {
+    let key = battle_honor_tooltip_at(listbox, row, col).unwrap_or("TOOLTIP:BattleHonors");
+    set_cursor_tooltip(key, receiving_mouse);
+}
+
+pub fn battle_honor_tooltip_at(listbox: &ListBox, row: i32, column: i32) -> Option<&'static str> {
+    let honor = match listbox.get_item_data_at(row, column) {
         Some(ListBoxItemData::Integer(value)) => *value as u32,
-        _ => 0,
+        _ => return None,
     };
     if honor == 0 {
-        set_cursor_tooltip("TOOLTIP:BattleHonors", receiving_mouse);
-        return;
+        return None;
     }
-    let extra = match listbox.get_item_data_at(row - 1, col) {
+    let extra = match listbox.get_item_data_at(row - 1, column) {
         Some(ListBoxItemData::Integer(value)) => *value,
         _ => 0,
     };
-    let key = honor_tooltip_key(honor, extra);
-    set_cursor_tooltip(key, receiving_mouse);
+    Some(honor_tooltip_key(honor, extra))
 }
 
 fn set_cursor_tooltip(key: &str, receiving_mouse: &mut crate::input::Mouse) {
