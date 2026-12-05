@@ -1184,7 +1184,7 @@ impl ParticleSystemManager {
 }
 
 /// Load particle system templates from INI-style configuration
-pub async fn load_particle_templates(
+pub fn load_particle_templates(
     _archive_system: &mut ArchiveFileSystem,
     template_file: &str,
 ) -> Result<Vec<ParticleSystemTemplate>, Box<dyn std::error::Error>> {

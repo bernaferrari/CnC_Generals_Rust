@@ -1,20 +1,9 @@
-//! Complete particle effects, animations, and audio integration
+//! Legacy effects compatibility surface.
 //!
-//! This module provides the authentic C&C Generals visual and audio experience,
-//! matching the original C++ implementation exactly.
+//! The authoritative C++ particle-system port lives in
+//! `game_client::effects::particle_manager` / `game_client::effects::particle_system`.
+//! This module is intentionally reduced to the legacy Main-crate particle shim because
+//! `release_candidate.rs` still constructs those types in a verification-only smoke path.
+//! Do not add new callers here; wire production effects through the GameClient port.
 
-pub mod animation_system;
-pub mod audio_integration;
-pub mod integration;
-pub mod lighting_system;
 pub mod particle_system;
-pub mod performance;
-pub mod visual_effects;
-
-pub use animation_system::{Animation, AnimationManager, AnimationType};
-pub use audio_integration::{AudioEvent, AudioEventType, EnhancedAudioManager};
-pub use integration::EffectsIntegration;
-pub use lighting_system::{DynamicLighting, LightSource, LightType};
-pub use particle_system::{Particle, ParticlePriority, ParticleSystem, ParticleSystemManager};
-pub use performance::{EffectLODManager, EffectPool, QualityLevel};
-pub use visual_effects::{ExplosionEffect, VisualEffectsManager, WeaponEffect};
