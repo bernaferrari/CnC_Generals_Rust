@@ -28,24 +28,47 @@ impl CnCGameEngine {
 
         // Before the application service exists, startup has its own archive
         // reader. It must never adopt another application's published manager.
+        //
+        // When this application's own service bag is published (every boot
+        // path publishes it before startup reads run), the reader is the
+        // per-application shared archive slot: the exact construction boot
+        // later installs there, so the pre-constructor GameData read, the
+        // mid-boot Eva read and the boot shared archive init collapse into
+        // one scan/mount pass instead of three serial ones. Standalone
+        // probes and tests without a published bag keep the throwaway local
+        // reader, byte-identical to the previous behavior.
         let mut texts = Vec::new();
-        let mut startup_archive = None;
+        let mut startup_archive: Option<std::sync::Arc<Mutex<crate::assets::archive::ArchiveFileSystem>>> =
+            None;
         for &path in paths {
             let text = if let Some(text) = Self::read_startup_ini_from_disk(path) {
                 Some(text)
             } else {
                 if startup_archive.is_none() {
-                    let mut archive = crate::assets::archive::ArchiveFileSystem::new();
-                    archive
-                        .init_with_images(archive_images)
-                        .map_err(|error| format!("startup archive admission: {error}"))?;
-                    startup_archive = Some(archive);
+                    let handle = match crate::assets::archive::application_archive_or_init_for_startup(
+                        archive_images,
+                    )? {
+                        Some(shared) => shared,
+                        None => {
+                            let mut archive =
+                                crate::assets::archive::ArchiveFileSystem::new();
+                            archive
+                                .init_with_images(archive_images)
+                                .map_err(|error| format!("startup archive admission: {error}"))?;
+                            std::sync::Arc::new(Mutex::new(archive))
+                        }
+                    };
+                    startup_archive = Some(handle);
                 }
-                match startup_archive
-                    .as_mut()
-                    .expect("local archive initialized")
-                    .open_file_sync(path)
-                {
+                let bytes = {
+                    let mut archive = startup_archive
+                        .as_ref()
+                        .expect("startup archive initialized")
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner());
+                    archive.open_file_sync(path)
+                };
+                match bytes {
                     Ok(bytes) => {
                         Some(String::from_utf8(bytes).map_err(|error| format!("{path}: {error}"))?)
                     }
@@ -62,8 +85,7 @@ impl CnCGameEngine {
     pub(super) fn load_startup_multiplayer_definitions(
         application_assets: &Mutex<crate::assets::manager::AssetManager>,
     ) -> Result<i32, String> {
-        let texts =
-            Self::load_startup_ini_texts(MULTIPLAYER_PATHS, Some(application_assets))?;
+        let texts = Self::load_startup_ini_texts(MULTIPLAYER_PATHS, Some(application_assets))?;
         admit_multiplayer_texts(&texts)
     }
 
@@ -145,7 +167,8 @@ mod tests {
             .join("Command & Conquer Generals Zero Hour/Data/INIZH.big");
         let mut files = crate::assets::archive::ArchiveFileSystem::new();
         files.set_local_search_roots(Vec::new());
-        futures::executor::block_on(files.load_big_file(archive))
+        files
+            .load_big_file(archive)
             .expect("mount Zero Hour INIZH.big");
         let bytes = files
             .read_optional_definition_source("Data/INI/Campaign.ini")

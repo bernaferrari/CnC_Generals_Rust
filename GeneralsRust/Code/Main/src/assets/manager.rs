@@ -808,15 +808,26 @@ impl AssetManager {
 
         self.register_search_paths(asset_paths);
 
-        // Initialize archive system (loads BIG files)
-        if let Err(e) = self.archive_system.init() {
+        // Initialize archive system (loads BIG files). This manager must own
+        // its scan — resolver roots, mod/manual mounts and the asset-path
+        // scan extras above all differ from the shared startup reader, so
+        // the mounted index cannot be shared without changing precedence.
+        // The default probe portion of the scan input is identical for every
+        // owner in this boot though: replay the ordered search paths the
+        // shared system already computed instead of re-walking the install
+        // layout. Recomputing (None) is the exact previous behavior.
+        let probe_replay = super::archive::shared_fresh_scan_probe();
+        if let Err(e) = self
+            .archive_system
+            .init_with_images_probe(&[], probe_replay.as_deref())
+        {
             warn!(
                 "Failed to initialize archive system: {}. Continuing without archives.",
                 e
             );
         }
 
-        if let Err(e) = self.load_manual_archives().await {
+        if let Err(e) = self.load_manual_archives() {
             warn!(
                 "Failed to load manual archives: {}. Continuing without them.",
                 e
@@ -1279,12 +1290,11 @@ impl AssetManager {
         }
     }
 
-    async fn load_manual_archives(&mut self) -> Result<()> {
+    fn load_manual_archives(&mut self) -> Result<()> {
         for big in std::mem::take(&mut self.manual_big_files) {
             debug!("🗃️ Loading BIG archive {}", big.display());
             self.archive_system
                 .load_big_file(&big)
-                .await
                 .map_err(|e| anyhow!("Failed to load {}: {}", big.display(), e))?;
         }
         Ok(())
@@ -3113,7 +3123,7 @@ mod tests {
         let big_path = temp.path().join("collision.big");
         create_single_file_big(&big_path, "Art/W3D/Collision.W3D", b"archive fallback");
         let mut manager = AssetManager::new().unwrap();
-        futures::executor::block_on(manager.archive_system.load_big_file(&big_path)).unwrap();
+        manager.archive_system.load_big_file(&big_path).unwrap();
         manager.archive_system.set_local_search_roots(Vec::new());
 
         assert_eq!(

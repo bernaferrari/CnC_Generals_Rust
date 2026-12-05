@@ -10,7 +10,7 @@ use super::resolver::LiveAssetResolver;
 use anyhow::{Context as _, Result, anyhow};
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::system::archive_file_system as core;
-use log::warn;
+use log::{info, warn};
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -57,6 +57,20 @@ pub struct ArchiveImage {
 pub struct ArchiveFileSystem {
     core: core::ArchiveFileSystem,
     live_asset_resolver: LiveAssetResolver,
+    /// Ordered search paths the last `init` probe registered, exactly as
+    /// pushed into the core. Recorded so a second archive owner in the same
+    /// application boot can reproduce the probe byte-for-byte instead of
+    /// re-walking the install layout (sibling scans, Downloads probing).
+    scan_probe_list: Vec<PathBuf>,
+    /// Disk archives the startup scan mounted during the last
+    /// `init_with_images`, captured before application image mounts.
+    /// Per-application adoption uses these to prove the construction still
+    /// reflects on-disk reality (boot's legacy-duplicate cleanup is the one
+    /// mutation that can invalidate a scan captured moments earlier).
+    scan_mounted_paths: Vec<PathBuf>,
+    /// `(name, byte len)` keys of the application-supplied images mounted by
+    /// the last `init_with_images`, in mount order.
+    init_image_keys: Vec<(String, usize)>,
 }
 
 impl Default for ArchiveFileSystem {
@@ -71,10 +85,19 @@ impl ArchiveFileSystem {
         Self {
             core: core::ArchiveFileSystem::new(),
             live_asset_resolver: LiveAssetResolver::new(super::resolver::default_asset_roots()),
+            scan_probe_list: Vec::new(),
+            scan_mounted_paths: Vec::new(),
+            init_image_keys: Vec::new(),
         }
     }
 
-    fn add_default_search_paths(&mut self) {
+    /// Ordered install-layout probe: every search path the default scan
+    /// would register, in registration order, after existence filtering and
+    /// case-insensitive dedup. Pure function of process env and filesystem
+    /// state, factored out so a second archive owner in the same application
+    /// boot can replay the exact probe result instead of re-walking the
+    /// sibling/install directory trees.
+    fn compute_default_search_paths() -> Vec<PathBuf> {
         fn push_install_layout_paths(push_unique: &mut impl FnMut(PathBuf), root: &Path) {
             push_unique(root.join("assets"));
 
@@ -221,9 +244,7 @@ impl ArchiveFileSystem {
         for path in base_generals_mount_dirs() {
             push_unique(path);
         }
-        for path in ordered {
-            self.core.add_search_path(path);
-        }
+        ordered
     }
 
     /// Register an additional search path to be processed on the next init.
@@ -237,13 +258,74 @@ impl ArchiveFileSystem {
     }
 
     pub(crate) fn init_with_images(&mut self, images: &[ArchiveImage]) -> Result<()> {
-        self.add_default_search_paths();
+        self.init_with_images_probe(images, None)
+    }
+
+    /// Initialize the archive system, optionally replaying an earlier probe
+    /// of the default search paths instead of re-walking the install layout.
+    ///
+    /// `probe` must be the exact ordered output of an earlier
+    /// `compute_default_search_paths` pass from the same application
+    /// boot; anything else would reorder archive mount precedence, so callers
+    /// obtain it only from a proven-fresh sibling construction.
+    pub(crate) fn init_with_images_probe(
+        &mut self,
+        images: &[ArchiveImage],
+        probe: Option<&[PathBuf]>,
+    ) -> Result<()> {
+        let default_paths = match probe {
+            Some(paths) => paths.to_vec(),
+            None => Self::compute_default_search_paths(),
+        };
+        for path in &default_paths {
+            self.core.add_search_path(path);
+        }
         self.core.init().map_err(anyhow::Error::from)?;
+        self.scan_probe_list = default_paths;
+        self.scan_mounted_paths = self
+            .core
+            .get_loaded_big_files()
+            .iter()
+            .map(|name| PathBuf::from(name.as_str()))
+            .collect();
         let local_roots = self.core.search_paths().to_vec();
         self.add_local_search_roots(local_roots);
         self.mount_images(images)?;
+        self.init_image_keys = images
+            .iter()
+            .map(|image| (image.name.clone(), image.bytes.len()))
+            .collect();
         self.warn_if_base_archives_missing();
         Ok(())
+    }
+
+    /// The ordered search paths this system's last init registered.
+    pub(crate) fn scan_probe_list(&self) -> &[PathBuf] {
+        &self.scan_probe_list
+    }
+
+    /// Whether this system's scan still reflects on-disk reality: every disk
+    /// archive the startup scan mounted must still exist. Boot performs one
+    /// filesystem mutation that can invalidate a scan captured moments
+    /// earlier — the legacy duplicate `Data/INI/INIZH.big` cleanup — and the
+    /// mount check catches exactly that case (the deleted archive was
+    /// mounted while present, so its absence on disk proves staleness).
+    pub(crate) fn scan_is_fresh(&self) -> bool {
+        self.scan_mounted_paths.iter().all(|path| path.exists())
+    }
+
+    /// Whether this system's scan-time construction can be adopted wholesale
+    /// for the requested image set: the scan must be fresh and the
+    /// application-supplied images must match exactly.
+    pub(crate) fn construction_is_reusable(&self, images: &[ArchiveImage]) -> bool {
+        let requested: Vec<(String, usize)> = images
+            .iter()
+            .map(|image| (image.name.clone(), image.bytes.len()))
+            .collect();
+        if self.init_image_keys != requested {
+            return false;
+        }
+        self.scan_is_fresh()
     }
 
     pub(crate) fn mount_images(&mut self, images: &[ArchiveImage]) -> Result<()> {
@@ -334,7 +416,7 @@ impl ArchiveFileSystem {
     }
 
     /// Load a single BIG archive from disk.
-    pub async fn load_big_file<P: AsRef<Path>>(&mut self, path: P) -> Result<()> {
+    pub fn load_big_file<P: AsRef<Path>>(&mut self, path: P) -> Result<()> {
         let path_string = path.as_ref().to_string_lossy().into_owned();
         self.core
             .open_archive_file(path_string.as_str())
@@ -343,7 +425,7 @@ impl ArchiveFileSystem {
     }
 
     /// Load all BIG archives in the provided directory.
-    pub async fn load_big_files_from_directory<P: AsRef<Path>>(
+    pub fn load_big_files_from_directory<P: AsRef<Path>>(
         &mut self,
         dir: P,
         file_mask: &str,
@@ -958,6 +1040,84 @@ pub struct ArchiveStatistics {
     pub unique_files: usize,
 }
 
+/// Get or initialize this application's shared archive handle for ordered
+/// startup INI reads.
+///
+/// Startup GameData/Eva reads run before the asset manager exists. They need
+/// exactly the construction boot later installs into the shared slot — a
+/// pristine `ArchiveFileSystem::new()` plus `init_with_images` with the same
+/// application images — so building it here and keeping it in the per-
+/// application slot is byte-identical to the throwaway reader startup used
+/// to construct per call, while collapsing the repeated full BIG scan/mount
+/// passes (GameData, Eva, then the boot shared init) into one.
+///
+/// Returns `Ok(None)` when no per-application MainServices bag is published
+/// on this thread; standalone probes and tests must fall back to a locally
+/// constructed reader so they never adopt another application's mounts.
+/// `Err` is the init failure the caller propagates, preserving the previous
+/// boot-aborting behavior for an unreadable archive set.
+pub(crate) fn application_archive_or_init_for_startup(
+    images: &[ArchiveImage],
+) -> std::result::Result<Option<Arc<Mutex<ArchiveFileSystem>>>, String> {
+    let Some(services) = crate::main_services::try_main_services() else {
+        return Ok(None);
+    };
+    let mut slot = services
+        .archive_system
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(existing) = slot.as_ref() {
+        // Reuse is exact only when the existing construction is byte-
+        // identical to what a fresh local reader would produce right now:
+        // same application images, and a scan that still reflects on-disk
+        // reality. Boot's legacy-duplicate INIZH cleanup (and, theoretically,
+        // differing image sets between startup callers) otherwise make the
+        // shared reader answer differently than the throwaway construction
+        // startup used before — in that case the caller must fall back to a
+        // local reader exactly as it always has.
+        let reusable = {
+            let system = existing.lock().unwrap_or_else(|e| e.into_inner());
+            system.construction_is_reusable(images)
+        };
+        if reusable {
+            return Ok(slot.clone());
+        }
+        return Ok(None);
+    }
+    let mut system = ArchiveFileSystem::new();
+    system
+        .init_with_images(images)
+        .map_err(|error| format!("startup archive admission: {error}"))?;
+    *slot = Some(Arc::new(Mutex::new(system)));
+    Ok(slot.clone())
+}
+
+/// Ordered default-probe replay for a second archive owner in this
+/// application's boot.
+///
+/// The asset manager keeps its own archive system — its resolver roots,
+/// mod/manual mounts and scan extras differ from the shared reader, so the
+/// scan itself cannot be shared without changing precedence. What can be
+/// shared exactly is the *input* to the default scan: the install-layout
+/// probe is a deterministic function of filesystem state that does not
+/// change during a boot, so replaying the ordered search-path list the
+/// shared system already computed is byte-identical to recomputing it,
+/// while skipping the repeated sibling-scan/Downloads probing passes.
+///
+/// Returns `None` — caller recomputes exactly as before — when no shared
+/// system exists or its scan is stale (see `scan_is_fresh`), and whenever no
+/// per-application service bag is published on this thread.
+pub(crate) fn shared_fresh_scan_probe() -> Option<Vec<PathBuf>> {
+    let services = crate::main_services::try_main_services()?;
+    let slot = services
+        .archive_system
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let existing = slot.as_ref()?;
+    let system = existing.lock().unwrap_or_else(|e| e.into_inner());
+    if !system.scan_is_fresh() {
+        return None;
+
 /// Initialize the global archive file system
 pub fn init_archive_file_system() -> Result<()> {
     init_archive_file_system_with_images(&[])
@@ -970,15 +1130,60 @@ pub(crate) fn init_archive_file_system_with_images(images: &[ArchiveImage]) -> R
         let mut system = archive_system.lock().unwrap_or_else(|e| e.into_inner());
         system.init_with_images(images)?;
     }
+    let probe = system.scan_probe_list();
+    if probe.is_empty() {
+        return None;
+    }
+    Some(probe.to_vec())
+}
 
+/// Initialize the global archive file system
+pub fn init_archive_file_system() -> Result<()> {
+    init_archive_file_system_with_images(&[])
+}
+
+pub(crate) fn init_archive_file_system_with_images(images: &[ArchiveImage]) -> Result<()> {
     let services = crate::main_services::main_services();
     let mut slot = services
         .archive_system
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    if slot.is_some() {
-        return Err(anyhow!("Archive system already initialized"));
+
+    if let Some(existing) = slot.as_ref() {
+        // The slot is normally pre-populated by the startup INI reads above,
+        // built through the identical construction with the same images.
+        // Adopting it skips a second full BIG scan/mount pass. Adoption is
+        // exact only while the scan still reflects on-disk reality: boot's
+        // legacy-duplicate INIZH cleanup runs between the startup reads and
+        // here, so a scan that mounted the since-deleted archive is stale
+        // and must be rebuilt exactly as before.
+        let reusable = {
+            let system = existing.lock().unwrap_or_else(|e| e.into_inner());
+            system.construction_is_reusable(images)
+        };
+        if reusable {
+            info!(
+                "📦 BIG archive file system: adopting the startup scan ({} archives already mounted)",
+                existing
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get_statistics()
+                    .total_archives
+            );
+            return Ok(());
+        }
+        info!(
+            "📦 BIG archive file system: startup scan is stale or image-mismatched; rescanning"
+        );
     }
+
+    let archive_system = Arc::new(Mutex::new(ArchiveFileSystem::new()));
+
+    {
+        let mut system = archive_system.lock().unwrap_or_else(|e| e.into_inner());
+        system.init_with_images(images)?;
+    }
+
     *slot = Some(archive_system);
     Ok(())
 }
@@ -1112,7 +1317,7 @@ mod tests {
             let mut assets = crate::assets::AssetManager::new().unwrap();
             let files = assets.archive_file_system_mut();
             files.set_local_search_roots([root.path().to_path_buf()]);
-            pollster::block_on(files.load_big_file(big)).unwrap();
+            files.load_big_file(big).unwrap();
             assert_eq!(files.get_statistics().total_archives, 1);
             let mut world = crate::game_logic::GameLogic::new();
             world.bind_application_assets(Arc::new(Mutex::new(assets)));
@@ -1281,8 +1486,8 @@ mod tests {
         let mut second = ArchiveFileSystem::new();
         first.set_local_search_roots(Vec::new());
         second.set_local_search_roots(Vec::new());
-        futures::executor::block_on(first.load_big_file(&first_big)).unwrap();
-        futures::executor::block_on(second.load_big_file(&second_big)).unwrap();
+        first.load_big_file(&first_big).unwrap();
+        second.load_big_file(&second_big).unwrap();
         assert_eq!(first.open_file_sync(&virtual_path).unwrap(), b"first BIG");
         assert_eq!(second.open_file_sync(&virtual_path).unwrap(), b"second BIG");
 
@@ -1513,7 +1718,7 @@ mod tests {
             let archive = files
                 .find_archive(&requested)
                 .expect("archive path should resolve case-insensitively");
-            futures::executor::block_on(files.load_big_file(&archive)).unwrap();
+            files.load_big_file(&archive).unwrap();
             assert_eq!(
                 files.open_file_sync("data/ini/caseinsensitivearchiveprobe.ini").unwrap(),
                 b"archive content"
