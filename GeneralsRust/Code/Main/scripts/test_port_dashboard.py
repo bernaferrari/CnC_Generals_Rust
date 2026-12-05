@@ -50,6 +50,14 @@ class PortDashboardTests(unittest.TestCase):
             <= names
         )
 
+    def test_hosted_headless_runs_behavior_fixtures_without_claiming_retail(self) -> None:
+        headless = dict(port_dashboard.selected_gates("headless"))
+        full = dict(port_dashboard.selected_gates("full"))
+        self.assertIn("authored_map_integration", headless)
+        self.assertIn("internal", headless["save_load_integration"])
+        self.assertIn("internal", headless["ui_state_integration"])
+        self.assertEqual(set(dict(port_dashboard.RETAIL_GATES)), full.keys() - headless.keys())
+
     def test_confidence_ladder_never_conflates_candidates_with_verified_behavior(self) -> None:
         ladder = port_dashboard.confidence_ladder(
             {
@@ -164,7 +172,7 @@ class PortDashboardTests(unittest.TestCase):
             mock.patch.object(port_dashboard, "git_metadata", return_value={"commit_sha": "abc", "commit_timestamp": "now"}),
             mock.patch.object(port_dashboard, "worktree_digest", return_value="tree"),
         ):
-            evidence = port_dashboard.run_gates(Path("repo"), Path("rust"), full=False)
+            evidence = port_dashboard.run_gates(Path("repo"), Path("rust"), profile="quick")
 
         self.assertEqual(len(port_dashboard.QUICK_GATES), len(calls))
         self.assertEqual([name for name, _ in port_dashboard.QUICK_GATES], [g["name"] for g in evidence["gates"]])
@@ -268,7 +276,7 @@ class PortDashboardTests(unittest.TestCase):
             self.assertIn("could not start command", evidence["gates"][0]["output_tail"][0])
 
     def test_valid_quick_and_full_runs_exit_zero(self) -> None:
-        for profile in ("quick", "full"):
+        for profile in port_dashboard.GATE_PROFILES:
             with self.subTest(profile=profile), tempfile.TemporaryDirectory() as temporary:
                 repo = Path(temporary)
                 (repo / "PORT_PROVENANCE_MANIFEST.json").write_text(
@@ -299,6 +307,12 @@ class PortDashboardTests(unittest.TestCase):
                     mock.patch.object(port_dashboard, "beads_status", return_value={"available": False}),
                 ):
                     self.assertEqual(0, port_dashboard.main())
+
+                dashboard = json.loads(args.output.read_text(encoding="utf-8"))
+                self.assertEqual(
+                    "pass" if profile == "full" else "missing",
+                    dashboard["grades"]["retail_headless_behavior"],
+                )
 
                 evidence = json.loads(args.evidence.read_text(encoding="utf-8"))
                 self.assertEqual(profile, evidence["profile"])

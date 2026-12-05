@@ -1690,9 +1690,8 @@ impl GameLogic {
                 return LBC_NOT_FLAT_ENOUGH;
             }
         }
-        if self.map_loaded && !high.is_finite() {
-            return LBC_RESTRICTED_TERRAIN;
-        }
+        // A small circular footprint can contain no points on either sample grid.
+        // C++ accepts it when the other placement checks pass.
         LBC_OK
     }
 

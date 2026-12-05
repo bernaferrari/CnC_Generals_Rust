@@ -5,8 +5,8 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 PROFILE="${1:-full}"
 
-if [[ "$PROFILE" != "quick" && "$PROFILE" != "full" ]]; then
-  echo "usage: $0 [quick|full]" >&2
+if [[ "$PROFILE" != "quick" && "$PROFILE" != "headless" && "$PROFILE" != "full" ]]; then
+  echo "usage: $0 [quick|headless|full]" >&2
   exit 2
 fi
 

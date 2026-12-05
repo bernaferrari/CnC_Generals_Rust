@@ -95,7 +95,7 @@ class NonNetworkCiContracts(unittest.TestCase):
             "common::thing::thing_factory::tests:: -- --test-threads=1",
             correctness,
         )
-        self.assertIn("run: Code/Main/playability_gate.sh full", jobs["behavior"])
+        self.assertIn("run: Code/Main/playability_gate.sh headless", jobs["behavior"])
         self.assertIn("if: always()", jobs["behavior"])
         self.assertIn("if-no-files-found: error", jobs["behavior"])
         runtime = " ".join(jobs["runtime-platforms"].split())

@@ -50,7 +50,7 @@ QUICK_GATES = (
     ("main_library_tests_compile", ["cargo", "test", "--locked", "-p", "generals_main", "--lib", "--no-run"]),
 )
 
-FULL_GATES = (
+HEADLESS_GATES = (
     (
         "main_behavior_modules",
         [
@@ -84,13 +84,13 @@ FULL_GATES = (
     ),
     (
         "save_load_integration",
-        ["cargo", "test", "--locked", "-p", "generals_main", "--test", "save_load_tests"],
+        ["cargo", "test", "--locked", "-p", "generals_main", "--features", "internal", "--test", "save_load_tests"],
     ),
     (
         "ui_state_integration",
         [
             "cargo", "test", "--locked", "-p", "generals_main",
-            "--test", "state_machine_parity_tests", "--test", "selection_click_cluster",
+            "--features", "internal", "--test", "state_machine_parity_tests", "--test", "selection_click_cluster",
         ],
     ),
     (
@@ -101,10 +101,25 @@ FULL_GATES = (
         "cpp_rust_crc_differential",
         ["python3", "Code/Main/scripts/run_cpp_rust_differential.py"],
     ),
+    (
+        "authored_map_integration",
+        [
+            "cargo", "test", "--locked", "-p", "generals_main",
+            "--test", "skirmish_side_admission", "--test", "starting_unit_partition",
+            "--test", "ai_placement_map_controller_owner",
+        ],
+    ),
+)
+
+RETAIL_GATES = (
     ("golden_skirmish", ["cargo", "run", "--locked", "-p", "generals_main", "--bin", "golden_skirmish_gate", "--release", "--", "--frames", "30"]),
     ("ai_skirmish", ["cargo", "run", "--locked", "-p", "generals_main", "--bin", "ai_skirmish_gate", "--release"]),
     ("map_frame", ["cargo", "run", "--locked", "-p", "generals_main", "--bin", "map_frame_gate", "--release"]),
 )
+
+
+FULL_GATES = HEADLESS_GATES + RETAIL_GATES
+GATE_PROFILES = ("quick", "headless", "full")
 
 
 def command(repo: Path, args: list[str], *, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -114,6 +129,8 @@ def command(repo: Path, args: list[str], *, check: bool = True) -> subprocess.Co
 def selected_gates(profile: str) -> tuple[tuple[str, list[str]], ...]:
     if profile == "quick":
         return QUICK_GATES
+    if profile == "headless":
+        return QUICK_GATES + HEADLESS_GATES
     if profile == "full":
         return QUICK_GATES + FULL_GATES
     raise ValueError(f"unknown gate profile: {profile}")
@@ -156,7 +173,7 @@ def gate_evidence_errors(
     profile = evidence.get("profile")
     if expected_profile is not None and profile != expected_profile:
         return [f"profile mismatch: expected {expected_profile}, got {profile!r}"]
-    if profile not in ("quick", "full"):
+    if profile not in GATE_PROFILES:
         return [f"invalid gate profile: {profile!r}"]
 
     expected = selected_gates(profile)
@@ -242,9 +259,9 @@ def worktree_digest(repo: Path) -> str:
     return digest.hexdigest()
 
 
-def run_gates(repo: Path, rust_root: Path, full: bool) -> dict[str, Any]:
+def run_gates(repo: Path, rust_root: Path, profile: str) -> dict[str, Any]:
     results: list[dict[str, Any]] = []
-    for name, args in selected_gates("full" if full else "quick"):
+    for name, args in selected_gates(profile):
         try:
             completed = command(rust_root, list(args), check=False)
             exit_code = completed.returncode
@@ -278,7 +295,7 @@ def run_gates(repo: Path, rust_root: Path, full: bool) -> dict[str, Any]:
         **git_metadata(repo),
         "worktree_digest": worktree_digest(repo),
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "profile": "full" if full else "quick",
+        "profile": profile,
         "gates": results,
     }
 
@@ -388,7 +405,9 @@ def build_dashboard(
     evidence_valid = current and evidence is not None and not contract_errors
     graded_gates = gates if evidence_valid else []
     quick_names = {name for name, _args in QUICK_GATES}
-    full_names = {name for name, _args in FULL_GATES}
+    headless_names = {name for name, _args in HEADLESS_GATES}
+    retail_names = {name for name, _args in RETAIL_GATES}
+    profile = evidence.get("profile") if current and evidence else None
     passed = {gate["name"] for gate in graded_gates if gate.get("passed")}
     attempted = {gate["name"] for gate in graded_gates}
     differential_name = "cpp_rust_crc_differential"
@@ -415,14 +434,19 @@ def build_dashboard(
             ),
             "headless_behavior": (
                 "pass"
-                if evidence_valid and evidence and evidence.get("profile") == "full" and full_names <= passed
-                else "fail" if current and evidence and evidence.get("profile") == "full" and contract_errors
+                if evidence_valid and headless_names <= passed
+                else "fail" if profile in ("headless", "full") and contract_errors
                 else "unknown"
             ),
             "cpp_rust_differential": (
                 "component-pass"
                 if differential_name in passed
                 else "fail" if differential_name in attempted else "missing"
+            ),
+            "retail_headless_behavior": (
+                "pass" if evidence_valid and retail_names <= passed
+                else "fail" if profile == "full" and contract_errors
+                else "missing"
             ),
             "retail_wgpu_validation": "missing",
             "maintainability_ratchets": (
@@ -459,7 +483,7 @@ def parse_args() -> argparse.Namespace:
     repo = script.parents[4]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo-root", type=Path, default=repo)
-    parser.add_argument("--run-gates", choices=("quick", "full"))
+    parser.add_argument("--run-gates", choices=GATE_PROFILES)
     parser.add_argument("--evidence", type=Path)
     parser.add_argument("--output", type=Path)
     return parser.parse_args()
@@ -472,7 +496,7 @@ def main() -> int:
     evidence_path = args.evidence or rust_root / "target/port-verification-evidence.json"
     output_path = args.output or rust_root / "target/port-dashboard.json"
     if args.run_gates:
-        evidence = run_gates(repo, rust_root, args.run_gates == "full")
+        evidence = run_gates(repo, rust_root, args.run_gates)
         evidence_path.parent.mkdir(parents=True, exist_ok=True)
         evidence_path.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
     elif evidence_path.is_file():

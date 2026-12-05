@@ -263,7 +263,7 @@ jobs:
             ${{ runner.os }}-non-network-
 
       - name: Run selected non-network headless gates
-        run: Code/Main/playability_gate.sh full
+        run: Code/Main/playability_gate.sh headless
 
       - name: Upload parity dashboard and command evidence
         if: always()

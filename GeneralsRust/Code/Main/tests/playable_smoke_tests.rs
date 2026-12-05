@@ -204,7 +204,8 @@ fn smoke_ranger_weapon() -> Weapon {
         damage: 60.0,
         range: 200.0,
         reload_time: 0.0,
-        projectile_speed: 0.0,
+        // WeaponTemplate::WeaponTemplate (Weapon.cpp) defaults to this speed.
+        projectile_speed: 999_999.0,
         ..Weapon::default()
     }
 }
