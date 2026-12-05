@@ -7,7 +7,7 @@ pub(crate) async fn sleep(duration: std::time::Duration) {
     {
         // Engine trait futures are Send. Keep the browser-only timer on
         // this thread and await only its completion signal.
-        let (finished, waiting) = futures::channel::oneshot::channel();
+        let (finished, waiting) = futures_channel::oneshot::channel();
         gloo_timers::callback::Timeout::new(duration.as_millis() as u32, move || {
             let _ = finished.send(());
         })

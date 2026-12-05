@@ -72,7 +72,7 @@ impl SoundEffectsTable {
             }
         }
         let mut files = crate::assets::ArchiveFileSystem::new();
-        if futures::executor::block_on(files.init()).is_ok() {
+        if pollster::block_on(files.init()).is_ok() {
             return read_archived(&mut files);
         }
         None

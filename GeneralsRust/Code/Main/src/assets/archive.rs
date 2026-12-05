@@ -8,16 +8,13 @@
 
 use super::resolver::LiveAssetResolver;
 use anyhow::{Context as _, Result, anyhow};
-use futures::io::AsyncRead;
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::system::archive_file_system as core;
 use log::warn;
 use std::collections::HashMap;
-use std::io::{self, Read};
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::task::{Context, Poll};
 use ww3d_renderer_3d::rendering::texture_system::ArchiveFileReader;
 
 /// Paths used by the loose-INI bootstrap when no receiving catalog is installed.
@@ -472,12 +469,6 @@ impl ArchiveFileSystem {
         self.core
             .open_file(filename, 0)
             .map_err(anyhow::Error::from)
-    }
-
-    /// Borrow a streaming reader usable inside async code via a blocking adapter.
-    pub fn open_async_reader(&mut self, filename: &str) -> Result<BlockingAsyncReader> {
-        let reader = self.open_reader(filename)?;
-        Ok(BlockingAsyncReader::new(reader))
     }
 
     /// Check whether a virtual file exists.
@@ -1001,36 +992,6 @@ pub fn get_archive_file_system() -> Option<Arc<Mutex<ArchiveFileSystem>>> {
         .clone()
 }
 
-/// Archive stream that uses the native blocking executor for file I/O.
-/// Browser callers only have synchronous in-memory readers.
-pub struct BlockingAsyncReader {
-    #[cfg(not(target_arch = "wasm32"))]
-    inner: blocking::Unblock<Box<dyn Read + Send>>,
-    #[cfg(target_arch = "wasm32")]
-    inner: futures::io::AllowStdIo<Box<dyn Read + Send>>,
-}
-
-impl BlockingAsyncReader {
-    fn new(reader: Box<dyn Read + Send>) -> Self {
-        Self {
-            #[cfg(not(target_arch = "wasm32"))]
-            inner: blocking::Unblock::with_capacity(64 * 1024, reader),
-            #[cfg(target_arch = "wasm32")]
-            inner: futures::io::AllowStdIo::new(reader),
-        }
-    }
-}
-
-impl AsyncRead for BlockingAsyncReader {
-    fn poll_read(
-        self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &mut [u8],
-    ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.get_mut().inner).poll_read(cx, buf)
-    }
-}
-
 pub struct BigArchiveFileReader {
     archive_system: Arc<Mutex<ArchiveFileSystem>>,
 }
@@ -1288,17 +1249,15 @@ mod tests {
     }
 
     #[test]
-    fn async_reader_reports_missing_files() {
+    fn streaming_reader_reports_missing_files() {
         let mut archive_system = ArchiveFileSystem::new();
         futures::executor::block_on(archive_system.init()).unwrap();
-        let result = archive_system.open_async_reader("does/not/exist.txt");
+        let result = archive_system.open_reader("does/not/exist.txt");
         assert!(result.is_err());
     }
 
     #[test]
     fn interleaved_archive_owners_read_same_name_from_their_own_local_roots() {
-        use futures::io::AsyncReadExt;
-
         let first_root = tempfile::tempdir().unwrap();
         let second_root = tempfile::tempdir().unwrap();
         let unique = first_root.path().file_name().unwrap().to_string_lossy();
@@ -1349,21 +1308,6 @@ mod tests {
         second_reader.read_to_end(&mut second_stream).unwrap();
         assert_eq!(first_stream, b"first local owner");
         assert_eq!(second_stream, b"second local owner");
-
-        let mut first_async_reader = first.open_async_reader(&virtual_path).unwrap();
-        let mut second_async_reader = second.open_async_reader(&virtual_path).unwrap();
-        let mut first_async = Vec::new();
-        let mut second_async = Vec::new();
-        futures::executor::block_on(async {
-            let (first, second) = futures::join!(
-                first_async_reader.read_to_end(&mut first_async),
-                second_async_reader.read_to_end(&mut second_async),
-            );
-            first.unwrap();
-            second.unwrap();
-        });
-        assert_eq!(first_async, b"first local owner");
-        assert_eq!(second_async, b"second local owner");
     }
 
     #[test]
@@ -1402,20 +1346,6 @@ mod tests {
             files.open_file_sync(owner_file.to_str().unwrap()).unwrap(),
             b"owning instance"
         );
-    }
-
-    #[test]
-    fn blocking_async_reader_streams_bytes() {
-        use futures::io::AsyncReadExt;
-
-        let reader = BlockingAsyncReader::new(Box::new(std::io::Cursor::new(b"abc".to_vec())));
-
-        futures::executor::block_on(async move {
-            let mut reader = reader;
-            let mut buf = [0u8; 3];
-            reader.read_exact(&mut buf).await.unwrap();
-            assert_eq!(&buf, b"abc");
-        });
     }
 
     #[test]

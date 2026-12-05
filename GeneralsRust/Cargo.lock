@@ -3737,6 +3737,7 @@ dependencies = [
  "flate2",
  "font8x8",
  "futures",
+ "futures-channel",
  "game-client-rust",
  "game_engine",
  "game_network",

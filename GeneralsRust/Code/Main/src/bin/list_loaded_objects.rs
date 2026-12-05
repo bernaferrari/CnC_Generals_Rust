@@ -8,7 +8,7 @@ use generals_main::assets::ww3d_asset_manager::WW3DAssetManager;
 
 fn main() -> Result<()> {
     env_logger::init();
-    futures::executor::block_on(report_loaded_objects())
+    pollster::block_on(report_loaded_objects())
 }
 
 async fn report_loaded_objects() -> Result<()> {
