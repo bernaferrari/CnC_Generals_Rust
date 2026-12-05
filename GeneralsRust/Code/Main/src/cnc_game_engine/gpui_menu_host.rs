@@ -1,6 +1,8 @@
 //! Projects the active offline menu into the native GPUI renderer.
 use super::{CnCGameEngine, GameState};
-use crate::gpui_menu::{MenuAction, MenuChoice, MenuChoices, MenuControl, MenuScreen, MenuWindow};
+use crate::gpui_menu::{
+    MenuAction, MenuChoice, MenuChoices, MenuControl, MenuScreen, MenuSlider, MenuWindow,
+};
 use game_client::gui::gadgets::{ListBoxItemData, SelectionMode};
 use game_client::gui::{GameWindow, WindowWidget};
 
@@ -59,6 +61,11 @@ impl GpuiMenuHost {
                     .with_window_event_effects(Some(facts), |effects| match action {
                         MenuAction::Press(name) => {
                             game_client::gui::dispatch_os_click_named_window(&name, effects)
+                        }
+                        MenuAction::SetSlider { name, value } => {
+                            game_client::gui::game_window::set_named_menu_slider(
+                                &name, value, effects,
+                            )
                         }
                         MenuAction::Select { name, index } => {
                             game_client::gui::game_window::select_named_menu_item(
@@ -147,7 +154,8 @@ fn project_screen(root: &GameWindow, state: GameState) -> Option<MenuScreen> {
         | "replaymenu.wnd"
         | "mapselectmenu.wnd"
         | "skirmishmapselectmenu.wnd" => state == GameState::Menu,
-        "quitmenu.wnd" | "quitmessagebox.wnd" | "quitnosave.wnd" | "messagebox.wnd" => true,
+        "optionsmenu.wnd" | "quitmenu.wnd" | "quitmessagebox.wnd" | "quitnosave.wnd"
+        | "messagebox.wnd" => true,
         _ => false,
     };
     if !supported {
@@ -175,6 +183,30 @@ fn collect_controls(
     let enabled = parent_enabled && window.is_enabled();
     let name = window.get_name();
     let text = window.get_text();
+    let slider = match window.widget() {
+        Some(WindowWidget::HorizontalSlider(widget)) => Some((widget.range(), widget.value())),
+        Some(WindowWidget::VerticalSlider(widget)) => Some((widget.range(), widget.value())),
+        _ => None,
+    };
+    if let Some(((min, max), value)) = slider {
+        if name.is_empty() || min > max {
+            return None;
+        }
+        let label = if text.is_empty() {
+            window.get_tooltip()
+        } else {
+            text
+        };
+        controls.push(MenuControl::Slider(MenuSlider {
+            name: name.to_owned(),
+            text: label.to_owned(),
+            enabled,
+            min,
+            max,
+            value,
+        }));
+        return Some(());
+    }
     let action = match window.widget() {
         Some(WindowWidget::PushButton(button)) => Some((button.text(), None)),
         Some(WindowWidget::RadioButton(button)) => {

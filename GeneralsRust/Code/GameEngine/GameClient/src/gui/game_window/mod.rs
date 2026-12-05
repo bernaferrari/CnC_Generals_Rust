@@ -69,7 +69,7 @@ pub use callbacks::*;
 pub use combo::*;
 pub use font::*;
 pub use listbox::*;
-pub use menu_selection::select_named_menu_item;
+pub use menu_selection::{select_named_menu_item, set_named_menu_slider};
 pub use messages::*;
 pub use payload::*;
 pub use window_struct::*;

@@ -17,6 +17,7 @@ const MAX_MESSAGE: usize = 32_768;
 pub(crate) enum MenuAction {
     Press(String),
     Select { name: String, index: usize },
+    SetSlider { name: String, value: i32 },
 }
 
 impl MenuAction {
@@ -24,6 +25,7 @@ impl MenuAction {
         match self {
             Self::Press(name) => SharedString::from(name.clone()),
             Self::Select { name, index } => SharedString::from(format!("{name}/{index}")),
+            Self::SetSlider { name, .. } => SharedString::from(name.clone()),
         }
     }
 }
@@ -44,9 +46,20 @@ pub(crate) struct MenuChoices {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct MenuSlider {
+    pub name: String,
+    pub text: String,
+    pub enabled: bool,
+    pub min: i32,
+    pub max: i32,
+    pub value: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum MenuControl {
     Label(String),
     Choices(MenuChoices),
+    Slider(MenuSlider),
     Action {
         action: MenuAction,
         text: String,
@@ -70,6 +83,9 @@ impl MenuControl {
                 choices.enabled
                     && &choices.name == name
                     && choices.items.get(*index).is_some_and(|item| item.enabled)
+            }
+            (Self::Slider(slider), MenuAction::SetSlider { name, value }) => {
+                slider.enabled && &slider.name == name && (slider.min..=slider.max).contains(value)
             }
             _ => false,
         }
@@ -294,6 +310,9 @@ impl Render for MenuView {
                                     .child(SharedString::from(text.clone()))
                                     .into_any_element();
                             }
+                            MenuControl::Slider(slider) => {
+                                return render_slider(slider, index, revision);
+                            }
                             MenuControl::Choices(choices) => {
                                 return render_choices(choices, open_choices, index, revision, cx);
                             }
@@ -431,6 +450,117 @@ fn render_choices(
         }));
     }
     group.into_any_element()
+}
+
+fn render_slider(slider: &MenuSlider, index: usize, revision: u64) -> gpui::AnyElement {
+    let name = slider.name.clone();
+    let min = slider.min;
+    let max = slider.max;
+    let span = f64::from(max) - f64::from(min);
+    let fraction = if span > 0.0 {
+        ((f64::from(slider.value) - f64::from(min)) / span).clamp(0.0, 1.0) as f32
+    } else {
+        0.0
+    };
+    let enabled = slider.enabled && min < max;
+    let track = div()
+        .relative()
+        .flex_1()
+        .h(px(18.))
+        .rounded_md()
+        .bg(rgb(0x2a3849))
+        .child(
+            div()
+                .h_full()
+                .w(gpui::relative(fraction))
+                .rounded_md()
+                .bg(rgb(0x587ca3)),
+        )
+        .child(
+            gpui::canvas(
+                |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
+                move |bounds, hitbox, window, _| {
+                    window.on_mouse_event(
+                        move |event: &gpui::MouseDownEvent, phase, window, cx| {
+                            let width = f64::from(f32::from(bounds.size.width));
+                            if enabled
+                                && phase.bubble()
+                                && event.button == gpui::MouseButton::Left
+                                && width > 0.0
+                                && hitbox.is_hovered(window)
+                            {
+                                let offset =
+                                    f64::from(f32::from(event.position.x - bounds.origin.x));
+                                let value = (f64::from(min)
+                                    + span * (offset / width).clamp(0.0, 1.0))
+                                .round() as i32;
+                                let action = MenuAction::SetSlider {
+                                    name: name.clone(),
+                                    value,
+                                };
+                                let _ = write_message(
+                                    io::stdout().lock(),
+                                    &MenuEvent::Activate { revision, action },
+                                );
+                                cx.stop_propagation();
+                            }
+                        },
+                    );
+                },
+            )
+            .absolute()
+            .inset_0(),
+        );
+    let stepper = |suffix, label, offset: i32, tab| {
+        let name = slider.name.clone();
+        let value = slider.value.saturating_add(offset).clamp(min, max);
+        let step = div()
+            .id(SharedString::from(format!("{name}/{suffix}")))
+            .px_3()
+            .py_1()
+            .rounded_md()
+            .bg(rgb(0x2a3849))
+            .child(label);
+        if enabled && slider.value != value {
+            step.tab_index(tab)
+                .focus(|style| style.bg(rgb(0x3d5168)))
+                .hover(|style| style.bg(rgb(0x3d5168)))
+                .on_click(move |_, _, _| {
+                    let action = MenuAction::SetSlider {
+                        name: name.clone(),
+                        value,
+                    };
+                    let _ = write_message(
+                        io::stdout().lock(),
+                        &MenuEvent::Activate { revision, action },
+                    );
+                })
+        } else {
+            step.text_color(rgb(0x8795a7))
+        }
+    };
+    let mut group = div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .tab_group()
+        .tab_index(index as isize)
+        .tab_stop(false);
+    if !slider.text.is_empty() {
+        group = group.child(SharedString::from(slider.text.clone()));
+    }
+    group
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(stepper("decrement", "−", -1, 0))
+                .child(track)
+                .child(stepper("increment", "+", 1, 1))
+                .child(SharedString::from(slider.value.to_string())),
+        )
+        .into_any_element()
 }
 
 /// Child entry point, before the engine or Winit touches AppKit.

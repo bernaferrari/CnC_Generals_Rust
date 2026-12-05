@@ -134,6 +134,40 @@ fn named_menu_row_selects_only_a_present_row_and_notifies_its_owner() {
 }
 
 #[test]
+fn named_menu_slider_checks_range_and_delivers_the_receiving_track_message() {
+    crate::test_support::ensure_ambient_host();
+    let notifications = Rc::new(RefCell::new(Vec::new()));
+    with_managed_effects(|effects| {
+        let name = "OptionsMenu.wnd:SliderMusicVolume";
+        let slider = effects.with_manager(|manager, effects| {
+            let owner = manager.create_window(None, 0, 0, 100, 60, effects).unwrap();
+            let observed = Rc::clone(&notifications);
+            owner.borrow_mut().set_system_callback(move |_, message, id, value| {
+                if message == WindowMessage::User(GSM_SLIDER_TRACK) {
+                    observed.borrow_mut().push((id, value));
+                }
+                WindowMsgHandled::Handled
+            });
+            let slider = manager.create_window(Some(&owner), 0, 0, 100, 20, effects).unwrap();
+            let mut window = slider.borrow_mut();
+            window.set_name(name);
+            let id = window.get_id() as u32;
+            window.set_widget(WindowWidget::HorizontalSlider(
+                crate::gui::gadgets::HorizontalSlider::new(id, 0, 0, 100, 20)
+                    .with_range(0, 100),
+            ));
+            drop(window);
+            slider
+        });
+        assert!(!set_named_menu_slider(name, 101, effects));
+        assert!(notifications.borrow().is_empty());
+        assert!(set_named_menu_slider(name, 57, effects));
+        assert_eq!(slider.borrow().slider_value(), Some(57));
+        assert_eq!(&*notifications.borrow(), &[(slider.borrow().get_id() as usize, 57)]);
+    });
+}
+
+#[test]
 fn bind_window_callbacks_preserves_editor_callback_names_like_cpp() {
     crate::test_support::ensure_ambient_host();
     let manager = WindowManager::new();
