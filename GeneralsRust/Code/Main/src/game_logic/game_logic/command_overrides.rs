@@ -1,7 +1,7 @@
 //! Original GameLogic buildability and CommandSet slot overrides.
 use super::*;
 
-use generals_sim::command::{ControlBarOverrides, control_bar_override_key};
+use generals_sim::command::ControlBarOverrides;
 
 impl GameLogic {
     /// Extend the owning action catalog with source-authored fixture definitions.
@@ -59,17 +59,11 @@ impl GameLogic {
     pub(crate) fn snapshot_buildable_status_overrides(&self) -> Vec<(String, i32)> {
         self.command_overrides.snapshot_buildability()
     }
-    pub(crate) fn snapshot_control_bar_overrides_raw(&self) -> Vec<(String, Option<String>)> {
-        self.command_overrides.snapshot_buttons()
-    }
     pub(crate) fn restore_buildable_status_overrides(&mut self, entries: Vec<(String, i32)>) {
         self.command_overrides.restore_buildability(entries);
     }
-    pub(crate) fn restore_control_bar_overrides_raw(
-        &mut self,
-        entries: Vec<(String, Option<String>)>,
-    ) {
-        self.command_overrides.restore_buttons(entries);
+    pub(crate) fn restore_control_bar_overrides(&mut self, overrides: ControlBarOverrides) {
+        self.command_overrides.restore_buttons(overrides);
     }
     /// Effective immutable Object definition from the receiving content owner.
     pub(crate) fn command_set_for_template(&self, name: &str) -> Option<String> {
@@ -306,9 +300,6 @@ impl GameLogic {
         };
         if let Some(slot) = designer_slot {
             let slot = slot - 1;
-            if control_bar_override_key(&set_name, slot).is_none() {
-                return;
-            }
             let exists = self.admitted_command_button(button).is_some();
             if exists {
                 self.set_control_bar_override(&set_name, slot, Some(button));

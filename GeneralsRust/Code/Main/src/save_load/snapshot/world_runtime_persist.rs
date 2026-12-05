@@ -186,7 +186,7 @@ pub struct WorldRuntimeSnapshot {
     pub show_behind_building_markers: bool,
     pub draw_icon_ui: bool,
     pub show_dynamic_lod: bool,
-    pub control_bar_overrides: Vec<(String, String)>,
+    pub control_bar_overrides: Vec<generals_sim::command::ControlBarSlotOverride>,
     pub rank_points_to_add_at_game_start: i32,
     pub named_timer_display_shown: bool,
     pub named_timers: Vec<NamedTimerPersist>,
@@ -411,11 +411,7 @@ fn capture_world_runtime_impl(
     persist.show_dynamic_lod = game_logic.show_dynamic_lod();
     persist.rank_points_to_add_at_game_start = game_logic.rank_points_to_add_at_game_start();
     persist.buildable_overrides = game_logic.snapshot_buildable_status_overrides();
-    persist.control_bar_overrides = game_logic
-        .snapshot_control_bar_overrides_raw()
-        .into_iter()
-        .map(|(key, value)| (key, value.unwrap_or_default()))
-        .collect();
+    persist.control_bar_overrides = game_logic.control_bar_overrides().snapshot();
 
     persist.named_timer_display_shown = game_logic.peek_script_named_timer_display_shown();
     persist.named_timers = {
@@ -695,6 +691,9 @@ pub(super) fn apply_world_runtime(
     script_tail: Option<&ScriptContinuation>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
+    let command_overrides =
+        generals_sim::command::ControlBarOverrides::from_snapshot(&persist.control_bar_overrides)
+            .map_err(|error| SaveLoadError::Corrupted(error.into()))?;
     let restored_named_cache = script_tail
         .map(|tail| {
             generals_sim::scripting::named_objects::NamedScriptCache::from_wire(
@@ -743,22 +742,7 @@ pub(super) fn apply_world_runtime(
     game_logic.set_show_dynamic_lod(persist.show_dynamic_lod);
     game_logic.set_rank_points_to_add_at_game_start(persist.rank_points_to_add_at_game_start);
     game_logic.restore_buildable_status_overrides(persist.buildable_overrides.clone());
-    game_logic.restore_control_bar_overrides_raw(
-        persist
-            .control_bar_overrides
-            .iter()
-            .map(|(key, value)| {
-                (
-                    key.clone(),
-                    if value.is_empty() {
-                        None
-                    } else {
-                        Some(value.clone())
-                    },
-                )
-            })
-            .collect(),
-    );
+    game_logic.restore_control_bar_overrides(command_overrides);
 
     game_logic.restore_script_named_timers(
         persist
@@ -1003,6 +987,34 @@ pub fn apply_drawable_xfer_to_client(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn malformed_command_bar_rows_leave_receiving_runtime_unchanged() {
+        use generals_sim::command::ControlBarSlotOverride;
+
+        let mut receiving = GameLogic::new();
+        receiving.set_rank_level_limit(4);
+        receiving.set_control_bar_override("Factory", 0, Some("Construct"));
+        let mut saved = capture_world_runtime(&receiving);
+        saved.rank_level_limit = 7;
+
+        let repeated = saved.control_bar_overrides[0].clone();
+        let invalid_slot = ControlBarSlotOverride {
+            command_set: "Factory".into(),
+            slot: u8::MAX,
+            button: None,
+        };
+        for row in [repeated, invalid_slot] {
+            saved.control_bar_overrides.push(row);
+            assert!(restore_world_runtime(&saved, &mut receiving).is_err());
+            assert_eq!(receiving.rank_level_limit(), 4);
+            assert_eq!(
+                receiving.find_control_bar_override("Factory", 0),
+                Some(Some("Construct"))
+            );
+            saved.control_bar_overrides.pop();
+        }
+    }
 
     #[test]
     fn owned_tint_save_restore_isolates_candidate_and_preserves_payload() {

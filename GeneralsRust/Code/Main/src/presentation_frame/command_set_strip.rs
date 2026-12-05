@@ -690,12 +690,7 @@ fn apply_receiving_control_bar_overrides(
         return;
     }
     for (i, slot) in slots.iter_mut().enumerate() {
-        match generals_sim::command::control_bar_override_key(
-            set_name, i as i32,
-        )
-        .and_then(|key| overrides.get(&key))
-        .map(|value| value.as_deref())
-        {
+        match overrides.button(set_name, i as i32) {
             None => {}
             Some(None) => *slot = None,
             Some(Some(name)) => {

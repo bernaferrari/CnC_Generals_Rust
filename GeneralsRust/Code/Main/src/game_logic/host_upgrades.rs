@@ -200,15 +200,9 @@ pub(crate) fn object_can_produce_upgrade_receiving(
         return false;
     };
     for index in 0..generals_game_domain::primitives::MAX_COMMANDS_PER_SET {
-        let Some(key) = generals_sim::command::control_bar_override_key(
-            &set_name,
-            index as i32,
-        ) else {
-            continue;
-        };
-        let name = match overrides.get(&key) {
-            Some(value) => value.as_ref(),
-            None => set.get_button_at_position(index),
+        let name = match overrides.button(&set_name, index as i32) {
+            Some(value) => value,
+            None => set.get_button_at_position(index).map(String::as_str),
         };
         let Some(button) =
             name.and_then(|name| definitions.buttons.find_command_button_resolved(name))

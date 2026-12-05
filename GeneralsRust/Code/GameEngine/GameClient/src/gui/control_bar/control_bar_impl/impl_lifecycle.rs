@@ -224,7 +224,7 @@ impl ControlBar {
             presentation_radar_disabled: false,
             presentation_queued_upgrades: Vec::new(),
             presentation_primary_command_set: String::new(),
-            presentation_command_overrides: HashMap::new(),
+            presentation_command_overrides: Default::default(),
             presentation_command_set_names: Vec::new(),
             presentation_max_garrison: 0,
             presentation_garrisoned_count: 0,
@@ -787,7 +787,7 @@ impl ControlBar {
     /// C++ CommandSet::getCommandButton applies the owning world's slot override.
     pub fn apply_presentation_command_overrides(
         &mut self,
-        overrides: &HashMap<String, Option<String>>,
+        overrides: &generals_sim::command::ControlBarOverrides,
     ) {
         self.presentation_command_overrides = overrides.clone();
     }

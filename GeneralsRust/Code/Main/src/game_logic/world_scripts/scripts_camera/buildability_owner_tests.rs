@@ -175,7 +175,11 @@ fn same_template_overrides_follow_actions_eligibility_frame_reset_and_encoded_re
         snapshot
             .world_runtime
             .control_bar_overrides
-            .contains(&(format!("0{SET}"), String::new()))
+            .contains(&generals_sim::command::ControlBarSlotOverride {
+                command_set: SET.to_owned(),
+                slot: 0,
+                button: None,
+            })
     );
     let bytes = bincode_legacy::serialize(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();

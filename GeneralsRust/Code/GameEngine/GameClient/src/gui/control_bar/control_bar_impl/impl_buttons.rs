@@ -275,13 +275,11 @@ impl ControlBar {
         set: &'a game_engine::common::ini::ini_command_set::CommandSet,
         slot: usize,
     ) -> Option<&'a str> {
-        let key = format!(
-            "{}{}",
-            char::from_u32('0' as u32 + u32::try_from(slot).ok()?)?,
-            set.name
-        );
-        match self.presentation_command_overrides.get(&key) {
-            Some(override_button) => override_button.as_deref(),
+        match self
+            .presentation_command_overrides
+            .button(&set.name, i32::try_from(slot).ok()?)
+        {
+            Some(override_button) => override_button,
             None => set.get_button_at_position(slot).map(String::as_str),
         }
     }

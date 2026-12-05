@@ -150,7 +150,7 @@ use std::time::SystemTime;
 /// Version 155 stores active panic state directly as a typed Object module.
 /// Version 156 moves neutron and cruise missile flight to the object roster.
 /// Version 160 stores polygon water elevations and water-transition names.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 161;
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 162;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {

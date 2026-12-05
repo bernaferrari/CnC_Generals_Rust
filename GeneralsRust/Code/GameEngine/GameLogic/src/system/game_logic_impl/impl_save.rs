@@ -67,13 +67,10 @@ impl GameLogic {
         slot: i32,
         command_button_name: Option<&str>,
     ) {
-        let Some(key) = generals_sim::command::control_bar_override_key(command_set_name, slot) else {
-            return;
-        };
         self.control_bar_overrides
             .write()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(key, command_button_name.map(str::to_string));
+            .set_button(command_set_name, slot, command_button_name);
     }
 
     /// PARITY_NOTE: GameLogic::findControlBarOverride(AsciiString, Int, ConstCommandButtonPtr&) C++ line 4398.
@@ -82,12 +79,11 @@ impl GameLogic {
         command_set_name: &str,
         slot: i32,
     ) -> Option<Option<String>> {
-        let key = generals_sim::command::control_bar_override_key(command_set_name, slot)?;
         self.control_bar_overrides
             .read()
             .unwrap_or_else(|e| e.into_inner())
-            .get(&key)
-            .cloned()
+            .button(command_set_name, slot)
+            .map(|value| value.map(str::to_owned))
     }
 
     // =========================================================================

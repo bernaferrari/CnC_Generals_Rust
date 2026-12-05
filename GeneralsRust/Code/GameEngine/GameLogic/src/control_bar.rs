@@ -9,7 +9,6 @@ use crate::common::types::ControlBarInterface;
 use crate::object_manager::get_object_manager;
 use crate::player::player_list;
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use generals_sim::command::control_bar_override_key;
 use game_engine::common::rts::{CommandSetHandle, PlayerHandle, ThingTemplateHandle};
 use game_engine::rts::academy_stats::{
     AcademyTemplateContext, set_academy_template_context_provider,
@@ -27,7 +26,7 @@ pub struct ControlBarBridge {
 
 /// C++ `GameLogic::m_controlBarOverrides`, shared by a world's GameLogic and
 /// the CommandSets of that world's ControlBar (key: `'0'+slot` + set name).
-pub type ControlBarOverrides = Arc<RwLock<HashMap<String, Option<String>>>>;
+pub type ControlBarOverrides = Arc<RwLock<generals_sim::command::ControlBarOverrides>>;
 
 /// Result of resolving a `UNIT_BUILD` authorization through the live parsed
 /// CommandButton/CommandSet/Object catalog.
@@ -487,14 +486,11 @@ pub fn set_command_set_slot_override_in(
     };
     let bridge = Arc::make_mut(bridge);
     bridge.set_command_set_slot_override(command_set_name, slot, button_name)?;
-    if let (Some(overrides), Some(key)) = (
-        bridge.overrides.as_ref(),
-        control_bar_override_key(command_set_name, slot as i32),
-    ) {
+    if let Some(overrides) = bridge.overrides.as_ref() {
         overrides
             .write()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(key, button_name.map(str::to_string));
+            .set_button(command_set_name, slot as i32, button_name);
     }
     Ok(())
 }
