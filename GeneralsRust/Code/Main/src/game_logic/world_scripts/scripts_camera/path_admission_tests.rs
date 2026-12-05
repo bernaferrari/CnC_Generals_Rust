@@ -52,7 +52,9 @@ fn receiving_duplicate_name_uses_first_raw_roster_match_and_keeps_peer_unchanged
             .terrain()
             .read()
             .unwrap()
-            .get_first_waypoint()
+            .waypoints()
+            .iter()
+            .next()
             .unwrap()
             .get_id(),
         2

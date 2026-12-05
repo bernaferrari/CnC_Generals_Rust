@@ -233,59 +233,11 @@ impl TheTerrainLogic {
         ret
     }
 
-    /// Find the closest waypoint that matches a path label.
-    pub fn get_closest_waypoint_on_path(&self, pos: &Coord3D, label: &str) -> Option<Coord3D> {
-        let terrain = crate::terrain::get_terrain_logic();
-        let guard = terrain.try_read().ok()?;
-        guard
-            .get_closest_waypoint_on_path(pos, label)
-            .map(|way| *way.get_location())
-    }
-
-    /// Build a linked waypoint chain starting from waypoint name.
-    pub fn get_waypoint_chain_by_name(&self, start_name: &str, max_points: usize) -> Vec<Coord3D> {
-        let mut out = Vec::new();
-        if start_name.trim().is_empty() {
-            return out;
-        }
-
-        let terrain = crate::terrain::get_terrain_logic();
-        let Ok(guard) = terrain.try_read() else {
-            return out;
-        };
-
-        let name = AsciiString::from(start_name);
-        let Some(start) = guard.get_waypoint_by_name(&name) else {
-            return out;
-        };
-
-        let mut visited = HashSet::new();
-        let mut current_id = Some(start.get_id());
-        let limit = max_points.max(1);
-
-        while let Some(id) = current_id {
-            if !visited.insert(id) || out.len() >= limit {
-                break;
-            }
-
-            let Some(waypoint) = guard.get_waypoint_by_id(id) else {
-                break;
-            };
-            out.push(*waypoint.get_location());
-
-            current_id = (0..waypoint.get_num_links())
-                .filter_map(|idx| waypoint.get_link(idx))
-                .find(|candidate| !visited.contains(candidate));
-        }
-
-        out
-    }
-
     /// C++ `TheTerrainLogic->getWaypointByID` location.
     pub fn get_waypoint_location(&self, id: UnsignedInt) -> Option<Coord3D> {
         let terrain = crate::terrain::get_terrain_logic();
         let guard = terrain.try_read().ok()?;
-        guard.get_waypoint_by_id(id).map(|way| *way.get_location())
+        guard.waypoints().by_id(id).map(|way| *way.get_location())
     }
 
     /// Advance to a random outgoing waypoint link (C++ PUC scripted path).
@@ -295,14 +247,14 @@ impl TheTerrainLogic {
     ) -> Option<(UnsignedInt, Coord3D)> {
         let terrain = crate::terrain::get_terrain_logic();
         let guard = terrain.try_read().ok()?;
-        let way = guard.get_waypoint_by_id(id)?;
+        let way = guard.waypoints().by_id(id)?;
         let link_count = way.get_num_links();
         if link_count == 0 {
             return None;
         }
         let which = game_logic_random_value(0, (link_count as u32) - 1) as usize;
         let next_id = way.get_link(which)?;
-        let next = guard.get_waypoint_by_id(next_id)?;
+        let next = guard.waypoints().by_id(next_id)?;
         Some((next.get_id(), *next.get_location()))
     }
 

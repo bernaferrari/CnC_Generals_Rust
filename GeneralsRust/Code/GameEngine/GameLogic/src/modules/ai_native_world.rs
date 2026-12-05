@@ -490,7 +490,8 @@ impl AiWorld for BorrowedAiWorld<'_> {
     fn waypoint_by_name(&self, name: &str) -> Option<Arc<crate::waypoint::Waypoint>> {
         self.services
             .terrain
-            .get_waypoint_by_name(&crate::common::AsciiString::from(name))
+            .waypoints()
+            .by_name(name)
             .map(|waypoint| Arc::new(crate::waypoint::Waypoint::from_terrain(waypoint)))
     }
     fn waypoint_by_id(
@@ -499,7 +500,8 @@ impl AiWorld for BorrowedAiWorld<'_> {
     ) -> Option<Arc<crate::waypoint::Waypoint>> {
         self.services
             .terrain
-            .get_waypoint_by_id(id)
+            .waypoints()
+            .by_id(id)
             .map(|waypoint| Arc::new(crate::waypoint::Waypoint::from_terrain(waypoint)))
     }
 

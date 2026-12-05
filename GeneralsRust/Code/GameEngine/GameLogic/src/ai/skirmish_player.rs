@@ -355,22 +355,25 @@ impl AISkirmishPlayer {
 
             let base_center = self.base.get_base_center().unwrap_or_default();
             let mut goal_pos = base_center;
-            if let Some(terrain) = TheTerrainLogic::get() {
-                if let Some(way_pos) = terrain.get_closest_waypoint_on_path(&goal_pos, &path_label)
-                {
-                    goal_pos = way_pos;
-                } else if flank {
-                    return;
-                } else {
-                    let enemy_index = self.get_my_enemy_player_index();
-                    if enemy_index >= 0 {
-                        if let Ok((lo, hi)) = self.base.get_player_structure_bounds(enemy_index) {
-                            goal_pos = Coord3D::new(
-                                lo.x + (hi.x - lo.x) * 0.5,
-                                lo.y + (hi.y - lo.y) * 0.5,
-                                0.0,
-                            );
-                        }
+            let waypoint = get_terrain_logic().try_read().ok().and_then(|terrain| {
+                terrain
+                    .waypoints()
+                    .closest_on_path(&goal_pos, &path_label)
+                    .map(|waypoint| *waypoint.get_location())
+            });
+            if let Some(way_pos) = waypoint {
+                goal_pos = way_pos;
+            } else if flank {
+                return;
+            } else {
+                let enemy_index = self.get_my_enemy_player_index();
+                if enemy_index >= 0 {
+                    if let Ok((lo, hi)) = self.base.get_player_structure_bounds(enemy_index) {
+                        goal_pos = Coord3D::new(
+                            lo.x + (hi.x - lo.x) * 0.5,
+                            lo.y + (hi.y - lo.y) * 0.5,
+                            0.0,
+                        );
                     }
                 }
             }
@@ -530,13 +533,11 @@ impl AISkirmishPlayer {
             let Ok(terrain) = terrain_owner_handle.read() else {
                 return false;
             };
-            let mut out = Vec::new();
-            let mut cur = terrain.get_waypoint_by_id(start_waypoint_id);
-            while let Some(way) = cur {
-                out.push(*way.get_location());
-                cur = way.get_next();
-            }
-            out
+            terrain
+                .waypoints()
+                .iter_from_id(start_waypoint_id)
+                .map(|waypoint| *waypoint.get_location())
+                .collect::<Vec<_>>()
         };
 
         let ai_store = the_ai();
@@ -636,7 +637,7 @@ impl AISkirmishPlayer {
             let base_center = self.base.get_base_center().unwrap_or_default();
             let mut goal_pos = base_center;
             if let Ok(terrain) = world.terrain().read() {
-                if let Some(way_pos) = terrain.get_closest_waypoint_on_path(&goal_pos, &path_label)
+                if let Some(way_pos) = terrain.waypoints().closest_on_path(&goal_pos, &path_label)
                 {
                     goal_pos = *way_pos.get_location();
                 } else {

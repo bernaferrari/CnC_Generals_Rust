@@ -22,15 +22,10 @@ fn waypoint_home_in_terrain(
     terrain: &crate::terrain::TerrainLogic,
     name: &str,
 ) -> Option<Coord3D> {
-    let mut current = terrain.get_first_waypoint();
-    let mut found = None;
-    while let Some(way) = current {
-        if way.get_name().as_str() == name {
-            found = Some(*way.get_location());
-        }
-        current = way.get_next();
-    }
-    found
+    terrain
+        .waypoints()
+        .oldest_by_name(name)
+        .map(|waypoint| *waypoint.get_location())
 }
 
 fn owning_player_in_list(

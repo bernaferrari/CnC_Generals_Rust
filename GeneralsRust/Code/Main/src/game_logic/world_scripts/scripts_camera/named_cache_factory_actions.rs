@@ -32,7 +32,8 @@ impl<'a> HostScriptExecutionDriver<'a> {
     ) -> Option<generals_sim::GameLogicResult<()>> {
         let position = match self.world.world_services.terrain().read() {
             Ok(terrain) => terrain
-                .get_waypoint_by_name(&waypoint.into())
+                .waypoints()
+                .by_name(waypoint)
                 .map(|waypoint| *waypoint.get_location()),
             Err(_) => {
                 return Some(Err(generals_sim::GameLogicError::Threading(

@@ -1,7 +1,7 @@
 //! Authored waypoint roster, links and traversal for the receiving simulation.
 
 use glam::Vec3;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub type WaypointID = u32;
 
@@ -28,8 +28,6 @@ pub struct Waypoint<Name> {
     name: Name,
     /// Location
     location: Vec3,
-    /// Next waypoint in linked list
-    next: Option<Box<Waypoint<Name>>>,
     /// Directed graph of waypoints (up to 8 links)
     links: Vec<WaypointID>,
     /// Path labels for waypoint classification
@@ -56,18 +54,12 @@ impl<Name> Waypoint<Name> {
             id,
             name,
             location: *location,
-            next: None,
             links: Vec::with_capacity(Self::MAX_LINKS),
             path_label1: label1,
             path_label2: label2,
             path_label3: label3,
             bi_directional,
         }
-    }
-
-    /// Get the next waypoint in the linked list
-    pub fn get_next(&self) -> Option<&Self> {
-        self.next.as_ref().map(|w| w.as_ref())
     }
 
     /// Get number of links from this waypoint
@@ -189,50 +181,77 @@ pub enum CameraWaypointError {
 /// duplicate name or ID resolves to the newest admitted record.
 #[derive(Debug)]
 pub struct WaypointGraph<Name> {
-    head: Option<Box<Waypoint<Name>>>,
+    rows: Vec<Waypoint<Name>>,
+    by_id: HashMap<WaypointID, usize>,
+    by_name: HashMap<String, WaypointNameMatches>,
+}
+
+#[derive(Debug)]
+struct WaypointNameMatches {
+    newest: usize,
+    oldest: usize,
 }
 
 impl<Name> Default for WaypointGraph<Name> {
     fn default() -> Self {
-        Self { head: None }
+        Self {
+            rows: Vec::new(),
+            by_id: HashMap::new(),
+            by_name: HashMap::new(),
+        }
     }
 }
 
 impl<Name: AsRef<str>> WaypointGraph<Name> {
-    pub fn first(&self) -> Option<&Waypoint<Name>> {
-        self.head.as_deref()
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = &Waypoint<Name>> {
+        self.rows.iter().rev()
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &Waypoint<Name>> {
-        std::iter::successors(self.first(), |node| node.get_next())
+    /// Follow the authored roster order from an ID, including its first match.
+    pub fn iter_from_id(&self, id: WaypointID) -> impl Iterator<Item = &Waypoint<Name>> {
+        let end = self.by_id.get(&id).map_or(0, |&index| index + 1);
+        self.rows[..end].iter().rev()
     }
 
     pub fn clear(&mut self) {
-        self.head = None;
+        self.rows.clear();
+        self.by_id.clear();
+        self.by_name.clear();
     }
 
-    pub fn prepend(&mut self, mut waypoint: Waypoint<Name>) {
-        waypoint.next = self.head.take();
-        self.head = Some(Box::new(waypoint));
+    pub fn prepend(&mut self, waypoint: Waypoint<Name>) {
+        let index = self.rows.len();
+        self.by_id.insert(waypoint.id, index);
+        self.by_name
+            .entry(waypoint.name.as_ref().to_owned())
+            .and_modify(|matches| matches.newest = index)
+            .or_insert(WaypointNameMatches {
+                newest: index,
+                oldest: index,
+            });
+        self.rows.push(waypoint);
     }
 
     pub fn by_name(&self, name: &str) -> Option<&Waypoint<Name>> {
-        self.iter().find(|node| node.get_name().as_ref() == name)
+        self.by_name
+            .get(name)
+            .map(|matches| &self.rows[matches.newest])
+    }
+
+    /// C++ Team home uses the last match in the newest-first roster.
+    pub fn oldest_by_name(&self, name: &str) -> Option<&Waypoint<Name>> {
+        self.by_name
+            .get(name)
+            .map(|matches| &self.rows[matches.oldest])
     }
 
     pub fn by_id(&self, id: WaypointID) -> Option<&Waypoint<Name>> {
-        self.iter().find(|node| node.get_id() == id)
+        self.by_id.get(&id).map(|&index| &self.rows[index])
     }
 
-    pub fn by_id_mut(&mut self, id: WaypointID) -> Option<&mut Waypoint<Name>> {
-        let mut current = self.head.as_deref_mut();
-        while let Some(waypoint) = current {
-            if waypoint.get_id() == id {
-                return Some(waypoint);
-            }
-            current = waypoint.next.as_deref_mut();
-        }
-        None
+    fn by_id_mut(&mut self, id: WaypointID) -> Option<&mut Waypoint<Name>> {
+        let index = *self.by_id.get(&id)?;
+        Some(&mut self.rows[index])
     }
 
     pub fn add_link(&mut self, id1: WaypointID, id2: WaypointID) {
@@ -317,6 +336,27 @@ impl<Name: AsRef<str>> WaypointGraph<Name> {
             current = node.get_link(0).and_then(|id| self.by_id(id));
         }
         out
+    }
+
+    /// Follow the first unvisited outgoing link at each step.
+    pub fn walk_unvisited_links(&self, start_name: &str, max_points: usize) -> Vec<Vec3> {
+        let mut points = Vec::new();
+        let mut current = self.by_name(start_name).map(Waypoint::get_id);
+        let mut visited = HashSet::new();
+        let limit = max_points.max(1);
+        while let Some(waypoint) = current.and_then(|id| self.by_id(id)) {
+            if points.len() >= limit {
+                break;
+            }
+            visited.insert(waypoint.id);
+            points.push(waypoint.location);
+            current = waypoint
+                .links
+                .iter()
+                .copied()
+                .find(|candidate| !visited.contains(candidate));
+        }
+        points
     }
 
     /// A bounded AI route has a terminal identity only if it reached a null link.
@@ -444,6 +484,65 @@ impl<Name: AsRef<str>> WaypointGraph<Name> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn indexes_preserve_roster_order_and_exact_first_match() {
+        let mut graph = WaypointGraph::default();
+        for (id, name, x) in [
+            (1, "Start", 1.0),
+            (2, "Start", 2.0),
+            (1, "start", 3.0),
+            (4, "End", 4.0),
+        ] {
+            graph.prepend(Waypoint::new(
+                id,
+                name,
+                &Vec3::new(x, 0.0, 0.0),
+                "",
+                "",
+                "",
+                false,
+            ));
+        }
+        let roster_x: Vec<_> = graph
+            .iter()
+            .map(|waypoint| waypoint.get_location().x)
+            .collect();
+        assert_eq!(roster_x, [4.0, 3.0, 2.0, 1.0]);
+        assert_eq!(graph.by_name("Start").unwrap().get_id(), 2);
+        assert_eq!(graph.oldest_by_name("Start").unwrap().get_id(), 1);
+        assert_eq!(graph.by_name("start").unwrap().get_location().x, 3.0);
+        assert!(graph.by_name("START").is_none());
+
+        graph.add_link(1, 4);
+        let start = graph.by_id(1).unwrap();
+        assert_eq!(start.get_location().x, 3.0);
+        let roster_ids: Vec<_> = graph.iter_from_id(1).map(Waypoint::get_id).collect();
+        let route_ids: Vec<_> = graph
+            .walk_link0_chain(start, 4)
+            .into_iter()
+            .map(Waypoint::get_id)
+            .collect();
+        assert_eq!(roster_ids, [1, 2, 1]);
+        assert_eq!(route_ids, [1, 4]);
+        assert!(graph.iter_from_id(99).next().is_none());
+        graph.add_link(4, 1);
+        graph.add_link(4, 2);
+        let positions = graph.walk_unvisited_links("start", 5);
+        assert_eq!(
+            positions.iter().map(|pos| pos.x).collect::<Vec<_>>(),
+            [3.0, 4.0, 2.0]
+        );
+
+        graph.clear();
+        assert_eq!(graph.iter().len(), 0);
+        assert!(graph.by_id(1).is_none());
+        assert!(graph.by_name("Start").is_none());
+        assert!(graph.oldest_by_name("Start").is_none());
+        graph.prepend(Waypoint::new(1, "Start", &Vec3::ZERO, "", "", "", false));
+        assert_eq!(graph.by_name("Start").unwrap().get_location(), &Vec3::ZERO);
+        assert_eq!(graph.iter_from_id(1).count(), 1);
+    }
 
     #[test]
     fn waveguide_rejects_cycle_and_keeps_other_receiving_roster() {

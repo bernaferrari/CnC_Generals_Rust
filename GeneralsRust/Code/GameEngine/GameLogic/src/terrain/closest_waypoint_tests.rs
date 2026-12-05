@@ -31,10 +31,11 @@ fn closest_waypoint_path_rejects_empty_label() {
     add_path_waypoint(&mut terrain, 2, Coord3D::new(0.0, 0.0, 0.0), ["", "", ""]);
     let origin = Coord3D::new(0.0, 0.0, 0.0);
 
-    assert!(terrain.get_closest_waypoint_on_path(&origin, "").is_none());
+    assert!(terrain.waypoints().closest_on_path(&origin, "").is_none());
     assert_eq!(
         terrain
-            .get_closest_waypoint_on_path(&origin, "rOuTe")
+            .waypoints()
+            .closest_on_path(&origin, "rOuTe")
             .map(Waypoint::get_id),
         Some(1)
     );
@@ -55,25 +56,29 @@ fn closest_waypoint_path_matches_all_slots_without_trimming() {
     for label in ["pRiMaRy", "sEcOnDaRy", "tErTiArY"] {
         assert_eq!(
             terrain
-                .get_closest_waypoint_on_path(&origin, label)
+                .waypoints()
+                .closest_on_path(&origin, label)
                 .map(Waypoint::get_id),
             Some(3)
         );
     }
     assert_eq!(
         terrain
-            .get_closest_waypoint_on_path(&origin, " ")
+            .waypoints()
+            .closest_on_path(&origin, " ")
             .map(Waypoint::get_id),
         Some(4)
     );
     assert!(
         terrain
-            .get_closest_waypoint_on_path(&origin, " Primary ")
+            .waypoints()
+            .closest_on_path(&origin, " Primary ")
             .is_none()
     );
     assert!(
         terrain
-            .get_closest_waypoint_on_path(&origin, "Missing")
+            .waypoints()
+            .closest_on_path(&origin, "Missing")
             .is_none()
     );
 }
@@ -95,13 +100,13 @@ fn closest_waypoint_path_uses_xy_distance() {
     );
     // Map admission grounds Z; change it explicitly to distinguish XY from XYZ distance.
     terrain
-        .get_waypoint_by_id_mut(6)
-        .expect("near waypoint")
-        .set_location_z(1000.0);
+        .waypoints
+        .resample_ground(|x, _| if x == 1.0 { 1000.0 } else { 0.0 });
 
     assert_eq!(
         terrain
-            .get_closest_waypoint_on_path(&Coord3D::new(0.0, 0.0, 0.0), "Route")
+            .waypoints()
+            .closest_on_path(&Coord3D::new(0.0, 0.0, 0.0), "Route")
             .map(Waypoint::get_id),
         Some(6)
     );
@@ -131,13 +136,15 @@ fn closest_waypoint_path_keeps_head_on_ties_and_replaces_it_when_closer() {
 
     assert_eq!(
         terrain
-            .get_closest_waypoint_on_path(&Coord3D::new(0.0, 0.0, 0.0), "Route")
+            .waypoints()
+            .closest_on_path(&Coord3D::new(0.0, 0.0, 0.0), "Route")
             .map(Waypoint::get_id),
         Some(9)
     );
     assert_eq!(
         terrain
-            .get_closest_waypoint_on_path(&Coord3D::new(10.0, 0.0, 0.0), "Route")
+            .waypoints()
+            .closest_on_path(&Coord3D::new(10.0, 0.0, 0.0), "Route")
             .map(Waypoint::get_id),
         Some(7)
     );
@@ -163,7 +170,8 @@ fn closest_waypoint_path_admits_first_match_at_nonfinite_distance() {
 
         assert_eq!(
             terrain
-                .get_closest_waypoint_on_path(&Coord3D::new(0.0, 0.0, 0.0), "Route")
+                .waypoints()
+                .closest_on_path(&Coord3D::new(0.0, 0.0, 0.0), "Route")
                 .map(Waypoint::get_id),
             Some(10)
         );
@@ -188,7 +196,8 @@ fn closest_waypoint_path_replaces_first_infinity_with_later_finite_match() {
 
     assert_eq!(
         terrain
-            .get_closest_waypoint_on_path(&Coord3D::new(0.0, 0.0, 0.0), "Route")
+            .waypoints()
+            .closest_on_path(&Coord3D::new(0.0, 0.0, 0.0), "Route")
             .map(Waypoint::get_id),
         Some(12)
     );
@@ -212,7 +221,8 @@ fn closest_waypoint_path_preserves_strict_nan_comparison_order() {
     );
     assert_eq!(
         first_nan
-            .get_closest_waypoint_on_path(&origin, "Route")
+            .waypoints()
+            .closest_on_path(&origin, "Route")
             .map(Waypoint::get_id),
         Some(15)
     );
@@ -232,7 +242,8 @@ fn closest_waypoint_path_preserves_strict_nan_comparison_order() {
     );
     assert_eq!(
         later_nan
-            .get_closest_waypoint_on_path(&origin, "Route")
+            .waypoints()
+            .closest_on_path(&origin, "Route")
             .map(Waypoint::get_id),
         Some(17)
     );
@@ -257,7 +268,8 @@ fn closest_waypoint_path_keeps_first_match_for_nonfinite_query() {
     for x in [f32::NAN, f32::INFINITY] {
         assert_eq!(
             terrain
-                .get_closest_waypoint_on_path(&Coord3D::new(x, 0.0, 0.0), "Route")
+                .waypoints()
+                .closest_on_path(&Coord3D::new(x, 0.0, 0.0), "Route")
                 .map(Waypoint::get_id),
             Some(19)
         );
@@ -274,7 +286,8 @@ fn closest_waypoint_path_admits_exact_max_distance() {
 
     assert_eq!(
         terrain
-            .get_closest_waypoint_on_path(&Coord3D::new(0.0, 0.0, 0.0), "Route")
+            .waypoints()
+            .closest_on_path(&Coord3D::new(0.0, 0.0, 0.0), "Route")
             .map(Waypoint::get_id),
         Some(20)
     );

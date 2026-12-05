@@ -502,8 +502,7 @@ impl WaveGuideUpdate {
         let Ok(terrain_guard) = terrain.read() else {
             return false;
         };
-        let waypoint_name = AsciiString::from("WaveGuide1");
-        let Some(waypoint) = terrain_guard.get_waypoint_by_name(&waypoint_name) else {
+        let Some(waypoint) = terrain_guard.waypoints().by_name("WaveGuide1") else {
             return true;
         };
 
@@ -515,13 +514,13 @@ impl WaveGuideUpdate {
             self.final_destination = *node.get_location();
             verify = node
                 .get_link(0)
-                .and_then(|id| terrain_guard.get_waypoint_by_id(id));
+                .and_then(|id| terrain_guard.waypoints().by_id(id));
         }
 
         let Some(next_id) = waypoint.get_link(0) else {
             return false;
         };
-        let Some(next) = terrain_guard.get_waypoint_by_id(next_id) else {
+        let Some(next) = terrain_guard.waypoints().by_id(next_id) else {
             return false;
         };
 

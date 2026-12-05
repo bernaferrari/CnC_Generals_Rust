@@ -28,35 +28,6 @@ impl TerrainLogic {
         &self.waypoints
     }
 
-    pub fn get_first_waypoint(&self) -> Option<&Waypoint> {
-        self.waypoints.first()
-    }
-
-    pub fn get_waypoint_by_name(&self, name: &AsciiString) -> Option<&Waypoint> {
-        self.waypoints.by_name(name.as_str())
-    }
-
-    pub fn get_waypoint_by_id(&self, id: WaypointID) -> Option<&Waypoint> {
-        self.waypoints.by_id(id)
-    }
-
-    pub fn walk_link0_chain<'a>(&'a self, start: &'a Waypoint, max_hops: usize) -> Vec<&'a Waypoint> {
-        self.waypoints.walk_link0_chain(start, max_hops)
-    }
-
-    pub fn get_closest_waypoint_on_path(&self, pos: &Coord3D, label: &str) -> Option<&Waypoint> {
-        self.waypoints.closest_on_path(pos, label)
-    }
-
-    pub fn bind_wave_guide1(&self) -> WaveGuide1Bind {
-        self.waypoints.bind_wave_guide1()
-    }
-
-    #[cfg(test)]
-    pub(super) fn get_waypoint_by_id_mut(&mut self, id: WaypointID) -> Option<&mut Waypoint> {
-        self.waypoints.by_id_mut(id)
-    }
-
     pub(super) fn add_waypoint_from_map(&mut self, waypoint: &MapWaypoint) {
         let mut location = Coord3D::new(
             waypoint.location.x,

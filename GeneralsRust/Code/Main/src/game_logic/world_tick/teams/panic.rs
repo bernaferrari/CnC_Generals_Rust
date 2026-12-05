@@ -14,13 +14,13 @@ fn panic_waypoint_extra_distance(terrain: &gamelogic::terrain::TerrainLogic, sta
     let mut extra = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL / 10.0;
     let mut current_id = start_id;
     for _ in 0..5 {
-        let Some(current) = terrain.get_waypoint_by_id(current_id) else {
+        let Some(current) = terrain.waypoints().by_id(current_id) else {
             break;
         };
         let Some(next_id) = current.get_link(0) else {
             break;
         };
-        let Some(next) = terrain.get_waypoint_by_id(next_id) else {
+        let Some(next) = terrain.waypoints().by_id(next_id) else {
             break;
         };
         let a = current.get_location();
@@ -85,19 +85,19 @@ impl GameLogic {
         let terrain = terrain_owner_handle
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let start = terrain.get_closest_waypoint_on_path(&from_terrain, path_label)?;
+        let start = terrain.waypoints().closest_on_path(&from_terrain, path_label)?;
         let waypoint_id = start.get_id();
         let mut current_id = waypoint_id;
         let mut extra = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL / 10.0;
         let mut has_links = false;
         for _ in 0..5 {
-            let current = terrain.get_waypoint_by_id(current_id)?;
+            let current = terrain.waypoints().by_id(current_id)?;
             if current.get_num_links() == 0 {
                 break;
             }
             has_links = true;
             let next_id = current.get_link(0)?;
-            let next = terrain.get_waypoint_by_id(next_id)?;
+            let next = terrain.waypoints().by_id(next_id)?;
             let a = current.get_location();
             let b = next.get_location();
             let dx = b.x - a.x;
@@ -375,7 +375,7 @@ impl GameLogic {
                 let terrain = terrain_owner_handle
                     .read()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
-                let Some(current) = terrain.get_waypoint_by_id(panic.current_waypoint_id) else {
+                let Some(current) = terrain.waypoints().by_id(panic.current_waypoint_id) else {
                     return None;
                 };
                 let count = current.get_num_links();
@@ -387,7 +387,7 @@ impl GameLogic {
                     Some(None)
                 } else {
                     let next_id = current.get_link(index)?;
-                    let next = terrain.get_waypoint_by_id(next_id)?;
+                    let next = terrain.waypoints().by_id(next_id)?;
                     let loc = *next.get_location();
                     let pos = glam::Vec3::new(loc.x, loc.z, loc.y);
                     let extra = panic_waypoint_extra_distance(&terrain, next_id);
@@ -408,7 +408,8 @@ impl GameLogic {
                         .read()
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
                     terrain
-                        .get_waypoint_by_id(panic.current_waypoint_id)
+                        .waypoints()
+                        .by_id(panic.current_waypoint_id)
                         .map(|waypoint| {
                             [
                                 waypoint.get_path_label1().to_string(),

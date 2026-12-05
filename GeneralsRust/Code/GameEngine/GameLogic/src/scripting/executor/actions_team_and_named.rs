@@ -592,11 +592,11 @@ impl ScriptActionDispatcher<'_> {
             return Ok(ScriptActionResult::Success);
         };
 
-        let waypoint_name_ascii = AsciiString::from(waypoint_name.as_str());
         let terrain_owner_handle = get_terrain_logic();
         let Some(position) = terrain_owner_handle.read().ok().and_then(|terrain| {
             terrain
-                .get_waypoint_by_name(&waypoint_name_ascii)
+                .waypoints()
+                .by_name(waypoint_name.as_str())
                 .map(|waypoint| *waypoint.get_location())
         }) else {
             log::warn!("Waypoint '{}' not found for move", waypoint_name);

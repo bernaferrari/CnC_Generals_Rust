@@ -905,19 +905,19 @@ impl GameLogic {
             .terrain()
             .read()
             .expect("owned railroad terrain");
-        let mut out = Vec::new();
-        let mut current = terrain.get_first_waypoint();
-        while let Some(waypoint) = current {
-            let position = waypoint.get_location();
-            out.push(HostWaypointSnap {
-                id: waypoint.get_id(),
-                name: waypoint.get_name().as_str().into(),
-                position: railroad_coord_to_host(position.x, position.y, position.z),
-                link0: waypoint.get_link(0),
-            });
-            current = waypoint.get_next();
-        }
-        out
+        terrain
+            .waypoints()
+            .iter()
+            .map(|waypoint| {
+                let position = waypoint.get_location();
+                HostWaypointSnap {
+                    id: waypoint.get_id(),
+                    name: waypoint.get_name().as_str().into(),
+                    position: railroad_coord_to_host(position.x, position.y, position.z),
+                    link0: waypoint.get_link(0),
+                }
+            })
+            .collect()
     }
 }
 

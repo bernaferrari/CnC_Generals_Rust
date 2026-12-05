@@ -6,13 +6,13 @@ use generals_sim::{GameLogicError, GameLogicResult};
 
 impl HostScriptExecutionDriver<'_> {
     pub(super) fn receiving_map_waypoint(&self, name: &str) -> GameLogicResult<Option<glam::Vec3>> {
-        let waypoint = game_engine::common::ascii_string::AsciiString::from(name);
         let terrain =
             self.world.world_services.terrain().read().map_err(|_| {
                 GameLogicError::Threading("Failed to lock receiving terrain".into())
             })?;
         Ok(terrain
-            .get_waypoint_by_name(&waypoint)
+            .waypoints()
+            .by_name(name)
             .map(|waypoint| *waypoint.get_location()))
     }
 

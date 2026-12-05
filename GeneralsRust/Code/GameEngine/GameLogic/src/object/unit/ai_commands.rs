@@ -1539,10 +1539,13 @@ impl UnitAIUpdate {
                 if let Some(start_id) = command.waypoint {
                     let mut chain: Vec<Waypoint> = Vec::new();
                     if let Ok(terrain_guard) = crate::terrain::get_terrain_logic().read() {
-                        if let Some(start) = terrain_guard.get_waypoint_by_id(start_id) {
+                        if let Some(start) = terrain_guard.waypoints().by_id(start_id) {
                             // C++ setPathFromWaypoint: count > WAYPOINT_PATH_LIMIT.
                             // Also stop at a branch (num_links > 1) like the prior walk.
-                            for node in terrain_guard.walk_link0_chain(start, WAYPOINT_PATH_LIMIT) {
+                            for node in terrain_guard
+                                .waypoints()
+                                .walk_link0_chain(start, WAYPOINT_PATH_LIMIT)
+                            {
                                 chain.push(Waypoint::new(
                                     node.get_id(),
                                     *node.get_location(),

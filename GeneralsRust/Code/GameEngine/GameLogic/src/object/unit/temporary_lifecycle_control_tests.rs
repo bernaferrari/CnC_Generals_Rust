@@ -63,8 +63,8 @@ fn terrain_with_waypoints(add_waypoints: bool, test: impl FnOnce()) {
     // the ambient accessor before entering its scope would populate the
     // process fallback, leaving this fresh world without authored waypoints.
     if add_waypoints {
-        assert!(terrain.get_waypoint_by_id(9_801).is_some());
-        assert!(terrain.get_waypoint_by_id(9_802).is_some());
+        assert!(terrain.waypoints().by_id(9_801).is_some());
+        assert!(terrain.waypoints().by_id(9_802).is_some());
     }
     *stores.services().terrain().write().unwrap() = terrain;
     crate::system::engine_stores::with_active_stores(&stores, test);

@@ -1118,12 +1118,13 @@ impl SnapshotBuilder {
                         )
                     })?;
                     if terrain
-                        .get_waypoint_by_id(panic.panic.current_waypoint_id)
+                        .waypoints()
+                        .by_id(panic.panic.current_waypoint_id)
                         .is_none()
                         || panic
                             .panic
                             .prior_waypoint_id
-                            .is_some_and(|id| terrain.get_waypoint_by_id(id).is_none())
+                            .is_some_and(|id| terrain.waypoints().by_id(id).is_none())
                     {
                         return Err(SaveLoadError::Corrupted(
                             "AI_PANIC continuation references a missing waypoint".to_owned(),

@@ -183,9 +183,9 @@ fn find_named_waypoint_resolves_player_rally() {
         path_label3: String::new(),
         bi_directional: false,
     });
-    let name = AsciiString::from("Player_1_Rally");
     let loc = terrain
-        .get_waypoint_by_name(&name)
+        .waypoints()
+        .by_name("Player_1_Rally")
         .expect("Player_1_Rally")
         .get_location();
     assert!(
@@ -217,7 +217,8 @@ fn terrain_query_load_skips_new_map_finalization() {
     );
     assert!(
         terrain
-            .get_waypoint_by_name(&AsciiString::from("WaveGuide1"))
+            .waypoints()
+            .by_name("WaveGuide1")
             .is_some()
     );
 }

@@ -918,8 +918,7 @@ impl RailroadBehavior {
         let mut anchor_waypoint_id = None;
         if self.anchor_waypoint_id == INVALID_WAYPOINT_ID {
             let mut best_distance = 99999.9;
-            let mut scanner = terrain_guard.get_first_waypoint();
-            while let Some(waypoint) = scanner {
+            for waypoint in terrain_guard.waypoints().iter() {
                 let delta = my_pos - *waypoint.get_location();
                 let dist = delta.length();
                 if dist < best_distance {
@@ -927,7 +926,6 @@ impl RailroadBehavior {
                     anchor_waypoint_id = Some(waypoint.get_id());
                     self.anchor_waypoint_id = waypoint.get_id();
                 }
-                scanner = waypoint.get_next();
             }
         } else {
             anchor_waypoint_id = Some(self.anchor_waypoint_id);
@@ -937,7 +935,7 @@ impl RailroadBehavior {
             return;
         };
 
-        let Some(anchor_waypoint) = terrain_guard.get_waypoint_by_id(anchor_id) else {
+        let Some(anchor_waypoint) = terrain_guard.waypoints().by_id(anchor_id) else {
             return;
         };
 
@@ -970,7 +968,7 @@ impl RailroadBehavior {
             let mut track_point = TrackPoint::new();
             if scanner_wp.get_num_links() > 0 {
                 let next_id = scanner_wp.get_link(0);
-                let next_wp = next_id.and_then(|id| terrain_guard.get_waypoint_by_id(id));
+                let next_wp = next_id.and_then(|id| terrain_guard.waypoints().by_id(id));
                 if let Some(next_wp) = next_wp {
                     let from_pos = *scanner_wp.get_location();
                     let to_pos = *next_wp.get_location();

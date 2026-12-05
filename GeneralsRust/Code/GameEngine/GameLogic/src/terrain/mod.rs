@@ -39,7 +39,7 @@ fn dual_world_registry_unavailable() -> bool {
 /// Maximum terrain name length
 pub const MAX_TERRAIN_NAME_LEN: usize = 64;
 
-pub use generals_sim::terrain::{CAMERA_WAYPOINT_PATH_LIMIT, WAYPOINT_PATH_LIMIT, WaveGuide1Bind};
+pub use generals_sim::terrain::{CAMERA_WAYPOINT_PATH_LIMIT, WAYPOINT_PATH_LIMIT};
 use generals_sim::terrain::{TerrainBoundaries, WaypointGraph};
 
 /// Retain the original string representation at the legacy API boundary.

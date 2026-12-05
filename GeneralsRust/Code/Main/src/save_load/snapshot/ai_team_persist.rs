@@ -440,7 +440,7 @@ pub(super) fn prepare(
             (row.completed, &order.completed_waypoint_labels),
         ] {
             if let Some(id) = id {
-                let waypoint = terrain.get_waypoint_by_id(id).ok_or_else(|| {
+                let waypoint = terrain.waypoints().by_id(id).ok_or_else(|| {
                     SaveLoadError::Corrupted("TMAI waypoint absent from receiving Terrain".into())
                 })?;
                 let actual = [

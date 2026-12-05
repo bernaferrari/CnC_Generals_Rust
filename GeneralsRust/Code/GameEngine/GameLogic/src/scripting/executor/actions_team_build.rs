@@ -83,10 +83,10 @@ impl ScriptActionDispatcher<'_> {
         let waypoint_name = self.get_string_param(action, 1)?;
 
         let destination = {
-            let waypoint_ascii = AsciiString::from(waypoint_name.as_str());
             get_terrain_logic().read().ok().and_then(|terrain| {
                 terrain
-                    .get_waypoint_by_name(&waypoint_ascii)
+                    .waypoints()
+                    .by_name(waypoint_name.as_str())
                     .map(|waypoint| *waypoint.get_location())
             })
         };
@@ -115,13 +115,13 @@ impl ScriptActionDispatcher<'_> {
                         let pos = p.get_coord();
                         crate::common::Coord3D::new(pos.x, pos.y, pos.z)
                     } else {
-                        let waypoint = AsciiString::from(p.get_string());
                         get_terrain_logic()
                             .read()
                             .ok()
                             .and_then(|terrain| {
                                 terrain
-                                    .get_waypoint_by_name(&waypoint)
+                                    .waypoints()
+                                    .by_name(p.get_string())
                                     .map(|w| *w.get_location())
                             })
                             .unwrap_or(destination)
@@ -239,10 +239,10 @@ impl ScriptActionDispatcher<'_> {
         let mut need_move_to_destination = false;
         if !team_proto.get_start_reinforce_waypoint().is_empty() {
             let start_waypoint_name = team_proto.get_start_reinforce_waypoint();
-            let start_waypoint_ascii = AsciiString::from(start_waypoint_name.as_str());
             if let Some(start) = get_terrain_logic().read().ok().and_then(|terrain| {
                 terrain
-                    .get_waypoint_by_name(&start_waypoint_ascii)
+                    .waypoints()
+                    .by_name(start_waypoint_name.as_str())
                     .map(|waypoint| *waypoint.get_location())
             }) {
                 need_move_to_destination = start.x != destination.x || start.y != destination.y;
@@ -796,7 +796,8 @@ impl ScriptActionDispatcher<'_> {
 
             let waypoint_id = terrain_owner_handle.read().ok().and_then(|terrain| {
                 terrain
-                    .get_closest_waypoint_on_path(&member_pos, &waypoint_path_label)
+                    .waypoints()
+                    .closest_on_path(&member_pos, &waypoint_path_label)
                     .map(|waypoint| waypoint.get_id())
             });
             let Some(waypoint_id) = waypoint_id else {
@@ -911,7 +912,8 @@ impl ScriptActionDispatcher<'_> {
 
             let waypoint_id = terrain_owner_handle.read().ok().and_then(|terrain| {
                 terrain
-                    .get_closest_waypoint_on_path(&member_pos, &waypoint_path_label)
+                    .waypoints()
+                    .closest_on_path(&member_pos, &waypoint_path_label)
                     .map(|waypoint| waypoint.get_id())
             });
             let Some(waypoint_id) = waypoint_id else {

@@ -87,7 +87,8 @@ fn wander_and_panic_waypoint_lookup_use_the_driving_world_terrain() {
         let ambient_id = ambient
             .read()
             .expect("foreign terrain")
-            .get_closest_waypoint_on_path(
+            .waypoints()
+            .closest_on_path(
                 &glam::Vec3::new(0.0, 0.0, 0.0),
                 "SharedPath",
             )
@@ -111,7 +112,8 @@ fn wander_and_panic_waypoint_lookup_use_the_driving_world_terrain() {
                 .terrain()
                 .read()
                 .expect("owner terrain")
-                .get_waypoint_by_id(71_002)
+                .waypoints()
+                .by_id(71_002)
                 .expect("owner terminal")
                 .get_path_label1()
                 .as_str(),

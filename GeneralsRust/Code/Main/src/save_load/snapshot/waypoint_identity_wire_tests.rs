@@ -209,7 +209,8 @@ fn assert_full_snapshot_waypoint_preflight_preserves_receiver(
             .terrain()
             .read()
             .unwrap()
-            .get_waypoint_by_id(0)
+            .waypoints()
+            .by_id(0)
             .unwrap()
             .get_path_label1(),
         ""

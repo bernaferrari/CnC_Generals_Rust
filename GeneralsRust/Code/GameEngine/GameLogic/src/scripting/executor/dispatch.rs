@@ -1081,7 +1081,8 @@ impl ScriptActionDispatcher<'_> {
     ) -> Option<WaypointID> {
         get_terrain_logic().read().ok().and_then(|terrain| {
             terrain
-                .get_closest_waypoint_on_path(&reference_pos, waypoint_name_or_path)
+                .waypoints()
+                .closest_on_path(&reference_pos, waypoint_name_or_path)
                 .map(|waypoint| waypoint.get_id())
         })
     }
@@ -1299,10 +1300,10 @@ impl ScriptActionDispatcher<'_> {
         };
 
         let waypoint_pos = {
-            let waypoint_ascii = AsciiString::from(waypoint_name);
             get_terrain_logic().read().ok().and_then(|terrain| {
                 terrain
-                    .get_waypoint_by_name(&waypoint_ascii)
+                    .waypoints()
+                    .by_name(waypoint_name)
                     .map(|w| *w.get_location())
             })
         };
@@ -1464,9 +1465,8 @@ impl ScriptActionDispatcher<'_> {
         &self,
         waypoint_name: &str,
     ) -> Result<Coord3D, ScriptError> {
-        let waypoint_name_ascii = AsciiString::from(waypoint_name);
         if let Ok(terrain) = get_terrain_logic().read() {
-            if let Some(waypoint) = terrain.get_waypoint_by_name(&waypoint_name_ascii) {
+            if let Some(waypoint) = terrain.waypoints().by_name(waypoint_name) {
                 let loc = waypoint.get_location();
                 Ok(Coord3D::new(loc.x, loc.y, loc.z))
             } else {

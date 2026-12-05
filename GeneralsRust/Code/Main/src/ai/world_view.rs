@@ -206,13 +206,11 @@ impl<'a> AiWorldView<'a> {
             .terrain()
             .read()
             .expect("owned AI waypoint chain");
-        let mut result = Vec::new();
-        let mut current = terrain.waypoints().by_id(start);
-        while let Some(way) = current {
-            result.push(*way.get_location());
-            current = way.get_next();
-        }
-        result
+        terrain
+            .waypoints()
+            .iter_from_id(start)
+            .map(|waypoint| *waypoint.get_location())
+            .collect()
     }
     pub(super) fn default_host_team_instance_name(&self, owner: Option<u32>, team: Team) -> String {
         self.world.default_host_team_instance_name(owner, team)

@@ -784,10 +784,10 @@ impl ScriptActionDispatcher<'_> {
         };
 
         let waypoint_pos = {
-            let waypoint_ascii = AsciiString::from(waypoint.as_str());
             get_terrain_logic().read().ok().and_then(|terrain| {
                 terrain
-                    .get_waypoint_by_name(&waypoint_ascii)
+                    .waypoints()
+                    .by_name(waypoint.as_str())
                     .map(|w| *w.get_location())
             })
         };
@@ -903,7 +903,8 @@ impl ScriptActionDispatcher<'_> {
             let terrain_owner_handle = get_terrain_logic();
             let waypoint = terrain_owner_handle.read().ok().and_then(|terrain| {
                 terrain
-                    .get_closest_waypoint_on_path(&source_pos, &waypoint_path)
+                    .waypoints()
+                    .closest_on_path(&source_pos, &waypoint_path)
                     .map(crate::waypoint::Waypoint::from_terrain)
             });
             (source_pos, waypoint)
@@ -1043,10 +1044,10 @@ impl ScriptActionDispatcher<'_> {
             return Ok(ScriptActionResult::Success);
         };
         let waypoint_pos = {
-            let waypoint_ascii = AsciiString::from(waypoint.as_str());
             get_terrain_logic().read().ok().and_then(|terrain| {
                 terrain
-                    .get_waypoint_by_name(&waypoint_ascii)
+                    .waypoints()
+                    .by_name(waypoint.as_str())
                     .map(|w| *w.get_location())
             })
         };
@@ -1142,7 +1143,8 @@ impl ScriptActionDispatcher<'_> {
             let source_pos = *source_guard.get_position();
             get_terrain_logic().read().ok().and_then(|terrain| {
                 terrain
-                    .get_closest_waypoint_on_path(&source_pos, &waypoint_path)
+                    .waypoints()
+                    .closest_on_path(&source_pos, &waypoint_path)
                     .map(crate::waypoint::Waypoint::from_terrain)
             })
         } else {
@@ -1423,10 +1425,10 @@ impl ScriptActionDispatcher<'_> {
         };
 
         let waypoint_pos = {
-            let waypoint_ascii = AsciiString::from(waypoint.as_str());
             get_terrain_logic().read().ok().and_then(|terrain| {
                 terrain
-                    .get_waypoint_by_name(&waypoint_ascii)
+                    .waypoints()
+                    .by_name(waypoint.as_str())
                     .map(|way| *way.get_location())
             })
         };

@@ -169,8 +169,8 @@ fn install_waypoints(game: &mut NativeMatch) {
     map.waypoint_links = vec![(9_801, 9_802)];
     assert!(game.terrain.load_map_geometry(map).is_empty());
     game.pathfinder.rebuild_from_terrain(&game.terrain);
-    assert!(game.terrain.get_waypoint_by_id(9_801).is_some());
-    assert!(game.terrain.get_waypoint_by_id(9_802).is_some());
+    assert!(game.terrain.waypoints().by_id(9_801).is_some());
+    assert!(game.terrain.waypoints().by_id(9_802).is_some());
 }
 
 pub(crate) fn individual_waypoints_use_real_queue_physics_and_inline_second_goal() {

@@ -1568,7 +1568,7 @@ impl ScriptConditionEvaluator<'_> {
             let Some(completed_waypoint_id) = ai.get_completed_waypoint_id() else {
                 continue;
             };
-            let Some(target_waypoint) = terrain.get_waypoint_by_id(completed_waypoint_id) else {
+            let Some(target_waypoint) = terrain.waypoints().by_id(completed_waypoint_id) else {
                 continue;
             };
 

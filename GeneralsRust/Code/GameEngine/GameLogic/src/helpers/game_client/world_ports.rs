@@ -340,40 +340,15 @@ impl ClientScriptActionPort {
         true
     }
 
-    /// Waypoint-chain input for the script camera path. C++ resolves the start
-    /// waypoint through `TheTerrainLogic`; Rust's compatibility path expands
-    /// the first-unvisited link chain here. The chain is built only from this
-    /// world's terrain; the legacy helper's process-global terrain read is
-    /// intentionally not reused.
+    /// Waypoint-chain input for the script camera path.
     pub fn waypoint_chain_by_name(&self, start_name: &str, max_points: usize) -> Vec<Coord3D> {
-        let mut out = Vec::new();
         if start_name.trim().is_empty() {
-            return out;
+            return Vec::new();
         }
         let Ok(terrain) = self.stores.terrain().read() else {
-            return out;
+            return Vec::new();
         };
-        let name = AsciiString::from(start_name);
-        let Some(start) = terrain.get_waypoint_by_name(&name) else {
-            return out;
-        };
-
-        let mut visited = HashSet::new();
-        let mut current_id = Some(start.get_id());
-        let limit = max_points.max(1);
-        while let Some(id) = current_id {
-            if !visited.insert(id) || out.len() >= limit {
-                break;
-            }
-            let Some(waypoint) = terrain.get_waypoint_by_id(id) else {
-                break;
-            };
-            out.push(*waypoint.get_location());
-            current_id = (0..waypoint.get_num_links())
-                .filter_map(|idx| waypoint.get_link(idx))
-                .find(|candidate| !visited.contains(candidate));
-        }
-        out
+        terrain.waypoints().walk_unvisited_links(start_name, max_points)
     }
 
     /// C++ `TheTerrainLogic->getClosestWaypointOnPath`, resolved in this
@@ -383,7 +358,8 @@ impl ClientScriptActionPort {
             .terrain()
             .read()
             .ok()?
-            .get_closest_waypoint_on_path(pos, label)
+            .waypoints()
+            .closest_on_path(pos, label)
             .map(|waypoint| *waypoint.get_location())
     }
 

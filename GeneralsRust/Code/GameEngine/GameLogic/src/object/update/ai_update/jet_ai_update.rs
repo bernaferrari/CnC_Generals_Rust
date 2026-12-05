@@ -2423,7 +2423,8 @@ impl JetAIUpdate {
         let waypoint = if let Some(id) = params.waypoint {
             if let Ok(terrain) = get_terrain_logic().read() {
                 terrain
-                    .get_waypoint_by_id(id)
+                    .waypoints()
+                    .by_id(id)
                     .map(|waypoint| Arc::new(Waypoint::from_terrain(waypoint)))
             } else {
                 None

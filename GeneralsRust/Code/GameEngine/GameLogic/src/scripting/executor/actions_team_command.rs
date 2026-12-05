@@ -239,10 +239,10 @@ impl ScriptActionDispatcher<'_> {
         };
 
         let waypoint_pos = {
-            let waypoint_ascii = AsciiString::from(waypoint.as_str());
             get_terrain_logic().read().ok().and_then(|terrain| {
                 terrain
-                    .get_waypoint_by_name(&waypoint_ascii)
+                    .waypoints()
+                    .by_name(waypoint.as_str())
                     .map(|w| *w.get_location())
             })
         };

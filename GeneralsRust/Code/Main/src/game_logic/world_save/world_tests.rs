@@ -369,7 +369,8 @@ mod landmark_bridge_and_new_map_tests {
     fn terrain_lifecycle_state(world: &GameLogic) -> (String, f32, bool) {
         let terrain = world.world_services.terrain().read().unwrap();
         let waypoint = terrain
-            .get_waypoint_by_id(7)
+            .waypoints()
+            .by_id(7)
             .expect("admitted map waypoint");
         let location = waypoint.get_location();
         assert_eq!(

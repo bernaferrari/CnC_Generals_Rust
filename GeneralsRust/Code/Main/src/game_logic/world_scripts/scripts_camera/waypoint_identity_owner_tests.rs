@@ -101,7 +101,8 @@ fn actual_empty_named_terminal_identity_survives_pending_and_completed_encoded_c
         let owner = source.world_services.terrain();
         let terrain = owner.read().unwrap();
         let terminal = terrain
-            .get_waypoint_by_id(2)
+            .waypoints()
+            .by_id(2)
             .expect("actual empty-name waypoint admitted");
         assert_eq!(terminal.get_name().as_str(), "");
     }

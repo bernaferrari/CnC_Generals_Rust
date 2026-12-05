@@ -506,9 +506,11 @@ impl ScriptEngine {
         let Some(world) = self.owner_world.upgrade() else {
             return;
         };
-        let waypoint = AsciiString::from(reveal.waypoint_name.as_str());
         let position = world.terrain().read().ok().and_then(|terrain| {
-            terrain.get_waypoint_by_name(&waypoint).map(|waypoint| *waypoint.get_location())
+            terrain
+                .waypoints()
+                .by_name(reveal.waypoint_name.as_str())
+                .map(|waypoint| *waypoint.get_location())
         });
         let Some(position) = position else {
             return;

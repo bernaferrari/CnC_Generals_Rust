@@ -373,7 +373,7 @@ impl RailedTransportAIUpdate {
             let Ok(terrain_guard) = terrain.read() else {
                 return Ok(());
             };
-            let Some(waypoint) = terrain_guard.get_waypoint_by_id(end_id) else {
+            let Some(waypoint) = terrain_guard.waypoints().by_id(end_id) else {
                 warn!("RailedTransportAIUpdate: Invalid target waypoint.");
                 return Ok(());
             };
@@ -440,7 +440,7 @@ impl RailedTransportAIUpdate {
         let Ok(terrain_guard) = terrain.read() else {
             return Ok(());
         };
-        if terrain_guard.get_waypoint_by_id(start_id).is_none() {
+        if terrain_guard.waypoints().by_id(start_id).is_none() {
             warn!("RailedTransportAIUpdate: Start waypoint not found.");
             return Ok(());
         }
@@ -518,14 +518,14 @@ impl RailedTransportAIUpdate {
                 prefix.as_str(),
                 i + 1
             ));
-            let start = terrain_guard.get_waypoint_by_name(&name);
+            let start = terrain_guard.waypoints().by_name(name.as_str());
 
             name.format(format_args!(
                 "{}End{:02}",
                 prefix.as_str(),
                 i + 1
             ));
-            let end = terrain_guard.get_waypoint_by_name(&name);
+            let end = terrain_guard.waypoints().by_name(name.as_str());
 
             if let (Some(start), Some(end)) = (start, end) {
                 self.path[i].start_waypoint_id = start.get_id();
@@ -571,7 +571,7 @@ impl RailedTransportAIUpdate {
             }
 
             let end_id = self.path[index].end_waypoint_id;
-            let Some(waypoint) = terrain_guard.get_waypoint_by_id(end_id) else {
+            let Some(waypoint) = terrain_guard.waypoints().by_id(end_id) else {
                 continue;
             };
 
@@ -647,7 +647,7 @@ impl RailedTransportAIUpdate {
         let Ok(terrain_guard) = terrain.read() else {
             return;
         };
-        if terrain_guard.get_waypoint_by_id(start_id).is_none() {
+        if terrain_guard.waypoints().by_id(start_id).is_none() {
             warn!("RailedTransportAIUpdate: Start waypoint not found.");
             return;
         }

@@ -70,7 +70,8 @@ impl ScriptEngine {
         self.terrain
             .read()
             .ok()?
-            .get_waypoint_by_name(&AsciiString::from(name))
+            .waypoints()
+            .by_name(name)
             .map(|waypoint| *waypoint.get_location())
     }
 

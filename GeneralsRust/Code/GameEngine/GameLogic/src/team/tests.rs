@@ -1126,8 +1126,9 @@ mod tests {
         let expected = terrain_owner_handle
             .read()
             .expect("terrain read")
-            .get_first_waypoint()
-            .and_then(|way| way.get_next())
+            .waypoints()
+            .iter()
+            .nth(1)
             .map(|way| *way.get_location())
             .expect("duplicate teamHome tail waypoint");
 

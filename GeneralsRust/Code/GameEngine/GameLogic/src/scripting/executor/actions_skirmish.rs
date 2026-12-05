@@ -52,7 +52,8 @@ impl ScriptActionDispatcher<'_> {
         let (waypoint_id, waypoint_pos) =
             match get_terrain_logic().read().ok().and_then(|terrain| {
                 terrain
-                    .get_closest_waypoint_on_path(&center, &path_label)
+                    .waypoints()
+                    .closest_on_path(&center, &path_label)
                     .map(|way| (way.get_id(), *way.get_location()))
             }) {
                 Some(result) => result,
@@ -122,7 +123,8 @@ impl ScriptActionDispatcher<'_> {
         let path_label = format!("{}{}", waypoint_path_label, mp_index);
         let waypoint_pos = match get_terrain_logic().read().ok().and_then(|terrain| {
             terrain
-                .get_closest_waypoint_on_path(&center, &path_label)
+                .waypoints()
+                .closest_on_path(&center, &path_label)
                 .map(|way| *way.get_location())
         }) {
             Some(pos) => pos,

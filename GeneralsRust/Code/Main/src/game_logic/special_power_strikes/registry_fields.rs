@@ -1943,14 +1943,14 @@ fn particle_waypoint_next(
     random: &game_engine::common::random_value::SessionRandom,
     id: u32,
 ) -> Option<(u32, Vec3)> {
-    let waypoint = terrain.get_waypoint_by_id(id)?;
+    let waypoint = terrain.waypoints().by_id(id)?;
     let count = waypoint.get_num_links();
     if count == 0 {
         return None;
     }
     let which = (random.next_u32() % count as u32) as usize;
     let next_id = waypoint.get_link(which)?;
-    let next = terrain.get_waypoint_by_id(next_id)?;
+    let next = terrain.waypoints().by_id(next_id)?;
     let pos = next.get_location();
     Some((next.get_id(), Vec3::new(pos.x, pos.z, pos.y)))
 }
@@ -1961,7 +1961,7 @@ pub(crate) fn particle_waypoint_initial_override(
     id: u32,
 ) -> Option<(u32, Vec3)> {
     particle_waypoint_next(terrain, random, id).or_else(|| {
-        let pos = terrain.get_waypoint_by_id(id)?.get_location();
+        let pos = terrain.waypoints().by_id(id)?.get_location();
         Some((id, Vec3::new(pos.x, pos.z, pos.y)))
     })
 }

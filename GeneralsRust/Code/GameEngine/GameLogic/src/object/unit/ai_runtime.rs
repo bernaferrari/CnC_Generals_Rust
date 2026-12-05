@@ -1047,7 +1047,7 @@ impl UnitAiRuntime {
             let Some(next_id) = next_id else {
                 break;
             };
-            let Some(next) = terrain.get_waypoint_by_id(next_id) else {
+            let Some(next) = terrain.waypoints().by_id(next_id) else {
                 break;
             };
             current = crate::waypoint::Waypoint::from_terrain(next);

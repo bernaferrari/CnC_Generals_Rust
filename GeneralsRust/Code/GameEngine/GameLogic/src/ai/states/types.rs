@@ -328,7 +328,7 @@ impl AICommandParmsStorage {
             self.waypoint = None;
             if waypoint_id != INVALID_WAYPOINT_ID {
                 if let Ok(terrain) = get_terrain_logic().read() {
-                    if let Some(waypoint) = terrain.get_waypoint_by_id(waypoint_id) {
+                    if let Some(waypoint) = terrain.waypoints().by_id(waypoint_id) {
                         self.waypoint = Some(Arc::new(Waypoint::from_terrain(waypoint)));
                     }
                 }

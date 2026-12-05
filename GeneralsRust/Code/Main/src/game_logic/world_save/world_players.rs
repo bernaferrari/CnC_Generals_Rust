@@ -607,15 +607,7 @@ impl GameLogic {
             .clone()
             .try_read()
             .ok()
-            .map(|terrain| {
-                let mut count = 0usize;
-                let mut current = terrain.get_first_waypoint();
-                while let Some(waypoint) = current {
-                    count += 1;
-                    current = waypoint.get_next();
-                }
-                count
-            })
+            .map(|terrain| terrain.waypoints().iter().len())
             .unwrap_or(0);
         let team_count = self
             .team_factory
