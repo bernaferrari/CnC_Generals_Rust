@@ -11,6 +11,8 @@ use game_engine::common::system::{
     local_file_system::LocalFileSystem,
     subsystem_interface::SubsystemInterface as CommonSubsystemInterface,
 };
+#[cfg(not(target_arch = "wasm32"))]
+use game_engine::common::system::subsystem_interface::SubsystemState as CommonSubsystemState;
 #[cfg(test)]
 use game_engine::get_game_state;
 use log::{debug, error, info, warn};
@@ -190,6 +192,20 @@ impl FileSystemSubsystem {
         application: &game_engine::common::common_services::ApplicationChannels,
         startup_archives: &[ArchiveImage],
     ) -> Result<()> {
+        Self::mount_common_files_with_images_inner(
+            file_system,
+            application,
+            startup_archives,
+            true,
+        )
+    }
+
+    fn mount_common_files_with_images_inner(
+        file_system: &mut FileSystem,
+        application: &game_engine::common::common_services::ApplicationChannels,
+        startup_archives: &[ArchiveImage],
+        log_inizh_probe: bool,
+    ) -> Result<()> {
         // Initialize the shared Common file system used by INI/map/texture loaders.
         let mut search_paths = vec![
             PathBuf::from("."),
@@ -276,35 +292,77 @@ impl FileSystemSubsystem {
             file_system.clear_cache();
         }
 
+        if log_inizh_probe {
+            Self::log_inizh_detection(file_system, startup_archives);
+        }
+        Ok(())
+    }
+
+    fn log_inizh_detection(file_system: &FileSystem, startup_archives: &[ArchiveImage]) {
         if file_system.does_file_exist("INIZH.big") {
             info!("Common FileSystem: INIZH.big detected");
         } else if !startup_archives.iter().any(|archive| archive.name.eq_ignore_ascii_case("INIZH.big")) {
             warn!("Common FileSystem: INIZH.big not detected in configured search paths");
         }
-        Ok(())
-    }
-}
-
-impl SubsystemInterface for FileSystemSubsystem {
-    fn name(&self) -> &'static str {
-        "FileSystem"
     }
 
-    fn init(&mut self) -> Result<()> {
-        info!("Initializing FileSystem subsystem");
+    /// Produce the Common filesystem mount in an owned value. The scan/open/index
+    /// work is filesystem IO only; admission into the receiving application's
+    /// shared filesystem remains a single ordered swap at FileSystem's normal
+    /// sequence position.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn produce_common_filesystem_plan(
+        application: Arc<game_engine::common::common_services::ApplicationChannels>,
+        startup_archives: Vec<ArchiveImage>,
+    ) -> Result<FileSystem> {
+        let mut prepared = FileSystem::new();
+        Self::mount_common_files_with_images_inner(
+            &mut prepared,
+            &application,
+            &startup_archives,
+            false,
+        )?;
+        Ok(prepared)
+    }
 
+    /// Admit a completed mount plan at FileSystem's ordered position. Production
+    /// boots start with an empty shared filesystem, so swapping in the prepared
+    /// value is exactly the same end state as mounting in place. A pre-populated
+    /// filesystem (tests or embedders) keeps the legacy in-place behavior.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn admit_common_filesystem_plan(&self, prepared: FileSystem) -> Result<()> {
+        let services = game_engine::common::common_services::common_services();
+        let mut file_system = services.application.file_system
+            .lock()
+            .map_err(|_| anyhow!("Failed to lock Common FileSystem"))?;
+        if file_system.backend_count() == 0
+            && CommonSubsystemInterface::state(&*file_system) == CommonSubsystemState::Uninitialized
         {
-            let services = game_engine::common::common_services::common_services();
-            let mut file_system = services.application.file_system
-                .lock()
-                .map_err(|_| anyhow!("Failed to lock Common FileSystem"))?;
+            *file_system = prepared;
+            Self::log_inizh_detection(&*file_system, &self.startup_archives);
+        } else {
             Self::mount_common_files_with_images(
                 &mut file_system,
                 &services.application,
                 &self.startup_archives,
             )?;
         }
+        Ok(())
+    }
 
+    fn mount_shared_common_files(&self) -> Result<()> {
+        let services = game_engine::common::common_services::common_services();
+        let mut file_system = services.application.file_system
+            .lock()
+            .map_err(|_| anyhow!("Failed to lock Common FileSystem"))?;
+        Self::mount_common_files_with_images(
+            &mut file_system,
+            &services.application,
+            &self.startup_archives,
+        )
+    }
+
+    fn complete_initialization_after_common_mount(&mut self) -> Result<()> {
         // Create local file system first (matches C++ order)
         let local_fs = crate::assets::LocalFileSystem::new();
         self.local_file_system = Some(local_fs);
@@ -318,6 +376,18 @@ impl SubsystemInterface for FileSystemSubsystem {
         self.initialized = true;
         info!("FileSystem subsystem initialized");
         Ok(())
+    }
+}
+
+impl SubsystemInterface for FileSystemSubsystem {
+    fn name(&self) -> &'static str {
+        "FileSystem"
+    }
+
+    fn init(&mut self) -> Result<()> {
+        info!("Initializing FileSystem subsystem");
+        self.mount_shared_common_files()?;
+        self.complete_initialization_after_common_mount()
     }
 
     fn reset(&mut self) -> Result<()> {
@@ -937,16 +1007,15 @@ impl AudioManagerSubsystem {
         );
         audio_manager.set_on(self._speech_on, crate::assets::AudioAffect::Speech);
     }
-}
 
-impl SubsystemInterface for AudioManagerSubsystem {
-    fn name(&self) -> &'static str {
-        "AudioManager"
-    }
-
-    fn init(&mut self) -> Result<()> {
-        info!("Initializing AudioManager subsystem");
-        self.sound_effects_table = crate::assets::SoundEffectsTable::load_default();
+    /// Admit a sound-effects table produced before AudioManager's ordered
+    /// sequence position. Table production is pure IO/parse into an owned
+    /// value; all subsystem mutation stays here on the initializing thread.
+    fn init_with_sound_effects_table(
+        &mut self,
+        sound_effects_table: Option<crate::assets::SoundEffectsTable>,
+    ) -> Result<()> {
+        self.sound_effects_table = sound_effects_table;
         if let Some(table) = self.sound_effects_table.as_ref() {
             if table.is_empty() {
                 self.sound_effects_table = None;
@@ -970,6 +1039,18 @@ impl SubsystemInterface for AudioManagerSubsystem {
                 Ok(())
             }
         }
+    }
+}
+
+impl SubsystemInterface for AudioManagerSubsystem {
+    fn name(&self) -> &'static str {
+        "AudioManager"
+    }
+
+    fn init(&mut self) -> Result<()> {
+        info!("Initializing AudioManager subsystem");
+        let sound_effects_table = crate::assets::SoundEffectsTable::load_default();
+        self.init_with_sound_effects_table(sound_effects_table)
     }
 
     fn reset(&mut self) -> Result<()> {
@@ -1912,6 +1993,40 @@ impl Drop for ApplicationServices {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn join_scoped_boot_worker<T>(handle: std::thread::ScopedJoinHandle<'_, T>) -> T {
+    match handle.join() {
+        Ok(value) => value,
+        Err(payload) => std::panic::resume_unwind(payload),
+    }
+}
+
+/// Rebind the exact service views the main initializing thread would have seen.
+/// The boot workers only produce owned values; this scoped publish exists so
+/// their legacy resolver helpers observe the same instance-scoped scan cache
+/// and still-empty Main archive slot as the serial path. No worker admits its
+/// result into a shared subsystem catalog.
+#[cfg(not(target_arch = "wasm32"))]
+fn with_boot_tls_views<R>(
+    common: Option<Arc<game_engine::common::common_services::CommonServices>>,
+    main: Option<Arc<crate::main_services::MainServices>>,
+    f: impl FnOnce() -> R,
+) -> R {
+    match common {
+        Some(common) => game_engine::common::common_services::with_common_services(
+            &common,
+            || match main {
+                Some(main) => crate::main_services::with_main_services(&main, f),
+                None => f(),
+            },
+        ),
+        None => match main {
+            Some(main) => crate::main_services::with_main_services(&main, f),
+            None => f(),
+        },
+    }
+}
+
 pub struct SubsystemManager {
     subsystems: Vec<Box<dyn SubsystemStorage>>,
     indices_by_type: HashMap<TypeId, usize>,
@@ -2025,6 +2140,18 @@ impl SubsystemManager {
 
     fn initialize_all_with_application_services(
         &mut self,
+        application_services: Option<&mut ApplicationServices>,
+    ) -> Result<()> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let result = self.initialize_all_with_application_services_parallel(application_services);
+        #[cfg(target_arch = "wasm32")]
+        let result = self.initialize_all_with_application_services_serial(application_services);
+        result
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn initialize_all_with_application_services_serial(
+        &mut self,
         mut application_services: Option<&mut ApplicationServices>,
     ) -> Result<()> {
         info!("Starting subsystem initialization sequence");
@@ -2125,6 +2252,249 @@ impl SubsystemManager {
         );
 
         Ok(())
+    }
+
+    /// Native boot fan-out for the two heavyweight subsystem producers that can
+    /// be shaped as owned production + ordered admission without touching their
+    /// INI implementations: the Common filesystem mount plan and the audio
+    /// sound-effects table. PlayerTemplate remains serial here because its
+    /// parse interns through the shared NameKey namespace and its discovery /
+    /// admission implementation lives in Common INI code outside this slice.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn initialize_all_with_application_services_parallel(
+        &mut self,
+        mut application_services: Option<&mut ApplicationServices>,
+    ) -> Result<()> {
+        info!("Starting subsystem initialization sequence");
+        self.start_time = Some(StartupInstant::now());
+        self.initialized = false;
+
+        let mut initialized = HashSet::new();
+
+        std::thread::scope(|scope| -> Result<()> {
+            let overlap_file_system = self
+                .initialization_order
+                .iter()
+                .any(|name| *name == "FileSystem")
+                && self.get::<FileSystemSubsystem>().is_some();
+            let overlap_audio = self
+                .initialization_order
+                .iter()
+                .any(|name| *name == "AudioManager")
+                && self.get::<AudioManagerSubsystem>().is_some();
+            // Probe-only managers must not manufacture test-ambient services merely
+            // because the parallel path consulted them.
+            let common_services = if overlap_file_system || overlap_audio {
+                game_engine::common::common_services::try_common_services()
+            } else {
+                None
+            };
+            let main_services = if overlap_audio {
+                crate::main_services::try_main_services()
+            } else {
+                None
+            };
+
+            let mut file_system_worker = None;
+            if overlap_file_system
+                && let Some(files) = self.get::<FileSystemSubsystem>()
+                && let Some(common) = common_services.as_ref()
+            {
+                let application = Arc::clone(&common.application);
+                let common = Arc::clone(common);
+                let startup_archives = files.startup_archives.clone();
+                file_system_worker = Some(scope.spawn(move || {
+                    game_engine::common::common_services::with_common_services(&common, move || {
+                        FileSystemSubsystem::produce_common_filesystem_plan(
+                            application,
+                            startup_archives,
+                        )
+                    })
+                }));
+            }
+
+            let mut audio_worker = None;
+            if overlap_audio {
+                let common = common_services.clone();
+                let main = main_services.clone();
+                audio_worker = Some(scope.spawn(move || {
+                    with_boot_tls_views(common, main, || {
+                        crate::assets::SoundEffectsTable::load_default()
+                    })
+                }));
+            }
+
+            // Initialize in the predefined order. Joining each worker at its
+            // ordered position preserves the C++ admission/error order; the
+            // workers only overlap production IO with each other.
+            for &target_name in &self.initialization_order {
+                let start_time = StartupInstant::now();
+                match self.indices_by_name.get(target_name).copied() {
+                    Some(index) => {
+                        if target_name == "MessageStream" {
+                            if let Some(services) = application_services.as_deref_mut() {
+                                if let Err(error) = services.initialize_named(target_name) {
+                                    if let Some(handle) = file_system_worker.take() {
+                                        let _ = handle.join();
+                                    }
+                                    if let Some(handle) = audio_worker.take() {
+                                        let _ = handle.join();
+                                    }
+                                    return Err(error);
+                                }
+                            }
+                        }
+                        let slot = self
+                            .subsystems
+                            .get_mut(index)
+                            .expect("subsystem index must be valid");
+
+                        info!("Initializing subsystem: {}", target_name);
+
+                        let init_result = if target_name == "FileSystem"
+                            && file_system_worker.is_some()
+                        {
+                            info!("Initializing FileSystem subsystem");
+                            let handle = file_system_worker
+                                .take()
+                                .expect("FileSystem worker presence checked");
+                            match join_scoped_boot_worker(handle) {
+                                Ok(prepared) => {
+                                    let files = slot
+                                        .as_any_mut()
+                                        .downcast_mut::<FileSystemSubsystem>()
+                                        .expect("FileSystem subsystem type must match its name");
+                                    files
+                                        .admit_common_filesystem_plan(prepared)
+                                        .and_then(|()| files.complete_initialization_after_common_mount())
+                                }
+                                Err(error) => Err(error),
+                            }
+                        } else if target_name == "AudioManager" && audio_worker.is_some() {
+                            info!("Initializing AudioManager subsystem");
+                            let handle = audio_worker
+                                .take()
+                                .expect("AudioManager worker presence checked");
+                            let sound_effects_table = join_scoped_boot_worker(handle);
+                            let audio = slot
+                                .as_any_mut()
+                                .downcast_mut::<AudioManagerSubsystem>()
+                                .expect("AudioManager subsystem type must match its name");
+                            audio.init_with_sound_effects_table(sound_effects_table)
+                        } else {
+                            slot.init()
+                        };
+
+                        if let Err(e) = init_result {
+                            if let Some(handle) = file_system_worker.take() {
+                                let _ = handle.join();
+                            }
+                            if let Some(handle) = audio_worker.take() {
+                                let _ = handle.join();
+                            }
+                            error!("Failed to initialize subsystem {}: {}", target_name, e);
+                            return Err(anyhow!(
+                                "Subsystem {} initialization failed: {}",
+                                target_name,
+                                e
+                            ));
+                        }
+
+                        let duration = start_time.elapsed();
+                        info!(
+                            "✅ {} initialized in {:.2}ms",
+                            target_name,
+                            duration.as_millis()
+                        );
+                        initialized.insert(index);
+                    }
+                    None => {
+                        if let Some(services) = application_services.as_deref_mut() {
+                            match services.initialize_named(target_name) {
+                                Ok(true) => continue,
+                                Ok(false) => {}
+                                Err(error) => {
+                                    if let Some(handle) = file_system_worker.take() {
+                                        let _ = handle.join();
+                                    }
+                                    if let Some(handle) = audio_worker.take() {
+                                        let _ = handle.join();
+                                    }
+                                    return Err(error);
+                                }
+                            }
+                        } else if ApplicationServices::owns_name(target_name) {
+                            // Direct engine fixtures do not own application services.
+                            continue;
+                        }
+                        let err = anyhow!("Subsystem {} not found during initialization", target_name);
+                        error!("{}", err);
+                        if let Some(handle) = file_system_worker.take() {
+                            let _ = handle.join();
+                        }
+                        if let Some(handle) = audio_worker.take() {
+                            let _ = handle.join();
+                        }
+                        return Err(err);
+                    }
+                }
+            }
+
+            // Initialize any remaining subsystems not in the order list.
+            for (index, slot) in self.subsystems.iter_mut().enumerate() {
+                if initialized.contains(&index) {
+                    continue;
+                }
+                let name = slot.name();
+                info!("Initializing additional subsystem: {}", name);
+                if let Err(e) = slot.init() {
+                    if let Some(handle) = file_system_worker.take() {
+                        let _ = handle.join();
+                    }
+                    if let Some(handle) = audio_worker.take() {
+                        let _ = handle.join();
+                    }
+                    error!("Failed to initialize additional subsystem {}: {}", name, e);
+                    return Err(anyhow!(
+                        "Additional subsystem {} initialization failed: {}",
+                        name,
+                        e
+                    ));
+                }
+            }
+
+            // Post-process loading phase.
+            info!("Running post-process loading for all subsystems");
+            for slot in &mut self.subsystems {
+                let name = slot.name();
+                if let Err(e) = slot.post_process_load() {
+                    if let Some(handle) = file_system_worker.take() {
+                        let _ = handle.join();
+                    }
+                    if let Some(handle) = audio_worker.take() {
+                        let _ = handle.join();
+                    }
+                    error!("Post-process loading failed for {}: {}", name, e);
+                    return Err(anyhow!(
+                        "Subsystem {} post-process loading failed: {}",
+                        name,
+                        e
+                    ));
+                }
+            }
+
+            self.initialized = true;
+            let total_time = self
+                .start_time
+                .map(|start| start.elapsed())
+                .unwrap_or_default();
+            info!(
+                "✅ All subsystems initialized successfully in {:.2}ms",
+                total_time.as_millis()
+            );
+
+            Ok(())
+        })
     }
 
     /// Reset all subsystems (for new games)
