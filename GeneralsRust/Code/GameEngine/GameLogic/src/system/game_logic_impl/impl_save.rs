@@ -91,49 +91,6 @@ impl GameLogic {
     }
 
     // =========================================================================
-    // C++ Parity: Superweapon restrictions
-    // =========================================================================
-
-    pub fn get_superweapon_restriction(&self) -> UnsignedShort {
-        self.superweapon_restriction
-    }
-
-    pub fn set_superweapon_restriction(&mut self, restriction: UnsignedShort) {
-        self.superweapon_restriction = restriction;
-    }
-
-    pub fn snapshot_buildable_status_overrides(&self) -> Vec<(String, Int)> {
-        let mut entries: Vec<(String, Int)> = self
-            .buildable_status_overrides
-            .iter()
-            .map(|(name, status)| (name.clone(), *status))
-            .collect();
-        entries.sort_by(|a, b| a.0.cmp(&b.0));
-        entries
-    }
-
-    pub fn restore_buildable_status_overrides(&mut self, entries: Vec<(String, Int)>) {
-        self.buildable_status_overrides = entries.into_iter().collect();
-    }
-
-    pub fn snapshot_control_bar_overrides_raw(&self) -> Vec<(String, Option<String>)> {
-        let mut entries: Vec<(String, Option<String>)> = self
-            .control_bar_overrides
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect();
-        entries.sort_by(|a, b| a.0.cmp(&b.0));
-        entries
-    }
-
-    pub fn restore_control_bar_overrides_raw(&mut self, entries: Vec<(String, Option<String>)>) {
-        *self.control_bar_overrides.write().unwrap_or_else(|e| e.into_inner()) =
-            entries.into_iter().collect();
-    }
-
-    // =========================================================================
     // C++ Parity: Object TOC for save/load
     // =========================================================================
 

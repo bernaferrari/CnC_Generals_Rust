@@ -303,7 +303,7 @@ pub(super) fn execute(case: &str) {
         save.close().unwrap();
     }
     let valid = std::fs::read(&valid_path).unwrap();
-    assert_eq!(valid[0], 12, "detached Core object stream version");
+    assert_eq!(valid[0], 13, "detached Core object stream version");
     let mut ai_prefix = vec![AI_TAG.len() as u8];
     ai_prefix.extend_from_slice(AI_TAG.as_bytes());
     let ai_rows = occurrences(&valid, &ai_prefix);

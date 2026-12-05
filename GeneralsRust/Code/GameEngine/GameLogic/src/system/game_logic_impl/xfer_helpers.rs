@@ -1,83 +1,3 @@
-fn xfer_sorted_string_int_map(
-    xfer: &mut dyn Xfer,
-    map: &mut HashMap<String, Int>,
-) -> Result<(), XferStatus> {
-    let mut count = if xfer.get_xfer_mode() == XferMode::Load {
-        0u32
-    } else {
-        map.len() as u32
-    };
-    xfer.xfer_unsigned_int(&mut count)?;
-
-    match xfer.get_xfer_mode() {
-        XferMode::Save | XferMode::Crc => {
-            let mut entries: Vec<_> = map
-                .iter()
-                .map(|(key, value)| (key.clone(), *value))
-                .collect();
-            entries.sort_by(|a, b| a.0.cmp(&b.0));
-            for (mut key, mut value) in entries {
-                xfer.xfer_string(&mut key)?;
-                xfer.xfer_int(&mut value)?;
-            }
-        }
-        XferMode::Load => {
-            map.clear();
-            for _ in 0..count {
-                let mut key = String::new();
-                let mut value: Int = 0;
-                xfer.xfer_string(&mut key)?;
-                xfer.xfer_int(&mut value)?;
-                map.insert(key, value);
-            }
-        }
-        XferMode::Invalid => return Err(XferStatus::ModeUnknown),
-    }
-
-    Ok(())
-}
-
-fn xfer_control_bar_overrides(
-    xfer: &mut dyn Xfer,
-    map: &mut HashMap<String, Option<String>>,
-) -> Result<(), XferStatus> {
-    match xfer.get_xfer_mode() {
-        XferMode::Save | XferMode::Crc => {
-            let mut entries: Vec<_> = map
-                .iter()
-                .map(|(key, value)| (key.clone(), value.clone().unwrap_or_default()))
-                .collect();
-            entries.sort_by(|a, b| a.0.cmp(&b.0));
-
-            for (mut key, mut value) in entries {
-                xfer.xfer_string(&mut key)?;
-                xfer.xfer_string(&mut value)?;
-            }
-
-            let mut empty = String::new();
-            xfer.xfer_string(&mut empty)?;
-        }
-        XferMode::Load => {
-            map.clear();
-            loop {
-                let mut key = String::new();
-                xfer.xfer_string(&mut key)?;
-                if key.is_empty() {
-                    break;
-                }
-
-                let mut value = String::new();
-                xfer.xfer_string(&mut value)?;
-                let value = if value.is_empty() { None } else { Some(value) };
-                map.insert(key, value);
-            }
-        }
-        XferMode::Invalid => return Err(XferStatus::ModeUnknown),
-    }
-
-    Ok(())
-}
-
 fn control_bar_override_key(command_set_name: &str, slot: i32) -> Option<String> {
     crate::control_bar::control_bar_override_key(command_set_name, slot)
 }
@@ -265,9 +185,8 @@ fn xfer_polygon_snapshot(poly: &mut crate::polygon_trigger::PolygonTrigger, xfer
 }
 
 fn xfer_game_logic_state(logic: &mut GameLogic, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-    // Detached object fixture stream. Sales and session settings belong to
-    // the typed Main archive.
-    let current_version: XferVersion = 12;
+    // Detached object fixture stream. The shipped world captures session settings directly.
+    let current_version: XferVersion = 13;
     let mut version = current_version;
     xfer.xfer_version(&mut version, current_version)?;
     if version != current_version {
@@ -323,24 +242,7 @@ fn xfer_game_logic_state(logic: &mut GameLogic, xfer: &mut dyn Xfer) -> Result<(
 
     xfer_cave_system_snapshot(logic, xfer)?;
     logic.owning_world_services().ok_or(XferStatus::InvalidData)?;
-    xfer.xfer_bool(&mut logic.is_scoring_enabled)?;
-    xfer_polygon_triggers(logic, xfer)?;
-
-    let mut rank_level_limit = logic.get_rank_level_limit();
-    xfer.xfer_int(&mut rank_level_limit)?;
-    logic.set_rank_level_limit(rank_level_limit);
-
-    xfer_buildable_overrides_sentinel(xfer, &mut logic.buildable_status_overrides)?;
-    xfer.xfer_bool(&mut logic.show_behind_building_markers)?;
-    xfer.xfer_bool(&mut logic.draw_icon_ui)?;
-    xfer.xfer_bool(&mut logic.show_dynamic_lod)?;
-    xfer_control_bar_overrides(
-        xfer,
-        &mut logic.control_bar_overrides.write().unwrap_or_else(|e| e.into_inner()),
-    )?;
-    xfer.xfer_unsigned_short(&mut logic.superweapon_restriction)?;
-
-    Ok(())
+    xfer_polygon_triggers(logic, xfer)
 }
 
 fn xfer_cave_system_snapshot(logic: &mut GameLogic, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
@@ -399,40 +301,6 @@ fn xfer_polygon_triggers(logic: &GameLogic, xfer: &mut dyn Xfer) -> Result<(), X
     }
     if is_load {
         pathfinder_new_map_after_polygon_load(logic)?;
-    }
-    Ok(())
-}
-
-fn xfer_buildable_overrides_sentinel(
-    xfer: &mut dyn Xfer,
-    map: &mut HashMap<String, Int>,
-) -> Result<(), XferStatus> {
-    // C++ v>=7: name + BuildableStatus until empty name (no count prefix).
-    match xfer.get_xfer_mode() {
-        XferMode::Save | XferMode::Crc => {
-            let mut entries: Vec<_> = map.iter().map(|(k, v)| (k.clone(), *v)).collect();
-            entries.sort_by(|a, b| a.0.cmp(&b.0));
-            for (mut name, mut status) in entries {
-                xfer.xfer_ascii_string(&mut name)?;
-                xfer.xfer_int(&mut status)?;
-            }
-            let mut empty = String::new();
-            xfer.xfer_ascii_string(&mut empty)?;
-        }
-        XferMode::Load => {
-            map.clear();
-            loop {
-                let mut name = String::new();
-                xfer.xfer_ascii_string(&mut name)?;
-                if name.is_empty() {
-                    break;
-                }
-                let mut status: Int = 0;
-                xfer.xfer_int(&mut status)?;
-                map.insert(name, status);
-            }
-        }
-        XferMode::Invalid => return Err(XferStatus::ModeUnknown),
     }
     Ok(())
 }

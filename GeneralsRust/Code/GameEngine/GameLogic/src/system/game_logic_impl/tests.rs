@@ -165,43 +165,6 @@ mod tests {
     }
 
     #[test]
-    fn control_bar_overrides_xfer_as_cpp_key_value_sentinel_list() {
-        let _fixture = test_state_lock();
-        let mut overrides = HashMap::new();
-        overrides.insert(
-            "0AmericaVehicleCommandSet".to_string(),
-            Some("Command_Construct".to_string()),
-        );
-        overrides.insert("AAmericaVehicleCommandSet".to_string(), None);
-
-        let path = std::env::temp_dir().join(format!(
-            "generalsrust_control_bar_overrides_{}.xfer",
-            std::process::id()
-        ));
-        let path_string = path.to_string_lossy().to_string();
-
-        let mut save = XferSave::new();
-        save.open(path_string.clone()).unwrap();
-        xfer_control_bar_overrides(&mut save, &mut overrides).unwrap();
-        save.close().unwrap();
-
-        let mut loaded = HashMap::new();
-        let mut load = XferLoad::new();
-        load.open(path_string.clone()).unwrap();
-        xfer_control_bar_overrides(&mut load, &mut loaded).unwrap();
-        load.close().unwrap();
-        let _ = std::fs::remove_file(path);
-
-        assert_eq!(
-            loaded
-                .get("0AmericaVehicleCommandSet")
-                .and_then(|v| v.as_deref()),
-            Some("Command_Construct")
-        );
-        assert_eq!(loaded.get("AAmericaVehicleCommandSet"), Some(&None));
-    }
-
-    #[test]
     fn test_object_id_allocation() {
         let _fixture = test_state_lock();
         let mut logic = GameLogic::new();
@@ -1083,7 +1046,7 @@ mod tests {
         }
         let _ = std::fs::remove_file(&path);
         assert_eq!(load_logic.frame, 42);
-        assert_eq!(load_logic.get_rank_level_limit(), 2, "C++ v5 rank cap Xfer");
+        assert_eq!(load_logic.get_rank_level_limit(), 4, "the object fixture leaves the receiving session rank cap alone");
         assert_eq!(save_logic.get_rank_level_limit(), 2);
         assert!(
             load_logic

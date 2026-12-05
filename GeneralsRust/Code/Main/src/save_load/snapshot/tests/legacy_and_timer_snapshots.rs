@@ -897,6 +897,11 @@ fn snapshot_round_trips_v18_ui_script_radar_water_drawable() {
             source.native_hulk_max_lifetime_override = 42;
             source.set_rank_points_to_add_at_game_start(15);
             source.set_draw_icon_ui(false);
+            source.set_show_behind_building_markers(false);
+            source.set_show_dynamic_lod(false);
+            source.set_buildable_status_override("AmericaTankCrusader", 2);
+            source.set_control_bar_override("AmericaWarFactoryCommandSet", 0, Some("Command_Construct"));
+            source.set_control_bar_override("AmericaWarFactoryCommandSet", 10, None);
             let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
             {
                 engine.restore_named_trackers(
@@ -920,6 +925,7 @@ fn snapshot_round_trips_v18_ui_script_radar_water_drawable() {
 
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
+            let snapshot = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
             assert_eq!(snapshot.world_runtime.rank_level_limit, 8);
             assert!(!snapshot.world_runtime.draw_icon_ui);
             let lifecycle = snapshot.lifecycle_records.native_lifecycle.as_ref().unwrap();
@@ -952,11 +958,23 @@ fn snapshot_round_trips_v18_ui_script_radar_water_drawable() {
             gamelogic::helpers::TheGameLogic::set_hulk_max_lifetime_override(-1);
             gamelogic::helpers::TheGameLogic::set_rank_points_to_add_at_game_start(0);
             let mut restored = GameLogic::new();
+            restored.set_buildable_status_override("StaleTemplate", 1);
+            restored.set_control_bar_override("AmericaWarFactoryCommandSet", 1, Some("StaleCommand"));
             builder
                 .restore_from_snapshot(&snapshot, &mut restored)
                 .expect("restore");
             assert_eq!(restored.rank_level_limit(), 8);
             assert!(!restored.get_draw_icon_ui());
+            assert!(!restored.show_behind_building_markers());
+            assert!(!restored.show_dynamic_lod());
+            assert_eq!(restored.find_buildable_status_override("AmericaTankCrusader"), Some(2));
+            assert_eq!(restored.find_buildable_status_override("StaleTemplate"), None);
+            assert_eq!(
+                restored.find_control_bar_override("AmericaWarFactoryCommandSet", 0),
+                Some(Some("Command_Construct"))
+            );
+            assert_eq!(restored.find_control_bar_override("AmericaWarFactoryCommandSet", 10), Some(None));
+            assert_eq!(restored.find_control_bar_override("AmericaWarFactoryCommandSet", 1), None);
             assert!(
                 gamelogic::helpers::TheGameLogic::get_draw_icon_ui(),
                 "receiving restore must leave standalone Core drawIconUI unchanged"

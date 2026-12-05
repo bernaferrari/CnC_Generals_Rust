@@ -307,7 +307,6 @@ pub struct GameLogic {
     /// Rank cap for a standalone logic without an EngineStores owner.
     standalone_rank_level_limit: Int,
     buildable_status_overrides: HashMap<String, Int>,
-    superweapon_restriction: UnsignedShort,
 
     // Update module tracking (sleepy vs normal updates)
     sleepy_updates: SleepyUpdateQueue,
@@ -412,7 +411,6 @@ impl GameLogic {
             show_dynamic_lod: true,
             standalone_rank_level_limit: crate::player::DEFAULT_RANK_LEVEL_LIMIT,
             buildable_status_overrides: HashMap::new(),
-            superweapon_restriction: 0,
             sleepy_updates: SleepyUpdateQueue::default(),
             normal_updates: Vec::new(),
             module_lookup: HashMap::new(),
