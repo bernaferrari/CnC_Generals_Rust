@@ -4,11 +4,11 @@
 //! DX admission, UV transforms and drawing are explicitly outside this oracle.
 use super::*;
 
-#[derive(Deserialize)]
+#[derive(serde::Deserialize)]
 struct Fixture {
     scenarios: Vec<Scenario>,
 }
-#[derive(Deserialize)]
+#[derive(serde::Deserialize)]
 struct Scenario {
     scenario: String,
     mode: u32,

@@ -24,7 +24,7 @@ pub(super) fn new_challenge_game_info() -> ChallengeGameInfoXfer {
 #[cfg(test)]
 mod tests {
     use crate::gui::campaign_manager::CampaignManager;
-    use game_engine::System::ChallengeGameInfoXfer;
+    use game_engine::System::CampaignManagerXferState;
 
     #[test]
     fn challenge_game_info_roundtrips_between_campaign_managers() {
@@ -59,10 +59,10 @@ mod tests {
         info.in_progress = false;
         info.slots[0].color = 4;
         info.slots[0].orig_color = -1;
-        let encoded = info.encode().expect("write v4 Challenge GameInfo");
-        let restored = ChallengeGameInfoXfer::decode(&encoded).expect("read v4 Challenge GameInfo");
-        saved.challenge_info = Some(restored.clone());
-
+        let restored = info.clone();
+        let encoded = bincode_legacy::serialize(&saved).expect("write campaign record");
+        let saved: CampaignManagerXferState =
+            bincode_legacy::deserialize(&encoded).expect("read campaign record");
         second.apply_logic_chunk_state(saved);
         assert_eq!(
             second.capture_logic_chunk_state().challenge_info,

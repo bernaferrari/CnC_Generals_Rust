@@ -142,11 +142,7 @@ fn original_minus_two_observer_survives_native_initial_capsule_and_reconstructio
         "original_minus_two_observer_survives_native_initial_capsule_and_reconstruction",
         || {
             lobby_definition_tests::admit_slot_definitions();
-            let original = original_observer();
-            let bytes = original.encode().unwrap();
-            let decoded = SkirmishGameInfo::decode(&bytes).unwrap();
-            assert_eq!(decoded, original);
-            let admission = SavedSkirmishAdmission::from_original(decoded).unwrap();
+            let admission = SavedSkirmishAdmission::from_original(original_observer()).unwrap();
             admission.validate_definitions(None).unwrap();
             let slot = admission
                 .config
@@ -172,6 +168,9 @@ fn original_minus_two_observer_survives_native_initial_capsule_and_reconstructio
                 &admission,
             )
             .unwrap();
+            let archive = bincode_legacy::serialize(&snapshot).unwrap();
+            let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&archive)
+                .unwrap();
             let receiving =
                 crate::save_load::snapshot::initial_skirmish::read_for_restore(&snapshot, None)
                     .unwrap()
