@@ -169,35 +169,8 @@ pub fn upgrade_mux_target_ids<T: Copy>(
     }
 }
 
-/// C++ `Object::canProduceUpgrade` (`Object.cpp:6093-6106`).
-///
-/// `TheControlBar->findCommandSet(getCommandSetString())`, then each of
-/// `MAX_COMMANDS_PER_SET` slots via `getCommandButton(i)` (which consults
-/// `GameLogic::findControlBarOverride`). True only if that button's
-/// `getUpgradeTemplate()` / INI `Upgrade =` matches the requested upgrade.
-///
-/// Missing catalog (headless tests): residual producer-name table for known
-/// retail upgrades; unmapped test upgrades fail-open so existing harnesses
-/// keep working.
-pub fn object_can_produce_upgrade(
-    definitions: &game_engine::common::ini::command_definitions::CommandDefinitions,
-    bridge: Option<&gamelogic::control_bar::ControlBarBridge>,
-    overrides: &generals_sim::command::ControlBarOverrides,
-    object: &Object,
-    upgrade_name: &str,
-) -> bool {
-    let upgrade_name = upgrade_name.trim();
-    if upgrade_name.is_empty() {
-        return false;
-    }
-    match command_set_has_upgrade_button(definitions, bridge, overrides, object, upgrade_name) {
-        Some(ok) => ok,
-        None => residual_command_set_allows_upgrade(object, upgrade_name),
-    }
-}
-
-/// Receiving Object::canProduceUpgrade: authored slots plus this session's
-/// dynamic overrides. No ControlBar or INI singleton participates.
+/// C++ `Object::canProduceUpgrade` (Object.cpp:6093–6106).
+/// Inspect the receiving catalog's authored slots and dynamic overrides.
 pub(crate) fn object_can_produce_upgrade_receiving(
     definitions: Option<
         &game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions,
@@ -264,105 +237,6 @@ fn host_object_command_set_name(object: &Object) -> Option<String> {
 fn upgrade_names_match(button_upgrade: &str, requested: &str) -> bool {
     button_upgrade.eq_ignore_ascii_case(requested)
         || normalize_upgrade_identity(button_upgrade) == normalize_upgrade_identity(requested)
-}
-
-fn leftover_command_set_has_upgrade(
-    definitions: &game_engine::common::ini::command_definitions::CommandDefinitions,
-    bridge: Option<&gamelogic::control_bar::ControlBarBridge>,
-    overrides: &generals_sim::command::ControlBarOverrides,
-    set_name: &str,
-    upgrade_name: &str,
-) -> Option<bool> {
-    let bridge = bridge?;
-    let set = bridge.find_command_set_by_name(set_name)?;
-    for index in 0..generals_game_domain::primitives::MAX_COMMANDS_PER_SET {
-        let base = set.buttons.get(index).and_then(|slot| slot.as_ref());
-        let key = generals_sim::command::control_bar_override_key(
-            set_name,
-            index as i32,
-        )?;
-        let button = match overrides.get(&key) {
-            Some(None) => None,
-            Some(Some(name)) => bridge.find_command_button_by_name(name),
-            None => base,
-        };
-        let Some(button) = button else {
-            continue;
-        };
-        if let Some(template) = button.get_upgrade_template() {
-            if upgrade_names_match(template.get_name().as_str(), upgrade_name) {
-                return Some(true);
-            }
-        }
-        if ini_button_upgrade_matches(definitions, &button.name, upgrade_name) {
-            return Some(true);
-        }
-    }
-    Some(false)
-}
-
-fn ini_button_upgrade_matches(
-    definitions: &game_engine::common::ini::command_definitions::CommandDefinitions,
-    button_name: &str,
-    upgrade_name: &str,
-) -> bool {
-    let Some(button) = definitions.find_command_button(button_name) else {
-        return false;
-    };
-    !button.upgrade.is_empty() && upgrade_names_match(&button.upgrade, upgrade_name)
-}
-
-fn ini_command_set_has_upgrade(
-    definitions: &game_engine::common::ini::command_definitions::CommandDefinitions,
-    overrides: &generals_sim::command::ControlBarOverrides,
-    set_name: &str,
-    upgrade_name: &str,
-) -> Option<bool> {
-    let set = definitions.find_command_set_nocase(set_name)?;
-    let mut slots: Vec<Option<String>> = (0..generals_game_domain::primitives::MAX_COMMANDS_PER_SET)
-        .map(|i| set.get_button_at_position(i).cloned())
-        .collect();
-    for (index, slot) in slots.iter_mut().enumerate() {
-        let key = generals_sim::command::control_bar_override_key(
-            set_name,
-            index as i32,
-        )?;
-        if let Some(value) = overrides.get(&key) {
-            *slot = value.clone();
-        }
-    }
-    for slot in slots {
-        let Some(btn_name) = slot else {
-            continue;
-        };
-        let Some(button) = definitions.find_command_button(&btn_name) else {
-            continue;
-        };
-        if !button.upgrade.is_empty() && upgrade_names_match(&button.upgrade, upgrade_name) {
-            return Some(true);
-        }
-    }
-    Some(false)
-}
-
-fn command_set_has_upgrade_button(
-    definitions: &game_engine::common::ini::command_definitions::CommandDefinitions,
-    bridge: Option<&gamelogic::control_bar::ControlBarBridge>,
-    overrides: &generals_sim::command::ControlBarOverrides,
-    object: &Object,
-    upgrade_name: &str,
-) -> Option<bool> {
-    let set_name = host_object_command_set_name(object)?;
-    if let Some(ok) = leftover_command_set_has_upgrade(definitions, bridge, overrides, &set_name, upgrade_name) {
-        if ok {
-            return Some(true);
-        }
-        if let Some(true) = ini_command_set_has_upgrade(definitions, overrides, &set_name, upgrade_name) {
-            return Some(true);
-        }
-        return Some(false);
-    }
-    ini_command_set_has_upgrade(definitions, overrides, &set_name, upgrade_name)
 }
 
 /// Residual CommandSet owners used when the parsed catalog is unavailable.
@@ -1801,18 +1675,11 @@ mod can_produce_upgrade_tests {
         Object::new(template, ObjectId(id), Team::USA)
     }
 
-    /// A world whose CommonServices has no parsed CommandButton catalog.
-    fn no_catalog() -> game_engine::common::ini::command_definitions::CommandDefinitions {
-        game_engine::common::ini::command_definitions::CommandDefinitions::from_common(
-            &game_engine::common::common_services::CommonServices::new(),
-        )
-    }
-
     #[test]
     fn supply_center_can_produce_supply_lines_residual() {
         let producer = structure("AmericaSupplyCenter", 1);
-        assert!(object_can_produce_upgrade(
-            &no_catalog(), None,
+        assert!(object_can_produce_upgrade_receiving(
+            None,
             &Default::default(),
             &producer,
             UPGRADE_AMERICA_SUPPLY_LINES
@@ -1823,8 +1690,8 @@ mod can_produce_upgrade_tests {
     fn barracks_cannot_produce_supply_lines_residual() {
         let barracks = structure("AmericaBarracks", 2);
         assert!(
-            !object_can_produce_upgrade(
-                &no_catalog(), None,
+            !object_can_produce_upgrade_receiving(
+                None,
                 &Default::default(),
                 &barracks,
                 UPGRADE_AMERICA_SUPPLY_LINES
@@ -1836,8 +1703,8 @@ mod can_produce_upgrade_tests {
     #[test]
     fn barracks_can_produce_capture_residual() {
         let barracks = structure("AmericaBarracks", 3);
-        assert!(object_can_produce_upgrade(
-            &no_catalog(), None,
+        assert!(object_can_produce_upgrade_receiving(
+            None,
             &Default::default(),
             &barracks,
             UPGRADE_AMERICA_RANGER_CAPTURE
@@ -1848,8 +1715,37 @@ mod can_produce_upgrade_tests {
     fn unmapped_test_upgrade_fails_open_without_catalog() {
         let barracks = structure("TestBarracks", 4);
         assert!(
-            object_can_produce_upgrade(&no_catalog(), None, &Default::default(), &barracks, UPGRADE_AMERICA_FLASHBANG),
+            object_can_produce_upgrade_receiving(None, &Default::default(), &barracks, UPGRADE_AMERICA_FLASHBANG),
             "headless TestBarracks + unmapped FlashBang keeps existing harnesses"
         );
+    }
+
+    #[test]
+    fn receiving_upgrade_catalog_honors_an_explicit_removed_slot() {
+        use game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions;
+        use generals_sim::command::CommandOverrides;
+
+        let mut producer = structure("FixtureResearchBuilding", 1);
+        producer.command_set_override = Some("FixtureResearchSet".into());
+        let source = format!(
+            "CommandButton FixtureResearch\n Command = PLAYER_UPGRADE\n Upgrade = {UPGRADE_AMERICA_SUPPLY_LINES}\nEnd\nCommandSet FixtureResearchSet\n 1 = FixtureResearch\nEnd\n"
+        );
+        let mut catalog = ReceivingActionDefinitions::default();
+        catalog.apply_source(&source, &Default::default()).unwrap();
+
+        let mut overrides = CommandOverrides::default();
+        let can_research = |overrides: &CommandOverrides| {
+            object_can_produce_upgrade_receiving(
+                Some(&catalog),
+                overrides.buttons(),
+                &producer,
+                UPGRADE_AMERICA_SUPPLY_LINES,
+            )
+        };
+        assert!(can_research(&overrides));
+        overrides.set_button("FixtureResearchSet", 0, None);
+        assert!(!can_research(&overrides));
+        overrides.set_button("FixtureResearchSet", 0, Some("FixtureResearch"));
+        assert!(can_research(&overrides));
     }
 }
