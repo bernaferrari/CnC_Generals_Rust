@@ -1,7 +1,3 @@
-fn control_bar_override_key(command_set_name: &str, slot: i32) -> Option<String> {
-    crate::control_bar::control_bar_override_key(command_set_name, slot)
-}
-
 /// Bridges GameLogic's `game_engine::Xfer` (System::Xfer) onto Common's
 /// `game_engine::system::Xfer` so Object/PolygonTrigger Snapshot impls can run.
 struct CommonXferBridge<'a> {

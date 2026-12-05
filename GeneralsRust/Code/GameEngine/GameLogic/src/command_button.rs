@@ -138,7 +138,7 @@ impl CommandSet {
         let Some(overrides) = self.overrides.as_ref() else {
             return SlotOverride::None;
         };
-        let Some(key) = crate::control_bar::control_bar_override_key(&self.name, slot) else {
+        let Some(key) = generals_sim::command::control_bar_override_key(&self.name, slot) else {
             return SlotOverride::None;
         };
         match overrides.read().unwrap_or_else(|e| e.into_inner()).get(&key) {

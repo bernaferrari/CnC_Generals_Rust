@@ -67,7 +67,7 @@ impl GameLogic {
         slot: i32,
         command_button_name: Option<&str>,
     ) {
-        let Some(key) = control_bar_override_key(command_set_name, slot) else {
+        let Some(key) = generals_sim::command::control_bar_override_key(command_set_name, slot) else {
             return;
         };
         self.control_bar_overrides
@@ -82,7 +82,7 @@ impl GameLogic {
         command_set_name: &str,
         slot: i32,
     ) -> Option<Option<String>> {
-        let key = control_bar_override_key(command_set_name, slot)?;
+        let key = generals_sim::command::control_bar_override_key(command_set_name, slot)?;
         self.control_bar_overrides
             .read()
             .unwrap_or_else(|e| e.into_inner())

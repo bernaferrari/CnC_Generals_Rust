@@ -1389,7 +1389,7 @@ impl AIPlayer {
         definitions: Option<
             &game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions,
         >,
-        overrides: &crate::game_logic::game_logic::command_overrides::ControlBarOverrides,
+        overrides: &generals_sim::command::ControlBarOverrides,
         object: &crate::game_logic::Object,
         upgrade_name: &str,
         upgrade_type: UpgradeType,

@@ -1086,7 +1086,7 @@ impl GameLogic {
             self.receiving_module_content
                 .as_ref()
                 .map(|content| content.action_definitions()),
-            &self.control_bar_overrides,
+            self.command_overrides.buttons(),
             obj,
             upgrade_name,
         ) {

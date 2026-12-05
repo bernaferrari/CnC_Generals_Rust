@@ -148,8 +148,7 @@ impl GameLogic {
             local_player_id: None,
             rank_points_to_add_at_game_start: 0,
             rank_level_limit: generals_sim::player_rank::DEFAULT_RANK_LEVEL_LIMIT,
-            buildable_status_overrides: HashMap::new(),
-            control_bar_overrides: HashMap::new(),
+            command_overrides: Default::default(),
             player_template_bindings: HashMap::new(),
             player_template_definitions: None,
             multiplayer_definitions: None,
@@ -816,8 +815,7 @@ impl GameLogic {
             // input/pause state before Object onDelete callbacks run.
             // Keep this prefix ahead of the ordered Object drain so callbacks
             // observe the reset session state.
-            this.buildable_status_overrides.clear();
-            this.control_bar_overrides.clear();
+            this.command_overrides.clear();
             this.is_paused = false;
             this.set_script_input_enabled(true);
             this.objects.suspend_ordinary_lookup_for_reset();
@@ -965,8 +963,7 @@ impl GameLogic {
         self.set_rank_level_limit(generals_sim::player_rank::DEFAULT_RANK_LEVEL_LIMIT);
         self.world_services.common().ini.rank.write().reset();
         self.rank_points_to_add_at_game_start = 0;
-        self.buildable_status_overrides.clear();
-        self.control_bar_overrides.clear();
+        self.command_overrides.clear();
         self.player_template_bindings.clear();
         self.initial_skirmish_admission = None;
         self.prepared_map_sides.reset();

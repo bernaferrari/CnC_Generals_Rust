@@ -161,8 +161,7 @@ pub struct GameLogic {
     // C++ GameLogic::m_rankPointsToAddAtGameStart, retained for restart/Xfer.
     pub(super) rank_points_to_add_at_game_start: i32,
     pub(super) rank_level_limit: i32,
-    pub(super) buildable_status_overrides: HashMap<String, i32>,
-    pub(in crate::game_logic) control_bar_overrides: command_overrides::ControlBarOverrides,
+    pub(super) command_overrides: generals_sim::command::CommandOverrides,
     /// Exact Campaign/Challenge PlayerTemplate binding for each host player.
     ///
     /// This is deliberately GameLogic session state rather than a `Player`

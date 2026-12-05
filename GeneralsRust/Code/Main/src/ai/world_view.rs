@@ -139,7 +139,7 @@ impl<'a> AiWorldView<'a> {
     }
     pub(super) fn control_bar_overrides(
         &self,
-    ) -> &crate::game_logic::game_logic::command_overrides::ControlBarOverrides {
+    ) -> &generals_sim::command::ControlBarOverrides {
         self.world.control_bar_overrides()
     }
     pub(super) fn supply_box_value(&self) -> i32 {

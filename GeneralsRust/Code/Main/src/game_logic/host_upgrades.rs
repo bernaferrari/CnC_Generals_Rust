@@ -182,7 +182,7 @@ pub fn upgrade_mux_target_ids<T: Copy>(
 pub fn object_can_produce_upgrade(
     definitions: &game_engine::common::ini::command_definitions::CommandDefinitions,
     bridge: Option<&gamelogic::control_bar::ControlBarBridge>,
-    overrides: &crate::game_logic::game_logic::command_overrides::ControlBarOverrides,
+    overrides: &generals_sim::command::ControlBarOverrides,
     object: &Object,
     upgrade_name: &str,
 ) -> bool {
@@ -202,7 +202,7 @@ pub(crate) fn object_can_produce_upgrade_receiving(
     definitions: Option<
         &game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions,
     >,
-    overrides: &crate::game_logic::game_logic::command_overrides::ControlBarOverrides,
+    overrides: &generals_sim::command::ControlBarOverrides,
     object: &Object,
     upgrade_name: &str,
 ) -> bool {
@@ -227,7 +227,7 @@ pub(crate) fn object_can_produce_upgrade_receiving(
         return false;
     };
     for index in 0..generals_game_domain::primitives::MAX_COMMANDS_PER_SET {
-        let Some(key) = crate::game_logic::game_logic::command_overrides::control_bar_override_key(
+        let Some(key) = generals_sim::command::control_bar_override_key(
             &set_name,
             index as i32,
         ) else {
@@ -269,7 +269,7 @@ fn upgrade_names_match(button_upgrade: &str, requested: &str) -> bool {
 fn leftover_command_set_has_upgrade(
     definitions: &game_engine::common::ini::command_definitions::CommandDefinitions,
     bridge: Option<&gamelogic::control_bar::ControlBarBridge>,
-    overrides: &crate::game_logic::game_logic::command_overrides::ControlBarOverrides,
+    overrides: &generals_sim::command::ControlBarOverrides,
     set_name: &str,
     upgrade_name: &str,
 ) -> Option<bool> {
@@ -277,7 +277,7 @@ fn leftover_command_set_has_upgrade(
     let set = bridge.find_command_set_by_name(set_name)?;
     for index in 0..generals_game_domain::primitives::MAX_COMMANDS_PER_SET {
         let base = set.buttons.get(index).and_then(|slot| slot.as_ref());
-        let key = crate::game_logic::game_logic::command_overrides::control_bar_override_key(
+        let key = generals_sim::command::control_bar_override_key(
             set_name,
             index as i32,
         )?;
@@ -314,7 +314,7 @@ fn ini_button_upgrade_matches(
 
 fn ini_command_set_has_upgrade(
     definitions: &game_engine::common::ini::command_definitions::CommandDefinitions,
-    overrides: &crate::game_logic::game_logic::command_overrides::ControlBarOverrides,
+    overrides: &generals_sim::command::ControlBarOverrides,
     set_name: &str,
     upgrade_name: &str,
 ) -> Option<bool> {
@@ -323,7 +323,7 @@ fn ini_command_set_has_upgrade(
         .map(|i| set.get_button_at_position(i).cloned())
         .collect();
     for (index, slot) in slots.iter_mut().enumerate() {
-        let key = crate::game_logic::game_logic::command_overrides::control_bar_override_key(
+        let key = generals_sim::command::control_bar_override_key(
             set_name,
             index as i32,
         )?;
@@ -348,7 +348,7 @@ fn ini_command_set_has_upgrade(
 fn command_set_has_upgrade_button(
     definitions: &game_engine::common::ini::command_definitions::CommandDefinitions,
     bridge: Option<&gamelogic::control_bar::ControlBarBridge>,
-    overrides: &crate::game_logic::game_logic::command_overrides::ControlBarOverrides,
+    overrides: &generals_sim::command::ControlBarOverrides,
     object: &Object,
     upgrade_name: &str,
 ) -> Option<bool> {

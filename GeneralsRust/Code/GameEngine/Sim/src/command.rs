@@ -6,9 +6,11 @@ use serde::{Deserialize, Serialize};
 use std::time::SystemTime;
 
 mod batch;
+mod overrides;
 mod special_power;
 
 pub use batch::{AdmittedCommand, AdmittedCommandBatch};
+pub use overrides::{CommandOverrides, ControlBarOverrides, control_bar_override_key};
 pub use special_power::{
     SpecialPowerType, WeaponSlot, cpp_special_power, cpp_special_power_name,
     special_power_ini_template_name, special_power_is_location_target_only,

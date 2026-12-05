@@ -670,7 +670,7 @@ fn command_set_name_for_object(ro: &RenderableObject) -> String {
 fn command_set_slots_for(
     defs: Defs<'_>,
     set_name: &str,
-    overrides: &crate::game_logic::game_logic::command_overrides::ControlBarOverrides,
+    overrides: &generals_sim::command::ControlBarOverrides,
 ) -> Option<Vec<Option<String>>> {
     // C++ TheControlBar->findCommandSet (ControlBar.cpp) resolves only the
     // session's loaded CommandSet.ini; a missing set shows no buttons.
@@ -684,13 +684,13 @@ fn apply_receiving_control_bar_overrides(
     defs: Defs<'_>,
     set_name: &str,
     slots: &mut [Option<String>],
-    overrides: &crate::game_logic::game_logic::command_overrides::ControlBarOverrides,
+    overrides: &generals_sim::command::ControlBarOverrides,
 ) {
     if set_name.is_empty() {
         return;
     }
     for (i, slot) in slots.iter_mut().enumerate() {
-        match crate::game_logic::game_logic::command_overrides::control_bar_override_key(
+        match generals_sim::command::control_bar_override_key(
             set_name, i as i32,
         )
         .and_then(|key| overrides.get(&key))
@@ -733,7 +733,7 @@ fn command_set_slots_from_ini(defs: Defs<'_>, set_name: &str) -> Option<Vec<Opti
 fn intersect_command_set_slots(
     defs: Defs<'_>,
     set_names: &[String],
-    overrides: &crate::game_logic::game_logic::command_overrides::ControlBarOverrides,
+    overrides: &generals_sim::command::ControlBarOverrides,
 ) -> Vec<Option<String>> {
     let mut common = vec![None; 14];
     let mut saw_first = false;

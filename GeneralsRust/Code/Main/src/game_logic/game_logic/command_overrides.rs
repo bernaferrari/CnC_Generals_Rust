@@ -1,18 +1,7 @@
 //! Original GameLogic buildability and CommandSet slot overrides.
 use super::*;
 
-pub(crate) type ControlBarOverrides = std::collections::HashMap<String, Option<String>>;
-
-pub(crate) fn control_bar_override_key(set: &str, slot: i32) -> Option<String> {
-    if !(0..generals_game_domain::primitives::MAX_COMMANDS_PER_SET as i32).contains(&slot) {
-        return None;
-    }
-    Some(format!(
-        "{}{}",
-        char::from_u32('0' as u32 + slot as u32)?,
-        set
-    ))
-}
+use generals_sim::command::{ControlBarOverrides, control_bar_override_key};
 
 impl GameLogic {
     /// Extend the owning action catalog with source-authored fixture definitions.
@@ -43,11 +32,10 @@ impl GameLogic {
     }
 
     pub fn set_buildable_status_override(&mut self, template: &str, status: i32) {
-        self.buildable_status_overrides
-            .insert(template.to_string(), status);
+        self.command_overrides.set_buildability(template, status);
     }
     pub fn find_buildable_status_override(&self, template: &str) -> Option<i32> {
-        self.buildable_status_overrides.get(template).copied()
+        self.command_overrides.buildability(template)
     }
     pub(crate) fn effective_buildable_status(&self, template: &str, initial: u32) -> u32 {
         self.find_buildable_status_override(template)
@@ -60,45 +48,28 @@ impl GameLogic {
         })
     }
     pub fn set_control_bar_override(&mut self, set: &str, slot: i32, button: Option<&str>) {
-        if let Some(key) = control_bar_override_key(set, slot) {
-            self.control_bar_overrides
-                .insert(key, button.map(str::to_string));
-        }
+        self.command_overrides.set_button(set, slot, button);
     }
     pub fn find_control_bar_override(&self, set: &str, slot: i32) -> Option<Option<&str>> {
-        self.control_bar_overrides
-            .get(&control_bar_override_key(set, slot)?)
-            .map(|value| value.as_deref())
+        self.command_overrides.button(set, slot)
     }
     pub(crate) fn control_bar_overrides(&self) -> &ControlBarOverrides {
-        &self.control_bar_overrides
+        self.command_overrides.buttons()
     }
     pub(crate) fn snapshot_buildable_status_overrides(&self) -> Vec<(String, i32)> {
-        let mut entries: Vec<_> = self
-            .buildable_status_overrides
-            .iter()
-            .map(|(key, value)| (key.clone(), *value))
-            .collect();
-        entries.sort_by(|a, b| a.0.cmp(&b.0));
-        entries
+        self.command_overrides.snapshot_buildability()
     }
     pub(crate) fn snapshot_control_bar_overrides_raw(&self) -> Vec<(String, Option<String>)> {
-        let mut entries: Vec<_> = self
-            .control_bar_overrides
-            .iter()
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect();
-        entries.sort_by(|a, b| a.0.cmp(&b.0));
-        entries
+        self.command_overrides.snapshot_buttons()
     }
     pub(crate) fn restore_buildable_status_overrides(&mut self, entries: Vec<(String, i32)>) {
-        self.buildable_status_overrides = entries.into_iter().collect();
+        self.command_overrides.restore_buildability(entries);
     }
     pub(crate) fn restore_control_bar_overrides_raw(
         &mut self,
         entries: Vec<(String, Option<String>)>,
     ) {
-        self.control_bar_overrides = entries.into_iter().collect();
+        self.command_overrides.restore_buttons(entries);
     }
     /// Effective immutable Object definition from the receiving content owner.
     pub(crate) fn command_set_for_template(&self, name: &str) -> Option<String> {
