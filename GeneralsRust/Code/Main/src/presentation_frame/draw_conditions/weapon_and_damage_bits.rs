@@ -28,34 +28,32 @@ impl DrawConditionFacts {
                 bits |= 1u128 << arm_b;
             }
         }
-        // Wave 519: exploded flail/bounce residual bits.
         {
             use crate::game_logic::host_enum_table_residual::{
                 exploded_bouncing_model_bit, exploded_flailing_model_bit, jetafterburner_model_bit,
                 splatted_model_bit,
             };
-            let flail_b = exploded_flailing_model_bit();
-            let bounce_b = exploded_bouncing_model_bit();
-            let splat_b = splatted_model_bit();
-            let jet_ab = jetafterburner_model_bit();
-            for b in [flail_b, bounce_b, splat_b] {
-                bits &= !(1u128 << b);
-            }
-            // Shockwave: airborne => flailing; bounce allowed mid-air => bouncing; grounded after airborne => splatted residual.
-            if self.shock_stun_frames > 0 || self.shock_was_airborne {
+            let flail = 1u128 << exploded_flailing_model_bit();
+            let bounce = 1u128 << exploded_bouncing_model_bit();
+            let splat = 1u128 << splatted_model_bit();
+            // SlowDeathBehavior.cpp:286,395–403 owns these flags through flail
+            // and landing. Shockwave only supplies a pose when none is authored.
+            if bits & (flail | bounce | splat) == 0
+                && (self.shock_stun_frames > 0 || self.shock_was_airborne)
+            {
                 if self.shock_was_airborne && self.shock_allow_bounce && !self.shock_grounded_once {
-                    bits |= 1u128 << bounce_b;
+                    bits |= bounce;
                 } else if self.shock_was_airborne && !self.shock_grounded_once {
-                    bits |= 1u128 << flail_b;
+                    bits |= flail;
                 } else if self.shock_grounded_once && self.destroyed {
-                    bits |= 1u128 << splat_b;
+                    bits |= splat;
                 } else if self.shock_stun_frames > 0 {
-                    bits |= 1u128 << flail_b;
+                    bits |= flail;
                 }
             }
             // Keep live JETAFTERBURNER from PauseBeforeTakeoff; crash still forces it.
             if self.jet_slow_death_active {
-                bits |= 1u128 << jet_ab;
+                bits |= 1u128 << jetafterburner_model_bit();
             }
         }
         // Wave 520: AnimationSteeringUpdate CENTER/LEFT/RIGHT turn model-condition residual.

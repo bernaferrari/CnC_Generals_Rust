@@ -314,6 +314,90 @@ fn aflame_bits_come_from_host_not_death_type_name() {
 }
 
 #[test]
+fn slow_death_flight_keeps_the_authored_exploded_pose_in_the_frozen_draw() {
+    use crate::game_logic::host_enum_table_residual::dying_model_bit;
+    use crate::game_logic::native_die_definition::SlowDeathFlight;
+    use crate::game_logic::{AIState, GameLogic, Team};
+
+    const BLAST_ACTOR: &str = r#"
+Object BlastActor
+ KindOf = INFANTRY
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 100
+  InitialHealth = 100
+ End
+ Draw = W3DModelDraw ModuleTag_Draw
+  DefaultConditionState
+   Model = Blast_SKN
+  End
+  ConditionState = DYING
+   Animation = Blast_SKL.Blast_Death
+  End
+  ConditionState = DYING EXPLODED_FLAILING
+   Animation = Blast_SKL.Blast_Flail
+  End
+  ConditionState = DYING EXPLODED_BOUNCING
+   Animation = Blast_SKL.Blast_Bounce
+  End
+ End
+End
+"#;
+    let mut logic = GameLogic::new();
+    logic
+        .admit_object_ini_sources([("blast-object.ini".into(), BLAST_ACTOR.into())])
+        .unwrap();
+    let id = logic
+        .create_object("BlastActor", Team::GLA, glam::Vec3::ZERO)
+        .unwrap();
+    let object = logic.host_object_mut(id).unwrap();
+    object.health.current = 0.0;
+    object.status.effectively_dead = true;
+    object.restore_ai_state(AIState::Dead);
+    object.model_condition_bits |= 1u128 << dying_model_bit();
+
+    for (phase, clip) in [
+        (SlowDeathFlight::Flailing, "blast_skl.blast_flail"),
+        (SlowDeathFlight::Bouncing, "blast_skl.blast_bounce"),
+    ] {
+        phase.apply_model(logic.host_object_mut(id).unwrap());
+        let frame =
+            crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0)
+                .unwrap();
+        let inputs = frame.unit_render_inputs();
+        let input = inputs
+            .iter()
+            .find(|row| row.id == id)
+            .expect("corpse is present");
+        assert_eq!(input.draw_models[0].animations[0].name, clip);
+    }
+}
+
+#[test]
+fn nonfatal_shock_still_supplies_exploded_draw_bits_when_the_source_has_none() {
+    use crate::game_logic::host_enum_table_residual::{
+        exploded_bouncing_model_bit, exploded_flailing_model_bit,
+    };
+    let flail = 1u128 << exploded_flailing_model_bit();
+    let bounce = 1u128 << exploded_bouncing_model_bit();
+    let mut input = unit_render_input_fixture();
+    input.shock_was_airborne = true;
+    assert_eq!(
+        input.model_condition_bits_with_combat_flags() & (flail | bounce),
+        flail
+    );
+    input.shock_allow_bounce = true;
+    assert_eq!(
+        input.model_condition_bits_with_combat_flags() & (flail | bounce),
+        bounce
+    );
+    input.shock_grounded_once = true;
+    assert_eq!(
+        input.model_condition_bits_with_combat_flags() & (flail | bounce),
+        0
+    );
+}
+
+#[test]
 fn jet_afterburner_bits_survive_presentation_and_exhaust_not_invented() {
     use crate::game_logic::host_enum_table_residual::{
         jetafterburner_model_bit, jetexhaust_model_bit,
