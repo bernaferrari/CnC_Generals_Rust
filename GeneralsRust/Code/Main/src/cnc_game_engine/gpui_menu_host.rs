@@ -2,7 +2,7 @@
 use super::{CnCGameEngine, GameState};
 use crate::gpui_menu::{
     CreditLine, MenuAction, MenuChoice, MenuChoices, MenuControl, MenuScreen, MenuSlider, MenuText,
-    MenuWindow,
+    MenuWindow, StartPosition,
 };
 use game_client::gui::gadgets::{ListBoxItemData, SelectionMode};
 use game_client::gui::window_manager::WindowManager;
@@ -269,6 +269,46 @@ fn collect_controls(
     let enabled = parent_enabled && window.is_enabled();
     let name = window.get_name();
     let text = window.get_text();
+    if name.eq_ignore_ascii_case("SkirmishGameOptionsMenu.wnd:MapWindow") {
+        let (width, height) = window.get_size();
+        if width > 0 && height > 0 {
+            let positions: Vec<_> = window
+                .children()
+                .iter()
+                .filter_map(|child| {
+                    let child = child.borrow();
+                    let child_name = child.get_name();
+                    let index = child_name
+                        .strip_prefix("SkirmishGameOptionsMenu.wnd:ButtonMapStartPosition")?
+                        .parse::<u8>()
+                        .ok()
+                        .filter(|index| *index < 8)?;
+                    if child.is_hidden() {
+                        return None;
+                    }
+                    let (x, y) = child.get_position();
+                    let (button_width, button_height) = child.get_size();
+                    let occupied = !child.get_text().is_empty();
+                    Some(StartPosition {
+                        name: child_name.to_owned(),
+                        text: if occupied {
+                            child.get_text().to_owned()
+                        } else {
+                            (index + 1).to_string()
+                        },
+                        x_thousandths: position_thousandths(x, button_width, width),
+                        y_thousandths: position_thousandths(y, button_height, height),
+                        enabled: enabled && child.is_enabled(),
+                        occupied,
+                    })
+                })
+                .collect();
+            if !positions.is_empty() {
+                controls.push(MenuControl::StartPositions(positions));
+            }
+        }
+        return Some(());
+    }
     let slider = match window.widget() {
         Some(WindowWidget::HorizontalSlider(widget)) => Some((widget.range(), widget.value())),
         Some(WindowWidget::VerticalSlider(widget)) => Some((widget.range(), widget.value())),
@@ -423,20 +463,6 @@ fn collect_controls(
     };
     if let Some((label, selected)) = action {
         let label = if text.is_empty() { label } else { text };
-        let label = if let Some(position) = name
-            .strip_prefix("SkirmishGameOptionsMenu.wnd:ButtonMapStartPosition")
-            .and_then(|index| index.parse::<u8>().ok())
-            .filter(|index| *index < 8)
-        {
-            let start = manager.fetch_game_text("TOOLTIP:StartPosition");
-            if label.is_empty() {
-                format!("{start} {}", position + 1)
-            } else {
-                format!("{start} {} ({label})", position + 1)
-            }
-        } else {
-            label.to_owned()
-        };
         if !name.is_empty() && !label.is_empty() {
             controls.push(MenuControl::Action {
                 action: MenuAction::Press(name.to_owned()),
@@ -444,7 +470,7 @@ fn collect_controls(
                     .get_status()
                     .contains(WindowStatus::RIGHT_CLICK)
                     .then(|| MenuAction::RightPress(name.to_owned())),
-                text: label,
+                text: label.to_owned(),
                 enabled,
                 selected,
             });
@@ -454,4 +480,9 @@ fn collect_controls(
         collect_controls(&child.borrow(), enabled, manager, controls)?;
     }
     Some(())
+}
+
+fn position_thousandths(origin: i32, button_size: i32, container_size: i32) -> u16 {
+    let center = i64::from(origin) + i64::from(button_size) / 2;
+    (center * 1_000 / i64::from(container_size)).clamp(0, 1_000) as u16
 }

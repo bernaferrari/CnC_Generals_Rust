@@ -101,12 +101,23 @@ pub(crate) struct CreditLine {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct StartPosition {
+    pub name: String,
+    pub text: String,
+    pub x_thousandths: u16,
+    pub y_thousandths: u16,
+    pub enabled: bool,
+    pub occupied: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum MenuControl {
     Label(String),
     Choices(MenuChoices),
     Slider(MenuSlider),
     Text(MenuText),
     Credits(Vec<CreditLine>),
+    StartPositions(Vec<StartPosition>),
     Progress {
         label: String,
         percent: u8,
@@ -124,6 +135,13 @@ impl MenuControl {
     fn permits(&self, requested: &MenuAction) -> bool {
         match (self, requested) {
             (Self::Credits(_), MenuAction::DismissCredits) => true,
+            (
+                Self::StartPositions(positions),
+                MenuAction::Press(name) | MenuAction::RightPress(name),
+            ) => positions
+                .iter()
+                .any(|position| position.enabled && &position.name == name),
+
             (
                 Self::Action {
                     action,
@@ -456,6 +474,9 @@ impl Render for MenuView {
                                     .child(SharedString::from(text.clone()))
                                     .into_any_element();
                             }
+                            MenuControl::StartPositions(positions) => {
+                                return render_start_positions(positions, index, revision, cx);
+                            }
                             MenuControl::Credits(lines) => {
                                 return render_credits(lines, revision);
                             }
@@ -550,6 +571,71 @@ impl Render for MenuView {
                     }),
             )
     }
+}
+
+fn render_start_positions(
+    positions: &[StartPosition],
+    section: usize,
+    revision: u64,
+    cx: &mut Context<MenuView>,
+) -> gpui::AnyElement {
+    div()
+        .relative()
+        .w_full()
+        .h(px(164.))
+        .rounded_md()
+        .bg(rgb(0x222d3c))
+        .tab_group()
+        .tab_index(section as isize)
+        .tab_stop(false)
+        .children(positions.iter().enumerate().map(|(index, position)| {
+            let name = position.name.clone();
+            let background = if position.occupied {
+                0x576c8e
+            } else {
+                0x2a3849
+            };
+            let button = div()
+                .id(SharedString::from(name.clone()))
+                .absolute()
+                .left(gpui::relative(f32::from(position.x_thousandths) / 1000.0))
+                .top(gpui::relative(f32::from(position.y_thousandths) / 1000.0))
+                .ml(px(-12.))
+                .mt(px(-12.))
+                .size(px(24.))
+                .rounded_full()
+                .bg(rgb(background))
+                .text_sm()
+                .text_center()
+                .child(SharedString::from(position.text.clone()));
+            if position.enabled {
+                let context_name = name.clone();
+                button
+                    .tab_index(index as isize)
+                    .focus(|style| style.bg(rgb(0x738abb)))
+                    .hover(|style| style.bg(rgb(0x738abb)))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        activate(
+                            revision,
+                            MenuAction::Press(name.clone()),
+                            view.text_edits(cx),
+                        );
+                    }))
+                    .on_mouse_up(
+                        gpui::MouseButton::Right,
+                        cx.listener(move |view, _, _, cx| {
+                            activate(
+                                revision,
+                                MenuAction::RightPress(context_name.clone()),
+                                view.text_edits(cx),
+                            );
+                        }),
+                    )
+            } else {
+                button.text_color(rgb(0x8795a7))
+            }
+        }))
+        .into_any_element()
 }
 
 fn render_credits(lines: &[CreditLine], revision: u64) -> gpui::AnyElement {
