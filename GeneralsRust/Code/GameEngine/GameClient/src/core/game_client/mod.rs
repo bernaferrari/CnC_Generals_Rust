@@ -120,8 +120,6 @@ use gamelogic::object::draw::{
 use gamelogic::object::registry::OBJECT_REGISTRY;
 use gamelogic::object::update::{
     AnimatedParticleSysBoneClientUpdateModule, BeaconClientUpdateModule, SwayClientUpdateModule,
-    leftover_template_uses_animated_particle_sys_bones,
-    prune_live_host_animated_particle_sys_bones, tick_live_host_animated_particle_sys_bones,
 };
 use ww3d_core::w3d_io::{W3DChunk, W3DReader};
 

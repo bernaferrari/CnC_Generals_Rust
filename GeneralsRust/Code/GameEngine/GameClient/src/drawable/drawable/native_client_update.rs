@@ -118,27 +118,18 @@ impl BasicDrawable {
         }
         let pose = ReceivingBonePose { world, assets };
         for index in 0..self.draw_modules.len() {
-            let animated = self.draw_modules[index].drawable_module_type_index() == 1
-                && self.draw_modules[index]
-                    .logic_module_mut()
-                    .and_then(|module| {
-                        module
-                            .as_any_mut()
-                            .downcast_mut::<AnimatedParticleSysBoneClientUpdateModule>()
-                    })
-                    .is_some();
-            if !animated {
+            let installed = &mut self.draw_modules[index];
+            if installed.drawable_module_type_index() != 1 {
                 continue;
             }
+            let Some(animated) = installed.logic_module_mut().and_then(|module| {
+                module.as_any_mut().downcast_mut::<AnimatedParticleSysBoneClientUpdateModule>()
+            }) else {
+                continue;
+            };
             // Life belongs to this admitted module. It is deliberately absent
             // from native Xfer, matching the original version-only payload.
-            self.draw_modules[index]
-                .logic_module_mut()
-                .unwrap()
-                .as_any_mut()
-                .downcast_mut::<AnimatedParticleSysBoneClientUpdateModule>()
-                .unwrap()
-                .client_update_with(|| {});
+            animated.client_update_with(|| {});
             for draw_index in 0..self.draw_modules.len() {
                 if self.draw_modules[draw_index].drawable_module_type_index() != 0 {
                     continue;

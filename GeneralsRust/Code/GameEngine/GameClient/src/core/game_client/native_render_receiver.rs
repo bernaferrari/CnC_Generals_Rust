@@ -461,7 +461,6 @@ impl<'a, 'ambient> NativeRenderReceiver<'a, 'ambient> {
                 if self.drawables.drawable_object_map.get(&object_id).copied() == Some(id) {
                     self.drawables.drawable_object_map.remove(&object_id);
                 }
-                prune_live_host_animated_particle_sys_bones(object_id);
             }
         }
         self.drawables
