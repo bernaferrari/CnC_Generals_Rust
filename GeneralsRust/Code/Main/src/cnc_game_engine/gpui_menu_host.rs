@@ -1,7 +1,7 @@
 //! Projects the active offline menu into the native GPUI renderer.
 use super::{CnCGameEngine, GameState};
 use crate::gpui_menu::{
-    MenuAction, MenuChoice, MenuChoices, MenuControl, MenuScreen, MenuSlider, MenuWindow,
+    MenuAction, MenuChoice, MenuChoices, MenuControl, MenuScreen, MenuSlider, MenuText, MenuWindow,
 };
 use game_client::gui::gadgets::{ListBoxItemData, SelectionMode};
 use game_client::gui::{GameWindow, WindowWidget};
@@ -52,25 +52,36 @@ impl GpuiMenuHost {
             engine.window.set_visible(false);
             self.game_window_hidden = true;
         }
-        if let Some(action) = input {
+        if let Some((action, edits)) = input {
             let facts = engine.receiving_menu_world_facts();
             let services = std::sync::Arc::clone(&engine.game_logic.world_services);
             gamelogic::system::engine_stores::with_world_services(&services, || {
                 engine
                     .game_client
-                    .with_window_event_effects(Some(facts), |effects| match action {
-                        MenuAction::Press(name) => {
-                            game_client::gui::dispatch_os_click_named_window(&name, effects)
+                    .with_window_event_effects(Some(facts), |effects| {
+                        for edit in edits {
+                            if !game_client::gui::game_window::set_named_menu_text(
+                                &edit.name,
+                                &edit.value,
+                                effects,
+                            ) {
+                                return false;
+                            }
                         }
-                        MenuAction::SetSlider { name, value } => {
-                            game_client::gui::game_window::set_named_menu_slider(
-                                &name, value, effects,
-                            )
-                        }
-                        MenuAction::Select { name, index } => {
-                            game_client::gui::game_window::select_named_menu_item(
-                                &name, index, effects,
-                            )
+                        match action {
+                            MenuAction::Press(name) => {
+                                game_client::gui::dispatch_os_click_named_window(&name, effects)
+                            }
+                            MenuAction::SetSlider { name, value } => {
+                                game_client::gui::game_window::set_named_menu_slider(
+                                    &name, value, effects,
+                                )
+                            }
+                            MenuAction::Select { name, index } => {
+                                game_client::gui::game_window::select_named_menu_item(
+                                    &name, index, effects,
+                                )
+                            }
                         }
                     });
                 engine.complete_receiving_menu_host_requests()
@@ -258,6 +269,21 @@ fn collect_controls(
                 });
             }
             // GPUI owns scrolling. WND-only scrollbar buttons belong to this widget.
+            return Some(());
+        }
+        Some(WindowWidget::TextEntry(entry)) if !entry.is_password() && !entry.is_multiline() => {
+            if name.is_empty() {
+                return None;
+            }
+            controls.push(MenuControl::Text(MenuText {
+                name: name.to_owned(),
+                label: window.get_tooltip().to_owned(),
+                value: entry.text().to_owned(),
+                placeholder: entry.placeholder().to_owned(),
+                enabled,
+                max_bytes: entry.max_typed_len(),
+                validation: entry.validation_mode(),
+            }));
             return Some(());
         }
         Some(WindowWidget::ComboBox(combo)) if !combo.is_editable() => {

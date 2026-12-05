@@ -769,6 +769,39 @@ fn combo_box_item_data_round_trips_pointer_sized_values_like_cpp() {
 }
 
 #[test]
+fn named_menu_text_validates_the_receiving_field_and_notifies_its_owner() {
+    crate::test_support::ensure_ambient_host();
+    let mut messages = Vec::new();
+    let mut manager = crate::gui::window_manager::WindowManager::new();
+    let owner = manager.test_create_window_with_id(None, 0, 0, 100, 50, 1).unwrap();
+    let field = manager.test_create_window_with_id(Some(&owner), 0, 0, 100, 20, 2).unwrap();
+    let name = "OptionsMenu.wnd:TextEntryFirewallPortOverride";
+    field.borrow_mut().set_name(name);
+    field.borrow_mut().set_widget(WindowWidget::TextEntry(
+        TextEntry::new(2, 0, 0, 100, 20)
+            .with_max_length(6)
+            .with_validation(crate::gui::gadgets::text::ValidationMode::NumericOnly),
+    ));
+    field.borrow_mut().set_owner(Some(&owner));
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let witness = Rc::clone(&seen);
+    owner.borrow_mut().set_system_callback_with_message_sink(move |_, msg, id, _, effects| {
+        assert_eq!(msg, WindowMessage::GadgetValueChanged);
+        let field = effects.lent_windows.iter().find(|window| window.id == id as i32).unwrap();
+        witness.borrow_mut().push(field.get_text().to_owned());
+        WindowMsgHandled::Handled
+    });
+    let mut effects = WindowEventEffects::new(&mut messages);
+    effects.manager = Some(&mut manager);
+    assert!(!set_named_menu_text(name, "443A", &mut effects));
+    assert!(!set_named_menu_text(name, "123456", &mut effects));
+    assert!(seen.borrow().is_empty());
+    assert!(set_named_menu_text(name, "65535", &mut effects));
+    assert_eq!(&*seen.borrow(), &["65535"]);
+    assert_eq!(field.borrow().get_text(), "65535");
+}
+
+#[test]
 fn combo_box_selection_hides_list_updates_edit_and_notifies_owner_like_cpp() {
     crate::test_support::ensure_ambient_host();
     let mut payload_messages = Vec::new();

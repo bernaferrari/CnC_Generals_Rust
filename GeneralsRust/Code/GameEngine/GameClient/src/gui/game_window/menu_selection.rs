@@ -66,3 +66,46 @@ pub fn set_named_menu_slider(name: &str, value: i32, effects: &mut WindowEventEf
     receiving.notify_slider_track(effects);
     true
 }
+
+/// Apply committed single-line input to the receiving text gadget.
+pub fn set_named_menu_text(name: &str, text: &str, effects: &mut WindowEventEffects<'_>) -> bool {
+    if effects.menu_lifecycle_pending() {
+        return false;
+    }
+    let Some(window) = effects.with_manager_ref(|manager| {
+        let window = manager.find_window_by_name(name)?;
+        let receiving = window.borrow();
+        let Some(WindowWidget::TextEntry(entry)) = receiving.widget() else {
+            return None;
+        };
+        if receiving.is_hidden()
+            || !receiving.is_enabled()
+            || entry.is_multiline()
+            || entry.is_password()
+            || text.len() > entry.max_typed_len()
+            || text
+                .chars()
+                .any(|ch| ch.is_control() || !entry.validation_mode().accepts(ch))
+        {
+            return None;
+        }
+        drop(receiving);
+        Some(window)
+    }) else {
+        return false;
+    };
+
+    let mut receiving = window.borrow_mut();
+    if receiving.set_text(text).is_err() {
+        return false;
+    }
+    if !receiving.owner_is_self
+        && let Some(owner) = receiving.get_owner()
+    {
+        let id = receiving.id as WindowMsgData;
+        effects.with_lent_window(&mut receiving, |effects| {
+            effects.send_system_message_to_rc(&owner, WindowMessage::GadgetValueChanged, id, 0);
+        });
+    }
+    true
+}

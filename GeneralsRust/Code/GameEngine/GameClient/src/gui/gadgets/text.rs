@@ -75,7 +75,7 @@ pub enum VerticalAlignment {
 }
 
 /// Input validation modes for text entry
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ValidationMode {
     /// Accept all characters
     None,
@@ -85,6 +85,17 @@ pub enum ValidationMode {
     AlphanumericOnly,
     /// Only ASCII characters
     AsciiOnly,
+}
+
+impl ValidationMode {
+    pub fn accepts(self, ch: char) -> bool {
+        match self {
+            Self::None => true,
+            Self::NumericOnly => ch.is_ascii_digit(),
+            Self::AlphanumericOnly => ch.is_alphanumeric(),
+            Self::AsciiOnly => ch.is_ascii(),
+        }
+    }
 }
 
 /// Draw command emitted by text gadgets for the UI renderer.
@@ -670,8 +681,12 @@ impl TextEntry {
     }
 
     /// C++ `EntryData::charPos < maxTextLen-1` — typed length tops out at N-1.
-    fn max_typed_len(&self) -> usize {
+    pub fn max_typed_len(&self) -> usize {
         self.max_length.saturating_sub(1)
+    }
+
+    pub fn validation_mode(&self) -> ValidationMode {
+        self.validation_mode
     }
 
     /// Set input validation mode
@@ -907,14 +922,9 @@ impl TextEntry {
 
     /// Validate text according to current validation mode
     fn validate_text(&self, text: &str) -> String {
-        match self.validation_mode {
-            ValidationMode::None => text.to_string(),
-            ValidationMode::NumericOnly => text.chars().filter(|c| c.is_ascii_digit()).collect(),
-            ValidationMode::AlphanumericOnly => {
-                text.chars().filter(|c| c.is_alphanumeric()).collect()
-            }
-            ValidationMode::AsciiOnly => text.chars().filter(|c| c.is_ascii()).collect(),
-        }
+        text.chars()
+            .filter(|&ch| self.validation_mode.accepts(ch))
+            .collect()
     }
 
     /// Insert text at cursor position

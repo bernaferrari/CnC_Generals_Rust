@@ -1,10 +1,14 @@
 //! Native menu presentation. The game process owns the receiving menu and world.
+mod text_input;
+
+use game_client::gui::gadgets::text::ValidationMode;
 use gpui::prelude::*;
 use gpui::{
-    App, Application, Bounds, Context, FocusHandle, SharedString, Window, WindowBounds,
+    App, Application, Bounds, Context, Entity, FocusHandle, SharedString, Window, WindowBounds,
     WindowOptions, div, px, rgb, size,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
@@ -56,10 +60,40 @@ pub(crate) struct MenuSlider {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct MenuText {
+    pub name: String,
+    pub label: String,
+    pub value: String,
+    pub placeholder: String,
+    pub enabled: bool,
+    pub max_bytes: usize,
+    pub validation: ValidationMode,
+}
+
+impl MenuText {
+    fn permits(&self, edit: &MenuTextEdit) -> bool {
+        self.enabled
+            && self.name == edit.name
+            && edit.value.len() <= self.max_bytes
+            && edit
+                .value
+                .chars()
+                .all(|ch| !ch.is_control() && self.validation.accepts(ch))
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct MenuTextEdit {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum MenuControl {
     Label(String),
     Choices(MenuChoices),
     Slider(MenuSlider),
+    Text(MenuText),
     Action {
         action: MenuAction,
         text: String,
@@ -107,7 +141,22 @@ struct MenuFrame {
 #[derive(Debug, Serialize, Deserialize)]
 enum MenuEvent {
     Presented(u64),
-    Activate { revision: u64, action: MenuAction },
+    Activate {
+        revision: u64,
+        action: MenuAction,
+        edits: Vec<MenuTextEdit>,
+    },
+}
+
+fn activate(revision: u64, action: MenuAction, edits: Vec<MenuTextEdit>) {
+    let _ = write_message(
+        io::stdout().lock(),
+        &MenuEvent::Activate {
+            revision,
+            action,
+            edits,
+        },
+    );
 }
 
 fn write_message(mut writer: impl Write, message: &impl Serialize) -> io::Result<()> {
@@ -212,7 +261,10 @@ impl MenuWindow {
         }
     }
 
-    pub fn receive(&mut self, current: &MenuScreen) -> io::Result<Option<MenuAction>> {
+    pub fn receive(
+        &mut self,
+        current: &MenuScreen,
+    ) -> io::Result<Option<(MenuAction, Vec<MenuTextEdit>)>> {
         if self.child.try_wait()?.is_some() {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
@@ -221,15 +273,24 @@ impl MenuWindow {
                 MenuEvent::Presented(revision) if revision == self.revision => {
                     self.presented = true
                 }
-                MenuEvent::Activate { revision, action }
-                    if revision == self.revision
-                        && self.screen.as_ref() == Some(current)
-                        && current
-                            .controls
-                            .iter()
-                            .any(|control| control.permits(&action)) =>
+                MenuEvent::Activate {
+                    revision,
+                    action,
+                    edits,
+                } if revision == self.revision
+                    && self.screen.as_ref() == Some(current)
+                    && current
+                        .controls
+                        .iter()
+                        .any(|control| control.permits(&action))
+                    && edits.iter().enumerate().all(|(index, edit)| {
+                        !edits[..index].iter().any(|prior| prior.name == edit.name)
+                                && current.controls.iter().any(|control| {
+                                    matches!(control, MenuControl::Text(text) if text.permits(edit))
+                                })
+                    }) =>
                 {
-                    return Ok(Some(action));
+                    return Ok(Some((action, edits)));
                 }
                 _ => {}
             }
@@ -254,11 +315,43 @@ struct MenuView {
     last_presented: Option<u64>,
     open_choices: Option<String>,
     focus: FocusHandle,
+    text_fields: BTreeMap<String, Entity<text_input::TextInput>>,
+}
+
+impl MenuView {
+    fn sync_text_fields(&mut self, cx: &mut Context<Self>) {
+        self.text_fields.retain(|name, _| {
+            self.frame
+                .screen
+                .controls
+                .iter()
+                .any(|control| matches!(control, MenuControl::Text(text) if &text.name == name))
+        });
+        for control in &self.frame.screen.controls {
+            if let MenuControl::Text(text) = control {
+                let input = self
+                    .text_fields
+                    .entry(text.name.clone())
+                    .or_insert_with(|| {
+                        cx.new(|cx| text_input::TextInput::new(text, cx.focus_handle()))
+                    });
+                input.update(cx, |input, cx| input.sync(text, cx));
+            }
+        }
+    }
+
+    fn text_edits(&self, cx: &App) -> Vec<MenuTextEdit> {
+        self.text_fields
+            .values()
+            .filter_map(|field| field.read(cx).edit())
+            .collect()
+    }
 }
 
 impl Render for MenuView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let revision = self.frame.revision;
+        let text_fields = &self.text_fields;
         let open_choices = self.open_choices.as_deref();
         if self.last_presented != Some(revision) {
             self.last_presented = Some(revision);
@@ -310,6 +403,21 @@ impl Render for MenuView {
                                     .child(SharedString::from(text.clone()))
                                     .into_any_element();
                             }
+                            MenuControl::Text(text) => {
+                                return div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .tab_group()
+                                    .tab_index(index as isize)
+                                    .tab_stop(false)
+                                    .children(
+                                        (!text.label.is_empty())
+                                            .then(|| SharedString::from(text.label.clone())),
+                                    )
+                                    .children(text_fields.get(&text.name).cloned())
+                                    .into_any_element();
+                            }
                             MenuControl::Slider(slider) => {
                                 return render_slider(slider, index, revision);
                             }
@@ -341,15 +449,9 @@ impl Render for MenuView {
                                 .tab_index(index as isize)
                                 .focus(|style| style.bg(rgb(0x3d5168)))
                                 .hover(|style| style.bg(rgb(0x3d5168)))
-                                .on_click(move |_, _, _| {
-                                    let _ = write_message(
-                                        io::stdout().lock(),
-                                        &MenuEvent::Activate {
-                                            revision,
-                                            action: event.clone(),
-                                        },
-                                    );
-                                })
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    activate(revision, event.clone(), view.text_edits(cx));
+                                }))
                                 .into_any_element()
                         } else {
                             action.text_color(rgb(0x8795a7)).into_any_element()
@@ -434,13 +536,7 @@ fn render_choices(
                     .hover(|style| style.bg(rgb(0x3d5168)))
                     .focus(|style| style.bg(rgb(0x3d5168)))
                     .on_click(cx.listener(move |view, _, _, cx| {
-                        let _ = write_message(
-                            io::stdout().lock(),
-                            &MenuEvent::Activate {
-                                revision,
-                                action: action.clone(),
-                            },
-                        );
+                        activate(revision, action.clone(), Vec::new());
                         view.open_choices = None;
                         cx.notify();
                     }))
@@ -500,7 +596,11 @@ fn render_slider(slider: &MenuSlider, index: usize, revision: u64) -> gpui::AnyE
                                 };
                                 let _ = write_message(
                                     io::stdout().lock(),
-                                    &MenuEvent::Activate { revision, action },
+                                    &MenuEvent::Activate {
+                                        revision,
+                                        action,
+                                        edits: Vec::new(),
+                                    },
                                 );
                                 cx.stop_propagation();
                             }
@@ -532,7 +632,11 @@ fn render_slider(slider: &MenuSlider, index: usize, revision: u64) -> gpui::AnyE
                     };
                     let _ = write_message(
                         io::stdout().lock(),
-                        &MenuEvent::Activate { revision, action },
+                        &MenuEvent::Activate {
+                            revision,
+                            action,
+                            edits: Vec::new(),
+                        },
                     );
                 })
         } else {
@@ -584,12 +688,15 @@ pub fn run_child_if_requested() -> bool {
                 app.new(|cx| {
                     let focus = cx.focus_handle();
                     focus.focus(window);
-                    MenuView {
+                    let mut view = MenuView {
                         frame: initial,
                         last_presented: None,
                         open_choices: None,
                         focus,
-                    }
+                        text_fields: BTreeMap::new(),
+                    };
+                    view.sync_text_fields(cx);
+                    view
                 })
             },
         ) {
@@ -610,9 +717,11 @@ pub fn run_child_if_requested() -> bool {
                             .update(app, |model, window, cx| {
                                 if model.frame.screen.layout != frame.screen.layout {
                                     model.open_choices = None;
+                                    model.text_fields.clear();
                                     model.focus.focus(window);
                                 }
                                 model.frame = frame;
+                                model.sync_text_fields(cx);
                                 window.refresh();
                                 cx.notify();
                             })
