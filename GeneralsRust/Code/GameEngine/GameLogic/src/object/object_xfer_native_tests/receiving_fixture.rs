@@ -1,4 +1,4 @@
-//! Object.cpp transfer phases on the actual receiving factory.
+//! Fixture for Object.cpp transfer phases on a receiving factory.
 //! The Object loan ends at setOrRestoreTeam; no active world is published.
 use super::*;
 use crate::object::object_factory::ObjectFactory;

@@ -37,6 +37,7 @@ impl SlowDeathBehavior {
     }
     /// This native family has no airborne/sink callbacks. Saved clocks remain
     /// raw wrapping frame values; their numerical order is not a load invariant.
+    #[cfg(test)]
     pub(crate) fn validate_owned_saved_state(&self) -> Result<(), String> {
         self.module_data.read().validate_owned_effects()?;
         let admitted = (1 << Self::SLOW_DEATH_ACTIVATED) | (1 << Self::MIDPOINT_EXECUTED);

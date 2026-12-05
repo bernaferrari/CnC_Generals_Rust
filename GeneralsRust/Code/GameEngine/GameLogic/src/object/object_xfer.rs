@@ -59,8 +59,10 @@ fn resolve_saved_team(
         .ok_or_else(|| format!("missing saved team {team_id}"))
 }
 
-#[path = "object_xfer_native.rs"]
+#[cfg(test)]
+#[path = "object_xfer_native_tests/receiving_fixture.rs"]
 pub(crate) mod native;
+#[cfg(test)]
 use native::{
     ObjectSnapshotRecord, ObjectWeaponSetCatalog, ObjectXferDefinitions, ObjectXferServices,
 };
@@ -176,9 +178,10 @@ impl EngineSnapshotable for FiringTracker {
 fn xfer_installed_module(
     module: &mut dyn engine_module::Module,
     xfer: &mut dyn Xfer,
-    definitions: Option<&native::ObjectXferDefinitions<'_>>,
+    #[cfg(test)] definitions: Option<&native::ObjectXferDefinitions<'_>>,
     owner_locomotors: Option<&crate::locomotor::LocomotorStore>,
 ) -> Result<(), String> {
+    #[cfg(test)]
     if let Some(definitions) = definitions {
         if let Some(result) = crate::contain_module_overrides::xfer_active_body_with_templates(
             module,
@@ -217,26 +220,26 @@ fn xfer_installed_module(
         ) {
             return dozer.xfer_with_locomotors(xfer, &mut |name| Ok(definitions.locomotor(name)));
         }
-    } else {
-        // The caller holds this Object exclusively (`&mut self`). An AI module
-        // that discovered its Locomotor store through the owning handle would
-        // re-lock that same Object and never return, so the Object lends the
-        // store its own world owns (none when it has no world: names then
-        // resolve to nothing, as an absent store always did).
-        let mut lookup = |name: &str| Ok(owner_locomotors.and_then(|store| store.get_template(name)));
-        if let Some(ai) = module
-            .as_any_mut()
-            .downcast_mut::<crate::object::update::AIUpdateInterfaceModule>()
-        {
-            if ai.runtime_ai_owned().is_some() {
-                return ai.xfer_with_locomotors(xfer, &mut lookup);
-            }
-        } else if let Some(dozer) = module
-            .as_any_mut()
-            .downcast_mut::<crate::object::update::ai_update::dozer_ai_update::DozerAIUpdateModule>(
-        ) {
-            return dozer.xfer_with_locomotors(xfer, &mut lookup);
+        return module.xfer(xfer);
+    }
+    // The caller holds this Object exclusively (`&mut self`). An AI module
+    // that discovered its Locomotor store through the owning handle would
+    // re-lock that same Object and never return, so the Object lends the
+    // store its own world owns (none when it has no world: names then
+    // resolve to nothing, as an absent store always did).
+    let mut lookup = |name: &str| Ok(owner_locomotors.and_then(|store| store.get_template(name)));
+    if let Some(ai) = module
+        .as_any_mut()
+        .downcast_mut::<crate::object::update::AIUpdateInterfaceModule>()
+    {
+        if ai.runtime_ai_owned().is_some() {
+            return ai.xfer_with_locomotors(xfer, &mut lookup);
         }
+    } else if let Some(dozer) = module
+        .as_any_mut()
+        .downcast_mut::<crate::object::update::ai_update::dozer_ai_update::DozerAIUpdateModule>(
+    ) {
+        return dozer.xfer_with_locomotors(xfer, &mut lookup);
     }
     module.xfer(xfer)
 }
@@ -328,19 +331,20 @@ impl Object {
         Ok(false)
     }
 
+    #[cfg(test)]
     pub(crate) fn xfer_behavior_module_list(
         &mut self,
         xfer: &mut dyn Xfer,
         is_saving: bool,
     ) -> Result<(), ObjectXferError> {
-        self.xfer_behavior_module_list_with_definitions(xfer, is_saving, None)
+        self.transfer_behavior_modules(xfer, is_saving, None)
     }
 
-    fn xfer_behavior_module_list_with_definitions(
+    fn transfer_behavior_modules(
         &mut self,
         xfer: &mut dyn Xfer,
         is_saving: bool,
-        definitions: Option<&native::ObjectXferDefinitions<'_>>,
+        #[cfg(test)] definitions: Option<&native::ObjectXferDefinitions<'_>>,
     ) -> Result<(), ObjectXferError> {
         let object_id = self.id;
         let owner_locomotors = self.owning_locomotor_store();
@@ -416,7 +420,15 @@ impl Object {
                 xfer.begin_block()
                     .map_err(|err| module_error("begin_block", err))?;
                 entry
-                    .with_module(|module| xfer_installed_module(module, xfer, definitions, owner_locomotors.as_deref()))
+                    .with_module(|module| {
+                        xfer_installed_module(
+                            module,
+                            xfer,
+                            #[cfg(test)]
+                            definitions,
+                            owner_locomotors.as_deref(),
+                        )
+                    })
                     .map_err(|err| {
                         ObjectXferError::new(
                             object_id,
@@ -457,7 +469,15 @@ impl Object {
                 if let Some(index) = module_index {
                     let entry = &self.modules[index];
                     entry
-                        .with_module(|module| xfer_installed_module(module, xfer, definitions, owner_locomotors.as_deref()))
+                        .with_module(|module| {
+                            xfer_installed_module(
+                                module,
+                                xfer,
+                                #[cfg(test)]
+                                definitions,
+                                owner_locomotors.as_deref(),
+                            )
+                        })
                         .map_err(|err| {
                             ObjectXferError::new(
                                 object_id,
@@ -592,7 +612,12 @@ impl Object {
                 .map_err(|error| ObjectXferError::new(self.id, None, "team", error))?;
         }
 
-        self.xfer_tail(xfer, prefix, None)
+        self.xfer_tail(
+            xfer,
+            prefix,
+            #[cfg(test)]
+            None,
+        )
     }
 
     /// Transfer the version and identity before changing the receiving object.
@@ -675,7 +700,7 @@ impl Object {
         &mut self,
         xfer: &mut dyn Xfer,
         prefix: SavedObjectPrefix,
-        mut services: Option<&mut native::ObjectXferServices<'_>>,
+        #[cfg(test)] services: Option<&native::ObjectXferServices<'_>>,
     ) -> Result<(), ObjectXferError> {
         let is_loading = prefix.mode == game_engine::system::XferMode::Load;
         let is_saving = matches!(
@@ -761,16 +786,13 @@ impl Object {
         // C++ Object.cpp:4204 then 4207 — construction percent is followed by xferUpgradeMask.
         // ActiveBody is a BehaviorModule and is framed inside the m_behaviors module list.
         let mut upgrade_mask_bits = self.object_upgrades_completed.bits();
-        if let Some(services) = services.as_deref_mut() {
-            xfer.xfer_upgrade_mask_with_center(
-                &mut upgrade_mask_bits,
-                services.definitions.upgrades,
-            )
-            .map_err(|error| ObjectXferError::new(self.id, None, "upgrades", error))?;
-        } else {
-            xfer.xfer_upgrade_mask(&mut upgrade_mask_bits)
-                .map_err(|error| ObjectXferError::new(self.id, None, "upgrades", error))?;
-        }
+        Self::transfer_upgrade_mask(
+            xfer,
+            &mut upgrade_mask_bits,
+            #[cfg(test)]
+            services,
+        )
+        .map_err(|error| ObjectXferError::new(self.id, None, "upgrades", error))?;
         self.object_upgrades_completed = UpgradeMaskType::from_bits_retain(upgrade_mask_bits);
 
         let mut original_team_name = self.original_team_name.to_string();
@@ -821,24 +843,11 @@ impl Object {
             xfer.xfer_ascii_string(&mut trigger_name)
                 .map_err(|error| ObjectXferError::new(self.id, None, "trigger_name", error))?;
             if is_loading {
-                self.trigger_info[i].trigger = None;
-                if !trigger_name.is_empty() {
-                    if let Some(services) = services.as_deref() {
-                        self.trigger_info[i].trigger = services
-                            .terrain
-                            .get_trigger_area_by_name(&trigger_name)
-                            .cloned()
-                            .map(Arc::new);
-                    } else {
-                        let terrain = crate::terrain::get_terrain_logic();
-                        if let Ok(terrain_guard) = terrain.read() {
-                            self.trigger_info[i].trigger = terrain_guard
-                                .get_trigger_area_by_name(&trigger_name)
-                                .cloned()
-                                .map(Arc::new);
-                        }
-                    }
-                }
+                self.trigger_info[i].trigger = Self::saved_trigger(
+                    &trigger_name,
+                    #[cfg(test)]
+                    services,
+                );
             }
             let mut entered = u8::from(self.trigger_info[i].entered);
             xfer.xfer_unsigned_byte(&mut entered)
@@ -886,10 +895,11 @@ impl Object {
         }
 
         // C++ Object.cpp:4264-4356 — UnsignedShort counts m_behaviors (helpers first).
-        self.xfer_behavior_module_list_with_definitions(
+        self.transfer_behavior_modules(
             xfer,
             is_saving,
-            services.as_deref().map(|services| &services.definitions),
+            #[cfg(test)]
+            services.map(|services| &services.definitions),
         )?;
 
         xfer.xfer_unsigned_int(&mut self.sole_healing_benefactor_id)
@@ -925,36 +935,12 @@ impl Object {
                 .map_err(|error| ObjectXferError::new(self.id, None, "unsigned_byte", error))?;
         }
 
-        if let Some(services) = services.as_deref_mut() {
-            let definitions = &services.definitions;
-            let own_name = self.get_template_name().to_string();
-            let own_sets = self.weapon_set.installed_definition_sets();
-            self.weapon_set
-                .xfer_with_named_definitions(
-                    xfer,
-                    definitions.frame,
-                    &mut |name| {
-                        Ok(if name == own_name {
-                            Some(own_sets.clone())
-                        } else {
-                            definitions.weapon_sets(name)
-                        })
-                    },
-                    &mut |name| Ok(definitions.weapon(name)),
-                )
-                .map_err(|error| ObjectXferError::new(self.id, None, "weapons", error))?;
-        } else {
-            if is_loading {
-                self.refresh_weapon_set().map_err(|error| {
-                    ObjectXferError::new(self.id, None, "weapon preparation", error)
-                })?;
-            }
-            let template_name = self.get_template_name().to_string();
-            self.weapon_set.remember_thing_template_name(&template_name);
-            self.weapon_set
-                .xfer_state(xfer)
-                .map_err(|error| ObjectXferError::new(self.id, None, "weapons", error))?;
-        }
+        self.transfer_weapon_set(
+            xfer,
+            is_loading,
+            #[cfg(test)]
+            services,
+        )?;
 
         let mut special_power_bits = self.special_power_bits.bits();
         xfer_named_bits(xfer, &mut special_power_bits, SPECIAL_POWER_XFER_NAMES)
@@ -975,6 +961,74 @@ impl Object {
             .map_err(|error| {
                 ObjectXferError::new(self.id, None, "is_receiving_difficulty_bonus", error)
             })?;
+        Ok(())
+    }
+
+    fn saved_trigger(
+        name: &str,
+        #[cfg(test)] services: Option<&native::ObjectXferServices<'_>>,
+    ) -> Option<Arc<PolygonTrigger>> {
+        if name.is_empty() {
+            return None;
+        }
+        #[cfg(test)]
+        if let Some(services) = services {
+            return services.terrain.get_trigger_area_by_name(name).cloned().map(Arc::new);
+        }
+        let terrain = crate::terrain::get_terrain_logic();
+        let terrain = terrain.read().ok()?;
+        terrain.get_trigger_area_by_name(name).cloned().map(Arc::new)
+    }
+
+    fn transfer_upgrade_mask(
+        xfer: &mut dyn Xfer,
+        mask: &mut u128,
+        #[cfg(test)] services: Option<&native::ObjectXferServices<'_>>,
+    ) -> std::io::Result<()> {
+        #[cfg(test)]
+        if let Some(services) = services {
+            return xfer.xfer_upgrade_mask_with_center(mask, services.definitions.upgrades);
+        }
+        xfer.xfer_upgrade_mask(mask)
+    }
+
+    fn transfer_weapon_set(
+        &mut self,
+        xfer: &mut dyn Xfer,
+        is_loading: bool,
+        #[cfg(test)] services: Option<&native::ObjectXferServices<'_>>,
+    ) -> Result<(), ObjectXferError> {
+        #[cfg(test)]
+        if let Some(services) = services {
+            let definitions = &services.definitions;
+            let own_name = self.get_template_name().to_string();
+            let own_sets = self.weapon_set.installed_definition_sets();
+            self.weapon_set
+                .xfer_with_named_definitions(
+                    xfer,
+                    definitions.frame,
+                    &mut |name| {
+                        Ok(if name == own_name {
+                            Some(own_sets.clone())
+                        } else {
+                            definitions.weapon_sets(name)
+                        })
+                    },
+                    &mut |name| Ok(definitions.weapon(name)),
+                )
+                .map_err(|error| ObjectXferError::new(self.id, None, "weapons", error))?;
+            return Ok(());
+        }
+        if is_loading {
+            self.refresh_weapon_set().map_err(|error| {
+                ObjectXferError::new(self.id, None, "weapon preparation", error)
+            })?;
+        }
+        let template_name = self.get_template_name().to_string();
+        self.weapon_set.remember_thing_template_name(&template_name);
+        self.weapon_set
+            .xfer_state(xfer)
+            .map_err(|error| ObjectXferError::new(self.id, None, "weapons", error))?;
         Ok(())
     }
 }

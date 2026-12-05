@@ -824,6 +824,7 @@ impl ActiveBody {
 
     /// Native Object restore cannot rebind process-local particle IDs without
     /// the receiving ParticleSystemManager. Invalid C++ sentinel IDs are inert.
+    #[cfg(test)]
     pub(crate) fn validate_native_restore_particles(&self) -> Result<(), String> {
         let mut cursor = self.state.particle_systems.as_ref();
         while let Some(system) = cursor {

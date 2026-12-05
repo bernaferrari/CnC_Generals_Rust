@@ -420,6 +420,7 @@ mod registration_tests;
 mod body_definition_snapshot_tests;
 
 pub(crate) use body::install_body_for_module;
+#[cfg(test)]
 pub(crate) use body::validate_native_active_body_restore_particles;
 #[cfg(test)]
 pub(crate) use body::with_active as with_active_body_binding_for_test;
@@ -452,4 +453,5 @@ pub(crate) use death::register_owned_death_constructors;
 
 pub(crate) use body::has_owned_empty_body_delete;
 
+#[cfg(test)]
 pub(crate) use body::xfer_active_body_with_templates;

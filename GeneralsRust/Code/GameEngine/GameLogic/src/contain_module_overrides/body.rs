@@ -428,6 +428,7 @@ pub(crate) fn has_owned_empty_body_delete(module: &dyn Module) -> bool {
 
 /// Receiving catalog selection for the actual Body binding; the original full
 /// ActiveBody serializer remains shared with the compatibility adapter.
+#[cfg(test)]
 pub(crate) fn xfer_active_body_with_templates(
     module: &mut dyn Module,
     xfer: &mut dyn game_engine::common::system::Xfer,
@@ -445,6 +446,7 @@ pub(crate) fn xfer_active_body_with_templates(
 
 /// Native Object restore has no receiving particle manager yet, so decoded
 /// process-local particle IDs must be rejected before candidate admission.
+#[cfg(test)]
 pub(crate) fn validate_native_active_body_restore_particles(
     module: &dyn Module,
 ) -> Option<Result<(), String>> {
