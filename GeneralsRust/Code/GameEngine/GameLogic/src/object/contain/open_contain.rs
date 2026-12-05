@@ -216,61 +216,6 @@ pub fn leftover_contain_module_exit_sound(template_name: &str) -> Option<String>
     leftover_contain_module_sound_name(template_name, false)
 }
 
-/// C++ `OpenContain::scatterToNearbyPosition` dest in leftover Z-up coords.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct LeftoverScatterNearby {
-    pub dest_x: f32,
-    pub dest_y: f32,
-    pub dest_z: f32,
-    pub orientation: f32,
-    pub min_radius: f32,
-    pub max_radius: f32,
-}
-
-/// C++ `OpenContain::scatterToNearbyPosition` ring dest (leftover Z-up).
-pub fn leftover_scatter_to_nearby_position(
-    container_x: f32,
-    container_y: f32,
-    container_z: f32,
-    bounding_radius: f32,
-    layer_height: Option<f32>,
-) -> LeftoverScatterNearby {
-    let min_radius = bounding_radius.max(0.0);
-    let max_radius = min_radius + min_radius / 2.0;
-    let angle = crate::helpers::get_game_logic_random_value_real(0.0, 2.0 * std::f32::consts::PI);
-    let dist = crate::helpers::get_game_logic_random_value_real(min_radius, max_radius);
-    leftover_scatter_to_nearby_position_at(
-        container_x,
-        container_y,
-        container_z,
-        min_radius,
-        max_radius,
-        angle,
-        dist,
-        layer_height,
-    )
-}
-
-pub fn leftover_scatter_to_nearby_position_at(
-    container_x: f32,
-    container_y: f32,
-    container_z: f32,
-    min_radius: f32,
-    max_radius: f32,
-    angle: f32,
-    dist: f32,
-    layer_height: Option<f32>,
-) -> LeftoverScatterNearby {
-    LeftoverScatterNearby {
-        dest_x: dist * angle.cos() + container_x,
-        dest_y: dist * angle.sin() + container_y,
-        dest_z: layer_height.unwrap_or(container_z),
-        orientation: angle,
-        min_radius,
-        max_radius,
-    }
-}
-
 /// Configuration data for OpenContain module
 #[derive(Debug, Clone)]
 pub struct OpenContainModuleData {

@@ -71,24 +71,6 @@ fn transport_contain_kills_unfree_riders(obj: &Object) -> bool {
         || obj.is_listening_outpost_transport
 }
 
-/// C++ `TransportContain::onRemoving` when the hull is effectively dead:
-/// leftover `OpenContain::scatterToNearbyPosition` — place at wreck, face the
-/// ring angle, `aiMoveToPosition` toward a 1.0–1.5× bounding-radius dest.
-fn transport_death_scatter_plan(
-    container_pos: glam::Vec3,
-    bounding_radius: f32,
-) -> (glam::Vec3, f32) {
-    let leftover = gamelogic::object::contain::open_contain::leftover_scatter_to_nearby_position(
-        container_pos.x,
-        container_pos.z,
-        container_pos.y,
-        bounding_radius,
-        Some(container_pos.y),
-    );
-    let dest = glam::Vec3::new(leftover.dest_x, leftover.dest_z, leftover.dest_y);
-    (dest, leftover.orientation)
-}
-
 /// C++ `Pathfinder::validMovementTerrain` at the hull (AIPathfind.cpp:4763-4783).
 fn valid_rider_movement_terrain(
     grid: &crate::game_logic::PathfindingGrid,
@@ -351,7 +333,11 @@ impl GameLogic {
             None,
             true,
         );
-        let (destination, orientation) = transport_death_scatter_plan(position, radius);
+        let (destination, orientation) = generals_sim::containment_exit::scatter_from_container(
+            position,
+            radius,
+            |lo, hi| self.logic_random.next_real(lo, hi),
+        );
         if let Some(rider) = self.objects.get_mut(&rider_id) {
             // OpenContain.cpp694 sets the scatter facing before setPosition700.
             rider.set_orientation_with_effects(

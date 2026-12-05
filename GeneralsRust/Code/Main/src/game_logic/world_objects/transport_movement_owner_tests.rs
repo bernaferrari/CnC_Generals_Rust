@@ -27,16 +27,31 @@ fn transport_death_scatter_records_own_pose_before_path_order() {
             passenger.next_mood_check_time = 9_999;
             passenger.randomly_offset_mood_check = false;
             let session = world.movement_events.session().clone();
+            world.logic_random.seed_random(17);
+            foreign.logic_random.seed_random(91);
+            let peer_seed = foreign.logic_random.seed_words();
+            let expected = game_engine::common::random_value::SessionRandom::from_state(
+                world.logic_random.snapshot(),
+            );
+            let expected_facing = expected.next_real(0.0, std::f32::consts::TAU);
+            let _ = expected.next_real(1.0, 2.0);
+            let common = world.world_services.common().clone();
 
-            {
-                world.mark_object_for_destruction(transport, None);
+            common.with_logic_rng_owner(foreign.logic_random.clone(), || {
+                world.mark_object_for_destruction(transport, None).unwrap();
                 world.process_destroy_list();
-            };
+            });
+            assert_eq!(world.logic_random.seed_words(), expected.seed_words());
+            assert_eq!(foreign.logic_random.seed_words(), peer_seed);
 
             let passenger = world.host_object(rider).unwrap();
             assert!(passenger.is_alive());
             assert!(passenger.contained_by.is_none());
             assert_eq!(passenger.get_position(), hull);
+            assert_eq!(
+                passenger.get_orientation(),
+                game_engine::common::system::game_common::normalize_angle(expected_facing)
+            );
             // TransportContain::onRemoving sets AI_AGGRESSIVE, then
             // scatterToNearbyPosition issues aiMoveToPosition: AI_MOVE_TO
             // (AIUpdate.cpp:2864-2894). Attitude only feeds the mood matrix.

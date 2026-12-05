@@ -1,5 +1,6 @@
 //! Authored OpenContain exit configuration and the owning container's cursor.
 
+use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +57,25 @@ impl ExitPath {
             None => ("ExitStart".into(), "ExitEnd".into()),
         }
     }
+}
+
+/// C++ `OpenContain::scatterToNearbyPosition` in the simulation coordinate system.
+/// Preserve the random draw order and the receiving container's exit height.
+pub fn scatter_from_container(
+    center: Vec3,
+    bounding_radius: f32,
+    mut random_real: impl FnMut(f32, f32) -> f32,
+) -> (Vec3, f32) {
+    let angle = random_real(0.0, std::f32::consts::TAU);
+    let min_radius = bounding_radius.max(0.0);
+    let max_radius = min_radius + min_radius / 2.0;
+    let distance = random_real(min_radius, max_radius);
+    let destination = Vec3::new(
+        distance * angle.cos() + center.x,
+        center.y,
+        distance * angle.sin() + center.z,
+    );
+    (destination, angle)
 }
 
 #[cfg(test)]
