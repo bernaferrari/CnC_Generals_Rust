@@ -3750,6 +3750,7 @@ dependencies = [
  "generals_save",
  "glam",
  "gloo-timers",
+ "gpui",
  "hex",
  "image",
  "js-sys",

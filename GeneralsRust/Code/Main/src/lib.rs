@@ -148,6 +148,8 @@ pub mod skirmish_config;
 
 // New factory pattern modules
 pub mod command_line;
+#[cfg(all(target_os = "macos", feature = "gpui-menu"))]
+pub mod gpui_menu;
 pub mod debug_system;
 pub mod deterministic_trace;
 pub mod platform;

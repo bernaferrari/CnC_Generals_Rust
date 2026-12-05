@@ -298,7 +298,7 @@ impl CommandLineArgs {
                             &value,
                         );
                     }
-                    "userdata" => {}
+                    "userdata" | "menu_backend" | "menu-backend" => {}
                     "runtime_host" | "runtime-host" | "gpui_control" | "gpui-control"
                     | "gpui_status" | "gpui-status" | "gpui_frame" | "gpui-frame"
                     | "gpui_capture_interval_ms" | "gpui-capture-interval-ms"
@@ -404,6 +404,7 @@ impl CommandLineArgs {
                 | "fps"
                 | "shellmap"
                 | "jumptoframe"
+                | "menu_backend"
                 // Runtime host / GPUI bridge control paths (value-taking).
                 | "runtime_host"
                 | "gpui_control"
@@ -516,6 +517,15 @@ impl CommandLineArgs {
 
     /// Validate command line arguments for consistency
     fn validate(&self) -> Result<()> {
+        if let Some(backend) = self.options.get("menu_backend") {
+            match backend.as_deref() {
+                Some("wnd") => {}
+                Some("gpui") if cfg!(all(target_os = "macos", feature = "gpui-menu", not(feature = "network"))) => {}
+                Some("gpui") => anyhow::bail!("The GPUI menu requires an offline macOS build with the gpui-menu feature"),
+                _ => anyhow::bail!("-menu_backend requires wnd or gpui"),
+            }
+        }
+
         if self.server_mode && self.client_mode {
             return Err(anyhow::anyhow!("Cannot specify both -server and -client"));
         }
@@ -654,6 +664,8 @@ impl CommandLineArgs {
         println!("    -player <NAME>         Set player name");
         println!("    -lang <LANGUAGE>       Set language");
         println!("    -replay <FILE>         Play replay file");
+        #[cfg(all(target_os = "macos", feature = "gpui-menu", not(feature = "network")))]
+        println!("    -menu_backend <wnd|gpui>  Select the macOS main menu renderer");
         println!("    -config <FILE>         Use specific config file");
         println!("    -loglevel <LEVEL>      Set log level (error, warn, info, debug, trace)");
         println!("    -noaudio               Disable audio system");
