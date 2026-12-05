@@ -2,6 +2,7 @@
 //! Author: EA Pacific (C++ version) | Rust conversion: 2025
 
 use crate::common::UnsignedInt;
+use generals_sim::object::lifetime::LifecycleDeadline;
 use crate::modules::{
     BehaviorModuleInterface, SleepyUpdatePhase, UpdateModuleInterface, UpdateSleepTime,
 };
@@ -79,7 +80,7 @@ const DELETION_UPDATE_FIELDS: &[FieldParse<DeletionUpdateModuleData>] = &[
 
 pub struct DeletionUpdate {
     clock: UpdateModuleClock,
-    delete_frame: UnsignedInt,
+    deadline: LifecycleDeadline,
 }
 
 impl DeletionUpdate {
@@ -105,11 +106,11 @@ impl DeletionUpdate {
 
         let mut update = Self {
             clock: UpdateModuleClock::default(),
-            delete_frame: current_frame.wrapping_add(lifetime),
+            deadline: LifecycleDeadline::after(current_frame, lifetime),
         };
         update
             .clock
-            .set_wake(update.delete_frame, SleepyUpdatePhase::Normal);
+            .set_wake(update.deadline.frame(), SleepyUpdatePhase::Normal);
         Ok(update)
     }
 
@@ -120,8 +121,8 @@ impl DeletionUpdate {
     ) -> UnsignedInt {
         let current_frame = crate::helpers::TheGameLogic::get_frame();
         let delay = Self::calc_sleep_delay_static(min_lifetime, max_lifetime);
-        self.delete_frame = current_frame.wrapping_add(delay);
-        self.delete_frame
+        self.deadline = LifecycleDeadline::after(current_frame, delay);
+        self.deadline.frame()
     }
 
     pub fn initial_wake_frame(&self) -> UnsignedInt {
@@ -134,11 +135,7 @@ impl DeletionUpdate {
         min_lifetime: UnsignedInt,
         max_lifetime: UnsignedInt,
     ) -> UnsignedInt {
-        let mut delay = crate::GameLogicRandomValue!(min_lifetime, max_lifetime) as UnsignedInt;
-        if delay < 1 {
-            delay = 1;
-        }
-        delay
+        crate::GameLogicRandomValue!(min_lifetime, max_lifetime) as UnsignedInt
     }
 }
 
@@ -207,8 +204,10 @@ impl Snapshotable for DeletionUpdate {
 
         self.clock.xfer(xfer)?;
 
-        xfer.xfer_unsigned_int(&mut self.delete_frame)
+        let mut frame = self.deadline.frame();
+        xfer.xfer_unsigned_int(&mut frame)
             .map_err(|e| format!("DeletionUpdate xfer delete_frame: {:?}", e))?;
+        self.deadline = LifecycleDeadline::from_frame(frame);
         Ok(())
     }
 
@@ -234,7 +233,7 @@ mod tests {
     fn test_update() -> DeletionUpdate {
         DeletionUpdate {
             clock: UpdateModuleClock::default(),
-            delete_frame: 0,
+            deadline: LifecycleDeadline::default(),
         }
     }
 
@@ -247,7 +246,7 @@ mod tests {
             .get_deletion_lifetime_interface()
             .expect("DeletionUpdate should expose lifetime control");
         assert_eq!(deletion.set_lifetime_range(5, 5), current_frame + 5);
-        assert_eq!(update.delete_frame, current_frame + 5);
+        assert_eq!(update.deadline.frame(), current_frame + 5);
     }
 
     #[test]
@@ -276,7 +275,7 @@ mod tests {
         let mut schedule = Schedule {
             destroy_owner: false,
         };
-        assert!(update.delete_frame > schedule.frame());
+        assert!(update.deadline.frame() > schedule.frame());
         assert_eq!(
             update.update_scheduled(&mut schedule).unwrap(),
             UpdateSleepTime::Forever

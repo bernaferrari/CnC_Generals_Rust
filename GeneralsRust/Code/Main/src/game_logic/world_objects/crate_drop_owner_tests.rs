@@ -1,4 +1,5 @@
 use crate::game_logic::combat::DamageType;
+use generals_sim::object::lifetime::LifecycleDeadline;
 use crate::game_logic::host_usa_pilot::HostDeathType;
 use crate::game_logic::native_lifecycle::NativeLifecycleState;
 use crate::game_logic::object::DamageHitContext;
@@ -111,7 +112,7 @@ fn authored_crate_data_keeps_draw_order_and_receiving_catalog_after_save() {
         assert_eq!(
             first.native_lifecycle.as_ref().unwrap().states.as_ref(),
             &[NativeLifecycleState::Deletion {
-                die_frame: expiry,
+                die_frame: LifecycleDeadline::from_frame(expiry),
                 active: true
             }],
         );

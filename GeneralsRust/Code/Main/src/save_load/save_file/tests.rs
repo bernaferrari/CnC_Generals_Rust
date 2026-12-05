@@ -16,6 +16,7 @@ mod terrain_candidate;
 
 use generals_sim::object::locomotor::FinalPosition;
 use super::*;
+use generals_sim::object::lifetime::LifecycleDeadline;
 use crate::game_logic::{
     HackerDisableChannelPhase, HackerDisableChannelState, KindOf, ObjectId, Player,
     SupplyTruckState, Team, ThingTemplate,
@@ -1216,7 +1217,7 @@ fn cprj_pcoi_nlfc_archive_round_trip_uses_typed_records_without_legacy_frames() 
         object.native_lifecycle = Some(crate::game_logic::native_lifecycle::NativeLifecycleRuntime {
             definitions: definitions.clone(),
             states: vec![crate::game_logic::native_lifecycle::NativeLifecycleState::Lifetime {
-                die_frame: 90,
+                die_frame: LifecycleDeadline::from_frame(90),
                 active: true,
             }]
             .into_boxed_slice(),
@@ -1301,9 +1302,9 @@ fn cprj_pcoi_nlfc_archive_round_trip_uses_typed_records_without_legacy_frames() 
     assert!(matches!(
         runtime.states[0],
         crate::game_logic::native_lifecycle::NativeLifecycleState::Lifetime {
-            die_frame: 90,
+            die_frame,
             active: true,
-        }
+        } if die_frame.frame() == 90
     ));
     assert!(!object.initial_transport_payload_created);
     let restored = receiving.combat_system.projectiles_snapshot();

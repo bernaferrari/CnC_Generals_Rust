@@ -5,6 +5,7 @@
 //! Rust conversion: 2025
 
 use crate::common::{AsciiString, Bool, Int, KindOf, UnsignedInt, XferVersion};
+use generals_sim::object::lifetime::LifecycleDeadline;
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
 use crate::object::behavior::behavior_module::{BehaviorModuleData, UpdateModuleClock};
 use crate::object::{ModuleEntry, Object as GameObject};
@@ -174,7 +175,7 @@ mod tests {
         let behavior = LifetimeUpdate {
             owner: Weak::new(),
             clock: UpdateModuleClock::default(),
-            die_frame: 123,
+            deadline: LifecycleDeadline::from_frame(123),
         };
         let mut module =
             LifetimeUpdateModule::new(behavior, &AsciiString::from("LifetimeUpdate"), data);
@@ -192,7 +193,7 @@ mod tests {
         let behavior = LifetimeUpdate {
             owner: Weak::new(),
             clock: UpdateModuleClock::default(),
-            die_frame: 0,
+            deadline: LifecycleDeadline::default(),
         };
         let module = LifetimeUpdateModule::new(behavior, &AsciiString::from("LifetimeUpdate"), data.clone());
         data.write().as_any_mut().downcast_mut::<LifetimeUpdateModuleData>().unwrap().min_frames = 42;
@@ -419,7 +420,7 @@ pub struct LifetimeUpdate {
     // Like C++ getObject(), this identifies the installed Object across ID restore.
     owner: Weak<RwLock<GameObject>>,
     clock: UpdateModuleClock,
-    die_frame: UnsignedInt,
+    deadline: LifecycleDeadline,
 }
 
 impl LifetimeUpdate {
@@ -468,7 +469,7 @@ impl LifetimeUpdate {
         let mut update = Self {
             owner: Arc::downgrade(object),
             clock: UpdateModuleClock::default(),
-            die_frame: 0,
+            deadline: LifecycleDeadline::default(),
         };
         let deadline = update.set_lifetime_range_at(now, min, max, |lo, hi| {
             match &world {
@@ -494,16 +495,8 @@ impl LifetimeUpdate {
     ) -> u32 {
         let (lo, hi) = (min as i32, max as i32);
         let frames = if hi < lo { hi } else { draw(lo, hi) };
-        let delay = (frames as u32).max(1);
-        self.die_frame = Self::die_frame_after(now, delay);
-        self.die_frame
-    }
-
-    /// LifetimeUpdate.cpp:64 adds unsigned frames; the scheduler caps its
-    /// wake separately. `die_frame` and the 30-bit scheduler wake are
-    /// distinct quantities — C++ overflow wraps, it does not saturate.
-    fn die_frame_after(now: u32, delay: u32) -> u32 {
-        now.wrapping_add(delay)
+        self.deadline = LifecycleDeadline::after(now, frames as u32);
+        self.deadline.frame()
     }
 
     /// C++ `UpdateModule::setWakeFrame` (UpdateModule.h:181-188): pack the
@@ -513,7 +506,7 @@ impl LifetimeUpdate {
     }
 
     pub fn get_die_frame(&self) -> UnsignedInt {
-        self.die_frame
+        self.deadline.frame()
     }
 
     pub fn initial_wake_frame(&self) -> UnsignedInt {
@@ -537,13 +530,13 @@ impl LifetimeUpdate {
     /// Get remaining frames until death
     pub fn get_remaining_frames(&self) -> UnsignedInt {
         let current_frame = crate::helpers::TheGameLogic::get_frame();
-        self.die_frame.saturating_sub(current_frame)
+        self.deadline.frame().saturating_sub(current_frame)
     }
 
     /// Check if the object has expired
     pub fn is_expired(&self) -> bool {
         let current_frame = crate::helpers::TheGameLogic::get_frame();
-        current_frame >= self.die_frame
+        self.deadline.is_due(current_frame)
     }
 
     fn expire(owner: Option<Arc<RwLock<GameObject>>>) -> UpdateSleepTime {
@@ -592,8 +585,10 @@ impl Snapshotable for LifetimeUpdate {
         self.clock.xfer(xfer)?;
 
         // die frame -- C++ LifetimeUpdate.cpp line 104
-        xfer.xfer_unsigned_int(&mut self.die_frame)
+        let mut frame = self.deadline.frame();
+        xfer.xfer_unsigned_int(&mut frame)
             .map_err(|e| format!("LifetimeUpdate die_frame xfer failed: {:?}", e))?;
+        self.deadline = LifecycleDeadline::from_frame(frame);
 
         Ok(())
     }

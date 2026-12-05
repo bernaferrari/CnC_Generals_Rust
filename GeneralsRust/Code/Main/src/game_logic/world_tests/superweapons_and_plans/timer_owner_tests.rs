@@ -125,6 +125,7 @@ fn lifetime_case() {
         panic!("authored LifetimeUpdate")
     };
     assert!(active);
+    let due = due.frame();
     assert_eq!(due, start + 300);
     while world.getFrame() < due {
         let owner = world.host_object(id).unwrap();
@@ -163,7 +164,7 @@ fn lifetime_case() {
     else {
         panic!("the original Lifetime deadline is consumed exactly once")
     };
-    assert_eq!(die_frame, due);
+    assert_eq!(die_frame.frame(), due);
     assert!(world.objects_to_destroy.iter().all(|event| event.id != id));
 
     // A later ordinary update cannot replay the consumed kill deadline or
@@ -178,7 +179,7 @@ fn lifetime_case() {
         owner.native_lifecycle.as_ref().unwrap().states[0],
         crate::game_logic::native_lifecycle::NativeLifecycleState::Lifetime {
             die_frame, active: false
-        } if die_frame == due
+        } if die_frame.frame() == due
     ));
 }
 
@@ -499,16 +500,16 @@ fn admitted_lifetime_consumes_one_wake_without_rebuilding_its_deadline() {
             };
             // Bounded borrowed phase only. Public update cases above exercise
             // the continuation through the receiving Body and final destruction.
-            assert_eq!(runtime.take_due_timer(0, due - 1), None);
+            assert_eq!(runtime.take_due_timer(0, due.frame() - 1), None);
             assert_eq!(
-                runtime.take_due_timer(0, due),
+                runtime.take_due_timer(0, due.frame()),
                 Some(NativeTimerAction::Kill)
             );
             assert!(
                 matches!(runtime.states[0],NativeLifecycleState::Lifetime{die_frame,active:false} if die_frame==due)
             );
-            assert_eq!(runtime.take_due_timer(0, due), None);
-            assert_eq!(runtime.take_due_timer(0, due + 1), None);
+            assert_eq!(runtime.take_due_timer(0, due.frame()), None);
+            assert_eq!(runtime.take_due_timer(0, due.frame() + 1), None);
             assert!(
                 matches!(runtime.states[0],NativeLifecycleState::Lifetime{die_frame,active:false} if die_frame==due)
             );

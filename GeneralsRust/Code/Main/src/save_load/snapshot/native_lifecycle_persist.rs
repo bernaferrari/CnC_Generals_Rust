@@ -1,6 +1,7 @@
 //! Native authored module identity and continuation.
 //! None is legacy/unbound; Some(empty) is an explicitly empty native roster.
 use super::ObjectSnapshot;
+use generals_sim::object::lifetime::LifecycleDeadline;
 use crate::game_logic::native_lifecycle::{EmpUpdateState, NativeLifecycleRuntime, NativeLifecycleState};
 use crate::game_logic::native_lifecycle_definition::{EmpUpdateDefinition, FireOclAfterCooldownDefinition, FireWeaponUpdateDefinition, HeightDieDefinition, NativeLifecycleDefinition, NativeLifecycleKind};
 use crate::game_logic::{GameLogic, ObjectId};
@@ -287,8 +288,8 @@ fn definition_from_typed(definition: &NativeLifecycleDefinitionSnapshot) -> Nati
 
 fn state_to_typed(state: &NativeLifecycleState) -> NativeLifecycleStateSnapshot {
     match state {
-        NativeLifecycleState::Lifetime { die_frame, active } => NativeLifecycleStateSnapshot::Lifetime { die_frame: *die_frame, active: *active },
-        NativeLifecycleState::Deletion { die_frame, active } => NativeLifecycleStateSnapshot::Deletion { die_frame: *die_frame, active: *active },
+        NativeLifecycleState::Lifetime { die_frame, active } => NativeLifecycleStateSnapshot::Lifetime { die_frame: die_frame.frame(), active: *active },
+        NativeLifecycleState::Deletion { die_frame, active } => NativeLifecycleStateSnapshot::Deletion { die_frame: die_frame.frame(), active: *active },
         NativeLifecycleState::HeightDie { earliest_frame, last_position, has_died, particles_destroyed } => NativeLifecycleStateSnapshot::HeightDie {
             earliest_frame: *earliest_frame,
             last_position_bits: [last_position.x.to_bits(), last_position.y.to_bits(), last_position.z.to_bits()],
@@ -316,8 +317,8 @@ fn state_to_typed(state: &NativeLifecycleState) -> NativeLifecycleStateSnapshot 
 
 fn state_from_typed(state: &NativeLifecycleStateSnapshot) -> NativeLifecycleState {
     match state {
-        NativeLifecycleStateSnapshot::Lifetime { die_frame, active } => NativeLifecycleState::Lifetime { die_frame: *die_frame, active: *active },
-        NativeLifecycleStateSnapshot::Deletion { die_frame, active } => NativeLifecycleState::Deletion { die_frame: *die_frame, active: *active },
+        NativeLifecycleStateSnapshot::Lifetime { die_frame, active } => NativeLifecycleState::Lifetime { die_frame: LifecycleDeadline::from_frame(*die_frame), active: *active },
+        NativeLifecycleStateSnapshot::Deletion { die_frame, active } => NativeLifecycleState::Deletion { die_frame: LifecycleDeadline::from_frame(*die_frame), active: *active },
         NativeLifecycleStateSnapshot::HeightDie { earliest_frame, last_position_bits, has_died, particles_destroyed } => NativeLifecycleState::HeightDie {
             earliest_frame: *earliest_frame,
             last_position: glam::Vec3::new(f32::from_bits(last_position_bits[0]), f32::from_bits(last_position_bits[1]), f32::from_bits(last_position_bits[2])),

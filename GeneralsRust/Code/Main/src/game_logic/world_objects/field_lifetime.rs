@@ -49,7 +49,7 @@ impl FieldLifetime {
                             die_frame,
                             active: true,
                         },
-                    ) => Some(*die_frame),
+                    ) => Some(die_frame.frame()),
                     _ => None,
                 })
                 .min();

@@ -1,5 +1,6 @@
 //! Actual encoded native owner continuation, independent of template names.
 use super::*;
+use generals_sim::object::lifetime::LifecycleDeadline;
 use crate::game_logic::native_lifecycle::NativeLifecycleState;
 use crate::game_logic::{Team, ThingTemplate};
 use glam::Vec3;
@@ -108,7 +109,7 @@ fn encoded_native_modules_restore_fresh_and_in_place_without_constructor_draws()
         .as_mut()
         .unwrap()
         .states[0] = NativeLifecycleState::Lifetime {
-        die_frame: 9999,
+        die_frame: LifecycleDeadline::from_frame(9999),
         active: false,
     };
     builder

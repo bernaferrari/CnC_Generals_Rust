@@ -5,18 +5,18 @@ use super::native_lifecycle_definition::{
     NativeLifecycleKind,
 };
 use super::{GameLogic, KindOf, Object, ObjectId};
-use generals_sim::object::lifetime::LifetimeFrameRange;
+use generals_sim::object::lifetime::{LifecycleDeadline, LifetimeFrameRange};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) enum NativeLifecycleState {
     Lifetime {
-        die_frame: u32,
+        die_frame: LifecycleDeadline,
         active: bool,
     },
     Deletion {
-        die_frame: u32,
+        die_frame: LifecycleDeadline,
         active: bool,
     },
     HeightDie {
@@ -74,7 +74,7 @@ impl NativeLifecycleRuntime {
             | NativeLifecycleState::Emp(_)
             | NativeLifecycleState::FireOclAfterCooldown { .. } => return None,
         };
-        if !*active || frame < *die_frame {
+        if !*active || !die_frame.is_due(frame) {
             return None;
         }
         *active = false;
@@ -141,7 +141,7 @@ impl NativeLifecycleRuntime {
 
     pub(crate) fn first_lifetime_deadline(&self) -> Option<u32> {
         self.states.iter().find_map(|state| match state {
-            NativeLifecycleState::Lifetime { die_frame, .. } => Some(*die_frame),
+            NativeLifecycleState::Lifetime { die_frame, .. } => Some(die_frame.frame()),
             _ => None,
         })
     }

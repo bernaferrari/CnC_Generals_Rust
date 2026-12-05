@@ -184,7 +184,7 @@ fn canonical_lifetime(object: &Object) -> (u32, bool) {
         .states
         .iter()
         .find_map(|state| match state {
-            NativeLifecycleState::Lifetime { die_frame, active } => Some((*die_frame, *active)),
+            NativeLifecycleState::Lifetime { die_frame, active } => Some((die_frame.frame(), *active)),
             _ => None,
         })
         .expect("authored LifetimeUpdate")

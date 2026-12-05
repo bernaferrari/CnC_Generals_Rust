@@ -3,6 +3,30 @@
 use crate::time::LOGIC_FRAMES_PER_SECOND;
 use serde::{Deserialize, Serialize};
 
+/// Absolute logic frame recorded by LifetimeUpdate and DeletionUpdate.
+/// The driving scheduler owns wake registration and effect dispatch.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct LifecycleDeadline(u32);
+
+impl LifecycleDeadline {
+    pub fn from_frame(frame: u32) -> Self {
+        Self(frame)
+    }
+
+    pub fn after(frame: u32, delay: u32) -> Self {
+        Self(frame.wrapping_add(delay.max(1)))
+    }
+
+    pub fn frame(self) -> u32 {
+        self.0
+    }
+
+    pub fn is_due(self, frame: u32) -> bool {
+        frame >= self.0
+    }
+}
+
 /// Validated authored LifetimeUpdate or DeletionUpdate bounds in logic frames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct LifetimeFrameRange {
@@ -13,10 +37,10 @@ pub struct LifetimeFrameRange {
 impl LifetimeFrameRange {
     /// LifetimeUpdate.cpp:59–64 samples an inclusive range, clamps delay to
     /// at least one frame, and adds it to the unsigned logic frame.
-    pub fn deadline(self, frame: u32, random_word: u32) -> u32 {
+    pub fn deadline(self, frame: u32, random_word: u32) -> LifecycleDeadline {
         let width = u64::from(self.maximum) - u64::from(self.minimum) + 1;
         let delay = u64::from(self.minimum) + u64::from(random_word) % width;
-        frame.wrapping_add((delay as u32).max(1))
+        LifecycleDeadline::after(frame, delay as u32)
     }
 }
 
@@ -77,10 +101,15 @@ mod tests {
             minimum: 3,
             maximum: 7,
         };
-        assert_eq!(range.deadline(100, 0), 103);
-        assert_eq!(range.deadline(100, 4), 107);
-        assert_eq!(range.deadline(u32::MAX - 1, 4), 5);
-        assert_eq!(LifetimeFrameRange::default().deadline(100, u32::MAX), 101);
+        assert_eq!(range.deadline(100, 0).frame(), 103);
+        assert_eq!(range.deadline(100, 4).frame(), 107);
+        assert_eq!(range.deadline(u32::MAX - 1, 4).frame(), 5);
+        assert_eq!(
+            LifetimeFrameRange::default()
+                .deadline(100, u32::MAX)
+                .frame(),
+            101
+        );
     }
 
     #[test]

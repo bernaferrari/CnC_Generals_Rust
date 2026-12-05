@@ -1,5 +1,6 @@
 //! Actual authored updates on the receiving Object, without ambient registries.
 use super::super::*;
+use generals_sim::object::lifetime::LifecycleDeadline;
 use crate::game_logic::native_lifecycle::NativeLifecycleState;
 
 fn authored(name: &str, modules: &str, frame: u32, position: Vec3) -> (GameLogic, ObjectId) {
@@ -52,12 +53,12 @@ fn neutral_authored_timers_start_at_construction_and_round_duration_up() {
         match &runtime.states[0] {
             NativeLifecycleState::Lifetime { die_frame, active } => {
                 assert!(!deletion);
-                assert_eq!(*die_frame, 32);
+                assert_eq!(die_frame.frame(), 32);
                 assert!(*active);
             }
             NativeLifecycleState::Deletion { die_frame, active } => {
                 assert!(deletion);
-                assert_eq!(*die_frame, 32);
+                assert_eq!(die_frame.frame(), 32);
                 assert!(*active);
             }
             _ => panic!("receiving timer has the authored update kind"),
@@ -134,16 +135,16 @@ fn two_authored_timer_modules_keep_independent_deadlines_and_source_order() {
     assert!(matches!(
         states[0],
         NativeLifecycleState::Lifetime {
-            die_frame: 32,
+            die_frame,
             active: true
-        }
+        } if die_frame.frame() == 32
     ));
     assert!(matches!(
         states[1],
         NativeLifecycleState::Deletion {
-            die_frame: 33,
+            die_frame,
             active: true
-        }
+        } if die_frame.frame() == 33
     ));
     world.host_object_mut(id).unwrap().indestructible = true;
     drive(&mut world, id, 32);
@@ -259,7 +260,7 @@ fn authored_crate_births_use_one_object_clock_or_none() {
         assert_eq!(
             object.native_lifecycle.as_ref().unwrap().states[0],
             NativeLifecycleState::Deletion {
-                die_frame: frame,
+                die_frame: LifecycleDeadline::from_frame(frame),
                 active: true
             },
         );
@@ -340,7 +341,7 @@ fn mounted_crate_ini_objects_keep_their_authored_birth_and_lifetime() {
             assert!(!object.is_kind_of(KindOf::Crate));
             assert_eq!(
                 object.native_lifecycle.as_ref().unwrap().states.as_ref(),
-                &[NativeLifecycleState::Deletion { die_frame: due, active: true }],
+                &[NativeLifecycleState::Deletion { die_frame: LifecycleDeadline::from_frame(due), active: true }],
             );
 
             // Stock 200DollarCrate and SupplyDropZoneCrate have an explicitly
@@ -448,7 +449,7 @@ fn authored_crate_die_rolls_each_resolved_data_row_in_die_order() {
         assert_eq!(
             object.native_lifecycle.as_ref().unwrap().states.as_ref(),
             &[NativeLifecycleState::Deletion {
-                die_frame: due,
+                die_frame: LifecycleDeadline::from_frame(due),
                 active: true
             }],
         );
@@ -1068,7 +1069,7 @@ fn hulk_override_is_kind_based_constructor_only_and_first_lifetime_range_is_loca
         .states[index]
     {
         NativeLifecycleState::Lifetime { die_frame, .. }
-        | NativeLifecycleState::Deletion { die_frame, .. } => die_frame,
+        | NativeLifecycleState::Deletion { die_frame, .. } => die_frame.frame(),
         _ => panic!("expected timer"),
     };
     assert_eq!(deadline(&owner, named, 0), 32);
@@ -1355,7 +1356,7 @@ fn mounted_crusader_death_notifies_the_gla_salvager_of_its_authored_crate_once()
             assert!(matches!(
                 crate_object.native_lifecycle.as_ref().unwrap().states.as_ref(),
                 [NativeLifecycleState::Deletion { die_frame, active: true }]
-                    if (940..=1090).contains(die_frame)
+                    if (940..=1090).contains(&die_frame.frame())
             ));
             assert_eq!(
                 crate_object.terrain_decal_type,
@@ -1654,7 +1655,7 @@ End
         match &child.native_lifecycle.as_ref().unwrap().states[0] {
             NativeLifecycleState::Lifetime { die_frame, .. } => {
                 // Raw streak 5 frames (107-102) is capped at 3 -> 107 + 3.
-                assert_eq!(*die_frame, 110);
+                assert_eq!(die_frame.frame(), 110);
             }
             state => panic!("expected Lifetime state on the OCL child, got {state:?}"),
         }
@@ -1708,7 +1709,7 @@ End
         assert_eq!(child.producer_id, Some(sprayer));
         match &child.native_lifecycle.as_ref().unwrap().states[0] {
             NativeLifecycleState::Lifetime { die_frame, .. } => {
-                assert_eq!(*die_frame, 122);
+                assert_eq!(die_frame.frame(), 122);
             }
             state => panic!("expected Lifetime state on the gated OCL child, got {state:?}"),
         }
