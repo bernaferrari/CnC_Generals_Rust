@@ -13,8 +13,8 @@ The archive and world schemas version different records. The envelope uses a mag
 | Layer | Owner | Field | Current |
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
-| Archive schema | `Main::save_file` | `SaveArchive.version` | 17 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 148 |
+| Archive schema | `Main::save_file` | `SaveArchive.version` | 21 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 167 |
 
 Rules:
 
