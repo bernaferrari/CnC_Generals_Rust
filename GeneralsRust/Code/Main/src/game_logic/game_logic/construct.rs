@@ -583,7 +583,7 @@ impl GameLogic {
             production_door_cycles: 0,
             construction_model_condition_updates: 0,
             actively_constructing_updates: 0,
-            sell_list: Vec::new(),
+            sell_list: Default::default(),
             sell_process_starts: 0,
             sell_process_finishes: 0,
             sell_owned_mines_destroyed: 0,

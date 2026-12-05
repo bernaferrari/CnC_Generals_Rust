@@ -51,11 +51,9 @@ pub use host::{CampaignSessionKind, GameLogic, RuntimeWeatherState};
 pub use host_object_store::{HostObjectRead, HostObjectStore};
 pub(crate) use player::PlayerSideRole;
 pub(self) use player::{
-    AirfieldParkingSpace, FRAMES_TO_ALLOW_SCAFFOLD_RESIDUAL,
-    HostHeliTakeoffOrLanding, ObjectSellInfo, REBUILD_HOLE_HEALTH_REGEN_PERCENT_PER_SEC,
+    AirfieldParkingSpace, HostHeliTakeoffOrLanding, REBUILD_HOLE_HEALTH_REGEN_PERCENT_PER_SEC,
     REBUILD_HOLE_MAX_HEALTH_RESIDUAL, REBUILD_HOLE_WORKER_RESPAWN_FRAMES,
-    REBUILD_HOLE_WORKER_TEMPLATE, SELL_CONSTRUCTION_DECREMENT_RESIDUAL,
-    SELL_FINISH_CONSTRUCTION_PERCENT_RESIDUAL, TOTAL_FRAMES_TO_SELL_OBJECT_RESIDUAL,
+    REBUILD_HOLE_WORKER_TEMPLATE,
     capture_upgrade_names_for_team, normalize_upgrade_name,
 };
 pub use player::{

@@ -3104,7 +3104,7 @@ fn script_player_sell_everything_sells_live_faction_structures() {
         "PLAYER_SELL_EVERYTHING must start_sell_object on faction structures"
     );
     assert!(
-        logic.sell_list.iter().any(|s| s.id == barracks),
+        logic.is_object_being_sold(barracks),
         "sold barracks must be on the live sell list"
     );
     assert!(

@@ -2217,7 +2217,8 @@ fn sell_process_scaffold_sold_model_and_refund() {
     // Advance past scaffold then through sell frames.
     // After scaffold: 0.999, need to go to -0.5 → ~1.499 decrement units.
     // decrement 1/90 per frame after scaffold → ~135 frames after scaffold.
-    for _ in 0..(FRAMES_TO_ALLOW_SCAFFOLD_RESIDUAL + TOTAL_FRAMES_TO_SELL_OBJECT_RESIDUAL + 60) {
+    use generals_sim::production::{SALE_ANIMATION_FRAMES, SALE_SCAFFOLD_FRAMES};
+    for _ in 0..(SALE_SCAFFOLD_FRAMES + SALE_ANIMATION_FRAMES + 60) {
         logic.frame = logic.frame.saturating_add(1);
         logic.update_sell_list();
         // C++ processDestroyList residual after BuildAssistant::update.

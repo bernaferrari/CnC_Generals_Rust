@@ -1955,22 +1955,6 @@ pub(super) const REBUILD_HOLE_MAX_HEALTH_RESIDUAL: f32 = 500.0;
 pub(super) const REBUILD_HOLE_HEALTH_REGEN_PERCENT_PER_SEC: f32 = 0.005;
 /// C++ FactionBuilding.ini WorkerObjectName = GLAInfantryWorker.
 pub(super) const REBUILD_HOLE_WORKER_TEMPLATE: &str = "GLAInfantryWorker";
-pub(super) const FRAMES_TO_ALLOW_SCAFFOLD_RESIDUAL: u32 = 45;
-/// C++ TOTAL_FRAMES_TO_SELL_OBJECT residual (LOGICFRAMES_PER_SECOND * 3.0 = 90).
-pub(super) const TOTAL_FRAMES_TO_SELL_OBJECT_RESIDUAL: u32 = 90;
-/// C++ construction percent is 0..100; host uses 0..1. Decrement per frame after scaffold.
-pub(super) const SELL_CONSTRUCTION_DECREMENT_RESIDUAL: f32 =
-    1.0 / (TOTAL_FRAMES_TO_SELL_OBJECT_RESIDUAL as f32);
-/// C++ finish threshold constructionPercent <= -50.0 (host -0.5).
-pub(super) const SELL_FINISH_CONSTRUCTION_PERCENT_RESIDUAL: f32 = -0.5;
-
-/// C++ ObjectSellInfo residual.
-#[derive(Debug, Clone)]
-pub(super) struct ObjectSellInfo {
-    pub(super) id: ObjectId,
-    pub(super) sell_frame: u32,
-}
-
 /// One live C++ `ParkingPlaceBehavior::ParkingPlaceInfo` slot.
 ///
 /// This is deliberately not a generic building `garrisoned_units` entry:

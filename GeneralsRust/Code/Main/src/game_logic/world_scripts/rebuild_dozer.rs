@@ -1093,7 +1093,7 @@ impl GameLogic {
         if obj.is_script_unsellable() {
             return Ok(false);
         }
-        if self.sell_list.iter().any(|s| s.id == object_id) {
+        if self.sell_list.contains(object_id) {
             return Ok(false);
         }
         let team = obj.team;
@@ -1113,13 +1113,7 @@ impl GameLogic {
             p.selected_objects.retain(|&id| id != object_id);
         }
         self.admit_local_drawable_deselected(object_id);
-        self.sell_list.insert(
-            0,
-            ObjectSellInfo {
-                id: object_id,
-                sell_frame: frame,
-            },
-        );
+        self.sell_list.enqueue(object_id, frame);
         self.sell_process_starts = self.sell_process_starts.saturating_add(1);
         // BuildAssistant.cpp: callbacks observe the installed SOLD/list state.
         self.cancel_all_production(object_id);
@@ -1169,45 +1163,20 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        if self.sell_list.is_empty() {
-            return;
-        }
         let frame = self.frame;
-        let mut finished: Vec<ObjectId> = Vec::new();
-        let mut still: Vec<ObjectSellInfo> = Vec::with_capacity(self.sell_list.len());
-        for entry in std::mem::take(&mut self.sell_list) {
-            let Some(obj) = self.objects.get_mut(&entry.id) else {
-                // Object gone by other means.
-                continue;
-            };
+        let objects = &mut self.objects;
+        let finished = self.sell_list.advance(|sale| {
+            let obj = objects.get_mut(&sale.object_id)?;
             if !obj.is_alive() {
-                continue;
+                return None;
             }
-            let elapsed = frame.saturating_sub(entry.sell_frame);
-            if elapsed >= FRAMES_TO_ALLOW_SCAFFOLD_RESIDUAL {
-                let previous = obj.construction_percent;
-                let projected = previous - SELL_CONSTRUCTION_DECREMENT_RESIDUAL;
-                obj.construction_percent = projected;
-
-                // Cross from positive to <= 0 → MODELCONDITION_SOLD.
-                // Under sole-tick, projected == writeback previous; fire when writeback already ≤ 0.
-                if (previous > 0.0 && projected <= 0.0) {
-                    obj.apply_sold_model_condition();
-                }
-                if projected <= SELL_FINISH_CONSTRUCTION_PERCENT_RESIDUAL {
-                    // Wave 619: under sole-tick, only finish IDs GW recorded ready.
-
-                    finished.push(entry.id);
-                } else {
-                    still.push(entry);
-                }
-            } else if obj.construction_percent <= SELL_FINISH_CONSTRUCTION_PERCENT_RESIDUAL {
-                finished.push(entry.id);
-            } else {
-                still.push(entry);
+            let step = sale.step(frame, obj.construction_percent);
+            obj.construction_percent = step.construction_percent;
+            if step.reached_ground {
+                obj.apply_sold_model_condition();
             }
-        }
-        self.sell_list = still;
+            Some(step)
+        });
         for id in finished {
             // Refund structure sell value then destroy.
             let (team, owner_player_id, refund) = if let Some(obj) = self.objects.get(&id) {
@@ -2347,7 +2316,7 @@ impl GameLogic {
     }
 
     pub fn is_object_being_sold(&self, id: ObjectId) -> bool {
-        self.sell_list.iter().any(|s| s.id == id)
+        self.sell_list.contains(id)
             || self
                 .objects
                 .get(&id)
@@ -2358,18 +2327,15 @@ impl GameLogic {
     /// C++ `BuildAssistant::xferTheSellList` capture (id + sell frame).
     pub fn sell_list_for_snapshot(&self) -> Vec<(ObjectId, u32)> {
         self.sell_list
+            .pending()
             .iter()
-            .map(|entry| (entry.id, entry.sell_frame))
+            .map(|entry| (entry.object_id, entry.sell_frame))
             .collect()
     }
 
     /// Restore BuildAssistant sell list so mid-sell buildings keep tearing down.
     pub fn restore_sell_list_from_snapshot(&mut self, entries: &[(ObjectId, u32)]) {
-        self.sell_list = entries
-            .iter()
-            .copied()
-            .map(|(id, sell_frame)| ObjectSellInfo { id, sell_frame })
-            .collect();
+        self.sell_list.restore(entries);
     }
 
 }

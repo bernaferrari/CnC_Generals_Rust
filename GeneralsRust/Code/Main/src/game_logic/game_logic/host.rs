@@ -1136,7 +1136,7 @@ pub struct GameLogic {
     /// ACTIVELY_CONSTRUCTING residual bit updates.
     pub(crate) actively_constructing_updates: u32,
     /// C++ BuildAssistant m_sellList residual.
-    pub(super) sell_list: Vec<ObjectSellInfo>,
+    pub(super) sell_list: generals_sim::production::StructureSales,
     /// Sell residual process starts / finishes.
     pub(super) sell_process_starts: u32,
     pub(super) sell_process_finishes: u32,
