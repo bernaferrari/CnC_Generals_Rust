@@ -1,11 +1,18 @@
 //! Opaque paired admission from one ordered archive-source stream.
 use super::ReceivingObjectDefinitions;
-use generals_sim::weapon::WeaponCatalog;
 use game_engine::common::{
     ini::INILoadType,
     name_key_generator::NameKeyNamespace,
-    thing::{module_factory::{ModuleFactory, ReceivingModuleError}, receiving_module_content::ReceivingModuleContent},
+    thing::{
+        module_factory::{ModuleFactory, ReceivingModuleError},
+        receiving_module_content::ReceivingModuleContent,
+    },
 };
+use generals_sim::weapon::WeaponCatalog;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 /// Owned startup definitions from one ordered Object source stream and the
 /// application-selected weapon, science and action catalogs.
@@ -20,7 +27,9 @@ impl ReceivingStartupContent {
     pub fn from_sources<I>(
         sources: I,
         sciences: std::sync::Arc<game_engine::common::rts::science::ScienceNameFacts>,
-        actions: std::sync::Arc<game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions>,
+        actions: std::sync::Arc<
+            game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions,
+        >,
         weapons: Vec<(String, generals_sim::weapon::WeaponDefinition)>,
     ) -> Result<Self, ReceivingModuleError>
     where
@@ -34,20 +43,20 @@ impl ReceivingStartupContent {
     pub(crate) fn from_sources_with_weapons<I>(
         sources: I,
         sciences: std::sync::Arc<game_engine::common::rts::science::ScienceNameFacts>,
-        actions: std::sync::Arc<game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions>,
+        actions: std::sync::Arc<
+            game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions,
+        >,
         weapons: WeaponCatalog,
     ) -> Result<Self, ReceivingModuleError>
     where
         I: IntoIterator<Item = (String, String)>,
     {
-        let objects = ReceivingObjectContent::from_sources_with_catalogs(sources, sciences, actions)?;
+        let objects =
+            ReceivingObjectContent::from_sources_with_catalogs(sources, sciences, actions)?;
         Ok(Self::from_admitted(objects, weapons))
     }
 
-    pub(crate) fn from_admitted(
-        objects: ReceivingObjectContent,
-        weapons: WeaponCatalog,
-    ) -> Self {
+    pub(crate) fn from_admitted(objects: ReceivingObjectContent, weapons: WeaponCatalog) -> Self {
         Self { objects, weapons }
     }
 }
@@ -101,48 +110,49 @@ impl ReceivingObjectContent {
             gamelogic::contain_module_overrides::register_native_module_overrides(&mut factory)?;
             let mut modules = ReceivingModuleContent::new(factory);
             modules.admit_action_definitions(actions);
-            let module_content_started = std::time::Instant::now();
-            let mut module_content_elapsed = std::time::Duration::default();
             let shared =
                 crate::assets::ww3d_asset_manager::SharedRetailContent::for_current_application();
             let fingerprint = crate::assets::ww3d_asset_manager::retail_sources_fingerprint(
-                sources.iter().map(|(path, text)| (path.as_str(), text.as_str())),
+                sources
+                    .iter()
+                    .map(|(path, text)| (path.as_str(), text.as_str())),
             );
-            // Module admission and projection construction are independent reads
-            // of the same immutable source bytes. Run the pure projection parse
-            // beside the TLS-bound typed admission, but preserve the original
-            // error precedence: module-content errors are returned first.
-            let mut projection_result = None;
-            let module_result = std::thread::scope(|scope| {
-                let projection_handle = scope.spawn(|| {
-                    let started = std::time::Instant::now();
-                    let build = || ReceivingObjectDefinitions::from_boot_sources(&sources);
-                    let result = match shared.as_ref() {
-                        Some(shared) => shared.object_projections_or_build(fingerprint, build),
-                        None => build(),
-                    };
-                    (result, started.elapsed())
-                });
-                let result = (|| {
-                    modules.load_ini_sources(
-                        sources.iter().map(|(path, text)| (path.as_str(), text.as_str())),
-                        INILoadType::Overwrite,
-                    )?;
-                    modules.validate_production_prerequisites()?;
-                    module_content_elapsed = module_content_started.elapsed();
-                    Ok::<(), ReceivingModuleError>(())
-                })();
-                let projection = projection_handle.join();
-                if result.is_ok() {
-                    projection_result = Some(
-                        projection.unwrap_or_else(|payload| std::panic::resume_unwind(payload)),
-                    );
-                }
-                result
-            });
-            module_result?;
-            let (projection_result, projection_elapsed) = projection_result
-                .expect("projection worker always joins before module admission completes");
+            let build_projections = || {
+                let started = Instant::now();
+                let build = || ReceivingObjectDefinitions::from_boot_sources(&sources);
+                let result = match shared.as_ref() {
+                    Some(shared) => shared.object_projections_or_build(fingerprint, build),
+                    None => build(),
+                };
+                (result, started.elapsed())
+            };
+            let mut admit_modules = || {
+                let started = Instant::now();
+                modules.load_ini_sources(
+                    sources
+                        .iter()
+                        .map(|(path, text)| (path.as_str(), text.as_str())),
+                    INILoadType::Overwrite,
+                )?;
+                modules.validate_production_prerequisites()?;
+                Ok::<_, ReceivingModuleError>(started.elapsed())
+            };
+            // Native projection construction can run beside typed admission.
+            // Both paths return module errors first and replay sources in order.
+            #[cfg(not(target_arch = "wasm32"))]
+            let (module_content_elapsed, (projection_result, projection_elapsed)) =
+                std::thread::scope(|scope| {
+                    let projection = scope.spawn(build_projections);
+                    let modules = admit_modules();
+                    let projections = projection.join();
+                    Ok::<_, ReceivingModuleError>((
+                        modules?,
+                        projections.unwrap_or_else(|payload| std::panic::resume_unwind(payload)),
+                    ))
+                })?;
+            #[cfg(target_arch = "wasm32")]
+            let (module_content_elapsed, (projection_result, projection_elapsed)) =
+                (admit_modules()?, build_projections());
             let projections = projection_result?;
             log::info!(
                 "Receiving Object admission timing: module-content {:.3}s, projections {:.3}s",
@@ -227,11 +237,13 @@ mod tests {
         use game_engine::common::rts::science::{ScienceNameFacts, ScienceStore};
         use game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions;
         let mut sciences = ScienceStore::new_owned();
-        sciences.load_from_sources(&[(
-            "Science.ini",
-            b"Science SCIENCE_Owned\n SciencePurchasePointCost = 1\nEnd\n",
-            false,
-        )]).unwrap();
+        sciences
+            .load_from_sources(&[(
+                "Science.ini",
+                b"Science SCIENCE_Owned\n SciencePurchasePointCost = 1\nEnd\n",
+                false,
+            )])
+            .unwrap();
         let facts = Arc::new(ScienceNameFacts::from_store(&sciences));
         let mut actions = ReceivingActionDefinitions::default();
         actions.apply_source_with_load_type(
@@ -239,11 +251,18 @@ mod tests {
             &facts,
             INILoadType::Overwrite,
         ).unwrap();
-        let weapons = vec![("OwnedWeapon".into(), generals_sim::weapon::WeaponDefinition::new("OwnedWeapon".into()))];
-        let bundle = ReceivingStartupContent::from_sources(sources(2.5), facts, Arc::new(actions), weapons).unwrap();
+        let weapons = vec![(
+            "OwnedWeapon".into(),
+            generals_sim::weapon::WeaponDefinition::new("OwnedWeapon".into()),
+        )];
+        let bundle =
+            ReceivingStartupContent::from_sources(sources(2.5), facts, Arc::new(actions), weapons)
+                .unwrap();
         let mut world = crate::game_logic::GameLogic::new();
         world.admit_startup_content(bundle).unwrap();
-        world.start_new_game(crate::game_logic::GameMode::Skirmish).unwrap();
+        world
+            .start_new_game(crate::game_logic::GameMode::Skirmish)
+            .unwrap();
         let content = world.receiving_module_content.as_ref().unwrap();
         let parent = content.admitted_template("Actual").unwrap();
         let child = content.admitted_template("ActualChild").unwrap();
@@ -251,21 +270,39 @@ mod tests {
             parent.draw_modules().iter().next().unwrap().data,
             child.draw_modules().iter().next().unwrap().data
         ));
-        assert!(content.action_definitions().buttons.find_command_button_resolved("OwnedButton").is_some());
-        assert!(content.science_facts_ref().science("SCIENCE_Owned").is_some());
+        assert!(
+            content
+                .action_definitions()
+                .buttons
+                .find_command_button_resolved("OwnedButton")
+                .is_some()
+        );
+        assert!(
+            content
+                .science_facts_ref()
+                .science("SCIENCE_Owned")
+                .is_some()
+        );
     }
     #[test]
     fn startup_rejects_missing_content_before_reset() {
         let mut world = crate::game_logic::GameLogic::new();
-        let error = world.start_new_game(crate::game_logic::GameMode::Skirmish).unwrap_err();
-        assert!(error.contains("ordered receiving Object content"), "{error}");
+        let error = world
+            .start_new_game(crate::game_logic::GameMode::Skirmish)
+            .unwrap_err();
+        assert!(
+            error.contains("ordered receiving Object content"),
+            "{error}"
+        );
         assert_eq!(world.game_mode(), crate::game_logic::GameMode::None);
         assert!(world.get_players().is_empty());
     }
 
     #[test]
     fn session_start_wrappers_propagate_missing_content() {
-        use crate::game_logic::{GameLogic, GameMode, PlayerTemplateIdentity, SessionControlOp, Team};
+        use crate::game_logic::{
+            GameLogic, GameMode, PlayerTemplateIdentity, SessionControlOp, Team,
+        };
 
         let identity = PlayerTemplateIdentity {
             template_name: "MissingTemplate".into(),
@@ -275,11 +312,17 @@ mod tests {
         let error = world
             .start_new_game_with_faction(GameMode::Skirmish, 0, Team::USA, true)
             .unwrap_err();
-        assert!(error.contains("ordered receiving Object content"), "{error}");
+        assert!(
+            error.contains("ordered receiving Object content"),
+            "{error}"
+        );
         let error = world
             .start_new_game_with_player_template(GameMode::SinglePlayer, 0, identity.clone())
             .unwrap_err();
-        assert!(error.contains("ordered receiving Object content"), "{error}");
+        assert!(
+            error.contains("ordered receiving Object content"),
+            "{error}"
+        );
         for op in [
             SessionControlOp::StartNewGameWithFaction {
                 mode: GameMode::Skirmish,
@@ -303,7 +346,10 @@ mod tests {
             },
         ] {
             let error = world.apply_session_control_op(op).unwrap_err();
-            assert!(error.contains("ordered receiving Object content"), "{error}");
+            assert!(
+                error.contains("ordered receiving Object content"),
+                "{error}"
+            );
             assert_eq!(world.game_mode(), GameMode::None);
             assert!(world.get_players().is_empty());
         }
@@ -311,7 +357,9 @@ mod tests {
 
     #[test]
     fn session_start_reports_rejected_player_template() {
-        use crate::game_logic::{GameLogic, GameMode, PlayerTemplateIdentity, SessionControlOp, Team};
+        use crate::game_logic::{
+            GameLogic, GameMode, PlayerTemplateIdentity, SessionControlOp, Team,
+        };
 
         let mut world = GameLogic::new();
         world.admit_object_ini_sources(std::iter::empty()).unwrap();
@@ -373,8 +421,11 @@ mod tests {
         use game_engine::common::ini::INIError;
         let error = ReceivingObjectContent::from_sources([(
             "bad-native.ini".into(),
-            "Object Bad\nClientUpdate = SwayClientUpdate ClientTag\nUnknownField = 7\nEnd\nEnd".into(),
-        )]).err().unwrap();
+            "Object Bad\nClientUpdate = SwayClientUpdate ClientTag\nUnknownField = 7\nEnd\nEnd"
+                .into(),
+        )])
+        .err()
+        .unwrap();
         assert!(error.to_string().contains("bad-native.ini"));
         assert!(error.to_string().contains("Object Bad at line 1"));
         let mut cause = &error;
@@ -398,7 +449,8 @@ mod tests {
         ));
         let error = ReceivingObjectContent::from_sources(bad).err().unwrap();
         assert!(
-            error.to_string().contains("Bad.ini") && error.to_string().contains("Unknown Object field"),
+            error.to_string().contains("Bad.ini")
+                && error.to_string().contains("Unknown Object field"),
             "{error}"
         );
         assert!(Arc::ptr_eq(

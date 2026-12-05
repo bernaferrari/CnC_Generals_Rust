@@ -1,10 +1,10 @@
 //! Immutable receiving host projections paired with the typed content owner.
 //! This uses the existing Object field and inheritance kernels, without a manager
 //! instance, global pending override stream, or typed ModuleData construction.
-use super::{IniParser, ObjectDefinition, WW3DAssetManager};
-use game_engine::common::thing::thing_template::ObjectIniFields;
 use super::ini_parser::CompiledParticleDraw;
+use super::{IniParser, ObjectDefinition, WW3DAssetManager};
 use game_engine::common::fast_hash::FxHashMap;
+use game_engine::common::thing::thing_template::ObjectIniFields;
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -90,94 +90,53 @@ fn scan_boot_source(source_index: usize, text: &str) -> BootSourceScan<'_> {
     }
 }
 
-fn scan_boot_sources(sources: &[(String, String)]) -> Vec<BootSourceScan<'_>> {
-    if sources.is_empty() {
-        return Vec::new();
-    }
-    let worker_count = std::thread::available_parallelism()
-        .map(|count| count.get())
-        .unwrap_or(4)
-        .min(sources.len());
-    let chunk_size = sources.len().div_ceil(worker_count);
-    let mut chunk_results = std::thread::scope(|scope| {
-        let mut handles = Vec::new();
-        for (chunk_index, chunk) in sources.chunks(chunk_size).enumerate() {
-            handles.push(scope.spawn(move || {
-                let scans = chunk
-                    .iter()
-                    .enumerate()
-                    .map(|(offset, (_, text))| {
-                        scan_boot_source(chunk_index * chunk_size + offset, text.as_str())
-                    })
-                    .collect::<Vec<_>>();
-                (chunk_index, scans)
-            }));
-        }
-        let mut results = Vec::with_capacity(handles.len());
-        for handle in handles {
-            let result = handle
-                .join()
-                .unwrap_or_else(|payload| std::panic::resume_unwind(payload));
-            results.push(result);
-        }
-        results
-    });
-    chunk_results.sort_by_key(|(chunk_index, _)| *chunk_index);
-    let mut scans = Vec::with_capacity(sources.len());
-    for (_, chunk) in chunk_results {
-        scans.extend(chunk);
-    }
-    scans
-}
+fn map_boot_items<'source, T: Sync, R: Send>(
+    items: &'source [T],
+    parse: impl Fn(usize, &'source T) -> R + Sync,
+) -> Vec<R> {
+    #[cfg(target_arch = "wasm32")]
+    return items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| parse(index, item))
+        .collect();
 
-fn parse_boot_declarations(
-    sources: &[(String, String)],
-    scans: &[BootSourceScan<'_>],
-    declarations: &[BootObjectDeclaration],
-) -> Vec<Result<ObjectDefinition, String>> {
-    if declarations.is_empty() {
-        return Vec::new();
-    }
-    let worker_count = std::thread::available_parallelism()
-        .map(|count| count.get())
-        .unwrap_or(4)
-        .min(declarations.len());
-    let chunk_size = declarations.len().div_ceil(worker_count);
-    let mut chunk_results = std::thread::scope(|scope| {
-        let mut handles = Vec::new();
-        for (chunk_index, chunk) in declarations.chunks(chunk_size).enumerate() {
-            handles.push(scope.spawn(move || {
-                let parsed = chunk
-                    .iter()
-                    .map(|declaration| {
-                        let scan = &scans[declaration.source_index];
-                        let lines = &scan.lines[declaration.start..declaration.end];
-                        ReceivingObjectDefinitions::parse_current_declaration(
-                            lines,
-                            &declaration.name,
-                            sources[declaration.source_index].0.as_str(),
-                            false,
-                        )
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if items.is_empty() {
+            return Vec::new();
+        }
+        let worker_count = std::thread::available_parallelism()
+            .map(|count| count.get())
+            .unwrap_or(4)
+            .min(items.len());
+        let chunk_size = items.len().div_ceil(worker_count);
+        std::thread::scope(|scope| {
+            let handles = items
+                .chunks(chunk_size)
+                .enumerate()
+                .map(|(chunk_index, chunk)| {
+                    let parse = &parse;
+                    scope.spawn(move || {
+                        chunk
+                            .iter()
+                            .enumerate()
+                            .map(|(index, item)| parse(chunk_index * chunk_size + index, item))
+                            .collect::<Vec<_>>()
                     })
-                    .collect::<Vec<_>>();
-                (chunk_index, parsed)
-            }));
-        }
-        let mut results = Vec::with_capacity(handles.len());
-        for handle in handles {
-            let result = handle
-                .join()
-                .unwrap_or_else(|payload| std::panic::resume_unwind(payload));
-            results.push(result);
-        }
-        results
-    });
-    chunk_results.sort_by_key(|(chunk_index, _)| *chunk_index);
-    let mut parsed = Vec::with_capacity(declarations.len());
-    for (_, mut chunk) in chunk_results {
-        parsed.append(&mut chunk);
+                })
+                .collect::<Vec<_>>();
+            let mut results = Vec::with_capacity(items.len());
+            for handle in handles {
+                results.extend(
+                    handle
+                        .join()
+                        .unwrap_or_else(|payload| std::panic::resume_unwind(payload)),
+                );
+            }
+            results
+        })
     }
-    parsed
 }
 
 #[derive(Clone)]
@@ -222,13 +181,13 @@ impl ReceivingObjectDefinitions {
             return Vec::new();
         };
         row.definition.particle_sys_bones_for_compiled_draws(
-            draws, condition_bits, has_installed_particle_owner,
+            draws,
+            condition_bits,
+            has_installed_particle_owner,
         )
     }
     pub(crate) fn rows(&self) -> impl Iterator<Item = &Arc<ObjectDefinition>> {
-        self.current_order
-            .iter()
-            .filter_map(|key| self.get(key))
+        self.current_order.iter().filter_map(|key| self.get(key))
     }
     pub(crate) fn reset_map_overrides(&mut self) {
         self.current = self.base.clone();
@@ -243,7 +202,7 @@ impl ReceivingObjectDefinitions {
     /// parse therefore run in ordered parallel chunks, while admission and all
     /// error decisions remain a serial replay of the original source order.
     pub(crate) fn from_boot_sources(sources: &[(String, String)]) -> Result<Self, String> {
-        let scans = scan_boot_sources(sources);
+        let scans = map_boot_items(sources, |index, (_, text)| scan_boot_source(index, text));
         let mut declarations = Vec::new();
         let mut scan_error = None;
         for scan in &scans {
@@ -254,7 +213,15 @@ impl ReceivingObjectDefinitions {
             }
         }
 
-        let parsed = parse_boot_declarations(sources, &scans, &declarations);
+        let parsed = map_boot_items(&declarations, |_, declaration| {
+            let scan = &scans[declaration.source_index];
+            Self::parse_current_declaration(
+                &scan.lines[declaration.start..declaration.end],
+                &declaration.name,
+                &sources[declaration.source_index].0,
+                false,
+            )
+        });
         debug_assert_eq!(parsed.len(), declarations.len());
         let mut owner = Self::new(std::iter::empty());
         for (declaration, child) in declarations.iter().zip(parsed) {
@@ -295,7 +262,8 @@ impl ReceivingObjectDefinitions {
         if !self.current.contains_key(&key) {
             self.current_order.push(key.clone());
         }
-        self.current.insert(key, EffectiveObjectDefinition::new(definition));
+        self.current
+            .insert(key, EffectiveObjectDefinition::new(definition));
         Ok(())
     }
 
@@ -383,7 +351,8 @@ impl ReceivingObjectDefinitions {
             if !self.current.contains_key(&key) {
                 self.current_order.push(key.clone());
             }
-            self.current.insert(key, EffectiveObjectDefinition::new(definition));
+            self.current
+                .insert(key, EffectiveObjectDefinition::new(definition));
             index = next;
         }
         Ok(())
@@ -425,11 +394,13 @@ mod tests {
         let owner = ReceivingObjectDefinitions::from_boot_sources(&[
             (
                 "z-first.ini".into(),
-                "Object DefaultThingTemplate\nScale = 1.5\nEnd\nObject Parent\nScale = 2\nEnd".into(),
+                "Object DefaultThingTemplate\nScale = 1.5\nEnd\nObject Parent\nScale = 2\nEnd"
+                    .into(),
             ),
             (
                 "a-second.ini".into(),
-                "Object Parent\nScale = 3\nEnd\nChildObject Child Parent\nEnd\nObject Peer\nEnd".into(),
+                "Object Parent\nScale = 3\nEnd\nChildObject Child Parent\nEnd\nObject Peer\nEnd"
+                    .into(),
             ),
         ])
         .unwrap();
