@@ -222,7 +222,7 @@ impl GameLogic {
     fn reclaim_spawn_behavior_orphan(
         &mut self,
         parent_id: ObjectId,
-        spec: &HostSpawnBehaviorSpec,
+        spec: &SpawnBehaviorDefinition,
         slot: Option<u8>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         let scan_mask = generals_sim::object::spawn_behavior::orphan_template_scan_mask(
@@ -306,7 +306,7 @@ impl GameLogic {
     fn create_due_spawn(
         &mut self,
         parent_id: ObjectId,
-        spec: &HostSpawnBehaviorSpec,
+        spec: &SpawnBehaviorDefinition,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         if let Some(parent) = self.host_object(parent_id)
@@ -445,9 +445,8 @@ impl GameLogic {
         // (SpawnBehavior.cpp:984-987) and the next spawn revives it.
         let actors: Vec<_> = self.objects.registered()
             .filter(|(_, object)| !object.status.destroyed && !object.has_disabled_type()
-                && object.get_template().receiving_client_template.as_ref().is_some_and(|template| {
-                    template.behavior_modules().iter().any(|module| module.name.as_str().eq_ignore_ascii_case("SpawnBehavior"))
-                }))
+                && object.get_template().receiving_client_template.as_ref()
+                    .is_some_and(|template| template.spawn_behavior().is_some()))
             .map(|(&id, object)| (id, object.visual_object_generation))
             .collect();
         // Reject unsupported live owners before this update changes any
@@ -455,7 +454,8 @@ impl GameLogic {
         for &(id, generation) in &actors {
             if !self.spawn_identity_matches(id, generation, epoch) { continue; }
             let Some(parent) = self.host_object(id) else { continue };
-            let Some(spec) = crate::game_logic::object::authored_spawn_behavior_data(parent.get_template()) else {
+            let Some(spec) = parent.get_template().receiving_client_template.as_ref()
+                .and_then(|template| template.spawn_behavior()) else {
                 continue;
             };
             if let Some(reason) = Self::unsupported_spawn_exit(parent.get_template()) {
@@ -476,7 +476,7 @@ impl GameLogic {
         }
         for (id, birth) in actors {
             if !self.spawn_identity_matches(id, birth, epoch) { continue; }
-            let Some(spec) = self.host_object(id).and_then(Self::authored_spawn_behavior_spec) else { continue };
+            let Some(spec) = self.host_object(id).and_then(Self::resolve_host_spawn_behavior_spec) else { continue };
             if self.host_object(id).is_some_and(|object| object.spawn_behavior.schedule.aggregate_health) {
                 self.compute_spawn_behavior_aggregate(id);
                 if !self.spawn_identity_matches(id, birth, epoch) { continue; }
@@ -486,7 +486,7 @@ impl GameLogic {
                 object.spawn_behavior.schedule.initial_times_inited = true;
                 let produced = object.producer_id.is_some();
                 for due in generals_sim::object::spawn_behavior::initial_burst_replacement_times(
-                    0, spec.spawn_number as i32, spec.initial_burst, produced,
+                    0, spec.spawn_number, spec.initial_burst, produced,
                 ) {
                     object.spawn_behavior.schedule.enqueue_replacement(due.max(0) as u32);
                 }
@@ -702,6 +702,48 @@ End
         assert_eq!(world.host_object(first).unwrap().contained_by, None);
         assert_eq!(world.host_object(rail).unwrap().contained_unit_ids().len(), 1);
         assert_eq!(world.host_object(parent).unwrap().spawn_behavior.schedule.initial_burst_remaining, 1);
+    }
+
+    #[test]
+    fn admitted_spawn_definition_is_shared_only_within_its_receiving_template() {
+        fn world(child: &str, spawn_number: i32) -> (GameLogic, ObjectId) {
+            let mut world = GameLogic::new();
+            world
+                .admit_object_ini_sources([(
+                    "spawn-definition.ini".into(),
+                    format!(
+                        "Object Nest\n Behavior = SpawnBehavior Spawn\n  SpawnNumber = {spawn_number}\n  SpawnTemplateName = {child}\n  OneShot = Yes\n End\nEnd\nObject {child}\nEnd\n"
+                    ),
+                )])
+                .expect("admit the receiving template");
+            let nest = world
+                .create_object("Nest", Team::GLA, Vec3::ZERO)
+                .expect("admit the producer");
+            (world, nest)
+        }
+
+        let (mut owner, nest) = world("FirstChild", 1);
+        let (peer, peer_nest) = world("PeerChild", 2);
+        assert_eq!(nest, peer_nest);
+        let another_nest = owner
+            .create_object("Nest", Team::GLA, Vec3::new(30.0, 0.0, 0.0))
+            .expect("admit a second producer of the same template");
+        let first = owner.host_object(nest).expect("first producer");
+        let second = owner.host_object(another_nest).expect("second producer");
+        let peer = peer.host_object(peer_nest).expect("peer producer");
+
+        let first_definition = GameLogic::resolve_host_spawn_behavior_spec(first)
+            .expect("first admitted spawn definition");
+        let second_definition = GameLogic::resolve_host_spawn_behavior_spec(second)
+            .expect("second admitted spawn definition");
+        let peer_definition = GameLogic::resolve_host_spawn_behavior_spec(peer)
+            .expect("peer admitted spawn definition");
+        assert!(std::sync::Arc::ptr_eq(&first_definition, &second_definition));
+        assert!(!std::sync::Arc::ptr_eq(&first_definition, &peer_definition));
+        assert_eq!(first.spawn_behavior.template_name, "FirstChild");
+        assert_eq!(first.spawn_behavior.schedule.oneshot_remaining, 1);
+        assert_eq!(peer.spawn_behavior.template_name, "PeerChild");
+        assert_eq!(peer.spawn_behavior.schedule.oneshot_remaining, 2);
     }
 
     #[test]

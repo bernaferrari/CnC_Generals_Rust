@@ -2,6 +2,7 @@
 //! create/destroy, mark_object_for_destruction, die, dam. Child of `world_objects` (itself a child of `game_logic.rs`).
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
+use generals_sim::object::spawn_behavior::{MAX_SPAWN_POINTS, SpawnBehaviorDefinition};
 use glam::Mat4;
 
 pub(crate) struct CheckedFactoryError {
@@ -50,26 +51,6 @@ fn reset_continuous_fire_state(object: &mut Object) {
     object.continuous_fire_level = 0;
     object.continuous_fire_coast_until_frame = 0;
 }
-
-/// Compact live-host peel of C++ `SpawnBehaviorModuleData` for Tunnel / Stinger.
-#[derive(Clone, Debug)]
-pub(crate) struct HostSpawnBehaviorSpec {
-    spawn_template: String,
-    spawn_templates: Vec<String>,
-    can_reclaim_orphans: bool,
-    exit_by_budding: bool,
-    pub(crate) aggregate_health: bool,
-    pub(crate) spawn_number: u32,
-    replacement_delay: u32,
-    one_shot: bool,
-    spawned_require_spawner: bool,
-    slaves_have_free_will: bool,
-    pub(crate) initial_burst: i32,
-    die_mux: gamelogic::object::die::DieMuxData,
-}
-
-use generals_sim::object::spawn_behavior::MAX_SPAWN_POINTS;
-
 
 /// The actual Object's admitted `SpawnPointProductionExitUpdate` data.
 fn authored_spawn_point_bone_name(parent: &Object) -> Option<String> {
@@ -316,7 +297,7 @@ impl GameLogic {
     /// rewritten to a base-faction name.
     fn authored_supply_center_one_shot_template(center: &Object) -> Option<String> {
         let spec = Self::authored_spawn_behavior_spec(center)?;
-        spec.one_shot.then_some(spec.spawn_template)
+        spec.first_template().filter(|_| spec.one_shot).map(str::to_owned)
     }
 
     /// Return the authored starter-collector template for a concrete supply
@@ -403,25 +384,19 @@ impl GameLogic {
         true
     }
 
-    pub(crate) fn resolve_host_spawn_behavior_spec(object: &Object) -> Option<HostSpawnBehaviorSpec> {
-        let template = object.get_template();
-        Self::resolve_host_spawn_behavior_template(template, &object.template_name)
-    }
-
-    fn resolve_host_spawn_behavior_template(
-        template: &ThingTemplate,
-        _template_name: &str,
-    ) -> Option<HostSpawnBehaviorSpec> {
-        Self::authored_spawn_behavior_template(template)
+    pub(crate) fn resolve_host_spawn_behavior_spec(
+        object: &Object,
+    ) -> Option<std::sync::Arc<SpawnBehaviorDefinition>> {
+        Self::authored_spawn_behavior_spec(object).cloned()
     }
 
     pub(crate) fn supported_spawn_behavior_child_template(
         &self,
         parent_template_name: &str,
     ) -> Result<Option<String>, ()> {
-        let (name, template) =
-            if let Some((name, template)) = self.templates.get_key_value(parent_template_name) {
-                (name, template)
+        let template =
+            if let Some(template) = self.templates.get(parent_template_name) {
+                template
             } else {
                 let mut matches = self
                     .templates
@@ -433,10 +408,11 @@ impl GameLogic {
                 if matches.next().is_some() {
                     return Err(());
                 }
-                first
+                first.1
             };
-        Ok(Self::resolve_host_spawn_behavior_template(template, name)
-            .map(|spec| spec.spawn_template))
+        Ok(Self::authored_spawn_behavior_template(template)
+            .and_then(|definition| definition.first_template())
+            .map(str::to_owned))
     }
 
     /// Whether this receiving parent template exits its spawns through an
@@ -475,41 +451,27 @@ impl GameLogic {
     }
 
     pub(crate) fn supports_spawn_behavior_child_roster(object: &Object) -> bool {
-        Self::resolve_host_spawn_behavior_spec(object).is_some()
+        Self::authored_spawn_behavior_spec(object).is_some()
     }
 
     pub(crate) fn is_supported_spawn_behavior_child(producer: &Object, child: &Object) -> bool {
-        let Some(spec) = Self::resolve_host_spawn_behavior_spec(producer) else {
+        let Some(spec) = Self::authored_spawn_behavior_spec(producer) else {
             return false;
         };
         spec.spawn_templates.iter().any(|name| name.eq_ignore_ascii_case(&child.template_name))
     }
 
-    fn authored_spawn_behavior_template(template: &ThingTemplate) -> Option<HostSpawnBehaviorSpec> {
-        let data = crate::game_logic::object::authored_spawn_behavior_data(template)?;
-        let spawn_templates: Vec<String> = data.spawn_template_name_data.iter()
-            .map(|name| name.as_str().to_owned()).collect();
-        let spawn_template = spawn_templates.first()?.clone();
-        let spawn_number = u32::try_from(data.spawn_number_data)
-            .ok()
-            .filter(|count| *count > 0)?;
-        (!spawn_template.is_empty()).then_some(HostSpawnBehaviorSpec {
-            spawn_template,
-            spawn_templates,
-            can_reclaim_orphans: data.can_reclaim_orphans,
-            exit_by_budding: data.exit_by_budding,
-            aggregate_health: data.aggregate_health,
-            spawn_number,
-            replacement_delay: data.spawn_replace_delay_data as u32,
-            one_shot: data.is_one_shot_data,
-            spawned_require_spawner: data.spawned_require_spawner,
-            slaves_have_free_will: data.slaves_have_free_will,
-            initial_burst: data.initial_burst,
-            die_mux: data.die_mux_data.clone(),
-        })
+    fn authored_spawn_behavior_template(
+        template: &ThingTemplate,
+    ) -> Option<&std::sync::Arc<SpawnBehaviorDefinition>> {
+        template.receiving_client_template.as_ref()?
+            .spawn_behavior()
+            .filter(|definition| definition.supports_child_roster())
     }
 
-    fn authored_spawn_behavior_spec(object: &Object) -> Option<HostSpawnBehaviorSpec> {
+    fn authored_spawn_behavior_spec(
+        object: &Object,
+    ) -> Option<&std::sync::Arc<SpawnBehaviorDefinition>> {
         Self::authored_spawn_behavior_template(object.get_template())
     }
 
@@ -523,11 +485,11 @@ impl GameLogic {
     }
 
     pub(crate) fn spawn_behavior_orders_slaves(object: &Object) -> bool {
-        Self::resolve_host_spawn_behavior_spec(object)
+        Self::authored_spawn_behavior_spec(object)
             .is_some_and(|spec| !spec.slaves_have_free_will)
     }
     pub(crate) fn spawn_behavior_requires_spawner(object: &Object) -> bool {
-        Self::resolve_host_spawn_behavior_spec(object)
+        Self::authored_spawn_behavior_spec(object)
             .is_some_and(|spec| spec.spawned_require_spawner)
     }
 
@@ -714,13 +676,7 @@ impl GameLogic {
             // is the same full C++ status projection used by the other die modules.
             let status = self.host_object(parent_id).map_or(0, |parent| parent.object_status_mask_for_queries());
             let veterancy = self.host_object(parent_id).map_or(crate::game_logic::VeterancyLevel::Rookie, |parent| parent.experience.level);
-            let death = gamelogic::damage::DeathType::from_u32(u32::from(death_type.ordinal()));
-            let applies = spec.die_mux.is_die_applicable_for_death(
-                veterancy,
-                gamelogic::object::die::ObjectStatusMask::from_bits_truncate(status),
-                death,
-            );
-            if !applies {
+            if !spec.die_mux.allows(death_type.ordinal(), veterancy, status) {
                 return Ok(());
             }
         }

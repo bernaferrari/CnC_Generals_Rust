@@ -264,6 +264,7 @@ pub(crate) struct ReceivingClientTemplate {
     pub(crate) open_contain_exit: Option<generals_sim::containment_exit::OpenContainExit>,
     railed_dock_ordinal: Option<usize>,
     ai_source: Option<ReceivingAiSource>,
+    spawn_behavior: Option<Arc<generals_sim::object::spawn_behavior::SpawnBehaviorDefinition>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -387,6 +388,12 @@ impl ReceivingClientTemplate {
         &self,
     ) -> &game_engine::common::thing::thing_template::ModuleInfo {
         self.definition.behavior_modules()
+    }
+
+    pub(crate) fn spawn_behavior(
+        &self,
+    ) -> Option<&Arc<generals_sim::object::spawn_behavior::SpawnBehaviorDefinition>> {
+        self.spawn_behavior.as_ref()
     }
 
     pub(crate) fn railed_dock_module(
@@ -678,6 +685,37 @@ impl ReceivingClientTemplate {
                 is_jet: data.as_any().is::<game_engine::common::thing::jet_ai_data::JetAIUpdateModuleData>(),
             })
         });
+        let spawn_behavior = template.behavior_modules().iter()
+            .find(|entry| entry.name.as_str().eq_ignore_ascii_case("SpawnBehavior"))
+            .and_then(|entry| {
+                use gamelogic::object::behavior::spawn_behavior::SpawnBehaviorModuleData;
+                use generals_sim::object::spawn_behavior::SpawnBehaviorDefinition;
+                use generals_sim::object_death::ObjectDeathDieMux;
+
+                let guard = entry.data.read();
+                let data = guard.downcast_ref::<SpawnBehaviorModuleData>()?;
+                let die = &data.die_mux_data;
+                Some(Arc::new(SpawnBehaviorDefinition {
+                    spawn_templates: data.spawn_template_name_data.iter()
+                        .map(|name| name.as_str().to_owned())
+                        .collect(),
+                    spawn_number: data.spawn_number_data,
+                    replacement_delay: data.spawn_replace_delay_data as u32,
+                    initial_burst: data.initial_burst,
+                    one_shot: data.is_one_shot_data,
+                    can_reclaim_orphans: data.can_reclaim_orphans,
+                    aggregate_health: data.aggregate_health,
+                    exit_by_budding: data.exit_by_budding,
+                    spawned_require_spawner: data.spawned_require_spawner,
+                    slaves_have_free_will: data.slaves_have_free_will,
+                    die_mux: ObjectDeathDieMux {
+                        death_types: die.death_types,
+                        veterancy_levels: die.veterancy_levels,
+                        exempt_status: die.exempt_status.bits(),
+                        required_status: die.required_status.bits(),
+                    },
+                }))
+            });
         Self {
             definition: template,
             crate_collides,
@@ -685,6 +723,7 @@ impl ReceivingClientTemplate {
             open_contain_exit,
             railed_dock_ordinal,
             ai_source,
+            spawn_behavior,
         }
     }
 

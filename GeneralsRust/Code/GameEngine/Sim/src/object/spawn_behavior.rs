@@ -1,6 +1,46 @@
 //! Per-producer continuation for the SpawnBehavior module.
 
+use crate::object_death::ObjectDeathDieMux;
 use generals_game_domain::ObjectId;
+
+/// Authored SpawnBehavior fields read by the simulation after template admission.
+/// The definition is shared by producers of the same template; each producer
+/// owns its scheduler, child roster, and door reservations separately.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpawnBehaviorDefinition {
+    pub spawn_templates: Vec<String>,
+    pub spawn_number: i32,
+    pub replacement_delay: u32,
+    pub initial_burst: i32,
+    pub one_shot: bool,
+    pub can_reclaim_orphans: bool,
+    pub aggregate_health: bool,
+    pub exit_by_budding: bool,
+    pub spawned_require_spawner: bool,
+    pub slaves_have_free_will: bool,
+    pub die_mux: ObjectDeathDieMux,
+}
+
+impl SpawnBehaviorDefinition {
+    pub fn first_template(&self) -> Option<&str> {
+        self.spawn_templates.first().map(String::as_str)
+    }
+
+    pub fn supports_child_roster(&self) -> bool {
+        self.spawn_number > 0 && self.first_template().is_some_and(|name| !name.is_empty())
+    }
+
+    /// C++ SpawnBehavior.cpp initializes these fields from the admitted module,
+    /// even when the host cannot run its child roster.
+    pub fn initial_state(&self) -> SpawnBehaviorState {
+        SpawnBehaviorState::new(
+            self.first_template().unwrap_or_default().to_owned(),
+            self.aggregate_health,
+            if self.one_shot { self.spawn_number } else { -1 },
+            self.initial_burst as u32,
+        )
+    }
+}
 
 /// C++ `MAX_SPAWN_POINTS` (SpawnPointProductionExitUpdate.h).
 pub const MAX_SPAWN_POINTS: usize = 10;

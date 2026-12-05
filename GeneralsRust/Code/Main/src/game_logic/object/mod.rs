@@ -2736,29 +2736,14 @@ mod healing_state_callback_owner_tests;
 
 pub use generals_sim::object::ai::{BaseAiContinuation, GuardTargetType, TemporaryAiMove};
 
-pub(crate) fn authored_spawn_behavior_data(template: &ThingTemplate)
-    -> Option<parking_lot::MappedRwLockReadGuard<'_, gamelogic::object::behavior::spawn_behavior::SpawnBehaviorModuleData>>
-{
-    let receiving = template.receiving_client_template.as_ref()?;
-    let module = receiving.behavior_modules().iter().find(|entry| {
-        entry.name.as_str().eq_ignore_ascii_case("SpawnBehavior")
-    })?;
-    module.data.read().into_downcast()
-}
-
 pub(crate) fn initial_spawn_behavior(
     template: &ThingTemplate,
 ) -> generals_sim::object::spawn_behavior::SpawnBehaviorState {
-    let Some(data) = authored_spawn_behavior_data(template) else {
-        return Default::default();
-    };
-    generals_sim::object::spawn_behavior::SpawnBehaviorState::new(
-        data.spawn_template_name_data.first().map(|name| name.as_str().to_owned()).unwrap_or_default(),
-        data.aggregate_health,
-        if data.is_one_shot_data { data.spawn_number_data } else { -1 },
-        data.initial_burst as u32,
-    )
+    template.receiving_client_template.as_ref()
+        .and_then(|receiving| receiving.spawn_behavior())
+        .map_or_else(Default::default, |definition| definition.initial_state())
 }
+
 
 impl Object {
     pub fn queue_exit_available(&mut self, metadata: &ProductionExitMetadata) -> bool {
