@@ -491,18 +491,15 @@ fn populate_color_combo(
             u32::MAX,
             GameText::fetch("GUI:Random"),
         ));
-        for (index, color) in ["Red", "Blue", "Green", "Yellow", "Cyan", "Purple", "Orange", "White"].into_iter().enumerate() {
-            let label = GameText::fetch(&format!("GUI:{color}"));
-            let display = if label.starts_with("GUI:") {
-                color.to_owned()
-            } else {
-                label
-            };
-            combo.add_item(crate::gui::gadgets::ComboBoxItem::new(
-                index as u32,
-                display,
-            ));
-        }
+        // GUIUtil.cpp PopulateColorComboBox uses the loaded palette order as
+        // the lobby color ID and localizes each definition's TooltipName.
+        game_engine::common::ini::ini_multiplayer::with_multiplayer_settings(|settings| {
+            for (index, color) in settings.color_definitions.iter().enumerate() {
+                let (label, exists) = GameText::fetch_with_exists(color.get_tooltip_name().as_str());
+                let label = if exists { label } else { color.name.as_str().to_owned() };
+                combo.add_item(crate::gui::gadgets::ComboBoxItem::new(index as u32, label));
+            }
+        });
     });
 }
 
