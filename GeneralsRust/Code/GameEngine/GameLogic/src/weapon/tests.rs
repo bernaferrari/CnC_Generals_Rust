@@ -1452,10 +1452,8 @@ fn fired_splash_uses_cpp_partition_order_and_open_3d_outer_boundary() {
             ..Default::default()
         };
         let events = get_event_manager();
-        let damaged = futures::executor::block_on(async {
-            events.process_events().await.unwrap();
-            events.query_history(&filter, 3).await.unwrap()
-        });
+        events.process_events().unwrap();
+        let damaged = events.query_history(&filter, 3).unwrap();
         assert_eq!(
             damaged
                 .iter()

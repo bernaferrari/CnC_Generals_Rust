@@ -413,7 +413,7 @@ impl UpgradeEffectApplicator {
 
     /// Apply radar capability upgrade.
     fn apply_radar_enable(object: &mut Object) -> Result<(), String> {
-        futures::executor::block_on(object.set_radar_visibility(true))
+        object.set_radar_visibility(true)
     }
 
     /// Apply experience gain scalar bonus.
@@ -517,9 +517,7 @@ impl UpgradeEffectApplicator {
                 object.enable_stealth_capability(false);
                 Ok(())
             }
-            UpgradeEffectType::RadarEnable => {
-                futures::executor::block_on(object.set_radar_visibility(false))
-            }
+            UpgradeEffectType::RadarEnable => object.set_radar_visibility(false),
             UpgradeEffectType::ExperienceScalar => {
                 let _ = object.with_experience_tracker_mut(|tracker_guard| {
                     let current = tracker_guard.get_experience_scalar();

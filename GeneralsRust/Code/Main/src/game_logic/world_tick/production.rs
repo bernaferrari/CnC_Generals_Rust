@@ -130,15 +130,10 @@ impl GameLogic {
         }) else {
             return;
         };
-        if self
-            .construction_audio_loops
-            .get(&site_id)
-            .map(String::as_str)
-            == Some(event.as_str())
-        {
+        if self.objects.construction_audio_loop(site_id) == Some(event.as_str()) {
             return;
         }
-        if let Some(old) = self.construction_audio_loops.remove(&site_id) {
+        if let Some(old) = self.objects.take_construction_audio_loop(site_id) {
             self.queue_audio_event(
                 crate::game_logic::AudioEventRequest::new(&old)
                     .with_object(site_id)
@@ -146,7 +141,8 @@ impl GameLogic {
                     .stopping(),
             );
         }
-        self.construction_audio_loops.insert(site_id, event.clone());
+        self.objects
+            .replace_construction_audio_loop(site_id, Some(event.clone()));
         self.queue_audio_event(
             crate::game_logic::AudioEventRequest::new(&event)
                 .with_object(site_id)
@@ -158,7 +154,7 @@ impl GameLogic {
 
     /// C++ `DozerAIUpdate::finishBuildingSound` / Worker twin.
     pub fn finish_building_sound(&mut self, site_id: ObjectId) {
-        let Some(event) = self.construction_audio_loops.remove(&site_id) else {
+        let Some(event) = self.objects.take_construction_audio_loop(site_id) else {
             return;
         };
         let pos = self
@@ -178,7 +174,7 @@ impl GameLogic {
     /// Stop requests retain the outgoing objects' positions; no playback state
     /// is serialized or inherited by recreated IDs.
     pub(in crate::game_logic) fn finish_all_building_sounds(&mut self) {
-        let mut sites: Vec<_> = self.construction_audio_loops.keys().copied().collect();
+        let mut sites: Vec<_> = self.objects.construction_audio_loop_ids().collect();
         sites.sort();
         for site_id in sites {
             self.finish_building_sound(site_id);

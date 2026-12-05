@@ -767,7 +767,7 @@ impl Object {
         if !self.is_kind_of(KindOf::Projectile) && !self.is_kind_of(KindOf::Inert) {
             let area_tracker = crate::scripting::engine::get_area_tracker();
             let event_manager = crate::scripting::engine::get_event_manager();
-            if let Err(err) = area_tracker.update_object_position_sync(
+            if let Err(err) = area_tracker.update_object_position(
                 self.id,
                 [position.x, position.y, position.z],
                 &event_manager,

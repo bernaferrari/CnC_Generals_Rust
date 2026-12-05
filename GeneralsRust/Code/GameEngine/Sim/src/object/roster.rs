@@ -80,6 +80,8 @@ pub struct ObjectRoster<T> {
     generated_minefields: FxHashMap<ObjectId, GeneratedMinefield>,
     power_plant_rods: FxHashMap<ObjectId, PowerPlantRods>,
     airfield_pending_helipad_exits: FxHashMap<ObjectId, ObjectId>,
+    // New sparse components belong below this line; keep each lifetime-owned
+    // migration in its own conflict-reduced block.
     registration_order: Vec<ObjectId>,
     /// Reused across ordered mutable scans while list membership is stable.
     registration_positions: Option<FxHashMap<ObjectId, usize>>,
@@ -98,6 +100,9 @@ pub struct ObjectRoster<T> {
     // list. Keep canonical storage/ordered visitation available to the owner,
     // while ordinary ID lookup observes the cleared vector during that phase.
     ordinary_lookup_hidden_ids: Option<HashSet<ObjectId>>,
+    // Conflict-reduced sparse migration fields are appended at the end of the
+    // struct so independent roster slices do not overlap the core bookkeeping above.
+    construction_audio_loops: FxHashMap<ObjectId, String>,
 }
 
 #[derive(Debug)]
@@ -125,6 +130,7 @@ impl<T> Default for ObjectRoster<T> {
             constructor_world: Weak::new(),
             failed_retirement: None,
             ordinary_lookup_hidden_ids: None,
+            construction_audio_loops: FxHashMap::default(),
         }
     }
 }
@@ -279,6 +285,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.generated_minefields.remove(&id);
         self.power_plant_rods.remove(&id);
         self.airfield_pending_helipad_exits.remove(&id);
+        self.construction_audio_loops.remove(&id);
         self.map.insert(id, Box::new(object)).map(|object| *object)
     }
 
@@ -302,6 +309,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.generated_minefields.remove(id);
         self.power_plant_rods.remove(id);
         self.airfield_pending_helipad_exits.remove(id);
+        self.construction_audio_loops.remove(id);
         self.mark_objects_mutably_accessed();
         let count = self.registration_order.len();
         self.registration_order.retain(|existing| existing != id);
@@ -322,6 +330,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.generated_minefields.clear();
         self.power_plant_rods.clear();
         self.airfield_pending_helipad_exits.clear();
+        self.construction_audio_loops.clear();
         self.registration_order.clear();
         self.registration_positions = None;
         self.ordinary_lookup_hidden_ids = None;
@@ -551,6 +560,10 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.airfield_pending_helipad_exits.drain().collect()
     }
 
+    // Warehouse-crippling sparse component. Independent lifetime-owned migration
+    // blocks are appended after it to reduce roster merge overlap.
+
+
     pub fn failed_retirement_reason(&self) -> Option<&str> {
         self.failed_retirement
             .as_ref()
@@ -724,6 +737,46 @@ impl<T: RosterEntry> ObjectRoster<T> {
             }
         }
         rows.into_iter().flatten()
+    }
+
+    // Construction-audio sparse component: appended at the end of this impl so
+    // independent roster migrations do not overlap the core lookup methods above.
+
+    /// Active construction loop keyed by the site ObjectID carried by its audio
+    /// event. C++ `DozerAIUpdate::xfer` / `WorkerAIUpdate::xfer` do not serialize
+    /// `m_buildingSound`; this playback continuation is transient.
+    pub fn construction_audio_loop(&self, id: ObjectId) -> Option<&str> {
+        self.construction_audio_loops.get(&id).map(String::as_str)
+    }
+
+    /// IDs with a live construction loop. Iteration order is unspecified;
+    /// callers that emit ordered stop events must sort explicitly.
+    pub fn construction_audio_loop_ids(&self) -> impl Iterator<Item = ObjectId> + '_ {
+        self.construction_audio_loops.keys().copied()
+    }
+
+    /// Detach one loop without emitting its presentation stop event. The caller
+    /// owns any stop notification implied by the removal.
+    pub fn take_construction_audio_loop(&mut self, id: ObjectId) -> Option<String> {
+        self.construction_audio_loops.remove(&id)
+    }
+
+    /// Write or clear one site's construction loop. A present value is valid
+    /// only while its receiving Object allocation is admitted.
+    pub fn replace_construction_audio_loop(
+        &mut self,
+        id: ObjectId,
+        event: Option<String>,
+    ) {
+        if let Some(event) = event {
+            assert!(
+                self.map.contains_key(&id),
+                "construction audio loop requires an admitted object"
+            );
+            self.construction_audio_loops.insert(id, event);
+        } else {
+            self.construction_audio_loops.remove(&id);
+        }
     }
 }
 
@@ -973,6 +1026,72 @@ mod tests {
         world.clear();
         assert!(world.airfield_pending_helipad_exit(id).is_none());
         assert_eq!(peer.airfield_pending_helipad_exit(id), Some(peer_airfield));
+    }
+
+    #[test]
+
+    #[test]
+    fn construction_audio_loop_component_follows_object_lifetimes() {
+        let id = ObjectId(7);
+        let mut world = ObjectRoster::default();
+        let mut peer = ObjectRoster::default();
+        world.admit(id, Entry::new(id));
+        peer.admit(id, Entry::new(id));
+        world.replace_construction_audio_loop(
+            id,
+            Some("WorldConstructionLoop".to_string()),
+        );
+        peer.replace_construction_audio_loop(
+            id,
+            Some("PeerConstructionLoop".to_string()),
+        );
+        assert_eq!(
+            world.construction_audio_loop(id),
+            Some("WorldConstructionLoop")
+        );
+        assert_eq!(
+            world.construction_audio_loop_ids().collect::<Vec<_>>(),
+            vec![id]
+        );
+
+        assert_eq!(
+            world.take_construction_audio_loop(id).as_deref(),
+            Some("WorldConstructionLoop")
+        );
+        assert!(world.construction_audio_loop(id).is_none());
+        world.replace_construction_audio_loop(
+            id,
+            Some("WorldConstructionLoop".to_string()),
+        );
+        world.replace_construction_audio_loop(id, None);
+        assert!(world.construction_audio_loop(id).is_none());
+
+        world.replace_construction_audio_loop(
+            id,
+            Some("WorldConstructionLoop".to_string()),
+        );
+        world.remove_owned(&id).unwrap();
+        world.admit(id, Entry::new(id));
+        assert!(world.construction_audio_loop(id).is_none());
+
+        world.replace_construction_audio_loop(
+            id,
+            Some("WorldConstructionLoop".to_string()),
+        );
+        assert!(world.insert(id, Entry::new(id)).is_some());
+        assert!(world.construction_audio_loop(id).is_none());
+
+        world.replace_construction_audio_loop(
+            id,
+            Some("WorldConstructionLoop".to_string()),
+        );
+        world.clear();
+        assert!(world.construction_audio_loop(id).is_none());
+        assert_eq!(
+            peer.construction_audio_loop(id),
+            Some("PeerConstructionLoop"),
+            "one world's lifecycle cannot clear its same-ID peer"
+        );
     }
 
     #[test]

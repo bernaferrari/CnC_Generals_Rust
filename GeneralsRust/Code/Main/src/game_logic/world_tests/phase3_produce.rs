@@ -1051,6 +1051,10 @@ fn construction_audio_same_id_completion_and_reset_are_owner_local() {
             }
             assert!(!b.host_object(b_site).unwrap().status.under_construction);
             assert!(
+                b.objects.construction_audio_loop(b_site).is_none(),
+                "completion detaches the site's sparse loop continuation"
+            );
+            assert!(
                 b.queued_audio_events.iter().any(|event| event.stop
                     && event.event_type == "BuildingConstructionLoop"
                     && event.object_id == Some(b_site)),
@@ -1059,7 +1063,7 @@ fn construction_audio_same_id_completion_and_reset_are_owner_local() {
                     .iter()
                     .map(|event| (&event.event_type, event.stop, event.is_looping, event.object_id))
                     .collect::<Vec<_>>(),
-                b.construction_audio_loops,
+                b.objects.construction_audio_loop(b_site),
                 b.host_object(b_site).unwrap().construction_percent
             );
             drive_dozer_frame(&mut a, &[a_dozer, a_site]);
@@ -1209,6 +1213,10 @@ fn construction_audio_restore_and_direct_removal_stop_outgoing_owner_loop() {
             assert_eq!(
                 destination.host_object(site).unwrap().get_position(),
                 glam::Vec3::ZERO
+            );
+            assert!(
+                destination.objects.construction_audio_loop(site).is_none(),
+                "restore admits no transient loop continuation"
             );
             destination.queued_audio_events.clear();
             destination.start_building_sound(site, "TestBuilding", glam::Vec3::ZERO);

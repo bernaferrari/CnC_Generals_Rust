@@ -649,7 +649,7 @@ impl Object {
     }
 
     /// Apply movement force for physics
-    pub async fn apply_movement_force(
+    pub fn apply_movement_force(
         &mut self,
         force_x: f32,
         force_y: f32,
@@ -659,11 +659,11 @@ impl Object {
         let force_data = (force_x, force_y, force_z);
         let serialized = bincode_legacy::serialize(&force_data)
             .map_err(|e| format!("Serialization error: {}", e))?;
-        self.trigger_event("apply_force", &serialized).await
+        self.trigger_event("apply_force", &serialized)
     }
 
     /// Trigger an event on this object
-    pub async fn trigger_event(&mut self, event: &str, _data: &[u8]) -> Result<(), String> {
+    pub fn trigger_event(&mut self, event: &str, _data: &[u8]) -> Result<(), String> {
         // Implementation would route to behavior system and update modules
         log::trace!("Object {} triggered event: {}", self.id, event);
         Ok(())
@@ -726,7 +726,7 @@ impl Object {
     /// Fire an object event to the scripting system
     pub(super) fn fire_object_event(&self, event: GameEvent) {
         let event_manager = get_event_manager();
-        if let Err(e) = futures::executor::block_on(event_manager.fire_event(event)) {
+        if let Err(e) = event_manager.fire_event(event) {
             log::warn!("Failed to fire object event for object {}: {}", self.id, e);
         }
     }

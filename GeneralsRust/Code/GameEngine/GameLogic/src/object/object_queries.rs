@@ -824,7 +824,7 @@ impl Object {
     }
 
     /// Set stealth visibility level
-    pub async fn set_stealth_visibility(&mut self, visibility: f32) -> Result<(), String> {
+    pub fn set_stealth_visibility(&mut self, visibility: f32) -> Result<(), String> {
         let visibility = visibility.clamp(0.0, 1.0);
 
         if let Some(drawable) = self.get_drawable() {
@@ -845,7 +845,7 @@ impl Object {
     }
 
     /// Set radar visibility
-    pub async fn set_radar_visibility(&mut self, visible: bool) -> Result<(), String> {
+    pub fn set_radar_visibility(&mut self, visible: bool) -> Result<(), String> {
         self.with_controlling_player_mut(|guard| {
             if visible {
                 guard.add_radar(false);
@@ -857,14 +857,14 @@ impl Object {
     }
 
     /// Play visual effect
-    pub async fn play_fx(&self, fx_name: &str) -> Result<(), String> {
+    pub fn play_fx(&self, fx_name: &str) -> Result<(), String> {
         // Implementation would create particle effects
         log::trace!("Object {} playing FX: {}", self.id, fx_name);
         Ok(())
     }
 
     /// Play sound effect
-    pub async fn play_sound(&self, sound_name: &str) -> Result<(), String> {
+    pub fn play_sound(&self, sound_name: &str) -> Result<(), String> {
         // Implementation would play audio
         log::trace!("Object {} playing sound: {}", self.id, sound_name);
         Ok(())

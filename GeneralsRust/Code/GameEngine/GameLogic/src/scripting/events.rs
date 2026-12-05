@@ -347,7 +347,7 @@ impl EventManager {
     }
 
     /// Fire an event
-    pub async fn fire_event(&self, event: GameEvent) -> GameLogicResult<()> {
+    pub fn fire_event(&self, event: GameEvent) -> GameLogicResult<()> {
         log::debug!(
             "Firing event: {:?} - {}",
             event.event_type,
@@ -373,36 +373,8 @@ impl EventManager {
         Ok(())
     }
 
-    /// Fire an event synchronously.
-    ///
-    /// This is equivalent to `fire_event(...).await` and exists primarily for
-    /// scripting integrations that must expose a synchronous API (e.g. Rhai).
-    pub fn fire_event_sync(&self, event: GameEvent) -> GameLogicResult<()> {
-        log::debug!(
-            "Firing event: {:?} - {}",
-            event.event_type,
-            event.description
-        );
-
-        {
-            let mut queue = self.event_queue.lock().map_err(|e| {
-                GameLogicError::Threading(format!("Failed to acquire event queue lock: {}", e))
-            })?;
-            queue.push_back(event.clone());
-        }
-
-        {
-            let mut stats = self.statistics.write().map_err(|e| {
-                GameLogicError::Threading(format!("Failed to write statistics: {}", e))
-            })?;
-            stats.queued_events += 1;
-        }
-
-        Ok(())
-    }
-
     /// Process all queued events
-    pub async fn process_events(&self) -> GameLogicResult<()> {
+    pub fn process_events(&self) -> GameLogicResult<()> {
         let events_to_process = {
             let mut queue = self.event_queue.lock().map_err(|e| {
                 GameLogicError::Threading(format!("Failed to acquire event queue lock: {}", e))
@@ -423,7 +395,7 @@ impl EventManager {
         for event in sorted_events {
             let start_time = Instant::now();
 
-            if let Err(e) = self.process_single_event(&event).await {
+            if let Err(e) = self.process_single_event(&event) {
                 log::error!("Failed to process event {:?}: {}", event.event_type, e);
 
                 // Update failure statistics
@@ -434,18 +406,18 @@ impl EventManager {
             }
 
             // Add to history
-            self.add_to_history(event, true).await?;
+            self.add_to_history(event, true)?;
 
             // Update timing statistics
             let processing_time = start_time.elapsed();
-            self.update_timing_statistics(processing_time).await?;
+            self.update_timing_statistics(processing_time)?;
         }
 
         Ok(())
     }
 
     /// Process a single event
-    async fn process_single_event(&self, event: &GameEvent) -> GameLogicResult<()> {
+    fn process_single_event(&self, event: &GameEvent) -> GameLogicResult<()> {
         let subscribers = self
             .subscribers
             .read()
@@ -487,7 +459,7 @@ impl EventManager {
     }
 
     /// Add event subscriber
-    pub async fn subscribe(&self, subscriber: Box<dyn EventSubscriber>) -> GameLogicResult<()> {
+    pub fn subscribe(&self, subscriber: Box<dyn EventSubscriber>) -> GameLogicResult<()> {
         log::info!("Adding event subscriber: {}", subscriber.get_name());
 
         let mut subscribers = self.subscribers.write().map_err(|e| {
@@ -507,7 +479,7 @@ impl EventManager {
     }
 
     /// Remove all subscribers matching a filter
-    pub async fn unsubscribe_by_name(&self, name: &str) -> GameLogicResult<usize> {
+    pub fn unsubscribe_by_name(&self, name: &str) -> GameLogicResult<usize> {
         let mut subscribers = self.subscribers.write().map_err(|e| {
             GameLogicError::Threading(format!("Failed to write subscribers: {}", e))
         })?;
@@ -530,7 +502,7 @@ impl EventManager {
     }
 
     /// Get events from history matching criteria
-    pub async fn query_history(
+    pub fn query_history(
         &self,
         filter: &EventFilter,
         max_results: usize,
@@ -552,7 +524,7 @@ impl EventManager {
     }
 
     /// Check if event occurred recently
-    pub async fn has_recent_event(
+    pub fn has_recent_event(
         &self,
         filter: &EventFilter,
         within_seconds: f64,
@@ -573,7 +545,7 @@ impl EventManager {
     }
 
     /// Get current statistics
-    pub async fn get_statistics(&self) -> GameLogicResult<EventStatistics> {
+    pub fn get_statistics(&self) -> GameLogicResult<EventStatistics> {
         let stats = self
             .statistics
             .read()
@@ -582,7 +554,7 @@ impl EventManager {
     }
 
     /// Clear event history
-    pub async fn clear_history(&self) -> GameLogicResult<()> {
+    pub fn clear_history(&self) -> GameLogicResult<()> {
         let mut history = self
             .event_history
             .write()
@@ -596,7 +568,7 @@ impl EventManager {
     }
 
     /// Add event to history
-    async fn add_to_history(&self, event: GameEvent, processed: bool) -> GameLogicResult<()> {
+    fn add_to_history(&self, event: GameEvent, processed: bool) -> GameLogicResult<()> {
         let mut history = self
             .event_history
             .write()
@@ -614,7 +586,7 @@ impl EventManager {
     }
 
     /// Update timing statistics
-    async fn update_timing_statistics(
+    fn update_timing_statistics(
         &self,
         processing_time: std::time::Duration,
     ) -> GameLogicResult<()> {
@@ -640,7 +612,7 @@ impl EventManager {
 /// Built-in event creation helpers
 impl EventManager {
     /// Fire unit created event
-    pub async fn fire_unit_created(
+    pub fn fire_unit_created(
         &self,
         unit_id: u32,
         unit_type: String,
@@ -659,11 +631,11 @@ impl EventManager {
         .with_parameter("unit_type".to_string(), ScriptValue::String(unit_type))
         .with_parameter("position".to_string(), ScriptValue::Coord3D(position));
 
-        self.fire_event(event).await
+        self.fire_event(event)
     }
 
     /// Fire unit destroyed event
-    pub async fn fire_unit_destroyed(
+    pub fn fire_unit_destroyed(
         &self,
         unit_id: u32,
         unit_type: String,
@@ -684,11 +656,11 @@ impl EventManager {
                 .with_parameter("killer_id".to_string(), ScriptValue::ObjectId(killer));
         }
 
-        self.fire_event(event).await
+        self.fire_event(event)
     }
 
     /// Fire player defeated event
-    pub async fn fire_player_defeated(
+    pub fn fire_player_defeated(
         &self,
         player_id: u32,
         reason: String,
@@ -701,11 +673,11 @@ impl EventManager {
         .with_parameter("reason".to_string(), ScriptValue::String(reason))
         .with_priority(ScriptPriority::High);
 
-        self.fire_event(event).await
+        self.fire_event(event)
     }
 
     /// Fire objective completed event
-    pub async fn fire_objective_completed(
+    pub fn fire_objective_completed(
         &self,
         player_id: u32,
         objective_id: String,
@@ -729,7 +701,7 @@ impl EventManager {
         )
         .with_priority(ScriptPriority::High);
 
-        self.fire_event(event).await
+        self.fire_event(event)
     }
 }
 
@@ -1263,27 +1235,14 @@ impl AreaTracker {
     }
 
     /// Update object position and fire enter/exit events
-    pub async fn update_object_position(
+    pub fn update_object_position(
         &self,
         object_id: u32,
         position: [f32; 3],
         event_manager: &EventManager,
     ) -> GameLogicResult<()> {
         for event in self.collect_area_events(object_id, position)? {
-            event_manager.fire_event(event).await?;
-        }
-        Ok(())
-    }
-
-    /// Update object position and fire enter/exit events synchronously.
-    pub fn update_object_position_sync(
-        &self,
-        object_id: u32,
-        position: [f32; 3],
-        event_manager: &EventManager,
-    ) -> GameLogicResult<()> {
-        for event in self.collect_area_events(object_id, position)? {
-            event_manager.fire_event_sync(event)?;
+            event_manager.fire_event(event)?;
         }
         Ok(())
     }
@@ -1445,50 +1404,44 @@ mod tests {
 
     #[test]
     fn test_event_manager_creation() {
-        pollster::block_on(async {
-            let manager = EventManager::new();
-            let stats = manager.get_statistics().await.unwrap();
-            assert_eq!(stats.total_events, 0);
-            assert_eq!(stats.active_subscribers, 0);
-        });
+        let manager = EventManager::new();
+        let stats = manager.get_statistics().unwrap();
+        assert_eq!(stats.total_events, 0);
+        assert_eq!(stats.active_subscribers, 0);
     }
 
     #[test]
     fn test_event_firing_and_processing() {
-        pollster::block_on(async {
-            let manager = EventManager::new();
+        let manager = EventManager::new();
 
-            let event = GameEvent::new(GameEventType::UnitCreated, "Test unit created".to_string());
+        let event = GameEvent::new(GameEventType::UnitCreated, "Test unit created".to_string());
 
-            manager.fire_event(event).await.unwrap();
-            manager.process_events().await.unwrap();
+        manager.fire_event(event).unwrap();
+        manager.process_events().unwrap();
 
-            let stats = manager.get_statistics().await.unwrap();
-            assert_eq!(stats.total_events, 1);
-        });
+        let stats = manager.get_statistics().unwrap();
+        assert_eq!(stats.total_events, 1);
     }
 
     #[test]
     fn test_event_subscription() {
-        pollster::block_on(async {
-            let manager = EventManager::new();
+        let manager = EventManager::new();
 
-            let filter = EventFilter::new().with_event_type(GameEventType::UnitCreated);
+        let filter = EventFilter::new().with_event_type(GameEventType::UnitCreated);
 
-            let subscriber = TestSubscriber::new("test_sub".to_string(), filter);
-            let subscriber_events = subscriber.received_events.clone();
+        let subscriber = TestSubscriber::new("test_sub".to_string(), filter);
+        let subscriber_events = subscriber.received_events.clone();
 
-            manager.subscribe(Box::new(subscriber)).await.unwrap();
+        manager.subscribe(Box::new(subscriber)).unwrap();
 
-            let event = GameEvent::new(GameEventType::UnitCreated, "Test unit created".to_string());
+        let event = GameEvent::new(GameEventType::UnitCreated, "Test unit created".to_string());
 
-            manager.fire_event(event).await.unwrap();
-            manager.process_events().await.unwrap();
+        manager.fire_event(event).unwrap();
+        manager.process_events().unwrap();
 
-            let received = subscriber_events.lock().unwrap();
-            assert_eq!(received.len(), 1);
-            assert_eq!(received[0].event_type, GameEventType::UnitCreated);
-        });
+        let received = subscriber_events.lock().unwrap();
+        assert_eq!(received.len(), 1);
+        assert_eq!(received[0].event_type, GameEventType::UnitCreated);
     }
 
     #[test]
@@ -1513,47 +1466,41 @@ mod tests {
 
     #[test]
     fn test_event_history_query() {
-        pollster::block_on(async {
-            let manager = EventManager::new();
+        let manager = EventManager::new();
 
-            let event1 = GameEvent::new(GameEventType::UnitCreated, "Unit 1 created".to_string())
-                .with_player(1);
+        let event1 = GameEvent::new(GameEventType::UnitCreated, "Unit 1 created".to_string())
+            .with_player(1);
 
-            let event2 =
-                GameEvent::new(GameEventType::UnitDestroyed, "Unit 2 destroyed".to_string())
-                    .with_player(2);
+        let event2 = GameEvent::new(GameEventType::UnitDestroyed, "Unit 2 destroyed".to_string())
+            .with_player(2);
 
-            manager.fire_event(event1).await.unwrap();
-            manager.fire_event(event2).await.unwrap();
-            manager.process_events().await.unwrap();
+        manager.fire_event(event1).unwrap();
+        manager.fire_event(event2).unwrap();
+        manager.process_events().unwrap();
 
-            let filter = EventFilter::new().with_player(1);
-            let history = manager.query_history(&filter, 10).await.unwrap();
+        let filter = EventFilter::new().with_player(1);
+        let history = manager.query_history(&filter, 10).unwrap();
 
-            assert_eq!(history.len(), 1);
-            assert_eq!(history[0].event_type, GameEventType::UnitCreated);
-        });
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].event_type, GameEventType::UnitCreated);
     }
 
     #[test]
     fn test_built_in_event_helpers() {
-        pollster::block_on(async {
-            let manager = EventManager::new();
+        let manager = EventManager::new();
 
-            manager
-                .fire_unit_created(123, "Tank".to_string(), 1, [100.0, 200.0, 0.0])
-                .await
-                .unwrap();
+        manager
+            .fire_unit_created(123, "Tank".to_string(), 1, [100.0, 200.0, 0.0])
+            .unwrap();
 
-            manager.process_events().await.unwrap();
+        manager.process_events().unwrap();
 
-            let stats = manager.get_statistics().await.unwrap();
-            assert_eq!(stats.total_events, 1);
-            assert_eq!(
-                stats.events_by_type.get(&GameEventType::UnitCreated),
-                Some(&1)
-            );
-        });
+        let stats = manager.get_statistics().unwrap();
+        assert_eq!(stats.total_events, 1);
+        assert_eq!(
+            stats.events_by_type.get(&GameEventType::UnitCreated),
+            Some(&1)
+        );
     }
 
     #[test]
@@ -1584,130 +1531,119 @@ mod tests {
 
     #[test]
     fn test_area_tracker_circular() {
-        pollster::block_on(async {
-            let tracker = AreaTracker::new();
-            let manager = EventManager::new();
+        let tracker = AreaTracker::new();
+        let manager = EventManager::new();
 
-            // Register a circular area
-            let area = TriggerArea::new_circular("TestArea".to_string(), [100.0, 100.0, 0.0], 50.0);
-            tracker.register_area(area).unwrap();
+        // Register a circular area
+        let area = TriggerArea::new_circular("TestArea".to_string(), [100.0, 100.0, 0.0], 50.0);
+        tracker.register_area(area).unwrap();
 
-            // Object starts outside the area
-            let object_id = 123;
-            let position_outside = [200.0, 200.0, 0.0];
-            tracker
-                .update_object_position(object_id, position_outside, &manager)
-                .await
-                .unwrap();
+        // Object starts outside the area
+        let object_id = 123;
+        let position_outside = [200.0, 200.0, 0.0];
+        tracker
+            .update_object_position(object_id, position_outside, &manager)
+            .unwrap();
 
-            // No events yet
-            let stats = manager.get_statistics().await.unwrap();
-            assert_eq!(stats.total_events, 0);
+        // No events yet
+        let stats = manager.get_statistics().unwrap();
+        assert_eq!(stats.total_events, 0);
 
-            // Move object inside the area
-            let position_inside = [110.0, 110.0, 0.0];
-            tracker
-                .update_object_position(object_id, position_inside, &manager)
-                .await
-                .unwrap();
+        // Move object inside the area
+        let position_inside = [110.0, 110.0, 0.0];
+        tracker
+            .update_object_position(object_id, position_inside, &manager)
+            .unwrap();
 
-            // Process events
-            manager.process_events().await.unwrap();
+        // Process events
+        manager.process_events().unwrap();
 
-            // Should have 1 enter event
-            let stats = manager.get_statistics().await.unwrap();
-            assert_eq!(stats.total_events, 1);
-            assert_eq!(
-                stats.events_by_type.get(&GameEventType::UnitEntersArea),
-                Some(&1)
-            );
+        // Should have 1 enter event
+        let stats = manager.get_statistics().unwrap();
+        assert_eq!(stats.total_events, 1);
+        assert_eq!(
+            stats.events_by_type.get(&GameEventType::UnitEntersArea),
+            Some(&1)
+        );
 
-            // Verify object is in area
-            assert!(tracker.is_object_in_area(object_id, "TestArea").unwrap());
+        // Verify object is in area
+        assert!(tracker.is_object_in_area(object_id, "TestArea").unwrap());
 
-            // Move object out of area
-            tracker
-                .update_object_position(object_id, position_outside, &manager)
-                .await
-                .unwrap();
+        // Move object out of area
+        tracker
+            .update_object_position(object_id, position_outside, &manager)
+            .unwrap();
 
-            // Process events
-            manager.process_events().await.unwrap();
+        // Process events
+        manager.process_events().unwrap();
 
-            // Should have 1 enter + 1 exit event
-            let stats = manager.get_statistics().await.unwrap();
-            assert_eq!(stats.total_events, 2);
-            assert_eq!(
-                stats.events_by_type.get(&GameEventType::UnitLeavesArea),
-                Some(&1)
-            );
+        // Should have 1 enter + 1 exit event
+        let stats = manager.get_statistics().unwrap();
+        assert_eq!(stats.total_events, 2);
+        assert_eq!(
+            stats.events_by_type.get(&GameEventType::UnitLeavesArea),
+            Some(&1)
+        );
 
-            // Object should no longer be in area
-            assert!(!tracker.is_object_in_area(object_id, "TestArea").unwrap());
-        });
+        // Object should no longer be in area
+        assert!(!tracker.is_object_in_area(object_id, "TestArea").unwrap());
     }
 
     #[test]
     fn test_area_tracker_rectangular() {
-        pollster::block_on(async {
-            let tracker = AreaTracker::new();
-            let manager = EventManager::new();
+        let tracker = AreaTracker::new();
+        let manager = EventManager::new();
 
-            // Register a rectangular area
-            let area = TriggerArea::new_rectangular(
-                "RectArea".to_string(),
-                [100.0, 100.0, 0.0],
-                50.0,  // min_x
-                50.0,  // min_y
-                150.0, // max_x
-                150.0, // max_y
-            );
-            tracker.register_area(area).unwrap();
+        // Register a rectangular area
+        let area = TriggerArea::new_rectangular(
+            "RectArea".to_string(),
+            [100.0, 100.0, 0.0],
+            50.0,  // min_x
+            50.0,  // min_y
+            150.0, // max_x
+            150.0, // max_y
+        );
+        tracker.register_area(area).unwrap();
 
-            let object_id = 456;
+        let object_id = 456;
 
-            // Position inside rectangle
-            let pos_inside = [100.0, 100.0, 0.0];
-            tracker
-                .update_object_position(object_id, pos_inside, &manager)
-                .await
-                .unwrap();
-            manager.process_events().await.unwrap();
+        // Position inside rectangle
+        let pos_inside = [100.0, 100.0, 0.0];
+        tracker
+            .update_object_position(object_id, pos_inside, &manager)
+            .unwrap();
+        manager.process_events().unwrap();
 
-            let stats = manager.get_statistics().await.unwrap();
-            assert_eq!(stats.total_events, 1);
-            assert!(tracker.is_object_in_area(object_id, "RectArea").unwrap());
+        let stats = manager.get_statistics().unwrap();
+        assert_eq!(stats.total_events, 1);
+        assert!(tracker.is_object_in_area(object_id, "RectArea").unwrap());
 
-            // Get objects in area
-            let objects_in_area = tracker.get_objects_in_area("RectArea").unwrap();
-            assert_eq!(objects_in_area.len(), 1);
-            assert_eq!(objects_in_area[0], object_id);
-        });
+        // Get objects in area
+        let objects_in_area = tracker.get_objects_in_area("RectArea").unwrap();
+        assert_eq!(objects_in_area.len(), 1);
+        assert_eq!(objects_in_area[0], object_id);
     }
 
     #[test]
     fn test_area_tracker_remove_object() {
-        pollster::block_on(async {
-            let tracker = AreaTracker::new();
-            let manager = EventManager::new();
+        let tracker = AreaTracker::new();
+        let manager = EventManager::new();
 
-            let area = TriggerArea::new_circular("RemoveTest".to_string(), [0.0, 0.0, 0.0], 100.0);
-            tracker.register_area(area).unwrap();
+        let area = TriggerArea::new_circular("RemoveTest".to_string(), [0.0, 0.0, 0.0], 100.0);
+        tracker.register_area(area).unwrap();
 
-            let object_id = 789;
+        let object_id = 789;
 
-            // Add object to area
-            let pos_inside = [10.0, 10.0, 0.0];
-            tracker
-                .update_object_position(object_id, pos_inside, &manager)
-                .await
-                .unwrap();
-            assert!(tracker.is_object_in_area(object_id, "RemoveTest").unwrap());
+        // Add object to area
+        let pos_inside = [10.0, 10.0, 0.0];
+        tracker
+            .update_object_position(object_id, pos_inside, &manager)
+            .unwrap();
+        assert!(tracker.is_object_in_area(object_id, "RemoveTest").unwrap());
 
-            // Remove object (simulating destruction)
-            tracker.remove_object(object_id).unwrap();
-            assert!(!tracker.is_object_in_area(object_id, "RemoveTest").unwrap());
-        });
+        // Remove object (simulating destruction)
+        tracker.remove_object(object_id).unwrap();
+        assert!(!tracker.is_object_in_area(object_id, "RemoveTest").unwrap());
     }
 
     #[test]

@@ -368,6 +368,29 @@ impl HostObjectStore {
     pub fn registered_mut(&mut self) -> impl Iterator<Item = (&ObjectId, &mut Object)> {
         self.0.registered_mut()
     }
+
+    // Construction-audio adapters: appended at the end of this impl so
+    // independent roster migrations do not overlap the core store methods above.
+
+    pub(crate) fn construction_audio_loop(&self, id: ObjectId) -> Option<&str> {
+        self.0.construction_audio_loop(id)
+    }
+
+    pub(crate) fn construction_audio_loop_ids(&self) -> impl Iterator<Item = ObjectId> + '_ {
+        self.0.construction_audio_loop_ids()
+    }
+
+    pub(crate) fn take_construction_audio_loop(&mut self, id: ObjectId) -> Option<String> {
+        self.0.take_construction_audio_loop(id)
+    }
+
+    pub(crate) fn replace_construction_audio_loop(
+        &mut self,
+        id: ObjectId,
+        event: Option<String>,
+    ) {
+        self.0.replace_construction_audio_loop(id, event);
+    }
 }
 
 /// Explicit receiving read capability: lookup and registered visitation have
