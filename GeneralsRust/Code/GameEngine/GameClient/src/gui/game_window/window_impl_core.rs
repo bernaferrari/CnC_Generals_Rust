@@ -1328,51 +1328,33 @@ impl GameWindow {
         Some(result)
     }
 
-    pub(crate) fn listbox_content_top_inset(&self) -> u32 {
-        if self.inst_data.text.is_empty() {
-            return 0;
-        }
-        let font_height = self
-            .inst_data
-            .font
-            .as_ref()
-            .map(|font| {
-                crate::gui::font::get_font_library().lock().unwrap_or_else(|e| e.into_inner())
+    pub(crate) fn sync_listbox_content_top_inset(&mut self) {
+        let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() else {
+            return;
+        };
+        let one_line = self.status.contains(WindowStatus::ONE_LINE);
+        let (font_height, average_width) = self.inst_data.font.as_ref().map_or_else(
+            || (listbox.item_height(), 8),
+            |font| {
+                // C++ computeTotalHeight uses the glyph cell height and
+                // DisplayString wrapping. The WND value is in points.
+                let height = crate::gui::font::get_font_library()
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
                     .get_font(&font.to_font_desc())
                     .map(|resolved| resolved.height)
-                    .unwrap_or_else(|_| crate::gui::font::font_pixel_size(font.size))
-            })
-            .unwrap_or(12);
-        (font_height + 1).max(0) as u32
-    }
-
-    pub(crate) fn sync_listbox_content_top_inset(&mut self) {
-        let inset = self.listbox_content_top_inset();
-        let one_line = self.status.contains(WindowStatus::ONE_LINE);
-        let (font_height, average_width) = self
-            .inst_data
-            .font
-            .as_ref()
-            .map(|font| {
-                let height = font.size.max(1) as u32;
+                    .unwrap_or_else(|_| crate::gui::font::font_pixel_size(font.size));
                 let average_width = ((font.size as f32 * 0.6).round() as i32).max(1) as u32;
-                (height, average_width)
-            })
-            .unwrap_or_else(|| {
-                // A standalone ListBox has no WND GameFont to resolve. Keep
-                // its explicitly configured row height until one is assigned;
-                // otherwise attaching it to a window silently replaces the
-                // caller's row geometry with the generic 18 px fallback.
-                let height = match self.widget.as_ref() {
-                    Some(WindowWidget::ListBox(listbox)) => listbox.item_height(),
-                    _ => 18,
-                };
-                (height, 8)
-            });
-        if let Some(WindowWidget::ListBox(listbox)) = self.widget.as_mut() {
-            listbox.set_content_top_inset(inset);
-            listbox.set_wrap_metrics(one_line, font_height, average_width);
-        }
+                (height.max(1) as u32, average_width)
+            },
+        );
+        let inset = if self.inst_data.text.is_empty() {
+            0
+        } else {
+            font_height.saturating_add(1)
+        };
+        listbox.set_content_top_inset(inset);
+        listbox.set_wrap_metrics(one_line, font_height, average_width);
     }
 
     pub fn combo_box_mut(&mut self) -> Option<&mut ComboBox> {

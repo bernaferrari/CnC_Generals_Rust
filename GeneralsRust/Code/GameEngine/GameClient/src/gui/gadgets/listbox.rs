@@ -248,6 +248,11 @@ impl ListBox {
             .unwrap_or(self.item_height.max(1))
     }
 
+    /// C++ listHeight includes a one-pixel separator between cells.
+    fn row_stride(&self, index: usize) -> u32 {
+        self.row_height(index).saturating_add(1)
+    }
+
     fn wrapped_text_height(&self, text: &str, wrap_width: u32) -> u32 {
         let line_height = self.wrap_font_height.max(1);
         if self.one_line || wrap_width == 0 {
@@ -1058,7 +1063,7 @@ impl ListBox {
         let mut used = 0u32;
         let mut bottom = self.scroll_offset.min(self.items.len() - 1);
         for index in self.scroll_offset..self.items.len() {
-            used = used.saturating_add(self.row_height(index).saturating_add(1));
+            used = used.saturating_add(self.row_stride(index));
             bottom = index;
             if used >= self.content_height() {
                 break;
@@ -1089,7 +1094,7 @@ impl ListBox {
         // listHeight against displayPos + displayHeight - 5, allowing its
         // five-pixel edge tolerance even when the last row is partly shown.
         let used = (self.scroll_offset..=self.get_bottom_visible_entry() as usize)
-            .map(|index| self.row_height(index).saturating_add(1))
+            .map(|index| self.row_stride(index))
             .fold(0u32, u32::saturating_add);
         used >= self.content_height().saturating_sub(5)
     }
@@ -1166,7 +1171,7 @@ impl ListBox {
         let mut count = 0usize;
         let limit = self.content_height();
         for index in self.scroll_offset..self.items.len() {
-            let height = self.row_height(index);
+            let height = self.row_stride(index);
             if count > 0 && used + height > limit {
                 break;
             }
@@ -1182,7 +1187,7 @@ impl ListBox {
         }
         let mut used = 0i32;
         for index in self.scroll_offset..self.items.len() {
-            let height = self.row_height(index) as i32;
+            let height = self.row_stride(index) as i32;
             if local_y < used + height {
                 return Some(index);
             }
@@ -1347,7 +1352,7 @@ impl ListBox {
     fn row_rect(&self, visible_row: usize) -> Rect {
         let mut y = self.bounds.y + self.content_top_inset as i32;
         for offset in 0..visible_row {
-            y += self.row_height(self.scroll_offset + offset) as i32;
+            y += self.row_stride(self.scroll_offset + offset) as i32;
         }
         let height = self.row_height(self.scroll_offset + visible_row);
         let bottom = self.bounds.y + self.bounds.height as i32;
@@ -1871,6 +1876,8 @@ mod tests {
         assert_eq!(listbox.entry_from_xy(1, 12), (-1, -1));
         assert_eq!(listbox.item_at_position(1, 12), None);
         assert_eq!(listbox.entry_from_xy(1, 13), (0, 0));
+        assert_eq!(listbox.entry_from_xy(1, 23), (0, 0));
+        assert_eq!(listbox.entry_from_xy(1, 24), (1, 0));
 
         let title_click = listbox.handle_input(&InputEvent::MouseUp {
             x: 1,
