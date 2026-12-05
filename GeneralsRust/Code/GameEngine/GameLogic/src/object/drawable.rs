@@ -47,7 +47,6 @@ use crate::object::draw::{
     TerrainDecalType, W3DDebrisDraw, W3DDebrisDrawModuleData, object_should_animate,
 };
 use crate::player::ThePlayerList;
-use game_engine::System::{get_runtime_drawable_id_counter, set_runtime_drawable_id_counter};
 use game_engine::bit_flags::create_model_condition_flags;
 use game_engine::common::audio::AudioEventInfo;
 use game_engine::common::audio::dynamic_audio_event_info::DynamicAudioEventInfo;

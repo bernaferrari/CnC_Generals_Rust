@@ -902,10 +902,7 @@ impl TheGameClient {
             }
         }
         map.insert(to, state);
-        let next = Drawable::get_drawable_id_counter();
-        if to >= next {
-            Drawable::set_drawable_id_counter(to.saturating_add(1).max(1));
-        }
+        Drawable::retain_restored_drawable_id(stores, to);
     }
 
     /// Recreate one objectless drawable at the saved DrawableID so leftover
@@ -1263,5 +1260,37 @@ impl TheGameClient {
         let visuals = stores.client_visuals();
         let tree_map = visuals.terrain_trees.lock().ok()?;
         tree_map.get(&drawable_id).cloned()
+    }
+}
+
+#[cfg(test)]
+mod drawable_rekey_tests {
+    use super::*;
+    use crate::common::DefaultThingTemplate;
+    use crate::system::engine_stores::{new_world_services, with_world_services};
+
+    #[test]
+    fn restored_drawable_id_advances_only_the_receiving_world() {
+        let receiving = new_world_services();
+        let peer = new_world_services();
+        let template = DefaultThingTemplate::new("ObjectlessDraw".to_string());
+        with_world_services(&peer, || {
+            let received = TheGameClient::create_drawable_in(&receiving, &template);
+            let peer_id = TheGameClient::create_drawable_in(&peer, &template);
+            assert_eq!(received, peer_id);
+
+            let restored = received + 100;
+            TheGameClient::rekey_drawable_in(&receiving, received, restored);
+            assert_eq!(
+                TheGameClient::create_drawable_in(&receiving, &template),
+                restored + 1,
+                "the receiving world's next allocation follows the restored ID"
+            );
+            assert_eq!(
+                TheGameClient::create_drawable_in(&peer, &template),
+                peer_id + 1,
+                "the active peer retains its own allocation sequence"
+            );
+        });
     }
 }

@@ -12,7 +12,6 @@
 use super::geometry::{Coord3D, Matrix3D, Point2D};
 use super::kind_of::KIND_OF_BIT_NAMES;
 use super::snapshot::Snapshotable;
-use crate::System::SaveGame::get_game_state;
 use crate::common::ascii_string::AsciiString;
 use crate::common::rts::science::{SCIENCE_INVALID, ScienceType, get_science_store};
 use crate::common::system::upgrade::with_upgrade_center;
@@ -358,29 +357,6 @@ pub trait Xfer {
         let result = self.xfer_implementation(&mut bytes);
         *real_data = f32::from_ne_bytes(bytes);
         result
-    }
-
-    fn xfer_map_name(&mut self, map_name_data: &mut String) -> io::Result<()> {
-        match self.get_xfer_mode() {
-            XferMode::Save => {
-                // PARITY_NOTE: C++ converts runtime map paths to portable save paths before writing.
-                let mut portable_name =
-                    get_game_state().real_map_path_to_portable_map_path(map_name_data.as_str());
-                self.xfer_ascii_string(&mut portable_name)
-            }
-            XferMode::Load => {
-                // PARITY_NOTE: C++ reads the portable bytes first, then translates back to the real path.
-                self.xfer_ascii_string(map_name_data)?;
-                *map_name_data =
-                    get_game_state().portable_map_path_to_real_map_path(map_name_data.as_str());
-                Ok(())
-            }
-            XferMode::Crc => {
-                // PARITY_NOTE: The C++ implementation intentionally does nothing in CRC mode here.
-                Ok(())
-            }
-            _ => Ok(()),
-        }
     }
 
     /// Xfer marker label - purely for readability, explicitly discarded on load

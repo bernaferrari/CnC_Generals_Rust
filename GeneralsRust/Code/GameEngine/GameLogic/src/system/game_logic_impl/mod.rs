@@ -97,7 +97,7 @@ use crate::modules::{
 use crate::object::collide::collision_geometry::GeometryInfo as CollisionGeometryInfo;
 use crate::object::collide::collision_response::{CollisionResponseConfig, CollisionResponseType};
 use crate::object::drawable::DrawableExt;
-use crate::object::{Object, the_ghost_object_manager, registry::OBJECT_REGISTRY};
+use crate::object::{Object, registry::OBJECT_REGISTRY};
 use crate::player::{GameDifficulty, Player, PlayerIndex, PlayerType, player_list};
 use crate::scripting::engine::{ScriptEngine, get_script_engine, initialize_script_engine};
 use crate::system::beacon_manager::{BeaconUpdate, drain_beacon_updates};
@@ -107,10 +107,6 @@ use crate::team::{Team, flush_pending_team_script_events, get_team_factory};
 use crate::terrain::get_terrain_logic;
 use crate::weapon::WeaponBonusSet;
 use game_engine::System::XferVersion;
-use game_engine::System::{
-    register_object_id_counter_hooks, register_save_load_lifecycle_hooks,
-    register_save_load_mission_hooks, register_save_lock_ghost_objects_hook,
-};
 use game_engine::common::rts::energy::{
     EnergyObjectLookup, EnergyOwnerCallbacks, set_energy_object_lookup, set_energy_owner_callbacks,
 };

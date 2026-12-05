@@ -35,9 +35,7 @@ use crate::common::audio::audio_event_rts::AudioEventOwnerResolver;
 use crate::common::audio::game_sounds::AudioShroudResolver;
 use parking_lot::Mutex as ParkingMutex;
 use ww3d_animation::AnimatedSoundMgr;
-use crate::System::SaveGame::{
-    GameState, RuntimeIdCounterHooks, SaveLoadLifecycleHooks,
-};
+use crate::System::SaveGame::GameState;
 use crate::common::thing::thing::ThingTerrainProviders;
 use crate::common::thing::thing_factory::ThingBridgeSlots;
 use parking_lot::RwLock as ParkingRwLock;
@@ -89,10 +87,6 @@ pub struct SystemStores {
     pub radar_map_source: Mutex<Option<Arc<dyn RadarMapSource>>>,
     pub radar_window_source: Mutex<Option<Arc<dyn RadarWindowSource>>>,
     pub radar_paint_source: Mutex<Option<Arc<dyn RadarTerrainPaintSource>>>,
-    /// SaveGame runtime ID counter hooks.
-    pub save_id_counter_hooks: Arc<Mutex<RuntimeIdCounterHooks>>,
-    /// SaveGame load lifecycle hooks.
-    pub save_load_lifecycle_hooks: Arc<Mutex<SaveLoadLifecycleHooks>>,
     /// GameLOD client rebuild / adjust hooks (was process OnceLocks).
     pub rebuild_shadows: Mutex<Option<fn()>>,
     pub rebuild_shoreline: Mutex<Option<fn()>>,
@@ -187,8 +181,6 @@ impl SystemStores {
             radar_map_source: Mutex::new(None),
             radar_window_source: Mutex::new(None),
             radar_paint_source: Mutex::new(None),
-            save_id_counter_hooks: Arc::new(Mutex::new(RuntimeIdCounterHooks::default())),
-            save_load_lifecycle_hooks: Arc::new(Mutex::new(SaveLoadLifecycleHooks::default())),
             rebuild_shadows: Mutex::new(None),
             rebuild_shoreline: Mutex::new(None),
             rebuild_tank_tracks: Mutex::new(None),

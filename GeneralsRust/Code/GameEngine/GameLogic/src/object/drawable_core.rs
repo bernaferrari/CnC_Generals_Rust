@@ -134,7 +134,7 @@ impl Drawable {
         }
     }
 
-    /// Allocate a drawable ID with save/load counter parity when GameClient hooks exist.
+    /// Allocate a drawable ID from this world's session counter.
     pub fn allocate_drawable_id() -> DrawableID {
         Self::allocate_drawable_id_in(&crate::system::engine_stores::active_services())
     }
@@ -142,42 +142,25 @@ impl Drawable {
     pub(crate) fn allocate_drawable_id_in(
         world: &crate::system::engine_stores::WorldServices,
     ) -> DrawableID {
-        use game_engine::System::SaveGame::{
-            get_runtime_drawable_id_counter_in, set_runtime_drawable_id_counter_in,
-        };
-        let flags = world.session_flags();
-        if let Some(counter) = get_runtime_drawable_id_counter_in(world.common()) {
-            let id = normalize_drawable_id(counter);
-            let next = next_drawable_id_value(id);
-            set_runtime_drawable_id_counter_in(world.common(), next);
-            flags.next_drawable_id.store(next, Ordering::Relaxed);
-            return id;
-        }
-
-        allocate_local_drawable_id(&flags.next_drawable_id)
+        allocate_local_drawable_id(&world.session_flags().next_drawable_id)
     }
 
     /// Get the next drawable-id counter value.
     pub fn get_drawable_id_counter() -> DrawableID {
-        if let Some(counter) = get_runtime_drawable_id_counter() {
-            let normalized = normalize_drawable_id(counter);
-            crate::system::engine_stores::active_services()
-            .session_flags()
-            .next_drawable_id.store(normalized, Ordering::Relaxed);
-            return normalized;
-        }
         normalize_drawable_id(crate::system::engine_stores::active_services()
             .session_flags()
             .next_drawable_id.load(Ordering::Relaxed))
     }
 
-    /// Set the next drawable-id counter value.
-    pub fn set_drawable_id_counter(next_drawable_id: DrawableID) {
-        let normalized = normalize_drawable_id(next_drawable_id);
-        crate::system::engine_stores::active_services()
+    /// Advance the receiving counter past an ID restored from a snapshot.
+    pub(crate) fn retain_restored_drawable_id(
+        world: &crate::system::engine_stores::WorldServices,
+        restored: DrawableID,
+    ) {
+        world
             .session_flags()
-            .next_drawable_id.store(normalized, Ordering::Relaxed);
-        set_runtime_drawable_id_counter(normalized);
+            .next_drawable_id
+            .fetch_max(restored.saturating_add(1), Ordering::Relaxed);
     }
 
     pub fn get_drawable_id(&self) -> DrawableID {

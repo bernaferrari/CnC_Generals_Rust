@@ -106,96 +106,6 @@ fn install_energy_integration() {
     let _ = set_energy_owner_callbacks(Arc::new(GameLogicEnergyOwnerCallbacks));
 }
 
-fn install_save_game_counter_integration() {
-    register_object_id_counter_hooks(
-        Some(Arc::new(|| {
-            game_logic_mutex()
-                .lock()
-                .map(|logic| logic.get_object_id_counter())
-                .unwrap_or(1)
-        })),
-        Some(Arc::new(|next_id| {
-            if let Ok(mut logic) = game_logic_mutex().lock() {
-                logic.set_object_id_counter(next_id);
-            }
-        })),
-    );
-
-    register_save_load_lifecycle_hooks(
-        Some(Arc::new(|| {
-            if let Ok(mut logic) = game_logic_mutex().lock() {
-                logic.clear_all_objects();
-                logic.rebuild_spatial_index();
-                logic.set_loading_map(true);
-            }
-        })),
-        Some(Arc::new(|| {
-            if let Ok(mut logic) = game_logic_mutex().lock() {
-                logic.set_loading_map(false);
-            }
-        })),
-        Some(Arc::new(|loading| {
-            if let Ok(mut logic) = game_logic_mutex().lock() {
-                logic.set_loading_save(loading);
-            }
-        })),
-        Some(Arc::new(|| {
-            game_logic_mutex()
-                .lock()
-                .map(|logic| logic.get_game_mode())
-                .unwrap_or(GAME_NONE)
-        })),
-        Some(Arc::new(|game_mode| {
-            if let Ok(mut logic) = game_logic_mutex().lock() {
-                logic.set_game_mode(game_mode);
-            }
-        })),
-        Some(Arc::new(|| {
-            let map_name = game_engine::common::ini::get_global_data()
-                .map(|data| data.read().map_name.clone())
-                .unwrap_or_default();
-            if !map_name.is_empty() {
-                if let Ok(mut terrain) = crate::terrain::get_terrain_logic().write() {
-                    if terrain.load_map(AsciiString::from(map_name.as_str()), false) {
-                        terrain.new_map(true);
-                    }
-                }
-            }
-            if let Ok(mut logic) = game_logic_mutex().lock() {
-                logic.set_loading_map(false);
-            }
-        })),
-        Some(Arc::new(|| {
-            if let Ok(mut logic) = game_logic_mutex().lock() {
-                logic.rebuild_spatial_index();
-                let _ = logic.update_partition_manager();
-                logic.rebuild_selection_cache();
-            }
-            let _ = with_ai_integration_mut(|ai| {
-                let _ = ai.new_map();
-            });
-        })),
-    );
-
-    register_save_load_mission_hooks(
-        Some(Arc::new(|| {
-            let _ = crate::helpers::TheGameLogic::clear_game_data();
-        })),
-        None,
-    );
-
-    register_save_lock_ghost_objects_hook(Some(Arc::new(|enable| {
-        let ghosts = the_ghost_object_manager();
-        if let Ok(mut manager) = ghosts.write() {
-            manager.save_lock_ghost_objects(enable);
-        }
-        let __w3d_ghosts = crate::object::the_w3d_ghost_object_manager();
-            if let Ok(mut manager) = __w3d_ghosts.write() {
-            manager.set_save_lock_ghost_objects(enable);
-        }
-    })));
-}
-
 // =============================================================================
 // Global Singleton Access
 // =============================================================================
@@ -212,12 +122,6 @@ fn try_game_logic_mutex() -> Option<&'static Mutex<GameLogic>> {
     } else {
         return None;
     };
-    enum SaveGameCounterHooks {}
-    if let Some(common) = game_engine::common::common_services::try_common_services() {
-        common
-            .application
-            .once::<SaveGameCounterHooks>(install_save_game_counter_integration);
-    }
     Some(mutex)
 }
 
