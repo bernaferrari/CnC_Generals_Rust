@@ -131,10 +131,9 @@ fn push_command_map_file(files: &mut Vec<PathBuf>, seen: &mut HashSet<PathBuf>, 
     }
 }
 
-pub fn get_command_map_entries() -> Vec<CommandMapEntry> {
-    ensure_meta_map_loaded();
-    with_meta_map_ref(|map| {
-        map.iter()
+impl MetaMap {
+    pub(crate) fn entries(&self) -> Vec<CommandMapEntry> {
+        self.iter()
             .map(|record| CommandMapEntry {
                 name: record.name.clone(),
                 key: record.key,
@@ -144,7 +143,33 @@ pub fn get_command_map_entries() -> Vec<CommandMapEntry> {
                 display_name: translate_command_map_label(&record.display_name),
             })
             .collect()
-    })
+    }
+
+    pub(crate) fn rebind(&mut self, name: &str, key: u32, mod_state: u32) -> bool {
+        let Some(record) = self.records.iter_mut().find(|record| record.name == name) else {
+            return false;
+        };
+        self.original_bindings
+            .entry(record.name.clone())
+            .or_insert((record.key, record.mod_state));
+        record.key = key;
+        record.mod_state = mod_state;
+        true
+    }
+
+    pub(crate) fn reset_user_bindings(&mut self) {
+        for record in &mut self.records {
+            if let Some((key, modifiers)) = self.original_bindings.remove(&record.name) {
+                record.key = key;
+                record.mod_state = modifiers;
+            }
+        }
+    }
+}
+
+pub fn get_command_map_entries() -> Vec<CommandMapEntry> {
+    ensure_meta_map_loaded();
+    with_meta_map_ref(MetaMap::entries)
 }
 
 /// C++ `MetaEventTranslator::translateGameMessage` key+modifier lookup.

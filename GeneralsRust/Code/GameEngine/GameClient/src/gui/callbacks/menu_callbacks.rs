@@ -786,6 +786,8 @@ impl MenuCallbacks for LanLobbyMenu {
 
 /// Menu state belongs to one receiving GameClient; construction is inert.
 pub struct MenuManager {
+    pub(crate) command_map: crate::message_stream::meta_event::MetaMap,
+    keyboard_changes: Vec<crate::gui::callbacks::keyboard_options_menu::KeyboardMapChange>,
     challenge: crate::gui::callbacks::challenge_menu::ChallengeMenuState,
     challenge_generals: crate::gui::challenge_generals::ChallengeGenerals,
     control_bar_callbacks: crate::gui::callbacks::control_bar_callbacks::ControlBarCallbacks,
@@ -836,6 +838,8 @@ impl MenuManager {
 
     pub fn new() -> Self {
         Self {
+            command_map: Default::default(),
+            keyboard_changes: Vec::new(),
             challenge: Default::default(),
             challenge_generals: crate::gui::challenge_generals::ChallengeGenerals::new(),
             control_bar_callbacks: Default::default(),
@@ -860,6 +864,27 @@ impl MenuManager {
             diplomacy: Default::default(),
             message_boxes: Default::default(),
         }
+    }
+
+    pub(crate) fn complete_keyboard_changes(
+        &mut self,
+        owner: &crate::gui::window_manager::WindowManagerOwner,
+    ) {
+        use crate::gui::callbacks::keyboard_options_menu::{
+            KeyboardMapChange, refresh_after_binding_changes,
+        };
+        if self.keyboard_changes.is_empty() {
+            return;
+        }
+        for change in self.keyboard_changes.drain(..) {
+            match change {
+                KeyboardMapChange::Assign { name, key, modifiers } => {
+                    self.command_map.rebind(&name, key, modifiers);
+                }
+                KeyboardMapChange::Reset => self.command_map.reset_user_bindings(),
+            }
+        }
+        refresh_after_binding_changes(owner, self.command_map.entries());
     }
 
     pub(crate) fn quit_menu_visible(&self) -> bool {
@@ -1219,6 +1244,8 @@ mod menu_callbacks_shell_borrow_residual_tests {}
 /// Disjoint operation-scoped loans of the canonical client menu fields.
 /// Taking a loan never moves, replaces, or publishes the menu object.
 pub struct MenuCallbackRecipients<'a> {
+    pub(crate) command_map: &'a crate::message_stream::meta_event::MetaMap,
+    pub(crate) keyboard_changes: &'a mut Vec<crate::gui::callbacks::keyboard_options_menu::KeyboardMapChange>,
     pub(crate) challenge: &'a mut crate::gui::callbacks::challenge_menu::ChallengeMenuState,
     pub(crate) challenge_generals: &'a crate::gui::challenge_generals::ChallengeGenerals,
     pub(crate) control_bar_callbacks:
@@ -1254,6 +1281,8 @@ impl MenuManager {
         input_authority: crate::core::game_client::ClientInputAuthority,
     ) -> MenuCallbackRecipients<'_> {
         MenuCallbackRecipients {
+            command_map: &self.command_map,
+            keyboard_changes: &mut self.keyboard_changes,
             challenge: &mut self.challenge,
             challenge_generals: &self.challenge_generals,
             control_bar_callbacks: Some(&mut self.control_bar_callbacks),
@@ -1283,6 +1312,8 @@ impl MenuManager {
 impl MenuCallbackRecipients<'_> {
     pub fn reborrow(&mut self) -> MenuCallbackRecipients<'_> {
         MenuCallbackRecipients {
+            command_map: self.command_map,
+            keyboard_changes: &mut *self.keyboard_changes,
             challenge: &mut *self.challenge,
             challenge_generals: self.challenge_generals,
             control_bar_callbacks: self.control_bar_callbacks.as_deref_mut(),

@@ -122,7 +122,6 @@ impl GameClient {
             script_runtime: crate::core::script_action_runtime::ScriptActionRuntime::new(),
             draw_schedule: crate::display::client_draw_schedule::ClientDrawScheduleState::default(),
             message_stream: crate::message_stream::message_stream::MessageStream::new(),
-            meta_map: crate::message_stream::meta_event::MetaMap::default(),
             input_authority,
             shell_game_first_load: true,
             window_videos: crate::gui::window_video_manager::ClientWindowVideos::new(),
@@ -1069,11 +1068,11 @@ impl GameClient {
     }
     /// Authored CommandMap belonging to this receiving client.
     pub fn meta_map(&self) -> &crate::message_stream::meta_event::MetaMap {
-        &self.meta_map
+        &self.menu_manager.command_map
     }
 
     pub fn meta_map_mut(&mut self) -> &mut crate::message_stream::meta_event::MetaMap {
-        &mut self.meta_map
+        &mut self.menu_manager.command_map
     }
 
 
@@ -1619,6 +1618,8 @@ impl GameClient {
         };
         let result = operation(&mut effects, &mut self.window_videos.control_bar);
         owner.complete_event_callbacks(&mut effects);
+        drop(effects);
+        self.menu_manager.complete_keyboard_changes(owner);
         for message in messages {
             self.message_stream.append_message_value(message);
         }
@@ -1692,6 +1693,8 @@ impl GameClient {
         };
         let result = owner.with_shell_effects_mut(&mut effects, operation);
         owner.complete_event_callbacks(&mut effects);
+        drop(effects);
+        self.menu_manager.complete_keyboard_changes(owner);
         for message in messages {
             self.message_stream.append_message_value(message);
         }
@@ -1737,6 +1740,8 @@ impl GameClient {
             pending_main_menu_actions: Vec::new(),
         };
         owner.complete_event_callbacks(&mut effects);
+        drop(effects);
+        self.menu_manager.complete_keyboard_changes(owner);
         for message in messages {
             self.message_stream.append_message_value(message);
         }
@@ -1952,6 +1957,7 @@ impl GameClient {
         let menu = &mut self.main_menu;
         let host = &mut self.menu_host;
         let mut menus = self.menu_manager.receiving_menus(self.input_authority);
+        let command_map = menus.command_map;
         let display = &mut self.script_display;
         let videos = &mut self.window_videos;
         let ime = &mut self.ime;
@@ -1996,7 +2002,7 @@ impl GameClient {
                 request,
                 emitted,
             );
-            yielded.set(host.has_requests() || matches!(result, Some(game_engine::common::message_stream::WindowInputDispatchResult::RankScienceAccepted)));
+            yielded.set(host.has_requests() || !menus.keyboard_changes.is_empty() || matches!(result, Some(game_engine::common::message_stream::WindowInputDispatchResult::RankScienceAccepted)));
             result
         };
         let mut receiving_pick_view = pick_view.cloned();
@@ -2029,11 +2035,12 @@ impl GameClient {
                 receiving_pick_view.as_ref(),
                 eva,
                 world.map(|world| world as &dyn std::any::Any),
-                native_hosted.then_some(&self.meta_map as &dyn std::any::Any),
+                native_hosted.then_some(command_map as &dyn std::any::Any),
             )
             .map_err(|error| {
                 GameClientError::SubsystemError(format!("Message stream update failed: {error}"))
             })?;
+        self.menu_manager.complete_keyboard_changes(owner);
         if playback {
             if let PropagationProgress::Complete(messages) = &mut progress {
                 messages.retain(|message| {

@@ -53,6 +53,20 @@ const CATEGORIES: [(&str, &str); 8] = [
     ("Development", "DEVELOPMENT"),
 ];
 
+pub(crate) enum KeyboardMapChange {
+    Assign { name: String, key: u32, modifiers: u32 },
+    Reset,
+}
+
+pub(crate) fn refresh_after_binding_changes(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+    entries: Vec<CommandMapEntry>,
+) {
+    let handle = keyboard_options_menu_state(Some(owner));
+    let mut state = handle.lock().unwrap_or_else(|error| error.into_inner());
+    refresh_selected_command_after_update(&mut state, entries);
+}
+
 pub(crate) struct KeyboardOptionsMenuState {
     parent_id: i32,
     button_back_id: i32,
@@ -252,9 +266,16 @@ fn populate_category_box(state: &KeyboardOptionsMenuState) {
     let _ = combo.select_index(state.selected_category_index.min(CATEGORIES.len() - 1));
 }
 
-fn populate_command_list(state: &mut KeyboardOptionsMenuState) {
+fn command_entries(effects: &WindowEventEffects<'_>) -> Vec<CommandMapEntry> {
+    effects.menus.as_ref().map_or_else(
+        get_command_map_entries,
+        |menus| menus.command_map.entries(),
+    )
+}
+
+fn populate_command_list(state: &mut KeyboardOptionsMenuState, entries: Vec<CommandMapEntry>) {
     let selected_category = selected_category_name(state);
-    state.visible_commands = get_command_map_entries()
+    state.visible_commands = entries
         .into_iter()
         .filter(|entry| entry.category.eq_ignore_ascii_case(selected_category))
         .collect();
@@ -344,9 +365,12 @@ fn update_selected_command(state: &mut KeyboardOptionsMenuState) {
     set_window_enabled(&state.text_assign_hotkey, true);
 }
 
-fn refresh_selected_command_after_update(state: &mut KeyboardOptionsMenuState) {
+fn refresh_selected_command_after_update(
+    state: &mut KeyboardOptionsMenuState,
+    entries: Vec<CommandMapEntry>,
+) {
     let selected_index = state.selected_command_index;
-    populate_command_list(state);
+    populate_command_list(state, entries);
     let Some(selected_index) = selected_index else {
         return;
     };
@@ -518,7 +542,7 @@ pub fn keyboard_options_menu_init(
     });
 
     populate_category_box(&state);
-    populate_command_list(&mut state);
+    populate_command_list(&mut state, command_entries(effects));
     effects.with_manager(|manager, _effects| layout.hide(manager, false));
 }
 
@@ -572,6 +596,63 @@ pub fn keyboard_options_menu_input(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keyboard_options_assign_and_reset_change_only_the_receiving_gameplay_map() {
+        use crate::core::game_client::ClientInputAuthority;
+        use crate::gui::callbacks::menu_callbacks::MenuManager;
+        use crate::gui::window_manager::WindowManagerOwner;
+        use crate::message_stream::meta_event::{
+            COMMAND_MAP_USABLE_GAME, apply_command_map_source, lookup_receiving_command_map,
+        };
+
+        crate::test_support::ensure_ambient_host();
+        let ini = "CommandMap SELECT_ALL\n Key = KEY_A\n Transition = DOWN\n UseableIn = GAME\n Category = SELECTION\nEnd\n";
+        let mut receiving = MenuManager::new();
+        let mut peer = MenuManager::new();
+        apply_command_map_source(&mut receiving.command_map, ini).unwrap();
+        apply_command_map_source(&mut peer.command_map, ini).unwrap();
+        let owner = WindowManagerOwner::new();
+        let (assign, reset) = {
+            let handle = keyboard_options_menu_state(Some(&owner));
+            let mut state = handle.lock().unwrap();
+            ensure_keyboard_options_control_ids(&mut state);
+            state.visible_commands = receiving.command_map.entries();
+            state.selected_command_index = Some(0);
+            state.pending_key = Some(b'B'.into());
+            (state.button_assign_id, state.button_reset_all_id)
+        };
+        let press = |manager: &mut MenuManager, control_id| {
+            let mut messages = Vec::new();
+            let mut effects = WindowEventEffects::new(&mut messages);
+            effects.window_manager_owner = Some(&owner);
+            effects.menus = Some(manager.receiving_menus(ClientInputAuthority::NativeHosted));
+            assert_eq!(
+                keyboard_options_menu_system(
+                    &mut GameWindow::new(),
+                    WindowMessage::GadgetSelected,
+                    control_id as WindowMsgData,
+                    0,
+                    &mut effects,
+                ),
+                WindowMsgHandled::Handled,
+            );
+            drop(effects);
+            manager.complete_keyboard_changes(&owner);
+        };
+        let lookup = |manager: &MenuManager, key: u8| {
+            lookup_receiving_command_map(&manager.command_map, key.into(), 0, COMMAND_MAP_USABLE_GAME, true)
+        };
+        assert_eq!(lookup(&receiving, b'A').as_deref(), Some("SELECT_ALL"));
+        press(&mut receiving, assign);
+        assert_eq!(lookup(&receiving, b'A'), None);
+        assert_eq!(lookup(&receiving, b'B').as_deref(), Some("SELECT_ALL"));
+        assert_eq!(lookup(&peer, b'A').as_deref(), Some("SELECT_ALL"));
+        assert_eq!(lookup(&peer, b'B'), None);
+        press(&mut receiving, reset);
+        assert_eq!(lookup(&receiving, b'A').as_deref(), Some("SELECT_ALL"));
+        assert_eq!(lookup(&receiving, b'B'), None);
+    }
 
     #[test]
     fn esc_char_is_consumed_before_key_up_like_cpp() {
@@ -635,7 +716,7 @@ pub fn keyboard_options_menu_system(
                     0
                 };
                 state.selected_category_index = selected_category_index;
-                populate_command_list(&mut state);
+                populate_command_list(&mut state, command_entries(effects));
                 return WindowMsgHandled::Handled;
             }
 
@@ -655,10 +736,14 @@ pub fn keyboard_options_menu_system(
             }
 
             if control_id == state.button_reset_all_id {
-                reset_command_map_entries();
+                if let Some(menus) = effects.menus.as_mut() {
+                    menus.keyboard_changes.push(KeyboardMapChange::Reset);
+                } else {
+                    reset_command_map_entries();
+                }
                 state.selected_category_index = 0;
                 populate_category_box(&state);
-                populate_command_list(&mut state);
+                populate_command_list(&mut state, command_entries(effects));
                 return WindowMsgHandled::Handled;
             }
 
@@ -672,13 +757,15 @@ pub fn keyboard_options_menu_system(
                 let Some(key) = state.pending_key else {
                     return WindowMsgHandled::Handled;
                 };
-                if update_command_map_entry(
-                    &entry.category,
-                    &entry.display_name,
-                    key,
-                    state.pending_mod_state,
-                ) {
-                    refresh_selected_command_after_update(&mut state);
+                let modifiers = state.pending_mod_state;
+                if let Some(menus) = effects.menus.as_mut() {
+                    menus.keyboard_changes.push(KeyboardMapChange::Assign {
+                        name: entry.name,
+                        key,
+                        modifiers,
+                    });
+                } else if update_command_map_entry(&entry.category, &entry.display_name, key, modifiers) {
+                    refresh_selected_command_after_update(&mut state, command_entries(effects));
                 } else {
                     clear_assign_hotkey_entry(&state);
                 }
