@@ -4,6 +4,7 @@
 //! contains constructors before registration and is cleared before reset walks
 //! the remaining list. Both paths borrow the same allocations here.
 
+use crate::production::PendingSpecialPowerConstructionButton;
 use generals_game_domain::ObjectId;
 use rustc_hash::FxHashMap;
 use std::collections::HashSet;
@@ -74,6 +75,7 @@ pub struct ObjectRoster<T> {
     angry_mob_flights: FxHashMap<ObjectId, crate::angry_mob::AngryMobProjectileFlight>,
     cleanup_stream_flights: FxHashMap<ObjectId, CleanupStreamFlight>,
     neutron_missile_flights: FxHashMap<ObjectId, crate::combat::neutron_missile::NeutronMissileFlight>,
+    special_power_construction_buttons: FxHashMap<ObjectId, PendingSpecialPowerConstructionButton>,
     generated_minefields: FxHashMap<ObjectId, GeneratedMinefield>,
     registration_order: Vec<ObjectId>,
     /// Reused across ordered mutable scans while list membership is stable.
@@ -109,6 +111,7 @@ impl<T> Default for ObjectRoster<T> {
             angry_mob_flights: FxHashMap::default(),
             cleanup_stream_flights: FxHashMap::default(),
             neutron_missile_flights: FxHashMap::default(),
+            special_power_construction_buttons: FxHashMap::default(),
             generated_minefields: FxHashMap::default(),
             registration_order: Vec::new(),
             registration_positions: None,
@@ -267,6 +270,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.angry_mob_flights.remove(&id);
         self.cleanup_stream_flights.remove(&id);
         self.neutron_missile_flights.remove(&id);
+        self.special_power_construction_buttons.remove(&id);
         self.generated_minefields.remove(&id);
         self.map.insert(id, Box::new(object)).map(|object| *object)
     }
@@ -287,6 +291,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.angry_mob_flights.remove(id);
         self.cleanup_stream_flights.remove(id);
         self.neutron_missile_flights.remove(id);
+        self.special_power_construction_buttons.remove(id);
         self.generated_minefields.remove(id);
         self.mark_objects_mutably_accessed();
         let count = self.registration_order.len();
@@ -304,6 +309,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.angry_mob_flights.clear();
         self.cleanup_stream_flights.clear();
         self.neutron_missile_flights.clear();
+        self.special_power_construction_buttons.clear();
         self.generated_minefields.clear();
         self.registration_order.clear();
         self.registration_positions = None;
@@ -409,6 +415,29 @@ impl<T: RosterEntry> ObjectRoster<T> {
             self.neutron_missile_flights.insert(id, flight);
         } else {
             self.neutron_missile_flights.remove(&id);
+        }
+    }
+
+    pub fn special_power_construction_button(
+        &self,
+        id: ObjectId,
+    ) -> Option<&PendingSpecialPowerConstructionButton> {
+        self.special_power_construction_buttons.get(&id)
+    }
+
+    pub fn replace_special_power_construction_button(
+        &mut self,
+        id: ObjectId,
+        button: Option<PendingSpecialPowerConstructionButton>,
+    ) {
+        if let Some(button) = button {
+            assert!(
+                self.map.contains_key(&id),
+                "special-power construction button requires an admitted object"
+            );
+            self.special_power_construction_buttons.insert(id, button);
+        } else {
+            self.special_power_construction_buttons.remove(&id);
         }
     }
 
@@ -688,6 +717,63 @@ mod tests {
         assert_eq!(
             peer.pilot_find_vehicle(id).unwrap().next_wake_frame,
             Some(52)
+        );
+    }
+
+    #[test]
+    fn special_power_construction_button_component_follows_object_lifetimes() {
+        let id = ObjectId(7);
+        let mut world = ObjectRoster::default();
+        let mut peer = ObjectRoster::default();
+        let button = |special_power_name: &str| PendingSpecialPowerConstructionButton {
+            command_button_name: "ConstructWithPower".to_string(),
+            template_name: "ConstructTarget".to_string(),
+            special_power_name: special_power_name.to_string(),
+            options_bits: 0,
+        };
+        world.admit(id, Entry::new(id));
+        peer.admit(id, Entry::new(id));
+        world.replace_special_power_construction_button(
+            id,
+            Some(button("SpecialPowerNeutron")),
+        );
+        peer.replace_special_power_construction_button(
+            id,
+            Some(button("SpecialPowerParticle")),
+        );
+        assert_eq!(
+            world
+                .special_power_construction_button(id)
+                .map(|button| button.special_power_name.as_str()),
+            Some("SpecialPowerNeutron")
+        );
+        assert_eq!(
+            peer.special_power_construction_button(id)
+                .map(|button| button.special_power_name.as_str()),
+            Some("SpecialPowerParticle")
+        );
+
+        world.remove_owned(&id).unwrap();
+        world.admit(id, Entry::new(id));
+        assert!(world.special_power_construction_button(id).is_none());
+
+        world.replace_special_power_construction_button(
+            id,
+            Some(button("SpecialPowerNeutron")),
+        );
+        assert!(world.insert(id, Entry::new(id)).is_some());
+        assert!(world.special_power_construction_button(id).is_none());
+
+        world.replace_special_power_construction_button(
+            id,
+            Some(button("SpecialPowerNeutron")),
+        );
+        world.clear();
+        assert!(world.special_power_construction_button(id).is_none());
+        assert_eq!(
+            peer.special_power_construction_button(id)
+                .map(|button| button.special_power_name.as_str()),
+            Some("SpecialPowerParticle")
         );
     }
 

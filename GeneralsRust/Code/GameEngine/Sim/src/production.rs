@@ -3,6 +3,19 @@
 use crate::time::LOGIC_FRAMES_PER_SECOND;
 use serde::{Deserialize, Serialize};
 
+/// Receiving-world identity retained while a special-power construction
+/// button is in placement mode. C++ stores the CommandButton pointer on the
+/// producer's ProductionUpdate; the simulation roster records the exact
+/// admitted button and target. ProductionUpdate.h marks that pointer
+/// `NO NEED TO SAVE DATA ON THIS FIELD`, so this analogue has no serde codec.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingSpecialPowerConstructionButton {
+    pub command_button_name: String,
+    pub template_name: String,
+    pub special_power_name: String,
+    pub options_bits: u32,
+}
+
 /// The four C++ ProductionUpdate doors and the exit reserved for this cycle.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ProductionDoorState {

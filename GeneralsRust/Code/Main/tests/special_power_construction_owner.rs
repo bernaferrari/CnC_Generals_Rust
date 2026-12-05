@@ -165,7 +165,22 @@ fn public_special_power_construction_admission_is_owner_scoped_and_transient() {
     );
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&peer).unwrap();
-    let (_restored_map, mut restored, _) = world("SpecialPowerSpyDrone", "SPECIAL_SPY_DRONE");
+    let (_restored_map, mut restored, restored_producer) =
+        world("SpecialPowerSpyDrone", "SPECIAL_SPY_DRONE");
+    assert_eq!(restored_producer, peer_producer);
+    assert!(restored.arm_special_power_construction(
+        restored_producer,
+        "ShortcutBuild",
+        "SpecialPowerSpyDrone",
+        0,
+        "ConstructTarget",
+    ));
+    assert!(
+        restored
+            .pending_special_power_construction(restored_producer)
+            .is_some(),
+        "receiving world starts armed so restore clearing is exercised"
+    );
     builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
     assert!(
         restored.pending_special_power_construction(peer_producer).is_none(),

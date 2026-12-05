@@ -129,15 +129,13 @@ impl GameLogic {
             }
             (button, host_object_has_production_update(self, producer))
         };
-        let Some(producer) = self.objects.get_mut(&producer_id) else {
-            return false;
-        };
         // C++ stores the button only when the selected producer exposes a
         // ProductionUpdateInterface. A valid construct button on a producer
         // without one still enters placement, but confirmation uses the
         // ordinary construction path.
         if has_production_update {
-            producer.pending_special_power_construction = Some(button);
+            self.objects
+                .replace_special_power_construction_button(producer_id, Some(button));
         }
         true
     }
@@ -145,26 +143,24 @@ impl GameLogic {
     /// C++ InGameUI::placeBuildAvailable(NULL, NULL) clears this producer's
     /// pending ProductionUpdate button.
     pub fn clear_special_power_construction(&mut self, producer_id: ObjectId) {
-        if let Some(producer) = self.objects.get_mut(&producer_id) {
-            producer.pending_special_power_construction = None;
-        }
+        self.objects
+            .replace_special_power_construction_button(producer_id, None);
     }
 
     pub fn pending_special_power_construction(
         &self,
         producer_id: ObjectId,
-    ) -> Option<crate::game_logic::object::PendingSpecialPowerConstructionButton> {
+    ) -> Option<generals_sim::production::PendingSpecialPowerConstructionButton> {
         self.objects
-            .get(&producer_id)?
-            .pending_special_power_construction
-            .clone()
+            .special_power_construction_button(producer_id)
+            .cloned()
     }
 
     pub fn pending_special_power_construction_for_template(
         &self,
         producer_id: ObjectId,
         template_name: &str,
-    ) -> Option<crate::game_logic::object::PendingSpecialPowerConstructionButton> {
+    ) -> Option<generals_sim::production::PendingSpecialPowerConstructionButton> {
         let pending = self.pending_special_power_construction(producer_id)?;
         let requested = self.templates.get(template_name)?;
         self.templates
@@ -192,9 +188,9 @@ impl GameLogic {
         if builder.is_script_disabled() || builder.is_script_underpowered() {
             return CanMakeType::FactoryIsDisabled;
         }
-        if builder
-            .pending_special_power_construction
-            .as_ref()
+        if self
+            .objects
+            .special_power_construction_button(builder_id)
             .is_some_and(|button| {
                 self.templates
                     .get(&button.template_name)

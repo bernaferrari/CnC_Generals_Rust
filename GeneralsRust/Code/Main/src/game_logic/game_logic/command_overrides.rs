@@ -270,7 +270,7 @@ impl GameLogic {
         producer: &Object,
         button_name: &str,
         requested_template_name: &str,
-    ) -> Option<crate::game_logic::object::PendingSpecialPowerConstructionButton> {
+    ) -> Option<generals_sim::production::PendingSpecialPowerConstructionButton> {
         let button = self.admitted_command_button(button_name)?;
         let is_shortcut = button
             .command
@@ -315,7 +315,7 @@ impl GameLogic {
             return None;
         }
         Some(
-            crate::game_logic::object::PendingSpecialPowerConstructionButton {
+            generals_sim::production::PendingSpecialPowerConstructionButton {
                 command_button_name: button.name,
                 template_name: button.object,
                 special_power_name,

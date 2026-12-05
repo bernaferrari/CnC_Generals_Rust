@@ -4,6 +4,7 @@ use super::prelude::*;
 use generals_sim::combat::neutron_missile::NeutronMissileFlight;
 use generals_sim::object::{ConstructorLookupError, ConstructorLookupReceipt};
 use generals_sim::object::{ObjectIdentity, ObjectRoster, RosterEntry};
+use generals_sim::production::PendingSpecialPowerConstructionButton;
 
 /// Application access to the match's roster. Membership changes stay internal.
 #[derive(Debug, Default)]
@@ -120,6 +121,21 @@ impl HostObjectStore {
         flight: Option<NeutronMissileFlight>,
     ) {
         self.0.replace_neutron_missile_flight(id, flight);
+    }
+
+    pub(crate) fn special_power_construction_button(
+        &self,
+        id: ObjectId,
+    ) -> Option<&PendingSpecialPowerConstructionButton> {
+        self.0.special_power_construction_button(id)
+    }
+
+    pub(crate) fn replace_special_power_construction_button(
+        &mut self,
+        id: ObjectId,
+        button: Option<PendingSpecialPowerConstructionButton>,
+    ) {
+        self.0.replace_special_power_construction_button(id, button);
     }
 
     pub(crate) fn generated_minefield(&self, id: ObjectId) -> Option<&generals_sim::object::GeneratedMinefield> {
