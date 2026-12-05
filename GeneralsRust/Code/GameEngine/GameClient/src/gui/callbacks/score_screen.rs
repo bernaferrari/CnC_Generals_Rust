@@ -2517,7 +2517,7 @@ pub fn score_screen_init(
             .get_user_data::<ScoreScreenAcademySnapshot>()
             .map(|snapshot| snapshot.recorded_replay.clone())
     });
-    let visible = match owned_replay {
+    let enabled = match owned_replay {
         Some(replay) => {
             let available = replay.is_some();
             let state = effects.score_screen_mut();
@@ -2539,7 +2539,7 @@ pub fn score_screen_init(
         )
     });
     if let Some(button) = effects.score_screen().button_save_replay.clone() {
-        let _ = button.borrow_mut().enable(visible);
+        let _ = button.borrow_mut().enable(enabled);
     }
 
     {
@@ -2793,28 +2793,28 @@ pub fn score_screen_system(
                     }
                 }
             } else if control_id == effects.score_screen().button_save_replay_id {
-                score_screen_enable_controls(false, effects);
-                let layout = if let Some(layout) =
-                    effects.score_screen().popup_replay_layout.clone().as_ref()
-                {
-                    layout.clone()
-                } else {
-                    let Some((layout, _)) = effects.with_manager(|manager, effects| {
-                        manager
-                            .create_layout_with_windows("Menus/PopupReplay.wnd", effects)
-                            .ok()
-                    }) else {
-                        return WindowMsgHandled::Handled;
+                // The input callback still holds the score root and Save Replay button.
+                // Creating and raising the popup changes the root list.
+                effects.queue_window_operation(|manager, effects| {
+                    let layout = if let Some(layout) = effects.score_screen().popup_replay_layout.clone() {
+                        layout
+                    } else {
+                        let Ok((layout, _)) = manager.create_layout_with_windows(
+                            "Menus/PopupReplay.wnd", effects,
+                        ) else {
+                            return;
+                        };
+                        effects.score_screen_mut().popup_replay_layout = Some(layout.clone());
+                        layout
                     };
-                    {
-                        let value = Some(layout.clone());
-                        effects.score_screen_mut().popup_replay_layout = value
-                    };
-                    layout
-                };
-                layout.borrow().run_init_with_effects(None, effects);
-                effects.with_manager(|manager, effects| layout.borrow_mut().hide(manager, false));
-                effects.with_manager(|manager, effects| layout.borrow_mut().bring_forward(manager));
+                    effects.with_receiving_manager(manager, |effects| {
+                        layout.borrow().run_init_with_effects(None, effects);
+                    });
+                    score_screen_enable_controls(false, effects);
+                    let mut layout = layout.borrow_mut();
+                    layout.hide_with_manager(manager, false);
+                    layout.bring_forward(manager);
+                });
             }
 
             WindowMsgHandled::Handled
