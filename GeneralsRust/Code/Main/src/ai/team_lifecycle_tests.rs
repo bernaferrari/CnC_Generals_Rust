@@ -75,13 +75,19 @@ fn controller(world: &GameLogic, pid: u32, id: u32, unit: ObjectId, active: bool
 
 fn foreign_controller_bytes() -> Vec<u8> {
     use game_engine::common::system::Xfer;
+    use gamelogic::common::Snapshot;
     let mut bytes = Vec::new();
     let mut xfer =
         game_engine::system::xfer_save::XferSave::new(std::io::Cursor::new(&mut bytes), 1);
     xfer.open("foreign_team_ai").unwrap();
     gamelogic::ai::integration::with_ai_integration_mut(|manager| {
         manager
-            .with_ai_player_mut(1, |player| player.xfer(&mut xfer))
+            .with_ai_player_mut(1, |player| {
+                let gamelogic::ai::integration::IntegratedAiPlayer::Standard(player) = player else {
+                    panic!("expected the installed standard AI");
+                };
+                player.xfer(&mut xfer);
+            })
             .unwrap();
     })
     .unwrap();

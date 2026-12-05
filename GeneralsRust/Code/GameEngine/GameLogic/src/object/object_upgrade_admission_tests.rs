@@ -8,7 +8,6 @@ use crate::helpers::TheThingFactory;
 use crate::player::PlayerArcExt;
 use crate::upgrade::{UpgradeStatus, UpgradeTemplate, UpgradeType};
 use game_engine::common::thing::thing_factory::{ensure_thing_factory_exists, get_thing_factory};
-use game_engine::common::system::Snapshotable;
 
 const ID: ObjectID = 0x7A3D_1001;
 const FIRST: &str = "Upgrade_OwnedAdmissionFirst";
@@ -295,23 +294,6 @@ fn cost_modifier_completion_uses_the_receiving_owner_and_cleans_up_on_capture_de
     assert_eq!(
         player_b0.read().unwrap().kind_of_production_change_entries(),
         vec![(structure, -0.25, 1)]
-    );
-
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    {
-        let mut xfer = game_engine::common::system::xfer_save::XferSave::new(&mut bytes, 1);
-        player_b0.write().unwrap().xfer(&mut xfer).unwrap();
-    }
-    bytes.set_position(0);
-    let mut restored = Player::new(0);
-    {
-        let mut xfer = game_engine::common::system::xfer_load::XferLoad::new(&mut bytes, 1);
-        restored.xfer(&mut xfer).unwrap();
-    }
-    assert_eq!(
-        restored.kind_of_production_change_entries(),
-        vec![(structure, -0.25, 1)],
-        "the owning Player save keeps the remaining module reference"
     );
 }
 

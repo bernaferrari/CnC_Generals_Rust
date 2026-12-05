@@ -44,8 +44,6 @@ pub(in crate::player) use game_engine::common::rts::score_keeper::{
 pub(in crate::player) use game_engine::common::rts::{
     Money, SCIENCE_INVALID, ScienceAccess, ScienceType,
 };
-pub(in crate::player) use game_engine::common::system::snapshot::Snapshotable;
-pub(in crate::player) use game_engine::common::system::xfer::{Xfer, XferMode, XferVersion};
 pub(in crate::player) use std::collections::HashMap;
 pub(in crate::player) use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
@@ -162,8 +160,8 @@ mod production;
 pub use production::*;
 mod relations;
 pub use relations::*;
-mod snapshot;
-pub use snapshot::*;
+mod crc;
+mod interfaces;
 mod list;
 pub use list::*;
 

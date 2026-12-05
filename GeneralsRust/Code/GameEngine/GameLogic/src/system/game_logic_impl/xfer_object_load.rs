@@ -403,7 +403,6 @@ fn admit_fixture_neutral_player(world: &Arc<crate::system::engine_stores::WorldS
 #[cfg(test)]
 mod object_block_tests {
     use super::*;
-    use game_engine::common::system::snapshot::Snapshotable;
     use crate::system::engine_stores::{EngineStores, with_active_stores};
     use game_engine::{XferLoad, XferSave};
     use game_engine::common::thing::thing_factory::load_templates_from_ini_text;
@@ -468,7 +467,7 @@ mod object_block_tests {
                 (team, neutral, prototype)
             })
         };
-        let (source_team, source_neutral, _) = seed(&source, DRAW);
+        let (source_team, _, _) = seed(&source, DRAW);
         let (team, neutral, prototype) = seed(&receiving, BIRTH_DRAW);
         let (_, peer_neutral, _) = seed(&peer, DRAW);
         let path = std::env::temp_dir().join(format!(
@@ -495,11 +494,6 @@ mod object_block_tests {
             logic.register_object(source_actor).unwrap();
             let mut xfer = XferSave::new();
             xfer.open(path.to_string_lossy().into_owned()).unwrap();
-            Snapshotable::xfer(
-                &mut *source_neutral.write().unwrap(),
-                &mut CommonXferBridge { inner: &mut xfer },
-            )
-            .unwrap();
             logic
                 .xfer_native_snapshot_with_campaign(&mut xfer, &mut Default::default())
                 .unwrap();
@@ -525,9 +519,7 @@ mod object_block_tests {
             let mut xfer = XferLoad::new();
             xfer.open(path.to_string_lossy().into_owned()).unwrap();
             {
-                let mut player = neutral.write().unwrap();
-                Snapshotable::xfer(&mut *player, &mut CommonXferBridge { inner: &mut xfer })
-                    .unwrap();
+                let player = neutral.read().unwrap();
                 assert!(Arc::ptr_eq(&player.get_default_team().unwrap(), &team));
                 assert!(Arc::ptr_eq(&player.get_player_team_prototypes()[0], &prototype));
             }

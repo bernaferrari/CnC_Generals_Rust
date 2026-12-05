@@ -257,7 +257,6 @@ fn supply_delivery_follows_live_node_links_across_reentrant_edits() {
     use crate::object::object_factory::{ObjectCreationFlags, ObjectFactory};
     use game_engine::common::thing::module_factory::{get_module_factory, init_module_factory};
     use game_engine::common::thing::thing_factory::{get_thing_factory, init_thing_factory};
-    use game_engine::common::system::snapshot::Snapshotable;
 
     let _isolation = test_isolation_lock().lock().unwrap();
     let _factory_restore = FactoryRestore::new();
@@ -344,10 +343,8 @@ fn supply_delivery_follows_live_node_links_across_reentrant_edits() {
     ]);
     assert_eq!(ai.team_build_queue[0].work_orders[0].num_completed, 1);
     assert_eq!(ai.team_build_queue[0].work_orders[0].factory_id, None);
-    let mut bytes = Vec::new();
-    Snapshotable::xfer(&mut *player.write().unwrap(), &mut XferSave::new(Cursor::new(&mut bytes), 1)).unwrap();
     let mut restored = Player::new(0);
-    Snapshotable::xfer(&mut restored, &mut XferLoad::new(Cursor::new(bytes), 1)).unwrap();
+    restored.set_build_list(player.read().unwrap().get_build_list().cloned());
     let restored = RwLock::new(restored);
     let mut peer_world = crate::system::game_logic::GameLogic::new();
     peer_world.track_object_in_update_list(Arc::new(RwLock::new(Object::new_test(c, 100.0)))).unwrap();
@@ -387,8 +384,7 @@ fn supply_delivery_follows_live_node_links_across_reentrant_edits() {
 }
 
 #[test]
-fn supply_delivery_preserves_independent_world_ledgers_through_player_xfer() {
-    use game_engine::common::system::snapshot::Snapshotable;
+fn supply_delivery_preserves_independent_world_ledgers_with_copied_build_list() {
 
     fn player() -> Player {
         let mut a = crate::build_list_info::BuildListInfo::new();
@@ -417,10 +413,8 @@ fn supply_delivery_preserves_independent_world_ledgers_through_player_xfer() {
     let mut visits = Vec::new();
     AIPlayer::visit_supply_gatherer_slots(&owner, &world, |id| visits.push(id)).unwrap();
     assert_eq!(visits, [0xB0_8501, 0xB0_8502]);
-    let mut bytes = Vec::new();
-    Snapshotable::xfer(&mut *owner.write().unwrap(), &mut XferSave::new(Cursor::new(&mut bytes), 1)).unwrap();
     let mut loaded = Player::new(0);
-    Snapshotable::xfer(&mut loaded, &mut XferLoad::new(Cursor::new(bytes), 1)).unwrap();
+    loaded.set_build_list(owner.read().unwrap().get_build_list().cloned());
     let loaded = RwLock::new(loaded);
     let mut loaded_visits = Vec::new();
     AIPlayer::visit_supply_gatherer_slots(&loaded, &world, |id| loaded_visits.push(id)).unwrap();

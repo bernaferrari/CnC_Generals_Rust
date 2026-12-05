@@ -7,11 +7,6 @@
 # note: comparison command, scope and deviations
 
 [[module]]
-path = "Code/GameEngine/GameLogic/src/supply_system/gathering.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/Common/RTS/ResourceGatheringManager.cpp"
-note = "Legacy ResourceGatheringManager v1 Xfer adapter over the player-owned Sim state. The Core supply fixture pins ordered IDs and exact transfer bytes."
-
-[[module]]
 path = "Code/GameEngine/GameLogic/src/resource.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/Common/RTS/ResourceGatheringManager.cpp"
 note = "Per-player RGM facade: canTransferSuppliesAt + dock clearance + preferred-dock module checks; no process store."

@@ -105,38 +105,4 @@ mod tests {
         }
         assert_eq!(other.get_bored_time(), 0.0);
     }
-
-    #[test]
-    fn resource_gathering_manager_xfer_preserves_supply_ids() {
-        let mut original = ResourceGatheringManager::new();
-        original.add_supply_warehouse(102);
-        original.add_supply_warehouse(101);
-        original.add_supply_warehouse(102);
-        original.add_supply_center(201);
-
-        let mut bytes = Vec::new();
-        {
-            let cursor = Cursor::new(&mut bytes);
-            let mut save = XferSave::new(cursor, 1);
-            xfer_resource_gathering_manager(&mut original, &mut save).unwrap();
-        }
-
-        // Xfer.cpp:411–472 emits a version and u16 length before each ordered list.
-        assert_eq!(
-            bytes,
-            [1, 1, 3, 0, 102, 0, 0, 0, 101, 0, 0, 0, 102, 0, 0, 0, 1, 1, 0, 201, 0, 0, 0]
-        );
-
-        let mut loaded = ResourceGatheringManager::new();
-        loaded.add_supply_warehouse(900);
-        loaded.add_supply_center(800);
-        {
-            let cursor = Cursor::new(bytes.as_slice());
-            let mut load = XferLoad::new(cursor, 1);
-            xfer_resource_gathering_manager(&mut loaded, &mut load).unwrap();
-        }
-
-        assert_eq!(loaded.get_supply_warehouses(), &[102, 101, 102]);
-        assert_eq!(loaded.get_supply_centers(), &[201]);
-    }
 }

@@ -13,6 +13,7 @@ use crate::common::KindOf;
 use crate::common::ObjectID;
 use crate::common::Snapshot;
 use crate::common::types::{Coord3D, Real};
+#[cfg(test)]
 use crate::common::xfer::Xfer;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::player::{GameDifficulty, player_list};
@@ -252,17 +253,11 @@ impl IntegratedAiPlayer {
         }
     }
 
-    pub fn xfer(&mut self, xfer: &mut dyn Xfer) {
+    #[cfg(test)]
+    fn xfer(&mut self, xfer: &mut dyn Xfer) {
         match self {
             IntegratedAiPlayer::Standard(player) => player.xfer(xfer),
             IntegratedAiPlayer::Skirmish(player) => player.xfer(xfer),
-        }
-    }
-
-    pub fn load_post_process(&mut self) {
-        match self {
-            IntegratedAiPlayer::Standard(player) => player.load_post_process(),
-            IntegratedAiPlayer::Skirmish(player) => player.load_post_process(),
         }
     }
 
@@ -453,27 +448,6 @@ impl AiIntegrationManager {
         f: impl FnOnce(&IntegratedAiPlayer) -> R,
     ) -> Option<R> {
         self.ai_players.get(&player_id).map(f)
-    }
-
-    pub fn xfer_ai_player(
-        &mut self,
-        player_id: u32,
-        is_skirmish: bool,
-        xfer: &mut dyn Xfer,
-    ) -> Result<(), String> {
-        self.ensure_ai_player(player_id, is_skirmish);
-        let ai_player = self
-            .ai_players
-            .get_mut(&player_id)
-            .ok_or_else(|| format!("AI player {} is not available for xfer", player_id))?;
-        ai_player.xfer(xfer);
-        Ok(())
-    }
-
-    pub fn load_post_process_ai_player(&mut self, player_id: u32) {
-        if let Some(ai_player) = self.ai_players.get_mut(&player_id) {
-            ai_player.load_post_process();
-        }
     }
 
     /// Remove AI player
@@ -911,16 +885,17 @@ mod tests {
             let cursor = Cursor::new(&mut bytes);
             let mut save = XferSave::new(cursor, 1);
             original
-                .xfer_ai_player(player_id, false, &mut save)
+                .with_player_mut(player_id, |player| player.xfer(&mut save))
                 .expect("AI player should serialize");
         }
 
         let mut loaded = AiIntegrationManager::new();
+        loaded.ensure_ai_player(player_id, false);
         {
             let cursor = Cursor::new(bytes.as_slice());
             let mut load = XferLoad::new(cursor, 1);
             loaded
-                .xfer_ai_player(player_id, false, &mut load)
+                .with_player_mut(player_id, |player| player.xfer(&mut load))
                 .expect("AI player should deserialize");
         }
 

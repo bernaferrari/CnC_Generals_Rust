@@ -1758,7 +1758,6 @@ impl GameLogic {
     fn compute_crc(&self) -> UnsignedInt {
         use crate::common::Snapshot;
         use crate::helpers::get_game_logic_random_seed_crc;
-        use game_engine::common::system::snapshot::Snapshotable;
 
         let mut xfer = LogicXferCrc::new();
         let _ = Xfer::open(&mut xfer, "lightCRC".to_string());
@@ -1793,7 +1792,7 @@ impl GameLogic {
             let _ = Xfer::xfer_int(&mut xfer, &mut count);
             for player_arc in list.iter() {
                 if let Ok(player) = player_arc.read() {
-                    let _ = Snapshotable::crc(&*player, &mut xfer);
+                    let _ = player.write_crc(&mut xfer);
                 }
             }
         }

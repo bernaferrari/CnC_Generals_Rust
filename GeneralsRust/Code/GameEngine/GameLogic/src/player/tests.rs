@@ -1,7 +1,6 @@
 use super::*;
 use game_engine::common::rts::score_keeper::{KindOf, KindOfMaskType, ScoreableObject};
 use game_engine::common::system::xfer_crc::XferCRC;
-use game_engine::common::system::xfer_load::XferLoad;
 use game_engine::common::system::xfer_save::XferSave;
 use std::io::Cursor;
 
@@ -60,25 +59,8 @@ fn player_crc(player: &Player) -> u32 {
     let sink = Cursor::new(Vec::<u8>::new());
     let inner = XferSave::new(sink, 1);
     let mut xfer = XferCRC::new(inner);
-    Snapshotable::crc(player, &mut xfer).unwrap();
+    player.write_crc(&mut xfer).unwrap();
     xfer.get_crc()
-}
-
-fn player_xfer_round_trip(mut source: Player, loaded_player_index: PlayerIndex) -> Player {
-    let mut saved = Vec::new();
-    {
-        let cursor = Cursor::new(&mut saved);
-        let mut xfer = XferSave::new(cursor, 1);
-        Snapshotable::xfer(&mut source, &mut xfer).unwrap();
-    }
-
-    let mut loaded = Player::new(loaded_player_index);
-    {
-        let cursor = Cursor::new(saved);
-        let mut xfer = XferLoad::new(cursor, 1);
-        Snapshotable::xfer(&mut loaded, &mut xfer).unwrap();
-    }
-    loaded
 }
 
 #[test]
@@ -120,52 +102,6 @@ fn shared_special_power_ready_timers_are_owned_per_player() {
 }
 
 #[test]
-fn player_xfer_preserves_shared_special_power_timer_order_and_replaces_old_list() {
-    let mut source = Player::new(3);
-    PlayerInterface::express_special_power_ready_frame(&mut source, 42, 900);
-    PlayerInterface::express_special_power_ready_frame(&mut source, 17, 250);
-
-    let mut saved = Vec::new();
-    {
-        let cursor = Cursor::new(&mut saved);
-        let mut xfer = XferSave::new(cursor, 1);
-        Snapshotable::xfer(&mut source, &mut xfer).unwrap();
-    }
-
-    let mut loaded = Player::new(3);
-    loaded
-        .special_power_ready_timers
-        .push(SpecialPowerReadyTimer {
-            template_id: 99,
-            ready_frame: 1,
-        });
-    {
-        let cursor = Cursor::new(saved);
-        let mut xfer = XferLoad::new(cursor, 1);
-        Snapshotable::xfer(&mut loaded, &mut xfer).unwrap();
-    }
-
-    let timers = loaded
-        .special_power_ready_timers
-        .iter()
-        .map(|timer| (timer.template_id, timer.ready_frame))
-        .collect::<Vec<_>>();
-    assert_eq!(timers, vec![(42, 900), (17, 250)]);
-}
-
-#[test]
-fn legacy_player_xfer_version_clears_owned_special_power_timers() {
-    let mut loaded = Player::new(4);
-    PlayerInterface::express_special_power_ready_frame(&mut loaded, 42, 900);
-    PlayerInterface::express_special_power_ready_frame(&mut loaded, 17, 250);
-
-    let mut xfer = XferLoad::new(Cursor::new(Vec::<u8>::new()), 1);
-    super::snapshot::xfer_special_power_ready_timers(&mut loaded, &mut xfer, 3).unwrap();
-
-    assert!(loaded.special_power_ready_timers.is_empty());
-}
-
-#[test]
 fn score_keeper_tracks_destroyed_objects_by_victim_player() {
     let mut keeper = ScoreKeeper::new_for_player(2);
     {
@@ -188,45 +124,6 @@ fn score_keeper_tracks_destroyed_objects_by_victim_player() {
         100 + 100 + 75 + 100 + 100,
         "C++ score excludes destroyed objects owned by m_myPlayerIdx"
     );
-}
-
-#[test]
-fn player_xfer_preserves_score_keeper_destroyed_arrays_and_score_fields() {
-    let mut player = Player::new(4);
-    player
-        .score_keeper
-        .add_object_destroyed_obj(&TestScoreObject::unit("EnemyTank", 1));
-    player
-        .score_keeper
-        .add_object_destroyed_obj(&TestScoreObject::structure("EnemyBarracks", 3));
-    player
-        .score_keeper
-        .add_object_lost_obj(&TestScoreObject::unit("OwnTruck", 4));
-    player
-        .score_keeper
-        .add_object_built_obj(&TestScoreObject::unit("BuiltHumvee", 4));
-    player
-        .score_keeper
-        .add_object_captured_obj(&TestScoreObject::structure("CapturedOilDerrick", 2));
-    player.score_keeper.current_score = 1234;
-
-    let loaded = player_xfer_round_trip(player, 0);
-
-    assert_eq!(loaded.score_keeper.my_player_idx, 4);
-    assert_eq!(loaded.score_keeper.units_destroyed_by_player[1], 1);
-    assert_eq!(loaded.score_keeper.buildings_destroyed_by_player[3], 1);
-    assert_eq!(loaded.score_keeper.get_total_units_destroyed(), 1);
-    assert_eq!(loaded.score_keeper.get_total_buildings_destroyed(), 1);
-    assert_eq!(loaded.score_keeper.objects_destroyed[1]["EnemyTank"], 1);
-    assert_eq!(loaded.score_keeper.objects_destroyed[3]["EnemyBarracks"], 1);
-    assert_eq!(loaded.score_keeper.objects_lost["OwnTruck"], 1);
-    assert_eq!(loaded.score_keeper.objects_built["BuiltHumvee"], 1);
-    assert_eq!(
-        loaded.score_keeper.objects_captured["CapturedOilDerrick"],
-        1
-    );
-    assert_eq!(loaded.score_keeper.get_current_score(), 1234);
-    assert_eq!(loaded.score_keeper.faction_buildings_captured, 1);
 }
 
 #[test]
@@ -268,6 +165,14 @@ fn player_crc_includes_battle_plan_bonus_payload_like_cpp() {
     });
 
     assert_ne!(player_crc(&with_bonus), player_crc(&base));
+    #[cfg(target_endian = "little")]
+    {
+        let mut core_crc = crate::system::game_logic::LogicXferCrc::new();
+        with_bonus.write_crc(&mut core_crc).unwrap();
+        // Core's existing versioned u128 mask encoding.
+        assert_eq!(core_crc.get_crc(), 0xc188_6000);
+        assert_eq!(player_crc(&with_bonus), core_crc.get_crc());
+    }
 }
 
 #[test]

@@ -2,7 +2,6 @@
 mod tests {
     use super::*;
     use crate::object::collide::collision_system::with_collision_system_mut;
-    use game_engine::common::system::snapshot::Snapshotable;
     use game_engine::{XferLoad, XferSave};
     use std::fs;
     use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -45,36 +44,6 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         clear_test_adapters();
         TestStateGuard { _lock: lock }
-    }
-
-    #[test]
-    fn direct_player_xfer_rejects_presence_mismatch_without_constructing_state() {
-        let _lock = test_state_lock();
-        use game_engine::common::system::xfer_load::XferLoad as CommonXferLoad;
-        use game_engine::common::system::xfer_save::XferSave as CommonXferSave;
-        use std::io::Cursor;
-
-        crate::ai::integration::initialize_ai_integration().expect("reset AI integration");
-
-        let mut source = Player::new(0);
-        source.init_from_dict_defaults();
-        let mut bytes = Vec::new();
-        {
-            let cursor = Cursor::new(&mut bytes);
-            let mut xfer = CommonXferSave::new(cursor, 1);
-            Snapshotable::xfer(&mut source, &mut xfer).expect("save direct Player payload");
-        }
-
-        let mut destination = Player::new(0);
-        {
-            let cursor = Cursor::new(bytes.as_slice());
-            let mut xfer = CommonXferLoad::new(cursor, 1);
-            let error = Snapshotable::xfer(&mut destination, &mut xfer)
-                .expect_err("presence mismatch must fail before constructing managers");
-            assert!(error.contains("resource gathering manager presence mismatch"));
-        }
-        assert!(destination.get_resource_manager().is_none());
-        assert!(destination.get_tunnel_system().is_none());
     }
 
     #[test]

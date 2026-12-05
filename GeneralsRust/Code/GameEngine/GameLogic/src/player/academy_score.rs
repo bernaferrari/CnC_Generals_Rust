@@ -362,64 +362,6 @@ impl ScoreKeeper {
         *entry -= 1;
     }
 
-    pub(super) fn recompute_destroyed_aggregates(&mut self) {
-        self.units_killed = self.total_units_destroyed_by_array();
-        self.buildings_destroyed = self.total_buildings_destroyed_by_array();
-    }
-
-    pub(super) fn xfer_object_count_map(
-        xfer: &mut dyn Xfer,
-        map: &mut HashMap<String, Int>,
-    ) -> Result<(), String> {
-        let mut map_version: XferVersion = 1;
-        xfer.xfer_version(&mut map_version, 1)
-            .map_err(|e| e.to_string())?;
-
-        let mut map_size = map.len() as u16;
-        xfer.xfer_unsigned_short(&mut map_size)
-            .map_err(|e| e.to_string())?;
-
-        match xfer.get_xfer_mode() {
-            XferMode::Save => {
-                let mut entries: Vec<(String, Int)> = map
-                    .iter()
-                    .map(|(name, count)| (name.clone(), *count))
-                    .collect();
-                entries.sort_by(|a, b| a.0.cmp(&b.0));
-                for (mut template_name, mut count) in entries {
-                    xfer.xfer_ascii_string(&mut template_name)
-                        .map_err(|e| e.to_string())?;
-                    xfer.xfer_int(&mut count).map_err(|e| e.to_string())?;
-                }
-            }
-            XferMode::Load => {
-                map.clear();
-                for _ in 0..map_size {
-                    let mut template_name = String::new();
-                    let mut count: Int = 0;
-                    xfer.xfer_ascii_string(&mut template_name)
-                        .map_err(|e| e.to_string())?;
-                    xfer.xfer_int(&mut count).map_err(|e| e.to_string())?;
-                    map.insert(template_name, count);
-                }
-            }
-            XferMode::Crc => {
-                for _ in 0..map_size {
-                    let mut template_name = String::new();
-                    let mut count: Int = 0;
-                    xfer.xfer_ascii_string(&mut template_name)
-                        .map_err(|e| e.to_string())?;
-                    xfer.xfer_int(&mut count).map_err(|e| e.to_string())?;
-                }
-            }
-            XferMode::Invalid => {
-                return Err("ScoreKeeper::xferObjectCountMap called with invalid xfer mode".into());
-            }
-        }
-
-        Ok(())
-    }
-
     fn scoring_enabled() -> bool {
         // C++ ScoreKeeper.cpp:101 — TheGameLogic->isScoringEnabled().
         TheGameLogic::is_scoring_enabled()

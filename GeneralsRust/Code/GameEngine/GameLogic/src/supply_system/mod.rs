@@ -32,9 +32,12 @@ use crate::state_machine::StateReturnType;
 use game_engine::common::system::snapshot::Snapshotable;
 use game_engine::common::system::xfer::{Xfer, XferVersion};
 
+pub use generals_sim::resource_gathering::{
+    DEFAULT_WAREHOUSE_MAX_DISTANCE_SQUARED, ResourceGatheringManager,
+};
+
 include!("types.rs");
 include!("money.rs");
-include!("gathering.rs");
 include!("warehouse.rs");
 include!("center.rs");
 include!("truck_states.rs");

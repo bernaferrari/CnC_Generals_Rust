@@ -519,11 +519,6 @@ impl Player {
         self.science_purchase_points
     }
 
-    /// C++ `Player::crc` dumped onto GameLogic `getCRC` (one XferCRC addCRC path).
-    pub fn crc_into_logic_xfer(&self, xfer: &mut dyn crate::common::xfer::Xfer) {
-        let _ = Snapshotable::crc(self, xfer);
-    }
-
     pub fn get_skill_points_modifier(&self) -> Real {
         self.skill_points_modifier
     }

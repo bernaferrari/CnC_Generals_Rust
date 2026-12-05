@@ -499,6 +499,8 @@ fn archive_restores_ordered_player_supply_registrations() {
     // Native construction callbacks can report a registration twice.
     player.add_supply_center(centers[0]);
     player.add_supply_warehouse(warehouses[0]);
+    // The saved ordered list can already contain repeated registrations.
+    player.resource_gathering.add_supply_warehouse(warehouses[0]);
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
@@ -528,10 +530,54 @@ fn archive_restores_ordered_player_supply_registrations() {
     // Objects are culled during dock lookup, so loading alone keeps the IDs.
     let restored = &receiving.get_player(0).unwrap().resource_gathering;
     assert_eq!(restored.get_supply_centers(), centers);
-    assert_eq!(restored.get_supply_warehouses(), warehouses);
+    assert_eq!(
+        restored.get_supply_warehouses(),
+        &[warehouses[0], warehouses[1], warehouses[0]]
+    );
     let peer = &peer.get_player(0).unwrap().resource_gathering;
     assert_eq!(peer.get_supply_centers(), &[centers[1]]);
     assert_eq!(peer.get_supply_warehouses(), &[ObjectId(404)]);
+}
+
+#[test]
+fn archive_restores_player_radar_defeat_state_and_cost_modifiers() {
+    let mut source = GameLogic::new();
+    source.add_player(Player::new(0, Team::USA, "Radar owner", true));
+    let player = source.get_player_mut(0).unwrap();
+    player.radar_count = 1;
+    player.disable_proof_radar_count = -1;
+    player.radar_disabled = true;
+    player.is_alive = false;
+    assert!(player.has_radar());
+    let mask = game_engine::common::system::kind_of::KindOfMask::STRUCTURE.bits();
+    player.add_authored_kind_of_production_cost_change(mask, -0.25);
+    player.add_authored_kind_of_production_cost_change(mask, -0.25);
+
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let saved = builder.create_world_snapshot(&source).unwrap();
+    let archive = encode_snapshot_archive(&saved, &fixture_save_info());
+    let decoded = decode_versioned_archive(&archive);
+    let mut receiving = GameLogic::new();
+    receiving.add_player(Player::new(0, Team::USA, "Radar owner", true));
+    let old = receiving.get_player_mut(0).unwrap();
+    old.radar_count = 7;
+    old.disable_proof_radar_count = 5;
+    old.add_authored_kind_of_production_cost_change(mask, -0.50);
+    builder
+        .restore_from_snapshot(&decoded.snapshot, &mut receiving)
+        .unwrap();
+
+    let restored = receiving.get_player(0).unwrap();
+    assert_eq!(restored.radar_count, 1);
+    assert_eq!(restored.disable_proof_radar_count, -1);
+    assert!(restored.radar_disabled);
+    assert!(!restored.is_alive);
+    assert!(restored.has_radar());
+    assert_eq!(restored.kind_of_production_cost_changes.len(), 1);
+    let change = &restored.kind_of_production_cost_changes[0];
+    assert_eq!(change.kind_of_bits, mask);
+    assert_eq!(change.ref_count, 2);
+    assert_eq!(restored.production_cost_factor_for_kindof_mask(mask), 0.75);
 }
 
 #[test]

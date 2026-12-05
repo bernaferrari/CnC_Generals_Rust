@@ -1,5 +1,5 @@
 // C++ Common/RTS/Player.cpp:3132-3213,338-340,729-733,4056-4059.
-// These are actual Player operations and full Snapshotable dispatch. No
+// These are actual Player operations and checksum dispatch. No
 // registry, synthetic module effect, ambient frame, or private counter write.
 
 #[test]
@@ -133,61 +133,26 @@ fn radar_init_resets_exact_player_and_preserves_sibling() {
 }
 
 #[test]
-fn radar_signed_proof_counter_is_not_clamped_and_round_trips_exactly() {
+fn radar_signed_proof_counter_is_not_clamped() {
     let mut player = Player::new(3);
     player.add_radar(false);
     player.add_radar(false);
     // CPP asserts only total > 0. An inconsistent proof removal remains
-    // signed, including through Xfer; hasRadar compares proof to zero.
+    // signed; hasRadar compares proof to zero.
     player.remove_radar(true);
     assert_eq!(player.get_radar_count(), 1);
     assert_eq!(player.get_disable_proof_radar_count(), -1);
     player.disable_radar();
     assert!(player.has_radar(), "CPP tests proof == 0, not proof > 0");
-    let loaded = player_xfer_round_trip(player, 3);
-    assert_eq!(loaded.get_radar_count(), 1);
-    assert_eq!(loaded.get_disable_proof_radar_count(), -1);
-    assert!(loaded.is_radar_disabled() && loaded.has_radar());
 }
 
 #[test]
-fn radar_xfer_preserves_counts_disabled_and_dead_order_and_crc_surface() {
-    let mut source = Player::new(3);
-    let base_crc = player_crc(&source);
-    source.restore_radar_state(0x0403_0201, 0x0807_0605, true);
-    source.set_player_dead(true);
-    assert_eq!(
-        player_crc(&source),
-        base_crc,
-        "CPP CRC omits radar/dead save fields"
-    );
-    let mut bytes = Vec::new();
-    {
-        let mut xfer = XferSave::new(Cursor::new(&mut bytes), 1);
-        Snapshotable::xfer(&mut source, &mut xfer).unwrap();
-    }
-    let mut expected = Vec::new();
-    expected.extend_from_slice(&0x0403_0201i32.to_ne_bytes());
-    expected.push(1); // C++ isPlayerDead between radar and proof counts.
-    expected.extend_from_slice(&0x0807_0605i32.to_ne_bytes());
-    expected.push(1); // C++ radarDisabled is one Bool byte.
-    assert_eq!(
-        bytes
-            .windows(expected.len())
-            .filter(|window| *window == expected.as_slice())
-            .count(),
-        1,
-        "full Player Xfer contains exact C++ radar/dead/proof/disabled sequence"
-    );
-    let mut loaded = Player::new(3);
-    let mut xfer = XferLoad::new(Cursor::new(bytes), 1);
-    Snapshotable::xfer(&mut loaded, &mut xfer).unwrap();
-    assert_eq!(loaded.get_radar_count(), 0x0403_0201);
-    assert_eq!(loaded.get_disable_proof_radar_count(), 0x0807_0605);
-    assert!(loaded.is_radar_disabled());
-    assert!(loaded.is_player_dead());
-    assert!(loaded.has_radar());
-    assert_eq!(player_crc(&loaded), base_crc);
+fn radar_and_dead_state_do_not_contribute_to_player_crc() {
+    let mut player = Player::new(3);
+    let base_crc = player_crc(&player);
+    player.restore_radar_state(0x0403_0201, 0x0807_0605, true);
+    player.set_player_dead(true);
+    assert_eq!(player_crc(&player), base_crc);
 }
 
 #[cfg(debug_assertions)]
@@ -199,12 +164,9 @@ fn radar_debug_remove_requires_positive_total_like_cpp_assert() {
 
 #[cfg(not(debug_assertions))]
 #[test]
-fn radar_release_remove_preserves_signed_cpp_counter_in_xfer() {
+fn radar_release_remove_preserves_signed_cpp_counter() {
     let mut player = Player::new(0);
     player.remove_radar(false);
     assert_eq!(player.get_radar_count(), -1);
     assert!(!player.has_radar());
-    let loaded = player_xfer_round_trip(player, 0);
-    assert_eq!(loaded.get_radar_count(), -1);
-    assert!(!loaded.has_radar());
 }
