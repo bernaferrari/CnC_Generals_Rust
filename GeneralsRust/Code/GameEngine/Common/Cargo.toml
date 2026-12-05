@@ -31,11 +31,6 @@ flate2 = {workspace = true}
 directories = {workspace = true}
 serde_json = {workspace = true}
 
-# Async runtime and futures
-
-async-trait = { workspace = true, optional = true }
-futures = {workspace = true, optional = true}
-
 # Modern audio libraries for high-quality audio system
 
 cpal = {workspace = true, optional = true}
@@ -86,7 +81,6 @@ count_script_usage = []
 # Test-only: per-thread owned CommonServices for tests that never publish a world.
 test-ambient-services = []
 default = []
-async = ["async-trait", "futures"]
 audio = ["cpal", "symphonia", "realfft"]
 browser-audio = ["audio", "dep:rodio", "dep:rodio_compat", "rodio/wasm-bindgen"]
 compression = ["lz4", "zstd"]

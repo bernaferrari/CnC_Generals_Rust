@@ -36,15 +36,11 @@ gamelogic = { path = "../GameLogic" }
 generals_game_domain = { path = "../GameDomain" }
 generals_presentation = { path = "../Presentation" }
 generals-sim = { path = "../Sim" }
-game_engine = { path = "../Common", features = ["async", "graphics", "audio"] }
+game_engine = { path = "../Common", features = ["graphics", "audio"] }
 
 # Logging
 log = {workspace = true}
 env_logger = {workspace = true}
-
-# Async runtime
-
-async-trait = { workspace = true }
 
 # Utilities
 bitflags = {workspace = true}
@@ -171,9 +167,6 @@ cocoa = ["dep:cocoa", "dep:objc"]
 metal = []
 # Audio handled cross-platform by cpal/rodio
 iokit = []
-
-# Cross-platform optional features
-async-trait = []
 
 # Advanced W3D rendering features
 w3d_support = []

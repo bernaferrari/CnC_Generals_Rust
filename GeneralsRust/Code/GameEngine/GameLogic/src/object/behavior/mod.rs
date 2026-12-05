@@ -125,16 +125,6 @@ pub mod sticky_bomb_update;
 pub mod wave_guide_update;
 pub mod weapon_bonus_update;
 
-// Modern behavior system (optional features)
-#[cfg(feature = "modern_behaviors")]
-pub mod advanced_behavior_system;
-#[cfg(feature = "modern_behaviors")]
-pub mod behavior_integration;
-#[cfg(feature = "modern_behaviors")]
-pub mod formation_behavior;
-#[cfg(feature = "modern_behaviors")]
-pub mod stealth_behavior;
-
 // Re-export main types and interfaces
 pub use slow_death_behavior::{
     DieMuxData as SlowDeathDieMuxData, SlowDeathBehavior, SlowDeathBehaviorInterface,
@@ -409,25 +399,6 @@ pub use wave_guide_update::{
 pub use weapon_bonus_update::{
     WeaponBonusUpdate, WeaponBonusUpdateFactory, WeaponBonusUpdateModule,
     WeaponBonusUpdateModuleData,
-};
-
-#[cfg(feature = "modern_behaviors")]
-pub use advanced_behavior_system::{
-    AsyncBehavior, BehaviorEvent, BehaviorManager, BehaviorOutcome, BehaviorState,
-};
-
-#[cfg(feature = "modern_behaviors")]
-pub use stealth_behavior::{StealthBehavior, StealthConfig, StealthState};
-
-#[cfg(feature = "modern_behaviors")]
-pub use formation_behavior::{
-    FormationBehavior, FormationConfig, FormationState, FormationType, LeaderStrategy,
-};
-
-#[cfg(feature = "modern_behaviors")]
-pub use behavior_integration::{
-    BehaviorConfiguration, BehaviorConfigurationBuilder, BehaviorFactory, IntegratedBehaviorSystem,
-    LegacyBehaviorAdapter,
 };
 
 use game_engine::common::thing::module::ModuleDataHandle;

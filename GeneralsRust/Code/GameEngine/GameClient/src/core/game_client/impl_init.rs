@@ -161,7 +161,6 @@ impl GameClient {
             shipped_ui_draw_commands: std::sync::atomic::AtomicUsize::new(0),
             text_entry_draw_cnt: std::sync::atomic::AtomicU8::new(0),
             asset_id_counter: std::sync::atomic::AtomicU64::new(1),
-            device_id_counter: std::sync::atomic::AtomicU64::new(1),
             supply_and_tech_images: None,
             map_cache_manager: None,
             video_player_slot: None,

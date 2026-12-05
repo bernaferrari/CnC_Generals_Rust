@@ -91,7 +91,6 @@ pub struct GameClient {
     shipped_ui_draw_commands: std::sync::atomic::AtomicUsize,
     text_entry_draw_cnt: std::sync::atomic::AtomicU8,
     asset_id_counter: std::sync::atomic::AtomicU64,
-    device_id_counter: std::sync::atomic::AtomicU64,
     supply_and_tech_images: Option<std::sync::Arc<std::sync::Mutex<crate::map_util::TechAndSupplyImages>>>,
     map_cache_manager: Option<std::sync::Arc<std::sync::Mutex<crate::map_util::MapCache>>>,
     video_player_slot: Option<crate::video_player::VideoPlayerHandle>,

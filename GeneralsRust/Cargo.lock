@@ -3456,7 +3456,6 @@ dependencies = [
  "approx",
  "async-io",
  "async-lock",
- "async-trait",
  "bincode_legacy",
  "bitflags 2.13.2",
  "bytemuck",
@@ -3528,7 +3527,6 @@ name = "game_engine"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "async-trait",
  "bit-vec 0.10.1",
  "bitflags 2.13.2",
  "chrono",
@@ -3640,7 +3638,6 @@ dependencies = [
 name = "gamelogic"
 version = "0.1.0"
 dependencies = [
- "async-trait",
  "bincode_legacy",
  "bitflags 2.13.2",
  "crc32fast",

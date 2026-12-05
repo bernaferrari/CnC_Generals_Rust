@@ -573,11 +573,6 @@ impl GameClient {
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     }
 
-    pub fn next_device_id(&self) -> u64 {
-        self.device_id_counter
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    }
-
     pub fn ensure_header_template_manager(
         &mut self,
     ) -> std::sync::Arc<std::sync::Mutex<crate::gui::header_template::HeaderTemplateManager>> {
