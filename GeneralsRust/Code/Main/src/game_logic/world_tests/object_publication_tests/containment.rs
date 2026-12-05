@@ -197,18 +197,18 @@ fn publishing_keeps_the_hijacker_vehicle_and_ejection_state_on_the_object() {
         .expect("v");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.hijack_vehicle_id = Some(vehicle);
-        o.hijacker_in_vehicle = true;
-        o.hijacker_update_active = true;
-        o.hijacker_was_airborne = true;
-        o.hijacker_eject_pos = Some(glam::Vec3::new(3.0, 1.0, 4.0));
+        o.hijacker.vehicle_id = Some(vehicle);
+        o.hijacker.in_vehicle = true;
+        o.hijacker.update_active = true;
+        o.hijacker.was_airborne = true;
+        o.hijacker.eject_pos = Some([3.0, 1.0, 4.0]);
         o.detector.next_scan_frame = 33;
     }
     let _frame = publish(&mut logic);
     let o = logic.host_object(oid).unwrap();
 
-    assert_eq!(o.hijack_vehicle_id, Some(vehicle));
-    assert!(o.hijacker_in_vehicle && o.hijacker_update_active && o.hijacker_was_airborne);
-    assert_eq!(o.hijacker_eject_pos, Some(Vec3::new(3.0, 1.0, 4.0)));
+    assert_eq!(o.hijacker.vehicle_id, Some(vehicle));
+    assert!(o.hijacker.in_vehicle && o.hijacker.update_active && o.hijacker.was_airborne);
+    assert_eq!(o.hijacker.eject_pos, Some([3.0, 1.0, 4.0]));
     assert_eq!(o.detector.next_scan_frame, 33);
 }

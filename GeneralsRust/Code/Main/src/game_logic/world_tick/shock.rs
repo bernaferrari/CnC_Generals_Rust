@@ -318,7 +318,7 @@ impl GameLogic {
         let enclosing_hidden = enclosing_hidden_rider_ids(self.objects.read());
         self.objects.for_each_registered_entry_mut(|id, object| {
             let hidden = object.drawable_hidden
-                || object.hijacker_in_vehicle
+                || object.hijacker.in_vehicle
                 || enclosing_hidden.contains(&id.0);
             let wreck = object.status.destroyed || !object.is_alive();
             let mobile = object.can_move();

@@ -434,7 +434,7 @@ fn live_hijack_and_car_bomb_transfers_use_each_receiving_world() {
         let rider = owner
             .host_object(actor)
             .expect("EjectPilotDie retains hijacker");
-        assert!(rider.hijacker_in_vehicle);
+        assert!(rider.hijacker.in_vehicle);
         assert_eq!(rider.experience.level, VeterancyLevel::Veteran);
     }
     for (owner, vehicle, expected_health, expected_marker) in [

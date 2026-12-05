@@ -291,7 +291,7 @@ impl GameLogic {
             let actor = self.objects.get_mut(&id).expect("registered legacy Object");
             actor.partition_namespace = Default::default();
             actor.bind_partition_namespace(&self.partition_manager.namespace);
-            if !actor.hijacker_in_vehicle
+            if !actor.hijacker.in_vehicle
                 && (!(actor.contained_by.is_some() && actor.status.masked)
                     || actor.is_parked_at_airfield())
             {

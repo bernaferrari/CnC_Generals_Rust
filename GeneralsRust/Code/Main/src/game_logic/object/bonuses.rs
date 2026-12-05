@@ -806,9 +806,7 @@ impl Object {
 
     /// C++ HijackerUpdate setup and status bits run before Object::leaveGroup.
     pub(crate) fn prepare_hijacker_in_vehicle(&mut self, vehicle_id: ObjectId) {
-        self.hijack_vehicle_id = Some(vehicle_id);
-        self.hijacker_in_vehicle = true;
-        self.hijacker_update_active = true;
+        self.hijacker.enter_vehicle(vehicle_id);
         self.set_status_no_collisions(true);
         self.set_status_masked(true);
         self.set_status_unselectable(true);

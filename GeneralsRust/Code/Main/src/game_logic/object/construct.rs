@@ -728,11 +728,7 @@ impl Object {
             initial_health,
             target_location: None,
             crate_created: None,
-            hijack_vehicle_id: None,
-            hijacker_in_vehicle: false,
-            hijacker_update_active: false,
-            hijacker_was_airborne: false,
-            hijacker_eject_pos: None,
+            hijacker: Default::default(),
             drawable_hidden: false,
 
             armor_crate_upgrade: 0,
@@ -1503,11 +1499,7 @@ impl Object {
             initial_health,
             target_location: None,
             crate_created: None,
-            hijack_vehicle_id: None,
-            hijacker_in_vehicle: false,
-            hijacker_update_active: false,
-            hijacker_was_airborne: false,
-            hijacker_eject_pos: None,
+            hijacker: Default::default(),
             drawable_hidden: false,
 
             armor_crate_upgrade: 0,
@@ -2311,7 +2303,7 @@ mod tests {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         obj.status.masked = true;
-        obj.hijacker_in_vehicle = true;
+        obj.hijacker.in_vehicle = true;
         assert!(
             obj.is_selectable(),
             "garrisoned/transported/masked squad members stay isSelectable"

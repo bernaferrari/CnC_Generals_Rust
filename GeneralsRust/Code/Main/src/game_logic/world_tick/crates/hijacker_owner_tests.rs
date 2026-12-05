@@ -32,14 +32,14 @@ fn missing_target_unhides_in_place_instead_of_restoring_stale_eject_position() {
     world.objects.remove(&ObjectId(52));
     let rider = world.objects.get_mut(&ObjectId(51)).unwrap();
     let position = rider.get_position();
-    rider.hijacker_eject_pos = Some(glam::Vec3::new(1.0, 0.0, 1.0));
+    rider.hijacker.eject_pos = Some([1.0, 0.0, 1.0]);
     world.tick_hijacker_updates();
     let rider = world.objects.get(&ObjectId(51)).unwrap();
     assert_eq!(rider.get_position(), position);
     assert!(!rider.drawable_hidden);
-    assert!(!rider.hijacker_in_vehicle);
-    assert!(!rider.hijacker_update_active);
-    assert!(!rider.hijacker_was_airborne);
+    assert!(!rider.hijacker.in_vehicle);
+    assert!(!rider.hijacker.update_active);
+    assert!(!rider.hijacker.was_airborne);
     assert!(world.partition_manager.is_registered(51));
 }
 #[test]
@@ -54,7 +54,7 @@ fn ride_preserves_retained_dead_target_and_uses_each_experience_threshold() {
     vehicle.status.effectively_dead = true;
     world.tick_hijacker_updates();
     let rider = world.objects.get(&ObjectId(51)).unwrap();
-    assert!(rider.hijacker_in_vehicle);
+    assert!(rider.hijacker.in_vehicle);
     assert_eq!(rider.get_position(), glam::Vec3::new(4.0, 0.0, 5.0));
     assert_eq!(rider.experience.level, VeterancyLevel::Elite);
     assert_eq!(

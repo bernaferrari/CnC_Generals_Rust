@@ -60,6 +60,7 @@ pub mod fire_spread;
 pub mod firewall;
 pub mod helipad_motion;
 pub mod helix_napalm;
+pub mod hijacker;
 pub mod money_crate;
 pub mod stealth;
 pub mod stealth_conditions;

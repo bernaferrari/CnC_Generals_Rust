@@ -1055,7 +1055,7 @@ fn live_hijacker_ride_leaves_only_its_receiving_ai_group() {
     for _ in 0..180 {
         if owner
             .host_object(hijacker)
-            .is_some_and(|actor| actor.hijacker_in_vehicle)
+            .is_some_and(|actor| actor.hijacker.in_vehicle)
         {
             break;
         }
@@ -1066,7 +1066,7 @@ fn live_hijacker_ride_leaves_only_its_receiving_ai_group() {
         .host_object(hijacker)
         .expect("retained riding hijacker");
     assert!(
-        rider.hijacker_in_vehicle,
+        rider.hijacker.in_vehicle,
         "the real Hijack ability completed"
     );
     assert_eq!(rider.ai_state(), generals_main::game_logic::AIState::Idle);
@@ -1076,7 +1076,7 @@ fn live_hijacker_ride_leaves_only_its_receiving_ai_group() {
     assert!(remaining_owner_members.contains(&second));
     assert!(!remaining_owner_members.contains(&hijacker));
     assert!(peer.ai_group_id_of(peer_hijacker).is_some());
-    assert!(!peer.host_object(peer_hijacker).unwrap().hijacker_in_vehicle);
+    assert!(!peer.host_object(peer_hijacker).unwrap().hijacker.in_vehicle);
 }
 
 #[test]

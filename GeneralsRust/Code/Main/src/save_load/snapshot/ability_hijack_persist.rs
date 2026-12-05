@@ -131,11 +131,7 @@ fn clear_absent(game_logic: &mut GameLogic) {
             object.capture_flash_phase = 0.0;
             object.charge_plant_unpack_remaining_seconds = None;
             object.set_status_using_ability(false);
-            object.hijack_vehicle_id = None;
-            object.hijacker_in_vehicle = false;
-            object.hijacker_update_active = false;
-            object.hijacker_was_airborne = false;
-            object.hijacker_eject_pos = None;
+            object.hijacker.reset();
         }
         if matches!(
             game_logic.pending_special_ability(object_id),
@@ -232,21 +228,17 @@ fn capture(game_logic: &GameLogic) -> AbilityHijackRecordSnapshot {
                 using_ability: object.status.using_ability,
             });
         }
-        if object.hijack_vehicle_id.is_some()
-            || object.hijacker_in_vehicle
-            || object.hijacker_update_active
-            || object.hijacker_was_airborne
-            || object.hijacker_eject_pos.is_some()
-        {
+        if object.hijacker.has_persisted_state() {
             hijackers.push(HijackRowSnapshot {
                 object_id: id,
-                hijack_vehicle_id: object.hijack_vehicle_id.map(|vid| vid.0).unwrap_or(0),
-                hijacker_in_vehicle: object.hijacker_in_vehicle,
-                hijacker_update_active: object.hijacker_update_active,
-                hijacker_was_airborne: object.hijacker_was_airborne,
+                hijack_vehicle_id: object.hijacker.vehicle_id.map(|vid| vid.0).unwrap_or(0),
+                hijacker_in_vehicle: object.hijacker.in_vehicle,
+                hijacker_update_active: object.hijacker.update_active,
+                hijacker_was_airborne: object.hijacker.was_airborne,
                 hijacker_eject_pos_bits: object
-                    .hijacker_eject_pos
-                    .map(|p| [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()]),
+                    .hijacker
+                    .eject_pos
+                    .map(|p| [p[0].to_bits(), p[1].to_bits(), p[2].to_bits()]),
             });
         }
     }
@@ -368,9 +360,7 @@ fn apply_payload(game_logic: &mut GameLogic, payload: &AbilityHijackRecordSnapsh
                 .is_some_and(|vehicle| vehicle.is_alive())
         });
         let frame = game_logic.frame;
-        let eject_pos = entry
-            .hijacker_eject_pos()
-            .map(|p| glam::Vec3::new(p[0], p[1], p[2]));
+        let eject_pos = entry.hijacker_eject_pos();
         let Some((object, _, audio, partition)) =
             game_logic.host_object_attack_audio_partition_mut(object_id)
         else {
@@ -384,17 +374,17 @@ fn apply_payload(game_logic: &mut GameLogic, payload: &AbilityHijackRecordSnapsh
                     &mut crate::game_logic::ObjectAudio::queue(audio),
                     partition,
                 );
-                object.hijacker_update_active = entry.hijacker_update_active;
-                object.hijacker_was_airborne = entry.hijacker_was_airborne;
-                object.hijacker_eject_pos = eject_pos;
+                object.hijacker.update_active = entry.hijacker_update_active;
+                object.hijacker.was_airborne = entry.hijacker_was_airborne;
+                object.hijacker.eject_pos = eject_pos;
             }
             continue;
         }
-        object.hijack_vehicle_id = vehicle_id;
-        object.hijacker_in_vehicle = false;
-        object.hijacker_update_active = entry.hijacker_update_active;
-        object.hijacker_was_airborne = entry.hijacker_was_airborne;
-        object.hijacker_eject_pos = eject_pos;
+        object.hijacker.vehicle_id = vehicle_id;
+        object.hijacker.in_vehicle = false;
+        object.hijacker.update_active = entry.hijacker_update_active;
+        object.hijacker.was_airborne = entry.hijacker_was_airborne;
+        object.hijacker.eject_pos = eject_pos;
     }
 }
 
@@ -609,8 +599,8 @@ mod tests {
         }
         {
             let rider = source.host_object_mut(hid).expect("hijacker");
-            rider.hijacker_was_airborne = true;
-            rider.hijacker_eject_pos = Some(Vec3::new(8.0, 4.0, 6.0));
+            rider.hijacker.was_airborne = true;
+            rider.hijacker.eject_pos = Some([8.0, 4.0, 6.0]);
         }
 
         let builder = super::super::SnapshotBuilder::new();
@@ -628,11 +618,11 @@ mod tests {
             .expect("restore");
 
         let loaded = restored.host_object(hid).expect("restored hijacker");
-        assert_eq!(loaded.hijack_vehicle_id, Some(vid));
-        assert!(loaded.hijacker_in_vehicle);
-        assert!(loaded.hijacker_update_active);
-        assert!(loaded.hijacker_was_airborne);
-        assert_eq!(loaded.hijacker_eject_pos, Some(Vec3::new(8.0, 4.0, 6.0)));
+        assert_eq!(loaded.hijacker.vehicle_id, Some(vid));
+        assert!(loaded.hijacker.in_vehicle);
+        assert!(loaded.hijacker.update_active);
+        assert!(loaded.hijacker.was_airborne);
+        assert_eq!(loaded.hijacker.eject_pos, Some([8.0, 4.0, 6.0]));
         assert!(
             loaded.status.masked && loaded.drawable_hidden,
             "hidden rider residual must be reapplied after load"

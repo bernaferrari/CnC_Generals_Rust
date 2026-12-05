@@ -2050,8 +2050,8 @@ fn sabl_archive_round_trip_uses_typed_record_without_legacy_frame() {
     }
     {
         let hijacker = source.host_object_mut(hijacker_id).expect("hijacker");
-        hijacker.hijacker_was_airborne = true;
-        hijacker.hijacker_eject_pos = Some(Vec3::new(-0.0, f32::MIN_POSITIVE, 6.0));
+        hijacker.hijacker.was_airborne = true;
+        hijacker.hijacker.eject_pos = Some([-0.0, f32::MIN_POSITIVE, 6.0]);
     }
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
@@ -2167,14 +2167,14 @@ fn sabl_archive_round_trip_uses_typed_record_without_legacy_frame() {
     let hijacker = receiving
         .host_object(hijacker_id)
         .expect("restored hijacker");
-    assert_eq!(hijacker.hijack_vehicle_id, Some(vehicle_id));
-    assert!(hijacker.hijacker_in_vehicle);
-    assert!(hijacker.hijacker_update_active);
-    assert!(hijacker.hijacker_was_airborne);
-    let eject = hijacker.hijacker_eject_pos.expect("restored eject position");
-    assert_eq!(eject.x.to_bits(), (-0.0f32).to_bits());
-    assert_eq!(eject.y.to_bits(), f32::MIN_POSITIVE.to_bits());
-    assert_eq!(eject.z.to_bits(), 6.0f32.to_bits());
+    assert_eq!(hijacker.hijacker.vehicle_id, Some(vehicle_id));
+    assert!(hijacker.hijacker.in_vehicle);
+    assert!(hijacker.hijacker.update_active);
+    assert!(hijacker.hijacker.was_airborne);
+    let eject = hijacker.hijacker.eject_pos.expect("restored eject position");
+    assert_eq!(eject[0].to_bits(), (-0.0f32).to_bits());
+    assert_eq!(eject[1].to_bits(), f32::MIN_POSITIVE.to_bits());
+    assert_eq!(eject[2].to_bits(), 6.0f32.to_bits());
     assert!(hijacker.status.masked && hijacker.drawable_hidden);
     assert!(
         receiving

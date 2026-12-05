@@ -1138,21 +1138,9 @@ pub struct Object {
     #[serde(default)]
     pub crate_created: Option<ObjectId>,
     /// C++ AI_HUNT parent-machine residual. Host Patrolling is AI_HUNT.
-    /// C++ HijackerUpdate::m_targetID residual (vehicle being driven).
+    /// C++ `HijackerUpdate` continuation state owned by this object.
     #[serde(default)]
-    pub hijack_vehicle_id: Option<ObjectId>,
-    /// C++ HijackerUpdate::m_isInVehicle residual.
-    #[serde(default)]
-    pub hijacker_in_vehicle: bool,
-    /// C++ HijackerUpdate::m_update residual.
-    #[serde(default)]
-    pub hijacker_update_active: bool,
-    /// C++ HijackerUpdate::m_wasTargetAirborne residual.
-    #[serde(default)]
-    pub hijacker_was_airborne: bool,
-    /// C++ HijackerUpdate::m_ejectPos residual.
-    #[serde(default)]
-    pub hijacker_eject_pos: Option<glam::Vec3>,
+    pub hijacker: generals_sim::hijacker::HijackerState,
     /// C++ Drawable::setDrawableHidden residual (hijack ride-hide / contain).
     #[serde(default)]
     pub drawable_hidden: bool,

@@ -406,7 +406,7 @@ impl GameLogic {
         };
         // OBJECT_STATUS_DETECTED at insert → not STEALTHLOOK_INVISIBLE.
         radar_obj.stealth_revealed = radar_obj.is_detected || radar_obj.is_disguised;
-        radar_obj.drawable_hidden = obj.drawable_hidden || obj.hijacker_in_vehicle;
+        radar_obj.drawable_hidden = obj.drawable_hidden || obj.hijacker.in_vehicle;
         // C++ RadarObject::isTemporarilyHidden uses the *local* drawable
         // getStealthLook() == STEALTHLOOK_INVISIBLE. Own/ally CamoNetting is
         // VISIBLE_FRIENDLY and still blips. Do not trust camo_stealth_look

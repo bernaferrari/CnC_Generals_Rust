@@ -1679,7 +1679,7 @@ impl GameLogic {
         let riders: Vec<_> = self
             .objects
             .registered()
-            .filter(|(_, rider)| rider.hijacker_update_active)
+            .filter(|(_, rider)| rider.hijacker.update_active)
             .map(|(id, rider)| {
                 (
                     *id,
@@ -1700,20 +1700,24 @@ impl GameLogic {
             else {
                 continue;
             };
-            if !rider.hijacker_in_vehicle {
+            if !rider.hijacker.in_vehicle {
                 self.objects
                     .get_mut(&rider_id)
                     .unwrap()
-                    .hijacker_was_airborne = false;
+                    .hijacker.clear_airborne_when_idle();
                 continue;
             }
-            let vehicle_id = rider.hijack_vehicle_id;
+            let vehicle_id = rider.hijacker.vehicle_id;
             // C++ deliberately tests target existence, not effectively-dead.
             // Keep following a retained wreck until the registry removes it.
             let vehicle = vehicle_id.and_then(|id| self.objects.get(&id));
             let Some(vehicle) = vehicle else {
-                let eject_pos = rider.hijacker_eject_pos.unwrap_or(rider.get_position());
-                let was_airborne = rider.hijacker_was_airborne;
+                let eject_pos = rider
+                    .hijacker
+                    .eject_pos
+                    .map(glam::Vec3::from_array)
+                    .unwrap_or(rider.get_position());
+                let was_airborne = rider.hijacker.was_airborne;
                 let has_ai = rider.has_ai_update_interface();
                 {
                     let rider = self.objects.get_mut(&rider_id).unwrap();
@@ -1749,10 +1753,7 @@ impl GameLogic {
                     .filter(|rider| same_rider(rider))
                 {
                     // Source module completion follows the optional containment.
-                    rider.hijack_vehicle_id = None;
-                    rider.hijacker_in_vehicle = false;
-                    rider.hijacker_update_active = false;
-                    rider.hijacker_was_airborne = false;
+                    rider.hijacker.clear_on_eject();
                 }
                 continue;
             };
@@ -1787,8 +1788,7 @@ impl GameLogic {
             else {
                 continue;
             };
-            rider.hijacker_was_airborne = airborne;
-            rider.hijacker_eject_pos = Some(eject_pos);
+            rider.hijacker.record_vehicle_pose(airborne, eject_pos.to_array());
             let highest = if hijacker_veterancy_rank(vehicle_level)
                 > hijacker_veterancy_rank(rider.experience.level)
             {
