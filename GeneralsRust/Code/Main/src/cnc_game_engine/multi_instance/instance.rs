@@ -457,7 +457,6 @@ fn run_instance(
     let gpu = spawn.gpu.clone();
     let (mut engine, mut services) = pollster::block_on(async move {
         let startup_sources = CnCGameEngine::load_startup_game_data_texts(None)
-            .await
             .map_err(anyhow::Error::msg)?;
         let paths = crate::config::startup_paths::StartupUserData::admit(
             &startup_sources

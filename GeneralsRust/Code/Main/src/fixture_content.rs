@@ -110,7 +110,7 @@ pub(crate) fn retail_zero_hour_big_archive(file_name: &str) -> std::path::PathBu
 pub(crate) fn retail_archive() -> crate::assets::ArchiveFileSystem {
     let mut files = crate::assets::ArchiveFileSystem::new();
     files.add_search_path(retail_content_root().join("Command & Conquer Generals Zero Hour/Data"));
-    pollster::block_on(files.init()).expect("licensed retail archive mounts");
+    files.init().expect("licensed retail archive mounts");
     files
 }
 

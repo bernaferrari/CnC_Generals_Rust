@@ -267,7 +267,7 @@ impl StandaloneStartupSources {
 /// Read the startup definition sources once, without admitting them to a world.
 pub fn load_standalone_startup_sources() -> Result<StandaloneStartupSources, String> {
     let mut archive = crate::assets::archive::ArchiveFileSystem::new();
-    pollster::block_on(archive.init()).map_err(|error| format!("Initializing startup archives: {error}"))?;
+    archive.init().map_err(|error| format!("Initializing startup archives: {error}"))?;
     let roots = super::CnCGameEngine::startup_ini_disk_roots();
     capture_standalone_startup_sources(archive.list_all_files(), &roots, |name| {
         archive.read_optional_definition_source(name).map_err(|error| error.to_string())
@@ -744,7 +744,7 @@ mod retail_receiving_content_tests {
         assert!(archive_dir.join("INIZH.big").is_file(), "retail INIZH.big is required");
         let mut files = crate::assets::ArchiveFileSystem::new();
         files.add_search_path(&archive_dir);
-        pollster::block_on(files.init()).expect("retail archive mounts");
+        files.init().expect("retail archive mounts");
         let roots = [
             retail.join("extracted_big_files/INIZH"),
             retail.join("extracted_big_files_v2/INIZH"),
@@ -812,7 +812,7 @@ mod retail_receiving_content_tests {
         );
         let mut files = crate::assets::ArchiveFileSystem::new();
         files.add_search_path(&archive_dir);
-        pollster::block_on(files.init()).expect("actual retail archive mounts");
+        files.init().expect("actual retail archive mounts");
         let mut current = BTreeSet::new();
         let mut nested = BTreeSet::new();
         for path in files.list_all_files() {

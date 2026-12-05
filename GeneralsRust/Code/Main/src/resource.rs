@@ -102,7 +102,7 @@ pub struct AssetStats {
 
 /// Complete asset management system
 /// THREAD: owned by the global `ASSET_MANAGER` (`Arc<Mutex<_>>`), but reached
-/// through `&self` async loaders, so the cache keeps its own interior locks.
+/// through `&self` loaders, so the cache keeps its own interior locks.
 pub struct AssetManager {
     /// Asset cache
     cache: RwLock<HashMap<String, Arc<CachedAsset>>>,
@@ -147,7 +147,7 @@ impl AssetManager {
     }
 
     /// Load asset by name
-    pub async fn load_asset(&self, name: &str) -> Result<Arc<CachedAsset>> {
+    pub fn load_asset(&self, name: &str) -> Result<Arc<CachedAsset>> {
         let cache_key = name.to_lowercase();
 
         // Check cache first
@@ -173,9 +173,7 @@ impl AssetManager {
             .map_err(|e| anyhow!("Failed to read asset {}: {}", name, e))?;
 
         // Create asset metadata
-        let metadata = self
-            .create_asset_metadata(name, &asset_path, &asset_data)
-            .await?;
+        let metadata = self.create_asset_metadata(name, &asset_path, &asset_data)?;
 
         // Create cached asset
         let now = SystemTime::now();
@@ -212,11 +210,11 @@ impl AssetManager {
     }
 
     /// Preload assets
-    pub async fn preload_assets(&self, asset_names: &[&str]) -> Result<()> {
+    pub fn preload_assets(&self, asset_names: &[&str]) -> Result<()> {
         info!("Preloading {} assets", asset_names.len());
 
         for &name in asset_names {
-            match self.load_asset(name).await {
+            match self.load_asset(name) {
                 Ok(_) => debug!("Preloaded asset: {}", name),
                 Err(e) => {
                     warn!("Failed to preload asset {}: {}", name, e);
@@ -289,7 +287,7 @@ impl AssetManager {
     }
 
     /// Create asset metadata
-    async fn create_asset_metadata(
+    fn create_asset_metadata(
         &self,
         name: &str,
         path: &Path,
@@ -573,7 +571,7 @@ pub mod windows_resource_manager {
     }
 
     /// Load resource data directly
-    pub async fn load_resource_data(
+    pub fn load_resource_data(
         resource_type: ResourceType,
         resource_id: u32,
     ) -> Result<Vec<u8>> {
@@ -581,7 +579,7 @@ pub mod windows_resource_manager {
             (ResourceType::Icon, IDI_APPLICATION_ICON) => {
                 // Try to load from asset system first
                 if let Some(manager) = get_asset_manager() {
-                    if let Ok(asset) = manager.load_asset("Generals.ico").await {
+                    if let Ok(asset) = manager.load_asset("Generals.ico") {
                         return Ok(asset.data.clone());
                     }
                 }
@@ -593,7 +591,7 @@ pub mod windows_resource_manager {
             (ResourceType::Bitmap, IDB_LOAD_SCREEN) => {
                 // Try to load from asset system
                 if let Some(manager) = get_asset_manager() {
-                    if let Ok(asset) = manager.load_asset("Install_Final.bmp").await {
+                    if let Ok(asset) = manager.load_asset("Install_Final.bmp") {
                         return Ok(asset.data.clone());
                     }
                 }

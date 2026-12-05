@@ -1,22 +1,20 @@
 //! GameEngine.cpp445 loads Armor.ini once. An unused compatibility candidate
 //! must never be read/decoded after the authoritative source was selected.
 use super::*;
-use std::future::Future;
 
 const ARMOR_PATHS: [&str; 2] = ["Data/INI/Armor.ini", "Data/INI/Default/Armor.ini"];
 
 /// A domain-local selection kernel; IO remains at application admission.
 /// Only absence advances to the compatibility candidate. The original INI
 /// dispatcher accepts an empty file; malformed present content still rejects.
-async fn select_armor_source<F, Fut>(
+fn select_armor_source<F>(
     mut read: F,
 ) -> Result<Arc<generals_sim::armor::ArmorDefinitions>, String>
 where
-    F: FnMut(&'static str) -> Fut,
-    Fut: Future<Output = Result<Option<String>, String>>,
+    F: FnMut(&'static str) -> Result<Option<String>, String>,
 {
     for path in ARMOR_PATHS {
-        if let Some(text) = read(path).await? {
+        if let Some(text) = read(path)? {
             let catalog = match generals_sim::armor::ArmorDefinitions::load_from_str(&text) {
                 Ok(catalog) => catalog,
                 // INI.cpp327-389 has no minimum block count. A present empty
@@ -36,25 +34,23 @@ where
 pub(crate) fn armor_definitions_from_texts(
     texts: &[(&str, &str)],
 ) -> Result<Arc<generals_sim::armor::ArmorDefinitions>, String> {
-    pollster::block_on(select_armor_source(|path| {
-        let text = texts
+    select_armor_source(|path| {
+        Ok(texts
             .iter()
             .find(|(candidate, _)| *candidate == path)
-            .map(|(_, text)| (*text).to_owned());
-        async move { Ok(text) }
-    }))
+            .map(|(_, text)| (*text).to_owned()))
+    })
 }
 impl CnCGameEngine {
-    pub(super) async fn load_application_armor_definitions(
+    pub(super) fn load_application_armor_definitions(
         assets: &StartupAssets,
     ) -> Result<Arc<generals_sim::armor::ArmorDefinitions>, String> {
-        select_armor_source(|path| async move {
+        select_armor_source(|path| {
             // The existing loose/archive resolver is unchanged. A singleton
             // request ensures its eager collection cannot touch the next path.
-            let texts = Self::load_startup_ini_texts(&[path], Some(assets)).await?;
+            let texts = Self::load_startup_ini_texts(&[path], Some(assets))?;
             Ok(texts.into_iter().next().map(|(_, text)| text))
         })
-        .await
     }
 }
 
@@ -75,17 +71,16 @@ mod tests {
             requested: &mut Vec<&'static str>,
         ) -> Result<Arc<generals_sim::armor::ArmorDefinitions>, String> {
             requested.clear();
-            futures::executor::block_on(select_armor_source(|path| {
+            select_armor_source(|path| {
                 requested.push(path);
-                let result = match std::fs::read(directory.join(path)) {
+                match std::fs::read(directory.join(path)) {
                     Ok(bytes) => String::from_utf8(bytes)
                         .map(Some)
                         .map_err(|error| format!("{path}: {error}")),
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
                     Err(error) => Err(format!("{path}: {error}")),
-                };
-                std::future::ready(result)
-            }))
+                }
+            })
         }
         let mut requested = Vec::new();
         let selected = load(directory.path(), &mut requested).unwrap();

@@ -70,7 +70,7 @@ pub fn prepare_replay_probe_private_paths(root: &Path, source: &Path) -> anyhow:
     let user_data = root.join("userdata");
     private_destination(root, &user_data)?;
     let mut archive = crate::assets::archive::ArchiveFileSystem::new();
-    pollster::block_on(archive.init()).context("read-only probe asset admission")?;
+    archive.init().context("read-only probe asset admission")?;
     let paths = [
         "Data/INI/Default/GameData.ini",
         "Data/INI/GameData.ini",
