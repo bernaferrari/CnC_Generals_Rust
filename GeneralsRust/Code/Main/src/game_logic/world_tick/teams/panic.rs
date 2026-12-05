@@ -63,9 +63,6 @@ impl GameLogic {
             unit.queue_for_path_frame = 0;
             unit.ignored_obstacle_id = None;
             unit.is_attack_path = false;
-            unit.is_panicking = false;
-            let panicking_bit = crate::game_logic::host_enum_table_residual::panicking_model_bit();
-            unit.model_condition_bits &= !(1u128 << panicking_bit);
             unit.set_status_moving(false);
             unit.set_locomotor_goal_none();
         }

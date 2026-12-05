@@ -81,6 +81,9 @@ impl GameLogic {
                 unit.next_mood_check_time = self.frame.wrapping_add(delay);
                 unit.randomly_offset_mood_check = true;
             }
+            if state == AIState::Panic {
+                unit.exit_base_ai_panic_owned();
+            }
             if matches!(
                 state,
                 AIState::Moving

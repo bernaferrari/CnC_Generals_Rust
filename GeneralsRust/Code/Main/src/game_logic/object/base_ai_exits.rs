@@ -48,6 +48,13 @@ impl Object {
         self.unit_ai_runtime.clear_guard();
         self.unit_ai_runtime.exit_guard_target_type();
     }
+    pub(crate) fn exit_base_ai_panic_owned(&mut self) {
+        // AIPanicState::onExit clears PANICKING before the movement exit.
+        self.unit_ai_runtime.set_panic(None);
+        self.is_panicking = false;
+        let bit = crate::game_logic::host_enum_table_residual::panicking_model_bit();
+        self.model_condition_bits &= !(1u128 << bit);
+    }
     pub(crate) fn clear_base_ai_control_after_exit(&mut self) {
         self.unit_ai_runtime.clear_machine_after_exit();
     }

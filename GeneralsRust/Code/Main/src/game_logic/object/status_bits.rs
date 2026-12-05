@@ -1199,6 +1199,9 @@ impl Object {
             state,
             AIState::Moving | AIState::AttackMoving | AIState::Panic
         );
+        if leaving_panic_state {
+            self.exit_base_ai_panic_owned();
+        }
         if leaving_move {
             self.set_status_moving(false);
             audio.stop_loop(self);
@@ -1233,10 +1236,6 @@ impl Object {
             if let Some(goal) = self.requested_destination {
                 self.unit_ai_runtime.set_attack_move_goal(goal);
             }
-        }
-        if leaving_panic_state {
-            self.unit_ai_runtime.set_panic(None);
-            self.is_panicking = false;
         }
         if entering_move && self.is_kind_of(crate::game_logic::KindOf::Immobile) {
             self.unit_ai_runtime.enter_root(AIState::Idle);

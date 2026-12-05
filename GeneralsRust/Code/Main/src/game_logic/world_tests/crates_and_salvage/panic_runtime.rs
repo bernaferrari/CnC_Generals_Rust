@@ -362,6 +362,28 @@ fn authored_team_panic_bounces_infantry_collision_before_blocked_state() {
 }
 
 #[test]
+fn panic_death_exits_the_continuation_before_save() {
+    let mut logic = panic_logic();
+    issue_authored_team_panic(&mut logic);
+    let unit = logic.objects.get_mut(&PANIC_UNIT).unwrap();
+    assert_panic_runtime(unit, WAYPOINT_START, None);
+    unit.mark_ai_dead();
+    assert!(logic
+        .enter_base_ai_dead_owned(PANIC_UNIT, &mut Default::default())
+        .unwrap());
+
+    let unit = &logic.objects[&PANIC_UNIT];
+    assert_eq!(unit.ai_state(), AIState::Dead);
+    assert!(unit.unit_ai_runtime.panic().is_none());
+    assert!(!unit.is_panicking);
+    let bit = crate::game_logic::host_enum_table_residual::panicking_model_bit();
+    assert_eq!(unit.model_condition_bits & (1u128 << bit), 0);
+    crate::save_load::snapshot::SnapshotBuilder::new()
+        .create_world_snapshot(&logic)
+        .expect("capture retained corpse after AI_PANIC exit");
+}
+
+#[test]
 fn panic_state_and_waypoint_path_survive_world_snapshot_roundtrip() {
     let mut source = panic_logic();
     issue_authored_team_panic(&mut source);
