@@ -195,7 +195,7 @@ fn test_window_creation() {
     assert_eq!(manager.root_windows.len(), 1);
 
     let window_id = window.borrow().get_id();
-    assert!(window_id > 0);
+    assert!(window_id >= NAMEKEY_MAX as WindowId);
 
     let found_window = manager.get_window_by_id(window_id).unwrap();
     assert!(Rc::ptr_eq(&window, &found_window));

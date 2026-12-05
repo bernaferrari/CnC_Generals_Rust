@@ -108,7 +108,7 @@ use crate::gui::callbacks::{
 use crate::gui::MAX_DRAW_DATA;
 
 use crate::gui::header_template::get_header_template_manager;
-use game_engine::common::name_key_generator::NameKeyGenerator;
+use game_engine::common::name_key_generator::{NAMEKEY_MAX, NameKeyGenerator};
 use game_engine::common::system::{file::FileAccess, file_system::get_file_system};
 use log::warn;
 
@@ -235,7 +235,7 @@ pub struct WindowManager {
 impl WindowManager {
     fn generate_window_id(&mut self) -> WindowId {
         let id = self.next_window_id;
-        self.next_window_id = id.wrapping_add(1);
+        self.next_window_id = id.checked_add(1).expect("generated window IDs exhausted");
         id
     }
 
@@ -328,7 +328,8 @@ impl WindowManager {
             window_count: 0,
             #[cfg(test)]
             test_window_limit: None,
-            next_window_id: 1,
+            // Authored WND names use NameKeyGenerator's lower range.
+            next_window_id: NAMEKEY_MAX as WindowId,
             screen_size: (800, 600),
             radio_groups: HashMap::new(),
             transitions: GameWindowTransitionsHandler::new(),
