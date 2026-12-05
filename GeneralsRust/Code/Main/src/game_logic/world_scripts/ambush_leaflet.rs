@@ -280,6 +280,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_paradrop::PARADROP_PARACHUTE_CONTAINER;
+        use gamelogic::contain_module_overrides::ContainModuleDataKind;
 
         let Some(mission) = self.host_paradrops.get(plan.mission_id) else {
             return Ok(());
@@ -291,8 +292,41 @@ impl GameLogic {
         let Some(plane) = self.objects.get(&transport).filter(|plane| plane.is_alive()) else {
             return Err(generals_sim::GameLogicError::InvalidObject(transport.0));
         };
+        let exit = plane.get_template().receiving_client_template.as_ref().and_then(|template| {
+            template.behavior_modules().iter().find_map(|entry| {
+                let data = entry.data.read();
+                let ContainModuleDataKind::Transport(data) =
+                    ContainModuleDataKind::from_module_data(&*data)?
+                else {
+                    return None;
+                };
+                Some((
+                    data.exit_bone.clone(),
+                    data.orient_like_container_on_exit.then(|| plane.get_orientation()),
+                    data.keep_container_velocity_on_exit.then_some(plane.movement.velocity),
+                    data.exit_pitch_rate,
+                ))
+            })
+        });
+        let mut exit_position = plane.get_position();
+        if let Some((bone, _, _, _)) = exit.as_ref().filter(|(bone, ..)| !bone.is_empty()) {
+            let assets = self.application_assets();
+            let mut bone_effects = effects.reborrow();
+            if bone_effects.pristine_bones.is_none() {
+                bone_effects.pristine_bones = assets.as_deref().map(|assets| assets as _);
+            }
+            // With no drawable/content recipient, TransportContain keeps the hull position.
+            if bone_effects.pristine_bones.is_some() || bone_effects.view.is_some() {
+                if let Some(local) = self
+                    .containment_pristine_bone_local_optional(transport, bone, &mut bone_effects)
+                    .map_err(generals_sim::GameLogicError::Configuration)?
+                {
+                    exit_position = plane.get_transform_matrix().transform_point3(local);
+                }
+            }
+        }
         // DeliveringState applies the authored DropOffset Z:-10 to the exiting item.
-        let position = plane.get_position() - Vec3::Y * 10.0;
+        let position = exit_position - Vec3::Y * 10.0;
         let mut created = Vec::with_capacity(2);
         let result = (|| {
             let rider = self.spawn_paradrop_object(plan, &plan.unit_template, position, &mut created, effects)?;
@@ -315,6 +349,17 @@ impl GameLogic {
             if let Some(chute) = self.objects.get_mut(&chute_id) {
                 chute.note_producer(transport);
                 chute.set_parachute_override_destination(plan.target_position);
+                // TransportContain::onRemoving transfers heading and applies the
+                // parent's velocity as a mass-scaled motive force to the chute.
+                if let Some((_, heading, velocity, pitch_rate)) = exit {
+                    if let Some(heading) = heading {
+                        chute.set_orientation_with_partition_owner(heading, &mut self.partition_manager);
+                    }
+                    if let Some(velocity) = velocity {
+                        chute.apply_motive_force(velocity * chute.physics_get_mass(), self.frame);
+                        chute.shock_pitch_rate = chute.center_of_mass_offset * pitch_rate;
+                    }
+                }
             }
             if let Some(rider) = self.objects.get_mut(&rider_id) {
                 rider.note_producer(transport);
