@@ -525,16 +525,6 @@ pub fn register_module_override(
         .register_override(name, module_type, create_proc, create_data_proc)
 }
 
-/// Compatibility descriptor admission on the same retained factory. Registration
-/// before subsystem initialization needs no staging or later cross-owner import.
-pub fn register_descriptor_set_global(descriptor_set: &TemplateModuleDescriptorSet) {
-    if let Ok(mut guard) = get_module_factory() {
-        guard
-            .get_or_insert_with(ModuleFactory::new)
-            .register_descriptor_set(descriptor_set);
-    }
-}
-
 impl ModuleFactory {
     /// Registers the descriptors advertised by a `ThingTemplate`.
     ///

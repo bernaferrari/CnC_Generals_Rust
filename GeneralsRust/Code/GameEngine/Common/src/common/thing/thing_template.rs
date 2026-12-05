@@ -25,7 +25,7 @@ pub use receiving_candidate::{
 use crate::common::system::Snapshotable;
 use crate::common::thing::module::{BaseModuleData, CapturedModuleData};
 use crate::common::thing::module_factory::{
-    ModuleFactory, ReceivingModuleError, get_module_factory, register_descriptor_set_global,
+    ModuleFactory, ReceivingModuleError, get_module_factory,
 };
 use crate::common::thing::sparse_match_finder::{
     SparseBitSet, SparseMatchCandidate, SparseMatchFinder,
@@ -1855,17 +1855,13 @@ impl ThingTemplate {
         );
     }
 
-    /// Returns the grouped module descriptors extracted from this template.
+    /// Returns the grouped descriptors for admission into a receiving catalog.
     pub fn module_descriptors(&self) -> ModuleDescriptorSet {
-        let descriptors = ModuleDescriptorSet {
+        ModuleDescriptorSet {
             behavior: self.behavior_module_info.descriptors(),
             draw: self.draw_module_info.descriptors(),
             client_update: self.client_update_module_info.descriptors(),
-        };
-
-        register_descriptor_set_global(&descriptors);
-
-        descriptors
+        }
     }
 
     /// Returns descriptors for client-update modules defined on this template.

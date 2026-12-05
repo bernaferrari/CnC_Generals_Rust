@@ -126,8 +126,8 @@ impl Object {
     /// Compatibility construction against an explicit harness module catalog.
     /// Tests use this when their probe constructor is not part of the standard
     /// GameLogic registration set; the catalog remains call-local ownership.
-    #[cfg(test)]
-    pub(crate) fn new_with_id_and_module_catalog(
+    #[cfg(any(test, feature = "test-ambient-services"))]
+    pub fn new_with_id_and_module_catalog(
         thing_template: Arc<dyn ThingTemplate>,
         object_id: ObjectID,
         object_status_mask: ObjectStatusMaskType,

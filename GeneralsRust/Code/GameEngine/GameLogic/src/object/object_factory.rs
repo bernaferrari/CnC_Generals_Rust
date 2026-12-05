@@ -344,7 +344,8 @@ impl ObjectFactory {
         let module_world = game_logic.owning_world_services();
         let module_catalog = module_world
             .as_ref()
-            .map(|services| services.common().module_factory.lock());
+            .map(|services| services.common().module_factory.lock())
+            .filter(|catalog| catalog.is_some());
         let module_factory = module_catalog
             .as_ref()
             .and_then(|catalog| catalog.as_ref());
@@ -547,15 +548,18 @@ impl ObjectFactory {
         if lookup.is_some() && module_factory.is_none() {
             return Err("native Object construction module catalog absent".into());
         }
-        // Compatibility births use the catalog owned by this factory. Admitting
-        // a manually constructed template's descriptors here is idempotent for
-        // world catalogs (their parser already registered the same descriptors)
-        // and gives standalone harness factories an explicit receiving owner.
+        // Explicit catalogs are already admitted by their caller. Register
+        // manually constructed template descriptors on the fallback factory
+        // only when it is the catalog supplying the constructors.
         let module_factory_slot = Arc::clone(&self.module_factory_slot);
-        let template_descriptors = template.module_descriptors();
-        let mut receiving_module_catalog = module_factory_slot.lock();
-        if let Some(factory) = receiving_module_catalog.as_mut() {
-            factory.register_descriptor_set(&template_descriptors);
+        let mut receiving_module_catalog = module_factory
+            .is_none()
+            .then(|| module_factory_slot.lock());
+        if let Some(factory) = receiving_module_catalog
+            .as_mut()
+            .and_then(|catalog| catalog.as_mut())
+        {
+            factory.register_descriptor_set(&template.module_descriptors());
             for (module_type, entries) in [
                 (ModuleType::Behavior, template.get_behavior_module_info()),
                 (ModuleType::Draw, template.get_draw_module_info()),
@@ -566,7 +570,11 @@ impl ObjectFactory {
                 }
             }
         }
-        let module_factory = module_factory.or(receiving_module_catalog.as_ref());
+        let module_factory = module_factory.or_else(|| {
+            receiving_module_catalog
+                .as_ref()
+                .and_then(|catalog| catalog.as_ref())
+        });
         let base_object = Object::new_with_id_admission(
             template.clone(),
             object_id,
@@ -996,8 +1004,6 @@ impl ObjectFactory {
         drawable.bind_visual_owner(visual_owner);
         let drawable = Arc::new(RwLock::new(drawable));
 
-        let _ = template.module_descriptors();
-
         let module_thing: Arc<dyn ModuleThing> =
             object::make_drawable_module_thing_handle(base_object, &drawable);
         let mut drawable_modules: Vec<(
@@ -1090,17 +1096,11 @@ impl ObjectFactory {
             }
         };
 
-        let mut installed = false;
         {
-            let receiving = self.module_factory_slot.lock();
-            if let Some(factory) = receiving.as_ref() {
-                install_drawable_modules(factory);
-                installed = true;
-            }
-        }
-
-        if !installed {
-            return Err("drawable module assembly requires its receiving catalog".into());
+            let mut receiving = self.module_factory_slot.lock();
+            let factory = receiving.get_or_insert_with(ModuleFactory::new);
+            factory.register_descriptor_set(&template.module_descriptors());
+            install_drawable_modules(factory);
         }
 
         if !drawable_modules.is_empty() {

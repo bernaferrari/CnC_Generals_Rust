@@ -14,7 +14,7 @@ use game_engine::common::thing::module::{
     BaseModuleData, Module, ModuleData, ModuleDataHandle, ModuleDataRead, ModuleInterfaceType, ModuleType, Thing as ModuleThing,
 };
 use game_engine::common::thing::module_factory::{
-    get_module_factory, init_module_factory, register_module_override,
+    ModuleFactory, get_module_factory, init_module_factory, register_module_override,
 };
 use game_engine::common::thing::thing_factory::{
     ensure_thing_factory_exists, get_thing_factory, try_get_thing_factory,
@@ -320,8 +320,23 @@ fn object(template: &Arc<dyn ThingTemplate>) -> Arc<RwLock<Object>> {
         .instances()
         .find_by_id(91311)
         .unwrap();
-    let object =
-        Object::new_with_id(template.clone(), ID, ObjectStatusMaskType::NONE, Some(team)).unwrap();
+    let mut catalog = ModuleFactory::new();
+    gamelogic::contain_module_overrides::register_module_overrides(&mut catalog).unwrap();
+    catalog.add_module_internal(
+        Some(sentinel_factory),
+        Some(sentinel_data),
+        ModuleType::Behavior,
+        SENTINEL_NAME,
+        ModuleInterfaceType::NONE,
+    );
+    let object = Object::new_with_id_and_module_catalog(
+        template.clone(),
+        ID,
+        ObjectStatusMaskType::NONE,
+        Some(team),
+        &catalog,
+    )
+    .unwrap();
     assert!(Arc::ptr_eq(
         &OBJECT_REGISTRY.get_object(ID).unwrap(),
         &object

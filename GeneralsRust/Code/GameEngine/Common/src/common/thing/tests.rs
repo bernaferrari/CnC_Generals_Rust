@@ -675,16 +675,14 @@ fn module_descriptor_helpers_reflect_module_info() {
 }
 
 #[test]
-fn module_descriptors_register_with_global_factory() {
-    let mut guard = get_module_factory().expect("module factory mutex poisoned");
-    let previous = guard.take();
-    *guard = Some(ModuleFactory::new());
-    drop(guard);
+fn template_descriptors_admit_into_the_receiving_factory_only() {
+    let _services = crate::common::common_services::CommonServicesScope::new();
+    *get_module_factory().expect("published module factory") = Some(ModuleFactory::new());
 
     let mut template = ThingTemplate::new();
     let behavior_data = ModuleDataHandle::new(BaseModuleData::new());
     template.behavior_module_info.add_module_info(
-        AsciiString::from("AutoHealBehavior"),
+        AsciiString::from("DescriptorOwnerFixture"),
         AsciiString::from("TagBehavior"),
         behavior_data,
         ModuleInterfaceType::BODY.0 as i32,
@@ -693,25 +691,19 @@ fn module_descriptors_register_with_global_factory() {
     );
 
     let descriptors = template.module_descriptors();
-    assert_eq!(descriptors.behavior.len(), 1, "descriptor not surfaced");
-
-    {
-        let guard = get_module_factory().expect("module factory mutex poisoned");
-        let factory = guard
+    assert_eq!(descriptors.behavior.len(), 1);
+    let name = AsciiString::from("DescriptorOwnerFixture");
+    let mut receiving = ModuleFactory::new();
+    receiving.register_descriptor_set(&descriptors);
+    assert!(receiving.descriptor_for(ModuleType::Behavior, &name).is_some());
+    assert!(
+        get_module_factory()
+            .unwrap()
             .as_ref()
-            .expect("module factory should be initialized for descriptor sync");
-        let name = AsciiString::from("AutoHealBehavior");
-        assert!(
-            factory
-                .descriptor_for(ModuleType::Behavior, &name)
-                .is_some(),
-            "descriptor should be recorded in global factory"
-        );
-    }
-
-    let mut guard = get_module_factory().expect("module factory mutex poisoned");
-    *guard = previous;
-    drop(guard);
+            .unwrap()
+            .descriptor_for(ModuleType::Behavior, &name)
+            .is_none()
+    );
 }
 
 #[test]
