@@ -36,16 +36,9 @@ pub fn select_named_list_box_row(
     }) else {
         return false;
     };
-    let result = effects.send_system_message_to_rc(
-        &window,
-        WindowMessage::User(GLM_SET_SELECTION),
-        index,
-        1,
-    );
-    if let Some(owner) = effects.window_manager_owner {
-        owner.complete_event_callbacks(effects);
-    }
-    result.is_handled()
+    effects
+        .send_system_message_to_rc(&window, WindowMessage::User(GLM_SET_SELECTION), index, 1)
+        .is_handled()
 }
 
 pub fn gadget_list_box_get_selected(
