@@ -238,9 +238,6 @@ pub struct ObjectStatus {
     /// Absolute host logic frame when eject InvulnerableTime expires (0 = inactive).
     #[serde(default)]
     pub eject_invulnerable_until_frame: u32,
-    /// The PilotFindVehicleUpdate wake and base latch are written by OXOB.
-    #[serde(skip)]
-    pub pilot_find_vehicle: Option<PilotFindVehicleState>,
     /// C++ OBJECT_STATUS_PARACHUTING residual (OCL_EjectPilotViaParachute /
     /// AmericaParachute host residual). Pilot sinks until ground.
     #[serde(default)]

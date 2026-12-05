@@ -43,6 +43,7 @@ pub enum ConstructorLookupError {
 pub struct ObjectRoster<T> {
     // Keep the ID table compact and retire each Object in its original allocation.
     map: FxHashMap<ObjectId, Box<T>>,
+    pilot_find_vehicle: FxHashMap<ObjectId, super::core::PilotFindVehicleState>,
     registration_order: Vec<ObjectId>,
     /// Reused across ordered mutable scans while list membership is stable.
     registration_positions: Option<FxHashMap<ObjectId, usize>>,
@@ -73,6 +74,7 @@ impl<T> Default for ObjectRoster<T> {
     fn default() -> Self {
         Self {
             map: FxHashMap::default(),
+            pilot_find_vehicle: FxHashMap::default(),
             registration_order: Vec::new(),
             registration_positions: None,
             #[cfg(any(test, feature = "test-object-roster"))]
@@ -226,6 +228,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         if !self.map.contains_key(&id) {
             self.prepend_registered(id);
         }
+        self.pilot_find_vehicle.remove(&id);
         self.map.insert(id, Box::new(object)).map(|object| *object)
     }
 
@@ -241,6 +244,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
 
     pub fn remove_owned(&mut self, id: &ObjectId) -> Option<Box<T>> {
         let object = self.map.remove(id)?;
+        self.pilot_find_vehicle.remove(id);
         self.mark_objects_mutably_accessed();
         let count = self.registration_order.len();
         self.registration_order.retain(|existing| existing != id);
@@ -253,9 +257,37 @@ impl<T: RosterEntry> ObjectRoster<T> {
     pub fn clear(&mut self) {
         self.mark_objects_mutably_accessed();
         self.map.clear();
+        self.pilot_find_vehicle.clear();
         self.registration_order.clear();
         self.registration_positions = None;
         self.ordinary_lookup_hidden_ids = None;
+    }
+
+    /// C++ PilotFindVehicleUpdate starts with UPDATE_SLEEP_NONE at birth.
+    pub fn initialize_pilot_find_vehicle(&mut self, id: ObjectId, frame: u32) {
+        assert!(
+            self.map.contains_key(&id),
+            "pilot module requires an admitted object"
+        );
+        let previous = self.pilot_find_vehicle.insert(
+            id,
+            super::core::PilotFindVehicleState {
+                next_wake_frame: Some(frame.saturating_add(1)),
+                did_move_to_base: false,
+            },
+        );
+        assert!(previous.is_none(), "pilot module initialized twice");
+    }
+
+    pub fn pilot_find_vehicle(&self, id: ObjectId) -> Option<super::core::PilotFindVehicleState> {
+        self.pilot_find_vehicle.get(&id).copied()
+    }
+
+    pub fn pilot_find_vehicle_mut(
+        &mut self,
+        id: ObjectId,
+    ) -> Option<&mut super::core::PilotFindVehicleState> {
+        self.pilot_find_vehicle.get_mut(&id)
     }
 
     pub fn failed_retirement_reason(&self) -> Option<&str> {
@@ -476,6 +508,33 @@ mod tests {
                 token: &self.token,
             }
         }
+    }
+
+    #[test]
+    fn pilot_find_vehicle_component_follows_object_lifetimes() {
+        let id = ObjectId(7);
+        let mut world = ObjectRoster::default();
+        let mut peer = ObjectRoster::default();
+        world.admit(id, Entry::new(id));
+        peer.admit(id, Entry::new(id));
+        world.initialize_pilot_find_vehicle(id, 11);
+        peer.initialize_pilot_find_vehicle(id, 51);
+        world.pilot_find_vehicle_mut(id).unwrap().did_move_to_base = true;
+
+        world.remove_owned(&id).unwrap();
+        world.admit(id, Entry::new(id));
+        assert!(world.pilot_find_vehicle(id).is_none());
+        world.initialize_pilot_find_vehicle(id, 21);
+        let replacement = world.pilot_find_vehicle(id).unwrap();
+        assert_eq!(replacement.next_wake_frame, Some(22));
+        assert!(!replacement.did_move_to_base);
+
+        world.clear();
+        assert!(world.pilot_find_vehicle(id).is_none());
+        assert_eq!(
+            peer.pilot_find_vehicle(id).unwrap().next_wake_frame,
+            Some(52)
+        );
     }
 
     #[test]

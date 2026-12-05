@@ -46,6 +46,18 @@ impl HostObjectStore {
         self.0.admit(id, object);
     }
 
+    pub(in crate::game_logic) fn initialize_pilot_find_vehicle(&mut self, id: ObjectId, frame: u32) {
+        self.0.initialize_pilot_find_vehicle(id, frame);
+    }
+
+    pub(crate) fn pilot_find_vehicle(&self, id: ObjectId) -> Option<PilotFindVehicleState> {
+        self.0.pilot_find_vehicle(id)
+    }
+
+    pub(crate) fn pilot_find_vehicle_mut(&mut self, id: ObjectId) -> Option<&mut PilotFindVehicleState> {
+        self.0.pilot_find_vehicle_mut(id)
+    }
+
     /// Remove outgoing partition stamps from live and retained retired actors.
     pub(in crate::game_logic) fn retire_owned_scalar_stamps(
         &mut self,
@@ -272,6 +284,10 @@ impl<'a> HostObjectRead<'a> {
 
     pub(crate) fn controller_is_human(self, id: u32) -> Option<bool> {
         self.players?.get(&id).map(|player| player.is_human)
+    }
+
+    pub(crate) fn pilot_find_vehicle(self, id: ObjectId) -> Option<PilotFindVehicleState> {
+        self.store.pilot_find_vehicle(id)
     }
 
     pub fn lookup(self, id: &ObjectId) -> Option<&'a Object> {

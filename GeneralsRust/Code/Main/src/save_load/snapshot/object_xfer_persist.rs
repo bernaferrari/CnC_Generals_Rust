@@ -538,8 +538,9 @@ pub(super) fn apply(
     }
     for entry in &payload.objects {
         let receiving_pilot = game_logic
-            .host_object(ObjectId(entry.object_id))
-            .is_some_and(|object| object.status.pilot_find_vehicle.is_some());
+            .host_objects()
+            .pilot_find_vehicle(ObjectId(entry.object_id))
+            .is_some();
         if entry.pilot_find_vehicle.is_some() != receiving_pilot {
             return Err(SaveLoadError::Corrupted(format!(
                 "saved object {} does not match the receiving PilotFindVehicleUpdate module",
@@ -578,7 +579,7 @@ fn capture(game_logic: &GameLogic) -> ObjectXferPersistPayload {
     for (id, object) in game_logic.host_objects().registered() {
         objects.push(ObjectXferPersist {
             object_id: id.0,
-            pilot_find_vehicle: object.status.pilot_find_vehicle,
+            pilot_find_vehicle: game_logic.host_objects().pilot_find_vehicle(*id),
             disabled_held: object.status.disabled_held,
             single_use_command_used: object.core.single_use_command_used,
             ai_attitude: object.ai_attitude,
@@ -993,8 +994,11 @@ fn apply_payload(
             .cur_locomotor_name
             .as_deref()
             .and_then(|name| game_logic.resolve_receiving_locomotor(name));
+        if let Some(saved) = entry.pilot_find_vehicle {
+            *game_logic.objects.pilot_find_vehicle_mut(id)
+                .expect("validated receiving pilot module") = saved;
+        }
         if let Some(object) = game_logic.objects.get_mut(&id) {
-            object.status.pilot_find_vehicle = entry.pilot_find_vehicle;
             object.set_held_mask_without_callbacks(entry.disabled_held);
             object.core.single_use_command_used = entry.single_use_command_used;
             object.ai_attitude = entry.ai_attitude;

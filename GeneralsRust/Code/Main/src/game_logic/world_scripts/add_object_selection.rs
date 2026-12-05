@@ -194,7 +194,12 @@ impl GameLogic {
         mut object: Object,
     ) -> generals_sim::GameLogicResult<()> {
         self.prepare_host_object_admission(&mut object)?;
-        self.objects.admit(object.id, object);
+        let id = object.id;
+        let has_pilot_update = object.get_template().pilot_find_vehicle.is_some();
+        self.objects.admit(id, object);
+        if has_pilot_update {
+            self.objects.initialize_pilot_find_vehicle(id, self.frame);
+        }
         Ok(())
     }
 
@@ -203,11 +208,17 @@ impl GameLogic {
         mut object: Object,
     ) -> generals_sim::GameLogicResult<generals_sim::object::ConstructorLookupReceipt> {
         self.prepare_host_object_admission(&mut object)?;
-        self.objects.admit_constructor_lookup(object).map_err(|(object, reason)| {
+        let id = object.id;
+        let has_pilot_update = object.get_template().pilot_find_vehicle.is_some();
+        let receipt = self.objects.admit_constructor_lookup(object).map_err(|(object, reason)| {
             generals_sim::GameLogicError::Configuration(format!(
                 "Object {} constructor lookup: {reason}", object.id,
             ))
-        })
+        })?;
+        if has_pilot_update {
+            self.objects.initialize_pilot_find_vehicle(id, self.frame);
+        }
+        Ok(receipt)
     }
 
     fn prepare_host_object_admission(&mut self, object: &mut Object) -> generals_sim::GameLogicResult<()> {

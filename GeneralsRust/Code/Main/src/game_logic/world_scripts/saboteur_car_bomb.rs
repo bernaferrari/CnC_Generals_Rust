@@ -32,15 +32,15 @@ impl GameLogic {
     pub(in super::super) fn try_pilot_find_vehicle_residual(&mut self, pilot_id: ObjectId) {
         use crate::game_logic::host_usa_pilot::should_pilot_base_center_fallback;
 
-        let Some(pilot) = self.objects.get(&pilot_id) else {
+        let Some(runtime) = self.objects.pilot_find_vehicle(pilot_id) else {
             return;
         };
-        let Some(runtime) = pilot.status.pilot_find_vehicle else {
-            return;
-        };
-        if !pilot.is_alive() || runtime.next_wake_frame.is_none_or(|wake| wake > self.frame) {
+        if runtime.next_wake_frame.is_none_or(|wake| wake > self.frame) {
             return;
         }
+        let Some(pilot) = self.objects.get(&pilot_id).filter(|pilot| pilot.is_alive()) else {
+            return;
+        };
         let Some(scan) = pilot.get_template().pilot_find_vehicle else {
             return;
         };
@@ -57,13 +57,9 @@ impl GameLogic {
         };
         let idle = pilot.ai_state() == AIState::Idle;
         self.objects
-            .get_mut(&pilot_id)
-            .expect("receiving pilot is still installed")
-            .status
-            .pilot_find_vehicle = Some(crate::game_logic::PilotFindVehicleState {
-                next_wake_frame,
-                ..runtime
-            });
+            .pilot_find_vehicle_mut(pilot_id)
+            .expect("receiving pilot module is still installed")
+            .next_wake_frame = next_wake_frame;
         let Some(owner) = computer_owner.filter(|_| !disabled && idle) else {
             return;
         };
@@ -138,15 +134,15 @@ impl GameLogic {
                     &mut crate::game_logic::ScriptPresentationEffects::default()
                         .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 );
-                if let Some(runtime) = pilot.status.pilot_find_vehicle.as_mut() {
-                    runtime.did_move_to_base = false;
-                }
                 pilot.set_ai_state(
                     AIState::Entering,
                     self.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
                 pilot.ignored_obstacle_id = Some(vehicle_id);
+            }
+            if let Some(runtime) = self.objects.pilot_find_vehicle_mut(pilot_id) {
+                runtime.did_move_to_base = false;
             }
             self.path_approach_with_state_ignoring(
                 pilot_id,
@@ -174,9 +170,9 @@ impl GameLogic {
             pilot.clear_target(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
             ));
-            if let Some(runtime) = pilot.status.pilot_find_vehicle.as_mut() {
-                runtime.did_move_to_base = true;
-            }
+        }
+        if let Some(runtime) = self.objects.pilot_find_vehicle_mut(pilot_id) {
+            runtime.did_move_to_base = true;
         }
         self.path_approach_with_state(pilot_id, base_pos, AIState::Moving);
         self.usa_pilot.record_base_center_move();

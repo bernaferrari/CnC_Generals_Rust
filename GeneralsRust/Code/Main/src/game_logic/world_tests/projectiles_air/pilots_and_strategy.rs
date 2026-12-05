@@ -130,7 +130,7 @@ fn pilot_find_vehicle_base_center_fallback_residual() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        assert!(!p.pilot_did_move_to_base());
+        assert!(!game_logic.host_objects().pilot_find_vehicle(pilot_id).unwrap().did_move_to_base);
     }
 
     assert_eq!(game_logic.usa_pilot_residual().base_center_moves, 0);
@@ -145,7 +145,7 @@ fn pilot_find_vehicle_base_center_fallback_residual() {
             .host_object(pilot_id)
             .expect("pilot after fallback");
         assert!(
-            p.pilot_did_move_to_base(),
+            game_logic.host_objects().pilot_find_vehicle(pilot_id).unwrap().did_move_to_base,
             "m_didMoveToBase residual must latch after fallback"
         );
         assert_eq!(
@@ -202,7 +202,7 @@ fn pilot_find_vehicle_base_center_fallback_residual() {
     game_logic.frame += 1;
     game_logic.update_ai(&[pilot_with_unset_center, cc_id], 1.0 / 30.0).unwrap();
     let waiting = game_logic.host_object(pilot_with_unset_center).unwrap();
-    assert!(!waiting.pilot_did_move_to_base());
+    assert!(!game_logic.host_objects().pilot_find_vehicle(pilot_with_unset_center).unwrap().did_move_to_base);
     assert_eq!(waiting.ai_state(), AIState::Idle);
     assert_eq!(game_logic.usa_pilot_residual().base_center_moves, 1);
 
