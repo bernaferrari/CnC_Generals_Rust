@@ -105,7 +105,7 @@ use crate::gui::callbacks::{
     wol_status_menu_update, wol_welcome_menu_init, wol_welcome_menu_input,
     wol_welcome_menu_shutdown, wol_welcome_menu_system, wol_welcome_menu_update,
 };
-use crate::gui::{MAX_DRAW_DATA, MAX_WINDOWS};
+use crate::gui::MAX_DRAW_DATA;
 
 use crate::gui::header_template::get_header_template_manager;
 use game_engine::common::name_key_generator::NameKeyGenerator;
@@ -218,6 +218,8 @@ pub struct WindowManager {
 
     // Statistics
     window_count: usize,
+    #[cfg(test)]
+    test_window_limit: Option<usize>,
     next_window_id: WindowId,
 
     // Screen size for layout scaling (defaults to 800x600)
@@ -324,6 +326,8 @@ impl WindowManager {
             layouts: Vec::new(),
             layout_source: None,
             window_count: 0,
+            #[cfg(test)]
+            test_window_limit: None,
             next_window_id: 1,
             screen_size: (800, 600),
             radio_groups: HashMap::new(),

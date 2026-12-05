@@ -72,15 +72,7 @@ fn local_manager(free_windows: usize, deferred: bool) -> WindowManager {
     layout.borrow_mut().add_window(existing.clone());
     manager.register_tab_list(vec![existing.clone()]);
     manager.test_set_focus(Some(&existing)).unwrap();
-    while manager.window_count < MAX_WINDOWS - free_windows {
-        // Capacity fillers are unrelated unnamed windows. Keep their IDs
-        // disjoint from the thread's low sequential authored NameKeys; using
-        // the process-wide auto counter makes this depend on test ordering.
-        let filler_id = i32::MAX - manager.window_count as WindowId;
-        manager
-            .test_create_window_with_id(None, 0, 0, 10, 10, filler_id)
-            .unwrap();
-    }
+    manager.test_window_limit = Some(manager.window_count + free_windows);
     if deferred {
         manager.destroy_window(existing).unwrap();
     }
@@ -105,7 +97,7 @@ fn load(
 }
 
 #[test]
-fn public_layout_loaders_remove_first_root_when_second_hits_real_capacity() {
+fn public_layout_loaders_remove_first_root_when_second_allocation_fails() {
     crate::test_support::ensure_ambient_host();
     for with_layout in [false, true] {
         let dir = tempfile::tempdir().unwrap();
@@ -122,7 +114,7 @@ fn public_layout_loaders_remove_first_root_when_second_hits_real_capacity() {
     }
 }
 #[test]
-fn public_layout_loaders_remove_root_and_first_child_when_later_child_hits_capacity() {
+fn public_layout_loaders_remove_root_and_first_child_when_later_child_allocation_fails() {
     crate::test_support::ensure_ambient_host();
     for with_layout in [false, true] {
         let dir = tempfile::tempdir().unwrap();
@@ -142,7 +134,7 @@ fn public_layout_loaders_remove_root_and_first_child_when_later_child_hits_capac
         let child_id = NameKeyGenerator::name_to_key("CreatedChild") as WindowId;
         assert!(
             !manager.window_by_id.contains_key(&child_id),
-            "candidate child must not already identify a capacity filler"
+            "candidate child needs an unused window ID"
         );
         let before = Baseline::capture(&manager);
         assert!(matches!(
@@ -191,6 +183,26 @@ fn successful_public_layout_loaders_keep_script_root_and_child_order() {
         );
     }
 }
+#[test]
+fn public_layout_loader_can_exceed_the_unused_cpp_window_count_constant() {
+    crate::test_support::ensure_ambient_host();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("LargeLayout.wnd");
+    let mut layout = root("LargeLayoutParent");
+    layout.truncate(layout.rfind("END").unwrap());
+    for index in 0..576 {
+        layout.push_str(&root(&format!("LargeLayoutChild{index}")));
+    }
+    layout.push_str("END\n");
+    std::fs::write(&path, layout).unwrap();
+
+    let mut manager = WindowManager::new();
+    let info = load(&mut manager, &path, true).unwrap();
+    assert_eq!(manager.window_count(), 577);
+    assert_eq!(info.windows.len(), 1);
+    assert_eq!(info.windows[0].borrow().children().len(), 576);
+}
+
 #[test]
 fn parser_failure_never_registers_a_candidate_layout() {
     crate::test_support::ensure_ambient_host();
@@ -348,7 +360,7 @@ fn rollback_reclaims_selected_candidate_widget_before_restoring_existing_group()
     effects));
     assert!(
         matches!(error, Err(WindowError::OutOfWindows)),
-        "actual manager capacity failure after candidate selection"
+        "injected allocation failure after candidate selection"
     );
     crate::gui::game_window::WindowEventEffects::with_standalone(|effects| manager.rollback_failed_layout(layout, info, before, effects));
     baseline.assert_restored(&manager);

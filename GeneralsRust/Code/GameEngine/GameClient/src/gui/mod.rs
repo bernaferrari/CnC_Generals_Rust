@@ -322,9 +322,6 @@ pub use integrated_ui_system::{
     IntegratedUIError, IntegratedUISystem, IntegratedUISystemBuilder, UICommand,
 };
 
-/// Maximum number of windows that can be created
-pub const MAX_WINDOWS: usize = 576;
-
 /// Cursor movement tolerance (squared)
 pub const CURSOR_MOVE_TOL_SQ: i32 = 4;
 

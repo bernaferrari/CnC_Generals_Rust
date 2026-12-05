@@ -23,7 +23,7 @@ use crate::gui::w3d_gadget_draw::{
     w3d_power_draw, w3d_power_draw_a, w3d_right_hud_draw, w3d_shell_menu_scheme_draw,
     w3d_thin_border_draw,
 };
-use crate::gui::{MAX_DRAW_DATA, MAX_WINDOWS};
+use crate::gui::MAX_DRAW_DATA;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::fs;

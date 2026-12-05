@@ -56,7 +56,8 @@ impl WindowManager {
         send_create: bool,
         effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     ) -> WindowResult<Rc<RefCell<GameWindow>>> {
-        if self.window_count >= MAX_WINDOWS {
+        #[cfg(test)]
+        if self.test_window_limit.is_some_and(|limit| self.window_count >= limit) {
             return Err(WindowError::OutOfWindows);
         }
 
