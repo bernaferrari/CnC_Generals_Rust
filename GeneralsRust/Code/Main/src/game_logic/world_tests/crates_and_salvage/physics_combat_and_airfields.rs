@@ -1940,30 +1940,48 @@ fn airfield_runway_reservation_limits_parallel_takeoff() {
         airfield_runway_count(true, PARKING_PLACE_AIRFIELD_NUM_COLS),
         2
     );
-    let mut logic = GameLogic::new();
-    // C++ ParkingPlaceBehavior::reserveRunway requires an authored module
-    // (retail AmericaAirfield: HasRunways=Yes NumCols=2).
-    use crate::game_logic::ParkingPlaceMetadata;
-    {
-        let mut af_t = ThingTemplate::new("RunwayAF");
-        af_t.add_kind_of(KindOf::Structure);
-        af_t.add_kind_of(KindOf::FSAirfield);
-        af_t.parking_place = Some(ParkingPlaceMetadata {
-            num_rows: 2,
-            num_cols: 2,
-            approach_height: 50.0,
-            landing_deck_height_offset: 0.0,
-            has_runways: true,
-            park_in_hangars: true,
-            heal_amount_per_second: 10.0,
-        });
-        logic.templates.insert("RunwayAF".into(), af_t);
-        let mut jt = ThingTemplate::new("RunwayJet");
-        jt.add_kind_of(KindOf::Aircraft);
-        jt.add_kind_of(KindOf::Attackable);
-        jt.primary_weapon_name = Some("AmericaJetRaptorRocketPods".into());
-        logic.templates.insert("RunwayJet".into(), jt);
+    fn runway_world() -> GameLogic {
+        let mut logic = GameLogic::new();
+        // The receiving archive requires the same authored parking and AI modules.
+        let content = crate::assets::ReceivingObjectContent::from_sources([(
+            "runway-reservations.ini".into(),
+            r#"
+Object RunwayAF
+  KindOf = STRUCTURE FS_AIRFIELD
+  Body = ActiveBody ModuleTag_Body
+    MaxHealth = 1000
+    InitialHealth = 1000
+  End
+  Behavior = ParkingPlaceBehavior ModuleTag_Parking
+    HealAmountPerSecond = 10
+    NumRows = 2
+    NumCols = 2
+    HasRunways = Yes
+    ApproachHeight = 50
+    ParkInHangars = Yes
+  End
+End
+Object RunwayJet
+  KindOf = VEHICLE AIRCRAFT
+  Body = ActiveBody ModuleTag_Body
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+  Behavior = JetAIUpdate ModuleTag_AI
+    NeedsRunway = Yes
+  End
+End
+"#
+            .into(),
+        )])
+        .unwrap();
+        logic.admit_receiving_module_content(content).unwrap();
+        logic.templates.get_mut("RunwayJet").unwrap().primary_weapon_name =
+            Some("AmericaJetRaptorRocketPods".into());
+
+        logic
     }
+    let mut logic = runway_world();
     let af = logic
         .create_object("RunwayAF", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("af");
@@ -2037,8 +2055,7 @@ fn airfield_runway_reservation_limits_parallel_takeoff() {
     let builder = crate::save_load::SnapshotBuilder::new();
     let archive = builder.create_world_snapshot(&logic).unwrap().to_bytes().unwrap();
     let saved = crate::save_load::snapshot::WorldSnapshot::from_bytes(&archive).unwrap();
-    let mut restored = GameLogic::new();
-    restored.templates = logic.templates.clone();
+    let mut restored = runway_world();
     builder.restore_from_snapshot(&saved, &mut restored).unwrap();
     assert_eq!(restored.airfield_runways.slots(af), logic.airfield_runways.slots(af));
     restored.transfer_runway_reservation_to_next_in_line(queued.occupant.unwrap());
