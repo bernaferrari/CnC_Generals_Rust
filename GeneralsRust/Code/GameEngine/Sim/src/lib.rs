@@ -11,6 +11,7 @@ pub mod battle_plan;
 pub mod beacon;
 pub mod bridge_behavior;
 pub mod build_list;
+pub mod cave;
 pub mod chinook;
 pub mod combat;
 pub mod command;
