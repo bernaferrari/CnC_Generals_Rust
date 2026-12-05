@@ -9,7 +9,7 @@ use crate::gui::menu_flags::{
 };
 use crate::gui::shell::Color as WindowColor;
 use crate::gui::{
-    GLM_DOUBLE_CLICKED, GameWindow, KeyModifiers, WindowLayout, WindowMessage, WindowMsgData,
+    GLM_DOUBLE_CLICKED, GLM_SELECTED, GameWindow, KeyModifiers, WindowLayout, WindowMessage, WindowMsgData,
     WindowMsgHandled, queue_shell_hide, queue_shell_pop, queue_shell_show,
     queue_shell_shutdown_complete, show_shell_map_if_available, write_input_focus_response,
 };
@@ -1366,17 +1366,14 @@ pub fn save_load_menu_system(
             }
             WindowMsgHandled::Ignored
         }
+        WindowMessage::User(GLM_SELECTED) if data1 as i32 == effects.save_load().listbox_games => {
+            // The listbox is still borrowed by input dispatch. Refresh its
+            // sibling action buttons when that dispatch completes.
+            queue_menu_actions_refresh_after_dispatch(effects);
+            WindowMsgHandled::Handled
+        }
         WindowMessage::GadgetSelected => {
             let control_id = data1 as i32;
-            if control_id == effects.save_load().listbox_games {
-                // The listbox itself is still mutably borrowed by input
-                // dispatch. Refresh its sibling action buttons after the
-                // borrow unwinds, rather than falsely treating the selection
-                // as absent or panicking on a re-entrant RefCell borrow.
-                queue_menu_actions_refresh_after_dispatch(effects);
-                return WindowMsgHandled::Handled;
-            }
-
             if control_id == effects.save_load().button_load {
                 if let Some(selected) = process_load_button_press(window, effects) {
                     dispatch_load_without_popup_confirmation(selected, effects);
@@ -1861,7 +1858,7 @@ fn live_popup_save_load_window_visible(
 }
 
 /// Select a genuine save-game entry in the retail listbox and send the same
-/// parent `GadgetSelected` notification that updates the C++ action buttons.
+/// parent `GLM_SELECTED` notification that updates the C++ action buttons.
 fn select_live_popup_save_game_matching_like_cpp(
     predicate: impl Fn(&PopupSaveLoadEntry) -> bool,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
@@ -1884,7 +1881,7 @@ fn select_live_popup_save_game_matching_like_cpp(
     };
     let listbox_id = effects.save_load().listbox_games;
 
-    let selected = {
+    let selected_row = {
         let mut listbox_window = listbox_window.borrow_mut();
         let Some(listbox) = listbox_window.list_box_mut() else {
             return false;
@@ -1903,18 +1900,18 @@ fn select_live_popup_save_game_matching_like_cpp(
                     .get(*index as usize)
                     .is_some_and(&predicate)
             })
-            .is_some_and(|row| listbox.select_index(row, KeyModifiers::none()))
+            .filter(|&row| listbox.select_index(row, KeyModifiers::none()))
     };
-    if !selected {
+    let Some(selected_row) = selected_row else {
         return false;
-    }
+    };
 
     let handled = parent
         .borrow_mut()
         .send_system_message(
-            WindowMessage::GadgetSelected,
+            WindowMessage::User(GLM_SELECTED),
             listbox_id as WindowMsgData,
-            0,
+            selected_row as WindowMsgData,
             effects,
         )
         .is_handled();
