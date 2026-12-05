@@ -74,8 +74,6 @@ pub use registry::{
 };
 pub use scene_submission::{SceneLineDesc, SceneLineId, SceneSubmission};
 pub use snapshot::Snapshotable;
-#[cfg(test)]
-pub use snapshot::{Snapshot, SnapshotManager};
 pub use subsystem_interface::{SubsystemInterface, SubsystemResult, SubsystemState};
 pub use xfer::{
     Color, RGBAColorInt, RGBAColorReal, RealRange, Xfer, XferBlockSize, XferMode, XferOptions,

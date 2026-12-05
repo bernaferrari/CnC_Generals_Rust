@@ -198,7 +198,6 @@ impl<R: Read> XferLoad<R> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::snapshot::Snapshot;
     use super::*;
     use std::io::Cursor;
 
@@ -330,52 +329,56 @@ mod tests {
     }
 
     #[test]
-    fn xfer_snapshot_visits_existing_object_instead_of_replacing() {
-        // C++ XferLoad::xferSnapshot (XferLoad.cpp:150-167) calls
-        // snapshot->xfer(this) then TheGameState->addPostProcessSnapshot
-        // unless XO_NO_POST_PROCESSING. Pre-fix Rust replaced *snapshot via
-        // Snapshot::load_from_reader (a different blob layout).
+    fn xfer_snapshot_visits_existing_object_and_leaves_the_following_record() {
+        // C++ XferLoad::xferSnapshot (XferLoad.cpp:150–167) invokes the supplied
+        // object's visitor, then queues it for post-processing unless disabled.
         use super::super::xfer::XferOptions;
-        use super::super::xfer_save::XferSave;
+        use std::{cell::Cell, rc::Rc};
 
-        let mut saved = Snapshot::new(42, 3.5);
-        saved.add_data(b"visit-me");
-        saved.set_metadata("k".to_string(), "v".to_string());
-        let mut encoded = Vec::new();
-        {
-            let mut save = XferSave::new(Cursor::new(&mut encoded), 1);
-            saved.xfer(&mut save).expect("visitor save");
+        struct ReceivingRecord {
+            value: u32,
+            local_key: u32,
         }
 
-        let mut loaded = Snapshot::new(0, 0.0);
-        loaded.add_data(b"stale");
-        let post_process_calls = std::sync::Arc::new(std::sync::Mutex::new(0u32));
-        {
+        impl Snapshotable for ReceivingRecord {
+            fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
+                xfer.xfer_readonly(&self.value.to_ne_bytes())
+                    .map_err(|error| error.to_string())
+            }
+
+            fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
+                xfer.xfer_unsigned_int(&mut self.value)
+                    .map_err(|error| error.to_string())
+            }
+
+            fn load_post_process(&mut self) -> Result<(), String> {
+                Ok(())
+            }
+        }
+
+        let mut encoded = 42_u32.to_ne_bytes().to_vec();
+        encoded.push(0xab);
+        for (options, expected_calls) in [(0, 1), (XferOptions::NO_POST_PROCESSING, 0)] {
             let mut load = XferLoad::new(Cursor::new(&encoded), 1);
-            let calls = std::sync::Arc::clone(&post_process_calls);
+            load.set_options(options);
+            let calls = Rc::new(Cell::new(0));
+            let callback_calls = Rc::clone(&calls);
             load.set_post_process_snapshot_callback(Some(Box::new(move || {
-                *calls.lock().expect("post-process lock") += 1;
+                callback_calls.set(callback_calls.get() + 1);
             })));
-            load.xfer_snapshot(&mut loaded).expect("visitor load");
-        }
-        assert_eq!(loaded.frame_number(), 42);
-        assert_eq!(loaded.timestamp(), 3.5);
-        assert_eq!(loaded.data(), b"visit-me");
-        assert_eq!(loaded.get_metadata("k"), Some(&"v".to_string()));
-        assert_eq!(*post_process_calls.lock().expect("post-process lock"), 1);
 
-        let mut skipped = Snapshot::new(0, 0.0);
-        let skipped_calls = std::sync::Arc::new(std::sync::Mutex::new(0u32));
-        {
-            let mut load = XferLoad::new(Cursor::new(&encoded), 1);
-            load.set_options(XferOptions::NO_POST_PROCESSING);
-            let calls = std::sync::Arc::clone(&skipped_calls);
-            load.set_post_process_snapshot_callback(Some(Box::new(move || {
-                *calls.lock().expect("skip lock") += 1;
-            })));
-            load.xfer_snapshot(&mut skipped).expect("no post-process");
+            let mut receiving = ReceivingRecord {
+                value: 0,
+                local_key: 731,
+            };
+            load.xfer_snapshot(&mut receiving).expect("visitor load");
+            assert_eq!(receiving.value, 42);
+            assert_eq!(receiving.local_key, 731);
+            assert_eq!(calls.get(), expected_calls);
+
+            let mut sentinel = 0;
+            load.xfer_unsigned_byte(&mut sentinel).unwrap();
+            assert_eq!(sentinel, 0xab);
         }
-        assert_eq!(skipped.frame_number(), 42);
-        assert_eq!(*skipped_calls.lock().expect("skip lock"), 0);
     }
 }
