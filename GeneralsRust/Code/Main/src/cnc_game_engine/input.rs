@@ -2276,8 +2276,28 @@ impl CnCGameEngine {
             }
         }
 
+        // RTS3DScene::Flush draws projected shadows on every rendered world,
+        // including the shell map, before the gameplay selection overlay.
+        #[cfg(feature = "game_client")]
+        let projected_shadow_ids = {
+            let assets = &self.application_assets;
+            self.render_pipeline.admit_native_projected_shadows(
+                &self.game_logic,
+                use_shadow_decals,
+                |path| {
+                    assets
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner())
+                        .archive_file_system_mut()
+                        .open_file_sync(path)
+                        .ok()
+                },
+            )
+        };
+        #[cfg(not(feature = "game_client"))]
+        let projected_shadow_ids = std::collections::HashSet::new();
+
         // Screen-space health bars and drag marquee use the frozen presentation.
-        // W3D scene effects such as shadows and targeting radii share the ground pass.
         if !skip_world_scene && matches!(self.current_state, GameState::InGame | GameState::Paused)
         {
             let (display_w, display_h) = super::types::logical_window_extent(&self.window);
@@ -2316,16 +2336,6 @@ impl CnCGameEngine {
                 .filter(|id| *id != 0);
             #[cfg(not(feature = "game_client"))]
             let hovered_drawable = None;
-            #[cfg(feature = "game_client")]
-            let projected_shadow_ids = {
-                let assets = &self.application_assets;
-                self.render_pipeline.admit_native_projected_shadows(&self.game_logic, use_shadow_decals, |path| {
-                    assets.lock().unwrap_or_else(|error| error.into_inner())
-                        .archive_file_system_mut().open_file_sync(path).ok()
-                })
-            };
-            #[cfg(not(feature = "game_client"))]
-            let projected_shadow_ids = std::collections::HashSet::new();
             crate::graphics::selection_renderer::enqueue_selection_render(
                 &mut self.render_pipeline,
                 &self.game_logic.session_view.camera.view_matrix,
