@@ -88,6 +88,10 @@ impl GameLogic {
         let ground_heights: Vec<(ObjectId, std::sync::Weak<()>, f32)> = {
             let mut out = Vec::new();
             for (id, o) in self.objects.registered() {
+                // The cargo delivery update already installs this plane's position.
+                if self.authored_paradrop_owns_motion(*id, o) {
+                    continue;
+                }
                 // The projectile phase advances the actor's owned flight.
                 if self
                     .combat_system

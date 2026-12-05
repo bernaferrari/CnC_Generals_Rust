@@ -336,12 +336,22 @@ impl GameLogic {
         )
     }
 
+    pub(in crate::game_logic) fn authored_paradrop_owns_motion(
+        &self,
+        id: ObjectId,
+        object: &crate::game_logic::Object,
+    ) -> bool {
+        object.paradrop_transport_target.is_some()
+            && object.is_alive()
+            && self.host_paradrops.owns_transport(id)
+    }
+
     pub(crate) fn update_paradrop_cargo_planes_with_effects(
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         use crate::game_logic::host_deliver_payload::{
-            head_off_map_exit_point_residual, is_off_map_residual,
+            B52_SPEED_PER_FRAME, head_off_map_exit_point_residual, is_off_map_residual,
         };
         use crate::game_logic::host_paradrop::{
             HostParadropPhase, PARADROP_DELIVERY_DISTANCE, PARADROP_PARACHUTE_CONTAINER,
@@ -401,20 +411,35 @@ impl GameLogic {
             let dx = target.x - pos.x;
             let dz = target.z - pos.z;
             let dist = (dx * dx + dz * dz).sqrt();
-            let speed = 18.0_f32;
+            let speed = if owns_delivery.is_some() {
+                B52_SPEED_PER_FRAME
+            } else {
+                18.0
+            };
+            let delivering = matches!(owns_delivery, Some((_, HostParadropPhase::Dropping)));
             let mut new_pos = pos;
             new_pos.y = new_pos.y.max(150.0);
-            if dist > 1.0 || (dist > 0.0 && owns_delivery.is_some()) {
+            if delivering {
+                // C++ DeliveringState leaves the ApproachState flight command active.
+                // Keep flying through the drop zone while the doors open and each chute exits.
+                let heading = o.get_orientation();
+                new_pos.x += heading.cos() * speed;
+                new_pos.z += heading.sin() * speed;
+            } else if dist > 1.0 || (dist > 0.0 && owns_delivery.is_some()) {
                 let step = speed.min(dist);
                 new_pos.x += dx / dist * step;
                 new_pos.z += dz / dist * step;
+            }
+            if new_pos.x != pos.x || new_pos.z != pos.z {
                 let _ = o;
                 if !self.set_owned_object_position_with_effects(id, new_pos, self.frame, presentation_effects) {
                     continue;
                 }
                 let Some(o) = self.objects.get_mut(&id) else { continue };
                 o.movement.velocity = new_pos - pos;
-                o.set_orientation_with_partition_owner(dz.atan2(dx), &mut self.partition_manager);
+                if !delivering {
+                    o.set_orientation_with_partition_owner(dz.atan2(dx), &mut self.partition_manager);
+                }
             }
             let Some(o) = self.objects.get_mut(&id) else { continue };
             if let Some((mission, phase)) = owns_delivery {
@@ -429,9 +454,6 @@ impl GameLogic {
                 {
                     o.model_condition_bits = (o.model_condition_bits & !closing) | opening;
                     self.host_paradrops.begin_tier_one_delivery(mission, self.frame);
-                }
-                if dist <= speed && !dest_off_map {
-                    o.movement.velocity = Vec3::ZERO;
                 }
             } else if !dest_off_map && dist <= PARADROP_DELIVERY_DISTANCE {
                 let team = o.team;

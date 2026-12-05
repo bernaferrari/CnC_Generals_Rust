@@ -419,6 +419,7 @@ impl GameLogic {
                 .artillery_barrage_transport
                 .as_ref()
                 .is_some_and(HostArtilleryBarrageFlightData::uses_wing_physics)
+                || self.authored_paradrop_owns_motion(id, obj)
                 || obj.is_disabled()
                 || obj.host_skip_dead_locomotor()
                 || obj.is_kind_of(KindOf::Immobile)
@@ -1021,6 +1022,7 @@ impl GameLogic {
                     .artillery_barrage_transport
                     .as_ref()
                     .is_some_and(HostArtilleryBarrageFlightData::uses_wing_physics)
+                    || self.authored_paradrop_owns_motion(id, obj)
                     || obj.is_kind_of(KindOf::Immobile)
                 {
                     continue;

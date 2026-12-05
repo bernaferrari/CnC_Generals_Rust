@@ -663,6 +663,12 @@ impl HostParadropRegistry {
         transports
     }
 
+    pub(crate) fn owns_transport(&self, transport: ObjectId) -> bool {
+        self.missions
+            .values()
+            .any(|mission| mission.transport_object_id == Some(transport))
+    }
+
     pub(crate) fn begin_tier_one_delivery(&mut self, mission_id: u32, frame: u32) {
         if let Some(mission) = self.missions.get_mut(&mission_id)
             && mission.phase == HostParadropPhase::Approaching

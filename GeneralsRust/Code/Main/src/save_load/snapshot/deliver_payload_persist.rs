@@ -528,6 +528,9 @@ Object AmericaJetCargoPlane
   MaxHealth = 800
   InitialHealth = 800
  End
+ Behavior = PhysicsBehavior ModuleTag_Physics
+  Mass = 20
+ End
 End
 Object AmericaParachute
  KindOf = PARACHUTE
@@ -557,6 +560,7 @@ End
         let mut first_release = None;
         let mut overlapping = None;
         let mut released_frames = Vec::new();
+        let mut previous_release_position: Option<Vec3> = None;
         for frame in 0..200 {
             world.frame = frame;
             world.update_paradrop_cargo_planes();
@@ -565,7 +569,6 @@ End
             } else {
                 world.update_paradrops();
             }
-
             let mission = world.host_paradrops.get(drop).unwrap();
             if mission.phase == HostParadropPhase::Dropping {
                 arrival.get_or_insert(frame);
@@ -578,8 +581,26 @@ End
                 let chute = world.get_objects().lookup(&latest.contained_by.unwrap()).unwrap();
                 let carrier = world.get_objects().lookup(&plane).unwrap();
                 assert_eq!(chute.get_position(), carrier.get_position() - Vec3::Y * 10.0);
+                let release_position = chute.get_position();
+                if let Some(previous) = previous_release_position {
+                    let heading = carrier.get_orientation();
+                    let speed =
+                        crate::game_logic::host_deliver_payload::B52_SPEED_PER_FRAME;
+                    let expected = Vec3::new(heading.cos(), 0.0, heading.sin())
+                        * (speed * interval as f32);
+                    let actual = release_position - previous;
+                    assert!(
+                        (Vec3::new(actual.x, 0.0, actual.z) - expected).length() < 0.001,
+                        "each release must advance along the flight path: {actual:?} vs {expected:?}",
+                    );
+                }
+                previous_release_position = Some(release_position);
             }
-            if mission.phase == HostParadropPhase::Completed {
+            let completed = mission.phase == HostParadropPhase::Completed;
+            world
+                .integrate_owned_physics_motion_with_effects(&mut Default::default())
+                .unwrap();
+            if completed {
                 break;
             }
             if first_release.is_some_and(|first| frame == first + 1) {
