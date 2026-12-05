@@ -522,10 +522,8 @@ impl Object {
             inferno_fire_field_upgraded: false,
             inferno_fire_field_expires_frame: None,
             inferno_fire_field_zone_id: None,
-            airfield_rearm_ready_frame: None,
             jet_producer_location: None,
             jet_circling_airfield_check_frame: 0,
-            airfield_rearm_duration_frames: 0,
             return_to_base_requested: false,
             jet_ai: HostJetAi::default(),
 
@@ -1306,10 +1304,8 @@ impl Object {
             inferno_fire_field_upgraded: false,
             inferno_fire_field_expires_frame: None,
             inferno_fire_field_zone_id: None,
-            airfield_rearm_ready_frame: None,
             jet_producer_location: None,
             jet_circling_airfield_check_frame: 0,
-            airfield_rearm_duration_frames: 0,
             return_to_base_requested: false,
             jet_ai: HostJetAi::default(),
 

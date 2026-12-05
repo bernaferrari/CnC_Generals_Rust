@@ -642,7 +642,7 @@ impl GameLogic {
                     (
                         unit.jet_ai.takeoff_in_progress
                             || unit.jet_ai.landing_in_progress
-                            || unit.airfield_rearm_ready_frame.is_some(),
+                            || unit.airfield_rearm_ready_frame().is_some(),
                         unit.status.airborne_target && !Self::object_is_produced_at_helipad(unit),
                     )
                 })

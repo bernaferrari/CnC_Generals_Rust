@@ -273,7 +273,7 @@ fn actual_parked_reload_idle_preserves_deadline_and_clip_progress() {
     let actor = world.host_object(id).unwrap();
     assert_eq!(actor.contained_by, Some(pad));
     let deadline = actor
-        .airfield_rearm_ready_frame
+        .airfield_rearm_ready_frame()
         .expect("actual landing entered reload");
     let ammo = actor.weapon.as_ref().unwrap().ammo;
     let before = control(&world, id);
@@ -288,7 +288,7 @@ fn actual_parked_reload_idle_preserves_deadline_and_clip_progress() {
         actor.jet_ai.pending_resume,
         crate::game_logic::object::HostJetPendingResume::AiIdle
     );
-    assert_eq!(actor.airfield_rearm_ready_frame, Some(deadline));
+    assert_eq!(actor.airfield_rearm_ready_frame(), Some(deadline));
     assert_eq!(actor.weapon.as_ref().unwrap().ammo, ammo);
     assert_eq!(control(&world, id), before);
 }

@@ -152,7 +152,8 @@ use std::time::SystemTime;
 /// Version 160 stores polygon water elevations and water-transition names.
 /// Version 164 stores aircraft stalls only in the owning airfield or carrier.
 /// Version 165 preserves active helicopter takeoff and landing legs.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 165;
+/// Version 166 retains the active parked JetAI rearm duration and deadline.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 166;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {

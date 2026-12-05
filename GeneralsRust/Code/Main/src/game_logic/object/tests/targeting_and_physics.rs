@@ -296,7 +296,7 @@ fn parked_rearm_fills_clip_percent_over_time() {
         },
     );
     jet.begin_parked_airfield_rearm(10);
-    assert_eq!(jet.airfield_rearm_ready_frame, Some(250));
+    assert_eq!(jet.airfield_rearm_ready_frame(), Some(250));
     assert!(!jet.tick_parked_airfield_rearm(10));
     assert_eq!(jet.weapon.as_ref().unwrap().ammo, Some(0));
     assert!(!jet.tick_parked_airfield_rearm(70));
@@ -305,7 +305,7 @@ fn parked_rearm_fills_clip_percent_over_time() {
     assert_eq!(jet.weapon.as_ref().unwrap().ammo, Some(2));
     assert!(jet.tick_parked_airfield_rearm(250));
     assert_eq!(jet.weapon.as_ref().unwrap().ammo, Some(4));
-    assert!(jet.airfield_rearm_ready_frame.is_none());
+    assert!(jet.airfield_rearm_ready_frame().is_none());
 }
 
 #[test]

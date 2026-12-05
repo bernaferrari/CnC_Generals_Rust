@@ -30,6 +30,7 @@ use crate::weapon::{WeaponReloadType, WeaponSlotType, WeaponStatus};
 use game_engine::common::system::{Snapshotable, Xfer};
 pub use game_engine::common::thing::jet_ai_data::JetAIUpdateModuleData;
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType};
+use generals_sim::airfield_rearm::AirfieldRearm;
 
 /// Wave 309: host-only path has no dual-world factory objects.
 #[inline]
@@ -184,8 +185,7 @@ struct JetStateMachine {
     needs_runway: bool,
     pause_until: UnsignedInt,
     pause_transfer: UnsignedInt,
-    reload_time: UnsignedInt,
-    reload_done_frame: UnsignedInt,
+    rearm: Option<AirfieldRearm>,
     circling_check_frame: UnsignedInt,
     landing_sound_played: bool,
     takeoff_max_lift: Real,
@@ -209,8 +209,7 @@ impl JetStateMachine {
             needs_runway,
             pause_until: 0,
             pause_transfer: 0,
-            reload_time: 0,
-            reload_done_frame: 0,
+            rearm: None,
             circling_check_frame: 0,
             landing_sound_played: false,
             takeoff_max_lift: 0.0,
@@ -501,7 +500,7 @@ impl JetStateMachine {
                 jet_ai.set_takeoff_in_progress(false);
                 jet_ai.set_landing_in_progress(false);
                 jet_ai.set_use_special_return_loco(false);
-                self.reload_time = 0;
+                let mut duration = 0;
                 if let Some(obj) = jet_ai.get_object() {
                     if let Ok(guard) = obj.read() {
                         for slot_index in 0..WEAPONSLOT_COUNT {
@@ -521,16 +520,11 @@ impl JetStateMachine {
                                 let needed = clip_size.saturating_sub(remaining);
                                 reload_time = reload_time.saturating_mul(needed) / clip_size.max(1);
                             }
-                            if reload_time > self.reload_time {
-                                self.reload_time = reload_time;
-                            }
+                            duration = duration.max(reload_time);
                         }
                     }
                 }
-                if self.reload_time < 1 {
-                    self.reload_time = 1;
-                }
-                self.reload_done_frame = TheGameLogic::get_frame().saturating_add(self.reload_time);
+                self.rearm = Some(AirfieldRearm::begin(TheGameLogic::get_frame(), duration));
             }
             Some(JetAIStateType::ReturningForLanding) => {
                 let _ = ai.set_adjusts_destination(false);
@@ -915,6 +909,7 @@ impl JetStateMachine {
             }
             JetAIStateType::ReloadAmmo => {
                 let now = TheGameLogic::get_frame();
+                let progress = self.rearm.map_or(1.0, |rearm| rearm.clip_fraction(now));
                 let mut all_done = true;
                 if let Ok(mut guard) = obj.write() {
                     for slot_index in 0..WEAPONSLOT_COUNT {
@@ -926,14 +921,7 @@ impl JetStateMachine {
                         let Some(weapon) = guard.get_weapon_in_slot_mut(slot) else {
                             continue;
                         };
-                        if now >= self.reload_done_frame {
-                            weapon.set_clip_percent_full(1.0, false);
-                        } else {
-                            let remaining = (self.reload_time - (self.reload_done_frame - now))
-                                as Real
-                                / self.reload_time.max(1) as Real;
-                            weapon.set_clip_percent_full(remaining, false);
-                        }
+                        weapon.set_clip_percent_full(progress, false);
                         if weapon.get_remaining_ammo()
                             != weapon.get_template().clip_size.max(0) as u32
                         {
@@ -2692,8 +2680,13 @@ impl Snapshotable for JetAIUpdate {
         xfer_io(xfer.xfer_real(&mut self.state_machine.heli_parking_loc.y))?;
         xfer_io(xfer.xfer_real(&mut self.state_machine.heli_parking_loc.z))?;
         xfer_io(xfer.xfer_real(&mut self.state_machine.heli_parking_orientation))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.state_machine.reload_time))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.state_machine.reload_done_frame))?;
+        let (mut duration, mut ready_frame) =
+            self.state_machine.rearm.map_or((0, 0), AirfieldRearm::frame_state);
+        xfer_io(xfer.xfer_unsigned_int(&mut duration))?;
+        xfer_io(xfer.xfer_unsigned_int(&mut ready_frame))?;
+        if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
+            self.state_machine.rearm = AirfieldRearm::from_frame_state(duration, ready_frame);
+        }
 
         Ok(())
     }
@@ -2963,6 +2956,7 @@ mod tests {
         original.state_machine.state = Some(JetAIStateType::TaxiToTakeoff);
         original.state_machine.waited_for_taxi_id = 5;
         original.state_machine.pause_until = 40;
+        original.state_machine.rearm = Some(AirfieldRearm::begin(10, 240));
         original.targeted_by.push(3);
 
         let mut bytes = Vec::new();
@@ -2989,6 +2983,8 @@ mod tests {
         );
         assert_eq!(restored.state_machine.waited_for_taxi_id, 5);
         assert_eq!(restored.state_machine.pause_until, 40);
+        assert_eq!(restored.state_machine.rearm.unwrap().frame_state(), (240, 250));
+        assert_eq!(restored.state_machine.rearm.unwrap().clip_fraction(130), 0.5);
         assert_eq!(restored.targeted_by, vec![3]);
         unregister_taxi_to_takeoff(7);
     }

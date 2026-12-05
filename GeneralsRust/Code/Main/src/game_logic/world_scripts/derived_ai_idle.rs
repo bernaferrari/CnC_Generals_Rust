@@ -110,7 +110,7 @@ impl GameLogic {
             unit.jet_ai.pending_resume = crate::game_logic::object::HostJetPendingResume::AiIdle;
             if unit.jet_ai.takeoff_in_progress
                 || unit.jet_ai.landing_in_progress
-                || unit.airfield_rearm_ready_frame.is_some()
+                || unit.airfield_rearm_ready_frame().is_some()
             {
                 unit.jet_ai.has_pending_command = true;
                 return Ok(true);

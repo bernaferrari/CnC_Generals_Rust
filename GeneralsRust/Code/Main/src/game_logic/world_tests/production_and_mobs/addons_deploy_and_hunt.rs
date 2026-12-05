@@ -2516,7 +2516,7 @@ fn jet_airfield_rearm_waits_clip_reload_frames() {
             "ammo still empty during ClipReload"
         );
         assert_eq!(
-            jet.airfield_rearm_ready_frame,
+            jet.airfield_rearm_ready_frame(),
             Some(10 + RAPTOR_CLIP_RELOAD_FRAMES)
         );
         assert!(jet.needs_return_to_base_rearm());
@@ -2543,7 +2543,7 @@ fn jet_airfield_rearm_waits_clip_reload_frames() {
     {
         let jet = logic.objects.get(&jet_id).unwrap();
         assert_eq!(jet.weapon.as_ref().unwrap().ammo, Some(RAPTOR_CLIP_SIZE));
-        assert!(jet.airfield_rearm_ready_frame.is_none());
+        assert!(jet.airfield_rearm_ready_frame().is_none());
         assert!(!jet.needs_return_to_base_rearm());
     }
 }

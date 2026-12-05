@@ -1879,9 +1879,6 @@ pub struct Object {
     /// Host aurora mission id linked to this projectile residual.
     #[serde(default)]
     pub aurora_bomb_mission_id: Option<u32>,
-    /// C++ JetAIUpdate ClipReload airfield rearm ready frame residual.
-    #[serde(default)]
-    pub airfield_rearm_ready_frame: Option<u32>,
     /// C++ JetAIUpdate `m_producerLocation` — last airfield/spawn position.
     #[serde(default)]
     pub jet_producer_location: Option<[f32; 3]>,
@@ -1889,9 +1886,6 @@ pub struct Object {
     /// C++ CirclingDeadAirfield `m_checkAirfield` next findSuitableAirfield frame.
     #[serde(default)]
     pub jet_circling_airfield_check_frame: u32,
-    /// C++ `JetOrHeliReloadAmmoState::m_reloadTime` (logic frames).
-    #[serde(default)]
-    pub airfield_rearm_duration_frames: u32,
     /// A player-issued `ReturnToBase` is distinct from an empty
     /// ReturnToBase-reload clip.  While it is live, the authoritative
     /// airfield path keeps the C++ ParkingPlace reservation and completes the

@@ -1800,7 +1800,7 @@ impl GameLogic {
             } else {
                 let owner = jet.producer_id?;
                 if !matches!(jet.ai_state(), AIState::Idle | AIState::Docked)
-                    && jet.airfield_rearm_ready_frame.is_none()
+                    && jet.airfield_rearm_ready_frame().is_none()
                 { return None; }
                 let helipad_done = !jet.jet_ai.allow_air_loco && !jet.jet_ai.has_pending_command
                     && Self::object_is_produced_at_helipad(jet)
@@ -2602,7 +2602,7 @@ impl GameLogic {
         // m_reloadDoneFrame (JetAIUpdate.cpp:1464-1470) — the parked rearm
         // tick must still progress and complete through this entry point.
         let docked_rearm_pending = self.objects.get(&jet_id).is_some_and(|jet| {
-            jet.contained_by.is_some() && jet.airfield_rearm_ready_frame.is_some()
+            jet.contained_by.is_some() && jet.airfield_rearm_ready_frame().is_some()
         });
         // A jet flying an in-progress RTB landing leg (APPROACH/LANDING/TAXI)
         // keeps progressing through the leg regardless of its current ammo
@@ -3017,7 +3017,7 @@ impl GameLogic {
                     && (o.is_kind_of(KindOf::Aircraft) || o.object_type == ObjectType::Aircraft)
                     && o.is_alive()
                     && (o.needs_return_to_base_rearm()
-                        || o.airfield_rearm_ready_frame.is_some()
+                        || o.airfield_rearm_ready_frame().is_some()
                         || aircraft_has_countermeasures_upgrade(&o.applied_upgrades))
             })
             .map(|(id, _)| *id)

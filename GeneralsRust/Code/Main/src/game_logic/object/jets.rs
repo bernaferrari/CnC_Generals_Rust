@@ -74,6 +74,9 @@ pub struct HostJetAi {
     pub landing_sound_played: bool,
     /// The inverse of C++ `m_enginesOn`. The constructor starts with engines on.
     pub(crate) engines_stopped: bool,
+    /// Active C++ `JetOrHeliReloadAmmoState` duration and deadline.
+    #[serde(default)]
+    pub(crate) airfield_rearm: Option<generals_sim::airfield_rearm::AirfieldRearm>,
 }
 
 #[cfg(feature = "game_client")]
@@ -1038,7 +1041,7 @@ impl Object {
                 && self.jet_ai.pending_resume == HostJetPendingResume::AiIdle
                 && !self.jet_ai.takeoff_in_progress
                 && !self.jet_ai.landing_in_progress
-                && self.airfield_rearm_ready_frame.is_none()
+                && self.airfield_rearm_ready_frame().is_none()
                 && matches!(self.ai_state(), AIState::Idle | AIState::Docked)
                 && !self.needs_return_to_base_rearm()
             {
@@ -1049,7 +1052,7 @@ impl Object {
                 if self.jet_ai.has_pending_command
                     && self.jet_ai.pending_resume != HostJetPendingResume::None
                     && !self.needs_return_to_base_rearm()
-                    && self.airfield_rearm_ready_frame.is_none()
+                    && self.airfield_rearm_ready_frame().is_none()
                 {
                     return JetAiTickAction::ResumePending;
                 }

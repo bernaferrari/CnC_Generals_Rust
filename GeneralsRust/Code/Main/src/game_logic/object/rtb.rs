@@ -309,32 +309,31 @@ impl Object {
             || self.tertiary_weapon.as_ref().is_some_and(short)
     }
 
+    pub fn airfield_rearm_ready_frame(&self) -> Option<u32> {
+        self.jet_ai.airfield_rearm.map(generals_sim::airfield_rearm::AirfieldRearm::ready_frame)
+    }
+
     /// C++ `JetOrHeliReloadAmmoState::onEnter` — remaining-biased duration, min 1.
     pub fn begin_parked_airfield_rearm(&mut self, now: u32) {
-        if self.airfield_rearm_ready_frame.is_some() {
+        if self.jet_ai.airfield_rearm.is_some() {
             return;
         }
         if !self.weapons_need_clip_fill() {
             return;
         }
-        let frames = self.airfield_rearm_clip_reload_frames().max(1);
-        self.airfield_rearm_duration_frames = frames;
-        self.airfield_rearm_ready_frame = Some(now.saturating_add(frames));
+        self.jet_ai.airfield_rearm = Some(generals_sim::airfield_rearm::AirfieldRearm::begin(
+            now,
+            self.airfield_rearm_clip_reload_frames(),
+        ));
     }
 
     /// C++ `JetOrHeliReloadAmmoState::update` progressive `setClipPercentFull`.
     /// Returns true when every clip is full.
     pub fn tick_parked_airfield_rearm(&mut self, now: u32) -> bool {
-        let Some(done) = self.airfield_rearm_ready_frame else {
+        let Some(rearm) = self.jet_ai.airfield_rearm else {
             return false;
         };
-        let duration = self.airfield_rearm_duration_frames.max(1);
-        let progress = if now >= done {
-            1.0
-        } else {
-            let remaining = done - now;
-            duration.saturating_sub(remaining) as f32 / duration as f32
-        };
+        let progress = rearm.clip_fraction(now);
         if let Some(w) = self.weapon.as_mut() {
             Self::set_weapon_clip_percent_full(w, progress, false, now);
         }
@@ -344,14 +343,11 @@ impl Object {
         if let Some(w) = self.tertiary_weapon.as_mut() {
             Self::set_weapon_clip_percent_full(w, progress, false, now);
         }
-        if now >= done || !self.weapons_need_clip_fill() {
-            if !self.weapons_need_clip_fill() {
-                self.airfield_rearm_ready_frame = None;
-                self.airfield_rearm_duration_frames = 0;
-                return true;
-            }
+        if self.weapons_need_clip_fill() {
+            return false;
         }
-        false
+        self.jet_ai.airfield_rearm = None;
+        true
     }
 
     pub fn needs_return_to_base_rearm(&self) -> bool {

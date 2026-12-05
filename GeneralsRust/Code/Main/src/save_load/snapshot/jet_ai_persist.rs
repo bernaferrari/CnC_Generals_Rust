@@ -95,6 +95,7 @@ pub struct JetAiStateSnapshot {
     pub lockon_drawable_template: Option<String>,
     pub landing_sound_played: bool,
     pub engines_stopped: bool,
+    pub airfield_rearm: Option<generals_sim::airfield_rearm::AirfieldRearm>,
 }
 
 pub(crate) fn validate_typed_payload(row: &JetAiRecordSnapshot) -> SaveLoadResult<()> {
@@ -164,6 +165,7 @@ fn jet_to_snapshot(jet: &HostJetAi) -> JetAiStateSnapshot {
         lockon_drawable_template: jet.lockon_drawable_template.clone(),
         landing_sound_played: jet.landing_sound_played,
         engines_stopped: jet.engines_stopped,
+        airfield_rearm: jet.airfield_rearm,
     }
 }
 
@@ -201,6 +203,7 @@ fn jet_from_snapshot(jet: &JetAiStateSnapshot) -> HostJetAi {
         #[cfg(feature = "game_client")]
         lockon_runtime: None,
         engines_stopped: jet.engines_stopped,
+        airfield_rearm: jet.airfield_rearm,
     }
 }
 
@@ -349,6 +352,58 @@ mod tests {
         assert!(loaded_sf.jet_ai.lockon_runtime.is_none());
         assert!(loaded_sf.jet_ai.lockon_tick_pending);
         assert_eq!(loaded_sf.jet_ai.untargetable_expire_frame, 310);
+    }
+
+    #[test]
+    fn parked_jet_save_continues_partial_rearm_at_the_original_deadline() {
+        use crate::game_logic::{KindOf, Weapon};
+        use crate::save_load::{SnapshotBuilder, snapshot::WorldSnapshot};
+
+        fn world() -> (GameLogic, ObjectId) {
+            let mut world = GameLogic::new();
+            world.add_player(Player::new(1, Team::USA, "Owner", true));
+            let mut template = ThingTemplate::new("AmericaJetRaptor");
+            template.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
+            template.add_kind_of(KindOf::Aircraft);
+            world.templates.insert(template.name.clone(), template);
+            let jet = world
+                .create_object_for_player("AmericaJetRaptor", 1, Vec3::ZERO)
+                .unwrap();
+            crate::fixture_content::arm_slot_with_stats(
+                world.host_object_mut(jet).unwrap(),
+                0,
+                Weapon {
+                    ammo: Some(0),
+                    clip_size: 4,
+                    clip_reload_time: 8.0,
+                    ..Default::default()
+                },
+            );
+            (world, jet)
+        }
+
+        let (mut source, jet) = world();
+        let aircraft = source.host_object_mut(jet).unwrap();
+        aircraft.begin_parked_airfield_rearm(10);
+        assert!(!aircraft.tick_parked_airfield_rearm(70));
+        assert_eq!(aircraft.weapon.as_ref().unwrap().ammo, Some(1));
+        source.set_current_frame(70);
+
+        let builder = SnapshotBuilder::new();
+        let bytes = builder.create_world_snapshot(&source).unwrap().to_bytes().unwrap();
+        let saved = WorldSnapshot::from_bytes(&bytes).unwrap();
+        let (mut restored, restored_jet) = world();
+        assert_eq!(restored_jet, jet);
+        restored.host_object_mut(jet).unwrap().begin_parked_airfield_rearm(500);
+        builder.restore_from_snapshot(&saved, &mut restored).unwrap();
+
+        for (frame, ammo, complete) in [(130, 2, false), (249, 3, false), (250, 4, true)] {
+            for owner in [&mut source, &mut restored] {
+                let aircraft = owner.host_object_mut(jet).unwrap();
+                assert_eq!(aircraft.tick_parked_airfield_rearm(frame), complete);
+                assert_eq!(aircraft.weapon.as_ref().unwrap().ammo, Some(ammo), "rearm at {frame}");
+            }
+        }
     }
 
     #[test]
