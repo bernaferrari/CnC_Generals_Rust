@@ -6,7 +6,7 @@ use crate::gpui_menu::{
 };
 use game_client::gui::gadgets::{ListBoxItemData, SelectionMode};
 use game_client::gui::window_manager::WindowManager;
-use game_client::gui::{GameWindow, WindowStatus, WindowWidget};
+use game_client::gui::{GameWindow, WindowLayout, WindowStatus, WindowWidget};
 
 #[derive(Default)]
 pub(super) struct GpuiMenuHost {
@@ -143,15 +143,19 @@ fn active_menu(engine: &CnCGameEngine) -> Option<MenuScreen> {
         .window_manager_owner_ref()
         .with_manager_ref(|manager| {
             if let Some(modal) = manager.modal_window() {
-                let root = modal.borrow();
-                return project_screen(&root, state, manager);
+                let modal = modal.borrow();
+                let layout = modal.get_layout()?;
+                return project_screen(&layout.borrow(), Some(&modal), state, manager);
             }
             for root in manager.get_window_list() {
-                let root = root.borrow();
-                if root.is_hidden() {
-                    continue;
-                }
-                let Some(layout) = root.get_layout() else {
+                let layout = {
+                    let root = root.borrow();
+                    if root.is_hidden() {
+                        continue;
+                    }
+                    root.get_layout()
+                };
+                let Some(layout) = layout else {
                     continue;
                 };
                 let layout = layout.borrow();
@@ -162,7 +166,7 @@ fn active_menu(engine: &CnCGameEngine) -> Option<MenuScreen> {
                         .nth(1)
                         .is_some_and(|dir| dir.eq_ignore_ascii_case("menus"))
                 {
-                    return project_screen(&root, state, manager);
+                    return project_screen(&layout, None, state, manager);
                 }
             }
             None
@@ -170,27 +174,29 @@ fn active_menu(engine: &CnCGameEngine) -> Option<MenuScreen> {
 }
 
 fn project_screen(
-    root: &GameWindow,
+    layout: &WindowLayout,
+    modal: Option<&GameWindow>,
     state: GameState,
     manager: &WindowManager,
 ) -> Option<MenuScreen> {
-    if root.is_hidden() {
-        return None;
-    }
-    let layout = root.get_layout()?;
-    let layout = layout.borrow();
     if layout.is_hidden() {
         return None;
     }
     let name = layout.get_filename().rsplit(['/', '\\']).next()?;
     let name = name.to_ascii_lowercase();
     if name == "creditsmenu.wnd" && state == GameState::Menu {
+        let height = manager.screen_size().1;
+        let credits = if let Some(modal) = modal {
+            visible_credits(modal, height)
+        } else {
+            layout
+                .windows()
+                .iter()
+                .find_map(|root| visible_credits(&root.borrow(), height))
+        }?;
         return Some(MenuScreen {
             layout: name,
-            controls: vec![MenuControl::Credits(visible_credits(
-                root,
-                manager.screen_size().1,
-            )?)],
+            controls: vec![MenuControl::Credits(credits)],
         });
     }
     let loading = matches!(
@@ -218,7 +224,13 @@ fn project_screen(
         return None;
     }
     let mut controls = Vec::new();
-    collect_controls(root, true, manager, &mut controls)?;
+    if let Some(modal) = modal {
+        collect_controls(modal, true, manager, &mut controls)?;
+    } else {
+        for root in layout.windows() {
+            collect_controls(&root.borrow(), true, manager, &mut controls)?;
+        }
+    }
     let usable = controls.iter().any(|control| {
         if loading {
             matches!(control, MenuControl::Progress { .. })
