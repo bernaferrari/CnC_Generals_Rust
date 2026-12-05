@@ -45,6 +45,26 @@ pub struct GeneratedMinefield {
     pub mines: Vec<ObjectId>,
 }
 
+/// The receiving cleanup missile's continuation between launch and impact.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CleanupStreamFlight {
+    pub aim: glam::Vec3,
+    pub travelled: f32,
+    pub ignition_frame: u32,
+    pub fuel_expires_frame: u32,
+    pub shooter: ObjectId,
+    pub player_id: u32,
+}
+
+impl CleanupStreamFlight {
+    pub fn is_valid(self) -> bool {
+        self.aim.is_finite()
+            && self.travelled.is_finite()
+            && self.travelled >= 0.0
+            && self.ignition_frame <= self.fuel_expires_frame
+    }
+}
+
 /// Stable per-match allocations with separate ID lookup and linked visitation.
 #[derive(Debug)]
 pub struct ObjectRoster<T> {
@@ -52,6 +72,7 @@ pub struct ObjectRoster<T> {
     map: FxHashMap<ObjectId, Box<T>>,
     pilot_find_vehicle: FxHashMap<ObjectId, super::core::PilotFindVehicleState>,
     angry_mob_flights: FxHashMap<ObjectId, crate::angry_mob::AngryMobProjectileFlight>,
+    cleanup_stream_flights: FxHashMap<ObjectId, CleanupStreamFlight>,
     generated_minefields: FxHashMap<ObjectId, GeneratedMinefield>,
     registration_order: Vec<ObjectId>,
     /// Reused across ordered mutable scans while list membership is stable.
@@ -85,6 +106,7 @@ impl<T> Default for ObjectRoster<T> {
             map: FxHashMap::default(),
             pilot_find_vehicle: FxHashMap::default(),
             angry_mob_flights: FxHashMap::default(),
+            cleanup_stream_flights: FxHashMap::default(),
             generated_minefields: FxHashMap::default(),
             registration_order: Vec::new(),
             registration_positions: None,
@@ -241,6 +263,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         }
         self.pilot_find_vehicle.remove(&id);
         self.angry_mob_flights.remove(&id);
+        self.cleanup_stream_flights.remove(&id);
         self.generated_minefields.remove(&id);
         self.map.insert(id, Box::new(object)).map(|object| *object)
     }
@@ -259,6 +282,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         let object = self.map.remove(id)?;
         self.pilot_find_vehicle.remove(id);
         self.angry_mob_flights.remove(id);
+        self.cleanup_stream_flights.remove(id);
         self.generated_minefields.remove(id);
         self.mark_objects_mutably_accessed();
         let count = self.registration_order.len();
@@ -274,6 +298,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.map.clear();
         self.pilot_find_vehicle.clear();
         self.angry_mob_flights.clear();
+        self.cleanup_stream_flights.clear();
         self.generated_minefields.clear();
         self.registration_order.clear();
         self.registration_positions = None;
@@ -325,6 +350,27 @@ impl<T: RosterEntry> ObjectRoster<T> {
             self.angry_mob_flights.insert(id, flight);
         } else {
             self.angry_mob_flights.remove(&id);
+        }
+    }
+
+    pub fn cleanup_stream_flight(&self, id: ObjectId) -> Option<CleanupStreamFlight> {
+        self.cleanup_stream_flights.get(&id).copied()
+    }
+
+    pub fn has_cleanup_stream_flights(&self) -> bool {
+        !self.cleanup_stream_flights.is_empty()
+    }
+
+    pub fn cleanup_stream_flight_mut(&mut self, id: ObjectId) -> Option<&mut CleanupStreamFlight> {
+        self.cleanup_stream_flights.get_mut(&id)
+    }
+
+    pub fn replace_cleanup_stream_flight(&mut self, id: ObjectId, flight: Option<CleanupStreamFlight>) {
+        if let Some(flight) = flight {
+            assert!(self.map.contains_key(&id), "cleanup flight requires an admitted projectile");
+            self.cleanup_stream_flights.insert(id, flight);
+        } else {
+            self.cleanup_stream_flights.remove(&id);
         }
     }
 

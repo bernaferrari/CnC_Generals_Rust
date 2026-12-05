@@ -1167,6 +1167,64 @@ fn live_special_power_fire_records_academy_special_powers_used() {
 }
 
 #[test]
+fn cleanup_stream_continues_after_an_encoded_world_restore() {
+    use crate::fixture_content::{FixtureObject, admit_fixture_content};
+    use crate::game_logic::host_cleanup_area::HOST_CLEANUP_PROJECTILE;
+    use crate::save_load::{SnapshotBuilder, snapshot::decode_bincode_world_snapshot};
+
+    fn world() -> GameLogic {
+        let mut world = GameLogic::new();
+        admit_fixture_content(
+            &mut world,
+            &[
+                FixtureObject::new("CleanupSaveCaster").kind_of("VEHICLE").health(240.0),
+                FixtureObject::new(HOST_CLEANUP_PROJECTILE).kind_of("PROJECTILE").health(1.0),
+            ],
+            &[],
+        );
+        world
+    }
+
+    let mut running = world();
+    let source = running
+        .create_object("CleanupSaveCaster", Team::USA, Vec3::ZERO)
+        .unwrap();
+    running.set_current_frame(60);
+    let aim = Vec3::new(150.0, 0.0, 0.0);
+    let flight = running
+        .spawn_cleanup_stream_projectile(source, Vec3::ZERO, aim, 0)
+        .unwrap();
+    running.update_cleanup_stream_projectiles().unwrap();
+    let midpoint = running.host_object(flight).unwrap().get_position();
+    assert!(midpoint.x > 0.0 && midpoint.x < aim.x);
+
+    let builder = SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&running).unwrap();
+    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let snapshot = decode_bincode_world_snapshot(&bytes).unwrap();
+    let mut restored = world();
+    builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
+    assert_eq!(restored.host_object(flight).unwrap().get_position(), midpoint);
+
+    let mut reached_impact = false;
+    for frame in 61..110 {
+        for world in [&mut running, &mut restored] {
+            world.set_current_frame(frame);
+            world.update_cleanup_stream_projectiles().unwrap();
+            world.process_destroy_list();
+        }
+        let live = running.host_object(flight).map(|object| object.get_position());
+        let saved = restored.host_object(flight).map(|object| object.get_position());
+        assert_eq!(saved, live, "cleanup flight diverged on frame {frame}");
+        if live.is_none() {
+            reached_impact = true;
+            break;
+        }
+    }
+    assert!(reached_impact, "the clean-up projectile must reach its ordinary impact path");
+}
+
+#[test]
 
 fn cleanup_stream_projectile_flies_and_clears() {
     use crate::game_logic::host_cleanup_area::{
@@ -1233,8 +1291,8 @@ fn cleanup_stream_projectile_flies_and_clears() {
         logic.update_cleanup_stream_projectiles();
         if !logic
             .objects
-            .registered_values()
-            .any(|o| o.cleanup_stream_projectile && o.is_alive())
+            .registered()
+            .any(|(id, object)| logic.objects.cleanup_stream_flight(*id).is_some() && object.is_alive())
         {
             break;
         }
@@ -1249,8 +1307,8 @@ fn cleanup_stream_projectile_flies_and_clears() {
     assert!(
         !logic
             .objects
-            .registered_values()
-            .any(|o| o.cleanup_stream_projectile && o.is_alive()),
+            .registered()
+            .any(|(id, object)| logic.objects.cleanup_stream_flight(*id).is_some() && object.is_alive()),
         "cleanup projectile should detonate"
     );
     let _ = HOST_CLEANUP_PROJECTILE;
@@ -1354,8 +1412,8 @@ fn cleanup_area_residual_clears_hazards_and_mines() {
         game_logic.update_cleanup_stream_projectiles();
         if !game_logic
             .objects
-            .registered_values()
-            .any(|o| o.cleanup_stream_projectile && o.is_alive())
+            .registered()
+            .any(|(id, object)| game_logic.objects.cleanup_stream_flight(*id).is_some() && object.is_alive())
             && game_logic
                 .cleanup_areas()
                 .activations()

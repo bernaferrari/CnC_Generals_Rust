@@ -2173,15 +2173,19 @@ impl GameLogic {
         let ignites = self
             .frame
             .saturating_add(CLEANUP_STREAM_MISSILE_IGNITION_DELAY_FRAMES);
-        if let Some(o) = self.objects.get_mut(&pid) {
-            o.cleanup_stream_projectile = true;
-            o.cleanup_stream_aim = Some([aim.x, aim.y, aim.z]);
-            o.cleanup_stream_travelled = 0.0;
-            o.cleanup_stream_fuel_expires_frame = Some(expires);
-            o.cleanup_stream_ignition_frame = Some(ignites);
-            o.cleanup_stream_shooter = Some(source_id.0);
-            o.cleanup_stream_player_id = player_id;
-            o.note_producer(source_id);
+        if let Some(projectile) = self.objects.get_mut(&pid) {
+            projectile.note_producer(source_id);
+            self.objects.replace_cleanup_stream_flight(
+                pid,
+                Some(generals_sim::object::CleanupStreamFlight {
+                    aim,
+                    travelled: 0.0,
+                    fuel_expires_frame: expires,
+                    ignition_frame: ignites,
+                    shooter: source_id,
+                    player_id,
+                }),
+            );
         }
         self.projectile_streams.add_projectile(
             source_id,
@@ -2211,50 +2215,26 @@ impl GameLogic {
             CLEANUP_STREAM_MISSILE_TURN_DISTANCE, HOST_CLEANUP_PROJECTILE_STREAM,
             cleanup_stream_missile_step_speed,
         };
+        if !self.objects.has_cleanup_stream_flights() {
+            return Ok(());
+        }
         let frame = self.frame;
-        let flying: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter_map(|(id, o)| {
-                if o.cleanup_stream_projectile && o.is_alive() {
-                    Some(*id)
-                } else {
-                    None
-                }
-            })
+        let flying: Vec<_> = self.objects.registered()
+            .filter(|(_, object)| object.is_alive())
+            .filter_map(|(&id, _)| self.objects.cleanup_stream_flight(id).map(|flight| (id, flight)))
             .collect();
         let mut impact: Vec<(ObjectId, Option<ObjectId>, glam::Vec3, u32)> = Vec::new();
         let mut stream_pts: Vec<(ObjectId, glam::Vec3, glam::Vec3)> = Vec::new();
-        for id in flying {
-            let (source, aim, pos, fuel_done, ignited, travelled, player_id, shooter) = {
-                let Some(o) = self.objects.get(&id) else {
-                    continue;
-                };
-                let aim = o
-                    .cleanup_stream_aim
-                    .map(|a| glam::Vec3::new(a[0], a[1], a[2]))
-                    .unwrap_or_else(|| o.get_position());
-                let fuel_done = o
-                    .cleanup_stream_fuel_expires_frame
-                    .map(|f| f <= frame)
-                    .unwrap_or(false);
-                let ignited = o
-                    .cleanup_stream_ignition_frame
-                    .map(|f| f <= frame)
-                    .unwrap_or(true);
-                let shooter = o.cleanup_stream_shooter.map(ObjectId).or(o.producer_id);
-                (
-                    o.producer_id,
-                    aim,
-                    o.get_position(),
-                    fuel_done,
-                    ignited,
-                    o.cleanup_stream_travelled,
-                    o.cleanup_stream_player_id,
-                    shooter,
-                )
+        for (id, flight) in flying {
+            let Some(projectile) = self.objects.get(&id) else {
+                continue;
             };
-            let can_steer = travelled >= CLEANUP_STREAM_MISSILE_TURN_DISTANCE;
+            let source = projectile.producer_id;
+            let pos = projectile.get_position();
+            let aim = flight.aim;
+            let fuel_done = flight.fuel_expires_frame <= frame;
+            let ignited = flight.ignition_frame <= frame;
+            let can_steer = flight.travelled >= CLEANUP_STREAM_MISSILE_TURN_DISTANCE;
             let speed = cleanup_stream_missile_step_speed(ignited && can_steer);
             let to_aim = aim - pos;
             let dist = to_aim.length();
@@ -2272,20 +2252,20 @@ impl GameLogic {
                 if !self.set_owned_object_position_with_effects(id, new_pos, self.frame, presentation_effects) {
                     continue;
                 }
+                let Some(active) = self.objects.cleanup_stream_flight_mut(id) else {
+                    continue;
+                };
+                active.travelled += step;
                 let Some(o) = self.objects.get_mut(&id) else { continue };
-                o.cleanup_stream_travelled += step;
-                o.cleanup_stream_aim = Some([aim.x, aim.y, aim.z]);
                 o.set_orientation_with_partition_owner(
                     vel.z.atan2(vel.x),
                     &mut self.partition_manager,
                 );
             }
-            if let Some(sid) = shooter {
-                stream_pts.push((sid, new_pos, aim));
-            }
+            stream_pts.push((flight.shooter, new_pos, aim));
             let near = dist <= speed + 0.001 || (aim - new_pos).length() < 6.0;
             if fuel_done || near {
-                impact.push((id, source, if near { aim } else { new_pos }, player_id));
+                impact.push((id, source, if near { aim } else { new_pos }, flight.player_id));
             }
         }
         for (sid, pos, aim) in stream_pts {
@@ -2300,6 +2280,7 @@ impl GameLogic {
             );
         }
         for (id, source, pos, player_id) in impact {
+            self.objects.replace_cleanup_stream_flight(id, None);
             let team = self.objects.get(&id).map(|o| o.team);
             if let Some(o) = self.objects.get_mut(&id) {
                 // Wave 752: under damage authority, do not zero host HP mid-frame
@@ -2309,7 +2290,6 @@ impl GameLogic {
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.cleanup_stream_projectile = false;
                 let _ = o;
                 if !self.set_owned_object_position_with_effects(id, pos, self.frame, presentation_effects) {
                     continue;

@@ -1891,21 +1891,6 @@ pub struct Object {
     /// C++ AuroraBomb SpecialObject residual (dive bomb).
     #[serde(default)]
     pub aurora_bomb_projectile: bool,
-    /// Host residual: CleanupStreamProjectile in flight.
-    #[serde(default)]
-    pub cleanup_stream_projectile: bool,
-    #[serde(default)]
-    pub cleanup_stream_aim: Option<[f32; 3]>,
-    #[serde(default)]
-    pub cleanup_stream_travelled: f32,
-    #[serde(default)]
-    pub cleanup_stream_fuel_expires_frame: Option<u32>,
-    #[serde(default)]
-    pub cleanup_stream_ignition_frame: Option<u32>,
-    #[serde(default)]
-    pub cleanup_stream_shooter: Option<u32>,
-    #[serde(default)]
-    pub cleanup_stream_player_id: u32,
     /// Host residual: FireFieldSmall OCL object from Inferno shell impact.
     #[serde(default)]
     pub inferno_fire_field: bool,

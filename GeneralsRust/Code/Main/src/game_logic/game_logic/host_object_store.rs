@@ -74,6 +74,30 @@ impl HostObjectStore {
         self.0.replace_angry_mob_flight(id, flight);
     }
 
+    pub(crate) fn cleanup_stream_flight(
+        &self, id: ObjectId,
+    ) -> Option<generals_sim::object::CleanupStreamFlight> {
+        self.0.cleanup_stream_flight(id)
+    }
+
+    pub(crate) fn cleanup_stream_flight_mut(
+        &mut self, id: ObjectId,
+    ) -> Option<&mut generals_sim::object::CleanupStreamFlight> {
+        self.0.cleanup_stream_flight_mut(id)
+    }
+
+    pub(crate) fn has_cleanup_stream_flights(&self) -> bool {
+        self.0.has_cleanup_stream_flights()
+    }
+
+    pub(crate) fn replace_cleanup_stream_flight(
+        &mut self,
+        id: ObjectId,
+        flight: Option<generals_sim::object::CleanupStreamFlight>,
+    ) {
+        self.0.replace_cleanup_stream_flight(id, flight);
+    }
+
     pub(crate) fn generated_minefield(&self, id: ObjectId) -> Option<&generals_sim::object::GeneratedMinefield> {
         self.0.generated_minefield(id)
     }
@@ -332,6 +356,12 @@ impl<'a> HostObjectRead<'a> {
 
     pub(crate) fn angry_mob_flight(self, id: ObjectId) -> Option<generals_sim::angry_mob::AngryMobProjectileFlight> {
         self.store.angry_mob_flight(id)
+    }
+
+    pub(crate) fn cleanup_stream_flight(
+        self, id: ObjectId,
+    ) -> Option<generals_sim::object::CleanupStreamFlight> {
+        self.store.cleanup_stream_flight(id)
     }
 
     pub(crate) fn generated_minefield(self, id: ObjectId) -> Option<&'a generals_sim::object::GeneratedMinefield> {
