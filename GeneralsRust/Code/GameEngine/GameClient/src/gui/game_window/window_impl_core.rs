@@ -158,36 +158,32 @@ impl GameWindow {
         }
         if let Some(links) = self.combobox_links {
             let button_width = 21;
-            let base_height = if let Some(edit_box) = self.find_child_by_id(links.edit_box) {
-                edit_box.borrow().get_size().1
-            } else {
-                height
-            };
-            if let Some(drop_down) = self.find_child_by_id(links.drop_down) {
-                let _ = drop_down
-                    .borrow_mut()
-                    .set_position((width - button_width).max(0), 0);
-                let _ = drop_down
-                    .borrow_mut()
-                    .set_size(button_width, base_height, effects);
+            let edit_box = self.find_child_by_id_with_lent(links.edit_box, &effects.lent_windows);
+            let base_height = edit_box.as_ref().map_or(height, |edit_box| {
+                effects.with_window_mut(edit_box, |window| window.get_size().1)
+            });
+            if let Some(drop_down) = self.find_child_by_id_with_lent(links.drop_down, &effects.lent_windows) {
+                effects.with_window_mut_and_effects(&drop_down, |window, effects| {
+                    let _ = window.set_position((width - button_width).max(0), 0);
+                    let _ = window.set_size(button_width, base_height, effects);
+                });
             }
-            if let Some(edit_box) = self.find_child_by_id(links.edit_box) {
-                let _ = edit_box.borrow_mut().set_position(0, 0);
-                let _ = edit_box.borrow_mut().set_size(
-                    (width - button_width).max(0),
-                    base_height,
-                    effects,
-                );
+            if let Some(edit_box) = edit_box {
+                effects.with_window_mut_and_effects(&edit_box, |window, effects| {
+                    let _ = window.set_position(0, 0);
+                    let _ = window.set_size((width - button_width).max(0), base_height, effects);
+                });
             }
-            if let Some(list_box) = self.find_child_by_id(links.list_box) {
-                let current_list_height = list_box.borrow().get_size().1;
-                let list_height = if height > base_height {
-                    height - base_height
-                } else {
-                    current_list_height
-                };
-                let _ = list_box.borrow_mut().set_position(0, base_height);
-                let _ = list_box.borrow_mut().set_size(width, list_height, effects);
+            if let Some(list_box) = self.find_child_by_id_with_lent(links.list_box, &effects.lent_windows) {
+                effects.with_window_mut_and_effects(&list_box, |window, effects| {
+                    let list_height = if height > base_height {
+                        height - base_height
+                    } else {
+                        window.get_size().1
+                    };
+                    let _ = window.set_position(0, base_height);
+                    let _ = window.set_size(width, list_height, effects);
+                });
             }
         }
         if let Some(links) = self.listbox_links {
@@ -1396,18 +1392,21 @@ impl GameWindow {
         let Some(links) = self.combobox_links else {
             return;
         };
-        let Some(list_box) = self.find_child_by_id(links.list_box) else {
+        let Some(list_box) = self.find_child_by_id_with_lent(links.list_box, &effects.lent_windows) else {
             return;
         };
-        if list_box.borrow().is_hidden() {
+        if effects.with_window_mut(&list_box, |window| window.is_hidden()) {
             return;
         }
-        let _ = effects.with_manager(|manager, _| list_box.borrow_mut().hide(true, manager));
+        effects.with_manager(|manager, effects| {
+            let mut lent: Vec<&mut GameWindow> = effects.lent_windows.iter_mut().map(|window| &mut **window).collect();
+            let _ = manager.hide_window_with_lent(&list_box, true, Some(self), &mut lent);
+        });
         if let Some(WindowWidget::ComboBox(combo)) = self.widget.as_mut() {
             combo.close();
         }
-        if let Some(edit_box) = self.find_child_by_id(links.edit_box) {
-            let base_height = edit_box.borrow().get_size().1;
+        if let Some(edit_box) = self.find_child_by_id_with_lent(links.edit_box, &effects.lent_windows) {
+            let base_height = effects.with_window_mut(&edit_box, |window| window.get_size().1);
             let (width, _) = self.get_size();
             let _ = self.set_size(width, base_height, effects);
         }
@@ -1419,7 +1418,7 @@ impl GameWindow {
     ) {
         effects.with_manager(|manager, effects| {
             let window = manager
-                .get_window_by_id_with_selected(self.id, Some(self))
+                .win_get_window_from_id_with_loans(None, self.id, Some(self), &effects.lent_windows)
                 .expect("combo box must belong to the receiving manager");
             manager.set_lone_window_with_selected(Some(&window), effects, Some(self));
         });
@@ -1432,24 +1431,27 @@ impl GameWindow {
         let Some(links) = self.combobox_links else {
             return;
         };
-        let Some(list_box) = self.find_child_by_id(links.list_box) else {
+        let Some(list_box) = self.find_child_by_id_with_lent(links.list_box, &effects.lent_windows) else {
             return;
         };
         if let Some(WindowWidget::ComboBox(combo)) = self.widget.as_mut() {
             combo.set_dont_hide_next(false);
         }
         self.claim_combobox_lone_window(effects);
-        let is_hidden = list_box.borrow().is_hidden();
+        let is_hidden = effects.with_window_mut(&list_box, |window| window.is_hidden());
         if is_hidden {
             self.sync_combobox_listbox(&list_box, effects);
             self.resize_combobox_listbox(&list_box, effects);
             let list_height = list_box.borrow().get_size().1;
-            if let Some(edit_box) = self.find_child_by_id(links.edit_box) {
-                let base_height = edit_box.borrow().get_size().1;
+            if let Some(edit_box) = self.find_child_by_id_with_lent(links.edit_box, &effects.lent_windows) {
+                let base_height = effects.with_window_mut(&edit_box, |window| window.get_size().1);
                 let (width, _) = self.get_size();
                 let _ = self.set_size(width, base_height + list_height, effects);
             }
-            let _ = effects.with_manager(|manager, _| list_box.borrow_mut().hide(false, manager));
+            effects.with_manager(|manager, effects| {
+                let mut lent: Vec<&mut GameWindow> = effects.lent_windows.iter_mut().map(|window| &mut **window).collect();
+                let _ = manager.hide_window_with_lent(&list_box, false, Some(self), &mut lent);
+            });
             if let Some(WindowWidget::ComboBox(combo)) = self.widget.as_mut() {
                 combo.open();
             }
@@ -1527,10 +1529,10 @@ impl GameWindow {
         };
 
         if selected >= 0 {
-            if let Some(edit_box) = self.find_child_by_id(links.edit_box) {
+            if let Some(edit_box) = self.find_child_by_id_with_lent(links.edit_box, &effects.lent_windows) {
                 let selected_text_and_color =
-                    list_box.borrow().widget().and_then(|widget| match widget {
-                        WindowWidget::ListBox(listbox) => {
+                    effects.with_window_mut(list_box, |window| match window.widget() {
+                        Some(WindowWidget::ListBox(listbox)) => {
                             Some(listbox.get_text_and_color(selected, 0))
                         }
                         _ => None,

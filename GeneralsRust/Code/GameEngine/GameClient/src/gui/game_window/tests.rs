@@ -55,6 +55,33 @@ fn combo_fixture(
 }
 
 #[test]
+fn combo_dropdown_opens_and_selects_while_the_sender_is_lent() {
+    crate::test_support::ensure_ambient_host();
+    let mut manager = super::super::window_manager::WindowManager::new();
+    let (combo, edit, list, arrow) = combo_fixture(&mut manager);
+    combo.borrow_mut().combo_box_mut().unwrap().add_item(ComboBoxItem::new(0, "$10,000"));
+    let mut messages = Vec::new();
+    let mut effects = WindowEventEffects::new(&mut messages);
+    effects.manager = Some(&mut manager);
+    effects.with_lent_window(&mut arrow.borrow_mut(), |effects| {
+        let result = combo.borrow_mut().send_system_message(
+            WindowMessage::GadgetSelected, 4, 0, effects,
+        );
+        assert!(result.is_handled());
+    });
+    assert!(!list.borrow().is_hidden());
+
+    effects.with_lent_window(&mut list.borrow_mut(), |effects| {
+        let result = combo.borrow_mut().send_system_message(
+            WindowMessage::User(GLM_SELECTED), 3, 0, effects,
+        );
+        assert!(result.is_handled());
+    });
+    assert!(list.borrow().is_hidden());
+    assert_eq!(edit.borrow().get_text(), "$10,000");
+}
+
+#[test]
 fn undefined_window_color_matches_cpp_transparent_white_sentinel() {
     crate::test_support::ensure_ambient_host();
     assert_eq!(WIN_COLOR_UNDEFINED, 0x00FF_FFFF);

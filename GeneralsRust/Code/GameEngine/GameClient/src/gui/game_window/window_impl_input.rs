@@ -993,18 +993,12 @@ impl GameWindow {
                 if msg == WindowMessage::GadgetValueChanged
                     && data1 == links.list_box as WindowMsgData
                 {
-                    if let Some(list_box) = self.find_child_by_id(links.list_box) {
-                        let selected = list_box
-                            .borrow()
-                            .widget()
-                            .and_then(|widget| match widget {
-                                WindowWidget::ListBox(listbox) => {
-                                    listbox.selected_indices().first().copied()
-                                }
-                                _ => None,
-                            })
-                            .map(|index| index as i32)
-                            .unwrap_or(-1);
+                    if let Some(list_box) = self.find_child_by_id_with_lent(links.list_box, &effects.lent_windows) {
+                        let selected = effects.with_window_mut(&list_box, |window| {
+                            window.list_box_mut()
+                                .and_then(|list| list.selected_indices().first().copied())
+                                .map_or(-1, |index| index as i32)
+                        });
                         return self
                             .handle_combobox_list_selection(links, &list_box, selected, effects);
                     }
@@ -1013,7 +1007,7 @@ impl GameWindow {
                 if msg == WindowMessage::User(GLM_SELECTED)
                     && data1 == links.list_box as WindowMsgData
                 {
-                    if let Some(list_box) = self.find_child_by_id(links.list_box) {
+                    if let Some(list_box) = self.find_child_by_id_with_lent(links.list_box, &effects.lent_windows) {
                         return self.handle_combobox_list_selection(
                             links,
                             &list_box,

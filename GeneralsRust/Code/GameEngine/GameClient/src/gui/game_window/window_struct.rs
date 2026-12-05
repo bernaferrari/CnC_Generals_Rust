@@ -987,9 +987,7 @@ impl<'effects> WindowEventEffects<'effects> {
         }
     }
 
-    /// Send a system message to `target`, reusing a lent `&mut` when the
-    /// target is already on this callback chain instead of re-borrowing the
-    /// RefCell (combo→edit→owner focus, PassMessagesToParentSystem, etc.).
+    /// Send a system message even when the target is already on the callback chain.
     pub(crate) fn send_system_message_to_rc(
         &mut self,
         target: &Rc<RefCell<GameWindow>>,
@@ -997,13 +995,21 @@ impl<'effects> WindowEventEffects<'effects> {
         data1: WindowMsgData,
         data2: WindowMsgData,
     ) -> WindowMsgHandled {
+        self.with_window_mut_and_effects(target, |window, effects| {
+            window.send_system_message(msg, data1, data2, effects)
+        })
+    }
+
+    pub(crate) fn with_window_mut_and_effects<R>(
+        &mut self,
+        target: &Rc<RefCell<GameWindow>>,
+        operation: impl FnOnce(&mut GameWindow, &mut WindowEventEffects<'_>) -> R,
+    ) -> R {
         let lent_index = self.lent_windows.iter().position(|window| {
             std::ptr::eq(std::ptr::from_ref(*window), target.as_ptr())
         });
         let Some(index) = lent_index else {
-            return target
-                .borrow_mut()
-                .send_system_message(msg, data1, data2, self);
+            return operation(&mut target.borrow_mut(), self);
         };
         let mut lent = std::mem::take(&mut self.lent_windows);
         let result = {
@@ -1048,19 +1054,19 @@ impl<'effects> WindowEventEffects<'effects> {
                 pending_main_menu_actions: Vec::new(),
             };
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                window.send_system_message(msg, data1, data2, &mut local)
+                operation(window, &mut local)
             }));
             self.payloads = std::mem::take(&mut local.payloads);
             self.pending_window_callbacks = std::mem::take(&mut local.pending_window_callbacks);
             self.pending_main_menu_actions
                 .append(&mut local.pending_main_menu_actions);
-            match result {
-                Ok(value) => value,
-                Err(panic) => std::panic::resume_unwind(panic),
-            }
+            result
         };
         self.lent_windows = lent;
-        result
+        match result {
+            Ok(value) => value,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
     }
 
     /// Borrow the supplied manager or this operation's explicit owner. Never
