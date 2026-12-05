@@ -75,7 +75,7 @@ pub(crate) struct ObjectBehaviorRecords {
     pub(crate) fire_weapon_when_dead: Option<FireWeaponWhenDeadResidual>,
     pub(crate) create_object_die_transfer: Option<CreateObjectDieTransferResidual>,
     pub(crate) special_power_cooldowns: Option<SpecialPowerCooldownResidual>,
-    pub(crate) authored_special_power_timers: Option<std::collections::HashMap<u32, (f32, u32)>>,
+    pub(crate) authored_special_power_timers: Option<std::collections::BTreeMap<u32, (f32, u32)>>,
     pub(crate) weapon_lock: Option<WeaponLockResidual>,
     pub(crate) emoticon_surrender: Option<EmoticonSurrenderResidual>,
     pub(crate) projectile_flight: Option<ProjectileFlightResiduals>,
@@ -84,7 +84,7 @@ pub(crate) struct ObjectBehaviorRecords {
 
 impl ObjectBehaviorRecords {
     pub(crate) fn capture(object: &Object) -> Result<Self, ObjectLifecycleError> {
-        Ok(Self {
+        let records = Self {
             weapon_slots: WeaponSlotsResidual::present(object)
                 .then(|| WeaponSlotsResidual::from_object(object)),
             turret_runtime: (object.turret_ai.turret_enabled || object.turret_runtime.seeded)
@@ -156,7 +156,13 @@ impl ObjectBehaviorRecords {
             special_power_cooldowns: SpecialPowerCooldownResidual::present(object)
                 .then(|| SpecialPowerCooldownResidual::from_object(object)),
             authored_special_power_timers: (!object.authored_special_power_timers.is_empty())
-                .then(|| object.authored_special_power_timers.clone()),
+                .then(|| {
+                    object
+                        .authored_special_power_timers
+                        .iter()
+                        .map(|(&index, &timer)| (index, timer))
+                        .collect()
+                }),
             weapon_lock: WeaponLockResidual::present(object)
                 .then(|| WeaponLockResidual::from_object(object)),
             emoticon_surrender: EmoticonSurrenderResidual::present(object)
@@ -164,10 +170,26 @@ impl ObjectBehaviorRecords {
             projectile_flight: ProjectileFlightResiduals::present(object)
                 .then(|| ProjectileFlightResiduals::from_object(object)),
             parachute_attachments: object.parachute_attachments.clone(),
-        })
+        };
+        records.validate_authored_special_power_timers()?;
+        Ok(records)
+    }
+
+    fn validate_authored_special_power_timers(&self) -> Result<(), ObjectLifecycleError> {
+        if self
+            .authored_special_power_timers
+            .as_ref()
+            .is_some_and(|timers| timers.values().any(|(remaining, _)| !remaining.is_finite()))
+        {
+            return Err(ObjectLifecycleError::InvalidOwnerComponent {
+                component: "authored special-power timer",
+            });
+        }
+        Ok(())
     }
 
     pub(crate) fn validate_for(&self, object: &Object) -> Result<(), ObjectLifecycleError> {
+        self.validate_authored_special_power_timers()?;
         if let Some(slots) = &self.weapon_slots {
             slots.validate()?;
         }
@@ -373,9 +395,11 @@ impl ObjectBehaviorRecords {
         if let Some(saved) = self.special_power_cooldowns {
             saved.apply(object);
         }
-        if let Some(saved) = self.authored_special_power_timers {
-            object.authored_special_power_timers = saved;
-        }
+        object.authored_special_power_timers = self
+            .authored_special_power_timers
+            .into_iter()
+            .flatten()
+            .collect();
         if let Some(saved) = self.weapon_lock {
             saved.apply(object);
         }

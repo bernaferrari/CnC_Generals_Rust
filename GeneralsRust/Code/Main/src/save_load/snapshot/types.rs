@@ -155,7 +155,8 @@ use std::time::SystemTime;
 /// Version 166 retains the active parked JetAI rearm duration and deadline.
 /// Version 167 saves the JetAI position of the original producer.
 /// Version 168 saves scripted transport movement on its Object, with the temporary move in BaseAI.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 168;
+/// Version 169 keeps each authored SpecialPower timer only in its Object record.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 169;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {

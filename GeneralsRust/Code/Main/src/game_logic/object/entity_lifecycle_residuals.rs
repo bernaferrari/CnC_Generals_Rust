@@ -10,7 +10,7 @@ use crate::game_logic::ObjectId;
 use crate::game_logic::object::WeaponLockType;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub(crate) struct FireWeaponWhenDeadResidual {
@@ -27,7 +27,7 @@ pub(crate) struct SpecialPowerCooldownResidual {
     pub ready: bool,
     pub cooldown: f32,
     pub remaining: f32,
-    pub per_power: HashMap<SpecialPowerType, f32>,
+    pub per_power: BTreeMap<SpecialPowerType, f32>,
     pub override_destination: Option<Vec3>,
     pub override_type: Option<SpecialPowerType>,
 }
@@ -134,7 +134,11 @@ impl SpecialPowerCooldownResidual {
             ready: object.special_power_ready,
             cooldown: object.special_power_cooldown,
             remaining: object.special_power_cooldown_remaining,
-            per_power: object.special_power_cooldowns.clone(),
+            per_power: object
+                .special_power_cooldowns
+                .iter()
+                .map(|(power, &remaining)| (power.clone(), remaining))
+                .collect(),
             override_destination: object.special_power_override_destination,
             override_type: object.special_power_override_type.clone(),
         }
@@ -144,7 +148,7 @@ impl SpecialPowerCooldownResidual {
         object.special_power_ready = self.ready;
         object.special_power_cooldown = self.cooldown;
         object.special_power_cooldown_remaining = self.remaining;
-        object.special_power_cooldowns = self.per_power;
+        object.special_power_cooldowns = self.per_power.into_iter().collect();
         object.special_power_override_destination = self.override_destination;
         object.special_power_override_type = self.override_type;
     }

@@ -3,7 +3,7 @@
 use crate::special_power::{self, SpecialPowerType as CppSpecialPowerType};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum SpecialPowerType {
     Airstrike,
     /// China Artillery Barrage residual (SPECIAL_ARTILLERY_BARRAGE /

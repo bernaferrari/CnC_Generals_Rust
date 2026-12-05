@@ -269,18 +269,9 @@ pub(super) fn capture_players_chunk(game_logic: &GameLogic) -> PlayersChunkPersi
         ..Default::default()
     };
     for (id, player) in game_logic.get_players() {
-        let slot = if let Some(existing) = persist
-            .players
-            .iter_mut()
-            .find(|entry| entry.player_id == *id)
-        {
-            existing
-        } else {
-            persist.players.push(PlayerRuntimePersist {
-                player_id: *id,
-                ..PlayerRuntimePersist::default()
-            });
-            persist.players.last_mut().expect("just pushed")
+        let mut slot = PlayerRuntimePersist {
+            player_id: *id,
+            ..Default::default()
         };
         slot.host_alliance_team = Some(player.alliance_team);
         slot.host_side_identity = Some(HostSideIdentityPersist {
@@ -294,6 +285,9 @@ pub(super) fn capture_players_chunk(game_logic: &GameLogic) -> PlayersChunkPersi
         slot.sciences = player.unlocked_sciences.iter().cloned().collect();
         slot.sciences_disabled = player.sciences_disabled.iter().cloned().collect();
         slot.sciences_hidden = player.sciences_hidden.iter().cloned().collect();
+        slot.sciences.sort_unstable();
+        slot.sciences_disabled.sort_unstable();
+        slot.sciences_hidden.sort_unstable();
         slot.team_relations = player
             .team_relations
             .iter()
@@ -312,6 +306,8 @@ pub(super) fn capture_players_chunk(game_logic: &GameLogic) -> PlayersChunkPersi
                 relationship: relationship_to_i32(*rel),
             })
             .collect();
+        slot.team_relations.sort_unstable_by_key(|entry| entry.team_id);
+        slot.player_relations.sort_unstable_by_key(|entry| entry.player_index);
         slot.can_build_units = player.can_build_units;
         slot.can_build_base = player.can_build_base;
         slot.is_observer = player.is_observer;
@@ -345,7 +341,9 @@ pub(super) fn capture_players_chunk(game_logic: &GameLogic) -> PlayersChunkPersi
             .map(|squad| squad.iter().map(|id| id.0).collect())
             .collect();
         slot.did_preorder = player.did_preorder;
+        persist.players.push(slot);
     }
+    persist.players.sort_unstable_by_key(|player| player.player_id);
     persist
 }
 

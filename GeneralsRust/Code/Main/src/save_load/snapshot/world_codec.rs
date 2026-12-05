@@ -1223,8 +1223,6 @@ mod tests {
             object_timers: Vec::new(),
             object_pauses: Vec::new(),
             authored_player_timers: Vec::new(),
-            authored_object_timers: Vec::new(),
-            authored_object_pauses: Vec::new(),
             public_timer_registrations: Vec::new(),
         }
     }

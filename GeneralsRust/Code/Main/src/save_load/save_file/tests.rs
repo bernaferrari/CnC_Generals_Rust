@@ -1506,6 +1506,7 @@ fn ndie_spcd_archive_round_trip_uses_typed_records_without_legacy_frames() {
         object.set_special_power_ready_seconds(&SpecialPowerType::SpySatellite, f32::MIN_POSITIVE);
         object.pause_special_power_countdown(&SpecialPowerType::SpySatellite, true);
         object.pause_special_power_countdown(&SpecialPowerType::SpySatellite, true);
+        object.authored_special_power_timers.get_mut(&3).unwrap().1 = 16_777_217;
         object.authored_public_timer_registered.insert(3);
         object.authored_public_timer_hidden_by_science.insert(3);
     }
@@ -1568,22 +1569,13 @@ fn ndie_spcd_archive_round_trip_uses_typed_records_without_legacy_frames() {
         ),
         (-0.0f32).to_bits()
     );
-    assert_eq!(
-        timer_bits!(
-            &spcd.authored_object_timers,
-            power_id.0,
-            "3"
-        ),
-        12.5f32.to_bits()
-    );
-    assert_eq!(
-        timer_bits!(
-            &spcd.authored_object_pauses,
-            power_id.0,
-            "3"
-        ),
-        2.0f32.to_bits()
-    );
+    let authored_timers = snapshot.objects[&power_id]
+        .lifecycle
+        .behaviors
+        .authored_special_power_timers
+        .as_ref()
+        .expect("typed Object timer");
+    assert_eq!(authored_timers[&3], (12.5, 16_777_217));
     assert_eq!(
         timer_bits!(
             &spcd.public_timer_registrations,
@@ -1676,7 +1668,7 @@ fn ndie_spcd_archive_round_trip_uses_typed_records_without_legacy_frames() {
             .authored_special_power_timers
             .get(&3)
             .map(|(remaining, paused)| { (remaining.to_bits(), *paused) }),
-        Some((12.5f32.to_bits(), 2))
+        Some((12.5f32.to_bits(), 16_777_217))
     );
     assert!(power.authored_public_timer_registered.contains(&3));
     assert!(power.authored_public_timer_hidden_by_science.contains(&3));

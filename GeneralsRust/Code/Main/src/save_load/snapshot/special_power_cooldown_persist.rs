@@ -1,4 +1,4 @@
-//! Save and restore shared cooldowns, authored SpecialPower timers, and general names.
+//! Save shared cooldowns, public timer registrations, and general names.
 
 use crate::command_system::SpecialPowerType;
 use crate::game_logic::{GameLogic, ObjectId};
@@ -17,8 +17,6 @@ pub struct SpecialPowerCooldownRecordSnapshot {
     pub object_timers: Vec<SpecialPowerTimerRowSnapshot>,
     pub object_pauses: Vec<SpecialPowerTimerRowSnapshot>,
     pub authored_player_timers: Vec<SpecialPowerTimerRowSnapshot>,
-    pub authored_object_timers: Vec<SpecialPowerTimerRowSnapshot>,
-    pub authored_object_pauses: Vec<SpecialPowerTimerRowSnapshot>,
     pub public_timer_registrations: Vec<SpecialPowerTimerRowSnapshot>,
 }
 
@@ -98,8 +96,6 @@ pub(crate) fn validate_typed_payload(row: &SpecialPowerCooldownRecordSnapshot) -
         &row.object_timers,
         &row.object_pauses,
         &row.authored_player_timers,
-        &row.authored_object_timers,
-        &row.authored_object_pauses,
         &row.public_timer_registrations,
     ] {
         validate_table(table)?;
@@ -124,7 +120,6 @@ fn clear_cooldown_state(game_logic: &mut GameLogic) {
         if let Some(object) = game_logic.host_object_mut(id) {
             object.special_power_cooldowns.clear();
             object.special_power_paused.clear();
-            object.authored_special_power_timers.clear();
             object.authored_public_timer_registered.clear();
             object.authored_public_timer_hidden_by_science.clear();
             object.refresh_special_power_aggregate_cooldown();
@@ -216,14 +211,11 @@ pub(super) fn capture_cooldowns(
     let objects = capture_object_maps(game_logic);
     let pauses = capture_object_pauses(game_logic);
     let authored_players = capture_authored_players(game_logic);
-    let (authored_objects, authored_pauses) = capture_authored_objects(game_logic);
     let registrations = capture_public_timer_registrations(game_logic);
     if players.is_empty()
         && objects.is_empty()
         && pauses.is_empty()
         && authored_players.is_empty()
-        && authored_objects.is_empty()
-        && authored_pauses.is_empty()
         && registrations.is_empty()
     {
         return Ok(None);
@@ -233,8 +225,6 @@ pub(super) fn capture_cooldowns(
         object_timers: table_to_typed(objects),
         object_pauses: table_to_typed(pauses),
         authored_player_timers: table_to_typed(authored_players),
-        authored_object_timers: table_to_typed(authored_objects),
-        authored_object_pauses: table_to_typed(authored_pauses),
         public_timer_registrations: table_to_typed(registrations),
     };
     validate_typed_payload(&rows)?;
@@ -257,34 +247,6 @@ pub(super) fn apply(
     for (id, timers) in table_from_typed(&typed.authored_player_timers) {
         if let Some(player) = game_logic.get_player_mut(id) {
             player.authored_special_power_timers = timers.into_iter().collect();
-        }
-    }
-    for (id, timers) in table_from_typed(&typed.authored_object_timers) {
-        if let Some(object) = game_logic.host_object_mut(ObjectId(id)) {
-            object.authored_special_power_timers.clear();
-            for (index, remaining) in timers {
-                if let Ok(index) = index.parse() {
-                    object
-                        .authored_special_power_timers
-                        .entry(index)
-                        .or_default()
-                        .0 = remaining;
-                }
-            }
-        }
-    }
-    for (id, timers) in table_from_typed(&typed.authored_object_pauses) {
-        if let Some(object) = game_logic.host_object_mut(ObjectId(id)) {
-            for (index, count) in timers {
-                if let Ok(index) = index.parse() {
-                    object
-                        .authored_special_power_timers
-                        .entry(index)
-                        .or_default()
-                        .1 = count as u32;
-                }
-            }
-            object.refresh_special_power_aggregate_cooldown();
         }
     }
     for (id, entries) in table_from_typed(&typed.public_timer_registrations) {
@@ -349,38 +311,6 @@ fn capture_authored_players(game_logic: &GameLogic) -> Vec<(u32, Vec<(String, f3
         .collect();
     rows.sort_by_key(|row| row.0);
     rows
-}
-
-fn capture_authored_objects(
-    game_logic: &GameLogic,
-) -> (
-    Vec<(u32, Vec<(String, f32)>)>,
-    Vec<(u32, Vec<(String, f32)>)>,
-) {
-    let mut objects = Vec::new();
-    let mut pauses = Vec::new();
-    for object in game_logic.host_objects().registered_values() {
-        if object.authored_special_power_timers.is_empty() {
-            continue;
-        }
-        let mut timers: Vec<_> = object
-            .authored_special_power_timers
-            .iter()
-            .map(|(index, (remaining, _))| (index.to_string(), *remaining))
-            .collect();
-        let mut counts: Vec<_> = object
-            .authored_special_power_timers
-            .iter()
-            .map(|(index, (_, count))| (index.to_string(), *count as f32))
-            .collect();
-        timers.sort_by(|a, b| a.0.cmp(&b.0));
-        counts.sort_by(|a, b| a.0.cmp(&b.0));
-        objects.push((object.id.0, timers));
-        pauses.push((object.id.0, counts));
-    }
-    objects.sort_by_key(|row| row.0);
-    pauses.sort_by_key(|row| row.0);
-    (objects, pauses)
 }
 
 fn capture_player_timers(game_logic: &GameLogic) -> Vec<(u32, Vec<(String, f32)>)> {
@@ -610,8 +540,15 @@ mod tests {
             0.0
         );
         let record = capture_cooldowns(&a).unwrap();
+        let object_record = crate::game_logic::object::ObjectBehaviorRecords::capture(
+            a.host_object(id).unwrap(),
+        )
+        .unwrap();
         a.script_pause_special_power_countdown(id, &SpecialPowerType::ParticleCannon, false);
         a.script_set_special_power_countdown(id, &SpecialPowerType::ParticleCannon, 0);
+        object_record
+            .apply(a.host_object_mut(id).unwrap())
+            .unwrap();
         apply_record(record, &mut a).unwrap();
         assert!(
             a.host_object(id)
@@ -700,6 +637,10 @@ mod tests {
             .authored_public_timer_hidden_by_science
             .insert(7);
         let record = capture_cooldowns(&source).unwrap();
+        let object_record = crate::game_logic::object::ObjectBehaviorRecords::capture(
+            source.host_object(id).unwrap(),
+        )
+        .unwrap();
         source
             .get_player_mut(1)
             .unwrap()
@@ -720,6 +661,9 @@ mod tests {
             .unwrap()
             .authored_public_timer_hidden_by_science
             .clear();
+        object_record
+            .apply(source.host_object_mut(id).unwrap())
+            .unwrap();
         apply_record(record, &mut source).unwrap();
         assert_eq!(
             source.get_player(1).unwrap().authored_special_power_timers["custompower"],
@@ -899,8 +843,6 @@ mod schema102_typed_tests {
                 timers: vec![timer("Authored", 2.0f32.to_bits())],
             }],
             authored_player_timers: Vec::new(),
-            authored_object_timers: Vec::new(),
-            authored_object_pauses: Vec::new(),
             public_timer_registrations: Vec::new(),
         }
     }

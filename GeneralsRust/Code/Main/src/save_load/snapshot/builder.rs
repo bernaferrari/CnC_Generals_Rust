@@ -1503,9 +1503,10 @@ impl SnapshotBuilder {
         let team_order = [Team::USA, Team::China, Team::GLA, Team::Neutral];
         let mut snapshots = Vec::new();
         for team in team_order {
-            let Some(players) = by_team.get(&team) else {
+            let Some(mut players) = by_team.remove(&team) else {
                 continue;
             };
+            players.sort_unstable();
             let is_defeated = players
                 .iter()
                 .filter_map(|pid| game_logic.get_player(*pid))
@@ -1513,7 +1514,7 @@ impl SnapshotBuilder {
 
             snapshots.push(TeamSnapshot {
                 team,
-                players: players.clone(),
+                players,
                 allied_teams: Vec::new(),
                 is_defeated,
                 shared_vision: false,

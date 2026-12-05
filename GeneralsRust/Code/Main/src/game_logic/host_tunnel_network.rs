@@ -28,7 +28,23 @@
 
 use super::{ObjectId, Team, Weapon};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+// Canonicalize unordered indexes at the archive boundary. The passenger
+// and tunnel vectors keep their gameplay order.
+fn serialize_map_by_id<V: Serialize, S: serde::Serializer>(
+    map: &HashMap<u32, V>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    map.iter().collect::<BTreeMap<_, _>>().serialize(serializer)
+}
+
+fn serialize_set_by_id<S: serde::Serializer>(
+    set: &HashSet<u32>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    set.iter().collect::<BTreeSet<_>>().serialize(serializer)
+}
 
 /// Logic frames per second (host fixed step).
 pub const TUNNEL_NETWORK_LOGIC_FPS: f32 = 30.0;
@@ -151,15 +167,17 @@ pub struct HostTunnelNetworkRegistry {
     /// Units destroyed by last-tunnel cave-in (`TunnelTracker::destroyObject`).
     pub cave_in_kills: u32,
     /// C++ `Object::m_containedByFrame` residual for HealContain + TunnelTracker.
+    #[serde(serialize_with = "serialize_map_by_id")]
     contained_by_frame: HashMap<u32, u32>,
     /// Per-player shared passenger lists (C++ `Player::m_tunnelSystem`).
+    #[serde(serialize_with = "serialize_map_by_id")]
     networks: HashMap<u32, PlayerTunnelNetwork>,
     /// C++ SpawnBehavior OneShot latch (`m_oneShotCountdown` exhausted / stopSpawning).
     /// Keyed by tunnel ObjectId bits so dying children cannot re-arm OneShot.
-    #[serde(default)]
+    #[serde(default, serialize_with = "serialize_set_by_id")]
     oneshot_spawn_fired: HashSet<u32>,
     /// Units that sallied out via AITNGuard idle (C++ return-to-tunnel loop).
-    #[serde(default)]
+    #[serde(default, serialize_with = "serialize_set_by_id")]
     sally_units: HashSet<u32>,
 }
 
@@ -171,6 +189,7 @@ pub struct PlayerTunnelNetwork {
     /// Units currently inside the communal tunnel pool.
     pub contained: Vec<ObjectId>,
     /// Unit → tunnel they entered (scripts / cross-exit honesty).
+    #[serde(serialize_with = "serialize_map_by_id")]
     pub entry_tunnel: HashMap<u32, ObjectId>,
     /// C++ `TunnelTracker::m_tunnelIDs` residual for this player.
     pub tunnel_ids: Vec<ObjectId>,
