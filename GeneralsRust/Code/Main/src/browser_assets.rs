@@ -1,6 +1,8 @@
 //! Fetch the ordered BIG archives supplied by the browser host. The launcher
 //! keeps the resulting images owned by one application and shares the backing
 //! bytes between its archive readers.
+//! The retail install also ships loose skirmish scripts. Add those to the
+//! served manifest with `Code/Main/scripts/prepare_browser_skirmish_assets.py`.
 
 use generals_main::assets::archive::ArchiveImage;
 use serde::Deserialize;
