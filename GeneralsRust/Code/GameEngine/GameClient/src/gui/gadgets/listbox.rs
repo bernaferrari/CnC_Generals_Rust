@@ -1171,7 +1171,7 @@ impl ListBox {
         let mut count = 0usize;
         let limit = self.content_height();
         for index in self.scroll_offset..self.items.len() {
-            let height = self.row_stride(index);
+            let height = self.row_height(index);
             if count > 0 && used + height > limit {
                 break;
             }
@@ -1945,12 +1945,12 @@ mod tests {
                     enabled: true,
                 },
                 ListBoxRenderCommand::Selection {
-                    rect: Rect::new(10, 35, 120, 10),
+                    rect: Rect::new(10, 36, 120, 10),
                     row: 1,
                     color: theme.pressed_color,
                 },
                 ListBoxRenderCommand::ImageCell {
-                    rect: Rect::new(10, 35, 60, 10),
+                    rect: Rect::new(10, 36, 60, 10),
                     row: 1,
                     column: 0,
                     image_name: "icon.dds".to_string(),
@@ -1962,7 +1962,7 @@ mod tests {
                     enabled: true,
                 },
                 ListBoxRenderCommand::TextCell {
-                    rect: Rect::new(70, 35, 60, 10),
+                    rect: Rect::new(70, 36, 60, 10),
                     row: 1,
                     column: 1,
                     text: "Bravo".to_string(),

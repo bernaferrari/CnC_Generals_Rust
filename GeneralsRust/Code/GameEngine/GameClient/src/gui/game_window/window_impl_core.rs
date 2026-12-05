@@ -1350,8 +1350,10 @@ impl GameWindow {
         );
         let inset = if self.inst_data.text.is_empty() {
             0
-        } else {
+        } else if self.inst_data.font.is_some() {
             font_height.saturating_add(1)
+        } else {
+            13
         };
         listbox.set_content_top_inset(inset);
         listbox.set_wrap_metrics(one_line, font_height, average_width);
