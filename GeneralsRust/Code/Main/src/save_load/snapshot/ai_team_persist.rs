@@ -1126,6 +1126,9 @@ mod tests {
         movement.path.push(Vec3::Y);
         assert_eq!(movement.path_cursor.previous(), Some(1));
         assert_eq!(movement.path_cursor.current(), None);
+        let wire = bincode_legacy::serialize(&movement.path_cursor).unwrap();
+        let indices: (Option<u64>, Option<u64>) = bincode_legacy::deserialize(&wire).unwrap();
+        assert_eq!(indices, (Some(1), None));
 
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&world).unwrap();

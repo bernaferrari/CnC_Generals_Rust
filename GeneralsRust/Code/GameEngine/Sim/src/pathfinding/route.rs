@@ -31,7 +31,13 @@ pub struct PathRouteNode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct PathCursor {
     previous: Option<usize>,
+    #[serde(serialize_with = "serialize_current_path_node")]
     current: usize,
+}
+
+fn serialize_current_path_node<S: serde::Serializer>(index: &usize, serializer: S) -> Result<S::Ok, S::Error> {
+    // Keep the compact runtime cursor while writing absence independently of pointer width.
+    (*index != usize::MAX).then_some(*index).serialize(serializer)
 }
 
 impl Default for PathCursor {

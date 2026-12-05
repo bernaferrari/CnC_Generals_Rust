@@ -26,7 +26,7 @@ impl<'de> Deserialize<'de> for Movement {
         #[derive(Deserialize)]
         struct StoredCursor {
             previous: Option<usize>,
-            current: usize,
+            current: Option<usize>,
         }
         #[derive(Deserialize)]
         struct StoredMovement {
@@ -42,11 +42,9 @@ impl<'de> Deserialize<'de> for Movement {
             path_cursor: StoredCursor,
         }
         let stored = StoredMovement::deserialize(deserializer)?;
-        let current =
-            (stored.path_cursor.current != usize::MAX).then_some(stored.path_cursor.current);
         let path_cursor = stored
             .path
-            .cursor_from_raw(stored.path_cursor.previous, current)
+            .cursor_from_raw(stored.path_cursor.previous, stored.path_cursor.current)
             .ok_or_else(|| serde::de::Error::custom("invalid path cursor"))?;
         Ok(Self {
             target_position: stored.target_position,
