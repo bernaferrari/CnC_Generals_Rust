@@ -321,6 +321,52 @@ impl WW3DAssetManager {
         }
     }
 
+    fn parse_object_ini_chunk(sources: &[(&String, String)]) -> (IniParser, usize, Vec<String>) {
+        let mut parser = IniParser::new();
+        let mut loaded = 0;
+        let mut errors = Vec::new();
+        for (ini_file, content) in sources {
+            match parser.parse_ini_content(content, ini_file) {
+                Ok(count) => {
+                    debug!("✅ Loaded {} objects from {}", count, ini_file);
+                    loaded += count;
+                }
+                Err(error) => errors.push(format!("{ini_file}: {error}")),
+            }
+        }
+        (parser, loaded, errors)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn parse_object_ini_sources(
+        sources: &[(&String, String)],
+    ) -> Vec<(IniParser, usize, Vec<String>)> {
+        // Browser WASM runs on one thread and cannot spawn native workers.
+        vec![Self::parse_object_ini_chunk(sources)]
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn parse_object_ini_sources(
+        sources: &[(&String, String)],
+    ) -> Vec<(IniParser, usize, Vec<String>)> {
+        let worker_count = std::thread::available_parallelism()
+            .map(|count| count.get())
+            .unwrap_or(4)
+            .min(sources.len().max(1));
+        let chunk_size = sources.len().max(1).div_ceil(worker_count);
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = sources
+                .chunks(chunk_size)
+                .map(|chunk| scope.spawn(move || Self::parse_object_ini_chunk(chunk)))
+                .collect();
+            // Join in source order so later files keep precedence.
+            handles
+                .into_iter()
+                .filter_map(|handle| handle.join().ok())
+                .collect()
+        })
+    }
+
     /// Initialize by loading all object INI files from INIZH.big
     /// Matches C++ behavior of loading object templates at startup
     pub async fn initialize(&mut self, archive_system: &mut ArchiveFileSystem) -> Result<()> {
@@ -374,45 +420,10 @@ impl WW3DAssetManager {
             return Ok(());
         }
 
-        let worker_count = std::thread::available_parallelism()
-            .map(|count| count.get())
-            .unwrap_or(4)
-            .min(sources.len().max(1));
-        let chunk_size = sources.len().max(1).div_ceil(worker_count);
-        let mut chunk_results: Vec<(usize, crate::assets::ini_parser::IniParser, usize, Vec<String>)> =
-            std::thread::scope(|scope| {
-                let mut handles = Vec::new();
-                for (chunk_index, chunk) in sources.chunks(chunk_size).enumerate() {
-                    handles.push(scope.spawn(move || {
-                        let mut local_parser = crate::assets::ini_parser::IniParser::new();
-                        let mut chunk_loaded = 0usize;
-                        let mut errors = Vec::new();
-                        for (ini_file, content) in chunk {
-                            match local_parser.parse_ini_content(content, ini_file) {
-                                Ok(count) => {
-                                    debug!("✅ Loaded {} objects from {}", count, ini_file);
-                                    chunk_loaded += count;
-                                }
-                                Err(e) => {
-                                    errors.push(format!("{ini_file}: {e}"));
-                                }
-                            }
-                        }
-                        (chunk_index, local_parser, chunk_loaded, errors)
-                    }));
-                }
-                let mut results = Vec::with_capacity(handles.len());
-                for handle in handles {
-                    if let Ok(result) = handle.join() {
-                        results.push(result);
-                    }
-                }
-                results
-            });
-        chunk_results.sort_by_key(|(chunk_index, _, _, _)| *chunk_index);
+        let chunk_results = Self::parse_object_ini_sources(&sources);
         let mut total_objects_loaded = 0;
         let mut failed_files = 0usize;
-        for (_, local_parser, chunk_loaded, errors) in chunk_results {
+        for (local_parser, chunk_loaded, errors) in chunk_results {
             failed_files += errors.len();
             for error in errors {
                 warn!("⚠️ Failed to parse {}", error);
