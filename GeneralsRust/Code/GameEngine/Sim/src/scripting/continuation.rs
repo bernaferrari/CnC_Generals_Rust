@@ -10,7 +10,7 @@ use super::{
     sequential_scripts::{SequentialScript, SequentialScriptSnapshot},
 };
 use game_engine::common::ascii_string::AsciiString;
-use game_engine::common::rts::team::TEAM_ID_INVALID;
+use crate::team::TEAM_ID_INVALID;
 use generals_game_domain::AIDifficulty;
 use glam::Vec3;
 

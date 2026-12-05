@@ -13,12 +13,8 @@ use super::special_power_actions::NamedSpecialPowerCountdown;
 use super::program_execution::ScriptDifficulty;
 use super::radar::RadarEventTarget;
 use super::world::*;
-use crate::{GameLogicResult, science::ScienceAvailabilityType};
-use game_engine::common::{
-    message_stream::ObjectID,
-    random_value::SessionRandom,
-    rts::{ScienceType, team::TeamID},
-};
+use crate::{GameLogicResult, science::ScienceAvailabilityType, team::TeamID};
+use game_engine::common::{message_stream::ObjectID, random_value::SessionRandom, rts::ScienceType};
 use glam::Vec3;
 
 /// Borrowed access to the receiving match for one synchronous script walk.

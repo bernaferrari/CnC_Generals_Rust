@@ -4,7 +4,7 @@ use super::interpreter::ScriptInterpreter;
 use super::program::Script;
 use super::receiving_program::ReceivingScriptProgram;
 use crate::GameLogicResult;
-use game_engine::common::rts::team::MAX_GENERIC_SCRIPTS;
+use crate::team::MAX_GENERIC_SCRIPTS;
 use std::ops::DerefMut;
 
 /// Exact identities and runtime loans supplied by the receiving team factory.

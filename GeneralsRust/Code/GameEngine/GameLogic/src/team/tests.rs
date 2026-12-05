@@ -889,6 +889,43 @@ mod tests {
     }
 
     #[test]
+    fn team_template_counts_use_first_match_and_skip_requested_members() {
+        use crate::common::DefaultThingTemplate;
+        use crate::system::engine_stores::{EngineStores, with_active_stores};
+
+        let world = Arc::new(EngineStores::new_for_world());
+        let template: Arc<dyn ThingTemplate> =
+            Arc::new(DefaultThingTemplate::new("CountedTeamMember".into()));
+        let templates = [template.clone(), template.clone()];
+        let mut team = Team::new("CountTeam".into(), 1);
+
+        let objects: Vec<_> = (1..=3)
+            .map(|id| {
+                let mut object = Object::new_test_from_template(id, 100.0, template.clone());
+                object.set_effectively_dead(id == 2);
+                object.set_status(ObjectStatusTypes::UnderConstruction.into(), id == 3);
+                let handle = Arc::new(RwLock::new(object));
+                world
+                    .services()
+                    .object_registry()
+                    .register_object(id, &handle);
+                team.add_member(id);
+                handle
+            })
+            .collect();
+
+        with_active_stores(&world, || {
+            let mut counts = [0, 0];
+            team.count_objects_by_thing_template(&templates, true, true, &mut counts);
+            assert_eq!(counts, [1, 0]);
+
+            team.count_objects_by_thing_template(&templates, false, false, &mut counts);
+            assert_eq!(counts, [3, 0]);
+        });
+        drop(objects);
+    }
+
+    #[test]
     fn get_targetable_count_ignores_missing_member_entries() {
         let mut team = Team::new(AsciiString::from("TargetableTeam"), 1);
         team.add_member(111_111);

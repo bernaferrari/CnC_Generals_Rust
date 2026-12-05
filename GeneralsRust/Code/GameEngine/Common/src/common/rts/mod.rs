@@ -53,7 +53,6 @@ pub mod resource_gathering_manager;
 pub mod science;
 pub mod score_keeper;
 pub mod special_power;
-pub mod team;
 pub mod tunnel_tracker;
 
 // Re-export main types for easier access
@@ -85,9 +84,4 @@ pub use science::{
 };
 pub use score_keeper::ScoreKeeper;
 pub use special_power::{SpecialPowerStore, SpecialPowerTemplate, SpecialPowerType};
-pub use team::{
-    PlayerRef, Relationship, SidesListReader, TEAM_ID_INVALID, TEAM_PROTOTYPE_ID_INVALID, Team,
-    TeamCommandSink, TeamFactory, TeamID, TeamInfoReader, TeamMember, TeamPrototype,
-    TeamPrototypeFlags, TeamRelationMap, get_team_factory, set_team_command_sink, set_team_factory,
-};
 pub use tunnel_tracker::{INVALID_ID, TunnelDestroyResult, TunnelTracker};

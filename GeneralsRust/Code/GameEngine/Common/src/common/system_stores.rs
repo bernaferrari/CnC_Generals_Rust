@@ -10,7 +10,6 @@ use std::collections::HashMap;
 use crate::common::ini::ini_damage_fx::FxBonePosQuery;
 use crate::common::ini::ini_fx_list::{DispatchedFxNugget, FxListObjRuntime};
 use crate::common::ini::ini_game_data::GlobalData;
-use crate::common::rts::team::TeamFactory;
 use crate::common::system::build_assistant::BuildAssistant;
 use crate::common::system::cd_manager::CDManagerInterface;
 use crate::common::system::debug::{DebugSystem, Profiler};
@@ -68,8 +67,6 @@ pub struct SystemStores {
     /// C++ debug system + profiler.
     pub debug_system: Mutex<Option<Arc<Mutex<DebugSystem>>>>,
     pub profiler: Mutex<Option<Arc<Profiler>>>,
-    /// C++ `TheTeamFactory`.
-    pub team_factory: Arc<Mutex<TeamFactory>>,
     /// FXList::doFXObj live runner.
     pub fx_list_obj_runtime: RwLock<Option<Arc<dyn FxListObjRuntime>>>,
     /// Dispatched FX nugget log (tests / client bridge).
@@ -172,7 +169,6 @@ impl SystemStores {
             zh_registry: Mutex::new(Registry::new()),
             debug_system: Mutex::new(None),
             profiler: Mutex::new(None),
-            team_factory: Arc::new(Mutex::new(TeamFactory::new())),
             fx_list_obj_runtime: RwLock::new(None),
             dispatched_fx_nuggets: Mutex::new(Vec::new()),
             fx_bone_pos_runtime: Mutex::new(None),

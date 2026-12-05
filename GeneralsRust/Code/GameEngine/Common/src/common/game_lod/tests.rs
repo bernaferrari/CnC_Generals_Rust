@@ -95,20 +95,27 @@ fn disabled_static_lod_updates_only_the_session_marker_before_reenable() {
             reset_static_lod_state_for_tests();
             crate::common::ini::ini_game_data::init_global_data();
             let global = get_global_data().expect("global data initialized");
-            get_game_lod_manager_mut().set_current_static_lod_level(StaticGameLODLevel::High);
-            global.write().enable_static_lod = false;
+            for use_trees in [false, true] {
+                get_game_lod_manager_mut().set_current_static_lod_level(StaticGameLODLevel::High);
+                {
+                    let mut settings = global.write();
+                    settings.enable_static_lod = false;
+                    settings.use_trees = use_trees;
+                }
 
-            assert_eq!(
-                set_static_lod_from_string_for_session("High"),
-                Some(SessionStaticLodResult::MarkerOnly {
-                    level: StaticGameLODLevel::Custom,
-                    use_trees: false,
-                })
-            );
-            assert_eq!(
-                get_game_lod_manager().get_static_lod_level(),
-                StaticGameLODLevel::Custom
-            );
+                assert_eq!(
+                    set_static_lod_from_string_for_session("High"),
+                    Some(SessionStaticLodResult::MarkerOnly {
+                        level: StaticGameLODLevel::Custom,
+                        use_trees,
+                    })
+                );
+                assert_eq!(
+                    get_game_lod_manager().get_static_lod_level(),
+                    StaticGameLODLevel::Custom
+                );
+                assert_eq!(global.read().use_trees, use_trees);
+            }
 
             global.write().enable_static_lod = true;
             let Some(SessionStaticLodResult::Apply { level, .. }) =

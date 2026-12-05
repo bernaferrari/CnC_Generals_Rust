@@ -17,7 +17,6 @@ use crate::common::name_key_generator::NameKeyNamespace;
 use crate::common::rts::player::PlayerObjectWorld;
 use crate::common::rts::academy_stats::AcademyTemplateContextProvider;
 use crate::common::rts::action_manager::ObjectDataProvider;
-use crate::common::rts::team::TeamCommandSink;
 use crate::common::system::build_assistant::BuildAssistantBackend;
 use crate::common::rts::energy::{EnergyObjectLookup, EnergyOwnerCallbacks};
 use crate::common::message_stream::message_stream::CommandListAppendFn;
@@ -29,7 +28,6 @@ use crate::common::ini::ini_credits::CreditsManager;
 use crate::common::ini_stores::IniStores;
 use crate::common::system_stores::SystemStores;
 
-use crate::common::system::geometry::Coord3D;
 use crate::common::time::SimulationClock;
 use std::cell::RefCell;
 use std::any::{Any, TypeId};
@@ -253,10 +251,6 @@ pub struct CommonServices {
     pub academy_template_context: Mutex<Option<AcademyTemplateContextProvider>>,
     /// ActionManager object data bridge (was process OBJECT_DATA_PROVIDER bag).
     pub object_data_provider: Mutex<Option<Arc<dyn ObjectDataProvider + Send + Sync>>>,
-    /// Team home waypoint resolver (was process TEAM_HOME_WAYPOINT bag).
-    pub team_home_waypoint_resolver: Mutex<Option<fn(&str) -> Option<Coord3D>>>,
-    /// Team command sink (was process TEAM_COMMAND_SINK_SLOT).
-    pub team_command_sink: Mutex<Option<Arc<dyn TeamCommandSink>>>,
     /// BuildAssistant backend bridge (was process BUILD_ASSISTANT_BACKEND).
     pub build_assistant_backend: Mutex<Option<Arc<dyn BuildAssistantBackend>>>,
     /// Energy template lookup (was process ENERGY_OBJECT_LOOKUP).
@@ -300,8 +294,6 @@ impl Default for CommonServices {
             player_object_world: Mutex::new(None),
             academy_template_context: Mutex::new(None),
             object_data_provider: Mutex::new(None),
-            team_home_waypoint_resolver: Mutex::new(None),
-            team_command_sink: Mutex::new(None),
             build_assistant_backend: Mutex::new(None),
             energy_object_lookup: Mutex::new(None),
             energy_owner_callbacks: Mutex::new(None),

@@ -17,12 +17,13 @@
 
 use std::cell::RefCell;
 
+use crate::common::system::game_common::Relationship;
 use crate::common::global_data;
 use crate::common::rts::player_template::PlayerTemplate;
 use crate::common::rts::resource_gathering_manager::{ResourceGatheringManager, ResourceWorld};
 use crate::common::rts::{
     AcademyStats, Energy, Handicap, MissionStats, Money, NameKeyType, PlayerHandle,
-    ProductionPrerequisite, Relationship, SCIENCE_INVALID, ScienceType, ScoreKeeper, TeamID,
+    ProductionPrerequisite, SCIENCE_INVALID, ScienceType, ScoreKeeper,
     get_science_store,
 };
 use crate::common::system::{
@@ -186,8 +187,8 @@ pub trait PlayerObjectWorld: Send + Sync + std::fmt::Debug {
 
     fn set_disabled_underpowered(&self, id: ObjectID, disable: bool);
     fn set_script_disabled(&self, id: ObjectID, disabled: bool);
-    fn set_team(&self, id: ObjectID, team_id: TeamID);
-    fn get_neutral_default_team(&self) -> Option<TeamID> {
+    fn set_team(&self, id: ObjectID, team_id: u32);
+    fn get_neutral_default_team(&self) -> Option<u32> {
         None
     }
     fn evacuate_container(&self, id: ObjectID);

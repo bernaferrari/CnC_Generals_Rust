@@ -72,7 +72,7 @@ Source | Source/Common/RTS/ResourceGatheringManager.cpp | Common/src/rts/resourc
 Source | Source/Common/RTS/Science.cpp | Common/src/rts/science.rs | FOUND | subsystem=Common
 Source | Source/Common/RTS/ScoreKeeper.cpp | Common/src/rts/score_keeper.rs | FOUND | subsystem=Common
 Source | Source/Common/RTS/SpecialPower.cpp | Common/src/rts/special_power.rs | FOUND | subsystem=Common
-Source | Source/Common/RTS/Team.cpp | Common/src/rts/team.rs | FOUND | subsystem=Common
+Source | Source/Common/RTS/Team.cpp | GameLogic/src/team/mod.rs | FOUND | subsystem=Common
 Source | Source/Common/RTS/TunnelTracker.cpp | Common/src/rts/tunnel_tracker.rs | FOUND | subsystem=Common
 Source | Source/Common/RandomValue.cpp | Common/src/random_value.rs | FOUND | subsystem=Common
 Source | Source/Common/Recorder.cpp | Common/src/recorder.rs | FOUND | subsystem=Common
@@ -701,7 +701,7 @@ Include | Include/Common/StatsCollector.h | Common/src/stats_collector.rs | FOUN
 Include | Include/Common/StreamingArchiveFile.h | Common/src/System/streaming_archive_file.rs | FOUND | subsystem=Common
 Include | Include/Common/SubsystemInterface.h | Common/src/System/subsystem_interface.rs | FOUND | subsystem=Common
 Include | Include/Common/SystemInfo.h | Common/src/common/system_info.rs | FOUND | subsystem=Common
-Include | Include/Common/Team.h | Common/src/rts/team.rs | FOUND | subsystem=Common
+Include | Include/Common/Team.h | GameLogic/src/team/mod.rs | FOUND | subsystem=Common
 Include | Include/Common/Terrain.h | Common/src/terrain.rs | FOUND | subsystem=Common
 Include | Include/Common/TerrainTypes.h | Common/src/terrain_types.rs | FOUND | subsystem=Common
 Include | Include/Common/Thing.h | Common/src/thing/thing.rs | FOUND | subsystem=Common

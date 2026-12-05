@@ -1469,12 +1469,6 @@ impl GameLogic {
 mod ownership_tests {
     use super::*;
 
-    fn retained_home_waypoint(_: &str) -> Option<game_engine::common::system::geometry::Coord3D> {
-        Some(game_engine::common::system::geometry::Coord3D::new(
-            17.0, 3.0, 29.0,
-        ))
-    }
-
     #[test]
     fn two_game_logic_instances_interleaved_on_one_thread_stay_isolated() {
         // Nested with_own_services: inner world wins; outer restored after.
@@ -1574,21 +1568,59 @@ mod ownership_tests {
     }
 
     #[test]
-    fn constructing_world_does_not_replace_team_home_waypoint_resolver() {
-        use game_engine::common::well_known_keys::key_team_home;
+    fn same_named_team_home_is_resolved_in_each_constructed_world() {
+        use game_engine::common::{dict::Dict, well_known_keys::key_team_home};
+        use gamelogic::system::map_loader::{Coord3D, MapData, MapWaypoint};
+        use gamelogic::team::WorldTeamCatalogHost;
 
-        game_engine::common::rts::team::set_team_home_waypoint_resolver(retained_home_waypoint);
-        let _world = GameLogic::new();
+        let seed_home = |world: &GameLogic, location| {
+            let mut map = MapData::new();
+            map.width = 2;
+            map.height = 2;
+            map.heightmap = vec![0; 4];
+            map.waypoints.push(MapWaypoint {
+                id: 53,
+                name: "SharedHome".into(),
+                location,
+                path_label1: String::new(),
+                path_label2: String::new(),
+                path_label3: String::new(),
+                bi_directional: false,
+            });
+            world
+                .world_services
+                .terrain()
+                .write()
+                .unwrap()
+                .load_map_data(map);
+        };
 
-        let mut dict = game_engine::common::dict::Dict::new();
-        dict.set_ascii_string(key_team_home(), "ExistingResolverSentinel");
-        let info = game_engine::common::rts::team::TeamTemplateInfo::from_dict(&dict);
-        game_engine::common::rts::team::clear_team_home_waypoint_resolver();
+        let first = GameLogic::new();
+        let first_home = Coord3D::new(17.0, 3.0, 0.0);
+        seed_home(&first, first_home);
+        let second = GameLogic::new();
+        let second_home = Coord3D::new(81.0, 5.0, 0.0);
+        seed_home(&second, second_home);
 
-        assert!(info.has_home_location);
-        assert_eq!(
-            info.home_location,
-            game_engine::common::system::geometry::Coord3D::new(17.0, 3.0, 29.0)
-        );
+        let mut dict = Dict::new();
+        dict.set_ascii_string(key_team_home(), "SharedHome");
+        for (world, expected) in [(&second, second_home), (&first, first_home)] {
+            let mut host = WorldTeamCatalogHost::new(&world.world_services);
+            let (prototype, _) = world
+                .team_factory
+                .lock()
+                .unwrap()
+                .init_team_owned_with_effects_and_host(
+                    "HomeTeam".into(),
+                    "".into(),
+                    false,
+                    Some(&dict),
+                    None,
+                    &mut host,
+                )
+                .unwrap();
+            assert!(prototype.has_home_location());
+            assert_eq!(prototype.home_location(), expected);
+        }
     }
 }
