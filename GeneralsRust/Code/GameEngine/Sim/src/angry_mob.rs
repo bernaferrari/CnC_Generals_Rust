@@ -130,22 +130,24 @@ fn alnum_lower(s: &str) -> String {
 /// Excludes individual mob members, projectiles, weapons, and command tokens.
 
 /// Kind of residual Angry Mob thrown projectile.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AngryMobProjectileKind {
     Rock,
     Molotov,
 }
 
+/// Continuation of a launched rock or Molotov on its receiving projectile.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct AngryMobProjectileFlight {
+    pub kind: AngryMobProjectileKind,
+    pub from: Vec3,
+    pub aim: Vec3,
+    pub launch_frame: u32,
+    pub flight_frames: std::num::NonZeroU32,
+    pub intended_target: Option<ObjectId>,
+}
+
 impl AngryMobProjectileKind {
-    pub fn as_u8(self) -> u8 {
-        match self {
-            Self::Rock => 0,
-            Self::Molotov => 1,
-        }
-    }
-    pub fn from_u8(v: u8) -> Self {
-        if v == 1 { Self::Molotov } else { Self::Rock }
-    }
     pub fn projectile_name(self) -> &'static str {
         match self {
             Self::Rock => ANGRY_MOB_ROCK_PROJECTILE,

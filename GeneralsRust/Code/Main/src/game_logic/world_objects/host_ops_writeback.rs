@@ -603,9 +603,7 @@ impl GameLogic {
                         }
                         ObjectIdentityClear::ToxinStreamProjectile => {
                         }
-                        ObjectIdentityClear::AngryMobProjectile => {
-                            obj.angry_mob_projectile = false;
-                        }
+                        ObjectIdentityClear::AngryMobProjectile => {}
                         ObjectIdentityClear::CannonShellProjectile => {
                         }
                         ObjectIdentityClear::LeafletContainer => {
@@ -664,6 +662,9 @@ impl GameLogic {
                             }
                         }
                     }
+                }
+                if clear == ObjectIdentityClear::AngryMobProjectile {
+                    self.objects.replace_angry_mob_flight(id, None);
                 }
                 if let Some(team) = mark_destroy_team {
                     self.apply_host_object_id_op_with_effects(

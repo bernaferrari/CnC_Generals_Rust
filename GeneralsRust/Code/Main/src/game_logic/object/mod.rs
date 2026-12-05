@@ -1912,22 +1912,6 @@ pub struct Object {
     pub cleanup_stream_shooter: Option<u32>,
     #[serde(default)]
     pub cleanup_stream_player_id: u32,
-    /// Host residual: Angry Mob rock/molotov projectile in flight.
-    #[serde(default)]
-    pub angry_mob_projectile: bool,
-    /// 0 = rock, 1 = molotov.
-    #[serde(default)]
-    pub angry_mob_projectile_kind: u8,
-    #[serde(default)]
-    pub angry_mob_projectile_from: Option<[f32; 3]>,
-    #[serde(default)]
-    pub angry_mob_projectile_aim: Option<[f32; 3]>,
-    #[serde(default)]
-    pub angry_mob_projectile_launch_frame: Option<u32>,
-    #[serde(default)]
-    pub angry_mob_projectile_flight_frames: u32,
-    #[serde(default)]
-    pub angry_mob_projectile_intended: Option<u32>,
     /// Host residual: FireFieldSmall OCL object from Inferno shell impact.
     #[serde(default)]
     pub inferno_fire_field: bool,

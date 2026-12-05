@@ -2385,16 +2385,23 @@ impl GameLogic {
         start.y = start.y.max(2.0);
         let pid =
             self.create_object_with_script_effects(name, team, start, None, presentation_effects)?;
-        let flight = angry_mob_projectile_flight_frames(start, aim, kind).max(1);
-        if let Some(o) = self.objects.get_mut(&pid) {
-            o.angry_mob_projectile = true;
-            o.angry_mob_projectile_kind = kind.as_u8();
-            o.angry_mob_projectile_from = Some([start.x, start.y, start.z]);
-            o.angry_mob_projectile_aim = Some([aim.x, aim.y, aim.z]);
-            o.angry_mob_projectile_launch_frame = Some(self.frame);
-            o.angry_mob_projectile_flight_frames = flight;
-            o.angry_mob_projectile_intended = intended.map(|id| id.0);
-            o.note_producer(source_id);
+        if let Some(projectile) = self.objects.get_mut(&pid) {
+            projectile.note_producer(source_id);
+            let flight_frames = std::num::NonZeroU32::new(
+                angry_mob_projectile_flight_frames(start, aim, kind),
+            )
+            .unwrap_or(std::num::NonZeroU32::MIN);
+            self.objects.replace_angry_mob_flight(
+                pid,
+                Some(generals_sim::angry_mob::AngryMobProjectileFlight {
+                    kind,
+                    from: start,
+                    aim,
+                    launch_frame: self.frame,
+                    flight_frames,
+                    intended_target: intended,
+                }),
+            );
         }
         self.angry_mob_projectiles_spawned = self.angry_mob_projectiles_spawned.saturating_add(1);
         Some(pid)
@@ -2412,18 +2419,16 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_angry_mob::{
             AngryMobProjectileKind, angry_mob_projectile_bezier_point,
-            angry_mob_projectile_damage_at,
         };
+        if !self.objects.has_angry_mob_flights() {
+            return Ok(());
+        }
         let frame = self.frame;
         let flying: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter_map(|(id, o)| {
-                if o.angry_mob_projectile && o.is_alive() {
-                    Some(*id)
-                } else {
-                    None
-                }
+            .filter_map(|(id, object)| {
+                (object.is_alive() && self.objects.angry_mob_flight(*id).is_some()).then_some(*id)
             })
             .collect();
         let mut impact: Vec<(
@@ -2434,39 +2439,21 @@ impl GameLogic {
             AngryMobProjectileKind,
         )> = Vec::new();
         for id in flying {
-            let (source, intended, from, aim, launch, flight, kind) = {
-                let Some(o) = self.objects.get(&id) else {
-                    continue;
-                };
-                let from = o
-                    .angry_mob_projectile_from
-                    .map(|a| glam::Vec3::new(a[0], a[1], a[2]))
-                    .unwrap_or_else(|| o.get_position());
-                let aim = o
-                    .angry_mob_projectile_aim
-                    .map(|a| glam::Vec3::new(a[0], a[1], a[2]))
-                    .unwrap_or(from);
-                let launch = o.angry_mob_projectile_launch_frame.unwrap_or(frame);
-                let flight = o.angry_mob_projectile_flight_frames.max(1);
-                let kind = AngryMobProjectileKind::from_u8(o.angry_mob_projectile_kind);
-                (
-                    o.producer_id,
-                    o.angry_mob_projectile_intended.map(ObjectId),
-                    from,
-                    aim,
-                    launch,
-                    flight,
-                    kind,
-                )
+            let (Some(object), Some(flight)) =
+                (self.objects.get(&id), self.objects.angry_mob_flight(id))
+            else {
+                continue;
             };
-            let elapsed = frame.saturating_sub(launch);
-            let t = (elapsed as f32 / flight as f32).clamp(0.0, 1.0);
-            let pos = angry_mob_projectile_bezier_point(from, aim, t, kind);
-            if !self.set_owned_object_position_with_effects(id, pos, self.frame, presentation_effects) {
+            let source = object.producer_id;
+            let elapsed = frame.saturating_sub(flight.launch_frame);
+            let duration = flight.flight_frames.get();
+            let t = (elapsed as f32 / duration as f32).clamp(0.0, 1.0);
+            let position = angry_mob_projectile_bezier_point(flight.from, flight.aim, t, flight.kind);
+            if !self.set_owned_object_position_with_effects(id, position, frame, presentation_effects) {
                 continue;
             }
-            if elapsed >= flight {
-                impact.push((id, source, intended, aim, kind));
+            if elapsed >= duration {
+                impact.push((id, source, flight.intended_target, flight.aim, flight.kind));
             }
         }
         for (id, source, intended, pos, kind) in impact {
@@ -2479,8 +2466,7 @@ impl GameLogic {
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.angry_mob_projectile = false;
-                let _ = o;
+                self.objects.replace_angry_mob_flight(id, None);
                 if !self.set_owned_object_position_with_effects(id, pos, self.frame, presentation_effects) {
                     continue;
                 }
@@ -2542,7 +2528,7 @@ impl GameLogic {
                 if source.map(|s| s == *id).unwrap_or(false) {
                     return None;
                 }
-                if obj.angry_mob_projectile {
+                if self.objects.angry_mob_flight(*id).is_some() {
                     return None;
                 }
                 if !angry_mob_possible_to_attack(

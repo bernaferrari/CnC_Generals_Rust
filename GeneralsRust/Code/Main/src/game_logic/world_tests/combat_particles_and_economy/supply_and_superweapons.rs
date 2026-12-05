@@ -3375,25 +3375,48 @@ fn angry_mob_projectile_flies_and_impacts() {
         Some(ANGRY_MOB_MOLOTOV_PROJECTILE)
     );
 
+    use crate::save_load::snapshot::{SnapshotBuilder, decode_bincode_world_snapshot};
+    logic.frame += 1;
+    logic.update_angry_mob_projectiles().unwrap();
+    let snapshot = SnapshotBuilder::new().create_world_snapshot(&logic).unwrap();
+    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+    let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
+    let mut restored = GameLogic::new();
+    restored.templates = logic.templates.clone();
+    SnapshotBuilder::new()
+        .restore_from_snapshot(&decoded, &mut restored)
+        .unwrap();
+    assert_eq!(restored.objects.angry_mob_flight(mid), logic.objects.angry_mob_flight(mid));
+    assert_eq!(restored.frame, logic.frame);
+
     let max_steps =
         angry_mob_projectile_flight_frames(from, aim, AngryMobProjectileKind::Molotov).max(5);
     for _ in 0..max_steps {
-        logic.frame = logic.frame.saturating_add(1);
-        logic.update_angry_mob_projectiles().unwrap();
+        for world in [&mut logic, &mut restored] {
+            world.frame = world.frame.saturating_add(1);
+            world.update_angry_mob_projectiles().unwrap();
+        }
+        assert_eq!(
+            restored.host_object(mid).map(|object| object.get_position()),
+            logic.host_object(mid).map(|object| object.get_position()),
+        );
         if !logic
             .objects
-            .registered_values()
-            .any(|o| o.angry_mob_projectile && o.is_alive())
+            .registered()
+            .any(|(id, object)| object.is_alive() && logic.objects.angry_mob_flight(*id).is_some())
         {
             break;
         }
     }
     logic.process_destroy_list();
+    restored.process_destroy_list();
+    assert!(restored.objects.angry_mob_flight(mid).is_none());
 
     let hp_after = logic
         .host_object(enemy)
         .map(|e| e.health.current)
         .unwrap_or(0.0);
+    assert_eq!(restored.host_object(enemy).unwrap().health.current, hp_after);
     assert!(
         hp_after < hp_before - 0.5,
         "molotov impact should damage enemy {hp_before} -> {hp_after} (base {ANGRY_MOB_MOLOTOV_DAMAGE})"
@@ -3401,8 +3424,8 @@ fn angry_mob_projectile_flies_and_impacts() {
     assert!(
         !logic
             .objects
-            .registered_values()
-            .any(|o| o.angry_mob_projectile && o.is_alive()),
+            .registered()
+            .any(|(id, object)| object.is_alive() && logic.objects.angry_mob_flight(*id).is_some()),
         "projectile should detonate"
     );
     let _ = (ANGRY_MOB_ROCK_DAMAGE, ANGRY_MOB_ROCK_PROJECTILE);

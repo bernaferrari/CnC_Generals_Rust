@@ -44,6 +44,7 @@ pub struct ObjectRoster<T> {
     // Keep the ID table compact and retire each Object in its original allocation.
     map: FxHashMap<ObjectId, Box<T>>,
     pilot_find_vehicle: FxHashMap<ObjectId, super::core::PilotFindVehicleState>,
+    angry_mob_flights: FxHashMap<ObjectId, crate::angry_mob::AngryMobProjectileFlight>,
     registration_order: Vec<ObjectId>,
     /// Reused across ordered mutable scans while list membership is stable.
     registration_positions: Option<FxHashMap<ObjectId, usize>>,
@@ -75,6 +76,7 @@ impl<T> Default for ObjectRoster<T> {
         Self {
             map: FxHashMap::default(),
             pilot_find_vehicle: FxHashMap::default(),
+            angry_mob_flights: FxHashMap::default(),
             registration_order: Vec::new(),
             registration_positions: None,
             #[cfg(any(test, feature = "test-object-roster"))]
@@ -229,6 +231,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
             self.prepend_registered(id);
         }
         self.pilot_find_vehicle.remove(&id);
+        self.angry_mob_flights.remove(&id);
         self.map.insert(id, Box::new(object)).map(|object| *object)
     }
 
@@ -245,6 +248,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
     pub fn remove_owned(&mut self, id: &ObjectId) -> Option<Box<T>> {
         let object = self.map.remove(id)?;
         self.pilot_find_vehicle.remove(id);
+        self.angry_mob_flights.remove(id);
         self.mark_objects_mutably_accessed();
         let count = self.registration_order.len();
         self.registration_order.retain(|existing| existing != id);
@@ -258,6 +262,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.mark_objects_mutably_accessed();
         self.map.clear();
         self.pilot_find_vehicle.clear();
+        self.angry_mob_flights.clear();
         self.registration_order.clear();
         self.registration_positions = None;
         self.ordinary_lookup_hidden_ids = None;
@@ -288,6 +293,27 @@ impl<T: RosterEntry> ObjectRoster<T> {
         id: ObjectId,
     ) -> Option<&mut super::core::PilotFindVehicleState> {
         self.pilot_find_vehicle.get_mut(&id)
+    }
+
+    pub fn angry_mob_flight(&self, id: ObjectId) -> Option<crate::angry_mob::AngryMobProjectileFlight> {
+        self.angry_mob_flights.get(&id).copied()
+    }
+
+    pub fn has_angry_mob_flights(&self) -> bool {
+        !self.angry_mob_flights.is_empty()
+    }
+
+    pub fn replace_angry_mob_flight(
+        &mut self,
+        id: ObjectId,
+        flight: Option<crate::angry_mob::AngryMobProjectileFlight>,
+    ) {
+        if let Some(flight) = flight {
+            assert!(self.map.contains_key(&id), "projectile flight requires an admitted object");
+            self.angry_mob_flights.insert(id, flight);
+        } else {
+            self.angry_mob_flights.remove(&id);
+        }
     }
 
     pub fn failed_retirement_reason(&self) -> Option<&str> {

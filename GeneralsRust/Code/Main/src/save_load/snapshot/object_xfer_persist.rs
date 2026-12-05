@@ -75,6 +75,9 @@ pub(super) fn validate_typed_payload(wire: &ObjectXferRecordSnapshot) -> SaveLoa
             && row
                 .maintain_pos
                 .is_none_or(|value| value.iter().all(|value| value.is_finite()))
+            && row.angry_mob_flight.is_none_or(|flight| {
+                flight.from.is_finite() && flight.aim.is_finite()
+            })
             && row.turret_substate <= TurretSubState::Recenter.ordinal()
     });
     if !finite_objects {
@@ -172,6 +175,7 @@ struct ObjectScriptStatusPersist {
 struct ObjectXferPersist {
     object_id: u32,
     pilot_find_vehicle: Option<crate::game_logic::PilotFindVehicleState>,
+    angry_mob_flight: Option<generals_sim::angry_mob::AngryMobProjectileFlight>,
     disabled_held: bool,
     single_use_command_used: bool,
     ai_attitude: i8,
@@ -547,6 +551,16 @@ pub(super) fn apply(
                 entry.object_id
             )));
         }
+        if entry.angry_mob_flight.is_some_and(|flight| {
+            game_logic.host_object(ObjectId(entry.object_id)).is_none_or(|object| {
+                !object.template_name.eq_ignore_ascii_case(flight.kind.projectile_name())
+            })
+        }) {
+            return Err(SaveLoadError::Corrupted(format!(
+                "saved object {} does not match its Angry Mob projectile template",
+                entry.object_id
+            )));
+        }
         if game_logic.locomotor_definitions.is_admitted()
             && let Some(name) = entry.cur_locomotor_name.as_deref()
             && game_logic.resolve_receiving_locomotor(name).is_none()
@@ -580,6 +594,7 @@ fn capture(game_logic: &GameLogic) -> ObjectXferPersistPayload {
         objects.push(ObjectXferPersist {
             object_id: id.0,
             pilot_find_vehicle: game_logic.host_objects().pilot_find_vehicle(*id),
+            angry_mob_flight: game_logic.host_objects().angry_mob_flight(*id),
             disabled_held: object.status.disabled_held,
             single_use_command_used: object.core.single_use_command_used,
             ai_attitude: object.ai_attitude,
@@ -994,6 +1009,7 @@ fn apply_payload(
             .cur_locomotor_name
             .as_deref()
             .and_then(|name| game_logic.resolve_receiving_locomotor(name));
+        game_logic.objects.replace_angry_mob_flight(id, entry.angry_mob_flight);
         if let Some(saved) = entry.pilot_find_vehicle {
             *game_logic.objects.pilot_find_vehicle_mut(id)
                 .expect("validated receiving pilot module") = saved;

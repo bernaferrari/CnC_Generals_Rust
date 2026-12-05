@@ -58,6 +58,22 @@ impl HostObjectStore {
         self.0.pilot_find_vehicle_mut(id)
     }
 
+    pub(crate) fn angry_mob_flight(&self, id: ObjectId) -> Option<generals_sim::angry_mob::AngryMobProjectileFlight> {
+        self.0.angry_mob_flight(id)
+    }
+
+    pub(crate) fn has_angry_mob_flights(&self) -> bool {
+        self.0.has_angry_mob_flights()
+    }
+
+    pub(crate) fn replace_angry_mob_flight(
+        &mut self,
+        id: ObjectId,
+        flight: Option<generals_sim::angry_mob::AngryMobProjectileFlight>,
+    ) {
+        self.0.replace_angry_mob_flight(id, flight);
+    }
+
     /// Remove outgoing partition stamps from live and retained retired actors.
     pub(in crate::game_logic) fn retire_owned_scalar_stamps(
         &mut self,
@@ -288,6 +304,10 @@ impl<'a> HostObjectRead<'a> {
 
     pub(crate) fn pilot_find_vehicle(self, id: ObjectId) -> Option<PilotFindVehicleState> {
         self.store.pilot_find_vehicle(id)
+    }
+
+    pub(crate) fn angry_mob_flight(self, id: ObjectId) -> Option<generals_sim::angry_mob::AngryMobProjectileFlight> {
+        self.store.angry_mob_flight(id)
     }
 
     pub fn lookup(self, id: &ObjectId) -> Option<&'a Object> {
