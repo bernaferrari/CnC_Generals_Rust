@@ -900,11 +900,19 @@ impl SnapshotBuilder {
         // runtime. Restore only the continuation parsed from this save after
         // that boundary, without reentering states or computing paths.
         let id = object.id;
+        let saved_panic = object.unit_ai_runtime.take_panic();
         game_logic
             .try_admit_restored_host_object(object)
             .map_err(|error| {
                 SaveLoadError::Corrupted(format!("saved Object admission: {error}"))
             })?;
+        if let Some(panic) = saved_panic {
+            game_logic
+                .host_object_mut(id)
+                .ok_or_else(|| SaveLoadError::Corrupted(format!("saved Panic object {id} is absent")))?
+                .unit_ai_runtime
+                .set_panic(Some(panic));
+        }
         if let Some((footprint, position)) = initial_path_position {
             game_logic
                 .pathfinding_system
@@ -1086,7 +1094,8 @@ impl SnapshotBuilder {
                             panic.panic.goal_layer
                         )));
                     }
-                    let expected_wait_frames = 10 + (object.id.0 & 0x7) as i32;
+                    let expected_wait_frames =
+                        generals_sim::object::ai::repulsor_scan_interval(object.id.0);
                     if panic.panic.wait_frames != expected_wait_frames
                         || panic.panic.timer < 0
                         || panic.panic.timer > expected_wait_frames

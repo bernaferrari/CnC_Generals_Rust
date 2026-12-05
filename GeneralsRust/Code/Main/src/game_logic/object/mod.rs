@@ -678,10 +678,6 @@ pub struct Object {
     /// C++ AI panic state residual (AI_PANIC → bounce force allowed).
     #[serde(default)]
     pub is_panicking: bool,
-    /// C++ `AIPanicState`/`AIFollowWaypointPathState` continuation. The current
-    /// path itself remains canonical in `Movement` and the Object path fields.
-    #[serde(default)]
-    pub(crate) panic_runtime: Option<PanicRuntime>,
     /// C++ PhysicsBehavior m_mass residual.
     #[serde(default = "default_physics_mass")]
     pub physics_mass: f32,
@@ -2638,7 +2634,7 @@ mod jet_attack_loco_owner_tests;
 pub(crate) use jets::NativeJetLockon;
 mod orders;
 mod containment_door;
-mod panic_runtime;
+mod panic_save;
 mod physics;
 mod physics_damage;
 mod physics_landing;
@@ -2668,7 +2664,7 @@ mod update;
 pub mod visual;
 mod weapons;
 
-pub(crate) use panic_runtime::{PanicRuntime, PanicSaveState};
+pub(crate) use panic_save::PanicSaveState;
 
 pub use barrels::WeaponBarrelState;
 mod damage_context;

@@ -119,15 +119,19 @@ impl GameLogic {
         goal: glam::Vec3,
         has_links: bool,
         extra_distance: f32,
-        locomotor_set: &str,
     ) {
-        if !self.apply_unit_locomotor_set(id, locomotor_set) {
+        // ScriptActions::doTeamPanic issues the order even when
+        // chooseLocomotorSet(PANIC) keeps the existing locomotor.
+        let _ = self.apply_unit_locomotor_set(id, "panic");
+        if !self.objects.get(&id).is_some_and(|unit| {
+            unit.is_alive() && !unit.is_kind_of(KindOf::Immobile) && !unit.is_disabled()
+        }) {
             return;
         }
         let offset = self
             .objects
             .get(&id)
-            .map(|unit| leftover_wander_group_offset(&self.logic_random, unit.wander_width_factor))
+            .map(|unit| sample_wander_group_offset(unit.wander_width_factor, |lo, hi| self.logic_random.next_int(lo, hi)))
             .unwrap_or(glam::Vec2::ZERO);
         let (goal, append_goal, goal_layer) = self.host_prepare_panic_goal(goal, offset);
         let actual_goal = goal;
@@ -141,15 +145,10 @@ impl GameLogic {
             if unit.ai_state() != AIState::Panic {
                 return;
             }
-            unit.panic_runtime = Some(crate::game_logic::object::PanicRuntime::new(
-                waypoint_id,
-                offset,
-                id.0,
-            ));
-            if let Some(panic) = unit.panic_runtime.as_mut() {
-                panic.append_goal_position = append_goal;
-                panic.goal_layer = goal_layer;
-            }
+            let mut panic = generals_sim::object::ai::PanicRuntime::new(waypoint_id, offset, id.0);
+            panic.append_goal_position = append_goal;
+            panic.goal_layer = goal_layer;
+            unit.unit_ai_runtime.set_panic(Some(panic));
             unit.is_panicking = true;
             unit.path_extra_distance = extra_distance;
             unit.set_adjust_destinations(!append_goal && !has_links);
@@ -244,7 +243,7 @@ impl GameLogic {
         for &id in object_ids {
             let Some((mut panic, can_be_repulsed, vision)) =
                 self.objects.get(&id).and_then(|unit| {
-                    let panic = unit.panic_runtime.clone()?;
+                    let panic = unit.unit_ai_runtime.panic().copied()?;
                     (unit.ai_state() == AIState::Panic
                         && unit.is_alive()
                         && !unit.status.destroyed
@@ -301,18 +300,14 @@ impl GameLogic {
 
             // AIPanicState::update runs the internal move update first, then
             // decrements/queries the repulsor timer, including after failure.
-            if can_be_repulsed {
-                panic.timer -= 1;
-                if panic.timer < 0 {
-                    panic.timer = panic.wait_frames;
-                    if leftover_wander_has_repulsor(self, id, vision) {
-                        let _ = self.host_wander_fail_to_repulse(id);
-                        continue;
-                    }
-                }
+            let (timer, scan) = step_repulsor_timer(can_be_repulsed, panic.timer, panic.wait_frames);
+            panic.timer = timer;
+            if scan && leftover_wander_has_repulsor(self, id, vision) {
+                let _ = self.host_wander_fail_to_repulse(id);
+                continue;
             }
             if let Some(unit) = self.objects.get_mut(&id) {
-                unit.panic_runtime = Some(panic.clone());
+                unit.unit_ai_runtime.set_panic(Some(panic));
             }
             if panic.append_goal_position {
                 let waiting = self
@@ -361,7 +356,7 @@ impl GameLogic {
                 if appended {
                     panic.append_goal_position = false;
                     if let Some(unit) = self.objects.get_mut(&id) {
-                        unit.panic_runtime = Some(panic);
+                        unit.unit_ai_runtime.set_panic(Some(panic));
                     }
                     continue;
                 }
@@ -438,7 +433,7 @@ impl GameLogic {
                     .objects
                     .get(&id)
                     .map_or(0.0, |unit| unit.wander_width_factor);
-                panic.group_offset = leftover_wander_group_offset(&self.logic_random, width);
+                panic.group_offset = sample_wander_group_offset(width, |lo, hi| self.logic_random.next_int(lo, hi));
             }
             let (goal, append_goal, goal_layer) =
                 self.host_prepare_panic_goal(goal, panic.group_offset);
@@ -448,7 +443,7 @@ impl GameLogic {
             if let Some(unit) = self.objects.get_mut(&id) {
                 unit.path_extra_distance = extra;
                 unit.set_adjust_destinations(!append_goal && !has_links);
-                unit.panic_runtime = Some(panic.clone());
+                unit.unit_ai_runtime.set_panic(Some(panic));
                 if append_goal {
                     unit.set_allow_invalid_position(true);
                 }
@@ -460,7 +455,7 @@ impl GameLogic {
                     self.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
-                unit.panic_runtime = Some(panic);
+                unit.unit_ai_runtime.set_panic(Some(panic));
                 unit.path_extra_distance = extra;
                 unit.set_adjust_destinations(!append_goal && !has_links);
                 unit.path_goal_position = Some(actual_goal);

@@ -226,7 +226,7 @@ impl GameLogic {
             else {
                 return Ok(());
             };
-            self.host_start_panic(id, waypoint, goal, links, extra, "panic");
+            self.host_start_panic(id, waypoint, goal, links, extra);
         }
         Ok(())
     }

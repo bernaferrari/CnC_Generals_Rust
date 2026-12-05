@@ -1126,7 +1126,7 @@ fn apply_payload(
             if let Some(binding) = selected_locomotor {
                 // Guard/panic capsules restored their explicit wander width
                 // first; keep it through this definition reconstruction.
-                let saved_width = (object.panic_runtime.is_some()
+                let saved_width = (object.unit_ai_runtime.panic().is_some()
                     || object.unit_ai_runtime.guard_phase().is_some())
                 .then_some(object.wander_width_factor);
                 crate::game_logic::locomotor_bootstrap::apply_host_locomotor_template_facts(

@@ -52,7 +52,6 @@ use crate::modules::{
 use crate::object::production::AIFreeToExitType;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::*;
-use crate::path::PATHFIND_CELL_SIZE_F;
 use crate::physics::GRAVITY;
 use crate::player::PlayerType;
 use crate::polygon_trigger::PolygonTrigger;
@@ -66,6 +65,9 @@ use crate::weapon::{
     NO_MAX_SHOTS_LIMIT, Weapon, WeaponChoiceCriteria, WeaponLockType, WeaponSlotType, WeaponStatus,
 };
 use game_engine::common::system::{GeometryType, Snapshotable, Xfer};
+use generals_sim::object::ai::{
+    repulsor_scan_interval, sample_wander_group_offset, step_repulsor_timer,
+};
 
 use crate::common::INVALID_ID;
 
@@ -100,13 +102,8 @@ impl AIWanderState {
         ai.with_cur_locomotor(&mut |loco| {
             let factor = loco.template.wander_width_factor;
             if factor > 0.0 {
-                let mut delta = (factor + 0.5).floor() as i32;
-                if delta < 1 {
-                    delta = 1;
-                }
-                let x = get_game_logic_random_value(-delta, delta) as f32 * PATHFIND_CELL_SIZE_F;
-                let y = get_game_logic_random_value(-delta, delta) as f32 * PATHFIND_CELL_SIZE_F;
-                self.core.group_offset = Coord2D::new(x, y);
+                let offset = sample_wander_group_offset(factor, get_game_logic_random_value);
+                self.core.group_offset = Coord2D::new(offset.x, offset.y);
             }
         });
     }
@@ -149,7 +146,7 @@ impl StateImplementation for AIWanderState {
             }
             self.update_group_offset(ai);
             self.timer = 0;
-            self.wait_frames = 10 + ((owner_guard.get_id() & 0x7) as i32);
+            self.wait_frames = repulsor_scan_interval(owner_guard.get_id());
             if self
                 .core
                 .compute_goal(&self.base, &owner_guard, ai, false)
@@ -182,19 +179,21 @@ impl StateImplementation for AIWanderState {
         let Ok(owner_guard) = owner.read() else {
             return StateReturnType::Failure;
         };
-        if owner_guard.is_kind_of(KindOf::CanBeRepulsed) {
-            self.timer -= 1;
-            if self.timer < 0 {
-                self.timer = self.wait_frames;
-                let enemy_id = the_ai().read().ok().and_then(|store| {
-                    store
-                        .find_closest_repulsor(owner_guard.get_id(), owner_guard.get_vision_range())
-                        .ok()
-                        .flatten()
-                });
-                if enemy_id.is_some() {
-                    return StateReturnType::Failure;
-                }
+        let (timer, scan) = step_repulsor_timer(
+            owner_guard.is_kind_of(KindOf::CanBeRepulsed),
+            self.timer,
+            self.wait_frames,
+        );
+        self.timer = timer;
+        if scan {
+            let enemy_id = the_ai().read().ok().and_then(|store| {
+                store
+                    .find_closest_repulsor(owner_guard.get_id(), owner_guard.get_vision_range())
+                    .ok()
+                    .flatten()
+            });
+            if enemy_id.is_some() {
+                return StateReturnType::Failure;
             }
         }
         if status != StateReturnType::Continue {
@@ -317,7 +316,7 @@ impl AIWanderState {
             }
             self.update_group_offset(&*ai_guard);
             self.timer = 0;
-            self.wait_frames = 10 + ((owner_guard.get_id() & 0x7) as i32);
+            self.wait_frames = repulsor_scan_interval(owner_guard.get_id());
             self.core
                 .compute_goal(&self.base, &owner_guard, &mut *ai_guard, false)?;
         }
@@ -365,25 +364,27 @@ impl AIWanderState {
                 &mut crate::modules::ai_state_runtime::AiUpdateRuntimeAdapter(&mut *locked_ai)
             };
         let _ = has_ai;
-        if owner_guard.is_kind_of(KindOf::CanBeRepulsed) {
-            self.timer -= 1;
-            if self.timer < 0 {
-                self.timer = self.wait_frames;
-                let ai_store = the_ai();
-                let enemy_id = ai_store
-                    .read()
+        let (timer, scan) = step_repulsor_timer(
+            owner_guard.is_kind_of(KindOf::CanBeRepulsed),
+            self.timer,
+            self.wait_frames,
+        );
+        self.timer = timer;
+        if scan {
+            let ai_store = the_ai();
+            let enemy_id = ai_store
+                .read()
+                .ok()
+                .and_then(|ai| {
+                    ai.find_closest_repulsor(
+                        owner_guard.get_id(),
+                        owner_guard.get_vision_range(),
+                    )
                     .ok()
-                    .and_then(|ai| {
-                        ai.find_closest_repulsor(
-                            owner_guard.get_id(),
-                            owner_guard.get_vision_range(),
-                        )
-                        .ok()
-                    })
-                    .flatten();
-                if enemy_id.is_some() {
-                    return Ok(StateReturnType::Failure);
-                }
+                })
+                .flatten();
+            if enemy_id.is_some() {
+                return Ok(StateReturnType::Failure);
             }
         }
         if status != StateReturnType::Continue {
@@ -434,13 +435,8 @@ impl AIPanicState {
         ai.with_cur_locomotor(&mut |loco| {
             let factor = loco.template.wander_width_factor;
             if factor > 0.0 {
-                let mut delta = (factor + 0.5).floor() as i32;
-                if delta < 1 {
-                    delta = 1;
-                }
-                let x = get_game_logic_random_value(-delta, delta) as f32 * PATHFIND_CELL_SIZE_F;
-                let y = get_game_logic_random_value(-delta, delta) as f32 * PATHFIND_CELL_SIZE_F;
-                self.core.group_offset = Coord2D::new(x, y);
+                let offset = sample_wander_group_offset(factor, get_game_logic_random_value);
+                self.core.group_offset = Coord2D::new(offset.x, offset.y);
             }
         });
     }
@@ -483,7 +479,7 @@ impl StateImplementation for AIPanicState {
             }
             self.update_group_offset(ai);
             self.timer = 0;
-            self.wait_frames = 10 + ((owner_guard.get_id() & 0x7) as i32);
+            self.wait_frames = repulsor_scan_interval(owner_guard.get_id());
             if self
                 .core
                 .compute_goal(&self.base, &owner_guard, ai, false)
@@ -650,13 +646,12 @@ impl AIPanicState {
             self.move_to.cpp_on_enter()?
         };
         self.timer = 0;
-        self.wait_frames = 10
-            + ((self
-                .base
+        self.wait_frames = repulsor_scan_interval(
+            self.base
                 .get_machine_owner()
                 .and_then(|owner| owner.read().ok().map(|guard| guard.get_id()))
-                .unwrap_or(0)
-                & 0x7) as i32);
+                .unwrap_or(0),
+        );
         if let Ok(mut owner_guard) = owner.write() {
             owner_guard.ai_pending_path_extra = Some(self.core.calc_extra_path_distance());
         }
@@ -696,25 +691,27 @@ impl AIPanicState {
                     .map_err(|_| "panic AI lock poisoned".to_string())?;
                 &mut crate::modules::ai_state_runtime::AiUpdateRuntimeAdapter(&mut *locked_ai)
             };
-        if owner_guard.is_kind_of(KindOf::CanBeRepulsed) {
-            self.timer -= 1;
-            if self.timer < 0 {
-                self.timer = self.wait_frames;
-                let ai_store = the_ai();
-                let enemy_id = ai_store
-                    .read()
+        let (timer, scan) = step_repulsor_timer(
+            owner_guard.is_kind_of(KindOf::CanBeRepulsed),
+            self.timer,
+            self.wait_frames,
+        );
+        self.timer = timer;
+        if scan {
+            let ai_store = the_ai();
+            let enemy_id = ai_store
+                .read()
+                .ok()
+                .and_then(|ai| {
+                    ai.find_closest_repulsor(
+                        owner_guard.get_id(),
+                        owner_guard.get_vision_range(),
+                    )
                     .ok()
-                    .and_then(|ai| {
-                        ai.find_closest_repulsor(
-                            owner_guard.get_id(),
-                            owner_guard.get_vision_range(),
-                        )
-                        .ok()
-                    })
-                    .flatten();
-                if enemy_id.is_some() {
-                    return Ok(StateReturnType::Failure);
-                }
+                })
+                .flatten();
+            if enemy_id.is_some() {
+                return Ok(StateReturnType::Failure);
             }
         }
         if status == StateReturnType::Success {

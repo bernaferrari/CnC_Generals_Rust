@@ -10,6 +10,8 @@ use glam::Vec3;
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct UnitAiRuntime {
     machine: BaseAiContinuation,
+    #[serde(default)]
+    panic: Option<PanicRuntime>,
     // The index is saved with its explicit FollowPath module. C++ does not
     // transfer the state's constructor-owned retry count (AIStates.cpp:3215).
     #[serde(skip)]
@@ -26,6 +28,7 @@ impl Default for UnitAiRuntime {
     fn default() -> Self {
         Self {
             machine: BaseAiContinuation::default(),
+            panic: None,
             follow_path_index: None,
             follow_path_retries: initial_follow_path_retries(),
         }
@@ -381,3 +384,6 @@ pub use machine::{BaseAiContinuation, GuardTargetType, TemporaryAiMove};
 
 mod states;
 pub use states::{AIState, AttackSubState, GUARD_CHASE_PHASE_RETALIATE, GuardChasePhase};
+
+mod waypoint_motion;
+pub use waypoint_motion::{PanicRuntime, repulsor_scan_interval, sample_wander_group_offset, step_repulsor_timer};

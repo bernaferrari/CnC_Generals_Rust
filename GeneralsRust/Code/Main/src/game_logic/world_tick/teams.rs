@@ -21,47 +21,13 @@ mod guard_movement_owner_tests;
 /// C++ `PATHFIND_CELL_SIZE_F`.
 const HOST_WANDER_CELL: f32 = 10.0;
 
-use generals_sim::object::ai::{WanderInPlace, WanderPath, WanderState};
-
-/// Leftover `AIWanderState::update_group_offset` / `AIPanicState::update_group_offset`.
-/// C++ `m_groupOffset = GameLogicRandomValue(-delta,delta)*PATHFIND_CELL_SIZE_F`
-/// with `delta = floor(WanderWidthFactor+0.5).max(1)` when factor > 0.
-fn leftover_wander_group_offset(
-    random: &game_engine::common::random_value::SessionRandom,
-    wander_width_factor: f32,
-) -> glam::Vec2 {
-    if wander_width_factor <= 0.0 {
-        return glam::Vec2::ZERO;
-    }
-    let mut delta = (wander_width_factor + 0.5).floor() as i32;
-    if delta < 1 {
-        delta = 1;
-    }
-    let x = random.next_int(-delta, delta) as f32 * HOST_WANDER_CELL;
-    let y = random.next_int(-delta, delta) as f32 * HOST_WANDER_CELL;
-    glam::Vec2::new(x, y)
-}
+use generals_sim::object::ai::{
+    WanderInPlace, WanderPath, WanderState, repulsor_scan_interval, sample_wander_group_offset,
+    step_repulsor_timer,
+};
 
 fn leftover_apply_wander_group_offset(pos: glam::Vec3, offset: glam::Vec2) -> glam::Vec3 {
     glam::Vec3::new(pos.x + offset.x, pos.y, pos.z + offset.y)
-}
-
-/// C++ `m_waitFrames = 10 + (getID() & 0x7)`.
-fn leftover_wander_wait_frames(id: ObjectId) -> i32 {
-    10 + ((id.0 & 0x7) as i32)
-}
-
-/// C++ timer starts 0; first update decrements then scans.
-fn leftover_wander_tick_timer(can_be_repulsed: bool, timer: i32, wait_frames: i32) -> (i32, bool) {
-    if !can_be_repulsed {
-        return (timer, false);
-    }
-    let t = timer - 1;
-    if t < 0 {
-        (wait_frames, true)
-    } else {
-        (t, false)
-    }
 }
 
 /// Leftover `the_ai.find_closest_repulsor` then live leftover-faithful host port.
@@ -1156,7 +1122,7 @@ impl GameLogic {
                         // the requested waypoint path cannot be resolved.
                         return;
                     };
-                    self.host_start_panic(id, waypoint_id, goal, has_links, extra_distance, set);
+                    self.host_start_panic(id, waypoint_id, goal, has_links, extra_distance);
                     continue;
                 }
                 let Some(path) = self.host_wander_waypoint_path_from(label, pos) else {
@@ -1207,7 +1173,7 @@ impl GameLogic {
         object.unit_ai_runtime.set_wander(None);
         let offset = self
             .host_object(id)
-            .map(|obj| leftover_wander_group_offset(&self.logic_random, obj.wander_width_factor))
+            .map(|obj| sample_wander_group_offset(obj.wander_width_factor, |lo, hi| self.logic_random.next_int(lo, hi)))
             .unwrap_or(glam::Vec2::ZERO);
         let offset_pts: Vec<glam::Vec3> = waypoints
             .iter()
@@ -1230,7 +1196,7 @@ impl GameLogic {
                 .unit_ai_runtime
                 .set_wander(Some(WanderState::Path(WanderPath {
                     timer: 0,
-                    wait_frames: leftover_wander_wait_frames(id),
+                    wait_frames: repulsor_scan_interval(id.0),
                 })));
         }
     }
@@ -1248,7 +1214,7 @@ impl GameLogic {
                     origin,
                     hop: dest,
                     timer: 0,
-                    wait_frames: leftover_wander_wait_frames(id),
+                    wait_frames: repulsor_scan_interval(id.0),
                 })));
         }
         if host_wander_horiz_dist_sq(dest, origin) > 0.25 {
@@ -1330,7 +1296,7 @@ impl GameLogic {
                 }
                 let can_be = obj.is_kind_of(KindOf::CanBeRepulsed);
                 let vision = obj.vision_range;
-                let (new_timer, scan) = leftover_wander_tick_timer(can_be, timer, wait);
+                let (new_timer, scan) = step_repulsor_timer(can_be, timer, wait);
                 if scan && leftover_wander_has_repulsor(self, id, vision) {
                     path_drop.push(raw);
                     flee.push(raw);
@@ -1395,7 +1361,7 @@ impl GameLogic {
             }
             let can_be = obj.is_kind_of(KindOf::CanBeRepulsed);
             let vision = obj.vision_range;
-            let (new_timer, scan) = leftover_wander_tick_timer(can_be, timer, wait);
+            let (new_timer, scan) = step_repulsor_timer(can_be, timer, wait);
             if scan && leftover_wander_has_repulsor(self, id, vision) {
                 drop.push(raw);
                 flee.push(raw);
@@ -2254,9 +2220,9 @@ mod tests {
     #[test]
     fn leftover_wander_group_offset_zero_when_factor_non_positive() {
         let random = game_engine::common::random_value::SessionRandom::default();
-        assert_eq!(leftover_wander_group_offset(&random, 0.0), glam::Vec2::ZERO);
+        assert_eq!(sample_wander_group_offset(0.0, |lo, hi| random.next_int(lo, hi)), glam::Vec2::ZERO);
         assert_eq!(
-            leftover_wander_group_offset(&random, -1.0),
+            sample_wander_group_offset(-1.0, |lo, hi| random.next_int(lo, hi)),
             glam::Vec2::ZERO
         );
     }
@@ -2266,7 +2232,7 @@ mod tests {
         let factor = 2.0_f32;
         let delta = (factor + 0.5).floor() as i32;
         let random = game_engine::common::random_value::SessionRandom::default();
-        let offset = leftover_wander_group_offset(&random, factor);
+        let offset = sample_wander_group_offset(factor, |lo, hi| random.next_int(lo, hi));
         let cell = HOST_WANDER_CELL;
         for component in [offset.x, offset.y] {
             let cells = component / cell;
@@ -2294,14 +2260,14 @@ mod tests {
         peer.seed_random(901);
         peer_reference.seed_random(901);
 
-        let expected_first = leftover_wander_group_offset(&first_reference, 4.0);
-        let expected_peer = leftover_wander_group_offset(&peer_reference, 4.0);
-        let expected_first_again = leftover_wander_group_offset(&first_reference, 4.0);
+        let expected_first = sample_wander_group_offset(4.0, |lo, hi| first_reference.next_int(lo, hi));
+        let expected_peer = sample_wander_group_offset(4.0, |lo, hi| peer_reference.next_int(lo, hi));
+        let expected_first_again = sample_wander_group_offset(4.0, |lo, hi| first_reference.next_int(lo, hi));
 
-        assert_eq!(leftover_wander_group_offset(&first, 4.0), expected_first);
-        assert_eq!(leftover_wander_group_offset(&peer, 4.0), expected_peer);
+        assert_eq!(sample_wander_group_offset(4.0, |lo, hi| first.next_int(lo, hi)), expected_first);
+        assert_eq!(sample_wander_group_offset(4.0, |lo, hi| peer.next_int(lo, hi)), expected_peer);
         assert_eq!(
-            leftover_wander_group_offset(&first, 4.0),
+            sample_wander_group_offset(4.0, |lo, hi| first.next_int(lo, hi)),
             expected_first_again
         );
         assert_eq!(first.seed_words(), first_reference.seed_words());
@@ -2345,7 +2311,7 @@ mod tests {
             obj.wander_width_factor = 2.0;
         }
         let seed = logic.logic_random.seed_words();
-        let expected = leftover_wander_group_offset(&logic.logic_random, 2.0);
+        let expected = sample_wander_group_offset(2.0, |lo, hi| logic.logic_random.next_int(lo, hi));
         logic.logic_random.set_seed_words(seed);
         // C++ privateWander clears/re-enters the state for each order. Issue
         // this changed route in the same frame: a prior path timestamp must

@@ -1235,7 +1235,7 @@ impl Object {
             }
         }
         if leaving_panic_state {
-            self.panic_runtime = None;
+            self.unit_ai_runtime.set_panic(None);
             self.is_panicking = false;
         }
         if entering_move && self.is_kind_of(crate::game_logic::KindOf::Immobile) {

@@ -299,7 +299,7 @@ pub(super) fn capture_record(
             goal_object: object.movement_goal_object().map(|goal| goal.0),
             path_goal_position: object.path_goal_position.as_ref().map(vec3_to_arr),
             path_timestamp: object.path_timestamp,
-            wander_width_override: (object.panic_runtime.is_some()
+            wander_width_override: (object.unit_ai_runtime.panic().is_some()
                 || object.unit_ai_runtime.guard_phase().is_some())
             .then_some(object.wander_width_factor),
         })

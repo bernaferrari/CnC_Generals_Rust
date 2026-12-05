@@ -268,6 +268,11 @@ impl GameLogic {
             .and_then(|definition| definition.receiving_ai_policy())
             .map(|policy| policy.0)
             .unwrap_or(object.thing().template.auto_acquire_enemies_when_idle);
+        if object.unit_ai_runtime.panic().is_some() {
+            object.is_panicking = false;
+            let panicking_bit = crate::game_logic::host_enum_table_residual::panicking_model_bit();
+            object.model_condition_bits &= !(1u128 << panicking_bit);
+        }
         object.unit_ai_runtime =
             generals_sim::object::ai::UnitAiRuntime::with_auto_acquire(
                 idle_bits & game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE != 0,

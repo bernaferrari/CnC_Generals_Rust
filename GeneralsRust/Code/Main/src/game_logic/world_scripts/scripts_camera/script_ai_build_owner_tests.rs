@@ -949,22 +949,21 @@ fn panic_action_uses_actual_team_member_and_own_closest_waypoint() {
         .unwrap();
     let engine = ScriptEngine::new_in_published_world().unwrap();
     run(&engine, &mut owner, &panic);
-    assert!(owner.host_object(unit).unwrap().panic_runtime.is_none());
+    assert!(owner.host_object(unit).unwrap().unit_ai_runtime.panic().is_none());
     panic.parameters[1].as_mut().unwrap().string_value = "ActualPanicPath".into();
     run(&engine, &mut owner, &panic);
     assert_eq!(
         owner
             .host_object(unit)
             .unwrap()
-            .panic_runtime
-            .as_ref()
+            .unit_ai_runtime.panic()
             .unwrap()
             .current_waypoint_id,
         81
     );
     assert_eq!(owner.host_object(unit).unwrap().ai_state(), AIState::Panic);
-    assert!(owner.host_object(foreign).unwrap().panic_runtime.is_none());
-    assert!(peer.host_object(peer_unit).unwrap().panic_runtime.is_none());
+    assert!(owner.host_object(foreign).unwrap().unit_ai_runtime.panic().is_none());
+    assert!(peer.host_object(peer_unit).unwrap().unit_ai_runtime.panic().is_none());
 }
 
 #[test]

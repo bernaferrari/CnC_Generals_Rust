@@ -520,7 +520,7 @@ fn world_snapshot_capture_rejects_invalid_continuation_without_dropping_objects(
         frame,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    assert!(source.host_object(id).unwrap().panic_runtime.is_none());
+    assert!(source.host_object(id).unwrap().unit_ai_runtime.panic().is_none());
     let count = source.host_objects().registered_len();
     let result = crate::save_load::SnapshotBuilder::new().create_world_snapshot(&source);
     assert!(

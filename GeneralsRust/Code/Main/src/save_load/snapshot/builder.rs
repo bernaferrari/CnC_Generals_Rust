@@ -342,20 +342,20 @@ impl SnapshotBuilder {
             ModuleSnapshot::ActiveWeaponStatus(object.weapon_fire_status),
         );
 
-        if object.ai_state() == crate::game_logic::AIState::Panic && object.panic_runtime.is_none()
+        if object.ai_state() == crate::game_logic::AIState::Panic && object.unit_ai_runtime.panic().is_none()
         {
             return Err(SaveLoadError::Corrupted(
                 "AI_PANIC object is missing its owned continuation".to_owned(),
             ));
         }
-        if object.ai_state() != crate::game_logic::AIState::Panic && object.panic_runtime.is_some()
+        if object.ai_state() != crate::game_logic::AIState::Panic && object.unit_ai_runtime.panic().is_some()
         {
             return Err(SaveLoadError::Corrupted(
                 "AI_PANIC continuation is attached to a non-panic object".to_owned(),
             ));
         }
 
-        if let Some(panic) = &object.panic_runtime {
+        if let Some(panic) = object.unit_ai_runtime.panic() {
             modules.insert(
                 "Panic".to_owned(),
                 ModuleSnapshot::Panic(crate::game_logic::object::PanicSaveState::capture(panic, object)),

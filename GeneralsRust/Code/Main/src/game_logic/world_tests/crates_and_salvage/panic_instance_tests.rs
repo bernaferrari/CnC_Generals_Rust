@@ -7,7 +7,7 @@ const SEED_B: u32 = 0xB22D_F002;
 #[derive(Debug, PartialEq)]
 struct PanicObservation {
     ai_state: AIState,
-    panic: Option<crate::game_logic::object::PanicRuntime>,
+    panic: Option<generals_sim::object::ai::PanicRuntime>,
     path: Vec<Vec3>,
     target: Option<Vec3>,
     current_path_index: usize,
@@ -58,7 +58,7 @@ fn panic_observation(logic: &GameLogic) -> PanicObservation {
     let unit = logic.objects.get(&PANIC_UNIT).expect("panic unit");
     PanicObservation {
         ai_state: unit.ai_state().clone(),
-        panic: unit.panic_runtime.clone(),
+        panic: unit.unit_ai_runtime.panic().copied(),
         path: unit.movement.path.coords(),
         target: unit.movement.target_position,
         current_path_index: unit.movement.path.cursor_ordinal(&unit.movement.path_cursor),
@@ -95,6 +95,24 @@ fn isolated_observations(seed: u32) -> [PanicObservation; 2] {
     );
     logic.update_with_dt_budget(1.0 / 30.0, 1);
     [first, panic_observation(&logic)]
+}
+
+#[test]
+fn admitting_a_panic_clone_starts_a_fresh_ai_lifetime() {
+    let mut source = seeded_panic_logic(SEED_A);
+    let before = panic_observation(&source);
+    let mut clone = source.objects[&PANIC_UNIT].clone();
+    assert_eq!(clone.unit_ai_runtime.panic(), before.panic.as_ref());
+    clone.id = ObjectId(PANIC_UNIT.0 + 10);
+    let admitted = source.try_add_object(clone).expect("fresh receiving object");
+    let unit = &source.objects[&admitted];
+    assert_ne!(admitted, PANIC_UNIT);
+    assert_eq!(unit.ai_state(), AIState::Idle);
+    assert!(unit.unit_ai_runtime.panic().is_none());
+    assert!(!unit.is_panicking);
+    let panicking_bit = crate::game_logic::host_enum_table_residual::panicking_model_bit();
+    assert_eq!(unit.model_condition_bits & (1u128 << panicking_bit), 0);
+    assert_eq!(panic_observation(&source), before);
 }
 
 #[test]
