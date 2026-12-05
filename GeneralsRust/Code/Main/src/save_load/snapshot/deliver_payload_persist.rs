@@ -625,6 +625,19 @@ End
         }
         assert_eq!(chutes.len(), 5);
         assert!(world.host_paradrops.parachutes_dropped >= 5);
+
+        let riders = mission.spawned_unit_ids.clone();
+        let presentation =
+            crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 1)
+                .unwrap();
+        let inputs = world.with_own_services(|| presentation.unit_render_inputs());
+        for rider in riders {
+            assert_eq!(
+                inputs.iter().filter(|input| input.id == rider).count(),
+                1,
+                "a parachuting Ranger stays visible while held by the chute",
+            );
+        }
     }
 
     #[test]

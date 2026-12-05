@@ -283,7 +283,7 @@ impl PresentationFrame {
 
     fn compute_unit_render_inputs(&self) -> Vec<UnitRenderInput> {
         // Wave 502: stealth mesh residual from frozen presentation only.
-        // Wave 504: skip contained_by units; stamp garrisoned bits on structures.
+        // Skip passengers enclosed by their containers.
         // C++ StealthUpdate computes a viewer-relative look. Invisible
         // stealthed units are omitted; a visible-friendly/inactive-viewer look
         // remains in the mesh pass with a separate frozen presentation
@@ -295,10 +295,10 @@ impl PresentationFrame {
                 // Wave 504: contained units are not drawn as free world meshes
                 // unless they are the C++ OverlordContain friend_getRider()
                 // (W3DOverlordTankDraw.cpp:45-78 draws the rider after the hull)
-                // or a non-enclosing Fire Base station occupant.
+                // or the container leaves its riders visible.
                 && (object.contained_by.is_none()
                     || self.overlord_rider_should_draw(object)
-                    || self.firebase_occupant_should_draw(object))
+                    || self.non_enclosing_occupant_should_draw(object))
                 && !self.local_viewer_hides_stealthed(object)
         };
         let make_input =
@@ -622,8 +622,8 @@ impl PresentationFrame {
         container.garrisoned_units.first().copied() == Some(object.id)
     }
 
-    /// C++ GarrisonContain IsEnclosingContainer=No: Fire Base infantry stay visible.
-    fn firebase_occupant_should_draw(&self, object: &RenderableObject) -> bool {
+    /// C++ Fire Base GarrisonContain and ParachuteContain leave riders visible.
+    fn non_enclosing_occupant_should_draw(&self, object: &RenderableObject) -> bool {
         let Some(container_id) = object.contained_by else {
             return false;
         };
@@ -638,7 +638,8 @@ impl PresentationFrame {
                     .map(|direct| &direct.object)
             });
         container.is_some_and(|c| {
-            crate::game_logic::host_fire_base::is_fire_base_template(&c.template_name)
+            c.contain_module_kind == crate::game_logic::ContainModuleKind::Parachute
+                || crate::game_logic::host_fire_base::is_fire_base_template(&c.template_name)
         })
     }
 
