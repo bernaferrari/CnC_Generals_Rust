@@ -259,6 +259,7 @@ impl GameLogic {
         self.spawn_paradrop_cargo_plane_with_effects(
             source_id,
             target,
+            false,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
     }
@@ -267,12 +268,24 @@ impl GameLogic {
         &mut self,
         source_id: ObjectId,
         target: Vec3,
+        authored_delivery: bool,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         use crate::game_logic::host_paradrop::{
-            PARADROP_DECAL_RADIUS, PARADROP_PARACHUTE_CONTAINER, PARADROP_TRANSPORT,
+            PARADROP_DECAL_RADIUS, PARADROP_OCL, PARADROP_PARACHUTE_CONTAINER, PARADROP_TRANSPORT,
         };
         use crate::game_logic::{KindOf, ThingTemplate};
+        use generals_sim::object_creation_list::ObjectCreationNugget;
+
+        let start_at_preferred_height = authored_delivery
+            && self.object_creation_list_definition(PARADROP_OCL).is_some_and(|list| {
+                matches!(
+                    list.nuggets(),
+                    [ObjectCreationNugget::DeliverPayload(delivery)]
+                        if delivery.transport_name.eq_ignore_ascii_case(PARADROP_TRANSPORT)
+                            && delivery.start_at_preferred_height
+                )
+            });
 
         let (team, source_owner_player_id) = {
             let source = self.objects.get(&source_id)?;
@@ -318,6 +331,20 @@ impl GameLogic {
             o.note_producer(source_id);
             o.paradrop_transport_target = Some(target);
             o.set_orientation_with_partition_owner(dz.atan2(dx), &mut self.partition_manager);
+        }
+        if start_at_preferred_height
+            && let Some(plane) = self.objects.get(&tid)
+            && let Some(locomotor) = plane.selected_locomotor_definition
+        {
+            // DeliverPayloadNugget::create moves the transport to its
+            // selected locomotor's preferred height above the launch ground.
+            let birth = (plane.visual_object_generation, self.visual_world_epoch);
+            edge.y = self.raw_terrain_ground_height_at(edge) + locomotor.preferred_height;
+            if !self.set_owned_object_position_with_effects(tid, edge, self.frame, presentation_effects)
+                || !self.spawn_identity_matches(tid, birth.0, birth.1)
+            {
+                return None;
+            }
         }
         self.host_paradrops.transports_spawned =
             self.host_paradrops.transports_spawned.saturating_add(1);
@@ -418,7 +445,9 @@ impl GameLogic {
             };
             let delivering = matches!(owns_delivery, Some((_, HostParadropPhase::Dropping)));
             let mut new_pos = pos;
-            new_pos.y = new_pos.y.max(150.0);
+            if owns_delivery.is_none() {
+                new_pos.y = new_pos.y.max(150.0);
+            }
             if delivering {
                 // C++ DeliveringState leaves the ApproachState flight command active.
                 // Keep flying through the drop zone while the doors open and each chute exits.

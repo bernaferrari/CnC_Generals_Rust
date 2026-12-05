@@ -1116,6 +1116,78 @@ fn daisy_cutter_flight_drops_bomb() {
 }
 
 #[test]
+fn authored_paradrop_uses_the_receiving_preferred_launch_height() {
+    use crate::game_logic::host_paradrop::HostParadropKind;
+    use game_engine::common::ini::ini_locomotor::LocomotorStore;
+
+    let mut world = GameLogic::new();
+    world.override_world_size(1000.0, 1000.0);
+    let mut locomotors = LocomotorStore::new_owned();
+    locomotors
+        .apply_source(
+            "Locomotor TestRangerCargoFlight
+ Surfaces = AIR
+ Speed = 125
+ PreferredHeight = 83
+ Appearance = WINGS
+End",
+        )
+        .unwrap();
+    world.admit_locomotor_definitions(locomotors).unwrap();
+    world
+        .admit_object_ini_sources([(
+            "paradrop-flight.ini".into(),
+            "Object TestParadropSource
+ KindOf = STRUCTURE
+End
+Object AmericaJetCargoPlane
+ KindOf = AIRCRAFT VEHICLE
+ Locomotor = SET_NORMAL TestRangerCargoFlight
+End"
+            .into(),
+        )])
+        .unwrap();
+    world
+        .admit_object_creation_list_sources([String::from(
+            "ObjectCreationList SUPERWEAPON_Paradrop1
+ DeliverPayload
+  Transport = AmericaJetCargoPlane
+  StartAtPreferredHeight = Yes
+  Payload = AmericaInfantryRanger 5
+ End
+End",
+        )])
+        .unwrap();
+    ensure_test_player_for_team(&mut world, Team::USA);
+    let source_position = Vec3::new(-480.0, 0.0, 200.0);
+    let source = world
+        .create_object("TestParadropSource", Team::USA, source_position)
+        .unwrap();
+    let target = Vec3::new(500.0, 0.0, 200.0);
+    let mission = world.host_paradrops.queue_with_unit_count_for_owner(
+        HostParadropKind::AmericaParadrop,
+        source,
+        Team::USA,
+        None,
+        target,
+        0,
+        "AmericaInfantryRanger",
+        5,
+    );
+    let plane = world
+        .spawn_paradrop_cargo_plane_with_effects(source, target, true, &mut Default::default())
+        .unwrap();
+    world.host_paradrops.bind_tier_one_transport(mission, plane);
+    let edge = world.closest_map_edge_point(source_position);
+    let edge_ground = world.raw_terrain_ground_height_at(edge);
+    assert_eq!(world.objects[&plane].get_position().y, edge_ground + 83.0);
+
+    world.update_paradrop_cargo_planes();
+    assert!(world.objects[&plane].get_position().x > edge.x);
+    assert_eq!(world.objects[&plane].get_position().y, edge_ground + 83.0);
+}
+
+#[test]
 fn paradrop_cargo_plane_drops_parachute() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::KindOf;

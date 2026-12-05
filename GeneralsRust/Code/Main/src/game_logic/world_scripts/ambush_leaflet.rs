@@ -90,7 +90,7 @@ impl GameLogic {
         let authored = self.has_authored_paradrop_parachute()
             && self.host_paradrops.get(id).is_some_and(|mission| mission.is_tier_one_ranger_delivery());
         let plane = self.spawn_paradrop_cargo_plane_with_effects(
-            source_object, target_position, effects,
+            source_object, target_position, authored, effects,
         );
         if authored {
             if let Some(transport) = plane {
