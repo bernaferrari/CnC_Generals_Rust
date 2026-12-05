@@ -154,7 +154,7 @@ fn ordered_roster() -> (GameLogic, ObjectId, [ObjectId; 3], ObjectId) {
         let object = world.host_object(id).unwrap();
         assert_eq!(object.contained_by, None);
         assert_eq!(object.producer_id, Some(rack));
-        assert_eq!(object.airfield_parking_space_index, Some(index as u32));
+        assert_eq!(world.aircraft_parking_stall(id), Some(index));
     }
     (world, rack, slots, unrelated)
 }
@@ -269,7 +269,7 @@ fn authored_airfield_sell_uses_height_above_ground_and_actual_takeoff_landing_fl
             assert!(!object.status.on_die_started, "{label}");
             assert!(world.airfield_has_reserved_space(rack, id), "{label}");
             assert_eq!(object.producer_id, Some(rack), "{label}");
-            assert_eq!(object.airfield_parking_space_index, Some(0), "{label}");
+            assert_eq!(world.aircraft_parking_stall(id), Some(0), "{label}");
             assert!(queued(&world).is_empty(), "{label}");
             if runway {
                 assert!(world.jet_holds_airfield_runway(rack, id));
@@ -339,7 +339,7 @@ fn authored_airfield_sell_keeps_the_reservation_when_the_actual_body_rejects_kil
     assert!(!object.status.on_die_started);
     assert!(!object.status.destroyed);
     assert_eq!(object.producer_id, Some(rack));
-    assert_eq!(object.airfield_parking_space_index, Some(0));
+    assert_eq!(world.aircraft_parking_stall(id), Some(0));
     assert!(world.airfield_has_reserved_space(rack, id));
     assert!(world.jet_holds_airfield_runway(rack, id));
     assert_eq!(world.airfield_parking_spaces.stalls(rack).unwrap()[0].object_id, Some(id));
@@ -421,7 +421,7 @@ fn authored_airfield_sell_does_not_eject_real_docked_aircraft_through_nonexisten
     );
     assert_eq!(live.contained_by, Some(rack));
     assert_eq!(live.producer_id, Some(rack));
-    assert_eq!(live.airfield_parking_space_index, Some(1));
+    assert_eq!(world.aircraft_parking_stall(survivor), Some(1));
     assert!(world.airfield_has_reserved_space(rack, survivor));
     assert_eq!(world.sell_passengers_ejected, 0);
     assert_eq!(world.sell_parked_units_killed, 1);

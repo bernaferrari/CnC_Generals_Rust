@@ -1,6 +1,6 @@
 //! ParkingPlaceBehavior stalls shared by the simulation and legacy module.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use generals_game_domain::ObjectId;
 use serde::{Deserialize, Serialize};
@@ -52,6 +52,12 @@ pub struct AirfieldParking {
 impl AirfieldParking {
     pub fn stalls(&self, airfield: ObjectId) -> Option<&[ParkingSlot]> {
         self.fields.get(&airfield).map(Vec::as_slice)
+    }
+
+    pub fn stall_index(&self, airfield: ObjectId, aircraft: ObjectId) -> Option<usize> {
+        self.stalls(airfield)?
+            .iter()
+            .position(|slot| slot.object_id == Some(aircraft))
     }
 
     pub fn stalls_mut(&mut self, airfield: ObjectId) -> Option<&mut [ParkingSlot]> {
@@ -112,6 +118,20 @@ impl AirfieldParking {
             .collect();
         rows.sort_by_key(|field| field.airfield_id);
         rows
+    }
+
+    pub fn validate_snapshot(rows: &[AirfieldParkingReservations]) -> bool {
+        let mut fields = HashSet::with_capacity(rows.len());
+        rows.iter().all(|row| {
+            let mut aircraft = HashSet::with_capacity(row.spaces.len());
+            row.airfield_id.0 != 0
+                && fields.insert(row.airfield_id)
+                && row.spaces.iter().all(|slot| {
+                    slot.object_id.is_none_or(|id| {
+                        id.0 != 0 && !slot.reserved_for_exit && aircraft.insert(id)
+                    })
+                })
+        })
     }
 
     pub fn restore(&mut self, rows: &[AirfieldParkingReservations]) {

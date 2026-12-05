@@ -2287,10 +2287,7 @@ fn airfield_takeoff_releases_parking_slot() {
 
     // C++ JetTakeoffOrLandingState onExit (897-900): uncontain, keep stall
     // when KeepsParkingSpaceWhenAirborne (default true, JetAIUpdate.cpp:1630).
-    let stall_before = logic
-        .objects
-        .get(&jet_id)
-        .and_then(|jet| jet.airfield_parking_space_index);
+    let stall_before = logic.aircraft_parking_stall(jet_id);
     {
         let jet = logic.objects.get_mut(&jet_id).unwrap();
         jet.attack_target_with_operation(
@@ -2310,7 +2307,7 @@ fn airfield_takeoff_releases_parking_slot() {
         assert!(jet.status.airborne_target);
         assert!(jet.get_position().y >= PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT - 1e-3);
         assert_eq!(jet.target, Some(ObjectId(777)));
-        assert_eq!(jet.airfield_parking_space_index, stall_before);
+        assert_eq!(logic.aircraft_parking_stall(jet_id), stall_before);
     }
     assert_eq!(logic.airfield_parked_count(af_id), 0);
     let jet2 = logic

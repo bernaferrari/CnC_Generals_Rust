@@ -363,7 +363,6 @@ impl GameLogic {
             let Some(jet_birth) = self.objects.get(&jet_id).map(|jet| jet.visual_object_generation).filter(|birth| *birth != 0) else { continue };
             if let Some(jet) = self.objects.get_mut(&jet_id) {
                 jet.producer_id = Some(carrier_id);
-                jet.airfield_parking_space_index = u32::try_from(index).ok();
                 let _ = jet.apply_status_bits_upgrade_masks(&["DECK_HEIGHT_OFFSET"], &[]);
             }
             // FlightDeckBehavior.cpp201-202 installs position before orientation.
@@ -492,9 +491,6 @@ impl GameLogic {
         state.spaces[index].object_id = Some(jet_id);
         state.spaces[index].object_generation = jet_birth;
         state.pending_replacement = false;
-        if let Some(jet) = self.objects.get_mut(&jet_id) {
-            jet.airfield_parking_space_index = u32::try_from(index).ok();
-        }
         let frame = self.frame;
         if !self.set_owned_object_position_with_effects(jet_id, creation, frame, effects)
             || self.visual_world_epoch != epoch
@@ -602,12 +598,11 @@ impl GameLogic {
             }
         }
         let operation_frame = self.frame;
-        for (front, _rear, parked_id, _old_front, dest) in promotions {
+        for (_, _, parked_id, _, dest) in promotions {
             if let Some((jet, mut movement_events, audio_events, partition)) =
                 self.host_object_movement_audio_partition_mut(parked_id)
             {
                 let _ = jet.apply_status_bits_upgrade_masks(&["REASSIGN_PARKING"], &[]);
-                jet.airfield_parking_space_index = u32::try_from(front).ok();
                 jet.set_destination_with_operation(
                     dest,
                     &mut movement_events,
@@ -1443,20 +1438,26 @@ End
         let children = world.host_object(owner).unwrap().spawn_behavior.child_births();
         assert_eq!(children.len(), 1);
         let child = children[0].0;
+        assert_eq!(world.aircraft_parking_stall(child), Some(0));
+        assert_eq!(peer.aircraft_parking_stall(child), None);
         let position = world.host_object(child).unwrap().get_position();
         assert_ne!(position, Vec3::ZERO);
         assert!(peer.host_object(peer_owner).unwrap().spawn_behavior.child_births().is_empty());
         let snapshot = crate::save_load::SnapshotBuilder::new().create_world_snapshot(&world).unwrap();
+        let bytes = snapshot.to_bytes().unwrap();
+        let snapshot = crate::save_load::snapshot::WorldSnapshot::from_bytes(&bytes).unwrap();
         let (mut restored, _) = authored_spawn_deck();
         crate::save_load::SnapshotBuilder::new().restore_from_snapshot(&snapshot, &mut restored).unwrap();
         assert_eq!(restored.host_object(owner).unwrap().spawn_behavior.child_births()[0].0, child);
         assert_eq!(restored.host_object(child).unwrap().get_position(), position);
+        assert_eq!(restored.aircraft_parking_stall(child), Some(0));
         peer.set_current_frame(1);
         peer.update_spawn_behavior_with_effects(&mut crate::game_logic::ScriptPresentationEffects {
             pristine_bones: Some(&peer_assets), ..Default::default()
         }).unwrap();
         let peer_child = peer.host_object(peer_owner).unwrap().spawn_behavior.child_births()[0].0;
         assert_eq!(child, peer_child);
+        assert_eq!(peer.aircraft_parking_stall(peer_child), Some(0));
         assert_ne!(peer.host_object(peer_child).unwrap().get_position(), position);
     }
 

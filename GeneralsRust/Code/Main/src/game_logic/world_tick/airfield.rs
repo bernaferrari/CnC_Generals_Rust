@@ -1384,111 +1384,56 @@ impl GameLogic {
             .and_then(|metadata| metadata.capacity())
     }
 
-    /// Rebuild/clean the host's exact parking reservation table from its
-    /// persistent per-jet slot index.  Old snapshots that predate that field
-    /// can only recover a reservation when the jet is physically marked as
-    /// contained by this exact airfield; arbitrary garrison rosters are never
-    /// treated as ParkingPlace state.
+    /// Keep the authored stalls in their original order and purge stale aircraft.
     fn normalize_airfield_parking_spaces(&mut self, airfield_id: ObjectId) -> bool {
         let Some(capacity) = self.airfield_parking_capacity(airfield_id) else {
             self.airfield_parking_spaces.take_stalls(airfield_id);
             self.sync_airfield_hangar_doors(airfield_id);
             return false;
         };
-
         let mut spaces = self
             .airfield_parking_spaces
             .take_stalls(airfield_id)
-            .filter(|spaces| spaces.len() == capacity)
-            .unwrap_or_else(|| vec![ParkingSlot::default(); capacity]);
+            .unwrap_or_default();
+        let resized = spaces.len() != capacity;
+        spaces.resize(capacity, ParkingSlot::default());
 
-        // Clear an entry once its owner no longer records this exact parking
-        // slot.  C++ `releaseSpace` is explicit; producer identity alone is
-        // not enough because a jet keeps its producer after takeoff.
-        for (index, space) in spaces.iter_mut().enumerate() {
-            let keep = space.object_id.is_some_and(|jet_id| {
-                self.objects.get(&jet_id).is_some_and(|jet| {
-                    jet.is_alive()
-                        && Self::is_aircraft(jet)
-                        && jet.producer_id == Some(airfield_id)
-                        && jet.airfield_parking_space_index == u32::try_from(index).ok()
-                })
-            });
-            if !keep {
-                let reserved_for_exit = space.is_exit_reserved();
+        let mut assigned = std::collections::HashSet::new();
+        for space in &mut spaces {
+            let Some(jet_id) = space.object_id else {
+                if resized {
+                    space.reserved_for_exit = false;
+                }
+                continue;
+            };
+            let keeps_stall = self.objects.get(&jet_id).is_some_and(|jet| {
+                jet.is_alive() && Self::is_aircraft(jet) && jet.producer_id == Some(airfield_id)
+            }) && assigned.insert(jet_id);
+            if !keeps_stall {
                 *space = ParkingSlot::default();
-                space.reserved_for_exit = reserved_for_exit;
             }
         }
 
-        // Restore live reservations from the persistent pair written by
-        // `reserveSpace`: this covers both parked jets and en-route jets
-        // after a save/load, where the in-memory table itself is rebuilt.
-        // A malformed duplicate index is resolved deterministically and the
-        // later claimant is left unreserved rather than silently sharing a
-        // C++ ParkingPlace slot.
-        let mut persisted_reservations: Vec<(ObjectId, usize)> = self
-            .objects
-            .registered()
-            .filter_map(|(&jet_id, jet)| {
-                (jet.is_alive() && Self::is_aircraft(jet) && jet.producer_id == Some(airfield_id))
-                    .then(|| {
-                        jet.airfield_parking_space_index
-                            .and_then(|index| usize::try_from(index).ok())
-                            .filter(|&index| index < capacity)
-                            .map(|index| (jet_id, index))
-                    })
-                    .flatten()
-            })
-            .collect();
-        persisted_reservations.sort_by_key(|(jet_id, _)| jet_id.0);
-        let mut conflicting_claimants = Vec::new();
-        for (jet_id, index) in persisted_reservations {
-            if spaces[index].is_exit_reserved() {
-                conflicting_claimants.push(jet_id);
-            } else if spaces[index].object_id.is_none() || spaces[index].object_id == Some(jet_id) {
-                spaces[index].object_id = Some(jet_id);
-            } else {
-                conflicting_claimants.push(jet_id);
-            }
-        }
-
-        for jet_id in conflicting_claimants {
-            if let Some(jet) = self.objects.get_mut(&jet_id) {
-                jet.airfield_parking_space_index = None;
-            }
-        }
-
-        // Older save/runtime records did not retain the slot index.  Their
-        // exact `contained_by` link is an active parked state, so recover the
-        // first free source-authored space deterministically by ObjectId.
-        let mut legacy_parked: Vec<ObjectId> = self
+        // Some callers arrive with a physically attached aircraft before they
+        // claim a stall. Only a live containment link to this airfield can
+        // claim the first available stall, in stable ObjectId order.
+        let mut parked: Vec<_> = self
             .objects
             .registered()
             .filter_map(|(&jet_id, jet)| {
                 (jet.is_alive()
                     && Self::is_aircraft(jet)
                     && jet.contained_by == Some(airfield_id)
-                    && jet.airfield_parking_space_index.is_none())
+                    && !assigned.contains(&jet_id)
+                    && self.aircraft_parking_stall(jet_id).is_none())
                 .then_some(jet_id)
             })
             .collect();
-        legacy_parked.sort_by_key(|id| id.0);
-        let mut recovered = Vec::new();
-        for jet_id in legacy_parked {
-            let Some(index) = spaces
-                .iter()
-                .position(ParkingSlot::is_available)
-            else {
-                break;
-            };
-            spaces[index].assign_aircraft(jet_id);
-            recovered.push((jet_id, index));
-        }
-        for (jet_id, index) in recovered {
+        parked.sort_unstable();
+        for (space, jet_id) in spaces.iter_mut().filter(|slot| slot.is_available()).zip(parked) {
+            space.assign_aircraft(jet_id);
             if let Some(jet) = self.objects.get_mut(&jet_id) {
                 jet.producer_id = Some(airfield_id);
-                jet.airfield_parking_space_index = u32::try_from(index).ok();
             }
         }
 
@@ -1497,17 +1442,50 @@ impl GameLogic {
         true
     }
 
+    /// C++ ParkingPlaceBehavior::getSpaceIndex and FlightDeckBehavior::getSpaceIndex.
+    pub(crate) fn aircraft_parking_stall(&self, jet_id: ObjectId) -> Option<usize> {
+        let jet = self.objects.get(&jet_id)?;
+        if let Some(producer) = jet.producer_id {
+            if let Some(index) = self
+                .airfield_parking_spaces
+                .stall_index(producer, jet_id)
+                .or_else(|| self.flight_deck_stall(producer, jet))
+            {
+                return Some(index);
+            }
+        }
+        // SpawnBehavior can use another object's deck exit while keeping
+        // the spawning object as the aircraft's producer.
+        self.flight_decks
+            .keys()
+            .filter_map(|&carrier_id| {
+                self.flight_deck_stall(carrier_id, jet)
+                    .map(|index| (carrier_id, index))
+            })
+            .min_by_key(|&(carrier_id, _)| carrier_id)
+            .map(|(_, index)| index)
+    }
+
+    fn flight_deck_stall(&self, carrier_id: ObjectId, jet: &Object) -> Option<usize> {
+        let carrier = self.objects.get(&carrier_id)?;
+        let deck = self.flight_decks.get(&carrier_id)?;
+        if deck.owner_generation != carrier.visual_object_generation {
+            return None;
+        }
+        deck.spaces.iter().position(|slot| {
+            slot.object_id == Some(jet.id)
+                && slot.object_generation == jet.visual_object_generation
+        })
+    }
+
     /// C++ `ParkingPlaceBehavior::hasReservedSpace` mirrored against the
     /// actual authored-space reservation, never a building garrison list.
     fn airfield_has_reserved_space(&self, airfield_id: ObjectId, jet_id: ObjectId) -> bool {
-        self.airfield_parking_spaces
-            .stalls(airfield_id)
-            .is_some_and(|spaces| spaces.iter().any(|space| space.object_id == Some(jet_id)))
+        self.airfield_parking_spaces.stall_index(airfield_id, jet_id).is_some()
     }
 
-    /// C++ `ParkingPlaceBehavior::reserveSpace`.  The selected slot is stored
-    /// on both sides of the relation: the airfield table and the aircraft's
-    /// persistent `producer_id` + parking-space index.
+    /// C++ `ParkingPlaceBehavior::reserveSpace`. The airfield owns the slot
+    /// and the aircraft remembers its producer for future landings.
     fn reserve_airfield_parking_space(
         &mut self,
         airfield_id: ObjectId,
@@ -1516,14 +1494,7 @@ impl GameLogic {
         if !self.normalize_airfield_parking_spaces(airfield_id) {
             return None;
         }
-        let existing = self
-            .airfield_parking_spaces
-            .stalls(airfield_id)
-            .and_then(|spaces| {
-                spaces
-                    .iter()
-                    .position(|space| space.object_id == Some(jet_id))
-            });
+        let existing = self.airfield_parking_spaces.stall_index(airfield_id, jet_id);
         let index = match existing {
             Some(index) => index,
             None => {
@@ -1535,13 +1506,12 @@ impl GameLogic {
                 index
             }
         };
-        let slot_index = u32::try_from(index).ok();
         let airfield_pos = self.objects.get(&airfield_id).map(|a| a.get_position());
         let jet_valid = self
             .objects
             .get(&jet_id)
             .is_some_and(|jet| Self::is_aircraft(jet) && jet.is_alive());
-        let (Some(slot_index), true) = (slot_index, jet_valid) else {
+        if !jet_valid {
             // C++ reserveSpace never leaves the stall table mutated when the
             // reserving aircraft cannot take the reservation: undo the claim
             // before any early return so the slot stays available.
@@ -1554,12 +1524,11 @@ impl GameLogic {
                 self.sync_airfield_hangar_doors(airfield_id);
             }
             return None;
-        };
+        }
         let Some(jet) = self.objects.get_mut(&jet_id) else {
             return None;
         };
         jet.producer_id = Some(airfield_id);
-        jet.airfield_parking_space_index = Some(slot_index);
         jet.capture_jet_producer_location(airfield_pos);
         self.sync_airfield_hangar_doors(airfield_id);
         Some(index)
@@ -1709,14 +1678,7 @@ impl GameLogic {
         if !self.normalize_airfield_parking_spaces(airfield_id) {
             return None;
         }
-        let existing = self
-            .airfield_parking_spaces
-            .stalls(airfield_id)
-            .and_then(|spaces| {
-                spaces
-                    .iter()
-                    .position(|space| space.object_id == Some(jet_id))
-            });
+        let existing = self.airfield_parking_spaces.stall_index(airfield_id, jet_id);
         let index = match existing {
             Some(index) => index,
             None => {
@@ -1728,14 +1690,12 @@ impl GameLogic {
                 index
             }
         };
-        let slot_index = u32::try_from(index).ok()?;
         let airfield_pos = self.objects.get(&airfield_id).map(|a| a.get_position());
         let jet = self.objects.get_mut(&jet_id)?;
         if !Self::is_aircraft(jet) || !jet.is_alive() {
             return None;
         }
         jet.producer_id = Some(airfield_id);
-        jet.airfield_parking_space_index = Some(slot_index);
         jet.capture_jet_producer_location(airfield_pos);
         self.sync_airfield_hangar_doors(airfield_id);
         Some(index)
@@ -1978,7 +1938,6 @@ impl GameLogic {
         if produced_at_helipad {
             if let Some(jet) = self.objects.get_mut(&jet_id) {
                 jet.producer_id = Some(producer_id);
-                jet.airfield_parking_space_index = None;
             }
             self.objects
                 .replace_airfield_pending_helipad_exit(jet_id, Some(producer_id));
@@ -1996,9 +1955,6 @@ impl GameLogic {
     /// matching JetAI's producer-first future landing preference.
     fn release_airfield_parking_space_for_jet(&mut self, jet_id: ObjectId) -> Option<ObjectId> {
         let released_from = self.airfield_parking_spaces.release_aircraft(jet_id);
-        if let Some(jet) = self.objects.get_mut(&jet_id) {
-            jet.airfield_parking_space_index = None;
-        }
         if let Some(airfield_id) = released_from {
             self.sync_airfield_hangar_doors(airfield_id);
         }

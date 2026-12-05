@@ -1902,12 +1902,6 @@ pub struct Object {
     #[serde(default)]
     pub jet_ai: HostJetAi,
 
-    /// Exact index of the C++ `ParkingPlaceBehavior::m_spaces` entry reserved
-    /// for this aircraft.  The producer id names the owning airfield; this
-    /// index is the persistent parking reservation and is intentionally not a
-    /// generic `garrisoned_units` membership bit.
-    #[serde(default)]
-    pub airfield_parking_space_index: Option<u32>,
     /// C++ Frenzy_InvisibleMarker DeletionUpdate residual.
     #[serde(default)]
     pub frenzy_invisible_marker: bool,

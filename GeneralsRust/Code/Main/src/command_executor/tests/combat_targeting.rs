@@ -1947,7 +1947,7 @@ fn return_to_base_prefers_exact_owner_producer_and_only_allows_explicitly_allied
     {
         let jet = logic.host_object(producer_jet).expect("producer jet");
         assert_eq!(jet.producer_id, Some(owner_airfield));
-        assert_eq!(jet.airfield_parking_space_index, Some(0));
+        assert_eq!(logic.aircraft_parking_stall(producer_jet), Some(0));
         assert_ne!(
             jet.contained_by,
             Some(owner_airfield),
@@ -1989,7 +1989,7 @@ fn return_to_base_prefers_exact_owner_producer_and_only_allows_explicitly_allied
         .expect("rejected jet object");
     assert_eq!(rejected.contained_by, None);
     assert_eq!(rejected.producer_id, None);
-    assert_eq!(rejected.airfield_parking_space_index, None);
+    assert_eq!(logic.aircraft_parking_stall(rejected_jet), None);
     assert_ne!(rejected.contained_by, Some(enemy_airfield));
 
     // Once the two separate player slots are explicitly allied, C++
@@ -2022,7 +2022,7 @@ fn return_to_base_prefers_exact_owner_producer_and_only_allows_explicitly_allied
         Some(same_faction_other_player_airfield),
         "only an explicit player alliance may unlock alternate-airfield RTB"
     );
-    assert_eq!(allied.airfield_parking_space_index, Some(0));
+    assert_eq!(logic.aircraft_parking_stall(allied_fallback_jet), Some(0));
 
     // The fallback remains relationship-authorized because it owns an actual
     // reserved slot; it must not be reclassified as a same-owner producer or
@@ -2038,7 +2038,7 @@ fn return_to_base_prefers_exact_owner_producer_and_only_allows_explicitly_allied
     assert_eq!(allied_again.producer_id,
         Some(same_faction_other_player_airfield)
     );
-    assert_eq!(allied_again.airfield_parking_space_index, Some(0));
+    assert_eq!(logic.aircraft_parking_stall(allied_fallback_jet), Some(0));
 }
 
 #[test]

@@ -875,6 +875,15 @@ fn snapshot_round_trips_scoring_restriction_cave_tunnel_airfield() {
                 bincode_legacy::serialize(&previous_layout).unwrap()
             );
             let bytes = snapshot.to_bytes().expect("encode the world archive");
+            let mut malformed = WorldSnapshot::from_bytes(&bytes).unwrap();
+            let slots = &mut malformed.airfield_parking.fields[0].spaces;
+            slots[1] = slots[0];
+            let malformed_bytes = bincode_legacy::serialize(&malformed).unwrap();
+            assert!(
+                WorldSnapshot::from_bytes(&malformed_bytes).is_err(),
+                "one aircraft cannot hold two stalls",
+            );
+
             let snapshot = WorldSnapshot::from_bytes(&bytes).expect("decode the world archive");
             // C++ loads the map's sides (and their team prototypes) before
             // TeamFactory::xfer, so the loading game owns the same player.

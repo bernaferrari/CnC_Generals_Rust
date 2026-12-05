@@ -129,7 +129,7 @@ fn authored_airfield_sale_slow_death_world_snapshot_continues_to_original_retire
             assert!(!live.status.on_die_started);
             assert_eq!(live.get_position(), Vec3::new(100.0, 20.0, 100.0));
             assert_eq!(live.producer_id, Some(rack));
-            assert_eq!(live.airfield_parking_space_index, Some(3));
+            assert_eq!(world.aircraft_parking_stall(survivor), Some(3));
             assert!(world.airfield_has_reserved_space(rack, survivor));
         }
         assert_eq!(

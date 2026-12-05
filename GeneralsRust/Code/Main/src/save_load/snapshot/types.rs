@@ -150,7 +150,8 @@ use std::time::SystemTime;
 /// Version 155 stores active panic state directly as a typed Object module.
 /// Version 156 moves neutron and cruise missile flight to the object roster.
 /// Version 160 stores polygon water elevations and water-transition names.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 163;
+/// Version 164 stores aircraft stalls only in the owning airfield or carrier.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 164;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {
@@ -628,13 +629,6 @@ pub const fn default_scoring_enabled() -> bool {
     true
 }
 
-/// C++ `Object` hangar index written by ParkingPlace / FlightDeck reserve.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct AirfieldJetStallSnapshot {
-    pub object_id: ObjectId,
-    pub space_index: Option<u32>,
-}
-
 /// C++ `FlightDeckBehavior` stall occupancy (poses rebuild after load).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct FlightDeckSpaceSnapshot {
@@ -675,13 +669,17 @@ pub struct FlightDeckPersistSnapshot {
 pub struct AirfieldParkingWorldSnapshot {
     pub fields: Vec<generals_sim::airfield_parking::AirfieldParkingReservations>,
     pub runways: Vec<generals_sim::airfield_runways::AirfieldRunwayReservations>,
-    pub jet_stalls: Vec<AirfieldJetStallSnapshot>,
     pub flight_decks: Vec<FlightDeckPersistSnapshot>,
     pub healing: Vec<generals_sim::airfield_healing::AirfieldHealing>,
 }
 
 impl AirfieldParkingWorldSnapshot {
     pub(crate) fn validate(&self) -> SaveLoadResult<()> {
+        if !generals_sim::airfield_parking::AirfieldParking::validate_snapshot(&self.fields) {
+            return Err(crate::save_load::SaveLoadError::Corrupted(
+                "invalid airfield parking reservations".into(),
+            ));
+        }
         if !generals_sim::airfield_runways::AirfieldRunways::validate_snapshot(&self.runways) {
             return Err(crate::save_load::SaveLoadError::Corrupted(
                 "invalid airfield runway reservations".into(),

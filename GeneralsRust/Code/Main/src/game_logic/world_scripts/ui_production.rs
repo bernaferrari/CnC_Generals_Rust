@@ -2625,9 +2625,7 @@ impl GameLogic {
 
     /// C++ `ParkingPlaceBehavior` occupancy plus queued non-helipad aircraft.
     ///
-    /// `producer_id` plus `airfield_parking_space_index` is the persisted
-    /// `m_spaces` reservation.  A generic building garrison is not parking
-    /// state and must never consume an airfield slot here.
+    /// Only authored parking stalls and eligible queue items use capacity.
     pub fn airfield_parking_occupied_or_queued(&self, airfield_id: ObjectId) -> u32 {
         let Some(capacity) = self.airfield_parking_capacity(airfield_id) else {
             // An FSAirfield without parsed ParkingPlaceBehavior data cannot
@@ -2638,26 +2636,22 @@ impl GameLogic {
             return u32::MAX;
         };
 
-        // Multiple stale objects must not turn one retained m_spaces index
-        // into multiple occupied slots.  Runtime normalization resolves such
-        // records too; this `&self` UI query stays deterministic and
-        // conservative between ticks.
-        let mut occupied_slots = HashSet::new();
-        for obj in self.objects.registered_values() {
-            if obj.is_alive()
-                && (obj.is_kind_of(KindOf::Aircraft) || obj.object_type == ObjectType::Aircraft)
-                && obj.producer_id == Some(airfield_id)
-            {
-                if let Some(slot) = obj.airfield_parking_space_index {
-                    if usize::try_from(slot)
-                        .ok()
-                        .is_some_and(|slot| slot < capacity)
-                    {
-                        occupied_slots.insert(slot);
-                    }
-                }
-            }
-        }
+        let occupied = self
+            .airfield_parking_spaces
+            .stalls(airfield_id)
+            .into_iter()
+            .flatten()
+            .take(capacity)
+            .filter_map(|slot| slot.object_id)
+            .filter(|id| {
+                self.objects.get(id).is_some_and(|object| {
+                    object.is_alive()
+                        && (object.is_kind_of(KindOf::Aircraft)
+                            || object.object_type == ObjectType::Aircraft)
+                        && object.producer_id == Some(airfield_id)
+                })
+            })
+            .count() as u32;
 
         let mut queued = 0u32;
         if let Some(building) = airfield.building_data.as_ref() {
@@ -2675,7 +2669,7 @@ impl GameLogic {
                 }
             }
         }
-        (occupied_slots.len() as u32).saturating_add(queued)
+        occupied.saturating_add(queued)
     }
 
     /// C++ `Player::canBuild` allowedToBuild + BuildableStatus (not prereqs).

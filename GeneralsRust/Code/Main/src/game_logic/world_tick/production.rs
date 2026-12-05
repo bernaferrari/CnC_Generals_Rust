@@ -1359,12 +1359,7 @@ impl GameLogic {
 
             // C++ ProductionUpdate door + CONSTRUCTION_COMPLETE residual on producer.
             // Completing a unit opens only the reserved ExitDoorType (DOOR_1..4).
-            let reserved_door = self
-                .objects
-                .get(&new_id)
-                .and_then(|unit| unit.airfield_parking_space_index)
-                .and_then(|slot| usize::try_from(slot).ok())
-                .map(|slot| slot % 4);
+            let reserved_door = self.aircraft_parking_stall(new_id).map(|slot| slot % 4);
             if let Some(prod) = self.objects.get_mut(&producer_id) {
                 let now = self.frame.max(1);
                 prod.set_construction_complete_condition_at(now);

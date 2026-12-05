@@ -245,7 +245,7 @@ fn airfield_takeoff_keeps_parking_stall_for_airborne_jet() {
     {
         let jet = logic.objects.get(&jet_id).unwrap();
         assert!(jet.contained_by.is_none());
-        assert!(jet.airfield_parking_space_index.is_some());
+        assert!(logic.aircraft_parking_stall(jet_id).is_some());
     }
     assert!(
         logic

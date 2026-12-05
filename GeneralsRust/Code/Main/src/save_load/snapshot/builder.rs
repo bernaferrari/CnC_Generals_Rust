@@ -1916,23 +1916,9 @@ impl SnapshotBuilder {
     }
 
     fn snapshot_airfield_parking(&self, game_logic: &GameLogic) -> AirfieldParkingWorldSnapshot {
-        let mut jet_stalls: Vec<AirfieldJetStallSnapshot> = game_logic
-            .host_objects()
-            .registered()
-            .filter_map(|(id, object)| {
-                object
-                    .airfield_parking_space_index
-                    .map(|space_index| AirfieldJetStallSnapshot {
-                        object_id: *id,
-                        space_index: Some(space_index),
-                    })
-            })
-            .collect();
-        jet_stalls.sort_by_key(|stall| stall.object_id.0);
         AirfieldParkingWorldSnapshot {
             fields: game_logic.snapshot_airfield_parking_spaces(),
             runways: game_logic.snapshot_airfield_runways(),
-            jet_stalls,
             flight_decks: game_logic.snapshot_flight_deck_occupancy(),
             healing: game_logic.snapshot_airfield_healing(),
         }
@@ -1949,11 +1935,6 @@ impl SnapshotBuilder {
         game_logic.restore_tunnel_network(snapshot.tunnel_network.clone());
         game_logic.restore_airfield_parking_spaces(&snapshot.airfield_parking.fields);
         game_logic.restore_airfield_runways(&snapshot.airfield_parking.runways);
-        for stall in &snapshot.airfield_parking.jet_stalls {
-            if let Some(object) = game_logic.host_object_mut(stall.object_id) {
-                object.airfield_parking_space_index = stall.space_index;
-            }
-        }
         game_logic.restore_flight_deck_occupancy(&snapshot.airfield_parking.flight_decks);
         game_logic.restore_airfield_healing(&snapshot.airfield_parking.healing);
     }

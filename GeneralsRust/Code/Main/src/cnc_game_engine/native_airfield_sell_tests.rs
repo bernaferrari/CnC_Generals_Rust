@@ -172,7 +172,7 @@ fn actual_airfield_sale_runs_body_die_before_native_retirement_and_checks_the_en
         let object = &owner.objects[&aircraft];
         assert_eq!(object.owner_player_id, Some(0));
         assert_eq!(object.producer_id, Some(airfield));
-        assert_eq!(object.airfield_parking_space_index, Some(0));
+        assert_eq!(owner.aircraft_parking_stall(aircraft), Some(0));
     }
     let peer_source = peer.current_native_slave_source(peer_jet, 0).unwrap();
     let peer_key = with_physical_retirement_view(

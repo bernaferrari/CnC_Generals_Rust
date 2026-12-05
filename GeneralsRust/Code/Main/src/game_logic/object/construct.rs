@@ -529,7 +529,6 @@ impl Object {
             return_to_base_requested: false,
             jet_ai: HostJetAi::default(),
 
-            airfield_parking_space_index: None,
             frenzy_invisible_marker: false,
             ambush_fade_in: false,
             gps_scrambler_marker: false,
@@ -1314,7 +1313,6 @@ impl Object {
             return_to_base_requested: false,
             jet_ai: HostJetAi::default(),
 
-            airfield_parking_space_index: None,
             frenzy_invisible_marker: false,
             ambush_fade_in: false,
             gps_scrambler_marker: false,

@@ -2524,9 +2524,9 @@ fn can_make_aircraft_blocked_when_airfield_parking_full() {
                 0,
                 &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             );
-            jet.producer_id = Some(af);
-            jet.airfield_parking_space_index = Some(i);
         }
+        assert!(logic.reserve_produced_aircraft_parking_space(af, j));
+        assert_eq!(logic.aircraft_parking_stall(j), Some(i as usize));
     }
     assert_eq!(logic.airfield_parking_occupied_or_queued(af), 4);
     assert_eq!(
