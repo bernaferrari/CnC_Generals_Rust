@@ -124,7 +124,6 @@ pub(crate) struct ObjectXferPersistPayload {
     script_status: Vec<ObjectScriptStatusPersist>,
     structures: Vec<StructureTopplePersist>,
     damage_info: Vec<ObjectDamageInfoPersist>,
-    transport: Vec<TransportMovementPersist>,
     body_history: Vec<body_damage_history_persist::BodyDamageHistoryPersist>,
     open_contain_rallies: Vec<OpenContainRallyPersist>,
     passenger_fire_permissions: Vec<(u32, bool)>,
@@ -158,9 +157,6 @@ struct OpenContainRallyPersist {
 #[path = "body_damage_history_persist.rs"]
 mod body_damage_history_persist;
 
-#[path = "transport_movement_persist.rs"]
-mod transport_movement_persist;
-use transport_movement_persist::TransportMovementPersist;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ObjectDamageInfoPersist {
@@ -426,19 +422,10 @@ pub(super) fn saved_kill_experience_receipts(
         .collect()
 }
 
-pub(super) struct AppliedTransportProjection(Vec<TransportMovementPersist>);
-
-impl AppliedTransportProjection {
-    /// Check the projection after native14 and the physical data have been restored.
-    pub(super) fn validate(&self, game_logic: &GameLogic) -> SaveLoadResult<()> {
-        transport_movement_persist::validate_base_ai_projection_after_restore(game_logic, &self.0)
-    }
-}
-
 pub(super) fn apply(
     wire: Option<ObjectXferRecordSnapshot>,
     game_logic: &mut GameLogic,
-) -> SaveLoadResult<AppliedTransportProjection> {
+) -> SaveLoadResult<()> {
     let Some(ObjectXferRecordSnapshot {
         prior: payload,
         flags,
@@ -446,7 +433,7 @@ pub(super) fn apply(
     }) = wire
     else {
         reset_object_xfer(game_logic);
-        return Ok(AppliedTransportProjection(Vec::new()));
+        return Ok(());
     };
     let mut flag_owners = std::collections::HashSet::new();
     for entry in &flags {
@@ -532,12 +519,6 @@ pub(super) fn apply(
             "incomplete saved body history owners".into(),
         ));
     }
-    transport_movement_persist::validate(game_logic, &payload.transport)?;
-    if payload.transport.len() != game_logic.host_objects().registered_len() {
-        return Err(SaveLoadError::Corrupted(
-            "incomplete saved transport movement owners".into(),
-        ));
-    }
     validate_structure_records(game_logic, &payload.structures)?;
     let mut damage_ids = std::collections::HashSet::new();
     for entry in &payload.damage_info {
@@ -619,7 +600,7 @@ pub(super) fn apply(
     }
     // Only reset receiving clocks and script state after validation succeeds.
     reset_object_xfer(game_logic);
-    let transport = apply_payload(game_logic, payload);
+    apply_payload(game_logic, payload);
     for entry in flags {
         let object = game_logic
             .host_object_mut(ObjectId(entry.object_id))
@@ -628,7 +609,7 @@ pub(super) fn apply(
         object.weapon_bonus_fanaticism = entry.fanaticism;
         object.core.selectable = entry.selectable;
     }
-    Ok(AppliedTransportProjection(transport))
+    Ok(())
 }
 
 fn capture(game_logic: &GameLogic) -> ObjectXferPersistPayload {
@@ -809,7 +790,6 @@ fn capture(game_logic: &GameLogic) -> ObjectXferPersistPayload {
         script_status,
         structures,
         damage_info,
-        transport: transport_movement_persist::capture(game_logic),
         body_history: body_damage_history_persist::capture(game_logic),
         open_contain_rallies,
         passenger_fire_permissions,
@@ -908,7 +888,6 @@ fn validate_open_contain_rallies(
 }
 
 fn reset_object_xfer(game_logic: &mut GameLogic) {
-    transport_movement_persist::reset(game_logic);
     body_damage_history_persist::apply(game_logic, Vec::new());
     let ids: Vec<ObjectId> = game_logic
         .host_objects()
@@ -973,7 +952,7 @@ fn reset_object_xfer(game_logic: &mut GameLogic) {
 fn apply_payload(
     game_logic: &mut GameLogic,
     payload: ObjectXferPersistPayload,
-) -> Vec<TransportMovementPersist> {
+) {
     for (id, deadline, damage_type) in payload.body_fx_throttles {
         if let Some(object) = game_logic.host_objects_mut().get_mut(&ObjectId(id)) {
             object.next_damage_fx_time = deadline;
@@ -996,7 +975,6 @@ fn apply_payload(
             object.passengers_allowed_to_fire = allowed;
         }
     }
-    transport_movement_persist::apply(game_logic, &payload.transport);
     body_damage_history_persist::apply(game_logic, payload.body_history);
     for id in payload.cleared_last_attackers {
         game_logic
@@ -1154,7 +1132,6 @@ fn apply_payload(
             object.downhill_only = entry.downhill_only;
         }
     }
-    payload.transport
 }
 
 fn pack_loco_flags(object: &crate::game_logic::Object) -> u32 {
@@ -1216,16 +1193,3 @@ fn set_object_special_cheering(object: &mut crate::game_logic::Object, on: bool)
 #[cfg(test)]
 #[path = "locomotor_restore_tests.rs"]
 mod locomotor_restore_tests;
-
-pub(super) fn validate_base_ai_projection_before_restore(
-    wire: Option<&ObjectXferRecordSnapshot>,
-    snapshot: &super::WorldSnapshot,
-) -> SaveLoadResult<()> {
-    let Some(wire) = wire else {
-        return Ok(());
-    };
-    transport_movement_persist::validate_base_ai_projection_before_restore(
-        &wire.prior.transport,
-        snapshot,
-    )
-}

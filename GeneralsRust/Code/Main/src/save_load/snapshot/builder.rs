@@ -151,6 +151,7 @@ impl SnapshotBuilder {
                 state: object.fire_weapon_when_damaged.clone(),
                 pending_weapon: object.pending_fire_when_damaged_weapon.clone(),
             }),
+            transport_movement: super::TransportMovementSnapshot::capture(object),
             weapon_bonus_frenzy: object.weapon_bonus_frenzy,
             weapon_bonus_frenzy_level: object.weapon_bonus_frenzy_level,
             weapon_bonus_frenzy_until_frame: object.weapon_bonus_frenzy_until_frame,

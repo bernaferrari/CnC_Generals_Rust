@@ -730,10 +730,7 @@ impl SnapshotBuilder {
             object_continuations,
             snapshot,
         )?;
-        super::super::object_xfer_persist::validate_base_ai_projection_before_restore(
-            object_continuations,
-            snapshot,
-        )?;
+        super::super::transport_movement_persist::validate(snapshot)?;
         let subdual = super::super::subdual_persist::prepare(
             snapshot.lifecycle_records.subdual.as_deref(),
             snapshot,
@@ -1176,8 +1173,7 @@ impl SnapshotBuilder {
             .unwrap_or_default();
         super::super::player_academy_persist::apply_from_snapshot(snapshot, game_logic)?;
         super::super::construction_completion_persist::apply_from_snapshot(snapshot, game_logic)?;
-        let transport_projection =
-            super::super::object_xfer_persist::apply(object_continuations.cloned(), game_logic)?;
+        super::super::object_xfer_persist::apply(object_continuations.cloned(), game_logic)?;
         super::super::original_disabled_persist::apply_held_deadlines(
             original_disabled.held_deadlines,
             game_logic,
@@ -1276,6 +1272,7 @@ impl SnapshotBuilder {
                 }
             };
             owner.apply_after_admission(object)?;
+            saved.transport_movement.unwrap_or_default().apply(object);
             if let Some(ModuleSnapshot::FollowPath(index)) = saved.modules.get("FollowPath") {
                 object
                     .unit_ai_runtime
@@ -1283,7 +1280,6 @@ impl SnapshotBuilder {
                     .map_err(SaveLoadError::Corrupted)?;
             }
         }
-        transport_projection.validate(game_logic)?;
 
         let restored_team_energy = super::super::player_team_chunks::apply_members(
             game_logic,

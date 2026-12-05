@@ -166,6 +166,8 @@ pub struct ObjectSnapshot {
     /// Compatibility state for the fallback and its pending shot. Private
     /// authored weapons are captured once in `temporary_weapon_runtime`.
     pub damage_reaction_fallback: Option<DamageReactionFallbackSnapshot>,
+    /// Scripted transport movement and pending unload on this Object.
+    pub transport_movement: Option<super::TransportMovementSnapshot>,
 }
 
 /// Compatibility damage reaction and its queued dispatch, for objects whose

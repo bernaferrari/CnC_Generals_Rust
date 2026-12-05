@@ -154,7 +154,8 @@ use std::time::SystemTime;
 /// Version 165 preserves active helicopter takeoff and landing legs.
 /// Version 166 retains the active parked JetAI rearm duration and deadline.
 /// Version 167 saves the JetAI position of the original producer.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 167;
+/// Version 168 saves scripted transport movement on its Object, with the temporary move in BaseAI.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 168;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {
