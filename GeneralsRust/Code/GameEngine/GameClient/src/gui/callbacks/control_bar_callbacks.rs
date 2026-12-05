@@ -17,7 +17,7 @@ use crate::gui::control_bar::{
 use crate::gui::game_window::{GBM_SELECTED, GBM_SELECTED_RIGHT};
 use crate::gui::{
     AnimateWindowManager, AnimationType, GameWindow, WindowMessage, WindowMsgData,
-    WindowMsgHandled, hide_quit_menu, toggle_diplomacy, toggle_quit_menu,
+    WindowMsgHandled, hide_quit_menu, toggle_diplomacy,
 };
 use crate::helpers::TheControlBar;
 
@@ -786,7 +786,17 @@ impl ControlBarCallbacks {
         }
 
         if control_id == button_options_id {
-            toggle_quit_menu(effects, selected_window.as_deref_mut());
+            // Creating or bringing forward QuitMenu relinks root windows,
+            // including the ControlBar still lent to the input dispatcher.
+            effects.queue_window_operation(move |manager, effects| {
+                effects.with_receiving_manager(manager, |effects| {
+                    super::quit_menu::toggle_quit_menu_receiving(
+                        observation.game_ending,
+                        effects,
+                        None,
+                    );
+                });
+            });
             return;
         }
 
@@ -1587,6 +1597,38 @@ mod tests {
                 assert!(toggle_control_bar(true, manager, effects).is_ok());
                 assert!(is_control_bar_visible(effects));
             });
+        });
+    }
+
+    #[test]
+    fn options_opens_quit_menu_after_control_bar_loan_ends() {
+        crate::test_support::ensure_ambient_host();
+        with_receiving_observation(test_observation(false, false, false), |effects| {
+            let bar = effects.with_manager(|manager, effects| {
+                manager.bind_layout_source(|path| {
+                    assert_eq!(path, "Window/Menus/QuitMenu.wnd");
+                    Ok(Some(concat!(
+                        "FILE_VERSION = 2;\nWINDOW\n",
+                        "NAME = \"QuitMenu.wnd:Root\";\nWINDOWTYPE = USER;\nEND\n",
+                    ).into()))
+                });
+                manager.create_window(None, 0, 500, 800, 100, effects).unwrap()
+            });
+            {
+                let mut bar = bar.borrow_mut();
+                ControlBarCallbacks::handle_button_selected(
+                    0,
+                    NameKeyGenerator::name_to_key("ControlBar.wnd:ButtonOptions"),
+                    false,
+                    effects,
+                    Some(&mut bar),
+                );
+                assert!(!super::super::quit_menu::is_quit_menu_visible(effects));
+            }
+
+            let owner = effects.window_manager_owner.unwrap();
+            owner.complete_window_callbacks(effects);
+            assert!(super::super::quit_menu::is_quit_menu_visible(effects));
         });
     }
 
