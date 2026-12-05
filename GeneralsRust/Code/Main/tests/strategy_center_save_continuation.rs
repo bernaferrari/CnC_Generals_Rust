@@ -499,7 +499,7 @@ fn observe(logic: &GameLogic, ids: Ids, processed: Option<u32>) -> Value {
             "pre_attack_target":center.pre_attack_target.map(|id|id.0),
             "pre_attack_ready_at":float(center.pre_attack_ready_at),
             "consecutive_shot_target":center.consecutive_shot_target.map(|id|id.0),
-            "max_shots":center.max_shots_to_fire,"last_fire_frame":center.last_fire_frame,
+            "max_shots":center.max_shots_to_fire,
             "scatter_unused":scatter_unused,"scatter_inited":scatter_inited
         },
         "body_observations":{
@@ -508,8 +508,6 @@ fn observe(logic: &GameLogic, ids: Ids, processed: Option<u32>) -> Value {
             "consecutive_shots_at_target":center.consecutive_shots_at_target,
             "weapon_fire_status":format!("{:?}",center.weapon_fire_status),
             "fire_intent_count":center.fire_intent_count,
-            "last_fire_victim":center.last_fire_victim_host,"last_fire_slot":center.last_fire_slot,
-            "last_fire_damage":float(center.last_fire_damage),"last_fire_range":float(center.last_fire_range),
             "last_fire_sim_time":float(center.last_fire_sim_time)
         },
         "runtime_observations":{

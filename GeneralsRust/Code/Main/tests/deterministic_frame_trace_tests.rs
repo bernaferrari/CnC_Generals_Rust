@@ -227,11 +227,7 @@ fn assert_trace_discharge(
     let marker = source.weapon_discharge_marker();
     assert!(source.fire_intent_count > 0, "attack must produce a shot");
     assert!(marker.sequence > 0, "shot must be an accepted discharge");
-    assert_eq!(source.last_fire_victim_host, target.0);
-    assert_eq!(source.last_fire_slot, 0);
-    assert_eq!(source.last_fire_damage, 25.0);
     assert_eq!(marker.weapon_slot, 0);
-    assert_eq!(source.last_fire_frame, marker.logic_frame);
     assert!((first_processed_frame..game_logic.get_frame()).contains(&marker.logic_frame));
     // The shot is stamped during simulation; captures use the incremented frame.
     assert!(

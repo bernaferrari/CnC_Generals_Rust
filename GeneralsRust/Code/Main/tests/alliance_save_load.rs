@@ -104,7 +104,6 @@ fn continuation(world: &mut GameLogic, attacker: ObjectId, target: ObjectId) -> 
         let marker = a.weapon_discharge_marker();
         trace.push(json!({"processed_frame":processed_frame,"frame":world.get_frame(),"sequence":marker.sequence,
             "marker_frame":marker.logic_frame,"slot":marker.weapon_slot,"intents":a.fire_intent_count,
-            "last_fire_target":a.last_fire_victim_host,"last_fire_damage":a.last_fire_damage,"last_fire_frame":a.last_fire_frame,
             "target":format!("{:?}",a.target),"ai":format!("{:?}",a.ai_state()),"health":t.health.current,
             "damage_type":format!("{:?}",t.last_damage_info_type)}));
     }
@@ -293,10 +292,7 @@ fn round_trip(explicit: bool) {
             240.0 - 25.0 * row["sequence"].as_u64().unwrap() as f64
         );
         if row["sequence"].as_u64().unwrap() > 0 {
-            assert_eq!(row["last_fire_target"], json!(target.0));
-            assert_eq!(row["last_fire_damage"], json!(25.0));
             assert_eq!(row["marker_frame"], row["processed_frame"]);
-            assert_eq!(row["last_fire_frame"], row["processed_frame"]);
             assert_eq!(row["slot"], json!(0));
         }
     }

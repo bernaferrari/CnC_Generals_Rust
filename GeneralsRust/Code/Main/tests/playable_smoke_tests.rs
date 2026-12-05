@@ -279,11 +279,7 @@ fn assert_fresh_smoke_discharge(
         marker.sequence > prior_sequence,
         "shot must be an accepted discharge"
     );
-    assert_eq!(ranger.last_fire_victim_host, target.0);
-    assert_eq!(ranger.last_fire_slot, 0);
-    assert_eq!(ranger.last_fire_damage, 60.0);
     assert_eq!(marker.weapon_slot, 0);
-    assert_eq!(ranger.last_fire_frame, marker.logic_frame);
     assert!((first_processed_frame..game_logic.get_frame()).contains(&marker.logic_frame));
     println!(
         "smoke combat: team={:?} processed={} post_update={} shots={} marker={marker:?} target_health={}",

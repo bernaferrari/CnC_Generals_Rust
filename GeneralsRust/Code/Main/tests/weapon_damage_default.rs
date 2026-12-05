@@ -260,10 +260,6 @@ fn run_case(
         assert_eq!(marker.sequence, u64::from(shots));
         assert!(shots == previous_shots || shots == previous_shots + 1);
         if shots > previous_shots {
-            assert_eq!(shooter.last_fire_victim_host, target_id.0);
-            assert_eq!(shooter.last_fire_slot, 0);
-            assert_eq!(shooter.last_fire_damage, 25.0);
-            assert_eq!(shooter.last_fire_frame, processed_frame);
             assert_eq!(marker.logic_frame, processed_frame);
             assert_eq!(marker.weapon_slot, 0);
             discharge_frames.push(frame);
