@@ -174,9 +174,14 @@ impl OptionsMenu {
         effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     ) {
         if let Some(window) = Self::find_window(id, receiving_manager, effects) {
-            let _ = window
-                .borrow_mut()
-                .gadget_check_box_set_checked(value, effects);
+            let mut window = window.borrow_mut();
+            if let Some(checkbox) = window.check_box_mut() {
+                // C++ ignores these notifications during initialization.
+                // Defaults change draft settings and leave the live camera
+                // and anchor controls alone.
+                checkbox.set_checked(value);
+                window.sync_state_from_widget();
+            }
         }
     }
 
@@ -1878,11 +1883,11 @@ impl MenuCallbacks for OptionsMenu {
 
         if (data2 & 0x0001) != 0 {
             if let Some(parent) = self.parent.as_ref() {
-                let _ = parent.borrow_mut().send_system_message(
+                effects.queue_system_message(
+                    std::rc::Rc::downgrade(parent),
                     WindowMessage::GadgetSelected,
                     self.button_back_id as WindowMsgData,
                     self.button_back_id as WindowMsgData,
-                    effects,
                 );
             }
         }

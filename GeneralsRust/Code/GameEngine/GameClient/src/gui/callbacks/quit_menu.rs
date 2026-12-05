@@ -1225,6 +1225,49 @@ mod os_wnd_tests {
     }
 
     #[test]
+    fn retail_quit_options_click_opens_defaults_and_closes_the_live_layout() {
+        use crate::test_process::{TestProcess, run_bounded};
+        if matches!(
+            run_bounded(
+                module_path!(),
+                "retail_quit_options_click_opens_defaults_and_closes_the_live_layout",
+            ),
+            TestProcess::ParentVerified
+        ) {
+            return;
+        }
+        let user_data = tempfile::tempdir().unwrap();
+        game_engine::common::ini::ini_game_data::ensure_global_data()
+            .write()
+            .set_path_user_data(user_data.path().to_str().unwrap().to_owned());
+        with_fixture(|effects| {
+            effects.with_manager(|manager, effects| manager.reset(effects));
+            assert!(effects.with_manager(ensure_live_quit_menu_layout));
+            assert!(drive_os_wnd_quit_menu_options_like_cpp(effects));
+
+            effects.with_manager(|manager, _| {
+                let parent = manager
+                    .find_window_by_name("OptionsMenu.wnd:OptionsMenuParent")
+                    .expect("retail Options layout");
+                assert!(!parent.borrow().is_hidden());
+                assert!(Rc::ptr_eq(&manager.get_focus().unwrap(), &parent));
+            });
+            assert!(crate::gui::dispatch_os_click_named_window(
+                "OptionsMenu.wnd:ButtonDefaults",
+                effects,
+            ));
+            let owner = effects.window_manager_owner.unwrap();
+            effects.with_manager(|manager, effects| {
+                manager.process_key_event(0x1b, 0x01, effects);
+            });
+            owner.complete_event_callbacks(effects);
+            assert!(effects.with_manager(|manager, _| manager
+                .find_window_by_name("OptionsMenu.wnd:OptionsMenuParent")
+                .is_none()));
+        });
+    }
+
+    #[test]
     fn retail_quit_save_load_click_creates_initialized_popup_layout() {
         crate::test_support::ensure_ambient_host();
         with_fixture(|effects| {
