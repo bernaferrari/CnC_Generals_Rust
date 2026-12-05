@@ -149,7 +149,7 @@ use std::time::SystemTime;
 /// Version 154 stores the receiving cleanup projectile flight with its object.
 /// Version 155 stores active panic state directly as a typed Object module.
 /// Version 156 moves neutron and cruise missile flight to the object roster.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 157;
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 158;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {
@@ -705,6 +705,18 @@ pub struct AirfieldParkingWorldSnapshot {
     pub was_in_line: Vec<AirfieldRunwayWasInLineSnapshot>,
     pub jet_stalls: Vec<AirfieldJetStallSnapshot>,
     pub flight_decks: Vec<FlightDeckPersistSnapshot>,
+    pub healing: Vec<generals_sim::airfield_healing::AirfieldHealing>,
+}
+
+impl AirfieldParkingWorldSnapshot {
+    pub(crate) fn validate_healing(&self) -> SaveLoadResult<()> {
+        if !generals_sim::airfield_healing::AirfieldHealingRoster::validate_snapshot(&self.healing) {
+            return Err(crate::save_load::SaveLoadError::Corrupted(
+                "invalid airfield healing continuation".into(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 pub const fn default_next_weapon_discharge_sequence() -> u64 {

@@ -75,8 +75,7 @@ fn horiz_dist_sq(a: glam::Vec3, b: glam::Vec3) -> f32 {
 }
 
 /// C++ `HEAL_RATE_FRAMES` (`LOGICFRAMES_PER_SECOND / 5`).
-const AIRFIELD_HEAL_RATE_FRAMES: u32 = 6;
-const AIRFIELD_HEAL_FOREVER: u32 = u32::MAX;
+use generals_sim::airfield_healing::{AirfieldHealing, HEAL_RATE_FRAMES};
 
 impl GameLogic {
     /// Update combat for all objects.
@@ -1827,45 +1826,7 @@ impl GameLogic {
             }
             return;
         }
-        if add {
-            let list = self.airfield_healing.entry(airfield_id).or_default();
-            if list.iter().any(|info| info.getting_healed_id == jet_id) {
-                return;
-            }
-            list.push(AirfieldHealingInfo {
-                getting_healed_id: jet_id,
-                heal_start_frame: self.frame,
-            });
-            self.reset_airfield_heal_wake(airfield_id);
-        } else {
-            let Some(list) = self.airfield_healing.get_mut(&airfield_id) else {
-                return;
-            };
-            let before = list.len();
-            list.retain(|info| info.getting_healed_id != jet_id);
-            if list.len() != before {
-                if list.is_empty() {
-                    self.airfield_healing.remove(&airfield_id);
-                }
-                self.reset_airfield_heal_wake(airfield_id);
-            }
-        }
-    }
-
-    fn reset_airfield_heal_wake(&mut self, airfield_id: ObjectId) {
-        if self
-            .airfield_healing
-            .get(&airfield_id)
-            .is_none_or(|list| list.is_empty())
-        {
-            self.airfield_next_heal_frame
-                .insert(airfield_id, AIRFIELD_HEAL_FOREVER);
-        } else {
-            self.airfield_next_heal_frame.insert(
-                airfield_id,
-                self.frame.saturating_add(AIRFIELD_HEAL_RATE_FRAMES),
-            );
-        }
+        self.airfield_healing.set_healee(airfield_id, jet_id, add, self.frame);
     }
 
     fn set_airfield_healee_for_jet(&mut self, jet_id: ObjectId, add: bool) {
@@ -1946,14 +1907,7 @@ impl GameLogic {
                 }
             }
         }
-        let current: Vec<(ObjectId, ObjectId)> = self
-            .airfield_healing
-            .iter()
-            .flat_map(|(&airfield_id, list)| {
-                list.iter()
-                    .map(move |info| (airfield_id, info.getting_healed_id))
-            })
-            .collect();
+        let current: Vec<_> = self.airfield_healing.registered().collect();
         for (airfield_id, jet_id) in &current {
             if !desired.contains(&(*airfield_id, *jet_id)) {
                 self.set_airfield_healee(*airfield_id, *jet_id, false);
@@ -3403,30 +3357,18 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let now = self.frame;
-        let airfields: Vec<ObjectId> = self.airfield_healing.keys().copied().collect();
+        let airfields: Vec<_> = self.airfield_healing.owners().collect();
         for airfield_id in airfields {
-            let next = self
-                .airfield_next_heal_frame
-                .get(&airfield_id)
-                .copied()
-                .unwrap_or(AIRFIELD_HEAL_FOREVER);
-            if now < next {
+            let Some(healees) = self.airfield_healing.take_due_pulse(airfield_id, now) else {
                 continue;
-            }
-            self.airfield_next_heal_frame
-                .insert(airfield_id, now.saturating_add(AIRFIELD_HEAL_RATE_FRAMES));
+            };
             let heal_per_sec = self
                 .objects
                 .get(&airfield_id)
                 .and_then(|airfield| airfield.thing().template.parking_place.as_ref())
                 .map(|metadata| metadata.heal_amount_per_second)
                 .unwrap_or(0.0);
-            let amount = AIRFIELD_HEAL_RATE_FRAMES as f32 * heal_per_sec * LOGIC_FRAME_TIMESTEP;
-            let healees: Vec<ObjectId> = self
-                .airfield_healing
-                .get(&airfield_id)
-                .map(|list| list.iter().map(|info| info.getting_healed_id).collect())
-                .unwrap_or_default();
+            let amount = HEAL_RATE_FRAMES as f32 * heal_per_sec * LOGIC_FRAME_TIMESTEP;
             let mut dead = Vec::new();
             for jet_id in healees {
                 let Some(jet) = self.objects.get(&jet_id) else {
@@ -3452,6 +3394,14 @@ impl GameLogic {
             }
         }
         Ok(())
+    }
+
+    pub(crate) fn snapshot_airfield_healing(&self) -> Vec<AirfieldHealing> {
+        self.airfield_healing.snapshot()
+    }
+
+    pub(crate) fn restore_airfield_healing(&mut self, rows: &[AirfieldHealing]) {
+        self.airfield_healing.restore_validated(rows);
     }
 
     /// C++ ParkingPlaceBehavior stall occupancy for WorldSnapshot.
@@ -3736,3 +3686,7 @@ End
         assert_eq!(world.host_object(chinook).unwrap().health.current, 52.0);
     }
 }
+
+#[cfg(test)]
+#[path = "airfield_healing_save_tests.rs"]
+mod airfield_healing_save_tests;

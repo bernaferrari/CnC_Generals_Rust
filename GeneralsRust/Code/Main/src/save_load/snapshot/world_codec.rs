@@ -31,6 +31,7 @@ pub(crate) fn validate_decoded_world_snapshot(snapshot: &WorldSnapshot) -> SaveL
         .validate()
         .map_err(SaveLoadError::Serialization)?;
     validate_world_path_links(snapshot)?;
+    snapshot.airfield_parking.validate_healing()?;
     Ok(())
 }
 

@@ -90,6 +90,7 @@ impl SnapshotBuilder {
     ) -> SaveLoadResult<()> {
         validate_world_snapshot_version(snapshot.version)?;
         validate_world_path_links(snapshot)?;
+        snapshot.airfield_parking.validate_healing()?;
         snapshot
             .object_sightings
             .validate(snapshot.shroud.grid.is_some())
@@ -429,6 +430,7 @@ impl SnapshotBuilder {
     ) -> SaveLoadResult<()> {
         validate_world_snapshot_version(snapshot.version)?;
         validate_world_path_links(snapshot)?;
+        snapshot.airfield_parking.validate_healing()?;
         snapshot
             .object_sightings
             .validate(snapshot.shroud.grid.is_some())

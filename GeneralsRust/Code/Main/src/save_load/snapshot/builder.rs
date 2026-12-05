@@ -1974,6 +1974,7 @@ impl SnapshotBuilder {
                 .collect(),
             jet_stalls,
             flight_decks: game_logic.snapshot_flight_deck_occupancy(),
+            healing: game_logic.snapshot_airfield_healing(),
         }
     }
 
@@ -2038,6 +2039,7 @@ impl SnapshotBuilder {
             }
         }
         game_logic.restore_flight_deck_occupancy(&snapshot.airfield_parking.flight_decks);
+        game_logic.restore_airfield_healing(&snapshot.airfield_parking.healing);
     }
 }
 

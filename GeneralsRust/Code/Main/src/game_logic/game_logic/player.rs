@@ -1984,13 +1984,6 @@ pub(super) struct AirfieldParkingSpace {
     pub(super) reserved_for_exit: bool,
 }
 
-/// C++ `ParkingPlaceBehavior::HealingInfo` — healee list, not containment.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct AirfieldHealingInfo {
-    pub(super) getting_healed_id: ObjectId,
-    pub(super) heal_start_frame: u32,
-}
-
 /// C++ `HeliTakeoffOrLandingState` two-point path (JetAIUpdate.cpp:961-1125).
 #[derive(Debug, Clone, Copy)]
 pub(super) struct HostHeliTakeoffOrLanding {

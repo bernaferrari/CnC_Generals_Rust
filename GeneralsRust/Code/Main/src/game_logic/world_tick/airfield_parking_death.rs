@@ -48,15 +48,7 @@ impl GameLogic {
                 }
             }
         }
-        let mut healing_changed = false;
-        if let Some(healing) = self.airfield_healing.get_mut(&airfield_id) {
-            let before = healing.len();
-            healing.retain(|info| live(info.getting_healed_id));
-            healing_changed = before != healing.len();
-        }
-        if healing_changed {
-            self.reset_airfield_heal_wake(airfield_id);
-        }
+        self.airfield_healing.retain_healees(airfield_id, self.frame, live);
         self.sync_airfield_hangar_doors(airfield_id);
     }
 
