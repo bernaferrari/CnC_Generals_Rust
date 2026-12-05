@@ -85,6 +85,7 @@ pub mod team_membership;
 pub mod team_production;
 pub mod team_destruction;
 pub mod terrain;
+pub mod terrain_decal;
 mod terrain_boundaries;
 mod terrain_bridge;
 mod terrain_height_map;

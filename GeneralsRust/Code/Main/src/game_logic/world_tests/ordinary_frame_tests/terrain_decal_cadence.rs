@@ -61,14 +61,14 @@ fn admitted_decal() -> (GameLogic, ObjectId) {
         .unwrap()
         .apply_crate_terrain_decal();
     let owner = logic.host_object(id).unwrap();
-    assert_eq!(owner.terrain_decal_type, TERRAIN_DECAL_CRATE);
-    assert_eq!(owner.terrain_decal_opacity, 0.0);
-    assert_eq!(owner.terrain_decal_fade_rate, CRATE_DECAL_FADE_IN_RATE);
+    assert_eq!(owner.terrain_decal.decal_type, TERRAIN_DECAL_CRATE);
+    assert_eq!(owner.terrain_decal.opacity, 0.0);
+    assert_eq!(owner.terrain_decal.fade_rate, CRATE_DECAL_FADE_IN_RATE);
     (logic, id)
 }
 
 fn assert_opacity(logic: &GameLogic, id: ObjectId, expected: f32) {
-    let opacity = logic.host_object(id).unwrap().terrain_decal_opacity;
+    let opacity = logic.host_object(id).unwrap().terrain_decal.opacity;
     assert!(
         (opacity - expected).abs() < 1e-6,
         "one opacity increment per ordinary frame: expected {expected}, got {opacity}",
@@ -120,7 +120,7 @@ fn terrain_decal_fade_clamps_then_clears_once_at_zero() {
     let (mut logic, id) = admitted_decal();
     let owner = logic.host_object_mut(id).unwrap();
     owner.set_terrain_decal_fade_target(1.0, 0.25);
-    assert_eq!(owner.terrain_decal_fade_rate, CRATE_DECAL_FADE_IN_RATE);
+    assert_eq!(owner.terrain_decal.fade_rate, CRATE_DECAL_FADE_IN_RATE);
     // Start a new fade by changing the target, as Drawable requires.
     owner.set_terrain_decal_fade_target(0.0, -0.25);
     owner.set_terrain_decal_fade_target(1.0, 0.25);
@@ -130,8 +130,8 @@ fn terrain_decal_fade_clamps_then_clears_once_at_zero() {
         assert_opacity(&logic, id, frame as f32 * 0.25);
     }
     let owner = logic.host_object(id).unwrap();
-    assert_eq!(owner.terrain_decal_fade_rate, 0.0);
-    assert_eq!(owner.terrain_decal_type, TERRAIN_DECAL_CRATE);
+    assert_eq!(owner.terrain_decal.fade_rate, 0.0);
+    assert_eq!(owner.terrain_decal.decal_type, TERRAIN_DECAL_CRATE);
     logic.update();
     assert_opacity(&logic, id, 1.0);
 
@@ -143,15 +143,15 @@ fn terrain_decal_fade_clamps_then_clears_once_at_zero() {
         logic.update();
         assert_opacity(&logic, id, 1.0 - frame as f32 * 0.25);
         assert_eq!(
-            logic.host_object(id).unwrap().terrain_decal_type,
+            logic.host_object(id).unwrap().terrain_decal.decal_type,
             TERRAIN_DECAL_CRATE
         );
     }
     logic.update();
     assert_opacity(&logic, id, 0.0);
     let owner = logic.host_object(id).unwrap();
-    assert_eq!(owner.terrain_decal_type, TERRAIN_DECAL_NONE);
-    assert_eq!(owner.terrain_decal_fade_rate, 0.0);
+    assert_eq!(owner.terrain_decal.decal_type, TERRAIN_DECAL_NONE);
+    assert_eq!(owner.terrain_decal.fade_rate, 0.0);
     logic.update();
     assert_opacity(&logic, id, 0.0);
 }

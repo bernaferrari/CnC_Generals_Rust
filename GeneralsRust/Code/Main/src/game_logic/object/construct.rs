@@ -749,16 +749,15 @@ impl Object {
             weapon_bonus_elite: false,
             weapon_bonus_hero: false,
             locomotor_upgrade: false,
-            terrain_decal_type: if is_fs_fake {
-                crate::game_logic::host_battlemaster::TERRAIN_DECAL_SHADOW_TEXTURE
-            } else {
-                8
+            terrain_decal: generals_sim::terrain_decal::TerrainDecalState {
+                decal_type: if is_fs_fake {
+                    crate::game_logic::host_battlemaster::TERRAIN_DECAL_SHADOW_TEXTURE
+                } else {
+                    generals_sim::terrain_decal::TERRAIN_DECAL_NONE
+                },
+                opacity: if is_fs_fake { 1.0 } else { 0.0 },
+                ..Default::default()
             },
-            terrain_decal_size: 0.0,
-            terrain_decal_fade_target: 0.0,
-            terrain_decal_fade_rate: 0.0,
-            terrain_decal_opacity: if is_fs_fake { 1.0 } else { 0.0 },
-            terrain_decal_draw_opacity: None,
             sub_object_visibility: crate::game_logic::host_battlemaster::leftover_horde_flag_visibility(
                 authors_horde_update,
             ),
@@ -1504,16 +1503,15 @@ impl Object {
             weapon_bonus_elite: false,
             weapon_bonus_hero: false,
             locomotor_upgrade: false,
-            terrain_decal_type: if is_fs_fake {
-                crate::game_logic::host_battlemaster::TERRAIN_DECAL_SHADOW_TEXTURE
-            } else {
-                8
+            terrain_decal: generals_sim::terrain_decal::TerrainDecalState {
+                decal_type: if is_fs_fake {
+                    crate::game_logic::host_battlemaster::TERRAIN_DECAL_SHADOW_TEXTURE
+                } else {
+                    generals_sim::terrain_decal::TERRAIN_DECAL_NONE
+                },
+                opacity: if is_fs_fake { 1.0 } else { 0.0 },
+                ..Default::default()
             },
-            terrain_decal_size: 0.0,
-            terrain_decal_fade_target: 0.0,
-            terrain_decal_fade_rate: 0.0,
-            terrain_decal_opacity: if is_fs_fake { 1.0 } else { 0.0 },
-            terrain_decal_draw_opacity: None,
             sub_object_visibility: Default::default(),
             special_power_completion: None,
             special_power_paused: std::collections::HashMap::new(),

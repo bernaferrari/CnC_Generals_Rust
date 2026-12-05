@@ -431,7 +431,7 @@ impl Object {
     pub(crate) fn apply_chemical_suit_decal(&mut self) {
         use crate::game_logic::host_battlemaster::TERRAIN_DECAL_CHEMSUIT;
         self.set_terrain_decal(TERRAIN_DECAL_CHEMSUIT);
-        if self.terrain_decal_size <= 0.0 {
+        if self.terrain_decal.size <= 0.0 {
             let major = if self.geometry_info().authored {
                 self.geometry_info().major_radius
             } else {
@@ -440,69 +440,42 @@ impl Object {
             self.set_terrain_decal_size(major * 2.0, major * 2.0);
         }
         self.set_terrain_decal_opacity_immediate(1.0);
-        self.terrain_decal_fade_rate = 0.0;
+        self.terrain_decal.fade_rate = 0.0;
     }
 
     /// C++ Drawable::setTerrainDecal residual (HordeUpdate rings).
     pub fn set_terrain_decal(&mut self, decal_type: u8) {
-        if self.terrain_decal_type == decal_type {
-            return;
-        }
-        self.terrain_decal_type = decal_type;
-        self.terrain_decal_draw_opacity = None;
+        self.terrain_decal.set_type(decal_type);
     }
 
     /// C++ Drawable::getTerrainDecalType residual.
     pub fn get_terrain_decal_type(&self) -> u8 {
-        self.terrain_decal_type
+        self.terrain_decal.decal_type
     }
 
     /// C++ Drawable::setTerrainDecalSize residual.
     pub fn set_terrain_decal_size(&mut self, x: f32, _y: f32) {
-        self.terrain_decal_size = x;
+        self.terrain_decal.set_size(x);
     }
 
     /// C++ Drawable::setTerrainDecalFadeTarget residual.
     pub fn set_terrain_decal_fade_target(&mut self, target: f32, rate: f32) {
-        if self.terrain_decal_fade_target != target {
-            self.terrain_decal_fade_target = target;
-            self.terrain_decal_fade_rate = rate;
-        }
+        self.terrain_decal.set_fade_target(target, rate);
     }
 
     fn set_terrain_decal_opacity_immediate(&mut self, opacity: f32) {
-        self.terrain_decal_opacity = opacity;
-        self.terrain_decal_draw_opacity = None;
+        self.terrain_decal.set_opacity_immediate(opacity);
     }
 
     pub(crate) fn presentation_terrain_decal_opacity(&self) -> f32 {
-        self.terrain_decal_draw_opacity.unwrap_or(self.terrain_decal_opacity)
+        self.terrain_decal.presentation_opacity()
     }
 
     /// C++ `Drawable::update` LERP `m_decalOpacity` by fade rate; clear at 0.
     pub fn tick_terrain_decal_fade(&mut self) {
-        use crate::game_logic::host_battlemaster::TERRAIN_DECAL_NONE;
-        if self.terrain_decal_type == TERRAIN_DECAL_NONE {
-            if self.terrain_decal_opacity != 0.0 {
-                self.set_terrain_decal_opacity_immediate(0.0);
-            }
-            return;
-        }
-        if self.terrain_decal_fade_rate == 0.0 {
-            return;
-        }
-        // Drawable::updateDrawable submits the current sample before stepping.
-        self.terrain_decal_draw_opacity = Some(self.terrain_decal_opacity);
-        self.terrain_decal_opacity += self.terrain_decal_fade_rate;
-        if self.terrain_decal_fade_rate < 0.0 && self.terrain_decal_opacity <= 0.0 {
-            self.set_terrain_decal_opacity_immediate(0.0);
-            self.terrain_decal_fade_rate = 0.0;
-            self.set_terrain_decal(TERRAIN_DECAL_NONE);
-        } else if self.terrain_decal_fade_rate > 0.0 && self.terrain_decal_opacity >= 1.0 {
-            self.set_terrain_decal_opacity_immediate(1.0);
-            self.terrain_decal_fade_rate = 0.0;
-        }
+        self.terrain_decal.tick_fade();
     }
+
 
     /// C++ CreateCrateDie.cpp:219-223 crate glow.
     pub fn apply_crate_terrain_decal(&mut self) {
@@ -529,7 +502,7 @@ impl Object {
             return;
         }
         self.set_terrain_decal(TERRAIN_DECAL_SHADOW_TEXTURE);
-        if self.terrain_decal_size <= 0.0 {
+        if self.terrain_decal.size <= 0.0 {
             let major = if (*self.geometry_info()).authored {
                 (*self.geometry_info()).major_radius
             } else {
@@ -538,7 +511,7 @@ impl Object {
             self.set_terrain_decal_size(major * 2.0, major * 2.0);
         }
         self.set_terrain_decal_opacity_immediate(1.0);
-        self.terrain_decal_fade_rate = 0.0;
+        self.terrain_decal.fade_rate = 0.0;
     }
 
     /// C++ HordeUpdate terrain-decal type / size / fade matrix.

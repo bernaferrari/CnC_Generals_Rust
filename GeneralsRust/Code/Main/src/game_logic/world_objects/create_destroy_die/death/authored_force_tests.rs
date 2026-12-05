@@ -507,7 +507,7 @@ fn sinking_decal_world(kinds: &str, definition: &str) -> (GameLogic, ObjectId) {
     for _ in 0..4 {
         world.update();
     }
-    assert_eq!(world.objects[&id].terrain_decal_opacity, 1.0);
+    assert_eq!(world.objects[&id].terrain_decal.opacity, 1.0);
     (world, id)
 }
 
@@ -526,8 +526,8 @@ fn observe_sinking_visuals(world: &mut GameLogic, id: ObjectId) -> String {
         "{} {:.3} {:.3} {:.3}",
         u8::from(object.shadows_enabled),
         rendered,
-        state.terrain_decal_opacity,
-        state.terrain_decal_fade_rate,
+        state.terrain_decal.opacity,
+        state.terrain_decal.fade_rate,
     )
 }
 

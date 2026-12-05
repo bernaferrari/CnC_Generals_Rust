@@ -777,7 +777,7 @@ impl SnapshotBuilder {
             let has_heal = object.sole_healing_benefactor.is_some()
                 || object.sole_healing_benefactor_expiration_frame != 0;
             let has_formation = object.formation_id != 0;
-            let has_decal = object.terrain_decal_type != 8 || object.terrain_decal_size != 0.0;
+            let has_decal = object.terrain_decal.decal_type != 8 || object.terrain_decal.size != 0.0;
             let has_opacity = (object.camo_friendly_opacity - 1.0).abs() > f32::EPSILON;
             if !has_heal
                 && contained_by_frame.is_none()
@@ -802,8 +802,8 @@ impl SnapshotBuilder {
                 formation_id: object.formation_id,
                 formation_offset: [object.formation_offset.x, object.formation_offset.y],
                 stealth_opacity: object.camo_friendly_opacity,
-                terrain_decal_type: object.terrain_decal_type,
-                terrain_decal_size: object.terrain_decal_size,
+                terrain_decal_type: object.terrain_decal.decal_type,
+                terrain_decal_size: object.terrain_decal.size,
             });
         }
         entries
@@ -928,8 +928,8 @@ impl SnapshotBuilder {
             );
             max_formation_id = max_formation_id.max(entry.formation_id);
             object.camo_friendly_opacity = entry.stealth_opacity;
-            object.terrain_decal_type = entry.terrain_decal_type;
-            object.terrain_decal_size = entry.terrain_decal_size;
+            object.terrain_decal.decal_type = entry.terrain_decal_type;
+            object.terrain_decal.size = entry.terrain_decal_size;
             if let Some(team) = entry.original_team {
                 if object.building_data.is_none() {
                     object.building_data = Some(crate::game_logic::buildings::BuildingData::new(
@@ -1189,7 +1189,7 @@ impl SnapshotBuilder {
             if !hidden_by_stealth
                 && !hidden
                 && (stealth_opacity - 1.0).abs() <= f32::EPSILON
-                && object.terrain_decal_type == 8
+                && object.terrain_decal.decal_type == 8
                 && object.sub_object_visibility.is_empty()
                 && object.thing().template.horde_update.is_none()
                 && loco_pitch == 0.0
@@ -1208,7 +1208,7 @@ impl SnapshotBuilder {
                 loco_pitch,
                 loco_roll,
                 expiration_date,
-                terrain_decal: object.terrain_decal_type,
+                terrain_decal: object.terrain_decal.decal_type,
                 sub_object_visibility: object.sub_object_visibility.clone(),
             });
         }
@@ -1232,7 +1232,7 @@ impl SnapshotBuilder {
             object.drawable_loco_pitch = entry.loco_pitch;
             object.drawable_loco_roll = entry.loco_roll;
             object.drawable_expiration_date = entry.expiration_date;
-            object.terrain_decal_type = entry.terrain_decal;
+            object.terrain_decal.decal_type = entry.terrain_decal;
             object.sub_object_visibility = entry.sub_object_visibility.clone();
         }
     }

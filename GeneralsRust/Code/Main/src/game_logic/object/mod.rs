@@ -104,10 +104,6 @@ fn default_fast_as_possible() -> f32 {
     999_999.0
 }
 
-fn default_terrain_decal_none() -> u8 {
-    8
-}
-
 /// C++ `LAYER_GROUND` (`PathfindLayerEnum::Ground = 1`).
 fn default_pathfind_layer_ground() -> u8 {
     1
@@ -1105,23 +1101,9 @@ pub struct Object {
     /// C++ AIUpdate::m_locomotorUpgrade residual (LocomotorSetUpgrade).
     #[serde(default)]
     pub locomotor_upgrade: bool,
-    /// C++ Drawable terrain-decal type residual (HordeUpdate rings).
-    #[serde(default = "default_terrain_decal_none")]
-    pub terrain_decal_type: u8,
-    /// C++ Drawable::setTerrainDecalSize residual (vehicles: 3.5 * majorRadius).
+    /// C++ `Drawable` terrain-decal type, size, opacity, and fade continuation.
     #[serde(default)]
-    pub terrain_decal_size: f32,
-    /// C++ Drawable::setTerrainDecalFadeTarget residual.
-    #[serde(default)]
-    pub terrain_decal_fade_target: f32,
-    #[serde(default)]
-    pub terrain_decal_fade_rate: f32,
-    /// C++ `Drawable::m_decalOpacity` residual.
-    #[serde(default)]
-    pub terrain_decal_opacity: f32,
-    /// Last opacity delivered to the draw module by the client tick.
-    #[serde(skip)]
-    pub(crate) terrain_decal_draw_opacity: Option<f32>,
+    pub terrain_decal: generals_sim::terrain_decal::TerrainDecalState,
 
     /// C++ SubObjectsUpgrade show/hide residual (Bombload / BombWing peels).
     #[serde(default)]

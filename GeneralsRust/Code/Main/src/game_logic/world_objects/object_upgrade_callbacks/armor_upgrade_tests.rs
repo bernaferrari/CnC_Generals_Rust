@@ -123,8 +123,8 @@ fn chemical_suits_decal_uses_the_modules_authored_triggers() {
     );
 
     let source_object = source.host_object(id).unwrap();
-    assert!(source_object.terrain_decal_size > 0.0);
-    assert_eq!(source_object.terrain_decal_opacity, 1.0);
+    assert!(source_object.terrain_decal.size > 0.0);
+    assert_eq!(source_object.terrain_decal.opacity, 1.0);
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -140,12 +140,12 @@ fn chemical_suits_decal_uses_the_modules_authored_triggers() {
     );
     let restored_object = restored.host_object(id).unwrap();
     assert_eq!(
-        restored_object.terrain_decal_size,
-        source_object.terrain_decal_size
+        restored_object.terrain_decal.size,
+        source_object.terrain_decal.size
     );
     assert_eq!(
-        restored_object.terrain_decal_opacity,
-        source_object.terrain_decal_opacity
+        restored_object.terrain_decal.opacity,
+        source_object.terrain_decal.opacity
     );
 }
 

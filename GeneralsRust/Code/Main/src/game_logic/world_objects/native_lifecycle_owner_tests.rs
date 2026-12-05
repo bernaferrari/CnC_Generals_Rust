@@ -1359,7 +1359,7 @@ fn mounted_crusader_death_notifies_the_gla_salvager_of_its_authored_crate_once()
                     if (940..=1090).contains(&die_frame.frame())
             ));
             assert_eq!(
-                crate_object.terrain_decal_type,
+                crate_object.terrain_decal.decal_type,
                 crate::game_logic::host_battlemaster::TERRAIN_DECAL_CRATE
             );
 

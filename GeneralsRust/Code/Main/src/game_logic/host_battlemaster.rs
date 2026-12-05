@@ -118,7 +118,7 @@ pub const TERRAIN_DECAL_HORDE_VEHICLE: u8 = 3;
 pub const TERRAIN_DECAL_HORDE_WITH_FANATICISM: u8 = 6;
 pub const TERRAIN_DECAL_CRATE: u8 = 5;
 pub const TERRAIN_DECAL_CHEMSUIT: u8 = 7;
-pub const TERRAIN_DECAL_NONE: u8 = 8;
+pub const TERRAIN_DECAL_NONE: u8 = generals_sim::terrain_decal::TERRAIN_DECAL_NONE;
 pub const TERRAIN_DECAL_SHADOW_TEXTURE: u8 = 9;
 
 /// C++ `TerrainDecalTextureName` table (W3DModelDraw.cpp).

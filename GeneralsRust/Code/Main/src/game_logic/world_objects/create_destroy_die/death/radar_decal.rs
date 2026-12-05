@@ -133,8 +133,8 @@ mod tests {
             .objects
             .get(&id)
             .expect("death does not physically retire synchronously");
-        assert_eq!(object.terrain_decal_fade_target, 0.0);
-        assert_eq!(object.terrain_decal_fade_rate, -0.03);
+        assert_eq!(object.terrain_decal.fade_target, 0.0);
+        assert_eq!(object.terrain_decal.fade_rate, -0.03);
     }
 
     #[test]
@@ -152,8 +152,8 @@ mod tests {
 
         assert!(!world.radar.contains_object(id.0));
         let object = world.objects.get(&id).unwrap();
-        assert_eq!(object.terrain_decal_fade_target, 1.0);
-        assert_eq!(object.terrain_decal_fade_rate, 0.25);
+        assert_eq!(object.terrain_decal.fade_target, 1.0);
+        assert_eq!(object.terrain_decal.fade_rate, 0.25);
     }
 
     #[test]
@@ -172,10 +172,10 @@ mod tests {
 
         assert!(!owner.radar.contains_object(id.0));
         assert!(peer.radar.contains_object(id.0));
-        assert_eq!(owner.objects[&id].terrain_decal_fade_target, 0.0);
-        assert_eq!(owner.objects[&id].terrain_decal_fade_rate, -0.03);
-        assert_eq!(peer.objects[&id].terrain_decal_fade_target, 1.0);
-        assert_eq!(peer.objects[&id].terrain_decal_fade_rate, 0.25);
+        assert_eq!(owner.objects[&id].terrain_decal.fade_target, 0.0);
+        assert_eq!(owner.objects[&id].terrain_decal.fade_rate, -0.03);
+        assert_eq!(peer.objects[&id].terrain_decal.fade_target, 1.0);
+        assert_eq!(peer.objects[&id].terrain_decal.fade_rate, 0.25);
     }
 
     #[test]
@@ -191,9 +191,9 @@ mod tests {
         kill(&mut world, id);
 
         let object = world.objects.get(&id).unwrap();
-        assert_eq!(object.terrain_decal_fade_target, 0.0);
+        assert_eq!(object.terrain_decal.fade_target, 0.0);
         assert_eq!(
-            object.terrain_decal_fade_rate, -0.125,
+            object.terrain_decal.fade_rate, -0.125,
             "Drawable::setTerrainDecalFadeTarget only replaces the rate when the target changes"
         );
     }

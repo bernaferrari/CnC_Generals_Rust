@@ -993,23 +993,23 @@ fn crate_and_chemsuit_set_terrain_decal_types() {
     ct.add_kind_of(KindOf::Crate);
     let mut crate_obj = Object::new(ct, ObjectId(1), Team::Neutral);
     crate_obj.apply_crate_terrain_decal();
-    assert_eq!(crate_obj.terrain_decal_type, TERRAIN_DECAL_CRATE);
-    assert!(crate_obj.terrain_decal_size > 0.0);
-    assert!(crate_obj.terrain_decal_fade_rate > 0.0);
+    assert_eq!(crate_obj.terrain_decal.decal_type, TERRAIN_DECAL_CRATE);
+    assert!(crate_obj.terrain_decal.size > 0.0);
+    assert!(crate_obj.terrain_decal.fade_rate > 0.0);
     crate_obj.tick_terrain_decal_fade();
-    assert!(crate_obj.terrain_decal_opacity > 0.0);
+    assert!(crate_obj.terrain_decal.opacity > 0.0);
 
     let mut it = ThingTemplate::new("AmericaInfantryRanger");
     it.add_kind_of(KindOf::Infantry);
     let mut ranger = Object::new(it, ObjectId(2), Team::USA);
     ranger.apply_chemical_suit_decal();
-    assert_eq!(ranger.terrain_decal_type, TERRAIN_DECAL_CHEMSUIT);
+    assert_eq!(ranger.terrain_decal.decal_type, TERRAIN_DECAL_CHEMSUIT);
 
     let mut ft = ThingTemplate::new("GLAFakeBarracks");
     ft.add_kind_of(KindOf::Structure);
     ft.add_kind_of(KindOf::FSFake);
     let fake = Object::new(ft, ObjectId(3), Team::GLA);
-    assert_eq!(fake.terrain_decal_type, TERRAIN_DECAL_SHADOW_TEXTURE);
+    assert_eq!(fake.terrain_decal.decal_type, TERRAIN_DECAL_SHADOW_TEXTURE);
 }
 
 #[test]

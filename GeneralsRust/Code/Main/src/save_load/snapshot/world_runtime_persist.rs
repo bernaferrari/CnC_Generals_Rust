@@ -611,9 +611,9 @@ fn capture_world_runtime_impl(
         }
 
         let has_visuals = object.selection_flash_remaining != 0
-            || object.terrain_decal_fade_rate != 0.0
-            || object.terrain_decal_opacity != 0.0
-            || object.terrain_decal_fade_target != 0.0
+            || object.terrain_decal.fade_rate != 0.0
+            || object.terrain_decal.opacity != 0.0
+            || object.terrain_decal.fade_target != 0.0
             || hidden
             || object.drawable_fade_mode != 0
             || (explicit_opacity - 1.0).abs() > f32::EPSILON
@@ -635,9 +635,9 @@ fn capture_world_runtime_impl(
             object_id: id.0,
             selection_flash_remaining: object.selection_flash_remaining,
             selection_flash_color: object.selection_flash_color,
-            decal_opacity_fade_target: object.terrain_decal_fade_target,
-            decal_opacity_fade_rate: object.terrain_decal_fade_rate,
-            decal_opacity: object.terrain_decal_opacity,
+            decal_opacity_fade_target: object.terrain_decal.fade_target,
+            decal_opacity_fade_rate: object.terrain_decal.fade_rate,
+            decal_opacity: object.terrain_decal.opacity,
             explicit_opacity,
             drawable_status: u32::from(hidden),
             tint_status,
@@ -888,9 +888,9 @@ pub(super) fn apply_world_runtime(
         };
         object.selection_flash_remaining = entry.selection_flash_remaining;
         object.selection_flash_color = entry.selection_flash_color;
-        object.terrain_decal_fade_target = entry.decal_opacity_fade_target;
-        object.terrain_decal_fade_rate = entry.decal_opacity_fade_rate;
-        object.terrain_decal_opacity = entry.decal_opacity;
+        object.terrain_decal.fade_target = entry.decal_opacity_fade_target;
+        object.terrain_decal.fade_rate = entry.decal_opacity_fade_rate;
+        object.terrain_decal.opacity = entry.decal_opacity;
         object.drawable_hidden = entry.hidden || entry.drawable_status != 0;
         object.drawable_fade_mode = entry.fade_mode;
         object.drawable_fade_frames = entry.time_to_fade;
