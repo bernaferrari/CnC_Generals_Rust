@@ -134,7 +134,6 @@ impl SnapshotBuilder {
             &HashMap::new(),
             None,
             &HashMap::new(),
-            &HashMap::new(),
             false,
             game_logic,
         )
@@ -150,7 +149,6 @@ impl SnapshotBuilder {
         >,
         saved_order: Option<&[ObjectId]>,
         script_status_flags: &HashMap<ObjectId, bool>,
-        current_layers: &HashMap<ObjectId, u8>,
         pathfinder_ready: bool,
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
@@ -210,7 +208,6 @@ impl SnapshotBuilder {
                 snapshot,
                 native_lifecycle.get(&snapshot.id),
                 script_status_flags.get(&snapshot.id).copied(),
-                current_layers.get(&snapshot.id).copied(),
                 pathfinder_ready,
                 game_logic,
             )?;
@@ -263,10 +260,10 @@ impl SnapshotBuilder {
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
         validate_object_transform(snapshot)?;
-        snapshot.validate_geometry_shape()?;
+        snapshot.validate_geometry_and_layer()?;
         snapshot.validate_receiving_body(game_logic)?;
         self.restore_object_with_context(
-            snapshot, None, None, None, false, game_logic,
+            snapshot, None, None, false, game_logic,
         )
     }
 
@@ -495,7 +492,6 @@ impl SnapshotBuilder {
         snapshot: &ObjectSnapshot,
         native_lifecycle: Option<&crate::game_logic::native_lifecycle::NativeLifecycleRuntime>,
         script_status_disabled: Option<bool>,
-        current_layer: Option<u8>,
         pathfinder_ready: bool,
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
@@ -645,7 +641,7 @@ impl SnapshotBuilder {
             None
         };
         // Object::xfer restores m_layer before its behavior modules.
-        if let Some(layer) = current_layer {
+        if let Some(layer) = snapshot.lifecycle.current_layer {
             object.pathfind_layer = layer;
         }
         object.set_geometry_bounds_min(snapshot.geometry.bounds_min);

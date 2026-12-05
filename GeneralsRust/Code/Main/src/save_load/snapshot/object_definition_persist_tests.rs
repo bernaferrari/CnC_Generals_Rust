@@ -21,6 +21,7 @@ fn actual_bincode_world_keeps_copied_mutable_shape_and_same_id_peer_reset_is_ine
                 .create_object("MutableShape", Team::USA, glam::Vec3::ZERO)
                 .unwrap();
             assert_eq!(id, other);
+            owner.host_object_mut(id).unwrap().pathfind_layer = 3;
             let shape = HostGeometryInfo {
                 geom_type: HostGeometryType::Box,
                 is_small: false,
@@ -48,6 +49,8 @@ fn actual_bincode_world_keeps_copied_mutable_shape_and_same_id_peer_reset_is_ine
                 .unwrap();
             let restored_shape = restored.host_object(id).unwrap().geometry_info();
             assert_eq!(*restored_shape, shape);
+            assert_eq!(restored.host_object(id).unwrap().pathfind_layer, 3);
+            assert_eq!(peer.host_object(other).unwrap().pathfind_layer, 1);
             assert_eq!(restored_shape.height.to_bits(), (-0.0f32).to_bits());
             assert_eq!(
                 restored.host_object(id).unwrap().get_position(),
@@ -97,4 +100,73 @@ fn malformed_typed_geometry_rejects_before_receiver_mutation() {
     );
     assert_eq!(receiving.frame, 913);
     assert!(receiving.objects.registered_is_empty());
+}
+
+#[test]
+fn invalid_current_layer_rejects_before_receiver_mutation() {
+    let mut source = GameLogic::new();
+    source
+        .templates
+        .insert("LayerOwner".into(), ThingTemplate::new("LayerOwner"));
+    let id = source
+        .create_object("LayerOwner", Team::USA, glam::Vec3::ZERO)
+        .unwrap();
+    source.host_object_mut(id).unwrap().pathfind_layer = 3;
+    let builder = SnapshotBuilder::new();
+    let mut snapshot = builder.create_world_snapshot(&source).unwrap();
+    snapshot
+        .objects
+        .get_mut(&id)
+        .unwrap()
+        .lifecycle
+        .current_layer = Some(u8::MAX);
+    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let decode_error = super::decode_bincode_world_snapshot(&bytes).unwrap_err();
+    assert!(decode_error.to_string().contains("Object current layer"));
+
+    let mut receiving = GameLogic::new();
+    receiving.frame = 913;
+    let error = builder
+        .restore_from_snapshot(&snapshot, &mut receiving)
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("Object current layer"),
+        "{error}"
+    );
+    assert_eq!(receiving.frame, 913);
+    assert!(receiving.objects.registered_is_empty());
+}
+
+#[test]
+fn saved_transport_exit_deadline_replaces_the_receiving_clock() {
+    let template = "AmericaVehicleHumvee";
+    let mut source = GameLogic::new();
+    let mut receiving = GameLogic::new();
+    for world in [&mut source, &mut receiving] {
+        world
+            .templates
+            .insert(template.into(), ThingTemplate::new(template));
+    }
+    let id = source
+        .create_object(template, Team::USA, glam::Vec3::ZERO)
+        .unwrap();
+    let peer = receiving
+        .create_object(template, Team::USA, glam::Vec3::ZERO)
+        .unwrap();
+    assert_eq!(id, peer);
+    let builder = SnapshotBuilder::new();
+    for deadline in [88, 0] {
+        receiving.host_object_mut(id).unwrap().frame_exit_not_busy = 117;
+        source.host_object_mut(id).unwrap().frame_exit_not_busy = deadline;
+        let snapshot = builder.create_world_snapshot(&source).unwrap();
+        let bytes = snapshot.to_bytes().unwrap();
+        let decoded = super::WorldSnapshot::from_bytes(&bytes).unwrap();
+        builder
+            .restore_from_snapshot(&decoded, &mut receiving)
+            .unwrap();
+        let object = receiving.host_object(id).unwrap();
+        assert_eq!(object.frame_exit_not_busy, deadline);
+        assert_eq!(object.is_transport_exit_busy(87), deadline == 88);
+        assert!(!object.is_transport_exit_busy(88));
+    }
 }

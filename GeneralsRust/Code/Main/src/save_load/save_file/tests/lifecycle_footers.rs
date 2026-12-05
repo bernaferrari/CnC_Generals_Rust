@@ -75,46 +75,31 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         .object_order
         .clone()
         .expect("typed OLST continuation must be captured");
-    let typed_layers = snapshot
-        .lifecycle_records
-        .object_layers
-        .clone()
-        .expect("typed OLYR continuation must be captured");
     let typed_repair = snapshot
         .lifecycle_records
         .repair_dock
         .clone()
         .expect("typed RDCK continuation must be captured");
-    let typed_transport_exit = snapshot
-        .lifecycle_records
-        .transport_exit
-        .clone()
-        .expect("typed TXEB continuation must be captured");
     let typed_weapon_leech = snapshot
         .lifecycle_records
         .weapon_leech
         .clone()
         .expect("typed WLCH continuation must be captured");
     assert_eq!(typed_order, [id]);
-    assert_eq!((typed_layers[0].object_id, typed_layers[0].layer), (id, 3));
     assert_eq!(typed_repair[0].last_repair.0, 900);
     assert_eq!(typed_repair[0].health_per_frame_bits, 0.25f32.to_bits());
-    assert_eq!(typed_transport_exit[0].frame_exit_not_busy, 88);
 
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
     let archive = decode_versioned_archive(&encoded);
     let restored_object = &archive.snapshot.objects[&id];
     assert_eq!(restored_object.lifecycle.body_kind, body_kind);
     assert_eq!(restored_object.lifecycle.geometry_shape, Some(shape));
+    assert_eq!(restored_object.lifecycle.current_layer, Some(3));
+    assert_eq!(restored_object.lifecycle.frame_exit_not_busy, 88);
     assert_eq!(
         archive.snapshot.lifecycle_records.object_order.as_ref(),
         Some(&typed_order),
         "typed OLST state must survive compressed archive encoding"
-    );
-    assert_eq!(
-        archive.snapshot.lifecycle_records.object_layers.as_ref(),
-        Some(&typed_layers),
-        "typed OLYR state must survive compressed archive encoding"
     );
     assert_eq!(
         archive.snapshot.lifecycle_records.repair_dock.as_ref(),
@@ -122,16 +107,10 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         "typed RDCK state must survive compressed archive encoding"
     );
     assert_eq!(
-        archive.snapshot.lifecycle_records.transport_exit.as_ref(),
-        Some(&typed_transport_exit),
-        "typed TXEB state must survive compressed archive encoding"
-    );
-    assert_eq!(
         archive.snapshot.lifecycle_records.weapon_leech.as_ref(),
         Some(&typed_weapon_leech),
         "typed WLCH state must survive compressed archive encoding"
     );
-    assert_eq!(id, typed_transport_exit[0].object_id);
     assert_eq!(id, typed_weapon_leech[0].object_id);
     assert_eq!(
         encode_versioned_archive(&archive),

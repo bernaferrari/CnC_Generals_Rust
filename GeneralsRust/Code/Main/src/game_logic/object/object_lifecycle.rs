@@ -9,10 +9,20 @@ impl Object {
     pub(crate) fn capture_object_lifecycle(
         &self,
     ) -> Result<ObjectLifecycleSnapshot, ObjectLifecycleError> {
+        use generals_sim::pathfinding::{LAYER_LAST, PathfindLayerEnum};
+
+        if self.pathfind_layer > LAYER_LAST {
+            return Err(ObjectLifecycleError::InvalidOwnerComponent {
+                component: "Object current layer",
+            });
+        }
         Ok(ObjectLifecycleSnapshot {
             object_status_bits: self.core.object_status_bits,
             body_kind: self.thing().template.body_kind,
             geometry_shape: Some(*self.geometry_info()),
+            current_layer: (self.pathfind_layer != PathfindLayerEnum::Ground as u8)
+                .then_some(self.pathfind_layer),
+            frame_exit_not_busy: self.frame_exit_not_busy,
             behaviors: Box::new(ObjectBehaviorRecords::capture(self)?),
             components: ObjectLifecycleComponents::capture(self)?,
         })

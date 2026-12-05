@@ -289,17 +289,14 @@ mod tests {
     }
 
     #[test]
-    fn empty_arena_keeps_its_cursor_and_neighboring_object_layer_record() {
+    fn empty_arena_keeps_its_cursor() {
         let arena = LiveProjectileArenaSnapshot {
             next_projectile_id: crate::game_logic::ObjectId(100123),
             projectiles: Vec::new(),
         };
-        let world = GameLogic::new();
-        let mut storage = storage(capture_arena(arena, Vec::new()));
-        storage.object_layers = Some(super::super::object_layer_persist::capture_record(&world).unwrap());
+        let storage = storage(capture_arena(arena, Vec::new()));
         let bytes = bincode_legacy::serialize(&storage).unwrap();
         let loaded: LifecycleRecordSnapshots = bincode_legacy::deserialize(&bytes).unwrap();
-        assert_eq!(loaded.object_layers, storage.object_layers);
         let restored = read_typed(&loaded).unwrap();
         let mut world = GameLogic::new();
         world.combat_system.restore_live_projectile_arena(restored.arena);

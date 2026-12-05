@@ -30,7 +30,6 @@ use super::bridge_behavior_persist::BridgeBehaviorRecordSnapshot;
 use super::native_lifecycle_persist::NativeLifecycleRecordSnapshot;
 use super::native_die_persist::NativeDieRecordSnapshot;
 use super::neutron_slow_death_persist::NeutronSlowDeathRecordSnapshot;
-use super::object_layer_persist::ObjectLayerRecordSnapshot;
 use super::original_disabled_persist::OriginalDisabledSnapshot;
 use super::partition_continuation_persist::PartitionContinuationRecordSnapshot;
 use super::point_defense_persist::PointDefenseRecordSnapshot;
@@ -43,7 +42,6 @@ use super::stealth_detector_persist::StealthDetectorRecordSnapshot;
 use super::stealth_grant_persist::StealthGrantRecordSnapshot;
 use super::subdual_persist::SubdualRecordSnapshot;
 use super::supply_drop_persist::SupplyDropZoneRegistrySnapshot;
-use super::transport_exit_persist::TransportExitRecordSnapshot;
 use super::warehouse_crippling_persist::WarehouseCripplingRecordSnapshot;
 use super::weapon_leech_persist::WeaponLeechRecordSnapshot;
 use super::weapon_set_persist::WeaponSetRecordSnapshot;
@@ -69,9 +67,6 @@ pub struct LifecycleRecordSnapshots {
     /// Explicit global Object admission order.
     #[serde(default)]
     pub object_order: Option<Vec<ObjectId>>,
-    /// Current pathing layers for non-ground Objects.
-    #[serde(default)]
-    pub object_layers: Option<Vec<ObjectLayerRecordSnapshot>>,
     /// Native Die receipts, SlowDeath flight, and pending physical removals.
     #[serde(default)]
     pub native_die: NativeDieRecordSnapshot,
@@ -138,8 +133,6 @@ pub struct LifecycleRecordSnapshots {
     #[serde(default)]
     pub projectile_streams: Option<Vec<ProjectileStreamRecordSnapshot>>,
     #[serde(default)]
-    pub transport_exit: Option<Vec<TransportExitRecordSnapshot>>,
-    #[serde(default)]
     pub bridge_behavior: Option<BridgeBehaviorRecordSnapshot>,
     /// `OXOB` record body (tag and positional ordering removed).
     #[serde(default)]
@@ -168,14 +161,8 @@ impl LifecycleRecordSnapshots {
         if let Some(rows) = &self.object_order {
             super::object_order_persist::validate_typed_payload(rows)?;
         }
-        if let Some(rows) = &self.object_layers {
-            super::object_layer_persist::validate_typed_payload(rows)?;
-        }
         if let Some(rows) = &self.repair_dock {
             super::repair_dock_persist::validate_typed_payload(rows)?;
-        }
-        if let Some(rows) = &self.transport_exit {
-            super::transport_exit_persist::validate_typed_payload(rows)?;
         }
         if let Some(rows) = &self.rebuild_holes {
             super::rebuild_hole_persist::validate_typed_payload(rows)?;

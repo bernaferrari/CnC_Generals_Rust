@@ -1003,36 +1003,21 @@ fn current_and_destination_layers_survive_snapshot_independently_per_session() {
     assert_eq!(peer.host_object(id).unwrap().pathfind_layer, 4);
 
     let mut invalid_layer = builder.create_world_snapshot(&source).unwrap();
-    let rows = invalid_layer.lifecycle_records.object_layers.as_mut().unwrap();
-    assert_eq!(rows.len(), 1);
-    rows[0].layer = u8::MAX;
-    let mut invalid_receiver = builder.create_world_snapshot(&source).unwrap();
-    let rows = invalid_receiver.lifecycle_records.object_layers.as_mut().unwrap();
-    rows[0].object_id = ObjectId(0);
-    let mut duplicate = builder.create_world_snapshot(&source).unwrap();
-    let rows = duplicate.lifecycle_records.object_layers.as_mut().unwrap();
-    rows.push(rows[0]);
+    let layer = &mut invalid_layer.objects.get_mut(&id).unwrap().lifecycle.current_layer;
+    assert_eq!(*layer, Some(3));
+    *layer = Some(u8::MAX);
     restored.set_current_frame(7);
-    for invalid in [&invalid_layer, &invalid_receiver, &duplicate] {
-        assert!(
-            builder
-                .restore_from_snapshot(invalid, &mut restored)
-                .is_err()
-        );
-        assert_eq!(restored.get_current_frame(), 7);
-        assert_eq!(restored.host_object(id).unwrap().pathfind_layer, 3);
-    }
-    let mut older = builder.create_world_snapshot(&source).unwrap();
-    older.lifecycle_records.object_layers = None;
-    let mut older_restored = world(&map);
-    builder
-        .restore_from_snapshot(&older, &mut older_restored)
-        .unwrap();
-    assert_eq!(older_restored.host_object(id).unwrap().pathfind_layer, 1);
-    assert_eq!(
-        older_restored.host_object(id).unwrap().pathfind_goal_layer,
-        2
-    );
+    assert!(builder.restore_from_snapshot(&invalid_layer, &mut restored).is_err());
+    assert_eq!(restored.get_current_frame(), 7);
+    assert_eq!(restored.host_object(id).unwrap().pathfind_layer, 3);
+
+    let mut ground = snapshot;
+    ground.objects.get_mut(&id).unwrap().lifecycle.current_layer = None;
+    let mut ground_restored = world(&map);
+    builder.restore_from_snapshot(&ground, &mut ground_restored).unwrap();
+    let actor = ground_restored.host_object(id).unwrap();
+    assert_eq!(actor.pathfind_layer, 1);
+    assert_eq!(actor.pathfind_goal_layer, 2);
 }
 
 #[test]

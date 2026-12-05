@@ -157,7 +157,8 @@ use std::time::SystemTime;
 /// Version 168 saves scripted transport movement on its Object, with the temporary move in BaseAI.
 /// Version 169 keeps each authored SpecialPower timer only in its Object record.
 /// Version 171 stores shape and Body class on their Object and removes GMSH and BDKD.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 171;
+/// Version 172 stores the current layer and exit-busy frame on the Object.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 172;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {

@@ -591,7 +591,17 @@ impl Default for CollectorRuntimeSnapshot {
 }
 
 impl ObjectSnapshot {
-    pub(super) fn validate_geometry_shape(&self) -> crate::save_load::SaveLoadResult<()> {
+    pub(super) fn validate_geometry_and_layer(&self) -> crate::save_load::SaveLoadResult<()> {
+        if self
+            .lifecycle
+            .current_layer
+            .is_some_and(|layer| layer > generals_sim::pathfinding::LAYER_LAST)
+        {
+            return Err(crate::save_load::SaveLoadError::Corrupted(format!(
+                "Object current layer for {} is invalid",
+                self.id
+            )));
+        }
         if let Some(shape) = self.lifecycle.geometry_shape
             && [shape.height, shape.major_radius, shape.minor_radius]
                 .into_iter()

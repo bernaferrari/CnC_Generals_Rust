@@ -209,12 +209,10 @@ impl SnapshotBuilder {
             )?),
             repair_dock: Some(snapshot::repair_dock_persist::capture_record(game_logic)),
             object_order: Some(snapshot::object_order_persist::capture_record(game_logic)),
-            object_layers: Some(snapshot::object_layer_persist::capture_record(game_logic)?),
             subdual: snapshot::subdual_persist::capture_record(game_logic)?,
             production_doors: snapshot::production_door_persist::capture_record(game_logic)?,
             supply_drops: snapshot::supply_drop_persist::capture_record(game_logic)?,
             warehouse_crippling: snapshot::warehouse_crippling_persist::capture_record(game_logic)?,
-            transport_exit: snapshot::transport_exit_persist::capture_record(game_logic)?,
             stealth_grant: snapshot::stealth_grant_persist::capture_record(game_logic)?,
             stealth_detector: snapshot::stealth_detector_persist::capture_record(game_logic)?,
             battle_plans: snapshot::battle_plan_persist::capture_record(game_logic)?,
@@ -682,10 +680,6 @@ impl SnapshotBuilder {
             object_order,
             &snapshot.objects,
         )?;
-        let current_layers = super::super::object_layer_persist::validate(
-            snapshot.lifecycle_records.object_layers.as_deref(),
-            &snapshot.objects,
-        )?;
         let native_die =
             super::super::native_die_persist::decode(&snapshot.lifecycle_records.native_die)?;
         let stealth_grants =
@@ -918,7 +912,6 @@ impl SnapshotBuilder {
             &super::super::original_disabled_persist::script_status_flags(
                 original_disabled.records,
             ),
-            &current_layers,
             pathfinder_ready,
             game_logic,
         )?;
@@ -1158,10 +1151,13 @@ impl SnapshotBuilder {
             snapshot.lifecycle_records.projectile_streams.as_deref(),
             game_logic,
         )?;
-        super::super::transport_exit_persist::apply(
-            snapshot.lifecycle_records.transport_exit.as_deref(),
-            game_logic,
-        );
+        // Keep the exit deadline overlay at its existing point in world restore.
+        for object in game_logic.objects.registered_values_mut() {
+            object.frame_exit_not_busy = snapshot
+                .objects
+                .get(&object.id)
+                .map_or(0, |saved| saved.lifecycle.frame_exit_not_busy);
+        }
         let map_bridge_bindings = bridge_behavior
             .map(|saved| saved.apply(game_logic))
             .unwrap_or_default();

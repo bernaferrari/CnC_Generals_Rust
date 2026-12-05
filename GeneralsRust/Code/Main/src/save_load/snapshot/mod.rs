@@ -140,7 +140,6 @@ mod script_lists_persist;
 mod stealth_detector_persist;
 mod stealth_grant_persist;
 mod supply_drop_persist;
-mod transport_exit_persist;
 mod warehouse_crippling_persist;
 mod weapon_leech_persist;
 
@@ -212,7 +211,6 @@ pub use spawn_behavior_persist::{SpawnBehaviorChildSnapshot, SpawnBehaviorSnapsh
 #[cfg(test)]
 pub(crate) use world_lifecycle::apply_world_lifecycle;
 pub use object::*;
-pub use object_layer_persist::ObjectLayerRecordSnapshot;
 pub use particle_system_save::{
     CHUNK_PARTICLE_SYSTEM, ParticleSystemManagerArchive, capture_particle_system_archive,
     restore_particle_system_from_archive,
@@ -236,7 +234,6 @@ pub use terrain_visual_save::{
     admit_receiving_terrain_visual, capture_receiving_terrain_visual_archive,
     prepare_receiving_terrain_visual,
 };
-pub use transport_exit_persist::TransportExitRecordSnapshot;
 pub use types::*;
 pub use w3d_ghost_save::{
     CHUNK_GHOST_OBJECT, W3DGhostObjectArchive, W3DGhostObjectManagerArchive,
@@ -256,7 +253,6 @@ mod combat_projectile_persist;
 mod containment_admission;
 mod native_die_persist;
 mod native_lifecycle_persist;
-mod object_layer_persist;
 mod object_order_persist;
 mod original_disabled_persist;
 mod partition_continuation_persist;

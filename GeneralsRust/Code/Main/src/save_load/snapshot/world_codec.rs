@@ -18,7 +18,7 @@ pub(super) fn decode_exact<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Save
 pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
     super::player::validate_player_records(&snapshot.players)?;
     for object in snapshot.objects.values() {
-        object.validate_geometry_shape()?;
+        object.validate_geometry_and_layer()?;
         object
             .lifecycle
             .behaviors
@@ -182,25 +182,6 @@ mod tests {
     }
 
     #[test]
-    fn typed_object_layer_record_round_trips() {
-        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
-            .create_world_snapshot(&crate::game_logic::GameLogic::new())
-            .unwrap();
-        let typed = snapshot
-            .lifecycle_records
-            .object_layers
-            .clone()
-            .expect("typed OLYR record");
-        let snapshot = round_trip(&snapshot);
-
-        assert_eq!(
-            snapshot.lifecycle_records.object_layers.as_ref(),
-            Some(&typed),
-            "typed save must preserve rows"
-        );
-    }
-
-    #[test]
     fn typed_repair_dock_record_round_trips() {
         let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&crate::game_logic::GameLogic::new())
@@ -213,37 +194,6 @@ mod tests {
         let snapshot = round_trip(&snapshot);
         assert_eq!(
             snapshot.lifecycle_records.repair_dock.as_ref(),
-            Some(&typed),
-            "typed save must preserve rows"
-        );
-    }
-
-    #[test]
-    fn typed_transport_exit_record_round_trips() {
-        let mut source = crate::game_logic::GameLogic::new();
-        source.templates.insert(
-            "TransportExit".into(),
-            crate::game_logic::ThingTemplate::new("TransportExit"),
-        );
-        let id = source
-            .create_object(
-                "TransportExit",
-                crate::game_logic::Team::USA,
-                glam::Vec3::ZERO,
-            )
-            .unwrap();
-        source.host_object_mut(id).unwrap().frame_exit_not_busy = 88;
-        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
-            .create_world_snapshot(&source)
-            .unwrap();
-        let typed = snapshot
-            .lifecycle_records
-            .transport_exit
-            .clone()
-            .expect("typed TXEB record");
-        let snapshot = round_trip(&snapshot);
-        assert_eq!(
-            snapshot.lifecycle_records.transport_exit.as_ref(),
             Some(&typed),
             "typed save must preserve rows"
         );
