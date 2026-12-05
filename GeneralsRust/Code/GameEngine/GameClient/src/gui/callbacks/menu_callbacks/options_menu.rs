@@ -1,6 +1,33 @@
 use super::*;
 use crate::gui::options_host_bridge::SystemAudioVolumes;
 use crate::gui::options_host_bridge::TerrainLodEffect;
+use crate::gui::window_manager::WindowManager;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game_text::GameText;
+    use std::sync::{Arc, RwLock};
+
+    #[test]
+    fn option_combo_labels_use_the_receiving_client_catalog() {
+        let manager_with_locale = |detail, aliasing| {
+            let mut text = GameText::default();
+            text.replace_map_strings(&format!(
+                "GUI:Low\n\"{detail}\"\nEND\nGUI:AntiAliasing0\n\"{aliasing}\"\nEND\n"
+            ));
+            let mut manager = WindowManager::new();
+            manager.admit_game_text(Arc::new(RwLock::new(text)));
+            manager
+        };
+        let alpha = manager_with_locale("Low", "Off");
+        let bravo = manager_with_locale("Niedrig", "Aus");
+        assert_eq!(OptionsMenu::detail_labels(&alpha)[2], "Low");
+        assert_eq!(OptionsMenu::anti_alias_labels(&alpha)[0], "Off");
+        assert_eq!(OptionsMenu::detail_labels(&bravo)[2], "Niedrig");
+        assert_eq!(OptionsMenu::anti_alias_labels(&bravo)[0], "Aus");
+    }
+}
 
 /// Immutable observation at native ShowOptions, never a mutable input authority.
 #[derive(Clone, Copy, Debug)]
@@ -362,18 +389,16 @@ impl OptionsMenu {
         }
     }
 
-    pub(super) fn detail_labels() -> Vec<String> {
-        vec![
-            GameText::fetch("GUI:High"),
-            GameText::fetch("GUI:Medium"),
-            GameText::fetch("GUI:Low"),
-            GameText::fetch("GUI:Custom"),
-        ]
+    fn detail_labels(manager: &WindowManager) -> Vec<String> {
+        ["GUI:High", "GUI:Medium", "GUI:Low", "GUI:Custom"]
+            .into_iter()
+            .map(|key| manager.fetch_game_text(key))
+            .collect()
     }
 
-    pub(super) fn anti_alias_labels() -> Vec<String> {
+    fn anti_alias_labels(manager: &WindowManager) -> Vec<String> {
         (0..3)
-            .map(|index| GameText::fetch(&format!("GUI:AntiAliasing{index}")))
+            .map(|index| manager.fetch_game_text(&format!("GUI:AntiAliasing{index}")))
             .collect()
     }
 
@@ -636,7 +661,7 @@ impl OptionsMenu {
 
         Self::set_combo_items(
             self.combo_anti_aliasing_id,
-            &Self::anti_alias_labels(),
+            &Self::anti_alias_labels(receiving_manager),
             anti_aliasing,
             receiving_manager,
             effects,
@@ -654,7 +679,7 @@ impl OptionsMenu {
         );
         Self::set_combo_items(
             self.combo_detail_id,
-            &Self::detail_labels(),
+            &Self::detail_labels(receiving_manager),
             detail_index,
             receiving_manager,
             effects,
