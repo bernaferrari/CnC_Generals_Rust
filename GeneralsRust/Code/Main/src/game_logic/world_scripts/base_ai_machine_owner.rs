@@ -468,6 +468,7 @@ impl GameLogic {
             &mut self.queued_audio_events,
         ));
         unit.clear_base_ai_control_after_exit();
+        unit.jet_ai.circling_airfield_search = Default::default();
         self.commit_base_ai_idle_entry_owned(id)
     }
 

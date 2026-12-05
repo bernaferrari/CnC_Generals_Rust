@@ -108,13 +108,18 @@ impl GameLogic {
                 o.is_alive()
                     && (o.is_kind_of(KindOf::Aircraft) || o.object_type == ObjectType::Aircraft)
                     && (o.return_to_base_requested
+                        || o.jet_circling_dead_airfield()
                         || (o.needs_return_to_base_rearm() && Self::jet_is_idle_for_rtb(o)))
             })
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
             self.snapshot_jet_producer_location(id);
-            if self.try_return_to_base_rearm_with_effects(id, presentation_effects) {
+            let circling = self
+                .objects
+                .get(&id)
+                .is_some_and(Object::jet_circling_dead_airfield);
+            if !circling && self.try_return_to_base_rearm_with_effects(id, presentation_effects) {
                 if let Some(jet) = self.objects.get_mut(&id) {
                     jet.leave_circling_dead_airfield();
                 }
@@ -579,7 +584,6 @@ impl GameLogic {
         }
         let entered = self.objects.get_mut(&jet_id).is_some_and(|jet| {
             jet.enter_circling_dead_airfield(
-                self.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             )
         });
@@ -636,6 +640,16 @@ impl GameLogic {
                 None,
                 presentation_effects,
             )?;
+        }
+        // C++ advances the search counter after damage. A successful search
+        // assigns the new producer and completes the circling state into Idle.
+        let search_due = self.objects.get_mut(&jet_id).is_some_and(|jet| {
+            jet.is_alive()
+                && jet.jet_circling_dead_airfield()
+                && jet.jet_ai.circling_airfield_search.tick()
+        });
+        if search_due && self.reserve_nearest_friendly_airfield(jet_id).is_some() {
+            self.enter_base_ai_idle_after_dead_return_owned(jet_id);
         }
         Ok(())
     }
@@ -2450,15 +2464,11 @@ impl GameLogic {
         self.launch_jet_from_airfield_parking(jet_id)
     }
 
-    /// C++ `JetOrHeliReturnForLandingState::onEnter`: first use the producer
-    /// parking place only when it still has the jet's exact controller.  If
-    /// that concrete producer is absent/stale, scan only explicitly allied
-    /// ParkingPlaceBehavior airfields and reserve a real authored space.
+    /// C++ `JetOrHeliReturnForLandingState::onEnter` uses the producer's
+    /// parking module while it is usable. A missing producer starts a
+    /// search for an allied airfield that can reserve an authored stall.
     fn select_and_reserve_airfield_for_return(&mut self, jet_id: ObjectId) -> Option<ObjectId> {
-        let (producer_id, jet_position) = {
-            let jet = self.objects.get(&jet_id)?;
-            (jet.producer_id, jet.get_position())
-        };
+        let producer_id = self.objects.get(&jet_id)?.producer_id;
 
         if let Some(producer_id) = producer_id {
             // getPP(producer) is authoritative regardless of controller, and
@@ -2478,11 +2488,20 @@ impl GameLogic {
             }
         }
 
+        self.reserve_nearest_friendly_airfield(jet_id)
+    }
+
+    /// C++ findSuitableAirfield filters candidates before parking admission.
+    fn reserve_nearest_friendly_airfield(&mut self, jet_id: ObjectId) -> Option<ObjectId> {
+        let jet = self.objects.get(&jet_id)?;
+        let jet_position = jet.get_position();
+        let off_map = jet.status.off_map;
         let mut candidates: Vec<(ObjectId, f32)> = self
             .objects
             .registered()
             .filter_map(|(&airfield_id, airfield)| {
                 (airfield_id != jet_id
+                    && airfield.status.off_map == off_map
                     && Self::has_usable_airfield_parking_behavior(airfield)
                     && airfield.is_alive()
                     && !airfield.status.under_construction
@@ -3197,6 +3216,105 @@ mod owned_out_of_ammo_tests {
         );
         assert!(object.movement.path.is_empty() && object.movement.target_position.is_none());
         (world, jet, source)
+    }
+
+    fn replacement_airfield(world: &mut GameLogic) -> ObjectId {
+        let mut airfield = ThingTemplate::new("ReplacementAirfield");
+        airfield
+            .add_kind_of(KindOf::Structure)
+            .add_kind_of(KindOf::FSAirfield)
+            .set_health(1000.0);
+        airfield.parking_place = Some(crate::game_logic::ParkingPlaceMetadata {
+            num_rows: 1,
+            num_cols: 1,
+            approach_height: 50.0,
+            landing_deck_height_offset: 0.0,
+            has_runways: false,
+            park_in_hangars: false,
+            heal_amount_per_second: 0.0,
+        });
+        world.templates.insert(airfield.name.clone(), airfield);
+        world
+            .create_object_for_player("ReplacementAirfield", 0, Vec3::new(80.0, 0.0, 0.0))
+            .unwrap()
+    }
+
+    #[test]
+    fn circling_airfield_recovery_waits_for_the_next_search_after_fuel_damage() {
+        let (mut owner, jet, _) = world(40);
+        let (mut peer, peer_jet, _) = world(900);
+        assert_eq!(jet, peer_jet);
+        owner.tick_return_or_circle_dead_airfield(jet).unwrap();
+        peer.tick_return_or_circle_dead_airfield(peer_jet).unwrap();
+        assert!(owner.host_object(jet).unwrap().jet_circling_dead_airfield());
+        assert!(peer.host_object(jet).unwrap().jet_circling_dead_airfield());
+        let field = replacement_airfield(&mut owner);
+        assert_eq!(field, replacement_airfield(&mut peer));
+        let off_map = replacement_airfield(&mut owner);
+        owner.set_fixture_object_position(off_map, Vec3::ZERO);
+        let jet_off_map = owner.host_object(jet).unwrap().status.off_map;
+        owner.host_object_mut(off_map).unwrap().status.off_map = !jet_off_map;
+
+        for frame in 41..69 {
+            owner.set_current_frame(frame);
+            owner.tick_out_of_ammo_jet_damage().unwrap();
+            assert_eq!(
+                owner.host_object(jet).unwrap().producer_id,
+                None,
+                "frame {frame}"
+            );
+        }
+        let before_search = owner.host_object(jet).unwrap().health.current;
+        owner.set_current_frame(69);
+        owner.tick_out_of_ammo_jet_damage().unwrap();
+        let aircraft = owner.host_object(jet).unwrap();
+        assert_eq!(aircraft.producer_id, Some(field));
+        assert!(
+            aircraft.health.current < before_search,
+            "fuel damage precedes the search"
+        );
+        assert!(!aircraft.jet_circling_dead_airfield());
+        assert_eq!(peer.host_object(jet).unwrap().producer_id, None);
+    }
+
+    #[test]
+    fn circling_airfield_search_restarts_immediately_after_loading() {
+        super::heli_motion_tests::isolated_at(
+            module_path!(),
+            "circling_airfield_search_restarts_immediately_after_loading",
+            || {
+                use crate::save_load::{SnapshotBuilder, snapshot::WorldSnapshot};
+
+                let (mut source, pad, aircraft) = super::heli_motion_tests::authored_match();
+                source.heli_takeoff_or_landing.remove(aircraft);
+                {
+                    let jet = source.host_object_mut(aircraft).unwrap();
+                    jet.return_to_base_requested = false;
+                    jet.jet_ai.landing_in_progress = false;
+                    assert!(jet.enter_circling_dead_airfield(
+                        &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+                    ));
+                }
+                source.tick_return_or_circle_dead_airfield(aircraft).unwrap();
+                assert!(source.host_object(aircraft).unwrap().jet_circling_dead_airfield());
+
+                let builder = SnapshotBuilder::new();
+                let bytes = builder.create_world_snapshot(&source).unwrap().to_bytes().unwrap();
+                let saved = WorldSnapshot::from_bytes(&bytes).unwrap();
+                let (mut restored, restored_pad, restored_aircraft) =
+                    super::heli_motion_tests::authored_match();
+                assert_eq!((restored_pad, restored_aircraft), (pad, aircraft));
+                builder.restore_from_snapshot(&saved, &mut restored).unwrap();
+                assert!(restored.host_object(aircraft).unwrap().jet_circling_dead_airfield());
+
+                source.tick_return_or_circle_dead_airfield(aircraft).unwrap();
+                assert!(source.host_object(aircraft).unwrap().jet_circling_dead_airfield());
+                restored.tick_return_or_circle_dead_airfield(aircraft).unwrap();
+                let jet = restored.host_object(aircraft).unwrap();
+                assert_eq!(jet.producer_id, Some(pad));
+                assert!(!jet.jet_circling_dead_airfield());
+            },
+        );
     }
 
     #[test]

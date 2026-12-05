@@ -334,7 +334,6 @@ fn empty_jet_circles_last_airfield_not_own_pos() {
     jet.capture_jet_producer_location(Some(Vec3::ZERO));
     assert!(!jet.is_at_jet_producer_location(80.0));
     assert!(jet.enter_circling_dead_airfield(
-        1,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
     assert!(jet.jet_circling_dead_airfield());

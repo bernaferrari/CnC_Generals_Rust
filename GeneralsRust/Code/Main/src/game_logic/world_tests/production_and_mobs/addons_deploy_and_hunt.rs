@@ -2338,6 +2338,7 @@ fn jet_out_of_ammo_paths_to_distant_airfield_then_rearms() {
     use glam::Vec3;
 
     let mut logic = GameLogic::new();
+    logic.override_world_size(4400.0, 512.0);
     ensure_test_player_for_team(&mut logic, Team::USA);
     let mut af_tmpl = ThingTemplate::new("AmericaAirfield");
     af_tmpl
@@ -2397,6 +2398,8 @@ fn jet_out_of_ammo_paths_to_distant_airfield_then_rearms() {
             .needs_return_to_base_rearm()
     );
 
+    assert!(!logic.host_object(jet_id).unwrap().status.off_map);
+    assert!(!logic.host_object(af_id).unwrap().status.off_map);
     // Distant: path toward airfield (not docked yet).
     assert!(logic.try_return_to_base_rearm(jet_id));
     {

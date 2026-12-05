@@ -31,6 +31,7 @@ use game_engine::common::system::{Snapshotable, Xfer};
 pub use game_engine::common::thing::jet_ai_data::JetAIUpdateModuleData;
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType};
 use generals_sim::airfield_rearm::AirfieldRearm;
+use generals_sim::airfield_search::AirfieldSearchCadence;
 
 /// Wave 309: host-only path has no dual-world factory objects.
 #[inline]
@@ -186,7 +187,7 @@ struct JetStateMachine {
     pause_until: UnsignedInt,
     pause_transfer: UnsignedInt,
     rearm: Option<AirfieldRearm>,
-    circling_check_frame: UnsignedInt,
+    circling_airfield_search: AirfieldSearchCadence,
     landing_sound_played: bool,
     takeoff_max_lift: Real,
     takeoff_max_speed: Real,
@@ -210,7 +211,7 @@ impl JetStateMachine {
             pause_until: 0,
             pause_transfer: 0,
             rearm: None,
-            circling_check_frame: 0,
+            circling_airfield_search: AirfieldSearchCadence::default(),
             landing_sound_played: false,
             takeoff_max_lift: 0.0,
             takeoff_max_speed: 0.0,
@@ -533,8 +534,7 @@ impl JetStateMachine {
                 let _ = ai.set_adjusts_destination(true);
             }
             Some(JetAIStateType::CirclingDeadAirfield) => {
-                self.circling_check_frame =
-                    TheGameLogic::get_frame().saturating_add(crate::common::LOGICFRAMES_PER_SECOND);
+                self.circling_airfield_search = AirfieldSearchCadence::begin();
                 if let Some(obj) = jet_ai.get_object() {
                     if let Ok(guard) = obj.read() {
                         if let Some(mut sound) =
@@ -1036,10 +1036,7 @@ impl JetStateMachine {
                         }
                     }
                 }
-                let now = TheGameLogic::get_frame();
-                if now >= self.circling_check_frame {
-                    self.circling_check_frame =
-                        now.saturating_add(crate::common::LOGICFRAMES_PER_SECOND);
+                if self.circling_airfield_search.tick() {
                     if let Some(new_airfield) = jet_ai.find_suitable_airfield() {
                         if let Ok(mut guard) = obj.write() {
                             if let Some(new_airfield_obj) =
@@ -1448,14 +1445,16 @@ impl JetAIUpdate {
     }
 
     fn find_suitable_airfield(&self) -> Option<ObjectID> {
-        let Some(pos) = self.with_object(|guard| *guard.get_position()) else {
+        let Some((pos, off_map)) =
+            self.with_object(|guard| (*guard.get_position(), guard.is_off_map()))
+        else {
             return None;
         };
         let Some(partition) = crate::helpers::ThePartitionManager::get() else {
             return None;
         };
         partition.get_closest_object(&pos, 999999.0, |candidate| {
-            if !candidate.is_kind_of(KindOf::FSAirfield) {
+            if !candidate.is_kind_of(KindOf::FSAirfield) || candidate.is_off_map() != off_map {
                 return false;
             }
             if candidate.is_effectively_dead() {
@@ -2686,6 +2685,7 @@ impl Snapshotable for JetAIUpdate {
         xfer_io(xfer.xfer_unsigned_int(&mut ready_frame))?;
         if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
             self.state_machine.rearm = AirfieldRearm::from_frame_state(duration, ready_frame);
+            self.state_machine.circling_airfield_search = AirfieldSearchCadence::default();
         }
 
         Ok(())
@@ -2967,6 +2967,7 @@ mod tests {
         }
 
         let mut restored = JetAIUpdate::new(ModuleDataHandle::new(JetAIUpdateModuleData::default()), 7);
+        restored.state_machine.circling_airfield_search = AirfieldSearchCadence::begin();
         {
             let cursor = Cursor::new(bytes);
             let mut load = XferLoad::new(cursor, 1);
@@ -2985,6 +2986,7 @@ mod tests {
         assert_eq!(restored.state_machine.pause_until, 40);
         assert_eq!(restored.state_machine.rearm.unwrap().frame_state(), (240, 250));
         assert_eq!(restored.state_machine.rearm.unwrap().clip_fraction(130), 0.5);
+        assert!(restored.state_machine.circling_airfield_search.tick());
         assert_eq!(restored.targeted_by, vec![3]);
         unregister_taxi_to_takeoff(7);
     }

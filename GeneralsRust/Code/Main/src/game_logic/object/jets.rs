@@ -1,5 +1,6 @@
 use super::*;
 use game_engine::common::ini::ini_locomotor::LocomotorStore;
+use generals_sim::airfield_search::AirfieldSearchCadence;
 
 /// C++ `JetAIUpdate` live-host residual (Wave 12).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -77,6 +78,8 @@ pub struct HostJetAi {
     /// Active C++ `JetOrHeliReloadAmmoState` duration and deadline.
     #[serde(default)]
     pub(crate) airfield_rearm: Option<generals_sim::airfield_rearm::AirfieldRearm>,
+    #[serde(skip)]
+    pub(crate) circling_airfield_search: AirfieldSearchCadence,
 }
 
 #[cfg(feature = "game_client")]
@@ -421,7 +424,6 @@ impl Object {
     /// Returns true when this call entered the state (play VoiceLowFuel).
     pub fn enter_circling_dead_airfield(
         &mut self,
-        now: u32,
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) -> bool {
         if self.jet_circling_dead_airfield() {
@@ -435,7 +437,7 @@ impl Object {
         self.set_locomotor_goal_none();
         self.unit_ai_runtime
             .enter_root(AIState::JetCirclingDeadAirfield);
-        self.jet_circling_airfield_check_frame = now.saturating_add(30);
+        self.jet_ai.circling_airfield_search = AirfieldSearchCadence::begin();
         self.target = None;
         self.set_status_attacking(false);
         self.set_status_moving(false);
@@ -454,7 +456,7 @@ impl Object {
         if self.jet_circling_dead_airfield() {
             self.unit_ai_runtime.enter_root(AIState::Uninitialized);
         }
-        self.jet_circling_airfield_check_frame = 0;
+        self.jet_ai.circling_airfield_search = Default::default();
     }
 
     pub(crate) fn enter_jet_return_control(
@@ -1028,6 +1030,12 @@ impl Object {
             self.jet_ai.attackers_miss_expire_frame = 0;
         }
         self.tick_jet_attack_locomotor(now, locomotors);
+
+        // The projected Idle state hides the active circling machine.
+        if self.jet_circling_dead_airfield() {
+            self.jet_ai.return_to_base_frame = 0;
+            return JetAiTickAction::None;
+        }
 
         let airborne = self.status.airborne_target
             && self.contained_by.is_none()

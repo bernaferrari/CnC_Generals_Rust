@@ -204,6 +204,7 @@ fn jet_from_snapshot(jet: &JetAiStateSnapshot) -> HostJetAi {
         lockon_runtime: None,
         engines_stopped: jet.engines_stopped,
         airfield_rearm: jet.airfield_rearm,
+        circling_airfield_search: Default::default(),
     }
 }
 
@@ -238,10 +239,13 @@ fn capture(game_logic: &GameLogic) -> JetAiRecordSnapshot {
         if object.jet_ai == HostJetAi::default() {
             continue;
         }
-        objects.push(JetAiObjectSnapshot {
-            object_id: id.0,
-            jet_ai: jet_to_snapshot(&object.jet_ai),
-        });
+        let jet_ai = jet_to_snapshot(&object.jet_ai);
+        if jet_ai != JetAiStateSnapshot::default() {
+            objects.push(JetAiObjectSnapshot {
+                object_id: id.0,
+                jet_ai,
+            });
+        }
     }
     JetAiRecordSnapshot { objects }
 }

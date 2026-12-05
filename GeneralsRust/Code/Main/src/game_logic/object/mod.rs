@@ -1882,10 +1882,6 @@ pub struct Object {
     /// C++ JetAIUpdate `m_producerLocation` — last airfield/spawn position.
     #[serde(default)]
     pub jet_producer_location: Option<[f32; 3]>,
-    /// C++ `JetOrHeliCirclingDeadAirfieldState` — hover at last airfield.
-    /// C++ CirclingDeadAirfield `m_checkAirfield` next findSuitableAirfield frame.
-    #[serde(default)]
-    pub jet_circling_airfield_check_frame: u32,
     /// A player-issued `ReturnToBase` is distinct from an empty
     /// ReturnToBase-reload clip.  While it is live, the authoritative
     /// airfield path keeps the C++ ParkingPlace reservation and completes the

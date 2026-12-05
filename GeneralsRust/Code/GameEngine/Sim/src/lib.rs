@@ -8,6 +8,7 @@ pub mod airfield_healing;
 pub mod airfield_parking;
 pub mod airfield_rearm;
 pub mod airfield_runways;
+pub mod airfield_search;
 pub mod angry_mob;
 pub mod armor;
 pub mod battle_plan;
