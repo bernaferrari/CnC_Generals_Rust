@@ -160,10 +160,8 @@ fn accepted_shot_materializes_in_its_receiving_world() {
         &mut world.attack_events,
         &mut ObjectAudio::record(&mut Vec::new()),
     ));
-    assert_eq!(shooter.last_fire_victim_host, target.0);
     assert_eq!(shooter.last_fire_slot, 1);
     assert_eq!(shooter.last_fire_damage, 12.0);
-    assert_eq!(shooter.last_fire_range, 150.0);
     assert_eq!(shooter.last_fire_sim_time, 9.5);
     assert_eq!(shooter.last_fire_frame, 77);
     assert_eq!(shooter.fire_intent_count, 1);

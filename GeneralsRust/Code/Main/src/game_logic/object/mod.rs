@@ -1466,18 +1466,12 @@ pub struct Object {
     /// C++ Weapon::m_leechWeaponRangeActive residual (tertiary).
     #[serde(default)]
     pub leech_range_active_tertiary: bool,
-    /// Host residual: last successful fire_at victim (host object id, 0 = none).
-    #[serde(default)]
-    pub last_fire_victim_host: u32,
     /// Host residual: weapon slot used on last successful fire_at.
     #[serde(default)]
     pub last_fire_slot: u8,
     /// Host residual: damage snapshot on last successful fire_at.
     #[serde(default)]
     pub last_fire_damage: f32,
-    /// Host residual: range snapshot on last successful fire_at.
-    #[serde(default)]
-    pub last_fire_range: f32,
     /// Host residual: sim time of last successful fire_at.
     #[serde(default)]
     pub last_fire_sim_time: f32,

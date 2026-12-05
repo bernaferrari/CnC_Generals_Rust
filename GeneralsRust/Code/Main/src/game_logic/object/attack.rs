@@ -1514,23 +1514,11 @@ impl Object {
             self.stamp_fire_sound_loop_after_shot(frame, fire_weapon_name, sound_events);
             self.stamp_auto_reload_when_idle_from_slot(slot, frame);
         }
-        {
-            let (dmg, rng) = self
-                .weapon_slot(slot)
-                .map(|w| (w.damage, w.range))
-                .unwrap_or((0.0, 0.0));
-            let frame = logic_frame;
-            let next_count = self.fire_intent_count.saturating_add(1);
-            {
-                self.last_fire_victim_host = target_id.map_or(0, |id| id.0);
-                self.last_fire_slot = slot;
-                self.last_fire_damage = dmg;
-                self.last_fire_range = rng;
-                self.last_fire_sim_time = current_time;
-                self.last_fire_frame = frame;
-                self.fire_intent_count = next_count;
-            }
-        }
+        self.last_fire_slot = slot;
+        self.last_fire_damage = self.weapon_slot(slot).map_or(0.0, |weapon| weapon.damage);
+        self.last_fire_sim_time = current_time;
+        self.last_fire_frame = logic_frame;
+        self.fire_intent_count = self.fire_intent_count.saturating_add(1);
     }
 
     pub(crate) fn move_to(
