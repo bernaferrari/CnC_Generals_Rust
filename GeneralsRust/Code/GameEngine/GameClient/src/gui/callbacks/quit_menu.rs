@@ -1135,6 +1135,7 @@ pub fn drive_os_wnd_quit_menu_prepare_exit_like_cpp(
 #[cfg(test)]
 mod os_wnd_tests {
     use super::*;
+    use crate::gui::game_window::WindowStatus;
     use crate::gui::callbacks::popup_save_load::{
         drive_os_wnd_popup_save_load_save_like_cpp, live_popup_save_load_window_present,
     };
