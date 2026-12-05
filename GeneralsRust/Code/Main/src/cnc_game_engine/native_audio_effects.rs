@@ -1071,7 +1071,7 @@ mod music_completion_tests {
         let mut files = crate::assets::ArchiveFileSystem::new();
         files.set_local_search_roots(Vec::new());
         for archive in ["INIZH.big", "MapsZH.big"] {
-            futures::executor::block_on(files.load_big_file(install.join(archive))).unwrap();
+            files.load_big_file(install.join(archive)).unwrap();
         }
 
         let (mut manager, playback) = recording_manager();

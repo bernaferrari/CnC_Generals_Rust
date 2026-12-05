@@ -153,7 +153,7 @@ mod tests {
         let archive = assets.archive_file_system_mut();
         archive.set_local_search_roots(Vec::new());
         for name in ["W3DZH.big", "TerrainZH.big"] {
-            futures::executor::block_on(archive.load_big_file(retail.join(name))).unwrap();
+            archive.load_big_file(retail.join(name)).unwrap();
         }
         let assets = Arc::new(Mutex::new(assets));
         let texture = "PTDogwod01.tga";

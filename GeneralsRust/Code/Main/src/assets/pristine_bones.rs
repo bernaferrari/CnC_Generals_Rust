@@ -308,7 +308,9 @@ mod tests {
         let archive = crate::fixture_content::retail_base_w3d_archive();
         let mut manager = crate::assets::AssetManager::new().unwrap();
         manager.archive_file_system_mut().set_local_search_roots(Vec::new());
-        futures::executor::block_on(manager.archive_file_system_mut().load_big_file(archive))
+        manager
+            .archive_file_system_mut()
+            .load_big_file(archive)
             .expect("retail base W3D archive");
         assert!(manager.cached_w3d_render_object_prototype("ABPatriot").is_none());
         assert!(manager.get_cached_model_ref("ABPatriot").is_none());
@@ -337,9 +339,10 @@ mod tests {
     fn retail_infantry_pristine_pose_resolves_its_separate_named_hierarchy() {
         let mut assets = crate::assets::AssetManager::new().unwrap();
         assets.archive_file_system_mut().set_local_search_roots(Vec::new());
-        futures::executor::block_on(assets.archive_file_system_mut().load_big_file(
-            crate::fixture_content::retail_base_w3d_archive(),
-        )).unwrap();
+        assets
+            .archive_file_system_mut()
+            .load_big_file(crate::fixture_content::retail_base_w3d_archive())
+            .unwrap();
 
         let assets = std::sync::Mutex::new(assets);
         for (model_key, hierarchy, animation) in [

@@ -1195,10 +1195,10 @@ fn retail_scud_storm_world() -> (GameLogic, ObjectId) {
     futures::executor::block_on(assets.init_cpu_content())
         .expect("retail archive CPU content");
     let base_archive = crate::fixture_content::retail_base_w3d_archive();
-    futures::executor::block_on(
-        assets.archive_file_system_mut().load_big_file(base_archive),
-    )
-    .expect("mount genuine base-game W3D.big");
+    assets
+        .archive_file_system_mut()
+        .load_big_file(base_archive)
+        .expect("mount genuine base-game W3D.big");
     let prewarm = assets.prewarm_weapon_barrel_topology_models_for_objects(["GLAScudStorm"]);
     assert!(
         prewarm.requested >= 1,

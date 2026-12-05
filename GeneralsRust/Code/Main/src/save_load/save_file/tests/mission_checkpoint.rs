@@ -49,7 +49,7 @@ fn load_campaigns() -> CampaignStore {
     let archive = crate::fixture_content::retail_zero_hour_big_archive("INIZH.big");
     let mut files = crate::assets::archive::ArchiveFileSystem::new();
     files.set_local_search_roots(Vec::new());
-    futures::executor::block_on(files.load_big_file(archive)).expect("mount retail INIZH.big");
+    files.load_big_file(archive).expect("mount retail INIZH.big");
     let bytes = files
         .read_optional_definition_source("Data/INI/Campaign.ini")
         .unwrap()
@@ -64,7 +64,7 @@ fn mount_nonfinal_score(definitions: &CampaignStore, rank_points: i32) -> (GameC
     let mut windows = crate::assets::archive::ArchiveFileSystem::new();
     windows.set_local_search_roots(Vec::new());
     let archive = crate::fixture_content::retail_zero_hour_big_archive("WindowZH.big");
-    futures::executor::block_on(windows.load_big_file(archive)).expect("mount retail WindowZH.big");
+    windows.load_big_file(archive).expect("mount retail WindowZH.big");
     let windows = std::cell::RefCell::new(windows);
     client.window_manager_owner().with_manager(|manager| {
         manager.bind_layout_source(move |path| {
