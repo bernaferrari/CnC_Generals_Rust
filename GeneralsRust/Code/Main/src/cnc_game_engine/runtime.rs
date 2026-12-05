@@ -464,10 +464,17 @@ impl RuntimeHostBridge {
     }
 
     pub(super) fn note_update_cpu(&mut self, elapsed: Duration) {
-        self.update_cpu_us_total = self
-            .update_cpu_us_total
-            .saturating_add(elapsed.as_micros() as u64);
+        // Steady-state accounting: the first InGame frames carry one-time warmup
+        // cost (shader compilation, terrain hydration, first-use lazy init) that
+        // is not representative of simulation cost. Match the audit methodology
+        // by skipping them; the mean is over frames after the warmup window.
+        const WARMUP_FRAMES: u64 = 180;
         self.update_cpu_samples = self.update_cpu_samples.saturating_add(1);
+        if self.update_cpu_samples > WARMUP_FRAMES {
+            self.update_cpu_us_total = self
+                .update_cpu_us_total
+                .saturating_add(elapsed.as_micros() as u64);
+        }
     }
 
     pub(super) fn publish_status(&mut self, snapshot: &RuntimeHostSnapshot) {
@@ -495,8 +502,9 @@ impl RuntimeHostBridge {
         for (index, (elapsed_ms, stage)) in self.boot_stages.iter().enumerate() {
             payload.push_str(&format!("bootstage.{index}={elapsed_ms}|{stage}\n"));
         }
-        if self.update_cpu_samples > 0 {
-            let mean_us = self.update_cpu_us_total / self.update_cpu_samples;
+        let steady_samples = self.update_cpu_samples.saturating_sub(180);
+        if steady_samples > 0 {
+            let mean_us = self.update_cpu_us_total / steady_samples;
             payload.push_str(&format!(
                 "update_cpu_ms={:.3}\n",
                 mean_us as f64 / 1000.0
