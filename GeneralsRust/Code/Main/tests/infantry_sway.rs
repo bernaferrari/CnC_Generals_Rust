@@ -112,7 +112,7 @@ fn admit(
     assert_eq!(game.host_objects().registered_len(), 1);
     assert_eq!(object.loco_appearance, binding.appearance);
     assert_eq!(object.wander_width_factor, width);
-    assert_eq!(object.allow_motive_force_while_airborne, airborne);
+    assert_eq!(object.allows_airborne_motive_force(), airborne);
     assert_eq!(object.downhill_only, downhill);
     assert_eq!(object.movement.max_speed, binding.movement.max_speed);
     assert_eq!(object.braking, binding.braking);
@@ -399,7 +399,7 @@ fn skip_then_resume(gate: &str) {
         assert!(object.downhill_only_blocks_goal(position.y, target.y));
     } else {
         assert!(object.height_treats_as_airborne(position.y));
-        assert!(!object.allow_motive_force_while_airborne);
+        assert!(!object.allows_airborne_motive_force());
     }
     active_guards(object, LocomotorAppearance::LegsTwo);
     let initial = phase(object);

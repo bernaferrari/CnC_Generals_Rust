@@ -836,8 +836,6 @@ fn publication_preserves_locomotor_height_turning_and_path_state() {
         o.no_slow_down_as_approaching_dest = true;
         o.turn_pivot_offset = -0.5;
         o.wander_width_factor = 0.2;
-        o.loco_apply_2d_friction_airborne = true;
-        o.loco_extra_2d_friction = 0.03;
         o.loco_preferred_height = 40.0;
         o.loco_preferred_height_damping = 0.7;
         o.loco_appearance = LocomotorAppearance::Wings;

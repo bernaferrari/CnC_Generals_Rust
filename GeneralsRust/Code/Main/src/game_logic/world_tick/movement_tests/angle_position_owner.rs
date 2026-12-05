@@ -29,12 +29,15 @@ fn angle_min_speed_uses_same_thrust_position_kernel_without_changing_canonical_g
         .add_kind_of(KindOf::Aircraft)
         .add_kind_of(KindOf::Vehicle);
     let mut object = Object::new(template, id, Team::USA);
-    hand_locomotor(&mut object, LocomotorAppearance::Thrust);
+    hand_locomotor_with(
+        &mut object,
+        LocomotorAppearance::Thrust,
+        &["AllowAirborneMotiveForce = Yes"],
+    );
     object.set_position(Vec3::new(20.0, 10.0, 20.0));
     object.loco_appearance = LocomotorAppearance::Thrust;
     object.loco_behavior_z = LocomotorBehaviorZ::NoZMotiveForce;
     object.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
-    object.allow_motive_force_while_airborne = true;
     // An airborne jet keeps its air Locomotor (JetAIUpdate
     // friend_setAllowAirLoco(TRUE)); only a grounded jet swaps to TAXIING.
     object.jet_ai.allow_air_loco = true;

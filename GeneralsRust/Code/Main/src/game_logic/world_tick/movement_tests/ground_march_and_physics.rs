@@ -775,9 +775,12 @@ fn march_applies_locomotor_physics_options() {
     let mut tmpl = ThingTemplate::new("LocoInf");
     tmpl.add_kind_of(KindOf::Infantry);
     let mut unit = Object::new(tmpl, ObjectId(9520), Team::USA);
-    hand_locomotor(&mut unit, LocomotorAppearance::Other);
+    hand_locomotor_with(
+        &mut unit,
+        LocomotorAppearance::Other,
+        &["Extra2DFriction = 0.1"],
+    );
     unit.ultra_accurate = true;
-    unit.loco_extra_2d_friction = 0.1;
     unit.stick_to_ground = false;
     unit.ground_height = 0.0;
     unit.set_position(Vec3::ZERO);

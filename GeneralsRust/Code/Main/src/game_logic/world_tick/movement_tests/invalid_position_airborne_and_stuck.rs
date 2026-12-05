@@ -149,7 +149,6 @@ fn treat_as_airborne_uses_three_frame_gravity() {
     let id = ObjectId(9814);
     let mut unit = ranger_at(9814, Vec3::new(0.0, 2.0, 0.0));
     unit.ground_height = 0.0;
-    unit.allow_motive_force_while_airborne = false;
     unit.movement.max_speed = 40.0;
     unit.movement.acceleration = 10_000.0;
     unit.movement.velocity = Vec3::ZERO;
@@ -172,10 +171,13 @@ fn no_slow_down_does_not_latch_is_braking_after_path_raise() {
     let mut tmpl = ThingTemplate::new("Aurora");
     tmpl.add_kind_of(KindOf::Aircraft);
     let mut jet = Object::new(tmpl, id, Team::USA);
-    hand_locomotor(&mut jet, LocomotorAppearance::Other);
+    hand_locomotor_with(
+        &mut jet,
+        LocomotorAppearance::Other,
+        &["AllowAirborneMotiveForce = Yes"],
+    );
     jet.set_position(Vec3::ZERO);
     jet.ground_height = 0.0;
-    jet.allow_motive_force_while_airborne = true;
     jet.no_slow_down_as_approaching_dest = true;
     jet.is_braking = true;
     jet.braking_factor = 5.0;
@@ -272,7 +274,6 @@ fn treat_as_airborne_still_plants_near_goal() {
     let last = Vec3::new(0.2, 2.0, 0.0);
     let mut unit = ranger_at(9817, start);
     unit.ground_height = 0.0;
-    unit.allow_motive_force_while_airborne = false;
     unit.close_enough_dist = Some(1.0);
     unit.movement.set_path_coords(vec![start, last]);
     unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
@@ -300,7 +301,6 @@ fn treat_as_airborne_still_applies_braking_cheat() {
     let id = ObjectId(9818);
     let mut unit = ranger_at(9818, Vec3::new(0.0, 2.0, 0.0));
     unit.ground_height = 0.0;
-    unit.allow_motive_force_while_airborne = false;
     unit.is_braking = true;
     unit.braking = 10.0;
     unit.movement.velocity = Vec3::new(30.0, 0.0, 0.0);
@@ -426,12 +426,15 @@ fn hover_ultra_accurate_slides_without_yaw() {
     let mut tmpl = ThingTemplate::new("ChinookSlide");
     tmpl.add_kind_of(KindOf::Aircraft);
     let mut heli = Object::new(tmpl, id, Team::USA);
-    hand_locomotor(&mut heli, LocomotorAppearance::Hover);
+    hand_locomotor_with(
+        &mut heli,
+        LocomotorAppearance::Hover,
+        &["AllowAirborneMotiveForce = Yes"],
+    );
     heli.set_position(Vec3::new(0.0, 0.0, 0.0));
     heli.set_orientation(0.0);
     heli.ground_height = 0.0;
     heli.loco_appearance = LocomotorAppearance::Hover;
-    heli.allow_motive_force_while_airborne = true;
     heli.ultra_accurate = true;
     heli.ultra_accurate_slide_factor = 3.0;
     heli.movement.max_speed = 150.0;
@@ -464,12 +467,15 @@ fn hover_ultra_accurate_slides_without_yaw() {
         ObjectId(9822),
         Team::USA,
     );
-    hand_locomotor(&mut braking, LocomotorAppearance::Hover);
+    hand_locomotor_with(
+        &mut braking,
+        LocomotorAppearance::Hover,
+        &["AllowAirborneMotiveForce = Yes"],
+    );
     braking.set_position(Vec3::ZERO);
     braking.set_orientation(0.0);
     braking.ground_height = 0.0;
     braking.loco_appearance = LocomotorAppearance::Hover;
-    braking.allow_motive_force_while_airborne = true;
     braking.ultra_accurate = true;
     braking.ultra_accurate_slide_factor = 3.0;
     braking.movement.max_speed = 150.0;
@@ -531,13 +537,17 @@ fn thrust_march_orients_to_velocity_not_goal() {
     let mut tmpl = ThingTemplate::new("ComancheThrust");
     tmpl.add_kind_of(KindOf::Aircraft);
     let mut heli = Object::new(tmpl, id, Team::USA);
+    hand_locomotor_with(
+        &mut heli,
+        LocomotorAppearance::Thrust,
+        &["AllowAirborneMotiveForce = Yes"],
+    );
     heli.set_position(Vec3::new(0.0, 10.0, 0.0));
     // Nose already along current velocity (−Z). Generic march would yaw
     // toward the +X goal; thrust keeps the nose on the velocity vector.
     heli.set_orientation(std::f32::consts::FRAC_PI_2);
     heli.ground_height = 0.0;
     heli.loco_appearance = LocomotorAppearance::Thrust;
-    heli.allow_motive_force_while_airborne = true;
     heli.min_speed = 5.0;
     heli.movement.max_speed = 50.0;
     heli.movement.acceleration = 100.0;

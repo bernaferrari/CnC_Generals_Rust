@@ -586,7 +586,7 @@ impl GameLogic {
             self.raw_terrain_ground_height_at(position)
         };
         let airborne = object.height_treats_as_airborne(position.y - ground);
-        let can_apply_motive = object.allow_motive_force_while_airborne || !airborne;
+        let can_apply_motive = object.allows_airborne_motive_force() || !airborne;
         let birth = std::sync::Arc::downgrade(&object.visual_draw_identity_token);
         let frame = self.frame;
         let dt = SECONDS_PER_LOGICFRAME_REAL;

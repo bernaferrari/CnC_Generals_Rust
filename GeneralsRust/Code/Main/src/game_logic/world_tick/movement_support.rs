@@ -1279,7 +1279,7 @@ impl GameLogic {
                     // 2D motive only. handleBehaviorZ, IS_BRAKING, braking cheat,
                     // path advance, hover OVER_WATER, and arrival still run
                     // (hq-hq4t8).
-                    let allow_2d_motive = obj.allow_motive_force_while_airborne
+                    let allow_2d_motive = obj.allows_airborne_motive_force()
                         || !obj
                             .height_treats_as_airborne(obj.get_position().y - ground_y - deck_drop);
                     if obj.is_rappelling() {

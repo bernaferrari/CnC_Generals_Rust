@@ -698,18 +698,9 @@ pub struct Object {
     /// Effective Locomotor braking deceleration (units/sec², host Movement space).
     #[serde(default = "default_braking")]
     pub braking: f32,
-    /// C++ Locomotor APPLY_2D_FRICTION_WHEN_AIRBORNE residual.
-    #[serde(default)]
-    pub loco_apply_2d_friction_airborne: bool,
-    /// C++ LocomotorTemplate::m_allowMotiveForceWhileAirborne residual.
-    #[serde(default)]
-    pub allow_motive_force_while_airborne: bool,
     /// C++ LocomotorTemplate::m_airborneTargetingHeight residual (INT_MAX if omitted).
     #[serde(default = "default_airborne_targeting_height")]
     pub airborne_targeting_height: i32,
-    /// C++ Locomotor extra2DFriction residual (added to physics extra_friction).
-    #[serde(default)]
-    pub loco_extra_2d_friction: f32,
     /// C++ PhysicsBehavior m_turning residual.
     #[serde(default)]
     pub physics_turning: PhysicsTurningType,

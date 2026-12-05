@@ -117,7 +117,8 @@ fn active_guards(object: &Object, ultra: bool) {
     // Keep the ordinary physics options installed by the public ultra setter.
     assert_eq!(object.lateral_friction, 0.15);
     assert_eq!(object.forward_friction, 0.15);
-    assert_eq!(object.loco_extra_2d_friction, 0.0);
+    let definition = object.locomotor_definition().expect("authored Other locomotor");
+    assert_eq!(definition.extra_2d_friction, 0.0);
     assert_eq!(object.extra_friction, if ultra { 0.5 } else { 0.0 });
     assert_eq!(
         object.get_lateral_friction(),
@@ -125,7 +126,7 @@ fn active_guards(object: &Object, ultra: bool) {
     );
     assert_eq!(
         object.apply_friction_2d_when_airborne,
-        object.loco_apply_2d_friction_airborne
+        definition.apply_2d_friction_when_airborne
     );
 }
 

@@ -792,12 +792,15 @@ fn climber_descent_reverses_toward_goal() {
         tmpl.add_kind_of(KindOf::Infantry);
         Object::new(tmpl, id, Team::USA)
     };
-    hand_locomotor(&mut unit, LocomotorAppearance::Climber);
+    hand_locomotor_with(
+        &mut unit,
+        LocomotorAppearance::Climber,
+        &["AllowAirborneMotiveForce = Yes"],
+    );
     unit.loco_appearance = LocomotorAppearance::Climber;
     unit.loco_behavior_z = LocomotorBehaviorZ::NoZMotiveForce;
     // Height-map interpolation at a cell edge can report ground << 20 and
     // trip treatAsAirborne (~0.64wu). Motive still applies on the cliff.
-    unit.allow_motive_force_while_airborne = true;
     unit.set_position(start);
     // Already facing away so angleCoeff is 0 and reverse drive is live
     // this frame (Locomotor.cpp:1760-1774).

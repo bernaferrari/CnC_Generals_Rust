@@ -1398,14 +1398,22 @@ mod tests {
     }
 
     #[test]
-    fn selected_locomotor_owns_dead_motion_across_same_id_worlds_and_restore() {
+    fn selected_locomotor_owns_physics_options_across_same_id_worlds_and_restore() {
         fn world(works_when_dead: bool) -> (GameLogic, ObjectId) {
             const NAME: &str = "OwnedFlight";
             let mut catalog = LocomotorStore::new_owned();
             let enabled = if works_when_dead { "Yes" } else { "No" };
+            let friction = if works_when_dead { 0.25 } else { 0.125 };
             catalog
                 .apply_source(&format!(
-                    "Locomotor {NAME}\nSurfaces = AIR\nSpeed = 60\nLocomotorWorksWhenDead = {enabled}\nEnd\n"
+                    "Locomotor {NAME}
+                     Surfaces = AIR
+                     Speed = 60
+                     LocomotorWorksWhenDead = {enabled}
+                     AllowAirborneMotiveForce = {enabled}
+                     Apply2DFrictionWhenAirborne = {enabled}
+                     Extra2DFriction = {friction}
+                     End\n"
                 ))
                 .unwrap();
             let mut world = GameLogic::new();
@@ -1426,13 +1434,21 @@ mod tests {
         let builder = crate::save_load::SnapshotBuilder::new();
         let saved = builder.create_world_snapshot(&a).unwrap();
 
-        for (world, skip_dead_motion) in [(&mut a, false), (&mut b, true)] {
+        for (world, enabled, friction) in [(&mut a, true, 0.75), (&mut b, false, 0.625)] {
             let actor = world.host_object_mut(id).unwrap();
+            actor.set_ultra_accurate(true);
+            assert_eq!(actor.extra_friction, friction);
+            assert_eq!(actor.apply_friction_2d_when_airborne, enabled);
+            assert_eq!(actor.allows_airborne_motive_force(), enabled);
             actor.health.current = 0.0;
-            assert_eq!(actor.host_skip_dead_locomotor(), skip_dead_motion);
+            assert_eq!(actor.host_skip_dead_locomotor(), !enabled);
         }
         builder.restore_from_snapshot(&saved, &mut a).unwrap();
         let restored = a.host_object_mut(id).unwrap();
+        restored.set_locomotor_physics_options();
+        assert_eq!(restored.extra_friction, 0.25);
+        assert!(restored.apply_friction_2d_when_airborne);
+        assert!(restored.allows_airborne_motive_force());
         restored.health.current = 0.0;
         assert!(!restored.host_skip_dead_locomotor());
         assert!(b.host_object(id).unwrap().host_skip_dead_locomotor());

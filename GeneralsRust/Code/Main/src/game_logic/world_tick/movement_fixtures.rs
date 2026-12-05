@@ -36,7 +36,7 @@ pub(super) fn hand_lift_locomotor(unit: &mut Object, appearance: LocomotorAppear
     hand_locomotor_with(unit, appearance, &["Lift = 1000000", "LiftDamaged = 1000000"]);
 }
 
-fn hand_locomotor_with(unit: &mut Object, appearance: LocomotorAppearance, extra: &[&str]) {
+pub(super) fn hand_locomotor_with(unit: &mut Object, appearance: LocomotorAppearance, extra: &[&str]) {
     let (surfaces, token) = match appearance {
         LocomotorAppearance::Other => ("GROUND", "OTHER"),
         LocomotorAppearance::LegsTwo => ("GROUND", "TWO_LEGS"),

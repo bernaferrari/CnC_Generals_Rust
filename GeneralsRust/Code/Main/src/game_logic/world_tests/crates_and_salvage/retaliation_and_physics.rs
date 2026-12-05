@@ -3183,7 +3183,7 @@ fn ultra_accurate_adds_extra_friction() {
     let mut t = ThingTemplate::new("UA");
     t.add_kind_of(KindOf::Infantry);
     let mut o = Object::new(t, ObjectId(973), Team::USA);
-    o.loco_extra_2d_friction = 0.1;
+    crate::fixture_content::locomote(&mut o, &["Surfaces = GROUND", "Extra2DFriction = 0.1"]);
     o.ultra_accurate = true;
     o.set_locomotor_physics_options();
     assert!((o.extra_friction - 0.6).abs() < 1e-5);
@@ -3384,9 +3384,15 @@ fn loco_set_physics_options_sticks_infantry() {
     let mut t = ThingTemplate::new("LocoInf");
     t.add_kind_of(KindOf::Infantry);
     let mut o = Object::new(t, ObjectId(952), Team::USA);
+    crate::fixture_content::locomote(
+        &mut o,
+        &[
+            "Surfaces = GROUND",
+            "Extra2DFriction = 0.2",
+            "Apply2DFrictionWhenAirborne = Yes",
+        ],
+    );
     o.stick_to_ground = true;
-    o.loco_extra_2d_friction = 0.2;
-    o.loco_apply_2d_friction_airborne = true;
     o.set_locomotor_physics_options();
     assert!(o.stick_to_ground);
     assert!((o.extra_friction - 0.2).abs() < 1e-6);

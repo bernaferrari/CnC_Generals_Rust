@@ -1001,6 +1001,17 @@ impl Object {
         )
     }
 
+    pub fn locomotor_definition(
+        &self,
+    ) -> Option<&generals_sim::object::locomotor_definition::LocomotorDefinition> {
+        self.selected_locomotor_definition.as_ref()
+    }
+
+    pub fn allows_airborne_motive_force(&self) -> bool {
+        self.locomotor_definition()
+            .is_some_and(|definition| definition.allow_motive_force_while_airborne)
+    }
+
     /// C++ Locomotor::setPhysicsOptions residual.
     pub fn set_locomotor_physics_options(&mut self) {
         // C++ EXTRA_FRIC 0.5 when ULTRA_ACCURATE. Last-writer vs OCL/SlowDeath:
@@ -1014,9 +1025,14 @@ impl Object {
                 .unwrap_or(true)
         {
             let ultra = if self.ultra_accurate { 0.5 } else { 0.0 };
-            self.extra_friction = self.loco_extra_2d_friction + ultra;
+            self.extra_friction = self
+                .locomotor_definition()
+                .map_or(0.0, |definition| definition.extra_2d_friction)
+                + ultra;
         }
-        self.apply_friction_2d_when_airborne = self.loco_apply_2d_friction_airborne;
+        self.apply_friction_2d_when_airborne = self
+            .locomotor_definition()
+            .is_some_and(|definition| definition.apply_2d_friction_when_airborne);
         // C++ setStickToGround(getStickToGround()). The binding already wrote
         // the template flag. Do not force every infantry unit on.
         if self.is_kind_of(crate::game_logic::KindOf::Infantry) {
