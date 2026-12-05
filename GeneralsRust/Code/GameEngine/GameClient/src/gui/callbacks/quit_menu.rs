@@ -1241,7 +1241,17 @@ mod os_wnd_tests {
         game_engine::common::ini::ini_game_data::ensure_global_data()
             .write()
             .set_path_user_data(user_data.path().to_str().unwrap().to_owned());
+        std::fs::write(
+            user_data.path().join("Options.ini"),
+            "Resolution = 1360 768\nMusicVolume = 35\n",
+        )
+        .unwrap();
         with_fixture(|effects| {
+            effects.menu_world = Some(crate::gui::campaign_launch_host_bridge::MenuWorldFacts {
+                in_game: true,
+                game_mode: generals_game_domain::primitives::GAME_SKIRMISH,
+                ..effects.menu_world()
+            });
             effects.with_manager(|manager, effects| manager.reset(effects));
             assert!(effects.with_manager(ensure_live_quit_menu_layout));
             assert!(drive_os_wnd_quit_menu_options_like_cpp(effects));
@@ -1252,6 +1262,10 @@ mod os_wnd_tests {
                     .expect("retail Options layout");
                 assert!(!parent.borrow().is_hidden());
                 assert!(parent.borrow().get_status().contains(WindowStatus::NO_FOCUS));
+                let resolution = manager
+                    .find_window_by_name("OptionsMenu.wnd:ComboBoxResolution")
+                    .expect("retail resolution control");
+                assert!(!resolution.borrow().is_enabled());
             });
             assert!(crate::gui::dispatch_os_click_named_window(
                 "OptionsMenu.wnd:ButtonDefaults",
@@ -1273,6 +1287,10 @@ mod os_wnd_tests {
             let mut preferences = game_engine::common::user_preferences::UserPreferences::new();
             assert!(preferences.load("Options.ini"));
             assert_eq!(preferences.get_int("MusicVolume"), Some(60));
+            assert_eq!(preferences.get_string_or("Resolution", ""), "1360 768");
+            assert!(effects.with_manager(|manager, _| manager
+                .find_window_by_name("QuitMenu.wnd:ButtonOptions")
+                .is_some()));
         });
     }
 

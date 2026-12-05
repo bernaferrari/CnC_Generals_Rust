@@ -310,8 +310,11 @@ impl OptionsMenu {
             .unwrap_or(0)
     }
 
-    pub(super) fn should_reset_resolution_on_defaults() -> bool {
-        !TheGameLogic::is_in_game() || TheGameLogic::get_game_mode() == GAME_SHELL
+    fn in_active_match(effects: &WindowEventEffects<'_>) -> bool {
+        effects.menu_world.map_or_else(
+            || TheGameLogic::is_in_game() && TheGameLogic::get_game_mode() != GAME_SHELL,
+            |world| world.in_game && !world.in_shell_game,
+        )
     }
 
     pub(super) fn set_window_hidden(
@@ -973,16 +976,14 @@ impl OptionsMenu {
             effects,
         );
         Self::set_checkbox(self.check_props_id, true, receiving_manager, effects);
-        // C++ setDefaults: comboBoxDetail = findStaticLODLevel()
-        let recommended = game_engine::common::game_lod::find_static_lod_level();
-        Self::set_combo_selected(
-            self.combo_detail_id,
-            Self::detail_index_from_name(&recommended),
-            receiving_manager,
-            effects,
-        );
-
-        if Self::should_reset_resolution_on_defaults() {
+        if !Self::in_active_match(effects) {
+            let recommended = game_engine::common::game_lod::find_static_lod_level();
+            Self::set_combo_selected(
+                self.combo_detail_id,
+                Self::detail_index_from_name(&recommended),
+                receiving_manager,
+                effects,
+            );
             Self::set_combo_selected(
                 self.combo_resolution_id,
                 self.default_resolution_index(),
@@ -1015,7 +1016,6 @@ impl OptionsMenu {
             default_music,
             default_sfx,
             default_voice,
-            default_res,
         ) = {
             let global = runtime_global_data::read();
             (
@@ -1025,7 +1025,6 @@ impl OptionsMenu {
                 (global.music_volume_factor * 100.0) as i32,
                 (global.sfx_volume_factor * 100.0) as i32,
                 (global.voice_volume_factor * 100.0) as i32,
-                (global.writable.x_resolution, global.writable.y_resolution),
             )
         };
 
@@ -1053,28 +1052,20 @@ impl OptionsMenu {
                     .map(|i| i as i32)
             })
             .unwrap_or_else(|| pref.get_int_or("AntiAliasing", 0));
-        let resolution = host
-            .as_ref()
-            .map(|h| h.resolution)
-            .or_else(|| {
-                self.resolution_modes
-                    .get(
-                        effects
-                            .with_manager(|receiving_manager, effects| {
-                                Self::combo_selected_index(
-                                    self.combo_resolution_id,
-                                    receiving_manager,
-                                    effects,
-                                )
-                            })
-                            .unwrap_or(0),
-                    )
-                    .copied()
-            })
-            .unwrap_or_else(|| {
-                parse_resolution_pref(pref.get_string("Resolution").map(|s| s.as_str()))
-                    .unwrap_or(default_res)
-            });
+        let in_active_match = Self::in_active_match(effects);
+        let resolution = if in_active_match {
+            old_resolution
+        } else {
+            host.as_ref()
+                .map(|values| values.resolution)
+                .or_else(|| {
+                    let index = effects.with_manager(|manager, effects| {
+                        Self::combo_selected_index(self.combo_resolution_id, manager, effects)
+                    })?;
+                    self.resolution_modes.get(index).copied()
+                })
+                .unwrap_or(old_resolution)
+        };
 
         let alternate_mouse = host.as_ref().map(|h| h.alternate_mouse).unwrap_or_else(|| {
             effects.with_manager(|receiving_manager, effects| {
@@ -1297,7 +1288,9 @@ impl OptionsMenu {
         let texture_reduction = 2 - texture_resolution;
         let detail_name = Self::detail_name_from_index(detail_index);
 
-        pref.set_string("Resolution", format!("{} {}", resolution.0, resolution.1));
+        if !in_active_match {
+            pref.set_string("Resolution", format!("{} {}", resolution.0, resolution.1));
+        }
         pref.set_int("AntiAliasing", anti_aliasing);
         pref.set_string("StaticGameLOD", detail_name.to_string());
         if let Some(scroll_speed) = scroll_speed {
@@ -1577,7 +1570,7 @@ impl OptionsMenu {
             None => self.apply_options(effects),
         };
         let options_overlay_open = options_overlay_is_open();
-        if !TheGameLogic::is_in_game() || TheGameLogic::get_game_mode() == GAME_SHELL {
+        if !Self::in_active_match(effects) {
             destroy_quit_menu(effects);
         }
         self.close_menu(effects);
@@ -1615,9 +1608,7 @@ impl OptionsMenu {
                 effects,
             )
         });
-        let in_game_locked =
-            TheGameLogic::is_in_game() && TheGameLogic::get_game_mode() != GAME_SHELL;
-        if in_game_locked || options_overlay_is_open() {
+        if Self::in_active_match(effects) || options_overlay_is_open() {
             effects.with_manager(|receiving_manager, effects| {
                 Self::set_window_enabled(self.combo_lan_ip_id, false, receiving_manager, effects)
             });

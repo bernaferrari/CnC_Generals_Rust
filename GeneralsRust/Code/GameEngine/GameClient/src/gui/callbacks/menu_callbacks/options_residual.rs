@@ -69,14 +69,6 @@ impl Default for HostOptionsApply {
     }
 }
 
-pub(super) fn parse_resolution_pref(raw: Option<&str>) -> Option<(i32, i32)> {
-    let raw = raw?;
-    let mut parts = raw.split(|c: char| c.is_ascii_whitespace() || c == 'x' || c == 'X');
-    let w = parts.next()?.parse::<i32>().ok()?;
-    let h = parts.next()?.parse::<i32>().ok()?;
-    if w > 0 && h > 0 { Some((w, h)) } else { None }
-}
-
 /// C++ Accept: `TheDisplay->setGamma` + flat Options.ini + live volumes.
 pub fn apply_options_menu_like_cpp(effects: &mut WindowEventEffects<'_>) -> bool {
     effects.with_options_menu(|menu, effects| {
