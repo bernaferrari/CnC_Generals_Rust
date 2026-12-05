@@ -34,7 +34,6 @@ fn invalid_receiving_definition_rejects_before_live_objects_are_cleared_or_resto
             .restore_all_objects(
                 &snapshot.objects,
                 snapshot.next_object_id,
-                &Default::default(),
                 &mut receiving
             )
             .is_err()

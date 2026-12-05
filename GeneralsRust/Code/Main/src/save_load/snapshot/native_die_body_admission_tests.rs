@@ -57,7 +57,7 @@ fn native_die_saved_inactive_unset_receiving_body_rejects_forged_fx_before_mutat
     assert!(error.to_string().contains("live unstarted Body"));
     assert_eq!(receiving.get_current_frame(), 779);
     assert!(receiving.host_objects().registered_is_empty());
-    // Explicitly incompatible receiving Body metadata must still fail BDKD.
+    // Explicitly incompatible receiving Body metadata must reject the Object record.
     receiving
         .templates
         .get_mut("NativeReceiptOwner")

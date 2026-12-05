@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 /// ActiveBody subclasses expose health/history; InactiveBody inherits the
 /// empty BodyModule interface. This is effective immutable content, not status.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum BodyKind {
     Active,
     Inactive,

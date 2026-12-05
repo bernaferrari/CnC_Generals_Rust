@@ -30,7 +30,7 @@ impl<'de> Deserialize<'de> for Thing {
             cached_yaw_facing: None,
         };
         // Raw predecessor Thing records contain only legacy bounds caches.
-        // The complete WorldSnapshot GMSH tail restores a changed live shape.
+        // The typed Object record restores a changed live shape.
         thing.geometry.shape = Some(thing.template.geometry_info);
         thing.update_cache();
         Ok(thing)

@@ -16,7 +16,6 @@ fn validate_fixture(
         decoded,
         snapshot,
         receiving,
-        &HashMap::new(),
         continuations,
         &death_states,
     )

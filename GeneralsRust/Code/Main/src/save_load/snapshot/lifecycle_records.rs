@@ -5,7 +5,6 @@ use generals_sim::angry_mob::AngryMobRecordSnapshot;
 use super::auto_deposit_persist::AutoDepositRecordSnapshot;
 use super::battle_plan_persist::BattlePlanRecordSnapshot;
 use super::booby_trap_persist::BoobyTrapRecordSnapshot;
-use super::body_kind_persist::BodyKindRecordSnapshot;
 use super::carpet_bomb_persist::CarpetBombRecordSnapshot;
 use super::chinook_ai_persist::ChinookAiRecordSnapshot;
 use super::combat_projectile_persist::CombatContinuationSnapshot;
@@ -15,7 +14,6 @@ use super::dock_queue_persist::DockQueueRecordSnapshot;
 use super::dynamic_shroud_persist::DynamicShroudRegistrySnapshot;
 use super::firewall_persist::FireWallRecordSnapshot;
 use super::garrison_firepoint_persist::GarrisonFirepointRecordSnapshot;
-use super::geometry_shape_persist::GeometryShapeRecordSnapshot;
 use super::gps_scrambler_persist::GpsScramblerRecordSnapshot;
 use super::hacker_income_persist::HackerIncomeRecordSnapshot;
 use super::helix_napalm_persist::HelixNapalmRecordSnapshot;
@@ -60,12 +58,6 @@ pub struct LifecycleRecordSnapshots {
     pub combat_projectile: Option<CombatContinuationSnapshot>,
     #[serde(default)]
     pub partition_continuation: Option<PartitionContinuationRecordSnapshot>,
-    /// Mutable shape and exact extents for each saved Object.
-    #[serde(default)]
-    pub geometry_shapes: Option<Vec<GeometryShapeRecordSnapshot>>,
-    /// Body module class for each saved Object.
-    #[serde(default)]
-    pub body_kinds: Option<Vec<BodyKindRecordSnapshot>>,
     /// Native lifecycle continuation and transport payload latches.
     #[serde(default)]
     pub native_lifecycle: Option<NativeLifecycleRecordSnapshot>,
@@ -173,17 +165,11 @@ pub struct LifecycleRecordSnapshots {
 impl LifecycleRecordSnapshots {
     /// Validate each world continuation before creating a receiving world.
     pub(super) fn validate(&self) -> SaveLoadResult<()> {
-        if let Some(rows) = &self.body_kinds {
-            super::body_kind_persist::validate_typed_payload(rows)?;
-        }
         if let Some(rows) = &self.object_order {
             super::object_order_persist::validate_typed_payload(rows)?;
         }
         if let Some(rows) = &self.object_layers {
             super::object_layer_persist::validate_typed_payload(rows)?;
-        }
-        if let Some(rows) = &self.geometry_shapes {
-            super::geometry_shape_persist::validate_typed_payload(rows)?;
         }
         if let Some(rows) = &self.repair_dock {
             super::repair_dock_persist::validate_typed_payload(rows)?;

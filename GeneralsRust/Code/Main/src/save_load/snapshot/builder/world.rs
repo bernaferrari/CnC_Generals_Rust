@@ -110,7 +110,7 @@ impl SnapshotBuilder {
         }
         // Validate detached lifecycle state before changing receiving terrain.
         super::super::player_team_chunks::validate_world_capsule(snapshot)?;
-        super::super::world_codec::validate_power_owner_records(snapshot)?;
+        super::super::world_codec::validate_entity_records(snapshot)?;
         snapshot.lifecycle_records.validate()?;
         snapshot.lifecycle_footers.validate()?;
         super::super::mob_member_persist::validate(snapshot)?;
@@ -204,8 +204,6 @@ impl SnapshotBuilder {
         let combat_projectile = super::super::combat_projectile_persist::capture_record(game_logic, &pending_combat)?;
         use crate::save_load::snapshot;
         let lifecycle_records = snapshot::LifecycleRecordSnapshots {
-            geometry_shapes: Some(snapshot::geometry_shape_persist::capture_record(game_logic)),
-            body_kinds: Some(snapshot::body_kind_persist::capture_record(game_logic)),
             original_disabled: Some(snapshot::original_disabled_persist::capture_record(
                 game_logic,
             )?),
@@ -464,7 +462,7 @@ impl SnapshotBuilder {
                 &object.template_name,
             )?;
         }
-        super::super::world_codec::validate_power_owner_records(snapshot)?;
+        super::super::world_codec::validate_entity_records(snapshot)?;
         snapshot.lifecycle_records.validate()?;
         snapshot.lifecycle_footers.validate()?;
         super::super::mob_member_persist::validate(snapshot)?;
@@ -595,6 +593,9 @@ impl SnapshotBuilder {
             )
             .map_err(SaveLoadError::Corrupted)?;
         self.validate_receiving_object_templates(&snapshot.objects, game_logic)?;
+        for object in snapshot.objects.values() {
+            object.validate_receiving_body(game_logic)?;
+        }
         let initial_skirmish = super::super::initial_skirmish::read_for_restore_with_settings(
             snapshot,
             game_logic.player_template_definitions.as_ref(),
@@ -645,16 +646,6 @@ impl SnapshotBuilder {
             partition_continuation.state.as_ref(),
             &snapshot.objects,
             &snapshot.shroud,
-        )?;
-        let geometry_shapes = snapshot.lifecycle_records.geometry_shapes.as_deref();
-        super::super::geometry_shape_persist::validate(
-            geometry_shapes,
-            &snapshot.objects,
-        )?;
-        let body_kinds = super::super::body_kind_persist::validate(
-            snapshot.lifecycle_records.body_kinds.as_deref(),
-            &snapshot.objects,
-            game_logic,
         )?;
         let native_lifecycle = super::super::native_lifecycle_persist::prepare(
             snapshot.lifecycle_records.native_lifecycle.as_ref(),
@@ -718,7 +709,6 @@ impl SnapshotBuilder {
             &native_die,
             snapshot,
             game_logic,
-            &body_kinds,
             object_continuations,
             &death_states,
         )?;
@@ -920,13 +910,11 @@ impl SnapshotBuilder {
         self.restore_player_energy(snapshot, game_logic)?;
         self.restore_player_template_bindings(snapshot, game_logic)?;
         self.restore_all_teams(&snapshot.teams, game_logic)?;
-        self.restore_all_objects_with_geometry(
+        self.restore_object_roster(
             &snapshot.objects,
             snapshot.next_object_id,
-            &body_kinds,
             &native_lifecycle_runtimes,
             object_order,
-            &super::super::geometry_shape_persist::shapes(geometry_shapes),
             &super::super::original_disabled_persist::script_status_flags(
                 original_disabled.records,
             ),

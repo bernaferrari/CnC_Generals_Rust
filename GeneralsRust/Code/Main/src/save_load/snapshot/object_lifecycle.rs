@@ -12,6 +12,8 @@ use std::fmt;
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ObjectLifecycleSnapshot {
     pub object_status_bits: u64,
+    pub(crate) body_kind: Option<crate::game_logic::thing::BodyKind>,
+    pub(crate) geometry_shape: Option<generals_sim::object::GeometryShape>,
     pub(crate) behaviors: Box<ObjectBehaviorRecords>,
     pub(crate) components: ObjectLifecycleComponents,
 }

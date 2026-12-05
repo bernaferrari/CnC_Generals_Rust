@@ -126,38 +126,13 @@ impl SnapshotBuilder {
         &self,
         objects: &BTreeMap<ObjectId, ObjectSnapshot>,
         next_object_id: u32,
-        body_kinds: &HashMap<ObjectId, crate::game_logic::thing::BodyKind>,
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
-        self.restore_all_objects_with_native_lifecycle(
+        self.restore_object_roster(
             objects,
             next_object_id,
-            body_kinds,
             &HashMap::new(),
             None,
-            game_logic,
-        )
-    }
-
-    pub(super) fn restore_all_objects_with_native_lifecycle(
-        &self,
-        objects: &BTreeMap<ObjectId, ObjectSnapshot>,
-        next_object_id: u32,
-        body_kinds: &HashMap<ObjectId, crate::game_logic::thing::BodyKind>,
-        native_lifecycle: &HashMap<
-            ObjectId,
-            crate::game_logic::native_lifecycle::NativeLifecycleRuntime,
-        >,
-        saved_order: Option<&[ObjectId]>,
-        game_logic: &mut GameLogic,
-    ) -> SaveLoadResult<()> {
-        self.restore_all_objects_with_geometry(
-            objects,
-            next_object_id,
-            body_kinds,
-            native_lifecycle,
-            saved_order,
-            &HashMap::new(),
             &HashMap::new(),
             &HashMap::new(),
             false,
@@ -165,17 +140,15 @@ impl SnapshotBuilder {
         )
     }
 
-    pub(super) fn restore_all_objects_with_geometry(
+    pub(super) fn restore_object_roster(
         &self,
         objects: &BTreeMap<ObjectId, ObjectSnapshot>,
         next_object_id: u32,
-        body_kinds: &HashMap<ObjectId, crate::game_logic::thing::BodyKind>,
         native_lifecycle: &HashMap<
             ObjectId,
             crate::game_logic::native_lifecycle::NativeLifecycleRuntime,
         >,
         saved_order: Option<&[ObjectId]>,
-        geometry: &HashMap<ObjectId, crate::game_logic::HostGeometryInfo>,
         script_status_flags: &HashMap<ObjectId, bool>,
         current_layers: &HashMap<ObjectId, u8>,
         pathfinder_ready: bool,
@@ -233,19 +206,8 @@ impl SnapshotBuilder {
             let snapshot = objects.get(&id).ok_or_else(|| {
                 SaveLoadError::Corrupted(format!("Missing snapshot for object {}", id))
             })?;
-            // Admit one checked saved shape before this Object's module
-            // restoration. The row is operation-local reconstruction input.
-            let mut shaped;
-            let snapshot = if let Some(shape) = geometry.get(&id) {
-                shaped = snapshot.clone();
-                shaped.geometry.shape = Some(*shape);
-                &shaped
-            } else {
-                snapshot
-            };
-            self.restore_object_with_body_kind(
+            self.restore_object_with_context(
                 snapshot,
-                body_kinds.get(&snapshot.id).copied(),
                 native_lifecycle.get(&snapshot.id),
                 script_status_flags.get(&snapshot.id).copied(),
                 current_layers.get(&snapshot.id).copied(),
@@ -301,8 +263,10 @@ impl SnapshotBuilder {
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
         validate_object_transform(snapshot)?;
-        self.restore_object_with_body_kind(
-            snapshot, None, None, None, None, false, game_logic,
+        snapshot.validate_geometry_shape()?;
+        snapshot.validate_receiving_body(game_logic)?;
+        self.restore_object_with_context(
+            snapshot, None, None, None, false, game_logic,
         )
     }
 
@@ -526,10 +490,9 @@ impl SnapshotBuilder {
         super::containment_admission::resolve_parents(objects)
     }
 
-    fn restore_object_with_body_kind(
+    fn restore_object_with_context(
         &self,
         snapshot: &ObjectSnapshot,
-        body_kind: Option<crate::game_logic::thing::BodyKind>,
         native_lifecycle: Option<&crate::game_logic::native_lifecycle::NativeLifecycleRuntime>,
         script_status_disabled: Option<bool>,
         current_layer: Option<u8>,
@@ -589,7 +552,7 @@ impl SnapshotBuilder {
             template.armor_definitions = Some(catalog.clone());
         }
 
-        if let Some(kind) = body_kind {
+        if let Some(kind) = snapshot.lifecycle.body_kind {
             template.body_kind = Some(kind);
         }
         if let Some(runtime) = native_lifecycle {
@@ -688,7 +651,7 @@ impl SnapshotBuilder {
         object.set_geometry_bounds_min(snapshot.geometry.bounds_min);
         object.set_geometry_bounds_max(snapshot.geometry.bounds_max);
         object.set_geometry_radius(snapshot.geometry.radius);
-        if let Some(shape) = snapshot.geometry.shape {
+        if let Some(shape) = snapshot.lifecycle.geometry_shape {
             object.set_geometry_shape(shape);
         }
         // C++ Object ctor instantiates ChinookAIUpdate / TransportContain

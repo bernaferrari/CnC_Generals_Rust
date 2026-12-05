@@ -589,3 +589,43 @@ impl Default for CollectorRuntimeSnapshot {
         }
     }
 }
+
+impl ObjectSnapshot {
+    pub(super) fn validate_geometry_shape(&self) -> crate::save_load::SaveLoadResult<()> {
+        if let Some(shape) = self.lifecycle.geometry_shape
+            && [shape.height, shape.major_radius, shape.minor_radius]
+                .into_iter()
+                .any(|value| !value.is_finite() || value < 0.0)
+        {
+            return Err(crate::save_load::SaveLoadError::Corrupted(format!(
+                "mutable geometry continuation for {}: invalid shape extent",
+                self.id
+            )));
+        }
+        Ok(())
+    }
+
+    pub(super) fn validate_receiving_body(
+        &self,
+        world: &crate::game_logic::GameLogic,
+    ) -> crate::save_load::SaveLoadResult<()> {
+        let Some(kind) = self.lifecycle.body_kind else {
+            return Ok(());
+        };
+        let template = super::receiving_template::resolve(world, &self.template_name)?;
+        if let Some(template) = template.as_deref() {
+            if let Some(error) = &template.body_definition_error {
+                return Err(crate::save_load::SaveLoadError::Corrupted(format!(
+                    "body-kind continuation: receiving Body definition invalid: {error}"
+                )));
+            }
+            if template.body_kind.is_some_and(|loaded| loaded != kind) {
+                return Err(crate::save_load::SaveLoadError::Corrupted(format!(
+                    "body-kind continuation: Body class differs from saved module for {}",
+                    self.template_name
+                )));
+            }
+        }
+        Ok(())
+    }
+}

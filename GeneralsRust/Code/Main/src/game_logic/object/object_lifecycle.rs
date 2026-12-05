@@ -11,6 +11,8 @@ impl Object {
     ) -> Result<ObjectLifecycleSnapshot, ObjectLifecycleError> {
         Ok(ObjectLifecycleSnapshot {
             object_status_bits: self.core.object_status_bits,
+            body_kind: self.thing().template.body_kind,
+            geometry_shape: Some(*self.geometry_info()),
             behaviors: Box::new(ObjectBehaviorRecords::capture(self)?),
             components: ObjectLifecycleComponents::capture(self)?,
         })

@@ -399,7 +399,6 @@ pub(super) fn validate(
     decoded: &Decoded,
     snapshot: &WorldSnapshot,
     world: &GameLogic,
-    body_kinds: &HashMap<ObjectId, crate::game_logic::thing::BodyKind>,
     object_continuations: Option<&super::object_xfer_persist::ObjectXferRecordSnapshot>,
     death_states: &HashMap<ObjectId, super::object_module_xfer_persist::SavedDeathState>,
 ) -> SaveLoadResult<Validated> {
@@ -439,10 +438,10 @@ pub(super) fn validate(
         // Historical unbound tool objects need no fabricated template to admit empty receipts.
         let receiving = template.map(|template| {
             let mut template = template.clone();
-            // Match restore_object_with_body_kind: validated saved kind wins
+            // Match Object restoration: validated saved kind wins
             // when the receiving immutable catalog left that class unspecified.
-            if let Some(kind) = body_kinds.get(&id) {
-                template.body_kind = Some(*kind);
+            if let Some(kind) = saved.lifecycle.body_kind {
+                template.body_kind = Some(kind);
             }
             let runtime = world.temporary_weapon_runtime_for_template(&template, 0);
             Object::new_with_initial_status_and_temporary_weapons(

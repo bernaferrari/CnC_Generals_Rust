@@ -15,9 +15,10 @@ pub(super) fn decode_exact<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Save
     Ok(value)
 }
 
-pub(super) fn validate_power_owner_records(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
+pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
     super::player::validate_player_records(&snapshot.players)?;
     for object in snapshot.objects.values() {
+        object.validate_geometry_shape()?;
         object
             .lifecycle
             .behaviors
@@ -28,7 +29,7 @@ pub(super) fn validate_power_owner_records(snapshot: &WorldSnapshot) -> SaveLoad
 }
 
 pub(crate) fn validate_decoded_world_snapshot(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
-    validate_power_owner_records(snapshot)?;
+    validate_entity_records(snapshot)?;
     snapshot.lifecycle_records.validate()?;
     super::mob_member_persist::validate(snapshot)?;
     if let Some(native_lifecycle) = &snapshot.lifecycle_records.native_lifecycle {
@@ -162,25 +163,6 @@ mod tests {
     }
 
     #[test]
-    fn typed_body_kind_record_round_trips() {
-        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
-            .create_world_snapshot(&crate::game_logic::GameLogic::new())
-            .unwrap();
-        let typed = snapshot
-            .lifecycle_records
-            .body_kinds
-            .clone()
-            .expect("default typed BDKD record");
-        let snapshot = round_trip(&snapshot);
-
-        assert_eq!(
-            snapshot.lifecycle_records.body_kinds.as_ref(),
-            Some(&typed),
-            "typed save must preserve rows"
-        );
-    }
-
-    #[test]
     fn typed_object_order_record_round_trips() {
         let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&crate::game_logic::GameLogic::new())
@@ -213,24 +195,6 @@ mod tests {
 
         assert_eq!(
             snapshot.lifecycle_records.object_layers.as_ref(),
-            Some(&typed),
-            "typed save must preserve rows"
-        );
-    }
-
-    #[test]
-    fn typed_geometry_shape_record_round_trips() {
-        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
-            .create_world_snapshot(&crate::game_logic::GameLogic::new())
-            .unwrap();
-        let typed = snapshot
-            .lifecycle_records
-            .geometry_shapes
-            .clone()
-            .expect("typed GMSH record");
-        let snapshot = round_trip(&snapshot);
-        assert_eq!(
-            snapshot.lifecycle_records.geometry_shapes.as_ref(),
             Some(&typed),
             "typed save must preserve rows"
         );

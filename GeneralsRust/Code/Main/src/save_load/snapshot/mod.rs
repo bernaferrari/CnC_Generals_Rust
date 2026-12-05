@@ -80,6 +80,8 @@ mod game_client_save;
 mod game_state;
 mod hotkey_squad_persist;
 pub mod object_lifecycle;
+#[cfg(test)]
+mod object_definition_persist_tests;
 mod lifecycle_footers;
 mod lifecycle_records;
 mod world_lifecycle;
@@ -166,7 +168,6 @@ pub use transport_movement_persist::TransportMovementSnapshot;
 pub use generals_sim::angry_mob::{AngryMobRecordSnapshot, AngryMobSnapshot};
 pub use firewall_persist::{FireWallRecordSnapshot, FireWallSegmentSnapshot, FireWallSnapshot};
 pub use helix_napalm_persist::{HelixFirestormSnapshot, HelixNapalmRecordSnapshot};
-pub use body_kind_persist::{BodyKindRecordSnapshot, BodyKindSnapshot};
 pub use carpet_bomb_persist::{CarpetBombDropSnapshot, CarpetBombRecordSnapshot};
 pub use cleanup_hazard_persist::CleanupHazardRecordSnapshot;
 pub use builder::*;
@@ -181,9 +182,6 @@ pub use game_client_save::{
 pub use game_state::*;
 pub use generals_sim::shroud::{
     ShroudCellSnapshot, ShroudGridSnapshot, ShroudPendingUndoRevealSnapshot, ShroudSnapshot,
-};
-pub use geometry_shape_persist::{
-    GeometryShapeRecordSnapshot, GeometryShapeSnapshot, GeometryTypeSnapshot,
 };
 pub(crate) use hotkey_squad_persist::apply_control_groups_to_logic;
 pub use gps_scrambler_persist::{GpsScramblerRecordSnapshot, GpsScramblerSnapshot};
@@ -254,10 +252,8 @@ mod player_academy_persist;
 #[cfg(test)]
 mod team_prototype_order_tests;
 
-mod body_kind_persist;
 mod combat_projectile_persist;
 mod containment_admission;
-mod geometry_shape_persist;
 mod native_die_persist;
 mod native_lifecycle_persist;
 mod object_layer_persist;
