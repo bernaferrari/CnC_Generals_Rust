@@ -1555,15 +1555,33 @@ impl INI {
         result
     }
 
-    /// Load an INI whose leading bytes are truncated.
-    ///
-    /// Repacked `INIZH.big` artifacts store some entries head-cut (entry data
-    /// begins mid-file), so the first parsed line is binary garbage or a
-    /// partial token and the plain [`Self::load`] aborts on `UnknownToken`,
-    /// losing every intact block that follows. This variant skips straight to
-    /// the first line whose first token names a registered block parser and
-    /// parses the intact remainder.
-    pub fn load_recovering_truncated_head<P: AsRef<Path>>(&mut self, filename: P) -> INIResult<()> {
+    /// Read the same input bytes [`Self::prep_file`] would choose: a loose file
+    /// when it is an authoritative INI override, otherwise the virtual/archive
+    /// member. This lets an owning thread perform all filesystem access before
+    /// delegating purely in-memory parsing to a worker.
+    pub(crate) fn read_prepared_source_bytes<P: AsRef<Path>>(filename: P) -> INIResult<Vec<u8>> {
+        let filename_ref = filename.as_ref();
+        let loose_authoritative =
+            crate::common::system::install_layout::ini_loose_override_is_authoritative(
+                filename_ref,
+            );
+        match File::open(filename_ref) {
+            Ok(mut file) if loose_authoritative => {
+                let mut bytes = Vec::new();
+                file.read_to_end(&mut bytes)
+                    .map_err(|_| INIError::UnknownError)?;
+                Ok(bytes)
+            }
+            _ => Self::read_virtual_file(filename_ref).ok_or(INIError::CantOpenFile),
+        }
+    }
+
+    /// Read and recover the same source text used by
+    /// [`Self::load_recovering_truncated_head`], without parsing it.
+    pub(crate) fn read_recovering_truncated_head_source<P: AsRef<Path>>(
+        &self,
+        filename: P,
+    ) -> INIResult<String> {
         let path = filename.as_ref();
         let bytes = match fs::read(path) {
             Ok(bytes) => bytes,
@@ -1584,7 +1602,20 @@ impl INI {
         let Some(offset) = cut else {
             return Err(INIError::UnknownToken);
         };
-        self.with_inline_source(&text[offset..], |ini| ini.parse_current_file())
+        Ok(text[offset..].to_string())
+    }
+
+    /// Load an INI whose leading bytes are truncated.
+    ///
+    /// Repacked `INIZH.big` artifacts store some entries head-cut (entry data
+    /// begins mid-file), so the first parsed line is binary garbage or a
+    /// partial token and the plain [`Self::load`] aborts on `UnknownToken`,
+    /// losing every intact block that follows. This variant skips straight to
+    /// the first line whose first token names a registered block parser and
+    /// parses the intact remainder.
+    pub fn load_recovering_truncated_head<P: AsRef<Path>>(&mut self, filename: P) -> INIResult<()> {
+        let text = self.read_recovering_truncated_head_source(filename)?;
+        self.with_inline_source(&text, |ini| ini.parse_current_file())
     }
 
     /// Give a caller controlled, sequential access to one INI source.
@@ -1670,12 +1701,34 @@ impl INI {
     where
         F: FnOnce(&mut INI) -> INIResult<R>,
     {
+        self.with_byte_source_and_load_type(
+            contents.as_bytes().to_vec(),
+            "<inline>",
+            load_type,
+            f,
+        )
+    }
+
+    /// Give a caller controlled access to in-memory INI bytes while retaining
+    /// the real source name in diagnostics. Unlike [`Self::with_file_source`],
+    /// this performs no filesystem or service lookup, so it is safe on a worker
+    /// thread after the owning thread has resolved and read the input.
+    pub(crate) fn with_byte_source_and_load_type<F, R>(
+        &mut self,
+        contents: Vec<u8>,
+        filename: &str,
+        load_type: INILoadType,
+        f: F,
+    ) -> INIResult<R>
+    where
+        F: FnOnce(&mut INI) -> INIResult<R>,
+    {
         if self.file.is_some() {
             return Err(INIError::FileAlreadyOpen);
         }
 
-        self.file = Some(IniInput::Bytes(Cursor::new(contents.as_bytes().to_vec())));
-        self.filename = "<inline>".to_string();
+        self.file = Some(IniInput::Bytes(Cursor::new(contents)));
+        self.filename = filename.to_string();
         self.load_type = load_type;
         self.read_buffer_next = 0;
         self.read_buffer_used = 0;

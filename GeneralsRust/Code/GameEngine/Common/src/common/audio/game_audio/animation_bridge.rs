@@ -186,24 +186,276 @@ pub fn get_global_audio_manager() -> Option<Arc<Mutex<AudioManager>>> {
         .clone()
 }
 
+const AUDIO_INI_FILES: &[&str] = &[
+    "Data/INI/AudioSettings.ini",
+    "Data/INI/Default/Music.ini",
+    "Data/INI/Music.ini",
+    "Data/INI/Default/SoundEffects.ini",
+    "Data/INI/SoundEffects.ini",
+    "Data/INI/Default/Speech.ini",
+    "Data/INI/Speech.ini",
+    "Data/INI/Default/Voice.ini",
+    "Data/INI/Voice.ini",
+    "Data/INI/MiscAudio.ini",
+];
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone)]
+struct AudioIniSource {
+    bytes: Vec<u8>,
+    parser_name: String,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug)]
+struct AudioIniInput {
+    virtual_path: &'static str,
+    source: crate::common::ini::INIResult<AudioIniSource>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug)]
+enum AudioIniWorkerOutcome {
+    Parsed(crate::common::ini::ini_audio_event_info::AudioIniFileParse),
+    CantOpenFile,
+    LoadFailed(crate::common::ini::INIError),
+    WorkerPanicked,
+}
+
 /// C++ `AudioManager::init` (GameAudio.cpp:186-202) loads AudioSettings.ini,
 /// then Music / SoundEffects / Speech / Voice (Default then override), then
 /// MiscAudio.ini. AudioSettings drive sample counts, volumes, zoom, and cache
 /// size; MiscAudio names UI clicks, radar, sabotage, and other global cues.
 pub fn load_audio_event_inis() {
-    const AUDIO_INI_FILES: &[&str] = &[
-        "Data/INI/AudioSettings.ini",
-        "Data/INI/Default/Music.ini",
-        "Data/INI/Music.ini",
-        "Data/INI/Default/SoundEffects.ini",
-        "Data/INI/SoundEffects.ini",
-        "Data/INI/Default/Speech.ini",
-        "Data/INI/Speech.ini",
-        "Data/INI/Default/Voice.ini",
-        "Data/INI/Voice.ini",
-        "Data/INI/MiscAudio.ini",
-    ];
+    #[cfg(not(target_arch = "wasm32"))]
+    if load_audio_event_inis_parallel() {
+        return;
+    }
 
+    load_audio_event_inis_serial();
+}
+
+/// Parse every audio boot INI independently, then admit the owned products in
+/// the exact `AUDIO_INI_FILES` order.
+///
+/// Returns false when the input cannot be handled by the audio-only owned
+/// parser (or no manager exists yet); the caller then uses the original serial
+/// dispatch unchanged. No worker writes the audio manager or compatibility
+/// stores, so this fallback cannot double-apply partial parallel output.
+#[cfg(not(target_arch = "wasm32"))]
+fn load_audio_event_inis_parallel() -> bool {
+    use crate::common::common_services::common_services;
+    use crate::common::ini::ini_audio_event_info::AudioIniParseStatus;
+
+    if get_global_audio_manager().is_none() {
+        return false;
+    }
+
+    let services = common_services();
+    let initial_audio_settings = services.ini.audio_settings.read().clone();
+    let initial_misc_audio = services.ini.misc_audio.read().clone();
+    let mut prefs = crate::common::user_preferences::UserPreferences::new();
+    let _ = prefs.load("Options.ini");
+
+    // Resolution, loose/archive policy, archive reads, and truncated-head
+    // recovery all remain on the owning thread and in the original file order.
+    // Workers receive immutable bytes, so parsing never needs TLS services or
+    // shared file-system locks.
+    let mut resolver = crate::common::system::install_layout::DataIniResolver::new();
+    let recovery_reader = crate::common::ini::INI::new();
+    let inputs: Vec<AudioIniInput> = AUDIO_INI_FILES
+        .iter()
+        .copied()
+        .map(|virtual_path| {
+            let source = match resolver.resolve(virtual_path) {
+                Some(path) => crate::common::ini::INI::read_prepared_source_bytes(&path).map(
+                    |bytes| AudioIniSource {
+                        bytes,
+                        parser_name: path.to_string_lossy().into_owned(),
+                    },
+                ),
+                // Browser and BIG-only installs have mounted archives and no loose paths.
+                None => recovery_reader
+                    .read_recovering_truncated_head_source(virtual_path)
+                    .map(|text| AudioIniSource {
+                        bytes: text.into_bytes(),
+                        // load_recovering_truncated_head historically parses
+                        // through with_inline_source, whose diagnostic name is
+                        // `<inline>`.
+                        parser_name: "<inline>".to_string(),
+                    }),
+            };
+            AudioIniInput {
+                virtual_path,
+                source,
+            }
+        })
+        .collect();
+
+    let mut outcomes: Vec<Option<AudioIniWorkerOutcome>> = Vec::new();
+    outcomes.resize_with(inputs.len(), || None);
+
+    std::thread::scope(|scope| {
+        for (index, slot) in outcomes.iter_mut().enumerate() {
+            let input = &inputs[index];
+            let prefs = &prefs;
+            let initial_audio_settings = &initial_audio_settings;
+            let initial_misc_audio = &initial_misc_audio;
+            scope.spawn(move || {
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    parse_audio_ini_input(
+                        input,
+                        prefs,
+                        initial_audio_settings,
+                        initial_misc_audio,
+                    )
+                }));
+                *slot = Some(outcome.unwrap_or(AudioIniWorkerOutcome::WorkerPanicked));
+            });
+        }
+    });
+
+    // AudioSettings and MiscAudio are cumulative singleton blocks. One file
+    // containing several blocks is represented exactly by that file's owned
+    // cumulative object, but blocks spread across multiple files must merge
+    // into one evolving singleton in file order. That cross-file merge cannot
+    // be reconstructed from independent final objects, so only that modded
+    // shape uses the serial fallback. Named audio events do not have this
+    // limitation: their overlays admit in exact file order regardless of which
+    // audio file contained them.
+    let singleton_spans_files = |settings: bool| {
+        outcomes
+            .iter()
+            .filter(|outcome| match outcome {
+                Some(AudioIniWorkerOutcome::Parsed(parsed)) => {
+                    if settings {
+                        parsed.audio_settings_seen
+                    } else {
+                        parsed.misc_audio_seen
+                    }
+                }
+                _ => false,
+            })
+            .count()
+            > 1
+    };
+    let mixed_block_categories = outcomes.iter().any(|outcome| match outcome {
+        Some(AudioIniWorkerOutcome::Parsed(parsed)) => {
+            usize::from(!parsed.audio_events.is_empty())
+                + usize::from(parsed.audio_settings_seen)
+                + usize::from(parsed.misc_audio_seen)
+                > 1
+        }
+        _ => false,
+    });
+    let requires_serial = singleton_spans_files(true)
+        || singleton_spans_files(false)
+        || mixed_block_categories
+        || outcomes.iter().any(|outcome| match outcome {
+            None | Some(AudioIniWorkerOutcome::WorkerPanicked) => true,
+            Some(AudioIniWorkerOutcome::Parsed(parsed)) => {
+                parsed.status == AudioIniParseStatus::UnsupportedBlock
+            }
+            Some(AudioIniWorkerOutcome::CantOpenFile)
+            | Some(AudioIniWorkerOutcome::LoadFailed(_)) => false,
+        });
+    if requires_serial {
+        return false;
+    }
+
+    let Some(manager) = get_global_audio_manager() else {
+        return false;
+    };
+    let Ok(mut manager_guard) = manager.lock() else {
+        return false;
+    };
+
+    for (input, outcome) in inputs.iter().zip(outcomes.into_iter()) {
+        let Some(outcome) = outcome else {
+            continue;
+        };
+        match outcome {
+            AudioIniWorkerOutcome::Parsed(parsed) => {
+                // Compatibility stores mirror the serial parser's singleton
+                // writes. The live manager still receives them once at the end.
+                if parsed.audio_settings_seen {
+                    *services.ini.audio_settings.write() = parsed.audio_settings.clone();
+                }
+                for definition in &parsed.audio_events {
+                    definition.admit_into(&mut manager_guard);
+                }
+                if parsed.misc_audio_seen {
+                    *services.ini.misc_audio.write() = parsed.misc_audio.clone();
+                }
+                if let AudioIniParseStatus::Failed(error) = parsed.status {
+                    if let (Some(block), Some(filename)) =
+                        (parsed.error_block.as_ref(), parsed.error_filename.as_ref())
+                    {
+                        eprintln!("Error parsing block '{block}' in INI file '{filename}'");
+                    }
+                    log::warn!(
+                        "Failed to load audio INI '{}': {error}",
+                        input.virtual_path
+                    );
+                }
+            }
+            AudioIniWorkerOutcome::CantOpenFile => {}
+            AudioIniWorkerOutcome::LoadFailed(error) => {
+                log::warn!("Failed to load audio INI '{}': {error}", input.virtual_path);
+            }
+            AudioIniWorkerOutcome::WorkerPanicked => {}
+        }
+    }
+    drop(manager_guard);
+
+    finish_audio_ini_load();
+    true
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn parse_audio_ini_input(
+    input: &AudioIniInput,
+    prefs: &crate::common::user_preferences::UserPreferences,
+    initial_audio_settings: &crate::common::ini::ini_audio_settings::AudioSettings,
+    initial_misc_audio: &crate::common::ini::ini_misc_audio::MiscAudio,
+) -> AudioIniWorkerOutcome {
+    use crate::common::ini::ini_audio_event_info::parse_audio_ini_file_owned;
+
+    let source = match input.source.as_ref() {
+        Ok(source) => source,
+        Err(crate::common::ini::INIError::CantOpenFile) => {
+            return AudioIniWorkerOutcome::CantOpenFile;
+        }
+        Err(error) => return AudioIniWorkerOutcome::LoadFailed(*error),
+    };
+
+    let mut ini = crate::common::ini::INI::new();
+    let loaded = ini.with_byte_source_and_load_type(
+        source.bytes.clone(),
+        &source.parser_name,
+        crate::common::ini::INILoadType::Overwrite,
+        |ini| {
+            Ok(parse_audio_ini_file_owned(
+                ini,
+                prefs,
+                initial_audio_settings,
+                initial_misc_audio,
+            ))
+        },
+    );
+
+    match loaded {
+        Ok(parsed) => AudioIniWorkerOutcome::Parsed(parsed),
+        Err(crate::common::ini::INIError::CantOpenFile) => AudioIniWorkerOutcome::CantOpenFile,
+        Err(error) => AudioIniWorkerOutcome::LoadFailed(error),
+    }
+}
+
+/// Original serial dispatch path. Besides being the wasm implementation, this
+/// is the exact fallback for malformed audio files containing registered
+/// non-audio blocks, whose side effects cannot be represented in an audio-only
+/// owned parse product.
+fn load_audio_event_inis_serial() {
     let mut ini = crate::common::ini::INI::new();
     let mut resolver = crate::common::system::install_layout::DataIniResolver::new();
     for virtual_path in AUDIO_INI_FILES {
@@ -218,6 +470,10 @@ pub fn load_audio_event_inis() {
         }
     }
 
+    finish_audio_ini_load();
+}
+
+fn finish_audio_ini_load() {
     if crate::common::ini::ini_audio_settings::get_audio_settings().is_none() {
         // Retail AudioSettings.ini ships only inside INIZH.big
         // (`Data\INI\AudioSettings.ini`). When the loose extract is absent

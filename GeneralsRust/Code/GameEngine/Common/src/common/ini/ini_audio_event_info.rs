@@ -3,12 +3,14 @@
 //! Desc: Parsing AudioEvent, MusicTrack and DialogEvent INI entries
 
 use super::ini::{INI, INIError, INIResult};
+use super::ini_audio_settings::AudioSettings;
+use super::ini_misc_audio::MiscAudio;
 use crate::common::audio::audio_event_rts::{
     AudioEventInfo as EngineAudioEventInfo, AudioPriority as EngineAudioPriority,
     AudioType as EngineAudioType,
 };
 use crate::common::audio::game_audio::{get_global_audio_manager, initialize_global_audio_manager};
-use std::collections::HashMap;
+use crate::common::user_preferences::UserPreferences;
 
 /// Audio type enumeration
 /// C++ `AT_Music=0`, `AT_Streaming=1`, `AT_SoundEffect=2`. `Voice` is Rust-only.
@@ -109,13 +111,6 @@ fn control_flags_to_bits(flags: AudioControlFlags) -> u32 {
     bits
 }
 
-fn register_audio_event_info(info: &AudioEventInfo) {
-    let manager = get_global_audio_manager().unwrap_or_else(initialize_global_audio_manager);
-    if let Ok(mut guard) = manager.lock() {
-        guard.register_audio_event_info(info.to_engine_info());
-    };
-}
-
 fn bits_to_control_flags(bits: u32) -> AudioControlFlags {
     AudioControlFlags {
         loop_audio: (bits & AC_LOOP) != 0,
@@ -174,57 +169,18 @@ fn engine_info_to_ini(info: &EngineAudioEventInfo) -> AudioEventInfo {
     }
 }
 
-fn lookup_engine_audio_event(name: &str) -> Option<AudioEventInfo> {
-    let manager = get_global_audio_manager()?;
-    let guard = manager.lock().ok()?;
-    guard
-        .find_audio_event_info(name)
-        .map(|info| engine_info_to_ini(info.as_ref()))
-}
-
-fn ensure_placeholder_event(name: &str) {
-    let manager = get_global_audio_manager().unwrap_or_else(initialize_global_audio_manager);
-    if let Ok(mut guard) = manager.lock() {
-        let _ = guard.new_audio_event_info(name.to_string());
-    }
-}
-
-fn add_music_track_name(name: String) {
-    let manager = get_global_audio_manager().unwrap_or_else(initialize_global_audio_manager);
-    if let Ok(mut guard) = manager.lock() {
-        guard.add_track_name(name);
-    }
-}
-
 /// C++ `INI::parseMusicTrackDefinition` / `parseAudioEventDefinition` / `parseDialogDefinition`.
 fn parse_named_audio_definition(
     ini: &mut INI,
     sound_type: AudioType,
-    default_name: &str,
+    default_name: &'static str,
     add_track: bool,
 ) -> INIResult<()> {
-    let name = match ini.get_next_value_token().or_else(|| ini.get_first_token()) {
-        Some(token) => token,
-        None => return Err(INIError::InvalidData),
+    let manager = get_global_audio_manager().unwrap_or_else(initialize_global_audio_manager);
+    let Ok(mut guard) = manager.lock() else {
+        return Err(INIError::UnknownError);
     };
-
-    // C++ `TheAudio->newAudioEventInfo(name)` inserts first so Default* lookup
-    // succeeds for the template itself (empty copy + addTrackName).
-    ensure_placeholder_event(&name);
-
-    let mut event = if let Some(default_info) = lookup_engine_audio_event(default_name) {
-        if add_track {
-            add_music_track_name(name.clone());
-        }
-        default_info
-    } else {
-        AudioEventInfo::new(name.clone(), sound_type)
-    };
-    event.audio_name = name;
-    event.sound_type = sound_type;
-    event.parse_audio_fields(ini)?;
-    register_audio_event_info(&event);
-    Ok(())
+    parse_named_audio_definition_into(ini, &mut guard, sound_type, default_name, add_track)
 }
 
 /// Parse one named definition into the receiving manager without a singleton.
@@ -232,28 +188,345 @@ pub(crate) fn parse_named_audio_definition_into(
     ini: &mut INI,
     manager: &mut crate::common::audio::game_audio::AudioManager,
     sound_type: AudioType,
-    default_name: &str,
+    default_name: &'static str,
     add_track: bool,
 ) -> INIResult<()> {
-    let name = ini
-        .get_next_value_token()
-        .or_else(|| ini.get_first_token())
-        .ok_or(INIError::InvalidData)?;
-    // The original inserts before looking up Default*, including self-defaults.
-    let _ = manager.new_audio_event_info(name.clone());
-    let mut event = if let Some(default_info) = manager.find_audio_event_info(default_name) {
-        if add_track {
-            manager.add_track_name(name.clone());
+    let (definition, result) =
+        parse_named_audio_definition_overlay(ini, sound_type, default_name, add_track);
+    // C++ inserts/reuses the manager object before parsing fields. Even when a
+    // later field throws, the default clone and all fields completed before it
+    // remain observable in that object.
+    if let Some(definition) = definition {
+        definition.admit_into(manager);
+    }
+    result
+}
+
+// Field indices in FIELD_PARSE_TABLE. Parallel workers cannot clone the
+// current Default* object while parsing because admission order crosses file
+// boundaries. They therefore remember exactly which fields each block authored
+// and replay only those fields after the ordered admission clone is made.
+const FIELD_FILENAME: usize = 0;
+const FIELD_VOLUME: usize = 1;
+const FIELD_VOLUME_SHIFT: usize = 2;
+const FIELD_MIN_VOLUME: usize = 3;
+const FIELD_PITCH_SHIFT: usize = 4;
+const FIELD_DELAY: usize = 5;
+const FIELD_LIMIT: usize = 6;
+const FIELD_LOOP_COUNT: usize = 7;
+const FIELD_PRIORITY: usize = 8;
+const FIELD_TYPE: usize = 9;
+const FIELD_CONTROL: usize = 10;
+const FIELD_SOUNDS: usize = 11;
+const FIELD_SOUNDS_NIGHT: usize = 12;
+const FIELD_SOUNDS_EVENING: usize = 13;
+const FIELD_SOUNDS_MORNING: usize = 14;
+const FIELD_ATTACK: usize = 15;
+const FIELD_DECAY: usize = 16;
+const FIELD_MIN_RANGE: usize = 17;
+const FIELD_MAX_RANGE: usize = 18;
+const FIELD_LOW_PASS_CUTOFF: usize = 19;
+
+fn authored_field_bit(index: usize) -> u32 {
+    1u32 << (index as u32)
+}
+
+/// One named audio block with only its authored fields captured.
+///
+/// C++ clones `DefaultMusicTrack`, `DefaultSoundEffect`, or `DefaultDialog`
+/// from the manager at the instant the block is parsed. In the boot chain that
+/// instant depends on earlier files, so independent per-file parses must not
+/// bake the clone into their private result. This overlay defers the clone
+/// until the owning thread admits files in the original order.
+#[derive(Debug, Clone)]
+pub(crate) struct AudioEventDefinitionOverlay {
+    name: String,
+    sound_type: AudioType,
+    default_name: &'static str,
+    add_track: bool,
+    authored_fields: u32,
+    values: AudioEventInfo,
+}
+
+impl AudioEventDefinitionOverlay {
+    fn authored(&self, index: usize) -> bool {
+        self.authored_fields & authored_field_bit(index) != 0
+    }
+
+    fn apply_authored_values(&self, target: &mut AudioEventInfo) {
+        let source = &self.values;
+        if self.authored(FIELD_FILENAME) {
+            target.filename.clone_from(&source.filename);
         }
-        engine_info_to_ini(default_info.as_ref())
-    } else {
-        AudioEventInfo::new(name.clone(), sound_type)
+        if self.authored(FIELD_VOLUME) {
+            target.volume = source.volume;
+        }
+        if self.authored(FIELD_VOLUME_SHIFT) {
+            target.volume_shift = source.volume_shift;
+        }
+        if self.authored(FIELD_MIN_VOLUME) {
+            target.min_volume = source.min_volume;
+        }
+        if self.authored(FIELD_PITCH_SHIFT) {
+            target.pitch_shift_min = source.pitch_shift_min;
+            target.pitch_shift_max = source.pitch_shift_max;
+        }
+        if self.authored(FIELD_DELAY) {
+            target.delay_min = source.delay_min;
+            target.delay_max = source.delay_max;
+        }
+        if self.authored(FIELD_LIMIT) {
+            target.limit = source.limit;
+        }
+        if self.authored(FIELD_LOOP_COUNT) {
+            target.loop_count = source.loop_count;
+        }
+        if self.authored(FIELD_PRIORITY) {
+            target.priority = source.priority;
+        }
+        if self.authored(FIELD_TYPE) {
+            target.audio_type = source.audio_type;
+        }
+        if self.authored(FIELD_CONTROL) {
+            target.control = source.control;
+        }
+        if self.authored(FIELD_SOUNDS) {
+            target.sounds.clone_from(&source.sounds);
+            target.sounds_authored = source.sounds_authored;
+        }
+        if self.authored(FIELD_SOUNDS_NIGHT) {
+            target.sounds_night.clone_from(&source.sounds_night);
+        }
+        if self.authored(FIELD_SOUNDS_EVENING) {
+            target.sounds_evening.clone_from(&source.sounds_evening);
+        }
+        if self.authored(FIELD_SOUNDS_MORNING) {
+            target.sounds_morning.clone_from(&source.sounds_morning);
+        }
+        if self.authored(FIELD_ATTACK) {
+            target.attack_sounds.clone_from(&source.attack_sounds);
+        }
+        if self.authored(FIELD_DECAY) {
+            target.decay_sounds.clone_from(&source.decay_sounds);
+        }
+        if self.authored(FIELD_MIN_RANGE) {
+            target.min_distance = source.min_distance;
+        }
+        if self.authored(FIELD_MAX_RANGE) {
+            target.max_distance = source.max_distance;
+        }
+        if self.authored(FIELD_LOW_PASS_CUTOFF) {
+            target.low_pass_freq = source.low_pass_freq;
+        }
+    }
+
+    /// Admit this block into `manager` using the same clone-then-register
+    /// sequence as `parse_named_audio_definition_into`.
+    pub(crate) fn admit_into(&self, manager: &mut crate::common::audio::game_audio::AudioManager) {
+        // C++ inserts/reuses the object before choosing the default clone. A
+        // duplicate definition with no matching default therefore keeps the
+        // prior object as its baseline rather than field-merging or resetting
+        // to INI-facing defaults.
+        let existed_before_insert = manager.find_audio_event_info(&self.name).is_some();
+        let placeholder = manager.new_audio_event_info(self.name.clone());
+        let mut event = if let Some(default_info) = manager.find_audio_event_info(self.default_name)
+        {
+            if self.add_track {
+                manager.add_track_name(self.name.clone());
+            }
+            engine_info_to_ini(default_info.as_ref())
+        } else if existed_before_insert {
+            placeholder
+                .as_ref()
+                .map(|info| engine_info_to_ini(info.as_ref()))
+                .unwrap_or_else(|| AudioEventInfo::new(self.name.clone(), self.sound_type))
+        } else {
+            AudioEventInfo::new(self.name.clone(), self.sound_type)
+        };
+        event.audio_name = self.name.clone();
+        event.sound_type = self.sound_type;
+        self.apply_authored_values(&mut event);
+        manager.register_audio_event_info(event.to_engine_info());
+    }
+}
+
+fn parse_named_audio_definition_overlay(
+    ini: &mut INI,
+    sound_type: AudioType,
+    default_name: &'static str,
+    add_track: bool,
+) -> (Option<AudioEventDefinitionOverlay>, INIResult<()>) {
+    let Some(name) = ini.get_next_value_token().or_else(|| ini.get_first_token()) else {
+        return (None, Err(INIError::InvalidData));
     };
-    event.audio_name = name;
-    event.sound_type = sound_type;
-    event.parse_audio_fields(ini)?;
-    manager.register_audio_event_info(event.to_engine_info());
-    Ok(())
+    let mut values = AudioEventInfo::new(name.clone(), sound_type);
+    let mut authored_fields = 0u32;
+    let result = ini.init_from_ini_with_fields_intercept(
+        &mut values,
+        AudioEventInfo::get_field_parse(),
+        |ini, target, key, args| {
+            for (index, field) in AudioEventInfo::get_field_parse().iter().enumerate() {
+                if field.token.eq_ignore_ascii_case(key) {
+                    // Mark a field only after its parser completes. A throwing
+                    // field must not erase the inherited value with the capture
+                    // object's initial value when the partial C++ object is
+                    // admitted.
+                    (field.parse)(ini, target, args)?;
+                    authored_fields |= authored_field_bit(index);
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        },
+    );
+
+    (
+        Some(AudioEventDefinitionOverlay {
+            name,
+            sound_type,
+            default_name,
+            add_track,
+            authored_fields,
+            values,
+        }),
+        result,
+    )
+}
+
+/// How far an operation-owned audio-file parse progressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AudioIniParseStatus {
+    Complete,
+    /// The file failed, but blocks and singleton fields completed before that
+    /// point remain observable, exactly as in the serial parser.
+    Failed(INIError),
+    /// A top-level block outside this file's audio-only product was found. It
+    /// may be a registered non-audio block with external side effects or simply
+    /// malformed input; either way the caller must use the original serial
+    /// dispatch chain for exact behavior.
+    UnsupportedBlock,
+}
+
+/// Operation-owned product of one audio boot INI.
+///
+/// This structure deliberately has no reference to the global manager. In
+/// particular, event entries are overlays rather than fully resolved clones;
+/// resolving them before admission would lose cross-file Default* precedence.
+#[derive(Debug)]
+pub(crate) struct AudioIniFileParse {
+    pub(crate) audio_events: Vec<AudioEventDefinitionOverlay>,
+    pub(crate) audio_settings: AudioSettings,
+    pub(crate) audio_settings_seen: bool,
+    pub(crate) misc_audio: MiscAudio,
+    pub(crate) misc_audio_seen: bool,
+    pub(crate) status: AudioIniParseStatus,
+    /// Block context for the first parse failure. Workers cannot print without
+    /// making multi-file diagnostics nondeterministic; ordered admission
+    /// replays this in the original file order.
+    pub(crate) error_block: Option<String>,
+    pub(crate) error_filename: Option<String>,
+}
+
+impl AudioIniFileParse {
+    fn new(initial_settings: &AudioSettings, initial_misc_audio: &MiscAudio) -> Self {
+        Self {
+            audio_events: Vec::new(),
+            audio_settings: initial_settings.clone(),
+            audio_settings_seen: false,
+            misc_audio: initial_misc_audio.clone(),
+            misc_audio_seen: false,
+            status: AudioIniParseStatus::Complete,
+            error_block: None,
+            error_filename: None,
+        }
+    }
+}
+
+/// Parse one audio boot INI without writing any audio registry or singleton.
+///
+/// `initial_settings` and `initial_misc_audio` reproduce the serial loader's
+/// cumulative singleton state for repeated/duplicate blocks. Event blocks are
+/// intentionally captured as authored-field overlays; ordered admission later
+/// supplies the correct Default* baseline.
+pub(crate) fn parse_audio_ini_file_owned(
+    ini: &mut INI,
+    prefs: &UserPreferences,
+    initial_settings: &AudioSettings,
+    initial_misc_audio: &MiscAudio,
+) -> AudioIniFileParse {
+    let mut parsed = AudioIniFileParse::new(initial_settings, initial_misc_audio);
+
+    while !ini.is_eof() {
+        if let Err(error) = ini.read_line() {
+            parsed.status = AudioIniParseStatus::Failed(error);
+            break;
+        }
+        let Some(first_token) = ini.get_first_token() else {
+            continue;
+        };
+
+        let block_error = if first_token.eq_ignore_ascii_case("MusicTrack") {
+            let (definition, result) = parse_named_audio_definition_overlay(
+                ini,
+                AudioType::Music,
+                "DefaultMusicTrack",
+                true,
+            );
+            if let Some(definition) = definition {
+                parsed.audio_events.push(definition);
+            }
+            result.err()
+        } else if first_token.eq_ignore_ascii_case("AudioEvent") {
+            let (definition, result) = parse_named_audio_definition_overlay(
+                ini,
+                AudioType::SoundEffect,
+                "DefaultSoundEffect",
+                false,
+            );
+            if let Some(definition) = definition {
+                parsed.audio_events.push(definition);
+            }
+            result.err()
+        } else if first_token.eq_ignore_ascii_case("DialogEvent") {
+            let (definition, result) = parse_named_audio_definition_overlay(
+                ini,
+                AudioType::Streaming,
+                "DefaultDialog",
+                false,
+            );
+            if let Some(definition) = definition {
+                parsed.audio_events.push(definition);
+            }
+            result.err()
+        } else if first_token.eq_ignore_ascii_case("AudioSettings") {
+            parsed.audio_settings_seen = true;
+            super::ini_audio_settings::parse_audio_settings_definition_into(
+                ini,
+                &mut parsed.audio_settings,
+                prefs,
+            )
+            .err()
+        } else if first_token.eq_ignore_ascii_case("MiscAudio") {
+            parsed.misc_audio_seen = true;
+            super::ini_misc_audio::parse_misc_audio_into(ini, &mut parsed.misc_audio).err()
+        } else {
+            // This worker parser has no service access and therefore cannot
+            // distinguish a registered non-audio block from genuinely unknown
+            // input. Both cases use the exact serial fallback; valid boot INI
+            // files never contain either one.
+            parsed.status = AudioIniParseStatus::UnsupportedBlock;
+            break;
+        };
+
+        if let Some(error) = block_error {
+            parsed.error_block = Some(first_token.clone());
+            parsed.error_filename = Some(ini.get_filename().to_string());
+            parsed.status = AudioIniParseStatus::Failed(error);
+            break;
+        }
+    }
+
+    parsed
 }
 
 /// Audio Event Information structure
@@ -802,5 +1075,168 @@ End
         );
 
         assert_eq!(result, Err(INIError::UnknownToken));
+    }
+
+    fn parse_owned_source(source: &str) -> AudioIniFileParse {
+        let prefs = UserPreferences::new();
+        let initial_settings = AudioSettings::new();
+        let initial_misc_audio = MiscAudio::new();
+        let mut ini = INI::new();
+        ini.with_inline_source(source, |ini| {
+            Ok(parse_audio_ini_file_owned(
+                ini,
+                &prefs,
+                &initial_settings,
+                &initial_misc_audio,
+            ))
+        })
+        .expect("owned source parser must return its partial-parse product")
+    }
+
+    fn admit_owned_source(
+        manager: &mut crate::common::audio::game_audio::AudioManager,
+        parsed: &AudioIniFileParse,
+    ) {
+        for definition in &parsed.audio_events {
+            definition.admit_into(manager);
+        }
+    }
+
+    #[test]
+    fn ordered_overlay_admission_uses_the_current_cross_file_default() {
+        let default_file = parse_owned_source(
+            "\
+AudioEvent DefaultSoundEffect
+  Volume = 80
+  MinVolume = 40
+  Control = random
+End
+",
+        );
+        let override_file = parse_owned_source(
+            "\
+AudioEvent DefaultSoundEffect
+  Volume = 35
+End
+AudioEvent InheritedOverride
+  Limit = 7
+End
+",
+        );
+        assert_eq!(default_file.status, AudioIniParseStatus::Complete);
+        assert_eq!(override_file.status, AudioIniParseStatus::Complete);
+
+        let mut manager = crate::common::audio::game_audio::AudioManager::new();
+        admit_owned_source(&mut manager, &default_file);
+        admit_owned_source(&mut manager, &override_file);
+
+        let inherited = manager
+            .find_audio_event_info("InheritedOverride")
+            .expect("override event admitted");
+        assert!(
+            (inherited.volume - 0.35).abs() < f32::EPSILON,
+            "the event must clone the redefined DefaultSoundEffect, not the first file's copy"
+        );
+        assert!(
+            (inherited.min_volume - 0.40).abs() < f32::EPSILON,
+            "unspecified fields of the duplicate default survive field-wise"
+        );
+        assert_eq!(inherited.limit, 7);
+    }
+
+    #[test]
+    fn duplicate_event_override_restarts_from_the_default_like_cpp() {
+        let default_file = parse_owned_source(
+            "\
+AudioEvent DefaultSoundEffect
+  Volume = 80
+End
+AudioEvent ReusedEvent
+  Volume = 10
+  Sounds = first.wav
+End
+",
+        );
+        let override_file = parse_owned_source(
+            "\
+AudioEvent ReusedEvent
+  Limit = 2
+End
+",
+        );
+
+        let mut manager = crate::common::audio::game_audio::AudioManager::new();
+        admit_owned_source(&mut manager, &default_file);
+        admit_owned_source(&mut manager, &override_file);
+
+        let reused = manager
+            .find_audio_event_info("ReusedEvent")
+            .expect("duplicate event admitted");
+        assert!(
+            (reused.volume - 0.80).abs() < f32::EPSILON,
+            "C++ assigns DefaultSoundEffect over the existing duplicate before parsing new fields"
+        );
+        assert!(reused.sounds.is_empty());
+        assert_eq!(reused.limit, 2);
+    }
+
+    #[test]
+    fn duplicate_event_without_a_default_keeps_the_prior_object_baseline() {
+        let first_file = parse_owned_source(
+            "\
+AudioEvent ReusedWithoutDefault
+  Volume = 10
+  Limit = 5
+End
+",
+        );
+        let override_file = parse_owned_source(
+            "\
+AudioEvent ReusedWithoutDefault
+  Limit = 2
+End
+",
+        );
+
+        let mut manager = crate::common::audio::game_audio::AudioManager::new();
+        admit_owned_source(&mut manager, &first_file);
+        admit_owned_source(&mut manager, &override_file);
+
+        let reused = manager
+            .find_audio_event_info("ReusedWithoutDefault")
+            .expect("duplicate event admitted");
+        assert!(
+            (reused.volume - 0.10).abs() < f32::EPSILON,
+            "newAudioEventInfo returns the prior object when no default assignment occurs"
+        );
+        assert_eq!(reused.limit, 2);
+    }
+
+    #[test]
+    fn failed_event_block_keeps_completed_fields_like_cpp() {
+        let parsed = parse_owned_source(
+            "\
+AudioEvent PartialEvent
+  Volume = 25
+  BogusField = 1
+End
+AudioEvent NeverReached
+  Volume = 10
+End
+",
+        );
+        assert_eq!(
+            parsed.status,
+            AudioIniParseStatus::Failed(INIError::UnknownToken)
+        );
+        assert_eq!(parsed.audio_events.len(), 1);
+
+        let mut manager = crate::common::audio::game_audio::AudioManager::new();
+        admit_owned_source(&mut manager, &parsed);
+        let partial = manager
+            .find_audio_event_info("PartialEvent")
+            .expect("C++ inserts the object before the failing field");
+        assert!((partial.volume - 0.25).abs() < f32::EPSILON);
+        assert!(manager.find_audio_event_info("NeverReached").is_none());
     }
 }
