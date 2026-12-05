@@ -1117,18 +1117,6 @@ pub(crate) fn shared_fresh_scan_probe() -> Option<Vec<PathBuf>> {
     let system = existing.lock().unwrap_or_else(|e| e.into_inner());
     if !system.scan_is_fresh() {
         return None;
-
-/// Initialize the global archive file system
-pub fn init_archive_file_system() -> Result<()> {
-    init_archive_file_system_with_images(&[])
-}
-
-pub(crate) fn init_archive_file_system_with_images(images: &[ArchiveImage]) -> Result<()> {
-    let archive_system = Arc::new(Mutex::new(ArchiveFileSystem::new()));
-
-    {
-        let mut system = archive_system.lock().unwrap_or_else(|e| e.into_inner());
-        system.init_with_images(images)?;
     }
     let probe = system.scan_probe_list();
     if probe.is_empty() {
