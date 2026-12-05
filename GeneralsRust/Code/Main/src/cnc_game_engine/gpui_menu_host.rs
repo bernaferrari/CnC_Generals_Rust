@@ -9,17 +9,68 @@ use game_client::gui::gadgets::{ListBoxItemData, SelectionMode};
 use game_client::gui::window_manager::WindowManager;
 use game_client::gui::{GameWindow, WindowLayout, WindowStatus, WindowWidget};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 struct ShellBackdrop {
     directory: tempfile::TempDir,
     capture_requested: bool,
+    logo: Option<PathBuf>,
 }
 
 impl ShellBackdrop {
     fn path(&self) -> PathBuf {
         self.directory.path().join("shell.png")
     }
+}
+
+fn write_shell_logo(
+    source: &game_client::display::image::Image,
+    assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
+    destination: &Path,
+) -> bool {
+    use game_client::display::image::ImageStatus;
+    use image::{GenericImageView, ImageFormat};
+
+    let filename = source.get_filename().replace('\\', "/");
+    let Some(stem) = Path::new(&filename).file_stem().and_then(|stem| stem.to_str()) else {
+        return false;
+    };
+    let page = {
+        let Ok(mut assets) = assets.lock() else {
+            return false;
+        };
+        [("dds", ImageFormat::Dds), ("tga", ImageFormat::Tga)]
+            .into_iter()
+            .find_map(|(extension, format)| {
+                let path = format!("Art/Textures/{stem}.{extension}");
+                let bytes = assets.archive_file_system_mut().open_file_sync(&path).ok()?;
+                image::load_from_memory_with_format(&bytes, format).ok()
+            })
+    };
+    let Some(page) = page else { return false };
+    let (width, height) = page.dimensions();
+    let uv = source.get_uv();
+    if !(0.0..=1.0).contains(&uv.min.x)
+        || !(uv.min.x..=1.0).contains(&uv.max.x)
+        || !(0.0..=1.0).contains(&uv.min.y)
+        || !(uv.min.y..=1.0).contains(&uv.max.y)
+    {
+        return false;
+    }
+    let left = (uv.min.x * width as f32).round() as u32;
+    let right = (uv.max.x * width as f32).round() as u32;
+    let top = (uv.min.y * height as f32).round() as u32;
+    let bottom = (uv.max.y * height as f32).round() as u32;
+    if left >= right || top >= bottom {
+        return false;
+    }
+    let logo = page.crop_imm(left, top, right - left, bottom - top);
+    let logo = if source.has_status(ImageStatus::ROTATED_90_CLOCKWISE) {
+        logo.rotate270()
+    } else {
+        logo
+    };
+    logo.save(destination).is_ok()
 }
 
 #[derive(Default)]
@@ -39,19 +90,30 @@ impl GpuiMenuHost {
         self.window.as_ref().is_some_and(MenuWindow::is_presented)
     }
 
-    fn add_shell_backdrop(&mut self, screen: &mut MenuScreen) {
+    fn add_shell_backdrop(
+        &mut self,
+        screen: &mut MenuScreen,
+        artwork: Option<&game_client::display::image::Image>,
+        assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
+    ) {
         if self.unavailable || !(screen.uses_shell_scene() || screen.options.is_some()) {
             return;
         }
         if screen.uses_shell_scene() && self.shell_backdrop.is_none()
             && let Ok(directory) = tempfile::Builder::new().prefix("generals-gpui-").tempdir()
         {
+            let logo = artwork.and_then(|image| {
+                let path = directory.path().join("logo.png");
+                write_shell_logo(image, assets, &path).then_some(path)
+            });
             self.shell_backdrop = Some(ShellBackdrop {
                 directory,
                 capture_requested: false,
+                logo,
             });
         }
         screen.shell_backdrop = self.shell_backdrop.as_ref().map(ShellBackdrop::path);
+        screen.shell_logo = self.shell_backdrop.as_ref().and_then(|scene| scene.logo.clone());
     }
 
     pub(super) fn take_shell_backdrop_capture(&mut self) -> Option<PathBuf> {
@@ -142,7 +204,8 @@ impl CnCGameEngine {
             .gpui_menu
             .as_mut()
             .and_then(|menu| {
-                menu.add_shell_backdrop(&mut screen);
+                let logo = self.game_client.receiving_ui_image("GeneralsLogo");
+                menu.add_shell_backdrop(&mut screen, logo, &self.application_assets);
                 menu.poll(&self.window, &screen)
             });
         let engine = self;
@@ -273,6 +336,7 @@ fn project_screen(
             layout: name,
             controls: vec![MenuControl::Credits(credits)],
             shell_backdrop: None,
+            shell_logo: None,
             options: None,
         });
     }
@@ -332,6 +396,7 @@ fn project_screen(
         layout: name,
         controls,
         shell_backdrop: None,
+        shell_logo: None,
         options,
     })
 }
@@ -436,7 +501,8 @@ impl ControlProjection {
                         _ => {}
                     }
                 }
-                OptionsRow { index, caption }
+                let compact = matches!(self.controls[index], MenuControl::Action { checkbox: true, .. });
+                OptionsRow { index, caption, compact }
             }).collect();
             OptionsSection { area, heading: manager.fetch_game_text(area.heading_key()), rows }
         }).collect();
@@ -634,6 +700,7 @@ fn collect_controls(
                     text,
                     enabled: enabled && item.enabled,
                     selected: Some(list.selected_indices().contains(&row)),
+                    checkbox: false,
                 });
             }
             // GPUI owns scrolling. WND-only scrollbar buttons belong to this widget.
@@ -707,6 +774,7 @@ fn collect_controls(
                 text: label.to_owned(),
                 enabled,
                 selected,
+                checkbox: matches!(window.widget(), Some(WindowWidget::CheckBox(_))),
             });
         }
     }

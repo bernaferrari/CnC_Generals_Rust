@@ -631,6 +631,10 @@ impl drawable_world::DrawableState {
 }
 
 impl GameClient {
+    pub fn receiving_ui_image(&self, name: &str) -> Option<&crate::display::image::Image> {
+        self.receiving_ui_images.as_ref()?.find_image_by_name(name)
+    }
+
     /// Admit UI image definitions without sharing mutable GPU caches with peers.
     pub fn admit_receiving_ui_images(
         &mut self,

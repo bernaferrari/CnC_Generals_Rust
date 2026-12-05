@@ -8,7 +8,7 @@ use gpui_kit::base::{ColorTokens, Theme, ThemeAppearance};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     self as gpui, App, Bounds, Context, Entity, FocusHandle, SharedString, Window, WindowBounds,
-    WindowOptions, div, px, rgb, size,
+    WindowOptions, div, px, rgb, rgba, size,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -136,6 +136,8 @@ pub(crate) enum MenuControl {
         text: String,
         enabled: bool,
         selected: Option<bool>,
+        #[serde(default)]
+        checkbox: bool,
     },
 }
 
@@ -180,6 +182,8 @@ pub(crate) struct MenuScreen {
     pub layout: String,
     pub controls: Vec<MenuControl>,
     pub shell_backdrop: Option<PathBuf>,
+    #[serde(default)]
+    pub shell_logo: Option<PathBuf>,
     #[serde(default)]
     pub options: Option<options_style::OptionsLayout>,
 }
@@ -605,7 +609,7 @@ impl Render for MenuView {
                     return render_lobby(&headings, &slots, text_fields, open_choices, index, revision, &colors, cx);
                 }
             };
-            let (event, alternate, text, enabled, selected) = match control {
+            let (event, alternate, text, enabled, selected, checkbox) = match control {
                 MenuControl::Label(text) | MenuControl::LobbyHeading { text, .. } => {
                     return div()
                         .px_4()
@@ -671,10 +675,11 @@ impl Render for MenuView {
                     text,
                     enabled,
                     selected,
-                } => (action, alternate, text, enabled, selected),
+                    checkbox,
+                } => (action, alternate, text, enabled, selected, *checkbox),
             };
             let event = event.clone();
-            let indicator = match selected {
+            let indicator = match selected.filter(|_| !checkbox) {
                 Some(true) => "● ",
                 Some(false) => "○ ",
                 None => "",
@@ -683,11 +688,29 @@ impl Render for MenuView {
                 .id(event.element_id())
                 .px_4()
                 .py_2()
-                .rounded_sm()
-                .when(shell_screen, |button| {
-                    button.border_1().border_color(colors.border).text_center()
-                })
                 .bg(colors.surface)
+                .rounded_sm()
+                .when(checkbox, |button| {
+                    button.flex().items_center().gap_2().child(
+                        div()
+                            .size(px(15.))
+                            .flex_shrink_0()
+                            .border_1()
+                            .border_color(colors.primary)
+                            .when(*selected == Some(true), |mark| {
+                                mark.bg(colors.primary)
+                            }),
+                    )
+                })
+                .when(shell_screen, |button| {
+                    button
+                        .rounded_none()
+                        .border_t_1()
+                        .border_b_1()
+                        .border_color(colors.primary)
+                        .bg(rgba(0x101d32de))
+                        .text_center()
+                })
                 .child(SharedString::from(format!("{indicator}{text}")));
             if *enabled {
                 let alternate = alternate.clone();
@@ -727,7 +750,12 @@ impl Render for MenuView {
             let controls = pane.children(self.frame.screen.rows().into_iter().enumerate()
                 .map(|(index, row)| render_row(index, row)));
             if shell_screen {
-                shell_style::render(controls, backdrop, &colors).into_any_element()
+                shell_style::render(
+                    controls,
+                    backdrop,
+                    self.frame.screen.shell_logo.as_deref(),
+                    &colors,
+                ).into_any_element()
             } else {
                 controls.into_any_element()
             }

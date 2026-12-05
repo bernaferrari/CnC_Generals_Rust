@@ -7,6 +7,7 @@ use std::path::Path;
 pub(super) fn render(
     controls: impl IntoElement,
     backdrop: Option<&Path>,
+    logo: Option<&Path>,
     colors: &ColorTokens,
 ) -> impl IntoElement {
     stage(backdrop, colors).child(
@@ -24,40 +25,28 @@ pub(super) fn render(
                     .w(px(320.))
                     .max_w(relative(0.90))
                     .max_h_full()
-                    .border_1()
-                    .border_color(colors.border)
-                    .bg(rgba(0x101923ef))
+                    .gap_3()
+                    .children(logo.map(|path| {
+                        img(path)
+                            .w_full()
+                            .h(px(105.))
+                            .object_fit(ObjectFit::Contain)
+                    }))
+                    .children(logo.is_none().then(|| {
+                        div()
+                            .text_2xl()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(colors.foreground)
+                            .child("Generals Zero Hour")
+                    }))
                     .child(
                         div()
-                            .flex()
-                            .flex_col()
-                            .border_b_1()
+                            .border_1()
+                            .border_t_2()
                             .border_color(colors.primary)
-                            .px_6()
-                            .py_5()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(colors.primary)
-                                    .child("COMMAND & CONQUER"),
-                            )
-                            .child(
-                                div()
-                                    .text_3xl()
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(colors.foreground)
-                                    .child("GENERALS"),
-                            )
-                            .child(
-                                div()
-                                    .text_lg()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(colors.primary)
-                                    .child("ZERO HOUR"),
-                            ),
-                    )
-                    .child(controls),
+                            .bg(rgba(0x0a1425de))
+                            .child(controls),
+                    ),
             ),
     )
 }

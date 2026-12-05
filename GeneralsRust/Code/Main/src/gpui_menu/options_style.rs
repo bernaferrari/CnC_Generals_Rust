@@ -1,7 +1,9 @@
 //! Responsive layout for the authored Options groups.
 
 use gpui_kit::base::ColorTokens;
-use gpui_kit::{AnyElement, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgba};
+use gpui_kit::{
+    AnyElement, FontWeight, IntoElement, SharedString, div, prelude::*, px, relative, rgba,
+};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -32,6 +34,7 @@ impl OptionsArea {
 pub(crate) struct OptionsRow {
     pub index: usize,
     pub caption: Option<String>,
+    pub compact: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -73,19 +76,30 @@ pub(super) fn render(
                     .text_color(colors.primary)
                     .child(SharedString::from(section.heading.clone())),
             )
-            .children(section.rows.iter().filter_map(|row| {
-                let element = control(row.index)?;
-                Some(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .children(row.caption.as_ref().map(|caption| {
-                            div().text_sm().child(SharedString::from(caption.clone()))
-                        }))
-                        .child(element),
-                )
-            }));
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .children(section.rows.iter().filter_map(|row| {
+                        let element = control(row.index)?;
+                        Some(
+                            div()
+                                .w(if row.compact {
+                                    relative(0.48)
+                                } else {
+                                    relative(1.0)
+                                })
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .children(row.caption.as_ref().map(|caption| {
+                                    div().text_sm().child(SharedString::from(caption.clone()))
+                                }))
+                                .child(element),
+                        )
+                    })),
+            );
         match section.area {
             OptionsArea::Display | OptionsArea::Audio => {
                 primary = primary.child(panel.flex_1().min_w(px(240.)));
