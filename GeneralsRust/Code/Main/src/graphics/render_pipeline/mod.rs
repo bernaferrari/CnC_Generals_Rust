@@ -854,7 +854,7 @@ pub(super) struct FrozenVisualAnimationIdentity {
     pub mode: crate::save_load::snapshot::ClientDrawableAnimationMode,
 }
 
-pub(super) use gamelogic::object::draw::weapon_recoil::BarrelRecoil as ObjectWeaponRecoilState;
+pub(super) use generals_presentation::drawable_state::BarrelRecoil as ObjectWeaponRecoilState;
 
 use installed_draw_pose::ObjectVisualState;
 

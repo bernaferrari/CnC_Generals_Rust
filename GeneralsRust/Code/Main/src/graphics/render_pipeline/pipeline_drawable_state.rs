@@ -8,12 +8,13 @@
 //! camera targets restore before their first bone query.
 
 use super::*;
-use gamelogic::object::draw::weapon_recoil::BarrelRecoilPhase;
+use generals_presentation::drawable_state::BarrelRecoilPhase;
 
 type ClientDrawableStateSnapshot = crate::save_load::snapshot::ClientDrawableStateSnapshot;
 type ClientDrawableWorldSnapshot = crate::save_load::snapshot::ClientDrawableWorldSnapshot;
 type ClientDrawableAnimationMode = crate::save_load::snapshot::ClientDrawableAnimationMode;
 type ClientDrawableAnimationSnapshot = crate::save_load::snapshot::ClientDrawableAnimationSnapshot;
+#[cfg(test)]
 type ClientDrawableRecoilSnapshot = crate::save_load::snapshot::ClientDrawableRecoilSnapshot;
 
 /// Borrowed admission seam used only at actual collection, not frame setup.
@@ -224,15 +225,6 @@ pub(super) fn snapshot_from_visual_state(
         // absent cache entry from being reloaded as a clip-zero substitute.
         _ => return None,
     };
-    let recoil_slots = std::array::from_fn(|slot| {
-        state.recoil_slots[slot].iter()
-            .map(|recoil| ClientDrawableRecoilSnapshot {
-                phase: recoil.phase,
-                shift: recoil.shift,
-                recoil_rate: recoil.recoil_rate,
-            })
-            .collect()
-    });
     let snapshot = ClientDrawableStateSnapshot {
         object_id,
         draw_module_index,
@@ -241,7 +233,7 @@ pub(super) fn snapshot_from_visual_state(
         selected_condition_state_index: identity.selected_condition_state_index,
         animation,
         last_seen_weapon_discharge_sequence: state.last_seen_weapon_discharge_sequence,
-        recoil_slots,
+        recoil_slots: state.recoil_slots.clone(),
     };
     (snapshot.has_stable_source_identity() && snapshot.has_finite_visual_values())
         .then_some(snapshot)
@@ -287,16 +279,7 @@ fn restored_recoil_slots_for_topology(
         return None;
     }
 
-    let slots = std::array::from_fn(|slot| {
-        saved.recoil_slots[slot].iter()
-            .map(|recoil| ObjectWeaponRecoilState {
-                phase: recoil.phase,
-                shift: recoil.shift,
-                recoil_rate: recoil.recoil_rate,
-            })
-            .collect::<Vec<_>>()
-    });
-    for (states, barrels) in slots.iter().zip(&topology.slots) {
+    for (states, barrels) in saved.recoil_slots.iter().zip(&topology.slots) {
         for (state, barrel) in states.iter().zip(barrels) {
             if !barrel.has_recoil_or_muzzle() {
                 if *state != ObjectWeaponRecoilState::default() {
@@ -318,7 +301,7 @@ fn restored_recoil_slots_for_topology(
             }
         }
     }
-    Some(slots)
+    Some(saved.recoil_slots.clone())
 }
 
 /// Consume events that cannot be safely visualized by the current frozen

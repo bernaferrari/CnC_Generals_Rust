@@ -132,34 +132,9 @@ pub enum ClientDrawableAnimationMode {
     LoopPingPong,
 }
 
-pub use gamelogic::object::draw::weapon_recoil::BarrelRecoilPhase as ClientDrawableRecoilPhase;
-
-/// One in-flight C++ `WeaponRecoilInfo` record.
-///
-/// Kinematics and exact affected pivot are deliberately not duplicated here:
-/// a fresh source-selected Draw state and validated W3D hierarchy own them.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ClientDrawableRecoilSnapshot {
-    pub phase: ClientDrawableRecoilPhase,
-    pub shift: f32,
-    pub recoil_rate: f32,
-}
-
-impl Default for ClientDrawableRecoilSnapshot {
-    fn default() -> Self {
-        Self {
-            phase: ClientDrawableRecoilPhase::Idle,
-            shift: 0.0,
-            recoil_rate: 0.0,
-        }
-    }
-}
-
-impl ClientDrawableRecoilSnapshot {
-    pub fn has_finite_values(&self) -> bool {
-        self.shift.is_finite() && self.recoil_rate.is_finite()
-    }
-}
+pub use generals_presentation::drawable_state::{
+    BarrelRecoil as ClientDrawableRecoilSnapshot, BarrelRecoilPhase as ClientDrawableRecoilPhase,
+};
 
 #[cfg(test)]
 mod tests {
