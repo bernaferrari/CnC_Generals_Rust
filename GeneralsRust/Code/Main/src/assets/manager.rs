@@ -2384,6 +2384,39 @@ impl AssetManager {
         )
     }
 
+    /// Returns whether the receiving archive was consulted. The deferred
+    /// renderer uses this to share its load budget with companion clips.
+    pub(crate) fn try_load_w3d_companion_for_cached_geometry(
+        &mut self,
+        model_name: &str,
+        identity: &str,
+    ) -> bool {
+        let Some(model) = Self::exact_cached_w3d_model(
+            &self.w3d_render_object_prototypes,
+            &self.model_cache,
+            model_name,
+        ) else {
+            return false;
+        };
+        let Some(key) = CompanionAnimationCacheKey::for_geometry_model(model, identity) else {
+            return false;
+        };
+        if self.companion_animation_cache.contains_key(&key)
+            || model.local_animation_binding_for_draw_identity(identity).is_some()
+        {
+            return false;
+        }
+        prewarm_animation_for_geometry(
+            model,
+            model_name,
+            identity,
+            &self.model_loader,
+            &mut self.archive_system,
+            &mut self.companion_animation_cache,
+        );
+        true
+    }
+
     /// Bind an animation against the exact prototype's source, independently
     /// of the presentation model cache and its possible filename aliases.
     pub(crate) fn prewarm_w3d_prototype_animation_binding(

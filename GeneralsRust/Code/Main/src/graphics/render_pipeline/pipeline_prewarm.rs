@@ -9,44 +9,46 @@
 )]
 use super::*;
 
+/// Match the exact first clip selected by the native W3D Draw owner.
+fn draw_animation_for_prewarm(draw: &crate::assets::AuthoredDrawModel) -> Option<&str> {
+    if draw.model_key.trim().is_empty()
+        || matches!(
+            draw.animation_mode,
+            crate::assets::AuthoredDrawAnimationMode::Unsupported(_)
+        )
+    {
+        return None;
+    }
+    let identity = draw.animations.first()?.name.trim();
+    (!identity.is_empty() && !identity.eq_ignore_ascii_case("none")).then_some(identity)
+}
+
 impl RenderPipeline {
     /// Resolve exact external raw HAnim files from the frozen presentation
     /// frame before the mesh collector runs. Collection itself may only read
     /// the resulting cache: opening an archive there would make a snapshot's
     /// selected Draw state depend on timing and could stall the render pass.
     ///
-    /// This deliberately handles only the one-entry animation case that the
-    /// active collector can select deterministically. Random/multiple entries
-    /// and unsupported playback modes retain bind pose rather than warming an
-    /// arbitrary clip.
-    pub(super) fn prewarm_frozen_draw_animation_bindings(&mut self) {
+    /// The collector currently selects the first authored animation in a
+    /// multi-clip state. Warm that same HAnim even for a list of idle clips.
+    pub(super) fn prewarm_frozen_draw_animation_bindings(
+        &mut self,
+        deferred_companion_budget: Option<usize>,
+    ) -> usize {
         let Some(presentation) = self.presentation_frame.as_ref() else {
-            return;
+            return 0;
         };
 
         let mut requests = Vec::<(String, String)>::new();
         let mut seen = HashSet::new();
         for input in presentation.unit_render_inputs_shared().iter() {
+            if deferred_companion_budget.is_some() && !input.fow_visibility.should_render() {
+                continue;
+            }
             for draw_model in input.draw_models.iter() {
-                if draw_model.model_key.trim().is_empty()
-                    || !matches!(
-                        &draw_model.animation_mode,
-                        crate::assets::AuthoredDrawAnimationMode::Manual
-                            | crate::assets::AuthoredDrawAnimationMode::Loop
-                            | crate::assets::AuthoredDrawAnimationMode::Once
-                            | crate::assets::AuthoredDrawAnimationMode::LoopBackwards
-                            | crate::assets::AuthoredDrawAnimationMode::OnceBackwards
-                    )
-                {
-                    continue;
-                }
-                let [animation] = draw_model.animations.as_slice() else {
+                let Some(identity) = draw_animation_for_prewarm(draw_model) else {
                     continue;
                 };
-                let identity = animation.name.trim();
-                if identity.is_empty() || identity.eq_ignore_ascii_case("none") {
-                    continue;
-                }
                 // This is only an in-frame de-duplication optimization. The
                 // persistent AssetManager cache uses identity + hierarchy,
                 // never this model-key string.
@@ -62,19 +64,35 @@ impl RenderPipeline {
         }
 
         if requests.is_empty() {
-            return;
+            return 0;
         }
 
         let Some(asset_manager_arc) = self.forward_pass.application_assets.as_ref() else {
-            return;
+            return 0;
         };
         let Ok(mut asset_manager) = asset_manager_arc.lock() else {
             warn!("W3D Draw companion prewarm skipped: asset manager mutex poisoned");
-            return;
+            return 0;
         };
+        let mut companion_load_attempts = 0;
         for (model_key, identity) in requests {
-            let _ = asset_manager.prewarm_w3d_draw_animation_binding(&model_key, &identity);
+            match deferred_companion_budget {
+                Some(limit) if companion_load_attempts == limit => break,
+                Some(_) => {
+                    let model_key =
+                        crate::assets::mesh_asset_resolve::canonical_model_key(&model_key);
+                    if asset_manager.try_load_w3d_companion_for_cached_geometry(
+                        &model_key, &identity,
+                    ) {
+                        companion_load_attempts += 1;
+                    }
+                }
+                None => {
+                    asset_manager.prewarm_w3d_draw_animation_binding(&model_key, &identity);
+                }
+            }
         }
+        companion_load_attempts
     }
 
     /// Populate the strict C++ render-object registry for source HLOD
@@ -550,5 +568,99 @@ impl RenderPipeline {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod animation_tests {
+    use super::*;
+    use crate::assets::{AuthoredDrawAnimation, AuthoredDrawAnimationMode, AuthoredDrawModel};
+
+    #[test]
+    fn multi_clip_prewarm_matches_the_installed_draw_selection() {
+        let mut draw = AuthoredDrawModel {
+            model_key: "infantry_skn".into(),
+            animations: ["infantry_skl.stand", "infantry_skl.idle"]
+                .into_iter()
+                .map(|name| AuthoredDrawAnimation {
+                    name: name.into(),
+                    is_idle: true,
+                    distance_covered_token: None,
+                })
+                .collect(),
+            animation_mode: AuthoredDrawAnimationMode::LoopPingPong,
+            ..Default::default()
+        };
+        let selected = super::super::pipeline_drawable_state::frozen_visual_identity_for_draw_model(
+            "Infantry", &draw,
+        )
+        .unwrap()
+        .animation
+        .unwrap();
+        assert_eq!(
+            draw_animation_for_prewarm(&draw),
+            Some(selected.hierarchy_animation.as_str())
+        );
+        draw.animations.clear();
+        assert_eq!(draw_animation_for_prewarm(&draw), None);
+    }
+
+    #[test]
+    #[ignore = "requires an installed retail Zero Hour game via GENERALS_ASSETS_DIR"]
+    fn retail_shell_rebel_draw_samples_the_authored_idle_and_firing_poses() {
+        let mut assets = crate::assets::AssetManager::new().unwrap();
+        pollster::block_on(assets.init_cpu_content()).expect("mount retail game assets");
+        for (condition, expected) in [
+            (0, "UIRGrd_SKL.UIRGrd_STN"),
+            (
+                1u128 << crate::game_logic::host_enum_table_residual::using_weapon_a_model_bit(),
+                "UIRGrd_SKL.UIRGrd_ATA",
+            ),
+        ] {
+            let draws = assets
+                .select_draw_models_for_object_conditions("GLAInfantryRebel", condition)
+                .expect("retail GLAInfantryRebel Draw");
+            let draw = draws.first().expect("W3DModelDraw");
+            let requested = draw_animation_for_prewarm(draw).expect("selected companion animation");
+            assert!(
+                requested.eq_ignore_ascii_case(expected),
+                "expected {expected}, got {requested}"
+            );
+            if condition == 0 {
+                assert!(!assets.try_load_w3d_companion_for_cached_geometry(
+                    &draw.model_key, requested,
+                ));
+                assert!(assets.get_cached_model_ref(&draw.model_key).is_none());
+            }
+            let model = assets.load_w3d_model(&draw.model_key).expect("retail Rebel model");
+            assert!(
+                model
+                    .local_animation_binding_for_draw_identity(requested)
+                    .is_none(),
+                "the Rebel uses a separate W3D animation file"
+            );
+            assert!(assets.try_load_w3d_companion_for_cached_geometry(
+                &draw.model_key, requested,
+            ));
+            assert!(!assets.try_load_w3d_companion_for_cached_geometry(
+                &draw.model_key, requested,
+            ));
+            let binding = assets
+                .cached_w3d_draw_animation_binding(&model, requested)
+                .expect("exact compatible retail HAnim");
+            let (frames, fps) = model.animation_binding_metadata(&binding).expect("clip metadata");
+            let first = model.sample_animation_binding(&binding, 0.0).expect("first pose");
+            let later = model
+                .sample_animation_binding(&binding, (frames / 2) as f32)
+                .expect("later pose");
+            assert_ne!(first, later, "{requested} must animate the hierarchy");
+            eprintln!(
+                "{requested}: {frames} frames at {fps} fps, {} sampled joint matrices",
+                later.len()
+            );
+        }
+        let missing = "UIRGrd_SKL.IntroNoSuchClip";
+        assert!(assets.try_load_w3d_companion_for_cached_geometry("UIRGrd_SKN", missing));
+        assert!(!assets.try_load_w3d_companion_for_cached_geometry("UIRGrd_SKN", missing));
     }
 }

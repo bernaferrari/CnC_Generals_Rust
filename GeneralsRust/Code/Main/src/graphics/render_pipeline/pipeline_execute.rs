@@ -240,7 +240,7 @@ impl RenderPipeline {
                     );
                 }
                 self.prewarm_startup_models(graphics_system, allow_sync_model_loads);
-                self.prewarm_frozen_draw_animation_bindings();
+                self.prewarm_frozen_draw_animation_bindings(None);
                 self.prewarm_cached_hlod_aggregate_render_objects(graphics_system);
                 if self.frame_number <= 5 {
                     info!(
@@ -261,6 +261,13 @@ impl RenderPipeline {
             } else {
                 deferred_model_load_budget
             };
+            if !allow_sync_model_loads {
+                // Preserve geometry progress while allowing a few companion
+                // clips for resident ShellMap models through the same budget.
+                let companion_budget = deferred_model_load_budget.min(2);
+                deferred_model_load_budget -=
+                    self.prewarm_frozen_draw_animation_bindings(Some(companion_budget));
+            }
             self.debug_last_model_budget_skips = 0;
             self.debug_last_zero_mesh_models = 0;
             self.debug_last_missing_model_samples.clear();
