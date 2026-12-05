@@ -326,6 +326,23 @@ impl CnCGameEngine {
     }
 
     pub fn input(&mut self, event: &WindowEvent) -> Result<bool, String> {
+        #[cfg(gpui_menu_native)]
+        if self.gpui_menu.as_ref().is_some_and(|menu| menu.owns_input())
+            && matches!(
+                event,
+                WindowEvent::KeyboardInput { .. }
+                    | WindowEvent::ModifiersChanged(_)
+                    | WindowEvent::CursorMoved { .. }
+                    | WindowEvent::CursorEntered { .. }
+                    | WindowEvent::CursorLeft { .. }
+                    | WindowEvent::MouseWheel { .. }
+                    | WindowEvent::MouseInput { .. }
+                    | WindowEvent::Ime(_)
+                    | WindowEvent::Touch(_)
+            )
+        {
+            return Ok(true);
+        }
         #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
         self.enable_browser_audio_from_input(event);
 

@@ -135,7 +135,7 @@ mod retirement_guard;
 use retirement_guard::NativeBoundaryFailure;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod multi_instance;
-#[cfg(all(target_os = "macos", feature = "gpui-menu", not(feature = "network")))]
+#[cfg(gpui_menu_native)]
 mod gpui_menu_host;
 mod run_loop;
 mod runtime;

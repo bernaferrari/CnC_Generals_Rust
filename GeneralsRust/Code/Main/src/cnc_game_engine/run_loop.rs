@@ -199,10 +199,10 @@ pub async fn run_cnc_game_with_archive_images(
     const MINIMIZED_POLL_INTERVAL: Duration = Duration::from_millis(5);
     let runtime_headless_mode = RuntimeHostBridge::is_headless_mode(cmd_args.as_ref());
     let mut runtime_host_bridge = RuntimeHostBridge::from_command_line(cmd_args.as_ref());
-    #[cfg(all(target_os = "macos", feature = "gpui-menu", not(feature = "network")))]
+    #[cfg(gpui_menu_native)]
     let poll_for_gpui_menu = cmd_args.get_option_value("menu_backend").map(String::as_str)
         == Some("gpui") && !runtime_headless_mode;
-    #[cfg(not(all(target_os = "macos", feature = "gpui-menu", not(feature = "network"))))]
+    #[cfg(not(gpui_menu_native))]
     let poll_for_gpui_menu = false;
     if let Some(bridge) = runtime_host_bridge.as_mut() {
         bridge.publish_booting();
@@ -564,7 +564,7 @@ pub async fn run_cnc_game_with_archive_images(
                                 engine_init_started_at = None;
                                 engine_init_last_log_at = None;
                                 let mut new_engine = Box::new(new_engine);
-                                #[cfg(all(target_os = "macos", feature = "gpui-menu", not(feature = "network")))]
+                                #[cfg(gpui_menu_native)]
                                 if poll_for_gpui_menu {
                                     new_engine.gpui_menu = Some(super::gpui_menu_host::GpuiMenuHost::default());
                                 }
@@ -824,7 +824,7 @@ pub async fn run_cnc_game_with_archive_images(
             Event::AboutToWait => {
                 let now = Instant::now();
                 if now >= next_redraw_at {
-                    #[cfg(all(target_os = "macos", feature = "gpui-menu", not(feature = "network")))]
+                    #[cfg(gpui_menu_native)]
                     engine.tick_gpui_menu()?;
                     update_iconic_state_and_wake_audio(
                         current_window,
@@ -889,9 +889,9 @@ pub async fn run_cnc_game_with_archive_images(
                 // gpui/bench hosts must keep Poll after Menu: macOS WaitUntil
                 // stops waking AboutToWait once the window loses focus, which
                 // freezes status.txt at Loading and blocks open_skirmish_menu.
-                #[cfg(all(target_os = "macos", feature = "gpui-menu", not(feature = "network")))]
+                #[cfg(gpui_menu_native)]
                 let gpui_menu_open = engine.gpui_menu.as_ref().is_some_and(|menu| menu.is_open());
-                #[cfg(not(all(target_os = "macos", feature = "gpui-menu", not(feature = "network"))))]
+                #[cfg(not(gpui_menu_native))]
                 let gpui_menu_open = false;
                 if matches!(
                     engine.startup_load_state,

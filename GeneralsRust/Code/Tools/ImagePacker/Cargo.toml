@@ -16,7 +16,7 @@ path = "src/lib.rs"
 # ui_framework = { path = "../UIFramework" }
 
 # Core dependencies
-gpui = {workspace = true, optional = true}
+gpui-kit = { workspace = true, optional = true }
 
 # Image processing and texture packing
 image = { workspace = true }
@@ -43,4 +43,4 @@ required-features = ["ui"]
 
 [features]
 default = []
-ui = ["dep:gpui", "dep:rfd", "dep:texture_packer", "dep:serde_json", "dep:log", "dep:env_logger", "dep:uuid", "dep:chrono"]
+ui = ["dep:gpui-kit", "dep:rfd", "dep:texture_packer", "dep:serde_json", "dep:log", "dep:env_logger", "dep:uuid", "dep:chrono"]

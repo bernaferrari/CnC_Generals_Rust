@@ -305,6 +305,8 @@ jobs:
             libxrandr-dev \
             libxcursor-dev \
             libxkbcommon-dev \
+            libfontconfig1-dev \
+            libfreetype-dev \
             libwayland-dev \
             libgl-dev \
             libglx-dev \
@@ -321,6 +323,11 @@ jobs:
 
       - name: Check native Main executable
         run: cargo check --locked -p generals_main --bin generals
+
+      - name: Check GPUI Kit consumers
+        run: >-
+          cargo check --locked -p generals_main -p ui_framework -p image_packer
+          --features generals_main/gpui-menu,ui_framework/gpui,image_packer/ui
 
       - name: Run exact startup window parity guard on Windows
         if: runner.os == 'Windows'

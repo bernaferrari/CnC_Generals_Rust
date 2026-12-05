@@ -18,7 +18,7 @@
 //! ```
 
 use crate::chrome::{Chrome, ChromeLayout, MenuBar, PaletteTool, StatusBar, ToolPalette};
-use gpui::{Div, div, prelude::*, px, rgb};
+use gpui_kit::{Div, Stateful, div, prelude::*, px, rgb};
 
 /// GPUI-facing wrapper around the shared chrome models.
 #[derive(Debug, Clone)]
@@ -114,7 +114,7 @@ pub fn render_chrome_shell(chrome: &Chrome) -> Div {
         .child(render_status_bar(&chrome.status_bar))
 }
 
-fn render_menu_bar(menu_bar: &MenuBar) -> Div {
+fn render_menu_bar(menu_bar: &MenuBar) -> Stateful<Div> {
     let mut row = div()
         .id("gpui-chrome-menu")
         .flex()
@@ -137,7 +137,7 @@ fn render_menu_bar(menu_bar: &MenuBar) -> Div {
     row
 }
 
-fn render_body(chrome: &Chrome) -> Div {
+fn render_body(chrome: &Chrome) -> Stateful<Div> {
     let mut body = div()
         .id("gpui-chrome-body")
         .flex()
@@ -177,7 +177,7 @@ fn render_body(chrome: &Chrome) -> Div {
     body
 }
 
-fn render_palette(palette: &ToolPalette, width: f32) -> Div {
+fn render_palette(palette: &ToolPalette, width: f32) -> Stateful<Div> {
     let mut list = div()
         .id("gpui-chrome-palette")
         .w(px(width))
@@ -198,7 +198,7 @@ fn render_palette(palette: &ToolPalette, width: f32) -> Div {
     list
 }
 
-fn render_palette_tool(tool: &PaletteTool, selected: bool) -> Div {
+fn render_palette_tool(tool: &PaletteTool, selected: bool) -> Stateful<Div> {
     let bg = if selected {
         rgb(0x3a5f9e)
     } else {
@@ -212,7 +212,7 @@ fn render_palette_tool(tool: &PaletteTool, selected: bool) -> Div {
         .child(tool.name.clone())
 }
 
-fn render_status_bar(status: &StatusBar) -> Div {
+fn render_status_bar(status: &StatusBar) -> Stateful<Div> {
     let mut line = status.message().to_string();
     if let Some([x, y]) = status.cursor() {
         line.push_str(&format!("  |  Cursor: {x:.0}, {y:.0}"));

@@ -1,10 +1,12 @@
 //! Single-line editing for the native menu. The engine owns committed values.
 use super::{MenuText, MenuTextEdit};
-use gpui::prelude::*;
-use gpui::{
+use gpui_kit::base::Theme;
+use gpui_kit::prelude::*;
+use gpui_kit::{
+    self as gpui,
     Bounds, ClipboardItem, Context, ElementInputHandler, EntityInputHandler, FocusHandle,
-    KeyDownEvent, MouseButton, Pixels, Point, ShapedLine, SharedString, TextRun, UTF16Selection,
-    UnderlineStyle, Window, canvas, div, fill, point, px, rgb, size,
+    KeyDownEvent, MouseButton, Pixels, Point, ShapedLine, SharedString, TextAlign, TextRun, UTF16Selection,
+    UnderlineStyle, Window, canvas, div, fill, point, px, size,
 };
 use std::ops::Range;
 
@@ -290,6 +292,7 @@ impl EntityInputHandler for TextInput {
 
 impl Render for TextInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = Theme::global(cx).tokens.colors;
         let entity = cx.entity();
         let focus = self.focus.clone();
         let enabled = self.field.enabled;
@@ -309,7 +312,7 @@ impl Render for TextInput {
                         len: text.len(),
                         font: style.font(),
                         color: if empty || !enabled {
-                            rgb(0x8795a7).into()
+                            colors.muted_foreground
                         } else {
                             style.color
                         },
@@ -372,10 +375,12 @@ impl Render for TextInput {
                             point(origin.x + start, origin.y),
                             size(width, bounds.size.height),
                         ),
-                        rgb(0x596b98),
+                        colors.selection,
                     ));
                 }
-                if let Err(error) = line.paint(origin, window.line_height(), window, cx) {
+                if let Err(error) =
+                    line.paint(origin, window.line_height(), TextAlign::Left, None, window, cx)
+                {
                     log::debug!("Could not draw menu input: {error}");
                 }
                 entity.update(cx, |input, _| input.display = Some((origin, line)));
@@ -385,7 +390,7 @@ impl Render for TextInput {
         .h(window.line_height());
         let container = div()
             .id(SharedString::from(self.field.name.clone()))
-            .bg(rgb(0x222d3c))
+            .bg(colors.input)
             .rounded_md()
             .px_3()
             .py_2()
@@ -395,12 +400,12 @@ impl Render for TextInput {
             container
                 .track_focus(&focus)
                 .tab_index(0)
-                .focus(|style| style.bg(rgb(0x32445b)))
+                .focus(|style| style.bg(colors.secondary))
                 .on_key_down(cx.listener(Self::key))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|input, event: &gpui::MouseDownEvent, window, cx| {
-                        input.focus.focus(window);
+                        input.focus.focus(window, cx);
                         if input.marked.is_none() {
                             if let Some((origin, line)) = &input.display {
                                 input.cursor = line

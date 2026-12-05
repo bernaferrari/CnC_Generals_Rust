@@ -34,11 +34,11 @@ rfd = { workspace = true }
 image = { workspace = true }
 
 # Optional GPUI host (macOS tools stay on the default egui path)
-gpui = {workspace = true, optional = true}
+gpui-kit = { workspace = true, optional = true }
 
 [dev-dependencies]
 pollster = { workspace = true }
 
 [features]
 default = []
-gpui = ["dep:gpui"]
+gpui = ["dep:gpui-kit"]

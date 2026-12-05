@@ -1344,14 +1344,14 @@ impl CnCGameEngine {
             warn!("Native map load has no receiving UI renderer");
             return None;
         }
-        #[cfg(all(target_os = "macos", feature = "gpui-menu", not(feature = "network")))]
+        #[cfg(gpui_menu_native)]
         let gpui_menu = &mut self.gpui_menu;
-        #[cfg(all(target_os = "macos", feature = "gpui-menu", not(feature = "network")))]
+        #[cfg(gpui_menu_native)]
         let game_window = &self.window;
         #[cfg(feature = "game_client")]
         let mut present_load =
             |services: game_client::gui::load_screen::LoadScreenDrawServices<'_>| {
-                #[cfg(all(target_os = "macos", feature = "gpui-menu", not(feature = "network")))]
+                #[cfg(gpui_menu_native)]
                 if let (Some(menu), Some(kind)) = (gpui_menu.as_mut(), active_load_screen) {
                     menu.show_map_loading(game_window, services.windows, kind);
                 }

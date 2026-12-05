@@ -2,9 +2,10 @@
 mod text_input;
 
 use game_client::gui::gadgets::text::ValidationMode;
-use gpui::prelude::*;
-use gpui::{
-    App, Application, Bounds, Context, Entity, FocusHandle, SharedString, Window, WindowBounds,
+use gpui_kit::base::{ColorTokens, Theme, ThemeAppearance};
+use gpui_kit::prelude::*;
+use gpui_kit::{
+    self as gpui, App, Bounds, Context, Entity, FocusHandle, SharedString, Window, WindowBounds,
     WindowOptions, div, px, rgb, size,
 };
 use serde::{Deserialize, Serialize};
@@ -505,6 +506,7 @@ impl MenuView {
 impl Render for MenuView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let revision = self.frame.revision;
+        let colors = Theme::global(cx).tokens.colors;
         let text_fields = &self.text_fields;
         let open_choices = self.open_choices.as_deref();
         if self.last_presented != Some(revision) {
@@ -519,8 +521,8 @@ impl Render for MenuView {
             .gap_2()
             .size_full()
             .p_6()
-            .bg(rgb(0x18202b))
-            .text_color(rgb(0xe8edf4))
+            .bg(colors.background)
+            .text_color(colors.foreground)
             .id("menu-controls")
             .track_focus(&self.focus)
             .tab_group()
@@ -543,9 +545,9 @@ impl Render for MenuView {
                     }
                 } else if event.keystroke.key == "tab" {
                     if event.keystroke.modifiers.shift {
-                        window.focus_prev();
+                        window.focus_prev(cx);
                     } else {
-                        window.focus_next();
+                        window.focus_next(cx);
                     }
                     window.prevent_default();
                     cx.stop_propagation();
@@ -579,7 +581,7 @@ impl Render for MenuView {
                         let control = match row {
                             MenuRow::Control(control) => control,
                             MenuRow::Lobby { headings, slots } => {
-                                return render_lobby(&headings, &slots, text_fields, open_choices, index, revision, cx);
+                                return render_lobby(&headings, &slots, text_fields, open_choices, index, revision, &colors, cx);
                             }
                         };
                         let (event, alternate, text, enabled, selected) = match control {
@@ -591,10 +593,10 @@ impl Render for MenuView {
                                     .into_any_element();
                             }
                             MenuControl::StartPositions(positions) => {
-                                return render_start_positions(positions, index, revision, cx);
+                                return render_start_positions(positions, index, revision, &colors, cx);
                             }
                             MenuControl::Credits(lines) => {
-                                return render_credits(lines, revision);
+                                return render_credits(lines, revision, &colors);
                             }
                             MenuControl::Progress { label, percent } => {
                                 return div()
@@ -610,12 +612,12 @@ impl Render for MenuView {
                                             .h_2()
                                             .overflow_hidden()
                                             .rounded_md()
-                                            .bg(rgb(0x2a3849))
+                                            .bg(colors.surface)
                                             .child(
                                                 div()
                                                     .h_full()
                                                     .w(gpui::relative(f32::from(*percent) / 100.0))
-                                                    .bg(rgb(0x92a9d8)),
+                                                    .bg(colors.primary),
                                             ),
                                     )
                                     .child(SharedString::from(format!("{percent}%")))
@@ -637,10 +639,10 @@ impl Render for MenuView {
                                     .into_any_element();
                             }
                             MenuControl::Slider(slider) => {
-                                return render_slider(slider, index, revision);
+                                return render_slider(slider, index, revision, &colors);
                             }
                             MenuControl::Choices(choices) => {
-                                return render_choices(choices, open_choices, index, revision, cx);
+                                return render_choices(choices, open_choices, index, revision, &colors, cx);
                             }
                             MenuControl::Action {
                                 action,
@@ -661,14 +663,14 @@ impl Render for MenuView {
                             .px_4()
                             .py_2()
                             .rounded_md()
-                            .bg(rgb(0x2a3849))
+                            .bg(colors.surface)
                             .child(SharedString::from(format!("{indicator}{text}")));
                         if *enabled {
                             let alternate = alternate.clone();
                             action
                                 .tab_index(index as isize)
-                                .focus(|style| style.bg(rgb(0x3d5168)))
-                                .hover(|style| style.bg(rgb(0x3d5168)))
+                                .focus(|style| style.bg(colors.accent))
+                                .hover(|style| style.bg(colors.accent))
                                 .on_mouse_up(
                                     gpui::MouseButton::Right,
                                     cx.listener(move |view, _, _, cx| {
@@ -682,7 +684,7 @@ impl Render for MenuView {
                                 }))
                                 .into_any_element()
                         } else {
-                            action.text_color(rgb(0x8795a7)).into_any_element()
+                            action.text_color(colors.muted_foreground).into_any_element()
                         }
                     }),
             )
@@ -696,6 +698,7 @@ fn render_lobby(
     open_choices: Option<&str>,
     section: usize,
     revision: u64,
+    colors: &ColorTokens,
     cx: &mut Context<MenuView>,
 ) -> gpui::AnyElement {
     let cell = || div().min_w(px(0.)).flex_1();
@@ -711,7 +714,7 @@ fn render_lobby(
             cell()
                 .px_2()
                 .text_sm()
-                .text_color(rgb(0xaab9cc))
+                .text_color(colors.surface_foreground)
                 .child(SharedString::from(label.unwrap_or_default().to_owned()))
         })))
         .children(slots.iter().enumerate().map(|(index, slot)| {
@@ -720,7 +723,7 @@ fn render_lobby(
                 let tab_index = index * slot.len() + column;
                 match control {
                     Some(MenuControl::Choices(choices)) => cell.child(render_choices(
-                        choices, open_choices, tab_index, revision, cx,
+                        choices, open_choices, tab_index, revision, colors, cx,
                     )),
                     Some(MenuControl::Text(text)) => cell
                         .tab_group()
@@ -738,6 +741,7 @@ fn render_start_positions(
     positions: &[StartPosition],
     section: usize,
     revision: u64,
+    colors: &ColorTokens,
     cx: &mut Context<MenuView>,
 ) -> gpui::AnyElement {
     div()
@@ -745,7 +749,7 @@ fn render_start_positions(
         .w_full()
         .h(px(164.))
         .rounded_md()
-        .bg(rgb(0x222d3c))
+        .bg(colors.input)
         .tab_group()
         .tab_index(section as isize)
         .tab_stop(false)
@@ -773,8 +777,8 @@ fn render_start_positions(
                 let context_name = name.clone();
                 button
                     .tab_index(index as isize)
-                    .focus(|style| style.bg(rgb(0x738abb)))
-                    .hover(|style| style.bg(rgb(0x738abb)))
+                    .focus(|style| style.bg(colors.ring))
+                    .hover(|style| style.bg(colors.ring))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         activate(
                             revision,
@@ -793,13 +797,13 @@ fn render_start_positions(
                         }),
                     )
             } else {
-                button.text_color(rgb(0x8795a7))
+                button.text_color(colors.muted_foreground)
             }
         }))
         .into_any_element()
 }
 
-fn render_credits(lines: &[CreditLine], revision: u64) -> gpui::AnyElement {
+fn render_credits(lines: &[CreditLine], revision: u64, colors: &ColorTokens) -> gpui::AnyElement {
     div()
         .flex()
         .flex_col()
@@ -838,9 +842,9 @@ fn render_credits(lines: &[CreditLine], revision: u64) -> gpui::AnyElement {
                 .rounded_md()
                 .px_4()
                 .py_2()
-                .bg(rgb(0x2a3849))
-                .focus(|style| style.bg(rgb(0x3d5168)))
-                .hover(|style| style.bg(rgb(0x3d5168)))
+                .bg(colors.surface)
+                .focus(|style| style.bg(colors.accent))
+                .hover(|style| style.bg(colors.accent))
                 .child("Back")
                 .on_click(move |_, _, _| {
                     activate(revision, MenuAction::DismissCredits, Vec::new())
@@ -854,6 +858,7 @@ fn render_choices(
     open_choices: Option<&str>,
     index: usize,
     revision: u64,
+    colors: &ColorTokens,
     cx: &mut Context<MenuView>,
 ) -> gpui::AnyElement {
     let MenuChoices {
@@ -876,7 +881,7 @@ fn render_choices(
         .px_4()
         .py_2()
         .rounded_md()
-        .bg(rgb(0x2a3849))
+        .bg(colors.surface)
         .child(SharedString::from(format!(
             "{label} {}",
             if expanded { "▴" } else { "▾" }
@@ -884,14 +889,14 @@ fn render_choices(
     let header = if *enabled && items.iter().any(|choice| choice.enabled) {
         header
             .tab_index(0)
-            .hover(|style| style.bg(rgb(0x3d5168)))
-            .focus(|style| style.bg(rgb(0x3d5168)))
+            .hover(|style| style.bg(colors.accent))
+            .focus(|style| style.bg(colors.accent))
             .on_click(cx.listener(move |view, _, _, cx| {
                 view.open_choices = (view.open_choices.as_ref() != Some(&key)).then(|| key.clone());
                 cx.notify();
             }))
     } else {
-        header.text_color(rgb(0x8795a7))
+        header.text_color(colors.muted_foreground)
     };
     let mut group = div()
         .flex()
@@ -922,22 +927,22 @@ fn render_choices(
             if item.enabled {
                 option
                     .tab_index(index as isize + 1)
-                    .hover(|style| style.bg(rgb(0x3d5168)))
-                    .focus(|style| style.bg(rgb(0x3d5168)))
+                    .hover(|style| style.bg(colors.accent))
+                    .focus(|style| style.bg(colors.accent))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         activate(revision, action.clone(), Vec::new());
                         view.open_choices = None;
                         cx.notify();
                     }))
             } else {
-                option.text_color(rgb(0x8795a7))
+                option.text_color(colors.muted_foreground)
             }
         }));
     }
     group.into_any_element()
 }
 
-fn render_slider(slider: &MenuSlider, index: usize, revision: u64) -> gpui::AnyElement {
+fn render_slider(slider: &MenuSlider, index: usize, revision: u64, colors: &ColorTokens) -> gpui::AnyElement {
     let name = slider.name.clone();
     let min = slider.min;
     let max = slider.max;
@@ -953,7 +958,7 @@ fn render_slider(slider: &MenuSlider, index: usize, revision: u64) -> gpui::AnyE
         .flex_1()
         .h(px(18.))
         .rounded_md()
-        .bg(rgb(0x2a3849))
+        .bg(colors.surface)
         .child(
             div()
                 .h_full()
@@ -1008,12 +1013,12 @@ fn render_slider(slider: &MenuSlider, index: usize, revision: u64) -> gpui::AnyE
             .px_3()
             .py_1()
             .rounded_md()
-            .bg(rgb(0x2a3849))
+            .bg(colors.surface)
             .child(label);
         if enabled && slider.value != value {
             step.tab_index(tab)
-                .focus(|style| style.bg(rgb(0x3d5168)))
-                .hover(|style| style.bg(rgb(0x3d5168)))
+                .focus(|style| style.bg(colors.accent))
+                .hover(|style| style.bg(colors.accent))
                 .on_click(move |_, _, _| {
                     let action = MenuAction::SetSlider {
                         name: name.clone(),
@@ -1029,7 +1034,7 @@ fn render_slider(slider: &MenuSlider, index: usize, revision: u64) -> gpui::AnyE
                     );
                 })
         } else {
-            step.text_color(rgb(0x8795a7))
+            step.text_color(colors.muted_foreground)
         }
     };
     let mut group = div()
@@ -1056,7 +1061,24 @@ fn render_slider(slider: &MenuSlider, index: usize, revision: u64) -> gpui::AnyE
         .into_any_element()
 }
 
-/// Child entry point, before the engine or Winit touches AppKit.
+fn configure_menu_theme(app: &mut App) {
+    let theme = Theme::global_mut(app);
+    theme.appearance = ThemeAppearance::Dark;
+    let colors = &mut theme.tokens.colors;
+    colors.background = rgb(0x18202b).into();
+    colors.foreground = rgb(0xe8edf4).into();
+    colors.surface = rgb(0x2a3849).into();
+    colors.primary = rgb(0x92a9d8).into();
+    colors.secondary = rgb(0x32445b).into();
+    colors.accent = rgb(0x3d5168).into();
+    colors.muted_foreground = rgb(0x8795a7).into();
+    colors.surface_foreground = rgb(0xaab9cc).into();
+    colors.input = rgb(0x222d3c).into();
+    colors.ring = rgb(0x738abb).into();
+    colors.selection = rgb(0x596b98).into();
+}
+
+/// Child entry point, before the engine creates its Winit event loop.
 pub fn run_child_if_requested() -> bool {
     if std::env::args_os().nth(1).as_deref() != Some(std::ffi::OsStr::new(CHILD_ARGUMENT)) {
         return false;
@@ -1066,7 +1088,9 @@ pub fn run_child_if_requested() -> bool {
     let Ok(initial) = frames.recv() else {
         return true;
     };
-    Application::new().run(move |app: &mut App| {
+    gpui::application().run(move |app: &mut App| {
+        gpui::init(app);
+        configure_menu_theme(app);
         let bounds = Bounds::centered(None, size(px(620.), px(610.)), app);
         let handle = match app.open_window(
             WindowOptions {
@@ -1076,7 +1100,7 @@ pub fn run_child_if_requested() -> bool {
             |window, app| {
                 app.new(|cx| {
                     let focus = cx.focus_handle();
-                    focus.focus(window);
+                    focus.focus(window, cx);
                     let mut view = MenuView {
                         frame: initial,
                         last_presented: None,
@@ -1107,7 +1131,7 @@ pub fn run_child_if_requested() -> bool {
                                 if model.frame.screen.layout != frame.screen.layout {
                                     model.open_choices = None;
                                     model.text_fields.clear();
-                                    model.focus.focus(window);
+                                    model.focus.focus(window, cx);
                                 }
                                 model.frame = frame;
                                 model.sync_text_fields(cx);
@@ -1127,7 +1151,7 @@ pub fn run_child_if_requested() -> bool {
             let _ = app.update(|app| app.quit());
         })
         .detach();
-        app.on_window_closed(|app| app.quit()).detach();
+        app.on_window_closed(|app, _| app.quit()).detach();
     });
     true
 }

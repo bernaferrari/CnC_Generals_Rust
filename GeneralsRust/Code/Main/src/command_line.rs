@@ -520,8 +520,8 @@ impl CommandLineArgs {
         if let Some(backend) = self.options.get("menu_backend") {
             match backend.as_deref() {
                 Some("wnd") => {}
-                Some("gpui") if cfg!(all(target_os = "macos", feature = "gpui-menu", not(feature = "network"))) => {}
-                Some("gpui") => anyhow::bail!("The GPUI menu requires an offline macOS build with the gpui-menu feature"),
+                Some("gpui") if cfg!(gpui_menu_native) => {}
+                Some("gpui") => anyhow::bail!("The GPUI menu requires an offline desktop build with the gpui-menu feature (Linux, macOS, or Windows)"),
                 _ => anyhow::bail!("-menu_backend requires wnd or gpui"),
             }
         }
@@ -664,8 +664,8 @@ impl CommandLineArgs {
         println!("    -player <NAME>         Set player name");
         println!("    -lang <LANGUAGE>       Set language");
         println!("    -replay <FILE>         Play replay file");
-        #[cfg(all(target_os = "macos", feature = "gpui-menu", not(feature = "network")))]
-        println!("    -menu_backend <wnd|gpui>  Select the macOS offline menu renderer");
+        #[cfg(gpui_menu_native)]
+        println!("    -menu_backend <wnd|gpui>  Select the offline menu renderer");
         println!("    -config <FILE>         Use specific config file");
         println!("    -loglevel <LEVEL>      Set log level (error, warn, info, debug, trace)");
         println!("    -noaudio               Disable audio system");

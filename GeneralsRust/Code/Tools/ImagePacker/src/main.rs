@@ -9,8 +9,8 @@
 
 use anyhow::{Context as AnyhowContext, Result};
 use chrono::Utc;
-use gpui::{
-    App, Application, Bounds, Context, Render, SharedString, Window, WindowBounds, WindowOptions,
+use gpui_kit::{
+    self as gpui, App, Bounds, Context, Render, SharedString, Window, WindowBounds, WindowOptions,
     div, prelude::*, px, rgb, size,
 };
 use image::{DynamicImage, RgbaImage};
@@ -42,7 +42,7 @@ mod window_proc;
 
 use atlas::AtlasResult;
 use formats::{FormatHandler, OutputFormat};
-use image_packer::ImagePackerChrome;
+use ::image_packer::ImagePackerChrome;
 use uuid::Uuid;
 
 const DEFAULT_TARGET_SIZE: u32 = 512;
@@ -1188,7 +1188,8 @@ fn action_chip(label: &'static str, active: bool) -> gpui::Stateful<gpui::Div> {
 }
 
 fn run_gui() -> Result<()> {
-    Application::new().run(|cx: &mut App| {
+    gpui_kit::application().run(|cx: &mut App| {
+        gpui_kit::init(cx);
         let bounds = Bounds::centered(None, size(px(1420.0), px(900.0)), cx);
         cx.open_window(
             WindowOptions {

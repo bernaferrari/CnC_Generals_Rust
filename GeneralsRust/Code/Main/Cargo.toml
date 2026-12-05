@@ -13,7 +13,7 @@ default = ["game_client"]
 
 # Core features
 game_client = ["dep:game_client"]
-gpui-menu = ["game_client", "dep:gpui"]
+gpui-menu = ["game_client", "dep:gpui-kit"]
 network = ["dep:game_network", "dep:tokio"]
 
 # Platform-specific features
@@ -266,7 +266,9 @@ windows-sys = { workspace = true, features = ["Win32_Media", "Win32_UI_WindowsAn
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc = { workspace = true }
-gpui = { workspace = true, optional = true }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
+gpui-kit = { workspace = true, optional = true }
 
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 rustix = { version = "1.1.4", features = ["time"] }

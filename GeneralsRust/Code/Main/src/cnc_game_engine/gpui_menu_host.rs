@@ -20,6 +20,10 @@ impl GpuiMenuHost {
         self.window.is_some()
     }
 
+    pub(super) fn owns_input(&self) -> bool {
+        self.window.as_ref().is_some_and(MenuWindow::is_presented)
+    }
+
     fn poll(
         &mut self,
         window: &winit::window::Window,
@@ -36,6 +40,8 @@ impl GpuiMenuHost {
             menu.publish(screen)?;
             let input = menu.receive(screen)?;
             if menu.is_presented() && !self.game_window_hidden {
+                // Wayland compositors may keep this window visible. The menu
+                // still owns input until its renderer closes or fails.
                 window.set_visible(false);
                 self.game_window_hidden = true;
             }

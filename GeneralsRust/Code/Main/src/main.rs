@@ -200,7 +200,7 @@ async fn main() {
 
 #[cfg(all(not(feature = "network"), not(target_arch = "wasm32")))]
 fn main() {
-    #[cfg(all(target_os = "macos", feature = "gpui-menu"))]
+    #[cfg(gpui_menu_native)]
     if generals_main::gpui_menu::run_child_if_requested() {
         return;
     }
