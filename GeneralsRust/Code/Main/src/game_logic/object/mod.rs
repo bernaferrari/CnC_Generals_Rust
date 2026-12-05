@@ -355,18 +355,6 @@ fn default_adjust_destinations() -> bool {
     true
 }
 
-/// Receiving-world identity retained while a special-power construction
-/// button is in placement mode. C++ stores the CommandButton pointer on the
-/// producer's ProductionUpdate; Main records the exact admitted button and
-/// target here. This runtime pointer analogue is not part of ProductionUpdate Xfer.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PendingSpecialPowerConstructionButton {
-    pub command_button_name: String,
-    pub template_name: String,
-    pub special_power_name: String,
-    pub options_bits: u32,
-}
-
 /// Frozen post-fire ammo/timer commit for C++ Weapon::privateFireWeapon ordering.
 #[derive(Debug, Clone)]
 pub(crate) struct PendingWeaponFireCommit {
@@ -414,11 +402,6 @@ pub struct Object {
     /// unique owner in same-faction skirmishes.
     #[serde(default)]
     pub owner_player_id: Option<u32>,
-    /// C++ ProductionUpdate::m_specialPowerConstructionCommandButton.
-    /// This pointer-like authorization is instance-owned and transient.
-    #[serde(skip)]
-    pub(crate) pending_special_power_construction:
-        Option<PendingSpecialPowerConstructionButton>,
     /// C++ Team instance name (`Team::getName`) for script team overrides.
     #[serde(default)]
     pub team_instance_name: String,
