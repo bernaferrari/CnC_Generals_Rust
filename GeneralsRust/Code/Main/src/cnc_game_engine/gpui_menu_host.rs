@@ -1,6 +1,6 @@
-//! Projects the active main-menu buttons into the native GPUI renderer.
+//! Projects the active offline menu into the native GPUI renderer.
 use super::{CnCGameEngine, GameState, Instant};
-use crate::gpui_menu::{MenuButton, MenuWindow};
+use crate::gpui_menu::{MenuControl, MenuScreen, MenuWindow};
 use game_client::gui::{GameWindow, WindowWidget};
 use std::time::Duration;
 
@@ -17,7 +17,7 @@ impl GpuiMenuHost {
         if self.unavailable {
             return Ok(());
         }
-        let Some(buttons) = main_menu_buttons(engine) else {
+        let Some(screen) = active_menu(engine) else {
             self.close(engine);
             return Ok(());
         };
@@ -35,8 +35,8 @@ impl GpuiMenuHost {
         }
         let window = self.window.as_mut().expect("menu window initialized");
         let input = window
-            .publish(&buttons)
-            .and_then(|()| window.receive(&buttons));
+            .publish(&screen)
+            .and_then(|()| window.receive(&screen));
         let input = match input {
             Ok(input) => input,
             Err(error) => {
@@ -67,7 +67,7 @@ impl GpuiMenuHost {
                     });
                 engine.complete_receiving_menu_host_requests()
             })?;
-            if main_menu_buttons(engine).is_none() {
+            if active_menu(engine).is_none() {
                 self.close(engine);
             }
         }
@@ -90,18 +90,22 @@ impl GpuiMenuHost {
     }
 }
 
-fn main_menu_buttons(engine: &CnCGameEngine) -> Option<Vec<MenuButton>> {
-    if engine.get_state() != GameState::Menu {
+fn active_menu(engine: &CnCGameEngine) -> Option<MenuScreen> {
+    let state = engine.get_state();
+    if !matches!(
+        state,
+        GameState::Menu | GameState::InGame | GameState::Paused
+    ) {
         return None;
     }
     engine
         .game_client
         .window_manager_owner_ref()
         .with_manager_ref(|manager| {
-            if manager.has_modal_window() {
-                return None;
+            if let Some(modal) = manager.modal_window() {
+                let root = modal.borrow();
+                return project_screen(&root, state);
             }
-            let mut buttons = Vec::new();
             for root in manager.get_window_list() {
                 let root = root.borrow();
                 if root.is_hidden() {
@@ -111,42 +115,93 @@ fn main_menu_buttons(engine: &CnCGameEngine) -> Option<Vec<MenuButton>> {
                     continue;
                 };
                 let layout = layout.borrow();
-                let filename = layout.get_filename();
-                if filename
-                    .rsplit(['/', '\\'])
-                    .next()
-                    .is_some_and(|name| name.eq_ignore_ascii_case("MainMenu.wnd"))
+                if !layout.is_hidden()
+                    && layout
+                        .get_filename()
+                        .rsplit(['/', '\\'])
+                        .nth(1)
+                        .is_some_and(|dir| dir.eq_ignore_ascii_case("menus"))
                 {
-                    collect_buttons(&root, &mut buttons);
-                    if !buttons.is_empty() {
-                        return Some(buttons);
-                    }
-                } else if filename.to_ascii_lowercase().contains("menus/") {
-                    // Give an active overlay such as Options its own presentation.
-                    return None;
+                    return project_screen(&root, state);
                 }
             }
             None
         })
 }
 
-fn collect_buttons(window: &GameWindow, buttons: &mut Vec<MenuButton>) {
-    if window.is_hidden() {
-        return;
+fn project_screen(root: &GameWindow, state: GameState) -> Option<MenuScreen> {
+    if root.is_hidden() {
+        return None;
     }
+    let layout = root.get_layout()?;
+    let layout = layout.borrow();
+    if layout.is_hidden() {
+        return None;
+    }
+    let name = layout.get_filename().rsplit(['/', '\\']).next()?;
+    let name = name.to_ascii_lowercase();
+    let supported = match name.as_str() {
+        "mainmenu.wnd" | "singleplayermenu.wnd" | "difficultyselect.wnd" => {
+            state == GameState::Menu
+        }
+        "quitmenu.wnd" | "quitmessagebox.wnd" | "quitnosave.wnd" | "messagebox.wnd" => true,
+        _ => false,
+    };
+    if !supported {
+        return None;
+    }
+    let mut controls = Vec::new();
+    collect_controls(root, true, &mut controls)?;
+    controls
+        .iter()
+        .any(|control| matches!(control, MenuControl::Action { .. }))
+        .then_some(MenuScreen {
+            layout: name,
+            controls,
+        })
+}
+
+fn collect_controls(
+    window: &GameWindow,
+    parent_enabled: bool,
+    controls: &mut Vec<MenuControl>,
+) -> Option<()> {
+    if window.is_hidden() {
+        return Some(());
+    }
+    let enabled = parent_enabled && window.is_enabled();
     let name = window.get_name();
     let text = window.get_text();
-    if matches!(window.widget(), Some(WindowWidget::PushButton(_)))
-        && !name.is_empty()
-        && !text.is_empty()
-    {
-        buttons.push(MenuButton {
-            name: name.to_owned(),
-            text: text.to_owned(),
-            enabled: window.is_enabled(),
-        });
+    let action = match window.widget() {
+        Some(WindowWidget::PushButton(button)) => Some((button.text(), None)),
+        Some(WindowWidget::RadioButton(button)) => {
+            Some((button.label(), Some(button.is_selected())))
+        }
+        Some(WindowWidget::CheckBox(button)) => Some((button.label(), Some(button.is_checked()))),
+        Some(WindowWidget::StaticText(label)) => {
+            let text = if text.is_empty() { label.text() } else { text };
+            if !text.is_empty() {
+                controls.push(MenuControl::Label(text.to_owned()));
+            }
+            None
+        }
+        None | Some(WindowWidget::User) => None,
+        // A screen stays on WND until every visible interactive gadget has a GPUI control.
+        _ => return None,
+    };
+    if let Some((label, selected)) = action {
+        let text = if text.is_empty() { label } else { text };
+        if !name.is_empty() && !text.is_empty() {
+            controls.push(MenuControl::Action {
+                name: name.to_owned(),
+                text: text.to_owned(),
+                enabled,
+                selected,
+            });
+        }
     }
     for child in window.children() {
-        collect_buttons(&child.borrow(), buttons);
+        collect_controls(&child.borrow(), enabled, controls)?;
     }
+    Some(())
 }

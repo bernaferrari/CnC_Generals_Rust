@@ -14,8 +14,8 @@ use crate::ClientInstant as Instant;
 use super::*;
 
 impl WindowManager {
-    pub fn has_modal_window(&self) -> bool {
-        self.modal_stack.is_some()
+    pub fn modal_window(&self) -> Option<&Rc<RefCell<GameWindow>>> {
+        self.modal_stack.as_ref().map(|modal| &modal.window)
     }
 
     /// Set modal window

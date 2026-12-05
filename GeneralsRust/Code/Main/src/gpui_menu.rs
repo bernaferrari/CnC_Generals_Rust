@@ -1,8 +1,8 @@
 //! Native menu presentation. The game process owns the receiving menu and world.
 use gpui::prelude::*;
 use gpui::{
-    App, Application, Bounds, Context, SharedString, Window, WindowBounds, WindowOptions, div, px,
-    rgb, size,
+    App, Application, Bounds, Context, FocusHandle, SharedString, Window, WindowBounds,
+    WindowOptions, div, px, rgb, size,
 };
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, BufReader, Write};
@@ -14,16 +14,26 @@ const CHILD_ARGUMENT: &str = "--generals-gpui-menu-process";
 const MAX_MESSAGE: usize = 32_768;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct MenuButton {
-    pub name: String,
-    pub text: String,
-    pub enabled: bool,
+pub(crate) enum MenuControl {
+    Label(String),
+    Action {
+        name: String,
+        text: String,
+        enabled: bool,
+        selected: Option<bool>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct MenuScreen {
+    pub layout: String,
+    pub controls: Vec<MenuControl>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct MenuFrame {
     revision: u64,
-    buttons: Vec<MenuButton>,
+    screen: MenuScreen,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -74,7 +84,7 @@ pub(crate) struct MenuWindow {
     child: Child,
     outgoing: SyncSender<MenuFrame>,
     incoming: Receiver<MenuEvent>,
-    buttons: Vec<MenuButton>,
+    screen: Option<MenuScreen>,
     revision: u64,
     presented: bool,
 }
@@ -105,14 +115,14 @@ impl MenuWindow {
             child,
             outgoing,
             incoming,
-            buttons: Vec::new(),
+            screen: None,
             revision: 0,
             presented: false,
         })
     }
 
-    pub fn publish(&mut self, buttons: &[MenuButton]) -> io::Result<()> {
-        if buttons == self.buttons {
+    pub fn publish(&mut self, screen: &MenuScreen) -> io::Result<()> {
+        if self.screen.as_ref() == Some(screen) {
             return Ok(());
         }
         let revision = self
@@ -121,12 +131,12 @@ impl MenuWindow {
             .ok_or_else(|| io::Error::other("menu revision exhausted"))?;
         let frame = MenuFrame {
             revision,
-            buttons: buttons.to_vec(),
+            screen: screen.clone(),
         };
         match self.outgoing.try_send(frame) {
             Ok(()) => {
                 self.revision = revision;
-                self.buttons = buttons.to_vec();
+                self.screen = Some(screen.clone());
                 Ok(())
             }
             Err(TrySendError::Full(_)) => Ok(()),
@@ -134,7 +144,7 @@ impl MenuWindow {
         }
     }
 
-    pub fn receive(&mut self, current_buttons: &[MenuButton]) -> io::Result<Option<String>> {
+    pub fn receive(&mut self, current: &MenuScreen) -> io::Result<Option<String>> {
         if self.child.try_wait()?.is_some() {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
@@ -145,10 +155,10 @@ impl MenuWindow {
                 }
                 MenuEvent::Activate { revision, name }
                     if revision == self.revision
-                        && self.buttons == current_buttons
-                        && current_buttons
-                            .iter()
-                            .any(|button| button.enabled && button.name == name) =>
+                        && self.screen.as_ref() == Some(current)
+                        && current.controls.iter().any(|control| {
+                            matches!(control, MenuControl::Action { name: target, enabled: true, .. } if target == &name)
+                        }) =>
                 {
                     return Ok(Some(name));
                 }
@@ -173,6 +183,7 @@ impl Drop for MenuWindow {
 struct MenuView {
     frame: MenuFrame,
     last_presented: Option<u64>,
+    focus: FocusHandle,
 }
 
 impl Render for MenuView {
@@ -190,31 +201,78 @@ impl Render for MenuView {
             .p_6()
             .bg(rgb(0x18202b))
             .text_color(rgb(0xe8edf4))
-            .children(self.frame.buttons.iter().map(move |button| {
-                let name = button.name.clone();
-                let action = div()
-                    .id(SharedString::from(name.clone()))
-                    .px_4()
-                    .py_2()
-                    .rounded_md()
-                    .bg(rgb(0x2a3849))
-                    .child(SharedString::from(button.text.clone()));
-                if button.enabled {
-                    action
-                        .hover(|style| style.bg(rgb(0x3d5168)))
-                        .on_click(move |_, _, _| {
-                            let _ = write_message(
-                                io::stdout().lock(),
-                                &MenuEvent::Activate {
-                                    revision,
-                                    name: name.clone(),
-                                },
-                            );
-                        })
-                } else {
-                    action.text_color(rgb(0x8795a7))
+            .id("menu-controls")
+            .track_focus(&self.focus)
+            .tab_group()
+            .tab_index(0)
+            .tab_stop(false)
+            .on_key_down(|event, window, app| {
+                if event.keystroke.key == "tab" {
+                    if event.keystroke.modifiers.shift {
+                        window.focus_prev();
+                    } else {
+                        window.focus_next();
+                    }
+                    window.prevent_default();
+                    app.stop_propagation();
                 }
-            }))
+            })
+            .overflow_y_scroll()
+            .children(
+                self.frame
+                    .screen
+                    .controls
+                    .iter()
+                    .enumerate()
+                    .map(move |(index, control)| {
+                        let (name, text, enabled, selected) = match control {
+                            MenuControl::Label(text) => {
+                                return div()
+                                    .px_4()
+                                    .py_2()
+                                    .child(SharedString::from(text.clone()))
+                                    .into_any_element();
+                            }
+                            MenuControl::Action {
+                                name,
+                                text,
+                                enabled,
+                                selected,
+                            } => (name, text, enabled, selected),
+                        };
+                        let name = name.clone();
+                        let indicator = match selected {
+                            Some(true) => "● ",
+                            Some(false) => "○ ",
+                            None => "",
+                        };
+                        let action = div()
+                            .id(SharedString::from(name.clone()))
+                            .px_4()
+                            .py_2()
+                            .rounded_md()
+                            .bg(rgb(0x2a3849))
+                            .child(SharedString::from(format!("{indicator}{text}")));
+                        if *enabled {
+                            action
+                                .tab_index(index as isize)
+                                .focus(|style| style.bg(rgb(0x3d5168)))
+                                .hover(|style| style.bg(rgb(0x3d5168)))
+                                .on_click(move |_, _, _| {
+                                    let _ = write_message(
+                                        io::stdout().lock(),
+                                        &MenuEvent::Activate {
+                                            revision,
+                                            name: name.clone(),
+                                        },
+                                    );
+                                })
+                                .into_any_element()
+                        } else {
+                            action.text_color(rgb(0x8795a7)).into_any_element()
+                        }
+                    }),
+            )
     }
 }
 
@@ -235,10 +293,15 @@ pub fn run_child_if_requested() -> bool {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
             },
-            |_, app| {
-                app.new(|_| MenuView {
-                    frame: initial,
-                    last_presented: None,
+            |window, app| {
+                app.new(|cx| {
+                    let focus = cx.focus_handle();
+                    focus.focus(window);
+                    MenuView {
+                        frame: initial,
+                        last_presented: None,
+                        focus,
+                    }
                 })
             },
         ) {
@@ -257,6 +320,9 @@ pub fn run_child_if_requested() -> bool {
                     Ok(frame) => {
                         if handle
                             .update(app, |model, window, cx| {
+                                if model.frame.screen.layout != frame.screen.layout {
+                                    model.focus.focus(window);
+                                }
                                 model.frame = frame;
                                 window.refresh();
                                 cx.notify();

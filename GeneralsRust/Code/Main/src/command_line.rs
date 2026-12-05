@@ -665,7 +665,7 @@ impl CommandLineArgs {
         println!("    -lang <LANGUAGE>       Set language");
         println!("    -replay <FILE>         Play replay file");
         #[cfg(all(target_os = "macos", feature = "gpui-menu", not(feature = "network")))]
-        println!("    -menu_backend <wnd|gpui>  Select the macOS main menu renderer");
+        println!("    -menu_backend <wnd|gpui>  Select the macOS offline menu renderer");
         println!("    -config <FILE>         Use specific config file");
         println!("    -loglevel <LEVEL>      Set log level (error, warn, info, debug, trace)");
         println!("    -noaudio               Disable audio system");
