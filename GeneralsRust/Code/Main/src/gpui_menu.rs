@@ -21,6 +21,7 @@ const MAX_MESSAGE: usize = 32_768;
 pub(crate) enum MenuAction {
     Press(String),
     RightPress(String),
+    SubmitText(String),
     DismissCredits,
     Select { name: String, index: usize },
     SetSlider { name: String, value: i32 },
@@ -30,7 +31,9 @@ impl MenuAction {
     fn element_id(&self) -> SharedString {
         match self {
             Self::DismissCredits => SharedString::from("credits-back"),
-            Self::Press(name) | Self::RightPress(name) => SharedString::from(name.clone()),
+            Self::Press(name) | Self::RightPress(name) | Self::SubmitText(name) => {
+                SharedString::from(name.clone())
+            }
             Self::Select { name, index } => SharedString::from(format!("{name}/{index}")),
             Self::SetSlider { name, .. } => SharedString::from(name.clone()),
         }
@@ -155,6 +158,9 @@ impl MenuControl {
                 choices.enabled
                     && &choices.name == name
                     && choices.items.get(*index).is_some_and(|item| item.enabled)
+            }
+            (Self::Text(field), MenuAction::SubmitText(name)) => {
+                field.enabled && &field.name == name
             }
             (Self::Slider(slider), MenuAction::SetSlider { name, value }) => {
                 slider.enabled && &slider.name == name && (slider.min..=slider.max).contains(value)
@@ -448,6 +454,20 @@ impl Render for MenuView {
                     activate(view.frame.revision, MenuAction::DismissCredits, Vec::new());
                     window.prevent_default();
                     cx.stop_propagation();
+                } else if event.keystroke.key == "enter" {
+                    if let Some((name, _)) = view
+                        .text_fields
+                        .iter()
+                        .find(|(_, field)| field.read(cx).can_submit(window))
+                    {
+                        activate(
+                            view.frame.revision,
+                            MenuAction::SubmitText(name.clone()),
+                            view.text_edits(cx),
+                        );
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    }
                 } else if event.keystroke.key == "tab" {
                     if event.keystroke.modifiers.shift {
                         window.focus_prev();

@@ -46,6 +46,10 @@ impl TextInput {
         cx.notify();
     }
 
+    pub fn can_submit(&self, window: &Window) -> bool {
+        self.field.enabled && self.marked.is_none() && self.focus.is_focused(window)
+    }
+
     pub fn edit(&self) -> Option<MenuTextEdit> {
         let value = match &self.marked {
             // An unfinished composition is not a committed edit.

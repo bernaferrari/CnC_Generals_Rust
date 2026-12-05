@@ -130,6 +130,11 @@ impl CnCGameEngine {
                                     &name, effects,
                                 )
                             }
+                            MenuAction::SubmitText(name) => {
+                                game_client::gui::game_window::submit_named_menu_text(
+                                    &name, effects,
+                                )
+                            }
                             MenuAction::SetSlider { name, value } => {
                                 game_client::gui::game_window::set_named_menu_slider(
                                     &name, value, effects,
@@ -246,7 +251,7 @@ fn project_screen(
         | "mapselectmenu.wnd"
         | "skirmishmapselectmenu.wnd" => state == GameState::Menu,
         "optionsmenu.wnd" | "quitmenu.wnd" | "quitmessagebox.wnd" | "quitnosave.wnd"
-        | "messagebox.wnd" | "popupsaveload.wnd" | "scorescreen.wnd" => true,
+        | "messagebox.wnd" | "popupsaveload.wnd" | "popupreplay.wnd" | "scorescreen.wnd" => true,
         _ => loading && state == GameState::Loading,
     };
     if !supported {

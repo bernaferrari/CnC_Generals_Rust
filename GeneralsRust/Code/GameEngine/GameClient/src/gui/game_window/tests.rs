@@ -786,9 +786,8 @@ fn named_menu_text_validates_the_receiving_field_and_notifies_its_owner() {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let witness = Rc::clone(&seen);
     owner.borrow_mut().set_system_callback_with_message_sink(move |_, msg, id, _, effects| {
-        assert_eq!(msg, WindowMessage::GadgetValueChanged);
         let field = effects.lent_windows.iter().find(|window| window.id == id as i32).unwrap();
-        witness.borrow_mut().push(field.get_text().to_owned());
+        witness.borrow_mut().push((msg, field.get_text().to_owned()));
         WindowMsgHandled::Handled
     });
     let mut effects = WindowEventEffects::new(&mut messages);
@@ -797,7 +796,16 @@ fn named_menu_text_validates_the_receiving_field_and_notifies_its_owner() {
     assert!(!set_named_menu_text(name, "123456", &mut effects));
     assert!(seen.borrow().is_empty());
     assert!(set_named_menu_text(name, "65535", &mut effects));
-    assert_eq!(&*seen.borrow(), &["65535"]);
+    assert!(submit_named_menu_text(name, &mut effects));
+    assert_eq!(
+        seen.borrow().as_slice(),
+        &[
+            (WindowMessage::GadgetValueChanged, "65535".to_owned()),
+            (WindowMessage::GadgetEditDone, "65535".to_owned()),
+        ]
+    );
+    field.borrow_mut().enable(false).unwrap();
+    assert!(!submit_named_menu_text(name, &mut effects));
     assert_eq!(field.borrow().get_text(), "65535");
 }
 

@@ -109,3 +109,30 @@ pub fn set_named_menu_text(name: &str, text: &str, effects: &mut WindowEventEffe
     }
     true
 }
+
+/// Send the edit completion used by WND when the receiving text field handles Enter.
+pub fn submit_named_menu_text(name: &str, effects: &mut WindowEventEffects<'_>) -> bool {
+    if effects.menu_lifecycle_pending() {
+        return false;
+    }
+    let Some(window) = effects.with_manager_ref(|manager| manager.find_window_by_name(name)) else {
+        return false;
+    };
+    let mut receiving = window.borrow_mut();
+    if receiving.is_hidden()
+        || !receiving.is_enabled()
+        || !matches!(receiving.widget(), Some(WindowWidget::TextEntry(entry))
+            if !entry.is_password() && !entry.is_multiline())
+    {
+        return false;
+    }
+    let Some(owner) = receiving.get_owner().filter(|_| !receiving.owner_is_self) else {
+        return false;
+    };
+    let id = receiving.id as WindowMsgData;
+    effects.with_lent_window(&mut receiving, |effects| {
+        effects
+            .send_system_message_to_rc(&owner, WindowMessage::GadgetEditDone, id, 0)
+            .is_handled()
+    })
+}
