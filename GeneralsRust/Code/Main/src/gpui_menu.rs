@@ -14,10 +14,25 @@ const CHILD_ARGUMENT: &str = "--generals-gpui-menu-process";
 const MAX_MESSAGE: usize = 32_768;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum MenuAction {
+    Press(String),
+    SelectRow { list: String, row: usize },
+}
+
+impl MenuAction {
+    fn element_id(&self) -> SharedString {
+        match self {
+            Self::Press(name) => SharedString::from(name.clone()),
+            Self::SelectRow { list, row } => SharedString::from(format!("{list}/{row}")),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum MenuControl {
     Label(String),
     Action {
-        name: String,
+        action: MenuAction,
         text: String,
         enabled: bool,
         selected: Option<bool>,
@@ -39,7 +54,7 @@ struct MenuFrame {
 #[derive(Debug, Serialize, Deserialize)]
 enum MenuEvent {
     Presented(u64),
-    Activate { revision: u64, name: String },
+    Activate { revision: u64, action: MenuAction },
 }
 
 fn write_message(mut writer: impl Write, message: &impl Serialize) -> io::Result<()> {
@@ -144,7 +159,7 @@ impl MenuWindow {
         }
     }
 
-    pub fn receive(&mut self, current: &MenuScreen) -> io::Result<Option<String>> {
+    pub fn receive(&mut self, current: &MenuScreen) -> io::Result<Option<MenuAction>> {
         if self.child.try_wait()?.is_some() {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
@@ -153,14 +168,14 @@ impl MenuWindow {
                 MenuEvent::Presented(revision) if revision == self.revision => {
                     self.presented = true
                 }
-                MenuEvent::Activate { revision, name }
+                MenuEvent::Activate { revision, action }
                     if revision == self.revision
                         && self.screen.as_ref() == Some(current)
                         && current.controls.iter().any(|control| {
-                            matches!(control, MenuControl::Action { name: target, enabled: true, .. } if target == &name)
+                            matches!(control, MenuControl::Action { action: target, enabled: true, .. } if target == &action)
                         }) =>
                 {
-                    return Ok(Some(name));
+                    return Ok(Some(action));
                 }
                 _ => {}
             }
@@ -187,11 +202,13 @@ struct MenuView {
 }
 
 impl Render for MenuView {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let revision = self.frame.revision;
         if self.last_presented != Some(revision) {
             self.last_presented = Some(revision);
-            let _ = write_message(io::stdout().lock(), &MenuEvent::Presented(revision));
+            window.on_next_frame(move |_, _| {
+                let _ = write_message(io::stdout().lock(), &MenuEvent::Presented(revision));
+            });
         }
         div()
             .flex()
@@ -225,7 +242,7 @@ impl Render for MenuView {
                     .iter()
                     .enumerate()
                     .map(move |(index, control)| {
-                        let (name, text, enabled, selected) = match control {
+                        let (event, text, enabled, selected) = match control {
                             MenuControl::Label(text) => {
                                 return div()
                                     .px_4()
@@ -234,20 +251,20 @@ impl Render for MenuView {
                                     .into_any_element();
                             }
                             MenuControl::Action {
-                                name,
+                                action,
                                 text,
                                 enabled,
                                 selected,
-                            } => (name, text, enabled, selected),
+                            } => (action, text, enabled, selected),
                         };
-                        let name = name.clone();
+                        let event = event.clone();
                         let indicator = match selected {
                             Some(true) => "● ",
                             Some(false) => "○ ",
                             None => "",
                         };
                         let action = div()
-                            .id(SharedString::from(name.clone()))
+                            .id(event.element_id())
                             .px_4()
                             .py_2()
                             .rounded_md()
@@ -263,7 +280,7 @@ impl Render for MenuView {
                                         io::stdout().lock(),
                                         &MenuEvent::Activate {
                                             revision,
-                                            name: name.clone(),
+                                            action: event.clone(),
                                         },
                                     );
                                 })

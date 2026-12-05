@@ -1,18 +1,21 @@
 //! Projects the active offline menu into the native GPUI renderer.
-use super::{CnCGameEngine, GameState, Instant};
-use crate::gpui_menu::{MenuControl, MenuScreen, MenuWindow};
+use super::{CnCGameEngine, GameState};
+use crate::gpui_menu::{MenuAction, MenuControl, MenuScreen, MenuWindow};
+use game_client::gui::gadgets::{ListBoxItemData, SelectionMode};
 use game_client::gui::{GameWindow, WindowWidget};
-use std::time::Duration;
 
 #[derive(Default)]
 pub(super) struct GpuiMenuHost {
     window: Option<MenuWindow>,
-    opening: Option<Instant>,
     game_window_hidden: bool,
     unavailable: bool,
 }
 
 impl GpuiMenuHost {
+    pub fn is_open(&self) -> bool {
+        self.window.is_some()
+    }
+
     pub fn tick(&mut self, engine: &mut CnCGameEngine) -> Result<(), String> {
         if self.unavailable {
             return Ok(());
@@ -25,7 +28,6 @@ impl GpuiMenuHost {
             match MenuWindow::open() {
                 Ok(window) => {
                     self.window = Some(window);
-                    self.opening = Some(Instant::now());
                 }
                 Err(error) => {
                     self.restore_wnd(engine, &error);
@@ -44,26 +46,25 @@ impl GpuiMenuHost {
                 return Ok(());
             }
         };
-        if window.is_presented() {
-            if !self.game_window_hidden {
-                engine.window.set_visible(false);
-                self.game_window_hidden = true;
-            }
-        } else if self
-            .opening
-            .is_some_and(|time| time.elapsed() > Duration::from_secs(8))
-        {
-            self.restore_wnd(engine, &std::io::Error::other("GPUI menu did not render"));
-            return Ok(());
+        if window.is_presented() && !self.game_window_hidden {
+            engine.window.set_visible(false);
+            self.game_window_hidden = true;
         }
-        if let Some(name) = input {
+        if let Some(action) = input {
             let facts = engine.receiving_menu_world_facts();
             let services = std::sync::Arc::clone(&engine.game_logic.world_services);
             gamelogic::system::engine_stores::with_world_services(&services, || {
                 engine
                     .game_client
-                    .with_window_event_effects(Some(facts), |effects| {
-                        game_client::gui::dispatch_os_click_named_window(&name, effects)
+                    .with_window_event_effects(Some(facts), |effects| match action {
+                        MenuAction::Press(name) => {
+                            game_client::gui::dispatch_os_click_named_window(&name, effects)
+                        }
+                        MenuAction::SelectRow { list, row } => {
+                            game_client::gui::game_window::select_named_list_box_row(
+                                &list, row, effects,
+                            )
+                        }
                     });
                 engine.complete_receiving_menu_host_requests()
             })?;
@@ -76,7 +77,6 @@ impl GpuiMenuHost {
 
     fn close(&mut self, engine: &CnCGameEngine) {
         self.window = None;
-        self.opening = None;
         if std::mem::take(&mut self.game_window_hidden) {
             engine.window.set_visible(true);
             engine.window.focus_window();
@@ -141,7 +141,7 @@ fn project_screen(root: &GameWindow, state: GameState) -> Option<MenuScreen> {
     let name = layout.get_filename().rsplit(['/', '\\']).next()?;
     let name = name.to_ascii_lowercase();
     let supported = match name.as_str() {
-        "mainmenu.wnd" | "singleplayermenu.wnd" | "difficultyselect.wnd" => {
+        "mainmenu.wnd" | "singleplayermenu.wnd" | "difficultyselect.wnd" | "replaymenu.wnd" => {
             state == GameState::Menu
         }
         "quitmenu.wnd" | "quitmessagebox.wnd" | "quitnosave.wnd" | "messagebox.wnd" => true,
@@ -185,6 +185,46 @@ fn collect_controls(
             }
             None
         }
+        Some(WindowWidget::ListBox(list)) if list.selection_mode() == SelectionMode::Single => {
+            if name.is_empty() {
+                return None;
+            }
+            for (row, item) in list.items().iter().enumerate() {
+                let columns: Vec<_> = item
+                    .column_data
+                    .iter()
+                    .filter_map(|column| match column {
+                        ListBoxItemData::Text(text)
+                        | ListBoxItemData::Image {
+                            text: Some(text), ..
+                        } if !text.trim().is_empty() => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect();
+                let text = if columns.is_empty() {
+                    item.text.trim().to_owned()
+                } else {
+                    columns.join(" · ")
+                };
+                if text.is_empty() {
+                    if enabled && item.enabled {
+                        return None;
+                    }
+                    continue;
+                }
+                controls.push(MenuControl::Action {
+                    action: MenuAction::SelectRow {
+                        list: name.to_owned(),
+                        row,
+                    },
+                    text,
+                    enabled: enabled && item.enabled,
+                    selected: Some(list.selected_indices().contains(&row)),
+                });
+            }
+            // GPUI owns scrolling. WND-only scrollbar buttons belong to this widget.
+            return Some(());
+        }
         None | Some(WindowWidget::User) => None,
         // A screen stays on WND until every visible interactive gadget has a GPUI control.
         _ => return None,
@@ -193,7 +233,7 @@ fn collect_controls(
         let text = if text.is_empty() { label } else { text };
         if !name.is_empty() && !text.is_empty() {
             controls.push(MenuControl::Action {
-                name: name.to_owned(),
+                action: MenuAction::Press(name.to_owned()),
                 text: text.to_owned(),
                 enabled,
                 selected,

@@ -100,6 +100,40 @@ fn offset_wnd_listbox_selects_the_row_under_the_mouse() {
 }
 
 #[test]
+fn named_menu_row_selects_only_a_present_row_and_notifies_its_owner() {
+    crate::test_support::ensure_ambient_host();
+    let notifications = Rc::new(RefCell::new(Vec::new()));
+    with_managed_effects(|effects| {
+        let list = effects.with_manager(|manager, effects| {
+            let owner = manager.create_window(None, 0, 0, 100, 60, effects).unwrap();
+            let observed = Rc::clone(&notifications);
+            owner.borrow_mut().set_system_callback(move |_, message, id, row| {
+                if message == WindowMessage::User(GLM_SELECTED) {
+                    observed.borrow_mut().push((id, row));
+                }
+                WindowMsgHandled::Handled
+            });
+            let list = manager.create_window(Some(&owner), 0, 0, 100, 60, effects).unwrap();
+            let mut window = list.borrow_mut();
+            window.set_name("ReplayMenu.wnd:ListboxReplayFiles");
+            let mut widget = crate::gui::gadgets::ListBox::new(window.get_id() as u32, 0, 0, 100, 60);
+            widget.add_item("First");
+            widget.add_item("Second");
+            window.set_widget(WindowWidget::ListBox(widget));
+            drop(window);
+            list
+        });
+        let name = "ReplayMenu.wnd:ListboxReplayFiles";
+        assert!(!select_named_list_box_row(name, 2, effects));
+        assert!(notifications.borrow().is_empty());
+        assert!(select_named_list_box_row(name, 1, effects));
+        let mut window = list.borrow_mut();
+        assert_eq!(window.list_box_mut().unwrap().selected_indices(), &[1]);
+        assert_eq!(&*notifications.borrow(), &[(window.get_id() as usize, 1)]);
+    });
+}
+
+#[test]
 fn bind_window_callbacks_preserves_editor_callback_names_like_cpp() {
     crate::test_support::ensure_ambient_host();
     let manager = WindowManager::new();
