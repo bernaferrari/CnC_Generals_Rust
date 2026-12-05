@@ -1243,7 +1243,7 @@ mod os_wnd_tests {
             .set_path_user_data(user_data.path().to_str().unwrap().to_owned());
         std::fs::write(
             user_data.path().join("Options.ini"),
-            "Resolution = 1360 768\nMusicVolume = 35\n",
+            "Resolution = 1360 768\nMusicVolume = 0\n",
         )
         .unwrap();
         with_fixture(|effects| {
@@ -1267,6 +1267,16 @@ mod os_wnd_tests {
                     .expect("retail resolution control");
                 assert!(!resolution.borrow().is_enabled());
             });
+            const MUSIC: &str = "OptionsMenu.wnd:SliderMusicVolume";
+            let music_value = |effects: &mut WindowEventEffects<'_>| {
+                effects.with_manager(|manager, _| {
+                    let slider = manager.find_window_by_name(MUSIC).expect("retail music control");
+                    slider.borrow().slider_value().unwrap()
+                })
+            };
+            assert_eq!(music_value(effects), 0);
+            assert!(crate::gui::dispatch_os_click_named_window(MUSIC, effects));
+            assert!(music_value(effects) > 0);
             assert!(crate::gui::dispatch_os_click_named_window(
                 "OptionsMenu.wnd:ButtonDefaults",
                 effects,

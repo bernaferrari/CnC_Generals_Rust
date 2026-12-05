@@ -894,8 +894,8 @@ impl WindowManager {
             let gadget_id = window_id as u32;
             wm.set_widget(WindowWidget::HorizontalSlider(HorizontalSlider::new(
                 gadget_id,
-                pos.0,
-                pos.1,
+                0,
+                0,
                 size.0.max(0) as u32,
                 size.1.max(0) as u32,
             )));

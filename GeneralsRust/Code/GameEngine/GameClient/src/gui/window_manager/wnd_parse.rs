@@ -220,14 +220,15 @@ pub(crate) fn create_widget_for_style(
         let checkbox = crate::gui::gadgets::CheckBox::new(gadget_id, x, y, size);
         return Some(WindowWidget::CheckBox(checkbox));
     }
+    // Slider input arrives relative to the receiving window.
     if style & GWS_VERT_SLIDER != 0 {
         return Some(WindowWidget::VerticalSlider(VerticalSlider::new(
-            gadget_id, x, y, width_u, height_u,
+            gadget_id, 0, 0, width_u, height_u,
         )));
     }
     if style & GWS_HORZ_SLIDER != 0 {
         return Some(WindowWidget::HorizontalSlider(HorizontalSlider::new(
-            gadget_id, x, y, width_u, height_u,
+            gadget_id, 0, 0, width_u, height_u,
         )));
     }
     if style & GWS_SCROLL_LISTBOX != 0 {
