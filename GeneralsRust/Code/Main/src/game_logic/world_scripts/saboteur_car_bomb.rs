@@ -688,7 +688,7 @@ impl GameLogic {
     }
 
     /// C++ ParachuteContain::onRemoving: skirmish AI → aiHunt; else
-    /// rider.producer (chute) → chute.producer (building) UseSpawnRallyPoint
+    /// rider.producer (transport) → transport.producer (building) UseSpawnRallyPoint
     /// → DefaultProductionExitUpdate::exitObjectViaDoor; else aiIdle.
     pub(in crate::game_logic) fn apply_parachute_land_ai(
         &mut self,
@@ -704,8 +704,8 @@ impl GameLogic {
         };
         let skirmish = self
             .player_owner_for_host_object(rider)
-            .and_then(|player| self.ai_manager.ai_difficulty(player))
-            .is_some();
+            .and_then(|player| self.players.get(&player))
+            .is_some_and(|player| player.map_side.is_skirmish_ai);
         if skirmish {
             self.unit_command_ai_hunt(rider_id);
             return Ok(());

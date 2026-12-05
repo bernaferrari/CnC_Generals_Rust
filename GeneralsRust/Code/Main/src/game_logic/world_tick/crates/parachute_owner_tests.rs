@@ -70,6 +70,74 @@ End
 }
 
 #[test]
+fn parachute_landing_only_orders_skirmish_ai_to_hunt() {
+    let source = r#"
+Object LandingRanger
+ KindOf = INFANTRY
+ Body = ActiveBody RangerBody
+  MaxHealth = 100
+  InitialHealth = 100
+ End
+ Behavior = AIUpdateInterface RangerAI
+ End
+End
+Object LandingChute
+ KindOf = PARACHUTE
+ Body = ActiveBody ChuteBody
+  MaxHealth = 10
+  InitialHealth = 10
+ End
+ Behavior = ParachuteContain ChuteContain
+  AllowInsideKindOf = INFANTRY
+ End
+End
+"#;
+    for (skirmish, landing_state) in [(false, AIState::Idle), (true, AIState::Patrolling)] {
+        let mut world = GameLogic::new();
+        let content = crate::assets::ReceivingObjectContent::from_sources([(
+            "landing-controller.ini".into(),
+            source.to_owned(),
+        )])
+        .unwrap();
+        world.admit_receiving_module_content(content).unwrap();
+        let mut player = Player::new(1, Team::USA, "Landing controller", false);
+        player.map_side.is_skirmish_ai = skirmish;
+        world.add_player(player);
+        world.admit_direct_map_ai_controllers(None);
+        assert!(world.ai_manager.ai_difficulty(1).is_some());
+        assert_eq!(world.players[&1].map_side.is_skirmish_ai, skirmish);
+        let mut effects = ScriptPresentationEffects {
+            pristine_bones: Some(&ActualMissingBones),
+            ..Default::default()
+        };
+        let position = Vec3::new(30., 1., 40.);
+        let rider = world
+            .create_object_for_player_with_effects_checked(
+                "LandingRanger", 1, position, None, &mut effects,
+            )
+            .unwrap()
+            .unwrap();
+        let chute = world
+            .create_object_for_player_with_effects_checked(
+                "LandingChute", 1, position, None, &mut effects,
+            )
+            .unwrap()
+            .unwrap();
+        assert!(
+            world
+                .attach_parachute_rider_owned(chute, rider, &mut effects)
+                .unwrap()
+        );
+        world
+            .remove_direct_contained_child_with_effects(chute, rider, &mut effects)
+            .unwrap();
+        let rider = &world.objects[&rider];
+        assert!(rider.contained_by.is_none());
+        assert_eq!(rider.ai_state(), landing_state, "skirmish controller={skirmish}");
+    }
+}
+
+#[test]
 fn authored_parachute_held_updates_passenger_power_during_containment() {
     let (mut owner, rider) = fixture_with_energy(20);
     let (peer, peer_rider) = fixture_with_energy(20);
