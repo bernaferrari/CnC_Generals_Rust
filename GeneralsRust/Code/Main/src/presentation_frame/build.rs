@@ -843,8 +843,8 @@ impl PresentationFrame {
                 selected: obj.status.selected
                     && !obj.drawable_is_effectively_hidden(),
                 is_deployed: obj.status.deployed,
-                selection_flash_remaining: obj.selection_flash_remaining,
-                selection_flash_color: obj.selection_flash_color,
+                selection_flash_remaining: obj.selection_flash.remaining,
+                selection_flash_color: obj.selection_flash.color,
 
                 destroyed: obj.status.destroyed || auth_health <= 0.01,
                 idle_worker_removed: obj.status.idle_worker_removed,

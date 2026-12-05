@@ -277,13 +277,13 @@ fn author_timers(logic: &mut GameLogic, id: ObjectId) -> u32 {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     object.begin_undetected_defection(0, 1, false);
-    object.selection_flash_remaining
+    object.selection_flash.remaining
 }
 
 fn assert_timers(logic: &GameLogic, id: ObjectId, initial_flash: u32) {
     let frame = logic.get_frame();
     let object = logic.host_object(id).expect("live authored unit");
-    assert_eq!(object.selection_flash_remaining, initial_flash - frame);
+    assert_eq!(object.selection_flash.remaining, initial_flash - frame);
     // GameLogic expires disabled flags at >= the deadline after gameplay. This adapter
     // reports the next frame after completing the previous frame's phases.
     assert_eq!(object.status.disabled_emp, frame <= 1);

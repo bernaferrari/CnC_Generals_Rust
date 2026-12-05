@@ -2054,14 +2054,14 @@ mod select_object_cpp_parity_tests {
             logic
                 .host_object(overlord)
                 .expect("hull")
-                .selection_flash_remaining,
+                .selection_flash.remaining,
             SABOTEUR_FLASH_DECAY_FRAMES
         );
         assert_eq!(
             logic
                 .host_object(addon)
                 .expect("addon")
-                .selection_flash_remaining,
+                .selection_flash.remaining,
             SABOTEUR_FLASH_DECAY_FRAMES,
             "portable addon must flash with the hull"
         );
@@ -2114,14 +2114,14 @@ mod select_object_cpp_parity_tests {
             logic
                 .host_object(helix)
                 .expect("hull")
-                .selection_flash_remaining,
+                .selection_flash.remaining,
             SABOTEUR_FLASH_DECAY_FRAMES
         );
         assert_eq!(
             logic
                 .host_object(addon)
                 .expect("addon")
-                .selection_flash_remaining,
+                .selection_flash.remaining,
             SABOTEUR_FLASH_DECAY_FRAMES,
             "Helix portable addon must flash with the hull"
         );
@@ -2129,7 +2129,7 @@ mod select_object_cpp_parity_tests {
             logic
                 .host_object(infantry)
                 .expect("infantry")
-                .selection_flash_remaining,
+                .selection_flash.remaining,
             0,
             "Helix infantry occupants must not flash"
         );

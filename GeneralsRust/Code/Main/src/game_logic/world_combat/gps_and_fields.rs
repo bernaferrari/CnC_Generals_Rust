@@ -2198,17 +2198,17 @@ mod tests {
             "Raptor ImmuneToGPS stays visible"
         );
         assert_eq!(
-            logic.host_object(pf).unwrap().selection_flash_remaining,
+            logic.host_object(pf).unwrap().selection_flash.remaining,
             crate::game_logic::host_saboteur::SABOTEUR_FLASH_DECAY_FRAMES,
             "granted Pathfinder must flashAsSelected"
         );
         assert_eq!(
-            logic.host_object(pal).unwrap().selection_flash_remaining,
+            logic.host_object(pal).unwrap().selection_flash.remaining,
             crate::game_logic::host_saboteur::SABOTEUR_FLASH_DECAY_FRAMES,
             "granted Paladin must flashAsSelected"
         );
         assert_eq!(
-            logic.host_object(jet).unwrap().selection_flash_remaining,
+            logic.host_object(jet).unwrap().selection_flash.remaining,
             0,
             "ungranted Raptor must not flash"
         );
@@ -2276,7 +2276,7 @@ mod tests {
             "nearby Rebel still receives GPS grant"
         );
         assert_eq!(
-            logic.host_object(nid).unwrap().selection_flash_remaining,
+            logic.host_object(nid).unwrap().selection_flash.remaining,
             0,
             "ungranted nexus must not flashAsSelected"
         );
@@ -2322,7 +2322,7 @@ mod tests {
             "GPS must recloak a destalthed Hijacker"
         );
         assert_eq!(
-            logic.host_object(hid).unwrap().selection_flash_remaining,
+            logic.host_object(hid).unwrap().selection_flash.remaining,
             crate::game_logic::host_saboteur::SABOTEUR_FLASH_DECAY_FRAMES,
             "granted Hijacker must flashAsSelected"
         );
@@ -2397,12 +2397,12 @@ mod tests {
             "enemy China tank must not receive GPS grant"
         );
         assert_eq!(
-            logic.host_object(ally).unwrap().selection_flash_remaining,
+            logic.host_object(ally).unwrap().selection_flash.remaining,
             crate::game_logic::host_saboteur::SABOTEUR_FLASH_DECAY_FRAMES,
             "C++ grantStealthToObject flashes granted units"
         );
         assert_eq!(
-            logic.host_object(enemy).unwrap().selection_flash_remaining,
+            logic.host_object(enemy).unwrap().selection_flash.remaining,
             0,
             "ungranted enemy must not flashAsSelected"
         );

@@ -973,11 +973,9 @@ pub struct Object {
     pub power_provided: i32,
     pub power_consumed: i32,
 
-    /// C++ Drawable selection flash envelope residual (frames remaining).
-    pub selection_flash_remaining: u32,
-    /// C++ `flashAsSelected(&myHouseColor)` envelope RGB. `None` is white default.
+    /// C++ `Drawable::flashAsSelected` selection-flash envelope continuation.
     #[serde(default)]
-    pub selection_flash_color: Option<[f32; 3]>,
+    pub selection_flash: generals_sim::selection_flash::SelectionFlashState,
     /// C++ Drawable::m_flashCount (`NAMED/TEAM FLASH` / `FLASH_WHITE`).
     #[serde(default)]
     pub flash_count: i32,

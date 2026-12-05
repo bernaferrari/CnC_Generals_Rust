@@ -923,29 +923,26 @@ impl Object {
     }
 
     pub fn flash_as_selected(&mut self) {
-        self.selection_flash_remaining =
-            crate::game_logic::host_saboteur::SABOTEUR_FLASH_DECAY_FRAMES;
-        self.selection_flash_color = None;
+        self.selection_flash
+            .flash(crate::game_logic::host_saboteur::SABOTEUR_FLASH_DECAY_FRAMES);
     }
 
     /// C++ `Drawable::flashAsSelected(&color)` — explicit envelope RGB (already saturated).
     pub fn flash_as_selected_with_color(&mut self, color: [f32; 3]) {
-        self.selection_flash_remaining =
-            crate::game_logic::host_saboteur::SABOTEUR_FLASH_DECAY_FRAMES;
-        self.selection_flash_color = Some(color);
+        self.selection_flash.flash_with_color(
+            crate::game_logic::host_saboteur::SABOTEUR_FLASH_DECAY_FRAMES,
+            color,
+        );
     }
 
     /// True while selection flash envelope residual is active.
     pub fn is_selection_flashing(&self) -> bool {
-        self.selection_flash_remaining > 0
+        self.selection_flash.is_flashing()
     }
 
     /// Tick selection flash residual once per logic frame.
     pub fn tick_selection_flash(&mut self) {
-        self.selection_flash_remaining = self.selection_flash_remaining.saturating_sub(1);
-        if self.selection_flash_remaining == 0 {
-            self.selection_flash_color = None;
-        }
+        self.selection_flash.tick();
     }
 
     #[cfg(test)]

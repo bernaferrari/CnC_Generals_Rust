@@ -726,7 +726,7 @@ fn do_sabotage_feedback_fx_flash_and_audio_by_kind() {
     assert!(logic.saboteur.feedback_fx >= 1);
     assert!(logic.saboteur.flash_as_selected >= 1);
     let obj = logic.host_object(id).expect("obj");
-    assert_eq!(obj.selection_flash_remaining, SABOTEUR_FLASH_DECAY_FRAMES);
+    assert_eq!(obj.selection_flash.remaining, SABOTEUR_FLASH_DECAY_FRAMES);
     assert_eq!(
         SaboteurEffectKind::MilitaryFactory.feedback_audio(),
         Some(SABOTEUR_SHUTDOWN_AUDIO)

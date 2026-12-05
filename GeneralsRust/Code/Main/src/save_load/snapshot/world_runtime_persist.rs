@@ -610,7 +610,7 @@ fn capture_world_runtime_impl(
             heat_vision_opacity = pending;
         }
 
-        let has_visuals = object.selection_flash_remaining != 0
+        let has_visuals = object.selection_flash.remaining != 0
             || object.terrain_decal.fade_rate != 0.0
             || object.terrain_decal.opacity != 0.0
             || object.terrain_decal.fade_target != 0.0
@@ -633,8 +633,8 @@ fn capture_world_runtime_impl(
         }
         persist.drawable_xfer.push(DrawableXferPersist {
             object_id: id.0,
-            selection_flash_remaining: object.selection_flash_remaining,
-            selection_flash_color: object.selection_flash_color,
+            selection_flash_remaining: object.selection_flash.remaining,
+            selection_flash_color: object.selection_flash.color,
             decal_opacity_fade_target: object.terrain_decal.fade_target,
             decal_opacity_fade_rate: object.terrain_decal.fade_rate,
             decal_opacity: object.terrain_decal.opacity,
@@ -886,8 +886,8 @@ pub(super) fn apply_world_runtime(
         let Some(object) = game_logic.host_object_mut(ObjectId(entry.object_id)) else {
             continue;
         };
-        object.selection_flash_remaining = entry.selection_flash_remaining;
-        object.selection_flash_color = entry.selection_flash_color;
+        object.selection_flash.remaining = entry.selection_flash_remaining;
+        object.selection_flash.color = entry.selection_flash_color;
         object.terrain_decal.fade_target = entry.decal_opacity_fade_target;
         object.terrain_decal.fade_rate = entry.decal_opacity_fade_rate;
         object.terrain_decal.opacity = entry.decal_opacity;
@@ -1054,7 +1054,7 @@ mod tests {
         restore_world_runtime(&decoded, &mut candidate).unwrap();
         let restored = candidate.host_object(id).unwrap();
         assert!(restored.is_selection_flashing());
-        assert_eq!(restored.selection_flash_color, Some(color));
+        assert_eq!(restored.selection_flash.color, Some(color));
         let after = capture_world_runtime(&playing);
         assert_eq!(
             before.drawable_xfer[0].tint_envelope, after.drawable_xfer[0].tint_envelope,

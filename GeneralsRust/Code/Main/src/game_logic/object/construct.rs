@@ -705,8 +705,7 @@ impl Object {
             stored_resources: Resources::default(),
             power_provided,
             power_consumed,
-            selection_flash_remaining: 0,
-            selection_flash_color: None,
+            selection_flash: Default::default(),
             flash_count: 0,
             flash_color: 0,
 
@@ -1458,8 +1457,7 @@ impl Object {
             stored_resources: Resources::default(),
             power_provided: 0,
             power_consumed: 0,
-            selection_flash_remaining: 0,
-            selection_flash_color: None,
+            selection_flash: Default::default(),
             flash_count: 0,
             flash_color: 0,
 

@@ -128,7 +128,7 @@ fn defection_timer_uses_receiving_drawable_and_misc_audio() {
                 let object = world.host_object(victim).unwrap();
                 assert_eq!(object.is_selection_flashing(), has_drawable);
                 assert_eq!(
-                    object.selection_flash_color,
+                    object.selection_flash.color,
                     has_drawable.then_some([0.25, -0.25, -0.25])
                 );
                 assert!(object.is_undetected_defector());
@@ -176,7 +176,7 @@ fn defection_timer_uses_receiving_drawable_and_misc_audio() {
                 assert!(!helper.undetected_defector);
                 assert_eq!(helper.final_white_flash, has_drawable);
                 assert_eq!(
-                    object.selection_flash_color,
+                    object.selection_flash.color,
                     has_drawable.then_some([1.0; 3])
                 );
                 if has_drawable {
@@ -323,7 +323,7 @@ End
                     }
                     if emit {
                         assert_eq!(
-                            world.host_object(target).unwrap().selection_flash_color,
+                            world.host_object(target).unwrap().selection_flash.color,
                             Some([0.375, -0.375, 0.375]),
                         );
                     }

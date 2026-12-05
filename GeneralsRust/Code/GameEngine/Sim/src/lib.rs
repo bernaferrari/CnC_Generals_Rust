@@ -49,6 +49,7 @@ pub mod production;
 pub mod recurring;
 pub mod rider_change;
 pub mod science;
+pub mod selection_flash;
 pub mod shroud;
 pub mod sides;
 pub mod scripting;

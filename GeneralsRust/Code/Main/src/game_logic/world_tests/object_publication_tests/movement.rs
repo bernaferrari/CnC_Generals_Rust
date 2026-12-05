@@ -890,7 +890,7 @@ fn publication_preserves_target_requests_and_pending_actor_state() {
         o.disguise_pending_team = Some(Team::GLA);
         o.set_weapon_condition_at_frame(5, true, 0);
         o.armor_crate_upgrade = 1;
-        o.selection_flash_remaining = 15;
+        o.selection_flash.remaining = 15;
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
