@@ -200,11 +200,8 @@ pub async fn run_cnc_game_with_archive_images(
     let runtime_headless_mode = RuntimeHostBridge::is_headless_mode(cmd_args.as_ref());
     let mut runtime_host_bridge = RuntimeHostBridge::from_command_line(cmd_args.as_ref());
     #[cfg(all(target_os = "macos", feature = "gpui-menu", not(feature = "network")))]
-    let mut gpui_menu = (cmd_args.get_option_value("menu_backend").map(String::as_str) == Some("gpui")
-        && !runtime_headless_mode)
-        .then(super::gpui_menu_host::GpuiMenuHost::default);
-    #[cfg(all(target_os = "macos", feature = "gpui-menu", not(feature = "network")))]
-    let poll_for_gpui_menu = gpui_menu.is_some();
+    let poll_for_gpui_menu = cmd_args.get_option_value("menu_backend").map(String::as_str)
+        == Some("gpui") && !runtime_headless_mode;
     #[cfg(not(all(target_os = "macos", feature = "gpui-menu", not(feature = "network"))))]
     let poll_for_gpui_menu = false;
     if let Some(bridge) = runtime_host_bridge.as_mut() {
@@ -567,6 +564,10 @@ pub async fn run_cnc_game_with_archive_images(
                                 engine_init_started_at = None;
                                 engine_init_last_log_at = None;
                                 let mut new_engine = Box::new(new_engine);
+                                #[cfg(all(target_os = "macos", feature = "gpui-menu", not(feature = "network")))]
+                                if poll_for_gpui_menu {
+                                    new_engine.gpui_menu = Some(super::gpui_menu_host::GpuiMenuHost::default());
+                                }
                                 if let Some(event) = startup_focus
                                     .as_mut()
                                     .and_then(StartupWindowFocus::take_event)
@@ -824,9 +825,7 @@ pub async fn run_cnc_game_with_archive_images(
                 let now = Instant::now();
                 if now >= next_redraw_at {
                     #[cfg(all(target_os = "macos", feature = "gpui-menu", not(feature = "network")))]
-                    if let Some(menu) = gpui_menu.as_mut() {
-                        menu.tick(engine)?;
-                    }
+                    engine.tick_gpui_menu()?;
                     update_iconic_state_and_wake_audio(
                         current_window,
                         &mut runtime_window_minimized,
@@ -891,7 +890,7 @@ pub async fn run_cnc_game_with_archive_images(
                 // stops waking AboutToWait once the window loses focus, which
                 // freezes status.txt at Loading and blocks open_skirmish_menu.
                 #[cfg(all(target_os = "macos", feature = "gpui-menu", not(feature = "network")))]
-                let gpui_menu_open = gpui_menu.as_ref().is_some_and(|menu| menu.is_open());
+                let gpui_menu_open = engine.gpui_menu.as_ref().is_some_and(|menu| menu.is_open());
                 #[cfg(not(all(target_os = "macos", feature = "gpui-menu", not(feature = "network"))))]
                 let gpui_menu_open = false;
                 if matches!(

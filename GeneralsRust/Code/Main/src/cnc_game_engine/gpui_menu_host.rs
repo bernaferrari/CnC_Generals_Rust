@@ -2,7 +2,7 @@
 use super::{CnCGameEngine, GameState};
 use crate::gpui_menu::{
     CreditLine, MenuAction, MenuChoice, MenuChoices, MenuControl, MenuScreen, MenuSlider, MenuText,
-    MenuWindow, StartPosition,
+    MenuTextEdit, MenuWindow, StartPosition,
 };
 use game_client::gui::gadgets::{ListBoxItemData, SelectionMode};
 use game_client::gui::window_manager::WindowManager;
@@ -20,40 +20,81 @@ impl GpuiMenuHost {
         self.window.is_some()
     }
 
-    pub fn tick(&mut self, engine: &mut CnCGameEngine) -> Result<(), String> {
+    fn poll(
+        &mut self,
+        window: &winit::window::Window,
+        screen: &MenuScreen,
+    ) -> Option<(MenuAction, Vec<MenuTextEdit>)> {
         if self.unavailable {
-            return Ok(());
+            return None;
         }
-        let Some(screen) = active_menu(engine) else {
-            self.close(engine);
-            return Ok(());
-        };
-        if self.window.is_none() {
-            match MenuWindow::open() {
-                Ok(window) => {
-                    self.window = Some(window);
-                }
-                Err(error) => {
-                    self.restore_wnd(engine, &error);
-                    return Ok(());
-                }
+        let result = (|| -> std::io::Result<_> {
+            if self.window.is_none() {
+                self.window = Some(MenuWindow::open()?);
             }
-        }
-        let window = self.window.as_mut().expect("menu window initialized");
-        let input = window
-            .publish(&screen)
-            .and_then(|()| window.receive(&screen));
-        let input = match input {
+            let menu = self.window.as_mut().expect("menu window initialized");
+            menu.publish(screen)?;
+            let input = menu.receive(screen)?;
+            if menu.is_presented() && !self.game_window_hidden {
+                window.set_visible(false);
+                self.game_window_hidden = true;
+            }
+            Ok(input)
+        })();
+        match result {
             Ok(input) => input,
             Err(error) => {
-                self.restore_wnd(engine, &error);
-                return Ok(());
+                self.close(window);
+                self.unavailable = true;
+                log::warn!("GPUI menu returned to WND: {error}");
+                None
             }
-        };
-        if window.is_presented() && !self.game_window_hidden {
-            engine.window.set_visible(false);
-            self.game_window_hidden = true;
         }
+    }
+
+    pub fn show_map_loading(
+        &mut self,
+        window: &winit::window::Window,
+        windows: &game_client::gui::window_manager::WindowManagerOwner,
+        kind: game_client::gui::load_screen::LoadScreenKind,
+    ) {
+        use game_client::gui::load_screen::descriptor_for_kind;
+        let screen = windows.with_manager_ref(|manager| {
+            let root = manager.find_window_by_name(descriptor_for_kind(kind).root)?;
+            let layout = root.borrow().get_layout()?;
+            let layout = layout.borrow();
+            project_screen(&layout, None, GameState::Loading, manager)
+        });
+        if let Some(screen) = screen {
+            self.poll(window, &screen);
+        }
+    }
+
+    fn close(&mut self, window: &winit::window::Window) {
+        self.window = None;
+        if std::mem::take(&mut self.game_window_hidden) {
+            window.set_visible(true);
+            window.focus_window();
+        }
+    }
+}
+
+impl CnCGameEngine {
+    pub(super) fn tick_gpui_menu(&mut self) -> Result<(), String> {
+        if self.gpui_menu.is_none() {
+            return Ok(());
+        }
+        let Some(screen) = active_menu(self) else {
+            if let Some(menu) = self.gpui_menu.as_mut() {
+                menu.close(&self.window);
+            }
+            return Ok(());
+        };
+        let input = self
+            .gpui_menu
+            .as_mut()
+            .and_then(|menu| menu.poll(&self.window, &screen));
+        let engine = self;
         if let Some((action, edits)) = input {
             let facts = engine.receiving_menu_world_facts();
             let services = std::sync::Arc::clone(&engine.game_logic.world_services);
@@ -104,24 +145,12 @@ impl GpuiMenuHost {
                 engine.complete_receiving_menu_host_requests()
             })?;
             if active_menu(engine).is_none() {
-                self.close(engine);
+                if let Some(menu) = engine.gpui_menu.as_mut() {
+                    menu.close(&engine.window);
+                }
             }
         }
         Ok(())
-    }
-
-    fn close(&mut self, engine: &CnCGameEngine) {
-        self.window = None;
-        if std::mem::take(&mut self.game_window_hidden) {
-            engine.window.set_visible(true);
-            engine.window.focus_window();
-        }
-    }
-
-    fn restore_wnd(&mut self, engine: &CnCGameEngine, error: &std::io::Error) {
-        self.close(engine);
-        self.unavailable = true;
-        log::warn!("GPUI menu returned to WND: {error}");
     }
 }
 
@@ -230,6 +259,14 @@ fn project_screen(
         for root in layout.windows() {
             collect_controls(&root.borrow(), true, manager, &mut controls)?;
         }
+    }
+    if loading {
+        controls.retain(|control| {
+            matches!(
+                control,
+                MenuControl::Label(_) | MenuControl::Progress { .. }
+            )
+        });
     }
     let usable = controls.iter().any(|control| {
         if loading {

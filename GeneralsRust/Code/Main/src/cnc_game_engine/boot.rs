@@ -1091,6 +1091,8 @@ impl CnCGameEngine {
             loading_overlay_active: false,
             #[cfg(feature = "game_client")]
             active_load_screen: None,
+            #[cfg(all(target_os = "macos", feature = "gpui-menu", not(feature = "network")))]
+            gpui_menu: None,
             #[cfg(feature = "game_client")]
             shell_menu_active: false,
 

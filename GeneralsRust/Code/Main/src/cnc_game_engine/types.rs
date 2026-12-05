@@ -881,6 +881,8 @@ pub struct CnCGameEngine {
     pub(crate) subsystem_manager: crate::subsystem_manager::SubsystemManager,
     pub(crate) camera_rule_base: game_engine::common::ini::ini_game_data::CameraContentRules,
     pub(crate) window: Arc<Window>,
+    #[cfg(all(target_os = "macos", feature = "gpui-menu", not(feature = "network")))]
+    pub(super) gpui_menu: Option<super::gpui_menu_host::GpuiMenuHost>,
     #[allow(dead_code)] // C++ parity: stored for future command-line query access
     pub(crate) command_line: Arc<CommandLineArgs>,
 
