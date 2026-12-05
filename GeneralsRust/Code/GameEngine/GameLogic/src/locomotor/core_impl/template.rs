@@ -202,7 +202,7 @@ impl LocomotorTemplate {
     /// Create infantry locomotor template
     pub fn new_infantry(name: String) -> Self {
         let mut template = Self::new(name);
-        template.appearance = LocomotorAppearance::TwoLegs;
+        template.appearance = LocomotorAppearance::LegsTwo;
         template.surfaces = SURFACE_GROUND;
         template.max_speed = 8.0;
         template.max_speed_damaged = 4.0;
@@ -218,7 +218,7 @@ impl LocomotorTemplate {
     /// Create wheeled vehicle template
     pub fn new_wheeled(name: String) -> Self {
         let mut template = Self::new(name);
-        template.appearance = LocomotorAppearance::FourWheels;
+        template.appearance = LocomotorAppearance::WheelsFour;
         template.surfaces = SURFACE_GROUND;
         template.max_speed = 15.0;
         template.max_speed_damaged = 8.0;

@@ -26,7 +26,7 @@ fn effective_max_lift_uses_damaged_locomotor() {
         definition.appearance = game_engine::common::ini::ini_locomotor::LocomotorAppearance::Hover;
         definition.lift = 8.;
         definition.lift_damaged = 3.;
-        let binding = crate::game_logic::locomotor_bootstrap::host_locomotor_binding_from_template(
+        let binding = generals_sim::object::locomotor_definition::admit_locomotor_definition(
             &definition,
         )
         .unwrap();

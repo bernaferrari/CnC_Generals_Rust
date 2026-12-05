@@ -24,7 +24,7 @@ fn thrust_actor(id: ObjectId) -> Object {
     source.braking = 0.;
     source.max_thrust_angle = std::f32::consts::PI;
     let binding =
-        crate::game_logic::locomotor_bootstrap::host_locomotor_binding_from_template(&source)
+        generals_sim::object::locomotor_definition::admit_locomotor_definition(&source)
             .unwrap();
     crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(&mut object, &binding);
     object.movement.velocity = glam::Vec3::ZERO;

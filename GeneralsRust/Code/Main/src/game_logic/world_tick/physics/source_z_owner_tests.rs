@@ -23,7 +23,7 @@ fn receiving_actor(id: ObjectId, mode: LocomotorBehaviorZ) -> Object {
     template.max_speed = 1.;
     template.allow_motive_force_while_airborne = true;
     let binding =
-        crate::game_logic::locomotor_bootstrap::host_locomotor_binding_from_template(&template)
+        generals_sim::object::locomotor_definition::admit_locomotor_definition(&template)
             .unwrap();
     let mut actor = ThingTemplate::new("ActualTypedZActor");
     actor.add_kind_of(KindOf::Vehicle).set_health(100.);

@@ -1,11 +1,11 @@
 //! Reconstruct selected immutable LocomotorTemplate facts without entering a state.
 //! CPP LocomotorSet::xfer creates the named template before Locomotor::xfer
 //! overlays mutable motion/pose. No phase seed, events or physics writes here.
-use super::HostLocomotorBinding;
+use super::LocomotorDefinition;
 
 pub(crate) fn apply_host_locomotor_template_facts(
     object: &mut crate::game_logic::object::Object,
-    binding: &HostLocomotorBinding,
+    binding: &LocomotorDefinition,
 ) {
     object.selected_locomotor_definition = Some(*binding);
     object.min_speed = binding.min_speed;
@@ -15,7 +15,6 @@ pub(crate) fn apply_host_locomotor_template_facts(
     object.loco_extra_2d_friction = binding.extra_2d_friction;
     object.loco_apply_2d_friction_airborne = binding.apply_2d_friction_when_airborne;
     object.allow_motive_force_while_airborne = binding.allow_motive_force_while_airborne;
-    object.locomotor_works_when_dead = binding.locomotor_works_when_dead;
     object.airborne_targeting_height = binding.airborne_targeting_height;
     object.can_move_backward = binding.can_move_backward;
     object.downhill_only = binding.downhill_only;
@@ -74,7 +73,7 @@ mod tests {
             allow_motive_force_while_airborne,
             allow_motive_force_while_airborne
         );
-        fact!(locomotor_works_when_dead, locomotor_works_when_dead);
+        assert_eq!(object.selected_locomotor_definition, Some(binding));
         fact!(airborne_targeting_height, airborne_targeting_height);
         fact!(can_move_backward, can_move_backward);
         fact!(downhill_only, downhill_only);

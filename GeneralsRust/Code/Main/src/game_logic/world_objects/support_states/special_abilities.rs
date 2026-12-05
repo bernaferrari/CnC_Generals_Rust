@@ -12,7 +12,7 @@ struct RiderChangeEnterPlan {
     /// not reduce this to the old three-field `Movement` bridge: C++
     /// chooseLocomotorSet also changes braking, damage movement, surface
     /// capability, and physics options.
-    active_locomotor: crate::game_logic::locomotor_bootstrap::HostLocomotorBinding,
+    active_locomotor: crate::game_logic::locomotor_bootstrap::LocomotorDefinition,
     previous_riders: Vec<ObjectId>,
     /// C++ `wasSelected` is an in-game/local selection fact.  Keep the
     /// owning local player so the object bit and the player's selection list
@@ -72,7 +72,7 @@ fn clear_rider_change_runtime_state(
 /// speed while leaving the old rider's braking, damage, or surface state.
 fn apply_rider_change_locomotor_binding(
     container: &mut Object,
-    binding: &crate::game_logic::locomotor_bootstrap::HostLocomotorBinding,
+    binding: &crate::game_logic::locomotor_bootstrap::LocomotorDefinition,
 ) {
     crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(container, binding);
 }

@@ -19,6 +19,7 @@ mod ids;
 pub mod lifetime;
 pub mod veterancy;
 pub mod locomotor;
+pub mod locomotor_definition;
 pub mod locomotor_motion;
 pub mod mob_member_slaved_update;
 mod movement;

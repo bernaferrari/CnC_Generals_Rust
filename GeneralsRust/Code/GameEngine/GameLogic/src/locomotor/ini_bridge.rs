@@ -5,8 +5,10 @@
 //! plus `getFieldParse` converters (Locomotor.cpp:417-488).
 
 use crate::locomotor::core::{
-    LocomotorAppearance, LocomotorBehaviorZ, LocomotorPriority, LocomotorStore, LocomotorTemplate,
+    LocomotorPriority, LocomotorStore, LocomotorTemplate,
 };
+
+use generals_sim::object::locomotor_definition::slide_into_place_frames;
 
 const LOGICFRAMES_PER_SECOND: f32 = 30.0;
 const SECONDS_PER_LOGICFRAME: f32 = 1.0 / LOGICFRAMES_PER_SECOND;
@@ -30,40 +32,6 @@ fn parse_angle_real(degrees: f32) -> f32 {
 /// C++ `INI::parseAngularVelocityReal` — deg/sec → rad/frame.
 fn parse_angular_velocity_real(deg_per_sec: f32) -> f32 {
     deg_per_sec * DEG_TO_RAD * SECONDS_PER_LOGICFRAME
-}
-
-/// C++ `INI::parseDurationReal` — msec → frames.
-fn parse_duration_real(msec: f32) -> f32 {
-    msec * LOGICFRAMES_PER_SECOND / 1000.0
-}
-
-fn map_appearance(src: game_engine::common::ini::LocomotorAppearance) -> LocomotorAppearance {
-    use game_engine::common::ini::LocomotorAppearance as C;
-    match src {
-        C::LegsTWO => LocomotorAppearance::TwoLegs,
-        C::WheelsFOUR => LocomotorAppearance::FourWheels,
-        C::Treads => LocomotorAppearance::Treads,
-        C::Hover => LocomotorAppearance::Hover,
-        C::Thrust => LocomotorAppearance::Thrust,
-        C::Wings => LocomotorAppearance::Wings,
-        C::Climber => LocomotorAppearance::Climber,
-        C::Motorcycle => LocomotorAppearance::Motorcycle,
-        C::Other => LocomotorAppearance::Other,
-    }
-}
-
-fn map_behavior_z(src: game_engine::common::ini::LocomotorBehaviorZ) -> LocomotorBehaviorZ {
-    use game_engine::common::ini::LocomotorBehaviorZ as C;
-    match src {
-        C::NoZMotiveForce => LocomotorBehaviorZ::NoZMotiveForce,
-        C::SeaLevel => LocomotorBehaviorZ::SeaLevel,
-        C::SurfaceRelativeHeight => LocomotorBehaviorZ::SurfaceRelativeHeight,
-        C::AbsoluteHeight => LocomotorBehaviorZ::AbsoluteHeight,
-        C::FixedSurfaceRelativeHeight => LocomotorBehaviorZ::FixedSurfaceRelativeHeight,
-        C::FixedAbsoluteHeight => LocomotorBehaviorZ::FixedAbsoluteHeight,
-        C::RelativeToGroundAndBuildings => LocomotorBehaviorZ::RelativeToGroundAndBuildings,
-        C::SmoothRelativeToHighestLayer => LocomotorBehaviorZ::SmoothRelativeToHighestLayer,
-    }
 }
 
 fn map_priority(src: game_engine::common::ini::LocomotorPriority) -> LocomotorPriority {
@@ -109,8 +77,8 @@ pub fn from_common_ini_template(
     };
     dest.extra_2d_friction = parse_friction_per_sec(src.extra_2d_friction);
     dest.max_thrust_angle = parse_angle_real(src.max_thrust_angle);
-    dest.behavior_z = map_behavior_z(src.behavior_z);
-    dest.appearance = map_appearance(src.appearance);
+    dest.behavior_z = src.behavior_z.into();
+    dest.appearance = src.appearance.into();
     dest.move_priority = map_priority(src.move_priority);
     dest.accel_pitch_limit = parse_angle_real(src.accel_pitch_limit);
     dest.decel_pitch_limit = parse_angle_real(src.decel_pitch_limit);
@@ -134,7 +102,7 @@ pub fn from_common_ini_template(
     dest.close_enough_dist = src.close_enough_dist;
     dest.is_close_enough_dist_3d = src.is_close_enough_dist_3d;
     dest.ultra_accurate_slide_factor =
-        parse_duration_real(src.ultra_accurate_slide_into_place_factor);
+        slide_into_place_frames(src.ultra_accurate_slide_into_place_factor);
     dest.locomotor_works_when_dead = src.locomotor_works_when_dead;
     dest.allow_motive_force_while_airborne = src.allow_motive_force_while_airborne;
     dest.apply_2d_friction_when_airborne = src.apply_2d_friction_when_airborne;

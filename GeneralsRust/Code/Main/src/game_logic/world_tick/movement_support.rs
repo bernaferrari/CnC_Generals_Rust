@@ -2270,7 +2270,7 @@ impl GameLogic {
                             // C++ moveTowardsPositionTreads/Legs/Climb angleCoeff
                             // (Locomotor.cpp:1170-1180, 1638-1646, 1760-1767).
                             speed = generals_sim::object::locomotor_motion::evaluate_turn_scaled_speed(
-                                obj.loco_appearance.sim_motion(),
+                                obj.loco_appearance,
                                 speed,
                                 delta,
                                 dist,
@@ -2469,7 +2469,7 @@ impl GameLogic {
                                 // Leftover Other/Hover (move_ground.rs:511-531):
                                 // threshold = per-frame goalSpeed * parse_duration_real.
                                 let sliding = generals_sim::object::locomotor_motion::evaluate_ultra_accurate_slide(
-                                    obj.loco_appearance.sim_motion(),
+                                    obj.loco_appearance,
                                     obj.ultra_accurate,
                                     obj.ultra_accurate_slide_factor,
                                     slide_goal_speed,
@@ -2550,7 +2550,7 @@ impl GameLogic {
                                     .unwrap_or_else(|| obj.movement.velocity.dot(heading));
                                 let applied = generals_sim::object::locomotor_motion::evaluate_locomotor_force_step(
                                     generals_sim::object::locomotor_motion::LocomotorForceFacts {
-                                        appearance: obj.loco_appearance.sim_motion(),
+                                        appearance: obj.loco_appearance,
                                         signed_goal_speed: signed_speed,
                                         forward_speed: forward,
                                         acceleration: accel,

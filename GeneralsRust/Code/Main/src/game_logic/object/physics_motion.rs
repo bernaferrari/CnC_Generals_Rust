@@ -939,7 +939,7 @@ impl Object {
     ) -> f32 {
         let decision = generals_sim::object::locomotor_motion::evaluate_approach_brake(
             generals_sim::object::locomotor_motion::ApproachBrakeFacts {
-                appearance: self.loco_appearance.sim_motion(),
+                appearance: self.loco_appearance,
                 on_path_dist,
                 actual_speed,
                 desired_speed,

@@ -2353,7 +2353,7 @@ mod source_lift_cap_tests {
         template.lift = healthy;
         template.lift_damaged = damaged;
         let binding =
-            crate::game_logic::locomotor_bootstrap::host_locomotor_binding_from_template(&template)
+            generals_sim::object::locomotor_definition::admit_locomotor_definition(&template)
                 .unwrap();
         let mut object = Object::new(
             ThingTemplate::new("TypedLiftActor"),

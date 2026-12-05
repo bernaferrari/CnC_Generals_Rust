@@ -77,7 +77,7 @@ mod tests {
         let template = Arc::new(LocomotorTemplate::new_infantry("TestInfantry".to_string()));
         let loco = Locomotor::new(template);
 
-        assert_eq!(loco.get_appearance(), LocomotorAppearance::TwoLegs);
+        assert_eq!(loco.get_appearance(), LocomotorAppearance::LegsTwo);
         assert!(loco.get_legal_surfaces() & SURFACE_GROUND != 0);
     }
 
@@ -100,7 +100,7 @@ mod tests {
         let table = TerrainSpeedTable::new();
         // C++ Locomotor.cpp has no appearance×terrain speed table.
         assert_eq!(
-            table.get_multiplier(LocomotorAppearance::FourWheels, 5),
+            table.get_multiplier(LocomotorAppearance::WheelsFour, 5),
             1.0
         );
         assert_eq!(table.get_multiplier(LocomotorAppearance::Wings, 2), 1.0);

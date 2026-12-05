@@ -30,7 +30,7 @@ fn child(name: &str) -> bool {
 }
 
 fn source_template(name: &str, acceleration: f32) -> Arc<dyn ThingTemplate> {
-    source_template_with_appearance(name, acceleration, LocomotorAppearance::TwoLegs)
+    source_template_with_appearance(name, acceleration, LocomotorAppearance::LegsTwo)
 }
 
 fn source_template_with_appearance(
@@ -49,7 +49,7 @@ fn source_template_with_motion(
 ) -> Arc<dyn ThingTemplate> {
     let mut base = DefaultThingTemplate::new(name.into());
     base.add_kind_of(KindOf::Infantry);
-    let mut locomotor = if appearance == LocomotorAppearance::TwoLegs {
+    let mut locomotor = if appearance == LocomotorAppearance::LegsTwo {
         LocomotorTemplate::new_infantry(format!("{name}Loco"))
     } else {
         LocomotorTemplate::new(format!("{name}Loco"))
@@ -100,7 +100,7 @@ fn source_template_with_motion(
 }
 
 fn game(acceleration: f32) -> NativeMatch {
-    game_with_appearance(acceleration, LocomotorAppearance::TwoLegs)
+    game_with_appearance(acceleration, LocomotorAppearance::LegsTwo)
 }
 
 fn game_with_appearance(acceleration: f32, appearance: LocomotorAppearance) -> NativeMatch {
@@ -557,7 +557,7 @@ fn other_authored_wandering_is_ignored_by_actual_owned_motion() {
 fn authored_pivot_and_wander_move_only_the_exact_factory_owner() {
     for (name, appearance, pivot, wander) in [
         ("OwnedPivot", LocomotorAppearance::Other, 0.5, 0.0),
-        ("OwnedWander", LocomotorAppearance::TwoLegs, 0.0, 0.3),
+        ("OwnedWander", LocomotorAppearance::LegsTwo, 0.0, 0.3),
     ] {
         let template = source_template_with_motion(name, 0.1, appearance, pivot, wander);
         let mut game = NativeMatch::with_source_template(

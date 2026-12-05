@@ -34,14 +34,14 @@ impl BorrowedAiWorld<'_> {
     > {
         if !matches!(
             locomotor.get_appearance(),
-            LocomotorAppearance::TwoLegs | LocomotorAppearance::Other
+            LocomotorAppearance::LegsTwo | LocomotorAppearance::Other
         ) || locomotor.template.behavior_z != LocomotorBehaviorZ::NoZMotiveForce
         {
             return Err(
                 "native path locomotion admits only ordinary ground TWO_LEGS / OTHER".into(),
             );
         }
-        if locomotor.get_appearance() == LocomotorAppearance::TwoLegs
+        if locomotor.get_appearance() == LocomotorAppearance::LegsTwo
             && locomotor.template.min_speed > 0.0
         {
             return Err("native ground path requires zero infantry minimum speed".into());

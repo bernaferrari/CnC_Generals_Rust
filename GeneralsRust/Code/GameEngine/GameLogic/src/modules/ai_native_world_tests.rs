@@ -1083,7 +1083,7 @@ fn cached_native_enter_queued_path_routes_around_actual_wall_through_gap() {
     let fps = 30.0;
     let mut human = crate::locomotor::LocomotorTemplate::new("OwnedContainGround".into());
     human.surfaces = crate::locomotor::SURFACE_GROUND | crate::locomotor::SURFACE_RUBBLE;
-    human.appearance = crate::locomotor::LocomotorAppearance::TwoLegs;
+    human.appearance = crate::locomotor::LocomotorAppearance::LegsTwo;
     human.max_speed = 20.0 / fps;
     human.max_speed_damaged = 10.0 / fps;
     human.max_turn_rate = 500.0_f32.to_radians() / fps;

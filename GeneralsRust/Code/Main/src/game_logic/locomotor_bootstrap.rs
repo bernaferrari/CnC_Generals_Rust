@@ -20,9 +20,16 @@
 //!   dist/sec and rads/sec, so we convert when resolving for Object.movement
 
 use game_engine::common::ini::ini_locomotor::{
-    LocomotorAppearance as SourceLocomotorAppearance,
-    LocomotorBehaviorZ as SourceLocomotorBehaviorZ, LocomotorStore, LocomotorTemplate,
+    LocomotorAppearance as SourceLocomotorAppearance, LocomotorStore, LocomotorTemplate,
     parse_locomotor_template_definition,
+};
+use generals_sim::object::locomotor_definition::{admit_locomotor_definition, movement_rates};
+pub use generals_sim::object::locomotor_definition::{
+    LocomotorDefinition, LocomotorMovementRates, LocomotorVisualPhysics,
+};
+pub(crate) use generals_sim::object::locomotor_definition::{
+    DEFAULT_LOCOMOTOR_BRAKING as DEFAULT_HOST_BRAKING,
+    DEFAULT_LOCOMOTOR_LIFT_CAP as DEFAULT_HOST_LIFT_CAP,
 };
 use std::collections::HashMap;
 
@@ -177,118 +184,6 @@ pub const HOST_LOCOMOTOR_SEED_RESIDUAL_TABLE: &[(&str, f32, f32, f32)] = &[
     (SPY_DRONE_LOCOMOTOR, 75.0, 100.0, 180.0),
 ];
 
-/// Logic FPS used by C++ Locomotor.ini unit conversion (Speed / 30 → dist/frame).
-const LOGIC_FPS: f32 = 30.0;
-const LOCO_BIGNUM: f32 = 99999.0;
-/// Source Locomotor ctor m_maxLift cap (independent of immutable template lift).
-pub(crate) const DEFAULT_HOST_LIFT_CAP: f32 = LOCO_BIGNUM;
-/// Original omitted braking / initial cap in host distance/sec² units.
-pub(crate) const DEFAULT_HOST_BRAKING: f32 = LOCO_BIGNUM * LOGIC_FPS * LOGIC_FPS;
-
-// Default definitions must finish loading before another reader can admit an actor.
-// Later explicit archive overlays still use the existing Common store.
-
-/// Host-facing movement stats resolved from a LocomotorTemplate (dist/sec, rads/sec).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct HostMovementStats {
-    pub max_speed: f32,
-    pub acceleration: f32,
-    pub turn_rate: f32,
-}
-
-/// Locomotor constants consumed by C++ `Drawable::calcPhysicsXform*`.
-///
-/// These values intentionally remain in the source `Locomotor.ini` units.
-/// Unlike [`HostMovementStats`], they are not converted to per-second host
-/// units: the GameClient visual calculation runs at the 30 Hz logic cadence
-/// and applies the authored spring/damping coefficients directly.  Keeping
-/// this as a separate value object lets the eventual per-visible-pass
-/// collector carry exact authored constants without silently treating
-/// movement-unit conversions as visual inputs.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct HostLocomotorVisualPhysics {
-    pub accel_pitch_limit: f32,
-    pub decel_pitch_limit: f32,
-    pub bounce_kick: f32,
-    pub pitch_stiffness: f32,
-    pub roll_stiffness: f32,
-    pub pitch_damping: f32,
-    pub roll_damping: f32,
-    pub pitch_by_z_vel_coef: f32,
-    pub thrust_roll: f32,
-    pub wobble_rate: f32,
-    pub min_wobble: f32,
-    pub max_wobble: f32,
-    pub forward_vel_coef: f32,
-    pub lateral_vel_coef: f32,
-    pub forward_accel_coef: f32,
-    pub lateral_accel_coef: f32,
-    pub uniform_axial_damping: f32,
-    pub has_suspension: bool,
-    pub maximum_wheel_extension: f32,
-    pub maximum_wheel_compression: f32,
-    pub wheel_turn_angle: f32,
-    pub rudder_correction_degree: f32,
-    pub rudder_correction_rate: f32,
-    pub elevator_correction_degree: f32,
-    pub elevator_correction_rate: f32,
-}
-
-/// Complete active-host projection of one exact Locomotor.ini template.
-/// `HostMovementStats` deliberately predates the physics representation and
-/// remains the light-weight spawn API; RiderChange needs this fuller record
-/// because `AIUpdateInterface::chooseLocomotorSet` changes more than speed.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct HostLocomotorBinding {
-    pub movement: HostMovementStats,
-    /// Exact authored inputs for the future GameClient physics-visual pass.
-    pub visual_physics: HostLocomotorVisualPhysics,
-    pub max_speed_damaged: f32,
-    pub acceleration_damaged: f32,
-    pub turn_rate_damaged: f32,
-    pub braking: f32,
-    /// Common retains these authored INI values in units/second, unlike
-    /// Speed/Acceleration/TurnRate/Braking which its parser converts to frames.
-    pub min_speed: f32,
-    pub min_turn_speed: f32,
-    pub behavior_z: crate::game_logic::LocomotorBehaviorZ,
-    pub appearance: crate::game_logic::LocomotorAppearance,
-    pub extra_2d_friction: f32,
-    pub apply_2d_friction_when_airborne: bool,
-    /// C++ LocomotorTemplate::m_allowMotiveForceWhileAirborne.
-    pub allow_motive_force_while_airborne: bool,
-    /// C++ LocomotorTemplate::m_locomotorWorksWhenDead.
-    pub locomotor_works_when_dead: bool,
-    /// C++ LocomotorTemplate::m_airborneTargetingHeight (INT_MAX if omitted).
-    pub airborne_targeting_height: i32,
-    pub can_move_backward: bool,
-    pub downhill_only: bool,
-    pub max_lift: f32,
-    pub max_lift_damaged: f32,
-    pub speed_limit_z: f32,
-    pub preferred_height: f32,
-    pub preferred_height_damping: f32,
-    pub circling_radius: f32,
-    /// C++ LocomotorTemplate::m_maxThrustAngle (radians).
-    pub max_thrust_angle: f32,
-    pub turn_pivot_offset: f32,
-    /// C++ LocomotorTemplate::m_wanderWidthFactor (0 = weave off).
-    pub wander_width_factor: f32,
-    /// C++ LocomotorTemplate::m_wanderLengthFactor (phase increment divisor).
-    pub wander_length_factor: f32,
-    /// C++ AIWanderInPlaceState reads this from the current locomotor.
-    pub wander_about_point_radius: f32,
-    pub stick_to_ground: bool,
-    /// C++ LocomotorTemplate::m_closeEnoughDist (default 1.0).
-    pub close_enough_dist: f32,
-    /// Leftover `FLAG_CLOSE_ENOUGH_3D` / C++ `m_isCloseEnoughDist3D`.
-    pub close_enough_dist_3d: bool,
-    /// Leftover `parse_duration_real` of Common `SlideIntoPlaceTime` (msec → frames).
-    /// C++ `m_ultraAccurateSlideIntoPlaceFactor` (Locomotor.cpp:474).
-    pub ultra_accurate_slide_factor: f32,
-    pub locomotor_surfaces: u32,
-}
-
 /// A complete authored C++ Locomotor set: every member resolves live and the
 /// members' surface masks are pairwise disjoint, so the member for a position
 /// is the unique surface intersection (C++ `LocomotorSet::findLocomotor`,
@@ -442,7 +337,7 @@ fn seed_set_switch_locomotor(store: &mut LocomotorStore, name: &str) {
 
 /// A binding from a fresh fallback catalog (fixtures without a GameLogic).
 #[cfg(not(test))]
-pub fn fixture_locomotor_binding(name: &str) -> Option<HostLocomotorBinding> {
+pub fn fixture_locomotor_binding(name: &str) -> Option<LocomotorDefinition> {
     resolve_host_locomotor_binding_from_store(&default_host_locomotor_store(), name)
 }
 
@@ -454,7 +349,7 @@ pub(crate) fn fixture_locomotor_store() -> LocomotorStore {
 }
 
 #[cfg(test)]
-pub fn fixture_locomotor_binding(name: &str) -> Option<HostLocomotorBinding> {
+pub fn fixture_locomotor_binding(name: &str) -> Option<LocomotorDefinition> {
     resolve_host_locomotor_binding_from_store(&fixture_locomotor_store(), name)
 }
 
@@ -574,18 +469,18 @@ pub fn locomotor_set_names_for_unit(template_name: &str) -> Vec<String> {
 pub fn resolve_host_locomotor_binding_from_store(
     store: &LocomotorStore,
     locomotor_name: &str,
-) -> Option<HostLocomotorBinding> {
+) -> Option<LocomotorDefinition> {
     let template = store.find_template(locomotor_name)?;
     if !template.max_speed.is_finite() || template.max_speed < 0.0 {
         return None;
     }
-    host_locomotor_binding_from_template(template)
+    admit_locomotor_definition(template)
 }
 
 pub(crate) fn resolve_host_locomotor_binding_in(
     store: Option<&LocomotorStore>,
     name: &str,
-) -> Option<HostLocomotorBinding> {
+) -> Option<LocomotorDefinition> {
     // A storeless call has no owning world. Production fails closed; lib
     // tests read the immutable fixture catalog instead.
     #[cfg(test)]
@@ -661,11 +556,11 @@ impl crate::game_logic::GameLogic {
         Ok(())
     }
 
-    pub(crate) fn resolve_receiving_locomotor(&self, name: &str) -> Option<HostLocomotorBinding> {
+    pub(crate) fn resolve_receiving_locomotor(&self, name: &str) -> Option<LocomotorDefinition> {
         resolve_host_locomotor_binding_from_store(self.locomotor_definitions.store(), name)
     }
 
-    pub(crate) fn resolve_receiving_movement(&self, name: &str) -> Option<HostMovementStats> {
+    pub(crate) fn resolve_receiving_movement(&self, name: &str) -> Option<LocomotorMovementRates> {
         movement_from_store(self.locomotor_definitions.store(), name)
     }
 }
@@ -720,7 +615,7 @@ pub(crate) fn choose_host_locomotor_set_member_for_surfaces(
     locomotor_names: &[String],
     acceptable: u32,
     store: Option<&LocomotorStore>,
-) -> Option<(String, HostLocomotorBinding)> {
+) -> Option<(String, LocomotorDefinition)> {
     let mut candidates = [
         choose_best_locomotor_name_for_surfaces_in(locomotor_names, acceptable, store),
         choose_best_locomotor_name_for_surfaces_in(
@@ -785,193 +680,12 @@ pub(crate) fn choose_best_locomotor_name_for_surfaces_in(
 ///
 /// C++ Locomotor.ini: Speed is dist/sec, stored as Speed/30 dist/frame.
 /// Host `Movement.max_speed` is dist/sec (used with dt seconds).
-pub fn movement_from_store(store: &LocomotorStore, name: &str) -> Option<HostMovementStats> {
+pub fn movement_from_store(store: &LocomotorStore, name: &str) -> Option<LocomotorMovementRates> {
     let t = store.find_template(name)?;
     if !t.max_speed.is_finite() || t.max_speed < 0.0 {
         return None;
     }
-    Some(host_stats_from_template(t))
-}
-
-fn host_stats_from_template(t: &LocomotorTemplate) -> HostMovementStats {
-    // Store: dist/frame, dist/frame², rads/frame → host: dist/sec, dist/sec², rads/sec.
-    let max_speed = t.max_speed * LOGIC_FPS;
-    // Source ctor zeros are valid (notably FreeFallLocomotor). Omitted
-    // damaged fields use a negative sentinel, not authored zero.
-    let acceleration = t.acceleration * LOGIC_FPS * LOGIC_FPS;
-    let turn_rate = t.max_turn_rate * LOGIC_FPS;
-    HostMovementStats {
-        max_speed,
-        acceleration,
-        turn_rate,
-    }
-}
-
-pub(crate) fn host_locomotor_binding_from_template(
-    t: &LocomotorTemplate,
-) -> Option<HostLocomotorBinding> {
-    const FPS: f32 = LOGIC_FPS;
-    let movement = host_stats_from_template(t);
-    let acceleration = |value: f32| {
-        if value >= 0.0 {
-            value * FPS * FPS
-        } else {
-            movement.acceleration
-        }
-    };
-    let turn_rate = |value: f32| {
-        if value >= 0.0 {
-            value * FPS
-        } else {
-            movement.turn_rate
-        }
-    };
-    let surface_mask = t.surfaces.0;
-    // A valid C++ Locomotor set can contain distinct ground and cliff
-    // templates.  This binding is one selected template, so its own source
-    // surface mask—not the object's generic KindOf fallback—is authoritative.
-    if surface_mask == 0 {
-        return None;
-    }
-    let behavior_z = match t.behavior_z {
-        SourceLocomotorBehaviorZ::NoZMotiveForce => {
-            crate::game_logic::LocomotorBehaviorZ::NoZMotiveForce
-        }
-        SourceLocomotorBehaviorZ::SeaLevel => crate::game_logic::LocomotorBehaviorZ::SeaLevel,
-        SourceLocomotorBehaviorZ::SurfaceRelativeHeight => {
-            crate::game_logic::LocomotorBehaviorZ::SurfaceRelativeHeight
-        }
-        SourceLocomotorBehaviorZ::AbsoluteHeight => {
-            crate::game_logic::LocomotorBehaviorZ::AbsoluteHeight
-        }
-        SourceLocomotorBehaviorZ::SmoothRelativeToHighestLayer => {
-            crate::game_logic::LocomotorBehaviorZ::SmoothRelativeToHighestLayer
-        }
-        SourceLocomotorBehaviorZ::FixedSurfaceRelativeHeight => {
-            crate::game_logic::LocomotorBehaviorZ::FixedSurfaceRelativeHeight
-        }
-        SourceLocomotorBehaviorZ::FixedAbsoluteHeight => {
-            crate::game_logic::LocomotorBehaviorZ::FixedAbsoluteHeight
-        }
-        SourceLocomotorBehaviorZ::RelativeToGroundAndBuildings => {
-            crate::game_logic::LocomotorBehaviorZ::RelativeToGroundAndBuildings
-        }
-    };
-    let leftover = gamelogic::locomotor::ini_bridge::from_common_ini_template(t);
-
-    Some(HostLocomotorBinding {
-        movement,
-        visual_physics: HostLocomotorVisualPhysics {
-            accel_pitch_limit: t.accel_pitch_limit,
-            decel_pitch_limit: t.decel_pitch_limit,
-            bounce_kick: t.bounce_kick,
-            pitch_stiffness: t.pitch_stiffness,
-            roll_stiffness: t.roll_stiffness,
-            pitch_damping: t.pitch_damping,
-            roll_damping: t.roll_damping,
-            pitch_by_z_vel_coef: t.pitch_by_z_vel_coef,
-            thrust_roll: t.thrust_roll,
-            wobble_rate: t.wobble_rate,
-            min_wobble: t.min_wobble,
-            max_wobble: t.max_wobble,
-            forward_vel_coef: t.forward_vel_coef,
-            lateral_vel_coef: t.lateral_vel_coef,
-            forward_accel_coef: t.forward_accel_coef,
-            lateral_accel_coef: t.lateral_accel_coef,
-            uniform_axial_damping: t.uniform_axial_damping,
-            has_suspension: t.has_suspension,
-            maximum_wheel_extension: t.maximum_wheel_extension,
-            maximum_wheel_compression: t.maximum_wheel_compression,
-            wheel_turn_angle: t.wheel_turn_angle,
-            rudder_correction_degree: t.rudder_correction_degree,
-            rudder_correction_rate: t.rudder_correction_rate,
-            elevator_correction_degree: t.elevator_correction_degree,
-            elevator_correction_rate: t.elevator_correction_rate,
-        },
-        max_speed_damaged: if t.max_speed_damaged >= 0.0 {
-            t.max_speed_damaged * FPS
-        } else {
-            movement.max_speed
-        },
-        acceleration_damaged: acceleration(t.acceleration_damaged),
-        turn_rate_damaged: turn_rate(t.max_turn_rate_damaged),
-        braking: {
-            // C++ ctor/getBraking apply an independent BIGNUM cap in frame².
-            // Convert the effective value to host sec², including the default;
-            // authored zero/negative values retain their meaning and sign.
-            let braking = if t.braking > LOCO_BIGNUM {
-                LOCO_BIGNUM
-            } else {
-                t.braking
-            };
-            braking * FPS * FPS
-        },
-        min_speed: t.min_speed,
-        min_turn_speed: t.min_turn_speed,
-        behavior_z,
-        appearance: match t.appearance {
-            SourceLocomotorAppearance::LegsTWO => crate::game_logic::LocomotorAppearance::LegsTwo,
-            SourceLocomotorAppearance::WheelsFOUR => {
-                crate::game_logic::LocomotorAppearance::WheelsFour
-            }
-            SourceLocomotorAppearance::Treads => crate::game_logic::LocomotorAppearance::Treads,
-            SourceLocomotorAppearance::Hover => crate::game_logic::LocomotorAppearance::Hover,
-            SourceLocomotorAppearance::Wings => crate::game_logic::LocomotorAppearance::Wings,
-            SourceLocomotorAppearance::Thrust => crate::game_logic::LocomotorAppearance::Thrust,
-            SourceLocomotorAppearance::Climber => crate::game_logic::LocomotorAppearance::Climber,
-            SourceLocomotorAppearance::Other => crate::game_logic::LocomotorAppearance::Other,
-            SourceLocomotorAppearance::Motorcycle => {
-                crate::game_logic::LocomotorAppearance::Motorcycle
-            }
-        },
-        extra_2d_friction: t.extra_2d_friction,
-        apply_2d_friction_when_airborne: t.apply_2d_friction_when_airborne,
-        allow_motive_force_while_airborne: t.allow_motive_force_while_airborne,
-        locomotor_works_when_dead: t.locomotor_works_when_dead,
-        airborne_targeting_height: t.airborne_targeting_height,
-        can_move_backward: t.can_move_backward,
-        downhill_only: t.downhill_only,
-        // Common already stored Lift/LiftDamaged as parseAccelerationReal (/900).
-        // handleBehaviorZ / calcLiftToUseAtPt are dt-less per-frame Euler, so
-        // do not inflate back to per-sec² (C++ Locomotor.cpp:428-437).
-        max_lift: t.lift,
-        max_lift_damaged: if t.lift_damaged >= 0.0 {
-            t.lift_damaged
-        } else {
-            t.lift
-        },
-        // Common stores SpeedLimitZ as raw dist/sec; leftover ini_bridge
-        // applies parseVelocityReal (÷30). Omitted BIGNUM stays unconverted.
-        speed_limit_z: if t.speed_limit_z >= 1_000_000.0 {
-            999_999.0
-        } else {
-            t.speed_limit_z / FPS
-        },
-        preferred_height: t.preferred_height,
-        preferred_height_damping: t.preferred_height_damping,
-        circling_radius: t.circling_radius,
-        // Common INI store keeps authored degrees; C++ parseAngleReal → radians.
-        max_thrust_angle: t.max_thrust_angle * std::f32::consts::PI / 180.0,
-        turn_pivot_offset: t.turn_pivot_offset,
-        wander_width_factor: t.wander_width_factor,
-        wander_length_factor: if t.wander_length_factor.abs() < 1.0e-6 {
-            1.0
-        } else {
-            t.wander_length_factor
-        },
-        wander_about_point_radius: t.wander_about_point_radius,
-        stick_to_ground: t.stick_to_ground,
-        close_enough_dist: if t.close_enough_dist.is_finite() && t.close_enough_dist >= 0.0 {
-            t.close_enough_dist
-        } else {
-            1.0
-        },
-        // Common stores SlideIntoPlaceTime as raw msec; leftover ini_bridge
-        // parse_duration_real converts msec → frames (100 msec → 3).
-        close_enough_dist_3d: leftover.is_close_enough_dist_3d,
-        ultra_accurate_slide_factor: leftover.ultra_accurate_slide_factor,
-        locomotor_surfaces: surface_mask,
-    })
+    Some(movement_rates(t))
 }
 
 /// Apply every live Object field this binding owns, including damaged
@@ -979,7 +693,7 @@ pub(crate) fn host_locomotor_binding_from_template(
 /// (C++ Locomotor.cpp:647-649).
 pub fn apply_host_locomotor_binding(
     object: &mut crate::game_logic::object::Object,
-    binding: &HostLocomotorBinding,
+    binding: &LocomotorDefinition,
 ) {
     apply_host_locomotor_template_facts(object, binding);
     object.movement.max_speed = binding.movement.max_speed;
@@ -1016,7 +730,7 @@ fn seed_wander_phase(object: &mut crate::game_logic::object::Object, wander_leng
     object.wander_offset_increasing = pure_logic_random_int(seed, 22, 0, 1) != 0;
 }
 
-fn same_host_locomotor_behavior(left: &HostLocomotorBinding, right: &HostLocomotorBinding) -> bool {
+fn same_host_locomotor_behavior(left: &LocomotorDefinition, right: &LocomotorDefinition) -> bool {
     left.movement == right.movement
         && left.visual_physics == right.visual_physics
         && left.max_speed_damaged == right.max_speed_damaged
@@ -1684,6 +1398,47 @@ mod tests {
     }
 
     #[test]
+    fn selected_locomotor_owns_dead_motion_across_same_id_worlds_and_restore() {
+        fn world(works_when_dead: bool) -> (GameLogic, ObjectId) {
+            const NAME: &str = "OwnedFlight";
+            let mut catalog = LocomotorStore::new_owned();
+            let enabled = if works_when_dead { "Yes" } else { "No" };
+            catalog
+                .apply_source(&format!(
+                    "Locomotor {NAME}\nSurfaces = AIR\nSpeed = 60\nLocomotorWorksWhenDead = {enabled}\nEnd\n"
+                ))
+                .unwrap();
+            let mut world = GameLogic::new();
+            world.admit_locomotor_definitions(catalog).unwrap();
+            let mut template = ThingTemplate::new("FlightOwner");
+            template
+                .add_kind_of(KindOf::Aircraft)
+                .set_health(100.0)
+                .set_locomotor_name(NAME);
+            world.templates.insert(template.name.clone(), template);
+            let id = world.create_object("FlightOwner", Team::USA, Vec3::ZERO).unwrap();
+            (world, id)
+        }
+
+        let (mut a, id) = world(true);
+        let (mut b, peer) = world(false);
+        assert_eq!(id, peer);
+        let builder = crate::save_load::SnapshotBuilder::new();
+        let saved = builder.create_world_snapshot(&a).unwrap();
+
+        for (world, skip_dead_motion) in [(&mut a, false), (&mut b, true)] {
+            let actor = world.host_object_mut(id).unwrap();
+            actor.health.current = 0.0;
+            assert_eq!(actor.host_skip_dead_locomotor(), skip_dead_motion);
+        }
+        builder.restore_from_snapshot(&saved, &mut a).unwrap();
+        let restored = a.host_object_mut(id).unwrap();
+        restored.health.current = 0.0;
+        assert!(!restored.host_skip_dead_locomotor());
+        assert!(b.host_object(id).unwrap().host_skip_dead_locomotor());
+    }
+
+    #[test]
     fn bootstrap_seeds_basic_human_at_retail_speed() {
         assert!(store_has(BASIC_HUMAN_LOCOMOTOR));
         let m = movement_from_store(&default_host_locomotor_store(), BASIC_HUMAN_LOCOMOTOR).expect("movement");
@@ -1778,7 +1533,7 @@ mod tests {
                 properties.insert("WanderWidthFactor".into(), "2.5".into());
             }
             let template = parse_locomotor_template_definition("WidthProbe", &properties).unwrap();
-            let binding = host_locomotor_binding_from_template(&template).unwrap();
+            let binding = admit_locomotor_definition(&template).unwrap();
             assert_eq!(binding.wander_width_factor, expected);
             apply_host_locomotor_binding(&mut object, &binding);
             assert_eq!(object.wander_width_factor, expected);
@@ -1839,7 +1594,7 @@ mod tests {
         let template = parse_locomotor_template_definition("VisualProbe", &properties)
             .expect("parse visual locomotor source");
         let binding =
-            host_locomotor_binding_from_template(&template).expect("visual locomotor binding");
+            admit_locomotor_definition(&template).expect("visual locomotor binding");
         let visual = binding.visual_physics;
 
         assert_eq!(visual.accel_pitch_limit, 0.11);
@@ -1881,14 +1636,14 @@ mod tests {
         let omitted = parse_locomotor_template_definition("GroundNoHeight", &properties)
             .expect("parse ground locomotor");
         let omitted_binding =
-            host_locomotor_binding_from_template(&omitted).expect("bind omitted height");
+            admit_locomotor_definition(&omitted).expect("bind omitted height");
         assert_eq!(omitted_binding.airborne_targeting_height, i32::MAX);
 
         properties.insert("AirborneTargetingHeight".to_string(), "30".to_string());
         let authored = parse_locomotor_template_definition("AirHeightLoco", &properties)
             .expect("parse authored height");
         let authored_binding =
-            host_locomotor_binding_from_template(&authored).expect("bind authored height");
+            admit_locomotor_definition(&authored).expect("bind authored height");
         assert_eq!(authored_binding.airborne_targeting_height, 30);
     }
 
@@ -1908,7 +1663,7 @@ mod tests {
         );
         let leftover = gamelogic::locomotor::ini_bridge::from_common_ini_template(&authored);
         let binding =
-            host_locomotor_binding_from_template(&authored).expect("bind SlideIntoPlaceTime");
+            admit_locomotor_definition(&authored).expect("bind SlideIntoPlaceTime");
         assert!(
             (binding.ultra_accurate_slide_factor - leftover.ultra_accurate_slide_factor).abs()
                 < 1e-6
@@ -1937,7 +1692,7 @@ mod tests {
         })
         .expect("parse omitted SlideIntoPlaceTime");
         let omitted_binding =
-            host_locomotor_binding_from_template(&omitted).expect("bind omitted slide");
+            admit_locomotor_definition(&omitted).expect("bind omitted slide");
         assert_eq!(omitted_binding.ultra_accurate_slide_factor, 0.0);
 
         let mut changed = binding;
@@ -1955,16 +1710,15 @@ mod tests {
             .expect("parse LocomotorWorksWhenDead");
         assert!(authored.locomotor_works_when_dead);
         let binding =
-            host_locomotor_binding_from_template(&authored).expect("bind works-when-dead");
+            admit_locomotor_definition(&authored).expect("bind works-when-dead");
         assert!(binding.locomotor_works_when_dead);
 
         let mut tmpl = ThingTemplate::new("DeadJetProbe");
         tmpl.add_kind_of(KindOf::Aircraft);
         let mut obj = Object::new(tmpl, ObjectId(2), Team::USA);
-        assert!(!obj.locomotor_works_when_dead);
-        apply_host_locomotor_binding(&mut obj, &binding);
-        assert!(obj.locomotor_works_when_dead);
         obj.health.current = 0.0;
+        assert!(obj.host_skip_dead_locomotor());
+        apply_host_locomotor_binding(&mut obj, &binding);
         assert!(!obj.is_alive());
         assert!(
             !obj.host_skip_dead_locomotor(),
@@ -1978,7 +1732,7 @@ mod tests {
             p
         })
         .expect("parse omitted works-when-dead");
-        let omitted_binding = host_locomotor_binding_from_template(&omitted).expect("bind omitted");
+        let omitted_binding = admit_locomotor_definition(&omitted).expect("bind omitted");
         assert!(!omitted_binding.locomotor_works_when_dead);
         let mut changed = binding;
         changed.locomotor_works_when_dead = false;
@@ -1995,7 +1749,7 @@ mod tests {
             .expect("parse CloseEnoughDist3D");
         let leftover = gamelogic::locomotor::ini_bridge::from_common_ini_template(&authored);
         assert!(leftover.is_close_enough_dist_3d);
-        let binding = host_locomotor_binding_from_template(&authored).expect("bind 3d");
+        let binding = admit_locomotor_definition(&authored).expect("bind 3d");
         assert!(binding.close_enough_dist_3d);
 
         let mut tmpl = ThingTemplate::new("GroundSlope");
@@ -2012,7 +1766,7 @@ mod tests {
         })
         .expect("parse omitted CloseEnoughDist3D");
         let omitted_binding =
-            host_locomotor_binding_from_template(&omitted).expect("bind omitted 3d");
+            admit_locomotor_definition(&omitted).expect("bind omitted 3d");
         assert!(!omitted_binding.close_enough_dist_3d);
         let mut changed = binding;
         changed.close_enough_dist_3d = false;
@@ -2128,7 +1882,7 @@ mod tests {
             "Common stores Lift/900, got {}",
             authored.lift
         );
-        let binding = host_locomotor_binding_from_template(&authored).expect("bind hover lift");
+        let binding = admit_locomotor_definition(&authored).expect("bind hover lift");
         assert!(
             (binding.max_lift - 0.1).abs() < 1e-6,
             "live lift must stay per-frame², not *900, got {}",
@@ -2153,7 +1907,7 @@ mod tests {
         })
         .expect("parse omitted SpeedLimitZ");
         let omitted_binding =
-            host_locomotor_binding_from_template(&omitted).expect("bind omitted z limit");
+            admit_locomotor_definition(&omitted).expect("bind omitted z limit");
         assert!(
             (omitted_binding.speed_limit_z - 999_999.0).abs() < 1e-3,
             "omitted SpeedLimitZ stays BIGNUM, got {}",
@@ -2371,7 +2125,7 @@ mod mixed_source_rate_admission_tests {
         assert_eq!(common.min_turn_speed, 12.0);
         assert!((common.max_speed - 2.0).abs() < 0.0001);
         assert!((common.acceleration - 1.0).abs() < 0.0001);
-        let host = host_locomotor_binding_from_template(&common).unwrap();
+        let host = admit_locomotor_definition(&common).unwrap();
         assert_eq!(host.min_speed, 15.0);
         assert_eq!(host.min_turn_speed, 12.0);
         assert!((host.movement.max_speed - 60.0).abs() < 0.001);
@@ -2403,7 +2157,7 @@ mod aircraft_taxi_seed_retail_tests {
             .expect("BasicJetTaxiLocomotor present");
         assert_eq!(taxi.appearance, SourceLocomotorAppearance::Treads);
         // Common template is per-frame; host binding keeps retail dist/sec values.
-        let binding = host_locomotor_binding_from_template(taxi).expect("bind taxi");
+        let binding = admit_locomotor_definition(taxi).expect("bind taxi");
         assert!((binding.movement.max_speed - 50.0).abs() < 0.01);
         assert!((binding.movement.acceleration - 100.0).abs() < 0.01);
         // INI TurnRate is degrees/sec; host binding stores radians/sec.
@@ -2436,7 +2190,7 @@ mod source_zero_speed_admission_tests {
         let mut source = LocomotorTemplate::new("SourceFreeFall".into());
         source.surfaces.0 = crate::game_logic::object::LOCO_SURFACE_AIR;
         source.appearance = SourceLocomotorAppearance::Hover;
-        source.behavior_z = SourceLocomotorBehaviorZ::SurfaceRelativeHeight;
+        source.behavior_z = game_engine::common::ini::LocomotorBehaviorZ::SurfaceRelativeHeight;
         source.max_speed = 0.;
         source.max_speed_damaged = 0.;
         source.acceleration = 0.;
@@ -2447,7 +2201,7 @@ mod source_zero_speed_admission_tests {
         source.lift_damaged = 0.;
         source.speed_limit_z = 999999.;
         source.preferred_height = -1.;
-        let binding = host_locomotor_binding_from_template(&source).unwrap();
+        let binding = admit_locomotor_definition(&source).unwrap();
         assert_eq!(binding.movement.max_speed, 0.);
         assert_eq!(binding.movement.acceleration, 0.);
         assert_eq!(binding.movement.turn_rate, 0.);
@@ -2477,7 +2231,7 @@ mod source_zero_speed_admission_tests {
         source.max_speed_damaged = 0.;
         source.acceleration_damaged = 0.;
         source.max_turn_rate_damaged = 0.;
-        let zero = host_locomotor_binding_from_template(&source).unwrap();
+        let zero = admit_locomotor_definition(&source).unwrap();
         assert_eq!(
             (
                 zero.max_speed_damaged,
@@ -2489,7 +2243,7 @@ mod source_zero_speed_admission_tests {
         source.max_speed_damaged = -1.;
         source.acceleration_damaged = -1.;
         source.max_turn_rate_damaged = -1.;
-        let omitted = host_locomotor_binding_from_template(&source).unwrap();
+        let omitted = admit_locomotor_definition(&source).unwrap();
         assert_eq!(omitted.max_speed_damaged, omitted.movement.max_speed);
         assert_eq!(omitted.acceleration_damaged, omitted.movement.acceleration);
         assert_eq!(omitted.turn_rate_damaged, omitted.movement.turn_rate);

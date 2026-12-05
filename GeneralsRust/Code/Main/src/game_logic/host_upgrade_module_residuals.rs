@@ -552,7 +552,7 @@ fn locomotor_binding_for_set(
     template_name: &str,
     kind: HostLocomotorSetKind,
     store: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
-) -> Option<(&'static str, crate::game_logic::locomotor_bootstrap::HostLocomotorBinding)> {
+) -> Option<(&'static str, crate::game_logic::locomotor_bootstrap::LocomotorDefinition)> {
     let name = locomotor_name_for_set_kind(template_name, kind)?;
     let binding =
         crate::game_logic::locomotor_bootstrap::resolve_host_locomotor_binding_in(store, name)?;
@@ -670,7 +670,6 @@ pub(crate) fn apply_locomotor_set_kind_for_surfaces_in(
     crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(obj, &binding);
     obj.locomotor_set_names = vec![name.to_owned()];
     obj.cur_locomotor_name = Some(name.to_owned());
-    obj.selected_locomotor_definition = Some(binding);
     obj.jet_ai.cur_locomotor_set = Some(token.to_string());
     true
 }
@@ -823,21 +822,21 @@ pub const ARMORSET_PLAYER_UPGRADE: u8 = 1; // after ARMORSET_VETERAN=0 in residu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_logic::locomotor_bootstrap::HostLocomotorBinding;
+    use crate::game_logic::locomotor_bootstrap::LocomotorDefinition;
 
     const DEG_TO_RAD: f32 = std::f32::consts::PI / 180.0;
 
     fn fixture_locomotor_set(
         template: &str,
         kind: HostLocomotorSetKind,
-    ) -> Option<(&'static str, HostLocomotorBinding)> {
+    ) -> Option<(&'static str, LocomotorDefinition)> {
         locomotor_binding_for_set(template, kind, None)
     }
 
     fn fixture_upgraded_locomotor(
         upgrade: &str,
         template: &str,
-    ) -> Option<(&'static str, HostLocomotorBinding)> {
+    ) -> Option<(&'static str, LocomotorDefinition)> {
         is_residual_locomotor_set_upgrade_peel(upgrade)
             .then(|| fixture_locomotor_set(template, HostLocomotorSetKind::NormalUpgraded))
             .flatten()

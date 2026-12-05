@@ -2972,7 +2972,7 @@ fn calc_lift_positive_when_below_preferred() {
     definition.lift = 5.;
     definition.lift_damaged = 5.;
     let binding =
-        crate::game_logic::locomotor_bootstrap::host_locomotor_binding_from_template(&definition)
+        generals_sim::object::locomotor_definition::admit_locomotor_definition(&definition)
             .unwrap();
     crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(&mut o, &binding);
     o.movement.velocity.y = 0.0;
@@ -3294,7 +3294,7 @@ fn highest_layer_surface_falls_back_to_ground() {
     template.lift = 1.;
     template.lift_damaged = 1.;
     let binding =
-        crate::game_logic::locomotor_bootstrap::host_locomotor_binding_from_template(&template)
+        generals_sim::object::locomotor_definition::admit_locomotor_definition(&template)
             .unwrap();
     let mut world = GameLogic::new();
     let mut actor = ThingTemplate::new("FlyerLayer");

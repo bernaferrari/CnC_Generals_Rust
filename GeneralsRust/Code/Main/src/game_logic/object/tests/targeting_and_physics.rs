@@ -2939,8 +2939,15 @@ fn dead_without_works_when_dead_skips_locomotor() {
     let mut jet = make_ground_unit("DeadSkipJet", 6101, KindOf::Aircraft);
     jet.health.current = 0.0;
     assert!(jet.host_skip_dead_locomotor());
-    jet.locomotor_works_when_dead = true;
+    let mut definition = crate::game_logic::locomotor_bootstrap::fixture_locomotor_binding(
+        crate::game_logic::locomotor_bootstrap::RAPTOR_JET_LOCOMOTOR,
+    )
+    .expect("fixture jet locomotor");
+    definition.locomotor_works_when_dead = true;
+    jet.selected_locomotor_definition = Some(definition);
     assert!(!jet.host_skip_dead_locomotor());
+    jet.selected_locomotor_definition = None;
+    assert!(jet.host_skip_dead_locomotor());
 }
 
 #[test]

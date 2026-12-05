@@ -250,102 +250,8 @@ pub enum ObjectType {
 
 pub use generals_sim::object::animation_steering::PhysicsTurningType;
 
-/// C++ `LocomotorBehaviorZ` (`Locomotor.h:68-78`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[repr(u8)]
-pub enum LocomotorBehaviorZ {
-    #[default]
-    NoZMotiveForce = 0,
-    SeaLevel = 1,
-    SurfaceRelativeHeight = 2,
-    AbsoluteHeight = 3,
-    FixedSurfaceRelativeHeight = 4,
-    FixedAbsoluteHeight = 5,
-    RelativeToGroundAndBuildings = 6,
-    SmoothRelativeToHighestLayer = 7,
-}
+pub use generals_sim::object::locomotor_definition::{LocomotorAppearance, LocomotorBehaviorZ};
 
-impl LocomotorBehaviorZ {
-    pub fn to_ordinal(self) -> u8 {
-        self as u8
-    }
-    pub fn from_ordinal(v: u8) -> Self {
-        match v {
-            1 => LocomotorBehaviorZ::SeaLevel,
-            2 => LocomotorBehaviorZ::SurfaceRelativeHeight,
-            3 => LocomotorBehaviorZ::AbsoluteHeight,
-            4 => LocomotorBehaviorZ::FixedSurfaceRelativeHeight,
-            5 => LocomotorBehaviorZ::FixedAbsoluteHeight,
-            6 => LocomotorBehaviorZ::RelativeToGroundAndBuildings,
-            7 => LocomotorBehaviorZ::SmoothRelativeToHighestLayer,
-            _ => LocomotorBehaviorZ::NoZMotiveForce,
-        }
-    }
-}
-
-/// C++ LocomotorAppearance residual (subset used by host update_movement).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[repr(u8)]
-pub enum LocomotorAppearance {
-    #[default]
-    Other = 0,
-    LegsTwo = 1,
-    WheelsFour = 2,
-    Treads = 3,
-    Hover = 4,
-    Wings = 5,
-    Thrust = 6,
-    Motorcycle = 7,
-    Climber = 8,
-}
-
-impl LocomotorAppearance {
-    pub fn to_ordinal(self) -> u8 {
-        match self {
-            LocomotorAppearance::Other => 0,
-            LocomotorAppearance::LegsTwo => 1,
-            LocomotorAppearance::WheelsFour => 2,
-            LocomotorAppearance::Treads => 3,
-            LocomotorAppearance::Hover => 4,
-            LocomotorAppearance::Wings => 5,
-            LocomotorAppearance::Thrust => 6,
-            LocomotorAppearance::Motorcycle => 7,
-            LocomotorAppearance::Climber => 8,
-        }
-    }
-    pub fn from_ordinal(v: u8) -> Self {
-        match v {
-            1 => LocomotorAppearance::LegsTwo,
-            2 => LocomotorAppearance::WheelsFour,
-            3 => LocomotorAppearance::Treads,
-            4 => LocomotorAppearance::Hover,
-            5 => LocomotorAppearance::Wings,
-            6 => LocomotorAppearance::Thrust,
-            7 => LocomotorAppearance::Motorcycle,
-            8 => LocomotorAppearance::Climber,
-            _ => LocomotorAppearance::Other,
-        }
-    }
-
-    /// Decision-input view consumed by generals-sim. Persistence remains the
-    /// host ordinal above; this mapping carries no behavior of its own.
-    pub(crate) fn sim_motion(
-        self,
-    ) -> generals_sim::object::locomotor_motion::LocomotorMotionAppearance {
-        use generals_sim::object::locomotor_motion::LocomotorMotionAppearance as Sim;
-        match self {
-            LocomotorAppearance::Other => Sim::Other,
-            LocomotorAppearance::LegsTwo => Sim::LegsTwo,
-            LocomotorAppearance::WheelsFour => Sim::WheelsFour,
-            LocomotorAppearance::Treads => Sim::Treads,
-            LocomotorAppearance::Hover => Sim::Hover,
-            LocomotorAppearance::Wings => Sim::Wings,
-            LocomotorAppearance::Thrust => Sim::Thrust,
-            LocomotorAppearance::Motorcycle => Sim::Motorcycle,
-            LocomotorAppearance::Climber => Sim::Climber,
-        }
-    }
-}
 fn default_unset_pathfind_cell() -> (i32, i32) {
     (-1, -1)
 }
@@ -674,7 +580,7 @@ pub struct Object {
     /// Immutable effective selected definition. Runtime template projections
     /// and KindOf surface fallbacks cannot substitute for this owner.
     #[serde(skip)]
-    pub(crate) selected_locomotor_definition: Option<crate::game_logic::locomotor_bootstrap::HostLocomotorBinding>,
+    pub(crate) selected_locomotor_definition: Option<generals_sim::object::locomotor_definition::LocomotorDefinition>,
     /// C++ AI panic state residual (AI_PANIC → bounce force allowed).
     #[serde(default)]
     pub is_panicking: bool,
@@ -798,9 +704,6 @@ pub struct Object {
     /// C++ LocomotorTemplate::m_allowMotiveForceWhileAirborne residual.
     #[serde(default)]
     pub allow_motive_force_while_airborne: bool,
-    /// C++ LocomotorTemplate::m_locomotorWorksWhenDead residual.
-    #[serde(default)]
-    pub locomotor_works_when_dead: bool,
     /// C++ LocomotorTemplate::m_airborneTargetingHeight residual (INT_MAX if omitted).
     #[serde(default = "default_airborne_targeting_height")]
     pub airborne_targeting_height: i32,

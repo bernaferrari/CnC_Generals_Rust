@@ -2174,7 +2174,7 @@ impl ThingTemplate {
     pub fn resolve_movement(
         &self,
         locomotors: &game_engine::common::ini::ini_locomotor::LocomotorStore,
-    ) -> Option<super::locomotor_bootstrap::HostMovementStats> {
+    ) -> Option<super::locomotor_bootstrap::LocomotorMovementRates> {
         let name = self.locomotor_name.as_deref()?;
         super::locomotor_bootstrap::movement_from_store(locomotors, name)
     }

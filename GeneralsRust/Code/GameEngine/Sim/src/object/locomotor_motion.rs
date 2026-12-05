@@ -7,6 +7,7 @@
 //! rotation, physics forces, position integration, model bits, audio, and
 //! path/storage effects.
 
+use super::locomotor_definition::LocomotorAppearance;
 use crate::pathfinding::PATHFIND_CELL_SIZE_F;
 use game_engine::common::game_common::LOGICFRAMES_PER_SECOND;
 use glam::Vec3;
@@ -14,22 +15,7 @@ use glam::Vec3;
 const MAX_BRAKING_FACTOR: f32 = 5.0;
 const DONUT_TIME_DELAY_SECONDS: f32 = 2.5;
 
-/// C++ LocomotorAppearance values needed by movement decisions. The host
-/// persists its own representation; this enum is decision input only.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LocomotorMotionAppearance {
-    Other,
-    LegsTwo,
-    WheelsFour,
-    Treads,
-    Hover,
-    Wings,
-    Thrust,
-    Motorcycle,
-    Climber,
-}
-
-impl LocomotorMotionAppearance {
+impl LocomotorAppearance {
     pub fn is_wheeled(self) -> bool {
         matches!(self, Self::WheelsFour | Self::Motorcycle)
     }
@@ -129,7 +115,7 @@ pub fn evaluate_climber_slope_speed_scale(
 /// (Locomotor.cpp:1170-1192, 1638-1646, 1760-1767), including the treads
 /// near-goal tight-turn override. Other appearances are unchanged.
 pub fn evaluate_turn_scaled_speed(
-    appearance: LocomotorMotionAppearance,
+    appearance: LocomotorAppearance,
     speed: f32,
     angle_delta: f32,
     horizontal_dist: f32,
@@ -143,7 +129,7 @@ pub fn evaluate_turn_scaled_speed(
         angle_coeff = 1.0;
     }
     let mut scaled = (1.0 - angle_coeff) * speed;
-    if appearance == LocomotorMotionAppearance::Treads
+    if appearance == LocomotorAppearance::Treads
         && horizontal_dist < 2.0 * PATHFIND_CELL_SIZE_F
         && angle_coeff > 0.05
     {
@@ -283,7 +269,7 @@ pub fn wheels_look_ahead_blocked(
 /// arithmetic in the same order as the validated host adaptation.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ApproachBrakeFacts {
-    pub appearance: LocomotorMotionAppearance,
+    pub appearance: LocomotorAppearance,
     pub on_path_dist: f32,
     pub actual_speed: f32,
     pub desired_speed: f32,
@@ -313,7 +299,7 @@ pub fn evaluate_approach_brake(facts: ApproachBrakeFacts) -> ApproachBrakeDecisi
     let mut braking_factor = facts.braking_factor;
     let mut donut_timer = facts.donut_timer;
 
-    if facts.appearance == LocomotorMotionAppearance::Wings {
+    if facts.appearance == LocomotorAppearance::Wings {
         is_braking = false;
     }
     let actual_frame_speed = facts.actual_speed / frames;
@@ -321,7 +307,7 @@ pub fn evaluate_approach_brake(facts: ApproachBrakeFacts) -> ApproachBrakeDecisi
     let mut goal_speed = facts.desired_speed;
 
     match facts.appearance {
-        LocomotorMotionAppearance::Treads => {
+        LocomotorAppearance::Treads => {
             let slow_down_time = actual_frame_speed / braking;
             let slow_down_dist = (actual_frame_speed / 1.5) * slow_down_time;
             if facts.on_path_dist < slow_down_dist
@@ -359,7 +345,7 @@ pub fn evaluate_approach_brake(facts: ApproachBrakeFacts) -> ApproachBrakeDecisi
                 }
             }
         }
-        LocomotorMotionAppearance::WheelsFour | LocomotorMotionAppearance::Motorcycle => {
+        LocomotorAppearance::WheelsFour | LocomotorAppearance::Motorcycle => {
             let slow_down_time = actual_frame_speed / braking + 1.0;
             let slow_down_dist = (actual_frame_speed / 1.5) * slow_down_time + actual_frame_speed;
             let mut effective = slow_down_dist;
@@ -432,7 +418,7 @@ pub fn evaluate_approach_brake(facts: ApproachBrakeFacts) -> ApproachBrakeDecisi
 /// ULTRA_ACCURATE close slide admission in Locomotor.cpp:2344-2361. The
 /// shipped production host admits the slide for Other and Hover appearances.
 pub fn evaluate_ultra_accurate_slide(
-    appearance: LocomotorMotionAppearance,
+    appearance: LocomotorAppearance,
     ultra_accurate: bool,
     slide_factor: f32,
     slide_goal_speed: f32,
@@ -441,7 +427,7 @@ pub fn evaluate_ultra_accurate_slide(
 ) -> bool {
     if !matches!(
         appearance,
-        LocomotorMotionAppearance::Other | LocomotorMotionAppearance::Hover
+        LocomotorAppearance::Other | LocomotorAppearance::Hover
     ) || !ultra_accurate
         || slide_factor <= 0.0
     {
@@ -457,7 +443,7 @@ pub fn evaluate_ultra_accurate_slide(
 /// Inputs use host units/second; `dt` is seconds.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LocomotorForceFacts {
-    pub appearance: LocomotorMotionAppearance,
+    pub appearance: LocomotorAppearance,
     pub signed_goal_speed: f32,
     pub forward_speed: f32,
     pub acceleration: f32,
@@ -474,9 +460,9 @@ pub fn evaluate_locomotor_force_step(facts: LocomotorForceFacts) -> f32 {
     }
     let brake_accel = if matches!(
         facts.appearance,
-        LocomotorMotionAppearance::Treads
-            | LocomotorMotionAppearance::WheelsFour
-            | LocomotorMotionAppearance::Motorcycle
+        LocomotorAppearance::Treads
+            | LocomotorAppearance::WheelsFour
+            | LocomotorAppearance::Motorcycle
     ) {
         facts.braking_factor * facts.braking
     } else {
@@ -484,7 +470,7 @@ pub fn evaluate_locomotor_force_step(facts: LocomotorForceFacts) -> f32 {
     };
     let reverse_rate = facts.move_backwards
         && (facts.appearance.is_wheeled()
-            || facts.appearance == LocomotorMotionAppearance::Climber);
+            || facts.appearance == LocomotorAppearance::Climber);
     let speeding_up = if reverse_rate {
         speed_delta < 0.0
     } else {
@@ -509,7 +495,7 @@ pub fn evaluate_locomotor_force_step(facts: LocomotorForceFacts) -> f32 {
 mod tests {
     use super::*;
 
-    fn approach(appearance: LocomotorMotionAppearance) -> ApproachBrakeFacts {
+    fn approach(appearance: LocomotorAppearance) -> ApproachBrakeFacts {
         ApproachBrakeFacts {
             appearance,
             on_path_dist: 100.0,
@@ -567,7 +553,7 @@ mod tests {
     fn turn_scaling_caps_coefficient_and_treads_uses_tight_turn_override() {
         assert_eq!(
             evaluate_turn_scaled_speed(
-                LocomotorMotionAppearance::LegsTwo,
+                LocomotorAppearance::LegsTwo,
                 30.0,
                 std::f32::consts::PI,
                 100.0,
@@ -576,12 +562,12 @@ mod tests {
             0.0
         );
         assert_eq!(
-            evaluate_turn_scaled_speed(LocomotorMotionAppearance::Treads, 30.0, 0.2, 5.0, 10.0),
+            evaluate_turn_scaled_speed(LocomotorAppearance::Treads, 30.0, 0.2, 5.0, 10.0),
             6.0
         );
         assert_eq!(
             evaluate_turn_scaled_speed(
-                LocomotorMotionAppearance::WheelsFour,
+                LocomotorAppearance::WheelsFour,
                 30.0,
                 std::f32::consts::PI,
                 5.0,
@@ -665,7 +651,7 @@ mod tests {
 
     #[test]
     fn treads_approach_brake_latches_squares_factor_and_slows_in_frames() {
-        let mut facts = approach(LocomotorMotionAppearance::Treads);
+        let mut facts = approach(LocomotorAppearance::Treads);
         facts.on_path_dist = 2.0;
         facts.actual_speed = 600.0;
         facts.desired_speed = 600.0;
@@ -677,7 +663,7 @@ mod tests {
 
     #[test]
     fn wheels_approach_overwrites_factor_and_donut_timer() {
-        let mut facts = approach(LocomotorMotionAppearance::WheelsFour);
+        let mut facts = approach(LocomotorAppearance::WheelsFour);
         facts.on_path_dist = 5.0;
         facts.actual_speed = 300.0;
         let decision = evaluate_approach_brake(facts);
@@ -688,7 +674,7 @@ mod tests {
 
     #[test]
     fn other_approach_floors_to_min_speed_without_latching_braking() {
-        let mut facts = approach(LocomotorMotionAppearance::Other);
+        let mut facts = approach(LocomotorAppearance::Other);
         facts.on_path_dist = 0.1;
         facts.actual_speed = 300.0;
         let decision = evaluate_approach_brake(facts);
@@ -699,7 +685,7 @@ mod tests {
     #[test]
     fn ultra_slide_requires_other_or_hover_and_axis_thresholds() {
         assert!(evaluate_ultra_accurate_slide(
-            LocomotorMotionAppearance::Hover,
+            LocomotorAppearance::Hover,
             true,
             3.0,
             30.0,
@@ -707,7 +693,7 @@ mod tests {
             Vec3::new(2.9, 0.0, -2.9),
         ));
         assert!(!evaluate_ultra_accurate_slide(
-            LocomotorMotionAppearance::Treads,
+            LocomotorAppearance::Treads,
             true,
             3.0,
             30.0,
@@ -719,7 +705,7 @@ mod tests {
     #[test]
     fn force_step_caps_rate_at_speed_delta_and_reverse_uses_negative_accel() {
         let facts = LocomotorForceFacts {
-            appearance: LocomotorMotionAppearance::WheelsFour,
+            appearance: LocomotorAppearance::WheelsFour,
             signed_goal_speed: -30.0,
             forward_speed: 0.0,
             acceleration: 60.0,

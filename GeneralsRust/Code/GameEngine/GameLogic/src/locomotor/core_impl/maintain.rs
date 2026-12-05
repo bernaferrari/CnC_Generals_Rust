@@ -26,7 +26,7 @@ impl Locomotor {
     ) -> Result<bool, String> {
         if !matches!(
             self.template.appearance,
-            LocomotorAppearance::TwoLegs | LocomotorAppearance::Other
+            LocomotorAppearance::LegsTwo | LocomotorAppearance::Other
         ) || self.template.behavior_z != LocomotorBehaviorZ::NoZMotiveForce
         {
             return Err("ground maintenance requires TWO_LEGS/OTHER and NO_Z_MOTIVE_FORCE".into());

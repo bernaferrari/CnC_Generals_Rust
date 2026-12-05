@@ -618,7 +618,6 @@ impl Object {
             braking: default_braking(),
             loco_apply_2d_friction_airborne: false,
             allow_motive_force_while_airborne: false,
-            locomotor_works_when_dead: false,
             airborne_targeting_height: i32::MAX,
             loco_extra_2d_friction: 0.0,
             physics_turning: PhysicsTurningType::TurnNone,
@@ -1383,7 +1382,6 @@ impl Object {
             braking: default_braking(),
             loco_apply_2d_friction_airborne: false,
             allow_motive_force_while_airborne: false,
-            locomotor_works_when_dead: false,
             airborne_targeting_height: i32::MAX,
             loco_extra_2d_friction: 0.0,
             physics_turning: PhysicsTurningType::TurnNone,
@@ -2024,7 +2022,10 @@ impl Object {
     /// C++ `AIUpdate.cpp:2134` — skip `doLocomotor` only when dead AND
     /// `!LocomotorWorksWhenDead` (falling jets / parachute locos keep motive).
     pub fn host_skip_dead_locomotor(&self) -> bool {
-        !self.is_alive() && !self.locomotor_works_when_dead
+        !self.is_alive()
+            && self
+                .selected_locomotor_definition
+                .is_none_or(|definition| !definition.locomotor_works_when_dead)
     }
 
     pub fn get_health_percentage(&self) -> f32 {

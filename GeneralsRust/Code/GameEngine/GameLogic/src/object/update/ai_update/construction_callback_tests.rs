@@ -1604,7 +1604,7 @@ fn admit_physical_construction_builder(
         pathfinder.write().unwrap().rebuild_from_terrain(&terrain.read().unwrap());
 
         let (kind, behavior, appearance) = if worker {
-            ("INFANTRY DOZER HARVESTER", "WorkerAIUpdate", LocomotorAppearance::TwoLegs)
+            ("INFANTRY DOZER HARVESTER", "WorkerAIUpdate", LocomotorAppearance::LegsTwo)
         } else {
             ("VEHICLE DOZER", "DozerAIUpdate", LocomotorAppearance::Treads)
         };

@@ -57,7 +57,7 @@ pub(in crate::game_logic) struct ProjectileLocomotorSet {
     pub(in crate::game_logic) members: Box<
         [(
             String,
-            Option<super::locomotor_bootstrap::HostLocomotorBinding>,
+            Option<super::locomotor_bootstrap::LocomotorDefinition>,
         )],
     >,
 }
@@ -75,7 +75,7 @@ pub(in crate::game_logic) struct ProjectileProfile {
     pub(in crate::game_logic) lifecycle: HostProjectileLifecycle,
     pub(in crate::game_logic) behaviors: Box<[ProjectileBehaviorDefinition]>,
     pub(in crate::game_logic) locomotor_sets: Box<[ProjectileLocomotorSet]>,
-    pub(in crate::game_logic) locomotor: Option<super::locomotor_bootstrap::HostLocomotorBinding>,
+    pub(in crate::game_logic) locomotor: Option<super::locomotor_bootstrap::LocomotorDefinition>,
     pub(in crate::game_logic) missile_launch: Option<ProjectileMissileLaunch>,
     pub(in crate::game_logic) gravity: f32,
 }

@@ -351,7 +351,7 @@ impl Locomotor {
                 && self.template.turn_pivot_offset != 0.0
                 && !self.is_braking()
             {
-                let pivot_goal = if self.template.appearance == LocomotorAppearance::TwoLegs {
+                let pivot_goal = if self.template.appearance == LocomotorAppearance::LegsTwo {
                     let desired = Self::normalize_angle(
                         (target.y - current.y).atan2(target.x - current.x)
                             + if self.template.wander_width_factor != 0.0 {
@@ -379,7 +379,7 @@ impl Locomotor {
                 );
                 (observations.change_pose)(owner, LocomotorPoseChange::Transform(matrix))?;
                 pos = *owner.get_position();
-                if self.template.appearance == LocomotorAppearance::TwoLegs {
+                if self.template.appearance == LocomotorAppearance::LegsTwo {
                     // CPP applies infantry force along the direction reread
                     // after rotateObjAroundLocoPivot changed the full pose.
                     let accel = self.last_motive_accel.x * angle.cos()
@@ -400,7 +400,7 @@ impl Locomotor {
             // Infantry's actual rotation target includes its canonical wander
             // offset (C++ Locomotor.cpp:1633,1637). Turning classification must
             // observe the same target as the pose, including overshoot frames.
-            let requested_angle = if self.template.appearance == LocomotorAppearance::TwoLegs
+            let requested_angle = if self.template.appearance == LocomotorAppearance::LegsTwo
                 && self.template.wander_width_factor != 0.0
             {
                 Self::normalize_angle(requested_angle + self.angle_offset)
@@ -647,7 +647,7 @@ impl Locomotor {
                 );
                 (ang, acc, false)
             }
-            LocomotorAppearance::FourWheels | LocomotorAppearance::Motorcycle => {
+            LocomotorAppearance::WheelsFour | LocomotorAppearance::Motorcycle => {
                 let (_pos, ang, acc, back) = self.move_towards_position_wheels_physics(
                     current,
                     current_angle,
@@ -663,7 +663,7 @@ impl Locomotor {
                 );
                 (ang, acc, back)
             }
-            LocomotorAppearance::TwoLegs => {
+            LocomotorAppearance::LegsTwo => {
                 let (_pos, ang, acc) = self.move_towards_position_legs_with_penalty(
                     current,
                     current_angle,
@@ -752,7 +752,7 @@ impl Locomotor {
                 .map(|o| o.penalty)
                 .unwrap_or_else(movement_penalty_damage_state);
             let force_angle = match self.template.appearance {
-                LocomotorAppearance::TwoLegs => self.step_angle_with_penalty(
+                LocomotorAppearance::LegsTwo => self.step_angle_with_penalty(
                     current_angle,
                     desired_angle,
                     condition,

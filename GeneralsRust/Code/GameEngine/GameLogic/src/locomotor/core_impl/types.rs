@@ -63,32 +63,7 @@ pub use generals_sim::pathfinding::{
     SURFACE_AIR, SURFACE_CLIFF, SURFACE_GROUND, SURFACE_RUBBLE, SURFACE_WATER,
 };
 
-/// Locomotor appearance/type - matches C++ LocomotorAppearance (Locomotor.h)
-///
-/// C++ enum has exactly 9 values: LOCO_LEGS_TWO, LOCO_WHEELS_FOUR, LOCO_TREADS,
-/// LOCO_HOVER, LOCO_THRUST, LOCO_WINGS, LOCO_CLIMBER, LOCO_OTHER, LOCO_MOTORCYCLE.
-/// Naval/tunnel behavior is determined by surface masks and physics type, not appearance.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LocomotorAppearance {
-    /// Two-legged infantry (C++ LOCO_LEGS_TWO / "TWO_LEGS")
-    TwoLegs,
-    /// Four-wheeled vehicles (C++ LOCO_WHEELS_FOUR / "FOUR_WHEELS")
-    FourWheels,
-    /// Tracked vehicles (C++ LOCO_TREADS / "TREADS")
-    Treads,
-    /// Hovering units (C++ LOCO_HOVER / "HOVER")
-    Hover,
-    /// Thrust-based / helicopters (C++ LOCO_THRUST / "THRUST")
-    Thrust,
-    /// Fixed-wing aircraft (C++ LOCO_WINGS / "WINGS")
-    Wings,
-    /// Cliff climbers (C++ LOCO_CLIMBER / "CLIMBER")
-    Climber,
-    /// Motorcycle (C++ LOCO_MOTORCYCLE / "MOTORCYCLE")
-    Motorcycle,
-    /// Other / default (C++ LOCO_OTHER / "OTHER")
-    Other,
-}
+pub use generals_sim::object::locomotor_definition::{LocomotorAppearance, LocomotorBehaviorZ};
 
 /// Locomotor priority for group movement
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,27 +74,6 @@ pub enum LocomotorPriority {
     Middle = 1,
     /// Moves to front of group
     Front = 2,
-}
-
-/// Z-axis behavior - matches C++ LocomotorBehaviorZ
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LocomotorBehaviorZ {
-    /// No Z-axis motive force
-    NoZMotiveForce,
-    /// Maintain sea level
-    SeaLevel,
-    /// Follow surface-relative height
-    SurfaceRelativeHeight,
-    /// Follow absolute height
-    AbsoluteHeight,
-    /// Fixed surface-relative height
-    FixedSurfaceRelativeHeight,
-    /// Fixed absolute height
-    FixedAbsoluteHeight,
-    /// Relative to ground and buildings
-    RelativeToGroundAndBuildings,
-    /// Smooth relative to highest layer
-    SmoothRelativeToHighestLayer,
 }
 
 pub use generals_sim::object::BodyDamageType;

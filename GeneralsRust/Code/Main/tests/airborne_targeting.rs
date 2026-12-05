@@ -7,7 +7,7 @@ use game_engine::common::common_services::CommonServices;
 use game_engine::common::ini::ini_locomotor::{LocomotorStore, LocomotorTemplate as CommonTemplate};
 use gamelogic::locomotor::ini_bridge::{convert_named, from_common_ini_template};
 use generals_main::game_logic::locomotor_bootstrap::{
-    HostLocomotorBinding, apply_host_locomotor_binding, resolve_host_locomotor_binding_from_store,
+    LocomotorDefinition, apply_host_locomotor_binding, resolve_host_locomotor_binding_from_store,
 };
 use generals_main::game_logic::object::ObjectType;
 use generals_main::game_logic::{
@@ -65,7 +65,7 @@ fn catalog_of(template: &CommonTemplate) -> LocomotorStore {
     catalog.add_template(template.clone()).unwrap();
     catalog
 }
-fn bind(template: &CommonTemplate) -> HostLocomotorBinding {
+fn bind(template: &CommonTemplate) -> LocomotorDefinition {
     resolve_host_locomotor_binding_from_store(&catalog_of(template), template.name.as_str())
         .unwrap()
 }
