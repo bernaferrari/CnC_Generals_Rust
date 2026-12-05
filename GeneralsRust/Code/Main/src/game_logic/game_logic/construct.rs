@@ -534,7 +534,6 @@ impl GameLogic {
             scripts_loaded: false,
             mission_script_counter: 0,
             queued_audio_events: Default::default(),
-            construction_audio_loops: HashMap::new(),
             ambient_sound_retries: AmbientSoundRetries::default(),
             command_queue: VecDeque::new(),
             accepted_gather_commands: VecDeque::new(),
