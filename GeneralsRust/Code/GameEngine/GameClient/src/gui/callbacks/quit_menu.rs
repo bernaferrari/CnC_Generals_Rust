@@ -1265,7 +1265,12 @@ mod os_wnd_tests {
                 let resolution = manager
                     .find_window_by_name("OptionsMenu.wnd:ComboBoxResolution")
                     .expect("retail resolution control");
-                assert!(!resolution.borrow().is_enabled());
+                let resolution = resolution.borrow();
+                let Some(crate::gui::WindowWidget::ComboBox(combo)) = resolution.widget() else {
+                    panic!("the authored resolution widget must remain a combo box with mouse tracking");
+                };
+                assert!(!combo.items().is_empty());
+                assert!(!resolution.is_enabled());
             });
             const MUSIC: &str = "OptionsMenu.wnd:SliderMusicVolume";
             let music_value = |effects: &mut WindowEventEffects<'_>| {

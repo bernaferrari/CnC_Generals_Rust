@@ -259,9 +259,6 @@ pub(crate) fn create_widget_for_style(
     if style & GWS_USER_WINDOW != 0 {
         return Some(WindowWidget::User);
     }
-    if style & GWS_MOUSE_TRACK != 0 {
-        return Some(WindowWidget::MouseTrack);
-    }
     if style & GWS_ANIMATED != 0 {
         return Some(WindowWidget::Animated);
     }
@@ -277,6 +274,11 @@ pub(crate) fn create_widget_for_style(
         return Some(WindowWidget::ComboBox(ComboBox::new(
             gadget_id, x, y, width_u, height_u,
         )));
+    }
+
+    // Mouse tracking also modifies typed gadgets such as retail combo boxes.
+    if style & GWS_MOUSE_TRACK != 0 {
+        return Some(WindowWidget::MouseTrack);
     }
 
     None

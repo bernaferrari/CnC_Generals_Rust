@@ -253,7 +253,7 @@ fn combo_edit_child_draws_from_start_only_when_non_editable_like_cpp() {
             name: format!("test.wnd:Combo{}", is_editable),
             window_type: "COMBOBOX".to_string(),
             status: WindowStatus::ENABLED,
-            style: GWS_COMBO_BOX,
+            style: GWS_MOUSE_TRACK | GWS_COMBO_BOX,
             size: (120, 20),
             combo_box_data: Some(ComboBoxData {
                 is_editable,
@@ -265,6 +265,8 @@ fn combo_edit_child_draws_from_start_only_when_non_editable_like_cpp() {
         let combo = manager
             .test_create_window_from_definition(&combo_def, None, &layout, &layout_def, &mut info)
             .unwrap();
+        assert!(matches!(combo.borrow().widget(), Some(WindowWidget::ComboBox(_))));
+        assert_ne!(combo.borrow().instance_data().style & GWS_MOUSE_TRACK, 0);
         let links = combo.borrow().combobox_links().unwrap();
         let edit = combo.borrow().find_child_by_id(links.edit_box).unwrap();
         let edit_borrow = edit.borrow();

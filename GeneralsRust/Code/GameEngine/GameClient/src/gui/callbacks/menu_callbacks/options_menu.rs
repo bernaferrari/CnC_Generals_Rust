@@ -273,7 +273,9 @@ impl OptionsMenu {
             for (index, item) in items.iter().enumerate() {
                 combo_box.add_item(ComboBoxItem::new(index as u32, item.clone()));
             }
-            guard.set_combo_box_selected(selected_index.min(items.len() - 1), true, effects);
+            effects.with_receiving_manager(receiving_manager, |effects| {
+                guard.set_combo_box_selected(selected_index.min(items.len() - 1), true, effects);
+            });
         }
     }
 
@@ -298,9 +300,9 @@ impl OptionsMenu {
         effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     ) {
         if let Some(window) = Self::find_window(id, receiving_manager, effects) {
-            window
-                .borrow_mut()
-                .set_combo_box_selected(index, true, effects);
+            effects.with_receiving_manager(receiving_manager, |effects| {
+                window.borrow_mut().set_combo_box_selected(index, true, effects);
+            });
         }
     }
 
