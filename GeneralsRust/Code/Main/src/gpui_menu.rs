@@ -262,6 +262,7 @@ struct MenuFrame {
 #[derive(Debug, Serialize, Deserialize)]
 enum MenuEvent {
     Presented(u64),
+    Escape(u64),
     Activate {
         revision: u64,
         action: MenuAction,
@@ -402,7 +403,17 @@ impl MenuWindow {
                 {
                     self.presented = true
                 }
-                // The roll advances even while the child processes Escape.
+                // Escape describes the current layout's back action. It can
+                // arrive while animation or settings stamps update the view.
+                MenuEvent::Escape(revision)
+                    if (self.layout_start..=self.revision).contains(&revision)
+                        && self.screen.as_ref().is_some_and(|screen| screen.layout == current.layout) =>
+                {
+                    if let Some(action) = current.escape_action() {
+                        return Ok(Some((action, Vec::new())));
+                    }
+                }
+                // The roll advances even while the child processes its back button.
                 MenuEvent::Activate {
                     action: MenuAction::DismissCredits,
                     edits,
@@ -546,8 +557,11 @@ impl Render for MenuView {
                 }
                 if view.open_choices.take().is_some() {
                     cx.notify();
-                } else if let Some(action) = view.frame.screen.escape_action() {
-                    activate(view.frame.revision, action, Vec::new());
+                } else if view.frame.screen.escape_action().is_some() {
+                    let _ = write_message(
+                        io::stdout().lock(),
+                        &MenuEvent::Escape(view.frame.revision),
+                    );
                 } else {
                     return;
                 }
