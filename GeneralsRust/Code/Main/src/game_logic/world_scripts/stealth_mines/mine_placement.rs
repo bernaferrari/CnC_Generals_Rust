@@ -392,103 +392,113 @@ impl GameLogic {
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> u32 {
-        use crate::game_logic::host_mines::{
-            HostMineKind, china_mine_template_for_upgrade, is_china_emp_mines_upgrade,
-            is_china_mines_upgrade, structure_minefield_positions_for_geom,
-        };
-        if !is_china_mines_upgrade(upgrade) {
+        use crate::game_logic::host_mines::is_china_standard_mines_upgrade;
+        if !is_china_standard_mines_upgrade(upgrade)
+            || self.objects.generated_minefield(object_id).is_some()
+        {
             return 0;
         }
-        let Some(obj) = self.objects.get(&object_id) else {
+        let Some(object) = self.objects.get(&object_id) else {
             return 0;
         };
-        if !obj.is_alive() || !obj.is_kind_of(KindOf::Structure) {
+        if !object.is_alive() || !object.is_kind_of(KindOf::Structure) {
             return 0;
         }
-        let team = obj.team;
-        let pos = obj.get_position();
-        let major = obj
-            .selection_radius
-            .max(obj.thing().geometry.radius)
-            .max(
-                ((obj.thing().geometry.bounds_max.x - obj.thing().geometry.bounds_min.x).abs())
-                    * 0.5,
-            )
-            .max(1.0);
-        let minor = obj
-            .thing()
-            .geometry
-            .radius
-            .max(
-                ((obj.thing().geometry.bounds_max.z - obj.thing().geometry.bounds_min.z).abs())
-                    * 0.5,
-            )
-            .max(1.0);
-        let is_box = (major - minor).abs() > 1.0;
-        let template = china_mine_template_for_upgrade(upgrade);
+        let Some(spec) = structure_minefield_spec(object) else {
+            return 0;
+        };
+        if spec.triggers.is_some_and(|triggers| {
+            !triggers.split_whitespace().any(|trigger| trigger.eq_ignore_ascii_case(upgrade))
+        }) {
+            return 0;
+        }
+        let template = spec.initial.to_owned();
+        let circular = spec.circular;
+        self.place_generated_structure_mines(object_id, &template, circular, false, interpreter, effects)
+    }
 
-        if is_china_emp_mines_upgrade(upgrade) {
-            let old: Vec<ObjectId> = self
-                .objects
-                .registered()
-                .filter_map(|(id, o)| {
-                    let md = o.mine_data.as_ref()?;
-                    if o.is_alive()
-                        && matches!(md.kind, HostMineKind::LandMine)
-                        && (md.producer_id == Some(object_id) || o.producer_id == Some(object_id))
-                    {
-                        Some(*id)
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            // C++ GenerateMinefieldBehavior::update (GenerateMinefieldBehavior.cpp:455-465):
-            // TheGameLogic->destroyObject per old mine — DESTROYED latch, no onDie.
-            for id in old {
-                let _ = self.destroy_object_with_effects(id, effects);
-                if let Some(o) = self.objects.get_mut(&id) {
-                    if let Some(md) = o.mine_data.as_mut() {
-                        md.detonated = true;
-                    }
+    pub(in crate::game_logic) fn update_generated_minefields_with_effects(
+        &mut self,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) {
+        use crate::game_logic::host_mines::UPGRADE_CHINA_EMP_MINES;
+        if !self.objects.has_generated_minefields() {
+            return;
+        }
+        let ready: Vec<_> = self.objects.registered().filter_map(|(id, object)| {
+            let field = self.objects.generated_minefield(*id)?;
+            if field.upgraded || !object.is_alive()
+                || !object.has_object_upgrade_complete(UPGRADE_CHINA_EMP_MINES)
+            {
+                return None;
+            }
+            let spec = structure_minefield_spec(object)?;
+            Some((*id, spec.upgraded?.to_owned(), spec.circular))
+        }).collect();
+        for (generator, template, circular) in ready {
+            if self.objects.get(&generator).is_none_or(|object| !object.is_alive()) {
+                continue;
+            }
+            let Some(old) = self.objects.upgrade_generated_minefield(generator) else {
+                continue;
+            };
+            // C++ GenerateMinefieldBehavior::update only destroys IDs in m_mineList.
+            for mine in old {
+                if self.objects.get(&mine).is_some_and(|object| {
+                    object.mine_data.as_ref().is_some_and(|data| data.producer_id == Some(generator))
+                }) {
+                    let _ = self.destroy_object_with_effects(mine, effects);
                 }
             }
-        } else {
-            let already = self.objects.registered_values().any(|o| {
-                o.is_alive()
-                    && o.mine_data.as_ref().is_some_and(|md| {
-                        matches!(md.kind, HostMineKind::LandMine)
-                            && (md.producer_id == Some(object_id)
-                                || o.producer_id == Some(object_id))
-                    })
-            });
-            if already {
-                return 0;
-            }
+            self.place_generated_structure_mines(generator, &template, circular, true, None, effects);
         }
+    }
 
-        let spots = structure_minefield_positions_for_geom(pos, major, minor, is_box);
+    fn place_generated_structure_mines(
+        &mut self,
+        generator: ObjectId,
+        template: &str,
+        circular: bool,
+        upgraded: bool,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> u32 {
+        use crate::game_logic::host_mines::structure_minefield_positions_for_geom;
+        let Some(object) = self.objects.get(&generator) else {
+            return 0;
+        };
+        let team = object.team;
+        let position = object.get_position();
+        let geometry = &object.thing().geometry;
+        let major = object.selection_radius.max(geometry.radius)
+            .max(((geometry.bounds_max.x - geometry.bounds_min.x).abs()) * 0.5).max(1.0);
+        let minor = geometry.radius
+            .max(((geometry.bounds_max.z - geometry.bounds_min.z).abs()) * 0.5).max(1.0);
+        let is_box = !circular && (major - minor).abs() > 1.0;
+
+        // C++ latches m_generated even if every attempted spot rejects placement.
+        if !upgraded {
+            self.objects.replace_generated_minefield(
+                generator,
+                Some(generals_sim::object::GeneratedMinefield {
+                    upgraded: false,
+                    mines: Vec::new(),
+                }),
+            );
+        }
         let mut placed = 0u32;
-        for spot in spots {
+        for spot in structure_minefield_positions_for_geom(position, major, minor, is_box) {
             if self.mine_spot_blocked(spot) {
                 continue;
             }
-            if self
-                .place_land_mine_named_with_interpreter_and_effects(
-                    template,
-                    team,
-                    spot,
-                    Some(object_id),
-                    interpreter,
-                    effects,
-                )
-                .is_some()
-            {
+            if let Some(mine) = self.place_land_mine_named_with_interpreter_and_effects(
+                template, team, spot, Some(generator), interpreter, effects,
+            ) {
+                self.objects.record_generated_mine(generator, mine);
                 placed = placed.saturating_add(1);
             }
         }
-        self.structure_minefield_placements =
-            self.structure_minefield_placements.saturating_add(placed);
+        self.structure_minefield_placements = self.structure_minefield_placements.saturating_add(placed);
         placed
     }
 
@@ -1215,4 +1225,35 @@ impl GameLogic {
         self.mine_residual_places = self.mine_residual_places.saturating_add(1);
         Some(id)
     }
+}
+
+
+struct StructureMinefieldSpec<'a> {
+    initial: &'a str,
+    upgraded: Option<&'a str>,
+    triggers: Option<&'a str>,
+    circular: bool,
+}
+
+fn structure_minefield_spec(object: &crate::game_logic::Object) -> Option<StructureMinefieldSpec<'_>> {
+    use crate::game_logic::host_mines::{CHINA_EMP_MINE_TEMPLATE, CHINA_STANDARD_MINE_TEMPLATE};
+
+    let Some(source) = &object.get_template().receiving_object_definition else {
+        return Some(StructureMinefieldSpec {
+            initial: CHINA_STANDARD_MINE_TEMPLATE,
+            upgraded: Some(CHINA_EMP_MINE_TEMPLATE),
+            triggers: None,
+            circular: false,
+        });
+    };
+    let module = source.behavior_modules.iter().find(|module| {
+        module.class_name.eq_ignore_ascii_case("GenerateMinefieldBehavior")
+    })?;
+    let upgraded = module.attribute("Upgradable").is_some_and(|value| value.eq_ignore_ascii_case("Yes"));
+    Some(StructureMinefieldSpec {
+        initial: module.attribute("MineName")?,
+        upgraded: if upgraded { module.attribute("UpgradedMineName") } else { None },
+        triggers: module.attribute("TriggeredBy"),
+        circular: module.attribute("AlwaysCircular").is_some_and(|value| value.eq_ignore_ascii_case("Yes")),
+    })
 }

@@ -38,6 +38,13 @@ pub enum ConstructorLookupError {
     AlreadyRegistered,
 }
 
+/// Mine IDs admitted by one GenerateMinefieldBehavior, in placement order.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GeneratedMinefield {
+    pub upgraded: bool,
+    pub mines: Vec<ObjectId>,
+}
+
 /// Stable per-match allocations with separate ID lookup and linked visitation.
 #[derive(Debug)]
 pub struct ObjectRoster<T> {
@@ -45,6 +52,7 @@ pub struct ObjectRoster<T> {
     map: FxHashMap<ObjectId, Box<T>>,
     pilot_find_vehicle: FxHashMap<ObjectId, super::core::PilotFindVehicleState>,
     angry_mob_flights: FxHashMap<ObjectId, crate::angry_mob::AngryMobProjectileFlight>,
+    generated_minefields: FxHashMap<ObjectId, GeneratedMinefield>,
     registration_order: Vec<ObjectId>,
     /// Reused across ordered mutable scans while list membership is stable.
     registration_positions: Option<FxHashMap<ObjectId, usize>>,
@@ -77,6 +85,7 @@ impl<T> Default for ObjectRoster<T> {
             map: FxHashMap::default(),
             pilot_find_vehicle: FxHashMap::default(),
             angry_mob_flights: FxHashMap::default(),
+            generated_minefields: FxHashMap::default(),
             registration_order: Vec::new(),
             registration_positions: None,
             #[cfg(any(test, feature = "test-object-roster"))]
@@ -232,6 +241,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         }
         self.pilot_find_vehicle.remove(&id);
         self.angry_mob_flights.remove(&id);
+        self.generated_minefields.remove(&id);
         self.map.insert(id, Box::new(object)).map(|object| *object)
     }
 
@@ -249,6 +259,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         let object = self.map.remove(id)?;
         self.pilot_find_vehicle.remove(id);
         self.angry_mob_flights.remove(id);
+        self.generated_minefields.remove(id);
         self.mark_objects_mutably_accessed();
         let count = self.registration_order.len();
         self.registration_order.retain(|existing| existing != id);
@@ -263,6 +274,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.map.clear();
         self.pilot_find_vehicle.clear();
         self.angry_mob_flights.clear();
+        self.generated_minefields.clear();
         self.registration_order.clear();
         self.registration_positions = None;
         self.ordinary_lookup_hidden_ids = None;
@@ -313,6 +325,38 @@ impl<T: RosterEntry> ObjectRoster<T> {
             self.angry_mob_flights.insert(id, flight);
         } else {
             self.angry_mob_flights.remove(&id);
+        }
+    }
+
+    pub fn generated_minefield(&self, id: ObjectId) -> Option<&GeneratedMinefield> {
+        self.generated_minefields.get(&id)
+    }
+
+    pub fn has_generated_minefields(&self) -> bool {
+        !self.generated_minefields.is_empty()
+    }
+
+    pub fn replace_generated_minefield(&mut self, id: ObjectId, field: Option<GeneratedMinefield>) {
+        if let Some(field) = field {
+            assert!(self.map.contains_key(&id), "minefield requires an admitted generator");
+            self.generated_minefields.insert(id, field);
+        } else {
+            self.generated_minefields.remove(&id);
+        }
+    }
+
+    pub fn upgrade_generated_minefield(&mut self, generator: ObjectId) -> Option<Vec<ObjectId>> {
+        let field = self.generated_minefields.get_mut(&generator)?;
+        if field.upgraded {
+            return None;
+        }
+        field.upgraded = true;
+        Some(std::mem::take(&mut field.mines))
+    }
+
+    pub fn record_generated_mine(&mut self, generator: ObjectId, mine: ObjectId) {
+        if let Some(field) = self.generated_minefields.get_mut(&generator) {
+            field.mines.push(mine);
         }
     }
 

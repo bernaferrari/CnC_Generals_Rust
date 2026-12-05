@@ -3005,28 +3005,99 @@ fn active_special_ability_channel_still_cancels_on_replacement_order() {
 }
 
 #[test]
-fn emp_mines_do_not_generate_a_field_before_the_mines_upgrade() {
+fn emp_mines_wait_for_a_generated_field_and_replace_its_recorded_mines_after_load() {
+    use crate::fixture_content::{FixtureObject, FixtureWeapon, admit_fixture_content};
     use crate::game_logic::host_upgrade_rules::register_test_upgrade;
-    use crate::game_logic::{KindOf, Player, ThingTemplate};
+    use crate::game_logic::{Player, PlayerSideRole};
+    use crate::save_load::snapshot::{SnapshotBuilder, decode_bincode_world_snapshot};
 
+    const MINES: &str = "Upgrade_ChinaMines";
+    const EMP: &str = "Upgrade_ChinaEMPMines";
+    let objects = [
+        FixtureObject::new("ChinaBarracks")
+            .kind_of("STRUCTURE SELECTABLE")
+            .health(1000.0)
+            .field("Geometry = Box")
+            .field("GeometryMajorRadius = 36.0")
+            .field("GeometryMinorRadius = 44.0")
+            .module(
+                "Behavior = GenerateMinefieldBehavior ModuleTag_TestMines\n\
+                 MineName = ChinaStandardMine\nUpgradedMineName = ChinaEMPMine\n\
+                 Upgradable = Yes\nTriggeredBy = Upgrade_ChinaMines\nAlwaysCircular = Yes\nEnd",
+            ),
+        FixtureObject::new("ChinaStandardMine")
+            .kind_of("MINE IMMOBILE")
+            .health(100.0)
+            .field("Geometry = Cylinder")
+            .field("GeometryMajorRadius = 10.0")
+            .module("Behavior = MinefieldBehavior Mine\nNumVirtualMines = 2\nEnd"),
+        FixtureObject::new("ChinaEMPMine")
+            .kind_of("MINE IMMOBILE")
+            .health(100.0)
+            .field("Geometry = Cylinder")
+            .field("GeometryMajorRadius = 10.0")
+            .module("Behavior = MinefieldBehavior Mine\nNumVirtualMines = 2\nEnd"),
+    ];
+    let admit = |world: &mut GameLogic| {
+        admit_fixture_content(world, &objects, &[] as &[FixtureWeapon]);
+        register_test_upgrade(world, MINES, "OBJECT", 0, 0);
+        register_test_upgrade(world, EMP, "OBJECT", 0, 0);
+        let mut neutral = Player::new(0, Team::Neutral, "Neutral", false);
+        neutral.map_side.role = PlayerSideRole::Neutral;
+        neutral.map_side.map_player_name.clear();
+        world.add_player(neutral);
+        world.add_player(Player::new(1, Team::China, "owner", true));
+    };
     let mut world = GameLogic::new();
-    register_test_upgrade(&mut world, "Upgrade_ChinaEMPMines", "OBJECT", 0, 0);
-    world.add_player(Player::new(0, Team::China, "owner", true));
-
-    let mut template = ThingTemplate::new("ChinaBarracks");
-    template.set_health(1000.0).add_kind_of(KindOf::Structure);
-    world.templates.insert("ChinaBarracks".into(), template);
+    admit(&mut world);
     let barracks = world
-        .create_object_for_player("ChinaBarracks", 0, glam::Vec3::new(100.0, 0.0, 100.0))
-        .unwrap();
+        .create_object_for_player("ChinaBarracks", 1, glam::Vec3::new(100.0, 0.0, 100.0))
+        .expect("receiving barracks with authored minefield behavior");
 
-    world.apply_upgrade_to_object(barracks, "Upgrade_ChinaEMPMines");
+    world.apply_upgrade_to_object(barracks, EMP);
     world.update();
-
+    assert!(world.host_object(barracks).unwrap().has_object_upgrade_complete(EMP));
+    assert!(world.objects.generated_minefield(barracks).is_none());
     assert!(
         world.objects.registered_values().all(|object| object.mine_data.is_none()),
         "EMP Mines can only replace a generated field",
     );
+
+    world.apply_upgrade_to_object(barracks, MINES);
+    let initial = world.objects.generated_minefield(barracks).unwrap().clone();
+    assert!(!initial.upgraded && !initial.mines.is_empty());
+    assert!(initial.mines.iter().all(|id| {
+        world.host_object(*id).is_some_and(|object| object.template_name == "ChinaStandardMine")
+    }));
+    let unrelated = world.place_land_mine_named(
+        "ChinaStandardMine",
+        Team::China,
+        glam::Vec3::new(200.0, 0.0, 200.0),
+        Some(barracks),
+    ).unwrap();
+    assert!(!initial.mines.contains(&unrelated));
+
+    let snapshot = SnapshotBuilder::new().create_world_snapshot(&world).unwrap();
+    let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+    let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
+    let mut restored = GameLogic::new();
+    admit(&mut restored);
+    SnapshotBuilder::new().restore_from_snapshot(&decoded, &mut restored).unwrap();
+    assert_eq!(restored.objects.generated_minefield(barracks), Some(&initial));
+
+    restored.update();
+    let replacement = restored.objects.generated_minefield(barracks).unwrap().clone();
+    assert!(replacement.upgraded && !replacement.mines.is_empty());
+    assert!(initial.mines.iter().all(|id| restored.host_object(*id).is_none_or(|object| !object.is_alive())));
+    assert!(replacement.mines.iter().all(|id| {
+        restored.host_object(*id).is_some_and(|object| object.template_name == "ChinaEMPMine")
+    }));
+    assert!(restored.host_object(unrelated).unwrap().is_alive());
+
+    restored.apply_upgrade_to_object(barracks, EMP);
+    restored.update();
+    assert_eq!(restored.objects.generated_minefield(barracks), Some(&replacement));
+    assert!(restored.host_object(unrelated).unwrap().is_alive());
 }
 
 /// hq-2qedt.112 (closes .63/.29 on the Main host path): C++

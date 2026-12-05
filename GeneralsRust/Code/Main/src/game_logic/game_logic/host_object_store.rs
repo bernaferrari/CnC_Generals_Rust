@@ -74,6 +74,30 @@ impl HostObjectStore {
         self.0.replace_angry_mob_flight(id, flight);
     }
 
+    pub(crate) fn generated_minefield(&self, id: ObjectId) -> Option<&generals_sim::object::GeneratedMinefield> {
+        self.0.generated_minefield(id)
+    }
+
+    pub(crate) fn has_generated_minefields(&self) -> bool {
+        self.0.has_generated_minefields()
+    }
+
+    pub(crate) fn replace_generated_minefield(
+        &mut self,
+        id: ObjectId,
+        field: Option<generals_sim::object::GeneratedMinefield>,
+    ) {
+        self.0.replace_generated_minefield(id, field);
+    }
+
+    pub(crate) fn upgrade_generated_minefield(&mut self, generator: ObjectId) -> Option<Vec<ObjectId>> {
+        self.0.upgrade_generated_minefield(generator)
+    }
+
+    pub(crate) fn record_generated_mine(&mut self, generator: ObjectId, mine: ObjectId) {
+        self.0.record_generated_mine(generator, mine);
+    }
+
     /// Remove outgoing partition stamps from live and retained retired actors.
     pub(in crate::game_logic) fn retire_owned_scalar_stamps(
         &mut self,
@@ -308,6 +332,10 @@ impl<'a> HostObjectRead<'a> {
 
     pub(crate) fn angry_mob_flight(self, id: ObjectId) -> Option<generals_sim::angry_mob::AngryMobProjectileFlight> {
         self.store.angry_mob_flight(id)
+    }
+
+    pub(crate) fn generated_minefield(self, id: ObjectId) -> Option<&'a generals_sim::object::GeneratedMinefield> {
+        self.store.generated_minefield(id)
     }
 
     pub fn lookup(self, id: &ObjectId) -> Option<&'a Object> {

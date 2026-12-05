@@ -36,7 +36,8 @@ pub use movement::{
     friend_ending_move_ordered, move_completion_enters_idle, Movement, MovementCompletionFacts,
 };
 pub use roster::{
-    ConstructorLookupError, ConstructorLookupReceipt, ObjectIdentity, ObjectRoster, RosterEntry,
+    ConstructorLookupError, ConstructorLookupReceipt, GeneratedMinefield, ObjectIdentity, ObjectRoster,
+    RosterEntry,
 };
 
 mod status_mask;

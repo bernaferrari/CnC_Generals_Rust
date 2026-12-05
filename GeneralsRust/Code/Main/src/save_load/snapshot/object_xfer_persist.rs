@@ -86,6 +86,15 @@ pub(super) fn validate_typed_payload(wire: &ObjectXferRecordSnapshot) -> SaveLoa
         ));
     }
 
+    let mut generated_mines = std::collections::HashSet::new();
+    for row in &payload.objects {
+        if let Some(field) = &row.generated_minefield
+            && field.mines.iter().any(|mine| mine.0 == row.object_id || !generated_mines.insert(*mine))
+        {
+            return Err(SaveLoadError::Corrupted("invalid generated minefield ownership".into()));
+        }
+    }
+
     // Nested table owners, finite transport/structure/body values, and roster
     // completeness already have receiver-specific pre-mutation validation with
     // legacy error wording. The core object/flag rows do not, so reject exact
@@ -176,6 +185,7 @@ struct ObjectXferPersist {
     object_id: u32,
     pilot_find_vehicle: Option<crate::game_logic::PilotFindVehicleState>,
     angry_mob_flight: Option<generals_sim::angry_mob::AngryMobProjectileFlight>,
+    generated_minefield: Option<generals_sim::object::GeneratedMinefield>,
     disabled_held: bool,
     single_use_command_used: bool,
     ai_attitude: i8,
@@ -561,6 +571,16 @@ pub(super) fn apply(
                 entry.object_id
             )));
         }
+        if entry.generated_minefield.is_some()
+            && game_logic.host_object(ObjectId(entry.object_id)).is_none_or(|object| {
+                !object.is_kind_of(KindOf::Structure)
+            })
+        {
+            return Err(SaveLoadError::Corrupted(format!(
+                "saved object {} cannot own a generated minefield",
+                entry.object_id
+            )));
+        }
         if game_logic.locomotor_definitions.is_admitted()
             && let Some(name) = entry.cur_locomotor_name.as_deref()
             && game_logic.resolve_receiving_locomotor(name).is_none()
@@ -595,6 +615,7 @@ fn capture(game_logic: &GameLogic) -> ObjectXferPersistPayload {
             object_id: id.0,
             pilot_find_vehicle: game_logic.host_objects().pilot_find_vehicle(*id),
             angry_mob_flight: game_logic.host_objects().angry_mob_flight(*id),
+            generated_minefield: game_logic.host_objects().generated_minefield(*id).cloned(),
             disabled_held: object.status.disabled_held,
             single_use_command_used: object.core.single_use_command_used,
             ai_attitude: object.ai_attitude,
@@ -1010,6 +1031,7 @@ fn apply_payload(
             .as_deref()
             .and_then(|name| game_logic.resolve_receiving_locomotor(name));
         game_logic.objects.replace_angry_mob_flight(id, entry.angry_mob_flight);
+        game_logic.objects.replace_generated_minefield(id, entry.generated_minefield.clone());
         if let Some(saved) = entry.pilot_find_vehicle {
             *game_logic.objects.pilot_find_vehicle_mut(id)
                 .expect("validated receiving pilot module") = saved;

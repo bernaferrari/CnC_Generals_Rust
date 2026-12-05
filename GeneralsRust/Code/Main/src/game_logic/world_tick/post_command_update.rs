@@ -788,6 +788,7 @@ impl GameLogic {
         {
             self.update_player_upgrades_with_effects(ui);
         }
+        self.update_generated_minefields_with_effects(ui);
         Ok(())
     }
 
