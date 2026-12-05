@@ -424,7 +424,7 @@ impl SavedSkirmishAdmission {
             if occupied != active || info.slots.iter().any(|s| !(0..=5).contains(&s.state)) {
                 return Err("original GameInfo occupied slot coverage differs".into());
             }
-            info.encode().map_err(|e| e.to_string())?;
+            info.validate()?;
         }
         Ok(())
     }

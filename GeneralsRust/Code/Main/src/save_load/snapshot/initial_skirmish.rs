@@ -16,10 +16,7 @@ impl InitialAdmissionRecord {
     pub(super) fn validate(&self) -> SaveLoadResult<()> {
         match self {
             Self::Native(value) => value.validate().map_err(SaveLoadError::Corrupted),
-            Self::Original(value) => value
-                .encode()
-                .map(|_| ())
-                .map_err(|error| SaveLoadError::Corrupted(error.to_string())),
+            Self::Original(value) => value.validate().map_err(SaveLoadError::Corrupted),
         }
     }
 }
@@ -119,6 +116,9 @@ mod tests {
         append_original_to_world(&mut world, original.clone()).unwrap();
         let mut invalid = original.clone();
         invalid.map_name = "x".repeat(256);
+        assert!(append_original_to_world(&mut world, invalid).is_err());
+        let mut invalid = original.clone();
+        invalid.slots[0].name = "😀".repeat(128);
         assert!(append_original_to_world(&mut world, invalid).is_err());
 
         let bytes = generals_save::encode(&world).unwrap();

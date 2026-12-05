@@ -78,6 +78,26 @@ pub struct SkirmishGameInfo {
     pub starting_cash: u32,
 }
 
+impl SkirmishGameInfo {
+    /// Check the source GameInfo string limits before admitting a typed record.
+    pub fn validate(&self) -> Result<(), String> {
+        const MAX_STRING_UNITS: usize = u8::MAX as usize;
+        if self.map_name.len() > MAX_STRING_UNITS {
+            return Err("SkirmishGameInfo map name exceeds 255 bytes".into());
+        }
+        if let Some(index) = self
+            .slots
+            .iter()
+            .position(|slot| slot.name.encode_utf16().count() > MAX_STRING_UNITS)
+        {
+            return Err(format!(
+                "SkirmishGameInfo slot {index} name exceeds 255 UTF-16 code units"
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl Default for SkirmishGameInfo {
     fn default() -> Self {
         Self {
