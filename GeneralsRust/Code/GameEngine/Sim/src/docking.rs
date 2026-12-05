@@ -409,7 +409,7 @@ pub struct DockApproachQueue {
     pub number_approach_positions: i32,
     /// C++ `m_numberApproachPositionBones` (`0` = boneless bias).
     pub number_approach_position_bones: i32,
-    /// Local `DockWaiting` bone positions, index 0 = first queue slot.
+    /// `DockWaiting` positions in the owning adapter's coordinate space, one per authored bone.
     pub waiting_bones: Vec<Vec3>,
     pub owners: Vec<Option<ObjectId>>,
     pub reached: Vec<bool>,
@@ -466,43 +466,56 @@ impl DockApproachQueue {
         self.owners.iter().flatten().copied()
     }
 
-    /// C++ `DockUpdate::reserveApproachPosition` — returns the reserved index.
+    /// Reserve a slot for a host tick, reusing this docker's existing slot.
     pub fn reserve_approach_position(&mut self, docker: ObjectId) -> Option<i32> {
         if let Some(index) = self.index_of(docker) {
             return Some(index);
         }
-        for (index, owner) in self.owners.iter().enumerate() {
-            if owner.is_none() {
-                self.owners[index] = Some(docker);
-                self.reached[index] = false;
-                return Some(index as i32);
-            }
+        let index = self.reserve_approach_in_slot_order(docker)?;
+        self.reached[index] = false;
+        Some(index as i32)
+    }
+
+    /// C++ `DockUpdate::reserveApproachPosition` uses the first slot that is
+    /// either vacant or already owned by the docker.
+    pub fn reserve_approach_in_slot_order(&mut self, docker: ObjectId) -> Option<usize> {
+        if let Some(index) = self
+            .owners
+            .iter()
+            .position(|owner| owner.is_none() || *owner == Some(docker))
+        {
+            self.owners[index] = Some(docker);
+            return Some(index);
         }
         if self.number_approach_positions == DYNAMIC_APPROACH_VECTOR_FLAG {
+            let index = self.owners.len();
             self.owners.push(Some(docker));
             self.reached.push(false);
-            return Some((self.owners.len() - 1) as i32);
+            return Some(index);
         }
         None
     }
 
-    /// C++ `DockUpdate::advanceApproachPosition`.
+    /// Advance a host docker when it still owns the supplied slot.
     pub fn advance_approach_position(&mut self, docker: ObjectId, index: i32) -> Option<i32> {
-        if index <= 0 {
+        if self.owners.get(index as usize) != Some(&Some(docker)) {
             return None;
         }
-        let his = index as usize;
-        if self.owners.get(his) != Some(&Some(docker)) {
+        self.advance_into_previous_slot(docker, index)
+    }
+
+    /// C++ `DockUpdate::advanceApproachPosition` uses the previous vacancy.
+    pub fn advance_into_previous_slot(&mut self, docker: ObjectId, index: i32) -> Option<i32> {
+        let index = usize::try_from(index).ok()?;
+        let previous = index.checked_sub(1)?;
+        if index >= self.owners.len() || self.owners[previous].is_some() {
             return None;
         }
-        if self.owners.get(his - 1) != Some(&None) {
-            return None;
-        }
-        self.owners[his - 1] = Some(docker);
-        self.reached[his - 1] = false;
-        self.owners[his] = None;
-        self.reached[his] = false;
-        Some((his - 1) as i32)
+        self.owners[previous] = Some(docker);
+        self.reached[previous] = false;
+        self.owners[index] = None;
+        self.reached[index] = false;
+        Some(previous as i32)
     }
 
     /// C++ `DockUpdate::isClearToAdvance`.
@@ -623,6 +636,26 @@ pub enum DockApproachTick {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn core_slot_scan_uses_an_earlier_vacancy_before_a_later_owned_slot() {
+        let mut queue = DockApproachQueue::new(2);
+        let front = ObjectId(10);
+        let rear = ObjectId(11);
+        assert_eq!(queue.reserve_approach_in_slot_order(front), Some(0));
+        assert_eq!(queue.reserve_approach_in_slot_order(rear), Some(1));
+        queue.on_enter_reached(front);
+
+        assert_eq!(queue.reserve_approach_position(rear), Some(1));
+        assert_eq!(queue.reserve_approach_in_slot_order(rear), Some(0));
+        assert_eq!(queue.owners, [Some(rear), Some(rear)]);
+        queue.on_approach_reached(rear);
+        assert_eq!(queue.reached, [true, false]);
+        assert_eq!(queue.promote_active(None, false, false), Some(rear));
+        queue.cancel_docker(rear);
+        assert_eq!(queue.owners, [None, None]);
+        assert_eq!(queue.reached, [false, false]);
+    }
 
     #[test]
     fn promote_active_never_assigns_when_crippled() {

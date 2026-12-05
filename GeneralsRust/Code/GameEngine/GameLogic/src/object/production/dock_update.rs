@@ -17,10 +17,10 @@ use crate::object::{Object, ObjectLockExt};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead};
+use generals_game_domain::ObjectId;
+use generals_sim::docking::{DYNAMIC_APPROACH_VECTOR_FLAG, DockApproachQueue};
 use std::sync::{Arc, RwLock};
 
-const DEFAULT_APPROACH_VECTOR_SIZE: usize = 10;
-const DYNAMIC_APPROACH_VECTOR_FLAG: i32 = -1;
 const SINGLE_DOCK_BONE_START_INDEX: usize = 0;
 const APPROACH_BONE_START_INDEX: usize = 1;
 
@@ -101,12 +101,8 @@ pub struct DockUpdate {
     enter_position: Coord3D,
     dock_position: Coord3D,
     exit_position: Coord3D,
-    number_approach_positions: Int,
-    number_approach_position_bones: Int,
     positions_loaded: Bool,
-    approach_positions: Vec<Coord3D>,
-    approach_position_owners: Vec<ObjectID>,
-    approach_position_reached: Vec<Bool>,
+    approach: DockApproachQueue,
     active_docker: ObjectID,
     docker_inside: Bool,
     dock_crippled: Bool,
@@ -140,21 +136,9 @@ impl DockUpdate {
 
     pub fn from_shared(data: ModuleDataHandle, owner_id: ObjectID, _owner_position: &Coord3D) -> Self {
         let number_approach_positions = dock_base_data(&*data.read()).number_approach_positions_data;
-        let initial_len = if number_approach_positions != DYNAMIC_APPROACH_VECTOR_FLAG {
-            number_approach_positions.max(0) as usize
-        } else {
-            DEFAULT_APPROACH_VECTOR_SIZE
-        };
-
-        let mut approach_positions = Vec::with_capacity(initial_len);
-        let mut approach_position_owners = Vec::with_capacity(initial_len);
-        let mut approach_position_reached = Vec::with_capacity(initial_len);
-
-        for _ in 0..initial_len {
-            approach_positions.push(Coord3D::ZERO);
-            approach_position_owners.push(INVALID_ID);
-            approach_position_reached.push(false);
-        }
+        let mut approach = DockApproachQueue::new(number_approach_positions);
+        approach.number_approach_position_bones = -1;
+        approach.waiting_bones.resize(approach.owners.len(), Coord3D::ZERO);
 
         Self {
             data,
@@ -163,12 +147,8 @@ impl DockUpdate {
             enter_position: Coord3D::ZERO,
             dock_position: Coord3D::ZERO,
             exit_position: Coord3D::ZERO,
-            number_approach_positions,
-            number_approach_position_bones: -1,
             positions_loaded: false,
-            approach_positions,
-            approach_position_owners,
-            approach_position_reached,
+            approach,
             active_docker: INVALID_ID,
             docker_inside: false,
             dock_crippled: false,
@@ -218,24 +198,24 @@ impl DockUpdate {
                 self.exit_position = *pos;
             }
 
-            if self.number_approach_positions != DYNAMIC_APPROACH_VECTOR_FLAG {
-                let count = self.approach_positions.len();
+            if self.approach.number_approach_positions != DYNAMIC_APPROACH_VECTOR_FLAG {
+                let count = self.approach.waiting_bones.len();
                 let positions = drawable_guard.get_pristine_bone_positions(
                     "DockWaiting",
                     APPROACH_BONE_START_INDEX,
                     count,
                 );
-                self.number_approach_position_bones = positions.len() as Int;
+                self.approach.number_approach_position_bones = positions.len() as Int;
                 if count == positions.len() {
-                    for (slot, pos) in self.approach_positions.iter_mut().zip(positions.iter()) {
+                    for (slot, pos) in self.approach.waiting_bones.iter_mut().zip(positions.iter()) {
                         *slot = *pos;
                     }
                 }
             } else {
-                self.number_approach_position_bones = 0;
+                self.approach.number_approach_position_bones = 0;
             }
         } else {
-            self.number_approach_position_bones = 0;
+            self.approach.number_approach_position_bones = 0;
         }
 
         self.positions_loaded = true;
@@ -252,8 +232,8 @@ impl DockUpdate {
             self.load_dock_positions();
         }
 
-        let approach = if position_index < self.approach_positions.len() {
-            Some(self.approach_positions[position_index])
+        let approach = if position_index < self.approach.waiting_bones.len() {
+            Some(self.approach.waiting_bones[position_index])
         } else {
             None
         };
@@ -267,7 +247,7 @@ impl DockUpdate {
                     *owner_guard.get_position()
                 };
 
-                if self.number_approach_position_bones == 0 {
+                if self.approach.number_approach_position_bones == 0 {
                     let our_position = owner_guard.get_position();
                     let mut offset = their_position - *our_position;
                     if offset.length_squared() > 0.0001 {
@@ -306,14 +286,12 @@ impl DockUpdate {
 
     #[allow(dead_code)]
     pub(crate) fn approach_positions_len(&self) -> usize {
-        self.approach_positions.len()
+        self.approach.waiting_bones.len()
     }
 
     #[allow(dead_code)]
     pub(crate) fn all_approaches_unoccupied(&self) -> bool {
-        self.approach_position_owners
-            .iter()
-            .all(|id| *id == INVALID_ID)
+        self.approach.owned_dockers().next().is_none()
     }
 
     pub(crate) fn active_docker_id(&self) -> ObjectID {
@@ -353,12 +331,10 @@ impl DockUpdate {
 impl BehaviorModuleInterface for DockUpdate {
     fn update(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if self.active_docker == INVALID_ID && !self.dock_crippled {
-            for (index, reached) in self.approach_position_reached.iter().enumerate() {
-                if *reached {
-                    self.active_docker = self.approach_position_owners[index];
-                    break;
-                }
-            }
+            self.active_docker = self
+                .approach
+                .promote_active(None, false, false)
+                .map_or(INVALID_ID, |docker| docker.0);
         } else {
             let _ = crate::object::registry::OBJECT_REGISTRY.with_object(
                 self.owner_id,
@@ -411,9 +387,9 @@ impl BehaviorModule for DockUpdate {
 
     fn on_destroy(&mut self) {
         log::info!("DockUpdate module destroyed for object {}", self.owner_id);
-        self.approach_positions.clear();
-        self.approach_position_owners.clear();
-        self.approach_position_reached.clear();
+        self.approach.waiting_bones.clear();
+        self.approach.owners.clear();
+        self.approach.reached.clear();
     }
 }
 
@@ -451,17 +427,7 @@ impl DockUpdateInterface for DockUpdate {
         &self,
         obj_id: ObjectID,
     ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        if self.number_approach_positions == DYNAMIC_APPROACH_VECTOR_FLAG {
-            return Ok(true);
-        }
-
-        for owner in self.approach_position_owners.iter() {
-            if *owner == INVALID_ID || *owner == obj_id {
-                return Ok(true);
-            }
-        }
-
-        Ok(false)
+        Ok(self.approach.is_clear_to_approach(ObjectId(obj_id)))
     }
 
     fn cancel_dock(
@@ -473,16 +439,7 @@ impl DockUpdateInterface for DockUpdate {
         };
         let mut obj_guard = obj.write().unwrap();
 
-        for (owner, reached) in self
-            .approach_position_owners
-            .iter_mut()
-            .zip(self.approach_position_reached.iter_mut())
-        {
-            if *owner == obj_id {
-                *owner = INVALID_ID;
-                *reached = false;
-            }
-        }
+        self.approach.cancel_docker(ObjectId(obj_id));
 
         if self.active_docker == obj_id {
             self.active_docker = INVALID_ID;
@@ -524,46 +481,17 @@ impl DockUpdateInterface for DockUpdate {
             .map_err(|_| "dock actor borrowed")?
             .get_position();
 
-        for (position_index, owner) in self.approach_position_owners.iter().enumerate() {
-            if *owner == obj_id {
-                *goal_pos = self.compute_approach_position(
-                    position_index,
-                    obj_id,
-                    their_position,
-                    airborne,
-                );
-                *approach_pos = position_index as i32;
-                return Ok(true);
-            }
-            if *owner == INVALID_ID {
-                self.approach_position_owners[position_index] = obj_id;
-                *goal_pos = self.compute_approach_position(
-                    position_index,
-                    obj_id,
-                    their_position,
-                    airborne,
-                );
-                *approach_pos = position_index as i32;
-                return Ok(true);
-            }
-        }
-
-        if self.number_approach_positions == DYNAMIC_APPROACH_VECTOR_FLAG {
-            self.approach_positions.push(Coord3D::ZERO);
-            self.approach_position_owners.push(INVALID_ID);
-            self.approach_position_reached.push(false);
-
+        let previous_len = self.approach.owners.len();
+        let Some(index) = self.approach.reserve_approach_in_slot_order(ObjectId(obj_id)) else {
+            return Ok(false);
+        };
+        if index == previous_len {
+            self.approach.waiting_bones.push(Coord3D::ZERO);
             self.load_dock_positions();
-
-            let position_index = self.approach_position_owners.len() - 1;
-            self.approach_position_owners[position_index] = obj_id;
-            *goal_pos =
-                self.compute_approach_position(position_index, obj_id, their_position, airborne);
-            *approach_pos = position_index as i32;
-            return Ok(true);
         }
-
-        Ok(false)
+        *goal_pos = self.compute_approach_position(index, obj_id, their_position, airborne);
+        *approach_pos = index as i32;
+        Ok(true)
     }
 
     fn advance_approach_position(
@@ -587,25 +515,14 @@ impl DockUpdateInterface for DockUpdate {
             .map_err(|_| "dock actor borrowed")?
             .get_position();
 
-        if *approach_pos <= 0 {
+        let Some(next) = self
+            .approach
+            .advance_into_previous_slot(ObjectId(obj_id), *approach_pos)
+        else {
             return Ok(false);
-        }
-        let current_pos = *approach_pos as usize;
-        if current_pos == 0 {
-            return Ok(false);
-        }
-        if self.approach_position_owners[current_pos - 1] != INVALID_ID {
-            return Ok(false);
-        }
-
-        self.approach_position_owners[current_pos - 1] = obj_id;
-        self.approach_position_reached[current_pos - 1] = false;
-        self.approach_position_owners[current_pos] = INVALID_ID;
-        self.approach_position_reached[current_pos] = false;
-
-        *goal_pos =
-            self.compute_approach_position(current_pos - 1, obj_id, their_position, airborne);
-        *approach_pos = (current_pos - 1) as i32;
+        };
+        *goal_pos = self.compute_approach_position(next as usize, obj_id, their_position, airborne);
+        *approach_pos = next;
         Ok(true)
     }
 
@@ -614,44 +531,14 @@ impl DockUpdateInterface for DockUpdate {
         obj_id: ObjectID,
         approach_position: i32,
     ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        if approach_position < 0 {
-            return Ok(false);
-        }
-        let position_index = approach_position as usize;
-        let correct_request = self
-            .approach_position_owners
-            .get(position_index)
-            .copied()
-            .unwrap_or(INVALID_ID)
-            == obj_id;
-        let approach_reached = self
-            .approach_position_reached
-            .get(position_index)
-            .copied()
-            .unwrap_or(false);
-        let next_spot_free = position_index > 0
-            && self
-                .approach_position_owners
-                .get(position_index - 1)
-                .copied()
-                .unwrap_or(INVALID_ID)
-                == INVALID_ID;
-
-        Ok(correct_request && approach_reached && next_spot_free)
+        Ok(self.approach.is_clear_to_advance(ObjectId(obj_id), approach_position))
     }
 
     fn on_approach_reached(
         &mut self,
         obj_id: ObjectID,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        for (index, owner) in self.approach_position_owners.iter().enumerate() {
-            if *owner == obj_id {
-                if let Some(reached) = self.approach_position_reached.get_mut(index) {
-                    *reached = true;
-                }
-                break;
-            }
-        }
+        self.approach.on_approach_reached(ObjectId(obj_id));
         Ok(())
     }
 
@@ -719,13 +606,7 @@ impl DockUpdateInterface for DockUpdate {
 
         self.docker_inside = true;
 
-        for (index, owner) in self.approach_position_owners.iter().enumerate() {
-            if *owner == obj_id {
-                self.approach_position_owners[index] = INVALID_ID;
-                self.approach_position_reached[index] = false;
-                break;
-            }
-        }
+        self.approach.on_enter_reached(ObjectId(obj_id));
         Ok(())
     }
 
@@ -879,38 +760,50 @@ impl Snapshotable for DockUpdate {
         xfer.xfer_coord3d(&mut self.enter_position);
         xfer.xfer_coord3d(&mut self.dock_position);
         xfer.xfer_coord3d(&mut self.exit_position);
-        xfer.xfer_int(&mut self.number_approach_positions)
+        // A rejected vector must leave the receiving slot table internally consistent.
+        let mut staged_approach = xfer.is_reading().then(|| {
+            let mut queue = DockApproachQueue::new(0);
+            queue.number_approach_position_bones = self.approach.number_approach_position_bones;
+            queue
+        });
+        let approach = staged_approach.as_mut().unwrap_or(&mut self.approach);
+        xfer.xfer_int(&mut approach.number_approach_positions)
             .map_err(|err| format!("DockUpdate::xfer number_approach_positions failed: {err}"))?;
         xfer.xfer_bool(&mut self.positions_loaded)
             .map_err(|err| format!("DockUpdate::xfer positions_loaded failed: {err}"))?;
 
-        let mut vector_size = self.approach_positions.len() as Int;
-        xfer.xfer_int(&mut vector_size)
+        let mut position_count = approach.waiting_bones.len() as Int;
+        xfer.xfer_int(&mut position_count)
             .map_err(|err| format!("DockUpdate::xfer approach_positions size failed: {err}"))?;
-        self.approach_positions
-            .resize(vector_size.max(0) as usize, Coord3D::ZERO);
-        for position in &mut self.approach_positions {
+        let count = usize::try_from(position_count)
+            .map_err(|_| "DockUpdate::xfer negative approach position count")?;
+        approach.waiting_bones.resize(count, Coord3D::ZERO);
+        for position in &mut approach.waiting_bones {
             xfer.xfer_coord3d(position);
         }
 
-        let mut vector_size = self.approach_position_owners.len() as Int;
-        xfer.xfer_int(&mut vector_size).map_err(|err| {
-            format!("DockUpdate::xfer approach_position_owners size failed: {err}")
-        })?;
-        self.approach_position_owners
-            .resize(vector_size.max(0) as usize, INVALID_ID);
-        for owner in &mut self.approach_position_owners {
-            xfer.xfer_object_id(owner)
+        let mut owner_count = approach.owners.len() as Int;
+        xfer.xfer_int(&mut owner_count)
+            .map_err(|err| format!("DockUpdate::xfer approach_position_owners size failed: {err}"))?;
+        if owner_count != position_count {
+            return Err("DockUpdate::xfer approach position and owner counts differ".into());
+        }
+        approach.owners.resize(count, None);
+        for owner in &mut approach.owners {
+            let mut id = owner.map_or(INVALID_ID, |docker| docker.0);
+            xfer.xfer_object_id(&mut id)
                 .map_err(|err| format!("DockUpdate::xfer approach_position_owner failed: {err}"))?;
+            *owner = (id != INVALID_ID).then_some(ObjectId(id));
         }
 
-        let mut vector_size = self.approach_position_reached.len() as Int;
-        xfer.xfer_int(&mut vector_size).map_err(|err| {
-            format!("DockUpdate::xfer approach_position_reached size failed: {err}")
-        })?;
-        self.approach_position_reached
-            .resize(vector_size.max(0) as usize, false);
-        for reached in &mut self.approach_position_reached {
+        let mut reached_count = approach.reached.len() as Int;
+        xfer.xfer_int(&mut reached_count)
+            .map_err(|err| format!("DockUpdate::xfer approach_position_reached size failed: {err}"))?;
+        if reached_count != position_count {
+            return Err("DockUpdate::xfer approach position and reached counts differ".into());
+        }
+        approach.reached.resize(count, false);
+        for reached in &mut approach.reached {
             xfer.xfer_bool(reached).map_err(|err| {
                 format!("DockUpdate::xfer approach_position_reached failed: {err}")
             })?;
@@ -924,6 +817,9 @@ impl Snapshotable for DockUpdate {
             .map_err(|err| format!("DockUpdate::xfer dock_crippled failed: {err}"))?;
         xfer.xfer_bool(&mut self.dock_open)
             .map_err(|err| format!("DockUpdate::xfer dock_open failed: {err}"))?;
+        if let Some(approach) = staged_approach {
+            self.approach = approach;
+        }
         Ok(())
     }
 
@@ -1866,6 +1762,75 @@ impl Module for SupplyCenterDockUpdateModule {
 #[cfg(test)]
 #[path = "dock_update/repair_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod approach_snapshot_tests {
+    use super::*;
+    use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
+    use std::io::Cursor;
+
+    #[test]
+    fn core_dock_wire_round_trip_retains_original_slot_vectors() {
+        let data = DockUpdateModuleData {
+            number_approach_positions_data: 2,
+            ..Default::default()
+        };
+        let mut source = DockUpdate::new(data, 51, &Coord3D::ZERO);
+        source.next_call_frame_and_phase = 403;
+        source.positions_loaded = true;
+        source.approach.waiting_bones[1] = Coord3D::new(1.25, -2.0, 3.5);
+        source.approach.owners[1] = Some(ObjectId(42));
+        source.approach.reached[1] = true;
+        source.active_docker = 42;
+        source.docker_inside = true;
+
+        let mut bytes = Vec::new();
+        source
+            .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
+            .unwrap();
+
+        // DockUpdate.cpp:532–603 writes distinct coordinate, owner and reached vectors.
+        let mut expected = vec![1; 5];
+        expected.extend(403u32.to_le_bytes());
+        expected.extend([0; 36]);
+        expected.extend([2, 0, 0, 0, 1]);
+        expected.extend(2i32.to_le_bytes());
+        for coordinate in [0.0f32, 0.0, 0.0, 1.25, -2.0, 3.5] {
+            expected.extend(coordinate.to_le_bytes());
+        }
+        let owner_count_offset = expected.len();
+        expected.extend([2, 0, 0, 0, 0, 0, 0, 0, 42, 0, 0, 0]);
+        expected.extend([2, 0, 0, 0, 0, 1]);
+        expected.extend([42, 0, 0, 0, 1, 0, 1]);
+        assert_eq!(bytes, expected);
+
+        let mut receiving = DockUpdate::new(DockUpdateModuleData::default(), 51, &Coord3D::ZERO);
+        receiving
+            .xfer(&mut XferLoad::new(Cursor::new(&bytes), 1))
+            .unwrap();
+        assert_eq!(receiving.approach.number_approach_positions, 2);
+        assert_eq!(
+            receiving.approach.waiting_bones[1],
+            Coord3D::new(1.25, -2.0, 3.5)
+        );
+        assert_eq!(receiving.approach.owners, [None, Some(ObjectId(42))]);
+        assert_eq!(receiving.approach.reached, [false, true]);
+        assert_eq!(receiving.active_docker_id(), 42);
+        assert!(receiving.docker_inside());
+        assert!(!receiving.dock_crippled);
+        assert!(receiving.dock_open);
+
+        bytes[owner_count_offset..owner_count_offset + 4].copy_from_slice(&1i32.to_le_bytes());
+        assert!(
+            receiving
+                .xfer(&mut XferLoad::new(Cursor::new(&bytes), 1))
+                .unwrap_err()
+                .contains("approach position and owner counts differ")
+        );
+        assert_eq!(receiving.approach.owners, [None, Some(ObjectId(42))]);
+        assert_eq!(receiving.approach.reached, [false, true]);
+    }
+}
 
 #[cfg(test)]
 mod inherited_parser_tests {
