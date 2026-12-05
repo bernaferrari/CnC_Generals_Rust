@@ -78,7 +78,7 @@ fn combo_dropdown_opens_and_selects_while_the_sender_is_lent() {
         assert!(result.is_handled());
     });
     assert!(list.borrow().is_hidden());
-    assert_eq!(edit.borrow().get_text(), "$10,000");
+    assert_eq!(edit.borrow_mut().text_entry_mut().unwrap().text(), "$10,000");
 }
 
 #[test]
