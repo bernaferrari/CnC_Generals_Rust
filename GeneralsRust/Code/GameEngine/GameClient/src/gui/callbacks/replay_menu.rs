@@ -361,15 +361,18 @@ pub fn replay_menu_init(
         }
         state.parent = parent.as_ref().map(Rc::downgrade);
         state.listbox_window = manager.get_window_by_id(state.listbox_id);
-        if let Some(parent) = state.parent.as_ref().and_then(Weak::upgrade) {
+        let gadget_parent_id = state.gadget_parent_id;
+        // InputFocus re-enters the system callback on this same receiving menu.
+        drop(state);
+        if let Some(parent) = parent {
             let _ = manager.set_focus(Some(&parent), effects);
         }
-        if let Some(gadget_parent) = manager.get_window_by_id(state.gadget_parent_id) {
+        if let Some(gadget_parent) = manager.get_window_by_id(gadget_parent_id) {
             let _ = gadget_parent.borrow_mut().hide(true, manager);
         }
     });
 
-    populate_replay_listbox(&mut state);
+    populate_replay_listbox(&mut state_handle.borrow_mut());
     show_shell_map_if_available(true, effects);
     layout.hide_receiving(false, effects);
 }
