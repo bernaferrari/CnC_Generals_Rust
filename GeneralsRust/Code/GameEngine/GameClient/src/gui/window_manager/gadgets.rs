@@ -306,7 +306,7 @@ impl WindowManager {
             list_mut.set_widget(WindowWidget::ListBox(ListBox::new(
                 list_id as u32,
                 0,
-                height,
+                0,
                 width.max(0) as u32,
                 height.max(0) as u32,
             )));
@@ -862,8 +862,8 @@ impl WindowManager {
             let gadget_id = window_id as u32;
             wm.set_widget(WindowWidget::ListBox(ListBox::new(
                 gadget_id,
-                pos.0,
-                pos.1,
+                0,
+                0,
                 size.0.max(0) as u32,
                 size.1.max(0) as u32,
             )));

@@ -231,8 +231,9 @@ pub(crate) fn create_widget_for_style(
         )));
     }
     if style & GWS_SCROLL_LISTBOX != 0 {
+        // WindowManager delivers coordinates relative to this window.
         return Some(WindowWidget::ListBox(ListBox::new(
-            gadget_id, x, y, width_u, height_u,
+            gadget_id, 0, 0, width_u, height_u,
         )));
     }
     if style & GWS_ENTRY_FIELD != 0 {

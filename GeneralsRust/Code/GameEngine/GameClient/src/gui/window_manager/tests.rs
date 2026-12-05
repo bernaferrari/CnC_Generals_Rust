@@ -63,6 +63,43 @@ fn receiving_window_manager_instantiates_a_virtual_layout() {
 }
 
 #[test]
+fn offset_wnd_listbox_selects_the_row_under_the_mouse() {
+    crate::test_support::ensure_ambient_host();
+    with_managed_effects(|effects| {
+        effects.with_manager(|manager, effects| {
+            manager.bind_layout_source(|_| {
+                Ok(Some(concat!(
+                    "FILE_VERSION = 2;\nWINDOW\n",
+                    "WINDOWTYPE = USER;\nSTATUS = ENABLED;\n",
+                    "SCREENRECT = UPPERLEFT: 80 60, BOTTOMRIGHT: 260 210, CREATIONRESOLUTION: 800 600;\n",
+                    "CHILD\nWINDOW\n",
+                    "WINDOWTYPE = SCROLLLISTBOX;\nSTATUS = ENABLED;\n",
+                    "NAME = \"Offset.wnd:SavedGames\";\n",
+                    "SCREENRECT = UPPERLEFT: 120 100, BOTTOMRIGHT: 240 200, CREATIONRESOLUTION: 800 600;\n",
+                    "END\nEND\n",
+                ).into()))
+            });
+            manager
+                .create_layout_with_windows("Menus/Offset.wnd", effects)
+                .unwrap();
+            let id = NameKeyGenerator::name_to_key("Offset.wnd:SavedGames") as i32;
+            let list = manager.get_window_by_id(id).unwrap();
+            let (x, y, next_row) = {
+                let mut window = list.borrow_mut();
+                let (x, y) = window.get_screen_position();
+                let listbox = window.list_box_mut().unwrap();
+                listbox.add_item_with_id(1, "New Game");
+                listbox.add_item_with_id(2, "Saved Game");
+                (x, y, listbox.row_height(0) as i32 + 2)
+            };
+            manager.process_mouse_event(WindowMessage::LeftDown, x + 5, y + next_row, 0, effects);
+            manager.process_mouse_event(WindowMessage::LeftUp, x + 5, y + next_row, 0, effects);
+            assert_eq!(list.borrow_mut().list_box_mut().unwrap().selected_indices(), &[1]);
+        });
+    });
+}
+
+#[test]
 fn bind_window_callbacks_preserves_editor_callback_names_like_cpp() {
     crate::test_support::ensure_ambient_host();
     let manager = WindowManager::new();
