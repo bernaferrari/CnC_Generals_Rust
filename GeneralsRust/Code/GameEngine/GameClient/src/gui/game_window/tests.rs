@@ -812,10 +812,11 @@ fn combo_box_selection_hides_list_updates_edit_and_notifies_owner_like_cpp() {
     list_box.borrow_mut().hide_without_manager_side_effects(false).unwrap();
     combo.borrow_mut().set_size(120, 80, effects).unwrap();
 
-    assert_eq!(
-        combo.borrow_mut().send_system_message(WindowMessage::User(GCM_SET_SELECTION), 1, 0, effects),
-        WindowMsgHandled::Handled
-    );
+    let name = "OptionsMenu.wnd:ComboBoxResolution";
+    combo.borrow_mut().set_name(name);
+    assert!(!select_named_menu_item(name, 2, effects));
+    assert!(owner_seen.borrow().is_empty());
+    assert!(select_named_menu_item(name, 1, effects));
 
     assert!(list_box.borrow().is_hidden());
     assert_eq!(combo.borrow().get_size(), (120, 20));

@@ -1,6 +1,6 @@
 //! Projects the active offline menu into the native GPUI renderer.
 use super::{CnCGameEngine, GameState};
-use crate::gpui_menu::{MenuAction, MenuControl, MenuScreen, MenuWindow};
+use crate::gpui_menu::{MenuAction, MenuChoice, MenuChoices, MenuControl, MenuScreen, MenuWindow};
 use game_client::gui::gadgets::{ListBoxItemData, SelectionMode};
 use game_client::gui::{GameWindow, WindowWidget};
 
@@ -60,9 +60,9 @@ impl GpuiMenuHost {
                         MenuAction::Press(name) => {
                             game_client::gui::dispatch_os_click_named_window(&name, effects)
                         }
-                        MenuAction::SelectRow { list, row } => {
-                            game_client::gui::game_window::select_named_list_box_row(
-                                &list, row, effects,
+                        MenuAction::Select { name, index } => {
+                            game_client::gui::game_window::select_named_menu_item(
+                                &name, index, effects,
                             )
                         }
                     });
@@ -141,9 +141,12 @@ fn project_screen(root: &GameWindow, state: GameState) -> Option<MenuScreen> {
     let name = layout.get_filename().rsplit(['/', '\\']).next()?;
     let name = name.to_ascii_lowercase();
     let supported = match name.as_str() {
-        "mainmenu.wnd" | "singleplayermenu.wnd" | "difficultyselect.wnd" | "replaymenu.wnd" => {
-            state == GameState::Menu
-        }
+        "mainmenu.wnd"
+        | "singleplayermenu.wnd"
+        | "difficultyselect.wnd"
+        | "replaymenu.wnd"
+        | "mapselectmenu.wnd"
+        | "skirmishmapselectmenu.wnd" => state == GameState::Menu,
         "quitmenu.wnd" | "quitmessagebox.wnd" | "quitnosave.wnd" | "messagebox.wnd" => true,
         _ => false,
     };
@@ -213,9 +216,9 @@ fn collect_controls(
                     continue;
                 }
                 controls.push(MenuControl::Action {
-                    action: MenuAction::SelectRow {
-                        list: name.to_owned(),
-                        row,
+                    action: MenuAction::Select {
+                        name: name.to_owned(),
+                        index: row,
                     },
                     text,
                     enabled: enabled && item.enabled,
@@ -223,6 +226,27 @@ fn collect_controls(
                 });
             }
             // GPUI owns scrolling. WND-only scrollbar buttons belong to this widget.
+            return Some(());
+        }
+        Some(WindowWidget::ComboBox(combo)) if !combo.is_editable() => {
+            if name.is_empty() {
+                return None;
+            }
+            let items = combo
+                .items()
+                .iter()
+                .map(|item| MenuChoice {
+                    text: item.text.clone(),
+                    enabled: item.enabled,
+                })
+                .collect();
+            controls.push(MenuControl::Choices(MenuChoices {
+                name: name.to_owned(),
+                current_text: combo.text().to_owned(),
+                selected: combo.selected_index(),
+                enabled,
+                items,
+            }));
             return Some(());
         }
         None | Some(WindowWidget::User) => None,

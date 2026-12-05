@@ -124,9 +124,9 @@ fn named_menu_row_selects_only_a_present_row_and_notifies_its_owner() {
             list
         });
         let name = "ReplayMenu.wnd:ListboxReplayFiles";
-        assert!(!select_named_list_box_row(name, 2, effects));
+        assert!(!select_named_menu_item(name, 2, effects));
         assert!(notifications.borrow().is_empty());
-        assert!(select_named_list_box_row(name, 1, effects));
+        assert!(select_named_menu_item(name, 1, effects));
         let mut window = list.borrow_mut();
         assert_eq!(window.list_box_mut().unwrap().selected_indices(), &[1]);
         assert_eq!(&*notifications.borrow(), &[(window.get_id() as usize, 1)]);

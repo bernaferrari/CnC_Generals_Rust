@@ -16,27 +16,64 @@ const MAX_MESSAGE: usize = 32_768;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum MenuAction {
     Press(String),
-    SelectRow { list: String, row: usize },
+    Select { name: String, index: usize },
 }
 
 impl MenuAction {
     fn element_id(&self) -> SharedString {
         match self {
             Self::Press(name) => SharedString::from(name.clone()),
-            Self::SelectRow { list, row } => SharedString::from(format!("{list}/{row}")),
+            Self::Select { name, index } => SharedString::from(format!("{name}/{index}")),
         }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct MenuChoice {
+    pub text: String,
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct MenuChoices {
+    pub name: String,
+    pub current_text: String,
+    pub selected: Option<usize>,
+    pub enabled: bool,
+    pub items: Vec<MenuChoice>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum MenuControl {
     Label(String),
+    Choices(MenuChoices),
     Action {
         action: MenuAction,
         text: String,
         enabled: bool,
         selected: Option<bool>,
     },
+}
+
+impl MenuControl {
+    fn permits(&self, requested: &MenuAction) -> bool {
+        match (self, requested) {
+            (
+                Self::Action {
+                    action,
+                    enabled: true,
+                    ..
+                },
+                _,
+            ) => action == requested,
+            (Self::Choices(choices), MenuAction::Select { name, index }) => {
+                choices.enabled
+                    && &choices.name == name
+                    && choices.items.get(*index).is_some_and(|item| item.enabled)
+            }
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -171,9 +208,10 @@ impl MenuWindow {
                 MenuEvent::Activate { revision, action }
                     if revision == self.revision
                         && self.screen.as_ref() == Some(current)
-                        && current.controls.iter().any(|control| {
-                            matches!(control, MenuControl::Action { action: target, enabled: true, .. } if target == &action)
-                        }) =>
+                        && current
+                            .controls
+                            .iter()
+                            .any(|control| control.permits(&action)) =>
                 {
                     return Ok(Some(action));
                 }
@@ -198,12 +236,14 @@ impl Drop for MenuWindow {
 struct MenuView {
     frame: MenuFrame,
     last_presented: Option<u64>,
+    open_choices: Option<String>,
     focus: FocusHandle,
 }
 
 impl Render for MenuView {
-    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let revision = self.frame.revision;
+        let open_choices = self.open_choices.as_deref();
         if self.last_presented != Some(revision) {
             self.last_presented = Some(revision);
             window.on_next_frame(move |_, _| {
@@ -223,17 +263,21 @@ impl Render for MenuView {
             .tab_group()
             .tab_index(0)
             .tab_stop(false)
-            .on_key_down(|event, window, app| {
-                if event.keystroke.key == "tab" {
+            .on_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" && view.open_choices.take().is_some() {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    cx.notify();
+                } else if event.keystroke.key == "tab" {
                     if event.keystroke.modifiers.shift {
                         window.focus_prev();
                     } else {
                         window.focus_next();
                     }
                     window.prevent_default();
-                    app.stop_propagation();
+                    cx.stop_propagation();
                 }
-            })
+            }))
             .overflow_y_scroll()
             .children(
                 self.frame
@@ -249,6 +293,9 @@ impl Render for MenuView {
                                     .py_2()
                                     .child(SharedString::from(text.clone()))
                                     .into_any_element();
+                            }
+                            MenuControl::Choices(choices) => {
+                                return render_choices(choices, open_choices, index, revision, cx);
                             }
                             MenuControl::Action {
                                 action,
@@ -293,6 +340,99 @@ impl Render for MenuView {
     }
 }
 
+fn render_choices(
+    choices: &MenuChoices,
+    open_choices: Option<&str>,
+    index: usize,
+    revision: u64,
+    cx: &mut Context<MenuView>,
+) -> gpui::AnyElement {
+    let MenuChoices {
+        name,
+        current_text,
+        selected,
+        enabled,
+        items,
+    } = choices;
+    let expanded = open_choices == Some(name);
+    let key = name.clone();
+    let label = if current_text.is_empty() {
+        "Choose…"
+    } else {
+        current_text
+    };
+    let header = div()
+        .id(SharedString::from(format!("{name}/choices")))
+        .px_4()
+        .py_2()
+        .rounded_md()
+        .bg(rgb(0x2a3849))
+        .child(SharedString::from(format!(
+            "{label} {}",
+            if expanded { "▴" } else { "▾" }
+        )));
+    let header = if *enabled && items.iter().any(|choice| choice.enabled) {
+        header
+            .tab_index(0)
+            .hover(|style| style.bg(rgb(0x3d5168)))
+            .focus(|style| style.bg(rgb(0x3d5168)))
+            .on_click(cx.listener(move |view, _, _, cx| {
+                view.open_choices = (view.open_choices.as_ref() != Some(&key)).then(|| key.clone());
+                cx.notify();
+            }))
+    } else {
+        header.text_color(rgb(0x8795a7))
+    };
+    let mut group = div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .tab_group()
+        .tab_index(index as isize)
+        .tab_stop(false)
+        .child(header);
+    if expanded {
+        group = group.children(items.iter().enumerate().map(|(index, item)| {
+            let action = MenuAction::Select {
+                name: name.clone(),
+                index,
+            };
+            let marker = if Some(index) == *selected {
+                "● "
+            } else {
+                "○ "
+            };
+            let option = div()
+                .id(action.element_id())
+                .ml_4()
+                .px_4()
+                .py_1()
+                .rounded_md()
+                .child(SharedString::from(format!("{marker}{}", item.text)));
+            if item.enabled {
+                option
+                    .tab_index(index as isize + 1)
+                    .hover(|style| style.bg(rgb(0x3d5168)))
+                    .focus(|style| style.bg(rgb(0x3d5168)))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        let _ = write_message(
+                            io::stdout().lock(),
+                            &MenuEvent::Activate {
+                                revision,
+                                action: action.clone(),
+                            },
+                        );
+                        view.open_choices = None;
+                        cx.notify();
+                    }))
+            } else {
+                option.text_color(rgb(0x8795a7))
+            }
+        }));
+    }
+    group.into_any_element()
+}
+
 /// Child entry point, before the engine or Winit touches AppKit.
 pub fn run_child_if_requested() -> bool {
     if std::env::args_os().nth(1).as_deref() != Some(std::ffi::OsStr::new(CHILD_ARGUMENT)) {
@@ -317,6 +457,7 @@ pub fn run_child_if_requested() -> bool {
                     MenuView {
                         frame: initial,
                         last_presented: None,
+                        open_choices: None,
                         focus,
                     }
                 })
@@ -338,6 +479,7 @@ pub fn run_child_if_requested() -> bool {
                         if handle
                             .update(app, |model, window, cx| {
                                 if model.frame.screen.layout != frame.screen.layout {
+                                    model.open_choices = None;
                                     model.focus.focus(window);
                                 }
                                 model.frame = frame;

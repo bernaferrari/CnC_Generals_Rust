@@ -2,7 +2,7 @@
 //! Observable window behavior is unchanged.
 
 use super::font::Color;
-use super::messages::{GLM_GET_SELECTION, GLM_SET_SELECTION, WindowMessage};
+use super::messages::{GLM_GET_SELECTION, WindowMessage};
 use super::payload::{WindowMsgData, WindowMsgPayload, pop_payload, push_payload};
 use super::window_struct::{GameWindow, WindowWidget};
 
@@ -10,35 +10,6 @@ use super::window_struct::{GameWindow, WindowWidget};
 pub struct ListBoxSelectionResult {
     pub single: i32,
     pub multiple: Vec<i32>,
-}
-
-/// Select one enabled row on the receiving menu and deliver its selection callback.
-pub fn select_named_list_box_row(
-    name: &str,
-    index: usize,
-    effects: &mut super::WindowEventEffects<'_>,
-) -> bool {
-    if effects.menu_lifecycle_pending() || i32::try_from(index).is_err() {
-        return false;
-    }
-    let Some(window) = effects.with_manager_ref(|manager| {
-        let window = manager.find_window_by_name(name)?;
-        let receiving = window.borrow();
-        match receiving.widget() {
-            Some(WindowWidget::ListBox(list))
-                if receiving.is_enabled()
-                    && !receiving.is_hidden()
-                    && list.items().get(index).is_some_and(|item| item.enabled) => {}
-            _ => return None,
-        }
-        drop(receiving);
-        Some(window)
-    }) else {
-        return false;
-    };
-    effects
-        .send_system_message_to_rc(&window, WindowMessage::User(GLM_SET_SELECTION), index, 1)
-        .is_handled()
 }
 
 pub fn gadget_list_box_get_selected(
