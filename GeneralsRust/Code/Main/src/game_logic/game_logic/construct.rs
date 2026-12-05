@@ -141,7 +141,7 @@ impl GameLogic {
             host_logic_step_active: false,
             objects: HostObjectStore::new_for_world(&live_draw_playback_world),
             ai_groups: Default::default(),
-            warehouse_crippling_states: HashMap::new(),
+            warehouse_healing: Default::default(),
             sightings: Default::default(),
 
             players: HashMap::new(),
@@ -949,7 +949,7 @@ impl GameLogic {
         self.attack_events.clear();
         self.production_events.clear();
         self.production_spawn_completions.clear();
-        self.warehouse_crippling_states.clear();
+        self.warehouse_healing.clear();
         self.mission_scripts.clear_warehouse_set_values();
         self.host_dock_approach_queues.clear();
         self.sightings.clear();

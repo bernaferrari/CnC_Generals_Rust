@@ -598,7 +598,8 @@ fn warehouse_set_value_updates_live_host_stock() {
 
 #[test]
 fn warehouses_keep_script_values_and_heal_clocks_per_world() {
-    use crate::game_logic::{DockKind, host_supply_gather::WarehouseCripplingState};
+    use crate::game_logic::DockKind;
+    use generals_sim::resource_gathering::WarehouseCripplingState;
 
     fn world() -> (GameLogic, ObjectId) {
         let mut logic = GameLogic::new();
@@ -641,22 +642,14 @@ fn warehouses_keep_script_values_and_heal_clocks_per_world() {
         30
     );
 
-    first.warehouse_crippling_states.insert(
+    first.restore_warehouse_crippling_states(vec![(
         first_id,
-        WarehouseCripplingState {
-            last_health: 700.0,
-            healing_suppressed_until_frame: 101,
-            next_healing_frame: 111,
-        },
-    );
-    second.warehouse_crippling_states.insert(
+        WarehouseCripplingState::new(700.0, 101, 111),
+    )]);
+    second.restore_warehouse_crippling_states(vec![(
         second_id,
-        WarehouseCripplingState {
-            last_health: 300.0,
-            healing_suppressed_until_frame: 202,
-            next_healing_frame: 222,
-        },
-    );
+        WarehouseCripplingState::new(300.0, 202, 222),
+    )]);
     let first_clock = first.snapshot_warehouse_crippling_states()[0].1;
     let second_clock = second.snapshot_warehouse_crippling_states()[0].1;
     assert_ne!(first_clock, second_clock);

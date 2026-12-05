@@ -163,11 +163,7 @@ fn versioned_archive_roundtrip_preserves_typed_warehouse_crippling_record() {
     let mut source = GameLogic::new();
     source.restore_warehouse_crippling_states(vec![(
         warehouse,
-        crate::game_logic::host_supply_gather::WarehouseCripplingState {
-            last_health: 200.0,
-            healing_suppressed_until_frame: 100,
-            next_healing_frame: 130,
-        },
+        generals_sim::resource_gathering::WarehouseCripplingState::new(200.0, 100, 130),
     )]);
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -204,8 +200,8 @@ fn versioned_archive_roundtrip_preserves_typed_warehouse_crippling_record() {
     assert_eq!(states.len(), 1);
     assert_eq!(states[0].0, warehouse);
     assert_eq!(states[0].1.last_health.to_bits(), 200.0f32.to_bits());
-    assert_eq!(states[0].1.healing_suppressed_until_frame, 100);
-    assert_eq!(states[0].1.next_healing_frame, 130);
+    assert_eq!(states[0].1.deadlines.healing_suppressed_until_frame, 100);
+    assert_eq!(states[0].1.deadlines.next_healing_frame, 130);
 }
 
 #[test]

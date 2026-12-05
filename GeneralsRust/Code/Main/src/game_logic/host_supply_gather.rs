@@ -4,6 +4,7 @@
 
 use crate::game_logic::{DockKind, ObjectId};
 use generals_sim::docking::DYNAMIC_APPROACH_VECTOR_FLAG;
+use generals_sim::resource_gathering::{WarehouseCripplingState, WarehouseHealingRules};
 use glam::Vec3;
 
 /// C++ AI_DOCK session states that own an approach reservation.
@@ -290,47 +291,11 @@ fn warehouse_boxes_from_cash(cash: i32, value_per_box: i32) -> Option<i32> {
     Some(boxes as i32)
 }
 
-/// Healing observations and clocks owned by one live game instance.
-///
-/// C++ `SupplyWarehouseCripplingBehavior::xfer` writes
-/// `m_healingSupressedUntilFrame` + `m_nextHealingFrame`. `last_health` is the
-/// live `onDamage` stand-in: first observation below max re-arms suppression.
-/// Persist it so a mid-suppression load does not treat remaining damage as a
-/// fresh hit and restart the full SelfHealSupression window.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct WarehouseCripplingState {
-    pub last_health: f32,
-    pub healing_suppressed_until_frame: u32,
-    pub next_healing_frame: u32,
-}
-
-/// C++ `SupplyWarehouseCripplingBehavior::update` pulse after suppression.
-pub fn warehouse_crippling_heal_amount(
-    current_frame: u32,
-    current_health: f32,
-    max_health: f32,
-    last_health: f32,
-    healing_suppressed_until_frame: &mut u32,
-    next_healing_frame: &mut u32,
-) -> f32 {
-    use crate::game_logic::host_structure_economy_residual::{
-        SUPPLY_WAREHOUSE_SELF_HEAL_AMOUNT, SUPPLY_WAREHOUSE_SELF_HEAL_DELAY_FRAMES,
-        SUPPLY_WAREHOUSE_SELF_HEAL_SUPPRESSION_FRAMES,
-    };
-    if current_health + 0.01 < last_health {
-        *healing_suppressed_until_frame =
-            current_frame.saturating_add(SUPPLY_WAREHOUSE_SELF_HEAL_SUPPRESSION_FRAMES);
-        *next_healing_frame = *healing_suppressed_until_frame;
-    }
-    if max_health <= 0.0 || current_health >= max_health - f32::EPSILON {
-        return 0.0;
-    }
-    if current_frame < *healing_suppressed_until_frame || current_frame < *next_healing_frame {
-        return 0.0;
-    }
-    *next_healing_frame = current_frame.saturating_add(SUPPLY_WAREHOUSE_SELF_HEAL_DELAY_FRAMES);
-    SUPPLY_WAREHOUSE_SELF_HEAL_AMOUNT
-}
+pub(crate) const WAREHOUSE_HEALING_RULES: WarehouseHealingRules = WarehouseHealingRules {
+    suppression_frames: crate::game_logic::host_structure_economy_residual::SUPPLY_WAREHOUSE_SELF_HEAL_SUPPRESSION_FRAMES,
+    pulse_interval_frames: crate::game_logic::host_structure_economy_residual::SUPPLY_WAREHOUSE_SELF_HEAL_DELAY_FRAMES,
+    heal_amount: crate::game_logic::host_structure_economy_residual::SUPPLY_WAREHOUSE_SELF_HEAL_AMOUNT,
+};
 
 /// C++ `SupplyCenterDockUpdate::action` stealth grant gate:
 /// center STEALTHED and (`isTemporaryGrant` or docker lacks `CAN_STEALTH`).
@@ -428,26 +393,17 @@ pub fn collector_supply_lines_boost(
 }
 
 impl crate::game_logic::GameLogic {
-    /// Snapshot in stable ID order for the existing lifecycle-tail encoding.
     pub(crate) fn snapshot_warehouse_crippling_states(
         &self,
     ) -> Vec<(ObjectId, WarehouseCripplingState)> {
-        let mut entries: Vec<_> = self
-            .warehouse_crippling_states
-            .iter()
-            .map(|(id, state)| (*id, *state))
-            .collect();
-        entries.sort_by_key(|(id, _)| id.0);
-        entries
+        self.warehouse_healing.snapshot()
     }
 
-    /// Replace clocks only on the world being restored.
     pub(crate) fn restore_warehouse_crippling_states(
         &mut self,
         entries: Vec<(ObjectId, WarehouseCripplingState)>,
     ) {
-        self.warehouse_crippling_states.clear();
-        self.warehouse_crippling_states.extend(entries);
+        self.warehouse_healing.restore(entries);
     }
 
     /// C++ `SupplyWarehouseCripplingBehavior` + `WAREHOUSE_SET_VALUE` drain.
@@ -464,8 +420,8 @@ impl crate::game_logic::GameLogic {
         self.drain_warehouse_script_set_values_with_effects(effects);
         let frame = self.frame as u32;
         let objects = &self.objects;
-        self.warehouse_crippling_states.retain(|id, _| {
-            objects.get(id).is_some_and(|object| {
+        self.warehouse_healing.retain(|id| {
+            objects.get(&id).is_some_and(|object| {
                 object.is_alive()
                     && object.thing().template.dock_kind
                         == crate::game_logic::DockKind::SupplyWarehouse
@@ -494,27 +450,9 @@ impl crate::game_logic::GameLogic {
             }
             let max_h = obj.health.maximum.max(obj.max_health).max(1.0);
             let cur = obj.health.current;
-            // C++ onDamage resets SelfHealSupression. First observation below
-            // max means damage already happened (module would be awake).
-            let amount = {
-                let state =
-                    self.warehouse_crippling_states
-                        .entry(id)
-                        .or_insert(WarehouseCripplingState {
-                            last_health: if cur + 0.01 < max_h { max_h } else { cur },
-                            healing_suppressed_until_frame: u32::MAX,
-                            next_healing_frame: u32::MAX,
-                        });
-                let amount = warehouse_crippling_heal_amount(
-                    frame,
-                    cur,
-                    max_h,
-                    state.last_health,
-                    &mut state.healing_suppressed_until_frame,
-                    &mut state.next_healing_frame,
-                );
-                amount
-            };
+            let amount = self
+                .warehouse_healing
+                .next_pulse(id, frame, cur, max_h, WAREHOUSE_HEALING_RULES);
             // The module-state borrow ends before entering the receiving
             // world's synchronous Body/healing callbacks.
             if amount > 0.0 {
@@ -523,17 +461,14 @@ impl crate::game_logic::GameLogic {
                 self.apply_owned_healing_with_effects(id, amount, None, effects)?;
                 // C++ resumes the module update after attemptHealing and reads
                 // the body's post-callback health before deciding its cadence.
-                let still_original = self.objects.get(&id).is_some_and(|obj| {
-                    birth.ptr_eq(&std::sync::Arc::downgrade(&obj.visual_draw_identity_token))
-                });
-                if still_original {
-                    if let Some(state) = self.warehouse_crippling_states.get_mut(&id) {
-                        let obj = self.objects.get(&id).expect("validated warehouse birth");
-                        state.last_health = obj.health.current;
-                    }
+                if let Some(object) = self.objects.get(&id).filter(|object| {
+                    birth.ptr_eq(&std::sync::Arc::downgrade(&object.visual_draw_identity_token))
+                }) {
+                    self.warehouse_healing
+                        .observe_health(id, object.health.current);
                 }
-            } else if let Some(state) = self.warehouse_crippling_states.get_mut(&id) {
-                state.last_health = cur;
+            } else {
+                self.warehouse_healing.observe_health(id, cur);
             }
         }
         Ok(())
@@ -807,34 +742,6 @@ mod tests {
     }
 
     #[test]
-    fn warehouse_crippling_heals_after_suppression() {
-        let mut suppressed = 0;
-        let mut next = 0;
-        // Damage at frame 10 from 1000 → 200.
-        let first =
-            warehouse_crippling_heal_amount(10, 200.0, 1000.0, 1000.0, &mut suppressed, &mut next);
-        assert_eq!(first, 0.0);
-        assert_eq!(suppressed, 100);
-        assert_eq!(next, 100);
-        let mid =
-            warehouse_crippling_heal_amount(99, 200.0, 1000.0, 200.0, &mut suppressed, &mut next);
-        assert_eq!(mid, 0.0);
-        let heal =
-            warehouse_crippling_heal_amount(100, 200.0, 1000.0, 200.0, &mut suppressed, &mut next);
-        assert!((heal - 5.0).abs() < 0.01);
-        assert_eq!(next, 115);
-        let full = warehouse_crippling_heal_amount(
-            200,
-            1000.0,
-            1000.0,
-            1000.0,
-            &mut suppressed,
-            &mut next,
-        );
-        assert_eq!(full, 0.0);
-    }
-
-    #[test]
     fn warehouse_self_heal_uses_receiving_body_callback_without_an_emitter() {
         use crate::game_logic::combat::DamageType;
         use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
@@ -858,13 +765,33 @@ mod tests {
             (logic, id)
         }
 
-        let (mut receiving, id) = world();
+        let (mut uninterrupted, id) = world();
+        let (mut receiving, receiving_id) = world();
         let (peer, peer_id) = world();
+        assert_eq!(id, receiving_id);
         assert_eq!(id, peer_id);
-        receiving.frame = 0;
-        receiving.update_supply_warehouse_crippling().unwrap();
-        receiving.frame = 90;
-        receiving.update_supply_warehouse_crippling().unwrap();
+
+        uninterrupted.update_supply_warehouse_crippling().unwrap();
+        uninterrupted.frame = 45;
+        let builder = crate::save_load::SnapshotBuilder::new();
+        let saved = builder.create_world_snapshot(&uninterrupted).unwrap();
+        let bytes = saved.to_bytes().unwrap();
+        let decoded = crate::save_load::snapshot::WorldSnapshot::from_bytes(&bytes).unwrap();
+        builder.restore_from_snapshot(&decoded, &mut receiving).unwrap();
+        assert_eq!(receiving.frame, 45);
+
+        for world in [&mut uninterrupted, &mut receiving] {
+            world.frame = 89;
+            world.update_supply_warehouse_crippling().unwrap();
+            assert_eq!(world.host_object(id).unwrap().health.current, 200.0);
+            world.frame = 90;
+            world.update_supply_warehouse_crippling().unwrap();
+            assert_eq!(world.host_object(id).unwrap().health.current, 205.0);
+        }
+        assert_eq!(
+            receiving.snapshot_warehouse_crippling_states(),
+            uninterrupted.snapshot_warehouse_crippling_states()
+        );
 
         let healed = receiving.host_object(id).unwrap();
         assert!((healed.health.current - 205.0).abs() < 0.01);
@@ -883,21 +810,13 @@ mod tests {
         let mut source = crate::game_logic::GameLogic::new();
         source.restore_warehouse_crippling_states(vec![(
             id,
-            WarehouseCripplingState {
-                last_health: 200.0,
-                healing_suppressed_until_frame: 100,
-                next_healing_frame: 100,
-            },
+            WarehouseCripplingState::new(200.0, 100, 100),
         )]);
         let snap = source.snapshot_warehouse_crippling_states();
         let mut other = crate::game_logic::GameLogic::new();
         other.restore_warehouse_crippling_states(vec![(
             ObjectId(99),
-            WarehouseCripplingState {
-                last_health: 1.0,
-                healing_suppressed_until_frame: 1,
-                next_healing_frame: 1,
-            },
+            WarehouseCripplingState::new(1.0, 1, 1),
         )]);
         source.restore_warehouse_crippling_states(snap);
         let states = source.snapshot_warehouse_crippling_states();
@@ -908,27 +827,13 @@ mod tests {
         assert_eq!(states.len(), 1);
         assert_eq!(states[0].0, id);
         let mut state = states[0].1;
-        let mid = warehouse_crippling_heal_amount(
-            50,
-            200.0,
-            1000.0,
-            state.last_health,
-            &mut state.healing_suppressed_until_frame,
-            &mut state.next_healing_frame,
-        );
+        let mid = state.next_pulse(50, 200.0, 1000.0, WAREHOUSE_HEALING_RULES);
         assert_eq!(mid, 0.0);
         assert_eq!(
-            state.healing_suppressed_until_frame, 100,
+            state.deadlines.healing_suppressed_until_frame, 100,
             "mid-suppression load must not restart SelfHealSupression"
         );
-        let heal = warehouse_crippling_heal_amount(
-            100,
-            200.0,
-            1000.0,
-            state.last_health,
-            &mut state.healing_suppressed_until_frame,
-            &mut state.next_healing_frame,
-        );
+        let heal = state.next_pulse(100, 200.0, 1000.0, WAREHOUSE_HEALING_RULES);
         assert!((heal - 5.0).abs() < 0.01);
     }
 }

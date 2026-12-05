@@ -247,7 +247,7 @@ impl GameLogic {
         }
         // Object-local C++ behavior state starts with the new admitted
         // lifetime. Retire the host mirror even when a replacement reuses ID.
-        self.warehouse_crippling_states.remove(&object.id);
+        self.warehouse_healing.remove(object.id);
         object.visual_object_generation = self.allocate_visual_object_generation();
         object.visual_draw_identity_token = std::sync::Arc::new(());
         // Roster birth generations are local to their admitting world. A clone

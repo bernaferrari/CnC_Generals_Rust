@@ -12,7 +12,7 @@
 //! Restore always clears this world's map first so a load cannot leak its
 //! previous heal cadence into the restored state.
 
-use crate::game_logic::host_supply_gather::WarehouseCripplingState;
+use generals_sim::resource_gathering::WarehouseCripplingState;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
@@ -53,8 +53,8 @@ fn capture(game_logic: &GameLogic) -> Vec<WarehouseCripplingRecordSnapshot> {
         .map(|(id, state)| WarehouseCripplingRecordSnapshot {
             object_id: id,
             last_health_bits: state.last_health.to_bits(),
-            healing_suppressed_until_frame: state.healing_suppressed_until_frame,
-            next_healing_frame: state.next_healing_frame,
+            healing_suppressed_until_frame: state.deadlines.healing_suppressed_until_frame,
+            next_healing_frame: state.deadlines.next_healing_frame,
         })
         .collect()
 }
@@ -82,11 +82,11 @@ fn apply_payload(game_logic: &mut GameLogic, states: &[WarehouseCripplingRecordS
         .map(|entry| {
             (
                 entry.object_id,
-                WarehouseCripplingState {
-                    last_health: entry.last_health(),
-                    healing_suppressed_until_frame: entry.healing_suppressed_until_frame,
-                    next_healing_frame: entry.next_healing_frame,
-                },
+                WarehouseCripplingState::new(
+                    entry.last_health(),
+                    entry.healing_suppressed_until_frame,
+                    entry.next_healing_frame,
+                ),
             )
         })
         .collect();
@@ -100,7 +100,7 @@ fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_logic::host_supply_gather::warehouse_crippling_heal_amount;
+    use crate::game_logic::host_supply_gather::WAREHOUSE_HEALING_RULES;
 
     #[test]
     fn snapshot_round_trips_mid_suppression_heal_cadence() {
@@ -110,19 +110,11 @@ mod tests {
         // Damage at frame 10 → suppress until 100. Save mid-window at frame 50.
         source.restore_warehouse_crippling_states(vec![(
             warehouse,
-            WarehouseCripplingState {
-                last_health: 200.0,
-                healing_suppressed_until_frame: 100,
-                next_healing_frame: 100,
-            },
+            WarehouseCripplingState::new(200.0, 100, 100),
         )]);
         other_world.restore_warehouse_crippling_states(vec![(
             warehouse,
-            WarehouseCripplingState {
-                last_health: 400.0,
-                healing_suppressed_until_frame: 250,
-                next_healing_frame: 275,
-            },
+            WarehouseCripplingState::new(400.0, 250, 275),
         )]);
 
         let builder = super::super::SnapshotBuilder::new();
@@ -135,11 +127,7 @@ mod tests {
         let mut restored = GameLogic::new();
         restored.restore_warehouse_crippling_states(vec![(
             ObjectId(99),
-            WarehouseCripplingState {
-                last_health: 1.0,
-                healing_suppressed_until_frame: 1,
-                next_healing_frame: 1,
-            },
+            WarehouseCripplingState::new(1.0, 1, 1),
         )]);
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
@@ -148,10 +136,10 @@ mod tests {
         let states = restored.snapshot_warehouse_crippling_states();
         assert_eq!(states.len(), 1);
         assert_eq!(states[0].0, warehouse);
-        let mut state = states[0].1;
-        assert!((state.last_health - 200.0).abs() < 0.01);
-        assert_eq!(state.healing_suppressed_until_frame, 100);
-        assert_eq!(state.next_healing_frame, 100);
+        let mut clock = states[0].1;
+        assert!((clock.last_health - 200.0).abs() < 0.01);
+        assert_eq!(clock.deadlines.healing_suppressed_until_frame, 100);
+        assert_eq!(clock.deadlines.next_healing_frame, 100);
         assert_eq!(
             other_world.snapshot_warehouse_crippling_states()[0]
                 .1
@@ -160,27 +148,13 @@ mod tests {
             "restoring one same-ID world must leave the other world's clock intact"
         );
 
-        let mid = warehouse_crippling_heal_amount(
-            50,
-            200.0,
-            1000.0,
-            state.last_health,
-            &mut state.healing_suppressed_until_frame,
-            &mut state.next_healing_frame,
-        );
+        let mid = clock.next_pulse(50, 200.0, 1000.0, WAREHOUSE_HEALING_RULES);
         assert_eq!(mid, 0.0);
         assert_eq!(
-            state.healing_suppressed_until_frame, 100,
+            clock.deadlines.healing_suppressed_until_frame, 100,
             "mid-suppression load must not restart SelfHealSupression"
         );
-        let heal = warehouse_crippling_heal_amount(
-            100,
-            200.0,
-            1000.0,
-            state.last_health,
-            &mut state.healing_suppressed_until_frame,
-            &mut state.next_healing_frame,
-        );
+        let heal = clock.next_pulse(100, 200.0, 1000.0, WAREHOUSE_HEALING_RULES);
         assert!((heal - 5.0).abs() < 0.01);
     }
 
@@ -189,11 +163,7 @@ mod tests {
         let mut logic = GameLogic::new();
         logic.restore_warehouse_crippling_states(vec![(
             ObjectId(3),
-            WarehouseCripplingState {
-                last_health: 200.0,
-                healing_suppressed_until_frame: 90,
-                next_healing_frame: 90,
-            },
+            WarehouseCripplingState::new(200.0, 90, 90),
         )]);
         apply(None, &mut logic);
         assert!(logic.snapshot_warehouse_crippling_states().is_empty());
@@ -226,11 +196,7 @@ mod tests {
         let mut source = GameLogic::new();
         source.restore_warehouse_crippling_states(vec![(
             warehouse,
-            WarehouseCripplingState {
-                last_health: 200.0,
-                healing_suppressed_until_frame: 100,
-                next_healing_frame: 100,
-            },
+            WarehouseCripplingState::new(200.0, 100, 100),
         )]);
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();

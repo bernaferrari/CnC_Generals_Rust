@@ -312,11 +312,7 @@ mod tests {
         let mut source = crate::game_logic::GameLogic::new();
         source.restore_warehouse_crippling_states(vec![(
             warehouse,
-            crate::game_logic::host_supply_gather::WarehouseCripplingState {
-                last_health: 200.0,
-                healing_suppressed_until_frame: 100,
-                next_healing_frame: 130,
-            },
+            generals_sim::resource_gathering::WarehouseCripplingState::new(200.0, 100, 130),
         )]);
         let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)

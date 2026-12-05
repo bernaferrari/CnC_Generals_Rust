@@ -4,6 +4,11 @@ use generals_game_domain::primitives::{Coord3D, Real};
 use std::collections::HashMap;
 use std::hash::Hash;
 
+mod warehouse_healing;
+pub use warehouse_healing::{
+    WarehouseCripplingState, WarehouseHealingDeadlines, WarehouseHealingRules, WarehouseHealing,
+};
+
 /// Part of a Player's brain that tracks supply warehouses / centers and
 /// picks gather / return docks for trucks.
 ///

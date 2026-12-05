@@ -150,8 +150,7 @@ pub struct GameLogic {
     /// Ordered AIGroup membership owned by this simulation session.
     pub(crate) ai_groups: super::ai_group_owner::AiGroupOwner,
     /// C++ `SupplyWarehouseCripplingBehavior` clocks, scoped to this game.
-    pub(in crate::game_logic) warehouse_crippling_states:
-        HashMap<ObjectId, crate::game_logic::host_supply_gather::WarehouseCripplingState>,
+    pub(in crate::game_logic) warehouse_healing: generals_sim::resource_gathering::WarehouseHealing,
     pub(super) sightings: generals_sim::shroud::ObjectSightings,
 
     /// Canonical player state, including supplies, power, sciences and selection.

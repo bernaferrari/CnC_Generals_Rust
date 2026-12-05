@@ -126,8 +126,7 @@ pub struct SupplyWarehouseCripplingBehavior {
 
     // State tracking
     next_call_frame_and_phase: UnsignedInt,
-    healing_suppressed_until_frame: UnsignedInt,
-    next_healing_frame: UnsignedInt,
+    healing: generals_sim::resource_gathering::WarehouseHealingDeadlines,
 }
 
 impl SupplyWarehouseCripplingBehavior {
@@ -148,8 +147,7 @@ impl SupplyWarehouseCripplingBehavior {
                 .unwrap_or(crate::common::INVALID_ID),
             module_data,
             next_call_frame_and_phase: UPDATE_SLEEP_FOREVER.to_u32(),
-            healing_suppressed_until_frame: 0,
-            next_healing_frame: 0,
+            healing: Default::default(),
         })
     }
 
@@ -215,8 +213,7 @@ impl SupplyWarehouseCripplingBehavior {
         let data = self.module_data.read();
         let now = TheGameLogic::get_frame();
 
-        self.healing_suppressed_until_frame = now + data.self_heal_suppression;
-        self.next_healing_frame = self.healing_suppressed_until_frame;
+        self.healing.suppress_until(now + data.self_heal_suppression);
 
         Ok(())
     }
@@ -263,7 +260,7 @@ impl UpdateModuleInterface for SupplyWarehouseCripplingBehavior {
         let data = self.module_data.read();
         let now = TheGameLogic::get_frame();
 
-        self.next_healing_frame = now + data.self_heal_delay;
+        self.healing.next_healing_frame = now + data.self_heal_delay;
 
         // Attempt healing
         self.with_object_mut(|obj_guard| obj_guard.attempt_healing(data.self_heal_amount, None))??;
@@ -287,7 +284,7 @@ impl UpdateModuleInterface for SupplyWarehouseCripplingBehavior {
 
         // Delay between heals is also handled by sleeping the module
         Ok(UpdateSleepTime::from_u32(
-            self.next_healing_frame.saturating_sub(now),
+            self.healing.next_healing_frame.saturating_sub(now),
         ))
     }
 }
@@ -312,7 +309,7 @@ impl DamageModuleInterface for SupplyWarehouseCripplingBehavior {
         self.reset_self_heal_suppression()?;
 
         // We got hit, time to get up for work after a quick snooze
-        let sleep_time = self.healing_suppressed_until_frame.saturating_sub(now);
+        let sleep_time = self.healing.healing_suppressed_until_frame.saturating_sub(now);
         self.next_call_frame_and_phase = now.saturating_add(sleep_time);
         if let Some(obj) = (if self.object_id == crate::common::INVALID_ID {
             None
@@ -441,10 +438,10 @@ impl Snapshotable for SupplyWarehouseCripplingBehavior {
         xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase)
             .map_err(|e| format!("Failed to xfer update module base state: {}", e))?;
 
-        let mut healing_suppressed_until_frame = self.healing_suppressed_until_frame;
+        let mut healing_suppressed_until_frame = self.healing.healing_suppressed_until_frame;
         xfer.xfer_unsigned_int(&mut healing_suppressed_until_frame)
             .map_err(|e| format!("Failed to xfer healing_suppressed_until_frame: {:?}", e))?;
-        let mut next_healing_frame = self.next_healing_frame;
+        let mut next_healing_frame = self.healing.next_healing_frame;
         xfer.xfer_unsigned_int(&mut next_healing_frame)
             .map_err(|e| format!("Failed to xfer next_healing_frame: {:?}", e))?;
 
@@ -459,9 +456,9 @@ impl Snapshotable for SupplyWarehouseCripplingBehavior {
         xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)
             .map_err(|e| format!("Failed to xfer update module base state: {}", e))?;
 
-        xfer.xfer_unsigned_int(&mut self.healing_suppressed_until_frame)
+        xfer.xfer_unsigned_int(&mut self.healing.healing_suppressed_until_frame)
             .map_err(|e| format!("Failed to xfer healing_suppressed_until_frame: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.next_healing_frame)
+        xfer.xfer_unsigned_int(&mut self.healing.next_healing_frame)
             .map_err(|e| format!("Failed to xfer next_healing_frame: {:?}", e))?;
 
         Ok(())
