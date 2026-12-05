@@ -495,7 +495,7 @@ mod object_block_tests {
             let mut xfer = XferSave::new();
             xfer.open(path.to_string_lossy().into_owned()).unwrap();
             logic
-                .xfer_native_snapshot_with_campaign(&mut xfer, &mut Default::default())
+                .xfer_native_snapshot(&mut xfer)
                 .unwrap();
             xfer.close().unwrap();
             logic.clear_all_objects();
@@ -524,7 +524,7 @@ mod object_block_tests {
                 assert!(Arc::ptr_eq(&player.get_player_team_prototypes()[0], &prototype));
             }
             logic
-                .xfer_native_snapshot_with_campaign(&mut xfer, &mut Default::default())
+                .xfer_native_snapshot(&mut xfer)
                 .unwrap();
             xfer.close().unwrap();
             std::fs::remove_file(&path).unwrap();
@@ -664,7 +664,7 @@ mod object_block_tests {
             let mut save = XferSave::new();
             save.open(saved_file.to_string_lossy().into_owned()).unwrap();
             writer
-                .xfer_native_snapshot_with_campaign(&mut save, &mut Default::default())
+                .xfer_native_snapshot(&mut save)
                 .unwrap();
             save.close().unwrap();
 
@@ -672,7 +672,7 @@ mod object_block_tests {
                 let mut load = XferLoad::new();
                 load.open(saved_file.to_string_lossy().into_owned()).unwrap();
                 let result =
-                    receiver.xfer_native_snapshot_with_campaign(&mut load, &mut Default::default());
+                    receiver.xfer_native_snapshot(&mut load);
                 load.close().unwrap();
                 assert_eq!(result, Err(XferStatus::InvalidData));
             };

@@ -1,29 +1,8 @@
 impl GameLogic {
-    /// Transfer the native snapshot using the same implementation as the
-    /// registered bridge. Errors do not roll back earlier mutations or construction
-    /// side effects; this is not the host WorldSnapshot format.
+    /// Transfer the detached Core object stream. Offline saves capture the
+    /// campaign and world directly in Main's typed archive.
     pub fn xfer_native_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-        // Without a recipient, no load may mutate the world before discovering
-        // an active Campaign chunk. Explicit standalone readers pass an empty DTO.
-        if xfer.get_xfer_mode() == XferMode::Load
-            || self.campaign_session_requires_recipient
-            || self.game_mode == GAME_SINGLE_PLAYER
-        {
-            return Err(XferStatus::InvalidData);
-        }
-        self.xfer_native_snapshot_with_campaign(xfer, &mut Default::default())
-    }
-
-    /// Borrow the serializer's canonical campaign DTO for the original v5 byte codec.
-    /// Native Main uses its separate WorldSnapshot serializer with the same owner DTO.
-    pub fn xfer_native_snapshot_with_campaign(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        campaign: &mut game_engine::System::CampaignManagerXferState,
-    ) -> Result<(), XferStatus> {
-        xfer_game_logic_state_with_campaign(self, xfer, campaign)?;
-        self.admit_campaign_context(campaign);
-        Ok(())
+        xfer_game_logic_state(self, xfer)
     }
 
     pub fn admit_campaign_context(
@@ -31,10 +10,6 @@ impl GameLogic {
         campaign: &game_engine::System::CampaignManagerXferState,
     ) {
         self.campaign_session_is_challenge = campaign.is_challenge;
-        self.campaign_session_requires_recipient = campaign.is_challenge
-            || !campaign.campaign.is_empty()
-            || !campaign.mission.is_empty()
-            || campaign.challenge_info.is_some();
     }
 
     /// GameLogic.cpp:4584–4651 removes map actors in object-list order,

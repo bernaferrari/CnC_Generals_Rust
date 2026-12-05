@@ -42,6 +42,75 @@ fn fixture_save_info() -> SaveGameInfo {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn challenge_checkpoint_preserves_typed_lobby_record() {
+    use game_engine::System::{CampaignManagerXferState, ChallengeGameInfoXfer, ChallengeSlotXfer};
+
+    let root = tempfile::tempdir().expect("checkpoint directory");
+    let manager = SaveFileManager::with_save_directory(root.path().to_path_buf());
+    let mut lobby = ChallengeGameInfoXfer {
+        preorder_mask: 0x1234_5678,
+        crc_interval: 77,
+        in_game: true,
+        game_id: -17,
+        map_name: "Maps/Challenge/Challenge.map".into(),
+        map_crc: 91,
+        map_size: 123,
+        map_mask: -2,
+        seed: -3,
+        superweapon_restriction: 1,
+        starting_cash: 50_000,
+        ..Default::default()
+    };
+    lobby.slots[0] = ChallengeSlotXfer {
+        state: 5,
+        name: "AΩ".into(),
+        is_accepted: true,
+        is_muted: false,
+        color: 3,
+        start_pos: 2,
+        player_template: 6,
+        team_number: -1,
+        orig_color: 4,
+        orig_start_pos: -1,
+        orig_player_template: -1,
+    };
+    lobby.slots[7].name = "Peer".into();
+    lobby.slots[7].is_muted = true;
+    let state = CampaignManagerXferState {
+        campaign: "Challenge".into(),
+        campaign_label: "Generals Challenge".into(),
+        mission: "ChallengeFixture".into(),
+        mission_number: Some(3),
+        rank_points: 40,
+        difficulty: 2,
+        is_challenge: true,
+        challenge_info: Some(lobby),
+        generals_template: 6,
+    };
+
+    let (path, saved) = manager.save_campaign_checkpoint(
+        "Maps/Challenge/Challenge.map",
+        "Challenge checkpoint",
+        &state,
+    );
+    saved.expect("write the typed campaign archive");
+    assert_eq!(path, manager.get_save_path("00000000"));
+    let restored = manager
+        .read_campaign_state("00000000")
+        .expect("decode the saved campaign");
+    assert_eq!(restored.campaign, state.campaign);
+    assert_eq!(restored.campaign_label, state.campaign_label);
+    assert_eq!(restored.mission, state.mission);
+    assert_eq!(restored.mission_number, state.mission_number);
+    assert_eq!(restored.rank_points, state.rank_points);
+    assert_eq!(restored.difficulty, state.difficulty);
+    assert!(restored.is_challenge);
+    assert_eq!(restored.challenge_info, state.challenge_info);
+    assert_eq!(restored.generals_template, state.generals_template);
+}
+
 fn unique_fixture_directory() -> std::path::PathBuf {
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)

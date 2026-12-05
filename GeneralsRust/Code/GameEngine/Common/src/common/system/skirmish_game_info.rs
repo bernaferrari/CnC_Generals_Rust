@@ -3,7 +3,6 @@
 
 /// C++ `GameInfo.h` / `NetworkDefs.h`: `MAX_SLOTS = 8`.
 pub const SKIRMISH_MAX_SLOTS: usize = 8;
-pub const SKIRMISH_GAME_INFO_VERSION: u8 = 4;
 
 /// One slot of C++ `SkirmishGameInfo::xfer` (GameInfo.cpp:1488-1588).
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]

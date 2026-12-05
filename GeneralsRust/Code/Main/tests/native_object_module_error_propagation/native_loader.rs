@@ -12,19 +12,15 @@ use std::path::PathBuf;
 const NATIVE_NAME: &str = "NativeModuleErrorReceivingFixture";
 const SECOND_ID: u32 = ID + 1;
 
-// Supplies only the trait-object boundary required by the real System loader.
-// Both this adapter and the production registered bridge call the same facade.
-struct LocalSnapshot<'a>(
-    &'a mut NativeLogic,
-    &'a mut game_engine::System::CampaignManagerXferState,
-);
+// Supplies only the trait-object boundary required by the file loader.
+struct LocalSnapshot<'a>(&'a mut NativeLogic);
 
 impl NativeSnapshot for LocalSnapshot<'_> {
     fn crc(&mut self, _: &mut dyn NativeXfer) -> Result<(), NativeStatus> {
         Ok(())
     }
     fn xfer(&mut self, xfer: &mut dyn NativeXfer) -> Result<(), NativeStatus> {
-        self.0.xfer_native_snapshot_with_campaign(xfer, self.1)
+        self.0.xfer_native_snapshot(xfer)
     }
     fn load_post_process(&mut self) -> Result<(), NativeStatus> {
         panic!("fixture observes deferred registration, not execution of native postprocessing")
@@ -307,7 +303,7 @@ pub(super) fn execute(case: &str) {
         save.close().unwrap();
     }
     let valid = std::fs::read(&valid_path).unwrap();
-    assert_eq!(valid[0], 10, "actual native GameLogic current version");
+    assert_eq!(valid[0], 11, "detached Core object stream version");
     let mut ai_prefix = vec![AI_TAG.len() as u8];
     ai_prefix.extend_from_slice(AI_TAG.as_bytes());
     let ai_rows = occurrences(&valid, &ai_prefix);
@@ -483,8 +479,7 @@ pub(super) fn execute(case: &str) {
     load.set_post_process_snapshot_callback(Some(Box::new(move || {
         queued_callback.fetch_add(1, Ordering::SeqCst);
     })));
-    let mut campaign = game_engine::System::CampaignManagerXferState::default();
-    let result = load.xfer_snapshot(&mut LocalSnapshot(&mut receiver, &mut campaign));
+    let result = load.xfer_snapshot(&mut LocalSnapshot(&mut receiver));
     if malformed {
         assert_eq!(result, Err(NativeStatus::ReadError));
         // C++ Object construction itself registers the object with GameLogic

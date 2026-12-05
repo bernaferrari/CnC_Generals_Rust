@@ -1109,7 +1109,7 @@ End
         let mut save = XferSave::new();
         save.open(file.to_string_lossy().into_owned()).unwrap();
         source
-            .xfer_native_snapshot_with_campaign(&mut save, &mut Default::default())
+            .xfer_native_snapshot(&mut save)
             .unwrap();
         save.close().unwrap();
     }
@@ -1128,16 +1128,11 @@ End
         crate::contain_module_overrides::ensure_module_overrides_installed().unwrap();
         assert_eq!(load_templates_from_ini_text(authored, "core-wake.ini"), 1);
     });
-    let mut campaign = Default::default();
     {
         let mut load = XferLoad::new();
         load.open(file.to_string_lossy().into_owned()).unwrap();
-        let mut snapshot = CampaignGameLogicSnapshot {
-            logic: &mut receiving,
-            campaign: &mut campaign,
-        };
-        XferSnapshotTrait::xfer(&mut snapshot, &mut load).unwrap();
-        XferSnapshotTrait::load_post_process(&mut snapshot).unwrap();
+        receiving.xfer_native_snapshot(&mut load).unwrap();
+        receiving.load_post_process().unwrap();
         load.close().unwrap();
     }
     std::fs::remove_file(file).unwrap();
@@ -1269,7 +1264,7 @@ End
         let mut save = XferSave::new();
         save.open(file.to_string_lossy().into_owned()).unwrap();
         source
-            .xfer_native_snapshot_with_campaign(&mut save, &mut Default::default())
+            .xfer_native_snapshot(&mut save)
             .unwrap();
         save.close().unwrap();
     }
@@ -1290,13 +1285,8 @@ End
     {
         let mut load = XferLoad::new();
         load.open(file.to_string_lossy().into_owned()).unwrap();
-        let mut campaign = Default::default();
-        let mut snapshot = CampaignGameLogicSnapshot {
-            logic: &mut receiving,
-            campaign: &mut campaign,
-        };
-        XferSnapshotTrait::xfer(&mut snapshot, &mut load).unwrap();
-        XferSnapshotTrait::load_post_process(&mut snapshot).unwrap();
+        receiving.xfer_native_snapshot(&mut load).unwrap();
+        receiving.load_post_process().unwrap();
         load.close().unwrap();
     }
     std::fs::remove_file(file).unwrap();

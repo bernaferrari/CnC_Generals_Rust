@@ -295,7 +295,6 @@ pub struct GameLogic {
 
     // Game state
     game_mode: Int,
-    campaign_session_requires_recipient: bool,
     campaign_session_is_challenge: bool,
     saved_skirmish_info: Option<game_engine::System::ChallengeGameInfoXfer>,
     game_paused: Bool,
@@ -402,7 +401,6 @@ impl GameLogic {
             frame_objects_changed_trigger_areas: 0,
 
             game_mode: GAME_NONE,
-            campaign_session_requires_recipient: false,
             campaign_session_is_challenge: false,
             saved_skirmish_info: None,
             game_paused: false,

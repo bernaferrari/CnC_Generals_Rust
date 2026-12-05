@@ -73,7 +73,7 @@ fn object_restore_binds_receiving_team_handles_in_admission_order() {
         let mut save = XferSave::new();
         save.open(file.to_string_lossy().into_owned()).unwrap();
         source_logic
-            .xfer_native_snapshot_with_campaign(&mut save, &mut Default::default())
+            .xfer_native_snapshot(&mut save)
             .unwrap();
         save.close().unwrap();
     });
@@ -93,18 +93,13 @@ fn object_restore_binds_receiving_team_handles_in_admission_order() {
     with_active_stores(&source, || {
         assert!(OBJECT_REGISTRY.get_object(MEMBER).is_some());
         let mut logic = GameLogic::new_with_engine_stores(receiving.clone());
-        let mut campaign = Default::default();
-        let mut world_snapshot = CampaignGameLogicSnapshot {
-            logic: &mut logic,
-            campaign: &mut campaign,
-        };
         assert!(team.read().unwrap().get_members().is_empty());
         assert!(other.read().unwrap().get_members().is_empty());
         let mut load = XferLoad::new();
         load.open(file.to_string_lossy().into_owned()).unwrap();
-        world_snapshot.xfer(&mut load).unwrap();
+        logic.xfer_native_snapshot(&mut load).unwrap();
         load.close().unwrap();
-        world_snapshot.load_post_process().unwrap();
+        logic.load_post_process().unwrap();
 
         assert_eq!(team.read().unwrap().get_members(), [MEMBER, MEMBER + 1]);
         assert_eq!(other.read().unwrap().get_members(), [MEMBER + 2]);
@@ -167,7 +162,7 @@ fn core_object_xfer_rejects_duplicate_saved_identity() {
         let mut save = XferSave::new();
         save.open(file.to_string_lossy().into_owned()).unwrap();
         writer
-            .xfer_native_snapshot_with_campaign(&mut save, &mut Default::default())
+            .xfer_native_snapshot(&mut save)
             .unwrap();
         save.close().unwrap();
 
@@ -199,7 +194,7 @@ fn core_object_xfer_rejects_duplicate_saved_identity() {
         let mut load = XferLoad::new();
         load.open(file.to_string_lossy().into_owned()).unwrap();
         let status =
-            receiver.xfer_native_snapshot_with_campaign(&mut load, &mut Default::default());
+            receiver.xfer_native_snapshot(&mut load);
         load.close().unwrap();
         std::fs::remove_file(&file).unwrap();
         assert_eq!(status, Err(XferStatus::InvalidData));

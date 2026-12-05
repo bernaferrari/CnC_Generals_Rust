@@ -264,15 +264,15 @@ fn xfer_polygon_snapshot(poly: &mut crate::polygon_trigger::PolygonTrigger, xfer
     crate::common::types::Snapshot::xfer(poly, &mut bridge);
 }
 
-fn xfer_game_logic_state_with_campaign(
-    logic: &mut GameLogic,
-    xfer: &mut dyn Xfer,
-    campaign: &mut game_engine::System::CampaignManagerXferState,
-) -> Result<(), XferStatus> {
-    // C++ GameLogic::xfer currentVersion = 10 (GameLogic.cpp).
-    let current_version: XferVersion = 10;
+fn xfer_game_logic_state(logic: &mut GameLogic, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
+    // Version 11 keeps this test stream distinct from the original GameLogic
+    // layout, which included a position-dependent campaign section.
+    let current_version: XferVersion = 11;
     let mut version = current_version;
     xfer.xfer_version(&mut version, current_version)?;
+    if version != current_version {
+        return Err(XferStatus::InvalidData);
+    }
 
     xfer.xfer_unsigned_int(&mut logic.frame)?;
 
@@ -321,7 +321,6 @@ fn xfer_game_logic_state_with_campaign(
         xfer_game_logic_objects_load(logic, xfer, object_count)?;
     }
 
-    xfer_campaign_manager_snapshot(xfer, campaign)?;
     xfer_cave_system_snapshot(logic, xfer)?;
     let world = logic.owning_world_services().ok_or(XferStatus::InvalidData)?;
 
@@ -481,10 +480,3 @@ fn xfer_buildable_overrides_sentinel(
 
 #[cfg(test)]
 mod partition_snapshot_owner_tests;
-
-#[cfg(test)]
-fn xfer_game_logic_state(logic: &mut GameLogic, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-    // Existing empty standalone byte-layout controls supply an explicit DTO.
-    assert!(!logic.campaign_session_requires_recipient);
-    xfer_game_logic_state_with_campaign(logic, xfer, &mut Default::default())
-}

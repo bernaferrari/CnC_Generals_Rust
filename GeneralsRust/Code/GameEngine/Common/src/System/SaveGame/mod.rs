@@ -5,7 +5,7 @@
 use crate::common::ini::ini_game_data::get_global_data;
 use std::path::PathBuf;
 
-pub mod campaign_xfer;
+mod campaign_state;
 pub mod game_state;
 
 pub use game_state::{
@@ -13,7 +13,7 @@ pub use game_state::{
     format_save_list_date_time,
 };
 
-pub use campaign_xfer::{
+pub use campaign_state::{
     CHALLENGE_MAX_SLOTS, CampaignManagerXferState, ChallengeGameInfoXfer, ChallengeSlotXfer,
 };
 pub(crate) fn default_save_directory() -> PathBuf {
