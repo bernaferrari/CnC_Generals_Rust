@@ -71,6 +71,7 @@ pub struct ParadropMissionSnapshot {
     pub id: u32,
     pub kind: crate::game_logic::host_paradrop::HostParadropKind,
     pub source_object: crate::game_logic::ObjectId,
+    pub transport_object_id: Option<crate::game_logic::ObjectId>,
     pub source_team: crate::game_logic::Team,
     pub source_owner_player_id: Option<u32>,
     pub target_position_bits: [u32; 3],
@@ -145,6 +146,7 @@ fn paradrop_to_typed(m: &HostParadropMission) -> ParadropMissionSnapshot {
         id: m.id,
         kind: m.kind,
         source_object: m.source_object,
+        transport_object_id: m.transport_object_id,
         source_team: m.source_team,
         source_owner_player_id: m.source_owner_player_id,
         target_position_bits: vec3_bits(m.target_position),
@@ -162,6 +164,7 @@ fn paradrop_to_runtime(m: &ParadropMissionSnapshot) -> HostParadropMission {
         id: m.id,
         kind: m.kind,
         source_object: m.source_object,
+        transport_object_id: m.transport_object_id,
         source_team: m.source_team,
         source_owner_player_id: m.source_owner_player_id,
         target_position: vec3_from_bits(m.target_position_bits),
@@ -299,8 +302,17 @@ pub(crate) fn validate_typed_payload(
     payload: &DeliverPayloadRecordSnapshot,
 ) -> SaveLoadResult<()> {
     let mut ids = std::collections::HashSet::new();
+    let mut transports = std::collections::HashSet::new();
     for row in &payload.paradrop_missions {
-        if !ids.insert(row.id) || row.unit_template.is_empty() || !finite_vec3(row.target_position_bits) {
+        use crate::game_logic::host_paradrop::HostParadropPhase;
+        if !ids.insert(row.id)
+            || row.unit_template.is_empty()
+            || row.spawned_unit_ids.len() > row.unit_count as usize
+            || row.transport_object_id.is_some_and(|id| !transports.insert(id))
+            || (matches!(row.phase, HostParadropPhase::Approaching | HostParadropPhase::Dropping)
+                && row.transport_object_id.is_none())
+            || !finite_vec3(row.target_position_bits)
+        {
             return Err(corrupted("invalid or duplicate DPLS paradrop mission"));
         }
     }
@@ -479,6 +491,143 @@ mod tests {
     }
 
     #[test]
+    fn ranger_paradrop_resumes_stagger_and_keeps_a_container_for_each_rider() {
+        use crate::assets::pristine_bones::{PristineBoneAssets, PristineBoneSource};
+        use crate::command_system::SpecialPowerType;
+        use crate::game_logic::host_paradrop::{
+            AMERICA_RANGER_TEMPLATE, PARADROP_DROP_DELAY_FRAMES, PARADROP_PARACHUTE_CONTAINER,
+        };
+        use crate::game_logic::{Player, ScriptPresentationEffects};
+
+        struct NoBones;
+        impl PristineBoneAssets for NoBones {
+            fn pristine_bones_for_draws(
+                &self,
+                _: &PristineBoneSource<'_>,
+                _: &str,
+                _: i32,
+                _: usize,
+            ) -> Result<Vec<glam::Mat4>, String> {
+                Ok(Vec::new())
+            }
+        }
+
+        let mut world = GameLogic::new();
+        world.admit_object_ini_sources([(
+            "paradrop-delivery.ini".into(),
+            r#"
+Object DropSource
+ KindOf = STRUCTURE
+End
+Object AmericaInfantryRanger
+ KindOf = INFANTRY
+End
+Object AmericaJetCargoPlane
+ KindOf = AIRCRAFT VEHICLE
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 800
+  InitialHealth = 800
+ End
+End
+Object AmericaParachute
+ KindOf = PARACHUTE
+ Behavior = ParachuteContain ModuleTag_Parachute
+  AllowInsideKindOf = INFANTRY
+  ParachuteOpenDist = 25
+ End
+ Behavior = PhysicsBehavior ModuleTag_Physics
+  Mass = 1
+ End
+End
+"#.into(),
+        )]).unwrap();
+        world.add_player(Player::new(1, Team::USA, "Paradrops", true));
+        let source = world.create_object_for_player("DropSource", 1, Vec3::ZERO).unwrap();
+        let drop = world.queue_paradrop(
+            &SpecialPowerType::Paradrop, source, Vec3::new(240.0, 0.0, 180.0)
+        ).unwrap();
+
+        let plane = world.host_paradrops.get(drop).unwrap().transport_object_id.unwrap();
+        let interval = PARADROP_DROP_DELAY_FRAMES + 1;
+        let mut effects = ScriptPresentationEffects {
+            pristine_bones: Some(&NoBones),
+            ..Default::default()
+        };
+        let mut arrival = None;
+        let mut first_release = None;
+        let mut overlapping = None;
+        let mut released_frames = Vec::new();
+        for frame in 0..200 {
+            world.frame = frame;
+            world.update_paradrop_cargo_planes();
+            if first_release.is_some_and(|first| frame >= first + 2 * interval) {
+                world.update_paradrops_with_effects(&mut effects);
+            } else {
+                world.update_paradrops();
+            }
+
+            let mission = world.host_paradrops.get(drop).unwrap();
+            if mission.phase == HostParadropPhase::Dropping {
+                arrival.get_or_insert(frame);
+            }
+            if mission.spawned_unit_ids.len() > released_frames.len() {
+                assert_eq!(mission.spawned_unit_ids.len(), released_frames.len() + 1);
+                released_frames.push(frame);
+                first_release.get_or_insert(frame);
+                let latest = world.get_objects().lookup(mission.spawned_unit_ids.last().unwrap()).unwrap();
+                let chute = world.get_objects().lookup(&latest.contained_by.unwrap()).unwrap();
+                let carrier = world.get_objects().lookup(&plane).unwrap();
+                assert_eq!(chute.get_position(), carrier.get_position() - Vec3::Y * 10.0);
+            }
+            if mission.phase == HostParadropPhase::Completed {
+                break;
+            }
+            if first_release.is_some_and(|first| frame == first + 1) {
+                let other = world.queue_paradrop(
+                    &SpecialPowerType::Paradrop, source, Vec3::new(240.0, 0.0, 180.0)
+                ).unwrap();
+                overlapping = Some(other);
+                assert_ne!(world.host_paradrops.get(other).unwrap().transport_object_id, Some(plane));
+                let typed = capture_record(&world).unwrap().unwrap();
+                apply(None, &mut world).unwrap();
+                apply(Some(&typed), &mut world).unwrap();
+                let mission = world.host_paradrops.get(drop).unwrap();
+                assert_eq!(mission.spawned_unit_ids.len(), 1);
+                assert_eq!(mission.drop_frame, first_release.unwrap() + interval);
+                assert_eq!(mission.transport_object_id, Some(plane));
+                // This field is a transient cargo steering cache. Simulate a freshly loaded plane.
+                world.host_object_mut(plane).unwrap().paradrop_transport_target = None;
+            }
+        }
+        let first = first_release.expect("actual inbound plane released payload");
+        let door_delay = crate::game_logic::host_deliver_payload::CARGO_PLANE_DOOR_DELAY_FRAMES;
+        assert_eq!(first, arrival.expect("aircraft reached delivery point") + door_delay + 1);
+        assert_eq!(released_frames, (0..5).map(|i| first + i * interval).collect::<Vec<_>>());
+        assert!(
+            world.host_paradrops.get(overlapping.unwrap()).unwrap().is_pending(),
+            "one plane completing must not retire the overlapping delivery",
+        );
+
+        let mission = world.host_paradrops.get(drop).unwrap();
+        assert_eq!(mission.phase, HostParadropPhase::Completed);
+        let mut chutes = std::collections::HashSet::new();
+        for &id in &mission.spawned_unit_ids {
+            let rider = world.get_objects().lookup(&id).unwrap();
+            assert_eq!(rider.template_name, AMERICA_RANGER_TEMPLATE);
+            assert_eq!(rider.owner_player_id, Some(1));
+            assert!(rider.is_held_disabled());
+            let chute = rider.contained_by.expect("one chute per released Ranger");
+            assert!(chutes.insert(chute));
+            let container = world.get_objects().lookup(&chute).unwrap();
+            assert_eq!(container.template_name, PARADROP_PARACHUTE_CONTAINER);
+            assert_eq!(container.contained_units(), vec![id]);
+            assert_eq!(container.parachute_landing_override(), Some(mission.target_position));
+        }
+        assert_eq!(chutes.len(), 5);
+        assert!(world.host_paradrops.parachutes_dropped >= 5);
+    }
+
+    #[test]
     fn snapshot_round_trips_mid_flight_paradrop_leaflet_sneak() {
         let mut source = GameLogic::new();
         let drop_id = source.host_paradrops.queue(
@@ -580,6 +729,7 @@ mod typed_wire_tests {
                 id: 0,
                 kind: HostParadropKind::AmericaParadrop,
                 source_object: ObjectId(7),
+                transport_object_id: Some(ObjectId(19)),
                 source_team: Team::USA,
                 source_owner_player_id: Some(0),
                 target_position_bits: [

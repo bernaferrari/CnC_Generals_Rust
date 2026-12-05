@@ -232,6 +232,10 @@ impl GameLogic {
         start: i32,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<glam::Mat4>> {
+        // A simulation-only world can run the contain module without a Drawable.
+        if effects.pristine_bones.is_none() && effects.view.is_none() {
+            return Ok(None);
+        }
         let source = self
             .current_native_slave_source(id, self.local_player_id().unwrap_or(0))
             .map_err(|error| {

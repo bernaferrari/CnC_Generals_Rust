@@ -344,14 +344,43 @@ impl GameLogic {
             head_off_map_exit_point_residual, is_off_map_residual,
         };
         use crate::game_logic::host_paradrop::{
-            PARADROP_DELIVERY_DISTANCE, PARADROP_PARACHUTE_CONTAINER,
+            HostParadropPhase, PARADROP_DELIVERY_DISTANCE, PARADROP_PARACHUTE_CONTAINER,
+            PARADROP_PRE_OPEN_DISTANCE,
         };
+
+        use crate::game_logic::host_enum_table_residual::{
+            door_1_closing_model_bit, door_1_opening_model_bit,
+        };
+        let closing = 1_u128 << door_1_closing_model_bit();
+        let opening = 1_u128 << door_1_opening_model_bit();
+        let mut authored = std::collections::BTreeMap::new();
+        for (mission, id, phase, target) in self.host_paradrops.authored_transports() {
+            let Some(plane) = self.objects.get_mut(&id).filter(|plane| plane.is_alive()) else {
+                self.host_paradrops.finish_transport(mission);
+                continue;
+            };
+            if matches!(phase, HostParadropPhase::Completed | HostParadropPhase::Cancelled) {
+                if plane.paradrop_transport_target.is_none_or(|dest| dest == target) {
+                    let yaw = plane.get_orientation();
+                    plane.paradrop_transport_target = Some(head_off_map_exit_point_residual(
+                        plane.get_position(), yaw.cos(), yaw.sin(),
+                        self.world_min.x, self.world_min.z, self.world_max.x, self.world_max.z,
+                    ));
+                    plane.kill_delivery_radius_decal();
+                    plane.model_condition_bits = (plane.model_condition_bits & !opening) | closing;
+                }
+            } else {
+                // A restored plane can recover its ingress target directly from its mission.
+                plane.paradrop_transport_target = Some(target);
+            }
+            authored.insert(id, (mission, phase));
+        }
 
         let is_payload = |object: &crate::game_logic::Object| object.paradrop_parachute;
         let (tids, existing_payloads) =
             self.collect_delivery_flight_objects(|object| object.paradrop_transport_target.is_some(), is_payload);
         let has_transports = !tids.is_empty();
-        let mut drops: Vec<(Team, Option<u32>, Vec3, ObjectId)> = Vec::new();
+        let mut drops = Vec::new();
         let mut leave = Vec::new();
         for id in tids {
             let Some(o) = self.objects.get_mut(&id) else {
@@ -360,6 +389,7 @@ impl GameLogic {
             let Some(target) = o.paradrop_transport_target else {
                 continue;
             };
+            let owns_delivery = authored.get(&id).copied();
             let pos = o.get_position();
             let dest_off_map = is_off_map_residual(
                 target,
@@ -374,7 +404,7 @@ impl GameLogic {
             let speed = 18.0_f32;
             let mut new_pos = pos;
             new_pos.y = new_pos.y.max(150.0);
-            if dist > 1.0 {
+            if dist > 1.0 || (dist > 0.0 && owns_delivery.is_some()) {
                 let step = speed.min(dist);
                 new_pos.x += dx / dist * step;
                 new_pos.z += dz / dist * step;
@@ -387,7 +417,23 @@ impl GameLogic {
                 o.set_orientation_with_partition_owner(dz.atan2(dx), &mut self.partition_manager);
             }
             let Some(o) = self.objects.get_mut(&id) else { continue };
-            if !dest_off_map && dist <= PARADROP_DELIVERY_DISTANCE {
+            if let Some((mission, phase)) = owns_delivery {
+                let remaining = glam::Vec2::new(target.x - new_pos.x, target.z - new_pos.z);
+                let inbound = remaining.length_squared() < dist * dist;
+                // DeliverPayloadAIUpdate uses PreOpenDistance only while closing
+                // on the target. A plane already at its destination can deliver.
+                if phase == HostParadropPhase::Approaching
+                    && !dest_off_map
+                    && (dist == 0.0
+                        || (inbound && remaining.length_squared() < PARADROP_PRE_OPEN_DISTANCE.powi(2)))
+                {
+                    o.model_condition_bits = (o.model_condition_bits & !closing) | opening;
+                    self.host_paradrops.begin_tier_one_delivery(mission, self.frame);
+                }
+                if dist <= speed && !dest_off_map {
+                    o.movement.velocity = Vec3::ZERO;
+                }
+            } else if !dest_off_map && dist <= PARADROP_DELIVERY_DISTANCE {
                 let team = o.team;
                 let owner_player_id = o.owner_player_id;
                 let producer = o.producer_id.unwrap_or(id);
@@ -417,10 +463,13 @@ impl GameLogic {
             }
         }
         for id in leave {
+            if let Some(&(mission, _)) = authored.get(&id) {
+                self.host_paradrops.finish_transport(mission);
+            }
             self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
         }
         for (team, owner_player_id, target, producer) in drops {
-            // Drop a residual parachute marker over the LZ (infantry still from host_paradrops).
+            // Other residual deliveries still display their existing drop marker.
             let drop_pos = Vec3::new(target.x, 100.0, target.z);
             if let Some(pid) = self.create_object_for_owner_or_team_with_effects(
                 PARADROP_PARACHUTE_CONTAINER,

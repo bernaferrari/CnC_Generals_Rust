@@ -1317,6 +1317,7 @@ mod tests {
                 id: 0,
                 kind: HostParadropKind::AmericaParadrop,
                 source_object: ObjectId(7),
+                transport_object_id: Some(crate::game_logic::ObjectId(19)),
                 source_team: Team::USA,
                 source_owner_player_id: Some(0),
                 target_position_bits: [

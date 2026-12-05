@@ -87,19 +87,28 @@ impl GameLogic {
             unit_count,
         );
 
-        // One DeliverPayload plane (hq-byyds). OCL TransportOnly plus
-        // spawn_paradrop_cargo_plane used to create two AmericaJetCargoPlanes.
-        let _cargo_id = self.host_deliver_payloads.queue_for_owner(
-            crate::game_logic::host_deliver_payload::HostDeliverPayloadKind::AmericaParadrop,
-            source_object,
-            source_team,
-            source_owner_player_id,
-            target_position,
-            frame,
-            String::new(),
+        let authored = self.has_authored_paradrop_parachute()
+            && self.host_paradrops.get(id).is_some_and(|mission| mission.is_tier_one_ranger_delivery());
+        let plane = self.spawn_paradrop_cargo_plane_with_effects(
+            source_object, target_position, effects,
         );
-        let _ =
-            self.spawn_paradrop_cargo_plane_with_effects(source_object, target_position, effects);
+        if authored {
+            if let Some(transport) = plane {
+                self.host_paradrops.bind_tier_one_transport(id, transport);
+            } else {
+                self.host_paradrops.cancel_drop(id);
+            }
+        } else {
+            self.host_deliver_payloads.queue_for_owner(
+                crate::game_logic::host_deliver_payload::HostDeliverPayloadKind::AmericaParadrop,
+                source_object,
+                source_team,
+                source_owner_player_id,
+                target_position,
+                frame,
+                String::new(),
+            );
+        }
 
         self.queue_audio_event(
             AudioEventRequest::new(kind.activate_audio())
@@ -178,6 +187,13 @@ impl GameLogic {
 
         let plans = self.host_paradrops.plan_due_drops(self.frame);
         for plan in plans {
+            if plan.transport_object_id.is_some() {
+                if let Err(error) = self.release_tier_one_ranger(&plan, effects) {
+                    self.host_paradrops.cancel_drop(plan.mission_id);
+                    log::error!("Ranger paradrop {}: {error}", plan.mission_id);
+                }
+                continue;
+            }
             if !self.templates.contains_key(&plan.unit_template) {
                 self.ensure_paradrop_kind_template(plan.kind);
             }
@@ -238,21 +254,7 @@ impl GameLogic {
             self.host_paradrops
                 .record_drop_complete(plan.mission_id, spawned);
 
-            // Complete matching DeliverPayload cargo residual bookkeeping
-            // (AmericaJetCargoPlane honesty; infantry already spawned above).
-            let cargo_due = self.host_deliver_payloads.plan_due_drops(self.frame);
-            for cargo_plan in cargo_due {
-                if cargo_plan.kind
-                    == crate::game_logic::host_deliver_payload::HostDeliverPayloadKind::AmericaParadrop
-                    && cargo_plan.source_object == plan.source_object
-                {
-                    self.host_deliver_payloads.record_drop_complete(
-                        cargo_plan.mission_id,
-                        Vec::new(),
-                        0,
-                    );
-                }
-            }
+            self.complete_residual_paradrop_cargo(plan.source_object);
 
             log::info!(
                 "Host paradrop {} mission {} completed at {:?} (spawned={}/{})",
@@ -265,13 +267,131 @@ impl GameLogic {
         }
     }
 
-    /// Queue a host residual GLA Rebel Ambush mission from DoSpecialPower.
-    /// Returns mission id when the power maps to a supported residual kind.
+    pub(in crate::game_logic) fn has_authored_paradrop_parachute(&self) -> bool {
+        use crate::game_logic::host_paradrop::PARADROP_PARACHUTE_CONTAINER;
+        self.templates
+            .get(PARADROP_PARACHUTE_CONTAINER)
+            .is_some_and(|template| template.contain_module.parachute.is_some())
+    }
+
+    fn release_tier_one_ranger(
+        &mut self,
+        plan: &crate::game_logic::host_paradrop::HostParadropDropPlan,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        use crate::game_logic::host_paradrop::PARADROP_PARACHUTE_CONTAINER;
+
+        let Some(mission) = self.host_paradrops.get(plan.mission_id) else {
+            return Ok(());
+        };
+        let ordinal = mission.spawned_unit_ids.len();
+        let transport = plan.transport_object_id.ok_or_else(|| {
+            generals_sim::GameLogicError::Configuration("Ranger paradrop has no transport".into())
+        })?;
+        let Some(plane) = self.objects.get(&transport).filter(|plane| plane.is_alive()) else {
+            return Err(generals_sim::GameLogicError::InvalidObject(transport.0));
+        };
+        // DeliveringState applies the authored DropOffset Z:-10 to the exiting item.
+        let position = plane.get_position() - Vec3::Y * 10.0;
+        let mut created = Vec::with_capacity(2);
+        let result = (|| {
+            let rider = self.spawn_paradrop_object(plan, &plan.unit_template, position, &mut created, effects)?;
+            let (rider_id, (rider_generation, rider_epoch)) = rider;
+            if !self.spawn_identity_matches(rider_id, rider_generation, rider_epoch) {
+                return Err(generals_sim::GameLogicError::InvalidObject(rider_id.0));
+            }
+            let (chute_id, (chute_generation, chute_epoch)) = self.spawn_paradrop_object(
+                plan, PARADROP_PARACHUTE_CONTAINER, position, &mut created, effects,
+            )?;
+            if !self.spawn_identity_matches(rider_id, rider_generation, rider_epoch)
+                || !self.spawn_identity_matches(chute_id, chute_generation, chute_epoch)
+                || !self.parachute_can_contain(chute_id, rider_id)
+                || !self.attach_parachute_rider_owned(chute_id, rider_id, effects)?
+            {
+                return Err(generals_sim::GameLogicError::Configuration(
+                    "Ranger could not enter its paradrop parachute".into(),
+                ));
+            }
+            if let Some(chute) = self.objects.get_mut(&chute_id) {
+                chute.note_producer(transport);
+                chute.set_parachute_override_destination(plan.target_position);
+            }
+            if let Some(rider) = self.objects.get_mut(&rider_id) {
+                rider.note_producer(transport);
+            }
+            self.host_paradrops.parachutes_dropped =
+                self.host_paradrops.parachutes_dropped.saturating_add(1);
+            Ok(rider_id)
+        })();
+        let rider = match result {
+            Ok(id) => id,
+            Err(error) => {
+                for (id, (generation, epoch)) in created.into_iter().rev() {
+                    if self.spawn_identity_matches(id, generation, epoch) {
+                        self.destroy_object_with_effects(id, effects)?;
+                    }
+                }
+                return Err(error);
+            }
+        };
+        if ordinal == 0 {
+            self.queue_audio_event(
+                AudioEventRequest::new(plan.kind.drop_audio())
+                    .with_object(plan.source_object)
+                    .with_position(plan.target_position)
+                    .with_priority(190),
+            );
+        }
+        self.host_paradrops.record_tier_one_ranger_release(plan.mission_id, self.frame, rider);
+        Ok(())
+    }
+
+    fn spawn_paradrop_object(
+        &mut self,
+        plan: &crate::game_logic::host_paradrop::HostParadropDropPlan,
+        template: &str,
+        position: Vec3,
+        created: &mut Vec<(ObjectId, (u64, u64))>,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<(ObjectId, (u64, u64))> {
+        match self.create_object_for_owner_or_team_with_birth_checked(
+            template,
+            plan.source_team,
+            plan.source_owner_player_id,
+            position,
+            None,
+            effects,
+        ) {
+            Ok(Some(birth)) => {
+                created.push(birth);
+                Ok(birth)
+            }
+            Ok(None) => Err(generals_sim::GameLogicError::Configuration(format!(
+                "could not create paradrop object {template}"
+            ))),
+            Err(error) => {
+                created.extend(error.committed);
+                Err(error.error)
+            }
+        }
+    }
+
+    fn complete_residual_paradrop_cargo(&mut self, source: ObjectId) {
+        use crate::game_logic::host_deliver_payload::HostDeliverPayloadKind;
+        for cargo in self.host_deliver_payloads.plan_due_drops(self.frame) {
+            if cargo.kind == HostDeliverPayloadKind::AmericaParadrop && cargo.source_object == source {
+                self.host_deliver_payloads.record_drop_complete(cargo.mission_id, Vec::new(), 0);
+            }
+        }
+    }
+
     /// Residual unit_count for a queued/completed host ambush mission.
     pub fn ambush_mission_unit_count(&self, mission_id: u32) -> Option<u32> {
         self.host_ambushes.get(mission_id).map(|m| m.unit_count)
     }
 
+    /// Queue a host residual GLA Rebel Ambush mission from DoSpecialPower.
+    /// Returns mission id when the power maps to a supported residual kind.
     pub fn queue_ambush(
         &mut self,
         power: &crate::command_system::SpecialPowerType,

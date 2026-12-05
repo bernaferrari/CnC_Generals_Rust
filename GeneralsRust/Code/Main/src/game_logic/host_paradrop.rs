@@ -357,8 +357,12 @@ pub enum HostParadropPhase {
     Queued,
     /// Drop resolved; infantry spawned.
     Completed,
-    /// Cancelled (source died / invalid) before drop.
+    /// Cancelled before or during delivery.
     Cancelled,
+    /// Authored transport is flying to its release point.
+    Approaching,
+    /// Authored transport is releasing one payload item at a time.
+    Dropping,
 }
 
 /// One pending or completed host paradrop mission.
@@ -367,6 +371,8 @@ pub struct HostParadropMission {
     pub id: u32,
     pub kind: HostParadropKind,
     pub source_object: ObjectId,
+    /// Authored plane owned by this delivery. None for other residuals.
+    pub transport_object_id: Option<ObjectId>,
     pub source_team: super::Team,
     /// Controlling player captured when the power was fired.  Team alone is
     /// insufficient when multiple allied players share a faction.
@@ -384,12 +390,25 @@ pub struct HostParadropMission {
     pub spawned_unit_ids: Vec<ObjectId>,
 }
 
+impl HostParadropMission {
+    pub(crate) fn is_pending(&self) -> bool {
+        matches!(self.phase, HostParadropPhase::Queued | HostParadropPhase::Approaching | HostParadropPhase::Dropping)
+    }
+
+    pub(crate) fn is_tier_one_ranger_delivery(&self) -> bool {
+        self.kind == HostParadropKind::AmericaParadrop
+            && self.unit_count == PARADROP_RANGER_COUNT_L1
+            && self.unit_template == AMERICA_RANGER_TEMPLATE
+    }
+}
+
 /// Spawn plan for one due paradrop (computed before mutable create).
 #[derive(Debug, Clone)]
 pub struct HostParadropDropPlan {
     pub mission_id: u32,
     pub kind: HostParadropKind,
     pub source_object: ObjectId,
+    pub transport_object_id: Option<ObjectId>,
     pub source_team: super::Team,
     pub source_owner_player_id: Option<u32>,
     pub target_position: Vec3,
@@ -456,7 +475,7 @@ impl HostParadropRegistry {
     pub fn pending_count(&self) -> usize {
         self.missions
             .values()
-            .filter(|m| m.phase == HostParadropPhase::Queued)
+            .filter(|m| m.is_pending())
             .count()
     }
 
@@ -480,7 +499,7 @@ impl HostParadropRegistry {
     pub fn pending_of_kind(&self, kind: HostParadropKind) -> Vec<&HostParadropMission> {
         self.missions
             .values()
-            .filter(|m| m.phase == HostParadropPhase::Queued && m.kind == kind)
+            .filter(|m| m.is_pending() && m.kind == kind)
             .collect()
     }
 
@@ -583,6 +602,7 @@ impl HostParadropRegistry {
             id,
             kind,
             source_object,
+            transport_object_id: None,
             source_team,
             source_owner_player_id,
             target_position,
@@ -602,7 +622,9 @@ impl HostParadropRegistry {
     pub fn plan_due_drops(&self, current_frame: u32) -> Vec<HostParadropDropPlan> {
         let mut plans = Vec::new();
         for mission in self.missions.values() {
-            if mission.phase != HostParadropPhase::Queued || current_frame < mission.drop_frame {
+            if !matches!(mission.phase, HostParadropPhase::Queued | HostParadropPhase::Dropping)
+                || current_frame < mission.drop_frame
+            {
                 continue;
             }
             let spawn_positions = Self::drop_positions(
@@ -614,6 +636,7 @@ impl HostParadropRegistry {
                 mission_id: mission.id,
                 kind: mission.kind,
                 source_object: mission.source_object,
+                transport_object_id: mission.transport_object_id,
                 source_team: mission.source_team,
                 source_owner_player_id: mission.source_owner_player_id,
                 target_position: mission.target_position,
@@ -623,6 +646,73 @@ impl HostParadropRegistry {
         }
         plans.sort_by_key(|p| p.mission_id);
         plans
+    }
+
+    pub(crate) fn bind_tier_one_transport(&mut self, mission_id: u32, transport: ObjectId) {
+        if let Some(mission) = self.missions.get_mut(&mission_id) {
+            mission.transport_object_id = Some(transport);
+            mission.phase = HostParadropPhase::Approaching;
+        }
+    }
+
+    pub(crate) fn authored_transports(&self) -> Vec<(u32, ObjectId, HostParadropPhase, Vec3)> {
+        let mut transports: Vec<_> = self.missions.values().filter_map(|mission| {
+            Some((mission.id, mission.transport_object_id?, mission.phase, mission.target_position))
+        }).collect();
+        transports.sort_unstable_by_key(|row| row.0);
+        transports
+    }
+
+    pub(crate) fn begin_tier_one_delivery(&mut self, mission_id: u32, frame: u32) {
+        if let Some(mission) = self.missions.get_mut(&mission_id)
+            && mission.phase == HostParadropPhase::Approaching
+        {
+            mission.phase = HostParadropPhase::Dropping;
+            // The AmericaJetCargoPlane module provides the 500 ms DoorDelay.
+            // DeliveringState consumes that countdown before releasing an item.
+            mission.drop_frame = frame.saturating_add(
+                super::host_deliver_payload::CARGO_PLANE_DOOR_DELAY_FRAMES + 1,
+            );
+        }
+    }
+
+    pub(crate) fn finish_transport(&mut self, mission_id: u32) {
+        if let Some(mission) = self.missions.get_mut(&mission_id) {
+            mission.transport_object_id = None;
+            if mission.is_pending() {
+                mission.phase = HostParadropPhase::Cancelled;
+            }
+        }
+    }
+
+    pub(crate) fn record_tier_one_ranger_release(
+        &mut self,
+        mission_id: u32,
+        frame: u32,
+        rider: ObjectId,
+    ) -> bool {
+        let Some(mission) = self.missions.get_mut(&mission_id) else {
+            return false;
+        };
+        if mission.phase != HostParadropPhase::Dropping || frame < mission.drop_frame {
+            return false;
+        }
+        mission.spawned_unit_ids.push(rider);
+        if mission.spawned_unit_ids.len() < mission.unit_count as usize {
+            // DeliveringState::update consumes the entire countdown before
+            // releasing on the following update.
+            mission.drop_frame = frame.saturating_add(PARADROP_DROP_DELAY_FRAMES + 1);
+            return false;
+        }
+        mission.phase = HostParadropPhase::Completed;
+        self.completed_this_frame.push(mission_id);
+        true
+    }
+
+    pub(crate) fn cancel_drop(&mut self, id: u32) {
+        if let Some(mission) = self.missions.get_mut(&id) {
+            mission.phase = HostParadropPhase::Cancelled;
+        }
     }
 
     /// Record drop results after GameLogic spawned units.
