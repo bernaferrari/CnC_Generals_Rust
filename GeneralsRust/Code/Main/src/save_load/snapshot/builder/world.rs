@@ -207,7 +207,6 @@ impl SnapshotBuilder {
             original_disabled: Some(snapshot::original_disabled_persist::capture_record(
                 game_logic,
             )?),
-            repair_dock: Some(snapshot::repair_dock_persist::capture_record(game_logic)),
             object_order: Some(snapshot::object_order_persist::capture_record(game_logic)),
             subdual: snapshot::subdual_persist::capture_record(game_logic)?,
             production_doors: snapshot::production_door_persist::capture_record(game_logic)?,
@@ -669,12 +668,7 @@ impl SnapshotBuilder {
             original_disabled.script_disables,
             &snapshot.objects,
         )?;
-        let repair_dock = snapshot.lifecycle_records.repair_dock.as_deref();
-        super::super::repair_dock_persist::validate(
-            repair_dock,
-            &snapshot.objects,
-            game_logic,
-        )?;
+        super::super::object_lifecycle::validate_repair_docks(&snapshot.objects, game_logic)?;
         let object_order = snapshot.lifecycle_records.object_order.as_deref();
         super::super::object_order_persist::validate(
             object_order,
@@ -933,7 +927,11 @@ impl SnapshotBuilder {
             original_disabled.records,
             game_logic,
         );
-        super::super::repair_dock_persist::apply(repair_dock, game_logic);
+        for (&id, object) in &snapshot.objects {
+            if let Some(repair_dock) = object.lifecycle.repair_dock {
+                repair_dock.apply(id, game_logic);
+            }
+        }
         super::super::native_die_persist::apply(native_die_runtimes, game_logic);
         self.restore_object_instance_guards(snapshot, game_logic)?;
         self.restore_overcharge_active(snapshot, game_logic)?;

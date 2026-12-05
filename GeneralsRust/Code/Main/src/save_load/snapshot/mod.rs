@@ -226,7 +226,6 @@ pub(crate) use player_team_chunks::{
     chunks_from_world as player_team_chunks_from_world, validate_host_alliances,
 };
 pub use player_team_persist::{PlayersChunkPersist, TeamFactoryChunkPersist};
-pub use repair_dock_persist::RepairDockRecordSnapshot;
 pub use special_powers::*;
 pub use terrain::*;
 pub use terrain_visual_save::{
@@ -259,7 +258,6 @@ mod partition_continuation_persist;
 pub(crate) use partition_continuation_persist::{
     PartitionAffectStampSnapshot, PartitionContinuationRecordSnapshot, PartitionScalarGridSnapshot,
 };
-mod repair_dock_persist;
 
 #[cfg(test)]
 mod promotion_owner_tests;

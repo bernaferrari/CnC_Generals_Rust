@@ -37,7 +37,6 @@ use super::power_plant_rods_persist::PowerPlantRodsRecordSnapshot;
 use super::production_door_persist::ProductionDoorRecordSnapshot;
 use super::projectile_stream_persist::ProjectileStreamRecordSnapshot;
 use super::rebuild_hole_persist::RebuildHoleRecordSnapshot;
-use super::repair_dock_persist::RepairDockRecordSnapshot;
 use super::stealth_detector_persist::StealthDetectorRecordSnapshot;
 use super::stealth_grant_persist::StealthGrantRecordSnapshot;
 use super::subdual_persist::SubdualRecordSnapshot;
@@ -61,9 +60,6 @@ pub struct LifecycleRecordSnapshots {
     pub native_lifecycle: Option<NativeLifecycleRecordSnapshot>,
     #[serde(default)]
     pub original_disabled: Option<OriginalDisabledSnapshot>,
-    /// Runtime RepairDock cache and authored duration.
-    #[serde(default)]
-    pub repair_dock: Option<Vec<RepairDockRecordSnapshot>>,
     /// Explicit global Object admission order.
     #[serde(default)]
     pub object_order: Option<Vec<ObjectId>>,
@@ -160,9 +156,6 @@ impl LifecycleRecordSnapshots {
     pub(super) fn validate(&self) -> SaveLoadResult<()> {
         if let Some(rows) = &self.object_order {
             super::object_order_persist::validate_typed_payload(rows)?;
-        }
-        if let Some(rows) = &self.repair_dock {
-            super::repair_dock_persist::validate_typed_payload(rows)?;
         }
         if let Some(rows) = &self.rebuild_holes {
             super::rebuild_hole_persist::validate_typed_payload(rows)?;

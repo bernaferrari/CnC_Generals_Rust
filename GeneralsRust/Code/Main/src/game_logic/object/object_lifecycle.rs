@@ -3,7 +3,7 @@
 use super::Object;
 use super::entity_behavior_records::ObjectBehaviorRecords;
 use super::entity_lifecycle_inventory::ObjectLifecycleComponents;
-use crate::save_load::snapshot::object_lifecycle::{ObjectLifecycleError, ObjectLifecycleSnapshot};
+use crate::save_load::snapshot::object_lifecycle::{ObjectLifecycleError, ObjectLifecycleSnapshot, RepairDockSnapshot};
 
 impl Object {
     pub(crate) fn capture_object_lifecycle(
@@ -16,6 +16,12 @@ impl Object {
                 component: "Object current layer",
             });
         }
+        let repair_dock = self.thing().template.repair_dock_frames_for_full_heal;
+        if repair_dock.is_some_and(|frames| !frames.is_finite()) {
+            return Err(ObjectLifecycleError::InvalidOwnerComponent {
+                component: "RepairDock authored duration",
+            });
+        }
         Ok(ObjectLifecycleSnapshot {
             object_status_bits: self.core.object_status_bits,
             body_kind: self.thing().template.body_kind,
@@ -23,6 +29,11 @@ impl Object {
             current_layer: (self.pathfind_layer != PathfindLayerEnum::Ground as u8)
                 .then_some(self.pathfind_layer),
             frame_exit_not_busy: self.frame_exit_not_busy,
+            repair_dock: repair_dock.map(|frames| RepairDockSnapshot {
+                frames_bits: frames.to_bits(),
+                last_repair: self.repair_dock_cache.last_repair,
+                health_per_frame_bits: self.repair_dock_cache.health_per_frame.to_bits(),
+            }),
             behaviors: Box::new(ObjectBehaviorRecords::capture(self)?),
             components: ObjectLifecycleComponents::capture(self)?,
         })

@@ -19,6 +19,9 @@ pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResul
     super::player::validate_player_records(&snapshot.players)?;
     for object in snapshot.objects.values() {
         object.validate_geometry_and_layer()?;
+        if let Some(repair_dock) = object.lifecycle.repair_dock {
+            repair_dock.validate()?;
+        }
         object
             .lifecycle
             .behaviors
@@ -178,24 +181,6 @@ mod tests {
             snapshot.lifecycle_records.object_order.as_ref(),
             Some(&typed),
             "typed save must preserve object IDs"
-        );
-    }
-
-    #[test]
-    fn typed_repair_dock_record_round_trips() {
-        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
-            .create_world_snapshot(&crate::game_logic::GameLogic::new())
-            .unwrap();
-        let typed = snapshot
-            .lifecycle_records
-            .repair_dock
-            .clone()
-            .expect("typed RDCK record");
-        let snapshot = round_trip(&snapshot);
-        assert_eq!(
-            snapshot.lifecycle_records.repair_dock.as_ref(),
-            Some(&typed),
-            "typed save must preserve rows"
         );
     }
 

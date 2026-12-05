@@ -158,7 +158,8 @@ use std::time::SystemTime;
 /// Version 169 keeps each authored SpecialPower timer only in its Object record.
 /// Version 171 stores shape and Body class on their Object and removes GMSH and BDKD.
 /// Version 172 stores the current layer and exit-busy frame on the Object.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 172;
+/// Version 173 stores the repair-dock cache on the Object.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 173;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {

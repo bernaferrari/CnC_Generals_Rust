@@ -75,19 +75,15 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         .object_order
         .clone()
         .expect("typed OLST continuation must be captured");
-    let typed_repair = snapshot
-        .lifecycle_records
-        .repair_dock
-        .clone()
-        .expect("typed RDCK continuation must be captured");
+    let typed_repair = object.lifecycle.repair_dock.expect("saved RepairDock");
     let typed_weapon_leech = snapshot
         .lifecycle_records
         .weapon_leech
         .clone()
         .expect("typed WLCH continuation must be captured");
     assert_eq!(typed_order, [id]);
-    assert_eq!(typed_repair[0].last_repair.0, 900);
-    assert_eq!(typed_repair[0].health_per_frame_bits, 0.25f32.to_bits());
+    assert_eq!(typed_repair.last_repair, Some(crate::game_logic::ObjectId(900)));
+    assert_eq!(typed_repair.health_per_frame_bits, 0.25f32.to_bits());
 
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
     let archive = decode_versioned_archive(&encoded);
@@ -102,9 +98,9 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
         "typed OLST state must survive compressed archive encoding"
     );
     assert_eq!(
-        archive.snapshot.lifecycle_records.repair_dock.as_ref(),
-        Some(&typed_repair),
-        "typed RDCK state must survive compressed archive encoding"
+        restored_object.lifecycle.repair_dock,
+        Some(typed_repair),
+        "the owning Object must retain its repair cache through compression"
     );
     assert_eq!(
         archive.snapshot.lifecycle_records.weapon_leech.as_ref(),

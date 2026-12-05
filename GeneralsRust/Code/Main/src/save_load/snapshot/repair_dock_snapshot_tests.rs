@@ -13,13 +13,6 @@ fn owner(frames: f32) -> (GameLogic, ObjectId) {
         .unwrap();
     (world, id)
 }
-fn replace_records(
-    snapshot: &mut super::super::WorldSnapshot,
-    records: &[RepairDockRecordSnapshot],
-) {
-    snapshot.lifecycle_records.repair_dock = Some(records.to_vec());
-}
-
 #[test]
 fn repair_cache_roundtrip_preserves_zero_rate_fractional_duration_and_peer() {
     let (mut source, id) = owner(2.5);
@@ -73,12 +66,17 @@ fn repair_cache_raw_float_values_and_historical_ids_survive() {
             .restore_repair_dock_state(frames, Some(ObjectId(u32::MAX)), rate);
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&world).unwrap();
+        let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+        let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
         let mut restored = GameLogic::new();
         builder
-            .restore_from_snapshot(&snapshot, &mut restored)
+            .restore_from_snapshot(&decoded, &mut restored)
             .unwrap();
         let object = &restored.objects[&id];
-        assert_eq!(object.repair_dock_cache.last_repair, Some(ObjectId(u32::MAX)));
+        assert_eq!(
+            object.repair_dock_cache.last_repair,
+            Some(ObjectId(u32::MAX))
+        );
         assert_eq!(
             object.repair_dock_cache.health_per_frame.to_bits(),
             rate.to_bits()
@@ -96,48 +94,38 @@ fn repair_cache_raw_float_values_and_historical_ids_survive() {
 }
 
 #[test]
-fn repair_cache_rejects_duplicates_unknown_owners_nonfinite_config_before_mutation() {
+fn repair_cache_missing_on_receiving_dock_is_transactional() {
     let (source, id) = owner(3.0);
     let builder = SnapshotBuilder::new();
-    let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let record = RepairDockRecordSnapshot {
-        object_id: id,
-        frames_bits: 3.0f32.to_bits(),
-        last_repair: ObjectId(999),
-        health_per_frame_bits: 0.5f32.to_bits(),
-    };
-    let mut invalid_records = vec![vec![record.clone(), record.clone()], vec![]];
-    let mut unknown = record.clone();
-    unknown.object_id = ObjectId(999);
-    invalid_records.push(vec![unknown]);
-    let mut invalid = record;
-    invalid.frames_bits = f32::NAN.to_bits();
-    invalid_records.push(vec![invalid]);
-    for records in invalid_records {
-        let mut corrupt = super::super::decode_bincode_world_snapshot(
-            &bincode_legacy::serialize(&snapshot).unwrap(),
-        )
-        .unwrap();
-        replace_records(&mut corrupt, &records);
-        let (mut receiver, same_id) = owner(3.0);
-        receiver
-            .objects
-            .get_mut(&same_id)
-            .unwrap()
-            .restore_repair_dock_state(3.0, Some(ObjectId(42)), 9.0);
-        receiver.frame = 77;
-        assert!(
-            builder
-                .restore_from_snapshot(&corrupt, &mut receiver)
-                .is_err()
-        );
-        assert_eq!(receiver.frame, 77);
-        assert_eq!(
-            receiver.objects[&same_id].repair_dock_cache.last_repair,
-            Some(ObjectId(42))
-        );
-        assert_eq!(receiver.objects[&same_id].repair_dock_cache.health_per_frame, 9.0);
-    }
+    let mut snapshot = builder.create_world_snapshot(&source).unwrap();
+    snapshot.objects.get_mut(&id).unwrap().lifecycle.repair_dock = None;
+
+    let (mut receiver, same_id) = owner(3.0);
+    receiver
+        .objects
+        .get_mut(&same_id)
+        .unwrap()
+        .restore_repair_dock_state(3.0, Some(ObjectId(42)), 9.0);
+    receiver.frame = 77;
+    let error = builder
+        .restore_from_snapshot(&snapshot, &mut receiver)
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("missing receiving RepairDock owner")
+    );
+    assert_eq!(receiver.frame, 77);
+    assert_eq!(
+        receiver.objects[&same_id].repair_dock_cache.last_repair,
+        Some(ObjectId(42))
+    );
+    assert_eq!(
+        receiver.objects[&same_id]
+            .repair_dock_cache
+            .health_per_frame,
+        9.0
+    );
 }
 
 #[test]
@@ -159,26 +147,6 @@ fn repair_cache_receiving_definition_mismatch_is_transactional() {
             .template
             .repair_dock_frames_for_full_heal,
         Some(4.0)
-    );
-}
-
-#[test]
-fn absent_repair_cache_record_resets_previous_session_only() {
-    let (mut receiving, id) = owner(3.0);
-    receiving
-        .objects
-        .get_mut(&id)
-        .unwrap()
-        .restore_repair_dock_state(3.0, Some(ObjectId(42)), 9.0);
-    apply(None, &mut receiving);
-    assert_eq!(receiving.objects[&id].repair_dock_cache.last_repair, None);
-    assert_eq!(receiving.objects[&id].repair_dock_cache.health_per_frame, 0.0);
-    assert_eq!(
-        receiving.objects[&id]
-            .thing()
-            .template
-            .repair_dock_frames_for_full_heal,
-        Some(3.0)
     );
 }
 
@@ -342,36 +310,6 @@ fn repair_cache_saved_definition_rebinds_factory_for_future_creations() {
 }
 
 #[test]
-fn repair_cache_older_snapshot_retains_receiving_definition_with_default_cache() {
-    let (source, _) = owner(3.5);
-    let builder = SnapshotBuilder::new();
-    let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    snapshot.lifecycle_records.repair_dock = None;
-    let (mut receiving, id) = owner(7.0);
-    receiving
-        .objects
-        .get_mut(&id)
-        .unwrap()
-        .restore_repair_dock_state(7.0, Some(ObjectId(80)), 9.0);
-    builder
-        .restore_from_snapshot(&snapshot, &mut receiving)
-        .unwrap();
-    assert_eq!(
-        receiving.templates["RepairCacheOwner"].repair_dock_frames_for_full_heal,
-        Some(7.0)
-    );
-    assert_eq!(
-        receiving.objects[&id]
-            .thing()
-            .template
-            .repair_dock_frames_for_full_heal,
-        Some(7.0)
-    );
-    assert_eq!(receiving.objects[&id].repair_dock_cache.last_repair, None);
-    assert_eq!(receiving.objects[&id].repair_dock_cache.health_per_frame, 0.0);
-}
-
-#[test]
 fn repair_cache_rejects_inconsistent_saved_template_without_receiving_catalog() {
     let (mut source, first) = owner(3.0);
     let second = source
@@ -379,23 +317,16 @@ fn repair_cache_rejects_inconsistent_saved_template_without_receiving_catalog() 
         .unwrap();
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    replace_records(
-        &mut snapshot,
-        &[
-            RepairDockRecordSnapshot {
-                object_id: first,
-                frames_bits: 3.0f32.to_bits(),
-                last_repair: ObjectId(0),
-                health_per_frame_bits: 0.0f32.to_bits(),
-            },
-            RepairDockRecordSnapshot {
-                object_id: second,
-                frames_bits: 4.0f32.to_bits(),
-                last_repair: ObjectId(0),
-                health_per_frame_bits: 0.0f32.to_bits(),
-            },
-        ],
-    );
+    let record = snapshot.objects[&first].lifecycle.repair_dock.unwrap();
+    snapshot
+        .objects
+        .get_mut(&second)
+        .unwrap()
+        .lifecycle
+        .repair_dock = Some(RepairDockSnapshot {
+        frames_bits: 4.0f32.to_bits(),
+        ..record
+    });
     let mut receiver = GameLogic::new();
     receiver.frame = 81;
     assert!(
@@ -410,15 +341,20 @@ fn repair_cache_rejects_inconsistent_saved_template_without_receiving_catalog() 
 
 #[test]
 fn malformed_typed_repair_dock_rejects_before_receiver_mutation() {
-    let (source, _) = owner(3.0);
+    let (source, id) = owner(3.0);
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let rows = snapshot
-        .lifecycle_records
+    snapshot
+        .objects
+        .get_mut(&id)
+        .unwrap()
+        .lifecycle
         .repair_dock
         .as_mut()
-        .expect("typed RDCK record");
-    rows[0].frames_bits = f32::NAN.to_bits();
+        .unwrap()
+        .frames_bits = f32::NAN.to_bits();
+    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    assert!(super::super::decode_bincode_world_snapshot(&bytes).is_err());
 
     let (mut receiver, same_id) = owner(3.0);
     receiver
