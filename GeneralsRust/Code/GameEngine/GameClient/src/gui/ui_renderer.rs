@@ -678,7 +678,33 @@ fn load_ui_font_system() -> FontSystem {
 /// System fonts plus the game's font files, as the UI renderer has always loaded them.
 #[cfg(not(target_arch = "wasm32"))]
 fn load_ui_font_system() -> FontSystem {
-    let mut font_system = FontSystem::new();
+    // `FontSystem::new()` scans every system font file serially on this
+    // thread; cosmic-text's own documentation budgets "up to a second" in
+    // release and "up to ten times longer" in debug builds
+    // (cosmic-text-0.19.0/src/font/system.rs:186-190). That scan is the boot
+    // cost previously attributed to font-library initialization — the C++
+    // library never scans at all (FontLibrary::init is empty,
+    // GameFont.cpp:135-138; fonts load lazily through GDI). The scan output
+    // is fully determined by its input order, so the parse fans out onto
+    // scoped workers and merges in exact scan order: the database is
+    // byte-identical to the serial scan, only the wall-clock changes.
+    let scan_start = std::time::Instant::now();
+    // Same locale resolution as cosmic-text `FontSystem::new`
+    // (cosmic-text-0.19.0/src/font/system.rs:421-426).
+    let locale = sys_locale::get_locale().unwrap_or_else(|| {
+        log::warn!("failed to get system locale, falling back to en-US");
+        String::from("en-US")
+    });
+    let mut database = cosmic_text::fontdb::Database::new();
+    font_scan::load_system_fonts_parallel(&mut database);
+    let scanned_faces = database.len();
+    // cosmic-text overrides these three generic families after the system
+    // scan (cosmic-text-0.19.0/src/font/system.rs:205-207); cursive/fantasy
+    // keep whatever the scan established, exactly as in `FontSystem::new`.
+    database.set_monospace_family("Noto Sans Mono");
+    database.set_sans_serif_family("Open Sans");
+    database.set_serif_family("DejaVu Serif");
+    let mut font_system = FontSystem::new_with_locale_and_db(locale, database);
     // C++ GDI resolved font families by name (render2dsentence.cpp:1477
     // `Create_GDI_Font(font_name)`). cosmic-text defaults `Family::SansSerif`
     // to "Fira Sans" (cosmic-text-0.10.0/src/font/system.rs:64), which is not
@@ -694,6 +720,11 @@ fn load_ui_font_system() -> FontSystem {
                 .load_font_source(cosmic_text::fontdb::Source::Binary(source));
         }
     }
+    log::info!(
+        "UI font system scan: {} system faces in {}ms",
+        scanned_faces,
+        scan_start.elapsed().as_millis()
+    );
     font_system
 }
 
@@ -2461,6 +2492,10 @@ mod constructor_font_buffer_tests;
 
 #[path = "ui_renderer/text_atlas.rs"]
 mod text_atlas;
+
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "ui_renderer/font_scan.rs"]
+mod font_scan;
 
 /// Immutable device service split from mutable widget cache ownership.
 /// Device/queue concurrency is native WGPU service concurrency, not GUI state.

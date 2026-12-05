@@ -85,6 +85,7 @@ num_cpus = {workspace = true}
 fontdue = {workspace = true}
 cosmic-text = {workspace = true}
 fontdb = {workspace = true}
+sys-locale = {workspace = true}
 
 # Input handling
 gilrs = {workspace = true}
