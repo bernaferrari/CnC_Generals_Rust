@@ -13,7 +13,6 @@ pub struct XferLoad<R: Read> {
     bytes_read: u64,
     identifier: String,
     options: u32,
-    post_process_snapshot_callback: Option<Box<dyn FnMut()>>,
     client_frame_context: Option<crate::ClientFrameContext>,
 }
 
@@ -25,15 +24,8 @@ impl<R: Read> XferLoad<R> {
             bytes_read: 0,
             identifier: String::new(),
             options: 0,
-            post_process_snapshot_callback: None,
             client_frame_context: None,
         }
-    }
-
-    /// C++ `XferLoad::xferSnapshot` registers via `TheGameState->addPostProcessSnapshot`
-    /// (`XferLoad.cpp:164-166`) unless `XO_NO_POST_PROCESSING`.
-    pub fn set_post_process_snapshot_callback(&mut self, callback: Option<Box<dyn FnMut()>>) {
-        self.post_process_snapshot_callback = callback;
     }
 
     pub fn version(&self) -> u32 {
@@ -120,15 +112,8 @@ impl<R: Read> Xfer for XferLoad<R> {
     }
 
     fn xfer_snapshot(&mut self, snapshot: &mut dyn Snapshotable) -> Result<(), XferStatus> {
-        // C++ XferLoad.cpp:161-166 — run snapshot->xfer(this), then register
-        // post-process. Do not replace `*snapshot` from a self-describing blob.
-        snapshot.xfer(self).map_err(|_| XferStatus::ReadError)?;
-        if (self.options & super::xfer::XferOptions::NO_POST_PROCESSING) == 0 {
-            if let Some(callback) = self.post_process_snapshot_callback.as_mut() {
-                callback();
-            }
-        }
-        Ok(())
+        // The visitor loads the existing object in place.
+        snapshot.xfer(self).map_err(|_| XferStatus::ReadError)
     }
 
     fn xfer_ascii_string(&mut self, ascii_string_data: &mut String) -> io::Result<()> {
@@ -330,11 +315,7 @@ mod tests {
 
     #[test]
     fn xfer_snapshot_visits_existing_object_and_leaves_the_following_record() {
-        // C++ XferLoad::xferSnapshot (XferLoad.cpp:150–167) invokes the supplied
-        // object's visitor, then queues it for post-processing unless disabled.
-        use super::super::xfer::XferOptions;
-        use std::{cell::Cell, rc::Rc};
-
+        // C++ XferLoad.cpp:150–161 loads through the supplied object's visitor.
         struct ReceivingRecord {
             value: u32,
             local_key: u32,
@@ -358,27 +339,17 @@ mod tests {
 
         let mut encoded = 42_u32.to_ne_bytes().to_vec();
         encoded.push(0xab);
-        for (options, expected_calls) in [(0, 1), (XferOptions::NO_POST_PROCESSING, 0)] {
-            let mut load = XferLoad::new(Cursor::new(&encoded), 1);
-            load.set_options(options);
-            let calls = Rc::new(Cell::new(0));
-            let callback_calls = Rc::clone(&calls);
-            load.set_post_process_snapshot_callback(Some(Box::new(move || {
-                callback_calls.set(callback_calls.get() + 1);
-            })));
+        let mut load = XferLoad::new(Cursor::new(encoded), 1);
+        let mut receiving = ReceivingRecord {
+            value: 0,
+            local_key: 731,
+        };
+        load.xfer_snapshot(&mut receiving).expect("visitor load");
+        assert_eq!(receiving.value, 42);
+        assert_eq!(receiving.local_key, 731);
 
-            let mut receiving = ReceivingRecord {
-                value: 0,
-                local_key: 731,
-            };
-            load.xfer_snapshot(&mut receiving).expect("visitor load");
-            assert_eq!(receiving.value, 42);
-            assert_eq!(receiving.local_key, 731);
-            assert_eq!(calls.get(), expected_calls);
-
-            let mut sentinel = 0;
-            load.xfer_unsigned_byte(&mut sentinel).unwrap();
-            assert_eq!(sentinel, 0xab);
-        }
+        let mut sentinel = 0;
+        load.xfer_unsigned_byte(&mut sentinel).unwrap();
+        assert_eq!(sentinel, 0xab);
     }
 }
