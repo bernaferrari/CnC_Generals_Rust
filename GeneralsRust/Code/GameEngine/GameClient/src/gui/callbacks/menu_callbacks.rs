@@ -31,7 +31,6 @@ use crate::gui::{
 
 use crate::map_util::{get_map_cache_manager, populate_map_listbox};
 use crate::message_stream::{GameMessage, GameMessageType};
-use game_engine::common::audio::AudioAffect as EngineAudioAffect;
 use game_engine::common::audio::game_audio::{
     get_global_audio_manager, initialize_global_audio_manager,
 };
