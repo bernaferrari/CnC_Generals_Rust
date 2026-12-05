@@ -1,5 +1,6 @@
 //! Projects the active offline menu into the native GPUI renderer.
 use super::{CnCGameEngine, GameState};
+use crate::gpui_menu::options_style::{OptionsArea, OptionsLayout, OptionsRow, OptionsSection};
 use crate::gpui_menu::{
     CreditLine, MenuAction, MenuChoice, MenuChoices, MenuControl, MenuScreen, MenuSlider, MenuText,
     MenuTextEdit, MenuWindow, StartPosition,
@@ -7,6 +8,7 @@ use crate::gpui_menu::{
 use game_client::gui::gadgets::{ListBoxItemData, SelectionMode};
 use game_client::gui::window_manager::WindowManager;
 use game_client::gui::{GameWindow, WindowLayout, WindowStatus, WindowWidget};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 struct ShellBackdrop {
@@ -38,10 +40,10 @@ impl GpuiMenuHost {
     }
 
     fn add_shell_backdrop(&mut self, screen: &mut MenuScreen) {
-        if !screen.uses_shell_scene() || self.unavailable {
+        if self.unavailable || !(screen.uses_shell_scene() || screen.options.is_some()) {
             return;
         }
-        if self.shell_backdrop.is_none()
+        if screen.uses_shell_scene() && self.shell_backdrop.is_none()
             && let Ok(directory) = tempfile::Builder::new().prefix("generals-gpui-").tempdir()
         {
             self.shell_backdrop = Some(ShellBackdrop {
@@ -271,6 +273,7 @@ fn project_screen(
             layout: name,
             controls: vec![MenuControl::Credits(credits)],
             shell_backdrop: None,
+            options: None,
         });
     }
     let loading = matches!(
@@ -297,14 +300,19 @@ fn project_screen(
     if !supported {
         return None;
     }
-    let mut controls = Vec::new();
+    let mut projection = ControlProjection {
+        controls: Vec::new(),
+        options: (name == "optionsmenu.wnd").then(Vec::new),
+    };
     if let Some(modal) = modal {
-        collect_controls(modal, true, manager, &mut controls)?;
+        collect_controls(modal, true, manager, &mut projection, OptionsArea::Controls)?;
     } else {
         for root in layout.windows() {
-            collect_controls(&root.borrow(), true, manager, &mut controls)?;
+            collect_controls(&root.borrow(), true, manager, &mut projection, OptionsArea::Controls)?;
         }
     }
+    let options = projection.finish_options(manager);
+    let mut controls = projection.controls;
     if loading {
         controls.retain(|control| {
             matches!(
@@ -324,6 +332,7 @@ fn project_screen(
         layout: name,
         controls,
         shell_backdrop: None,
+        options,
     })
 }
 
@@ -352,11 +361,126 @@ fn visible_credits(window: &GameWindow, display_height: i32) -> Option<Vec<Credi
         .find_map(|child| visible_credits(&child.borrow(), display_height))
 }
 
+struct OptionPlacement {
+    area: OptionsArea,
+    name: String,
+    position: (i32, i32),
+}
+
+struct ControlProjection {
+    controls: Vec<MenuControl>,
+    options: Option<Vec<OptionPlacement>>,
+}
+
+impl ControlProjection {
+    fn push(&mut self, window: &GameWindow, area: OptionsArea, control: MenuControl) {
+        if let Some(placements) = self.options.as_mut() {
+            placements.push(OptionPlacement {
+                area,
+                name: window.get_name().rsplit(':').next().unwrap_or_default().to_owned(),
+                position: window.get_screen_position(),
+            });
+        }
+        self.controls.push(control);
+    }
+
+    fn finish_options(&mut self, manager: &WindowManager) -> Option<OptionsLayout> {
+        let placements = self.options.take()?;
+        let title = manager.fetch_game_text("GUI:Options");
+        let mut sections = BTreeMap::new();
+        let mut captions = BTreeMap::new();
+        let mut footer = Vec::new();
+        let mut version = None;
+
+        for (index, place) in placements.iter().enumerate() {
+            if let MenuControl::Label(text) = &self.controls[index] {
+                if place.name == "LabelVersion" {
+                    version = (text != "Version").then(|| text.clone());
+                    continue;
+                }
+                if text == &title || text == &manager.fetch_game_text(place.area.heading_key()) {
+                    continue;
+                }
+                if let Some(target) = label_target(&place.name)
+                    && let Some(target) = placements.iter().position(|place| place.name == target)
+                {
+                    captions.insert(target, text.clone());
+                    continue;
+                }
+            }
+            if place.area == OptionsArea::Footer {
+                footer.push(index);
+            } else {
+                sections.entry(place.area).or_insert_with(Vec::new).push(index);
+            }
+        }
+
+        footer.sort_by_key(|&index| placements[index].position.0);
+        let sections = sections.into_iter().map(|(area, mut indices)| {
+            indices.sort_by_key(|&index| {
+                let (x, y) = placements[index].position;
+                (y, x)
+            });
+            let rows = indices.into_iter().map(|index| {
+                let mut caption = captions.remove(&index);
+                if let Some(text) = caption.as_ref() {
+                    match &mut self.controls[index] {
+                        MenuControl::Slider(slider) => {
+                            slider.text.clone_from(text);
+                            caption = None;
+                        }
+                        MenuControl::Text(field) => {
+                            field.label.clone_from(text);
+                            caption = None;
+                        }
+                        _ => {}
+                    }
+                }
+                OptionsRow { index, caption }
+            }).collect();
+            OptionsSection { area, heading: manager.fetch_game_text(area.heading_key()), rows }
+        }).collect();
+
+        Some(OptionsLayout { title, sections, footer, version })
+    }
+}
+
+fn option_area(name: &str, parent: OptionsArea) -> OptionsArea {
+    match name.strip_prefix("OptionsMenu.wnd:") {
+        Some("VideoParent" | "RadioLow" | "RadioMedium" | "RadioHigh") => OptionsArea::Display,
+        Some("AudioParent" | "SliderSFXVolume" | "SliderMusicVolume") => OptionsArea::Audio,
+        Some("ScrollParent") => OptionsArea::Controls,
+        Some("NetworkParent") => OptionsArea::Network,
+        Some("WinAdvancedDisplayOptions") => OptionsArea::Advanced,
+        Some("ButtonAccept" | "ButtonBack" | "ButtonDefaults" | "ButtonAdvanceAccept"
+            | "ButtonAdvanceBack") => OptionsArea::Footer,
+        _ => parent,
+    }
+}
+
+fn label_target(label: &str) -> Option<&'static str> {
+    match label {
+        "ResolutionLabel" => Some("ComboBoxResolution"),
+        "DetailLabel" => Some("ComboBoxDetail"),
+        "GammaLabel" => Some("SliderGamma"),
+        "VoiceVolumeLabel" => Some("SliderVoiceVolume"),
+        "MusicVolumeLabel" => Some("SliderMusicVolume"),
+        "SFXVolumeLabel" => Some("SliderSFXVolume"),
+        "ScrollSpeedLabel" => Some("SliderScrollSpeed"),
+        "StaticTextHTTPProxy" => Some("TextEntryHTTPProxy"),
+        "StaticTextFirewallPortOverride" => Some("TextEntryFirewallPortOverride"),
+        "StaticTextLANIpAddresses" => Some("ComboBoxIP"),
+        "StaticTextOnlineIpAddresses" => Some("ComboBoxOnlineIP"),
+        _ => None,
+    }
+}
+
 fn collect_controls(
     window: &GameWindow,
     parent_enabled: bool,
     manager: &WindowManager,
-    controls: &mut Vec<MenuControl>,
+    projection: &mut ControlProjection,
+    area: OptionsArea,
 ) -> Option<()> {
     if window.is_hidden() {
         return Some(());
@@ -364,6 +488,11 @@ fn collect_controls(
     let enabled = parent_enabled && window.is_enabled();
     let name = window.get_name();
     let text = window.get_text();
+    let area = if projection.options.is_some() {
+        option_area(name, area)
+    } else {
+        area
+    };
     if name.eq_ignore_ascii_case("SkirmishGameOptionsMenu.wnd:MapWindow") {
         let (width, height) = window.get_size();
         if width > 0 && height > 0 {
@@ -399,7 +528,7 @@ fn collect_controls(
                 })
                 .collect();
             if !positions.is_empty() {
-                controls.push(MenuControl::StartPositions(positions));
+                projection.push(window, area, MenuControl::StartPositions(positions));
             }
         }
         return Some(());
@@ -418,7 +547,7 @@ fn collect_controls(
         } else {
             text
         };
-        controls.push(MenuControl::Slider(MenuSlider {
+        projection.push(window, area, MenuControl::Slider(MenuSlider {
             name: name.to_owned(),
             text: label.to_owned(),
             enabled,
@@ -444,7 +573,7 @@ fn collect_controls(
                     Some("StaticTextTeam") => Some(3),
                     _ => None,
                 };
-                controls.push(match heading {
+                projection.push(window, area, match heading {
                     Some(column) => MenuControl::LobbyHeading { column, text: text.to_owned() },
                     None => MenuControl::Label(text.to_owned()),
                 });
@@ -462,7 +591,7 @@ fn collect_controls(
                                 list, row as i32, column as i32,
                             )
                     {
-                        controls.push(MenuControl::Label(manager.fetch_game_text(key)));
+                        projection.push(window, area, MenuControl::Label(manager.fetch_game_text(key)));
                     }
                 }
             }
@@ -496,7 +625,7 @@ fn collect_controls(
                     }
                     continue;
                 }
-                controls.push(MenuControl::Action {
+                projection.push(window, area, MenuControl::Action {
                     action: MenuAction::Select {
                         name: name.to_owned(),
                         index: row,
@@ -517,7 +646,7 @@ fn collect_controls(
             } else {
                 text
             };
-            controls.push(MenuControl::Progress {
+            projection.push(window, area, MenuControl::Progress {
                 label: label.to_owned(),
                 percent,
             });
@@ -527,7 +656,7 @@ fn collect_controls(
             if name.is_empty() {
                 return None;
             }
-            controls.push(MenuControl::Text(MenuText {
+            projection.push(window, area, MenuControl::Text(MenuText {
                 name: name.to_owned(),
                 label: window.get_tooltip().to_owned(),
                 value: entry.text().to_owned(),
@@ -550,7 +679,7 @@ fn collect_controls(
                     enabled: item.enabled,
                 })
                 .collect();
-            controls.push(MenuControl::Choices(MenuChoices {
+            projection.push(window, area, MenuControl::Choices(MenuChoices {
                 name: name.to_owned(),
                 current_text: combo.text().to_owned(),
                 selected: combo.selected_index(),
@@ -569,7 +698,7 @@ fn collect_controls(
     if let Some((label, selected)) = action {
         let label = if text.is_empty() { label } else { text };
         if !name.is_empty() && !label.is_empty() {
-            controls.push(MenuControl::Action {
+            projection.push(window, area, MenuControl::Action {
                 action: MenuAction::Press(name.to_owned()),
                 alternate: window
                     .get_status()
@@ -582,7 +711,7 @@ fn collect_controls(
         }
     }
     for child in window.children() {
-        collect_controls(&child.borrow(), enabled, manager, controls)?;
+        collect_controls(&child.borrow(), enabled, manager, projection, area)?;
     }
     Some(())
 }

@@ -1,4 +1,5 @@
 //! Native menu presentation. The game process owns the receiving menu and world.
+pub(crate) mod options_style;
 mod shell_style;
 mod text_input;
 
@@ -179,6 +180,8 @@ pub(crate) struct MenuScreen {
     pub layout: String,
     pub controls: Vec<MenuControl>,
     pub shell_backdrop: Option<PathBuf>,
+    #[serde(default)]
+    pub options: Option<options_style::OptionsLayout>,
 }
 
 enum MenuRow<'a> {
@@ -249,7 +252,14 @@ impl MenuScreen {
         // The original screens handle Escape by selecting these authored buttons.
         let action = match self.layout.as_str() {
             "creditsmenu.wnd" => MenuAction::DismissCredits,
-            "optionsmenu.wnd" => MenuAction::Press("OptionsMenu.wnd:ButtonBack".into()),
+            "optionsmenu.wnd" => {
+                let advanced_back = MenuAction::Press("OptionsMenu.wnd:ButtonAdvanceBack".into());
+                if self.controls.iter().any(|control| control.permits(&advanced_back)) {
+                    advanced_back
+                } else {
+                    MenuAction::Press("OptionsMenu.wnd:ButtonBack".into())
+                }
+            }
             "challengemenu.wnd" => MenuAction::Press("ChallengeMenu.wnd:ButtonBack".into()),
             "replaymenu.wnd" => MenuAction::Press("ReplayMenu.wnd:ButtonBack".into()),
             "skirmishgameoptionsmenu.wnd" => MenuAction::Press("SkirmishGameOptionsMenu.wnd:ButtonBack".into()),
@@ -519,6 +529,7 @@ impl Render for MenuView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let revision = self.frame.revision;
         let shell_screen = self.frame.screen.uses_shell_scene();
+        let options = self.frame.screen.options.as_ref();
         let colors = Theme::global(cx).tokens.colors;
         let text_fields = &self.text_fields;
         let open_choices = self.open_choices.as_deref();
@@ -528,14 +539,14 @@ impl Render for MenuView {
                 let _ = write_message(io::stdout().lock(), &MenuEvent::Presented(revision));
             });
         }
-        let controls = div()
+        let pane = div()
             .flex()
             .flex_col()
             .gap_2()
             .w_full()
             .when(!shell_screen, |body| body.h_full())
             .when(shell_screen, |body| body.min_h(px(0.)))
-            .p_6()
+            .when(options.is_none(), |body| body.p_6())
             .when(!shell_screen, |body| body.bg(colors.background))
             .text_color(colors.foreground)
             .id("menu-controls")
@@ -585,137 +596,141 @@ impl Render for MenuView {
                 window.prevent_default();
                 cx.stop_propagation();
             }))
-            .overflow_y_scroll()
-            .children(
-                self.frame
-                    .screen
-                    .rows()
-                    .into_iter()
-                    .enumerate()
-                    .map(move |(index, row)| {
-                        let control = match row {
-                            MenuRow::Control(control) => control,
-                            MenuRow::Lobby { headings, slots } => {
-                                return render_lobby(&headings, &slots, text_fields, open_choices, index, revision, &colors, cx);
+            .when(options.is_none(), |body| body.overflow_y_scroll());
+
+        let mut render_row = |index: usize, row: MenuRow<'_>| {
+            let control = match row {
+                MenuRow::Control(control) => control,
+                MenuRow::Lobby { headings, slots } => {
+                    return render_lobby(&headings, &slots, text_fields, open_choices, index, revision, &colors, cx);
+                }
+            };
+            let (event, alternate, text, enabled, selected) = match control {
+                MenuControl::Label(text) | MenuControl::LobbyHeading { text, .. } => {
+                    return div()
+                        .px_4()
+                        .py_2()
+                        .child(SharedString::from(text.clone()))
+                        .into_any_element();
+                }
+                MenuControl::StartPositions(positions) => {
+                    return render_start_positions(positions, index, revision, &colors, cx);
+                }
+                MenuControl::Credits(lines) => {
+                    return render_credits(lines, revision, &colors);
+                }
+                MenuControl::Progress { label, percent } => {
+                    return div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .children(
+                            (!label.is_empty())
+                                .then(|| SharedString::from(label.clone())),
+                        )
+                        .child(
+                            div()
+                                .h_2()
+                                .overflow_hidden()
+                                .rounded_md()
+                                .bg(colors.surface)
+                                .child(
+                                    div()
+                                        .h_full()
+                                        .w(gpui::relative(f32::from(*percent) / 100.0))
+                                        .bg(colors.primary),
+                                ),
+                        )
+                        .child(SharedString::from(format!("{percent}%")))
+                        .into_any_element();
+                }
+                MenuControl::Text(text) => {
+                    return div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .tab_group()
+                        .tab_index(index as isize)
+                        .tab_stop(false)
+                        .children(
+                            (!text.label.is_empty())
+                                .then(|| SharedString::from(text.label.clone())),
+                        )
+                        .children(text_fields.get(&text.name).cloned())
+                        .into_any_element();
+                }
+                MenuControl::Slider(slider) => {
+                    return render_slider(slider, index, revision, &colors);
+                }
+                MenuControl::Choices(choices) => {
+                    return render_choices(choices, open_choices, index, revision, &colors, cx);
+                }
+                MenuControl::Action {
+                    action,
+                    alternate,
+                    text,
+                    enabled,
+                    selected,
+                } => (action, alternate, text, enabled, selected),
+            };
+            let event = event.clone();
+            let indicator = match selected {
+                Some(true) => "● ",
+                Some(false) => "○ ",
+                None => "",
+            };
+            let action = div()
+                .id(event.element_id())
+                .px_4()
+                .py_2()
+                .rounded_sm()
+                .when(shell_screen, |button| {
+                    button.border_1().border_color(colors.border).text_center()
+                })
+                .bg(colors.surface)
+                .child(SharedString::from(format!("{indicator}{text}")));
+            if *enabled {
+                let alternate = alternate.clone();
+                action
+                    .tab_index(index as isize)
+                    .cursor_pointer()
+                    .focus(|style| style.bg(colors.accent).border_color(colors.primary))
+                    .hover(|style| style.bg(colors.accent))
+                    .on_mouse_up(
+                        gpui::MouseButton::Right,
+                        cx.listener(move |view, _, _, cx| {
+                            if let Some(action) = &alternate {
+                                activate(revision, action.clone(), view.text_edits(cx));
                             }
-                        };
-                        let (event, alternate, text, enabled, selected) = match control {
-                            MenuControl::Label(text) | MenuControl::LobbyHeading { text, .. } => {
-                                return div()
-                                    .px_4()
-                                    .py_2()
-                                    .child(SharedString::from(text.clone()))
-                                    .into_any_element();
-                            }
-                            MenuControl::StartPositions(positions) => {
-                                return render_start_positions(positions, index, revision, &colors, cx);
-                            }
-                            MenuControl::Credits(lines) => {
-                                return render_credits(lines, revision, &colors);
-                            }
-                            MenuControl::Progress { label, percent } => {
-                                return div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .children(
-                                        (!label.is_empty())
-                                            .then(|| SharedString::from(label.clone())),
-                                    )
-                                    .child(
-                                        div()
-                                            .h_2()
-                                            .overflow_hidden()
-                                            .rounded_md()
-                                            .bg(colors.surface)
-                                            .child(
-                                                div()
-                                                    .h_full()
-                                                    .w(gpui::relative(f32::from(*percent) / 100.0))
-                                                    .bg(colors.primary),
-                                            ),
-                                    )
-                                    .child(SharedString::from(format!("{percent}%")))
-                                    .into_any_element();
-                            }
-                            MenuControl::Text(text) => {
-                                return div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .tab_group()
-                                    .tab_index(index as isize)
-                                    .tab_stop(false)
-                                    .children(
-                                        (!text.label.is_empty())
-                                            .then(|| SharedString::from(text.label.clone())),
-                                    )
-                                    .children(text_fields.get(&text.name).cloned())
-                                    .into_any_element();
-                            }
-                            MenuControl::Slider(slider) => {
-                                return render_slider(slider, index, revision, &colors);
-                            }
-                            MenuControl::Choices(choices) => {
-                                return render_choices(choices, open_choices, index, revision, &colors, cx);
-                            }
-                            MenuControl::Action {
-                                action,
-                                alternate,
-                                text,
-                                enabled,
-                                selected,
-                            } => (action, alternate, text, enabled, selected),
-                        };
-                        let event = event.clone();
-                        let indicator = match selected {
-                            Some(true) => "● ",
-                            Some(false) => "○ ",
-                            None => "",
-                        };
-                        let action = div()
-                            .id(event.element_id())
-                            .px_4()
-                            .py_2()
-                            .rounded_sm()
-                            .when(shell_screen, |button| {
-                                button.border_1().border_color(colors.border).text_center()
-                            })
-                            .bg(colors.surface)
-                            .child(SharedString::from(format!("{indicator}{text}")));
-                        if *enabled {
-                            let alternate = alternate.clone();
-                            action
-                                .tab_index(index as isize)
-                                .cursor_pointer()
-                                .focus(|style| style.bg(colors.accent).border_color(colors.primary))
-                                .hover(|style| style.bg(colors.accent))
-                                .on_mouse_up(
-                                    gpui::MouseButton::Right,
-                                    cx.listener(move |view, _, _, cx| {
-                                        if let Some(action) = &alternate {
-                                            activate(revision, action.clone(), view.text_edits(cx));
-                                        }
-                                    }),
-                                )
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    activate(revision, event.clone(), view.text_edits(cx));
-                                }))
-                                .into_any_element()
-                        } else {
-                            action.text_color(colors.muted_foreground).into_any_element()
-                        }
-                    }),
-            );
-        if shell_screen {
-            shell_style::render(
-                controls,
-                self.frame.screen.shell_backdrop.as_deref().filter(|_| self.shell_backdrop_ready),
-                &colors,
-            )
+                        }),
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        activate(revision, event.clone(), view.text_edits(cx));
+                    }))
+                    .into_any_element()
+            } else {
+                action.text_color(colors.muted_foreground).into_any_element()
+            }
+        };
+        let backdrop = self.frame.screen.shell_backdrop.as_deref()
+            .filter(|_| self.shell_backdrop_ready);
+        if let Some(options) = options {
+            let mut tab_index = 0;
+            pane.child(options_style::render(options, backdrop, &colors, |index| {
+                let control = self.frame.screen.controls.get(index)?;
+                let element = render_row(tab_index, MenuRow::Control(control));
+                tab_index += 1;
+                Some(element)
+            }))
             .into_any_element()
         } else {
-            controls.into_any_element()
+            let controls = pane.children(self.frame.screen.rows().into_iter().enumerate()
+                .map(|(index, row)| render_row(index, row)));
+            if shell_screen {
+                shell_style::render(controls, backdrop, &colors).into_any_element()
+            } else {
+                controls.into_any_element()
+            }
         }
     }
 }
