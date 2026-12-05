@@ -1,9 +1,8 @@
-//! Delivery of input/camera-affecting OptionsMenu preferences into Main.
+//! Apply Options changes to the receiving game host.
 //!
 //! The retail OptionsMenu WND remains in GameClient. Main is the sole camera
 //! and physical-world input authority for the offline world, so it consumes
-//! only typed preferences that change C++ `CommandXlat`/`SelectionXlat` or
-//! `LookAtXlat` behaviour.
+//! typed changes to its input and audio services.
 
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 
@@ -102,6 +101,18 @@ impl CnCGameEngine {
     pub(crate) fn host_tick_options_bridge(&mut self) {
         for request in self.game_client.take_host_options_requests() {
             match request {
+                HostOptionsRequest::AudioVolumes(volumes) => {
+                    if let Some(device) = self
+                        .subsystem_manager
+                        .get::<AudioManagerSubsystem>()
+                        .and_then(AudioManagerSubsystem::receiving_audio_device)
+                    {
+                        let mut audio = device.lock().expect("receiving options audio device poisoned");
+                        for (affect, volume) in volumes.settings() {
+                            audio.set_volume(volume, affect);
+                        }
+                    }
+                }
                 HostOptionsRequest::AlternateMouse { enabled } => {
                     self.use_alternate_mouse = enabled;
                 }

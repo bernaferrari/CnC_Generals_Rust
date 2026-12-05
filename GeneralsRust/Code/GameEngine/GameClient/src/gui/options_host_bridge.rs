@@ -1,4 +1,5 @@
-//! Camera preferences queued by the receiving client for its native host.
+//! Options changes queued by the receiving client for its game host.
+use game_engine::common::audio::AudioAffect;
 use std::collections::VecDeque;
 
 /// Graphics detail effects delivered during the receiving Options operation.
@@ -10,10 +11,31 @@ pub enum TerrainLodEffect {
     StaticDetail(game_engine::common::game_lod::SessionStaticLodResult),
 }
 
+/// The four mixer levels chosen by the player.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SystemAudioVolumes {
+    pub music: f32,
+    pub sound_2d: f32,
+    pub sound_3d: f32,
+    pub speech: f32,
+}
+
+impl SystemAudioVolumes {
+    pub fn settings(self) -> [(AudioAffect, f32); 4] {
+        [
+            (AudioAffect::MusicSystemSetting, self.music),
+            (AudioAffect::SoundSystemSetting, self.sound_2d),
+            (AudioAffect::Sound3DSystemSetting, self.sound_3d),
+            (AudioAffect::SpeechSystemSetting, self.speech),
+        ]
+    }
+}
+
 /// A user preference selected through the retail OptionsMenu WND whose live
 /// effect belongs to Main's input/camera authority.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum HostOptionsRequest {
+    AudioVolumes(SystemAudioVolumes),
     /// Match C++ `GlobalData::m_useAlternateMouse`: Main owns physical world
     /// input in an AuthorityOnly match, while standalone GameClient retains
     /// its legacy translator/global-data route.

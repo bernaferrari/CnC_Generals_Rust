@@ -1,4 +1,5 @@
 use super::*;
+use crate::gui::options_host_bridge::SystemAudioVolumes;
 use crate::gui::options_host_bridge::TerrainLodEffect;
 
 /// Immutable observation at native ShowOptions, never a mutable input authority.
@@ -1452,19 +1453,18 @@ impl OptionsMenu {
         }
         game_engine::common::game_lod::set_ideal_static_lod_from_string(detail_name);
 
-        if effects.has_menu_audio() {
-            // C++ OptionsMenu.cpp:1188/1214/1215/1235 AudioAffect_*|SystemSetting,
-            // on this client's audio device.
-            effects.set_system_volume(
-                music_volume as f32 / 100.0,
-                EngineAudioAffect::MusicSystemSetting,
-            );
-            effects.set_system_volume(sfx_2d_factor, EngineAudioAffect::SoundSystemSetting);
-            effects.set_system_volume(sfx_3d_factor, EngineAudioAffect::Sound3DSystemSetting);
-            effects.set_system_volume(
-                voice_volume as f32 / 100.0,
-                EngineAudioAffect::SpeechSystemSetting,
-            );
+        let volumes = SystemAudioVolumes {
+            music: music_volume as f32 / 100.0,
+            sound_2d: sfx_2d_factor,
+            sound_3d: sfx_3d_factor,
+            speech: voice_volume as f32 / 100.0,
+        };
+        if effects.menu_host.is_some() {
+            publish_host_option(effects, HostOptionsRequest::AudioVolumes(volumes));
+        } else if effects.has_menu_audio() {
+            for (affect, volume) in volumes.settings() {
+                effects.set_system_volume(volume, affect);
+            }
         }
         get_header_template_manager()
             .lock()

@@ -1288,6 +1288,12 @@ mod os_wnd_tests {
             assert!(preferences.load("Options.ini"));
             assert_eq!(preferences.get_int("MusicVolume"), Some(60));
             assert_eq!(preferences.get_string_or("Resolution", ""), "1360 768");
+            use crate::gui::options_host_bridge::HostOptionsRequest;
+            let requests = effects.menu_host.as_mut().unwrap().options.take_requests();
+            assert!(requests.iter().any(|request| matches!(
+                request,
+                HostOptionsRequest::AudioVolumes(volumes) if volumes.music == 0.6
+            )));
             assert!(effects.with_manager(|manager, _| manager
                 .find_window_by_name("QuitMenu.wnd:ButtonOptions")
                 .is_some()));
