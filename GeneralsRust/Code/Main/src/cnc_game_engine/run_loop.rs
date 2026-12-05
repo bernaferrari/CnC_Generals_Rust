@@ -164,6 +164,7 @@ pub async fn run_cnc_game_with_archive_images(
     mut startup_archive_images: Vec<crate::assets::archive::ArchiveImage>,
 ) -> Result<()> {
     let _main_services_scope = crate::main_services::MainServicesScope::new();
+    let run_loop_entered_at = Instant::now();
     info!("🎮 Starting Command & Conquer Generals Zero Hour - Real Game");
 
     register_real_game_client_bootstrap();
@@ -395,16 +396,23 @@ pub async fn run_cnc_game_with_archive_images(
         };
 
         if matches!(event, Event::Resumed) && engine.is_none() {
+            info!(
+                "⏱️ bootstage runloop.event_loop_resume reached in {:.2}ms",
+                run_loop_entered_at.elapsed().as_secs_f64() * 1000.0
+            );
             let Some(attributes) = pending_window_attributes.take() else {
                 return Err("Missing window attributes during startup resume".to_owned());
             };
 
+            let window_create_timer =
+                super::boot::BootStageTimer::start("runloop.window_create");
             let created_window = match elwt.create_window(attributes) {
                 Ok(window) => Arc::new(window),
                 Err(err) => {
                     return Err(format!("Failed to create window: {err}"));
                 }
             };
+            window_create_timer.finish();
 
             info!(
                 "Window created: {}x{} ({})",
@@ -518,17 +526,46 @@ pub async fn run_cnc_game_with_archive_images(
                             let startup_window = created_window.clone();
                             let startup_args = cmd_args.clone();
                             let archive_images = std::mem::take(&mut startup_archive_images);
+                            let prewarmed_headless_ww3d_worker =
+                                CnCGameEngine::start_prewarmed_startup_headless_ww3d_worker(
+                                    &startup_window,
+                                    startup_args.as_ref(),
+                                );
                             *engine_init_future = Some(Box::pin(async move {
+                                let startup_total_timer =
+                                    super::boot::BootStageTimer::start("runloop.startup_future_total");
+                                let startup_game_data_timer =
+                                    super::boot::BootStageTimer::start("runloop.startup_gamedata_load");
                                 let startup_sources = CnCGameEngine::load_startup_game_data_with_images(None, &archive_images)
-                                    .await.map_err(anyhow::Error::msg)?;
+                                    .map_err(anyhow::Error::msg)?;
+                                startup_game_data_timer.finish();
+
+                                let startup_paths_timer =
+                                    super::boot::BootStageTimer::start("runloop.startup_userdata_admit");
                                 let paths = crate::config::startup_paths::StartupUserData::admit(
                                     &startup_sources.iter().map(|(_, text)| text.clone()).collect::<Vec<_>>(),
                                     &startup_args,
                                 )?;
+                                startup_paths_timer.finish();
+
+                                let services_timer =
+                                    super::boot::BootStageTimer::start("runloop.application_services_new");
                                 let mut services = crate::subsystem_manager::ApplicationServices::new();
+                                services_timer.finish();
+
+                                let constructor_timer =
+                                    super::boot::BootStageTimer::start("runloop.engine_constructor");
                                 let engine = CnCGameEngine::new_for_application(
-                                    startup_window, startup_args, startup_sources, paths, &mut services, &archive_images,
+                                    startup_window,
+                                    startup_args,
+                                    startup_sources,
+                                    paths,
+                                    &mut services,
+                                    &archive_images,
+                                    prewarmed_headless_ww3d_worker,
                                 ).await?;
+                                constructor_timer.finish();
+                                startup_total_timer.finish();
                                 Ok((engine, services))
                             }));
                         }
