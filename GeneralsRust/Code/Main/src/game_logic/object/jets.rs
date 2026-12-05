@@ -1,7 +1,7 @@
 use super::*;
 use game_engine::common::ini::ini_locomotor::LocomotorStore;
 use generals_sim::aircraft_producer::AircraftProducerLocation;
-use generals_sim::airfield_search::AirfieldSearchCadence;
+use generals_sim::airfield_circling::{AirfieldSearchCadence, fuel_damage_per_update};
 
 /// C++ `JetAIUpdate` live-host residual (Wave 12).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -451,6 +451,16 @@ impl Object {
         self.retained_ai_root_state() == AIState::JetCirclingDeadAirfield
     }
 
+    pub(crate) fn circling_fuel_damage(&self) -> f32 {
+        if !self.jet_circling_dead_airfield() || !self.is_alive() {
+            return 0.0;
+        }
+        let rate = self
+            .jet_ai_data()
+            .map_or(0.0, |data| data.out_of_ammo_damage_per_second);
+        fuel_damage_per_update(rate, self.health.maximum)
+    }
+
     pub fn leave_circling_dead_airfield(&mut self) {
         if self.jet_circling_dead_airfield() {
             self.unit_ai_runtime.enter_root(AIState::Uninitialized);
@@ -494,21 +504,21 @@ impl Object {
     /// C++ `JetAIUpdateModuleData::m_returnToBaseIdleTime` (duration frames).
     /// Defaults to 0 when no JetAI module is bound — never invent by template name.
     pub fn jet_return_to_base_idle_frames(&self) -> u32 {
-        self.jet_lockon_data()
+        self.jet_ai_data()
             .map(|data| data.return_to_base_idle_time)
             .unwrap_or(0)
     }
 
     /// C++ `JetAIUpdateModuleData::m_sneakyOffsetWhenAttacking` (default 0).
     pub fn jet_sneaky_offset_when_attacking(&self) -> f32 {
-        self.jet_lockon_data()
+        self.jet_ai_data()
             .map(|data| data.sneaky_offset_when_attacking)
             .unwrap_or(0.0)
     }
 
     /// C++ `JetAIUpdateModuleData::m_attackersMissPersistTime` (duration frames).
     pub fn jet_attackers_miss_persist_frames(&self) -> u32 {
-        self.jet_lockon_data()
+        self.jet_ai_data()
             .map(|data| data.attackers_miss_persist_time)
             .unwrap_or(0)
     }
@@ -522,7 +532,7 @@ impl Object {
 
     /// C++ `m_attackLocoPersistTime` in logic frames (default 0).
     pub fn jet_attack_loco_persist_frames(&self) -> u32 {
-        self.jet_lockon_data()
+        self.jet_ai_data()
             .map(|data| data.attack_loco_persist_time)
             .unwrap_or(0)
     }
@@ -648,7 +658,7 @@ impl Object {
     }
 
     fn jet_attack_locomotor_token(&self) -> &'static str {
-        self.jet_lockon_data()
+        self.jet_ai_data()
             .map(|data| {
                 crate::game_logic::host_upgrade_module_residuals::locomotor_set_kind_token(
                     data.attacking_loco,
@@ -658,17 +668,17 @@ impl Object {
     }
 
 
-    fn jet_lockon_data(
+    fn jet_ai_data(
         &self,
     ) -> Option<parking_lot::MappedRwLockReadGuard<'_, game_engine::common::thing::jet_ai_data::JetAIUpdateModuleData>> {
         self.thing()
             .template
             .receiving_client_template
             .as_ref()?
-            .receiving_jet_lockon_data()
+            .receiving_jet_ai_data()
     }
     pub(crate) fn jet_lockon_cursor_name(&self) -> Option<parking_lot::MappedRwLockReadGuard<'_, str>> {
-        let data = self.jet_lockon_data()?;
+        let data = self.jet_ai_data()?;
         if data.lockon_cursor.is_empty() {
             return None;
         }
@@ -680,7 +690,7 @@ impl Object {
 
     /// C++ `JetAIUpdateModuleData::m_lockonTime` defaults to 0 (JetAIUpdate.cpp:1640).
     pub fn jet_lockon_time_frames(&self) -> u32 {
-        if let Some(data) = self.jet_lockon_data() {
+        if let Some(data) = self.jet_ai_data() {
             return data.lockon_time;
         }
         // Keyed on the authored weapon, not the template name (hq-2qedt.225).
@@ -1134,7 +1144,7 @@ impl Object {
         let remaining = self.jet_ai.untargetable_expire_frame.wrapping_sub(now);
         let elapsed = lockon_time.wrapping_sub(remaining);
         let (initial_dist, angle_spin, frequency, blinky) = self
-            .jet_lockon_data()
+            .jet_ai_data()
             .map(|data| {
                 (
                     data.lockon_initial_dist,

@@ -2553,44 +2553,52 @@ fn jet_airfield_rearm_waits_clip_reload_frames() {
 
 #[test]
 fn empty_jet_circles_last_airfield_instead_of_bleeding_in_place() {
-    use crate::game_logic::audio_dispatch_impl::{
-        clear_test_template_voices, set_test_per_unit_sound,
-    };
-    use crate::game_logic::{KindOf, ParkingPlaceMetadata, Team, ThingTemplate, Weapon};
+    use crate::game_logic::{Team, Weapon};
     use glam::Vec3;
 
-    clear_test_template_voices();
-    // C++ JetOrHeliCirclingDeadAirfieldState::onEnter plays
-    // getPerUnitSound("VoiceLowFuel") — retail RaptorUnit authors
-    // VoiceLowFuel = RaptorVoiceLowFuel; the resolver is override-or-factory.
-    set_test_per_unit_sound("AmericaJetRaptor", "VoiceLowFuel", "RaptorVoiceLowFuel");
     let mut logic = GameLogic::new();
     // C++ airfields always author ParkingPlaceBehavior; JetAI RTB reservation
     // additionally needs the exact-controller owner pair (airfield.rs:1262).
     ensure_test_player_for_team(&mut logic, Team::USA);
-    let mut af_tmpl = ThingTemplate::new("AmericaAirfield");
-    af_tmpl
-        .add_kind_of(KindOf::Structure)
-        .add_kind_of(KindOf::FSAirfield)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(1000.0);
-    af_tmpl.parking_place = Some(ParkingPlaceMetadata {
-        num_rows: 2,
-        num_cols: 2,
-        approach_height: 50.0,
-        landing_deck_height_offset: 0.0,
-        has_runways: true,
-        park_in_hangars: true,
-        heal_amount_per_second: 10.0,
-    });
-    logic.templates.insert("AmericaAirfield".into(), af_tmpl);
-    let mut jet_tmpl = ThingTemplate::new("AmericaJetRaptor");
-    jet_tmpl.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
-    jet_tmpl
-        .add_kind_of(KindOf::Aircraft)
-        .add_kind_of(KindOf::Attackable)
-        .set_health(100.0);
-    logic.templates.insert("AmericaJetRaptor".into(), jet_tmpl);
+    logic.admit_object_ini_sources([(
+        "raptor-fuel.ini".into(),
+        r#"
+Object AmericaAirfield
+  KindOf = STRUCTURE FS_AIRFIELD
+  Body = ActiveBody Body
+    MaxHealth = 1000
+    InitialHealth = 1000
+  End
+  Behavior = ParkingPlaceBehavior Parking
+    NumRows = 2
+    NumCols = 2
+    ApproachHeight = 50
+    HasRunways = Yes
+    ParkInHangars = Yes
+    HealAmountPerSecond = 10
+  End
+End
+Object AmericaJetRaptor
+  KindOf = VEHICLE AIRCRAFT
+  UnitSpecificSounds
+    VoiceLowFuel = RaptorVoiceLowFuel
+  End
+  Body = ActiveBody Body
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+  Behavior = JetAIUpdate JetAI
+    OutOfAmmoDamagePerSecond = 10%
+  End
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY HostTestRaptorJetMissileWeapon
+  End
+End
+"#
+        .into(),
+    )])
+    .unwrap();
 
     let af_id = logic
         .create_object("AmericaAirfield", Team::USA, Vec3::ZERO)
@@ -2695,7 +2703,6 @@ fn empty_jet_circles_last_airfield_instead_of_bleeding_in_place() {
             .any(|e| *e == "VoiceLowFuel" || *e == "AmericaJetRaptorVoiceLowFuel"),
         "must not queue slot token or invented concat"
     );
-    clear_test_template_voices();
 }
 
 #[test]

@@ -5,11 +5,11 @@
 pub mod a10_delivery;
 pub mod aircraft_producer;
 pub mod ai_player_snapshot;
+pub mod airfield_circling;
 pub mod airfield_healing;
 pub mod airfield_parking;
 pub mod airfield_rearm;
 pub mod airfield_runways;
-pub mod airfield_search;
 pub mod angry_mob;
 pub mod armor;
 pub mod battle_plan;

@@ -623,13 +623,7 @@ impl GameLogic {
                 }
             }
         }
-        let damage = self.objects.get(&jet_id).map_or(0.0, |jet| {
-            if jet.jet_circling_dead_airfield() {
-                jet.out_of_ammo_damage_amount()
-            } else {
-                0.0
-            }
-        });
+        let damage = self.objects.get(&jet_id).map_or(0.0, Object::circling_fuel_damage);
         if damage > 0.0 {
             self.apply_residual_damage_owned_with_effects(
                 jet_id,
@@ -3176,18 +3170,59 @@ impl GameLogic {
 mod owned_out_of_ammo_tests {
     use super::*;
 
-    fn world(frame: u32) -> (GameLogic, ObjectId, ObjectId) {
+    fn world(frame: u32, fuel_rate: Option<&str>) -> (GameLogic, ObjectId, ObjectId) {
         let mut world = GameLogic::new();
         world.set_current_frame(frame as u64);
         world.add_player(Player::new(0, Team::USA, "AircraftOwner", true));
         world.add_player(Player::new(1, Team::China, "DamageSource", false));
-        let mut jet = ThingTemplate::new("OwnedEmptyJet");
-        jet.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
-        jet.add_kind_of(KindOf::Aircraft).set_health(100.0);
-        world.templates.insert(jet.name.clone(), jet);
-        let mut source = ThingTemplate::new("OwnedAircraftDamageSource");
-        source.add_kind_of(KindOf::Vehicle).set_health(100.0);
-        world.templates.insert(source.name.clone(), source);
+        let fuel_field = fuel_rate.map_or(String::new(), |rate| {
+            format!("OutOfAmmoDamagePerSecond = {rate}\n")
+        });
+        world
+            .admit_object_ini_sources([(
+                "owned-empty-jet.ini".into(),
+                format!(
+                    r#"
+Object OwnedEmptyJet
+  KindOf = VEHICLE AIRCRAFT
+  Body = ActiveBody Body
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+  Behavior = JetAIUpdate JetAI
+    NeedsRunway = No
+    {fuel_field}
+  End
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY HostTestRaptorJetMissileWeapon
+  End
+End
+Object OwnedAircraftDamageSource
+  KindOf = VEHICLE
+  Body = ActiveBody Body
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+End
+Object ReplacementAirfield
+  KindOf = STRUCTURE FS_AIRFIELD
+  Body = ActiveBody Body
+    MaxHealth = 1000
+    InitialHealth = 1000
+  End
+  Behavior = ParkingPlaceBehavior Parking
+    NumRows = 1
+    NumCols = 1
+    ApproachHeight = 50
+    HasRunways = No
+    ParkInHangars = No
+  End
+End
+"#
+                ),
+            )])
+            .unwrap();
         let jet = world
             .create_object_for_player("OwnedEmptyJet", 0, Vec3::new(0.0, 50.0, 0.0))
             .unwrap();
@@ -3219,21 +3254,6 @@ mod owned_out_of_ammo_tests {
     }
 
     fn replacement_airfield(world: &mut GameLogic) -> ObjectId {
-        let mut airfield = ThingTemplate::new("ReplacementAirfield");
-        airfield
-            .add_kind_of(KindOf::Structure)
-            .add_kind_of(KindOf::FSAirfield)
-            .set_health(1000.0);
-        airfield.parking_place = Some(crate::game_logic::ParkingPlaceMetadata {
-            num_rows: 1,
-            num_cols: 1,
-            approach_height: 50.0,
-            landing_deck_height_offset: 0.0,
-            has_runways: false,
-            park_in_hangars: false,
-            heal_amount_per_second: 0.0,
-        });
-        world.templates.insert(airfield.name.clone(), airfield);
         world
             .create_object_for_player("ReplacementAirfield", 0, Vec3::new(80.0, 0.0, 0.0))
             .unwrap()
@@ -3241,8 +3261,8 @@ mod owned_out_of_ammo_tests {
 
     #[test]
     fn circling_airfield_recovery_waits_for_the_next_search_after_fuel_damage() {
-        let (mut owner, jet, _) = world(40);
-        let (mut peer, peer_jet, _) = world(900);
+        let (mut owner, jet, _) = world(40, Some("30%"));
+        let (mut peer, peer_jet, _) = world(900, None);
         assert_eq!(jet, peer_jet);
         owner.tick_return_or_circle_dead_airfield(jet).unwrap();
         peer.tick_return_or_circle_dead_airfield(peer_jet).unwrap();
@@ -3318,9 +3338,27 @@ mod owned_out_of_ammo_tests {
     }
 
     #[test]
+    fn authored_fuel_damage_continues_after_rearm_while_circling() {
+        let (mut world, jet, _) = world(40, Some("30%"));
+        world.tick_return_or_circle_dead_airfield(jet).unwrap();
+
+        let aircraft = world.host_object_mut(jet).unwrap();
+        assert!(aircraft.jet_circling_dead_airfield());
+        aircraft.weapon.as_mut().unwrap().ammo = Some(2);
+        assert!(!aircraft.needs_return_to_base_rearm());
+        let before = aircraft.health.current;
+
+        world.set_current_frame(41);
+        world.tick_out_of_ammo_jet_damage().unwrap();
+        let aircraft = world.host_object(jet).unwrap();
+        assert!(aircraft.jet_circling_dead_airfield());
+        assert!((before - aircraft.health.current - 1.0).abs() < 0.0001);
+    }
+
+    #[test]
     fn actual_circling_damage_updates_receiving_player_at_body_callback() {
-        let (mut owner, jet, source) = world(40);
-        let (mut peer, peer_jet, peer_source) = world(900);
+        let (mut owner, jet, source) = world(40, Some("30%"));
+        let (mut peer, peer_jet, peer_source) = world(900, None);
         assert_eq!((jet, source), (peer_jet, peer_source));
         owner
             .apply_owned_damage(
@@ -3340,8 +3378,9 @@ mod owned_out_of_ammo_tests {
         owner.tick_return_or_circle_dead_airfield(jet).unwrap();
         let aircraft = owner.host_object(jet).unwrap();
         assert!(aircraft.jet_circling_dead_airfield());
-        let expected = Object::OUT_OF_AMMO_DAMAGE_PER_SECOND * (1.0 / 30.0) * 100.0;
-        assert!((before - aircraft.health.current - expected).abs() < 0.0001);
+        let expected = 0.30 * (1.0 / 30.0) * 100.0;
+        let loss = before - aircraft.health.current;
+        assert!((loss - expected).abs() < 0.0001, "authored 30% loses {loss} HP");
         assert_eq!(aircraft.last_damage_source, Some(source));
         assert_eq!(
             owner.get_player(0).unwrap().get_attacked_frame(),
@@ -3351,9 +3390,10 @@ mod owned_out_of_ammo_tests {
         assert_eq!(peer.get_player(0).unwrap().get_attacked_frame(), 0);
         assert!(!peer.get_player(0).unwrap().get_attacked_by(1));
         peer.tick_return_or_circle_dead_airfield(peer_jet).unwrap();
-        assert!(
-            (peer.host_object(peer_jet).unwrap().health.current - (100.0 - expected)).abs()
-                < 0.0001
+        assert_eq!(
+            peer.host_object(peer_jet).unwrap().health.current,
+            100.0,
+            "the original module defaults to zero damage"
         );
         assert_eq!(owner.get_player(0).unwrap().get_attacked_frame(), 41);
         assert_eq!(

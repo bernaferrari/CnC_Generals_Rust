@@ -8,7 +8,6 @@ use std::sync::{Arc, Mutex, RwLock};
 use crate::ai::states::AICommandParmsStorage;
 use crate::ai::states::AIStateMachineDriver;
 use crate::ai::{AiCommandParams, AiCommandType};
-use crate::common::SECONDS_PER_LOGICFRAME_REAL;
 use crate::common::audio::AudioEventRts;
 use crate::common::{
     AsciiString, Bool, Coord3D, DrawableID, INVALID_ID, KindOf, LocomotorSetType, Matrix3D,
@@ -32,7 +31,7 @@ pub use game_engine::common::thing::jet_ai_data::JetAIUpdateModuleData;
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType};
 use generals_sim::aircraft_producer::AircraftProducerLocation;
 use generals_sim::airfield_rearm::AirfieldRearm;
-use generals_sim::airfield_search::AirfieldSearchCadence;
+use generals_sim::airfield_circling::{AirfieldSearchCadence, fuel_damage_per_update};
 
 /// Wave 309: host-only path has no dual-world factory objects.
 #[inline]
@@ -1026,7 +1025,7 @@ impl JetStateMachine {
                         if let Some(body) = guard.get_body_module() {
                             if let Ok(body_guard) = body.lock() {
                                 let max_health = body_guard.get_max_health();
-                                let amount = damage_rate * SECONDS_PER_LOGICFRAME_REAL * max_health;
+                                let amount = fuel_damage_per_update(damage_rate, max_health);
                                 let mut damage = DamageInfo::with_simple(
                                     amount,
                                     INVALID_ID,

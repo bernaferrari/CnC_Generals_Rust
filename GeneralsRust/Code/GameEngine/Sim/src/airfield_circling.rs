@@ -1,6 +1,16 @@
-//! Search interval for JetAI's circling state.
+//! Fuel damage and the airfield search interval for JetAI's circling state.
 
-use crate::time::LOGIC_HZ;
+use crate::time::{LOGIC_FRAME_TIMESTEP, LOGIC_HZ};
+
+/// JetAIUpdate.cpp applies the authored fraction of maximum body health per
+/// second, in logic-frame increments.
+pub fn fuel_damage_per_update(rate_per_second: f32, max_health: f32) -> f32 {
+    if rate_per_second > 0.0 {
+        rate_per_second * LOGIC_FRAME_TIMESTEP * max_health
+    } else {
+        0.0
+    }
+}
 
 /// C++ JetAIUpdate.cpp decrements the counter on each circling update.
 /// Its snapshot omits the counter, so the default requests an immediate search.

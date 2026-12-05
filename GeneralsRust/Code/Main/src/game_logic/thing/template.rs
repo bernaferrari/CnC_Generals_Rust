@@ -503,7 +503,7 @@ impl ReceivingClientTemplate {
         })
     }
 
-    pub(crate) fn receiving_jet_lockon_data(
+    pub(crate) fn receiving_jet_ai_data(
         &self,
     ) -> Option<parking_lot::MappedRwLockReadGuard<'_, game_engine::common::thing::jet_ai_data::JetAIUpdateModuleData>> {
         let entry = self.definition.behavior_modules().iter().nth(self.receiving_ai_source_index()?)?;

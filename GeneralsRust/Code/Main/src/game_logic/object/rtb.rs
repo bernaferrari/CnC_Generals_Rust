@@ -464,57 +464,6 @@ impl Object {
         any
     }
 
-    /// C++ JetAIUpdate `OutOfAmmoDamagePerSecond` residual (fraction of max HP / sec).
-    /// Retail JetAIUpdate OutOfAmmoDamagePerSecond = **10%**.
-    pub const OUT_OF_AMMO_DAMAGE_PER_SECOND: f32 = 0.10;
-
-    /// Calculate one logic-frame of out-of-ammo damage while RTB weapons are empty.
-    ///
-    /// C++ JetOrHeliCirclingDeadAirfieldState:
-    /// `damageRate = pct * SECONDS_PER_LOGICFRAME * maxHealth`, DAMAGE_UNRESISTABLE.
-    /// The receiving world applies this amount after releasing its Object loan,
-    /// so the real Body callback can immediately update that world's Player.
-    pub(crate) fn out_of_ammo_damage_amount(&self) -> f32 {
-        if !self.is_alive() {
-            return 0.0;
-        }
-        // Aircraft / jet residual only.
-        if !(self.is_kind_of(KindOf::Aircraft) || self.object_type == ObjectType::Aircraft) {
-            return 0.0;
-        }
-        if !self.needs_return_to_base_rearm() {
-            return 0.0;
-        }
-        // No damage while docked at airfield / garrisoned.
-        if matches!(
-            self.ai_state(),
-            AIState::Docked | AIState::Garrisoned | AIState::Entering | AIState::Docking
-        ) {
-            return 0.0;
-        }
-
-        const LOGIC_DT: f32 = 1.0 / 30.0;
-        let max_hp = self.health.maximum.max(1.0);
-        let dmg = Self::OUT_OF_AMMO_DAMAGE_PER_SECOND * LOGIC_DT * max_hp;
-        if dmg <= 0.0 {
-            return 0.0;
-        }
-        dmg
-    }
-
-    /// Detached Object fixture adapter. Admitted aircraft use the receiving
-    /// world's Body/Player path; both share the same eligibility and amount.
-    pub fn apply_out_of_ammo_damage_frame(
-        &mut self,
-        health_events: &mut crate::game_logic::HostHealthEvents,
-    ) -> f32 {
-        let amount = self.out_of_ammo_damage_amount();
-        if amount > 0.0 {
-            self.take_damage(amount, 0, health_events);
-        }
-        amount
-    }
-
     /// C++ `FROM_BOUNDINGSPHERE_2D` (Weapon.cpp ATTACK_RANGE_IS_2D).
     /// Host ground plane is XZ (Y-up); subtract both bounding-circle radii.
     pub fn distance_to_object(&self, other: &Object) -> f32 {

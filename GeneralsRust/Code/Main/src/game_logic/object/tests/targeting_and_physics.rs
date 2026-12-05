@@ -191,59 +191,6 @@ fn auto_reload_still_refills_clip() {
 }
 
 #[test]
-fn out_of_ammo_damage_ticks_empty_rtb_jet() {
-    let mut health_events = crate::game_logic::HostHealthEvents::default();
-
-    use crate::game_logic::{KindOf, Team, ThingTemplate, Weapon};
-    use glam::Vec3;
-    let mut tmpl = ThingTemplate::new("AmericaJetRaptor");
-    tmpl.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
-    tmpl.add_kind_of(KindOf::Aircraft);
-    tmpl.add_kind_of(KindOf::Attackable);
-    tmpl.set_health(100.0);
-    let mut jet = Object::new(tmpl, ObjectId(1), Team::USA);
-    jet.set_position(Vec3::new(0.0, 50.0, 0.0));
-    jet.status.airborne_target = true;
-    crate::fixture_content::arm_slot_with_stats(
-        &mut jet,
-        0,
-        Weapon {
-            damage: 100.0,
-            range: 200.0,
-            reload_time: 0.0,
-            last_fire_time: -100.0,
-            ammo: Some(0),
-            clip_size: 2,
-            can_target_air: true,
-            can_target_ground: true,
-            ..Weapon::default()
-        },
-    );
-    assert!(jet.needs_return_to_base_rearm());
-    let hp0 = jet.health.current;
-    let dmg = jet.apply_out_of_ammo_damage_frame(&mut health_events);
-    // 10% / sec * 1/30 * 100 = 10/30 ≈ 0.333
-    assert!((dmg - (0.10 / 30.0) * 100.0).abs() < 1e-3, "dmg={dmg}");
-    assert!((hp0 - jet.health.current - dmg).abs() < 1e-3);
-    // Docked: no damage.
-    jet.health.current = 100.0;
-    jet.set_ai_state(
-        AIState::Docked,
-        0,
-        &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
-    );
-    assert_eq!(jet.apply_out_of_ammo_damage_frame(&mut health_events), 0.0);
-    // Rearmed: no damage.
-    jet.set_ai_state(
-        AIState::Idle,
-        0,
-        &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
-    );
-    jet.rearm_return_to_base_weapons();
-    assert_eq!(jet.apply_out_of_ammo_damage_frame(&mut health_events), 0.0);
-}
-
-#[test]
 fn airfield_rearm_duration_is_remaining_biased() {
     use crate::game_logic::{KindOf, Team, ThingTemplate, Weapon};
     let mut tmpl = ThingTemplate::new("AmericaJetRaptor");
