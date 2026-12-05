@@ -94,8 +94,6 @@ pub const TANK_HUNTER_AUTO_RELOADS_CLIP: bool = true;
 
 /// TNT special: SpecialPower ReloadTime residual (msec).
 pub const TNT_RELOAD_MS: u32 = 7_500;
-/// TNT special: SpecialPower ReloadTime 7500ms → 225 frames @ 30 FPS.
-pub const TNT_RELOAD_FRAMES: u32 = 225;
 /// SpecialAbilityUpdate StartAbilityRange residual.
 pub const TNT_START_ABILITY_RANGE: f32 = 5.0;
 /// TNTDetonationWeapon PrimaryDamage residual.
@@ -295,14 +293,6 @@ pub fn can_plant_tank_hunter_tnt(is_tank_hunter: bool, is_alive: bool, can_move:
     is_tank_hunter && is_alive && can_move
 }
 
-/// Whether TNT special is ready (cooldown residual).
-pub fn tnt_ready(current_frame: u32, last_tnt_frame: Option<u32>) -> bool {
-    match last_tnt_frame {
-        None => true,
-        Some(last) => current_frame.saturating_sub(last) >= TNT_RELOAD_FRAMES,
-    }
-}
-
 /// Whether planter is within StartAbilityRange residual for TNT plant.
 pub fn tnt_in_start_range(distance: f32) -> bool {
     distance <= TNT_START_ABILITY_RANGE
@@ -434,17 +424,12 @@ mod tests {
     }
 
     #[test]
-    fn tnt_cooldown_and_target() {
-        assert!(tnt_ready(0, None));
-        assert!(!tnt_ready(100, Some(0)));
-        assert!(tnt_ready(225, Some(0)));
-        assert!(tnt_ready(300, Some(50)));
+    fn legal_tnt_target() {
         assert!(is_legal_tnt_target(true, true, false, false, false));
         assert!(is_legal_tnt_target(true, false, true, false, false));
         assert!(!is_legal_tnt_target(true, false, true, true, false));
         assert!(!is_legal_tnt_target(true, true, false, false, true));
         assert!(!is_legal_tnt_target(false, true, false, false, false));
-        assert_eq!(TNT_RELOAD_FRAMES, 225);
         assert!((TNT_START_ABILITY_RANGE - 5.0).abs() < 0.01);
     }
 

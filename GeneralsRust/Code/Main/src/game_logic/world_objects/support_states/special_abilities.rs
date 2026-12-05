@@ -740,6 +740,13 @@ impl GameLogic {
         let required = match kind {
             LeftoverSaKind::StealCash => Some(SpecialPowerType::BlackLotusStealCash),
             LeftoverSaKind::DisableVehicle => Some(SpecialPowerType::BlackLotusDisableVehicle),
+            LeftoverSaKind::PlantTimed
+                if self.objects.get(&object_id).is_some_and(|object| {
+                    crate::game_logic::host_tank_hunter::is_tank_hunter_template(&object.template_name)
+                }) =>
+            {
+                Some(SpecialPowerType::TankHunterTnt)
+            }
             _ => None,
         };
         if let Some(power) = required {
@@ -747,7 +754,6 @@ impl GameLogic {
         }
         let candidates: &[SpecialPowerType] = match kind {
             LeftoverSaKind::PlantTimed => &[
-                SpecialPowerType::TankHunterTnt,
                 SpecialPowerType::BurtonTimedCharges,
                 SpecialPowerType::DemoRebelTimedCharges,
                 SpecialPowerType::DemoKellTimedCharges,

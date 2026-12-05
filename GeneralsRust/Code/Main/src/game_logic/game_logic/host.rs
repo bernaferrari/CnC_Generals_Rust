@@ -578,7 +578,6 @@ pub struct GameLogic {
     /// ScatterTarget projectile residual closed; tertiary WeaponSet fail-closed.
     pub(super) comanche_rocket_pod_residual_area_attacks: u32,
     pub(super) comanche_rocket_pod_residual_units_hit: u32,
-    pub(super) comanche_rocket_pod_shot_index: std::collections::HashMap<ObjectId, u32>,
 
     /// Host Sentry Drone residual honesty (auto-detect spawn + gun auto-fire).
     /// Fail-closed: not full DeployStyleAIUpdate pack/unpack matrix.
@@ -838,8 +837,6 @@ pub struct GameLogic {
     pub(super) tank_hunter_residual_units_hit: u32,
     pub(super) tank_hunter_residual_tnt_plants: u32,
     pub(crate) tank_hunter_residual_horde_grants: u32,
-    /// Per-unit TNT special residual last plant frame (ReloadTime 7500ms).
-    pub(super) tank_hunter_tnt_last_frame: HashMap<ObjectId, u32>,
 
     /// Host residual: GLA Rebel machine gun + AP Bullets honesty.
     /// Fail-closed: not full ClipSize volley / CaptureBuilding / BoobyTrap matrix.

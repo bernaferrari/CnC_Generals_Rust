@@ -785,34 +785,19 @@ impl GameLogic {
                         )
                     })
                     .unwrap_or(false);
-                // Tank Hunter TNT reload residual (7500ms / 225 frames).
-                let tnt_ready = if is_tank_hunter {
-                    crate::game_logic::host_tank_hunter::tnt_ready(
-                        self.frame,
-                        self.tank_hunter_tnt_last_frame.get(&object_id).copied(),
-                    )
-                } else {
-                    true
-                };
-                let charge_id = if tnt_ready {
-                    self.place_timed_demo_charge_with_effects(
-                        team,
-                        target_position,
-                        Some(object_id),
-                        Some(special_target_id),
-                        None,
-                        effects,
-                    )
-                } else {
-                    None
-                };
+                let charge_id = self.place_timed_demo_charge_with_effects(
+                    team,
+                    target_position,
+                    Some(object_id),
+                    Some(special_target_id),
+                    None,
+                    effects,
+                );
                 if charge_id.is_some() {
                     self.hero_abilities.record_timed_charge_plant();
                     if is_tank_hunter {
                         self.tank_hunter_residual_tnt_plants =
                             self.tank_hunter_residual_tnt_plants.saturating_add(1);
-                        self.tank_hunter_tnt_last_frame
-                            .insert(object_id, self.frame);
                         self.queue_audio_event(
                             AudioEventRequest::new(
                                 crate::game_logic::host_tank_hunter::TNT_INITIATE_AUDIO,

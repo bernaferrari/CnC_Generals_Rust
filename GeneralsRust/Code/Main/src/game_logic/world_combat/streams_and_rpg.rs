@@ -365,12 +365,4 @@ impl GameLogic {
         self.refresh_rpg_trooper_weapon(object_id);
         true
     }
-    /// Activate Missile Defender laser guided special residual: lock secondary + attack.
-    ///
-    /// Fail-closed: not full PreparationTime / PersistentPrepTime / LaserBeam object matrix.
-    /// SpecialPower ReloadTime = 0 residual (always ready).
-    /// Residual last TNT plant frame for a Tank Hunter (ReloadTime gate).
-    pub fn tank_hunter_tnt_last_plant_frame(&self, object_id: ObjectId) -> Option<u32> {
-        self.tank_hunter_tnt_last_frame.get(&object_id).copied()
-    }
 }

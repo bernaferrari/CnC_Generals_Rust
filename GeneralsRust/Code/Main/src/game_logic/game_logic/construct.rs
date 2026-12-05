@@ -308,7 +308,6 @@ impl GameLogic {
             bunker_buster: crate::game_logic::host_bunker_buster::HostBunkerBusterRegistry::new(),
             comanche_rocket_pod_residual_area_attacks: 0,
             comanche_rocket_pod_residual_units_hit: 0,
-            comanche_rocket_pod_shot_index: std::collections::HashMap::new(),
             sentry_drone_residual_auto_fires: 0,
             sentry_drone_residual_detects: 0,
             pathfinder_residual_detects: 0,
@@ -424,7 +423,6 @@ impl GameLogic {
             tank_hunter_residual_units_hit: 0,
             tank_hunter_residual_tnt_plants: 0,
             tank_hunter_residual_horde_grants: 0,
-            tank_hunter_tnt_last_frame: HashMap::new(),
             rebel_residual_fires: 0,
             rebel_residual_ap_upgrades: 0,
             ranger_residual_rifle_fires: 0,
@@ -1108,7 +1106,6 @@ impl GameLogic {
         self.bunker_buster.clear();
         self.comanche_rocket_pod_residual_area_attacks = 0;
         self.comanche_rocket_pod_residual_units_hit = 0;
-        self.comanche_rocket_pod_shot_index.clear();
         self.sentry_drone_residual_auto_fires = 0;
         self.sentry_drone_residual_detects = 0;
         self.pathfinder_residual_detects = 0;
@@ -1214,7 +1211,6 @@ impl GameLogic {
         self.tank_hunter_residual_units_hit = 0;
         self.tank_hunter_residual_tnt_plants = 0;
         self.tank_hunter_residual_horde_grants = 0;
-        self.tank_hunter_tnt_last_frame.clear();
         self.rebel_residual_fires = 0;
         self.rebel_residual_ap_upgrades = 0;
         self.ranger_residual_rifle_fires = 0;

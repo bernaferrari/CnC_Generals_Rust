@@ -1761,22 +1761,21 @@ fn burton_and_tnt_plant_reject_bridges() {
         .expect("receiving AI operation succeeds");
     assert!(
         game_logic.pending_special_ability(hunter_id).is_some()
-            || game_logic
-                .tank_hunter_tnt_last_plant_frame(hunter_id)
-                .is_some(),
+            || game_logic.tank_hunter_residual_tnt_plants() > 0,
         "Tank Hunter plant tick must not abort a leftover-legal bridge"
     );
 }
 
 #[test]
-fn tank_hunter_tnt_does_not_consume_cooldown_at_click() {
+fn tank_hunter_tnt_cooldown_uses_preparation_and_accepts_script_reset() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use crate::game_logic::{SpecialPowerModuleKind, SpecialPowerModuleMetadata};
     let mut game_logic = GameLogic::new();
+    crate::fixture_content::admit_retail_remote_c4(&mut game_logic);
     ensure_test_structure_template(&mut game_logic);
     ensure_test_player_for_team(&mut game_logic, Team::China);
     ensure_test_player_for_team(&mut game_logic, Team::GLA);
-    let mut hunter = ThingTemplate::new("ChinaInfantryTankHunter");
+    let mut hunter = game_logic.templates["ChinaInfantryTankHunter"].clone();
     hunter
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
@@ -1800,6 +1799,12 @@ fn tank_hunter_tnt_does_not_consume_cooldown_at_click() {
             scripted_special_power_only: false,
             cash_bounty: None,
         });
+    hunter.charge_plant_abilities.push(crate::game_logic::ChargePlantAbilityMetadata {
+        special_power_template: "SpecialAbilityTankHunterTNTAttack".into(),
+        special_object: Some("TNTStickyBomb".into()),
+        max_special_objects: 2,
+        ..Default::default()
+    });
     game_logic
         .templates
         .insert("ChinaInfantryTankHunter".into(), hunter);
@@ -1821,25 +1826,71 @@ fn tank_hunter_tnt_does_not_consume_cooldown_at_click() {
         .host_object_mut(hunter_id)
         .expect("hunter")
         .set_special_power_ready_seconds(&SpecialPowerType::TankHunterTnt, 0.0);
-    game_logic.queue_command(GameCommand {
-        command_type: CommandType::DoSpecialPower {
-            power_type: SpecialPowerType::TankHunterTnt,
-            target: PowerTarget::Object(target_id),
-        },
-        player_id: 1,
-        command_id: 1,
-        timestamp: std::time::SystemTime::now(),
-        selected_units: vec![hunter_id],
-        modifier_keys: crate::command_system::ModifierKeys::default(),
-    });
-    game_logic.process_commands();
-    let hunter = game_logic.host_object(hunter_id).expect("hunter");
-    assert!(
-        !hunter
-            .special_power_cooldowns
-            .contains_key(&SpecialPowerType::TankHunterTnt),
+    let issue_tnt = |world: &mut GameLogic, target| {
+        world.queue_command(GameCommand {
+            command_type: CommandType::DoSpecialPower {
+                power_type: SpecialPowerType::TankHunterTnt,
+                target: PowerTarget::Object(target),
+            },
+            player_id: 1,
+            command_id: 1,
+            timestamp: std::time::SystemTime::now(),
+            selected_units: vec![hunter_id],
+            modifier_keys: crate::command_system::ModifierKeys::default(),
+        });
+        world.process_commands();
+    };
+    issue_tnt(&mut game_logic, target_id);
+    assert!(game_logic.pending_special_ability(hunter_id).is_some());
+    assert_eq!(
+        game_logic.host_object(hunter_id).unwrap()
+            .special_power_countdown_seconds(&SpecialPowerType::TankHunterTnt),
+        0.0,
         "TNT must not start reload at click"
     );
+
+    let (hunter, partition) = game_logic.host_object_and_partition_mut(hunter_id).unwrap();
+    hunter.set_position_with_partition_owner(
+        Vec3::new(-2.0, 0.0, 0.0),
+        0,
+        &mut Default::default(),
+        partition,
+    );
+    crate::fixture_content::locomote(
+        hunter,
+        &["Surfaces = GROUND", "Speed = 30", "Acceleration = 100", "TurnRate = 180"],
+    );
+    for _ in 0..200 {
+        game_logic.frame += 1;
+        game_logic.update_ai(&[hunter_id, target_id], LOGIC_FRAME_TIMESTEP).unwrap();
+        game_logic.update_movement_for_test(&[hunter_id, target_id], LOGIC_FRAME_TIMESTEP);
+        if game_logic.tank_hunter_residual_tnt_plants() == 1
+            && game_logic.pending_special_ability(hunter_id).is_none()
+        {
+            break;
+        }
+    }
+    assert_eq!(game_logic.tank_hunter_residual_tnt_plants(), 1);
+    assert!(game_logic.pending_special_ability(hunter_id).is_none());
+    assert!(!game_logic.is_special_power_ready_for(hunter_id, &SpecialPowerType::TankHunterTnt));
+
+    let second_target = game_logic
+        .create_object("TestBuilding", Team::GLA, Vec3::new(90.0, 0.0, 0.0))
+        .expect("second target");
+    issue_tnt(&mut game_logic, second_target);
+    assert!(game_logic.pending_special_ability(hunter_id).is_none());
+    assert!(game_logic.apply_script_special_power_countdown(
+        hunter_id,
+        "SpecialAbilityTankHunterTNTAttack",
+        generals_sim::scripting::special_power_actions::CountdownChange::Set(0),
+    ));
+    assert!(game_logic.is_special_power_ready_for(hunter_id, &SpecialPowerType::TankHunterTnt));
+    issue_tnt(&mut game_logic, second_target);
+    assert!(matches!(
+        game_logic.pending_special_ability(hunter_id),
+        Some(crate::game_logic::PendingSpecialAbility::PlantTimedDemoCharge { target_id })
+            if target_id == second_target
+    ), "the named countdown is the sole authority for a fresh TNT order");
 }
 
 #[test]

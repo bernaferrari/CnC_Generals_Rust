@@ -1280,7 +1280,7 @@ impl<'a> CommandExecutor<'a> {
         target_id: ObjectId,
     ) -> generals_sim::GameLogicResult<bool> {
         use crate::game_logic::host_tank_hunter::{
-            TNT_START_ABILITY_RANGE, is_tank_hunter_template, tnt_in_start_range, tnt_ready,
+            TNT_START_ABILITY_RANGE, is_tank_hunter_template, tnt_in_start_range,
         };
         use crate::game_logic::{AIState, PendingSpecialAbility};
 
@@ -1288,12 +1288,6 @@ impl<'a> CommandExecutor<'a> {
             return Ok(false);
         };
         if !unit.is_alive() || !is_tank_hunter_template(&unit.template_name) {
-            return Ok(false);
-        }
-        if !tnt_ready(
-            self.game_logic.get_frame(),
-            self.game_logic.tank_hunter_tnt_last_plant_frame(unit_id),
-        ) {
             return Ok(false);
         }
         let Some(target) = self.game_logic.host_object(target_id) else {
