@@ -1802,10 +1802,24 @@ impl MenuCallbacks for OptionsMenu {
                 if control_id == self.button_back_id {
                     self.close_menu(effects);
                 } else if control_id == self.button_accept_id {
-                    self.accept_options(None, None, effects);
+                    // Read the controls after the callback chain releases the
+                    // layout ancestors and the selected Accept window.
+                    effects.queue_window_operation(|manager, effects| {
+                        effects.with_receiving_manager(manager, |effects| {
+                            effects.with_options_menu(|menu, effects| {
+                                menu.accept_options(None, None, effects);
+                            });
+                        });
+                    });
                 } else if control_id == self.button_defaults_id {
-                    effects.with_manager(|receiving_manager, effects| {
-                        self.apply_default_controls(receiving_manager, effects)
+                    effects.queue_window_operation(|manager, effects| {
+                        effects.with_receiving_manager(manager, |effects| {
+                            effects.with_options_menu(|menu, effects| {
+                                effects.with_manager(|manager, effects| {
+                                    menu.apply_default_controls(manager, effects);
+                                });
+                            });
+                        });
                     });
                 } else if control_id == self.button_firewall_refresh_id {
                     self.firewall_behavior_override = Some(0);

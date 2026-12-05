@@ -1250,20 +1250,28 @@ mod os_wnd_tests {
                     .find_window_by_name("OptionsMenu.wnd:OptionsMenuParent")
                     .expect("retail Options layout");
                 assert!(!parent.borrow().is_hidden());
-                assert!(Rc::ptr_eq(&manager.get_focus().unwrap(), &parent));
+                assert!(parent.borrow().get_status().contains(WindowStatus::NO_FOCUS));
             });
             assert!(crate::gui::dispatch_os_click_named_window(
                 "OptionsMenu.wnd:ButtonDefaults",
                 effects,
             ));
-            let owner = effects.window_manager_owner.unwrap();
-            effects.with_manager(|manager, effects| {
-                manager.process_key_event(0x1b, 0x01, effects);
+            effects.with_manager(|manager, _| {
+                let slider = manager
+                    .find_window_by_name("OptionsMenu.wnd:SliderMusicVolume")
+                    .expect("retail music control");
+                assert_eq!(slider.borrow().slider_value(), Some(60));
             });
-            owner.complete_event_callbacks(effects);
+            assert!(crate::gui::dispatch_os_click_named_window(
+                "OptionsMenu.wnd:ButtonAccept",
+                effects,
+            ));
             assert!(effects.with_manager(|manager, _| manager
                 .find_window_by_name("OptionsMenu.wnd:OptionsMenuParent")
                 .is_none()));
+            let mut preferences = game_engine::common::user_preferences::UserPreferences::new();
+            assert!(preferences.load("Options.ini"));
+            assert_eq!(preferences.get_int("MusicVolume"), Some(60));
         });
     }
 
