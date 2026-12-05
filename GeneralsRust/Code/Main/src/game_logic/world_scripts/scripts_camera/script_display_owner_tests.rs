@@ -251,8 +251,8 @@ fn named_presentation_actions_mutate_only_the_borrowed_same_id_world() {
         ScriptContext::at_frame(0),
         &mut HostScriptExecutionDriver::new(&mut first),
     );
-    assert_eq!(first.host_object(id).unwrap().flash_count, 4);
-    assert_eq!(second.host_object(peer).unwrap().flash_count, 0);
+    assert_eq!(first.host_object(id).unwrap().script_flash.count, 4);
+    assert_eq!(second.host_object(peer).unwrap().script_flash.count, 0);
     let mut color = ScriptAction::new(ScriptActionType::NamedCustomColor);
     color
         .add_parameter(Parameter::with_string(

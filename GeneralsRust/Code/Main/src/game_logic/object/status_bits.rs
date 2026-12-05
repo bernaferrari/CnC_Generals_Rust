@@ -997,9 +997,7 @@ impl Object {
 
     /// Team flash writes the signed count even for a nonpositive duration.
     pub(in crate::game_logic) fn set_team_script_flash(&mut self, seconds: i32, color: u32) {
-        let frames = 30i32.saturating_mul(seconds);
-        self.flash_count = frames / 15; // C++ DRAWABLE_FRAMES_PER_FLASH
-        self.flash_color = color;
+        self.script_flash.set_flash(seconds, color);
     }
 
     /// C++ `Object::setCustomIndicatorColor` (`0` removes custom color).

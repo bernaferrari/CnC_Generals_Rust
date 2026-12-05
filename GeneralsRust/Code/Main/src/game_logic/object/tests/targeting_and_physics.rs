@@ -2826,10 +2826,10 @@ fn script_emoticon_flash_color_match_cpp() {
     assert_eq!(obj.emoticon_frames_left, 0);
 
     obj.set_script_flash(2, 0x00FF_FFFF);
-    assert_eq!(obj.flash_count, 4, "2s * 30fps / 15 frames-per-flash");
-    assert_eq!(obj.flash_color, 0x00FF_FFFF);
+    assert_eq!(obj.script_flash.count, 4, "2s * 30fps / 15 frames-per-flash");
+    assert_eq!(obj.script_flash.color, 0x00FF_FFFF);
     obj.set_script_flash(0, 0x00FF_0000);
-    assert_eq!(obj.flash_count, 4, "C++ named flash ignores seconds <= 0");
+    assert_eq!(obj.script_flash.count, 4, "C++ named flash ignores seconds <= 0");
 
     obj.set_custom_indicator_color_raw(0xFFFF_0000);
     assert_eq!(obj.custom_indicator_color, Some(0xFFFF_0000));
@@ -2878,7 +2878,7 @@ fn live_host_script_visual_status_apply() {
         vec![unit(), int(0xFFFF_0000u32 as i32)],
     );
     execute(&mut logic, NamedFlash, vec![unit(), int(2)]);
-    assert_eq!(logic.host_object(id).unwrap().flash_color, 0xFFFF_0000);
+    assert_eq!(logic.host_object(id).unwrap().script_flash.color, 0xFFFF_0000);
     execute(&mut logic, TeamFlashWhite, vec![team(), int(3)]);
     execute(
         &mut logic,
@@ -2890,11 +2890,11 @@ fn live_host_script_visual_status_apply() {
 
     let obj = logic.host_object(id).expect("applied");
     assert_eq!(
-        obj.flash_count, 6,
+        obj.script_flash.count, 6,
         "team white 3s * 30 / 15 overwrites named 2s"
     );
     assert_eq!(
-        obj.flash_color, 0x00FF_FFFF,
+        obj.script_flash.color, 0x00FF_FFFF,
         "FLASH_WHITE RGBColor(1,1,1).getAsInt"
     );
     assert_eq!(obj.emoticon_name, "EmoticonAlert");
@@ -2926,9 +2926,9 @@ fn live_host_script_visual_status_apply() {
     assert!(!obj.status.repulsor);
     assert_eq!(obj.emoticon_name, "EmoticonCheer");
     assert_eq!(obj.emoticon_frames_left, 45);
-    assert_eq!(obj.flash_count, 4);
+    assert_eq!(obj.script_flash.count, 4);
     assert_eq!(
-        obj.flash_color,
+        obj.script_flash.color,
         crate::game_logic::host_radar::pack_player_color_argb((0x12, 0x34, 0x56)),
         "NAMED_FLASH uses getIndicatorColor"
     );

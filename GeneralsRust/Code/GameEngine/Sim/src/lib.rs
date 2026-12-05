@@ -52,6 +52,7 @@ pub mod science;
 pub mod selection_flash;
 pub mod shroud;
 pub mod sides;
+pub mod script_flash;
 pub mod scripting;
 pub mod special_power;
 mod special_power_targeting;

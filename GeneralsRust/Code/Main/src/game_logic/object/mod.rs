@@ -976,12 +976,9 @@ pub struct Object {
     /// C++ `Drawable::flashAsSelected` selection-flash envelope continuation.
     #[serde(default)]
     pub selection_flash: generals_sim::selection_flash::SelectionFlashState,
-    /// C++ Drawable::m_flashCount (`NAMED/TEAM FLASH` / `FLASH_WHITE`).
+    /// C++ `Drawable` script flash residual (`m_flashCount` / `m_flashColor`).
     #[serde(default)]
-    pub flash_count: i32,
-    /// C++ Drawable::m_flashColor packed RGB (`RGBColor::getAsInt`).
-    #[serde(default)]
-    pub flash_color: u32,
+    pub script_flash: generals_sim::script_flash::ScriptFlashState,
 
     /// Monotonic callback stamp for synchronous DockUpdate reservation cancel.
     /// Runtime-only; the owning GameLogic reconciles changes before queue use.

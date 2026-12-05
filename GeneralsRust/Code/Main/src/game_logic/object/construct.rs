@@ -706,8 +706,7 @@ impl Object {
             power_provided,
             power_consumed,
             selection_flash: Default::default(),
-            flash_count: 0,
-            flash_color: 0,
+            script_flash: Default::default(),
 
             dock_cancel_epoch: 0,
             unit_ai_runtime: generals_sim::object::ai::UnitAiRuntime::with_auto_acquire(
@@ -1458,8 +1457,7 @@ impl Object {
             power_provided: 0,
             power_consumed: 0,
             selection_flash: Default::default(),
-            flash_count: 0,
-            flash_color: 0,
+            script_flash: Default::default(),
 
             dock_cancel_epoch: 0,
             unit_ai_runtime: generals_sim::object::ai::UnitAiRuntime::with_auto_acquire(

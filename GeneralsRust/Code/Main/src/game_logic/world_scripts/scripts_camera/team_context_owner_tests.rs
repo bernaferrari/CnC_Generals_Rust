@@ -240,13 +240,13 @@ fn team_flash_zero_clears_a_prior_named_flash() {
         action.add_parameter(Parameter::with_int(ParameterType::Int, seconds)).unwrap();
         owner.execute_owned_script_action_for_test(&action);
         if opcode == ScriptActionType::NamedFlash {
-            assert_eq!(owner.host_object(id).unwrap().flash_count, 4);
+            assert_eq!(owner.host_object(id).unwrap().script_flash.count, 4);
         }
     }
     let object = owner.host_object(id).unwrap();
-    assert_eq!(object.flash_count, 0, "zero duration Team flash clears the count");
-    assert_eq!(object.flash_color, 0x00FF_FFFF);
-    assert_eq!(peer.host_object(peer_id).unwrap().flash_count, 0);
+    assert_eq!(object.script_flash.count, 0, "zero duration Team flash clears the count");
+    assert_eq!(object.script_flash.color, 0x00FF_FFFF);
+    assert_eq!(peer.host_object(peer_id).unwrap().script_flash.count, 0);
 }
 
 #[test]
