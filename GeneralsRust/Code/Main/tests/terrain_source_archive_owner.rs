@@ -97,8 +97,8 @@ fn terrain_source_tiles_read_from_the_receiving_archive_mount() {
     let mut second_mount = ArchiveFileSystem::new();
     first_mount.set_local_search_roots(Vec::new());
     second_mount.set_local_search_roots(Vec::new());
-    first_mount.load_big_file(first_dir.path().join("first.big")).unwrap();
-    second_mount.load_big_file(second_dir.path().join("second.big")).unwrap();
+    pollster::block_on(first_mount.load_big_file(first_dir.path().join("first.big"))).unwrap();
+    pollster::block_on(second_mount.load_big_file(second_dir.path().join("second.big"))).unwrap();
     assert_eq!(
         first_mount.open_file_sync(&virtual_path).unwrap(),
         solid_64_tga([220, 30, 40])
@@ -150,7 +150,7 @@ fn startup_ini_reads_ordered_sources_from_the_receiving_archive() {
         ] {
             let big = directory.join(name);
             write_single_file_big(&big, path, &data);
-            archive.load_big_file(big).unwrap();
+            pollster::block_on(archive.load_big_file(big)).unwrap();
         }
         archive
     }
@@ -236,8 +236,8 @@ fn user_mod_archives_override_only_the_receiving_mount() {
     let mut second = ArchiveFileSystem::new();
     first.set_local_search_roots(Vec::new());
     second.set_local_search_roots(Vec::new());
-    first.load_big_file(&base).unwrap();
-    second.load_big_file(&base).unwrap();
+    pollster::block_on(first.load_big_file(&base)).unwrap();
+    pollster::block_on(second.load_big_file(&base)).unwrap();
     first
         .load_user_mods(first_mod.to_str().unwrap(), "")
         .unwrap();

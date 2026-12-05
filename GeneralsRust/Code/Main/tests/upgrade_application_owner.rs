@@ -112,8 +112,8 @@ fn each_archive_loads_its_default_then_override_into_its_own_owner() {
     let mut b = ArchiveFileSystem::new();
     a.set_local_search_roots(Vec::new());
     b.set_local_search_roots(Vec::new());
-    a.load_big_file(&archive_a).unwrap();
-    b.load_big_file(&archive_b).unwrap();
+    pollster::block_on(a.load_big_file(&archive_a)).unwrap();
+    pollster::block_on(b.load_big_file(&archive_b)).unwrap();
     let (a_count, first) = load_upgrade_templates(&mut a).unwrap();
     let (b_count, peer) = load_upgrade_templates(&mut b).unwrap();
     assert_eq!((a_count, b_count), (1, 2));
@@ -166,8 +166,8 @@ fn each_archive_admits_its_own_science_definitions_and_prerequisites() {
     let mut peer_archive = ArchiveFileSystem::new();
     first_archive.set_local_search_roots(Vec::new());
     peer_archive.set_local_search_roots(Vec::new());
-    first_archive.load_big_file(&first_path).unwrap();
-    peer_archive.load_big_file(&peer_path).unwrap();
+    pollster::block_on(first_archive.load_big_file(&first_path)).unwrap();
+    pollster::block_on(peer_archive.load_big_file(&peer_path)).unwrap();
     let (_, first) = load_science_templates(&mut first_archive).unwrap();
     let (_, peer) = load_science_templates(&mut peer_archive).unwrap();
     let first_shared = first.get_science_from_internal_name("SCIENCE_Shared");

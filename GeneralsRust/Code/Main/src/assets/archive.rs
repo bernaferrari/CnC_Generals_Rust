@@ -1162,7 +1162,7 @@ mod tests {
         std::fs::write(&path, local).unwrap();
         let mut files = ArchiveFileSystem::new();
         files.add_search_path(archive_root.path());
-        pollster::block_on(files.init()).unwrap();
+        files.init().unwrap();
         files.set_local_search_roots([local_root.path().to_owned()]);
         assert_eq!(
             files
@@ -1208,7 +1208,7 @@ mod tests {
         std::fs::write(&genuine, loose_text).unwrap();
         let mut files = ArchiveFileSystem::new();
         files.add_search_path(archive_root.path());
-        pollster::block_on(files.init()).unwrap();
+        files.init().unwrap();
         files.set_local_search_roots([
             generated_root.path().to_owned(),
             genuine_root.path().to_owned(),
@@ -1416,7 +1416,7 @@ mod tests {
                 other => panic!("unexpected archive case {other}"),
             };
             let mut files = ArchiveFileSystem::new();
-            futures::executor::block_on(files.init()).unwrap();
+            files.init().unwrap();
             let data = futures::executor::block_on(files.open_file(ENTRY)).unwrap();
             assert_eq!(data, expected);
             return;
