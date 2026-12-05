@@ -776,7 +776,7 @@ if let Ok(mut list) = __arc_bind.write() {
             let _restore = RestorePlayers(old);
             {
                 let mut player = gamelogic::player::Player::new(0);
-                player.get_money_mut().set_money(1250);
+                player.get_money_mut().set_money(10_000);
                 let __arc_bind = gamelogic::player::player_list();
 
                 let mut list = __arc_bind.write().unwrap();
@@ -785,7 +785,7 @@ if let Ok(mut list) = __arc_bind.write() {
             }
 
             let mut bar = ControlBar::new();
-            bar.apply_presentation_money(1250);
+            bar.apply_presentation_money(50_000);
             owner.with_manager(|manager| manager.test_destroy_all_windows());
             owner.with_manager(|wm| bar.update_money_and_power_windows(wm)); // Host snapshot arrived before its WND.
             for _ in 0..2 {
@@ -799,8 +799,8 @@ if let Ok(mut list) = __arc_bind.write() {
                 owner.with_manager(|wm| bar.update_money_and_power_windows(wm));
                 assert_eq!(
                     win.borrow().get_text(),
-                    ControlBar::format_control_bar_money_display(1250),
-                    "first update and recreated WND must both receive cash text"
+                    ControlBar::format_control_bar_money_display(50_000),
+                    "first update and recreated WND must show receiving cash instead of boot credits"
                 );
             }
             gamelogic::player::player_list().write().unwrap().clear();

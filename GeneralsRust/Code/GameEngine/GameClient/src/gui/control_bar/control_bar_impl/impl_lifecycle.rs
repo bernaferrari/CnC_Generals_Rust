@@ -647,12 +647,8 @@ impl ControlBar {
     /// Formats `GUI:ControlBarMoneyDisplay` onto `ControlBar.wnd:MoneyDisplay`
     /// from ThePlayerList (observer look-at or local). PowerWindow stays visible
     /// whenever money does (C++ 1808-1809) and receives produced/consumed text
-    /// from crate Energy, or the host presentation freeze when ThePlayerList
-    /// has no local player.
-    ///
-    /// Live host: crate `ThePlayerList` is often empty even in a real offline
-    /// match, so the frozen host presentation supplies the local player's cash.
-    /// Keep that input separate from the last value actually written to a WND.
+    /// from the receiving presentation. Standalone uses its Core PlayerList
+    /// when no host presentation has been supplied.
     pub fn update_money_and_power_windows(
         &mut self,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
@@ -661,11 +657,22 @@ impl ControlBar {
     }
     fn update_money_and_power_windows_with_target(
         &mut self,
-        native_observer_values: Option<Option<(i32, i32, i32)>>,
+        observer_values: Option<Option<(i32, i32, i32)>>,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) {
-        let (crate_money, crate_power) = if let Some(native) = native_observer_values {
-            native.map_or((None, None), |(money, produced, consumed)| {
+        // Main owns the local economy and freezes it for presentation. The
+        // Core roster can still have its boot-time credits during a host match.
+        let receiving_values = observer_values.or_else(|| {
+            if self.observer_mode {
+                return None;
+            }
+            self.presentation_money.map(|money| {
+                let (produced, consumed) = self.presentation_power;
+                Some((money, produced, consumed))
+            })
+        });
+        let (crate_money, crate_power) = if let Some(receiving) = receiving_values {
+            receiving.map_or((None, None), |(money, produced, consumed)| {
                 (Some(money), Some((produced, consumed)))
             })
         } else if let Some(port) = self.player_status_port() {
@@ -712,11 +719,10 @@ impl ControlBar {
         (|receiving_manager: &mut crate::gui::window_manager::WindowManager| {
             let money_win = receiving_manager.find_window_by_name("ControlBar.wnd:MoneyDisplay");
             let power_win = receiving_manager.find_window_by_name("ControlBar.wnd:PowerWindow");
-            // The host freeze stands in for C++ moneyPlayer while the legacy
-            // PlayerList is empty. A recreated WND can still contain its
-            // authored $$$ even when the cash amount has not changed.
+            // A recreated WND can contain its authored $$$ even when the
+            // cash amount has not changed.
             let money = crate_money.or_else(|| {
-                native_observer_values
+                receiving_values
                     .is_none()
                     .then_some(self.presentation_money)
                     .flatten()
@@ -735,13 +741,13 @@ impl ControlBar {
             if let Some(win) = power_win.as_ref() {
                 let presentation = self.presentation_power;
                 let (produced, consumed) = match crate_power {
-                    Some(power) if native_observer_values.is_some() => power,
+                    Some(power) if receiving_values.is_some() => power,
                     Some((produced, consumed))
                         if produced != 0 || consumed != 0 || presentation == (0, 0) =>
                     {
                         (produced, consumed)
                     }
-                    _ if native_observer_values.is_some() => (0, 0),
+                    _ if receiving_values.is_some() => (0, 0),
                     _ => presentation,
                 };
                 let text = Self::format_control_bar_power_display(produced, consumed);
@@ -754,9 +760,8 @@ impl ControlBar {
     /// Supply the current host presentation cash for the next WND update.
     ///
     /// `PresentationFrame::apply_to_control_bar` / host tick can call this
-    /// before `update()` so MoneyDisplay shows freeze `local_supplies` when
-    /// crate `ThePlayerList` has no local player. This does not mark a WND as
-    /// rendered, since it may not exist yet.
+    /// before `update()` so MoneyDisplay can show the current local economy,
+    /// including when the WND first appears or is recreated.
     pub fn apply_presentation_money(&mut self, supplies: i32) {
         self.presentation_money = Some(supplies.max(0));
     }
