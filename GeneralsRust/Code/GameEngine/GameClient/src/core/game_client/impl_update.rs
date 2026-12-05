@@ -124,7 +124,7 @@ impl GameClient {
             let _ = self.draw_live_ingame_hud(frames.logic_frame);
 
             self.update_display_string_manager()?;
-            self.update_post_draw_ui(None, Some(frames.logic_frame))?;
+            self.update_post_draw_ui(None, Some(frames.logic_frame), None)?;
             self.process_beacon_notifications(frames.logic_frame)?;
             self.pump_message_stream(frames.logic_frame, game_mode, Some(view))?;
             self.rendered_object_count = 0;
@@ -168,7 +168,7 @@ impl GameClient {
         self.update_display_string_manager()?;
 
         // C++ lines 744-751: Shell and InGameUI AFTER draw
-        self.update_post_draw_ui(None, Some(frames.logic_frame))?;
+        self.update_post_draw_ui(None, Some(frames.logic_frame), None)?;
 
         self.process_beacon_notifications(frames.logic_frame)?;
         self.pump_message_stream(frames.logic_frame, game_mode, Some(view))?;
@@ -2426,7 +2426,7 @@ impl GameClient {
         // C++ DisplayStringManager after drawable/effects residual.
         self.update_display_string_manager()?;
 
-        self.update_post_draw_ui(menu_world, None)?;
+        self.update_post_draw_ui(menu_world, None, None)?;
         self.process_beacon_notifications(prepared.frames.logic_frame)?;
         if let Some((recorder, receive)) = receive {
             self.pump_message_stream_to_receiving_owner(
@@ -2961,6 +2961,7 @@ impl GameClient {
         &mut self,
         menu_world: Option<crate::gui::campaign_launch_host_bridge::MenuWorldFacts>,
         eva_logic_frame: Option<u32>,
+        mut audio: Option<&mut dyn crate::gui::menu_audio::MenuAudioEffects>,
     ) -> GameClientResult<()> {
         self.script_display
             .bind(self.subsystem_manager.display.as_ref());
@@ -2970,7 +2971,9 @@ impl GameClient {
             let mut effects = crate::gui::game_window::WindowEventEffects {
                 cursor_mouse: self.subsystem_manager.input_mouse.as_mut(),
                 control_bar_observation: None,
-                menu_audio: None,
+                menu_audio: audio
+                    .as_mut()
+                    .map(|audio| &mut **audio as &mut dyn crate::gui::menu_audio::MenuAudioEffects),
                 input_provenance:
                     crate::gui::control_bar::HostControlBarInputProvenance::InjectedOrUnknown,
                 standalone_view: None,

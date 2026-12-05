@@ -363,17 +363,15 @@ impl CnCGameEngine {
             if early_menu_frame {
                 debug!("Menu update_internal: calling gc.update_pre_draw_ui");
             }
-            {
-                let locality = self.game_logic.receiving_audio_locality_for_player(-1);
-                let audio_view = super::super::audio_view::CompletedAudioView::capture(&self.game_logic);
-                let mut menu_audio = self.menu_audio.lend(
-                    &mut self.game_logic.session_view.audio_random,
-                    self.game_logic.queued_audio_events.policy(),
-                    locality,
-                    audio_view,
-                );
-                let _ = gc.update_pre_draw_ui_with_menu_audio(Some(&mut menu_audio));
-            }
+            let locality = self.game_logic.receiving_audio_locality_for_player(-1);
+            let audio_view = super::super::audio_view::CompletedAudioView::capture(&self.game_logic);
+            let mut menu_audio = self.menu_audio.lend(
+                &mut self.game_logic.session_view.audio_random,
+                self.game_logic.queued_audio_events.policy(),
+                locality,
+                audio_view,
+            );
+            let _ = gc.update_pre_draw_ui_with_menu_audio(Some(&mut menu_audio));
             // C++ GameClient.cpp:719-741 — TerrainVisual + DisplayStringManager.
             gc.update_terrain_visual();
             let _ = gc.update_display_string_manager();
@@ -381,7 +379,7 @@ impl CnCGameEngine {
             if early_menu_frame {
                 debug!("Menu update_internal: calling gc.update_post_draw_ui");
             }
-            let _ = gc.update_post_draw_ui(Some(menu_world), None);
+            let _ = gc.update_post_draw_ui(Some(menu_world), None, Some(&mut menu_audio));
             let _ = (t1, t2, t3);
         }
         if let Some(time_of_day) = requested_time_of_day {

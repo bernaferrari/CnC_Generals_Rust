@@ -96,58 +96,48 @@ impl CnCGameEngine {
             .and_then(|menu| menu.poll(&self.window, &screen));
         let engine = self;
         if let Some((action, edits)) = input {
-            let facts = engine.receiving_menu_world_facts();
             let services = std::sync::Arc::clone(&engine.game_logic.world_services);
             gamelogic::system::engine_stores::with_world_services(&services, || {
-                engine
-                    .game_client
-                    .with_window_event_effects(Some(facts), |effects| {
-                        for edit in edits {
-                            if !game_client::gui::game_window::set_named_menu_text(
-                                &edit.name,
-                                &edit.value,
+                engine.with_receiving_menu_effects(|effects| {
+                    for edit in edits {
+                        if !game_client::gui::game_window::set_named_menu_text(
+                            &edit.name,
+                            &edit.value,
+                            effects,
+                        ) {
+                            return false;
+                        }
+                    }
+                    match action {
+                        MenuAction::DismissCredits => {
+                            game_client::gui::callbacks::owned_credits_menu::dismiss_credits(
                                 effects,
-                            ) {
-                                return false;
-                            }
+                            )
                         }
-                        match action {
-                            MenuAction::DismissCredits => {
-                                game_client::gui::callbacks::owned_credits_menu::dismiss_credits(
-                                    effects,
-                                )
+                        MenuAction::Press(name) => {
+                            if screen.layout == "mainmenu.wnd" {
+                                game_client::gui::reveal_main_menu_first_input_like_cpp(effects);
                             }
-                            MenuAction::Press(name) => {
-                                if screen.layout == "mainmenu.wnd" {
-                                    game_client::gui::reveal_main_menu_first_input_like_cpp(
-                                        effects,
-                                    );
-                                }
-                                game_client::gui::dispatch_os_click_named_window(&name, effects)
-                            }
-                            MenuAction::RightPress(name) => {
-                                game_client::gui::dispatch_os_right_click_named_window(
-                                    &name, effects,
-                                )
-                            }
-                            MenuAction::SubmitText(name) => {
-                                game_client::gui::game_window::submit_named_menu_text(
-                                    &name, effects,
-                                )
-                            }
-                            MenuAction::SetSlider { name, value } => {
-                                game_client::gui::game_window::set_named_menu_slider(
-                                    &name, value, effects,
-                                )
-                            }
-                            MenuAction::Select { name, index } => {
-                                game_client::gui::game_window::select_named_menu_item(
-                                    &name, index, effects,
-                                )
-                            }
+                            game_client::gui::dispatch_os_click_named_window(&name, effects)
                         }
-                    });
-                engine.complete_receiving_menu_host_requests()
+                        MenuAction::RightPress(name) => {
+                            game_client::gui::dispatch_os_right_click_named_window(&name, effects)
+                        }
+                        MenuAction::SubmitText(name) => {
+                            game_client::gui::game_window::submit_named_menu_text(&name, effects)
+                        }
+                        MenuAction::SetSlider { name, value } => {
+                            game_client::gui::game_window::set_named_menu_slider(
+                                &name, value, effects,
+                            )
+                        }
+                        MenuAction::Select { name, index } => {
+                            game_client::gui::game_window::select_named_menu_item(
+                                &name, index, effects,
+                            )
+                        }
+                    }
+                })
             })?;
             if active_menu(engine).is_none() {
                 if let Some(menu) = engine.gpui_menu.as_mut() {

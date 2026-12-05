@@ -432,10 +432,10 @@ fn native_score_post_draw_opens_receiving_movie_and_peer_ok_pops_to_mounted_main
 
     // Shell owns a real 33 ms Update cadence. Exercise Main's actual entry.
     std::thread::sleep(std::time::Duration::from_millis(40));
-    peer.update_post_draw_ui(Some(facts), None)
+    peer.update_post_draw_ui(Some(facts), None, None)
         .expect("the ordinary no-movie score update finalizes its controls");
     victory
-        .update_post_draw_ui(Some(facts), None)
+        .update_post_draw_ui(Some(facts), None, None)
         .expect("the victory score update has its receiving display");
     assert!(is_script_display_movie_playing(
         victory.script_display_receiver()

@@ -149,7 +149,7 @@ fn init_isolated_score_services(root: &Path) {
 fn post_draw(client: &mut GameClient, world: &GameLogic) {
     world.with_own_services(|| {
         client
-            .update_post_draw_ui(Some(MenuWorldFacts::default()), None)
+            .update_post_draw_ui(Some(MenuWorldFacts::default()), None, None)
             .unwrap();
     });
 }
