@@ -11,6 +11,10 @@ use std::{
     env, fs,
     path::PathBuf,
 };
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant as BootInstant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant as BootInstant;
 
 
 #[cfg(test)]
@@ -257,6 +261,13 @@ fn discover_player_template_ini_files() -> Vec<PathBuf> {
 
     let mut seen = HashSet::new();
     let mut files = Vec::new();
+    // The extracted-root scan is invariant within this discovery pass, but it
+    // is a bounded recursive filesystem scan over every discovery root.
+    // Compute it once instead of rescanning per ancestor root: the admission
+    // order below is unchanged, and the dedup `seen` set already dropped
+    // every repeat admission after the first root iteration, so the repeated
+    // scans never had any observable effect.
+    let extracted_roots = crate::common::system::install_layout::extracted_asset_roots();
     for root in roots {
         push_player_template_ini_file(
             &mut files,
@@ -268,7 +279,7 @@ fn discover_player_template_ini_files() -> Vec<PathBuf> {
             &mut seen,
             root.join("Data/INI/PlayerTemplate.ini"),
         );
-        for extracted in crate::common::system::install_layout::extracted_asset_roots() {
+        for extracted in &extracted_roots {
             push_player_template_ini_file(
                 &mut files,
                 &mut seen,
@@ -284,55 +295,89 @@ fn discover_player_template_ini_files() -> Vec<PathBuf> {
     files
 }
 
-fn extract_player_template_ini_from_archives(virtual_path: &str) -> Option<String> {
-    // C++ loads INIs through the virtual file system, which falls back to the
-    // .big archives (INIZH.big holds the retail PlayerTemplate.ini). When no
-    // loose Data/INI tree exists on this machine, read it straight out of a
-    // discovered .big archive.
-    for root in crate::common::system::install_layout::zh_install_roots() {
-        let big_path = ["INIZH.big", "inizh.big"].iter().find_map(|name| {
-            crate::common::system::install_layout::find_file_case_insensitive(&root, name)
-        });
-        let Some(big_path) = big_path else {
-            continue;
-        };
+/// Scan-once archive lookup shared across the PlayerTemplate load phases.
+///
+/// `zh_install_roots` performs a bounded recursive scan of the host
+/// filesystem, and `BigFile::open` parses the archive index. Both results are
+/// invariant within one load attempt, so the two virtual-path lookups (and
+/// the empty-candidate retry) share one scan instead of repeating it per
+/// lookup. Extraction behavior is unchanged: each virtual path still iterates
+/// the same roots in the same order and wins at the first archive holding it;
+/// a root whose archive cannot be opened is still skipped for every lookup.
+struct PlayerTemplateArchiveLookup {
+    roots: Vec<PathBuf>,
+    opened: std::collections::HashMap<PathBuf, Option<BigFile>>,
+}
 
-        let mut big = BigFile::new();
-        if big.open(&big_path).is_err() {
-            continue;
+impl PlayerTemplateArchiveLookup {
+    fn new() -> Self {
+        Self {
+            roots: crate::common::system::install_layout::zh_install_roots(),
+            opened: std::collections::HashMap::new(),
         }
-        let entry = big
-            .entries()
-            .iter()
-            .find(|entry| {
-                entry
-                    .filename
-                    .replace('\\', "/")
-                    .eq_ignore_ascii_case(virtual_path)
-            })
-            .cloned();
-        let Some(entry) = entry else { continue };
-        match big.extract_file_data(&entry) {
-            Ok(bytes) => match String::from_utf8(bytes) {
-                Ok(text) => return Some(text),
+    }
+
+    fn extract(&mut self, virtual_path: &str) -> Option<String> {
+        // C++ loads INIs through the virtual file system, which falls back to the
+        // .big archives (INIZH.big holds the retail PlayerTemplate.ini). When no
+        // loose Data/INI tree exists on this machine, read it straight out of a
+        // discovered .big archive.
+        for index in 0..self.roots.len() {
+            let root = self.roots[index].clone();
+            let big_path = ["INIZH.big", "inizh.big"].iter().find_map(|name| {
+                crate::common::system::install_layout::find_file_case_insensitive(&root, name)
+            });
+            let Some(big_path) = big_path else {
+                continue;
+            };
+
+            let opened = self
+                .opened
+                .entry(big_path.clone())
+                .or_insert_with(|| {
+                    let mut big = BigFile::new();
+                    if big.open(&big_path).is_ok() {
+                        Some(big)
+                    } else {
+                        None
+                    }
+                });
+            let Some(big) = opened.as_mut() else {
+                continue;
+            };
+            let entry = big
+                .entries()
+                .iter()
+                .find(|entry| {
+                    entry
+                        .filename
+                        .replace('\\', "/")
+                        .eq_ignore_ascii_case(virtual_path)
+                })
+                .cloned();
+            let Some(entry) = entry else { continue };
+            match big.extract_file_data(&entry) {
+                Ok(bytes) => match String::from_utf8(bytes) {
+                    Ok(text) => return Some(text),
+                    Err(err) => {
+                        warn!(
+                            "PlayerTemplate.ini in {} not valid UTF-8: {}",
+                            big_path.display(),
+                            err
+                        );
+                    }
+                },
                 Err(err) => {
                     warn!(
-                        "PlayerTemplate.ini in {} not valid UTF-8: {}",
+                        "Failed extracting PlayerTemplate.ini from {}: {}",
                         big_path.display(),
                         err
                     );
                 }
-            },
-            Err(err) => {
-                warn!(
-                    "Failed extracting PlayerTemplate.ini from {}: {}",
-                    big_path.display(),
-                    err
-                );
             }
         }
+        None
     }
-    None
 }
 
 #[derive(Clone, Copy)]
@@ -357,19 +402,30 @@ fn admit_player_templates(
 }
 
 fn load_player_templates(admission: PlayerTemplateAdmission) {
+    let load_start = BootInstant::now();
     let sources = discover_player_template_ini_files();
+    let discovery_elapsed = load_start.elapsed();
+    let mut archive_elapsed = std::time::Duration::default();
     let mut inline_sources: Vec<String> = Vec::new();
+    // The install-layout scan behind the archive fallback is invariant within
+    // this load; both virtual-path extraction phases share one lazy lookup
+    // instead of rescanning per lookup. The lookup is only built when a phase
+    // actually consults archives.
+    let mut archive_lookup: Option<PlayerTemplateArchiveLookup> = None;
     if sources.is_empty() {
         // Loose-file precedence kept: archives are only consulted when no
         // loose PlayerTemplate.ini was discovered anywhere.
+        let extract_start = BootInstant::now();
+        let lookup = archive_lookup.get_or_insert_with(PlayerTemplateArchiveLookup::new);
         for virtual_path in [
             "data/ini/default/playertemplate.ini",
             "data/ini/playertemplate.ini",
         ] {
-            if let Some(content) = extract_player_template_ini_from_archives(virtual_path) {
+            if let Some(content) = lookup.extract(virtual_path) {
                 inline_sources.push(content);
             }
         }
+        archive_elapsed += extract_start.elapsed();
     }
     if sources.is_empty() && inline_sources.is_empty() {
         warn!("No PlayerTemplate.ini sources discovered");
@@ -418,11 +474,13 @@ fn load_player_templates(admission: PlayerTemplateAdmission) {
     // continue; any parsed prefix is retained. Test this attempt's catalog,
     // independently of definitions already published by another loader.
     if candidate.is_empty() {
+        let extract_start = BootInstant::now();
+        let lookup = archive_lookup.get_or_insert_with(PlayerTemplateArchiveLookup::new);
         for virtual_path in [
             "data/ini/default/playertemplate.ini",
             "data/ini/playertemplate.ini",
         ] {
-            let Some(content) = extract_player_template_ini_from_archives(virtual_path) else {
+            let Some(content) = lookup.extract(virtual_path) else {
                 continue;
             };
             let mut ini = INI::new();
@@ -436,16 +494,23 @@ fn load_player_templates(admission: PlayerTemplateAdmission) {
                 );
             }
         }
+        archive_elapsed += extract_start.elapsed();
     }
     let candidate_count = candidate.len();
     if !admit_player_templates(&*player_template_store(), candidate, admission) {
         return;
     }
+    // Boot profiling: discovery and archive extraction are filesystem-scan
+    // phases; the remainder is INI parse/admission. Kept small and targeted
+    // so the bootstage decomposition can confirm which phase dominates.
     info!(
-        "PlayerTemplate store loaded {} templates from {} loose files and {} archived sources",
+        "PlayerTemplate store loaded {} templates from {} loose files and {} archived sources (discovery {}ms, archive {}ms, total {}ms)",
         candidate_count,
         sources.len(),
-        inline_sources.len()
+        inline_sources.len(),
+        discovery_elapsed.as_millis(),
+        archive_elapsed.as_millis(),
+        load_start.elapsed().as_millis()
     );
 }
 

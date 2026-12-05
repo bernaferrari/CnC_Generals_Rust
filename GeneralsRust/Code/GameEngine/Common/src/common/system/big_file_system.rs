@@ -22,7 +22,7 @@
 //! Rust conversion: 2025
 
 use std::any::Any;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -82,6 +82,70 @@ fn wildcard_match(candidate: &str, mask: &str) -> bool {
 
 fn normalize_archive_path_key(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/").to_lowercase()
+}
+
+/// Canonical filesystem identity of a scan root, falling back to its original
+/// spelling when the root cannot currently be resolved.
+fn scan_root_identity(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Preserve the first spelling and ordering of startup scan roots while
+/// removing roots that resolve to the same physical directory. Scanning uses
+/// the original spelling (not the canonical key), so archive paths keep the
+/// exact precedence/alias spelling the first root would have produced.
+fn dedup_startup_scan_roots(paths: &[PathBuf]) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    let mut deduped = Vec::new();
+    for path in paths {
+        if seen.insert(scan_root_identity(path)) {
+            deduped.push(path.clone());
+        }
+    }
+    deduped
+}
+
+fn open_big_archive_at(path: &Path) -> io::Result<BigFile> {
+    let mut big_file = BigFile::new();
+    big_file.open(path)?;
+    Ok(big_file)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn open_big_archives(paths: &[PathBuf]) -> Vec<io::Result<BigFile>> {
+    // Browser WASM cannot spawn native workers; keep the serial fallback.
+    paths.iter().map(|path| open_big_archive_at(path)).collect()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn open_big_archives(paths: &[PathBuf]) -> Vec<io::Result<BigFile>> {
+    if paths.len() <= 1 {
+        return paths.iter().map(|path| open_big_archive_at(path)).collect();
+    }
+    let worker_count = std::thread::available_parallelism()
+        .map(|count| count.get())
+        .unwrap_or(4)
+        .min(paths.len());
+    let chunk_size = paths.len().div_ceil(worker_count);
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = paths
+            .chunks(chunk_size)
+            .map(|chunk| {
+                scope.spawn(move || {
+                    chunk
+                        .iter()
+                        .map(|path| open_big_archive_at(path))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        // Join in contiguous candidate-chunk order, then flatten. The caller
+        // still performs every archive insertion serially in candidate order.
+        handles
+            .into_iter()
+            .flat_map(|handle| handle.join().expect("BIG archive parse worker panicked"))
+            .collect()
+    })
 }
 
 /// BIG file format magic bytes
@@ -1066,13 +1130,18 @@ impl BigFileSystem {
     }
 
     pub(super) fn load_startup_big_files(&mut self, paths: &[PathBuf]) {
-        let overlapping_roots = paths.iter().enumerate().any(|(index, root)| {
-            paths[..index]
+        // Install discovery can admit one physical root through multiple
+        // spellings or symlinks. Canonical identity decides equality, while
+        // the first spelling is retained for scanning so archive paths and
+        // mount precedence stay stable.
+        let scan_roots = dedup_startup_scan_roots(paths);
+        let overlapping_roots = scan_roots.iter().enumerate().any(|(index, root)| {
+            scan_roots[..index]
                 .iter()
                 .any(|earlier| root.starts_with(earlier) || earlier.starts_with(root))
         });
         let mut listings = StartupArchiveDirectories::new();
-        for path in paths {
+        for path in &scan_roots {
             let _ = self.load_big_files_from_directory_inner(
                 path.to_string_lossy().as_ref(),
                 "*.big",
@@ -1197,12 +1266,36 @@ impl BigFileSystem {
         }
 
         let first_new = self.archives.len();
-        let mut replaced = false;
-
+        let mut registrations = Vec::new();
         for (_, candidate) in candidates {
-            match self.register_archive(candidate.as_path(), overwrite) {
-                Ok(Some(index)) => replaced |= index < first_new,
-                Ok(None) => {}
+            let archive_key = normalize_archive_path_key(&candidate);
+            let existing = self.archive_lookup.get(&archive_key).copied();
+            if !overwrite && existing.is_some() {
+                continue;
+            }
+            registrations.push((candidate, archive_key, existing));
+        }
+
+        // BIG headers are independent read-only inputs. Parse contiguous
+        // candidate chunks in parallel (serial on wasm), then perform every
+        // registry mutation below in the original candidate order.
+        let parse_paths: Vec<PathBuf> = registrations
+            .iter()
+            .map(|(path, _, _)| path.clone())
+            .collect();
+        let parsed = open_big_archives(&parse_paths);
+        debug_assert_eq!(parsed.len(), registrations.len());
+
+        let mut replaced = false;
+        for ((candidate, archive_key, existing), parsed) in
+            registrations.into_iter().zip(parsed.into_iter())
+        {
+            match parsed {
+                Ok(big_file) => {
+                    let index =
+                        self.insert_archive(&candidate, archive_key, existing, big_file, overwrite);
+                    replaced |= index < first_new;
+                }
                 Err(err) => {
                     warn!(
                         "Failed to load BIG archive {}: {}",
@@ -1648,10 +1741,11 @@ impl BigArchiveBackend {
 
     pub fn add_search_path<P: AsRef<Path>>(&mut self, path: P) {
         let incoming = path.as_ref();
+        let incoming_identity = scan_root_identity(incoming);
         if !self
             .search_paths
             .iter()
-            .any(|existing| existing == incoming)
+            .any(|existing| scan_root_identity(existing) == incoming_identity)
         {
             self.search_paths.push(incoming.to_path_buf());
         }
@@ -1687,15 +1781,11 @@ impl FileSystemBackend for BigArchiveBackend {
     fn init(&mut self) {
         // Additional roots may be admitted after the filesystem starts. Append
         // them in precedence order without tearing down the existing mounts.
-        for path in &self.search_paths[self.mounted_search_paths..] {
-            if let Some(directory) = path.to_str() {
-                match self.big_system.load_big_files_from_directory(directory, "*.big", false)
-                {
-                    Ok(true) => info!("Discovered BIG archives in {directory}"),
-                    Ok(false) => {}
-                    Err(err) => warn!("Failed to load BIG archives from {path:?}: {err}"),
-                }
-            }
+        // The startup batch deduplicates physically identical roots and shares
+        // overlapping directory listings while preserving this exact order.
+        let pending = &self.search_paths[self.mounted_search_paths..];
+        if !pending.is_empty() {
+            self.big_system.load_startup_big_files(pending);
         }
         self.mounted_search_paths = self.search_paths.len();
     }
@@ -1829,6 +1919,25 @@ mod tests {
         assert!(!receiving.archive_contains("other.big", "test.txt"));
         assert!(!receiving.archive_contains("retail.big", "absent.txt"));
         assert!(!peer.archive_contains("retail.big", "test.txt"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn big_backend_search_paths_dedup_canonical_aliases_first_spelling() {
+        use std::os::unix::fs::symlink;
+
+        let fixture = tempfile::tempdir().unwrap();
+        let real = fixture.path().join("RealInstall");
+        fs::create_dir(&real).unwrap();
+        let alias = fixture.path().join("AliasInstall");
+        symlink(&real, &alias).unwrap();
+
+        for (first, second) in [(real.clone(), alias.clone()), (alias.clone(), real.clone())] {
+            let mut backend = BigArchiveBackend::new();
+            backend.add_search_path(&first);
+            backend.add_search_path(&second);
+            assert_eq!(backend.search_paths, vec![first]);
+        }
     }
 
     #[test]
@@ -1997,6 +2106,26 @@ mod tests {
         assert_eq!(loaded.len(), 2);
         assert!(loaded.iter().any(|path| path.as_str().ends_with("/Linked.big")));
         assert!(loaded.iter().any(|path| path.as_str().ends_with("/Data/Content.big")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn startup_scan_roots_dedup_canonical_aliases_preserving_first_spelling() {
+        use std::os::unix::fs::symlink;
+
+        let fixture = tempfile::tempdir().unwrap();
+        let real = fixture.path().join("RealInstall");
+        fs::create_dir(&real).unwrap();
+        create_test_big_file(real.join("Root.big").to_str().unwrap()).unwrap();
+        let alias = fixture.path().join("AliasInstall");
+        symlink(&real, &alias).unwrap();
+
+        for (first, second) in [(real.clone(), alias.clone()), (alias.clone(), real.clone())] {
+            let mut system = BigFileSystem::new();
+            system.load_startup_big_files(&[first.clone(), second]);
+            assert_eq!(system.archives.len(), 1);
+            assert!(system.archives[0].path.starts_with(&first));
+        }
     }
 
     #[cfg(unix)]
