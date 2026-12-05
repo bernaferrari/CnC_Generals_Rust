@@ -1955,15 +1955,6 @@ pub(super) const REBUILD_HOLE_MAX_HEALTH_RESIDUAL: f32 = 500.0;
 pub(super) const REBUILD_HOLE_HEALTH_REGEN_PERCENT_PER_SEC: f32 = 0.005;
 /// C++ FactionBuilding.ini WorkerObjectName = GLAInfantryWorker.
 pub(super) const REBUILD_HOLE_WORKER_TEMPLATE: &str = "GLAInfantryWorker";
-/// C++ `HeliTakeoffOrLandingState` two-point path (JetAIUpdate.cpp:961-1125).
-#[derive(Debug, Clone, Copy)]
-pub(super) struct HostHeliTakeoffOrLanding {
-    pub(super) path: [glam::Vec3; 2],
-    pub(super) index: u8,
-    pub(super) landing: bool,
-    pub(super) airfield_id: ObjectId,
-}
-
 #[cfg(test)]
 mod map_side_dict_tests {
     use super::super::pose_owner_tests::isolated_at;

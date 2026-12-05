@@ -151,7 +151,8 @@ use std::time::SystemTime;
 /// Version 156 moves neutron and cruise missile flight to the object roster.
 /// Version 160 stores polygon water elevations and water-transition names.
 /// Version 164 stores aircraft stalls only in the owning airfield or carrier.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 164;
+/// Version 165 preserves active helicopter takeoff and landing legs.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 165;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {
@@ -409,7 +410,7 @@ pub struct WorldSnapshot {
     #[serde(default)]
     pub tunnel_network: crate::game_logic::HostTunnelNetworkRegistry,
 
-    /// C++ ParkingPlace / FlightDeck persist tail.
+    /// C++ ParkingPlace / FlightDeck reservations and active helipad motion.
     #[serde(default)]
     pub airfield_parking: AirfieldParkingWorldSnapshot,
 
@@ -501,7 +502,7 @@ impl Default for ObjectExperienceTrackerSnapshot {
 
 /// C++ `Object::xfer` (`Object.cpp:4403`) `m_commandSetStringOverride`.
 /// Empty string is none. World tail so nested object records stay aligned.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ObjectCommandSetSnapshot {
     pub object_id: ObjectId,
     pub command_set_override: String,
@@ -511,7 +512,7 @@ pub struct ObjectCommandSetSnapshot {
 /// Empty template / team 255 is none. Pending fields cover pre-halfpoint live
 /// residual (`disguise_pending_*`); C++ stores the target on
 /// `m_disguiseAsTemplate` before the visual swap.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ObjectDisguiseSnapshot {
     pub object_id: ObjectId,
     pub disguise_as_template: String,
@@ -527,28 +528,28 @@ pub struct ObjectDisguiseSnapshot {
 }
 
 /// C++ `OverchargeBehavior::xfer` (`OverchargeBehavior.cpp:275-289`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ObjectOverchargeSnapshot {
     pub object_id: ObjectId,
     pub overcharge_enabled: bool,
 }
 
 /// C++ `Object::xfer` (`Object.cpp:4126-4130`) vision-spy reference counts.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ObjectVisionSpiedSnapshot {
     pub object_id: ObjectId,
     pub spies: generals_sim::object::VisionSpies,
 }
 
 /// C++ `Object::xfer` builder provenance; requested Dozer tasks use native module Xfer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ObjectBuilderTaskSnapshot {
     pub object_id: ObjectId,
     pub builder_id: Option<ObjectId>,
 }
 
 /// C++ `BuildAssistant::xferTheSellList` (`ObjectSellInfo` id + sell frame).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SellListEntrySnapshot {
     pub object_id: ObjectId,
     pub sell_frame: u32,
@@ -570,14 +571,14 @@ pub struct ObjectPersistTailSnapshot {
     pub terrain_decal_size: f32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ObjectGarrisonOriginalTeamSnapshot {
     pub object_id: ObjectId,
     pub team_instance_id: u32,
 }
 
 /// C++ `Object::xfer` per-area trigger slot (`entered` / `exited` / `isInside`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ObjectTriggerSlotSnapshot {
     pub trigger_id: i32,
     pub trigger_name: String,
@@ -587,7 +588,7 @@ pub struct ObjectTriggerSlotSnapshot {
 }
 
 /// C++ `Object::xfer` trigger housekeeping keyed by object id.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ObjectTriggerPersistSnapshot {
     pub object_id: ObjectId,
     pub i_x: i32,
@@ -630,19 +631,19 @@ pub const fn default_scoring_enabled() -> bool {
 }
 
 /// C++ `FlightDeckBehavior` stall occupancy (poses rebuild after load).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct FlightDeckSpaceSnapshot {
     pub object_id: Option<ObjectId>,
     pub runway: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct FlightDeckRunwaySnapshot {
     pub in_use_takeoff: Option<ObjectId>,
     pub in_use_landing: Option<ObjectId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct FlightDeckPersistSnapshot {
     pub carrier_id: ObjectId,
     pub spaces: Vec<FlightDeckSpaceSnapshot>,
@@ -664,11 +665,12 @@ pub struct FlightDeckPersistSnapshot {
     pub ramp_up: [bool; 2],
 }
 
-/// C++ ParkingPlace / FlightDeck persist tail.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+/// C++ ParkingPlace / FlightDeck reservations and active helipad motion.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct AirfieldParkingWorldSnapshot {
     pub fields: Vec<generals_sim::airfield_parking::AirfieldParkingReservations>,
     pub runways: Vec<generals_sim::airfield_runways::AirfieldRunwayReservations>,
+    pub helipad_motions: Vec<generals_sim::helipad_motion::HelipadMotionSnapshot>,
     pub flight_decks: Vec<FlightDeckPersistSnapshot>,
     pub healing: Vec<generals_sim::airfield_healing::AirfieldHealing>,
 }
@@ -688,6 +690,11 @@ impl AirfieldParkingWorldSnapshot {
         if !generals_sim::airfield_healing::AirfieldHealingRoster::validate_snapshot(&self.healing) {
             return Err(crate::save_load::SaveLoadError::Corrupted(
                 "invalid airfield healing continuation".into(),
+            ));
+        }
+        if !generals_sim::helipad_motion::HelipadMotions::validate_snapshot(&self.helipad_motions) {
+            return Err(crate::save_load::SaveLoadError::Corrupted(
+                "invalid helipad motion continuation".into(),
             ));
         }
         Ok(())

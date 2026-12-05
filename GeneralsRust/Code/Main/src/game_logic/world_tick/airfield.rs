@@ -1,6 +1,6 @@
 //! Host tick `impl GameLogic` — `airfield`.
 #![allow(unused_imports, non_snake_case)]
-use super::super::HostHeliTakeoffOrLanding;
+use generals_sim::helipad_motion::{HELIPAD_ARRIVAL_DISTANCE_SQUARED, HelipadMotion, HelipadMotionSnapshot};
 use super::super::*;
 
 #[path = "airfield_parking_death.rs"]
@@ -657,9 +657,6 @@ impl GameLogic {
             || Self::template_is_produced_at_helipad(&object.thing().template)
     }
 
-    /// C++ `HeliTakeoffOrLandingState` 3-unit 3D success (JetAIUpdate.cpp:1075-1084).
-    const HELI_TAKEOFF_OR_LANDING_THRESH_SQ: f32 = 9.0;
-
     /// C++ `landingApproach.z += approachHeight + landingDeckHeightOffset`.
     fn helipad_approach_from_parking(
         parking: glam::Vec3,
@@ -679,20 +676,8 @@ impl GameLogic {
         approach: glam::Vec3,
         landing: bool,
     ) {
-        let path = if landing {
-            [approach, parking]
-        } else {
-            [parking, approach]
-        };
-        self.heli_takeoff_or_landing.insert(
-            jet_id,
-            HostHeliTakeoffOrLanding {
-                path,
-                index: 0,
-                landing,
-                airfield_id,
-            },
-        );
+        let motion = HelipadMotion::new(airfield_id, parking, approach, landing);
+        self.heli_takeoff_or_landing.set_motion(jet_id, motion);
         if let Some(jet) = self.objects.get_mut(&jet_id) {
             jet.status.airborne_target = true;
             // C++ HeliTakeoffOrLandingState::onEnter (JetAIUpdate.cpp:975-976).
@@ -706,7 +691,7 @@ impl GameLogic {
             }
             jet.set_status_moving(true);
             jet.movement.clear_path();
-            jet.set_locomotor_goal_position_explicit(path[0]);
+            jet.set_locomotor_goal_position_explicit(motion.goal());
             {}
         }
     }
@@ -715,7 +700,7 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let ids: Vec<ObjectId> = self.heli_takeoff_or_landing.keys().copied().collect();
+        let ids: Vec<ObjectId> = self.heli_takeoff_or_landing.aircraft().collect();
         for id in ids {
             self.step_heli_takeoff_or_landing(id, effects)?;
         }
@@ -727,7 +712,7 @@ impl GameLogic {
         jet_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let Some(state) = self.heli_takeoff_or_landing.get(&jet_id).copied() else {
+        let Some(state) = self.heli_takeoff_or_landing.motion(jet_id) else {
             return Ok(());
         };
         let Some((alive, pos)) = self
@@ -735,15 +720,14 @@ impl GameLogic {
             .get(&jet_id)
             .map(|jet| (jet.is_alive(), jet.get_position()))
         else {
-            self.heli_takeoff_or_landing.remove(&jet_id);
+            self.heli_takeoff_or_landing.remove(jet_id);
             return Ok(());
         };
         if !alive {
-            self.heli_takeoff_or_landing.remove(&jet_id);
+            self.heli_takeoff_or_landing.remove(jet_id);
             return Ok(());
         }
-        let idx = state.index.min(1) as usize;
-        let goal = state.path[idx];
+        let goal = state.goal();
         // C++ JetAIUpdate.cpp:1073 issues the current leg's explicit goal
         // before polling arrival. Locomotor/physics already own pose integration;
         // the old magical positioning code is disabled at :1040–1065.
@@ -751,11 +735,10 @@ impl GameLogic {
             jet.set_locomotor_goal_position_explicit(goal);
         }
         let dist_sq = (goal - pos).length_squared();
-        if dist_sq <= Self::HELI_TAKEOFF_OR_LANDING_THRESH_SQ {
+        if dist_sq <= HELIPAD_ARRIVAL_DISTANCE_SQUARED {
             let mut next = state;
-            next.index = next.index.saturating_add(1);
-            if next.index >= 2 {
-                self.heli_takeoff_or_landing.remove(&jet_id);
+            if !next.advance_leg() {
+                self.heli_takeoff_or_landing.remove(jet_id);
                 if next.landing {
                     self.finish_helipad_landing(jet_id, next.airfield_id);
                 } else {
@@ -782,14 +765,14 @@ impl GameLogic {
             } else {
                 // C++ increments the leg index after issuing its goal. The
                 // next update issues the following point, without snapping.
-                self.heli_takeoff_or_landing.insert(jet_id, next);
+                self.heli_takeoff_or_landing.set_motion(jet_id, next);
             }
         }
         Ok(())
     }
 
     fn finish_helipad_landing(&mut self, jet_id: ObjectId, airfield_id: ObjectId) {
-        self.heli_takeoff_or_landing.remove(&jet_id);
+        self.heli_takeoff_or_landing.remove(jet_id);
         {
             let Some(jet) = self.objects.get_mut(&jet_id) else {
                 return;
@@ -840,7 +823,7 @@ impl GameLogic {
         {
             return true;
         }
-        if let Some(state) = self.heli_takeoff_or_landing.get(&jet_id).copied() {
+        if let Some(state) = self.heli_takeoff_or_landing.motion(jet_id) {
             if state.landing && state.airfield_id == airfield_id {
                 return true;
             }
@@ -863,7 +846,7 @@ impl GameLogic {
         let Some(pos) = self.objects.get(&jet_id).map(|jet| jet.get_position()) else {
             return false;
         };
-        if (pos - parking).length_squared() <= Self::HELI_TAKEOFF_OR_LANDING_THRESH_SQ {
+        if (pos - parking).length_squared() <= HELIPAD_ARRIVAL_DISTANCE_SQUARED {
             self.finish_helipad_landing(jet_id, airfield_id);
             return true;
         }
@@ -895,7 +878,7 @@ impl GameLogic {
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
-            if self.heli_takeoff_or_landing.contains_key(&id) {
+            if self.heli_takeoff_or_landing.motion(id).is_some() {
                 continue;
             }
             let ready = self.objects.get(&id).is_some_and(|o| {
@@ -3142,6 +3125,18 @@ impl GameLogic {
         rows: &[generals_sim::airfield_parking::AirfieldParkingReservations],
     ) {
         self.airfield_parking_spaces.restore(rows);
+    }
+
+    pub(crate) fn snapshot_helipad_motions(&self) -> Vec<HelipadMotionSnapshot> {
+        self.heli_takeoff_or_landing
+            .snapshot()
+            .into_iter()
+            .filter(|row| self.objects.get(&row.aircraft).is_some_and(Object::is_alive))
+            .collect()
+    }
+
+    pub(crate) fn restore_helipad_motions(&mut self, rows: &[HelipadMotionSnapshot]) {
+        self.heli_takeoff_or_landing.restore(rows);
     }
 
     pub(crate) fn snapshot_airfield_runways(

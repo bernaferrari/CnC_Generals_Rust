@@ -2342,8 +2342,8 @@ fn helipad_takeoff_is_two_point_climb_not_altitude_pop() {
         "helipad_takeoff_is_two_point_climb_not_altitude_pop",
         || {
             let (mut logic, pad_id, heli_id) = authored_match();
-            let parking = logic.heli_takeoff_or_landing[&heli_id].path[1];
-            logic.heli_takeoff_or_landing.remove(&heli_id);
+            let parking = logic.heli_takeoff_or_landing.motion(heli_id).unwrap().points()[1];
+            logic.heli_takeoff_or_landing.remove(heli_id);
             {
                 let (heli, fixture_partition_heli) =
                     logic.host_object_and_partition_mut(heli_id).unwrap();
@@ -2383,7 +2383,7 @@ fn helipad_takeoff_is_two_point_climb_not_altitude_pop() {
                     pad_y
                 );
                 assert!(
-                    logic.heli_takeoff_or_landing.contains_key(&heli_id),
+                    logic.heli_takeoff_or_landing.motion(heli_id).is_some(),
                     "two-point HeliTakeoff state must be armed"
                 );
             }
@@ -2394,7 +2394,7 @@ fn helipad_takeoff_is_two_point_climb_not_altitude_pop() {
                 logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
                 let y = logic.objects.get(&heli_id).unwrap().get_position().y;
                 if (y - approach).abs() <= 3.0
-                    && !logic.heli_takeoff_or_landing.contains_key(&heli_id)
+                    && logic.heli_takeoff_or_landing.motion(heli_id).is_none()
                 {
                     break;
                 }
@@ -2406,7 +2406,7 @@ fn helipad_takeoff_is_two_point_climb_not_altitude_pop() {
                 heli.get_position().y,
                 approach
             );
-            assert!(!logic.heli_takeoff_or_landing.contains_key(&heli_id));
+            assert!(logic.heli_takeoff_or_landing.motion(heli_id).is_none());
             assert!(heli.status.airborne_target);
         },
     );
@@ -2439,7 +2439,7 @@ fn repaired_helipad_aircraft_auto_takeoff() {
             (heli.get_position().y - pad_y).abs() < 1e-3,
             "auto-takeoff must use two-point climb, not pop"
         );
-        assert!(logic.heli_takeoff_or_landing.contains_key(&heli_id));
+        assert!(logic.heli_takeoff_or_landing.motion(heli_id).is_some());
     }
 }
 
@@ -2507,7 +2507,7 @@ fn helipad_landing_uses_two_point_descent_not_pad_snap() {
             heli.contained_by.is_none(),
             "far helipad landing must not snap-dock"
         );
-        assert!(logic.heli_takeoff_or_landing.contains_key(&heli_id));
+        assert!(logic.heli_takeoff_or_landing.motion(heli_id).is_some());
         let y = heli.get_position().y;
         assert!(y > 10.0, "descent must start from current altitude, y={y}");
     }

@@ -1,6 +1,5 @@
 //! Mechanical split from `game_logic/game_logic.rs`. No behavior change.
 #![allow(non_snake_case, unused_imports, dead_code)]
-use super::HostHeliTakeoffOrLanding;
 use super::authority::*;
 use super::construct::*;
 use super::crate_tick::*;
@@ -488,8 +487,7 @@ pub struct GameLogic {
     /// C++ ParkingPlaceBehavior runway in-use residual (airfield → runway slots → jet).
     pub(super) airfield_runways: generals_sim::airfield_runways::AirfieldRunways,
     /// C++ `HeliTakeoffOrLandingState` two-point climb/descent (NeedsRunway=No).
-    pub(super) heli_takeoff_or_landing:
-        std::collections::HashMap<ObjectId, HostHeliTakeoffOrLanding>,
+    pub(super) heli_takeoff_or_landing: generals_sim::helipad_motion::HelipadMotions,
     /// C++ ParkingPlaceBehavior ordered healees and pulse deadline.
     pub(super) airfield_healing: generals_sim::airfield_healing::AirfieldHealingRoster,
 

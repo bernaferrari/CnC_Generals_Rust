@@ -1919,6 +1919,7 @@ impl SnapshotBuilder {
         AirfieldParkingWorldSnapshot {
             fields: game_logic.snapshot_airfield_parking_spaces(),
             runways: game_logic.snapshot_airfield_runways(),
+            helipad_motions: game_logic.snapshot_helipad_motions(),
             flight_decks: game_logic.snapshot_flight_deck_occupancy(),
             healing: game_logic.snapshot_airfield_healing(),
         }
@@ -1935,6 +1936,7 @@ impl SnapshotBuilder {
         game_logic.restore_tunnel_network(snapshot.tunnel_network.clone());
         game_logic.restore_airfield_parking_spaces(&snapshot.airfield_parking.fields);
         game_logic.restore_airfield_runways(&snapshot.airfield_parking.runways);
+        game_logic.restore_helipad_motions(&snapshot.airfield_parking.helipad_motions);
         game_logic.restore_flight_deck_occupancy(&snapshot.airfield_parking.flight_decks);
         game_logic.restore_airfield_healing(&snapshot.airfield_parking.healing);
     }

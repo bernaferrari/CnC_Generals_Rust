@@ -52,7 +52,7 @@ pub use host_object_store::{HostObjectRead, HostObjectStore};
 pub(crate) use player::PlayerSideRole;
 use generals_sim::airfield_parking::ParkingSlot;
 pub(self) use player::{
-    HostHeliTakeoffOrLanding, REBUILD_HOLE_HEALTH_REGEN_PERCENT_PER_SEC,
+    REBUILD_HOLE_HEALTH_REGEN_PERCENT_PER_SEC,
     REBUILD_HOLE_MAX_HEALTH_RESIDUAL, REBUILD_HOLE_WORKER_RESPAWN_FRAMES,
     REBUILD_HOLE_WORKER_TEMPLATE,
     capture_upgrade_names_for_team, normalize_upgrade_name,
