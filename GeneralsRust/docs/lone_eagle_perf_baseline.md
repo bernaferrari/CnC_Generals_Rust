@@ -1,5 +1,23 @@
 # Lone Eagle performance baseline
 
+## Active headless simulation CPU on 2026-12-05
+
+The retail release at `27e0d9518` ran `headless_skirmish_bench 600 180 1`
+three times on an Apple M2 Max. Each run warmed up for 180 ticks and then
+advanced one world by 600 unpaced logic ticks. The worker thread CPU clock
+measures simulation work. Asset loading, warmup, CRC, presentation and
+frame-limiter sleep are outside this measurement.
+
+| Run | Prelaunch CPU idle | Wall ms/tick | Worker CPU ms/tick |
+| --- | ---: | ---: | ---: |
+| 1 | 79.53% | 0.445 | 0.441 |
+| 2 | 82.45% | 0.439 | 0.439 |
+| 3 | 85.70% | 0.438 | 0.437 |
+
+Median worker CPU time was **0.439 ms/tick**. All three runs advanced
+frames 181–781 and produced partial CRC `3122e874`. The paced application
+wall-clock series below measures the running application's tick cadence.
+
 ## Headless release repeats on 2026-12-04
 
 The `7599d0b5a` retail release ran Lone Eagle three times on an Apple M2 Max
