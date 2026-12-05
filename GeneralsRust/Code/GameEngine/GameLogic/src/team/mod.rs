@@ -20,8 +20,6 @@ use crate::scripting::core::Script;
 use crate::scripting::engine::{get_area_tracker, get_script_engine};
 use crate::waypoint::WaypointId;
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::snapshot::Snapshotable;
-use game_engine::common::system::xfer::{Xfer, XferMode, XferVersion};
 use game_engine::common::well_known_keys::{
     key_team_aggressiveness, key_team_all_clear_script, key_team_attack_common_target,
     key_team_auto_reinforce, key_team_avoid_threats, key_team_destroyed_threshold,
@@ -57,13 +55,12 @@ include!("team_state.rs");
 mod state_owned;
 use generals_sim::scripting::team_scripts::{TeamScriptHooks, TeamScriptState};
 use generals_sim::team_catalog::{TeamCatalogHost, TeamIdAllocator, TeamPrototypeCatalog};
-use generals_sim::team_instance::{TeamInstanceRoster, TeamRosterValidationHost, TeamRosterXfer};
+use generals_sim::team_instance::TeamInstanceRoster;
 pub use generals_sim::team::*;
 pub use generals_sim::scripting::team_scripts::{TeamStateObservation, TeamStateStep};
 include!("team_members.rs");
 include!("team_areas.rs");
 include!("team_actions.rs");
-include!("snapshot.rs");
 include!("production_eval.rs");
 include!("catalog_host.rs");
 include!("factory.rs");

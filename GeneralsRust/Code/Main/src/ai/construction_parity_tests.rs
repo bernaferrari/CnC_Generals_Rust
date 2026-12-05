@@ -731,7 +731,7 @@ fn scripted_external_energy_allows_real_nested_member_while_creation_is_running(
     );
 }
 #[test]
-fn running_actual_team_creation_cannot_be_snapshot_as_ready() {
+fn incomplete_actual_team_creation_cannot_be_snapshotted_as_ready() {
     let mut world = energy_admission_world();
     let incoming = prepare_scripted_external_energy(&mut world, false);
     let id = world.try_add_object(incoming).unwrap();
@@ -749,6 +749,19 @@ fn running_actual_team_creation_cannot_be_snapshot_as_ready() {
         .unwrap_err();
     assert!(error.to_string().contains("running creation actions"));
     assert!(team.read().unwrap().creation_is_running());
+    assert!(world.host_object(id).is_some());
+
+    team.write()
+        .unwrap()
+        .finish_creation_actions(Err("original exact failure".into()));
+    let error = crate::save_load::SnapshotBuilder::new()
+        .create_world_snapshot(&world)
+        .unwrap_err();
+    assert!(error.to_string().contains("original exact failure"));
+    assert_eq!(
+        team.read().unwrap().creation_failure(),
+        Some("original exact failure")
+    );
     assert!(world.host_object(id).is_some());
 }
 

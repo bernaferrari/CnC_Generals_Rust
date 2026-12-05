@@ -10,7 +10,6 @@ impl Team {
             id,
             name,
             members: Vec::new(),
-            saved_member_ids: TeamRosterXfer::default(),
             controlling_player_id: None,
             state: String::new().into(),
             script_state: TeamScriptState::default(),
@@ -412,5 +411,15 @@ impl Team {
                 Err(format!("Team {} creation failed: {}", self.id, reason))
             }
         }
+    }
+}
+
+impl game_engine::common::thing::thing_factory::Team for Team {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn team_id(&self) -> Option<u32> {
+        Some(self.get_id())
     }
 }

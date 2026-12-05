@@ -241,10 +241,8 @@ impl GameLogic {
         self.game_paused = paused;
     }
 
-    /// Run the nested Team fixups against this Object table once every block
-    /// has transferred, then remake the IDs and heap (GameLogic.cpp:4996–5071).
+    /// Rebuild IDs, the update heap and cave links after objects have transferred.
     pub fn load_post_process(&mut self) -> Result<(), XferStatus> {
-        self.validate_restored_team_members()?;
         let next = self
             .all_objects
             .iter()
@@ -275,42 +273,6 @@ impl GameLogic {
             if let Some(result) = contain.rebind_after_cave_restore(&self.cave_system) {
                 result.map_err(|_| XferStatus::InvalidData)?;
             }
-        }
-        Ok(())
-    }
-
-    fn validate_restored_team_members(&self) -> Result<(), XferStatus> {
-        let Some(world) = self.owning_world_services() else {
-            return Ok(());
-        };
-        let teams = world
-            .team_factory()
-            .with_read_without_flushing(|factory| factory.instances().snapshot())
-            .map_err(|_| XferStatus::InvalidData)?;
-        for team in teams {
-            struct RestoredTeamHost<'a> {
-                objects: &'a HashMap<ObjectID, Arc<RwLock<Object>>>,
-                team: &'a Arc<RwLock<Team>>,
-            }
-
-            impl generals_sim::team_instance::TeamRosterValidationHost for RestoredTeamHost<'_> {
-                fn object_is_admitted_to_restored_team(&self, object_id: ObjectID) -> bool {
-                    self.objects
-                        .get(&object_id)
-                        .and_then(|object| object.try_read().ok())
-                        .is_some_and(|object| object.is_admitted_to_team(self.team))
-                }
-            }
-
-            let mut roster = team.try_write().map_err(|_| XferStatus::InvalidData)?;
-            let host = RestoredTeamHost {
-                objects: &self.objects,
-                team: &team,
-            };
-            roster.validate_restored_members(&host).map_err(|error| {
-                warn!("Core team snapshot: {error}");
-                XferStatus::InvalidData
-            })?;
         }
         Ok(())
     }

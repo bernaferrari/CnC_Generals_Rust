@@ -27,12 +27,12 @@ fn fixture_teams(world: &EngineStores) -> (TeamHandle, TeamHandle) {
 }
 
 #[test]
-fn team_roster_validates_members_after_receiving_objects_are_restored() {
+fn object_restore_binds_receiving_team_handles_in_admission_order() {
     #[cfg(not(target_arch = "wasm32"))]
     if let crate::test_process::TestProcess::ParentVerified = crate::test_process::run_bounded(
         concat!(
             module_path!(),
-            "::team_roster_validates_members_after_receiving_objects_are_restored"
+            "::object_restore_binds_receiving_team_handles_in_admission_order"
         )
         .strip_prefix("gamelogic::")
         .unwrap(),
@@ -45,118 +45,78 @@ fn team_roster_validates_members_after_receiving_objects_are_restored() {
     let file = std::env::temp_dir().join(format!("generals-core-team-{}.bin", std::process::id()));
     let authored = "Object RestoredTeamMember\nEnd\n";
 
-    for saved_object_team in [None, Some(OTHER_TEAM), Some(TEAM)] {
-        let source = Arc::new(EngineStores::new_for_world());
-        let (saved_team, other_team) = fixture_teams(&source);
-        let mut source_logic = GameLogic::new_with_engine_stores(source.clone());
-        let (saved_members, other_members) = with_active_stores(&source, || {
-            assert_eq!(load_templates_from_ini_text(authored, "core-team.ini"), 1);
-            let template =
-                crate::helpers::TheThingFactory::find_template("RestoredTeamMember").unwrap();
-            let add_object = |logic: &mut GameLogic, id, team: &TeamHandle| {
-                let object = Object::new_with_id(
-                    template.clone(),
-                    id,
-                    ObjectStatusMaskType::none(),
-                    Some(team.clone()),
-                )
-                .unwrap();
-                logic.register_object(object).unwrap();
-            };
-            match saved_object_team {
-                Some(TEAM) => {
-                    add_object(&mut source_logic, MEMBER, &saved_team);
-                    add_object(&mut source_logic, MEMBER + 1, &saved_team);
-                    assert_eq!(
-                        saved_team.read().unwrap().get_members(),
-                        [MEMBER + 1, MEMBER]
-                    );
-                }
-                Some(OTHER_TEAM) => add_object(&mut source_logic, MEMBER, &other_team),
-                None => {}
-                _ => unreachable!(),
-            }
-            saved_team.write().unwrap().add_member(MEMBER);
-            let mut save = XferSave::new();
-            save.open(file.to_string_lossy().into_owned()).unwrap();
-            source_logic
-                .xfer_native_snapshot_with_campaign(&mut save, &mut Default::default())
-                .unwrap();
-            save.close().unwrap();
+    let source = Arc::new(EngineStores::new_for_world());
+    let (saved_team, other_saved_team) = fixture_teams(&source);
+    let mut source_logic = GameLogic::new_with_engine_stores(source.clone());
+    with_active_stores(&source, || {
+        assert_eq!(load_templates_from_ini_text(authored, "core-team.ini"), 1);
+        let template =
+            crate::helpers::TheThingFactory::find_template("RestoredTeamMember").unwrap();
+        for (id, team) in [
+            (MEMBER, &saved_team),
+            (MEMBER + 1, &saved_team),
+            (MEMBER + 2, &other_saved_team),
+        ] {
+            let object = Object::new_with_id(
+                template.clone(),
+                id,
+                ObjectStatusMaskType::none(),
+                Some(team.clone()),
+            )
+            .unwrap();
+            source_logic.register_object(object).unwrap();
+        }
+        assert_eq!(
+            saved_team.read().unwrap().get_members(),
+            [MEMBER + 1, MEMBER]
+        );
+        let mut save = XferSave::new();
+        save.open(file.to_string_lossy().into_owned()).unwrap();
+        source_logic
+            .xfer_native_snapshot_with_campaign(&mut save, &mut Default::default())
+            .unwrap();
+        save.close().unwrap();
+    });
 
-            let members = saved_team.read().unwrap().get_members().to_vec();
-            let other_members = other_team.read().unwrap().get_members().to_vec();
-            if saved_object_team.is_none() {
-                add_object(&mut source_logic, MEMBER, &saved_team);
-            }
-            (members, other_members)
-        });
+    let receiving = Arc::new(EngineStores::new_for_world());
+    let (team, other) = fixture_teams(&receiving);
+    with_active_stores(&receiving, || {
+        assert_eq!(load_templates_from_ini_text(authored, "core-team.ini"), 1);
+    });
+    receiving
+        .services()
+        .session_flags()
+        .next_drawable_id
+        .store(10, Ordering::Relaxed);
+    // Publish the source factory with the same TeamIDs while restoring Objects.
+    // Receiving handles and roster order must come from the receiving world.
+    with_active_stores(&source, || {
+        assert!(OBJECT_REGISTRY.get_object(MEMBER).is_some());
+        let mut logic = GameLogic::new_with_engine_stores(receiving.clone());
+        let mut campaign = Default::default();
+        let mut world_snapshot = CampaignGameLogicSnapshot {
+            logic: &mut logic,
+            campaign: &mut campaign,
+        };
+        assert!(team.read().unwrap().get_members().is_empty());
+        assert!(other.read().unwrap().get_members().is_empty());
+        let mut load = XferLoad::new();
+        load.open(file.to_string_lossy().into_owned()).unwrap();
+        world_snapshot.xfer(&mut load).unwrap();
+        load.close().unwrap();
+        world_snapshot.load_post_process().unwrap();
 
-        let receiving = Arc::new(EngineStores::new_for_world());
-        let (team, other) = fixture_teams(&receiving);
-        with_active_stores(&receiving, || {
-            assert_eq!(load_templates_from_ini_text(authored, "core-team.ini"), 1);
-        });
-        receiving
-            .services()
-            .session_flags()
-            .next_drawable_id
-            .store(10, Ordering::Relaxed);
-        // Deliberately publish the source factory with the same TeamIDs.
-        // Core Object restore must bind the receiving match's handles.
-        with_active_stores(&source, || {
-            assert!(OBJECT_REGISTRY.get_object(MEMBER).is_some());
-            let mut logic = GameLogic::new_with_engine_stores(receiving.clone());
-            let mut campaign = Default::default();
-            let mut world_snapshot = CampaignGameLogicSnapshot {
-                logic: &mut logic,
-                campaign: &mut campaign,
-            };
-            team.write().unwrap().stage_saved_members(saved_members);
-            other.write().unwrap().stage_saved_members(other_members);
-            let mut load = XferLoad::new();
-            load.open(file.to_string_lossy().into_owned()).unwrap();
-            assert_eq!(team.read().unwrap().get_member_count(), 0);
-            assert_eq!(other.read().unwrap().get_member_count(), 0);
-            world_snapshot.xfer(&mut load).unwrap();
-            load.close().unwrap();
-            let mut factory = receiving.services().team_factory().lock().unwrap();
-            let highest_id = factory
-                .instances()
-                .snapshot()
-                .iter()
-                .map(|team| team.read().unwrap().get_id())
-                .max()
-                .unwrap();
-            factory.set_next_team_id(highest_id + 10);
-            factory.restore_unique_ids_after_load();
-            assert_eq!(factory.get_next_team_id(), highest_id + 1);
-            drop(factory);
-            let status = world_snapshot.load_post_process();
-            let expected = if saved_object_team == Some(TEAM) {
-                Ok(())
-            } else {
-                Err(XferStatus::InvalidData)
-            };
-            assert_eq!(status, expected, "saved object team: {saved_object_team:?}");
-            let expected_members: &[u32] = if expected.is_ok() {
-                &[MEMBER, MEMBER + 1]
-            } else {
-                &[]
-            };
-            assert_eq!(team.read().unwrap().get_members(), expected_members);
-            assert_eq!(
-                other.read().unwrap().get_member_count(),
-                usize::from(saved_object_team == Some(OTHER_TEAM))
-            );
-
-            if let Some(id) = saved_object_team {
-                let restored = logic.find_object_by_id(MEMBER).unwrap();
-                let exact_team = if id == TEAM { &team } else { &other };
-                assert!(restored.read().unwrap().is_admitted_to_team(exact_team));
-            }
-        });
-    }
+        assert_eq!(team.read().unwrap().get_members(), [MEMBER, MEMBER + 1]);
+        assert_eq!(other.read().unwrap().get_members(), [MEMBER + 2]);
+        assert_eq!(
+            saved_team.read().unwrap().get_members(),
+            [MEMBER + 1, MEMBER]
+        );
+        for (id, exact_team) in [(MEMBER, &team), (MEMBER + 1, &team), (MEMBER + 2, &other)] {
+            let restored = logic.find_object_by_id(id).unwrap();
+            assert!(restored.read().unwrap().is_admitted_to_team(exact_team));
+        }
+    });
     std::fs::remove_file(file).unwrap();
 }
 

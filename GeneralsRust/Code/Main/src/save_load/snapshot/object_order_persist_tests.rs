@@ -90,6 +90,47 @@ fn restored_team_roster_follows_object_admission_even_after_a_member_rejoined() 
 }
 
 #[test]
+fn invalid_typed_team_members_leave_receiving_roster_unchanged() {
+    let builder = SnapshotBuilder::new();
+    let source = world();
+    let mut receiving = world();
+    receiving.set_current_frame(713);
+    let team_id = receiving.host_default_team_id(0).unwrap();
+    let team = receiving
+        .team_factory
+        .lock()
+        .unwrap()
+        .instances()
+        .find_by_id(team_id)
+        .unwrap();
+    let before = team.read().unwrap().get_members().to_vec();
+
+    for invalid_member in [444, before[1]] {
+        let mut invalid = builder.create_world_snapshot(&source).unwrap();
+        let roster = invalid
+            .lifecycle_footers
+            .player_team_chunks
+            .as_mut()
+            .unwrap()
+            .teams
+            .as_mut()
+            .unwrap()
+            .teams
+            .iter_mut()
+            .find(|team| team.team_id == team_id)
+            .unwrap();
+        roster.members.as_mut().unwrap()[0] = invalid_member;
+
+        let error = builder
+            .restore_from_snapshot(&invalid, &mut receiving)
+            .unwrap_err();
+        assert!(error.to_string().contains("Invalid or duplicate saved member"));
+        assert_eq!(receiving.frame, 713);
+        assert_eq!(team.read().unwrap().get_members(), before);
+    }
+}
+
+#[test]
 fn typed_order_requires_exact_roster_coverage() {
     let world = world();
     let snapshot = SnapshotBuilder::new().create_world_snapshot(&world).unwrap();

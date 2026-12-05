@@ -1,4 +1,4 @@
-//! Owned Main snapshot admission; original Core Xfer retains its callback order.
+//! Restore typed Team instances and membership after map admission.
 use super::*;
 
 impl TeamFactory {
