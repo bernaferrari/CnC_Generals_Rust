@@ -414,6 +414,16 @@ pub fn toggle_quit_menu_receiving(
     toggle_quit_menu_with_selected(game_ending, effects, selected_window.as_deref_mut())
 }
 
+/// QuitMenu transitions may relink roots or touch the gadget that sent the
+/// click. Complete them after input dispatch releases the window loans.
+pub(crate) fn queue_quit_menu_toggle(game_ending: bool, effects: &WindowEventEffects<'_>) {
+    effects.queue_window_operation(move |manager, effects| {
+        effects.with_receiving_manager(manager, |effects| {
+            toggle_quit_menu_receiving(game_ending, effects, None);
+        });
+    });
+}
+
 fn toggle_quit_menu_with_selected(
     game_ending: bool,
     effects: &mut WindowEventEffects<'_>,
@@ -689,7 +699,7 @@ pub fn quit_menu_system(
     _data2: WindowMsgData,
     _effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) -> WindowMsgHandled {
-    quit_menu_system_with_camera_input(msg, data1, None, _effects, Some(_window))
+    quit_menu_system_with_camera_input(msg, data1, None, _effects)
 }
 pub(crate) fn select_quit_options_with_camera_input(
     control_id: WindowMsgData,
@@ -701,7 +711,6 @@ pub(crate) fn select_quit_options_with_camera_input(
         control_id,
         Some(observation),
         effects,
-        None,
     )
 }
 fn quit_menu_system_with_camera_input(
@@ -709,7 +718,6 @@ fn quit_menu_system_with_camera_input(
     data1: WindowMsgData,
     camera_input: Option<crate::gui::callbacks::OptionsCameraInputObservation>,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    selected: Option<&mut GameWindow>,
 ) -> WindowMsgHandled {
     match msg {
         WindowMessage::Create => WindowMsgHandled::Handled,
@@ -774,13 +782,10 @@ fn quit_menu_system_with_camera_input(
                 });
                 effects.with_quit_menu(|state| state.quit_confirmation_window = confirmation);
             } else if control_id == button_return {
-                // The state phase has ended before the return button enters
-                // the retail toggle path and its synchronous window callbacks.
-                let _ = toggle_quit_menu_with_selected(
-                    TheScriptEngine::is_game_ending(),
-                    effects,
-                    selected,
-                );
+                let game_ending = effects
+                    .control_bar_callback_observation()
+                    .map_or_else(TheScriptEngine::is_game_ending, |facts| facts.game_ending);
+                queue_quit_menu_toggle(game_ending, effects);
                 return WindowMsgHandled::Handled;
             } else if control_id == button_options {
                 crate::gui::shell::base::queue_shell_operation_with_effects(

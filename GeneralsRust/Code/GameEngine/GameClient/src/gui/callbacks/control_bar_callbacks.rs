@@ -786,17 +786,7 @@ impl ControlBarCallbacks {
         }
 
         if control_id == button_options_id {
-            // Creating or bringing forward QuitMenu relinks root windows,
-            // including the ControlBar still lent to the input dispatcher.
-            effects.queue_window_operation(move |manager, effects| {
-                effects.with_receiving_manager(manager, |effects| {
-                    super::quit_menu::toggle_quit_menu_receiving(
-                        observation.game_ending,
-                        effects,
-                        None,
-                    );
-                });
-            });
+            super::quit_menu::queue_quit_menu_toggle(observation.game_ending, effects);
             return;
         }
 
