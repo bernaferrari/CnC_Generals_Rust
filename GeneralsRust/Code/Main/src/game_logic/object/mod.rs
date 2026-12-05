@@ -1259,12 +1259,6 @@ pub struct Object {
     pub special_power_completion: Option<
         crate::game_logic::host_special_power_completion_die::HostSpecialPowerCompletionDieData,
     >,
-    /// C++ PowerPlantUpdate m_extended residual.
-    #[serde(default)]
-    pub power_plant_rods_extended: bool,
-    /// Absolute frame when POWER_PLANT_UPGRADING → UPGRADED (0 = idle).
-    #[serde(default)]
-    pub power_plant_rods_done_frame: u32,
     /// C++ SpecialPowerModule `m_pausedCount` residual (StartsPaused / pauseCountdown).
     /// Refcount, not a set: two pause() calls need two unpauses.
     #[serde(default)]

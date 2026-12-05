@@ -162,6 +162,36 @@ impl HostObjectStore {
         self.0.record_generated_mine(generator, mine);
     }
 
+    pub(crate) fn power_plant_rods(&self, id: ObjectId) -> Option<generals_sim::object::PowerPlantRods> {
+        self.0.power_plant_rods(id)
+    }
+
+    pub(crate) fn replace_power_plant_rods(
+        &mut self,
+        id: ObjectId,
+        rods: Option<generals_sim::object::PowerPlantRods>,
+    ) {
+        self.0.replace_power_plant_rods(id, rods);
+    }
+
+    pub(crate) fn clear_power_plant_rods(&mut self) {
+        self.0.clear_power_plant_rods();
+    }
+
+    pub(crate) fn replace_airfield_pending_helipad_exit(
+        &mut self,
+        id: ObjectId,
+        airfield: Option<ObjectId>,
+    ) {
+        self.0.replace_airfield_pending_helipad_exit(id, airfield);
+    }
+
+    pub(crate) fn take_airfield_pending_helipad_exits(
+        &mut self,
+    ) -> Vec<(ObjectId, ObjectId)> {
+        self.0.take_airfield_pending_helipad_exits()
+    }
+
     /// Remove outgoing partition stamps from live and retained retired actors.
     pub(in crate::game_logic) fn retire_owned_scalar_stamps(
         &mut self,
@@ -410,6 +440,10 @@ impl<'a> HostObjectRead<'a> {
 
     pub(crate) fn generated_minefield(self, id: ObjectId) -> Option<&'a generals_sim::object::GeneratedMinefield> {
         self.store.generated_minefield(id)
+    }
+
+    pub(crate) fn power_plant_rods(self, id: ObjectId) -> Option<generals_sim::object::PowerPlantRods> {
+        self.store.power_plant_rods(id)
     }
 
     pub fn lookup(self, id: &ObjectId) -> Option<&'a Object> {

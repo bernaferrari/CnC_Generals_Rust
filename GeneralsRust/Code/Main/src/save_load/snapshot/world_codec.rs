@@ -370,9 +370,13 @@ mod tests {
                 glam::Vec3::ZERO,
             )
             .unwrap();
-        let object = source.host_object_mut(plant).unwrap();
-        object.power_plant_rods_extended = true;
-        object.power_plant_rods_done_frame = 120;
+        source.host_objects_mut().replace_power_plant_rods(
+            plant,
+            Some(generals_sim::object::PowerPlantRods {
+                extended: true,
+                done_frame: 120,
+            }),
+        );
         crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap()

@@ -5,6 +5,7 @@
 //! the remaining list. Both paths borrow the same allocations here.
 
 use crate::production::PendingSpecialPowerConstructionButton;
+use super::PowerPlantRods;
 use generals_game_domain::ObjectId;
 use rustc_hash::FxHashMap;
 use std::collections::HashSet;
@@ -77,6 +78,8 @@ pub struct ObjectRoster<T> {
     neutron_missile_flights: FxHashMap<ObjectId, crate::combat::neutron_missile::NeutronMissileFlight>,
     special_power_construction_buttons: FxHashMap<ObjectId, PendingSpecialPowerConstructionButton>,
     generated_minefields: FxHashMap<ObjectId, GeneratedMinefield>,
+    power_plant_rods: FxHashMap<ObjectId, PowerPlantRods>,
+    airfield_pending_helipad_exits: FxHashMap<ObjectId, ObjectId>,
     registration_order: Vec<ObjectId>,
     /// Reused across ordered mutable scans while list membership is stable.
     registration_positions: Option<FxHashMap<ObjectId, usize>>,
@@ -113,6 +116,8 @@ impl<T> Default for ObjectRoster<T> {
             neutron_missile_flights: FxHashMap::default(),
             special_power_construction_buttons: FxHashMap::default(),
             generated_minefields: FxHashMap::default(),
+            power_plant_rods: FxHashMap::default(),
+            airfield_pending_helipad_exits: FxHashMap::default(),
             registration_order: Vec::new(),
             registration_positions: None,
             #[cfg(any(test, feature = "test-object-roster"))]
@@ -272,6 +277,8 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.neutron_missile_flights.remove(&id);
         self.special_power_construction_buttons.remove(&id);
         self.generated_minefields.remove(&id);
+        self.power_plant_rods.remove(&id);
+        self.airfield_pending_helipad_exits.remove(&id);
         self.map.insert(id, Box::new(object)).map(|object| *object)
     }
 
@@ -293,6 +300,8 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.neutron_missile_flights.remove(id);
         self.special_power_construction_buttons.remove(id);
         self.generated_minefields.remove(id);
+        self.power_plant_rods.remove(id);
+        self.airfield_pending_helipad_exits.remove(id);
         self.mark_objects_mutably_accessed();
         let count = self.registration_order.len();
         self.registration_order.retain(|existing| existing != id);
@@ -311,6 +320,8 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.neutron_missile_flights.clear();
         self.special_power_construction_buttons.clear();
         self.generated_minefields.clear();
+        self.power_plant_rods.clear();
+        self.airfield_pending_helipad_exits.clear();
         self.registration_order.clear();
         self.registration_positions = None;
         self.ordinary_lookup_hidden_ids = None;
@@ -471,6 +482,73 @@ impl<T: RosterEntry> ObjectRoster<T> {
         if let Some(field) = self.generated_minefields.get_mut(&generator) {
             field.mines.push(mine);
         }
+    }
+
+    /// C++ PowerPlantUpdate continuation for one object. Absence is the
+    /// canonical idle state (`m_extended` false, no pending completion frame).
+    pub fn power_plant_rods(&self, id: ObjectId) -> Option<PowerPlantRods> {
+        self.power_plant_rods.get(&id).copied()
+    }
+
+    /// Write one plant's rod continuation. Idle writes remove the slot so
+    /// snapshot capture never emits rows the legacy flat Object fields would
+    /// have skipped, and every retained slot is a live continuation.
+    pub fn replace_power_plant_rods(&mut self, id: ObjectId, rods: Option<PowerPlantRods>) {
+        match rods {
+            Some(rods) if !rods.is_idle() => {
+                assert!(
+                    self.map.contains_key(&id),
+                    "power plant rods require an admitted object"
+                );
+                self.power_plant_rods.insert(id, rods);
+            }
+            _ => {
+                self.power_plant_rods.remove(&id);
+            }
+        }
+    }
+
+    /// Restore reset clears every live rod continuation without touching
+    /// roster membership, matching the legacy flat-field reset loop.
+    pub fn clear_power_plant_rods(&mut self) {
+        self.power_plant_rods.clear();
+    }
+
+    /// Produced-at-helipad production-exit handoff keyed by the new aircraft.
+    ///
+    /// C++ `ParkingPlaceBehavior::exitObjectViaDoor` positions the new object
+    /// and issues its rally/move command immediately, so no such row appears
+    /// in `ParkingPlaceBehavior::xfer`. The host currently performs that
+    /// handoff at the next airfield tick; keep the transient continuation on
+    /// the jet lifetime rather than in a GameLogic-wide table.
+    pub fn airfield_pending_helipad_exit(&self, id: ObjectId) -> Option<ObjectId> {
+        self.airfield_pending_helipad_exits.get(&id).copied()
+    }
+
+    /// Write or clear one jet's pending helipad exit handoff. A present value
+    /// requires the jet to be admitted; the producer value is deliberately not
+    /// lifetime-owned by this component because the next tick revalidates it.
+    pub fn replace_airfield_pending_helipad_exit(
+        &mut self,
+        id: ObjectId,
+        airfield: Option<ObjectId>,
+    ) {
+        if let Some(airfield) = airfield {
+            assert!(
+                self.map.contains_key(&id),
+                "pending helipad exit requires an admitted aircraft"
+            );
+            self.airfield_pending_helipad_exits.insert(id, airfield);
+        } else {
+            self.airfield_pending_helipad_exits.remove(&id);
+        }
+    }
+
+    /// Take every pending handoff for the owning world's next airfield tick.
+    pub fn take_airfield_pending_helipad_exits(
+        &mut self,
+    ) -> Vec<(ObjectId, ObjectId)> {
+        self.airfield_pending_helipad_exits.drain().collect()
     }
 
     pub fn failed_retirement_reason(&self) -> Option<&str> {
@@ -775,6 +853,126 @@ mod tests {
                 .map(|button| button.special_power_name.as_str()),
             Some("SpecialPowerParticle")
         );
+    }
+
+    #[test]
+    fn power_plant_rods_component_follows_object_lifetimes() {
+        let id = ObjectId(7);
+        let mut world = ObjectRoster::default();
+        let mut peer = ObjectRoster::default();
+        let rods = |done_frame: u32| PowerPlantRods {
+            extended: true,
+            done_frame,
+        };
+        world.admit(id, Entry::new(id));
+        peer.admit(id, Entry::new(id));
+        world.replace_power_plant_rods(id, Some(rods(120)));
+        peer.replace_power_plant_rods(id, Some(rods(240)));
+        assert_eq!(world.power_plant_rods(id), Some(rods(120)));
+        assert_eq!(peer.power_plant_rods(id), Some(rods(240)));
+
+        // The idle pair never occupies a sparse slot, including on write.
+        world.replace_power_plant_rods(id, Some(PowerPlantRods::default()));
+        assert!(world.power_plant_rods(id).is_none());
+        world.replace_power_plant_rods(id, Some(rods(120)));
+
+        world.remove_owned(&id).unwrap();
+        world.admit(id, Entry::new(id));
+        assert!(world.power_plant_rods(id).is_none());
+
+        world.replace_power_plant_rods(id, Some(rods(120)));
+        assert!(world.insert(id, Entry::new(id)).is_some());
+        assert!(world.power_plant_rods(id).is_none());
+
+        world.replace_power_plant_rods(id, Some(rods(120)));
+        world.clear();
+        assert!(world.power_plant_rods(id).is_none());
+        assert_eq!(peer.power_plant_rods(id), Some(rods(240)));
+    }
+
+    #[test]
+    fn power_plant_rods_restore_reset_preserves_membership_and_peers() {
+        let id = ObjectId(7);
+        let other = ObjectId(9);
+        let mut world = ObjectRoster::default();
+        let mut peer = ObjectRoster::default();
+        for admission in [id, other] {
+            world.admit(admission, Entry::new(admission));
+            peer.admit(admission, Entry::new(admission));
+        }
+        world.replace_power_plant_rods(id, Some(PowerPlantRods {
+            extended: true,
+            done_frame: 0,
+        }));
+        world.replace_power_plant_rods(other, Some(PowerPlantRods {
+            extended: false,
+            done_frame: 90,
+        }));
+
+        world.clear_power_plant_rods();
+        assert!(world.power_plant_rods(id).is_none());
+        assert!(world.power_plant_rods(other).is_none());
+        assert_eq!(world.registered_len(), 2);
+        assert_eq!(
+            peer.power_plant_rods(id),
+            None,
+            "peer never received the cleared continuation"
+        );
+        peer.replace_power_plant_rods(id, Some(PowerPlantRods {
+            extended: true,
+            done_frame: 30,
+        }));
+        world.clear_power_plant_rods();
+        assert_eq!(
+            peer.power_plant_rods(id),
+            Some(PowerPlantRods {
+                extended: true,
+                done_frame: 30,
+            }),
+            "resetting one world cannot touch its peer"
+        );
+    }
+
+    #[test]
+    fn airfield_pending_helipad_exit_component_follows_object_lifetimes() {
+        let id = ObjectId(7);
+        let world_airfield = ObjectId(70);
+        let peer_airfield = ObjectId(90);
+        let mut world = ObjectRoster::default();
+        let mut peer = ObjectRoster::default();
+        world.admit(id, Entry::new(id));
+        peer.admit(id, Entry::new(id));
+        world.replace_airfield_pending_helipad_exit(id, Some(world_airfield));
+        peer.replace_airfield_pending_helipad_exit(id, Some(peer_airfield));
+        assert_eq!(
+            world.airfield_pending_helipad_exit(id),
+            Some(world_airfield)
+        );
+        assert_eq!(
+            peer.airfield_pending_helipad_exit(id),
+            Some(peer_airfield)
+        );
+
+        assert_eq!(
+            world.take_airfield_pending_helipad_exits(),
+            vec![(id, world_airfield)]
+        );
+        assert!(world.airfield_pending_helipad_exit(id).is_none());
+        assert_eq!(peer.airfield_pending_helipad_exit(id), Some(peer_airfield));
+
+        world.replace_airfield_pending_helipad_exit(id, Some(world_airfield));
+        world.remove_owned(&id).unwrap();
+        world.admit(id, Entry::new(id));
+        assert!(world.airfield_pending_helipad_exit(id).is_none());
+
+        world.replace_airfield_pending_helipad_exit(id, Some(world_airfield));
+        assert!(world.insert(id, Entry::new(id)).is_some());
+        assert!(world.airfield_pending_helipad_exit(id).is_none());
+
+        world.replace_airfield_pending_helipad_exit(id, Some(world_airfield));
+        world.clear();
+        assert!(world.airfield_pending_helipad_exit(id).is_none());
+        assert_eq!(peer.airfield_pending_helipad_exit(id), Some(peer_airfield));
     }
 
     #[test]

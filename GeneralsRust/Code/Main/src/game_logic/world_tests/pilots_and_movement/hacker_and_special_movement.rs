@@ -2501,7 +2501,11 @@ fn power_plant_rods_extend_upgrading_then_upgraded() {
     assert_ne!(o.model_condition_bits & (1u128 << upgrading), 0);
     assert_eq!(o.model_condition_bits & (1u128 << upgraded), 0);
     // Advance frames past extend time.
-    logic.frame = o.power_plant_rods_done_frame;
+    logic.frame = logic
+        .objects
+        .power_plant_rods(id)
+        .expect("extending rods continuation")
+        .done_frame;
     logic.update_power_plant_rods();
     let o = logic.objects.get(&id).unwrap();
     assert_eq!(o.model_condition_bits & (1u128 << upgrading), 0);

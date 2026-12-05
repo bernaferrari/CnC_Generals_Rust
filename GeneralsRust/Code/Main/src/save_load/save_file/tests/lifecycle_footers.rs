@@ -253,11 +253,13 @@ fn versioned_archive_roundtrip_preserves_typed_power_plant_rods_record() {
     let plant = source
         .create_object("PowerPlantArchive", Team::USA, Vec3::ZERO)
         .unwrap();
-    {
-        let object = source.host_object_mut(plant).unwrap();
-        object.power_plant_rods_extended = true;
-        object.power_plant_rods_done_frame = 120;
-    }
+    source.host_objects_mut().replace_power_plant_rods(
+        plant,
+        Some(generals_sim::object::PowerPlantRods {
+            extended: true,
+            done_frame: 120,
+        }),
+    );
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let typed = snapshot
@@ -289,9 +291,12 @@ fn versioned_archive_roundtrip_preserves_typed_power_plant_rods_record() {
     builder
         .restore_from_snapshot(&archive.snapshot, &mut restored)
         .unwrap();
-    let object = restored.host_object(plant).unwrap();
-    assert!(object.power_plant_rods_extended);
-    assert_eq!(object.power_plant_rods_done_frame, 120);
+    let rods = restored
+        .host_objects()
+        .power_plant_rods(plant)
+        .expect("restored rods continuation");
+    assert!(rods.extended);
+    assert_eq!(rods.done_frame, 120);
 }
 
 #[test]

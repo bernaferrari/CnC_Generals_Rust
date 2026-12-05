@@ -1237,7 +1237,7 @@ impl GameLogic {
     ) {
         let pose_frame = self.frame;
         let pending: Vec<(ObjectId, ObjectId)> =
-            self.airfield_pending_helipad_exits.drain().collect();
+            self.objects.take_airfield_pending_helipad_exits();
         for (jet_id, airfield_id) in pending {
             let Some(heli) = self.heli_park01_pose(airfield_id) else {
                 continue;
@@ -2055,8 +2055,8 @@ impl GameLogic {
                 jet.producer_id = Some(producer_id);
                 jet.airfield_parking_space_index = None;
             }
-            self.airfield_pending_helipad_exits
-                .insert(jet_id, producer_id);
+            self.objects
+                .replace_airfield_pending_helipad_exit(jet_id, Some(producer_id));
             return true;
         }
         self.airfield_has_exact_controller_for_jet(jet_id, producer_id)
@@ -3586,6 +3586,84 @@ mod owned_out_of_ammo_tests {
 #[cfg(test)]
 #[path = "afterburner_owner_tests.rs"]
 mod afterburner_owner_tests;
+
+#[cfg(test)]
+mod produced_helipad_exit_tests {
+    use super::*;
+
+    fn world(pad_pos: glam::Vec3) -> (GameLogic, ObjectId, ObjectId) {
+        let mut world = GameLogic::new();
+        let mut pad_template = ThingTemplate::new("ProducedExitHelipad");
+        pad_template
+            .add_kind_of(KindOf::Structure)
+            .add_kind_of(KindOf::FSAirfield)
+            .set_health(1000.0);
+        pad_template.parking_place = Some(ParkingPlaceMetadata {
+            num_rows: 1,
+            num_cols: 1,
+            approach_height: 37.0,
+            landing_deck_height_offset: 4.0,
+            has_runways: false,
+            park_in_hangars: false,
+            heal_amount_per_second: 10.0,
+        });
+        world
+            .templates
+            .insert("ProducedExitHelipad".into(), pad_template);
+
+        let mut heli_template = ThingTemplate::new("ProducedExitHelicopter");
+        heli_template
+            .add_kind_of(KindOf::Vehicle)
+            .add_kind_of(KindOf::Aircraft)
+            .add_kind_of(KindOf::ProducedAtHelipad)
+            .set_health(220.0);
+        world
+            .templates
+            .insert("ProducedExitHelicopter".into(), heli_template);
+
+        let pad = world
+            .create_object("ProducedExitHelipad", Team::USA, pad_pos)
+            .expect("helipad");
+        let heli = world
+            .create_object("ProducedExitHelicopter", Team::USA, glam::Vec3::ZERO)
+            .expect("helicopter");
+        (world, pad, heli)
+    }
+
+    #[test]
+    fn pending_exit_is_owned_by_each_receiving_jet() {
+        let owner_pad_pos = glam::Vec3::ZERO;
+        let peer_pad_pos = glam::Vec3::new(100.0, 0.0, 0.0);
+        let (mut owner, owner_pad, owner_heli) = world(owner_pad_pos);
+        let (mut peer, peer_pad, peer_heli) = world(peer_pad_pos);
+        assert_eq!((owner_pad, owner_heli), (peer_pad, peer_heli));
+
+        assert!(owner.reserve_produced_aircraft_parking_space(owner_pad, owner_heli));
+        assert!(peer.reserve_produced_aircraft_parking_space(peer_pad, peer_heli));
+        let peer_before = peer.host_object(peer_heli).unwrap().get_position();
+
+        owner.apply_pending_helipad_exits(
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        );
+        let owner_pos = owner.host_object(owner_heli).unwrap().get_position();
+        assert!((owner_pos.x - owner_pad_pos.x).abs() < 0.001);
+        assert!((owner_pos.z - owner_pad_pos.z).abs() < 0.001);
+        assert!((owner_pos.y - 4.0).abs() < 0.001);
+        assert_eq!(
+            peer.host_object(peer_heli).unwrap().get_position(),
+            peer_before,
+            "draining the owner world's handoff cannot drive its peer"
+        );
+
+        peer.apply_pending_helipad_exits(
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        );
+        let peer_pos = peer.host_object(peer_heli).unwrap().get_position();
+        assert!((peer_pos.x - peer_pad_pos.x).abs() < 0.001);
+        assert!((peer_pos.z - peer_pad_pos.z).abs() < 0.001);
+        assert!((peer_pos.y - 4.0).abs() < 0.001);
+    }
+}
 
 #[cfg(test)]
 mod flight_deck_healing_tests {

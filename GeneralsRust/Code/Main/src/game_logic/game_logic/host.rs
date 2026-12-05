@@ -495,8 +495,6 @@ pub struct GameLogic {
         std::collections::HashMap<ObjectId, Vec<Option<ObjectId>>>,
     /// C++ `RunwayInfo::m_wasInLine` (same length as `runway_reservations`).
     pub(super) airfield_runway_was_in_line: std::collections::HashMap<ObjectId, Vec<bool>>,
-    /// Produced-at-helipad exits waiting for the next airfield tick (`HeliPark01` + rally).
-    pub(super) airfield_pending_helipad_exits: std::collections::HashMap<ObjectId, ObjectId>,
     /// C++ `HeliTakeoffOrLandingState` two-point climb/descent (NeedsRunway=No).
     pub(super) heli_takeoff_or_landing:
         std::collections::HashMap<ObjectId, HostHeliTakeoffOrLanding>,

@@ -279,7 +279,6 @@ impl GameLogic {
             runway_reservations: std::collections::HashMap::new(),
             airfield_runway_next_in_line: std::collections::HashMap::new(),
             airfield_runway_was_in_line: std::collections::HashMap::new(),
-            airfield_pending_helipad_exits: std::collections::HashMap::new(),
             heli_takeoff_or_landing: std::collections::HashMap::new(),
             airfield_healing: Default::default(),
 
@@ -1087,7 +1086,6 @@ impl GameLogic {
         self.runway_reservations.clear();
         self.airfield_runway_next_in_line.clear();
         self.airfield_runway_was_in_line.clear();
-        self.airfield_pending_helipad_exits.clear();
         self.heli_takeoff_or_landing.clear();
         self.airfield_healing.clear();
 
