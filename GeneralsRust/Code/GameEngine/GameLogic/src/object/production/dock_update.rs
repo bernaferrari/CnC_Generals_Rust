@@ -434,11 +434,11 @@ impl DockUpdateInterface for DockUpdate {
         &mut self,
         obj_id: ObjectID,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let Some(obj) = resolve_dock_object(obj_id) else {
+        if obj_id == INVALID_ID {
             return Ok(());
-        };
-        let mut obj_guard = obj.write().unwrap();
+        }
 
+        // The actor can already be gone when its reservation is cancelled.
         self.approach.cancel_docker(ObjectId(obj_id));
 
         if self.active_docker == obj_id {
@@ -448,13 +448,13 @@ impl DockUpdateInterface for DockUpdate {
                 | MODELCONDITION_DOCKING_BEGINNING
                 | MODELCONDITION_DOCKING_ACTIVE
                 | MODELCONDITION_DOCKING;
-            let _ = crate::object::registry::OBJECT_REGISTRY.with_object_mut(
-                self.owner_id,
-                |owner_guard| {
-                    let _ = owner_guard.clear_model_condition_flags(clear);
-                },
-            );
-            let _ = obj_guard.clear_model_condition_flags(clear).ok();
+            let registry = crate::object::registry::OBJECT_REGISTRY;
+            let _ = registry.with_object_mut(self.owner_id, |owner| {
+                let _ = owner.clear_model_condition_flags(clear);
+            });
+            let _ = registry.with_object_mut(obj_id, |docker| {
+                let _ = docker.clear_model_condition_flags(clear);
+            });
         }
 
         Ok(())
@@ -1764,10 +1764,83 @@ impl Module for SupplyCenterDockUpdateModule {
 mod tests;
 
 #[cfg(test)]
-mod approach_snapshot_tests {
+mod approach_tests {
     use super::*;
     use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
     use std::io::Cursor;
+
+    #[test]
+    fn core_dock_sizes_fixed_and_dynamic_queues() {
+        for (configured, capacity) in [(3, 3), (DYNAMIC_APPROACH_VECTOR_FLAG, 10)] {
+            let data = DockUpdateModuleData {
+                number_approach_positions_data: configured,
+                ..Default::default()
+            };
+            let dock = DockUpdate::new(data, 1, &Coord3D::ZERO);
+            assert_eq!(dock.approach.owners, vec![None; capacity]);
+            assert!(dock.is_clear_to_approach(123).unwrap());
+            assert!(dock.is_allow_passthrough_type().unwrap());
+            assert!(!dock.is_rally_point_after_dock_type().unwrap());
+            assert!(dock.is_dock_open().unwrap());
+        }
+    }
+
+    #[test]
+    fn core_dock_grants_entry_to_first_arrival_when_uncrippled() {
+        let data = DockUpdateModuleData {
+            number_approach_positions_data: 2,
+            ..Default::default()
+        };
+        let mut dock = DockUpdate::new(data, 1, &Coord3D::ZERO);
+        dock.approach.owners = vec![Some(ObjectId(10)), Some(ObjectId(11))];
+        dock.approach.reached = vec![true, true];
+
+        dock.set_dock_crippled(true).unwrap();
+        dock.update().unwrap();
+        assert_eq!(dock.active_docker_id(), INVALID_ID);
+        assert!(!dock.is_clear_to_enter(10).unwrap());
+
+        dock.set_dock_crippled(false).unwrap();
+        dock.update().unwrap();
+        assert_eq!(dock.active_docker_id(), 10);
+        assert!(dock.is_clear_to_enter(10).unwrap());
+        assert!(!dock.is_clear_to_enter(11).unwrap());
+    }
+
+    #[test]
+    fn core_dock_releases_slots_after_actor_leaves_registry() {
+        let data = DockUpdateModuleData {
+            number_approach_positions_data: 3,
+            ..Default::default()
+        };
+        let docker = u32::MAX - 1;
+        let other = ObjectId(11);
+        let mut dock = DockUpdate::new(data, 1, &Coord3D::ZERO);
+        dock.approach.owners = vec![Some(ObjectId(docker)), Some(other), Some(ObjectId(docker))];
+        dock.approach.reached = vec![true, true, true];
+        dock.active_docker = docker;
+        dock.docker_inside = true;
+        assert!(resolve_dock_object(docker).is_none());
+
+        dock.cancel_dock(docker).unwrap();
+        assert_eq!(dock.approach.owners, [None, Some(other), None]);
+        assert_eq!(dock.approach.reached, [false, true, false]);
+        assert_eq!(dock.active_docker_id(), INVALID_ID);
+        assert!(!dock.docker_inside());
+
+        dock.update().unwrap();
+        assert_eq!(dock.active_docker_id(), other.0);
+    }
+
+    #[test]
+    fn core_dock_retries_loading_positions_when_drawable_is_missing() {
+        let mut dock = DockUpdate::new(DockUpdateModuleData::default(), u32::MAX, &Coord3D::ZERO);
+        let mut goal = Coord3D::ZERO;
+        dock.get_enter_position(INVALID_ID, &mut goal, false)
+            .unwrap();
+        dock.load_dock_positions();
+        assert!(!dock.positions_loaded);
+    }
 
     #[test]
     fn core_dock_wire_round_trip_retains_original_slot_vectors() {

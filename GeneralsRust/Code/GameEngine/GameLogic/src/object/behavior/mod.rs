@@ -43,7 +43,6 @@ pub mod bone_fx_update;
 pub mod bunker_buster_behavior;
 pub mod command_button_hunt_update;
 pub mod default_production_exit_behavior;
-pub mod dock_update;
 pub mod overcharge_behavior;
 pub mod parking_place_behavior;
 pub mod power_plant_update;
