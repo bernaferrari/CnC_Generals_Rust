@@ -116,6 +116,7 @@ pub(crate) struct StartPosition {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum MenuControl {
     Label(String),
+    LobbyHeading { column: u8, text: String },
     Choices(MenuChoices),
     Slider(MenuSlider),
     Text(MenuText),
@@ -176,7 +177,62 @@ pub(crate) struct MenuScreen {
     pub controls: Vec<MenuControl>,
 }
 
+enum MenuRow<'a> {
+    Control(&'a MenuControl),
+    Lobby {
+        headings: [Option<&'a str>; 4],
+        slots: Vec<[Option<&'a MenuControl>; 4]>,
+    },
+}
+
+fn lobby_slot_cell(control: &MenuControl) -> Option<(usize, usize)> {
+    let name = match control {
+        MenuControl::Choices(choices) => &choices.name,
+        MenuControl::Text(text) => &text.name,
+        _ => return None,
+    };
+    let name = name.strip_prefix("SkirmishGameOptionsMenu.wnd:")?;
+    if name == "TextEntryPlayerName" {
+        return Some((0, 0));
+    }
+    ["ComboBoxPlayer", "ComboBoxColor", "ComboBoxPlayerTemplate", "ComboBoxTeam"]
+        .into_iter()
+        .enumerate()
+        .find_map(|(column, prefix)| {
+            let row = name.strip_prefix(prefix)?.parse::<usize>().ok()?;
+            (row < 8).then_some((row, column))
+        })
+}
+
 impl MenuScreen {
+    fn rows(&self) -> Vec<MenuRow<'_>> {
+        let mut rows = Vec::new();
+        let mut headings = [None; 4];
+        let mut slots = [[None; 4]; 8];
+        let mut lobby_index = None;
+        for control in &self.controls {
+            if let MenuControl::LobbyHeading { column, text } = control {
+                if let Some(heading) = headings.get_mut(usize::from(*column)) {
+                    *heading = Some(text.as_str());
+                }
+            } else if let Some((row, column)) = lobby_slot_cell(control)
+                && slots[row][column].is_none()
+            {
+                slots[row][column] = Some(control);
+                lobby_index.get_or_insert(rows.len());
+            } else {
+                rows.push(MenuRow::Control(control));
+            }
+        }
+        if let Some(index) = lobby_index {
+            rows.insert(index, MenuRow::Lobby {
+                headings,
+                slots: slots.into_iter().filter(|row| row.iter().any(Option::is_some)).collect(),
+            });
+        }
+        rows
+    }
+
     fn escape_action(&self) -> Option<MenuAction> {
         // The original screens handle Escape by selecting these authored buttons.
         let action = match self.layout.as_str() {
@@ -502,12 +558,18 @@ impl Render for MenuView {
             .children(
                 self.frame
                     .screen
-                    .controls
-                    .iter()
+                    .rows()
+                    .into_iter()
                     .enumerate()
-                    .map(move |(index, control)| {
+                    .map(move |(index, row)| {
+                        let control = match row {
+                            MenuRow::Control(control) => control,
+                            MenuRow::Lobby { headings, slots } => {
+                                return render_lobby(&headings, &slots, text_fields, open_choices, index, revision, cx);
+                            }
+                        };
                         let (event, alternate, text, enabled, selected) = match control {
-                            MenuControl::Label(text) => {
+                            MenuControl::Label(text) | MenuControl::LobbyHeading { text, .. } => {
                                 return div()
                                     .px_4()
                                     .py_2()
@@ -611,6 +673,51 @@ impl Render for MenuView {
                     }),
             )
     }
+}
+
+fn render_lobby(
+    headings: &[Option<&str>; 4],
+    slots: &[[Option<&MenuControl>; 4]],
+    text_fields: &BTreeMap<String, Entity<text_input::TextInput>>,
+    open_choices: Option<&str>,
+    section: usize,
+    revision: u64,
+    cx: &mut Context<MenuView>,
+) -> gpui::AnyElement {
+    let cell = || div().min_w(px(0.)).flex_1();
+    let row = || div().flex().items_start().gap_2();
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .tab_group()
+        .tab_index(section as isize)
+        .tab_stop(false)
+        .child(row().children(headings.iter().map(|label| {
+            cell()
+                .px_2()
+                .text_sm()
+                .text_color(rgb(0xaab9cc))
+                .child(SharedString::from(label.unwrap_or_default().to_owned()))
+        })))
+        .children(slots.iter().enumerate().map(|(index, slot)| {
+            row().children(slot.iter().enumerate().map(|(column, control)| {
+                let cell = cell();
+                let tab_index = index * slot.len() + column;
+                match control {
+                    Some(MenuControl::Choices(choices)) => cell.child(render_choices(
+                        choices, open_choices, tab_index, revision, cx,
+                    )),
+                    Some(MenuControl::Text(text)) => cell
+                        .tab_group()
+                        .tab_index(tab_index as isize)
+                        .tab_stop(false)
+                        .children(text_fields.get(&text.name).cloned()),
+                    _ => cell,
+                }
+            }))
+        }))
+        .into_any_element()
 }
 
 fn render_start_positions(
@@ -751,6 +858,7 @@ fn render_choices(
     };
     let header = div()
         .id(SharedString::from(format!("{name}/choices")))
+        .truncate()
         .px_4()
         .py_2()
         .rounded_md()
@@ -945,7 +1053,7 @@ pub fn run_child_if_requested() -> bool {
         return true;
     };
     Application::new().run(move |app: &mut App| {
-        let bounds = Bounds::centered(None, size(px(380.), px(530.)), app);
+        let bounds = Bounds::centered(None, size(px(620.), px(610.)), app);
         let handle = match app.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

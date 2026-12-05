@@ -386,7 +386,17 @@ fn collect_controls(
         Some(WindowWidget::StaticText(label)) => {
             let text = if text.is_empty() { label.text() } else { text };
             if !text.is_empty() {
-                controls.push(MenuControl::Label(text.to_owned()));
+                let heading = match name.strip_prefix("SkirmishGameOptionsMenu.wnd:") {
+                    Some("StaticTextPlayers") => Some(0),
+                    Some("StaticTextColor") => Some(1),
+                    Some("StaticTextFaction") => Some(2),
+                    Some("StaticTextTeam") => Some(3),
+                    _ => None,
+                };
+                controls.push(match heading {
+                    Some(column) => MenuControl::LobbyHeading { column, text: text.to_owned() },
+                    None => MenuControl::Label(text.to_owned()),
+                });
             }
             None
         }
