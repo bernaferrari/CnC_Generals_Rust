@@ -30,17 +30,7 @@ fn actual_archive_preserves_immediate_shake_active_native_state_and_next_logic_a
             state.screen_shake_angle_cos = saved_view.cosine;
             state.screen_shake_angle_sin = saved_view.sine;
             state.camera_shake_offset = saved_view.offset;
-            let native_bytes = encode_defined_camera(
-                &state,
-                source.session_view.camera.view_matrix,
-                None,
-                source.session_view.camera.camera_follow_snap_immediate,
-                source.session_view.camera.constraints,
-                source.session_view.camera.settings,
-                source.session_view.camera.clip_policy,
-                source.session_view.camera.shake_policy,
-            )
-            .unwrap();
+            let native = record_for_camera(&state, &source.session_view.camera);
             let directory = tempfile::tempdir().unwrap();
             let mut saves = SaveFileManager::with_save_directory(directory.path());
             let info = SaveGameInfo {
@@ -67,9 +57,7 @@ fn actual_archive_preserves_immediate_shake_active_native_state_and_next_logic_a
                     &info,
                     ClientSaveState {
                         camera: None,
-                        camera_continuation: Some(
-                            CnCGameEngine::decode_camera_continuation(&native_bytes).unwrap(),
-                        ),
+                        camera_continuation: Some(native),
                         control_groups: None,
                     },
                 )

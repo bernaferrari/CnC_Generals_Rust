@@ -15,9 +15,11 @@ fn stale_native85_default_observations_do_not_override_receiving_world_defaults(
     // Deliberately stale historical cache observations still decode as before.
     native.host_match_script_camera_max_height = Some(0.125);
     native.host_match_script_camera_pitch = Some(-0.5);
-    let bytes = codec().serialize(&native).unwrap();
-    let decoded = CnCGameEngine::decode_camera_continuation(&bytes).unwrap();
-    assert_eq!(codec().serialize(&decoded.0).unwrap(), bytes);
+    let decoded = roundtrip_record(&NativeCameraContinuation(
+        native.clone(),
+        NativeCameraExtras::default(),
+    ))
+    .unwrap();
     let logic =
         GameLogic::decode_camera_continuation(&source.capture_camera_continuation().unwrap())
             .unwrap();
@@ -45,8 +47,8 @@ fn stale_native85_default_observations_do_not_override_receiving_world_defaults(
     // supply the former native cold fallback of zero for max-height scale.
     native.host_match_script_camera_max_height = None;
     native.host_match_script_camera_pitch = None;
-    let empty =
-        CnCGameEngine::decode_camera_continuation(&codec().serialize(&native).unwrap()).unwrap();
+    let empty = NativeCameraContinuation(native, NativeCameraExtras::default());
+    empty.validate().unwrap();
     let mut fresh = GameLogic::new();
     empty
         .0
@@ -64,7 +66,8 @@ fn malformed_historical_native85_observations_still_reject_before_admission() {
         native.host_match_script_camera_max_height = max_height;
         native.host_match_script_camera_pitch = pitch;
         assert!(
-            CnCGameEngine::decode_camera_continuation(&codec().serialize(&native).unwrap())
+            NativeCameraContinuation(native, NativeCameraExtras::default())
+                .validate()
                 .is_err()
         );
         assert_eq!(owner.capture_camera_continuation().unwrap(), before);

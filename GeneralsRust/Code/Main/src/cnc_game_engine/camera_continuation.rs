@@ -6,14 +6,9 @@ use super::mouse::LookAtContinuation;
 use super::native_display::{NativeDisplayContinuation, NativeDisplayState};
 use super::{CnCGameEngine, ScriptCameraShaker};
 use crate::presentation_frame::camera::SessionCamera;
-#[cfg(test)]
-use crate::save_load::camera_codec::CameraCodec;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
-
-#[cfg(test)]
-const MAX_BYTES: usize = 1_048_576;
 
 /// Native view and input state captured by the receiving engine.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -140,10 +135,6 @@ fn client_frame(engine: &CnCGameEngine) -> u32 {
     }
 }
 
-#[cfg(test)]
-fn codec() -> CameraCodec<MAX_BYTES> {
-    CameraCodec
-}
 fn age(now: Instant, then: Option<Instant>) -> Result<Option<u64>, String> {
     then.map(|value| {
         u64::try_from(now.saturating_duration_since(value).as_nanos())
@@ -560,20 +551,6 @@ impl CnCGameEngine {
         Ok(continuation)
     }
 
-    #[cfg(test)]
-    pub(crate) fn capture_camera_continuation(&self) -> Result<Vec<u8>, String> {
-        encode_native_camera(self, &self.capture_native_camera_fields()?)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn decode_camera_continuation(
-        bytes: &[u8],
-    ) -> Result<NativeCameraContinuation, String> {
-        if bytes.len() > MAX_BYTES {
-            return Err("camera continuation exceeds size limit".into());
-        }
-        decode_native_camera(bytes)
-    }
     pub(crate) fn admit_camera_continuation(&mut self, continuation: NativeCameraContinuation) {
         #[cfg(feature = "game_client")]
         {
@@ -735,9 +712,9 @@ mod tests;
 mod validation;
 
 #[cfg(test)]
-mod filter;
+mod typed_record_tests;
 #[cfg(test)]
-use filter::{decode_native_camera, encode_native_camera};
+use typed_record_tests::roundtrip_record;
 
 #[cfg(test)]
 #[path = "camera_continuation/owner_consistency_tests.rs"]

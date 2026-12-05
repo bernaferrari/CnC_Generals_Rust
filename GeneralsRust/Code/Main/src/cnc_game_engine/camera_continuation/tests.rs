@@ -195,8 +195,12 @@ fn advance(state: &mut CameraState, full: bool, fast: bool, paused: bool) {
     }
 }
 fn roundtrip(state: &CameraState) -> CameraState {
-    let bytes = codec().serialize(state).unwrap();
-    CnCGameEngine::decode_camera_continuation(&bytes).unwrap().0
+    roundtrip_record(&NativeCameraContinuation(
+        state.clone(),
+        NativeCameraExtras::default(),
+    ))
+    .unwrap()
+    .0
 }
 #[test]
 fn active_axis_height_future_survives_roundtrip_pause_fast_and_peer() {
@@ -251,37 +255,45 @@ fn active_axis_height_future_survives_roundtrip_pause_fast_and_peer() {
             uninterrupted.camera_zoom_target
         );
         assert_eq!(
-            codec().serialize(&restored.height).unwrap(),
-            codec().serialize(&uninterrupted.height).unwrap()
+            bincode_legacy::serialize(&restored.height).unwrap(),
+            bincode_legacy::serialize(&uninterrupted.height).unwrap()
         );
     }
     assert!(restored.camera_zoom_target.is_none());
 }
 #[test]
-fn codec_rejects_truncation_trailing_nonfinite_and_unknown_cursor_before_admission() {
+fn native_record_rejects_nonfinite_state_and_unknown_cursor_before_admission() {
     let state = fixture();
-    let bytes = codec().serialize(&state).unwrap();
-    assert!(CnCGameEngine::decode_camera_continuation(&bytes[..bytes.len() - 1]).is_err());
-    let mut trailing = bytes.clone();
-    trailing.push(0);
-    assert!(CnCGameEngine::decode_camera_continuation(&trailing).is_err());
-    assert!(CnCGameEngine::decode_camera_continuation(&vec![0; MAX_BYTES as usize + 1]).is_err());
     let mut bad = fixture();
     bad.camera_yaw_radians = f32::NAN;
-    assert!(CnCGameEngine::decode_camera_continuation(&codec().serialize(&bad).unwrap()).is_err());
+    assert!(
+        NativeCameraContinuation(bad, NativeCameraExtras::default())
+            .validate()
+            .is_err()
+    );
     let mut bad = fixture();
     bad.completed_forward = Vec3::splat(f32::MAX);
-    assert!(CnCGameEngine::decode_camera_continuation(&codec().serialize(&bad).unwrap()).is_err());
+    assert!(
+        NativeCameraContinuation(bad, NativeCameraExtras::default())
+            .validate()
+            .is_err()
+    );
     let mut bad = fixture();
     bad.cursor = Some("not-a-native-cursor".into());
-    assert!(CnCGameEngine::decode_camera_continuation(&codec().serialize(&bad).unwrap()).is_err());
+    assert!(
+        NativeCameraContinuation(bad, NativeCameraExtras::default())
+            .validate()
+            .is_err()
+    );
     assert_eq!(state.camera_zoom.to_bits(), 1.0_f32.to_bits());
     // Script targets are stored raw, unlike the current visible zoom. Preserve
     // any finite target accepted by the existing request/movement path.
     let mut raw_target = fixture();
     raw_target.camera_zoom_target = Some(0.0);
     assert!(
-        CnCGameEngine::decode_camera_continuation(&codec().serialize(&raw_target).unwrap()).is_ok()
+        NativeCameraContinuation(raw_target, NativeCameraExtras::default())
+            .validate()
+            .is_ok()
     );
 }
 #[test]
@@ -389,8 +401,8 @@ fn native_camera_continuation_actual_archives_use_one_canonical_pose() {
     assert_eq!(saved_native.0.camera_zoom_duration, 3.0);
     assert_eq!(peer_native.0.camera_target, Vec3::splat(90.0));
     assert_eq!(
-        codec().serialize(&saved_native.0.height).unwrap(),
-        codec().serialize(&a.height).unwrap()
+        bincode_legacy::serialize(&saved_native.0.height).unwrap(),
+        bincode_legacy::serialize(&a.height).unwrap()
     );
     assert_eq!(saved_native.0.completed_eye, a.completed_eye);
 }

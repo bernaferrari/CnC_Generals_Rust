@@ -42,27 +42,26 @@ fn filter() -> Option<(glam::Vec2, Vec3)> {
 }
 
 #[test]
-fn native_v2_preserves_literal_reflection_roll_and_nonuniform_scale() {
+fn native_record_preserves_literal_reflection_roll_and_nonuniform_scale() {
     let view = reflected_view();
     let state = fixture(view);
     assert!(view.determinant() < 0.0);
     assert_eq!(state.completed_eye, Vec3::new(16.0, 32.0, 48.0));
     assert_eq!(state.completed_forward, Vec3::new(0.0, 0.0, 8.0));
     assert_eq!(state.completed_up, Vec3::new(4.0, 0.0, 0.0));
-    let historical = codec().serialize(&state).unwrap();
-    let bytes = encode_completed_camera(&state, view, filter()).unwrap();
-    assert_eq!(&bytes[TAG.len()..TAG.len() + 4], &2u32.to_le_bytes());
-    let decoded = decode_native_camera(&bytes).unwrap();
+    let observations = bincode_legacy::serialize(&state).unwrap();
+    let bytes = with_completed_view(&state, view, filter());
+    let decoded = roundtrip_record(&bytes).unwrap();
     assert_eq!(bits(decoded.completed_view()), bits(view));
     assert_eq!(decoded.1.filter, filter());
-    assert_eq!(codec().serialize(&decoded.0).unwrap(), historical);
-    let raw = decode_native_camera(&historical).unwrap();
+    assert_eq!(bincode_legacy::serialize(&decoded.0).unwrap(), observations);
+    let raw = NativeCameraContinuation(state, NativeCameraExtras::default());
     assert!(raw.completed_view().determinant() > 0.0);
     assert_ne!(bits(raw.completed_view()), bits(view));
 }
 
 #[test]
-fn native_v2_preserves_rigid_reflection_and_roll() {
+fn native_record_preserves_rigid_reflection_and_roll() {
     // For this rigid component fixture the general inverse is R^T,-R^T*t.
     // Camera-world rows: [0,1,0,16],[-1,0,0,32],[0,0,-1,48].
     // CPP CameraClass::Update_Frustum559 calls Get_Inverse, not the separate
@@ -78,8 +77,8 @@ fn native_v2_preserves_rigid_reflection_and_roll() {
     assert_eq!(state.completed_eye, Vec3::new(16.0, 32.0, 48.0));
     assert_eq!(state.completed_up, Vec3::X);
     assert_eq!(state.completed_forward, Vec3::Z);
-    let bytes = encode_completed_camera(&state, view, None).unwrap();
-    let decoded = decode_native_camera(&bytes).unwrap();
+    let bytes = with_completed_view(&state, view, None);
+    let decoded = roundtrip_record(&bytes).unwrap();
     assert_eq!(bits(decoded.completed_view()), bits(view));
     assert_ne!(bits(decoded.0.completed_view()), bits(view));
 }
@@ -98,9 +97,9 @@ fn full_matrix_validation_does_not_require_a_reconstructible_look_at() {
         state.validate().is_err(),
         "historical normalized-pose restriction remains"
     );
-    let bytes = encode_completed_camera(&state, view, None).unwrap();
+    let bytes = with_completed_view(&state, view, None);
     assert_eq!(
-        bits(decode_native_camera(&bytes).unwrap().completed_view()),
+        bits(roundtrip_record(&bytes).unwrap().completed_view()),
         bits(view)
     );
 }
@@ -120,8 +119,8 @@ fn paired_world_snapshot_preserves_full_completed_view_without_peer_or_hag_step(
         source.session_view.camera.native_filter_previous_target = previous;
     }
     let source_before = source.capture_camera_continuation().unwrap();
-    let native = encode_completed_camera(&state, view, filter()).unwrap();
-    let decoded = decode_native_camera(&native).unwrap();
+    let native = with_completed_view(&state, view, filter());
+    let decoded = roundtrip_record(&native).unwrap();
     let logic = GameLogic::decode_camera_continuation(&source_before).unwrap();
     decoded.validate_logic_continuation(&logic).unwrap();
     let builder = crate::save_load::SnapshotBuilder::new();
@@ -155,7 +154,7 @@ fn paired_world_snapshot_preserves_full_completed_view_without_peer_or_hag_step(
 }
 
 #[test]
-fn v2_rejects_malformed_and_observation_mismatched_matrices_detached() {
+fn native_record_rejects_malformed_and_observation_mismatched_matrices_detached() {
     let owner = GameLogic::new();
     let before = owner.capture_camera_continuation().unwrap();
     let view = reflected_view();
@@ -168,27 +167,10 @@ fn v2_rejects_malformed_and_observation_mismatched_matrices_detached() {
     mismatch.w_axis.x += 1.0;
     for matrix in [Mat4::ZERO, nonfinite, infinity, mismatch] {
         // Bypass the writer intentionally to exercise untrusted on-disk bytes.
-        let bytes = tagged(
-            codec()
-                .serialize(&CompletedCameraState {
-                    version: 2,
-                    camera: codec().serialize(&state).unwrap(),
-                    completed_view: matrix,
-                    filter: None,
-                })
-                .unwrap(),
-        )
-        .unwrap();
-        assert!(decode_native_camera(&bytes).is_err());
+        let record = with_completed_view(&state, matrix, None);
+        assert!(roundtrip_record(&record).is_err());
         assert_eq!(owner.capture_camera_continuation().unwrap(), before);
     }
-    let bytes = encode_completed_camera(&state, view, None).unwrap();
-    for end in [TAG.len(), TAG.len() + 3, bytes.len() - 1] {
-        assert!(decode_native_camera(&bytes[..end]).is_err());
-    }
-    let mut trailing = bytes;
-    trailing.push(0);
-    assert!(decode_native_camera(&trailing).is_err());
     assert_eq!(owner.capture_camera_continuation().unwrap(), before);
 }
 
@@ -210,8 +192,8 @@ fn full_matrix_pairing_detects_handedness_that_eye_forward_up_cannot() {
     state.completed_eye = inverse.transform_point3(Vec3::ZERO);
     state.completed_forward = inverse.transform_vector3(Vec3::NEG_Z);
     state.completed_up = inverse.transform_vector3(Vec3::Y);
-    let bytes = encode_completed_camera(&state, reflected, None).unwrap();
-    let decoded = decode_native_camera(&bytes).unwrap();
+    let bytes = with_completed_view(&state, reflected, None);
+    let decoded = roundtrip_record(&bytes).unwrap();
     let owned = GameLogic::decode_camera_continuation(
         &fixture_owner.capture_camera_continuation().unwrap(),
     )
@@ -238,22 +220,6 @@ fn full_matrix_pairing_detects_handedness_that_eye_forward_up_cannot() {
 }
 
 #[test]
-#[cfg(feature = "game_client")]
-fn exact_native_v1_envelope_still_decodes_its_original_pose_and_filter() {
-    let state = super::super::tests::fixture();
-    let legacy = codec().serialize(&state).unwrap();
-    let scroll = glam::Vec2::new(0.2, -0.3);
-    let previous = Vec3::new(3.0, 5.0, 7.0);
-    let bytes = encode_filter_camera(legacy.clone(), scroll, previous).unwrap();
-    assert_eq!(&bytes[TAG.len()..TAG.len() + 4], &1u32.to_le_bytes());
-    let decoded = decode_native_camera(&bytes).unwrap();
-    assert!(decoded.1.completed_view.is_none());
-    assert_eq!(decoded.1.filter, Some((scroll, previous)));
-    assert_eq!(codec().serialize(&decoded.0).unwrap(), legacy);
-    assert_eq!(bits(decoded.completed_view()), bits(state.completed_view()));
-}
-
-#[test]
 fn projective_native_view_rejects_before_affine_observation_math() {
     let owner = GameLogic::new();
     let before = owner.capture_camera_continuation().unwrap();
@@ -268,28 +234,13 @@ fn projective_native_view_rejects_before_affine_observation_math() {
         assert!(matrix.is_finite() && matrix.determinant() != 0.0);
         // Never call transform_point3/vector3 on these invalid views. The
         // shared validator rejects their representation before those helpers.
-        let bytes = tagged(
-            codec()
-                .serialize(&CompletedCameraState {
-                    version: 2,
-                    camera: codec().serialize(&state).unwrap(),
-                    completed_view: matrix,
-                    filter: None,
-                })
-                .unwrap(),
-        )
-        .unwrap();
+        let record = with_completed_view(&state, matrix, None);
         assert!(
-            decode_native_camera(&bytes)
-                .err()
-                .unwrap()
-                .contains("non-affine")
-        );
-        assert!(
-            encode_completed_camera(&state, matrix, None)
+            roundtrip_record(&record)
                 .unwrap_err()
                 .contains("non-affine")
         );
+        assert!(record.validate().unwrap_err().contains("non-affine"));
         assert_eq!(owner.capture_camera_continuation().unwrap(), before);
     }
 }
@@ -318,9 +269,9 @@ fn actual_general_affine_inverse_roundoff_is_retained_without_matrix_repair() {
             assert_eq!([view.x_axis.w, view.y_axis.w, view.z_axis.w], [0.0; 3]);
             assert!((view.w_axis.w - 1.0).abs() <= 1.0e-6);
             let state = fixture(view);
-            let bytes = encode_completed_camera(&state, view, None).unwrap();
+            let bytes = with_completed_view(&state, view, None);
             assert_eq!(
-                bits(decode_native_camera(&bytes).unwrap().completed_view()),
+                bits(roundtrip_record(&bytes).unwrap().completed_view()),
                 bits(view)
             );
         }
@@ -329,9 +280,9 @@ fn actual_general_affine_inverse_roundoff_is_retained_without_matrix_repair() {
     // of whether a particular SIMD backend happens to round this corpus to1.
     let mut rounded = Mat4::IDENTITY;
     rounded.w_axis.w = f32::from_bits(1.0f32.to_bits() - 1);
-    let bytes = encode_completed_camera(&fixture(rounded), rounded, None).unwrap();
+    let bytes = with_completed_view(&fixture(rounded), rounded, None);
     assert_eq!(
-        bits(decode_native_camera(&bytes).unwrap().completed_view()),
+        bits(roundtrip_record(&bytes).unwrap().completed_view()),
         bits(rounded)
     );
 }

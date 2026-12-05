@@ -112,7 +112,7 @@ fn native_die_camera_companion_archive_restores_view_height_and_receipts_without
                 crate::presentation_frame::camera::continuation::SessionCameraState::capture(
                     &source.session_view.camera,
                 );
-            let expected_height = codec().serialize(&state.height).unwrap();
+            let expected_height = bincode_legacy::serialize(&state.height).unwrap();
             let expected_view = view;
             let directory = tempfile::tempdir().unwrap();
             let mut saves = SaveFileManager::with_save_directory(directory.path());
@@ -157,21 +157,24 @@ fn native_die_camera_companion_archive_restores_view_height_and_receipts_without
                 .restore_from_snapshot(&snapshot, &mut receiving)
                 .unwrap();
             assert_eq!(
-                codec().serialize(&crate::presentation_frame::camera::continuation::SessionCameraState::capture(
-                    &receiving.session_view.camera)).unwrap(),
-                codec().serialize(&expected_camera).unwrap(),
+                bincode_legacy::serialize(
+                    &crate::presentation_frame::camera::continuation::SessionCameraState::capture(
+                        &receiving.session_view.camera
+                    )
+                )
+                .unwrap(),
+                bincode_legacy::serialize(&expected_camera).unwrap(),
                 "the real world snapshot restores its complete owned camera without a native window"
             );
             assert_eq!(
-                codec()
-                    .serialize(
-                        &receiving
-                            .session_view
-                            .camera
-                            .native_camera
-                            .capture_continuation()
-                    )
-                    .unwrap(),
+                bincode_legacy::serialize(
+                    &receiving
+                        .session_view
+                        .camera
+                        .native_camera
+                        .capture_continuation()
+                )
+                .unwrap(),
                 expected_height
             );
             // Same explicit owner admissions as the Engine native contract;
@@ -190,7 +193,7 @@ fn native_die_camera_companion_archive_restores_view_height_and_receipts_without
                 })
                 .unwrap();
             assert_eq!(
-                codec().serialize(&height.capture_continuation()).unwrap(),
+                bincode_legacy::serialize(&height.capture_continuation()).unwrap(),
                 expected_height
             );
             assert_eq!(receiving.session_view.capture(), expected_view);
