@@ -145,7 +145,8 @@ use std::time::SystemTime;
 /// Version 148 stores fixed-size vision-spy reference counts.
 /// Version 149 derives the steering model condition from the saved animation phase.
 /// Version 150 writes the native camera and input record directly.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 150;
+/// Version 151 also writes the scripted camera continuation directly.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 151;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {

@@ -177,7 +177,7 @@ fn logic_camera_continuation_retains_path_segments_rolling_and_pending_admission
     );
     let mut broken = GameLogic::decode_camera_continuation(&bytes).unwrap();
     broken.owned_extras.motion.segment = usize::MAX;
-    let malformed = owned_envelope::encode(&broken).unwrap();
+    let malformed = codec().serialize(&broken).unwrap();
     assert!(GameLogic::decode_camera_continuation(&malformed).is_err());
 }
 

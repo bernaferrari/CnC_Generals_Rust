@@ -483,46 +483,7 @@ pub enum ProjectionMode {
     Orthographic,
 }
 
-/// Viewport post-process filter type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum FilterType {
-    Null,
-    BlackAndWhite,
-    Crossfade,
-    MotionBlur,
-}
-
-/// Viewport post-process filter mode.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum FilterMode {
-    Null,
-    BWBlackAndWhite,
-    BWRedAndWhite,
-    BWGreenAndWhite,
-    CrossfadeFbMask,
-    MBInAndOutAlpha,
-    MBInAndOutSaturate,
-    MBInAlpha,
-    MBOutAlpha,
-    MBInSaturate,
-    MBOutSaturate,
-    MBEndPanAlpha,
-    MBPanAlpha,
-    MBPanAlpha1,
-    MBPanAlpha2,
-    MBPanAlpha3,
-}
-
-impl FilterMode {
-    fn from_pan_amount(amount: i32) -> Self {
-        match amount.clamp(0, 3) {
-            0 => Self::MBPanAlpha,
-            1 => Self::MBPanAlpha1,
-            2 => Self::MBPanAlpha2,
-            _ => Self::MBPanAlpha3,
-        }
-    }
-}
+pub use generals_presentation::viewport_filter::{FilterMode, FilterType};
 
 /// CPU description of the active viewport filter for Display compositing.
 #[derive(Debug, Clone, Copy, PartialEq)]

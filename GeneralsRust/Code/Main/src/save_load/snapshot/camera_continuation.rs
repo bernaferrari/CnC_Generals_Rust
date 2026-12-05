@@ -5,9 +5,9 @@ use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 
 /// The driving world's camera continuation and optional native input state.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CameraContinuationSnapshot {
-    pub logic: Vec<u8>,
+    pub(crate) logic: LogicCameraContinuation,
     pub(crate) native: Option<NativeCameraContinuation>,
 }
 
@@ -23,15 +23,14 @@ pub(super) fn decode(
 ) -> SaveLoadResult<Option<Decoded>> {
     snapshot
         .map(|record| {
-            let logic = GameLogic::decode_camera_continuation(&record.logic).map_err(invalid)?;
+            let logic = &record.logic;
+            logic.validate_archive().map_err(invalid)?;
             if let Some(native) = &record.native {
                 native.validate().map_err(invalid)?;
-                native
-                    .validate_logic_continuation(&logic)
-                    .map_err(invalid)?;
+                native.validate_logic_continuation(logic).map_err(invalid)?;
             }
             Ok(Decoded {
-                logic,
+                logic: logic.clone(),
                 native: record.native.clone(),
             })
         })
@@ -39,7 +38,7 @@ pub(super) fn decode(
 }
 pub(super) fn capture(world: &GameLogic) -> SaveLoadResult<CameraContinuationSnapshot> {
     Ok(CameraContinuationSnapshot {
-        logic: world.capture_camera_continuation().map_err(invalid)?,
+        logic: world.capture_logic_camera_continuation().map_err(invalid)?,
         native: None,
     })
 }
@@ -53,11 +52,9 @@ pub(crate) fn write_native_camera_continuation(
         .camera_continuation
         .as_mut()
         .ok_or_else(|| invalid("missing logic record"))?;
-    let logic = GameLogic::decode_camera_continuation(&record.logic).map_err(invalid)?;
+    let logic = &record.logic;
     native.validate().map_err(invalid)?;
-    native
-        .validate_logic_continuation(&logic)
-        .map_err(invalid)?;
+    native.validate_logic_continuation(logic).map_err(invalid)?;
     record.native = Some(native);
     Ok(())
 }
@@ -83,7 +80,10 @@ mod tests {
         let mut snapshot = super::super::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap();
-        snapshot.camera_continuation.as_mut().unwrap().logic = vec![99];
+        let record = snapshot.camera_continuation.as_mut().unwrap();
+        let mut invalid = serde_json::to_value(&record.logic).unwrap();
+        invalid["script_camera_focus_estimate"] = serde_json::json!([91.0, 0.0, 0.0]);
+        record.logic = serde_json::from_value(invalid).unwrap();
         let mut receiver = GameLogic::new();
         receiver.queue_pending_camera_zoom(1.5, 7.0);
         let before = receiver.capture_camera_continuation().unwrap();
@@ -95,7 +95,7 @@ mod tests {
         assert_eq!(receiver.capture_camera_continuation().unwrap(), before);
     }
     #[test]
-    fn camera_continuation_survives_direct_world_bincode_without_new_layout_fields() {
+    fn camera_continuation_survives_direct_world_bincode() {
         let world = GameLogic::new();
         let snapshot = super::super::SnapshotBuilder::new()
             .create_world_snapshot(&world)
@@ -104,8 +104,9 @@ mod tests {
         let bytes = bincode_legacy::serialize(&snapshot).unwrap();
         let snapshot: super::super::WorldSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
         assert_eq!(
-            snapshot.camera_continuation.as_ref().unwrap().logic,
-            expected
+            bincode_legacy::serialize(&snapshot.camera_continuation.as_ref().unwrap().logic)
+                .unwrap(),
+            bincode_legacy::serialize(&world.capture_logic_camera_continuation().unwrap()).unwrap()
         );
         let mut restored = GameLogic::new();
         super::super::SnapshotBuilder::new()

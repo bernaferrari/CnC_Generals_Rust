@@ -31,67 +31,41 @@ fn tracking() -> GameLogic {
     owner.mission_scripts.set_camera_movement_finished(false);
     owner
 }
-fn encoded(value: &EnvelopeV8) -> Vec<u8> {
-    let mut bytes = MAGIC.to_vec();
-    bytes.extend(8u32.to_le_bytes());
-    bytes.extend(codec().serialize(value).unwrap());
-    bytes
-}
-
 #[test]
-fn v8_unavailable_cache_and_v7_explicit_zero_remain_distinct_with_same_frozen_projection() {
-    let source = tracking();
-    assert_eq!(
+fn camera_record_preserves_unobserved_and_zero_tracking_targets() {
+    let mut source = tracking();
+    for observation in [None, Some(Vec3::ZERO)] {
         source
             .session_view
             .camera
             .rotation_registers
-            .cached_target(),
-        None
-    );
-    let bytes = source.capture_camera_continuation().unwrap();
-    let envelope: EnvelopeV8 = codec().deserialize(&bytes[8..]).unwrap();
-    let frozen = codec().serialize(&envelope.base).unwrap();
-    let mut old = MAGIC.to_vec();
-    old.extend(7u32.to_le_bytes());
-    old.extend(&frozen);
-    let mut restored_v8 = GameLogic::new();
-    restored_v8
-        .admit_camera_continuation(GameLogic::decode_camera_continuation(&bytes).unwrap())
-        .unwrap();
-    let mut restored_v7 = GameLogic::new();
-    restored_v7
-        .admit_camera_continuation(GameLogic::decode_camera_continuation(&old).unwrap())
-        .unwrap();
-    assert_eq!(
-        restored_v8
-            .session_view
-            .camera
-            .rotation_registers
-            .cached_target(),
-        None
-    );
-    assert_eq!(
-        restored_v7
-            .session_view
-            .camera
-            .rotation_registers
-            .cached_target(),
-        Some(Vec3::ZERO)
-    );
-    for owner in [&restored_v7, &restored_v8] {
-        let recaptured = owner.capture_camera_continuation().unwrap();
-        let projected: EnvelopeV8 = codec().deserialize(&recaptured[8..]).unwrap();
-        assert_eq!(codec().serialize(&projected.base).unwrap(), frozen);
+            .begin_tracking(7, 2);
+        if observation.is_some() {
+            source
+                .session_view
+                .camera
+                .rotation_registers
+                .observe_tracking(observation);
+        }
+        let bytes = source.capture_camera_continuation().unwrap();
+        let mut restored = GameLogic::new();
+        restored
+            .admit_camera_continuation(GameLogic::decode_camera_continuation(&bytes).unwrap())
+            .unwrap();
+        assert_eq!(
+            restored
+                .session_view
+                .camera
+                .rotation_registers
+                .cached_target(),
+            observation
+        );
+        assert_eq!(restored.capture_camera_continuation().unwrap(), bytes);
     }
-    assert_ne!(
-        restored_v7.capture_camera_continuation().unwrap(),
-        restored_v8.capture_camera_continuation().unwrap()
-    );
 }
 
 #[test]
-fn malformed_v8_registers_and_projection_reject_before_receiving_mutation() {
+fn malformed_saved_registers_and_projection_reject_before_receiving_mutation() {
     let source = tracking();
     let valid = source.capture_camera_continuation().unwrap();
     let mut receiver = GameLogic::new();
@@ -133,11 +107,11 @@ fn malformed_v8_registers_and_projection_reject_before_receiving_mutation() {
         },
     ];
     for registers in invalid {
-        let mut wire: EnvelopeV8 = codec().deserialize(&valid[8..]).unwrap();
-        wire.rotation_registers = registers.clone();
-        assert!(GameLogic::decode_camera_continuation(&encoded(&wire)).is_err());
         let mut direct = GameLogic::decode_camera_continuation(&valid).unwrap();
         direct.owned_extras.rotation_registers = Some(registers);
+        assert!(
+            GameLogic::decode_camera_continuation(&codec().serialize(&direct).unwrap()).is_err()
+        );
         assert!(receiver.admit_camera_continuation(direct).is_err());
         assert_eq!(receiver.capture_camera_continuation().unwrap(), before);
     }

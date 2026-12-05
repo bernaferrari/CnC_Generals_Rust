@@ -1,16 +1,18 @@
 //! Scripted continuation projected from the session view owner.
-//! V2 owns the complete source-compatible motion; historical records are data only.
-//! Original C++ View v1 and the historical positional Logic layout stay unchanged.
+//! The world archive writes the receiving view, motion and pending actions together.
 use super::*;
 use crate::game_logic::mission_scripts::*;
 use crate::presentation_frame::camera::continuation::SessionCameraState;
 use crate::presentation_frame::scripted::CameraObjectTracking;
 use crate::presentation_frame::waypoint::WaypointMotion;
+#[cfg(test)]
 use crate::save_load::camera_codec::CameraCodec;
+use generals_presentation::viewport_filter::ViewportFilterContinuation;
 use glam::Vec3;
 use path_v1::{V1Ease, V1MoveTo, V1Path};
 use serde::{Deserialize, Serialize};
 
+#[cfg(test)]
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 const MAX_ITEMS: usize = 4096;
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -55,15 +57,12 @@ pub(crate) struct LogicCameraContinuation {
     script_skybox_enabled: bool,
     cinematic_letterbox: bool,
     hooks: CameraHookContinuation,
-    // Never extend the historical positional record; extras have a versioned envelope.
-    #[serde(skip)]
     owned_extras: CameraOwnedExtras,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct CameraOwnedExtras {
-    #[cfg(feature = "game_client")]
-    filter: game_client::display::view_filter::ViewFilterState,
+    filter: Option<ViewportFilterContinuation>,
     pending_focus_previous_target: Option<Vec3>,
     motion: WaypointMotion,
     camera: Option<SessionCameraState>,
@@ -80,11 +79,16 @@ struct CameraOwnedExtras {
     shake_policy: Option<crate::presentation_frame::camera::shake_rules::CameraShakePolicy>,
 }
 
+#[cfg(test)]
 fn codec() -> CameraCodec<MAX_BYTES> {
     CameraCodec
 }
 
 impl LogicCameraContinuation {
+    pub(crate) fn validate_archive(&self) -> Result<(), String> {
+        self.validate()
+    }
+
     pub(crate) fn owned_rotation_registers(
         &self,
     ) -> Option<&crate::presentation_frame::camera::registers::RotationRegistersState> {
@@ -169,7 +173,9 @@ impl LogicCameraContinuation {
 mod path_v1;
 
 impl GameLogic {
-    pub(crate) fn capture_camera_continuation(&self) -> Result<Vec<u8>, String> {
+    pub(crate) fn capture_logic_camera_continuation(
+        &self,
+    ) -> Result<LogicCameraContinuation, String> {
         let camera = SessionCameraState::capture(&self.session_view.camera);
         let registers = &self.session_view.camera.rotation_registers;
         let tracking = registers.is_tracking().then(|| CameraObjectTracking {
@@ -235,7 +241,9 @@ impl GameLogic {
             hooks: self.mission_scripts.capture_camera_continuation()?,
             owned_extras: CameraOwnedExtras {
                 #[cfg(feature = "game_client")]
-                filter: self.session_view.filter.clone(),
+                filter: Some(self.session_view.filter.capture_continuation()),
+                #[cfg(not(feature = "game_client"))]
+                filter: None,
                 pending_focus_previous_target: self.session_view.pending_focus_previous_target,
                 motion: self.session_view.scripted.motion.clone(),
                 camera: Some(camera),
@@ -252,15 +260,22 @@ impl GameLogic {
             },
         };
         state.validate()?;
-        owned_envelope::encode(&state)
+        Ok(state)
     }
+
+    #[cfg(test)]
+    pub(crate) fn capture_camera_continuation(&self) -> Result<Vec<u8>, String> {
+        codec().serialize(&self.capture_logic_camera_continuation()?)
+    }
+
+    #[cfg(test)]
     pub(crate) fn decode_camera_continuation(
         bytes: &[u8],
     ) -> Result<LogicCameraContinuation, String> {
         if bytes.len() > MAX_BYTES {
             return Err("camera continuation exceeds 4 MiB".into());
         }
-        let state = owned_envelope::decode(bytes)?;
+        let state: LogicCameraContinuation = codec().deserialize(bytes)?;
         state.validate()?;
         Ok(state)
     }
@@ -290,7 +305,11 @@ impl GameLogic {
         let settings = self.prepare_camera_settings(&state)?;
         #[cfg(feature = "game_client")]
         {
-            self.session_view.filter = state.owned_extras.filter;
+            self.session_view.filter = state
+                .owned_extras
+                .filter
+                .map(game_client::display::view_filter::ViewFilterState::restore_continuation)
+                .unwrap_or_default();
         }
         self.session_view.pending_focus_previous_target =
             state.owned_extras.pending_focus_previous_target;
@@ -376,8 +395,9 @@ use validation::ValidateCamera;
 #[path = "camera_continuation_tests.rs"]
 mod tests;
 
-#[path = "camera_continuation/owned_envelope.rs"]
-mod owned_envelope;
+#[cfg(test)]
+#[path = "camera_continuation/record_tests.rs"]
+mod record_tests;
 
 #[cfg(all(test, feature = "game_client"))]
 #[path = "camera_continuation/filter_owner_tests.rs"]

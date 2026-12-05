@@ -95,8 +95,9 @@ fn serialized_owner_preserves_future_without_render_resources() {
     for frame in 1..8 {
         owner.post_render(frame, Vector2::zero());
     }
-    let bytes = bincode_legacy::serialize(&owner).unwrap();
-    let mut restored: ViewFilterState = bincode_legacy::deserialize(&bytes).unwrap();
+    let bytes = bincode_legacy::serialize(&owner.capture_continuation()).unwrap();
+    let record = bincode_legacy::deserialize(&bytes).unwrap();
+    let mut restored = ViewFilterState::restore_continuation(record);
     restored.validate().unwrap();
     for frame in 8..26 {
         let a = owner.post_render(frame, Vector2::zero());

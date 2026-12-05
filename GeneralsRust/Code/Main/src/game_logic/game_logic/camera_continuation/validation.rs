@@ -175,8 +175,11 @@ impl ValidateCamera for LogicCameraContinuation {
             (None, None) => self.reject_old_active_path()?,
             _ => return Err("incomplete V2 camera owner continuation".into()),
         }
-        #[cfg(feature = "game_client")]
-        self.owned_extras.filter.validate()?;
+        if let Some(filter) = &self.owned_extras.filter {
+            filter.validate()?;
+            #[cfg(not(feature = "game_client"))]
+            return Err("saved camera filter requires the GameClient feature".into());
+        }
         self.pending_camera_focus.validate()?;
         self.script_camera_focus_estimate.validate()?;
         self.script_camera_move_to.validate()?;

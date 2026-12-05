@@ -4,9 +4,8 @@ use super::waypoint::WaypointMotion;
 use crate::game_logic::ObjectId;
 use glam::Vec3;
 
-/// Detached historical tracking observation used only by frozen DTO adapters.
-/// The live source payload belongs to SessionCamera.rotation_registers.
-#[derive(Debug, Clone)]
+/// Detached observation checked against the camera's rotation registers.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct CameraObjectTracking {
     pub(crate) hold_frames: u32,
     pub(crate) last_position: Vec3,

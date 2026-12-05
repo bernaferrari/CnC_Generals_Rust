@@ -83,18 +83,13 @@ fn legacy_camera_restore_uses_saved_map_rules_not_active_or_application_maximum(
             assert!(source.load_map(path.to_str().unwrap()));
             let builder = crate::save_load::snapshot::SnapshotBuilder::new();
             let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-            let captured = GameLogic::decode_camera_continuation(
-                &source.capture_camera_continuation().unwrap(),
-            )
-            .unwrap();
+            let captured = source.capture_logic_camera_continuation().unwrap();
             let mut legacy = serde_json::to_value(captured).unwrap();
             legacy["script_default_camera_max_height"] = serde_json::json!(0.75);
-            let legacy: crate::game_logic::LogicCameraContinuation =
+            legacy["owned_extras"]["camera_settings"] = serde_json::Value::Null;
+            let logic: crate::game_logic::LogicCameraContinuation =
                 serde_json::from_value(legacy).unwrap();
-            let logic = crate::save_load::camera_codec::CameraCodec::<{ 4 * 1024 * 1024 }>
-                .serialize(&legacy)
-                .unwrap();
-            GameLogic::decode_camera_continuation(&logic).unwrap();
+            logic.validate_archive().unwrap();
             snapshot.camera_continuation =
                 Some(crate::save_load::snapshot::CameraContinuationSnapshot {
                     logic,

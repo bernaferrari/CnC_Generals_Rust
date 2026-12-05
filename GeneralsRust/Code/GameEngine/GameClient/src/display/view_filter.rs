@@ -1,12 +1,13 @@
 //! Instance-owned CPU viewport filter phase; W3DView and native rendering share it.
 use super::view::{FilterMode, FilterType, Point3, Vector2, ViewFilterComposite};
-use serde::{Deserialize, Serialize};
 
-pub const MOTION_BLUR_MAX_COUNT: i32 = 60;
-const COUNT_STEP: i32 = 5;
+pub use generals_presentation::viewport_filter::MOTION_BLUR_MAX_COUNT;
+use generals_presentation::viewport_filter::{
+    MOTION_BLUR_COUNT_STEP as COUNT_STEP, ViewportFilterContinuation,
+};
 const DEFAULT_PAN_FACTOR: i32 = 30;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct ViewFilterState {
     filter: FilterType,
     mode: FilterMode,
@@ -246,44 +247,42 @@ impl ViewFilterState {
         }
         result
     }
-    pub fn validate(&self) -> Result<(), String> {
-        // C++ completes a nonzero fade before returning from set/preRender.
-        // A pending zero-duration fade is valid until its first render, but a
-        // positive-duration fade cannot be saved at or beyond completion.
-        let completed_fade = self.fade_direction != 0
-            && self.fade_total > 0
-            && self.fade_progress >= self.fade_total;
-        // PAN/ENDPAN retain an authored pan limit; ordinary blur always uses
-        // MAX_COUNT. Inactive filters may retain the previous PAN counters.
-        let pan = matches!(
-            self.mode,
-            FilterMode::MBPanAlpha
-                | FilterMode::MBPanAlpha1
-                | FilterMode::MBPanAlpha2
-                | FilterMode::MBPanAlpha3
-                | FilterMode::MBEndPanAlpha
-        );
-        let count_limit = if self.filter == FilterType::MotionBlur && !pan {
-            MOTION_BLUR_MAX_COUNT
-        } else {
-            self.pan_factor.max(MOTION_BLUR_MAX_COUNT)
-        };
-        if self
-            .position
-            .is_some_and(|p| !(p.x.is_finite() && p.y.is_finite() && p.z.is_finite()))
-            || !(self.prior_scroll.x.is_finite() && self.prior_scroll.y.is_finite())
-            || self.fade_total < 0
-            || self.fade_progress < 0
-            || self.fade_progress > self.fade_total
-            || completed_fade
-            || self.pan_factor < 1
-            || self.count < -COUNT_STEP
-            || self.count > count_limit
-            || !(-1..=1).contains(&self.fade_direction)
-        {
-            return Err("invalid viewport filter continuation".into());
+    pub fn capture_continuation(&self) -> ViewportFilterContinuation {
+        ViewportFilterContinuation {
+            filter: self.filter,
+            mode: self.mode,
+            position: self.position.map(|p| [p.x, p.y, p.z]),
+            fade_total: self.fade_total,
+            fade_progress: self.fade_progress,
+            fade_direction: self.fade_direction,
+            count: self.count,
+            decrement: self.decrement,
+            last_logic_frame: self.last_logic_frame,
+            skip_render: self.skip_render,
+            prior_scroll: [self.prior_scroll.x, self.prior_scroll.y],
+            pan_factor: self.pan_factor,
         }
-        Ok(())
+    }
+
+    pub fn restore_continuation(saved: ViewportFilterContinuation) -> Self {
+        Self {
+            filter: saved.filter,
+            mode: saved.mode,
+            position: saved.position.map(|[x, y, z]| Point3::new(x, y, z)),
+            fade_total: saved.fade_total,
+            fade_progress: saved.fade_progress,
+            fade_direction: saved.fade_direction,
+            count: saved.count,
+            decrement: saved.decrement,
+            last_logic_frame: saved.last_logic_frame,
+            skip_render: saved.skip_render,
+            prior_scroll: Vector2::new(saved.prior_scroll[0], saved.prior_scroll[1]),
+            pan_factor: saved.pan_factor,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        self.capture_continuation().validate()
     }
 }
 
