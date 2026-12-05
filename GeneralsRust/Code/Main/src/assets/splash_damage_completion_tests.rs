@@ -335,7 +335,7 @@ End
     );
     manager.weapon_definitions =
         generals_sim::weapon::WeaponCatalog::from_named_definitions(receiving_weapons).unwrap();
-    manager.archive_system.load_big_file(&big).unwrap();
+    futures::executor::block_on(manager.archive_system.load_big_file(&big)).unwrap();
     manager.archive_system.set_local_search_roots(Vec::new());
     futures::executor::block_on(manager.ww3d_manager.initialize(&mut manager.archive_system))
         .unwrap();

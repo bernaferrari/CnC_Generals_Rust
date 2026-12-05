@@ -26,7 +26,7 @@ fn mounted_map_preparation_admits_each_receiving_water_track_sidecar() {
             let mut first_files = crate::assets::AssetManager::new().unwrap();
             let files = first_files.archive_file_system_mut();
             files.set_local_search_roots(Vec::new());
-            files.load_big_file(&archive).unwrap();
+            pollster::block_on(files.load_big_file(&archive)).unwrap();
             std::fs::write(&local_map, files.open_file_sync(MAP).unwrap()).unwrap();
             let mut first = receiver(first_files);
             let mut first_candidate = prepare(&mut first, 73);

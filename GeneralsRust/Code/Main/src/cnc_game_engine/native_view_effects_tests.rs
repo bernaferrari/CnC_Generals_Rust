@@ -2238,7 +2238,7 @@ fn mounted_emp_pulse_installs_stock_sparks_with_original_geometry_and_lifetime()
         .join("Command & Conquer Generals Zero Hour/Data/INIZH.big");
     let mut files = crate::assets::ArchiveFileSystem::new();
     files.set_local_search_roots(Vec::new());
-    files.load_big_file(retail).unwrap();
+    futures::executor::block_on(files.load_big_file(retail)).unwrap();
     let mut read_block = |path: &str, header: &str| {
         let bytes = files
             .read_optional_definition_source(path)
@@ -2435,7 +2435,7 @@ fn mounted_supply_draw_latches_stock_pristine_children_only_at_real_status() {
         )
     };
     let mut assets = crate::assets::AssetManager::new().unwrap();
-    assets.init(device.as_ref(), queue.as_ref())).unwrap();
+    pollster::block_on(assets.init(device.as_ref(), queue.as_ref())).unwrap();
     assets
         .archive_file_system_mut()
         .set_local_search_roots(Vec::new());
@@ -2443,7 +2443,7 @@ fn mounted_supply_draw_latches_stock_pristine_children_only_at_real_status() {
         mounted.join("Command & Conquer Generals/Data/W3D.big"),
         install.join("Data/W3DZH.big"),
     ] {
-        assets.archive_file_system_mut().load_big_file(archive).unwrap();
+        pollster::block_on(assets.archive_file_system_mut().load_big_file(archive)).unwrap();
     }
     let assets = std::sync::Arc::new(std::sync::Mutex::new(assets));
     let mut graphics = GraphicsSystem::new(device, queue, color, depth).unwrap();

@@ -335,7 +335,7 @@ fn retail_fire_field_ocl_creates_the_authored_object_for_the_source_team() {
     // any extracted licensed INIs. Parse the owned retail bytes using the
     // existing OCL parser; absence is a genuine admission failure, not a skip.
     let mut assets = crate::assets::archive::ArchiveFileSystem::new();
-    assets.init()
+    pollster::block_on(assets.init())
         .expect("retail asset filesystem must initialize");
     let bytes = assets
         .open_file_sync("Data/INI/ObjectCreationList.ini")

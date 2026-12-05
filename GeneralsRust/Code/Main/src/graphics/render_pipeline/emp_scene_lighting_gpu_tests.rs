@@ -100,10 +100,12 @@ fn render_emp_sphere(
         .archive_file_system_mut()
         .set_local_search_roots(Vec::new());
     for name in ["W3DZH.big", "TexturesZH.big"] {
-        assets
-            .archive_file_system_mut()
-            .load_big_file(crate::fixture_content::retail_zero_hour_big_archive(name))
-            .expect("retail EXEMPSphere needs both authored archives");
+        futures::executor::block_on(
+            assets
+                .archive_file_system_mut()
+                .load_big_file(crate::fixture_content::retail_zero_hour_big_archive(name)),
+        )
+        .expect("retail EXEMPSphere needs both authored archives");
     }
     let model = assets
         .load_w3d_model_blocking("exempsphere")

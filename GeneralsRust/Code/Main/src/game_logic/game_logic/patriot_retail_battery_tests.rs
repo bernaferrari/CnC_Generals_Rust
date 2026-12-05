@@ -8,7 +8,7 @@ pub(in crate::game_logic) fn base_ini(name: &str) -> String {
     let archive = retail_zero_hour_big_archive("INIZH.big");
     let mut files = crate::assets::ArchiveFileSystem::new();
     files.set_local_search_roots(Vec::new());
-    files.load_big_file(archive).expect("retail INI archive");
+    futures::executor::block_on(files.load_big_file(archive)).expect("retail INI archive");
     let bytes = files.read_optional_definition_source(&format!("Data/INI/{name}"))
         .expect("retail INI read").expect("retail INI entry");
     String::from_utf8_lossy(&bytes).into_owned()
@@ -95,15 +95,11 @@ fn world_for_target(target_kind: RetailTarget, superweapon: bool) -> (GameLogic,
     assets.archive_file_system_mut().set_local_search_roots(Vec::new());
     if !superweapon {
         let base_archive = retail_base_w3d_archive();
-        assets
-            .archive_file_system_mut()
-            .load_big_file(base_archive)
+        futures::executor::block_on(assets.archive_file_system_mut().load_big_file(base_archive))
             .expect("mount genuine base-game W3D.big");
     }
     let archive = retail_zero_hour_big_archive("W3DZH.big");
-    assets
-        .archive_file_system_mut()
-        .load_big_file(archive)
+    futures::executor::block_on(assets.archive_file_system_mut().load_big_file(archive))
         .expect("mount genuine Zero Hour W3DZH.big");
     let mut world = GameLogic::new();
     world.bind_application_assets(std::sync::Arc::new(std::sync::Mutex::new(assets)));
