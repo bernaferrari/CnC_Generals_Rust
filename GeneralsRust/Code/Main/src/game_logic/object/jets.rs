@@ -1,5 +1,6 @@
 use super::*;
 use game_engine::common::ini::ini_locomotor::LocomotorStore;
+use generals_sim::aircraft_producer::AircraftProducerLocation;
 use generals_sim::airfield_search::AirfieldSearchCadence;
 
 /// C++ `JetAIUpdate` live-host residual (Wave 12).
@@ -80,6 +81,8 @@ pub struct HostJetAi {
     pub(crate) airfield_rearm: Option<generals_sim::airfield_rearm::AirfieldRearm>,
     #[serde(skip)]
     pub(crate) circling_airfield_search: AirfieldSearchCadence,
+    #[serde(default)]
+    pub(crate) producer_location: AircraftProducerLocation,
 }
 
 #[cfg(feature = "game_client")]
@@ -397,16 +400,12 @@ impl Object {
 
     /// C++ `JetAIUpdate::getProducerLocation` — capture once.
     pub fn capture_jet_producer_location(&mut self, airfield_pos: Option<Vec3>) {
-        if self.jet_producer_location.is_some() {
-            return;
-        }
-        let p = airfield_pos.unwrap_or_else(|| self.get_position());
-        self.jet_producer_location = Some([p.x, p.y, p.z]);
+        let position = airfield_pos.unwrap_or_else(|| self.get_position());
+        self.jet_ai.producer_location.remember(position.to_array());
     }
 
     pub fn jet_producer_location_vec(&self) -> Option<Vec3> {
-        self.jet_producer_location
-            .map(|p| Vec3::new(p[0], p[1], p[2]))
+        self.jet_ai.producer_location.position().map(Vec3::from_array)
     }
 
     /// 2D arrival at remembered producer / dead-airfield location.

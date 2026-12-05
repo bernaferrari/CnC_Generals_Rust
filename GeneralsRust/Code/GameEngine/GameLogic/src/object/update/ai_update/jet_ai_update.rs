@@ -30,6 +30,7 @@ use crate::weapon::{WeaponReloadType, WeaponSlotType, WeaponStatus};
 use game_engine::common::system::{Snapshotable, Xfer};
 pub use game_engine::common::thing::jet_ai_data::JetAIUpdateModuleData;
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType};
+use generals_sim::aircraft_producer::AircraftProducerLocation;
 use generals_sim::airfield_rearm::AirfieldRearm;
 use generals_sim::airfield_search::AirfieldSearchCadence;
 
@@ -998,7 +999,8 @@ impl JetStateMachine {
             }
             JetAIStateType::ReturnToDeadAirfield => {
                 if let Ok(_guard) = obj.read() {
-                    let goal = jet_ai.producer_location;
+                    let [x, y, z] = jet_ai.producer_location.position().unwrap_or_default();
+                    let goal = Coord3D::new(x, y, z);
                     // CPP JetOrHeliReturningToDeadAirfieldState derives
                     // from AIInternalMoveToState; this must use the composed
                     // native helper enter path, not command dispatch.
@@ -1308,7 +1310,7 @@ pub struct JetAIUpdate {
     audio: Option<crate::helpers::TheAudio>,
     object_id: ObjectID,
     data: ModuleDataHandle,
-    producer_location: Coord3D,
+    producer_location: AircraftProducerLocation,
     most_recent_command: AICommandParmsStorage,
     afterburner_sound: AudioEventRts,
     afterburners_on: bool,
@@ -1337,7 +1339,7 @@ impl JetAIUpdate {
             audio: None,
             object_id,
             data,
-            producer_location: Coord3D::new(0.0, 0.0, 0.0),
+            producer_location: AircraftProducerLocation::default(),
             most_recent_command: Self::default_command_storage(),
             afterburner_sound: AudioEventRts::new(""),
             afterburners_on: false,
@@ -1927,7 +1929,7 @@ impl JetAIUpdate {
     }
 
     fn get_producer_location(&mut self, ai: Option<&mut UnitAiStateRuntime<'_, '_>>) {
-        if self.get_flag(JetFlag::HasProducerLocation) {
+        if self.producer_location.position().is_some() {
             return;
         }
         let Some(producer_id) = self.with_object(|guard| guard.get_producer_id()) else {
@@ -1939,7 +1941,8 @@ impl JetAIUpdate {
 
         let producer_found = crate::object::registry::OBJECT_REGISTRY
             .with_object(producer_id, |air_guard| {
-                self.producer_location = *air_guard.get_position();
+                let p = air_guard.get_position();
+                self.producer_location.remember([p.x, p.y, p.z]);
                 air_guard.with_parking_place_behavior(|pp| {
                     has_parking_place = true;
                     if pp.has_reserved_space(self.object_id) {
@@ -1950,7 +1953,7 @@ impl JetAIUpdate {
             .is_some();
         if !producer_found {
             if let Some(pos) = self.with_object(|obj_guard| *obj_guard.get_position()) {
-                self.producer_location = pos;
+                self.producer_location.remember([pos.x, pos.y, pos.z]);
                 allow_air_loco = true;
             }
         }
@@ -1966,8 +1969,6 @@ impl JetAIUpdate {
                 ai.choose_locomotor_set(LocomotorSetType::Taxiing)
             };
         }
-
-        self.set_flag(JetFlag::HasProducerLocation, true);
     }
 
     fn get_flag(&self, flag: JetFlag) -> bool {
@@ -2561,9 +2562,10 @@ impl Snapshotable for JetAIUpdate {
         let mut version: u8 = 2;
         xfer_io(xfer.xfer_version(&mut version, 2))?;
 
-        xfer_io(xfer.xfer_real(&mut self.producer_location.x))?;
-        xfer_io(xfer.xfer_real(&mut self.producer_location.y))?;
-        xfer_io(xfer.xfer_real(&mut self.producer_location.z))?;
+        let mut producer_position = self.producer_location.position().unwrap_or_default();
+        for value in &mut producer_position {
+            xfer_io(xfer.xfer_real(value))?;
+        }
         self.most_recent_command.do_xfer(xfer)?;
         xfer_io(xfer.xfer_unsigned_int(&mut self.attack_loco_expire_frame))?;
         xfer_io(xfer.xfer_unsigned_int(&mut self.attackers_miss_expire_frame))?;
@@ -2602,10 +2604,16 @@ impl Snapshotable for JetAIUpdate {
             self.build_lockon_drawable_if_necessary();
         }
 
-        let mut flags = self.flags as i32;
+        let producer_location_flag = 1 << JetFlag::HasProducerLocation as u32;
+        let producer_flag =
+            u32::from(self.producer_location.position().is_some()) << JetFlag::HasProducerLocation as u32;
+        let mut flags = (self.flags | producer_flag) as i32;
         xfer_io(xfer.xfer_int(&mut flags))?;
         if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
-            self.flags = flags as u32;
+            self.flags = flags as u32 & !producer_location_flag;
+            self.producer_location = (flags as u32 & producer_location_flag != 0)
+                .then_some(producer_position)
+                .into();
         }
 
         if version >= 2 {
@@ -2949,7 +2957,7 @@ mod tests {
     #[test]
     fn jet_runtime_xfer_restores_producer_queue_and_flags() {
         let mut original = JetAIUpdate::new(ModuleDataHandle::new(JetAIUpdateModuleData::default()), 7);
-        original.producer_location = Coord3D::new(11.0, 22.0, 33.0);
+        original.producer_location.remember([11.0, 22.0, 33.0]);
         original.return_to_base_frame = 99;
         original.flags = 1 << JetFlag::TaxiInProgress as u32;
         original.engines_on = true;
@@ -2974,7 +2982,7 @@ mod tests {
             restored.xfer(&mut load).unwrap();
         }
 
-        assert_eq!(restored.producer_location, Coord3D::new(11.0, 22.0, 33.0));
+        assert_eq!(restored.producer_location.position(), Some([11.0, 22.0, 33.0]));
         assert_eq!(restored.return_to_base_frame, 99);
         assert!(restored.get_flag(JetFlag::TaxiInProgress));
         assert!(restored.engines_on);

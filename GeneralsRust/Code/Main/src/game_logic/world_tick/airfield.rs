@@ -458,7 +458,7 @@ impl GameLogic {
         let Some(jet) = self.objects.get(&id) else {
             return;
         };
-        if jet.jet_producer_location.is_some() {
+        if jet.jet_producer_location_vec().is_some() {
             return;
         }
         let producer = jet.producer_id;
@@ -490,7 +490,7 @@ impl GameLogic {
             let Some(jet) = self.objects.get(&jet_id) else {
                 return;
             };
-            if jet.jet_producer_location.is_some() {
+            if jet.jet_producer_location_vec().is_some() {
                 return;
             }
             jet.producer_id
@@ -530,7 +530,7 @@ impl GameLogic {
             let Some(jet) = self.objects.get_mut(&jet_id) else {
                 return Ok(());
             };
-            if jet.jet_producer_location.is_none() {
+            if jet.jet_producer_location_vec().is_none() {
                 jet.capture_jet_producer_location(None);
             }
         }

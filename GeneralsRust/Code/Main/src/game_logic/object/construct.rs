@@ -522,7 +522,6 @@ impl Object {
             inferno_fire_field_upgraded: false,
             inferno_fire_field_expires_frame: None,
             inferno_fire_field_zone_id: None,
-            jet_producer_location: None,
             return_to_base_requested: false,
             jet_ai: HostJetAi::default(),
 
@@ -1303,7 +1302,6 @@ impl Object {
             inferno_fire_field_upgraded: false,
             inferno_fire_field_expires_frame: None,
             inferno_fire_field_zone_id: None,
-            jet_producer_location: None,
             return_to_base_requested: false,
             jet_ai: HostJetAi::default(),
 

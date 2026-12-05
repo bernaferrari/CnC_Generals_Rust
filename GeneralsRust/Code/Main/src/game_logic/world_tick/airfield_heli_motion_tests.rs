@@ -371,6 +371,51 @@ fn authored_helipad_callbacks_use_the_driving_same_id_owner() {
 }
 
 #[test]
+fn airfield_return_after_reload_targets_the_destroyed_producer() {
+    isolated(
+        "airfield_return_after_reload_targets_the_destroyed_producer",
+        || {
+            use crate::save_load::{SnapshotBuilder, snapshot::WorldSnapshot};
+
+            let (mut source, pad, aircraft) = authored_match();
+            let wreck = source.host_object(pad).unwrap().get_position();
+            assert_eq!(
+                source.host_object(aircraft).unwrap().jet_producer_location_vec(),
+                Some(wreck)
+            );
+            source.heli_takeoff_or_landing.remove(aircraft);
+            source.release_airfield_parking_space_for_jet(aircraft);
+            source.set_fixture_object_position(aircraft, Vec3::new(135.0, 120.0, 170.0));
+            source.destroy_object(pad).unwrap();
+            source.process_destroy_list();
+            assert!(source.host_object(pad).is_none());
+            assert!(source.host_object(aircraft).unwrap().is_alive());
+
+            let builder = SnapshotBuilder::new();
+            let bytes = builder
+                .create_world_snapshot(&source)
+                .unwrap()
+                .to_bytes()
+                .unwrap();
+            let saved = WorldSnapshot::from_bytes(&bytes).unwrap();
+            let (mut restored, restored_pad, restored_aircraft) = authored_match();
+            assert_eq!((restored_pad, restored_aircraft), (pad, aircraft));
+            let peer = restored.host_object_mut(aircraft).unwrap();
+            peer.jet_ai.producer_location = Some([75.0, 0.0, 95.0]).into();
+            builder.restore_from_snapshot(&saved, &mut restored).unwrap();
+            assert!(restored.host_object(pad).is_none());
+
+            for world in [&mut source, &mut restored] {
+                world.enter_jet_dead_airfield_return_owned(aircraft);
+                let jet = world.host_object(aircraft).unwrap();
+                assert_eq!(jet.retained_ai_root_state(), AIState::JetReturnToDeadAirfield);
+                assert_eq!(jet.capture_base_ai_continuation().goals.position, wreck);
+            }
+        },
+    );
+}
+
+#[test]
 fn helipad_save_continues_landing_and_takeoff_from_the_saved_leg() {
     isolated(
         "helipad_save_continues_landing_and_takeoff_from_the_saved_leg",

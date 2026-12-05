@@ -96,6 +96,7 @@ pub struct JetAiStateSnapshot {
     pub landing_sound_played: bool,
     pub engines_stopped: bool,
     pub airfield_rearm: Option<generals_sim::airfield_rearm::AirfieldRearm>,
+    pub producer_location_bits: Option<[u32; 3]>,
 }
 
 pub(crate) fn validate_typed_payload(row: &JetAiRecordSnapshot) -> SaveLoadResult<()> {
@@ -121,6 +122,7 @@ pub(crate) fn validate_typed_payload(row: &JetAiRecordSnapshot) -> SaveLoadResul
             jet.takeoff_runway_end_bits,
             jet.takeoff_runway_start_bits,
             jet.lockon_pos_bits,
+            jet.producer_location_bits,
         ]
         .iter()
         .all(|row| {
@@ -166,6 +168,7 @@ fn jet_to_snapshot(jet: &HostJetAi) -> JetAiStateSnapshot {
         landing_sound_played: jet.landing_sound_played,
         engines_stopped: jet.engines_stopped,
         airfield_rearm: jet.airfield_rearm,
+        producer_location_bits: jet.producer_location.position().map(bits3),
     }
 }
 
@@ -205,6 +208,7 @@ fn jet_from_snapshot(jet: &JetAiStateSnapshot) -> HostJetAi {
         engines_stopped: jet.engines_stopped,
         airfield_rearm: jet.airfield_rearm,
         circling_airfield_search: Default::default(),
+        producer_location: jet.producer_location_bits.map(floats3).into(),
     }
 }
 
@@ -463,6 +467,7 @@ mod typed_wire_tests {
                 object_id: 7,
                 jet_ai: JetAiStateSnapshot {
                     return_to_base_frame: 77,
+                    producer_location_bits: Some([(-0.0f32).to_bits(), 0, 0]),
                     targeted_by: vec![ObjectId(7)],
                     takeoff_max_lift_bits: (-0.0f32).to_bits(),
                     takeoff_runway_end_bits: Some([
@@ -497,6 +502,10 @@ mod typed_wire_tests {
         let mut nonfinite = sample();
         nonfinite.objects[0].jet_ai.takeoff_max_lift_bits = f32::NAN.to_bits();
         assert!(validate_typed_payload(&nonfinite).is_err());
+        let mut nonfinite_producer = sample();
+        nonfinite_producer.objects[0].jet_ai.producer_location_bits =
+            Some([0, f32::INFINITY.to_bits(), 0]);
+        assert!(validate_typed_payload(&nonfinite_producer).is_err());
         let mut phase = sample();
         phase.objects[0].jet_ai.rtb_landing_phase = 4;
         assert!(validate_typed_payload(&phase).is_err());
