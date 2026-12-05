@@ -7,14 +7,14 @@ const MULTIPLAYER_PATHS: &[&str] = &[
 ];
 
 impl CnCGameEngine {
-    pub(super) async fn load_startup_ini_texts(
+    pub(super) fn load_startup_ini_texts(
         paths: &[&'static str],
         application_assets: Option<&Mutex<crate::assets::manager::AssetManager>>,
     ) -> Result<Vec<(&'static str, String)>, String> {
-        Self::load_startup_ini_texts_with_images(paths, application_assets, &[]).await
+        Self::load_startup_ini_texts_with_images(paths, application_assets, &[])
     }
 
-    pub(super) async fn load_startup_ini_texts_with_images(
+    pub(super) fn load_startup_ini_texts_with_images(
         paths: &[&'static str],
         application_assets: Option<&Mutex<crate::assets::manager::AssetManager>>,
         archive_images: &[crate::assets::archive::ArchiveImage],
@@ -38,7 +38,6 @@ impl CnCGameEngine {
                     let mut archive = crate::assets::archive::ArchiveFileSystem::new();
                     archive
                         .init_with_images(archive_images)
-                        .await
                         .map_err(|error| format!("startup archive admission: {error}"))?;
                     startup_archive = Some(archive);
                 }
@@ -60,15 +59,15 @@ impl CnCGameEngine {
         Ok(texts)
     }
 
-    pub(super) async fn load_startup_multiplayer_definitions(
+    pub(super) fn load_startup_multiplayer_definitions(
         application_assets: &Mutex<crate::assets::manager::AssetManager>,
     ) -> Result<i32, String> {
         let texts =
-            Self::load_startup_ini_texts(MULTIPLAYER_PATHS, Some(application_assets)).await?;
+            Self::load_startup_ini_texts(MULTIPLAYER_PATHS, Some(application_assets))?;
         admit_multiplayer_texts(&texts)
     }
 
-    pub(super) async fn load_startup_music_definitions(
+    pub(super) fn load_startup_music_definitions(
         assets: &Mutex<crate::assets::manager::AssetManager>,
         device: &Mutex<game_engine::common::audio::game_audio::AudioManager>,
         user_data: &std::path::Path,
@@ -86,8 +85,7 @@ impl CnCGameEngine {
                 "Data/INI/Music.ini",
             ],
             Some(assets),
-        )
-        .await?;
+        )?;
         let mut device = device.lock().map_err(|_| "audio device poisoned")?;
         for (path, text) in sources {
             let mut ini = INI::new();

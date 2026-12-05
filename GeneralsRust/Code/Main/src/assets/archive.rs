@@ -231,12 +231,12 @@ impl ArchiveFileSystem {
         self.core.add_search_path(path);
     }
 
-    /// Initialize the archive system (async for compatibility with existing call sites).
-    pub async fn init(&mut self) -> Result<()> {
-        self.init_with_images(&[]).await
+    /// Initialize the archive system from the configured search paths.
+    pub fn init(&mut self) -> Result<()> {
+        self.init_with_images(&[])
     }
 
-    pub(crate) async fn init_with_images(&mut self, images: &[ArchiveImage]) -> Result<()> {
+    pub(crate) fn init_with_images(&mut self, images: &[ArchiveImage]) -> Result<()> {
         self.add_default_search_paths();
         self.core.init().map_err(anyhow::Error::from)?;
         let local_roots = self.core.search_paths().to_vec();
@@ -959,16 +959,16 @@ pub struct ArchiveStatistics {
 }
 
 /// Initialize the global archive file system
-pub async fn init_archive_file_system() -> Result<()> {
-    init_archive_file_system_with_images(&[]).await
+pub fn init_archive_file_system() -> Result<()> {
+    init_archive_file_system_with_images(&[])
 }
 
-pub(crate) async fn init_archive_file_system_with_images(images: &[ArchiveImage]) -> Result<()> {
+pub(crate) fn init_archive_file_system_with_images(images: &[ArchiveImage]) -> Result<()> {
     let archive_system = Arc::new(Mutex::new(ArchiveFileSystem::new()));
 
     {
         let mut system = archive_system.lock().unwrap_or_else(|e| e.into_inner());
-        system.init_with_images(images).await?;
+        system.init_with_images(images)?;
     }
 
     let services = crate::main_services::main_services();
@@ -1245,13 +1245,13 @@ mod tests {
     #[test]
     fn archive_system_initializes() {
         let mut archive_system = ArchiveFileSystem::new();
-        assert!(futures::executor::block_on(archive_system.init()).is_ok());
+        assert!(archive_system.init().is_ok());
     }
 
     #[test]
     fn streaming_reader_reports_missing_files() {
         let mut archive_system = ArchiveFileSystem::new();
-        futures::executor::block_on(archive_system.init()).unwrap();
+        archive_system.init().unwrap();
         let result = archive_system.open_reader("does/not/exist.txt");
         assert!(result.is_err());
     }
@@ -1365,7 +1365,7 @@ mod tests {
         }
 
         let mut archive_system = ArchiveFileSystem::new();
-        futures::executor::block_on(archive_system.init()).unwrap();
+        archive_system.init().unwrap();
 
         let loaded: Vec<String> = archive_system
             .get_loaded_archives()
@@ -1478,7 +1478,7 @@ mod tests {
         .unwrap();
 
         let mut archive_system = ArchiveFileSystem::new();
-        futures::executor::block_on(archive_system.init()).unwrap();
+        archive_system.init().unwrap();
 
         assert!(
             archive_system.does_file_exist("data/ini/envinstall.ini"),
@@ -1604,7 +1604,7 @@ mod tests {
         .unwrap();
 
         let mut archive_system = ArchiveFileSystem::new();
-        futures::executor::block_on(archive_system.init()).unwrap();
+        archive_system.init().unwrap();
 
         let loaded: Vec<String> = archive_system
             .get_loaded_archives()

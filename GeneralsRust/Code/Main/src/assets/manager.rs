@@ -809,7 +809,7 @@ impl AssetManager {
         self.register_search_paths(asset_paths);
 
         // Initialize archive system (loads BIG files)
-        if let Err(e) = self.archive_system.init().await {
+        if let Err(e) = self.archive_system.init() {
             warn!(
                 "Failed to initialize archive system: {}. Continuing without archives.",
                 e
