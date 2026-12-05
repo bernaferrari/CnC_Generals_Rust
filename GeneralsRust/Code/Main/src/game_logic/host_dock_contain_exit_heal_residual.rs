@@ -158,20 +158,6 @@ pub const RAILED_DOCK_FERRY_TOLERANCE_DISTANCE: f32 = 400.0;
 /// Retail ferry NumberApproachPositions residual.
 pub const RAILED_DOCK_FERRY_APPROACH_POSITIONS: i32 = 9;
 
-/// Repair-dock residual HP to add per frame:
-/// (max_health − current_health) / frames_for_full_heal (C++ RepairDockUpdate::action).
-pub fn repair_dock_health_to_add_per_frame(
-    max_health: f32,
-    current_health: f32,
-    frames_for_full_heal: f32,
-) -> f32 {
-    if frames_for_full_heal <= 0.0 {
-        return 0.0;
-    }
-    let missing = (max_health - current_health).max(0.0);
-    missing / frames_for_full_heal
-}
-
 /// Whether approach capacity residual allows another docker.
 ///
 /// Dynamic (**-1**) always allows; fixed capacity allows when `reserved < capacity`.
@@ -520,9 +506,6 @@ mod tests {
                 && !auto_find_healing_should_seek(0.86, 0.85, 0.25, true, true)
                 && !auto_find_healing_should_seek(0.5, 0.85, 0.25, false, true)
                 && !auto_find_healing_should_seek(0.5, 0.85, 0.25, true, false)
-                // Cross-link repair-dock / heal-contain formulas from packs 1–2.
-                && (repair_dock_health_to_add_per_frame(500.0, 0.0, 150.0) - (500.0 / 150.0)).abs()
-                    < 0.0001
                 && (heal_contain_sliver_amount(200.0, 60) - (200.0 / 60.0)).abs() < 0.0001
         });
     }

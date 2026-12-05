@@ -99,11 +99,11 @@ fn repair_action_default_is_one_frame_and_completes_on_next_action() {
     assert!(game.repair_dock_action_owned(dock, master));
     assert_eq!(game.host_object(master).unwrap().health.current, 100.0);
     assert_eq!(
-        game.host_object(dock).unwrap().repair_dock_last_id,
+        game.host_object(dock).unwrap().repair_dock_cache.last_repair,
         Some(master)
     );
     assert_eq!(
-        game.host_object(dock).unwrap().repair_dock_health_per_frame,
+        game.host_object(dock).unwrap().repair_dock_cache.health_per_frame,
         80.0
     );
     game.host_object_mut(drone)
@@ -117,9 +117,9 @@ fn repair_action_default_is_one_frame_and_completes_on_next_action() {
         "full master exits before healing its drone"
     );
     let dock = game.host_object(dock).unwrap();
-    assert_eq!(dock.repair_dock_last_id, None);
+    assert_eq!(dock.repair_dock_cache.last_repair, None);
     assert_eq!(
-        dock.repair_dock_health_per_frame, 80.0,
+        dock.repair_dock_cache.health_per_frame, 80.0,
         "completion clears identity, not cached float"
     );
 }
@@ -133,7 +133,7 @@ fn repair_action_caches_zero_and_does_not_switch_cached_docker() {
     assert!(game.repair_dock_action_owned(dock, master));
     assert_eq!(game.host_object(master).unwrap().health.current, 20.0);
     assert_eq!(
-        game.host_object(dock).unwrap().repair_dock_health_per_frame,
+        game.host_object(dock).unwrap().repair_dock_cache.health_per_frame,
         0.0
     );
     game.host_object_mut(dock)
@@ -145,11 +145,11 @@ fn repair_action_caches_zero_and_does_not_switch_cached_docker() {
     assert!(game.repair_dock_action_owned(dock, drone));
     assert_eq!(game.host_object(drone).unwrap().health.current, 57.0);
     assert_eq!(
-        game.host_object(dock).unwrap().repair_dock_last_id,
+        game.host_object(dock).unwrap().repair_dock_cache.last_repair,
         Some(master)
     );
     assert_eq!(
-        game.host_object(dock).unwrap().repair_dock_health_per_frame,
+        game.host_object(dock).unwrap().repair_dock_cache.health_per_frame,
         7.0
     );
 }
@@ -180,7 +180,7 @@ fn repair_action_retains_fractional_frames_and_exact_near_max_gate() {
     assert_eq!(
         game.host_object(dock)
             .unwrap()
-            .repair_dock_health_per_frame
+            .repair_dock_cache.health_per_frame
             .to_bits(),
         ((100.0 - current) / frames).to_bits()
     );

@@ -42,8 +42,8 @@ pub(super) fn capture_record(world: &GameLogic) -> Vec<RepairDockRecordSnapshot>
                 .map(|frames| RepairDockRecordSnapshot {
                     object_id: *id,
                     frames_bits: frames.to_bits(),
-                    last_repair: object.repair_dock_last_id.unwrap_or(ObjectId(0)),
-                    health_per_frame_bits: object.repair_dock_health_per_frame.to_bits(),
+                    last_repair: object.repair_dock_cache.last_repair.unwrap_or(ObjectId(0)),
+                    health_per_frame_bits: object.repair_dock_cache.health_per_frame.to_bits(),
                 })
         })
         .collect();
@@ -120,8 +120,7 @@ pub(super) fn validate(
 
 pub(super) fn apply(records: Option<&[RepairDockRecordSnapshot]>, world: &mut GameLogic) {
     for object in world.objects.registered_values_mut() {
-        object.repair_dock_last_id = None;
-        object.repair_dock_health_per_frame = 0.0;
+        object.repair_dock_cache = Default::default();
     }
     for record in records.into_iter().flatten() {
         if let Some(object) = world.objects.get_mut(&record.object_id) {

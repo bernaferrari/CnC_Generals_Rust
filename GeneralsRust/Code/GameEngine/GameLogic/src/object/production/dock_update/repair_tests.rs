@@ -166,19 +166,19 @@ fn repair_dock_action_heals_drone_to_full_while_repair_continues() {
     assert!(dock.action(DOCKER, Some(DRONE)).expect("repair action"));
     assert_eq!(fixture.docker_health(), 55.0);
     assert_eq!(fixture.drone_health(), 25.0);
-    assert_eq!(dock.last_repair, DOCKER);
-    assert_eq!(dock.health_to_add_per_frame, 5.0);
+    assert_eq!(dock.repair_cache.last_repair, Some(ObjectId(DOCKER)));
+    assert_eq!(dock.repair_cache.health_per_frame, 5.0);
     assert_healing(RepairFixture::last_healing(&fixture.docker).unwrap(), 5.0);
     assert_healing(RepairFixture::last_healing(&fixture.drone).unwrap(), 25.0);
 
     for tick in 2..=10 {
         assert!(dock.action(DOCKER, Some(DRONE)).expect("continued repair"));
         assert_eq!(fixture.docker_health(), 50.0 + tick as Real * 5.0);
-        assert_eq!(dock.health_to_add_per_frame, 5.0);
+        assert_eq!(dock.repair_cache.health_per_frame, 5.0);
     }
-    assert_eq!(dock.last_repair, DOCKER, "the tenth action still docks");
+    assert_eq!(dock.repair_cache.last_repair, Some(ObjectId(DOCKER)), "the tenth action still docks");
     assert!(!dock.action(DOCKER, Some(DRONE)).expect("repair completion"));
-    assert_eq!(dock.last_repair, INVALID_ID);
+    assert_eq!(dock.repair_cache.last_repair, None);
     assert_eq!(fixture.docker_health(), 100.0);
     assert_eq!(fixture.drone_health(), 25.0);
 }
@@ -197,7 +197,7 @@ fn repair_dock_action_leaves_drone_when_docker_repair_is_complete() {
     assert!(!dock.action(DOCKER, Some(DRONE)).expect("complete docker"));
     assert_eq!(fixture.docker_health(), 100.0);
     assert_eq!(fixture.drone_health(), 10.0);
-    assert_eq!(dock.last_repair, INVALID_ID);
+    assert_eq!(dock.repair_cache.last_repair, None);
     assert!(RepairFixture::last_healing(&fixture.docker).is_none());
     assert!(RepairFixture::last_healing(&fixture.drone).is_none());
 }
@@ -218,12 +218,12 @@ fn repair_dock_action_preserves_fractional_authored_frame_rate() {
     };
     let mut dock = RepairDockUpdate::new(data, STATION, &Coord3D::ZERO);
     assert!(dock.action(DOCKER, None).expect("fractional frame repair"));
-    assert_eq!(dock.health_to_add_per_frame, 100.0);
+    assert_eq!(dock.repair_cache.health_per_frame, 100.0);
     assert_eq!(fixture.docker_health(), 100.0);
-    assert_eq!(dock.last_repair, DOCKER);
+    assert_eq!(dock.repair_cache.last_repair, Some(ObjectId(DOCKER)));
     assert_healing(RepairFixture::last_healing(&fixture.docker).unwrap(), 100.0);
     assert!(!dock.action(DOCKER, None).expect("fractional completion"));
-    assert_eq!(dock.last_repair, INVALID_ID);
+    assert_eq!(dock.repair_cache.last_repair, None);
     assert_eq!(fixture.drone_health(), 10.0);
 }
 

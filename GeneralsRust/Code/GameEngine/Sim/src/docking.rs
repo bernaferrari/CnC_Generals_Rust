@@ -5,6 +5,33 @@ use generals_game_domain::ObjectId;
 use glam::{Vec3, Vec3Swizzles};
 use std::collections::{HashMap, HashSet};
 
+/// C++ RepairDockUpdate's cached docker ID and rate for the current repair.
+/// Completing a repair clears the ID but leaves the rate intact for Xfer.
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
+pub struct RepairDockCache {
+    pub last_repair: Option<ObjectId>,
+    pub health_per_frame: f32,
+}
+
+impl RepairDockCache {
+    pub fn rate_for(
+        &mut self,
+        docker: ObjectId,
+        maximum: f32,
+        current: f32,
+        frames_for_full_heal: impl FnOnce() -> Option<f32>,
+    ) -> f32 {
+        if self.last_repair.is_none() {
+            let Some(frames) = frames_for_full_heal() else {
+                return 0.0;
+            };
+            self.last_repair = Some(docker);
+            self.health_per_frame = (maximum - current) / frames;
+        }
+        self.health_per_frame
+    }
+}
+
 /// Approach reservations for every dock in a simulation instance.
 /// The world supplies cancellation epochs and retains each active docker.
 #[derive(Debug, Clone, Default)]

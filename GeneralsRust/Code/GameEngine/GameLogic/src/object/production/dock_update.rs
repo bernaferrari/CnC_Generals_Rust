@@ -18,7 +18,7 @@ use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead};
 use generals_game_domain::ObjectId;
-use generals_sim::docking::{DYNAMIC_APPROACH_VECTOR_FLAG, DockApproachQueue};
+use generals_sim::docking::{DYNAMIC_APPROACH_VECTOR_FLAG, DockApproachQueue, RepairDockCache};
 use std::sync::{Arc, RwLock};
 
 const SINGLE_DOCK_BONE_START_INDEX: usize = 0;
@@ -903,8 +903,7 @@ pub struct RepairDockUpdate {
     base: DockUpdate,
     /// Repair configuration
     data: ModuleDataHandle,
-    last_repair: ObjectID,
-    health_to_add_per_frame: Real,
+    repair_cache: RepairDockCache,
 }
 
 impl RepairDockUpdate {
@@ -916,8 +915,7 @@ impl RepairDockUpdate {
         Self {
             base: DockUpdate::from_shared(data.clone(), owner_id, owner_position),
             data,
-            last_repair: INVALID_ID,
-            health_to_add_per_frame: 0.0,
+            repair_cache: RepairDockCache::default(),
         }
     }
 
@@ -936,23 +934,24 @@ impl RepairDockUpdate {
         let current_health = body_guard.get_health();
         let max_health = body_guard.get_max_health();
 
-        if self.last_repair == INVALID_ID {
-            self.last_repair = unit_id;
-            // Authored duration is a Real, including positive fractional frames.
-            let data = self.data.read();
-            let data = ModuleData::as_any(&*data).downcast_ref::<RepairDockUpdateData>()
-                .expect("RepairDockUpdate requires RepairDockUpdateData");
-            self.health_to_add_per_frame =
-                (max_health - current_health) / data.frames_for_full_heal;
-        }
-
+        let amount = self.repair_cache.rate_for(
+            ObjectId(unit_id),
+            max_health,
+            current_health,
+            || {
+                let data = self.data.read();
+                let data = ModuleData::as_any(&*data)
+                    .downcast_ref::<RepairDockUpdateData>()
+                    .expect("RepairDockUpdate requires RepairDockUpdateData");
+                Some(data.frames_for_full_heal)
+            },
+        );
         if current_health >= max_health {
-            self.last_repair = INVALID_ID;
+            self.repair_cache.last_repair = None;
             return Ok(false);
         }
 
-        let mut healing_info =
-            repair_healing_info(self.health_to_add_per_frame, self.base.owner_id);
+        let mut healing_info = repair_healing_info(amount, self.base.owner_id);
         let _ = body_guard.attempt_healing(&mut healing_info);
         Ok(true)
     }
@@ -1641,9 +1640,12 @@ impl Snapshotable for RepairDockUpdateModule {
         xfer.xfer_version(&mut version, 1)
             .map_err(|err| format!("RepairDockUpdateModule::xfer version failed: {err}"))?;
         self.behavior.base.xfer(xfer)?;
-        xfer.xfer_object_id(&mut self.behavior.last_repair)
+        let cache = &mut self.behavior.repair_cache;
+        let mut last_repair = cache.last_repair.map_or(INVALID_ID, |id| id.0);
+        xfer.xfer_object_id(&mut last_repair)
             .map_err(|err| format!("RepairDockUpdateModule::xfer last_repair failed: {err}"))?;
-        xfer.xfer_real(&mut self.behavior.health_to_add_per_frame)
+        cache.last_repair = (last_repair != INVALID_ID).then_some(ObjectId(last_repair));
+        xfer.xfer_real(&mut cache.health_per_frame)
             .map_err(|err| {
                 format!("RepairDockUpdateModule::xfer health_to_add_per_frame failed: {err}")
             })

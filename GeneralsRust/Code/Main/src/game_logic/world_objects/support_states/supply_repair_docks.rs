@@ -594,8 +594,8 @@ impl GameLogic {
             if dock.dock_active_docker == Some(docker_id) {
                 dock.dock_active_docker = None;
             }
-            if dock.repair_dock_last_id == Some(docker_id) {
-                dock.repair_dock_last_id = None;
+            if dock.repair_dock_cache.last_repair == Some(docker_id) {
+                dock.repair_dock_cache.last_repair = None;
             }
         }
         let active_elsewhere = self.objects.registered().any(|(other_id, dock)| {
@@ -628,7 +628,7 @@ impl GameLogic {
         }
         for (id, obj) in self.objects.registered() {
             if (obj.dock_active_docker == Some(docker_id)
-                || obj.repair_dock_last_id == Some(docker_id)
+                || obj.repair_dock_cache.last_repair == Some(docker_id)
                 || obj.railed_dock.queue_moves.contains_key(&docker_id))
                 && !docks.contains(id)
             {
@@ -1011,7 +1011,7 @@ impl GameLogic {
             self.repair_dock_heal_per_frame_for_docker(dock_id, docker_id, maximum, current);
         if current >= maximum {
             if let Some(dock) = self.objects.get_mut(&dock_id) {
-                dock.repair_dock_last_id = None;
+                dock.repair_dock_cache.last_repair = None;
             }
             return false;
         }
@@ -1034,21 +1034,12 @@ impl GameLogic {
         max_hp: f32,
         current_hp: f32,
     ) -> f32 {
-        let Some(pad) = self.objects.get(&pad_id) else {
+        let Some(pad) = self.objects.get_mut(&pad_id) else {
             return 0.0;
         };
-        if pad.repair_dock_last_id.is_some() {
-            return pad.repair_dock_health_per_frame;
-        }
-        let Some(frames) = pad.thing().template.repair_dock_frames_for_full_heal else {
-            return 0.0;
-        };
-        let rate = (max_hp - current_hp) / frames;
-        if let Some(pad) = self.objects.get_mut(&pad_id) {
-            pad.repair_dock_last_id = Some(docker_id);
-            pad.repair_dock_health_per_frame = rate;
-        }
-        rate
+        let frames = pad.thing().template.repair_dock_frames_for_full_heal;
+        pad.repair_dock_cache
+            .rate_for(docker_id, max_hp, current_hp, || frames)
     }
 
     pub(super) fn grant_center_temporary_stealth(

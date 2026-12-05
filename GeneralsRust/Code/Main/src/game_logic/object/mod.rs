@@ -425,12 +425,9 @@ pub struct Object {
     /// C++ startingBoxes argument to `updateDrawableSupplyStatus`.
     #[serde(default)]
     pub drawable_supply_max_boxes: i32,
-    /// C++ `RepairDockUpdate::m_lastRepair`.
+    /// C++ RepairDockUpdate runtime cache.
     #[serde(default)]
-    pub repair_dock_last_id: Option<ObjectId>,
-    /// C++ `RepairDockUpdate::m_healthToAddPerFrame`, in logic-frame units.
-    #[serde(default)]
-    pub repair_dock_health_per_frame: f32,
+    pub(crate) repair_dock_cache: generals_sim::docking::RepairDockCache,
     /// C++ StealthUpdate::m_framesGranted, decremented on each module update.
     #[serde(default)]
     pub stealth_frames_granted: u32,

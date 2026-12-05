@@ -43,9 +43,9 @@ fn repair_cache_roundtrip_preserves_zero_rate_fractional_duration_and_peer() {
         object.thing().template.repair_dock_frames_for_full_heal,
         Some(2.5)
     );
-    assert_eq!(object.repair_dock_last_id, Some(ObjectId(900)));
+    assert_eq!(object.repair_dock_cache.last_repair, Some(ObjectId(900)));
     assert_eq!(
-        object.repair_dock_health_per_frame.to_bits(),
+        object.repair_dock_cache.health_per_frame.to_bits(),
         0.0f32.to_bits()
     );
     assert_eq!(
@@ -55,7 +55,7 @@ fn repair_cache_roundtrip_preserves_zero_rate_fractional_duration_and_peer() {
             .repair_dock_frames_for_full_heal,
         Some(7.0)
     );
-    assert_eq!(peer.objects[&id].repair_dock_last_id, None);
+    assert_eq!(peer.objects[&id].repair_dock_cache.last_repair, None);
 }
 
 #[test]
@@ -78,9 +78,9 @@ fn repair_cache_raw_float_values_and_historical_ids_survive() {
             .restore_from_snapshot(&snapshot, &mut restored)
             .unwrap();
         let object = &restored.objects[&id];
-        assert_eq!(object.repair_dock_last_id, Some(ObjectId(u32::MAX)));
+        assert_eq!(object.repair_dock_cache.last_repair, Some(ObjectId(u32::MAX)));
         assert_eq!(
-            object.repair_dock_health_per_frame.to_bits(),
+            object.repair_dock_cache.health_per_frame.to_bits(),
             rate.to_bits()
         );
         assert_eq!(
@@ -133,10 +133,10 @@ fn repair_cache_rejects_duplicates_unknown_owners_nonfinite_config_before_mutati
         );
         assert_eq!(receiver.frame, 77);
         assert_eq!(
-            receiver.objects[&same_id].repair_dock_last_id,
+            receiver.objects[&same_id].repair_dock_cache.last_repair,
             Some(ObjectId(42))
         );
-        assert_eq!(receiver.objects[&same_id].repair_dock_health_per_frame, 9.0);
+        assert_eq!(receiver.objects[&same_id].repair_dock_cache.health_per_frame, 9.0);
     }
 }
 
@@ -171,8 +171,8 @@ fn absent_repair_cache_record_resets_previous_session_only() {
         .unwrap()
         .restore_repair_dock_state(3.0, Some(ObjectId(42)), 9.0);
     apply(None, &mut receiving);
-    assert_eq!(receiving.objects[&id].repair_dock_last_id, None);
-    assert_eq!(receiving.objects[&id].repair_dock_health_per_frame, 0.0);
+    assert_eq!(receiving.objects[&id].repair_dock_cache.last_repair, None);
+    assert_eq!(receiving.objects[&id].repair_dock_cache.health_per_frame, 0.0);
     assert_eq!(
         receiving.objects[&id]
             .thing()
@@ -229,8 +229,8 @@ fn repair_cache_save_load_continues_real_docked_action_without_recomputing_rate(
     source.update_support_states_for_test(&[master], 1.0 / 30.0);
     assert!(source.objects[&master].health.current > 20.0);
     assert!(source.objects[&master].health.current < 100.0);
-    let rate = source.objects[&dock].repair_dock_health_per_frame;
-    assert_eq!(source.objects[&dock].repair_dock_last_id, Some(master));
+    let rate = source.objects[&dock].repair_dock_cache.health_per_frame;
+    assert_eq!(source.objects[&dock].repair_dock_cache.last_repair, Some(master));
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let bytes = bincode_legacy::serialize(&snapshot).unwrap();
@@ -253,7 +253,7 @@ fn repair_cache_save_load_continues_real_docked_action_without_recomputing_rate(
         .unwrap();
     assert_eq!(
         restored.objects[&dock]
-            .repair_dock_health_per_frame
+            .repair_dock_cache.health_per_frame
             .to_bits(),
         rate.to_bits()
     );
@@ -268,13 +268,13 @@ fn repair_cache_save_load_continues_real_docked_action_without_recomputing_rate(
             // Original f32 additions leave the third pulse one ULP below max.
             assert_eq!(original.health.current.to_bits(), 100.0_f32.to_bits() - 1);
             assert_eq!(original.ai_state(), AIState::SeekingRepair);
-            assert_eq!(source.objects[&dock].repair_dock_last_id, Some(master));
+            assert_eq!(source.objects[&dock].repair_dock_cache.last_repair, Some(master));
         } else if frame == 13 {
             assert_eq!(original.health.current, 100.0);
             assert_eq!(original.ai_state(), AIState::SeekingRepair);
-            assert_eq!(source.objects[&dock].repair_dock_last_id, Some(master));
+            assert_eq!(source.objects[&dock].repair_dock_cache.last_repair, Some(master));
         } else if frame == 14 {
-            assert_eq!(source.objects[&dock].repair_dock_last_id, None);
+            assert_eq!(source.objects[&dock].repair_dock_cache.last_repair, None);
         }
         assert_eq!(
             resumed.health.current.to_bits(),
@@ -291,14 +291,14 @@ fn repair_cache_save_load_continues_real_docked_action_without_recomputing_rate(
         );
         assert_eq!(resumed.ai_state(), original.ai_state());
         assert_eq!(
-            restored.objects[&dock].repair_dock_last_id,
-            source.objects[&dock].repair_dock_last_id
+            restored.objects[&dock].repair_dock_cache.last_repair,
+            source.objects[&dock].repair_dock_cache.last_repair
         );
         assert_eq!(
             restored.objects[&dock]
-                .repair_dock_health_per_frame
+                .repair_dock_cache.health_per_frame
                 .to_bits(),
-            source.objects[&dock].repair_dock_health_per_frame.to_bits()
+            source.objects[&dock].repair_dock_cache.health_per_frame.to_bits()
         );
     }
 }
@@ -333,10 +333,10 @@ fn repair_cache_saved_definition_rebinds_factory_for_future_creations() {
             .repair_dock_frames_for_full_heal,
         Some(2.5)
     );
-    assert_eq!(receiver.objects[&created].repair_dock_last_id, None);
-    assert_eq!(receiver.objects[&created].repair_dock_health_per_frame, 0.0);
+    assert_eq!(receiver.objects[&created].repair_dock_cache.last_repair, None);
+    assert_eq!(receiver.objects[&created].repair_dock_cache.health_per_frame, 0.0);
     assert_eq!(
-        receiver.objects[&id].repair_dock_last_id,
+        receiver.objects[&id].repair_dock_cache.last_repair,
         Some(ObjectId(90))
     );
 }
@@ -367,8 +367,8 @@ fn repair_cache_older_snapshot_retains_receiving_definition_with_default_cache()
             .repair_dock_frames_for_full_heal,
         Some(7.0)
     );
-    assert_eq!(receiving.objects[&id].repair_dock_last_id, None);
-    assert_eq!(receiving.objects[&id].repair_dock_health_per_frame, 0.0);
+    assert_eq!(receiving.objects[&id].repair_dock_cache.last_repair, None);
+    assert_eq!(receiving.objects[&id].repair_dock_cache.health_per_frame, 0.0);
 }
 
 #[test]
@@ -436,7 +436,7 @@ fn malformed_typed_repair_dock_rejects_before_receiver_mutation() {
     );
     assert_eq!(receiver.frame, 77);
     assert_eq!(
-        receiver.objects[&same_id].repair_dock_last_id,
+        receiver.objects[&same_id].repair_dock_cache.last_repair,
         Some(ObjectId(42))
     );
 }

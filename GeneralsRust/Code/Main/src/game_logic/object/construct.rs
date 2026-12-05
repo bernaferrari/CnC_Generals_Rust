@@ -395,8 +395,7 @@ impl Object {
             carried_supply_boxes: 0,
             drawable_supply_boxes: dock_starting_boxes,
             drawable_supply_max_boxes: dock_starting_boxes,
-            repair_dock_last_id: None,
-            repair_dock_health_per_frame: 0.0,
+            repair_dock_cache: Default::default(),
             stealth_frames_granted: 0,
 
             highlander_body: false,
@@ -1153,8 +1152,7 @@ impl Object {
             carried_supply_boxes: 0,
             drawable_supply_boxes: dock_starting_boxes,
             drawable_supply_max_boxes: dock_starting_boxes,
-            repair_dock_last_id: None,
-            repair_dock_health_per_frame: 0.0,
+            repair_dock_cache: Default::default(),
             stealth_frames_granted: 0,
 
             highlander_body: false,
@@ -2549,8 +2547,10 @@ impl Object {
         per_frame: f32,
     ) {
         self.thing.template.repair_dock_frames_for_full_heal = Some(frames);
-        self.repair_dock_last_id = last;
-        self.repair_dock_health_per_frame = per_frame;
+        self.repair_dock_cache = generals_sim::docking::RepairDockCache {
+            last_repair: last,
+            health_per_frame: per_frame,
+        };
     }
 }
 
