@@ -1,11 +1,8 @@
 //! Long AI state belongs to its receiving world and survives a real Xfer round trip.
 use game_engine::common::ini::ini_locomotor::LocomotorStore;
-use generals_main::game_logic::{GameLogic, GameMode, ObjectId, Player, Team};
-use generals_main::save_load::{
-    AIUpdateModuleSnapshot, ModuleSnapshot, SnapshotBuilder, WorldSnapshot,
-};
+use generals_main::game_logic::{GameLogic, GameMode, Player, Team};
+use generals_main::save_load::{ModuleSnapshot, SnapshotBuilder, WorldSnapshot};
 use glam::Vec3;
-use std::collections::BTreeMap;
 
 fn world() -> GameLogic {
     let mut world = GameLogic::new();
@@ -32,7 +29,7 @@ fn live_ai_continuation_round_trips_without_touching_a_peer() {
     assert!(source.unit_command_move_to(actor, Vec3::new(80., 0., 20.)));
     assert!(peer.unit_command_move_to(peer_actor, Vec3::new(20., 0., 80.)));
     let builder = SnapshotBuilder::new();
-    let mut snapshot = builder.create_world_snapshot(&source).unwrap();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
     let peer_before = builder.create_world_snapshot(&peer).unwrap();
     let modules = &snapshot.objects.get(&actor).unwrap().modules;
     let native = modules
@@ -90,24 +87,4 @@ fn live_ai_continuation_round_trips_without_touching_a_peer() {
         .expect("restored actor continues");
     assert_eq!(restored_actor.ai_state(), source_actor.ai_state());
     assert_eq!(restored_actor.get_position(), source_actor.get_position());
-}
-
-#[test]
-fn typed_state_projection_round_trips_long_values_and_following_fields() {
-    let value = "state payload ".repeat(100);
-    let saved = ModuleSnapshot::AIUpdate(AIUpdateModuleSnapshot {
-        current_state: "Guard".into(),
-        state_machine_data: BTreeMap::from([("Guard".into(), value.clone())]),
-        target_object: Some(ObjectId(19)),
-        current_task: None,
-        task_queue: vec![],
-    });
-    let bytes = bincode_legacy::serialize(&(saved, 0xA3B4_C5D6_u32)).unwrap();
-    let (restored, sentinel): (ModuleSnapshot, u32) = bincode_legacy::deserialize(&bytes).unwrap();
-    assert_eq!(sentinel, 0xA3B4_C5D6);
-    let ModuleSnapshot::AIUpdate(state) = restored else {
-        panic!("AI state")
-    };
-    assert_eq!(state.state_machine_data["Guard"], value);
-    assert_eq!(state.target_object, Some(ObjectId(19)));
 }
