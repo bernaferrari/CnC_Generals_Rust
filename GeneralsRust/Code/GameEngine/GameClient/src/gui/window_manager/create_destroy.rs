@@ -363,16 +363,17 @@ mod receiving_window_id_tests {
         let mut b = WindowManager::new();
         let a1 = a.test_create_window(None, 0, 0, 10, 10).unwrap();
         let b1 = b.test_create_window(None, 0, 0, 10, 10).unwrap();
-        assert_eq!(a1.borrow().get_id(), 1);
-        assert_eq!(b1.borrow().get_id(), 1);
+        let first_generated = NAMEKEY_MAX as WindowId;
+        assert_eq!(a1.borrow().get_id(), first_generated);
+        assert_eq!(b1.borrow().get_id(), first_generated);
         let a2 = a.test_create_window(None, 0, 0, 10, 10).unwrap();
-        assert_eq!(a2.borrow().get_id(), 2);
+        assert_eq!(a2.borrow().get_id(), first_generated + 1);
         crate::gui::game_window::WindowEventEffects::with_standalone(|effects| b.reset(effects));
         let a3 = a.test_create_window(None, 0, 0, 10, 10).unwrap();
         let b2 = b.test_create_window(None, 0, 0, 10, 10).unwrap();
-        assert_eq!(a3.borrow().get_id(), 3);
-        assert_eq!(b2.borrow().get_id(), 2);
-        assert!(Rc::ptr_eq(&a.get_window_by_id(1).unwrap(), &a1));
+        assert_eq!(a3.borrow().get_id(), first_generated + 2);
+        assert_eq!(b2.borrow().get_id(), first_generated + 1);
+        assert!(Rc::ptr_eq(&a.get_window_by_id(first_generated).unwrap(), &a1));
         assert!(!Rc::ptr_eq(&a1, &b1));
     }
 }
