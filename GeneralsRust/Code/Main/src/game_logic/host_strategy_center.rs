@@ -107,6 +107,7 @@
 //! - Not network battle-plan replication (network deferred)
 
 use super::{ObjectId, Weapon};
+use generals_sim::battle_plan::BattlePlanBonuses;
 use serde::{Deserialize, Serialize};
 
 /// Retail HoldTheLinePlanArmorDamageScalar (LESS is better — damage taken mult).
@@ -1356,77 +1357,29 @@ pub fn is_drone_template_name(template_name: &str) -> bool {
     n.contains("drone") || n.contains("spyplane")
 }
 
-/// C++ BattlePlanBonuses delta/state row (Player.h). Scalars multiply into
-/// persistent object state; integer fields drive the three weapon-bonus bits.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct HostBattlePlanBonuses {
-    pub armor_scalar: f32,
-    pub sight_range_scalar: f32,
-    pub bombardment: i32,
-    pub hold_the_line: i32,
-    pub search_and_destroy: i32,
-    pub valid_kind_of: u128,
-    pub invalid_kind_of: u128,
+fn neutral_battle_plan_bonuses() -> BattlePlanBonuses {
+    BattlePlanBonuses {
+        armor_scalar: 1.0,
+        sight_range_scalar: 1.0,
+        bombardment: 0,
+        hold_the_line: 0,
+        search_and_destroy: 0,
+        valid_kind_of: BATTLE_PLAN_VALID_MEMBER_KINDOF_MASK,
+        invalid_kind_of: BATTLE_PLAN_INVALID_MEMBER_KINDOF_MASK,
+    }
 }
 
-impl HostBattlePlanBonuses {
-    /// C++ BattlePlanUpdate::setBattlePlan reset row before the selected plan
-    /// writes only its own fields (BattlePlanUpdate.cpp:766-828).
-    pub(crate) fn neutral() -> Self {
-        Self {
-            armor_scalar: 1.0,
-            sight_range_scalar: 1.0,
-            bombardment: 0,
-            hold_the_line: 0,
-            search_and_destroy: 0,
-            valid_kind_of: BATTLE_PLAN_VALID_MEMBER_KINDOF_MASK,
-            invalid_kind_of: BATTLE_PLAN_INVALID_MEMBER_KINDOF_MASK,
+impl HostBattlePlan {
+    /// Player bonus delta for the selected retail battle plan.
+    pub(crate) fn bonuses(self) -> BattlePlanBonuses {
+        BattlePlanBonuses {
+            armor_scalar: self.army_armor_damage_scalar(),
+            sight_range_scalar: self.army_sight_range_scalar(),
+            bombardment: i32::from(self == Self::Bombardment),
+            hold_the_line: i32::from(self == Self::HoldTheLine),
+            search_and_destroy: i32::from(self == Self::SearchAndDestroy),
+            ..neutral_battle_plan_bonuses()
         }
-    }
-
-    pub(crate) fn for_plan(plan: HostBattlePlan) -> Self {
-        let mut bonus = Self::neutral();
-        match plan {
-            HostBattlePlan::Bombardment => {
-                bonus.bombardment = 1;
-            }
-            HostBattlePlan::HoldTheLine => {
-                bonus.armor_scalar = HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR;
-                bonus.hold_the_line = 1;
-            }
-            HostBattlePlan::SearchAndDestroy => {
-                bonus.search_and_destroy = 1;
-                bonus.sight_range_scalar = SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR;
-            }
-        }
-        bonus
-    }
-
-    /// C++ Player::changeBattlePlan removal inversion (Player.cpp:3444-3458).
-    pub(crate) fn inverted_for_removal(self) -> Self {
-        let mut inverted = self;
-        inverted.armor_scalar = 1.0 / inverted.armor_scalar.max(0.01);
-        inverted.sight_range_scalar = 1.0 / inverted.sight_range_scalar.max(0.01);
-        if inverted.bombardment > 0 {
-            inverted.bombardment = -1;
-        }
-        if inverted.hold_the_line > 0 {
-            inverted.hold_the_line = -1;
-        }
-        if inverted.search_and_destroy > 0 {
-            inverted.search_and_destroy = -1;
-        }
-        inverted
-    }
-
-    /// C++ Player::removeBattlePlanBonusesForObject team-departure inversion
-    /// (Player.cpp:3575-3582).
-    pub(crate) fn inverted_for_team_departure(self) -> Self {
-        let mut inverted = self.inverted_for_removal();
-        inverted.bombardment = inverted.bombardment.min(-1);
-        inverted.hold_the_line = inverted.hold_the_line.min(-1);
-        inverted.search_and_destroy = inverted.search_and_destroy.min(-1);
-        inverted
     }
 }
 
@@ -1882,11 +1835,11 @@ impl HostBattlePlanRegistry {
     pub(crate) fn current_battle_plan_bonuses_for_player(
         &self,
         player_id: u32,
-    ) -> Option<HostBattlePlanBonuses> {
+    ) -> Option<BattlePlanBonuses> {
         if self.num_battle_plans_active_for_player(player_id) <= 0 {
             return None;
         }
-        let mut bonus = HostBattlePlanBonuses::neutral();
+        let mut bonus = neutral_battle_plan_bonuses();
         if self.battle_plan_count_for_player(player_id, HostBattlePlan::Bombardment) > 0 {
             bonus.bombardment = 1;
         }

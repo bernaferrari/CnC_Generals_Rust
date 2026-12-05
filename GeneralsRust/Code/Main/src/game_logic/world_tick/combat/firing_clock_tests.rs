@@ -396,17 +396,13 @@ fn battle_plan_condition_edges_restart_busy_weapon_even_without_rof_change() {
     let delay = expected.next_int(30, 90) as u32;
     world.apply_battle_plan_bonus_delta_to_object(
         shooter,
-        crate::game_logic::host_strategy_center::HostBattlePlanBonuses::for_plan(
-            HostBattlePlan::Bombardment,
-        ),
+        HostBattlePlan::Bombardment.bonuses(),
     );
     assert_eq!(world.objects[&shooter].weapon.as_ref().unwrap().next_fire_frame, 35 + delay);
     assert_eq!(world.logic_random.seed_words(), expected.seed_words());
     world.apply_battle_plan_bonus_delta_to_object(
         shooter,
-        crate::game_logic::host_strategy_center::HostBattlePlanBonuses::for_plan(
-            HostBattlePlan::Bombardment,
-        ),
+        HostBattlePlan::Bombardment.bonuses(),
     );
     assert_eq!(world.logic_random.seed_words(), expected.seed_words(),
         "an unchanged condition must not replay the callback");

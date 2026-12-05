@@ -28,6 +28,7 @@ use game_engine::common::system::radar::RadarEventType;
 use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use game_engine::common::thing::update_module::{UpdateModulePtr, UpdateScheduleContext};
+use generals_sim::battle_plan::BattlePlanBonuses;
 use std::sync::{Arc, RwLock};
 
 /// Existing standalone update bridge. Production ModuleUpdateProxy dispatch
@@ -126,17 +127,6 @@ pub enum TransitionStatus {
     Unpacking = 1,
     Active = 2,
     Packing = 3,
-}
-
-#[derive(Debug, Clone)]
-pub struct BattlePlanBonuses {
-    pub armor_scalar: f32,
-    pub sight_range_scalar: f32,
-    pub bombardment: i32,
-    pub search_and_destroy: i32,
-    pub hold_the_line: i32,
-    pub valid_kind_of: KindOfMask,
-    pub invalid_kind_of: KindOfMask,
 }
 
 #[derive(Debug, Clone)]

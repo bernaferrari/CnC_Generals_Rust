@@ -895,7 +895,7 @@ fn eject_pilot_parachute_open_fudge_and_free_fall_damage_residual() {
 fn parachute_loss_falling_damage_observes_defensive_body_scalar() {
     use crate::game_logic::combat::DamageType;
     use crate::game_logic::host_strategy_center::{
-        HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR, HostBattlePlan, HostBattlePlanBonuses,
+        HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR, HostBattlePlan,
     };
     use crate::game_logic::host_usa_pilot::{
         free_fall_damage_amount, significantly_above_terrain_threshold,
@@ -916,7 +916,7 @@ fn parachute_loss_falling_damage_observes_defensive_body_scalar() {
         .unwrap();
     assert!(logic.apply_battle_plan_bonus_delta_to_object(
         rider,
-        HostBattlePlanBonuses::for_plan(HostBattlePlan::HoldTheLine),
+        HostBattlePlan::HoldTheLine.bonuses(),
     ));
     let expected = {
         let object = logic.host_object_mut(rider).unwrap();

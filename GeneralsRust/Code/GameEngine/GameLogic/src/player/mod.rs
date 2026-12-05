@@ -17,7 +17,7 @@ pub(in crate::player) use crate::common::*;
 pub(in crate::player) use crate::helpers::TheGameLogic;
 pub(in crate::player) use crate::modules::AIUpdateInterfaceExt;
 pub(in crate::player) use crate::object::Object;
-pub(in crate::player) use crate::object::behavior::battle_plan_update::BattlePlanBonuses;
+pub(in crate::player) use generals_sim::battle_plan::BattlePlanBonuses;
 pub(in crate::player) use crate::object::special_power_template::SpecialPowerTemplate;
 pub(in crate::player) use crate::object_manager::get_object_manager;
 pub(in crate::player) use crate::special_power_module::integration::{FrameCount, PlayerInterface};

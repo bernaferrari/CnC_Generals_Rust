@@ -68,7 +68,7 @@ impl GameLogic {
     pub(in crate::game_logic) fn apply_battle_plan_bonus_delta_to_object(
         &mut self,
         id: ObjectId,
-        bonus: crate::game_logic::host_strategy_center::HostBattlePlanBonuses,
+        bonus: generals_sim::battle_plan::BattlePlanBonuses,
     ) -> bool {
         use crate::game_logic::host_strategy_center::HostBattlePlan;
 
@@ -216,7 +216,7 @@ impl GameLogic {
         center_id: ObjectId,
     ) {
         use crate::game_logic::host_strategy_center::{
-            HostBattlePlanBonuses, HostBattlePlanTransition,
+            HostBattlePlanTransition,
         };
         let Some((player_id, plan)) = self
             .battle_plans
@@ -243,7 +243,7 @@ impl GameLogic {
             .active_center_battle_plan_count_for_player(player_id, plan);
         self.battle_plans.clear_door_for_center(center_id);
         if count_before_delete == 1 {
-            let inverted = HostBattlePlanBonuses::for_plan(plan).inverted_for_removal();
+            let inverted = plan.bonuses().inverted_for_removal();
             self.apply_battle_plan_delta_to_player_objects(player_id, team, inverted);
         }
         if self.battle_plans.active_plan_for_player(player_id) == Some(plan) {
@@ -270,7 +270,7 @@ impl GameLogic {
         &mut self,
         player_id: u32,
         fallback_team: Team,
-        bonus: crate::game_logic::host_strategy_center::HostBattlePlanBonuses,
+        bonus: generals_sim::battle_plan::BattlePlanBonuses,
     ) -> u32 {
         let candidates: Vec<ObjectId> = self
             .objects
@@ -1088,7 +1088,7 @@ impl GameLogic {
         paralyze_on_none: bool,
     ) {
         use crate::game_logic::host_strategy_center::{
-            HostBattlePlan, HostBattlePlanBonuses, HostBattlePlanTransition,
+            HostBattlePlan, HostBattlePlanTransition,
             STRATEGY_CENTER_HOLD_THE_LINE_MAX_HEALTH_SCALAR,
             apply_strategy_center_search_and_destroy_sight, battle_plan_paralyze_until_frame,
             is_strategy_center_template, remove_strategy_center_search_and_destroy_sight,
@@ -1113,7 +1113,7 @@ impl GameLogic {
         // behavior, but route removal through the same inverted scalar mechanics.
         let Some(center_id) = strategy_center_id else {
             if let Some(prev) = self.battle_plans.active_plan_for_player(player_id) {
-                let inverted = HostBattlePlanBonuses::for_plan(prev).inverted_for_removal();
+                let inverted = prev.bonuses().inverted_for_removal();
                 self.apply_battle_plan_delta_to_player_objects(player_id, team, inverted);
             }
             if plan.is_none() {
@@ -1146,7 +1146,7 @@ impl GameLogic {
                 return;
             }
             let Some(new_plan) = plan else { return };
-            let bonus = HostBattlePlanBonuses::for_plan(new_plan);
+            let bonus = new_plan.bonuses();
             let buffs = self.apply_battle_plan_delta_to_player_objects(player_id, team, bonus);
             self.battle_plans.set_active_plan(player_id, new_plan);
             self.battle_plans
@@ -1232,7 +1232,7 @@ impl GameLogic {
                 .active_center_battle_plan_count_for_player(player_id, prev)
                 == 0
             {
-                let inverted = HostBattlePlanBonuses::for_plan(prev).inverted_for_removal();
+                let inverted = prev.bonuses().inverted_for_removal();
                 self.apply_battle_plan_delta_to_player_objects(player_id, team, inverted);
             }
 
@@ -1411,7 +1411,7 @@ impl GameLogic {
             .active_center_battle_plan_count_for_player(player_id, plan)
             == 1
         {
-            let bonus = HostBattlePlanBonuses::for_plan(plan);
+            let bonus = plan.bonuses();
             buffs = self.apply_battle_plan_delta_to_player_objects(player_id, team, bonus);
         }
 

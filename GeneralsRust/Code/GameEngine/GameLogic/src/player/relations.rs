@@ -289,18 +289,7 @@ impl Player {
         if add_bonus {
             self.apply_battle_plan_bonuses_for_player_objects_internal(bonus, owner);
         } else if remove_bonus {
-            let mut inverted = bonus.clone();
-            inverted.armor_scalar = 1.0 / inverted.armor_scalar.max(0.01);
-            inverted.sight_range_scalar = 1.0 / inverted.sight_range_scalar.max(0.01);
-            if inverted.bombardment > 0 {
-                inverted.bombardment = -1;
-            }
-            if inverted.hold_the_line > 0 {
-                inverted.hold_the_line = -1;
-            }
-            if inverted.search_and_destroy > 0 {
-                inverted.search_and_destroy = -1;
-            }
+            let inverted = bonus.inverted_for_removal();
             self.apply_battle_plan_bonuses_for_player_objects_internal(&inverted, owner);
         }
     }
@@ -411,13 +400,7 @@ impl Player {
             return;
         };
 
-        let mut inverted = bonuses.clone();
-        inverted.armor_scalar = 1.0 / inverted.armor_scalar.max(0.01);
-        inverted.sight_range_scalar = 1.0 / inverted.sight_range_scalar.max(0.01);
-        inverted.bombardment = -1;
-        inverted.search_and_destroy = -1;
-        inverted.hold_the_line = -1;
-
+        let inverted = bonuses.inverted_for_team_departure();
         self.local_apply_battle_plan_bonuses_to_object(obj, &inverted);
     }
 
@@ -439,7 +422,7 @@ impl Player {
             existing.search_and_destroy =
                 (existing.search_and_destroy + bonus.search_and_destroy).max(0);
         } else {
-            self.battle_plan_bonuses = Some(bonus.clone());
+            self.battle_plan_bonuses = Some(*bonus);
         }
 
         // Preserve the owned-object order, including the current owner at its

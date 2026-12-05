@@ -5,6 +5,7 @@
 pub mod a10_delivery;
 pub mod angry_mob;
 pub mod armor;
+pub mod battle_plan;
 pub mod beacon;
 pub mod bridge_behavior;
 pub mod build_list;

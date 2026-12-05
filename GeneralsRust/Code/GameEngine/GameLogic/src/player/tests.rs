@@ -169,9 +169,16 @@ fn player_crc_includes_battle_plan_bonus_payload_like_cpp() {
     {
         let mut core_crc = crate::system::game_logic::LogicXferCrc::new();
         with_bonus.write_crc(&mut core_crc).unwrap();
-        // Core's existing versioned u128 mask encoding.
-        assert_eq!(core_crc.get_crc(), 0xc188_6000);
+        assert_eq!(core_crc.get_crc(), 0x2b82_0164);
         assert_eq!(player_crc(&with_bonus), core_crc.get_crc());
+
+        let bonus = with_bonus.battle_plan_bonuses.as_mut().unwrap();
+        bonus.valid_kind_of |= 1 << 35;
+        bonus.invalid_kind_of |= 1 << 100;
+        assert_eq!(player_crc(&with_bonus), core_crc.get_crc());
+
+        with_bonus.battle_plan_bonuses.as_mut().unwrap().valid_kind_of ^= 1;
+        assert_eq!(player_crc(&with_bonus), 0x2b82_0174);
     }
 }
 
