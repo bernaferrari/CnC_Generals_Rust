@@ -19,6 +19,74 @@ fn warehouse_action_out_of_range(docker: &Object, warehouse: &Object) -> bool {
 }
 
 impl GameLogic {
+    /// Apply the warehouse's cripple response before asking it for new clearance.
+    /// The collector's DockingWarehouse phase starts on entry and persists while
+    /// it waits for the next box, so moving the object does not change that phase.
+    fn handle_crippled_warehouse_docker(
+        &mut self,
+        warehouse_id: ObjectId,
+        collector_id: ObjectId,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<bool> {
+        use crate::game_logic::host_supply_gather::{
+            DockCrippleVictimAction, dock_cripple_victim_action,
+        };
+        let owns_crippled_dock = self.objects.get(&warehouse_id).is_some_and(|warehouse| {
+            warehouse.dock_active_docker == Some(collector_id)
+                && matches!(
+                    warehouse.body_damage_state,
+                    generals_sim::object::BodyDamageType::ReallyDamaged
+                        | generals_sim::object::BodyDamageType::Rubble
+                )
+        });
+        if !owns_crippled_dock {
+            return Ok(false);
+        }
+        self.sync_host_dock_queue_cancellations_for_dock(warehouse_id);
+        self.apply_pending_host_dock_cancellation_effects();
+        if self
+            .objects
+            .get(&warehouse_id)
+            .and_then(|dock| dock.dock_active_docker)
+            != Some(collector_id)
+        {
+            return Ok(false);
+        }
+
+        let Some(collector) = self.objects.get(&collector_id) else {
+            return Ok(false);
+        };
+        let inside = collector.supply_truck_state == SupplyTruckState::DockingWarehouse;
+        let airborne = collector.is_kind_of(KindOf::Aircraft) || collector.status.airborne_target;
+        match dock_cripple_victim_action(true, inside, airborne) {
+            DockCrippleVictimAction::KillGround => {
+                if let Some(object) = self.objects.get_mut(&collector_id) {
+                    Self::mark_object_destroyed_authority_aware(
+                        object,
+                        None,
+                        &mut self.health_events,
+                    );
+                }
+                self.mark_object_for_destruction_with_effects(collector_id, None, effects)?;
+            }
+            DockCrippleVictimAction::IdleAndForceWanting => {
+                self.stop_attack_decision_aware(collector_id);
+                self.set_ai_state_decision_aware_with_effects(
+                    collector_id,
+                    AIState::Idle,
+                    effects,
+                )?;
+                if let Some(object) = self.objects.get_mut(&collector_id) {
+                    object.supply_truck_force_pending = true;
+                    object.supply_truck_state = SupplyTruckState::Wanting;
+                }
+            }
+            DockCrippleVictimAction::None => return Ok(true),
+        }
+        self.release_dock_if_holder(warehouse_id, collector_id);
+        Ok(true)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn tick_gathering_support_state(
         &mut self,
@@ -84,6 +152,11 @@ impl GameLogic {
             self.path_approach_with_state(object_id, source_pos, AIState::Gathering);
             return Ok(());
         }
+        if source_is_warehouse
+            && self.handle_crippled_warehouse_docker(source_id, object_id, effects)?
+        {
+            return Ok(());
+        }
         if source_is_warehouse && !(self.try_claim_dock(source_id, object_id)?) {
             return Ok(());
         }
@@ -126,48 +199,6 @@ impl GameLogic {
                     warehouse_action_out_of_range(docker, warehouse)
                 });
 
-        if source_is_warehouse {
-            let crippled = self.objects.get(&source_id).is_some_and(|s| {
-                matches!(
-                    s.body_damage_state,
-                    generals_sim::object::BodyDamageType::ReallyDamaged
-                        | generals_sim::object::BodyDamageType::Rubble
-                )
-            });
-            if crippled {
-                let airborne = self
-                    .objects
-                    .get(&object_id)
-                    .is_some_and(|o| o.is_kind_of(KindOf::Aircraft) || o.status.airborne_target);
-                let inside = !warehouse_too_far;
-                match crate::game_logic::host_supply_gather::dock_cripple_victim_action(
-                                true, inside, airborne,
-                            ) {
-                                crate::game_logic::host_supply_gather::DockCrippleVictimAction::KillGround => {
-                                    if let Some(obj) = self.objects.get_mut(&object_id) {
-                                        Self::mark_object_destroyed_authority_aware(
-                                            obj,
-                                            None,
-                                            &mut self.health_events,
-                                        );
-                                    }
-                                    self.mark_object_for_destruction_with_effects(object_id, None, effects)?;
-                                }
-                                crate::game_logic::host_supply_gather::DockCrippleVictimAction::IdleAndForceWanting => {
-                                    if let Some(obj) = self.objects.get_mut(&object_id) {
-                                        obj.supply_truck_force_pending = true;
-                                        obj.supply_truck_state = SupplyTruckState::Wanting;
-                                    }
-                                    self.stop_attack_decision_aware(object_id);
-                                    self.set_ai_state_decision_aware_with_effects(object_id, AIState::Idle, effects)?;
-                                }
-                                crate::game_logic::host_supply_gather::DockCrippleVictimAction::None => {}
-                            }
-                self.release_dock_if_holder(source_id, object_id);
-
-                return Ok(());
-            }
-        }
         let (is_full, depleted) = if source_is_warehouse {
             let carried = self.objects.get(&object_id).map_or(0, |o| o.carried_supply_boxes());
             let Some(metadata) = collector_metadata else {

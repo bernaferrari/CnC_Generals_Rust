@@ -690,6 +690,69 @@ fn warehouses_keep_script_values_and_heal_clocks_per_world() {
 }
 
 #[test]
+fn crippled_warehouse_releases_an_approaching_collector_and_kills_one_inside() {
+    use crate::game_logic::{SupplyTruckState, host_usa_pilot::HostDeathType};
+    use crate::game_logic::combat::DamageType;
+    use crate::game_logic::object::DamageHitContext;
+
+    fn world(inside: bool) -> (GameLogic, ObjectId, ObjectId) {
+        let mut world = GameLogic::new();
+        admit_supply_spawn_fixture_with(
+            &mut world,
+            "CrippleProbeCenter",
+            "CrippleProbeCollector",
+            "",
+            FINITE_WAREHOUSE,
+        );
+        world.add_player(Player::new(0, Team::USA, "USA", true));
+        let warehouse = world.create_object("FiniteWarehouse", Team::Neutral, Vec3::ZERO).unwrap();
+        let collector = world
+            .create_object_for_player("CrippleProbeCollector", 0, Vec3::ZERO)
+            .unwrap();
+        {
+            let unit = world.host_object_mut(collector).unwrap();
+            unit.target = Some(warehouse);
+            unit.set_ai_state(AIState::Gathering, 0, &mut ObjectAudio::record(&mut Vec::new()));
+        }
+        if inside {
+            world.update_support_states(&[collector], 1.0 / 30.0);
+            assert_eq!(
+                world.host_object(collector).unwrap().supply_truck_state,
+                SupplyTruckState::DockingWarehouse,
+            );
+        } else {
+            assert!(world.try_claim_dock_for_test(warehouse, collector).unwrap());
+            assert_ne!(
+                world.host_object(collector).unwrap().supply_truck_state,
+                SupplyTruckState::DockingWarehouse,
+            );
+        }
+        assert_eq!(world.host_object(warehouse).unwrap().dock_active_docker, Some(collector));
+        (world, warehouse, collector)
+    }
+
+    let (mut inside, warehouse, collector) = world(true);
+    let (mut approaching, peer_warehouse, peer_collector) = world(false);
+    assert_eq!((warehouse, collector), (peer_warehouse, peer_collector));
+    for world in [&mut inside, &mut approaching] {
+        world.apply_owned_damage(
+            warehouse, 80.0, None, DamageType::Unresistable, HostDeathType::Normal, None,
+            &DamageHitContext::default(),
+        ).unwrap();
+        assert_eq!(
+            world.host_object(warehouse).unwrap().body_damage_state,
+            generals_sim::object::BodyDamageType::ReallyDamaged,
+        );
+        world.update_support_states(&[collector], 1.0 / 30.0);
+        assert_eq!(world.host_object(warehouse).unwrap().dock_active_docker, None);
+    }
+    assert!(inside.host_object(collector).is_none_or(|unit| !unit.is_alive()));
+    let survivor = approaching.host_object(collector).unwrap();
+    assert!(survivor.is_alive());
+    assert!(survivor.supply_truck_force_pending);
+}
+
+#[test]
 fn warehouse_crippling_self_heals_after_suppression() {
     use crate::game_logic::DockKind;
     let mut logic = GameLogic::new();
