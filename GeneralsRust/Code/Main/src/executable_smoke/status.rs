@@ -58,6 +58,8 @@ struct StatusSnap {
     present_collect_ms: f32,
     present_terrain_ms: f32,
     present_forward_ms: f32,
+    update_cpu_ms: f32,
+    boot_stages: Vec<(u32, String)>,
 }
 
 fn parse_status(path: &Path) -> Option<StatusSnap> {
@@ -70,6 +72,13 @@ fn parse_status(path: &Path) -> Option<StatusSnap> {
         let Some((k, v)) = line.split_once('=') else {
             continue;
         };
+        if k.trim().starts_with("bootstage.") {
+            if let Some((ms, stage)) = v.trim().split_once('|') {
+                snap.boot_stages
+                    .push((ms.trim().parse().unwrap_or(0), stage.to_string()));
+            }
+            continue;
+        }
         match k.trim() {
             "state" => snap.state = v.trim().to_string(),
             "ui_screen" => snap.ui_screen = v.trim().to_string(),
@@ -81,6 +90,7 @@ fn parse_status(path: &Path) -> Option<StatusSnap> {
             "frame" => snap.frame = v.trim().parse().unwrap_or(0),
             "startup_progress" => snap.startup_progress = v.trim().parse().unwrap_or(0.0),
             "startup_phase" => snap.startup_phase = v.trim().to_string(),
+            "update_cpu_ms" => snap.update_cpu_ms = v.trim().parse().unwrap_or(0.0),
             "selected_count" => snap.selected_count = v.trim().parse().unwrap_or(0),
             "local_mobile_units" => snap.local_mobile_units = v.trim().parse().unwrap_or(0),
             "under_construction" => snap.under_construction = v.trim().parse().unwrap_or(0),

@@ -28,6 +28,8 @@ struct Snap {
     render_terrain_chunks: u32,
     last_gameplay_cmd: String,
     startup_phase: String,
+    update_cpu_ms: f32,
+    boot_stages: Vec<(u32, String)>,
 }
 
 impl Snap {
@@ -60,6 +62,13 @@ fn parse_status(path: &Path) -> Option<Snap> {
         let Some((k, v)) = line.split_once('=') else {
             continue;
         };
+        if k.trim().starts_with("bootstage.") {
+            if let Some((ms, stage)) = v.trim().split_once('|') {
+                s.boot_stages
+                    .push((ms.trim().parse().unwrap_or(0), stage.to_string()));
+            }
+            continue;
+        }
         match k.trim() {
             "state" => s.state = v.trim().to_string(),
             "frame" => s.frame = v.trim().parse().unwrap_or(0),
@@ -74,6 +83,7 @@ fn parse_status(path: &Path) -> Option<Snap> {
             "render_terrain_chunks" => s.render_terrain_chunks = v.trim().parse().unwrap_or(0),
             "last_gameplay_cmd" => s.last_gameplay_cmd = v.trim().to_string(),
             "startup_phase" => s.startup_phase = v.trim().to_string(),
+            "update_cpu_ms" => s.update_cpu_ms = v.trim().parse().unwrap_or(0.0),
             _ => {}
         }
     }
@@ -413,6 +423,23 @@ fn run_mode(
                 eprintln!("lone_eagle_bench: stage| {line}");
             }
         }
+    }
+    if !final_snap.boot_stages.is_empty() {
+        let mut previous_ms = 0u32;
+        for (elapsed_ms, stage) in &final_snap.boot_stages {
+            eprintln!(
+                "lone_eagle_bench: bootstage +{:>5}ms (total {:>5}ms) {stage}",
+                elapsed_ms.saturating_sub(previous_ms),
+                elapsed_ms,
+            );
+            previous_ms = *elapsed_ms;
+        }
+    }
+    if final_snap.update_cpu_ms > 0.0 {
+        eprintln!(
+            "lone_eagle_bench: active update cpu {:.3} ms/frame mean over measured frames",
+            final_snap.update_cpu_ms,
+        );
     }
     if let Some(secs) = boot_to_ingame {
         eprintln!("lone_eagle_bench: summary boot_to_InGame={secs:.2}s launch={launch}");

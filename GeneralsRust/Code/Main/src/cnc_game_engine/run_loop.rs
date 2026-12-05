@@ -247,6 +247,11 @@ pub async fn run_cnc_game_with_archive_images(
             let mut before_logic = |_: &mut CnCGameEngine, _: &FrameTiming| -> std::result::Result<(), String> { Ok(()) };
             let HostFrameUpdate { frame_started, ww3d_elapsed, update_elapsed } =
                 engine.drive_frame_update(&mut last_drive_frame_start, &mut before_logic)?;
+            if matches!(engine.get_state(), GameState::InGame)
+                && let Some(bridge) = runtime_host_bridge.as_mut()
+            {
+                bridge.note_update_cpu(update_elapsed);
+            }
             let dfn = crate::main_services::main_services()
                 .drive_frame_count
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);

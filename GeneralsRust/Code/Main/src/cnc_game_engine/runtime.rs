@@ -155,6 +155,10 @@ pub(super) struct RuntimeHostBridge {
     windowed_occlusion_frames: u64,
     created_at: Instant,
     last_capture_health_log_at: Option<Instant>,
+    boot_stages: Vec<(u32, String)>,
+    last_bootstage_key: String,
+    update_cpu_us_total: u64,
+    update_cpu_samples: u64,
 }
 
 /// Named WND gadgets an OS clicker may aim at (menu → match). Diagnostic only.
@@ -323,6 +327,10 @@ impl RuntimeHostBridge {
             windowed_surface_presents: 0,
             windowed_occlusion_frames: 0,
             created_at: Instant::now(),
+            boot_stages: Vec::new(),
+            last_bootstage_key: String::new(),
+            update_cpu_us_total: 0,
+            update_cpu_samples: 0,
             last_capture_health_log_at: None,
         })
     }
@@ -455,7 +463,20 @@ impl RuntimeHostBridge {
         self.publish_status(snapshot);
     }
 
+    pub(super) fn note_update_cpu(&mut self, elapsed: Duration) {
+        self.update_cpu_us_total = self
+            .update_cpu_us_total
+            .saturating_add(elapsed.as_micros() as u64);
+        self.update_cpu_samples = self.update_cpu_samples.saturating_add(1);
+    }
+
     pub(super) fn publish_status(&mut self, snapshot: &RuntimeHostSnapshot) {
+        let stage_key = format!("{}:{}", snapshot.state, snapshot.startup_phase);
+        if stage_key != self.last_bootstage_key {
+            let elapsed_ms = self.created_at.elapsed().as_millis() as u32;
+            self.boot_stages.push((elapsed_ms, stage_key.clone()));
+            self.last_bootstage_key = stage_key;
+        }
         let mut payload = String::new();
         payload.push_str(&format!("state={}\n", snapshot.state));
         payload.push_str(&format!(
@@ -471,6 +492,16 @@ impl RuntimeHostBridge {
             snapshot.startup_progress.clamp(0.0, 1.0)
         ));
         payload.push_str(&format!("startup_phase={}\n", snapshot.startup_phase));
+        for (index, (elapsed_ms, stage)) in self.boot_stages.iter().enumerate() {
+            payload.push_str(&format!("bootstage.{index}={elapsed_ms}|{stage}\n"));
+        }
+        if self.update_cpu_samples > 0 {
+            let mean_us = self.update_cpu_us_total / self.update_cpu_samples;
+            payload.push_str(&format!(
+                "update_cpu_ms={:.3}\n",
+                mean_us as f64 / 1000.0
+            ));
+        }
         payload.push_str(&format!("map={}\n", snapshot.map));
         payload.push_str(&format!("frame={}\n", snapshot.frame));
         payload.push_str(&format!(
