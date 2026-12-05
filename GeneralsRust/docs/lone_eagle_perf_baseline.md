@@ -1,5 +1,26 @@
 # Lone Eagle performance baseline
 
+## Headless release repeats on 2026-12-04
+
+The `7599d0b5a` retail release ran Lone Eagle three times on an Apple M2 Max
+with 12 logical CPUs. Each run used a fresh profile and measured wall-clock
+time after entering the match and settling for 30 logic ticks. The last
+prelaunch CPU sample was 79.64%, 88.88%, and 79.30% idle, respectively.
+
+| Run | Boot to InGame | Logic ticks | Host updates | ms/tick |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 17.22 s | 300 | 282 | 32.981 |
+| 2 | 12.86 s | 301 | 285 | 33.205 |
+| 3 | 13.35 s | 301 | 287 | 33.425 |
+
+The median was **33.205 ms/tick**. The display was asleep at the initial check
+and the session was locked at each launch. This series covers headless timing.
+The windowed measurements below are from earlier runs.
+
+Set `LONE_EAGLE_BENCH_MODE=headless` or `LONE_EAGLE_BENCH_MODE=windowed` to
+run a single mode. Unset the variable or use `both` for the two-mode run.
+Use `LONE_EAGLE_BENCH_OUTPUT_DIR` to write each capture to its own directory.
+
 ## Release run on 2026-12-04
 
 Retail Lone Eagle used the `daa602596` release executable carried by

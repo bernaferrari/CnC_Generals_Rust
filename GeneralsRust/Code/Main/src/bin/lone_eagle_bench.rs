@@ -1,6 +1,7 @@
 //! Lone Eagle performance baseline: headless N-tick sim + windowed N-frame present.
 //!
 //! Writes the baseline under `LONE_EAGLE_BENCH_OUTPUT_DIR` or `GeneralsRust/docs`.
+//! Set `LONE_EAGLE_BENCH_MODE` to `windowed` or `headless` to run one mode.
 //! Set `LONE_EAGLE_BENCH_SAMPLE=1` to include a macOS call stack capture.
 
 use generals_main::executable_smoke::SmokeOptions;
@@ -589,6 +590,18 @@ fn main() {
             .and_then(|s| s.parse().ok())
             .unwrap_or(600),
     );
+    let windowed = ("windowed", 1280, 720, n_frames);
+    let headless = ("headless", 640, 480, 1);
+    let both = [windowed, headless];
+    let modes = match std::env::var("LONE_EAGLE_BENCH_MODE").as_deref() {
+        Err(std::env::VarError::NotPresent) | Ok("both") => &both[..],
+        Ok("windowed") => std::slice::from_ref(&windowed),
+        Ok("headless") => std::slice::from_ref(&headless),
+        _ => {
+            eprintln!("lone_eagle_bench: LONE_EAGLE_BENCH_MODE must be both, windowed, or headless");
+            std::process::exit(2);
+        }
+    };
     let Some(options) = SmokeOptions::discover_retail() else {
         eprintln!("lone_eagle_bench: SKIP retail missing");
         std::process::exit(0);
@@ -609,63 +622,40 @@ fn main() {
     let mut rows = Vec::new();
     let mut notes = String::new();
 
-    // WINDOWED_FIRST
-    match run_mode(
-        "windowed",
-        1280,
-        720,
-        n_ticks,
-        n_frames,
-        timeout,
-        &map,
-        &docs_dir,
-        &options,
-    ) {
-        Ok(r) => {
-            eprintln!(
-                "lone_eagle_bench: windowed ms/frame={:.3} gpu_fps={:.2} surface_fps={} logic_hz={:.2} present_ms={:.3} (collect={:.3} terrain={:.3} forward={:.3}) radar_pixels={}",
-                r.ms_per_frame,
-                1000.0 / r.ms_per_frame,
-                r.surface_fps().map_or_else(|| "unknown".to_owned(), |fps| format!("{fps:.2}")),
-                1000.0 / r.ms_per_tick,
-                r.avg_present_ms,
-                r.avg_collect_ms,
-                r.avg_terrain_ms,
-                r.avg_forward_ms,
-                r.peak_radar_pixels
-            );
-            rows.push(r);
-        }
-        Err(e) => {
-            eprintln!("lone_eagle_bench: windowed FAIL {e}");
-            notes.push_str(&format!("- windowed failed: {e}\n"));
-        }
-    }
-
-    match run_mode(
-        "headless",
-        640,
-        480,
-        n_ticks,
-        1,
-        timeout,
-        &map,
-        &docs_dir,
-        &options,
-    ) {
-        Ok(r) => {
-            eprintln!(
-                "lone_eagle_bench: headless ms/tick={:.3} ticks={} radar_pixels={}",
-                r.ms_per_tick, r.ticks, r.peak_radar_pixels
-            );
-            rows.push(r);
-        }
-        Err(e) => {
-            eprintln!("lone_eagle_bench: headless FAIL {e}");
-            notes.push_str(&format!("- headless failed: {e}\n"));
+    for &(mode, width, height, frames) in modes {
+        match run_mode(
+            mode, width, height, n_ticks, frames, timeout, &map, &docs_dir, &options,
+        ) {
+            Ok(r) => {
+                if mode == "windowed" {
+                    eprintln!(
+                        "lone_eagle_bench: windowed ms/frame={:.3} gpu_fps={:.2} surface_fps={} logic_hz={:.2} present_ms={:.3} (collect={:.3} terrain={:.3} forward={:.3}) radar_pixels={}",
+                        r.ms_per_frame,
+                        1000.0 / r.ms_per_frame,
+                        r.surface_fps().map_or_else(|| "unknown".to_owned(), |fps| format!("{fps:.2}")),
+                        1000.0 / r.ms_per_tick,
+                        r.avg_present_ms,
+                        r.avg_collect_ms,
+                        r.avg_terrain_ms,
+                        r.avg_forward_ms,
+                        r.peak_radar_pixels
+                    );
+                } else {
+                    eprintln!(
+                        "lone_eagle_bench: headless ms/tick={:.3} ticks={} radar_pixels={}",
+                        r.ms_per_tick,
+                        r.ticks,
+                        r.peak_radar_pixels
+                    );
+                }
+                rows.push(r);
+            }
+            Err(error) => {
+                eprintln!("lone_eagle_bench: {mode} FAIL {error}");
+                notes.push_str(&format!("- {mode} failed: {error}\n"));
+            }
         }
     }
-
 
     if notes.is_empty() {
         notes.push_str("- Baseline captured successfully.\n");
@@ -675,7 +665,7 @@ fn main() {
         std::process::exit(1);
     }
     println!("lone_eagle_bench: wrote {}", docs_path.display());
-    if rows.len() != 2 {
+    if rows.len() != modes.len() {
         std::process::exit(1);
     }
 }
