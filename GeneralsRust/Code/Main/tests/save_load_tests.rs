@@ -156,6 +156,9 @@ fn test_player_snapshot_serialization() {
     let snapshot = PlayerSnapshot {
         id: 0,
         name: "Player 1".to_string(),
+        general_name: String::new(),
+        shared_special_power_cooldowns: std::collections::BTreeMap::new(),
+        authored_special_power_timers: std::collections::BTreeMap::new(),
         team: Team::USA,
         is_human: true,
         is_active: true,
