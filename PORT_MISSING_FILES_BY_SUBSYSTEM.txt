@@ -2,6 +2,7 @@
 # LEGACY FILENAME HINTS ONLY; split-aware blockers live in PORT_PROVENANCE_MANIFEST.json
 [Common]
 Source missing:
+Source/Common/RTS/MissionStats.cpp
 Source/Common/System/CopyProtection.cpp
 Source/Common/System/GameMemory.cpp
 Source/Common/System/MemoryInit.cpp
@@ -9,6 +10,7 @@ Include missing:
 Include/Common/CopyProtection.h
 Include/Common/GameMemory.h
 Include/Common/LatchRestore.h
+Include/Common/MissionStats.h
 Include/Common/STLTypedefs.h
 Include/Common/ScopedMutex.h
 

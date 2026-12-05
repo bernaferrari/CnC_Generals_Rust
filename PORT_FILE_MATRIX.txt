@@ -62,7 +62,7 @@ Source | Source/Common/RTS/AcademyStats.cpp | Common/src/rts/academy_stats.rs | 
 Source | Source/Common/RTS/ActionManager.cpp | Common/src/rts/action_manager.rs | FOUND | subsystem=Common
 Source | Source/Common/RTS/Energy.cpp | Common/src/rts/energy.rs | FOUND | subsystem=Common
 Source | Source/Common/RTS/Handicap.cpp | Common/src/rts/handicap.rs | FOUND | subsystem=Common
-Source | Source/Common/RTS/MissionStats.cpp | Common/src/rts/mission_stats.rs | FOUND | subsystem=Common
+Source | Source/Common/RTS/MissionStats.cpp | - | MISSING | subsystem=Common
 Source | Source/Common/RTS/Money.cpp | Common/src/rts/money.rs | FOUND | subsystem=Common
 Source | Source/Common/RTS/Player.cpp | Common/src/rts/player.rs | FOUND | subsystem=Common
 Source | Source/Common/RTS/PlayerList.cpp | Common/src/rts/player_list.rs | FOUND | subsystem=Common
@@ -73,7 +73,7 @@ Source | Source/Common/RTS/Science.cpp | Common/src/rts/science.rs | FOUND | sub
 Source | Source/Common/RTS/ScoreKeeper.cpp | Common/src/rts/score_keeper.rs | FOUND | subsystem=Common
 Source | Source/Common/RTS/SpecialPower.cpp | Common/src/rts/special_power.rs | FOUND | subsystem=Common
 Source | Source/Common/RTS/Team.cpp | GameLogic/src/team/mod.rs | FOUND | subsystem=Common
-Source | Source/Common/RTS/TunnelTracker.cpp | Common/src/rts/tunnel_tracker.rs | FOUND | subsystem=Common
+Source | Source/Common/RTS/TunnelTracker.cpp | GameLogic/src/tunnel_tracker.rs | FOUND_BY_BASENAME | subsystem=Common
 Source | Source/Common/RandomValue.cpp | Common/src/random_value.rs | FOUND | subsystem=Common
 Source | Source/Common/Recorder.cpp | Common/src/recorder.rs | FOUND | subsystem=Common
 Source | Source/Common/SkirmishBattleHonors.cpp | Common/src/skirmish_battle_honors.rs | FOUND | subsystem=Common
@@ -657,7 +657,7 @@ Include | Include/Common/MapReaderWriterInfo.h | Common/src/map_reader_writer_in
 Include | Include/Common/MessageStream.h | Common/src/message_stream.rs | FOUND | subsystem=Common
 Include | Include/Common/MiniLog.h | Common/src/mini_log.rs | FOUND | subsystem=Common
 Include | Include/Common/MiscAudio.h | Common/src/misc_audio.rs | FOUND | subsystem=Common
-Include | Include/Common/MissionStats.h | Common/src/rts/mission_stats.rs | FOUND | subsystem=Common
+Include | Include/Common/MissionStats.h | - | MISSING | subsystem=Common
 Include | Include/Common/ModelState.h | Common/src/model_state.rs | FOUND | subsystem=Common
 Include | Include/Common/Module.h | Common/src/thing/module.rs | FOUND | subsystem=Common
 Include | Include/Common/ModuleFactory.h | Common/src/thing/module_factory.rs | FOUND | subsystem=Common
@@ -708,7 +708,7 @@ Include | Include/Common/Thing.h | Common/src/thing/thing.rs | FOUND | subsystem
 Include | Include/Common/ThingFactory.h | Common/src/thing/thing_factory.rs | FOUND | subsystem=Common
 Include | Include/Common/ThingSort.h | Common/src/thing_sort.rs | FOUND | subsystem=Common
 Include | Include/Common/ThingTemplate.h | Common/src/thing/thing_template.rs | FOUND | subsystem=Common
-Include | Include/Common/TunnelTracker.h | Common/src/rts/tunnel_tracker.rs | FOUND | subsystem=Common
+Include | Include/Common/TunnelTracker.h | GameLogic/src/tunnel_tracker.rs | FOUND_BY_BASENAME | subsystem=Common
 Include | Include/Common/UnicodeString.h | Common/src/System/unicode_string.rs | FOUND | subsystem=Common
 Include | Include/Common/UnitTimings.h | Common/src/unit_timings.rs | FOUND | subsystem=Common
 Include | Include/Common/Upgrade.h | Common/src/System/upgrade.rs | FOUND | subsystem=Common

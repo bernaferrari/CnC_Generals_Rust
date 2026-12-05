@@ -42,7 +42,6 @@ pub mod action_manager;
 pub mod energy;
 pub mod handicap;
 pub mod handles;
-pub mod mission_stats;
 pub mod money;
 pub mod multiplayer_rankings;
 pub mod player;
@@ -53,7 +52,6 @@ pub mod resource_gathering_manager;
 pub mod science;
 pub mod score_keeper;
 pub mod special_power;
-pub mod tunnel_tracker;
 
 // Re-export main types for easier access
 pub use academy_stats::{AcademyAdviceInfo, AcademyClassificationType, AcademyStats};
@@ -67,7 +65,6 @@ pub use handles::{
     CommandSetHandle, FrameNumber, ObjectHandle, PlayerHandle, SpecialPowerHandle,
     ThingTemplateHandle, UpgradeHandle,
 };
-pub use mission_stats::MissionStats;
 pub use money::Money;
 pub use multiplayer_rankings::{ELOCalculator, GameMode, PlayerRanking, PlayerTier, RankingSystem};
 pub use player::{
@@ -84,4 +81,3 @@ pub use science::{
 };
 pub use score_keeper::ScoreKeeper;
 pub use special_power::{SpecialPowerStore, SpecialPowerTemplate, SpecialPowerType};
-pub use tunnel_tracker::{INVALID_ID, TunnelDestroyResult, TunnelTracker};

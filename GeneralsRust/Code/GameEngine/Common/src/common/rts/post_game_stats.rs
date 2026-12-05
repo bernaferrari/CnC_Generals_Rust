@@ -1,8 +1,7 @@
 //! Post-Game Statistics System
 //!
 //! Comprehensive statistics screen data for end-of-game analysis.
-//! Aggregates data from MissionStats, ScoreKeeper, and AcademyStats
-//! for display in post-game screens and replays.
+//! Player statistics for display in post-game screens and replays.
 
 use std::collections::HashMap;
 use std::time::Duration;

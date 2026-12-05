@@ -22,7 +22,7 @@ use crate::common::global_data;
 use crate::common::rts::player_template::PlayerTemplate;
 use crate::common::rts::resource_gathering_manager::{ResourceGatheringManager, ResourceWorld};
 use crate::common::rts::{
-    AcademyStats, Energy, Handicap, MissionStats, Money, NameKeyType, PlayerHandle,
+    AcademyStats, Energy, Handicap, Money, NameKeyType, PlayerHandle,
     ProductionPrerequisite, SCIENCE_INVALID, ScienceType, ScoreKeeper,
     get_science_store,
 };
