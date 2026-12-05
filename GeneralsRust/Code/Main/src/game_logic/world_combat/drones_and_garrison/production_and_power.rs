@@ -5,14 +5,15 @@ impl GameLogic {
     pub fn begin_power_plant_rods_extend(&mut self, object_id: ObjectId) -> bool {
         use crate::game_logic::host_enum_table_residual::model_condition_bit_name_index;
         use crate::game_logic::host_special_power_completion_die::rods_extend_frames_for_template;
-        let Some(obj) = self.objects.get_mut(&object_id) else {
+        let Some(obj) = self.objects.get(&object_id) else {
             return false;
         };
-        if obj.power_plant_rods_extended && obj.power_plant_rods_done_frame == 0 {
+        let rods = self.objects.power_plant_rods(object_id).unwrap_or_default();
+        if rods.extended && rods.done_frame == 0 {
             // Already fully extended.
             return false;
         }
-        if obj.power_plant_rods_done_frame > 0 {
+        if rods.done_frame > 0 {
             // Already extending.
             return false;
         }
@@ -26,15 +27,23 @@ impl GameLogic {
             .power_plant_update
             .map(|metadata| metadata.rods_extend_time_frames)
             .unwrap_or_else(|| rods_extend_frames_for_template(&obj.template_name));
-        if let Some(bit) = model_condition_bit_name_index("POWER_PLANT_UPGRADING") {
-            obj.model_condition_bits |= 1u128 << bit;
+        let done_frame = self.frame.saturating_add(frames.max(1));
+        if let Some(obj) = self.objects.get_mut(&object_id) {
+            if let Some(bit) = model_condition_bit_name_index("POWER_PLANT_UPGRADING") {
+                obj.model_condition_bits |= 1u128 << bit;
+            }
+            // Clear upgraded while animating.
+            if let Some(bit) = model_condition_bit_name_index("POWER_PLANT_UPGRADED") {
+                obj.model_condition_bits &= !(1u128 << bit);
+            }
         }
-        // Clear upgraded while animating.
-        if let Some(bit) = model_condition_bit_name_index("POWER_PLANT_UPGRADED") {
-            obj.model_condition_bits &= !(1u128 << bit);
-        }
-        obj.power_plant_rods_done_frame = self.frame.saturating_add(frames.max(1));
-        obj.power_plant_rods_extended = true;
+        self.objects.replace_power_plant_rods(
+            object_id,
+            Some(generals_sim::object::PowerPlantRods {
+                extended: true,
+                done_frame,
+            }),
+        );
         self.special_power_completion_log.record_rods_start();
         true
     }
@@ -53,8 +62,7 @@ impl GameLogic {
         if let Some(bit) = model_condition_bit_name_index("POWER_PLANT_UPGRADED") {
             obj.model_condition_bits &= !(1u128 << bit);
         }
-        obj.power_plant_rods_extended = false;
-        obj.power_plant_rods_done_frame = 0;
+        self.objects.replace_power_plant_rods(object_id, None);
         true
     }
 
@@ -62,25 +70,33 @@ impl GameLogic {
     pub fn update_power_plant_rods(&mut self) {
         use crate::game_logic::host_enum_table_residual::model_condition_bit_name_index;
         let now = self.frame;
+        // Scan in C++ object-list order exactly as the flat fields did; the
+        // sparse roster component only replaces where the state lives.
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| {
-                o.power_plant_rods_done_frame > 0 && o.power_plant_rods_done_frame <= now
+            .filter(|(id, _)| {
+                self.objects
+                    .power_plant_rods(**id)
+                    .is_some_and(|rods| rods.done_frame > 0 && rods.done_frame <= now)
             })
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
-            if let Some(obj) = self.objects.get_mut(&id) {
-                if let Some(bit) = model_condition_bit_name_index("POWER_PLANT_UPGRADING") {
-                    obj.model_condition_bits &= !(1u128 << bit);
-                }
-                if let Some(bit) = model_condition_bit_name_index("POWER_PLANT_UPGRADED") {
-                    obj.model_condition_bits |= 1u128 << bit;
-                }
-                obj.power_plant_rods_done_frame = 0;
-                self.special_power_completion_log.record_rods_complete();
+            let Some(obj) = self.objects.get_mut(&id) else {
+                continue;
+            };
+            if let Some(bit) = model_condition_bit_name_index("POWER_PLANT_UPGRADING") {
+                obj.model_condition_bits &= !(1u128 << bit);
             }
+            if let Some(bit) = model_condition_bit_name_index("POWER_PLANT_UPGRADED") {
+                obj.model_condition_bits |= 1u128 << bit;
+            }
+            if let Some(mut rods) = self.objects.power_plant_rods(id) {
+                rods.done_frame = 0;
+                self.objects.replace_power_plant_rods(id, Some(rods));
+            }
+            self.special_power_completion_log.record_rods_complete();
         }
     }
 

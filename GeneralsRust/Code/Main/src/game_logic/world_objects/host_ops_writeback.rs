@@ -700,10 +700,20 @@ impl GameLogic {
                 id,
                 model_condition_bits,
             } => {
-                if let Some(obj) = self.host_objects_mut().get_mut(&id) {
+                let present = if let Some(obj) = self.host_objects_mut().get_mut(&id) {
                     obj.model_condition_bits = model_condition_bits;
-                    obj.power_plant_rods_done_frame = 0;
-                    obj.power_plant_rods_extended = true;
+                    true
+                } else {
+                    false
+                };
+                if present {
+                    self.host_objects_mut().replace_power_plant_rods(
+                        id,
+                        Some(generals_sim::object::PowerPlantRods {
+                            extended: true,
+                            done_frame: 0,
+                        }),
+                    );
                 }
                 self.special_power_completion_log.record_rods_complete();
             }

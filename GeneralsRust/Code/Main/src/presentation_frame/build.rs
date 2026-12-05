@@ -500,6 +500,10 @@ impl PresentationFrame {
             // One ordinary lookup serves the snapshot. Keep its reset mask and
             // the existing per-field fallbacks for linked teardown objects.
             let canonical = logic.host_object(obj.id);
+            let power_plant_rods = logic
+                .host_objects()
+                .power_plant_rods(obj.id)
+                .unwrap_or_default();
             let body = canonical.unwrap_or(obj);
             let is_beacon = canonical.is_some_and(|actor| {
                 let Some(owner) = actor.owner_player_id else {
@@ -1115,8 +1119,8 @@ impl PresentationFrame {
                 shock_allow_bounce: obj.shock_allow_bounce,
                 shock_grounded_once: obj.shock_grounded_once,
                 shock_stun_frames: obj.shock_stun_frames,
-                power_plant_rods_extended: obj.power_plant_rods_extended,
-                power_plant_rods_done_frame: obj.power_plant_rods_done_frame,
+                power_plant_rods_extended: power_plant_rods.extended,
+                power_plant_rods_done_frame: power_plant_rods.done_frame,
                 jet_slow_death_active: obj.jet_slow_death.is_some(),
                 // Wave 520: AnimationSteeringUpdate turn anim residual.
                 anim_steer_turn: obj

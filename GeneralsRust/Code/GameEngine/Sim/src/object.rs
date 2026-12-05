@@ -24,6 +24,8 @@ pub mod mob_member_slaved_update;
 mod movement;
 pub mod path_progression;
 pub mod path_progression_xy;
+mod power_plant_rods;
+pub use power_plant_rods::PowerPlantRods;
 pub mod radar_extension;
 mod roster;
 pub mod spawn_behavior;

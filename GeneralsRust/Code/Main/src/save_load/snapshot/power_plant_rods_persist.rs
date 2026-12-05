@@ -2,8 +2,10 @@
 //!
 //! C++ `PowerPlantUpdate::xfer` v1 (`PowerPlantUpdate.cpp:117-131`) writes
 //! UpdateModule base plus `m_extended`. Leftover `PowerPlantUpdate::xfer`
-//! writes the same `extended` bool. Live stores
-//! `Object.power_plant_rods_extended` + `power_plant_rods_done_frame`.
+//! writes the same `extended` bool. Live stores the continuation in the
+//! receiving roster's sparse `PowerPlantRods` component; the idle pair
+//! (extended false, done frame 0) is the canonical absent slot exactly
+//! where the legacy flat Object fields skipped capture.
 //! Overcharge persist restores only `overcharge_enabled` and must not
 //! re-fire the enable path (power_provided already includes the bonus).
 //! Rods were never snapshotted — a mid-overcharge save dropped
@@ -11,7 +13,7 @@
 //!
 //! Append a tagged suffix after the historical v9 contain/producer payload
 //! so older decoders ignore the extra bytes. No WorldSnapshot version bump.
-//! Restore writes the two fields only; it never calls
+//! Restore writes the sparse continuation only; it never calls
 //! `begin_power_plant_rods_extend` or `enable_overcharge`.
 
 use super::ObjectSnapshot;
@@ -60,14 +62,17 @@ pub(super) fn prepare<'a>(
 
 fn capture(game_logic: &GameLogic) -> Vec<PowerPlantRodsRecordSnapshot> {
     let mut plants = Vec::new();
-    for (id, object) in game_logic.host_objects().registered() {
-        if !object.power_plant_rods_extended && object.power_plant_rods_done_frame == 0 {
+    let objects = game_logic.host_objects();
+    for (id, _) in objects.registered() {
+        // Sparse slots are never idle, so every retained continuation emits
+        // exactly the row the legacy flat fields captured.
+        let Some(rods) = objects.power_plant_rods(*id) else {
             continue;
-        }
+        };
         plants.push(PowerPlantRodsRecordSnapshot {
             object_id: *id,
-            rods_extended: object.power_plant_rods_extended,
-            done_frame: object.power_plant_rods_done_frame,
+            rods_extended: rods.extended,
+            done_frame: rods.done_frame,
         });
     }
     plants.sort_unstable_by_key(|entry| entry.object_id.0);
@@ -90,18 +95,25 @@ pub(super) fn validate_typed_payload(
 }
 
 pub(super) fn apply(plants: &[PowerPlantRodsRecordSnapshot], game_logic: &mut GameLogic) {
-    for object in game_logic.host_objects_mut().registered_values_mut() {
-        object.power_plant_rods_extended = false;
-        object.power_plant_rods_done_frame = 0;
-    }
+    // The legacy flat-field reset loop cleared every live object; clearing
+    // the sparse component is the same reset because slots only ever hold
+    // non-idle continuations.
+    game_logic.host_objects_mut().clear_power_plant_rods();
     for entry in plants {
-        let Some(object) = game_logic.host_object_mut(entry.object_id) else {
+        if game_logic.host_object(entry.object_id).is_none() {
             continue;
-        };
+        }
         // C++ loadPostProcess does not re-run extendRods. Live overcharge
         // persist already stamps the module flag without re-firing enable.
-        object.power_plant_rods_extended = entry.rods_extended;
-        object.power_plant_rods_done_frame = entry.done_frame;
+        // An idle row writes the canonical absent slot, matching the legacy
+        // flat fields bit-for-bit.
+        game_logic.host_objects_mut().replace_power_plant_rods(
+            entry.object_id,
+            Some(generals_sim::object::PowerPlantRods {
+                extended: entry.rods_extended,
+                done_frame: entry.done_frame,
+            }),
+        );
     }
 }
 
@@ -128,10 +140,15 @@ mod tests {
             .expect("plant");
         {
             let object = source.host_object_mut(plant).expect("plant obj");
-            object.power_plant_rods_extended = true;
-            object.power_plant_rods_done_frame = 120;
             object.set_overcharge_enabled(true);
         }
+        source.host_objects_mut().replace_power_plant_rods(
+            plant,
+            Some(generals_sim::object::PowerPlantRods {
+                extended: true,
+                done_frame: 120,
+            }),
+        );
 
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
@@ -147,9 +164,13 @@ mod tests {
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
 
+        let rods = restored
+            .host_objects()
+            .power_plant_rods(plant)
+            .expect("restored rods continuation");
+        assert!(rods.extended);
+        assert_eq!(rods.done_frame, 120);
         let loaded = restored.host_object(plant).expect("restored plant");
-        assert!(loaded.power_plant_rods_extended);
-        assert_eq!(loaded.power_plant_rods_done_frame, 120);
         assert!(
             loaded.overcharge_enabled,
             "overcharge flag stays; enable path is not re-fired"
@@ -180,9 +201,10 @@ mod tests {
         assert!(source.begin_power_plant_rods_extend(plant));
         assert_eq!(
             source
-                .host_object(plant)
+                .host_objects()
+                .power_plant_rods(plant)
                 .unwrap()
-                .power_plant_rods_done_frame,
+                .done_frame,
             deadline
         );
 
@@ -207,14 +229,16 @@ mod tests {
         for world in [&mut source, &mut restored] {
             world.frame = deadline - 1;
             world.update_power_plant_rods();
+            let rods = world.host_objects().power_plant_rods(plant).unwrap();
+            assert_eq!(rods.done_frame, deadline);
             let object = world.host_object(plant).unwrap();
-            assert_eq!(object.power_plant_rods_done_frame, deadline);
             assert_ne!(object.model_condition_bits & (1 << upgrading), 0);
             world.frame = deadline;
             world.update_power_plant_rods();
+            let rods = world.host_objects().power_plant_rods(plant).unwrap();
+            assert!(rods.extended);
+            assert_eq!(rods.done_frame, 0);
             let object = world.host_object(plant).unwrap();
-            assert!(object.power_plant_rods_extended);
-            assert_eq!(object.power_plant_rods_done_frame, 0);
             assert_eq!(object.model_condition_bits & (1 << upgrading), 0);
             assert_ne!(object.model_condition_bits & (1 << upgraded), 0);
         }
@@ -236,8 +260,10 @@ mod tests {
             .unwrap();
         let object = restored.host_object(plant).unwrap();
         assert_eq!(object.stealth_frames_granted, timer);
-        assert!(!object.power_plant_rods_extended);
-        assert_eq!(object.power_plant_rods_done_frame, 0);
+        assert!(
+            restored.host_objects().power_plant_rods(plant).is_none(),
+            "an unrelated timer never manufactures a rods continuation"
+        );
     }
 
     #[test]
@@ -264,9 +290,10 @@ mod tests {
         assert_eq!(restored.frame, 60);
         assert_eq!(
             restored
-                .host_object(plant)
+                .host_objects()
+                .power_plant_rods(plant)
                 .unwrap()
-                .power_plant_rods_done_frame,
+                .done_frame,
             90
         );
     }
@@ -310,9 +337,10 @@ mod tests {
         assert_eq!(receiving.frame, 60);
         assert_eq!(
             receiving
-                .host_object(receiving_plant)
+                .host_objects()
+                .power_plant_rods(receiving_plant)
                 .unwrap()
-                .power_plant_rods_done_frame,
+                .done_frame,
             90
         );
     }
@@ -328,14 +356,17 @@ mod tests {
         let plant = logic
             .create_object("AmericaPowerPlant", Team::USA, Vec3::ZERO)
             .expect("plant");
-        {
-            let object = logic.host_object_mut(plant).expect("plant obj");
-            object.power_plant_rods_extended = true;
-            object.power_plant_rods_done_frame = 44;
-        }
+        logic.host_objects_mut().replace_power_plant_rods(
+            plant,
+            Some(generals_sim::object::PowerPlantRods {
+                extended: true,
+                done_frame: 44,
+            }),
+        );
         apply(&[], &mut logic);
-        let object = logic.host_object(plant).expect("plant");
-        assert!(!object.power_plant_rods_extended);
-        assert_eq!(object.power_plant_rods_done_frame, 0);
+        assert!(
+            logic.host_objects().power_plant_rods(plant).is_none(),
+            "an absent suffix clears every live rods continuation"
+        );
     }
 }
