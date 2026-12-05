@@ -37,6 +37,16 @@ impl IniParser {
         }
     }
 
+    pub(crate) fn merge_definitions(&mut self, other: HashMap<String, ObjectDefinition>) {
+        for (name, definition) in other {
+            self.definitions.insert(name, definition);
+        }
+    }
+
+    pub(crate) fn into_definitions(self) -> HashMap<String, ObjectDefinition> {
+        self.definitions
+    }
+
     /// Parse INI content from bytes
     pub fn parse_ini_content(&mut self, content: &str, filename: &str) -> Result<usize> {
         self.parse_ini_content_with_overrides(content, filename, false)

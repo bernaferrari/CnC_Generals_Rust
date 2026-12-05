@@ -374,20 +374,54 @@ impl WW3DAssetManager {
             return Ok(());
         }
 
+        let worker_count = std::thread::available_parallelism()
+            .map(|count| count.get())
+            .unwrap_or(4)
+            .min(sources.len().max(1));
+        let chunk_size = sources.len().max(1).div_ceil(worker_count);
+        let mut chunk_results: Vec<(usize, crate::assets::ini_parser::IniParser, usize, Vec<String>)> =
+            std::thread::scope(|scope| {
+                let mut handles = Vec::new();
+                for (chunk_index, chunk) in sources.chunks(chunk_size).enumerate() {
+                    handles.push(scope.spawn(move || {
+                        let mut local_parser = crate::assets::ini_parser::IniParser::new();
+                        let mut chunk_loaded = 0usize;
+                        let mut errors = Vec::new();
+                        for (ini_file, content) in chunk {
+                            match local_parser.parse_ini_content(content, ini_file) {
+                                Ok(count) => {
+                                    debug!("✅ Loaded {} objects from {}", count, ini_file);
+                                    chunk_loaded += count;
+                                }
+                                Err(e) => {
+                                    errors.push(format!("{ini_file}: {e}"));
+                                }
+                            }
+                        }
+                        (chunk_index, local_parser, chunk_loaded, errors)
+                    }));
+                }
+                let mut results = Vec::with_capacity(handles.len());
+                for handle in handles {
+                    if let Ok(result) = handle.join() {
+                        results.push(result);
+                    }
+                }
+                results
+            });
+        chunk_results.sort_by_key(|(chunk_index, _, _, _)| *chunk_index);
         let mut total_objects_loaded = 0;
-        let mut files_processed = 0;
-        for (ini_file, content) in &sources {
-            match self.ini_parser.parse_ini_content(content, ini_file) {
-                Ok(count) => {
-                    debug!("✅ Loaded {} objects from {}", count, ini_file);
-                    total_objects_loaded += count;
-                    files_processed += 1;
-                }
-                Err(e) => {
-                    warn!("⚠️ Failed to parse {}: {}", ini_file, e);
-                }
+        let mut failed_files = 0usize;
+        for (_, local_parser, chunk_loaded, errors) in chunk_results {
+            failed_files += errors.len();
+            for error in errors {
+                warn!("⚠️ Failed to parse {}", error);
             }
+            total_objects_loaded += chunk_loaded;
+            self.ini_parser
+                .merge_definitions(local_parser.into_definitions());
         }
+        let files_processed = sources.len().saturating_sub(failed_files);
         drop(sources);
 
         // Resolve inheritance from the parser's raw definitions, then drop
