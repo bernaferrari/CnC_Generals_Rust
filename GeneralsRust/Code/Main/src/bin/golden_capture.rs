@@ -77,11 +77,11 @@ fn generals_exe() -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-fn status_state(status: &Path) -> Option<String> {
+fn status_value(status: &Path, prefix: &str) -> Option<String> {
     let text = std::fs::read_to_string(status).ok()?;
     text.lines()
-        .find_map(|line| line.strip_prefix("state="))
-        .map(|state| state.trim().to_string())
+        .find_map(|line| line.strip_prefix(prefix))
+        .map(|value| value.trim().to_string())
 }
 
 fn publish_capture(source: &Path, destination: &Path) -> Result<(), String> {
@@ -248,7 +248,7 @@ fn main() {
         }
         if args.scene == Scene::LoneEagle
             && !start_sent
-            && status_state(&status).as_deref() == Some("Menu")
+            && status_value(&status, "state=").as_deref() == Some("Menu")
         {
             start_sent = std::fs::write(
                 &control,
@@ -265,7 +265,19 @@ fn main() {
                 .then_some(())
                 .ok_or_else(|| format!("game exited with {status}"))
         })
-        .and_then(|()| publish_capture(&capture, &args.out));
+        .and_then(|()| {
+            if args.scene == Scene::Shell {
+                let rendered_frame = status_value(&status, "logic_frame=")
+                    .and_then(|value| value.parse::<u32>().ok());
+                if rendered_frame != Some(args.frame) {
+                    return Err(format!(
+                        "shell capture published presentation frame {rendered_frame:?}, expected {}",
+                        args.frame
+                    ));
+                }
+            }
+            publish_capture(&capture, &args.out)
+        });
     if let Err(error) = result {
         eprintln!(
             "golden_capture: FAIL after {:?}: {error}; logs in {}",

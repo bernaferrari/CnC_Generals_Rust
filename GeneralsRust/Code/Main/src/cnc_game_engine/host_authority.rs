@@ -463,8 +463,19 @@ impl CnCGameEngine {
             let _ = budget;
             return Ok(());
         }
+        let previous_frame = self.game_logic.get_frame();
         self.drive_native_command_phase(dt, Some(budget), true)?;
         self.dispatch_game_logic_audio_events();
+        if self.game_logic.game_mode() == GameMode::Shell
+            && self.game_logic.get_frame() != previous_frame
+        {
+            // The menu camera updates independently. Publish the completed
+            // shell tick so Draw also sees current poses and new Objects.
+            let frame = self.host_build_presentation(false)?;
+            self.last_presentation_frame = Some(frame.into());
+            self.render_pipeline
+                .set_presentation_frame(self.last_presentation_frame.clone());
+        }
         Ok(())
     }
 
