@@ -194,7 +194,9 @@ fn mounted_nonfinal_score_waits_on_receiving_checkpoint() {
 #[ignore = "requires mounted Zero Hour Campaign.ini and retail WNDs"]
 fn mounted_nonfinal_score_persists_next_campaign_mission_before_continue() {
     use game_client::gui::callbacks::score_screen::complete_mission_checkpoint;
-    use game_client::gui::campaign_launch_host_bridge::{MenuHostRequest, MenuLaunchSource};
+    use game_client::gui::campaign_launch_host_bridge::{
+        MenuHostRequest, MenuLaunchSource, WndMenuCompletion,
+    };
 
     let _common = CommonServicesScope::new();
     let _main = crate::main_services::MainServicesScope::new();
@@ -207,8 +209,16 @@ fn mounted_nonfinal_score_persists_next_campaign_mission_before_continue() {
     std::thread::sleep(Duration::from_millis(40));
     post_draw(&mut source, &source_world);
     post_draw(&mut peer, &peer_world);
-    let [MenuHostRequest::SaveCampaignCheckpoint(checkpoint)]: [MenuHostRequest; 1] = source
+    let [
+        (
+            MenuHostRequest::SaveCampaignCheckpoint(checkpoint),
+            Some(WndMenuCompletion::CampaignCheckpoint { parent }),
+        ),
+    ]: [_; 1] = source
         .take_menu_host_requests()
+        .into_iter()
+        .map(|request| request.into_parts())
+        .collect::<Vec<_>>()
         .try_into()
         .expect("one mission save request")
     else {
@@ -261,7 +271,7 @@ fn mounted_nonfinal_score_persists_next_campaign_mission_before_continue() {
     assert_eq!(state.rank_points, 13);
 
     peer.with_window_event_effects(Some(facts), |effects| {
-        complete_mission_checkpoint(&checkpoint.score_parent, true, effects)
+        complete_mission_checkpoint(&parent, true, effects)
     });
     assert!(hidden(&peer, CONTINUE));
     assert_eq!(
@@ -270,8 +280,18 @@ fn mounted_nonfinal_score_persists_next_campaign_mission_before_continue() {
             .rank_points,
         29
     );
-    let [MenuHostRequest::SaveCampaignCheckpoint(peer_checkpoint)]: [MenuHostRequest; 1] = peer
+    let [
+        (
+            MenuHostRequest::SaveCampaignCheckpoint(peer_checkpoint),
+            Some(WndMenuCompletion::CampaignCheckpoint {
+                parent: peer_parent,
+            }),
+        ),
+    ]: [_; 1] = peer
         .take_menu_host_requests()
+        .into_iter()
+        .map(|request| request.into_parts())
+        .collect::<Vec<_>>()
         .try_into()
         .expect("one peer mission save request")
     else {
@@ -292,13 +312,13 @@ fn mounted_nonfinal_score_persists_next_campaign_mission_before_continue() {
         b"unrelated receiving file"
     );
     peer.with_window_event_effects(Some(facts), |effects| {
-        complete_mission_checkpoint(&peer_checkpoint.score_parent, result.is_ok(), effects)
+        complete_mission_checkpoint(&peer_parent, result.is_ok(), effects)
     });
     assert!(!hidden(&peer, CONTINUE));
     assert!(hidden(&peer, SAVED));
     assert!(hidden(&source, CONTINUE));
     source.with_window_event_effects(Some(facts), |effects| {
-        complete_mission_checkpoint(&checkpoint.score_parent, true, effects)
+        complete_mission_checkpoint(&parent, true, effects)
     });
     assert!(!hidden(&source, CONTINUE));
     assert!(!hidden(&source, SAVED));
@@ -312,13 +332,22 @@ fn mounted_nonfinal_score_persists_next_campaign_mission_before_continue() {
     assert!(source.with_window_event_effects(Some(facts), |effects| {
         game_client::gui::dispatch_os_click_named_window(CONTINUE, effects)
     }));
-    let [MenuHostRequest::StartCampaign {
-        descriptor,
-        clear_previous: false,
-        source: MenuLaunchSource::ScoreScreen,
-        ..
-    }, MenuHostRequest::SetCursorVisibility(true)]: [MenuHostRequest; 2] = source
+    let [
+        (
+            MenuHostRequest::StartCampaign {
+                descriptor,
+                clear_previous: false,
+                source: MenuLaunchSource::ScoreScreen,
+                ..
+            },
+            None,
+        ),
+        (MenuHostRequest::SetCursorVisibility(true), None),
+    ]: [_; 2] = source
         .take_menu_host_requests()
+        .into_iter()
+        .map(|request| request.into_parts())
+        .collect::<Vec<_>>()
         .try_into()
         .expect("one continuation followed by a cursor update")
     else {

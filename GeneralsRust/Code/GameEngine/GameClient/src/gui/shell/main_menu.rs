@@ -36,7 +36,7 @@ use crate::gui::callbacks::message_box::{
     ex_message_box_ok_cancel, message_box_ok, message_box_ok_cancel, quit_message_box_yes_no,
 };
 use crate::gui::campaign_launch_host_bridge::{
-    HostCampaignLaunchDescriptor, MenuHostRequest, MenuLaunchSource,
+    HostCampaignLaunchDescriptor, MenuHostRequest, QueuedMenuHostRequest,
 };
 use crate::gui::campaign_manager::GameDifficulty as CampaignDifficulty;
 use crate::gui::game_window::{
@@ -239,7 +239,7 @@ pub(crate) enum PendingMainMenuAction {
     ResolutionDialog(i32, i32),
     ShutdownComplete,
     DrainShellPushes,
-    HostRequest(MenuHostRequest),
+    StartCampaign(QueuedMenuHostRequest),
 }
 
 // ================================================================================================
@@ -1503,7 +1503,7 @@ impl MainMenu {
                 let _ = Self::complete_shell_shutdown(effects);
             }
             PendingMainMenuAction::DrainShellPushes => drain_deferred_shell_pushes(effects),
-            PendingMainMenuAction::HostRequest(request) => effects.request_menu_host(request),
+            PendingMainMenuAction::StartCampaign(request) => effects.request_from_wnd_menu(request),
         }
     }
 
@@ -2212,12 +2212,11 @@ impl MainMenu {
             .map(|layout| Rc::downgrade(&layout));
         Self::queue_action(
             state,
-            PendingMainMenuAction::HostRequest(MenuHostRequest::StartCampaign {
+            PendingMainMenuAction::StartCampaign(QueuedMenuHostRequest::from_wnd_campaign_launch(
                 descriptor,
                 clear_previous,
-                source: MenuLaunchSource::MainMenu,
-                main_menu_layout: source_layout,
-            }),
+                source_layout,
+            )),
         );
         log::info!("Starting new game");
         Ok(())

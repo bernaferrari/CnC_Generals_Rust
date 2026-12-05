@@ -1129,6 +1129,15 @@ impl<'effects> WindowEventEffects<'effects> {
             .expect("menu lifecycle requires receiving host mailbox")
             .request(request);
     }
+    pub(crate) fn request_from_wnd_menu(
+        &mut self,
+        request: crate::gui::campaign_launch_host_bridge::QueuedMenuHostRequest,
+    ) {
+        self.menu_host
+            .as_deref_mut()
+            .expect("menu lifecycle requires receiving host mailbox")
+            .request_from_wnd(request);
+    }
     pub(crate) fn menu_lifecycle_pending(&self) -> bool {
         self.menu_host
             .as_deref()

@@ -8,6 +8,7 @@ use crate::game_text::GameText;
 use crate::gui::callbacks::popup_replay::popup_replay_update;
 use crate::gui::campaign_launch_host_bridge::{
     CampaignCheckpoint, HostCampaignLaunchDescriptor, MenuHostRequest, MenuLaunchSource,
+    QueuedMenuHostRequest,
 };
 use crate::gui::campaign_manager::{
     Campaign, CampaignManager, GameDifficulty as CampaignDifficulty,
@@ -386,7 +387,6 @@ fn start_next_campaign_game(effects: &mut WindowEventEffects<'_>) {
         descriptor,
         clear_previous,
         source: MenuLaunchSource::ScoreScreen,
-        main_menu_layout: None,
     });
 }
 
@@ -1014,13 +1014,13 @@ fn finish_single_player_init(effects: &mut WindowEventEffects<'_>) {
                     hide_window(&score.button_continue, true, manager);
                     hide_window(&score.static_text_game_saved, true, manager);
                 });
-                effects.request_menu_host(MenuHostRequest::SaveCampaignCheckpoint(
+                effects.request_from_wnd_menu(QueuedMenuHostRequest::from_wnd_campaign_checkpoint(
                     CampaignCheckpoint {
                         next_map,
                         description: mission_description,
                         state,
-                        score_parent,
                     },
+                    score_parent,
                 ));
                 return;
             }
@@ -2964,7 +2964,7 @@ mod tests {
         // mailbox; Main drains it into MSG_NEW_GAME via campaign_message (same
         // as ChallengeMenu). Direct emit was the pre-bridge path.
         let requests = menu_host.take_requests();
-        let start = requests.into_iter().find_map(|request| match request {
+        let start = requests.into_iter().find_map(|request| match request.into_parts().0 {
             crate::gui::campaign_launch_host_bridge::MenuHostRequest::StartCampaign {
                 descriptor,
                 source: crate::gui::campaign_launch_host_bridge::MenuLaunchSource::ScoreScreen,

@@ -1474,7 +1474,7 @@ impl GameClient {
     }
     pub fn take_menu_host_requests(
         &mut self,
-    ) -> Vec<crate::gui::campaign_launch_host_bridge::MenuHostRequest> {
+    ) -> Vec<crate::gui::campaign_launch_host_bridge::QueuedMenuHostRequest> {
         self.menu_host.take_requests()
     }
     pub fn has_menu_host_requests(&self) -> bool {

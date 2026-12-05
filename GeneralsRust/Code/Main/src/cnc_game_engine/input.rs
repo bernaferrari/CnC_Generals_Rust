@@ -3481,7 +3481,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         self.host_tick_options_bridge();
         use game_client::gui::campaign_launch_host_bridge::{
-            MenuHostMailbox, MenuHostRequest, MenuLaunchSource,
+            MenuHostMailbox, MenuHostRequest, MenuLaunchSource, WndMenuCompletion,
         };
         let mut reset = false;
         loop {
@@ -3490,6 +3490,7 @@ impl CnCGameEngine {
                 break;
             }
             for request in requests {
+                let (request, wnd_completion) = request.into_parts();
                 match request {
                     MenuHostRequest::ClearSelection { player_id } => {
                         self.host_set_selection(player_id, Vec::new());
@@ -3501,7 +3502,6 @@ impl CnCGameEngine {
                         mut descriptor,
                         clear_previous,
                         source,
-                        main_menu_layout,
                     } => {
                         if matches!(source, MenuLaunchSource::MainMenu) {
                             if let Some(map) = self.runtime_host_campaign_map_override.take() {
@@ -3532,9 +3532,9 @@ impl CnCGameEngine {
                             .particle_systems_mut()
                             .seed_presentation_random(0);
                         self.game_logic.set_logic_random_seed(0);
-                        if matches!(source, MenuLaunchSource::MainMenu) {
+                        if let Some(WndMenuCompletion::CampaignLaunch { layout }) = wnd_completion {
                             self.game_client.finish_source_menu_campaign_start();
-                            self.complete_source_main_menu_update(main_menu_layout)?;
+                            self.complete_source_main_menu_update(layout)?;
                         }
                         if cleared_here {
                             // The iterator drops the unconsumed old-session tail.
@@ -3543,7 +3543,15 @@ impl CnCGameEngine {
                         }
                     }
                     MenuHostRequest::SaveCampaignCheckpoint(checkpoint) => {
-                        self.host_save_campaign_checkpoint(checkpoint);
+                        let saved = self.host_save_campaign_checkpoint(checkpoint);
+                        if let Some(WndMenuCompletion::CampaignCheckpoint { parent }) = wnd_completion {
+                            let facts = self.receiving_menu_world_facts();
+                            self.game_client.with_window_event_effects(Some(facts), |effects| {
+                                game_client::gui::callbacks::score_screen::complete_mission_checkpoint(
+                                    &parent, saved, effects,
+                                );
+                            });
+                        }
                     }
                     MenuHostRequest::SeedLogic(seed) => {
                         self.game_logic.set_logic_random_seed(seed);

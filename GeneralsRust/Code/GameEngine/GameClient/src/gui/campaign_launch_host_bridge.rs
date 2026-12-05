@@ -63,7 +63,6 @@ pub struct CampaignCheckpoint {
     pub next_map: String,
     pub description: String,
     pub state: game_engine::System::CampaignManagerXferState,
-    pub score_parent: std::rc::Weak<std::cell::RefCell<crate::gui::GameWindow>>,
 }
 
 /// A source lifecycle action, delivered after the current UI loans end.
@@ -86,7 +85,6 @@ pub enum MenuHostRequest {
         descriptor: HostCampaignLaunchDescriptor,
         clear_previous: bool,
         source: MenuLaunchSource,
-        main_menu_layout: Option<std::rc::Weak<std::cell::RefCell<crate::gui::WindowLayout>>>,
     },
     SaveCampaignCheckpoint(CampaignCheckpoint),
     SeedLogic(u32),
@@ -97,10 +95,58 @@ pub enum MenuHostRequest {
     SetCursorVisibility(bool),
 }
 
+/// WND state needed after the game authority completes an action.
+#[derive(Debug)]
+pub enum WndMenuCompletion {
+    CampaignLaunch {
+        layout: Option<std::rc::Weak<std::cell::RefCell<crate::gui::WindowLayout>>>,
+    },
+    CampaignCheckpoint {
+        parent: std::rc::Weak<std::cell::RefCell<crate::gui::GameWindow>>,
+    },
+}
+
+#[derive(Debug)]
+pub struct QueuedMenuHostRequest {
+    action: MenuHostRequest,
+    wnd_completion: Option<WndMenuCompletion>,
+}
+
+impl QueuedMenuHostRequest {
+    pub(crate) fn from_wnd_campaign_launch(
+        descriptor: HostCampaignLaunchDescriptor,
+        clear_previous: bool,
+        layout: Option<std::rc::Weak<std::cell::RefCell<crate::gui::WindowLayout>>>,
+    ) -> Self {
+        Self {
+            action: MenuHostRequest::StartCampaign {
+                descriptor,
+                clear_previous,
+                source: MenuLaunchSource::MainMenu,
+            },
+            wnd_completion: Some(WndMenuCompletion::CampaignLaunch { layout }),
+        }
+    }
+
+    pub(crate) fn from_wnd_campaign_checkpoint(
+        checkpoint: CampaignCheckpoint,
+        parent: std::rc::Weak<std::cell::RefCell<crate::gui::GameWindow>>,
+    ) -> Self {
+        Self {
+            action: MenuHostRequest::SaveCampaignCheckpoint(checkpoint),
+            wnd_completion: Some(WndMenuCompletion::CampaignCheckpoint { parent }),
+        }
+    }
+
+    pub fn into_parts(self) -> (MenuHostRequest, Option<WndMenuCompletion>) {
+        (self.action, self.wnd_completion)
+    }
+}
+
 /// Receiving-client transport only. Campaign runtime state stays in CampaignManager.
 #[derive(Default)]
 pub struct MenuHostMailbox {
-    requests: Vec<MenuHostRequest>,
+    requests: Vec<QueuedMenuHostRequest>,
     pub(crate) options: crate::gui::options_host_bridge::HostOptionsBridge,
     shell_map: ShellMapSettings,
     shell_map_configured: bool,
@@ -118,9 +164,15 @@ impl MenuHostMailbox {
     }
 
     pub fn request(&mut self, request: MenuHostRequest) {
+        self.requests.push(QueuedMenuHostRequest {
+            action: request,
+            wnd_completion: None,
+        });
+    }
+    pub(crate) fn request_from_wnd(&mut self, request: QueuedMenuHostRequest) {
         self.requests.push(request);
     }
-    pub fn take_requests(&mut self) -> Vec<MenuHostRequest> {
+    pub fn take_requests(&mut self) -> Vec<QueuedMenuHostRequest> {
         std::mem::take(&mut self.requests)
     }
     pub fn has_requests(&self) -> bool {
@@ -129,7 +181,7 @@ impl MenuHostMailbox {
     pub fn has_lifecycle_request(&self) -> bool {
         self.requests.iter().any(|request| {
             matches!(
-                request,
+                request.action,
                 MenuHostRequest::StartCampaign { .. }
                     | MenuHostRequest::SeedLogic(_)
                     | MenuHostRequest::Quit
@@ -139,7 +191,7 @@ impl MenuHostMailbox {
     pub fn has_campaign_start(&self) -> bool {
         self.requests.iter().any(|request| {
             matches!(
-                request,
+                request.action,
                 MenuHostRequest::StartCampaign {
                     source: MenuLaunchSource::MainMenu,
                     ..

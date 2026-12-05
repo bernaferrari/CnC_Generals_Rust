@@ -486,7 +486,6 @@ fn start_challenge_game(
         descriptor,
         clear_previous,
         source: MenuLaunchSource::ChallengeMenu,
-        main_menu_layout: None,
     });
 }
 
