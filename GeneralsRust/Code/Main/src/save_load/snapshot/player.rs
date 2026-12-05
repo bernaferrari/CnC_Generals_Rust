@@ -1,14 +1,19 @@
 //! Player and team snapshot types.
 
+use crate::command_system::SpecialPowerType;
 use crate::game_logic::{Resources, Team};
+use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 /// Player state snapshot
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlayerSnapshot {
     pub id: u32,
     pub name: String,
+    pub general_name: String,
+    pub shared_special_power_cooldowns: BTreeMap<SpecialPowerType, f32>,
+    pub authored_special_power_timers: BTreeMap<String, f32>,
     pub team: Team,
     pub is_human: bool,
     pub is_active: bool,
@@ -22,6 +27,28 @@ pub struct PlayerSnapshot {
     pub research_queue: Vec<String>,
 
     pub statistics: PlayerStatisticsSnapshot,
+}
+
+pub(super) fn validate_player_records(players: &[PlayerSnapshot]) -> SaveLoadResult<()> {
+    let mut ids = HashSet::with_capacity(players.len());
+    for player in players {
+        if !ids.insert(player.id) {
+            return Err(SaveLoadError::Corrupted(format!(
+                "duplicate saved player {}", player.id
+            )));
+        }
+        if player
+            .shared_special_power_cooldowns
+            .values()
+            .chain(player.authored_special_power_timers.values())
+            .any(|remaining| !remaining.is_finite())
+        {
+            return Err(SaveLoadError::Corrupted(format!(
+                "non-finite special-power timer for player {}", player.id
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Stable, exact identity of an offline player selection. `template_index` is

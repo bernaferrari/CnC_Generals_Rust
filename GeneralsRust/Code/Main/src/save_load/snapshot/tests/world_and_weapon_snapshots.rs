@@ -530,6 +530,9 @@ fn snapshot_current_rejects_stale_template_pair() {
     legacy.players.push(PlayerSnapshot {
         id: 0,
         name: "Legacy".to_string(),
+        general_name: String::new(),
+        shared_special_power_cooldowns: Default::default(),
+        authored_special_power_timers: Default::default(),
         team: Team::USA,
         is_human: true,
         is_active: true,

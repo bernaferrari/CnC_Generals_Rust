@@ -15,7 +15,20 @@ pub(super) fn decode_exact<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Save
     Ok(value)
 }
 
+pub(super) fn validate_power_owner_records(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
+    super::player::validate_player_records(&snapshot.players)?;
+    for object in snapshot.objects.values() {
+        object
+            .lifecycle
+            .behaviors
+            .validate_special_power_timers()
+            .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_decoded_world_snapshot(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
+    validate_power_owner_records(snapshot)?;
     snapshot.lifecycle_records.validate()?;
     super::mob_member_persist::validate(snapshot)?;
     if let Some(native_lifecycle) = &snapshot.lifecycle_records.native_lifecycle {
@@ -829,7 +842,7 @@ mod tests {
     }
 
     #[test]
-    fn schema85_typed_pgnm_round_trips() {
+    fn general_name_round_trips_on_its_player() {
         let mut source = crate::game_logic::GameLogic::new();
         source.add_player(crate::game_logic::Player::new(
             0,
@@ -838,23 +851,39 @@ mod tests {
             true,
         ));
         source.get_player_mut(0).unwrap().general_name = "将軍".into();
-        let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
-            .create_world_snapshot(&source)
-            .unwrap();
-        let typed_before = snapshot
-            .lifecycle_records
-            .player_general_names
-            .clone()
-            .unwrap();
-        let snapshot = round_trip(&snapshot);
-        assert_eq!(
-            snapshot
-                .lifecycle_records
-                .player_general_names
-                .as_ref()
-                .unwrap(),
-            &typed_before
-        );
+        let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+        let snapshot = builder.create_world_snapshot(&source).unwrap();
+        assert_eq!(snapshot.players[0].general_name, "将軍");
+        let saved = round_trip(&snapshot);
+        source.get_player_mut(0).unwrap().general_name.clear();
+        builder.restore_from_snapshot(&saved, &mut source).unwrap();
+        assert_eq!(source.get_player(0).unwrap().general_name, "将軍");
+    }
+
+    #[test]
+    fn invalid_player_special_power_state_is_rejected_before_restore() {
+        use crate::game_logic::{GameLogic, Player, Team};
+
+        let mut source = GameLogic::new();
+        source.add_player(Player::new(1, Team::USA, "USA", true));
+        source.get_player_mut(1).unwrap().general_name = "current".into();
+        let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+        let mut duplicate = builder.create_world_snapshot(&source).unwrap();
+        duplicate.players.push(duplicate.players[0].clone());
+        let mut nonfinite = builder.create_world_snapshot(&source).unwrap();
+        nonfinite.players[0].general_name = "corrupt".into();
+        nonfinite.players[0].authored_special_power_timers.insert("power".into(), f32::INFINITY);
+        for (snapshot, expected_error) in [
+            (duplicate, "duplicate saved player"),
+            (nonfinite, "non-finite special-power timer"),
+        ] {
+            let encoded = bincode_legacy::serialize(&snapshot).unwrap();
+            let error = decode_bincode_world_snapshot(&encoded).unwrap_err();
+            assert!(error.to_string().contains(expected_error), "{error}");
+            let error = builder.restore_from_snapshot(&snapshot, &mut source).unwrap_err();
+            assert!(error.to_string().contains(expected_error), "{error}");
+            assert_eq!(source.get_player(1).unwrap().general_name, "current");
+        }
     }
 
     #[test]
@@ -1216,17 +1245,6 @@ mod tests {
         assert_eq!(records.native_lifecycle, Some(sample));
     }
 
-    fn schema102_spcd_sample()
-    -> crate::save_load::snapshot::special_power_cooldown_persist::SpecialPowerCooldownRecordSnapshot {
-        crate::save_load::snapshot::special_power_cooldown_persist::SpecialPowerCooldownRecordSnapshot {
-            player_timers: Vec::new(),
-            object_timers: Vec::new(),
-            object_pauses: Vec::new(),
-            authored_player_timers: Vec::new(),
-            public_timer_registrations: Vec::new(),
-        }
-    }
-
     fn schema103_hsqd_sample()
     -> crate::save_load::snapshot::hotkey_squad_persist::HotkeySquadRecordSnapshot {
         crate::save_load::snapshot::hotkey_squad_persist::HotkeySquadRecordSnapshot {
@@ -1239,15 +1257,6 @@ mod tests {
                 },
             ],
         }
-    }
-
-    #[test]
-    fn special_power_cooldown_record_round_trips() {
-        let sample = schema102_spcd_sample();
-        let records = round_trip_records(|records| {
-            records.special_power_cooldowns = Some(sample.clone());
-        });
-        assert_eq!(records.special_power_cooldowns, Some(sample));
     }
 
     #[test]

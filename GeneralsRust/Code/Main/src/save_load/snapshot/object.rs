@@ -226,9 +226,6 @@ pub struct ObjectStatusSnapshot {
     /// C++ OBJECT_STATUS_HIJACKED residual. Serde default for older snaps.
     #[serde(default)]
     pub hijacked: bool,
-    pub special_power_ready: bool,
-    pub special_power_cooldown: f32,
-    pub special_power_cooldown_remaining: f32,
     /// Active concrete WeaponSet slot (`0` primary, `1` secondary, `2` tertiary).
     #[serde(default)]
     pub active_weapon_slot: u8,
@@ -348,9 +345,6 @@ impl Default for ObjectStatusSnapshot {
             disabled_subdued: false,
             is_carbomb: false,
             hijacked: false,
-            special_power_ready: true,
-            special_power_cooldown: 0.0,
-            special_power_cooldown_remaining: 0.0,
             active_weapon_slot: 0,
             weapon_lock_type: WeaponLockType::NotLocked,
             weapon_lock_slot: 0,

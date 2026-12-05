@@ -99,10 +99,7 @@ fn save_file_roundtrip_survives_unpaused_cooldown_and_keeps_weapon_clip() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::Weapon;
 
-    // In-match seam: an UNPAUSED running special-power cooldown plus any
-    // object (OXOB suffix always follows SPCD) used to abort the whole load —
-    // SPCD v1 inferred its optional pauses table from a non-empty tail and
-    // read the sibling magic as a ~1.1e9 table count.
+    // An active cooldown with no pause count must survive alongside weapon clip state.
     let save_dir = tempfile::TempDir::new().expect("temp save dir");
     let mut manager = SaveFileManager::with_save_directory(save_dir.path());
     manager.init().expect("init");

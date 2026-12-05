@@ -171,25 +171,28 @@ impl ObjectBehaviorRecords {
                 .then(|| ProjectileFlightResiduals::from_object(object)),
             parachute_attachments: object.parachute_attachments.clone(),
         };
-        records.validate_authored_special_power_timers()?;
+        records.validate_special_power_timers()?;
         Ok(records)
     }
 
-    fn validate_authored_special_power_timers(&self) -> Result<(), ObjectLifecycleError> {
+    pub(crate) fn validate_special_power_timers(&self) -> Result<(), ObjectLifecycleError> {
         if self
             .authored_special_power_timers
             .as_ref()
             .is_some_and(|timers| timers.values().any(|(remaining, _)| !remaining.is_finite()))
+            || self.special_power_cooldowns.as_ref().is_some_and(|power| {
+                power.per_power.values().any(|remaining| !remaining.is_finite())
+            })
         {
             return Err(ObjectLifecycleError::InvalidOwnerComponent {
-                component: "authored special-power timer",
+                component: "special-power timer",
             });
         }
         Ok(())
     }
 
     pub(crate) fn validate_for(&self, object: &Object) -> Result<(), ObjectLifecycleError> {
-        self.validate_authored_special_power_timers()?;
+        self.validate_special_power_timers()?;
         if let Some(slots) = &self.weapon_slots {
             slots.validate()?;
         }
@@ -394,12 +397,20 @@ impl ObjectBehaviorRecords {
         }
         if let Some(saved) = self.special_power_cooldowns {
             saved.apply(object);
+        } else {
+            object.special_power_cooldown = 0.0;
+            object.special_power_cooldown_remaining = 0.0;
+            object.special_power_cooldowns.clear();
+            object.special_power_paused.clear();
+            object.authored_public_timer_registered.clear();
+            object.authored_public_timer_hidden_by_science.clear();
         }
         object.authored_special_power_timers = self
             .authored_special_power_timers
             .into_iter()
             .flatten()
             .collect();
+        object.refresh_special_power_aggregate_cooldown();
         if let Some(saved) = self.weapon_lock {
             saved.apply(object);
         }

@@ -651,7 +651,7 @@ fn archive_restores_player_radar_defeat_state_and_cost_modifiers() {
 }
 
 #[test]
-fn player_general_name_archive_round_trip_uses_typed_pgnm_without_legacy_frame() {
+fn player_general_name_archive_round_trip_preserves_player_owner() {
     let mut source = GameLogic::new();
     source.add_player(crate::game_logic::Player::new(
         0,
@@ -662,14 +662,14 @@ fn player_general_name_archive_round_trip_uses_typed_pgnm_without_legacy_frame()
     source.get_player_mut(0).unwrap().general_name = "将軍".into();
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    assert!(snapshot.lifecycle_records.player_general_names.is_some());
+    assert_eq!(snapshot.players[0].general_name, "将軍");
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
     let decoded = decode_versioned_archive(&archive);
     assert_eq!(
-        decoded.snapshot.lifecycle_records.player_general_names,
-        snapshot.lifecycle_records.player_general_names
+        decoded.snapshot.players[0].general_name,
+        snapshot.players[0].general_name
     );
     assert_eq!(
         encode_snapshot_archive(&decoded.snapshot, &save_info),
@@ -1392,7 +1392,7 @@ fn cprj_pcoi_nlfc_archive_round_trip_uses_typed_records_without_legacy_frames() 
 }
 
 #[test]
-fn ndie_spcd_archive_round_trip_uses_typed_records_without_legacy_frames() {
+fn archive_round_trip_preserves_native_die_and_special_power_owners() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::combat::DamageType;
     use crate::game_logic::host_usa_pilot::HostDeathType;
@@ -1504,8 +1504,7 @@ fn ndie_spcd_archive_round_trip_uses_typed_records_without_legacy_frames() {
         object.pause_special_power_countdown(&SpecialPowerType::ParticleCannon, true);
         object.pause_special_power_countdown(&SpecialPowerType::ParticleCannon, true);
         object.set_special_power_ready_seconds(&SpecialPowerType::SpySatellite, f32::MIN_POSITIVE);
-        object.pause_special_power_countdown(&SpecialPowerType::SpySatellite, true);
-        object.pause_special_power_countdown(&SpecialPowerType::SpySatellite, true);
+        object.special_power_paused.insert(SpecialPowerType::SpySatellite, 16_777_219);
         object.authored_special_power_timers.get_mut(&3).unwrap().1 = 16_777_217;
         object.authored_public_timer_registered.insert(3);
         object.authored_public_timer_hidden_by_science.insert(3);
@@ -1530,60 +1529,25 @@ fn ndie_spcd_archive_round_trip_uses_typed_records_without_legacy_frames() {
             .any(|row| row.object_id == removal_id && !row.after_death)
     );
 
-    let spcd = snapshot
-        .lifecycle_records
-        .special_power_cooldowns
-        .as_ref()
-        .expect("typed special-power cooldown record");
-    macro_rules! timer_bits {
-        ($rows:expr, $owner:expr, $name:expr) => {
-            $rows
-                .iter()
-                .find(|row| row.owner_id == $owner)
-                .and_then(|row| row.timers.iter().find(|timer| timer.name == $name))
-                .expect("seeded SPCD timer")
-                .value_bits
-        };
-    }
+    let player = snapshot.players.iter().find(|player| player.id == 0).unwrap();
     assert_eq!(
-        timer_bits!(&spcd.player_timers, 0, "ParticleCannon"),
+        player.shared_special_power_cooldowns[&SpecialPowerType::ParticleCannon].to_bits(),
         77.5f32.to_bits()
     );
     assert_eq!(
-        timer_bits!(&spcd.object_timers, power_id.0, "SpySatellite"),
-        f32::MIN_POSITIVE.to_bits()
-    );
-    assert_eq!(
-        timer_bits!(
-            &spcd.object_pauses,
-            power_id.0,
-            "SpySatellite"
-        ),
-        2.0f32.to_bits()
-    );
-    assert_eq!(
-        timer_bits!(
-            &spcd.authored_player_timers,
-            0,
-            "specialpowerparticlecannon"
-        ),
+        player.authored_special_power_timers["specialpowerparticlecannon"].to_bits(),
         (-0.0f32).to_bits()
     );
-    let authored_timers = snapshot.objects[&power_id]
-        .lifecycle
-        .behaviors
-        .authored_special_power_timers
-        .as_ref()
-        .expect("typed Object timer");
-    assert_eq!(authored_timers[&3], (12.5, 16_777_217));
+    let behaviors = &snapshot.objects[&power_id].lifecycle.behaviors;
+    let power = behaviors.special_power_cooldowns.as_ref().expect("Object power record");
     assert_eq!(
-        timer_bits!(
-            &spcd.public_timer_registrations,
-            power_id.0,
-            "3"
-        ),
-        1.0f32.to_bits()
+        power.per_power[&SpecialPowerType::SpySatellite].to_bits(),
+        f32::MIN_POSITIVE.to_bits()
     );
+    assert_eq!(power.paused[&SpecialPowerType::SpySatellite], 16_777_219);
+    assert!(power.public_timer_registrations[&3]);
+    let authored_timers = behaviors.authored_special_power_timers.as_ref().unwrap();
+    assert_eq!(authored_timers[&3], (12.5, 16_777_217));
 
     let save_info = fixture_save_info();
     let archive = encode_snapshot_archive(&snapshot, &save_info);
@@ -1591,10 +1555,6 @@ fn ndie_spcd_archive_round_trip_uses_typed_records_without_legacy_frames() {
     assert_eq!(
         decoded.snapshot.lifecycle_records.native_die,
         snapshot.lifecycle_records.native_die
-    );
-    assert_eq!(
-        decoded.snapshot.lifecycle_records.special_power_cooldowns,
-        snapshot.lifecycle_records.special_power_cooldowns
     );
     assert_eq!(
         encode_snapshot_archive(&decoded.snapshot, &save_info),
@@ -1661,7 +1621,7 @@ fn ndie_spcd_archive_round_trip_uses_typed_records_without_legacy_frames() {
         power
             .special_power_paused
             .get(&SpecialPowerType::SpySatellite),
-        Some(&2)
+        Some(&16_777_219)
     );
     assert_eq!(
         power

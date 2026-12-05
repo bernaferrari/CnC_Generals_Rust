@@ -110,6 +110,7 @@ impl SnapshotBuilder {
         }
         // Validate detached lifecycle state before changing receiving terrain.
         super::super::player_team_chunks::validate_world_capsule(snapshot)?;
+        super::super::world_codec::validate_power_owner_records(snapshot)?;
         snapshot.lifecycle_records.validate()?;
         snapshot.lifecycle_footers.validate()?;
         super::super::mob_member_persist::validate(snapshot)?;
@@ -244,12 +245,6 @@ impl SnapshotBuilder {
             projectile_streams: snapshot::projectile_stream_persist::capture_record(game_logic)?,
             ai_teams: snapshot::ai_team_persist::capture_record(game_logic)?,
             object_xfer: snapshot::object_xfer_persist::capture_record(game_logic)?,
-            player_general_names: snapshot::special_power_cooldown_persist::capture_general_names(
-                game_logic,
-            )?,
-            special_power_cooldowns: snapshot::special_power_cooldown_persist::capture_cooldowns(
-                game_logic,
-            )?,
             native_lifecycle: Some(snapshot::native_lifecycle_persist::capture_record(
                 game_logic,
             )?),
@@ -469,6 +464,7 @@ impl SnapshotBuilder {
                 &object.template_name,
             )?;
         }
+        super::super::world_codec::validate_power_owner_records(snapshot)?;
         snapshot.lifecycle_records.validate()?;
         snapshot.lifecycle_footers.validate()?;
         super::super::mob_member_persist::validate(snapshot)?;
@@ -1054,14 +1050,24 @@ impl SnapshotBuilder {
         game_logic
             .special_power_strikes_mut()
             .reconcile_a10_delivery_ownership(&a10_delivery_candidate.live_strike_ids);
-        super::super::special_power_cooldown_persist::apply(
-            snapshot.lifecycle_records.special_power_cooldowns.as_ref(),
-            game_logic,
-        )?;
-        super::super::special_power_cooldown_persist::apply_player_general_names(
-            snapshot.lifecycle_records.player_general_names.as_deref(),
-            game_logic,
-        )?;
+        // Object admission can start shared powers. Install the saved Player
+        // countdowns after those callbacks have completed.
+        for saved in &snapshot.players {
+            if let Some(player) = game_logic.get_player_mut(saved.id) {
+                player.general_name.clone_from(&saved.general_name);
+                player.shared_special_power_cooldowns = saved
+                    .shared_special_power_cooldowns
+                    .iter()
+                    .filter(|(_, remaining)| **remaining > 0.0)
+                    .map(|(power, &remaining)| (power.clone(), remaining))
+                    .collect();
+                player.authored_special_power_timers = saved
+                    .authored_special_power_timers
+                    .iter()
+                    .map(|(name, &remaining)| (name.clone(), remaining))
+                    .collect();
+            }
+        }
         super::super::battle_plan_persist::apply(
             snapshot.lifecycle_records.battle_plans.as_ref(),
             game_logic,

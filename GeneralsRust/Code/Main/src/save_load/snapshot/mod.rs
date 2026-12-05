@@ -92,7 +92,8 @@ mod production_door_persist;
 mod rebuild_hole_persist;
 mod receiving_template;
 mod restore;
-mod special_power_cooldown_persist;
+#[cfg(test)]
+mod power_owner_tests;
 mod special_powers;
 mod subdual_persist;
 mod weapon_set_persist;
@@ -197,7 +198,6 @@ pub use subdual_persist::SubdualRecordSnapshot;
 pub use supply_drop_persist::{
     SupplyDropZoneNextDropSnapshot, SupplyDropZoneRegistrySnapshot,
 };
-pub use special_power_cooldown_persist::PlayerGeneralNameSnapshot;
 pub use combat_particle_attachment_persist::CombatParticleAttachmentRow;
 pub use construction_completion_persist::ConstructionCompletionRow;
 pub use a10_flight_persist::A10FlightSnapshot;

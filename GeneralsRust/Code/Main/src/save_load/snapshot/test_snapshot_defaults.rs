@@ -56,6 +56,9 @@ pub(super) fn default_player_snapshot() -> PlayerSnapshot {
     PlayerSnapshot {
         id: 0,
         name: String::new(),
+        general_name: String::new(),
+        shared_special_power_cooldowns: Default::default(),
+        authored_special_power_timers: Default::default(),
         team: Team::Neutral,
         is_human: false,
         is_active: false,

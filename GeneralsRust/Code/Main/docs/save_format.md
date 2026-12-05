@@ -13,8 +13,8 @@ The archive and world schemas version different records. The envelope uses a mag
 | Layer | Owner | Field | Current |
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
-| Archive schema | `Main::save_file` | `SaveArchive.version` | 23 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 169 |
+| Archive schema | `Main::save_file` | `SaveArchive.version` | 24 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 170 |
 
 Rules:
 
@@ -157,7 +157,7 @@ payload exactly.
 - GameClient restores typed Drawable records from the GeneralsRust archive.
   Hosted post-load processing applies the receiving Object transform and
   restarts eligible ambient audio on the receiving mixer.
-- Archive 23 and world schema 169 are the supported save versions. Schema 117
+- Archive 24 and world schema 170 are the supported save versions. Schema 117
   removed positional lifecycle bytes. Schema 118 records SpawnBehavior
   continuation separately from constructor-owned state. Schema 119 includes
   the tertiary weapon leech-range latch in typed WLCH rows. Schema 120
@@ -239,7 +239,7 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break. `validate_world_snapshot_version` accepts exactly world schema 169.
+break. `validate_world_snapshot_version` accepts exactly world schema 170.
 Archive readers reject versions other than 21 before decoding the
 world body, and the world decoder rejects trailing positional bytes.
 The world builder collects lifecycle records directly from their typed
@@ -498,3 +498,9 @@ timer on its typed Object record. The pause count stays a `u32` through
 capture and restore. The duplicate object timer and pause tables were
 removed from `SPCD`. Team membership, player runtime rows, player science
 and relation indexes, and tunnel lookup maps serialize in key order.
+
+
+Archive 24 and world schema 170 remove the `SPCD` and `PGNM` World
+records. Player snapshots store shared countdowns and general names.
+Object snapshots store per-power countdowns, integer pause counts, and
+public timer registrations on the Object that owns them.

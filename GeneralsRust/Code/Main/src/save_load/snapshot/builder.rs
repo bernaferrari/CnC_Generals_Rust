@@ -249,9 +249,6 @@ impl SnapshotBuilder {
             disabled_subdued: object.status.disabled_subdued,
             is_carbomb: object.status.is_carbomb,
             hijacked: object.status.hijacked,
-            special_power_ready: object.special_power_ready,
-            special_power_cooldown: object.special_power_cooldown,
-            special_power_cooldown_remaining: object.special_power_cooldown_remaining,
             active_weapon_slot: object.active_weapon_slot,
             weapon_lock_type: object.weapon_lock_type,
             weapon_lock_slot: object.weapon_lock_slot,
@@ -507,6 +504,18 @@ impl SnapshotBuilder {
             let snapshot = PlayerSnapshot {
                 id: player.id,
                 name: player.name.clone(),
+                general_name: player.general_name.clone(),
+                shared_special_power_cooldowns: player
+                    .shared_special_power_cooldowns
+                    .iter()
+                    .filter(|(_, remaining)| **remaining > 0.0)
+                    .map(|(power, &remaining)| (power.clone(), remaining))
+                    .collect(),
+                authored_special_power_timers: player
+                    .authored_special_power_timers
+                    .iter()
+                    .map(|(name, &remaining)| (name.clone(), remaining))
+                    .collect(),
                 team: player.team,
                 is_human: player.is_human,
                 is_active: player.is_alive,
@@ -524,6 +533,7 @@ impl SnapshotBuilder {
             players.push(snapshot);
         }
 
+        super::player::validate_player_records(&players)?;
         Ok(players)
     }
 

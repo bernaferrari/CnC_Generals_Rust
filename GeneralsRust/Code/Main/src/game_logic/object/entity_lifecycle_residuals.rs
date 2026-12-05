@@ -28,6 +28,8 @@ pub(crate) struct SpecialPowerCooldownResidual {
     pub cooldown: f32,
     pub remaining: f32,
     pub per_power: BTreeMap<SpecialPowerType, f32>,
+    pub paused: BTreeMap<SpecialPowerType, u32>,
+    pub public_timer_registrations: BTreeMap<u32, bool>,
     pub override_destination: Option<Vec3>,
     pub override_type: Option<SpecialPowerType>,
 }
@@ -123,8 +125,11 @@ impl CreateObjectDieTransferResidual {
 impl SpecialPowerCooldownResidual {
     pub(crate) fn present(object: &Object) -> bool {
         !object.special_power_ready
+            || object.special_power_cooldown != 0.0
             || object.special_power_cooldown_remaining != 0.0
             || !object.special_power_cooldowns.is_empty()
+            || !object.special_power_paused.is_empty()
+            || !object.authored_public_timer_registered.is_empty()
             || object.special_power_override_destination.is_some()
             || object.special_power_override_type.is_some()
     }
@@ -137,7 +142,21 @@ impl SpecialPowerCooldownResidual {
             per_power: object
                 .special_power_cooldowns
                 .iter()
+                .filter(|(_, remaining)| **remaining > 0.0)
                 .map(|(power, &remaining)| (power.clone(), remaining))
+                .collect(),
+            paused: object
+                .special_power_paused
+                .iter()
+                .filter(|(_, count)| **count > 0)
+                .map(|(power, &count)| (power.clone(), count))
+                .collect(),
+            public_timer_registrations: object
+                .authored_public_timer_registered
+                .iter()
+                .map(|&index| {
+                    (index, object.authored_public_timer_hidden_by_science.contains(&index))
+                })
                 .collect(),
             override_destination: object.special_power_override_destination,
             override_type: object.special_power_override_type.clone(),
@@ -149,6 +168,14 @@ impl SpecialPowerCooldownResidual {
         object.special_power_cooldown = self.cooldown;
         object.special_power_cooldown_remaining = self.remaining;
         object.special_power_cooldowns = self.per_power.into_iter().collect();
+        object.special_power_paused = self.paused.into_iter().collect();
+        object.authored_public_timer_registered =
+            self.public_timer_registrations.keys().copied().collect();
+        object.authored_public_timer_hidden_by_science = self
+            .public_timer_registrations
+            .into_iter()
+            .filter_map(|(index, hidden)| hidden.then_some(index))
+            .collect();
         object.special_power_override_destination = self.override_destination;
         object.special_power_override_type = self.override_type;
     }

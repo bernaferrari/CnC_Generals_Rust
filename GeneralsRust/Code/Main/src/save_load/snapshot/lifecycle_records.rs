@@ -41,7 +41,6 @@ use super::production_door_persist::ProductionDoorRecordSnapshot;
 use super::projectile_stream_persist::ProjectileStreamRecordSnapshot;
 use super::rebuild_hole_persist::RebuildHoleRecordSnapshot;
 use super::repair_dock_persist::RepairDockRecordSnapshot;
-use super::special_power_cooldown_persist::{PlayerGeneralNameSnapshot, SpecialPowerCooldownRecordSnapshot};
 use super::stealth_detector_persist::StealthDetectorRecordSnapshot;
 use super::stealth_grant_persist::StealthGrantRecordSnapshot;
 use super::subdual_persist::SubdualRecordSnapshot;
@@ -84,10 +83,6 @@ pub struct LifecycleRecordSnapshots {
     /// Native Die receipts, SlowDeath flight, and pending physical removals.
     #[serde(default)]
     pub native_die: NativeDieRecordSnapshot,
-    #[serde(default)]
-    pub special_power_cooldowns: Option<SpecialPowerCooldownRecordSnapshot>,
-    #[serde(default)]
-    pub player_general_names: Option<Vec<PlayerGeneralNameSnapshot>>,
     #[serde(default)]
     pub battle_plans: Option<BattlePlanRecordSnapshot>,
     #[serde(default)]
@@ -317,12 +312,6 @@ impl LifecycleRecordSnapshots {
         }
         if let Some(row) = &self.bridge_behavior {
             super::bridge_behavior_persist::validate_typed_payload(row)?;
-        }
-        if let Some(row) = &self.special_power_cooldowns {
-            super::special_power_cooldown_persist::validate_typed_payload(row)?;
-        }
-        if let Some(row) = &self.player_general_names {
-            super::special_power_cooldown_persist::validate_player_general_names(row)?;
         }
         if let Some(row) = &self.combat_projectile {
             super::combat_projectile_persist::validate_typed_payload(row)?;
