@@ -188,9 +188,7 @@ impl GameLogic {
         Ok(())
     }
 
-    /// Object blocks transfer before CaveSystem. Once both are present, rebind
-    /// each cave module's weak tracker identity against this logic's restored
-    /// tracker slots rather than resolving an owning or active world.
+    /// Rebind loaded cave modules to the driving logic's installed tracker slots.
     fn rebind_cave_trackers_after_restore(&mut self) -> Result<(), XferStatus> {
         let objects: Vec<_> = self.objects.values().cloned().collect();
         for object in objects {

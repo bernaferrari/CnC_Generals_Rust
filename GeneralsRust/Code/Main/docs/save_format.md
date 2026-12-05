@@ -457,6 +457,6 @@ Missile motion is stored directly as typed fields.
 4. The detached lifecycle transfer API applies typed continuations to existing
    objects. The production world archive captures and restores these
    continuations through the Object records.
-5. Version 14 of the detached Core test stream holds object blocks and caves. The shipped typed archive owns scoring, rank limits,
+5. Version 15 of the detached Core test stream holds object blocks. The shipped typed archive owns scoring, rank limits,
    command overrides, UI flags, superweapon limits, building sales, and the
    other session settings.

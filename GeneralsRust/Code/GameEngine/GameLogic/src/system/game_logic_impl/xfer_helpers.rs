@@ -177,7 +177,7 @@ fn xfer_object_snapshot(
 
 fn xfer_game_logic_state(logic: &mut GameLogic, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
     // Detached object fixture stream. The shipped world captures session settings directly.
-    let current_version: XferVersion = 14;
+    let current_version: XferVersion = 15;
     let mut version = current_version;
     xfer.xfer_version(&mut version, current_version)?;
     if version != current_version {
@@ -231,21 +231,11 @@ fn xfer_game_logic_state(logic: &mut GameLogic, xfer: &mut dyn Xfer) -> Result<(
         xfer_game_logic_objects_load(logic, xfer, object_count)?;
     }
 
-    xfer_cave_system_snapshot(logic, xfer)?;
     logic.owning_world_services().ok_or(XferStatus::InvalidData)?;
     if xfer.get_xfer_mode() == XferMode::Load {
         rebuild_restored_object_pathfinder(logic)?;
     }
     Ok(())
-}
-
-fn xfer_cave_system_snapshot(logic: &mut GameLogic, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-    // C++ xferSnapshot(TheCaveSystem) — CaveSystem::xfer v1. The cave system
-    // is physically owned by the driving GameLogic, not resolved from a world.
-    let current_version: XferVersion = 1;
-    let mut version = current_version;
-    xfer.xfer_version(&mut version, current_version)?;
-    logic.cave_system.xfer_game_logic(xfer)
 }
 
 #[cfg(test)]

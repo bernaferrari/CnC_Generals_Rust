@@ -1989,15 +1989,16 @@ mod tests {
         });
     }
 
-    #[test]
-    fn world_owned_cave_system_xfer_round_trip_preserves_order() {
-        use game_engine::{Xfer, XferLoad, XferSave};
-        let path = std::env::temp_dir().join(format!(
-            "cave_system_round_trip_{}.xfer",
-            std::process::id()
-        ));
-        let path_str = path.to_string_lossy().into_owned();
+    fn copy_cave_fixture(
+        source: &Mutex<crate::system::game_logic::GameLogic>,
+        receiving: &Mutex<crate::system::game_logic::GameLogic>,
+    ) {
+        let saved = source.lock().unwrap().cave_system().clone_fixture().unwrap();
+        *receiving.lock().unwrap().cave_system_mut() = saved;
+    }
 
+    #[test]
+    fn world_owned_cave_fixture_copy_preserves_order() {
         let (_services, handle) = world_cave_handle();
         {
             let mut logic = handle.lock().expect("lock");
@@ -2012,25 +2013,12 @@ mod tests {
             tracker.on_tunnel_created_id(502).expect("tunnel 502");
         }
 
-        {
-            let mut save = XferSave::new();
-            save.open(path_str.clone()).expect("open save");
-            handle.lock().expect("lock").cave_system_mut().xfer_game_logic(&mut save).expect("save");
-            save.close().expect("close save");
-        }
-
         let (_other_services, other) = world_cave_handle();
-        {
-            let mut load = XferLoad::new();
-            load.open(path_str.clone()).expect("open load");
-            other.lock().expect("lock").cave_system_mut().xfer_game_logic(&mut load).expect("load");
-            load.close().expect("close load");
-        }
-        let _ = std::fs::remove_file(&path);
+        copy_cave_fixture(&handle, &other);
 
         let restored_logic = other.lock().expect("lock");
         let restored = restored_logic.cave_system();
-        // Slot count and order survive; C++ restores every slot as a tracker.
+        // The copied tracker indices and entrance order belong to the receiver.
         assert_eq!(restored.registered_indices(), vec![0, 1, 2]);
         let tracker = restored.get_tunnel_tracker_for_cave_index(2).expect("tracker 2");
         assert_eq!(
@@ -2118,23 +2106,8 @@ mod tests {
                 .expect("list");
             wait();
 
-            use game_engine::{Xfer, XferLoad, XferSave};
-            let path = std::env::temp_dir().join(format!(
-                "parallel_cave_world_{}_{}.xfer",
-                std::process::id(),
-                passengers.len()
-            ));
-            let path_str = path.to_string_lossy().into_owned();
-            let mut save = XferSave::new();
-            save.open(path_str.clone()).expect("open save");
-            handle.lock().expect("lock").cave_system_mut().xfer_game_logic(&mut save).expect("save");
-            save.close().expect("close save");
             let (_restored_services, restored) = world_cave_handle();
-            let mut load = XferLoad::new();
-            load.open(path_str).expect("open load");
-            restored.lock().expect("lock").cave_system_mut().xfer_game_logic(&mut load).expect("load");
-            load.close().expect("close load");
-            let _ = std::fs::remove_file(&path);
+            copy_cave_fixture(&handle, &restored);
             let restored_logic = restored.lock().expect("restored");
             let restored = restored_logic.cave_system();
             let restored_indices = restored.registered_indices();

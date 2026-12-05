@@ -135,62 +135,40 @@ impl CaveSystem {
     }
 
 
-    /// C++ `CaveSystem::xfer` (version 1): tracker count + each TunnelTracker snapshot.
-    pub fn xfer_game_logic(
-        &mut self,
-        xfer: &mut dyn game_engine::Xfer,
-    ) -> Result<(), game_engine::XferStatus> {
-        use game_engine::{Xfer, XferMode, XferStatus};
-        let mut count = self.trackers.len() as u16;
-        xfer.xfer_unsigned_short(&mut count)?;
-        if matches!(xfer.get_xfer_mode(), XferMode::Save | XferMode::Crc) {
-            for slot in &self.trackers {
-                if let Some(tracker) = slot {
-                    tracker.write().map_err(|_| XferStatus::InvalidData)?
-                        .xfer_game_logic(xfer)?;
-                } else {
-                    if xfer.get_xfer_mode() == XferMode::Save {
-                        // XferSave::xferSnapshot rejects a null tracker.
-                        return Err(XferStatus::InvalidParameters);
-                    }
-                    TunnelTracker::new().xfer_game_logic(xfer)?;
-                }
-            }
-        } else {
-            if !self.trackers.is_empty() {
-                return Err(XferStatus::InvalidData);
-            }
-            for _ in 0..count {
-                let mut tracker = TunnelTracker::new();
-                tracker.xfer_game_logic(xfer)?;
-                self.trackers.push(Some(Arc::new(RwLock::new(tracker))));
-            }
-        }
-        Ok(())
+    /// Detached Core tests duplicate tracked state without sharing actor locks.
+    #[cfg(test)]
+    pub(crate) fn clone_fixture(&self) -> GameResult<Self> {
+        let trackers = self
+            .trackers
+            .iter()
+            .map(|slot| {
+                slot.as_ref()
+                    .map(|tracker| {
+                        let data = tracker.read().map_err(|_| "TunnelTracker lock poisoned")?;
+                        Ok::<_, &str>(Arc::new(RwLock::new(data.clone())))
+                    })
+                    .transpose()
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Self { trackers })
     }
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::{Xfer, XferSave};
 
     #[test]
-    fn snapshot_rejects_unregistered_gap() {
+    fn clone_preserves_sparse_fixture_indices() {
         let mut system = CaveSystem::new();
         system.register_new_cave(1).unwrap();
-        let path = std::env::temp_dir().join(format!(
-            "cave_tracker_gap_{}.xfer", std::process::id()
-        ));
-        let mut save = XferSave::new();
-        save.open(path.to_string_lossy().into_owned()).unwrap();
-        assert_eq!(system.xfer_game_logic(&mut save), Err(game_engine::XferStatus::InvalidParameters));
-        save.close().unwrap();
-        std::fs::remove_file(path).unwrap();
+        let receiving = system.clone_fixture().unwrap();
+        assert_eq!(receiving.registered_indices(), [1]);
+        assert!(receiving.get_tunnel_tracker_for_cave_index(0).is_err());
     }
 
     #[test]
-    fn snapshot_rejects_a_poisoned_tracker() {
+    fn clone_rejects_a_poisoned_tracker() {
         let mut system = CaveSystem::new();
         system.register_new_cave(0).unwrap();
         let tracker = system.get_tunnel_tracker_for_cave_index(0).unwrap();
@@ -198,13 +176,6 @@ mod tests {
             let _guard = tracker.write().unwrap();
             panic!("poison cave tracker");
         }).join();
-        let path = std::env::temp_dir().join(format!(
-            "cave_tracker_poisoned_{}.xfer", std::process::id()
-        ));
-        let mut save = XferSave::new();
-        save.open(path.to_string_lossy().into_owned()).unwrap();
-        assert!(system.xfer_game_logic(&mut save).is_err());
-        save.close().unwrap();
-        std::fs::remove_file(path).unwrap();
+        assert!(system.clone_fixture().is_err());
     }
 }

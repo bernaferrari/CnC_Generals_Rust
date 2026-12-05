@@ -2,8 +2,6 @@
 mod tests {
     use super::*;
     use crate::object::collide::collision_system::with_collision_system_mut;
-    use game_engine::{XferLoad, XferSave};
-    use std::fs;
     use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
     pub(super) struct TestStateGuard {
@@ -808,9 +806,8 @@ mod tests {
     }
 
     #[test]
-    fn cave_snapshot_uses_receiving_world_even_when_another_world_is_active() {
+    fn cave_fixture_copy_uses_receiving_world_even_when_another_world_is_active() {
         use crate::system::engine_stores::{EngineStores, with_active_stores};
-        use game_engine::Xfer;
 
         let source = Arc::new(EngineStores::new_for_world());
         let destination = Arc::new(EngineStores::new_for_world());
@@ -831,24 +828,9 @@ mod tests {
             }
         }
 
-        let path = std::env::temp_dir().join(format!(
-            "generals_owned_cave_snapshot_{}.bin", std::process::id()
-        ));
-        let path_string = path.to_string_lossy().into_owned();
-        let mut save = XferSave::new();
-        save.open(path_string.clone()).unwrap();
-        with_active_stores(&foreign, || {
-            xfer_cave_system_snapshot(&mut source_logic, &mut save).unwrap();
+        *destination_logic.cave_system_mut() = with_active_stores(&foreign, || {
+            source_logic.cave_system().clone_fixture().unwrap()
         });
-        save.close().unwrap();
-
-        let mut load = XferLoad::new();
-        load.open(path_string).unwrap();
-        with_active_stores(&foreign, || {
-            xfer_cave_system_snapshot(&mut destination_logic, &mut load).unwrap();
-        });
-        load.close().unwrap();
-        fs::remove_file(path).unwrap();
 
         for (logic, expected) in [
             (&source_logic, vec![501, 502]),
@@ -914,29 +896,17 @@ mod tests {
     }
 
     #[test]
-    fn cave_snapshot_ownerless_logic_uses_its_own_empty_system_without_touching_foreign_worlds() {
+    fn ownerless_cave_fixture_stays_empty_with_a_foreign_world_published() {
         use crate::system::engine_stores::{EngineStores, with_active_stores};
-        use game_engine::Xfer;
 
         let foreign = Arc::new(EngineStores::new_for_world());
         let mut foreign_logic = GameLogic::new_with_engine_stores(Arc::clone(&foreign));
         foreign_logic.cave_system_mut().register_new_cave(7).unwrap();
-        let path = std::env::temp_dir().join(format!(
-            "generals_unowned_cave_snapshot_{}.bin", std::process::id()
-        ));
-        let mut save = XferSave::new();
-        save.open(path.to_string_lossy().into_owned()).unwrap();
-        let mut ownerless = GameLogic::new();
-        let result = with_active_stores(&foreign, || {
-            xfer_cave_system_snapshot(&mut ownerless, &mut save)
-        });
-        assert!(result.is_ok());
-        save.close().unwrap();
-        fs::remove_file(path).unwrap();
+        let ownerless = GameLogic::new();
+        let cloned = with_active_stores(&foreign, || ownerless.cave_system().clone_fixture().unwrap());
         assert_eq!(foreign_logic.cave_system().registered_indices(), vec![7]);
-        assert!(ownerless.cave_system().registered_indices().is_empty());
+        assert!(cloned.registered_indices().is_empty());
     }
-
 
     #[test]
     fn detached_xfer_writes_toc_and_object_blocks() {
