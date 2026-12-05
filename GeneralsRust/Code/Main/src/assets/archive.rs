@@ -73,6 +73,37 @@ pub struct ArchiveFileSystem {
     init_image_keys: Vec<(String, usize)>,
 }
 
+fn is_non_install_workspace_dir(dir: &Path) -> bool {
+    dir.file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+        || dir.join(".git").exists()
+        || dir.join("Cargo.toml").exists()
+        || dir.join("GeneralsRust").is_dir()
+        || dir.join("GeneralsMD").is_dir()
+}
+
+fn dir_has_direct_big_file(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let path = entry.path();
+        path.is_file()
+            && path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("big"))
+    })
+}
+
+fn looks_like_sibling_base_generals_install(dir: &Path) -> bool {
+    if is_non_install_workspace_dir(dir) {
+        return false;
+    }
+    dir_has_direct_big_file(dir)
+        || dir_has_direct_big_file(&dir.join("Data"))
+        || dir_has_direct_big_file(&dir.join("data"))
+}
+
 impl Default for ArchiveFileSystem {
     fn default() -> Self {
         Self::new()
@@ -220,16 +251,20 @@ impl ArchiveFileSystem {
                 };
                 for entry in entries.flatten().take(256) {
                     let child = entry.path();
-                    if !child.is_dir() {
+                    if !child.is_dir() || is_non_install_workspace_dir(&child) {
                         continue;
                     }
                     let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
                     if !name.contains("generals") {
                         continue;
                     }
-                    if name.contains("zero hour") || name.contains("zh") {
+                    if name.contains("zero hour")
+                        || name.contains("zero_hour")
+                        || name.contains("zero-hour")
+                        || name.contains("zh")
+                    {
                         push_install_layout_paths(&mut push_unique, &child);
-                    } else {
+                    } else if looks_like_sibling_base_generals_install(&child) {
                         // Sibling original-Generals install next to ZH.
                         push_unique(child.clone());
                         push_unique(child.join("Data"));
@@ -888,6 +923,7 @@ fn base_generals_dirs_in_downloads(downloads: &Path) -> Vec<PathBuf> {
             .map(|entry| entry.path())
             .filter(|path| {
                 path.is_dir()
+                    && !is_non_install_workspace_dir(path)
                     && path
                         .file_name()
                         .and_then(|name| name.to_str())
@@ -1775,6 +1811,40 @@ mod tests {
             .join("Command and Conquer Generals");
         std::fs::create_dir_all(&base).unwrap();
         assert!(base_generals_dirs_in_downloads(temp.path()).contains(&base));
+    }
+
+    #[test]
+    fn sibling_base_generals_filter_rejects_workspaces_and_accepts_real_installs() {
+        let temp = tempfile::tempdir().unwrap();
+
+        let hidden = temp.path().join(".generals-build");
+        std::fs::create_dir_all(&hidden).unwrap();
+        std::fs::write(hidden.join("W3D.big"), b"big").unwrap();
+        assert!(!looks_like_sibling_base_generals_install(&hidden));
+
+        let cargo_workspace = temp.path().join("generals-cargo-workspace");
+        std::fs::create_dir_all(cargo_workspace.join("Data")).unwrap();
+        std::fs::write(cargo_workspace.join("Cargo.toml"), b"[package]").unwrap();
+        std::fs::write(cargo_workspace.join("Data/W3D.big"), b"big").unwrap();
+        assert!(!looks_like_sibling_base_generals_install(&cargo_workspace));
+
+        let git_workspace = temp.path().join("generals-git-workspace");
+        std::fs::create_dir_all(git_workspace.join(".git")).unwrap();
+        assert!(!looks_like_sibling_base_generals_install(&git_workspace));
+
+        let empty = temp.path().join("empty-case/Generals");
+        std::fs::create_dir_all(&empty).unwrap();
+        assert!(!looks_like_sibling_base_generals_install(&empty));
+
+        let direct_install = temp.path().join("Command & Conquer Generals");
+        std::fs::create_dir_all(&direct_install).unwrap();
+        std::fs::write(direct_install.join("W3D.big"), b"big").unwrap();
+        assert!(looks_like_sibling_base_generals_install(&direct_install));
+
+        let data_install = temp.path().join("data-case/Generals");
+        std::fs::create_dir_all(data_install.join("Data")).unwrap();
+        std::fs::write(data_install.join("Data/W3D.big"), b"big").unwrap();
+        assert!(looks_like_sibling_base_generals_install(&data_install));
     }
 
     #[cfg(not(target_arch = "wasm32"))]
