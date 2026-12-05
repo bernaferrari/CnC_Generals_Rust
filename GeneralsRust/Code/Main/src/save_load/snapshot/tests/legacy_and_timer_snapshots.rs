@@ -569,23 +569,42 @@ fn snapshot_round_trips_sell_list_mid_sell() {
     assert!(source.start_sell_object(id).unwrap());
     assert!(source.is_object_being_sold(id));
     let sell_frame = source.sell_list_for_snapshot()[0].1;
+    let other = source
+        .create_object("AmericaPowerPlant", Team::USA, Vec3::new(20.0, 0.0, 0.0))
+        .expect("second plant");
+    source.set_current_frame(u64::from(sell_frame + 10));
+    assert!(source.start_sell_object(other).unwrap());
+    let entries = [(other, sell_frame + 10), (id, sell_frame)];
+
+    let mut peer = GameLogic::new();
+    peer.templates = source.templates.clone();
+    let peer_id = peer
+        .create_object("AmericaPowerPlant", Team::USA, Vec3::ZERO)
+        .expect("peer plant");
+    assert_eq!(peer_id, id);
+    let peer_entries = [(peer_id, sell_frame + 200)];
+    peer.restore_sell_list_from_snapshot(&peer_entries);
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
     assert_eq!(
         snapshot.sell_list,
-        vec![SellListEntrySnapshot {
-            object_id: id,
+        entries.map(|(object_id, sell_frame)| SellListEntrySnapshot {
+            object_id,
             sell_frame,
-        }]
+        }),
     );
+    let encoded = snapshot.to_bytes().expect("encode current world");
+    let snapshot = WorldSnapshot::from_bytes(&encoded).expect("decode current world");
 
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(0, Team::USA, "USA", true));
     restored.templates = source.templates.clone();
+    restored.restore_sell_list_from_snapshot(&[(id, sell_frame + 300)]);
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore");
+    assert_eq!(restored.sell_list_for_snapshot(), entries);
     assert!(
         restored.is_object_being_sold(id),
         "load must keep the building on BuildAssistant sell_list"
@@ -598,6 +617,8 @@ fn snapshot_round_trips_sell_list_mid_sell() {
         after < before,
         "restored sell_list must keep deconstructing (before={before}, after={after})"
     );
+    assert_eq!(source.sell_list_for_snapshot(), entries);
+    assert_eq!(peer.sell_list_for_snapshot(), peer_entries);
 }
 
 #[test]

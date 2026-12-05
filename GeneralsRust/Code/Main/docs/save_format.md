@@ -452,3 +452,6 @@ Missile motion is stored directly as typed fields.
 4. The detached lifecycle transfer API applies typed continuations to existing
    objects. The production world archive captures and restores these
    continuations through the Object records.
+5. With version 12 of the detached Core object test stream, the typed world
+   archive is the sole save path for the ordered sell queue, script hulk lifetime
+   override, and starting rank points.

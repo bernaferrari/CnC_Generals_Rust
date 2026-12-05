@@ -265,9 +265,9 @@ fn xfer_polygon_snapshot(poly: &mut crate::polygon_trigger::PolygonTrigger, xfer
 }
 
 fn xfer_game_logic_state(logic: &mut GameLogic, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-    // Version 11 keeps this test stream distinct from the original GameLogic
-    // layout, which included a position-dependent campaign section.
-    let current_version: XferVersion = 11;
+    // Detached object fixture stream. Sales and session settings belong to
+    // the typed Main archive.
+    let current_version: XferVersion = 12;
     let mut version = current_version;
     xfer.xfer_version(&mut version, current_version)?;
     if version != current_version {
@@ -322,64 +322,23 @@ fn xfer_game_logic_state(logic: &mut GameLogic, xfer: &mut dyn Xfer) -> Result<(
     }
 
     xfer_cave_system_snapshot(logic, xfer)?;
-    let world = logic.owning_world_services().ok_or(XferStatus::InvalidData)?;
+    logic.owning_world_services().ok_or(XferStatus::InvalidData)?;
+    xfer.xfer_bool(&mut logic.is_scoring_enabled)?;
+    xfer_polygon_triggers(logic, xfer)?;
 
-    if version >= 2 {
-        xfer.xfer_bool(&mut logic.is_scoring_enabled)?;
-    }
+    let mut rank_level_limit = logic.get_rank_level_limit();
+    xfer.xfer_int(&mut rank_level_limit)?;
+    logic.set_rank_level_limit(rank_level_limit);
 
-    if version >= 3 {
-        xfer_polygon_triggers(logic, xfer)?;
-    }
-
-    if version >= 5 {
-        let mut rank_level_limit = logic.get_rank_level_limit();
-        xfer.xfer_int(&mut rank_level_limit)?;
-        logic.set_rank_level_limit(rank_level_limit);
-    }
-
-    if version >= 6 {
-        let systems = &world.common().system;
-        systems.build_assistant.lock().xfer_sell_list(xfer)?;
-        if xfer.get_xfer_mode() == XferMode::Load {
-            systems.build_assistant_ready.store(true, Ordering::SeqCst);
-        }
-    }
-
-    if version >= 7 {
-        xfer_buildable_overrides_sentinel(xfer, &mut logic.buildable_status_overrides)?;
-    }
-
-    if version >= 8 {
-        xfer.xfer_bool(&mut logic.show_behind_building_markers)?;
-        xfer.xfer_bool(&mut logic.draw_icon_ui)?;
-        xfer.xfer_bool(&mut logic.show_dynamic_lod)?;
-        let lifetime = &world.session_flags().hulk_max_lifetime_override;
-        let mut hulk_max_lifetime = lifetime.load(Ordering::Relaxed);
-        xfer.xfer_int(&mut hulk_max_lifetime)?;
-        if xfer.get_xfer_mode() == XferMode::Load {
-            lifetime.store(hulk_max_lifetime, Ordering::Relaxed);
-        }
-        xfer_control_bar_overrides(
-            xfer,
-            &mut logic.control_bar_overrides.write().unwrap_or_else(|e| e.into_inner()),
-        )?;
-    }
-
-    if version >= 9 {
-        let restart_rank = &world.session_flags().game_start_rank_points;
-        let mut rank_points = restart_rank.load(Ordering::Relaxed);
-        xfer.xfer_int(&mut rank_points)?;
-        if xfer.get_xfer_mode() == XferMode::Load {
-            restart_rank.store(rank_points, Ordering::Relaxed);
-        }
-    }
-
-    if version >= 10 {
-        xfer.xfer_unsigned_short(&mut logic.superweapon_restriction)?;
-    } else if xfer.get_xfer_mode() == XferMode::Load {
-        logic.superweapon_restriction = 0;
-    }
+    xfer_buildable_overrides_sentinel(xfer, &mut logic.buildable_status_overrides)?;
+    xfer.xfer_bool(&mut logic.show_behind_building_markers)?;
+    xfer.xfer_bool(&mut logic.draw_icon_ui)?;
+    xfer.xfer_bool(&mut logic.show_dynamic_lod)?;
+    xfer_control_bar_overrides(
+        xfer,
+        &mut logic.control_bar_overrides.write().unwrap_or_else(|e| e.into_inner()),
+    )?;
+    xfer.xfer_unsigned_short(&mut logic.superweapon_restriction)?;
 
     Ok(())
 }

@@ -976,11 +976,11 @@ mod tests {
 
 
     #[test]
-    fn xfer_v10_writes_toc_and_object_blocks() {
+    fn detached_xfer_writes_toc_and_object_blocks() {
         // The authored catalog and polygon adapters still use the fixture scope.
         #[cfg(not(target_arch = "wasm32"))]
         if let crate::test_process::TestProcess::ParentVerified = crate::test_process::run_bounded(
-            "system::game_logic::tests::xfer_v10_writes_toc_and_object_blocks",
+            "system::game_logic::tests::detached_xfer_writes_toc_and_object_blocks",
             "GENERALS_CORE_XFER_V10_TEAM_CHILD",
         ) {
             return;
@@ -1047,9 +1047,8 @@ mod tests {
         // serialization from registration observing the restored object ID.
         save_logic.set_object_id_counter(99);
         let path = std::env::temp_dir().join(format!(
-            "generals_xfer_v10_{}_{}.bin",
-            std::process::id(),
-            11
+            "generals_detached_object_xfer_{}.bin",
+            std::process::id()
         ));
         {
             let mut xfer = XferSave::new();
@@ -1120,133 +1119,6 @@ mod tests {
         );
         assert_eq!(save_logic.get_rank_level_limit(), 2);
         save_logic.clear_all_objects();
-    }
-
-    #[test]
-    fn xfer_v10_restores_the_receiving_sell_queue_and_session_values() {
-        use crate::system::engine_stores::{EngineStores, with_active_stores};
-        use game_engine::common::system::build_assistant::{
-            self, BuildAssistantBackend, Coord3D, LegalBuildCode, LocalLegalToBuildOptions,
-        };
-        use game_engine::{Xfer, XferLoad, XferSave};
-        use std::sync::atomic::Ordering;
-
-        #[derive(Debug, Default)]
-        struct SellStarts(Mutex<Vec<ObjectID>>);
-
-        impl BuildAssistantBackend for SellStarts {
-            fn build_object_now(
-                &self,
-                _: Option<ObjectID>,
-                _: &str,
-                _: &Coord3D,
-                _: f32,
-                _: u32,
-            ) -> Option<ObjectID> {
-                unreachable!("Xfer does not issue build orders");
-            }
-
-            fn is_location_legal_to_build(
-                &self,
-                _: &Coord3D,
-                _: &str,
-                _: f32,
-                _: LocalLegalToBuildOptions,
-                _: Option<ObjectID>,
-                _: Option<u32>,
-            ) -> LegalBuildCode {
-                unreachable!("Xfer does not issue build orders");
-            }
-
-            fn on_selling(&self, id: ObjectID) {
-                self.0.lock().unwrap().push(id);
-            }
-        }
-
-        let source = Arc::new(EngineStores::new_for_world());
-        let receiving = Arc::new(EngineStores::new_for_world());
-        let peer = Arc::new(EngineStores::new_for_world());
-        let seed = |owner: &Arc<EngineStores>, sales: &[(ObjectID, u32)], lifetime, rank| {
-            with_active_stores(owner, || {
-                build_assistant::init_build_assistant();
-                let mut assistant = build_assistant::get_build_assistant().unwrap();
-                for &(id, sell_frame) in sales {
-                    assistant.sell_object(
-                        &build_assistant::Object {
-                            id,
-                            position: Coord3D::default(),
-                            orientation: 0.0,
-                            command_set: None,
-                        },
-                        sell_frame,
-                    );
-                }
-            });
-            let flags = owner.services().session_flags();
-            flags
-                .hulk_max_lifetime_override
-                .store(lifetime, Ordering::Relaxed);
-            flags.game_start_rank_points.store(rank, Ordering::Relaxed);
-        };
-        let read = |owner: &Arc<EngineStores>| {
-            let sales = with_active_stores(owner, || {
-                build_assistant::get_build_assistant()
-                    .unwrap()
-                    .get_sell_list()
-                    .iter()
-                    .map(|entry| (entry.id, entry.sell_frame))
-                    .collect::<Vec<_>>()
-            });
-            let flags = owner.services().session_flags();
-            (
-                sales,
-                flags.hulk_max_lifetime_override.load(Ordering::Relaxed),
-                flags.game_start_rank_points.load(Ordering::Relaxed),
-            )
-        };
-        seed(&source, &[(77, 12), (88, 33)], 41, 600);
-        seed(&receiving, &[(60, 100)], 50, 80);
-        seed(&peer, &[(99, 90), (98, 91)], 71, 61);
-        let receiving_starts = Arc::new(SellStarts::default());
-        let peer_starts = Arc::new(SellStarts::default());
-        with_active_stores(&receiving, || {
-            build_assistant::set_build_assistant_backend(receiving_starts.clone());
-        });
-
-        let mut save_logic = GameLogic::new_with_engine_stores(source.clone());
-        save_logic.frame = 9;
-        save_logic.set_superweapon_restriction(3);
-        save_logic.set_rank_level_limit(8);
-        save_logic.set_object_id_counter(99);
-        let mut load_logic = GameLogic::new_with_engine_stores(receiving.clone());
-        let saved_file = std::env::temp_dir().join(format!(
-            "generals_core_xfer_sales_{}.bin",
-            std::process::id()
-        ));
-        with_active_stores(&peer, || {
-            build_assistant::set_build_assistant_backend(peer_starts.clone());
-            let mut save = XferSave::new();
-            save.open(saved_file.to_string_lossy().into_owned())
-                .unwrap();
-            xfer_game_logic_state(&mut save_logic, &mut save).unwrap();
-            save.close().unwrap();
-
-            let mut load = XferLoad::new();
-            load.open(saved_file.to_string_lossy().into_owned())
-                .unwrap();
-            xfer_game_logic_state(&mut load_logic, &mut load).unwrap();
-            load.close().unwrap();
-        });
-        std::fs::remove_file(&saved_file).unwrap();
-        assert_eq!(load_logic.frame, 9);
-        assert_eq!(load_logic.get_superweapon_restriction(), 3);
-        assert_eq!(load_logic.get_rank_level_limit(), 8);
-        assert_eq!(load_logic.get_object_id_counter(), 1);
-        assert_eq!(read(&source), (vec![(88, 33), (77, 12)], 41, 600));
-        assert_eq!(read(&receiving), (vec![(88, 33), (77, 12)], 41, 600));
-        assert_eq!(read(&peer), (vec![(98, 91), (99, 90)], 71, 61));
-        assert!(receiving_starts.0.lock().unwrap().is_empty());
-        assert!(peer_starts.0.lock().unwrap().is_empty());
     }
 
     #[test]
