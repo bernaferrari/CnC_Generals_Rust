@@ -282,4 +282,5 @@ web-time = "1.1"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 wasm-bindgen = "0.2"
-web-sys = { version = "0.3", features = ["Navigator", "Response", "UserActivation", "Window", "console"] }
+base64.workspace = true
+web-sys = { version = "0.3", features = ["DomException", "Navigator", "Response", "Storage", "UserActivation", "Window", "console"] }

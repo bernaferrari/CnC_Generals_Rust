@@ -1,11 +1,15 @@
 use crate::game_logic::GameLogic;
 use crate::save_load::*;
 use serde::{Deserialize, Serialize};
-use std::fs::{File, OpenOptions};
-use std::io::{BufWriter, Seek, Write};
+#[cfg(not(target_arch = "wasm32"))]
+use std::fs::File;
+use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(target_arch = "wasm32")]
+#[path = "save_file/browser_slots.rs"]
+mod browser_slots;
 #[path = "save_file/decoded.rs"]
 mod decoded;
 #[path = "save_file/map_admission.rs"]
@@ -335,7 +339,7 @@ fn decode_versioned_save_archive(data: &[u8]) -> SaveLoadResult<SaveArchive> {
     decode_versioned_save_payload(&generals_save::decompress_payload(data)?)
 }
 
-fn read_versioned_save_archive(file: File) -> SaveLoadResult<SaveArchive> {
+fn read_versioned_save_archive(file: impl Read) -> SaveLoadResult<SaveArchive> {
     decode_versioned_save_payload(&generals_save::read_payload(file)?)
 }
 
@@ -488,8 +492,14 @@ impl SaveFileManager {
     }
 
     #[cfg(target_arch = "wasm32")]
-    fn publish_numbered_checkpoint(&self, _: &[u8], _: &mut PathBuf) -> SaveLoadResult<()> {
-        Err(std::io::Error::from(std::io::ErrorKind::Unsupported).into())
+    fn publish_numbered_checkpoint(&self, bytes: &[u8], destination: &mut PathBuf) -> SaveLoadResult<()> {
+        for number in 0..=99_999_999 {
+            *destination = self.get_save_path(&format!("{number:08}"));
+            if !browser_slots::exists(destination)? {
+                return browser_slots::write(destination, bytes);
+            }
+        }
+        Err(SaveLoadError::InsufficientSpace)
     }
 
     /// Save game to file
@@ -771,6 +781,7 @@ impl SaveFileManager {
         };
 
         // GameState.cpp:534 creates the profile directory on the first save.
+        #[cfg(not(target_arch = "wasm32"))]
         std::fs::create_dir_all(&self.save_directory)?;
 
         let mut effective_info = save_info.clone();
@@ -866,6 +877,7 @@ impl SaveFileManager {
     /// overwrite the currently playable match.
     pub fn load_game_snapshot(&self, filename: &str) -> SaveLoadResult<DecodedGameSave> {
         let save_path = self.get_save_path(filename);
+        #[cfg(not(target_arch = "wasm32"))]
         if !save_path.exists() {
             return Err(SaveLoadError::FileNotFound(filename.to_string()));
         }
@@ -972,14 +984,21 @@ impl SaveFileManager {
             return Err(SaveLoadError::InvalidFormat);
         }
         let save_path = self.get_save_path(filename);
+        #[cfg(not(target_arch = "wasm32"))]
         std::fs::remove_file(&save_path)?;
+        #[cfg(target_arch = "wasm32")]
+        browser_slots::remove(&save_path)?;
         log::info!("Deleted save file: {}", save_path.display());
         Ok(())
     }
 
     /// Check if save file exists
     pub fn save_exists(&self, filename: &str) -> bool {
-        self.get_save_path(filename).exists()
+        let path = self.get_save_path(filename);
+        #[cfg(not(target_arch = "wasm32"))]
+        return path.exists();
+        #[cfg(target_arch = "wasm32")]
+        return browser_slots::exists(&path).unwrap_or(false);
     }
 
     /// Get save file info without loading the entire file
@@ -989,7 +1008,14 @@ impl SaveFileManager {
     }
 
     pub(super) fn get_save_info_from_path(save_path: &Path) -> SaveLoadResult<SaveGameInfo> {
-        let mut file = File::open(save_path)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let file = File::open(save_path)?;
+        #[cfg(target_arch = "wasm32")]
+        let file = browser_slots::read(save_path)?;
+        Self::get_save_info_from_reader(file)
+    }
+
+    fn get_save_info_from_reader(mut file: impl Read + Seek) -> SaveLoadResult<SaveGameInfo> {
         let mut info = if let Some(mut metadata) =
             generals_save::read_metadata::<SaveListMetadata>(&mut file)?
         {
@@ -1013,31 +1039,26 @@ impl SaveFileManager {
     pub fn list_saves(&self) -> SaveLoadResult<Vec<AvailableGameInfo>> {
         let mut saves = Vec::new();
 
-        let entries = std::fs::read_dir(&self.save_directory)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let entries = std::fs::read_dir(&self.save_directory)?
+            .map(|entry| entry.map(|entry| entry.path()))
+            .collect::<std::io::Result<Vec<_>>>()?;
+        #[cfg(target_arch = "wasm32")]
+        let entries = browser_slots::filenames(&self.save_directory)?
+            .into_iter()
+            .map(|name| self.save_directory.join(name))
+            .collect::<Vec<_>>();
 
-        for entry in entries {
-            let entry = entry?;
-            let path = entry.path();
-
-            if let Some(extension) = path.extension() {
-                if extension == SAVE_EXTENSION {
-                    if let Some(filename) = path.file_stem().and_then(|s| s.to_str()) {
-                        match self.get_save_info(filename) {
-                            Ok(save_info) => {
-                                saves.push(AvailableGameInfo {
-                                    filename: filename.to_string(),
-                                    save_info,
-                                });
-                            }
-                            Err(e) => {
-                                log::warn!(
-                                    "Failed to read save info from {}: {}",
-                                    path.display(),
-                                    e
-                                );
-                            }
-                        }
-                    }
+        for path in entries {
+            if path.extension().is_some_and(|extension| extension == SAVE_EXTENSION)
+                && let Some(filename) = path.file_stem().and_then(|name| name.to_str())
+            {
+                match Self::get_save_info_from_path(&path) {
+                    Ok(save_info) => saves.push(AvailableGameInfo {
+                        filename: filename.to_string(),
+                        save_info,
+                    }),
+                    Err(error) => log::warn!("Failed to read save info from {}: {error}", path.display()),
                 }
             }
         }
@@ -1117,13 +1138,16 @@ impl SaveFileManager {
             map: map_archive.as_ref(),
         };
         let encoded = encode_versioned_save_archive(&archive)?;
+        #[cfg(not(target_arch = "wasm32"))]
         super::replace_save_file(path, &encoded)?;
+        #[cfg(target_arch = "wasm32")]
+        browser_slots::write(path, &encoded)?;
         Ok(())
     }
 
     /// Load the current versioned serde `.sav` container.
     fn load_from_file(&self, path: &Path) -> SaveLoadResult<DecodedGameSave> {
-        let archive = read_versioned_save_archive(File::open(path)?)?;
+        let archive = Self::read_archive(path)?;
         let mut save_info = archive.save_info;
         save_info.pristine_map_name = archive.pristine_map_name;
         if let Some(campaign) = archive.campaign_state.as_ref() {
@@ -1163,15 +1187,24 @@ impl SaveFileManager {
             None
         };
 
+        #[cfg(not(target_arch = "wasm32"))]
         if let Err(err) = clear_scratch_maps(&self.save_directory) {
             log::warn!("Error clearing scratch-pad maps before load: {err}");
         }
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some((map, user_data)) = map_to_extract
             && let Some((extracted, pristine)) =
                 extract_archived_map(map, &self.save_directory, &user_data)?
         {
             save_info.map_name = extracted.to_string_lossy().into_owned();
             save_info.pristine_map_name = (!pristine.is_empty()).then_some(pristine);
+        }
+
+        #[cfg(target_arch = "wasm32")]
+        if map_to_extract.is_some_and(|(map, _)| !map.map_bytes.is_empty()) {
+            return Err(SaveLoadError::IncompatibleSave(
+                "Browser saves require a map from the mounted archives".into(),
+            ));
         }
 
         Ok(DecodedGameSave {
@@ -1212,9 +1245,17 @@ impl SaveFileManager {
         filename: &str,
     ) -> SaveLoadResult<game_engine::System::CampaignManagerXferState> {
         let save_path = self.get_save_path(filename);
-        read_versioned_save_archive(File::open(save_path)?)?
+        Self::read_archive(&save_path)?
             .campaign_state
             .ok_or_else(|| SaveLoadError::Corrupted("campaign state missing from save".into()))
+    }
+
+    fn read_archive(path: &Path) -> SaveLoadResult<SaveArchive> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let file = File::open(path)?;
+        #[cfg(target_arch = "wasm32")]
+        let file = browser_slots::read(path)?;
+        read_versioned_save_archive(file)
     }
 
     pub fn get_save_path(&self, filename: &str) -> PathBuf {
