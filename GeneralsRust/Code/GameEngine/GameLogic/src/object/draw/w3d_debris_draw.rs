@@ -8,7 +8,8 @@
 use super::draw_module::{DebrisDrawInterface, DrawModule, DrawModuleData, ShadowType};
 use crate::common::*;
 use crate::effects::FXList;
-use crate::helpers::{ModelDrawState, TheGameClient, TheGameLogic};
+use crate::helpers::{TheGameClient, TheGameLogic};
+use generals_presentation::draw::ModelDrawState;
 use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData};
 use log::debug;

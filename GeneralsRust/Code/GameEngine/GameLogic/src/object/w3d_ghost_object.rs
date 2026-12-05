@@ -24,7 +24,7 @@ pub struct W3DGhostSnapshotCaptureSource {
     pub drawable_effectively_hidden: bool,
     pub drawable_transform: Matrix3x4,
     pub drawable_scale: [f32; 3],
-    pub model_draws: Vec<crate::helpers::ModelDrawState>,
+    pub model_draws: Vec<generals_presentation::draw::ModelDrawState>,
     pub geometry: ParentGeometrySnapshot,
 }
 

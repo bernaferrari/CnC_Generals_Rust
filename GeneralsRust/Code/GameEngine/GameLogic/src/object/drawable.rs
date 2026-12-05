@@ -35,8 +35,9 @@ use crate::common::audio::TimeOfDay;
 use crate::common::*;
 use crate::effects::FXList;
 use crate::helpers::TheAudio;
+use generals_presentation::draw::ModelDrawSourceIdentity;
 use crate::helpers::{
-    DrawableVisualOwner, ModelDrawSourceIdentity, TheGameClient, TheGameLogic, TheGlobalData,
+    DrawableVisualOwner, TheGameClient, TheGameLogic, TheGlobalData,
 };
 use crate::object::body::body_module::BodyDamageType;
 use crate::object::draw::draw_module::{

@@ -12,7 +12,8 @@ use generals_game_domain::primitives::INVALID_ID;
 use generals_sim::weapon::WeaponSlotType;
 use generals_sim::object::ObjectShroudStatus;
 use generals_presentation::draw::BoneOverrideState;
-use gamelogic::helpers::{ModelDrawSourceIdentity, ModelDrawState, TheGameClient};
+use gamelogic::helpers::TheGameClient;
+use generals_presentation::draw::{ModelDrawSourceIdentity, ModelDrawState};
 use gamelogic::object::registry::OBJECT_REGISTRY;
 use parking_lot::Mutex;
 

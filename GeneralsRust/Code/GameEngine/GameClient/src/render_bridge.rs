@@ -24,8 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 
 use crate::drawable::drawable_draw_pipeline::{DrawableDrawPipeline, MeshVertex};
-use gamelogic::helpers::{ModelDrawSourceIdentity, ModelDrawState};
-use generals_presentation::draw::ModelDrawWeaponBoneBindings;
+use generals_presentation::draw::{ModelDrawSourceIdentity, ModelDrawState, ModelDrawWeaponBoneBindings};
 use gamelogic::object::w3d_ghost_object::W3DGhostSnapshotCaptureSource;
 use generals_sim::w3d_ghost::{
     FrozenW3DGhostSceneEvent, FrozenW3DGhostSnapshot, W3DRenderObjectSnapshot,

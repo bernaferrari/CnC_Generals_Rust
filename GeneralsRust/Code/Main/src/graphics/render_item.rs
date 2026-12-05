@@ -532,14 +532,14 @@ pub struct RenderItem {
     /// not an ObjectID alias: the runtime Draw-module ordinal and tag remain
     /// the only stable way to distinguish equal model names from separate
     /// C++ draw modules.
-    pub legacy_model_draw_source: Option<gamelogic::helpers::ModelDrawSourceIdentity>,
+    pub legacy_model_draw_source: Option<generals_presentation::draw::ModelDrawSourceIdentity>,
 
     /// Source-authored WeaponFireFXBone/WeaponRecoilBone/
     /// WeaponMuzzleFlash/WeaponLaunchBone bases for the selected Draw state.
     /// Keep the names intact until the receiving W3D asset validates them;
     /// this item-level bridge must never infer recoil from model names, mesh
     /// suffixes, or a broadcast WeaponDischarged marker.
-    pub legacy_weapon_bone_bindings: Option<gamelogic::helpers::ModelDrawWeaponBoneBindings>,
+    pub legacy_weapon_bone_bindings: Option<generals_presentation::draw::ModelDrawWeaponBoneBindings>,
 
     /// Debug name for render item
     pub debug_name: String,

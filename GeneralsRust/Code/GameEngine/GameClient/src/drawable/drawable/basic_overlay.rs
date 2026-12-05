@@ -19,7 +19,8 @@ use game_engine::common::system::{Snapshotable, Xfer, XferMode, XferVersion};
 use generals_game_domain::primitives::{FormationID, INVALID_ID, ObjectID};
 use generals_sim::weapon::WeaponSlotType;
 use generals_presentation::draw::BoneOverrideState;
-use gamelogic::helpers::{ModelDrawState, TheGameClient, TheGameLogic};
+use gamelogic::helpers::{TheGameClient, TheGameLogic};
+use generals_presentation::draw::ModelDrawState;
 use gamelogic::scripting::get_script_engine;
 use generals_sim::scripting::frame::TFade;
 

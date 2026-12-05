@@ -335,6 +335,54 @@ pub struct ModelDrawWeaponBoneBindings {
     pub launch: [String; WEAPONSLOT_COUNT],
 }
 
+/// Stable identity for one actual DrawModule invocation in a logic drawable
+/// frame.  This deliberately uses the runtime draw-module ordinal instead of
+/// Rust's internal `ActiveModelState` index: C++ `Drawable::draw()` dispatches
+/// its compacted `DrawModule**` list in that order, while a condition/transition
+/// vector index is an implementation detail and is not a portable draw-state
+/// identity.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModelDrawSourceIdentity {
+    pub runtime_draw_ordinal: u32,
+    pub module_name: String,
+    pub module_tag: String,
+    pub module_tag_name_key: u32,
+}
+
+/// Per-frame model draw data written by W3DModelDraw::do_draw_module().
+/// Read by the GameClient device layer to produce `render_bridge::DrawSubmission`.
+#[derive(Clone, Debug)]
+pub struct ModelDrawState {
+    /// Filled only when the enclosing `Drawable::draw()` commits this active
+    /// module result.  A module cannot mutate a result committed by a previous
+    /// draw module in the same frame.
+    pub source: ModelDrawSourceIdentity,
+    /// The GameLogic drawable ID is diagnostic only.  It is intentionally not
+    /// used as an object association key by the GameClient or Main renderer.
+    pub logic_drawable_id: u32,
+    pub model_name: String,
+    pub world_transform: Matrix3D,
+    /// Exact `RenderObjClass::Set_ObjectScale` input captured at the
+    /// W3DModelDraw commit boundary.  `None` means the owning Drawable was not
+    /// available; consumers must not substitute the usual scale of `1.0`.
+    pub render_object_scale: Option<Real>,
+    /// Exact `RenderObjClass::Set_ObjectColor` value captured at the
+    /// W3DModelDraw commit boundary.  This is optional so source records made
+    /// by non-W3D producers cannot accidentally acquire a guessed color.
+    pub render_object_color: Option<u32>,
+    /// Raw ModelConditionFlags bits (u128); client maps to RenderConditionFlags.
+    pub condition_flags_bits: u128,
+    pub bone_overrides: Vec<BoneOverrideState>,
+    pub animation_name: Option<String>,
+    /// 0.0–1.0 fraction through the current animation cycle.
+    pub animation_time: f32,
+    /// Matches AnimMode discriminant (0=Manual … 5=OnceBackwards).
+    pub animation_mode: i32,
+    pub mesh_uv_overrides: Vec<MeshUvOverrideState>,
+    pub sub_object_visibility: Vec<SubObjectVisibilityState>,
+    pub weapon_bone_bindings: ModelDrawWeaponBoneBindings,
+}
+
 /// C++ `TWheelInfo` subset used by W3DTruckDraw bone placement.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DrawWheelInfo {

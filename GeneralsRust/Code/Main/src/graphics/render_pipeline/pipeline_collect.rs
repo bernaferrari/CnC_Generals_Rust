@@ -2539,13 +2539,13 @@ mod w3d_live_path_tests {
             &crate::assets::W3DMaterial::default(),
             RenderPass::ForwardOpaque,
         );
-        let source = gamelogic::helpers::ModelDrawSourceIdentity {
+        let source = generals_presentation::draw::ModelDrawSourceIdentity {
             runtime_draw_ordinal: 3,
             module_name: "W3DModelDraw".to_string(),
             module_tag: "Turret".to_string(),
             module_tag_name_key: 0x1234,
         };
-        let mut bindings = gamelogic::helpers::ModelDrawWeaponBoneBindings::default();
+        let mut bindings = generals_presentation::draw::ModelDrawWeaponBoneBindings::default();
         bindings.fire_fx[0] = "WeaponFireFXBone".to_string();
         bindings.recoil[0] = "WeaponRecoilBone".to_string();
         bindings.muzzle_flash[0] = "WeaponMuzzleFlash".to_string();
