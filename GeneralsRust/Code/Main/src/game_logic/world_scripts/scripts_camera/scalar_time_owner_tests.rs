@@ -89,7 +89,6 @@ fn authored_scalar_speed_save_continuation_and_peer_interleaving_are_independent
     }
     assert_eq!(source.visual_speed_multiplier, 3.0);
     let saved = source.capture_camera_continuation().unwrap();
-    assert_eq!(&saved[4..8], &8u32.to_le_bytes());
     let (mut restored, restored_id, _) = world(110.0);
     assert_eq!(source_id, restored_id);
     restored

@@ -2,7 +2,6 @@
 //! This record is not the historical Native CameraState or five-field HAG wire.
 use super::SessionCamera;
 use super::height::CameraHeightContinuation;
-use crate::save_load::camera_codec::CameraCodec;
 use glam::{Mat4, Vec3};
 use serde::{Deserialize, Serialize};
 
@@ -350,8 +349,9 @@ impl SessionCameraState {
         projected.native_camera.basis_yaw_degrees = self.native_camera.basis_yaw_degrees;
         projected.view_matrix = self.view_matrix;
         projected.projection_matrix = self.projection_matrix;
-        let codec = CameraCodec::<{ 4 * 1024 * 1024 }>;
-        if codec.serialize(self)? != codec.serialize(&projected)? {
+        let expected = bincode_legacy::serialize(self).map_err(|error| error.to_string())?;
+        let observed = bincode_legacy::serialize(&projected).map_err(|error| error.to_string())?;
+        if expected != observed {
             return Err("logic/native session camera continuation disagrees".into());
         }
         Ok(())

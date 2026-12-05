@@ -172,15 +172,14 @@ fn camera_owner_reset_cancels_actual_scalar_and_tracking_flags_without_replacing
     let position = world.session_view.camera.camera_position;
     let view = world.session_view.camera.view_matrix;
     let projection = world.session_view.camera.projection_matrix;
-    let hag = codec()
-        .serialize(
-            &world
-                .session_view
-                .camera
-                .native_camera
-                .capture_continuation(),
-        )
-        .unwrap();
+    let hag = bincode_legacy::serialize(
+        &world
+            .session_view
+            .camera
+            .native_camera
+            .capture_continuation(),
+    )
+    .unwrap();
     world.reset();
     assert!(!world.session_view.camera.rotation_registers.active());
     assert!(world.session_view.camera.camera_zoom_target.is_none());
@@ -203,15 +202,14 @@ fn camera_owner_reset_cancels_actual_scalar_and_tracking_flags_without_replacing
     assert_eq!(world.session_view.camera.view_matrix, view);
     assert_eq!(world.session_view.camera.projection_matrix, projection);
     assert_eq!(
-        codec()
-            .serialize(
-                &world
-                    .session_view
-                    .camera
-                    .native_camera
-                    .capture_continuation()
-            )
-            .unwrap(),
+        bincode_legacy::serialize(
+            &world
+                .session_view
+                .camera
+                .native_camera
+                .capture_continuation()
+        )
+        .unwrap(),
         hag
     );
     assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
@@ -223,7 +221,7 @@ fn conflicting_camera_target_observation_rejects_before_admission() {
         .capture_logic_camera_continuation()
         .unwrap();
     record.script_camera_focus_estimate.x += 1.;
-    let bytes = codec().serialize(&record).unwrap();
+    let bytes = bincode_legacy::serialize(&record).unwrap();
     assert!(
         GameLogic::decode_camera_continuation(&bytes)
             .unwrap_err()

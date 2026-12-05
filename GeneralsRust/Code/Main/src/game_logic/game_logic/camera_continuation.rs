@@ -5,8 +5,6 @@ use crate::game_logic::mission_scripts::*;
 use crate::presentation_frame::camera::continuation::SessionCameraState;
 use crate::presentation_frame::scripted::CameraObjectTracking;
 use crate::presentation_frame::waypoint::WaypointMotion;
-#[cfg(test)]
-use crate::save_load::camera_codec::CameraCodec;
 use generals_presentation::viewport_filter::ViewportFilterContinuation;
 use glam::Vec3;
 use path_v1::{V1Ease, V1MoveTo, V1Path};
@@ -77,11 +75,6 @@ struct CameraOwnedExtras {
     camera_settings: Option<crate::presentation_frame::camera::settings::CameraSettings>,
     clip_policy: Option<crate::presentation_frame::camera::clip::CameraClipPolicy>,
     shake_policy: Option<crate::presentation_frame::camera::shake_rules::CameraShakePolicy>,
-}
-
-#[cfg(test)]
-fn codec() -> CameraCodec<MAX_BYTES> {
-    CameraCodec
 }
 
 impl LogicCameraContinuation {
@@ -265,7 +258,8 @@ impl GameLogic {
 
     #[cfg(test)]
     pub(crate) fn capture_camera_continuation(&self) -> Result<Vec<u8>, String> {
-        codec().serialize(&self.capture_logic_camera_continuation()?)
+        bincode_legacy::serialize(&self.capture_logic_camera_continuation()?)
+            .map_err(|error| error.to_string())
     }
 
     #[cfg(test)]
@@ -275,7 +269,9 @@ impl GameLogic {
         if bytes.len() > MAX_BYTES {
             return Err("camera continuation exceeds 4 MiB".into());
         }
-        let state: LogicCameraContinuation = codec().deserialize(bytes)?;
+        let state: LogicCameraContinuation =
+            bincode_legacy::deserialize_exact_with_limit::<MAX_BYTES, _>(bytes)
+                .map_err(|error| error.to_string())?;
         state.validate()?;
         Ok(state)
     }

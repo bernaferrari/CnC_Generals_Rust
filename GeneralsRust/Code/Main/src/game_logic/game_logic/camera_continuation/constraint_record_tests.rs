@@ -19,10 +19,10 @@ fn camera_record_restores_constraint_cache() {
     receiver.admit_camera_continuation(saved).unwrap();
     assert_eq!(receiver.capture_camera_continuation().unwrap(), bytes);
     let mut bad = world.capture_logic_camera_continuation().unwrap();
-    let mut bytes = codec().serialize(&bad.owned_extras.constraints).unwrap();
+    let mut bytes = bincode_legacy::serialize(&bad.owned_extras.constraints).unwrap();
     let len = bytes.len();
     bytes[len - 4..].copy_from_slice(&f32::NAN.to_le_bytes());
-    bad.owned_extras.constraints = codec().deserialize(&bytes).unwrap();
+    bad.owned_extras.constraints = bincode_legacy::deserialize(&bytes).unwrap();
     assert!(bad.validate_archive().is_err());
 }
 
@@ -113,11 +113,11 @@ fn snapshot_builder_camera_scale_overflow_preflight_keeps_entire_persisted_owner
         after.global_ai_state.global_timers.clear();
     }
     assert_eq!(
-        codec().serialize(&after).unwrap(),
-        codec().serialize(&before).unwrap()
+        bincode_legacy::serialize(&after).unwrap(),
+        bincode_legacy::serialize(&before).unwrap()
     );
     assert_eq!(
-        codec().serialize(&peer_after).unwrap(),
-        codec().serialize(&peer_before).unwrap()
+        bincode_legacy::serialize(&peer_after).unwrap(),
+        bincode_legacy::serialize(&peer_before).unwrap()
     );
 }

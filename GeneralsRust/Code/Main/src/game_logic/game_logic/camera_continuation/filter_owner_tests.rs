@@ -28,17 +28,14 @@ fn logic_camera_filter_record_preserves_future_focus_and_peer() {
     let mut source = moving_filter();
     let mut peer = GameLogic::new();
     peer.session_view.filter.set_motion_blur_follow(17);
-    let peer_before = codec()
-        .serialize(&peer.session_view.filter.capture_continuation())
-        .unwrap();
+    let peer_before =
+        bincode_legacy::serialize(&peer.session_view.filter.capture_continuation()).unwrap();
     let bytes = source.capture_camera_continuation().unwrap();
     let decoded = GameLogic::decode_camera_continuation(&bytes).unwrap();
     let mut restored = GameLogic::new();
     restored.admit_camera_continuation(decoded).unwrap();
     assert_eq!(
-        codec()
-            .serialize(&peer.session_view.filter.capture_continuation())
-            .unwrap(),
+        bincode_legacy::serialize(&peer.session_view.filter.capture_continuation()).unwrap(),
         peer_before,
         "admitting another world must not mutate the peer filter"
     );
@@ -64,9 +61,7 @@ fn logic_camera_filter_record_preserves_future_focus_and_peer() {
         assert_eq!(a.continue_effect, b.continue_effect);
     }
     assert_ne!(
-        codec()
-            .serialize(&peer.session_view.filter.capture_continuation())
-            .unwrap(),
+        bincode_legacy::serialize(&peer.session_view.filter.capture_continuation()).unwrap(),
         peer_before
     );
     assert_eq!(peer.session_view.pending_focus_previous_target, None);
@@ -92,10 +87,14 @@ fn logic_camera_filter_nonfinite_saved_filter_and_focus_reject_before_admission(
     let bytes = source.capture_camera_continuation().unwrap();
     let mut state = GameLogic::decode_camera_continuation(&bytes).unwrap();
     state.owned_extras.filter.as_mut().unwrap().position = Some([f32::NAN, 0., 0.]);
-    assert!(GameLogic::decode_camera_continuation(&codec().serialize(&state).unwrap()).is_err());
+    assert!(
+        GameLogic::decode_camera_continuation(&bincode_legacy::serialize(&state).unwrap()).is_err()
+    );
     let mut state = GameLogic::decode_camera_continuation(&bytes).unwrap();
     state.owned_extras.pending_focus_previous_target = Some(Vec3::splat(f32::NAN));
-    assert!(GameLogic::decode_camera_continuation(&codec().serialize(&state).unwrap()).is_err());
+    assert!(
+        GameLogic::decode_camera_continuation(&bincode_legacy::serialize(&state).unwrap()).is_err()
+    );
     let mut live = moving_filter();
     live.session_view
         .filter
@@ -124,7 +123,7 @@ fn logic_camera_filter_impossible_phase_rejects_before_receiving_owner_admission
         }
         let mut state = GameLogic::decode_camera_continuation(&before).unwrap();
         state.owned_extras.filter = Some(wire);
-        let bytes = codec().serialize(&state).unwrap();
+        let bytes = bincode_legacy::serialize(&state).unwrap();
         let result = GameLogic::decode_camera_continuation(&bytes).map(|candidate| {
             receiving.admit_camera_continuation(candidate).unwrap();
         });
@@ -160,7 +159,8 @@ fn logic_camera_filter_boundary_phases_resume_without_counter_overflow() {
         let mut state = GameLogic::decode_camera_continuation(&saved).unwrap();
         state.owned_extras.filter = Some(wire);
         let decoded =
-            GameLogic::decode_camera_continuation(&codec().serialize(&state).unwrap()).unwrap();
+            GameLogic::decode_camera_continuation(&bincode_legacy::serialize(&state).unwrap())
+                .unwrap();
         let mut receiving = GameLogic::new();
         receiving.admit_camera_continuation(decoded).unwrap();
         receiving.session_view.filter.tick_fade();

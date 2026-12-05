@@ -152,8 +152,8 @@ fn short_mmb_defaults_keep_first_setter_motion_then_cancel_second_and_sample_pos
             #[cfg(feature = "game_client")]
             headless_particles: None,
             view: Some(&mut view),
-                    pristine_bones: None,
-};
+            pristine_bones: None,
+        };
         world.mmb_angle_pitch_defaults(&mut effects).unwrap();
         assert!(world.session_view.scripted.motion.active);
         assert!(world.session_view.scripted.path_arrived);
@@ -244,8 +244,8 @@ fn short_mmb_defaults_keep_first_setter_motion_then_cancel_second_and_sample_pos
                 #[cfg(feature = "game_client")]
                 headless_particles: None,
                 view: Some(&mut second_view),
-                        pristine_bones: None,
-})
+                pristine_bones: None,
+            })
             .unwrap();
         assert_eq!(
             combined.capture_camera_continuation().unwrap(),
@@ -295,8 +295,8 @@ fn reset_and_mmb_default_share_minimum_hag_floor_without_mutating_peer() {
             #[cfg(feature = "game_client")]
             headless_particles: None,
             view: Some(&mut view),
-                    pristine_bones: None,
-})
+            pristine_bones: None,
+        })
         .unwrap();
     assert_eq!(world.session_view.camera.native_camera.desired(), floor);
     let saved = world.capture_camera_continuation().unwrap();
@@ -349,7 +349,7 @@ fn camera_rules(min: f32, max: f32) -> game_engine::common::ini::ini_game_data::
     }
 }
 #[test]
-fn actual_script_default_and_logic_v5_restore_preserve_captures_not_current_inputs() {
+fn script_defaults_restore_the_captured_camera_rules() {
     use crate::game_logic::mission_scripts::CameraSetDefaultRequest;
     let mut world = crate::game_logic::GameLogic::new();
     world
@@ -386,35 +386,17 @@ fn actual_script_default_and_logic_v5_restore_preserve_captures_not_current_inpu
         37.
     );
     assert_eq!(before, peer.capture_camera_continuation().unwrap());
-    let mut malformed = saved.clone();
-    assert_eq!(&saved[4..8], &8u32.to_le_bytes());
-    let codec = crate::save_load::camera_codec::CameraCodec::<{ 4 * 1024 * 1024 }>;
-    // V5's final settings field precedes the appended V6-V8 owner payloads.
-    // Identify it explicitly so a new suffix cannot redirect this corruption
-    // into raw rotation words, which can legitimately contain any bit pattern.
-    let suffix_len = codec
-        .serialize(&world.session_view.camera.clip_policy)
-        .unwrap()
-        .len()
-        + codec
-            .serialize(&world.session_view.camera.shake_policy)
-            .unwrap()
-            .len()
-        + codec
-            .serialize(&world.session_view.camera.rotation)
-            .unwrap()
-            .len()
-        + codec
-            .serialize(&world.session_view.camera.rotation_registers.capture())
-            .unwrap()
-            .len();
-    let settings_end = malformed.len() - suffix_len;
-    assert_eq!(
-        &saved[settings_end - 4..settings_end],
-        &world.session_view.camera.settings.maximum().to_le_bytes()
+    let captured = world.capture_logic_camera_continuation().unwrap();
+    let mut malformed = serde_json::to_value(captured).unwrap();
+    malformed["owned_extras"]["camera_settings"]["effective_max"] = serde_json::json!(99.0);
+    let malformed =
+        serde_json::from_value::<crate::game_logic::LogicCameraContinuation>(malformed).unwrap();
+    assert!(
+        receiver
+            .admit_camera_continuation(malformed)
+            .unwrap_err()
+            .contains("invalid captured camera HAG bounds")
     );
-    malformed[settings_end - 4..settings_end].copy_from_slice(&f32::NAN.to_le_bytes());
-    assert!(crate::game_logic::GameLogic::decode_camera_continuation(&malformed).is_err());
     assert_eq!(before, peer.capture_camera_continuation().unwrap());
 }
 

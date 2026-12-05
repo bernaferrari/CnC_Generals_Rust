@@ -3,14 +3,16 @@
 //! canonical integer rectangle, not the UI callback event counts in the file.
 use super::super::{SessionCamera, continuation::SessionCameraState};
 use super::*;
-use crate::save_load::camera_codec::CameraCodec;
 use serde::Deserialize;
 
 #[test]
 fn attachment_rect_scales_offset_and_size_without_changing_logical_hit_tests() {
     let mut viewport = TacticalViewport::for_display(800, 600).unwrap();
     viewport.set_rect(40, 30, 640, 400).unwrap();
-    assert_eq!(viewport.attachment_rect((800, 600)), (40.0, 30.0, 640.0, 400.0));
+    assert_eq!(
+        viewport.attachment_rect((800, 600)),
+        (40.0, 30.0, 640.0, 400.0)
+    );
     let (x, y, w, h) = viewport.attachment_rect((1600, 1200));
     for (actual, expected) in [(x, 80.0), (y, 60.0), (w, 1280.0), (h, 800.0)] {
         assert!((actual - expected).abs() < 0.001);
@@ -206,11 +208,9 @@ fn receiving_viewport_survives_actual_camera_codec_without_pose_or_hag_advance()
     source.camera_yaw_frame = 17;
     source.camera_zoom_frame = 23;
     source.camera_pitch_frame = 31;
-    let codec = CameraCodec::<65536>;
-    let bytes = codec
-        .serialize(&SessionCameraState::capture(&source))
-        .unwrap();
-    let detached: SessionCameraState = codec.deserialize(&bytes).unwrap();
+    let bytes = bincode_legacy::serialize(&SessionCameraState::capture(&source)).unwrap();
+    let detached: SessionCameraState =
+        bincode_legacy::deserialize_exact_with_limit::<65536, _>(&bytes).unwrap();
     detached.validate().unwrap();
     let mut receiving = SessionCamera::default();
     receiving.resize_display(1001, 777).unwrap();
@@ -219,16 +219,12 @@ fn receiving_viewport_survives_actual_camera_codec_without_pose_or_hag_advance()
     let viewport = receiving.viewport;
     let receiving_projection = receiving.projection_matrix;
     let peer = SessionCamera::default();
-    let peer_bytes = codec
-        .serialize(&SessionCameraState::capture(&peer))
-        .unwrap();
+    let peer_bytes = bincode_legacy::serialize(&SessionCameraState::capture(&peer)).unwrap();
     detached.admit(&mut receiving);
     assert_eq!(receiving.viewport, viewport);
     assert_eq!(receiving.view_matrix, source.view_matrix);
     assert_eq!(receiving.projection_matrix, source.projection_matrix);
-    let hag = codec
-        .serialize(&receiving.native_camera.capture_continuation())
-        .unwrap();
+    let hag = bincode_legacy::serialize(&receiving.native_camera.capture_continuation()).unwrap();
     // Native host admission rebuilds only the receiving display projection.
     // It does not advance the saved completed pose, axes or HAG.
     receiving.rebuild_projection();
@@ -244,15 +240,11 @@ fn receiving_viewport_survives_actual_camera_codec_without_pose_or_hag_advance()
         (17, 23, 31)
     );
     assert_eq!(
-        codec
-            .serialize(&receiving.native_camera.capture_continuation())
-            .unwrap(),
+        bincode_legacy::serialize(&receiving.native_camera.capture_continuation()).unwrap(),
         hag
     );
     assert_eq!(
-        codec
-            .serialize(&SessionCameraState::capture(&peer))
-            .unwrap(),
+        bincode_legacy::serialize(&SessionCameraState::capture(&peer)).unwrap(),
         peer_bytes
     );
     assert_eq!(peer.viewport, TacticalViewport::default());
@@ -265,34 +257,25 @@ fn invalid_receiving_viewport_operations_preserve_owner_pose_projection_and_hag(
     camera.set_view_height_px(482).unwrap();
     camera.native_camera.initialize_map(80., 300., 37.5, 0.);
     camera.camera_yaw_frame = 17;
-    let codec = CameraCodec::<65536>;
-    let before = codec
-        .serialize(&SessionCameraState::capture(&camera))
-        .unwrap();
+    let before = bincode_legacy::serialize(&SessionCameraState::capture(&camera)).unwrap();
     let viewport = camera.viewport;
     assert!(camera.resize_display(801, 0).is_err());
     assert!(camera.set_view_height_px(0).is_err());
     assert!(camera.viewport.set_rect(i32::MAX, 0, 2, 2).is_err());
     assert_eq!(camera.viewport, viewport);
     assert_eq!(
-        codec
-            .serialize(&SessionCameraState::capture(&camera))
-            .unwrap(),
+        bincode_legacy::serialize(&SessionCameraState::capture(&camera)).unwrap(),
         before
     );
     // Retained integer crop can truncate to zero while shrinking. That failed
     // candidate must not publish a new display extent or projection either.
     camera.set_view_height_px(1).unwrap();
-    let before = codec
-        .serialize(&SessionCameraState::capture(&camera))
-        .unwrap();
+    let before = bincode_legacy::serialize(&SessionCameraState::capture(&camera)).unwrap();
     let viewport = camera.viewport;
     assert!(camera.resize_display(1, 1).is_err());
     assert_eq!(camera.viewport, viewport);
     assert_eq!(
-        codec
-            .serialize(&SessionCameraState::capture(&camera))
-            .unwrap(),
+        bincode_legacy::serialize(&SessionCameraState::capture(&camera)).unwrap(),
         before
     );
 }
@@ -303,10 +286,7 @@ fn outbound_viewport_observation_cannot_mutate_camera_or_hag_owner() {
     let mut camera = SessionCamera::default();
     camera.resize_display(801, 603).unwrap();
     camera.set_view_height_px(482).unwrap();
-    let codec = CameraCodec::<65536>;
-    let before = codec
-        .serialize(&SessionCameraState::capture(&camera))
-        .unwrap();
+    let before = bincode_legacy::serialize(&SessionCameraState::capture(&camera)).unwrap();
     let mut observation = game_client::display::view::View::new();
     camera.viewport.observe_in_core_view(&mut observation);
     assert_eq!(
@@ -322,9 +302,7 @@ fn outbound_viewport_observation_cannot_mutate_camera_or_hag_owner() {
     assert_eq!(camera.viewport.size(), (801, 482));
     assert_eq!(camera.viewport.origin(), (0, 0));
     assert_eq!(
-        codec
-            .serialize(&SessionCameraState::capture(&camera))
-            .unwrap(),
+        bincode_legacy::serialize(&SessionCameraState::capture(&camera)).unwrap(),
         before
     );
     camera.viewport.observe_in_core_view(&mut observation);

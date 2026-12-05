@@ -1,8 +1,5 @@
 use super::*;
-use crate::{
-    presentation_frame::camera::continuation::SessionCameraState,
-    save_load::camera_codec::CameraCodec,
-};
+use crate::presentation_frame::camera::continuation::SessionCameraState;
 
 fn world(ground: f32) -> GameLogic {
     let mut world = GameLogic::new();
@@ -35,10 +32,9 @@ fn world(ground: f32) -> GameLogic {
 fn completed_audio_observation_uses_receiving_hag_fx_heading_and_raw_ground() {
     let receiving = world(17.);
     let mut peer = world(91.);
-    let codec = CameraCodec::<{ 1024 * 1024 }>;
-    let before = codec
-        .serialize(&SessionCameraState::capture(&receiving.session_view.camera))
-        .unwrap();
+    let before =
+        bincode_legacy::serialize(&SessionCameraState::capture(&receiving.session_view.camera))
+            .unwrap();
     let completed_eye = receiving.session_view.camera.camera_position;
     for frame in 0..120 {
         peer.session_view.camera.camera_yaw_radians = frame as f32;
@@ -72,8 +68,7 @@ fn completed_audio_observation_uses_receiving_hag_fx_heading_and_raw_ground() {
         assert!(audio.get_listener_position().x.is_finite());
     }
     assert_eq!(
-        codec
-            .serialize(&SessionCameraState::capture(&receiving.session_view.camera))
+        bincode_legacy::serialize(&SessionCameraState::capture(&receiving.session_view.camera))
             .unwrap(),
         before,
         "observation cannot advance HAG, shake or saved camera state"
