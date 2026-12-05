@@ -76,6 +76,14 @@ The requested release build averaged **32.765 ms/frame windowed** and
 **30.798 ms/tick headless** on the Mac. Each number is the average of one
 run. The other Generals process remained running.
 
+On December 5, a separate 300-tick headless run averaged
+**33.300 ms/tick** and reached InGame in **13.24 s**. The four two-second CPU
+idle samples before launch were 79.33%, 81.84%, 81.13%, and 83.55%. No other
+Generals or compiler process was running at launch. The display was locked,
+so the run used the headless-only benchmark driver with the pinned
+`812bba6f1` release executable. The tick average includes the 30 Hz frame
+pacer. A quiet windowed result for this revision is pending.
+
 ## Earlier Mac arm64 runs
 
 ## After-fix bench status (2026-11-03, America/Sao_Paulo)
