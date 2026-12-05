@@ -175,14 +175,9 @@ fn xfer_object_snapshot(
     .map_err(transfer_failure)
 }
 
-fn xfer_polygon_snapshot(poly: &mut crate::polygon_trigger::PolygonTrigger, xfer: &mut dyn Xfer) {
-    let mut bridge = CommonXferBridge { inner: xfer };
-    crate::common::types::Snapshot::xfer(poly, &mut bridge);
-}
-
 fn xfer_game_logic_state(logic: &mut GameLogic, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
     // Detached object fixture stream. The shipped world captures session settings directly.
-    let current_version: XferVersion = 13;
+    let current_version: XferVersion = 14;
     let mut version = current_version;
     xfer.xfer_version(&mut version, current_version)?;
     if version != current_version {
@@ -238,7 +233,10 @@ fn xfer_game_logic_state(logic: &mut GameLogic, xfer: &mut dyn Xfer) -> Result<(
 
     xfer_cave_system_snapshot(logic, xfer)?;
     logic.owning_world_services().ok_or(XferStatus::InvalidData)?;
-    xfer_polygon_triggers(logic, xfer)
+    if xfer.get_xfer_mode() == XferMode::Load {
+        rebuild_restored_object_pathfinder(logic)?;
+    }
+    Ok(())
 }
 
 fn xfer_cave_system_snapshot(logic: &mut GameLogic, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
@@ -248,57 +246,6 @@ fn xfer_cave_system_snapshot(logic: &mut GameLogic, xfer: &mut dyn Xfer) -> Resu
     let mut version = current_version;
     xfer.xfer_version(&mut version, current_version)?;
     logic.cave_system.xfer_game_logic(xfer)
-}
-
-fn xfer_polygon_triggers(logic: &GameLogic, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-    let terrain = logic
-        .pathfinding_owner
-        .as_ref()
-        .map(|owner| Arc::clone(owner.services().terrain()))
-        .unwrap_or_else(get_terrain_logic);
-    // Scoped: the write guard MUST drop before pathfinder_new_map_after_
-    // polygon_load below — it re-acquires get_terrain_logic().read() and std
-    // RwLock read-under-write on the same thread self-deadlocks (C++ had no
-    // locks here; GameLogic.cpp:4880 runs pathfinder newMap after restore).
-    let is_load = xfer.get_xfer_mode() == XferMode::Load;
-    {
-        let mut terrain_guard = terrain.write().map_err(|_| XferStatus::InvalidData)?;
-        let list = terrain_guard.get_trigger_areas_mut();
-        let sanity = list.len() as UnsignedInt;
-        let mut trigger_count = sanity;
-        xfer.xfer_unsigned_int(&mut trigger_count)?;
-        if xfer.get_xfer_mode() == XferMode::Load && sanity != trigger_count {
-            return Err(XferStatus::InvalidData);
-        }
-        let ids: Vec<i32> = if matches!(xfer.get_xfer_mode(), XferMode::Save | XferMode::Crc) {
-            list.get_triggers().iter().map(|t| t.get_id()).collect()
-        } else {
-            Vec::new()
-        };
-        if matches!(xfer.get_xfer_mode(), XferMode::Save | XferMode::Crc) {
-            for id in ids {
-                let mut trigger_id = id;
-                xfer.xfer_int(&mut trigger_id)?;
-                if let Some(poly) = list.get_by_id_mut(id) {
-                    xfer_polygon_snapshot(poly, xfer);
-                }
-            }
-        } else {
-            for _ in 0..trigger_count {
-                let mut trigger_id = 0i32;
-                xfer.xfer_int(&mut trigger_id)?;
-                if let Some(poly) = list.get_by_id_mut(trigger_id) {
-                    xfer_polygon_snapshot(poly, xfer);
-                } else {
-                    return Err(XferStatus::InvalidData);
-                }
-            }
-        }
-    }
-    if is_load {
-        pathfinder_new_map_after_polygon_load(logic)?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

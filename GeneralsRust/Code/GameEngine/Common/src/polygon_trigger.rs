@@ -3,7 +3,6 @@
 
 use crate::common::ascii_string::AsciiString;
 use crate::common::system::geometry::{ICoord2D as BoundsPoint, IRegion2D};
-use crate::common::system::{Snapshotable, Xfer, XferMode};
 use generals_game_domain::polygons::TriggerArea;
 use glam::{IVec2 as ICoord2D, IVec3 as ICoord3D, Vec2 as Coord2D, Vec3 as Coord3D};
 use std::sync::{Arc, OnceLock};
@@ -13,6 +12,14 @@ pub use map_chunk::{PolygonTriggerList, decode_polygon_triggers};
 
 /// Polygon trigger identifier.
 pub type PolygonTriggerId = i32;
+
+/// C++ TerrainLogic::setWaterHeight changes each vertex's elevation.
+/// The receiving map supplies the immutable outline and trigger metadata.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PolygonWaterElevations {
+    pub trigger_id: PolygonTriggerId,
+    pub vertex_z: Vec<i32>,
+}
 
 /// Water handle for polygon water areas (matches C++ WaterHandle).
 #[derive(Debug, Clone, Copy)]
@@ -474,88 +481,6 @@ fn is_axis_aligned_rectangle(points: &[ICoord3D], bounds: IRegion2D) -> bool {
     corners == 0b1111
 }
 
-impl Snapshotable for PolygonTrigger {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        let _ = xfer.xfer_version(&mut version, 1);
-        let mut v = self.points.len() as i32;
-        let _ = xfer.xfer_int(&mut v);
-        for pt in &self.points {
-            let mut px = pt.x;
-            let _ = xfer.xfer_int(&mut px);
-            let mut py = pt.y;
-            let _ = xfer.xfer_int(&mut py);
-            let mut pz = pt.z;
-            let _ = xfer.xfer_int(&mut pz);
-        }
-        let mut v = self.bounds.lo.x;
-        let _ = xfer.xfer_int(&mut v);
-        let mut v = self.bounds.lo.y;
-        let _ = xfer.xfer_int(&mut v);
-        let mut v = self.bounds.hi.x;
-        let _ = xfer.xfer_int(&mut v);
-        let mut v = self.bounds.hi.y;
-        let _ = xfer.xfer_int(&mut v);
-        let mut v = self.radius;
-        let _ = xfer.xfer_real(&mut v);
-        let mut v = self.bounds_needs_update;
-        let _ = xfer.xfer_bool(&mut v);
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        let _ = xfer.xfer_version(&mut version, 1);
-
-        let mut num_points = self.points.len() as i32;
-        let _ = xfer.xfer_int(&mut num_points);
-
-        let loading = xfer.get_xfer_mode() == XferMode::Load;
-        if loading {
-            self.scanlines.take();
-            self.points.clear();
-            self.points.reserve(num_points.max(0) as usize);
-        }
-
-        for index in 0..num_points {
-            let mut point = if loading {
-                ICoord3D::ZERO
-            } else {
-                self.points[index as usize]
-            };
-            let _ = xfer.xfer_int(&mut point.x);
-            let _ = xfer.xfer_int(&mut point.y);
-            let _ = xfer.xfer_int(&mut point.z);
-            if loading {
-                self.points.push(point);
-            }
-        }
-
-        let mut bounds = self.bounds;
-        let _ = xfer.xfer_int(&mut bounds.lo.x);
-        let _ = xfer.xfer_int(&mut bounds.lo.y);
-        let _ = xfer.xfer_int(&mut bounds.hi.x);
-        let _ = xfer.xfer_int(&mut bounds.hi.y);
-        self.bounds = bounds;
-
-        let _ = xfer.xfer_real(&mut self.radius);
-        let _ = xfer.xfer_bool(&mut self.bounds_needs_update);
-
-        if loading {
-            if self.bounds_needs_update {
-                self.update_bounds();
-            } else {
-                self.axis_aligned_rectangle = is_axis_aligned_rectangle(&self.points, self.bounds);
-            }
-        }
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
-
 fn compute_bounds(points: &[ICoord3D]) -> (IRegion2D, f32) {
     let big = 0x7ffff0;
     let mut bounds = IRegion2D::new(BoundsPoint::new(big, big), BoundsPoint::new(-big, -big));
@@ -606,9 +531,7 @@ mod trigger_enter_exit_tests {
     }
 
     #[test]
-    fn polygon_scanlines_match_the_ray_and_refresh_after_edits_and_load() {
-        use crate::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
-        use std::io::Cursor;
+    fn polygon_scanlines_match_the_ray_and_refresh_after_edits() {
 
         let points = [
             (-24, -16), (14, -16), (24, -7), (8, -1), (23, 8), (6, 17),
@@ -631,16 +554,10 @@ mod trigger_enter_exit_tests {
 
         let mut trigger = PolygonTrigger::new(21, "River".into(), points.to_vec());
         assert_matches_ray(&trigger);
-        let mut receiver = trigger.clone();
+        let receiver = trigger.clone();
         trigger.set_point(ICoord3D::new(-19, 10, 2), 2);
         assert_matches_ray(&trigger);
         assert_matches_ray(&receiver);
-
-        let mut bytes = Vec::new();
-        trigger.xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1)).unwrap();
-        receiver.xfer(&mut XferLoad::new(Cursor::new(bytes), 1)).unwrap();
-        assert_matches_ray(&receiver);
-        assert_eq!(trigger.get_point(2), receiver.get_point(2));
 
         let reverse = PolygonTrigger::new(22, "Reverse".into(), points.into_iter().rev().collect());
         assert_matches_ray(&reverse);
@@ -660,24 +577,13 @@ mod trigger_enter_exit_tests {
     }
 
     #[test]
-    fn loading_a_polygon_recomputes_the_rectangle_classification() {
-        use crate::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
-        use std::io::Cursor;
-
-        let mut triangle = PolygonTrigger::new(1, "Triangle".into(), vec![
-            ICoord3D::new(0, 0, 0),
-            ICoord3D::new(10, 0, 0),
-            ICoord3D::new(0, 10, 0),
-        ]);
+    fn editing_a_polygon_recomputes_the_rectangle_classification() {
         let probe = ICoord3D::new(9, 9, 0);
-        assert!(!triangle.point_in_trigger_int(&probe));
-
-        let mut bytes = Vec::new();
-        triangle.xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1)).unwrap();
-        let mut receiving = square(1, "Square");
-        assert!(receiving.point_in_trigger_int(&probe));
-        receiving.xfer(&mut XferLoad::new(Cursor::new(bytes), 1)).unwrap();
-        assert!(!receiving.point_in_trigger_int(&probe));
+        let mut polygon = square(1, "Edited");
+        assert!(polygon.point_in_trigger_int(&probe));
+        polygon.set_point(ICoord3D::new(5, 5, 0), 2);
+        assert!(!polygon.axis_aligned_rectangle);
+        assert!(!polygon.point_in_trigger_int(&probe));
     }
 
     #[test]

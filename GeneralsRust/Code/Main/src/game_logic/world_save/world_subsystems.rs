@@ -1324,9 +1324,33 @@ if let Ok(mut list) = __arc_bind.write() {
         &mut self,
         logical: &gamelogic::terrain::TerrainLogic,
     ) {
+        self.classify_pathfinding_from_terrain(logical, &[]);
+    }
+
+    /// Restore the derived water cells on top of the admitted static mask.
+    pub(crate) fn restore_polygon_water_projection(
+        &mut self,
+        logical: &gamelogic::terrain::TerrainLogic,
+    ) {
+        if let Some(terrain) = self.terrain.as_mut() {
+            terrain.copy_water_from_terrain_logic(logical);
+        }
+        let saved_blocks = self.pathfinding_system.grid.export_static_block_mask();
+        self.classify_pathfinding_from_terrain(logical, &saved_blocks);
+    }
+
+    fn classify_pathfinding_from_terrain(
+        &mut self,
+        logical: &gamelogic::terrain::TerrainLogic,
+        saved_blocks: &[bool],
+    ) {
         let Some(terrain) = self.terrain.as_ref() else {
             return;
         };
+        let old_size = (
+            self.pathfinding_system.grid.width(),
+            self.pathfinding_system.grid.height(),
+        );
         let extent = logical.get_extent();
         self.pathfinding_system.grid.admit_logical_extent(
             Vec3::new(extent.lo.x, extent.lo.z, extent.lo.y),
@@ -1334,6 +1358,11 @@ if let Ok(mut list) = __arc_bind.write() {
         );
         self.pathfinding_system.grid.reclassify_ground();
         let grid = &mut self.pathfinding_system.grid;
+        let saved_blocks = if old_size == (grid.width(), grid.height()) {
+            saved_blocks
+        } else {
+            &[]
+        };
         let size = grid.grid_size();
         let origin = grid.origin();
         let (min, max) = terrain.world_bounds();
@@ -1358,8 +1387,12 @@ if let Ok(mut list) = __arc_bind.write() {
                         super::pathfinding::PathfindingGrid::classify_map_cell(
                             terrain.is_cliff_at_world(tl),
                             water,
-                            grid.cell_type(pos)
-                                == generals_sim::pathfinding::PathfindCellType::Obstacle,
+                            saved_blocks
+                                .get((y * grid.width() + x) as usize)
+                                .copied()
+                                .unwrap_or(false)
+                                || grid.cell_type(pos)
+                                    == generals_sim::pathfinding::PathfindCellType::Obstacle,
                         )
                     };
                 grid.set_cell_type(pos, ty);

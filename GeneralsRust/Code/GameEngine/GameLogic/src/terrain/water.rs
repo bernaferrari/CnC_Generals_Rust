@@ -1,6 +1,7 @@
 //! TerrainLogic water behavior.
 
 use super::*;
+use game_engine::polygon_trigger::PolygonWaterElevations;
 use generals_sim::terrain::{WaterSurface, is_grid_water_name, select_water_surface};
 
 /// Effects of one completed in-place water-height mutation.
@@ -481,6 +482,24 @@ impl TerrainLogic {
             self.validate_restored_water_transition(entry)
         })?;
         self.water_to_update = candidate;
+        Ok(())
+    }
+
+    /// Restore polygon geometry and its queued continuations as one terrain
+    /// operation. Candidate admission never reenacts a damaging water rise.
+    pub fn restore_saved_water(
+        &mut self,
+        elevations: &[PolygonWaterElevations],
+        entries: Vec<TerrainDynamicWaterSnapshotEntry>,
+    ) -> Result<(), String> {
+        let transitions = WaterTransitions::from_snapshot(entries, |entry| {
+            self.validate_restored_water_transition(entry)
+        })?;
+        let changed = self.trigger_areas.restore_water_elevations(elevations)?;
+        if changed {
+            self.rebuild_polygon_water_handles();
+        }
+        self.water_to_update = transitions;
         Ok(())
     }
 

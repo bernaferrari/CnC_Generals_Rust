@@ -338,8 +338,8 @@ fn add_loaded_wall_piece(logic: &GameLogic, object_id: ObjectID) {
     }
 }
 
-fn pathfinder_new_map_after_polygon_load(logic: &GameLogic) -> Result<(), XferStatus> {
-    // C++ GameLogic.cpp:4880 runs newMap after trigger restore.
+fn rebuild_restored_object_pathfinder(logic: &GameLogic) -> Result<(), XferStatus> {
+    // Rebuild transient pathfinder registrations for the received Object fixture.
     let Some(owner) = logic.pathfinding_owner.as_ref() else {
         // The standalone compatibility object registration is still paired
         // with its legacy footprint retirement.

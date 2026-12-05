@@ -2,6 +2,27 @@
 
 use super::*;
 
+fn cache_polygon_water_handle(
+    trigger: &PolygonTrigger,
+    fallback_height: f32,
+    by_id: &mut HashMap<Int, WaterHandle>,
+    by_name: &mut HashMap<AsciiString, WaterHandle>,
+) {
+    if !trigger.is_water_area() {
+        return;
+    }
+    let name = trigger.get_trigger_name();
+    let height = trigger.get_point(0).map_or(fallback_height, |point| point.z as f32);
+    let bounds = trigger.get_bounds();
+    let water_bounds = Region3D::new(
+        Coord3D::new(bounds.lo.x as f32, bounds.lo.y as f32, height),
+        Coord3D::new(bounds.hi.x as f32, bounds.hi.y as f32, height),
+    );
+    let handle = WaterHandle::new(name.clone(), height, water_bounds);
+    by_id.entry(trigger.get_id()).or_insert(handle.clone());
+    by_name.entry(name.clone()).or_insert(handle);
+}
+
 impl TerrainLogic {
     pub fn waypoints(&self) -> &WaypointGraph<AsciiString> {
         &self.waypoints
@@ -129,30 +150,29 @@ impl TerrainLogic {
     pub fn add_trigger_area(&mut self, trigger: PolygonTrigger) {
         self.add_trigger_area_with_registration(trigger, true);
     }
-    fn add_trigger_area_with_registration(&mut self, trigger: PolygonTrigger, standalone: bool) {
-        let trigger_name_ascii = trigger.get_trigger_name().clone();
-        let trigger_name = trigger_name_ascii.to_string();
 
-        if trigger.is_water_area() {
-            let trigger_id = trigger.get_id();
-            let water_height = trigger
-                .get_point(0)
-                .map(|point| point.z as f32)
-                .unwrap_or(self.grid_water_handle.get_current_height());
-            let bounds = trigger.get_bounds();
-            let water_bounds = Region3D::new(
-                Coord3D::new(bounds.lo.x as f32, bounds.lo.y as f32, water_height),
-                Coord3D::new(bounds.hi.x as f32, bounds.hi.y as f32, water_height),
+    pub(super) fn rebuild_polygon_water_handles(&mut self) {
+        self.water_handles_by_trigger_id.clear();
+        self.water_handles.clear();
+        let fallback = self.grid_water_handle.get_current_height();
+        for trigger in self.trigger_areas.get_triggers() {
+            cache_polygon_water_handle(
+                trigger,
+                fallback,
+                &mut self.water_handles_by_trigger_id,
+                &mut self.water_handles,
             );
-            let handle = WaterHandle::new(trigger_name_ascii.clone(), water_height, water_bounds);
-            self.water_handles_by_trigger_id
-                .entry(trigger_id)
-                .or_insert(handle.clone());
-            self.water_handles
-                .entry(trigger_name_ascii.clone())
-                .or_insert(handle);
         }
+    }
 
+    fn add_trigger_area_with_registration(&mut self, trigger: PolygonTrigger, standalone: bool) {
+        let trigger_name = trigger.get_trigger_name().to_string();
+        cache_polygon_water_handle(
+            &trigger,
+            self.grid_water_handle.get_current_height(),
+            &mut self.water_handles_by_trigger_id,
+            &mut self.water_handles,
+        );
         self.trigger_areas.add(trigger);
 
         if !standalone {

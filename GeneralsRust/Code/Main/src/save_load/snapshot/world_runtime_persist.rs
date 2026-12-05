@@ -58,6 +58,7 @@ pub struct NamedRevealPersist {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct WaterUpdatePersist {
     pub trigger_id: i32,
+    pub water_name: String,
     pub change_per_frame: f32,
     pub target_height: f32,
     pub damage_amount: f32,
@@ -201,6 +202,7 @@ pub struct WorldRuntimeSnapshot {
     pub script_named_reveals: Vec<NamedRevealPersist>,
 
     pub terrain_active_boundary: i32,
+    pub polygon_water: Vec<game_engine::polygon_trigger::PolygonWaterElevations>,
     pub water_updates: Vec<WaterUpdatePersist>,
     pub radar_hidden: bool,
     pub radar_forced: bool,
@@ -244,6 +246,7 @@ impl Default for WorldRuntimeSnapshot {
             script_named_reveals: Vec::new(),
 
             terrain_active_boundary: 0,
+            polygon_water: Vec::new(),
             water_updates: Vec::new(),
             radar_hidden: false,
             radar_forced: false,
@@ -491,11 +494,13 @@ fn capture_world_runtime_impl(
 
     if let Ok(terrain) = game_logic.world_services.terrain().read() {
         persist.terrain_active_boundary = terrain.get_active_boundary();
+        persist.polygon_water = terrain.get_trigger_areas().snapshot_water_elevations();
         persist.water_updates = terrain
             .snapshot_dynamic_water_entries()
             .into_iter()
             .map(|entry| WaterUpdatePersist {
                 trigger_id: entry.trigger_id,
+                water_name: entry.water_name.to_string(),
                 change_per_frame: entry.change_per_frame,
                 target_height: entry.target_height,
                 damage_amount: entry.damage_amount,
@@ -851,7 +856,7 @@ pub(super) fn apply_world_runtime(
             .map(
                 |entry| gamelogic::terrain::TerrainDynamicWaterSnapshotEntry {
                     trigger_id: entry.trigger_id,
-                    water_name: AsciiString::new(),
+                    water_name: AsciiString::from(entry.water_name.as_str()),
                     change_per_frame: entry.change_per_frame,
                     target_height: entry.target_height,
                     damage_amount: entry.damage_amount,
@@ -860,9 +865,12 @@ pub(super) fn apply_world_runtime(
             )
             .collect();
         terrain
-            .restore_dynamic_water_entries(entries)
+            .restore_saved_water(&persist.polygon_water, entries)
             .map_err(SaveLoadError::Corrupted)?;
         terrain.restore_active_boundary_from_snapshot(persist.terrain_active_boundary);
+        if !persist.polygon_water.is_empty() {
+            game_logic.restore_polygon_water_projection(&terrain);
+        }
     }
 
     game_logic.restore_radar_script_state(!persist.radar_hidden, persist.radar_forced);

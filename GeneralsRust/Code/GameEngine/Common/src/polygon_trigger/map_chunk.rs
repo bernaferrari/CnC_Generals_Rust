@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use super::{AsciiString, PolygonTrigger, PolygonTriggerId};
+use super::{AsciiString, PolygonTrigger, PolygonTriggerId, PolygonWaterElevations};
 use crate::common::system::{DataChunkInput, DataChunkOutput};
 use crate::map_object::MAP_XY_FACTOR;
 use generals_map::BinaryReader;
@@ -225,6 +225,44 @@ impl PolygonTriggerList {
 
     pub fn get_triggers(&self) -> &[PolygonTrigger] {
         &self.triggers
+    }
+
+    pub fn snapshot_water_elevations(&self) -> Vec<PolygonWaterElevations> {
+        self.triggers
+            .iter()
+            .filter(|trigger| trigger.is_water_area())
+            .map(|trigger| PolygonWaterElevations {
+                trigger_id: trigger.get_id(),
+                vertex_z: trigger.points.iter().map(|point| point.z).collect(),
+            })
+            .collect()
+    }
+
+    /// Check the entire receiving map roster before changing any elevation.
+    /// Map order distinguishes authored polygons even when IDs repeat.
+    pub fn restore_water_elevations(
+        &mut self,
+        saved: &[PolygonWaterElevations],
+    ) -> Result<bool, String> {
+        let polygons = self.triggers.iter().filter(|trigger| trigger.is_water_area());
+        if polygons.clone().count() != saved.len()
+            || polygons.zip(saved).any(|(polygon, row)| {
+                polygon.get_id() != row.trigger_id || polygon.points.len() != row.vertex_z.len()
+            })
+        {
+            return Err("saved polygon water does not match the receiving map".into());
+        }
+
+        let mut changed = false;
+        let polygons = self.triggers.iter_mut().filter(|trigger| trigger.is_water_area());
+        for (polygon, row) in polygons.zip(saved) {
+            // Bounds and scanlines depend on XY, which comes from the map.
+            for (point, &z) in polygon.points.iter_mut().zip(&row.vertex_z) {
+                changed |= point.z != z;
+                point.z = z;
+            }
+        }
+        Ok(changed)
     }
 
     pub fn next_id(&mut self) -> PolygonTriggerId {

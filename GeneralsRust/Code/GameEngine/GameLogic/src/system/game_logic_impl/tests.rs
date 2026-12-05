@@ -940,7 +940,7 @@ mod tests {
 
     #[test]
     fn detached_xfer_writes_toc_and_object_blocks() {
-        // The authored catalog and polygon adapters still use the fixture scope.
+        // The authored catalog adapter still uses the fixture scope.
         #[cfg(not(target_arch = "wasm32"))]
         if let crate::test_process::TestProcess::ParentVerified = crate::test_process::run_bounded(
             "system::game_logic::tests::detached_xfer_writes_toc_and_object_blocks",
@@ -2199,7 +2199,7 @@ mod tests {
         install_map_bounds(&driving_owner, 4);
         install_map_bounds(&foreign_owner, 8);
         crate::system::engine_stores::with_active_stores(&foreign_owner, || {
-            pathfinder_new_map_after_polygon_load(&driving).unwrap();
+            rebuild_restored_object_pathfinder(&driving).unwrap();
         });
         assert!(driving_pathfinder
             .read()
@@ -2212,7 +2212,7 @@ mod tests {
             .get_cell_type_at_cell(generals_sim::pathfinding::PathfindLayerEnum::Ground, 3, 3)
             .is_none());
         crate::system::engine_stores::with_active_stores(&driving_owner, || {
-            pathfinder_new_map_after_polygon_load(&foreign).unwrap();
+            rebuild_restored_object_pathfinder(&foreign).unwrap();
         });
         assert!(foreign_pathfinder
             .read()
@@ -2288,10 +2288,10 @@ mod tests {
                 && pathfinder.valid_movement_position_for_surfaces(ground, false, &pos, Some(owner))
         };
         crate::system::engine_stores::with_active_stores(&first, || {
-            let _ = pathfinder_new_map_after_polygon_load(&other);
+            let _ = rebuild_restored_object_pathfinder(&other);
         });
         crate::system::engine_stores::with_active_stores(&peer, || {
-            let _ = pathfinder_new_map_after_polygon_load(&driving);
+            let _ = rebuild_restored_object_pathfinder(&driving);
         });
         {
             let map = driving_path.read().unwrap();
@@ -2455,7 +2455,7 @@ mod tests {
                 owner.services().terrain().write().unwrap().load_map_data(map);
                 add_loaded_wall_piece(&logic, REMOVED);
                 add_loaded_wall_piece(&logic, SURVIVOR);
-                pathfinder_new_map_after_polygon_load(&logic).unwrap();
+                rebuild_restored_object_pathfinder(&logic).unwrap();
                 (logic, occupant, pathfinder)
             })
         };

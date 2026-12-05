@@ -460,6 +460,65 @@ fn script_water_damage_uses_original_diagonal_range_and_no_projectile_skip() {
 
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
+fn polygon_water_height_survives_mid_transition_and_completed_world_saves() {
+    super::super::sequential_actor_tests::isolated(
+        module_path!(),
+        "polygon_water_height_survives_mid_transition_and_completed_world_saves",
+        || {
+            use crate::save_load::{WorldSnapshot, snapshot::SnapshotBuilder};
+
+            fn lake_height(world: &GameLogic) -> f32 {
+                world
+                    .world_services
+                    .terrain()
+                    .read()
+                    .unwrap()
+                    .water_height_at_location(20.0, 20.0)
+                    .unwrap()
+            }
+
+            let (mut source, _) = owner_world();
+            let (peer, _) = owner_world();
+            source
+                .apply_owned_script_water(ScriptWaterRequest::OverTime {
+                    name: "Lake",
+                    height: 18.0,
+                    seconds: 0.1,
+                    damage: 0.0,
+                })
+                .unwrap();
+            let builder = SnapshotBuilder::new();
+            for (frame, expected, pending) in [(1, 6.0, 1), (3, 18.0, 0)] {
+                for tick in source.frame + 1..=frame {
+                    source.frame = tick;
+                    source.update_owned_water().unwrap();
+                }
+                assert_eq!(lake_height(&source), expected);
+                let obstacle = GridPos::new(10, 10);
+                source.pathfinding_system.grid.set_blocked(obstacle, true);
+                let snapshot = builder.create_world_snapshot(&source).unwrap();
+                assert_eq!(snapshot.world_runtime.water_updates.len(), pending);
+                let saved = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
+                let (mut receiving, _) = owner_world();
+                assert_eq!(lake_height(&receiving), 0.0);
+                builder.restore_from_snapshot(&saved, &mut receiving).unwrap();
+                assert_eq!(lake_height(&receiving), expected);
+                assert_eq!(
+                    receiving.pathfinding_system.grid.cell_type(GridPos::new(2, 2)),
+                    PathfindCellType::Water,
+                );
+                assert!(receiving.pathfinding_system.grid.is_static_blocked(obstacle));
+                assert_eq!(lake_height(&peer), 0.0);
+                receiving.frame = frame + 1;
+                receiving.update_owned_water().unwrap();
+                assert_eq!(lake_height(&receiving), if pending == 0 { 18.0 } else { 12.0 });
+            }
+        },
+    );
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
 fn actual_snapshot_restore_rejects_unresolved_water_trigger_without_touching_running_owner() {
     super::super::sequential_actor_tests::isolated(
         module_path!(),
@@ -471,6 +530,7 @@ fn actual_snapshot_restore_rejects_unresolved_water_trigger_without_touching_run
             saved.world_runtime.water_updates.push(
                 crate::save_load::snapshot::world_runtime_persist::WaterUpdatePersist {
                     trigger_id: 999,
+                    water_name: "Lake".into(),
                     change_per_frame: 1.0,
                     target_height: 9.0,
                     damage_amount: 10.0,
