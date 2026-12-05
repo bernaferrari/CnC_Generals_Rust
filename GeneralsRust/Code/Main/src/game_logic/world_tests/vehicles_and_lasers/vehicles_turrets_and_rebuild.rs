@@ -242,7 +242,7 @@ fn queued_jet_reserves_exit_stall() {
     assert!(
         logic
             .airfield_parking_spaces
-            .get(&af)
+            .stalls(af)
             .is_some_and(|spaces| {
                 spaces
                     .iter()

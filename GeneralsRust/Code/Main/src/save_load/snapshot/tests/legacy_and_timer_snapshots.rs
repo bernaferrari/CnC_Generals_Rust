@@ -843,10 +843,20 @@ fn snapshot_round_trips_scoring_restriction_cave_tunnel_airfield() {
                 source
                     .tunnel_network_residual_mut()
                     .record_enter(1, ObjectId(40), ObjectId(30));
-            source.restore_airfield_parking_spaces(vec![(
-                ObjectId(50),
-                vec![(Some(ObjectId(60)), false), (None, false)],
-            )]);
+            use generals_sim::airfield_parking::{AirfieldParkingReservations, ParkingSlot};
+            source.restore_airfield_parking_spaces(&[AirfieldParkingReservations {
+                airfield_id: ObjectId(50),
+                spaces: vec![
+                    ParkingSlot {
+                        object_id: Some(ObjectId(60)),
+                        reserved_for_exit: false,
+                    },
+                    ParkingSlot {
+                        object_id: None,
+                        reserved_for_exit: true,
+                    },
+                ],
+            }]);
 
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
@@ -859,6 +869,13 @@ fn snapshot_round_trips_scoring_restriction_cave_tunnel_airfield() {
                 Some(ObjectId(60))
             );
 
+            let previous_layout = vec![(ObjectId(50), vec![(Some(ObjectId(60)), false), (None, true)])];
+            assert_eq!(
+                bincode_legacy::serialize(&snapshot.airfield_parking.fields).unwrap(),
+                bincode_legacy::serialize(&previous_layout).unwrap()
+            );
+            let bytes = snapshot.to_bytes().expect("encode the world archive");
+            let snapshot = WorldSnapshot::from_bytes(&bytes).expect("decode the world archive");
             // C++ loads the map's sides (and their team prototypes) before
             // TeamFactory::xfer, so the loading game owns the same player.
             let mut restored = GameLogic::new();
@@ -880,9 +897,10 @@ fn snapshot_round_trips_scoring_restriction_cave_tunnel_airfield() {
                     .is_in_network(1, ObjectId(40))
             );
             assert_eq!(
-                restored.snapshot_airfield_parking_spaces()[0].1[0].0,
+                restored.snapshot_airfield_parking_spaces()[0].spaces[0].object_id,
                 Some(ObjectId(60))
             );
+            assert!(restored.snapshot_airfield_parking_spaces()[0].spaces[1].is_exit_reserved());
         },
     );
 }

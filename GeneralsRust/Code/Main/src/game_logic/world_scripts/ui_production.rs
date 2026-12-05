@@ -247,11 +247,11 @@ impl GameLogic {
                 && self.airfield_parking_capacity(builder_id).is_some_and(|_| {
                     !self
                         .airfield_parking_spaces
-                        .get(&builder_id)
+                        .stalls(builder_id)
                         .is_some_and(|spaces| {
                             spaces
                                 .iter()
-                                .any(|space| space.object_id.is_none() && !space.reserved_for_exit)
+                                .any(|space| space.is_available())
                         })
                 });
             if parking_full {

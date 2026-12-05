@@ -1930,22 +1930,7 @@ impl SnapshotBuilder {
             .collect();
         jet_stalls.sort_by_key(|stall| stall.object_id.0);
         AirfieldParkingWorldSnapshot {
-            fields: game_logic
-                .snapshot_airfield_parking_spaces()
-                .into_iter()
-                .map(|(airfield_id, spaces)| AirfieldParkingFieldSnapshot {
-                    airfield_id,
-                    spaces: spaces
-                        .into_iter()
-                        .map(
-                            |(object_id, reserved_for_exit)| AirfieldParkingSpaceSnapshot {
-                                object_id,
-                                reserved_for_exit,
-                            },
-                        )
-                        .collect(),
-                })
-                .collect(),
+            fields: game_logic.snapshot_airfield_parking_spaces(),
             runways: game_logic.snapshot_airfield_runways(),
             jet_stalls,
             flight_decks: game_logic.snapshot_flight_deck_occupancy(),
@@ -1962,23 +1947,7 @@ impl SnapshotBuilder {
         game_logic.set_limit_superweapons(snapshot.limit_superweapons);
         game_logic.install_saved_cave_system(snapshot.cave_system.clone());
         game_logic.restore_tunnel_network(snapshot.tunnel_network.clone());
-        game_logic.restore_airfield_parking_spaces(
-            snapshot
-                .airfield_parking
-                .fields
-                .iter()
-                .map(|field| {
-                    (
-                        field.airfield_id,
-                        field
-                            .spaces
-                            .iter()
-                            .map(|space| (space.object_id, space.reserved_for_exit))
-                            .collect(),
-                    )
-                })
-                .collect(),
-        );
+        game_logic.restore_airfield_parking_spaces(&snapshot.airfield_parking.fields);
         game_logic.restore_airfield_runways(&snapshot.airfield_parking.runways);
         for stall in &snapshot.airfield_parking.jet_stalls {
             if let Some(object) = game_logic.host_object_mut(stall.object_id) {

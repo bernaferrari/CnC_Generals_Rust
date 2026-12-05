@@ -628,20 +628,6 @@ pub const fn default_scoring_enabled() -> bool {
     true
 }
 
-/// One C++ `ParkingPlaceBehavior` stall (`m_spaces[i].m_objectInSpace`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct AirfieldParkingSpaceSnapshot {
-    pub object_id: Option<ObjectId>,
-    pub reserved_for_exit: bool,
-}
-
-/// Per-airfield hangar roster.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct AirfieldParkingFieldSnapshot {
-    pub airfield_id: ObjectId,
-    pub spaces: Vec<AirfieldParkingSpaceSnapshot>,
-}
-
 /// C++ `Object` hangar index written by ParkingPlace / FlightDeck reserve.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct AirfieldJetStallSnapshot {
@@ -687,7 +673,7 @@ pub struct FlightDeckPersistSnapshot {
 /// C++ ParkingPlace / FlightDeck persist tail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct AirfieldParkingWorldSnapshot {
-    pub fields: Vec<AirfieldParkingFieldSnapshot>,
+    pub fields: Vec<generals_sim::airfield_parking::AirfieldParkingReservations>,
     pub runways: Vec<generals_sim::airfield_runways::AirfieldRunwayReservations>,
     pub jet_stalls: Vec<AirfieldJetStallSnapshot>,
     pub flight_decks: Vec<FlightDeckPersistSnapshot>,

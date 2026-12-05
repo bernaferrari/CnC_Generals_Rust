@@ -955,7 +955,7 @@ impl GameLogic {
         };
         let airfield = self.objects.get(&airfield_id)?;
         let metadata = airfield.thing().template.parking_place.as_ref()?;
-        let spaces = self.airfield_parking_spaces.get(&airfield_id)?;
+        let spaces = self.airfield_parking_spaces.stalls(airfield_id)?;
         let index = spaces
             .iter()
             .position(|space| space.object_id == Some(jet_id))?;
@@ -1108,7 +1108,7 @@ impl GameLogic {
         airfield_id: ObjectId,
         jet_id: ObjectId,
     ) -> Option<usize> {
-        let spaces = self.airfield_parking_spaces.get(&airfield_id)?;
+        let spaces = self.airfield_parking_spaces.stalls(airfield_id)?;
         let index = spaces
             .iter()
             .position(|space| space.object_id == Some(jet_id))?;
@@ -1133,7 +1133,7 @@ impl GameLogic {
         // for that stall only. Stall index == ExitDoorType (DOOR_1..4).
         let holds: [bool; 4] = {
             let mut holds = [false; 4];
-            if let Some(spaces) = self.airfield_parking_spaces.get(&airfield_id) {
+            if let Some(spaces) = self.airfield_parking_spaces.stalls(airfield_id) {
                 for (i, space) in spaces.iter().enumerate().take(4) {
                     holds[i] = space.object_id.is_some() || space.reserved_for_exit;
                 }
@@ -1260,7 +1260,11 @@ impl GameLogic {
         frames: u32,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let Some(spaces) = self.airfield_parking_spaces.get(&airfield_id).cloned() else {
+        let Some(spaces) = self
+            .airfield_parking_spaces
+            .stalls(airfield_id)
+            .map(<[_]>::to_vec)
+        else {
             return Ok(());
         };
         let new_owner = {
@@ -1387,16 +1391,16 @@ impl GameLogic {
     /// treated as ParkingPlace state.
     fn normalize_airfield_parking_spaces(&mut self, airfield_id: ObjectId) -> bool {
         let Some(capacity) = self.airfield_parking_capacity(airfield_id) else {
-            self.airfield_parking_spaces.remove(&airfield_id);
+            self.airfield_parking_spaces.take_stalls(airfield_id);
             self.sync_airfield_hangar_doors(airfield_id);
             return false;
         };
 
         let mut spaces = self
             .airfield_parking_spaces
-            .remove(&airfield_id)
+            .take_stalls(airfield_id)
             .filter(|spaces| spaces.len() == capacity)
-            .unwrap_or_else(|| vec![AirfieldParkingSpace::default(); capacity]);
+            .unwrap_or_else(|| vec![ParkingSlot::default(); capacity]);
 
         // Clear an entry once its owner no longer records this exact parking
         // slot.  C++ `releaseSpace` is explicit; producer identity alone is
@@ -1411,8 +1415,8 @@ impl GameLogic {
                 })
             });
             if !keep {
-                let reserved_for_exit = space.reserved_for_exit && space.object_id.is_none();
-                *space = AirfieldParkingSpace::default();
+                let reserved_for_exit = space.is_exit_reserved();
+                *space = ParkingSlot::default();
                 space.reserved_for_exit = reserved_for_exit;
             }
         }
@@ -1440,7 +1444,7 @@ impl GameLogic {
         persisted_reservations.sort_by_key(|(jet_id, _)| jet_id.0);
         let mut conflicting_claimants = Vec::new();
         for (jet_id, index) in persisted_reservations {
-            if spaces[index].reserved_for_exit && spaces[index].object_id.is_none() {
+            if spaces[index].is_exit_reserved() {
                 conflicting_claimants.push(jet_id);
             } else if spaces[index].object_id.is_none() || spaces[index].object_id == Some(jet_id) {
                 spaces[index].object_id = Some(jet_id);
@@ -1474,11 +1478,11 @@ impl GameLogic {
         for jet_id in legacy_parked {
             let Some(index) = spaces
                 .iter()
-                .position(|space| space.object_id.is_none() && !space.reserved_for_exit)
+                .position(ParkingSlot::is_available)
             else {
                 break;
             };
-            spaces[index].object_id = Some(jet_id);
+            spaces[index].assign_aircraft(jet_id);
             recovered.push((jet_id, index));
         }
         for (jet_id, index) in recovered {
@@ -1488,7 +1492,7 @@ impl GameLogic {
             }
         }
 
-        self.airfield_parking_spaces.insert(airfield_id, spaces);
+        self.airfield_parking_spaces.install_stalls(airfield_id, spaces);
         self.sync_airfield_hangar_doors(airfield_id);
         true
     }
@@ -1497,7 +1501,7 @@ impl GameLogic {
     /// actual authored-space reservation, never a building garrison list.
     fn airfield_has_reserved_space(&self, airfield_id: ObjectId, jet_id: ObjectId) -> bool {
         self.airfield_parking_spaces
-            .get(&airfield_id)
+            .stalls(airfield_id)
             .is_some_and(|spaces| spaces.iter().any(|space| space.object_id == Some(jet_id)))
     }
 
@@ -1514,7 +1518,7 @@ impl GameLogic {
         }
         let existing = self
             .airfield_parking_spaces
-            .get(&airfield_id)
+            .stalls(airfield_id)
             .and_then(|spaces| {
                 spaces
                     .iter()
@@ -1523,11 +1527,11 @@ impl GameLogic {
         let index = match existing {
             Some(index) => index,
             None => {
-                let spaces = self.airfield_parking_spaces.get_mut(&airfield_id)?;
+                let spaces = self.airfield_parking_spaces.stalls_mut(airfield_id)?;
                 let index = spaces
                     .iter()
-                    .position(|space| space.object_id.is_none() && !space.reserved_for_exit)?;
-                spaces[index].object_id = Some(jet_id);
+                    .position(ParkingSlot::is_available)?;
+                spaces[index].assign_aircraft(jet_id);
                 index
             }
         };
@@ -1542,7 +1546,7 @@ impl GameLogic {
             // reserving aircraft cannot take the reservation: undo the claim
             // before any early return so the slot stays available.
             if existing.is_none() {
-                if let Some(spaces) = self.airfield_parking_spaces.get_mut(&airfield_id) {
+                if let Some(spaces) = self.airfield_parking_spaces.stalls_mut(airfield_id) {
                     if let Some(space) = spaces.get_mut(index) {
                         space.object_id = None;
                     }
@@ -1570,13 +1574,13 @@ impl GameLogic {
 
     /// Free stalls that C++ `reserveSpace` / `DOOR_NONE_AVAILABLE` would accept.
     pub(in super::super) fn count_free_airfield_parking_slots(
-        spaces: Option<&[AirfieldParkingSpace]>,
+        spaces: Option<&[ParkingSlot]>,
         capacity: usize,
     ) -> usize {
         match spaces {
             Some(spaces) if !spaces.is_empty() => spaces
                 .iter()
-                .filter(|space| space.object_id.is_none() && !space.reserved_for_exit)
+                .filter(|space| space.is_available())
                 .count(),
             _ => capacity,
         }
@@ -1603,10 +1607,10 @@ impl GameLogic {
         if !self.normalize_airfield_parking_spaces(airfield_id) {
             return None;
         }
-        let spaces = self.airfield_parking_spaces.get_mut(&airfield_id)?;
+        let spaces = self.airfield_parking_spaces.stalls_mut(airfield_id)?;
         let index = spaces
             .iter()
-            .position(|space| space.object_id.is_none() && !space.reserved_for_exit)?;
+            .position(ParkingSlot::is_available)?;
         spaces[index].reserved_for_exit = true;
         self.sync_airfield_hangar_doors(airfield_id);
         Some(index)
@@ -1614,7 +1618,7 @@ impl GameLogic {
 
     /// C++ `ParkingPlaceBehavior::unreserveDoorForExit`.
     pub(crate) fn unreserve_airfield_door_for_exit(&mut self, airfield_id: ObjectId, door: usize) {
-        if let Some(spaces) = self.airfield_parking_spaces.get_mut(&airfield_id) {
+        if let Some(spaces) = self.airfield_parking_spaces.stalls_mut(airfield_id) {
             if let Some(space) = spaces.get_mut(door) {
                 if space.object_id.is_none() {
                     space.reserved_for_exit = false;
@@ -1627,12 +1631,12 @@ impl GameLogic {
     fn unreserve_nth_airfield_exit_door(&mut self, airfield_id: ObjectId, n: usize) {
         let door = self
             .airfield_parking_spaces
-            .get(&airfield_id)
+            .stalls(airfield_id)
             .and_then(|spaces| {
                 spaces
                     .iter()
                     .enumerate()
-                    .filter(|(_, space)| space.reserved_for_exit && space.object_id.is_none())
+                    .filter(|(_, space)| space.is_exit_reserved())
                     .nth(n)
                     .map(|(index, _)| index)
             });
@@ -1642,7 +1646,7 @@ impl GameLogic {
     }
 
     pub(crate) fn unreserve_all_airfield_exit_doors(&mut self, airfield_id: ObjectId) {
-        if let Some(spaces) = self.airfield_parking_spaces.get_mut(&airfield_id) {
+        if let Some(spaces) = self.airfield_parking_spaces.stalls_mut(airfield_id) {
             for space in spaces.iter_mut() {
                 if space.object_id.is_none() {
                     space.reserved_for_exit = false;
@@ -1707,7 +1711,7 @@ impl GameLogic {
         }
         let existing = self
             .airfield_parking_spaces
-            .get(&airfield_id)
+            .stalls(airfield_id)
             .and_then(|spaces| {
                 spaces
                     .iter()
@@ -1716,12 +1720,11 @@ impl GameLogic {
         let index = match existing {
             Some(index) => index,
             None => {
-                let spaces = self.airfield_parking_spaces.get_mut(&airfield_id)?;
+                let spaces = self.airfield_parking_spaces.stalls_mut(airfield_id)?;
                 let index = spaces
                     .iter()
-                    .position(|space| space.object_id.is_none() && space.reserved_for_exit)?;
-                spaces[index].object_id = Some(jet_id);
-                spaces[index].reserved_for_exit = false;
+                    .position(ParkingSlot::is_exit_reserved)?;
+                spaces[index].assign_aircraft(jet_id);
                 index
             }
         };
@@ -1768,16 +1771,7 @@ impl GameLogic {
             .into_iter()
             .chain(self.objects.get(&jet_id).and_then(|jet| jet.chinook_ai.as_ref())
                 .and_then(|ai| ai.airfield_id).map(ObjectId))
-            .chain(
-                self.airfield_parking_spaces
-                    .iter()
-                    .filter_map(|(&airfield_id, spaces)| {
-                        spaces
-                            .iter()
-                            .any(|space| space.object_id == Some(jet_id))
-                            .then_some(airfield_id)
-                    }),
-            )
+            .chain(self.airfield_parking_spaces.airfields_for_aircraft(jet_id))
             .collect();
         for airfield_id in airfields {
             self.set_airfield_healee(airfield_id, jet_id, add);
@@ -2001,23 +1995,7 @@ impl GameLogic {
     /// this aircraft.  Producer identity intentionally survives the release,
     /// matching JetAI's producer-first future landing preference.
     fn release_airfield_parking_space_for_jet(&mut self, jet_id: ObjectId) -> Option<ObjectId> {
-        let airfields: Vec<ObjectId> = self.airfield_parking_spaces.keys().copied().collect();
-        let mut released_from = None;
-        for airfield_id in airfields {
-            let Some(spaces) = self.airfield_parking_spaces.get_mut(&airfield_id) else {
-                continue;
-            };
-            let mut released_here = false;
-            for space in spaces.iter_mut() {
-                if space.object_id == Some(jet_id) {
-                    *space = AirfieldParkingSpace::default();
-                    released_here = true;
-                }
-            }
-            if released_here {
-                released_from = Some(airfield_id);
-            }
-        }
+        let released_from = self.airfield_parking_spaces.release_aircraft(jet_id);
         if let Some(jet) = self.objects.get_mut(&jet_id) {
             jet.airfield_parking_space_index = None;
         }
@@ -2032,7 +2010,7 @@ impl GameLogic {
     /// excluded from this parked-only view.
     pub(crate) fn airfield_parked_count(&self, airfield_id: ObjectId) -> usize {
         self.airfield_parking_spaces
-            .get(&airfield_id)
+            .stalls(airfield_id)
             .map(|spaces| {
                 spaces
                     .iter()
@@ -2475,14 +2453,7 @@ impl GameLogic {
             jet.contained_by.or(jet.producer_id)
         };
         let af_hint = af_hint.or_else(|| {
-            self.airfield_parking_spaces
-                .iter()
-                .find_map(|(&airfield_id, spaces)| {
-                    spaces
-                        .iter()
-                        .any(|space| space.object_id == Some(jet_id))
-                        .then_some(airfield_id)
-                })
+            self.airfield_parking_spaces.airfields_for_aircraft(jet_id).next()
         });
         let keep_stall = self
             .objects
@@ -3204,44 +3175,17 @@ impl GameLogic {
         self.airfield_healing.restore_validated(rows);
     }
 
-    /// C++ ParkingPlaceBehavior stall occupancy for WorldSnapshot.
-    pub fn snapshot_airfield_parking_spaces(
+    pub(crate) fn snapshot_airfield_parking_spaces(
         &self,
-    ) -> Vec<(ObjectId, Vec<(Option<ObjectId>, bool)>)> {
-        let mut rows: Vec<_> = self
-            .airfield_parking_spaces
-            .iter()
-            .map(|(&id, spaces)| {
-                (
-                    id,
-                    spaces
-                        .iter()
-                        .map(|space| (space.object_id, space.reserved_for_exit))
-                        .collect(),
-                )
-            })
-            .collect();
-        rows.sort_by_key(|(id, _)| id.0);
-        rows
+    ) -> Vec<generals_sim::airfield_parking::AirfieldParkingReservations> {
+        self.airfield_parking_spaces.snapshot()
     }
 
-    pub fn restore_airfield_parking_spaces(
+    pub(crate) fn restore_airfield_parking_spaces(
         &mut self,
-        rows: Vec<(ObjectId, Vec<(Option<ObjectId>, bool)>)>,
+        rows: &[generals_sim::airfield_parking::AirfieldParkingReservations],
     ) {
-        self.airfield_parking_spaces.clear();
-        for (id, spaces) in rows {
-            self.airfield_parking_spaces.insert(
-                id,
-                spaces
-                    .into_iter()
-                    .map(|(object_id, reserved_for_exit)| AirfieldParkingSpace {
-                        object_id,
-                        reserved_for_exit,
-                    })
-                    .collect(),
-            );
-        }
+        self.airfield_parking_spaces.restore(rows);
     }
 
     pub(crate) fn snapshot_airfield_runways(

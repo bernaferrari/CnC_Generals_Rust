@@ -346,7 +346,7 @@ impl GameLogic {
                 let parking_free = if airfield_holds_parking {
                     let cap = parking_place.and_then(|m| m.capacity()).unwrap_or(0);
                     Self::count_free_airfield_parking_slots(
-                        self.airfield_parking_spaces.get(&id).map(|v| v.as_slice()),
+                        self.airfield_parking_spaces.stalls(id),
                         cap,
                     )
                 } else {

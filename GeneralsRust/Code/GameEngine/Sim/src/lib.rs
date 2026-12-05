@@ -5,6 +5,7 @@
 pub mod a10_delivery;
 pub mod ai_player_snapshot;
 pub mod airfield_healing;
+pub mod airfield_parking;
 pub mod airfield_runways;
 pub mod angry_mob;
 pub mod armor;

@@ -250,7 +250,7 @@ fn airfield_takeoff_keeps_parking_stall_for_airborne_jet() {
     assert!(
         logic
             .airfield_parking_spaces
-            .get(&af)
+            .stalls(af)
             .is_some_and(|spaces| spaces.iter().any(|space| space.object_id == Some(jet_id))),
         "airborne jet must keep hangar stall (JetAIUpdate.cpp:897-900, 1630)"
     );

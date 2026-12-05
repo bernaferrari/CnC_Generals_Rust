@@ -1955,19 +1955,6 @@ pub(super) const REBUILD_HOLE_MAX_HEALTH_RESIDUAL: f32 = 500.0;
 pub(super) const REBUILD_HOLE_HEALTH_REGEN_PERCENT_PER_SEC: f32 = 0.005;
 /// C++ FactionBuilding.ini WorkerObjectName = GLAInfantryWorker.
 pub(super) const REBUILD_HOLE_WORKER_TEMPLATE: &str = "GLAInfantryWorker";
-/// One live C++ `ParkingPlaceBehavior::ParkingPlaceInfo` slot.
-///
-/// This is deliberately not a generic building `garrisoned_units` entry:
-/// ParkingPlace tracks a per-space reservation while an aircraft is returning
-/// as well as while it is physically parked.  `reserved_for_exit` is retained
-/// so a later authored production-exit bridge cannot treat an exit door as a
-/// free landing slot.
-#[derive(Debug, Clone, Copy, Default)]
-pub(super) struct AirfieldParkingSpace {
-    pub(super) object_id: Option<ObjectId>,
-    pub(super) reserved_for_exit: bool,
-}
-
 /// C++ `HeliTakeoffOrLandingState` two-point path (JetAIUpdate.cpp:961-1125).
 #[derive(Debug, Clone, Copy)]
 pub(super) struct HostHeliTakeoffOrLanding {

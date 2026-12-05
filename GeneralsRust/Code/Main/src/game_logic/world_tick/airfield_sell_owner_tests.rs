@@ -342,7 +342,7 @@ fn authored_airfield_sell_keeps_the_reservation_when_the_actual_body_rejects_kil
     assert_eq!(object.airfield_parking_space_index, Some(0));
     assert!(world.airfield_has_reserved_space(rack, id));
     assert!(world.jet_holds_airfield_runway(rack, id));
-    assert_eq!(world.airfield_parking_spaces[&rack][0].object_id, Some(id));
+    assert_eq!(world.airfield_parking_spaces.stalls(rack).unwrap()[0].object_id, Some(id));
     assert!(queued(&world).is_empty());
     assert_eq!(world.sell_parked_units_killed, 0);
 }

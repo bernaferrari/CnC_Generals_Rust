@@ -274,7 +274,7 @@ impl GameLogic {
 
             ecm_residual_jams: 0,
             microwaves: crate::game_logic::host_microwave::HostMicrowaveRegistry::new(),
-            airfield_parking_spaces: std::collections::HashMap::new(),
+            airfield_parking_spaces: Default::default(),
             airfield_runways: Default::default(),
             heli_takeoff_or_landing: std::collections::HashMap::new(),
             airfield_healing: Default::default(),

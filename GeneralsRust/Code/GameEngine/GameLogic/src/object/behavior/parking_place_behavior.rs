@@ -65,10 +65,7 @@ struct ParkingPlaceInfo {
     runway: Int,
     /// Which door this space uses
     door: u32,
-    /// Object currently in this space
-    object_in_space: ObjectID,
-    /// Reserved for unit exiting production
-    reserved_for_exit: Bool,
+    reservation: generals_sim::airfield_parking::ParkingSlot<ObjectID>,
 }
 
 /// Runway information structure
@@ -450,8 +447,7 @@ impl ParkingPlaceBehavior {
                     prep,
                     runway: col,
                     door,
-                    object_in_space: OBJECT_INVALID_ID,
-                    reserved_for_exit: false,
+                    reservation: Default::default(),
                 };
 
                 door += 1;
@@ -501,14 +497,13 @@ impl ParkingPlaceBehavior {
         let mut cleared_doors: Vec<u32> = Vec::new();
 
         for space in &mut self.spaces {
-            if space.object_in_space != OBJECT_INVALID_ID {
-                let is_dead = TheGameLogic::find_object_by_id(space.object_in_space)
+            if let Some(id) = space.reservation.object_id {
+                let is_dead = TheGameLogic::find_object_by_id(id)
                     .and_then(|obj| obj.read().ok().map(|g| g.is_effectively_dead()))
                     .unwrap_or(true);
                 if is_dead {
                     cleared_doors.push(space.door);
-                    space.object_in_space = OBJECT_INVALID_ID;
-                    space.reserved_for_exit = false;
+                    space.reservation = Default::default();
                 }
             }
         }
@@ -554,7 +549,7 @@ impl ParkingPlaceBehavior {
             return false;
         }
 
-        self.spaces.iter().any(|s| s.object_in_space == id)
+        self.spaces.iter().any(|s| s.reservation.object_id.unwrap_or(OBJECT_INVALID_ID) == id)
     }
 
     /// Get space index for object
@@ -566,7 +561,7 @@ impl ParkingPlaceBehavior {
 
         self.spaces
             .iter()
-            .position(|s| s.object_in_space == id)
+            .position(|s| s.reservation.object_id.unwrap_or(OBJECT_INVALID_ID) == id)
             .map(|pos| pos as Int)
             .unwrap_or(-1)
     }
@@ -579,7 +574,7 @@ impl ParkingPlaceBehavior {
             return None;
         }
 
-        self.spaces.iter_mut().find(|s| s.object_in_space == id)
+        self.spaces.iter_mut().find(|s| s.reservation.object_id.unwrap_or(OBJECT_INVALID_ID) == id)
     }
 
     /// Find empty parking place
@@ -592,7 +587,7 @@ impl ParkingPlaceBehavior {
 
         self.spaces
             .iter_mut()
-            .find(|s| s.object_in_space == OBJECT_INVALID_ID && !s.reserved_for_exit)
+            .find(|s| s.reservation.is_available())
     }
 
     /// Check if has available space for thing template
@@ -607,16 +602,12 @@ impl ParkingPlaceBehavior {
         }
 
         for space in &self.spaces {
-            let mut id = space.object_in_space;
-            if id != OBJECT_INVALID_ID {
-                let is_dead = TheGameLogic::find_object_by_id(id)
-                    .and_then(|obj| obj.read().ok().map(|g| g.is_effectively_dead()))
-                    .unwrap_or(true);
-                if is_dead {
-                    id = OBJECT_INVALID_ID;
-                }
-            }
-            if id == OBJECT_INVALID_ID && !space.reserved_for_exit {
+            let live = space.reservation.object_id.is_some_and(|id| {
+                TheGameLogic::find_object_by_id(id)
+                    .and_then(|obj| obj.read().ok().map(|g| !g.is_effectively_dead()))
+                    .unwrap_or(false)
+            });
+            if !live && !space.reservation.reserved_for_exit {
                 return true;
             }
         }
@@ -635,11 +626,11 @@ impl ParkingPlaceBehavior {
         self.build_info();
         self.purge_dead();
 
-        let existing_idx = self.spaces.iter().position(|s| s.object_in_space == id);
+        let existing_idx = self.spaces.iter().position(|s| s.reservation.object_id.unwrap_or(OBJECT_INVALID_ID) == id);
         let idx = existing_idx.or_else(|| {
             self.spaces
                 .iter()
-                .position(|s| s.object_in_space == OBJECT_INVALID_ID && !s.reserved_for_exit)
+                .position(|s| s.reservation.is_available())
         });
 
         let Some(idx) = idx else {
@@ -647,8 +638,11 @@ impl ParkingPlaceBehavior {
         };
 
         let door = self.spaces[idx].door;
-        self.spaces[idx].object_in_space = id;
-        self.spaces[idx].reserved_for_exit = false;
+        if id == OBJECT_INVALID_ID {
+            self.spaces[idx].reservation = Default::default();
+        } else {
+            self.spaces[idx].reservation.assign_aircraft(id);
+        }
 
         if self.module_data.read().landing_deck_height_offset != 0.0 {
             if let Some(obj) = TheGameLogic::find_object_by_id(id) {
@@ -676,7 +670,7 @@ impl ParkingPlaceBehavior {
     /// Calculate parking place info
     /// Matches C++ ParkingPlaceBehavior::calcPPInfo (line 357)
     fn calc_pp_info(&self, id: ObjectID, info: &mut PPInfo) {
-        let Some(ppi) = self.spaces.iter().find(|s| s.object_in_space == id) else {
+        let Some(ppi) = self.spaces.iter().find(|s| s.reservation.object_id.unwrap_or(OBJECT_INVALID_ID) == id) else {
             return;
         };
         let data = self.get_module_data();
@@ -729,10 +723,9 @@ impl ParkingPlaceBehavior {
 
         let mut doors_to_close = Vec::new();
         for space in &mut self.spaces {
-            if space.object_in_space == id {
+            if space.reservation.object_id.unwrap_or(OBJECT_INVALID_ID) == id {
                 let door = space.door;
-                space.object_in_space = OBJECT_INVALID_ID;
-                space.reserved_for_exit = false;
+                space.reservation = Default::default();
                 doors_to_close.push(door);
             }
         }
@@ -757,7 +750,7 @@ impl ParkingPlaceBehavior {
         let runway_idx = self
             .spaces
             .iter()
-            .find(|s| s.object_in_space == id)
+            .find(|s| s.reservation.object_id.unwrap_or(OBJECT_INVALID_ID) == id)
             .map(|s| s.runway);
 
         let Some(runway_idx) = runway_idx else {
@@ -876,8 +869,8 @@ impl ParkingPlaceBehavior {
         self.purge_dead();
 
         for space in &self.spaces {
-            if space.object_in_space != OBJECT_INVALID_ID {
-                let Some(obj) = TheGameLogic::find_object_by_id(space.object_in_space) else {
+            if let Some(id) = space.reservation.object_id {
+                let Some(obj) = TheGameLogic::find_object_by_id(id) else {
                     continue;
                 };
                 let Ok(mut guard) = obj.write() else {
@@ -1033,8 +1026,8 @@ impl Snapshotable for ParkingPlaceBehavior {
         xfer.xfer_unsigned_byte(&mut spaces_count)
             .map_err(|e| e.to_string())?;
         for space in self.spaces.iter().take(spaces_count as usize) {
-            let mut object_id = space.object_in_space;
-            let mut reserved_for_exit = space.reserved_for_exit;
+            let mut object_id = space.reservation.object_id.unwrap_or(OBJECT_INVALID_ID);
+            let mut reserved_for_exit = space.reservation.reserved_for_exit;
             xfer.xfer_object_id(&mut object_id)
                 .map_err(|e| e.to_string())?;
             xfer.xfer_bool(&mut reserved_for_exit)
@@ -1101,8 +1094,8 @@ impl Snapshotable for ParkingPlaceBehavior {
             .map_err(|e| e.to_string())?;
         if xfer.get_xfer_mode() == XferMode::Save {
             for space in self.spaces.iter().take(spaces_count as usize) {
-                let mut object_id = space.object_in_space;
-                let mut reserved_for_exit = space.reserved_for_exit;
+                let mut object_id = space.reservation.object_id.unwrap_or(OBJECT_INVALID_ID);
+                let mut reserved_for_exit = space.reservation.reserved_for_exit;
                 xfer.xfer_object_id(&mut object_id)
                     .map_err(|e| e.to_string())?;
                 xfer.xfer_bool(&mut reserved_for_exit)
@@ -1117,8 +1110,8 @@ impl Snapshotable for ParkingPlaceBehavior {
                 xfer.xfer_bool(&mut reserved_for_exit)
                     .map_err(|e| e.to_string())?;
                 if let Some(space) = self.spaces.get_mut(index) {
-                    space.object_in_space = object_id;
-                    space.reserved_for_exit = reserved_for_exit;
+                    space.reservation.object_id = (object_id != OBJECT_INVALID_ID).then_some(object_id);
+                    space.reservation.reserved_for_exit = reserved_for_exit;
                 }
             }
         }
@@ -1270,13 +1263,7 @@ impl crate::object::behavior::behavior_module::ParkingPlaceOwnerControlInterface
         let parked_ids: Vec<ObjectID> = self
             .spaces
             .iter()
-            .filter_map(|space| {
-                if space.object_in_space == OBJECT_INVALID_ID {
-                    None
-                } else {
-                    Some(space.object_in_space)
-                }
-            })
+            .filter_map(|space| space.reservation.object_id)
             .collect();
 
         for object_id in parked_ids {
@@ -1348,16 +1335,12 @@ impl game_engine::common::thing::module::ParkingPlaceBehavior for ParkingPlaceBe
             return true;
         }
         for space in &self.spaces {
-            let mut id = space.object_in_space;
-            if id != OBJECT_INVALID_ID {
-                let is_dead = TheGameLogic::find_object_by_id(id)
-                    .and_then(|obj| obj.read().ok().map(|g| g.is_effectively_dead()))
-                    .unwrap_or(true);
-                if is_dead {
-                    id = OBJECT_INVALID_ID;
-                }
-            }
-            if id == OBJECT_INVALID_ID && !space.reserved_for_exit {
+            let live = space.reservation.object_id.is_some_and(|id| {
+                TheGameLogic::find_object_by_id(id)
+                    .and_then(|obj| obj.read().ok().map(|g| !g.is_effectively_dead()))
+                    .unwrap_or(false)
+            });
+            if !live && !space.reservation.reserved_for_exit {
                 return true;
             }
         }
@@ -1586,10 +1569,9 @@ impl ModuleExitInterface for ParkingPlaceBehavior {
         if let Some(ppi) = self
             .spaces
             .iter_mut()
-            .find(|s| s.object_in_space == OBJECT_INVALID_ID && !s.reserved_for_exit)
+            .find(|s| s.reservation.is_available())
         {
-            ppi.object_in_space = OBJECT_INVALID_ID;
-            ppi.reserved_for_exit = true;
+            ppi.reservation.reserved_for_exit = true;
             return Self::module_exit_from_door_index(ppi.door);
         }
 
@@ -1603,9 +1585,8 @@ impl ModuleExitInterface for ParkingPlaceBehavior {
         self.build_info();
         self.purge_dead();
         for space in &mut self.spaces {
-            if space.door as usize == index && space.reserved_for_exit {
-                space.object_in_space = OBJECT_INVALID_ID;
-                space.reserved_for_exit = false;
+            if space.door as usize == index && space.reservation.reserved_for_exit {
+                space.reservation = Default::default();
                 return;
             }
         }
@@ -1653,14 +1634,11 @@ impl ModuleExitInterface for ParkingPlaceBehavior {
                 return Err("invalid exit door".into());
             };
             let Some(ppi) = self.spaces.iter_mut().find(|s| {
-                s.object_in_space == OBJECT_INVALID_ID
-                    && s.reserved_for_exit
-                    && s.door as usize == door_index
+                s.reservation.is_exit_reserved() && s.door as usize == door_index
             }) else {
                 return Err("exit door reservation not found".into());
             };
-            ppi.object_in_space = object_id;
-            ppi.reserved_for_exit = false;
+            ppi.reservation.assign_aircraft(object_id);
         }
 
         let parking_offset = obj
@@ -1768,7 +1746,7 @@ impl ModuleExitInterface for ParkingPlaceBehavior {
 
 impl ParkingPlaceBehavior {
     fn fill_behavior_pp_info(&self, id: ObjectID, info: &mut BehaviorPPInfo) {
-        let Some(ppi) = self.spaces.iter().find(|s| s.object_in_space == id) else {
+        let Some(ppi) = self.spaces.iter().find(|s| s.reservation.object_id.unwrap_or(OBJECT_INVALID_ID) == id) else {
             return;
         };
         let data = self.get_module_data();

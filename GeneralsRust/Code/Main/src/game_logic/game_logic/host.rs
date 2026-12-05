@@ -484,8 +484,7 @@ pub struct GameLogic {
     /// C++ ParkingPlaceBehavior `m_spaces`: exact per-airfield reservation
     /// records, sized from authored NumRows × NumCols rather than a generic
     /// container roster or retail-name capacity.
-    pub(super) airfield_parking_spaces:
-        std::collections::HashMap<ObjectId, Vec<AirfieldParkingSpace>>,
+    pub(super) airfield_parking_spaces: generals_sim::airfield_parking::AirfieldParking,
     /// C++ ParkingPlaceBehavior runway in-use residual (airfield → runway slots → jet).
     pub(super) airfield_runways: generals_sim::airfield_runways::AirfieldRunways,
     /// C++ `HeliTakeoffOrLandingState` two-point climb/descent (NeedsRunway=No).

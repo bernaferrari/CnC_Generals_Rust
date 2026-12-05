@@ -2581,7 +2581,7 @@ fn can_make_aircraft_blocked_when_airfield_parking_full() {
         (queue.len(), queue[0].construction_frames)
     };
     let reserved_exits = |world: &GameLogic| {
-        world.airfield_parking_spaces[&queued_airfield]
+        world.airfield_parking_spaces.stalls(queued_airfield).unwrap()
             .iter()
             .filter(|space| space.reserved_for_exit)
             .count()
