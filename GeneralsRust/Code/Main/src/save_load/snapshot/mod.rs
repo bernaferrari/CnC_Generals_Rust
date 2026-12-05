@@ -102,7 +102,6 @@ pub(crate) mod ai_player_queue_persist;
 mod ai_team_persist;
 mod angry_mob_persist;
 mod mob_member_persist;
-mod attack_state_persist;
 mod auto_deposit_persist;
 pub(crate) use auto_deposit_persist::{BlackMarketRegistrySnapshot, OilDerrickRegistrySnapshot};
 mod bridge_behavior_persist;
@@ -115,12 +114,10 @@ mod construction_completion_persist;
 mod deliver_payload_persist;
 mod dock_queue_persist;
 mod dynamic_shroud_persist;
-mod face_state_persist;
 mod firewall_persist;
 mod garrison_firepoint_persist;
 mod garrison_team_identity_persist;
 mod gps_scrambler_persist;
-mod guard_state_persist;
 mod hacker_income_persist;
 pub(crate) use hacker_income_persist::{HackerIncomeRegistrySnapshot};
 mod helix_napalm_persist;
@@ -249,7 +246,6 @@ pub use warehouse_crippling_persist::WarehouseCripplingRecordSnapshot;
 pub use weapon_leech_persist::WeaponLeechRecordSnapshot;
 pub(crate) use world_codec::{decode_bincode_world_snapshot, validate_decoded_world_snapshot};
 
-mod hunt_state_persist;
 
 mod player_academy_persist;
 

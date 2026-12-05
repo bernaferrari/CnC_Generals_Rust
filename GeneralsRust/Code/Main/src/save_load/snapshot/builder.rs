@@ -356,21 +356,9 @@ impl SnapshotBuilder {
         }
 
         if let Some(panic) = &object.panic_runtime {
-            let save_state = crate::game_logic::object::PanicSaveState::capture(panic, object);
-            let encoded = serde_json::to_string(&save_state).map_err(|error| {
-                SaveLoadError::Corrupted(format!("Could not encode AIPanic continuation: {error}"))
-            })?;
-            let mut state_machine_data = BTreeMap::new();
-            state_machine_data.insert("AIPanicState".to_owned(), encoded);
             modules.insert(
-                "AIUpdate".to_owned(),
-                ModuleSnapshot::AIUpdate(AIUpdateModuleSnapshot {
-                    current_state: "AI_PANIC".to_owned(),
-                    state_machine_data,
-                    target_object: None,
-                    current_task: None,
-                    task_queue: Vec::new(),
-                }),
+                "Panic".to_owned(),
+                ModuleSnapshot::Panic(crate::game_logic::object::PanicSaveState::capture(panic, object)),
             );
         }
 

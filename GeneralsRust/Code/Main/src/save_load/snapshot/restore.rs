@@ -1069,83 +1069,67 @@ impl SnapshotBuilder {
                 ModuleSnapshot::ObjectTransform(_) => {}
                 ModuleSnapshot::DozerTasks(_) | ModuleSnapshot::ActiveDozerTask(_) => {}
                 ModuleSnapshot::ActiveWeaponStatus(status) => object.weapon_fire_status = *status,
-                ModuleSnapshot::AIUpdate(snapshot) => {
-                    if matches!(
-                        snapshot.current_state.as_str(),
-                        "AI_ATTACK" | "AI_HUNT" | "AI_FACE" | "AI_GUARD"
-                    ) {
-                        continue;
-                    }
-                    if snapshot.current_state == "AI_PANIC" {
-                        let encoded =
-                            snapshot
-                                .state_machine_data
-                                .get("AIPanicState")
-                                .ok_or_else(|| {
-                                    SaveLoadError::Corrupted(
-                                        "AI_PANIC snapshot is missing its state continuation"
-                                            .to_owned(),
-                                    )
-                                })?;
-                        let panic: crate::game_logic::object::PanicSaveState =
-                            serde_json::from_str(encoded).map_err(|error| {
-                                SaveLoadError::Corrupted(format!(
-                                    "Invalid AI_PANIC continuation: {error}"
-                                ))
-                            })?;
-                        // C++ AIFollowWaypointPathState::computeGoal initializes
-                        // m_goalLayer to LAYER_GROUND and changes it only to
-                        // LAYER_WALL when the waypoint is on a wall. Reject
-                        // malformed enum bytes instead of accepting an
-                        // arbitrary u8 into the restored continuation.
-                        if !matches!(panic.panic.goal_layer, 1 | 15) {
-                            return Err(SaveLoadError::Corrupted(format!(
-                                "Invalid AI_PANIC goal layer {}",
-                                panic.panic.goal_layer
-                            )));
-                        }
-                        let expected_wait_frames = 10 + (object.id.0 & 0x7) as i32;
-                        if panic.panic.wait_frames != expected_wait_frames
-                            || panic.panic.timer < 0
-                            || panic.panic.timer > expected_wait_frames
-                        {
-                            return Err(SaveLoadError::Corrupted(
-                                "Invalid AI_PANIC repulsor timer continuation".to_owned(),
-                            ));
-                        }
-                        if panic
-                            .wander_width_factor
-                            .is_some_and(|width| !width.is_finite())
-                        {
-                            return Err(SaveLoadError::Corrupted(
-                                "Invalid AI_PANIC wander width".to_owned(),
-                            ));
-                        }
-                        let terrain_owner_handle =
-                            std::sync::Arc::clone(game_logic.world_services.terrain());
-                        let terrain = terrain_owner_handle.read().map_err(|_| {
-                            SaveLoadError::Corrupted(
-                                "AI_PANIC waypoint catalog is unavailable".to_owned(),
-                            )
-                        })?;
-                        if terrain
-                            .get_waypoint_by_id(panic.panic.current_waypoint_id)
-                            .is_none()
-                            || panic
-                                .panic
-                                .prior_waypoint_id
-                                .is_some_and(|id| terrain.get_waypoint_by_id(id).is_none())
-                        {
-                            return Err(SaveLoadError::Corrupted(
-                                "AI_PANIC continuation references a missing waypoint".to_owned(),
-                            ));
-                        }
-                        restored_panic = Some(panic);
-                    } else if snapshot.state_machine_data.contains_key("AIPanicState") {
+                ModuleSnapshot::Panic(panic) => {
+                    if restored_panic.is_some() {
                         return Err(SaveLoadError::Corrupted(
-                            "AIPanic continuation is attached to a non-panic AI state".to_owned(),
+                            "Object has duplicate AI_PANIC continuations".to_owned(),
                         ));
                     }
+                    // C++ AIFollowWaypointPathState::computeGoal initializes
+                    // m_goalLayer to LAYER_GROUND and changes it only to
+                    // LAYER_WALL when the waypoint is on a wall. Reject
+                    // malformed enum bytes instead of accepting an
+                    // arbitrary u8 into the restored continuation.
+                    if !matches!(panic.panic.goal_layer, 1 | 15) {
+                        return Err(SaveLoadError::Corrupted(format!(
+                            "Invalid AI_PANIC goal layer {}",
+                            panic.panic.goal_layer
+                        )));
+                    }
+                    let expected_wait_frames = 10 + (object.id.0 & 0x7) as i32;
+                    if panic.panic.wait_frames != expected_wait_frames
+                        || panic.panic.timer < 0
+                        || panic.panic.timer > expected_wait_frames
+                    {
+                        return Err(SaveLoadError::Corrupted(
+                            "Invalid AI_PANIC repulsor timer continuation".to_owned(),
+                        ));
+                    }
+                    if !panic.wander_width_factor.is_finite() {
+                        return Err(SaveLoadError::Corrupted(
+                            "Invalid AI_PANIC wander width".to_owned(),
+                        ));
+                    }
+                    if !panic.panic.group_offset.is_finite()
+                        || !panic.panic.angle.is_finite()
+                        || !panic.path_extra_distance.is_finite()
+                        || panic.requested_destination.is_some_and(|point| !point.is_finite())
+                        || panic.path_goal_position.is_some_and(|point| !point.is_finite())
+                    {
+                        return Err(SaveLoadError::Corrupted(
+                            "Invalid AI_PANIC movement continuation".to_owned(),
+                        ));
+                    }
+                    let terrain_owner_handle =
+                        std::sync::Arc::clone(game_logic.world_services.terrain());
+                    let terrain = terrain_owner_handle.read().map_err(|_| {
+                        SaveLoadError::Corrupted(
+                            "AI_PANIC waypoint catalog is unavailable".to_owned(),
+                        )
+                    })?;
+                    if terrain
+                        .get_waypoint_by_id(panic.panic.current_waypoint_id)
+                        .is_none()
+                        || panic
+                            .panic
+                            .prior_waypoint_id
+                            .is_some_and(|id| terrain.get_waypoint_by_id(id).is_none())
+                    {
+                        return Err(SaveLoadError::Corrupted(
+                            "AI_PANIC continuation references a missing waypoint".to_owned(),
+                        ));
+                    }
+                    restored_panic = Some(panic);
                 }
                 ModuleSnapshot::QueueExit(state) => {
                     if !object.get_template().production_exit_metadata.is_some_and(|m| m.is_queue()) {
@@ -1300,7 +1284,7 @@ impl SnapshotBuilder {
 
         match (&saved_state, restored_panic) {
             (AIState::Panic, Some(panic)) => {
-                panic.restore_into(object);
+                panic.clone().restore_into(object);
             }
             (AIState::Panic, None) => {
                 return Err(SaveLoadError::Corrupted(

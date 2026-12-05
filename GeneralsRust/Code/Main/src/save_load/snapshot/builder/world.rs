@@ -1280,14 +1280,6 @@ impl SnapshotBuilder {
                     .restore_follow_path_index(*index)
                     .map_err(SaveLoadError::Corrupted)?;
             }
-            for module in saved.modules.values() {
-                if let ModuleSnapshot::AIUpdate(old) = module {
-                    super::super::attack_state_persist::restore(old, object)?;
-                    super::super::face_state_persist::restore(old, object)?;
-                    super::super::guard_state_persist::restore(old, object)?;
-                    super::super::hunt_state_persist::restore(old, object)?;
-                }
-            }
         }
         transport_projection.validate(game_logic)?;
 

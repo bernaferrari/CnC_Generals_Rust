@@ -385,7 +385,7 @@ impl Default for ObjectStatusSnapshot {
 /// Module state snapshot (generic module data)
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ModuleSnapshot {
-    AIUpdate(AIUpdateModuleSnapshot),
+    Panic(crate::game_logic::object::PanicSaveState),
     Production(ProductionModuleSnapshot),
     Weapon(WeaponModuleSnapshot),
     Body(BodyModuleSnapshot),
@@ -414,16 +414,6 @@ pub enum ModuleSnapshot {
     /// AIFollowPathState::m_index into this Object's ReceivingBaseAI goal path.
     FollowPath(u32),
     ActiveDozerTask(super::dozer_task_module::ActiveDozerTaskSnapshot),
-}
-
-/// AI update module snapshot
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AIUpdateModuleSnapshot {
-    pub current_state: String,
-    pub state_machine_data: BTreeMap<String, String>,
-    pub target_object: Option<ObjectId>,
-    pub current_task: Option<String>,
-    pub task_queue: Vec<String>,
 }
 
 /// Production module snapshot  

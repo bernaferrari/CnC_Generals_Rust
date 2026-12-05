@@ -190,24 +190,14 @@ fn panic_snapshot_rejects_invalid_internal_move_layer_ordinals() {
     for invalid_layer in [0u8, 255u8] {
         let mut malformed: crate::save_load::snapshot::WorldSnapshot =
             bincode_legacy::deserialize(&encoded).expect("decode fresh panic snapshot");
-        let Some(crate::save_load::snapshot::ModuleSnapshot::AIUpdate(module)) = malformed
+        let Some(crate::save_load::snapshot::ModuleSnapshot::Panic(state)) = malformed
             .objects
             .get_mut(&PANIC_UNIT)
-            .and_then(|object| object.modules.get_mut("AIUpdate"))
+            .and_then(|object| object.modules.get_mut("Panic"))
         else {
             panic!("panic module snapshot exists");
         };
-        let encoded_state = module
-            .state_machine_data
-            .get("AIPanicState")
-            .expect("panic continuation exists");
-        let mut state: crate::game_logic::object::PanicSaveState =
-            serde_json::from_str(encoded_state).expect("decode valid panic continuation");
         state.panic.goal_layer = invalid_layer;
-        module.state_machine_data.insert(
-            "AIPanicState".into(),
-            serde_json::to_string(&state).expect("encode malformed panic layer"),
-        );
 
         let mut restored = GameLogic::new();
         install_panic_waypoint_path(&restored);
@@ -241,25 +231,15 @@ fn panic_snapshot_rejects_unreachable_timer_and_nonfinite_width_capsules() {
     for (timer, wait_frames) in malformed_cases {
         let mut malformed: crate::save_load::snapshot::WorldSnapshot =
             bincode_legacy::deserialize(&encoded).expect("decode fresh panic snapshot");
-        let Some(crate::save_load::snapshot::ModuleSnapshot::AIUpdate(module)) = malformed
+        let Some(crate::save_load::snapshot::ModuleSnapshot::Panic(state)) = malformed
             .objects
             .get_mut(&PANIC_UNIT)
-            .and_then(|object| object.modules.get_mut("AIUpdate"))
+            .and_then(|object| object.modules.get_mut("Panic"))
         else {
             panic!("panic module snapshot exists");
         };
-        let encoded_state = module
-            .state_machine_data
-            .get("AIPanicState")
-            .expect("panic continuation exists");
-        let mut state: crate::game_logic::object::PanicSaveState =
-            serde_json::from_str(encoded_state).expect("decode valid panic continuation");
         state.panic.timer = timer;
         state.panic.wait_frames = wait_frames;
-        module.state_machine_data.insert(
-            "AIPanicState".into(),
-            serde_json::to_string(&state).expect("encode malformed panic timer"),
-        );
 
         let mut restored = GameLogic::new();
         install_panic_waypoint_path(&restored);
@@ -272,27 +252,16 @@ fn panic_snapshot_rejects_unreachable_timer_and_nonfinite_width_capsules() {
         );
     }
 
-    // A finite JSON number can overflow f32 on decode. Reject it before
-    // it can enter waypoint offset arithmetic; absent widths remain valid.
+    // A decoded nonfinite width must never reach waypoint offset arithmetic.
     let mut malformed = snapshot;
-    let Some(crate::save_load::snapshot::ModuleSnapshot::AIUpdate(module)) = malformed
+    let Some(crate::save_load::snapshot::ModuleSnapshot::Panic(state)) = malformed
         .objects
         .get_mut(&PANIC_UNIT)
-        .and_then(|object| object.modules.get_mut("AIUpdate"))
+        .and_then(|object| object.modules.get_mut("Panic"))
     else {
         panic!("panic module snapshot exists");
     };
-    let mut state: serde_json::Value = serde_json::from_str(
-        module
-            .state_machine_data
-            .get("AIPanicState")
-            .expect("panic continuation exists"),
-    )
-    .expect("decode valid panic continuation");
-    state["wander_width_factor"] = serde_json::json!(1e39);
-    module
-        .state_machine_data
-        .insert("AIPanicState".into(), state.to_string());
+    state.wander_width_factor = f32::INFINITY;
     let mut restored = GameLogic::new();
     install_panic_waypoint_path(&restored);
     admit_panic_content(&mut restored);

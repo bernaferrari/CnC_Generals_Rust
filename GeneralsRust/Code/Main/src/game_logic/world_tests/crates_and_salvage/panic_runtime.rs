@@ -414,13 +414,8 @@ fn panic_state_and_waypoint_path_survive_world_snapshot_roundtrip() {
     assert!(restored_unit.is_panicking);
 
     let mut missing = decode_again();
-    if let Some(crate::save_load::snapshot::ModuleSnapshot::AIUpdate(module)) = missing
-        .objects
-        .get_mut(&PANIC_UNIT)
-        .and_then(|object| object.modules.get_mut("AIUpdate"))
-    {
-        module.state_machine_data.remove("AIPanicState");
-    }
+    let modules = &mut missing.objects.get_mut(&PANIC_UNIT).expect("saved actor").modules;
+    assert!(matches!(modules.remove("Panic"), Some(crate::save_load::snapshot::ModuleSnapshot::Panic(_))));
     let mut missing_world = GameLogic::new();
     install_panic_waypoint_path(&missing_world);
     admit_panic_content(&mut missing_world);
@@ -430,42 +425,26 @@ fn panic_state_and_waypoint_path_survive_world_snapshot_roundtrip() {
             .is_err()
     );
 
-    let mut malformed = decode_again();
-    if let Some(crate::save_load::snapshot::ModuleSnapshot::AIUpdate(module)) = malformed
-        .objects
-        .get_mut(&PANIC_UNIT)
-        .and_then(|object| object.modules.get_mut("AIUpdate"))
-    {
-        module
-            .state_machine_data
-            .insert("AIPanicState".into(), "not-json".into());
-    }
-    let mut malformed_world = GameLogic::new();
-    install_panic_waypoint_path(&malformed_world);
-    admit_panic_content(&mut malformed_world);
+    let mut duplicate = decode_again();
+    let modules = &mut duplicate.objects.get_mut(&PANIC_UNIT).expect("saved actor").modules;
+    let panic = modules.get("Panic").expect("saved panic state").clone();
+    modules.insert("DuplicatePanic".into(), panic);
+    let mut duplicate_world = GameLogic::new();
+    install_panic_waypoint_path(&duplicate_world);
+    admit_panic_content(&mut duplicate_world);
     assert!(
         builder
-            .restore_from_snapshot(&malformed, &mut malformed_world)
+            .restore_from_snapshot(&duplicate, &mut duplicate_world)
             .is_err()
     );
 
     let mut missing_waypoint = decode_again();
-    if let Some(crate::save_load::snapshot::ModuleSnapshot::AIUpdate(module)) = missing_waypoint
+    if let Some(crate::save_load::snapshot::ModuleSnapshot::Panic(state)) = missing_waypoint
         .objects
         .get_mut(&PANIC_UNIT)
-        .and_then(|object| object.modules.get_mut("AIUpdate"))
+        .and_then(|object| object.modules.get_mut("Panic"))
     {
-        let encoded = module
-            .state_machine_data
-            .get("AIPanicState")
-            .expect("panic state module");
-        let mut state: crate::game_logic::object::PanicSaveState =
-            serde_json::from_str(encoded).expect("valid panic save state");
         state.panic.current_waypoint_id = u32::MAX;
-        module.state_machine_data.insert(
-            "AIPanicState".into(),
-            serde_json::to_string(&state).expect("encode corrupted waypoint"),
-        );
     }
     let mut missing_waypoint_world = GameLogic::new();
     install_panic_waypoint_path(&missing_waypoint_world);
