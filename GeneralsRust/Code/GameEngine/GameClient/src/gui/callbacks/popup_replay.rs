@@ -50,11 +50,15 @@ fn show_replay_saved_popup(
 fn close_save_menu(
     window: &mut GameWindow,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
+    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) {
     if let Some(layout) = window.get_layout() {
-        layout
-            .borrow()
-            .hide_with_manager_and_selected(receiving_manager, true, Some(window));
+        layout.borrow().hide_with_manager_and_lent(
+            receiving_manager,
+            true,
+            Some(window),
+            &mut effects.lent_windows,
+        );
     }
 }
 
@@ -103,24 +107,27 @@ fn populate_replay_listbox(state: &mut PopupReplayState) {
     }
 }
 
-fn get_listbox_text_at_row(state: &PopupReplayState, row: usize) -> Option<String> {
-    let listbox = state.listbox_window.as_ref()?;
-    let mut listbox_guard = listbox.borrow_mut();
-    let list_box = listbox_guard.list_box_mut()?;
-    list_box.items().get(row).map(|item| item.text.clone())
-}
-
-fn copy_selected_replay_to_text_entry(state: &mut PopupReplayState, row_selected: i32) {
-    if row_selected < 0 {
+fn copy_selected_replay_to_text_entry(
+    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+    row_selected: i32,
+) {
+    let Ok(row) = usize::try_from(row_selected) else {
         return;
-    }
-
-    if let Some(filename) = get_listbox_text_at_row(state, row_selected as usize) {
-        if let Some(entry) = state.text_entry_window.as_ref() {
-            if let Some(widget) = entry.borrow_mut().text_entry_mut() {
+    };
+    let (Some(listbox), Some(entry)) = (
+        effects.popup_replay().listbox_window.clone(),
+        effects.popup_replay().text_entry_window.clone(),
+    ) else {
+        return;
+    };
+    if let Some(filename) = effects.with_window_mut(&listbox, |window| {
+        window.list_box_mut()?.items().get(row).map(|item| item.text.clone())
+    }) {
+        effects.with_window_mut(&entry, |entry| {
+            if let Some(widget) = entry.text_entry_mut() {
                 widget.set_text(filename);
             }
-        }
+        });
     }
 }
 
@@ -423,7 +430,7 @@ pub fn popup_replay_system(
         WindowMessage::User(code) if code == GLM_SELECTED => {
             let control_id = data1 as i32;
             if control_id == effects.popup_replay().listbox_games {
-                copy_selected_replay_to_text_entry(effects.popup_replay_mut(), data2 as i32);
+                copy_selected_replay_to_text_entry(effects, data2 as i32);
             }
             WindowMsgHandled::Handled
         }
@@ -438,7 +445,7 @@ pub fn popup_replay_system(
             }
 
             if control_id == effects.popup_replay().button_back {
-                close_save_menu(window, receiving_manager);
+                close_save_menu(window, receiving_manager, effects);
                 score_screen_enable_controls(true, effects);
                 return WindowMsgHandled::Handled;
             }
@@ -561,20 +568,22 @@ use crate::gui::game_window::WindowEventEffects;
             *state = PopupReplayState::default();
             state.listbox_games = listbox_id;
             state.text_entry_replay_name = text_entry_id;
-            state.listbox_window = Some(listbox_window);
+            state.listbox_window = Some(listbox_window.clone());
             state.text_entry_window = Some(text_entry_window.clone());
         }
 
         let mut window = GameWindow::new();
         assert_eq!(
-            popup_replay_system(
-                &mut window,
-                WindowMessage::User(GLM_SELECTED),
-                listbox_id as WindowMsgData,
-                1,
-                &mut wm,
-                &mut effects,
-            ),
+            effects.with_lent_window(&mut listbox_window.borrow_mut(), |effects| {
+                popup_replay_system(
+                    &mut window,
+                    WindowMessage::User(GLM_SELECTED),
+                    listbox_id as WindowMsgData,
+                    1,
+                    &mut wm,
+                    effects,
+                )
+            }),
             WindowMsgHandled::Handled
         );
 
