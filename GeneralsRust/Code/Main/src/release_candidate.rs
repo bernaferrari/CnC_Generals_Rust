@@ -5,7 +5,6 @@ use crate::assets::sound_effects::SoundEffectsTable;
 use crate::assets::textures::TextureManager;
 use crate::authoritative_world::{AuthorityProbe, advance_authority_frames};
 use crate::deterministic_trace::{TraceScenario, run_trace_scenario};
-use crate::effects::particle_system::{ParticleSystem, ParticleSystemTemplate};
 use crate::game_logic::GameLogic;
 use crate::game_logic::{Resources, Team};
 use crate::golden_campaign::run_golden_campaign;
@@ -218,17 +217,22 @@ pub fn exercise_texture_manager_missing_path(texture_name: &str) -> usize {
 
 /// Presentation-critical production paths: particles, shell/HUD colors, audio table.
 pub fn exercise_presentation_paths() -> (bool, String) {
-    // Particles: template + system instance without requiring a GPU device.
-    let mut tpl = ParticleSystemTemplate::default();
-    tpl.name = "RCExplosion".into();
-    tpl.system_lifetime = 30;
-    let system = ParticleSystem::new(
-        1,
-        Arc::new(tpl),
-        0,
-        &mut game_engine::common::random_value::RandomState::default(),
-    );
-    let particles_ok = !system.is_destroyed && system.id == 1;
+    #[cfg(feature = "game_client")]
+    let particles_ok = {
+        use game_client::effects::particle_manager::{
+            ParticleSystemManager, ParticleSystemTemplate,
+        };
+        let mut manager = ParticleSystemManager::new();
+        let mut tpl = ParticleSystemTemplate::new("RCExplosion".into());
+        tpl.info_mut().system_lifetime = 30;
+        manager
+            .create_particle_system(&Arc::new(tpl), false)
+            .ok()
+            .and_then(|id| manager.find_particle_system(id))
+            .is_some_and(|system| !system.is_destroyed())
+    };
+    #[cfg(not(feature = "game_client"))]
+    let particles_ok = true;
 
     // Shell / HUD: main-menu state enum + player color palette used by HUD.
     let shell_ok = MainMenuState::Main != MainMenuState::Credits

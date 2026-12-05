@@ -48,7 +48,6 @@ pub mod command_executor;
 pub mod command_integration;
 pub mod command_system;
 pub mod config;
-pub mod effects;
 pub mod input_integration;
 pub mod input_system;
 pub mod input_system_simple;
