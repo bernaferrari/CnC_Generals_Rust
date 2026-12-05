@@ -228,14 +228,10 @@ fn decode_map_bytes(path: PathBuf, raw_bytes: Vec<u8>) -> LoaderResult<ChunkyMap
     Ok(ChunkyMap::decode(path, bytes)?)
 }
 
-/// Resolve and decode geometry using the same mounted owner as its companions.
-pub(crate) fn load_owned_chunky_map(
-    filesystem: &mut crate::assets::archive::ArchiveFileSystem,
-    map_name: &str,
-) -> LoaderResult<Option<ChunkyMap>> {
+fn owned_map_candidates(map_name: &str) -> Vec<PathBuf> {
     let normalized = normalize_virtual_path_str(map_name);
     if normalized.is_empty() {
-        return Ok(None);
+        return Vec::new();
     }
     let path = PathBuf::from(&normalized);
     let mut candidates = if path.is_absolute() {
@@ -255,7 +251,25 @@ pub(crate) fn load_owned_chunky_map(
             );
         }
     }
-    for candidate in candidates {
+    candidates
+}
+
+/// Validate an authored map identity against the receiving mounted files.
+pub(crate) fn find_owned_map_file(
+    filesystem: &crate::assets::archive::ArchiveFileSystem,
+    map_name: &str,
+) -> Option<PathBuf> {
+    owned_map_candidates(map_name)
+        .into_iter()
+        .find(|path| filesystem.does_file_exist(&path.to_string_lossy()))
+}
+
+/// Resolve and decode geometry using the same mounted owner as its companions.
+pub(crate) fn load_owned_chunky_map(
+    filesystem: &mut crate::assets::archive::ArchiveFileSystem,
+    map_name: &str,
+) -> LoaderResult<Option<ChunkyMap>> {
+    for candidate in owned_map_candidates(map_name) {
         let filename = candidate.to_string_lossy();
         let bytes = filesystem
             .read_optional_definition_source(&filename)

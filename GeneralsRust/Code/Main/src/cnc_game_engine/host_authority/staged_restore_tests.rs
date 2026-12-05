@@ -198,7 +198,7 @@ fn staged_restore_rejects_unavailable_map_before_snapshot_restore() {
                 Err(err) => err,
             };
             assert!(
-                err.contains("not available on disk"),
+                err.contains("is unavailable"),
                 "unexpected error: {err}"
             );
         },
@@ -977,6 +977,13 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                 );
                 let mut source = GameLogic::new();
                 admit_retail_boot(&mut source);
+                let application_assets = (!bare_lookup).then(|| {
+                    Arc::new(std::sync::Mutex::new(crate::assets::AssetManager::new().unwrap()))
+                });
+                if let Some(assets) = &application_assets {
+                    source.bind_application_assets(Arc::clone(assets));
+                }
+
                 let mut base = source.ai_definitions.baseline().clone();
                 base.resources_poor = 4321;
                 base.guard_enemy_scan_rate = 15;
@@ -1101,6 +1108,10 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                         },
                     )
                     .unwrap();
+                    if let Some(assets) = &application_assets {
+                        let restored_assets = staged.logic.application_assets().unwrap();
+                        assert!(Arc::ptr_eq(&restored_assets, assets));
+                    }
                     assert_eq!(
                         staged
                             .logic

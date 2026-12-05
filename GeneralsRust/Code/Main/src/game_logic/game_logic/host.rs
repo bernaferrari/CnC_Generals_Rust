@@ -1312,6 +1312,15 @@ impl GameLogic {
             self.main_services.asset_manager.lock().ok()?.clone()
         })
     }
+    /// Give a detached restore candidate access to mounted content while
+    /// the current world retains the application's audio binding.
+    pub(crate) fn lend_application_assets_for_restore(
+        &mut self,
+        assets: Arc<std::sync::Mutex<crate::assets::AssetManager>>,
+    ) {
+        self.application_assets = Some(assets);
+    }
+
     pub(crate) fn bind_application_assets(&mut self, assets: std::sync::Arc<std::sync::Mutex<crate::assets::AssetManager>>) {
         // These assets' authored sounds play in this engine's TheAudio.
         assets

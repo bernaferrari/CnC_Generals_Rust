@@ -150,7 +150,7 @@ mod restore_viewport_owner_tests;
 /// a detached saved-world candidate. This borrow cannot select another world.
 #[derive(Clone, Copy)]
 pub(super) struct RestoreTemplateCatalog<'a> {
-    random_source: &'a crate::presentation_frame::SessionView,
+    source_world: &'a crate::game_logic::GameLogic,
     body_damage_baseline: crate::game_logic::body_damage_rules::BodyDamagePolicy,
     damage_fx_base: &'a game_engine::common::ini::ini_damage_fx::DamageFXStore,
     #[cfg(feature = "game_client")]
@@ -183,7 +183,7 @@ pub(super) struct RestoreTemplateCatalog<'a> {
 impl<'a> RestoreTemplateCatalog<'a> {
     pub(super) fn from_world(world: &'a crate::game_logic::GameLogic) -> Self {
         Self {
-            random_source: &world.session_view,
+            source_world: world,
             templates: &world.templates,
             modules: &world.receiving_module_content,
             player_templates: &world.player_template_definitions,
@@ -1773,6 +1773,9 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         self.game_client.clear_pending_client_messages();
         let old_logic = std::mem::replace(&mut self.game_logic, logic);
+        if let Some(assets) = self.game_logic.application_assets() {
+            self.game_logic.bind_application_assets(assets);
+        }
         self.commit_native_world_epoch(epoch);
         // GameState::loadGame resets Miles before restored post-process
         // submissions. Detached staging keeps that reset behind acceptance.
@@ -2858,8 +2861,17 @@ impl CnCGameEngine {
         // couple of development-only maps, but a player save must name an
         // on-disk retail map; accepting a fallback here would make the restored
         // snapshot look playable while its map-specific terrain/scripts differ.
-        let resolved_map = crate::game_logic::script_loader::find_map_file(saved_map)
-            .ok_or_else(|| format!("saved map '{saved_map}' is not available on disk"))?;
+        let application_assets = template_catalog.source_world.application_assets();
+        let resolved_map = if let Some(assets) = application_assets.as_ref() {
+            let mut assets = assets.lock().unwrap_or_else(|error| error.into_inner());
+            crate::game_logic::script_loader::find_owned_map_file(
+                assets.archive_file_system_mut(),
+                saved_map,
+            )
+        } else {
+            crate::game_logic::script_loader::find_map_file(saved_map)
+        }
+        .ok_or_else(|| format!("saved map '{saved_map}' is unavailable"))?;
         let resolved_map = resolved_map.canonicalize().unwrap_or(resolved_map);
         let resolved_map_name = resolved_map
             .to_str()
@@ -2871,6 +2883,9 @@ impl CnCGameEngine {
         let mut staged = crate::game_logic::GameLogic::in_application(
             &live_services.common().application,
         );
+        if let Some(assets) = application_assets {
+            staged.lend_application_assets_for_restore(assets);
+        }
         let runtime_stage =
             HostRuntimeWorldStage::begin(&staged.world_services);
         // TerrainLogic::enableWaterGrid reads the receiving application's
@@ -2893,8 +2908,9 @@ impl CnCGameEngine {
         // C++ client/audio random streams outlive a map reload. The detached
         // candidate starts at the receiving world's current position; only a
         // successful candidate commits the draws made while rebuilding it.
-        staged.session_view.client_random = template_catalog.random_source.client_random.clone();
-        staged.session_view.audio_random = template_catalog.random_source.audio_random.clone();
+        let source_view = &template_catalog.source_world.session_view;
+        staged.session_view.client_random = source_view.client_random.clone();
+        staged.session_view.audio_random = source_view.audio_random.clone();
         // Match the receiving application's pristine Upgrade.ini catalog before
         // GameLogic startup/reset and saved-map INI parsing. Current is reset to
         // this base, then map-owned definitions are reapplied in original order.
