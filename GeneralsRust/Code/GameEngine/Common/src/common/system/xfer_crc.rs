@@ -15,15 +15,16 @@ fn utf16_le_bytes(data: &str) -> Vec<u8> {
 }
 
 /// CRC accumulator that tracks cumulative hash
-pub struct XferCRC<X: Xfer> {
-    #[allow(dead_code)] // C++ parity: inner Xfer is stored for potential future delegation
-    inner: X,
+#[derive(Default)]
+pub struct XferCRC {
+    identifier: String,
+    options: u32,
     crc: WordCrc,
 }
 
-impl<X: Xfer> XferCRC<X> {
-    pub fn new(inner: X) -> Self {
-        Self { inner, crc: WordCrc::default() }
+impl XferCRC {
+    pub fn new() -> Self {
+        Self::default()
     }
 
     pub fn get_crc(&self) -> u32 {
@@ -39,45 +40,48 @@ impl<X: Xfer> XferCRC<X> {
     }
 }
 
-impl<X: Xfer> Xfer for XferCRC<X> {
+impl Xfer for XferCRC {
     fn get_xfer_mode(&self) -> XferMode {
         XferMode::Crc
     }
 
     fn get_identifier(&self) -> &str {
-        self.inner.get_identifier()
+        &self.identifier
     }
 
     fn set_options(&mut self, options: u32) {
-        self.inner.set_options(options)
+        self.options |= options;
     }
 
     fn clear_options(&mut self, options: u32) {
-        self.inner.clear_options(options)
+        self.options &= !options;
     }
 
     fn get_options(&self) -> u32 {
-        self.inner.get_options()
+        self.options
     }
 
     fn open(&mut self, identifier: &str) -> Result<(), XferStatus> {
-        self.inner.open(identifier)
+        self.identifier = identifier.into();
+        self.reset_crc();
+        Ok(())
     }
 
     fn close(&mut self) -> Result<(), XferStatus> {
-        self.inner.close()
+        self.identifier.clear();
+        Ok(())
     }
 
     fn begin_block(&mut self) -> Result<XferBlockSize, XferStatus> {
-        self.inner.begin_block()
+        Ok(0)
     }
 
     fn end_block(&mut self) -> Result<(), XferStatus> {
-        self.inner.end_block()
+        Ok(())
     }
 
-    fn skip(&mut self, data_size: i32) -> Result<(), XferStatus> {
-        self.inner.skip(data_size)
+    fn skip(&mut self, _data_size: i32) -> Result<(), XferStatus> {
+        Ok(())
     }
 
     fn xfer_snapshot(&mut self, snapshot: &mut dyn Snapshotable) -> Result<(), XferStatus> {
@@ -113,33 +117,33 @@ impl<X: Xfer> Xfer for XferCRC<X> {
 mod tests {
     use super::*;
     use crate::common::crc::{add_crc_word, fold_crc_bytes};
-    use std::io::Cursor;
 
     #[test]
     #[cfg(target_endian = "little")]
     fn readonly_crc_folds_the_whole_payload_once() {
-        let mut crc = XferCRC::new(super::super::xfer_load::XferLoad::new(
-            Cursor::new(Vec::new()),
-            1,
-        ));
+        let mut crc = XferCRC::new();
         crc.xfer_readonly(&[]).unwrap();
         crc.xfer_readonly(&[1, 2, 3, 4, 5]).unwrap();
         assert_eq!(crc.get_crc(), 0x0d06_0402);
     }
 
-
     #[test]
-    fn test_basic_crc() {
-        let mut xfer_crc = XferCRC::new(super::super::xfer_load::XferLoad::new(
-            Cursor::new(Vec::new()),
-            1,
-        ));
+    fn reopening_crc_accumulator_resets_digest_for_the_next_operation() {
+        let mut xfer_crc = XferCRC::new();
 
         let value = 42u32;
         xfer_crc.update_crc(&value.to_le_bytes());
 
         let crc = xfer_crc.get_crc();
         assert_ne!(crc, 0, "CRC should be non-zero after updating");
+        xfer_crc.close().unwrap();
+        assert_eq!(
+            xfer_crc.get_crc(),
+            crc,
+            "close preserves the completed digest"
+        );
+        xfer_crc.open("next checksum").unwrap();
+        assert_eq!(xfer_crc.get_crc(), 0);
     }
 
     /// C++ leftover 1–3 bytes: pack LE into a word, `htonl`, then `addCRC`
@@ -191,10 +195,7 @@ mod tests {
             "leftover must double-swap via htonl then addCRC"
         );
 
-        let mut xfer_crc = XferCRC::new(super::super::xfer_load::XferLoad::new(
-            Cursor::new(Vec::new()),
-            1,
-        ));
+        let mut xfer_crc = XferCRC::new();
         xfer_crc.update_crc(&[0x11, 0x22, 0x33, 0x44, 0xAB]);
         assert_eq!(
             xfer_crc.get_crc(),

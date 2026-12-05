@@ -204,7 +204,7 @@ fn weapon_xfer_saves_stored_status_raw_and_crc_ignores_status_like_cpp() {
     // without calling getStatus; Weapon::crc (Weapon.cpp:3163) has the status
     // field commented out. So a stale stored status (nothing observed since the
     // reload window ended) is saved as-is, and CRC is status-independent.
-    use crate::system::game_logic::LogicXferCrc;
+    use game_engine::common::system::xfer_crc::XferCRC;
     use game_engine::common::system::xfer_load::XferLoad;
     use game_engine::common::system::xfer_save::XferSave;
     use game_engine::common::system::Snapshotable;
@@ -245,7 +245,7 @@ fn weapon_xfer_saves_stored_status_raw_and_crc_ignores_status_like_cpp() {
     assert_eq!(loaded.ammo_in_clip, 1);
 
     let crc_of = |w: &Weapon| {
-        let mut x = LogicXferCrc::new();
+        let mut x = XferCRC::new();
         w.crc(&mut x).unwrap();
         x.get_crc()
     };

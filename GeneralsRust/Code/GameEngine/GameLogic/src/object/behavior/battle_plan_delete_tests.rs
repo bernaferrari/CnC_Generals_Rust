@@ -288,9 +288,9 @@ fn kind_mask_crc_preserves_version_and_native_integer_payload() {
     use game_engine::system::xfer_crc::XferCRC;
     let expected_mask = KindOf::Vehicle.cpp_mask() | KindOf::Structure.cpp_mask();
     let mut mask = expected_mask;
-    let mut actual = XferCRC::new(XferSave::new(Cursor::new(Vec::<u8>::new()), 1));
+    let mut actual = XferCRC::new();
     xfer_kind_of_mask(&mut actual, &mut mask).unwrap();
-    let mut expected = XferCRC::new(XferSave::new(Cursor::new(Vec::<u8>::new()), 1));
+    let mut expected = XferCRC::new();
     expected.xfer_version(&mut 1, 1).unwrap();
     expected
         .xfer_readonly(&expected_mask.to_ne_bytes())

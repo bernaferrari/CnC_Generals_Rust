@@ -111,7 +111,7 @@ use game_engine::common::rts::energy::{
 };
 use game_engine::common::rts::handles::{ObjectHandle, PlayerHandle};
 use game_engine::common::system::build_assistant::init_build_assistant;
-use game_engine::{Snapshot as XferSnapshotTrait, Xfer, XferMode, XferStatus};
+use game_engine::common::system::{Xfer, XferStatus, xfer_crc::XferCRC};
 use generals_game_domain::ObjectId as SimObjectId;
 use generals_sim::object::ObjectIds;
 use log::{debug, info, trace, warn};
@@ -127,7 +127,6 @@ use game_engine::common::thing::update_module::UpdateScheduleContext;
 use sleepy_queue::{ModuleIdentity, SleepyUpdateQueue};
 
 include!("types.rs");
-include!("xfer_crc.rs");
 #[cfg(test)]
 mod partition_snapshot_owner_tests;
 #[cfg(test)]

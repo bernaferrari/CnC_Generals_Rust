@@ -30,8 +30,6 @@ pub enum CrcMode {
     Recalc,
 }
 
-/// C++ `XferCRC` used by `GameLogic::getCRC`. Implements both Xfer stacks so
-
 /// C++ `GameLogic::sendObjectCreated` — compatibility entry point by Object ID.
 pub fn send_object_created(object_id: ObjectID) {
     let Some(world) = crate::system::engine_stores::try_active_services() else {

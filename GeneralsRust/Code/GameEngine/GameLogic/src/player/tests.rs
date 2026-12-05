@@ -1,8 +1,6 @@
 use super::*;
 use game_engine::common::rts::score_keeper::{KindOf, KindOfMaskType, ScoreableObject};
 use game_engine::common::system::xfer_crc::XferCRC;
-use game_engine::common::system::xfer_save::XferSave;
-use std::io::Cursor;
 
 struct TestScoreObject {
     name: String,
@@ -56,9 +54,7 @@ impl ScoreableObject for TestScoreObject {
 }
 
 fn player_crc(player: &Player) -> u32 {
-    let sink = Cursor::new(Vec::<u8>::new());
-    let inner = XferSave::new(sink, 1);
-    let mut xfer = XferCRC::new(inner);
+    let mut xfer = XferCRC::new();
     player.write_crc(&mut xfer).unwrap();
     xfer.get_crc()
 }
@@ -167,15 +163,12 @@ fn player_crc_includes_battle_plan_bonus_payload_like_cpp() {
     assert_ne!(player_crc(&with_bonus), player_crc(&base));
     #[cfg(target_endian = "little")]
     {
-        let mut core_crc = crate::system::game_logic::LogicXferCrc::new();
-        with_bonus.write_crc(&mut core_crc).unwrap();
-        assert_eq!(core_crc.get_crc(), 0x2b82_0164);
-        assert_eq!(player_crc(&with_bonus), core_crc.get_crc());
+        assert_eq!(player_crc(&with_bonus), 0x2b82_0164);
 
         let bonus = with_bonus.battle_plan_bonuses.as_mut().unwrap();
         bonus.valid_kind_of |= 1 << 35;
         bonus.invalid_kind_of |= 1 << 100;
-        assert_eq!(player_crc(&with_bonus), core_crc.get_crc());
+        assert_eq!(player_crc(&with_bonus), 0x2b82_0164);
 
         with_bonus.battle_plan_bonuses.as_mut().unwrap().valid_kind_of ^= 1;
         assert_eq!(player_crc(&with_bonus), 0x2b82_0174);

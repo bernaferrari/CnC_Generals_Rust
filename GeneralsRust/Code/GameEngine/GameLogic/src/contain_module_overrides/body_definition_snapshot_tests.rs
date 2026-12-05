@@ -108,7 +108,7 @@ fn registered_active_definition_crc_keeps_shared_rules_and_empty_crc() {
     let first = authored_data(&mut factory, "DefinitionSnapshotCRC1");
     let second = authored_data(&mut factory, "DefinitionSnapshotCRC2");
     let retained = first.clone();
-    let mut xfer = XferCRC::new(XferSave::new(Cursor::new(Vec::new()), 1));
+    let mut xfer = XferCRC::new();
     let mut sentinel = 0x1234_5678;
     xfer.xfer_unsigned_int(&mut sentinel).unwrap();
     let before = xfer.get_crc();

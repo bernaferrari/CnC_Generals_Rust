@@ -147,8 +147,7 @@ fn w3d_cache_transfer_contract_crc_matches_cpp_payload_without_mutation() {
     );
     // XferCRC.cpp74-86/116-142/155-159: original rotate/add fold,
     // preserving the separate one-byte version/valid transfer calls.
-    let inner = XferSave::new(Cursor::new(Vec::<u8>::new()), 1);
-    let mut crc = game_engine::common::system::xfer_crc::XferCRC::new(inner);
+    let mut crc = game_engine::common::system::xfer_crc::XferCRC::new();
     crc.open("owned-w3d-cache-real-crc").unwrap();
     data.crc(&mut crc).unwrap();
     assert_eq!(crc.get_crc(), 0x7ccc_e248);

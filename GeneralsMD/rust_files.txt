@@ -195,9 +195,6 @@
 ../GeneralsRust/Code/GameEngine/Common/src/System/SaveGame/game_state_map.rs
 ../GeneralsRust/Code/GameEngine/Common/src/System/SaveGame/game_state.rs
 ../GeneralsRust/Code/GameEngine/Common/src/System/SaveGame/mod.rs
-../GeneralsRust/Code/GameEngine/Common/src/System/xfer_load.rs
-../GeneralsRust/Code/GameEngine/Common/src/System/xfer_save.rs
-../GeneralsRust/Code/GameEngine/Common/src/System/xfer.rs
 ../GeneralsRust/Code/GameEngine/Common/tests/integration_tests.rs
 ../GeneralsRust/Code/GameEngine/Common/tests/xfer_integration_tests.rs
 ../GeneralsRust/Code/GameEngine/GameClient/benches/rendering.rs

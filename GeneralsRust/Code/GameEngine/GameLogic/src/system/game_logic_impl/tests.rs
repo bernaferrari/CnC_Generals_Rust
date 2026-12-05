@@ -186,36 +186,13 @@ mod tests {
         OBJECT_REGISTRY.clear();
 
         let mut marker = "MARKER:Objects".to_string();
-        let mut system_xfer = LogicXferCrc::new();
-        Xfer::xfer_ascii_string(&mut system_xfer, &mut marker).expect("system marker");
-        let mut common_xfer = LogicXferCrc::new();
-        let mut marker = "MARKER:Objects".to_string();
-        game_engine::common::system::xfer::Xfer::xfer_ascii_string(&mut common_xfer, &mut marker)
-            .expect("common marker");
+        let mut marker_crc = XferCRC::new();
+        marker_crc.xfer_ascii_string(&mut marker).expect("marker");
         assert_eq!(
-            system_xfer.get_crc(),
-            common_xfer.get_crc(),
-            "both Xfer stacks must share fold_crc_bytes addCRC"
+            marker_crc.get_crc(),
+            game_engine::common::crc::fold_crc_bytes(0, marker.as_bytes()).to_be(),
+            "the marker is hashed without a string length prefix"
         );
-        assert_ne!(
-            common_xfer.get_crc(),
-            0,
-            "MARKER:Objects bytes must fold into XferCRC"
-        );
-
-        // Leftover 1–3 bytes: both Xfer stacks must match fold_crc_bytes + getCRC htonl.
-        let mut leftover = [0x11u8, 0x22, 0x33, 0x44, 0xAB];
-        let expected = game_engine::common::crc::fold_crc_bytes(0, &leftover).to_be();
-        let mut system_left = LogicXferCrc::new();
-        Xfer::xfer_implementation(&mut system_left, &mut leftover).expect("system leftover");
-        let mut common_left = LogicXferCrc::new();
-        game_engine::common::system::xfer::Xfer::xfer_implementation(
-            &mut common_left,
-            &mut leftover,
-        )
-        .expect("common leftover");
-        assert_eq!(system_left.get_crc(), expected);
-        assert_eq!(common_left.get_crc(), expected);
 
         let mut logic = GameLogic::new();
         let empty_crc = logic.get_crc(CrcMode::Recalc);
@@ -225,7 +202,7 @@ mod tests {
         );
         assert_ne!(
             empty_crc,
-            common_xfer.get_crc(),
+            marker_crc.get_crc(),
             "empty world continues past MARKER:Objects (seed/partition/players/AI)"
         );
 

@@ -577,7 +577,7 @@ fn authored_body_crc_chain_emits_no_cpp_payload_or_version() {
 
         // Real XferCRC with a nonzero existing prefix detects an extra zero
         // version byte too; an unseeded zero CRC alone could miss that bug.
-        let mut crc = XferCRC::new(XferSave::new(Cursor::new(Vec::new()), 1));
+        let mut crc = XferCRC::new();
         let mut prefix = 0x1234_5678u32;
         crc.xfer_unsigned_int(&mut prefix).unwrap();
         let before = crc.get_crc();

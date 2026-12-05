@@ -448,7 +448,9 @@ Missile motion is stored directly as typed fields.
 2. `WorldSnapshot::to_bytes` and `WorldSnapshot::from_bytes` transfer one typed
    Serde record. The schema is the record's first field, and the reader rejects
    trailing bytes. Archive restore applies typed continuations through
-   `SnapshotBuilder`. Original module-level Xfer codecs remain in use.
+   `SnapshotBuilder`. The remaining legacy module transfers use Common's
+   `common::system::xfer` interface. The legacy world checksum uses that same
+   interface with the in-memory CRC accumulator.
 3. `bincode_legacy` is the serde encoding implementation used by current
    versioned Rust archive/replay/campaign/module state. Its name does not by
    itself mean old-format compatibility; each call site must be classified

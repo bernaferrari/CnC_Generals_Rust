@@ -69,13 +69,6 @@ pub use System::{
     GameState,
     SaveFileType,
     SaveLoadLayoutType,
-    Snapshot,
-    // Xfer system
-    Xfer,
-    XferLoad,
-    XferMode,
-    XferSave,
-    XferStatus,
     get_game_state,
     init_game_state,
 };

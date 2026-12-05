@@ -1759,14 +1759,12 @@ impl GameLogic {
         use crate::common::Snapshot;
         use crate::helpers::get_game_logic_random_seed_crc;
 
-        let mut xfer = LogicXferCrc::new();
-        let _ = Xfer::open(&mut xfer, "lightCRC".to_string());
+        let mut xfer = XferCRC::new();
+        let _ = xfer.open("lightCRC");
 
         let mut marker = "MARKER:Objects".to_string();
-        let _ = Xfer::xfer_ascii_string(&mut xfer, &mut marker);
+        let _ = xfer.xfer_ascii_string(&mut marker);
         // C++ walks `m_objList` (insertion / next-object link), not a sorted map.
-        // Object::crc / Player::crc use common::system::xfer::Xfer; LogicXferCrc
-        // implements that trait so both dump through one fold_crc_bytes addCRC.
         for obj_id in &self.all_objects {
             if let Some(obj_arc) = self.objects.get(obj_id) {
                 if let Ok(obj) = obj_arc.read() {
@@ -1775,21 +1773,19 @@ impl GameLogic {
             }
         }
 
-        if Xfer::get_xfer_mode(&xfer) == XferMode::Crc {
-            let mut seed = get_game_logic_random_seed_crc();
-            let _ = Xfer::xfer_unsigned_int(&mut xfer, &mut seed);
-        }
+        let mut seed = get_game_logic_random_seed_crc();
+        let _ = xfer.xfer_unsigned_int(&mut seed);
 
         let mut marker = "MARKER:ThePartitionManager".to_string();
-        let _ = Xfer::xfer_ascii_string(&mut xfer, &mut marker);
+        let _ = xfer.xfer_ascii_string(&mut marker);
         self.partition_manager().host_crc_into(&mut xfer);
 
         let mut marker = "MARKER:ThePlayerList".to_string();
-        let _ = Xfer::xfer_ascii_string(&mut xfer, &mut marker);
+        let _ = xfer.xfer_ascii_string(&mut marker);
         let __player_list_arc = player_list();
         if let Ok(list) = __player_list_arc.read() {
             let mut count = list.get_player_count() as i32;
-            let _ = Xfer::xfer_int(&mut xfer, &mut count);
+            let _ = xfer.xfer_int(&mut count);
             for player_arc in list.iter() {
                 if let Ok(player) = player_arc.read() {
                     let _ = player.write_crc(&mut xfer);
@@ -1798,7 +1794,7 @@ impl GameLogic {
         }
 
         let mut marker = "MARKER:TheAI".to_string();
-        let _ = Xfer::xfer_ascii_string(&mut xfer, &mut marker);
+        let _ = xfer.xfer_ascii_string(&mut marker);
         let ai_store = crate::ai::the_ai();
         if let Ok(ai) = ai_store.read() {
             if let Some(pathfinder) = ai.pathfinder() {
@@ -1807,11 +1803,11 @@ impl GameLogic {
                 }
             }
             let mut ai_marker = "MARKER:TAiData".to_string();
-            let _ = Xfer::xfer_ascii_string(&mut xfer, &mut ai_marker);
+            let _ = xfer.xfer_ascii_string(&mut ai_marker);
             crate::common::Snapshot::crc(ai.get_ai_data(), &mut xfer);
         }
 
-        let _ = Xfer::close(&mut xfer);
+        let _ = xfer.close();
         xfer.get_crc()
     }
 
