@@ -482,6 +482,12 @@ impl CnCGameEngine {
     ) -> Result<(), String> {
         #[cfg(feature = "game_client")]
         {
+            let recorded_replay = self
+                .game_logic
+                .replay_pending
+                .recorder_owned()
+                .is_recording()
+                .then(|| self.receiving_replay_menu_inputs());
             let snapshot = game_client::gui::callbacks::score_screen::ScoreScreenAcademySnapshot {
                 end_frame,
                 advice,
@@ -491,6 +497,7 @@ impl CnCGameEngine {
                 is_skirmish: Some(self.game_logic.score_screen_is_skirmish()),
                 session_difficulty: self.game_logic.score_screen_session_difficulty(),
                 skirmish_outcome: self.game_logic.score_screen_skirmish_outcome(),
+                recorded_replay,
             };
             self.game_client
                 .window_manager_owner_ref()

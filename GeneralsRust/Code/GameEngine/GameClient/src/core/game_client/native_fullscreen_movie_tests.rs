@@ -404,6 +404,7 @@ fn native_score_post_draw_opens_receiving_movie_and_peer_ok_pops_to_mounted_main
                             is_skirmish: Some(false),
                             session_difficulty: Some(1),
                             skirmish_outcome: None,
+                            recorded_replay: None,
                         },
                         false,
                         effects,

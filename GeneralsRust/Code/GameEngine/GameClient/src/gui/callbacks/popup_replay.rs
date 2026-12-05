@@ -20,6 +20,7 @@ const SAVE_POPUP_DURATION_MS: u64 = 1000;
 
 #[derive(Default)]
 pub struct PopupReplayState {
+    inputs: Option<crate::gui::shell::replay_menu::ReplayMenuInputs>,
     residual_action: u8,
     residual_slot: Option<i32>,
     residual_name: String,
@@ -57,7 +58,10 @@ fn close_save_menu(
     }
 }
 
-fn replay_dir_and_ext() -> (std::path::PathBuf, String) {
+fn replay_dir_and_ext(state: &PopupReplayState) -> (std::path::PathBuf, String) {
+    if let Some(inputs) = &state.inputs {
+        return (inputs.replay_directory.clone(), inputs.replay_extension.clone());
+    }
     with_recorder(|recorder| {
         (
             recorder.replay_dir(),
@@ -67,7 +71,10 @@ fn replay_dir_and_ext() -> (std::path::PathBuf, String) {
     .unwrap_or_else(|| (std::path::PathBuf::from("Replays"), ".rep".to_string()))
 }
 
-fn last_replay_filename() -> String {
+fn last_replay_filename(state: &PopupReplayState) -> String {
+    if let Some(inputs) = &state.inputs {
+        return inputs.last_replay_filename.clone();
+    }
     with_recorder(|recorder| recorder.last_replay_filename().to_string())
         .unwrap_or_else(|| "00000000".to_string())
 }
@@ -89,7 +96,11 @@ fn populate_replay_listbox(state: &mut PopupReplayState) {
     let Some(list_box) = listbox_guard.list_box_mut() else {
         return;
     };
-    crate::gui::shell::populate_replay_file_listbox(list_box);
+    if let Some(inputs) = &state.inputs {
+        crate::gui::shell::replay_menu::populate_owned_replay_file_listbox(list_box, inputs.clone());
+    } else {
+        crate::gui::shell::populate_replay_file_listbox(list_box);
+    }
 }
 
 fn get_listbox_text_at_row(state: &PopupReplayState, row: usize) -> Option<String> {
@@ -119,12 +130,12 @@ fn save_replay(
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) {
     let translated = if filename == GameText::fetch("GUI:LastReplay") {
-        last_replay_filename()
+        last_replay_filename(effects.popup_replay())
     } else {
         filename.to_string()
     };
 
-    let (replay_dir, ext) = replay_dir_and_ext();
+    let (replay_dir, ext) = replay_dir_and_ext(effects.popup_replay());
     let full_path = replay_dir.join(format!("{}{}", translated, ext));
     {
         let value = full_path.to_string_lossy().to_string();
@@ -164,8 +175,8 @@ fn really_save_replay(
         return;
     }
 
-    let (replay_dir, ext) = replay_dir_and_ext();
-    let old_filename = replay_dir.join(format!("{}{}", last_replay_filename(), ext));
+    let (replay_dir, ext) = replay_dir_and_ext(effects.popup_replay());
+    let old_filename = replay_dir.join(format!("{}{}", last_replay_filename(effects.popup_replay()), ext));
 
     if old_filename.to_string_lossy() == filename {
         return;
@@ -219,6 +230,7 @@ pub fn popup_replay_init(
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) {
+    effects.popup_replay_mut().inputs = effects.score_screen().recorded_replay.clone();
     {
         let value = NameKeyGenerator::name_to_key("PopupReplay.wnd:ButtonBack") as i32;
         effects.popup_replay_mut().button_back = value
@@ -387,15 +399,14 @@ pub fn popup_replay_input(
     WindowMsgHandled::Handled
 }
 
-fn popup_replay_filename(effects: &crate::gui::game_window::WindowEventEffects<'_>) -> String {
-    let Some(entry) = effects.popup_replay().text_entry_window.as_ref() else {
+fn popup_replay_filename(effects: &mut crate::gui::game_window::WindowEventEffects<'_>) -> String {
+    let Some(entry) = effects.popup_replay().text_entry_window.clone() else {
         return String::new();
     };
-    let entry = entry.borrow();
-    match entry.widget() {
+    effects.with_window_mut(&entry, |entry| match entry.widget() {
         Some(crate::gui::WindowWidget::TextEntry(widget)) => widget.text().to_string(),
         _ => String::new(),
-    }
+    })
 }
 
 pub fn popup_replay_system(

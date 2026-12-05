@@ -2436,14 +2436,15 @@ pub fn skirmish_game_options_menu_system(
             }
             if control_id == state.text_entry_player_name_id {
                 if let Some(text_entry) = state.text_entry_player_name.as_ref() {
-                    if let Some(widget) = text_entry.borrow_mut().text_entry_mut() {
-                        let setup_handle = state.setup_handle();
-
-                        let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-                        if let Some(slot) = setup.lobby_mut().get_slot_mut(0) {
-                            slot.set_name(widget.text().to_string());
+                    effects.with_window_mut(text_entry, |entry| {
+                        if let Some(widget) = entry.text_entry_mut() {
+                            let setup_handle = state.setup_handle();
+                            let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+                            if let Some(slot) = setup.lobby_mut().get_slot_mut(0) {
+                                slot.set_name(widget.text().to_string());
+                            }
                         }
-                    }
+                    });
                 }
                 handled = true;
             }
@@ -2452,14 +2453,15 @@ pub fn skirmish_game_options_menu_system(
             let control_id = data1 as i32;
             if control_id == state.text_entry_player_name_id {
                 if let Some(text_entry) = state.text_entry_player_name.as_ref() {
-                    if let Some(widget) = text_entry.borrow_mut().text_entry_mut() {
-                        let setup_handle = state.setup_handle();
-
-                        let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-                        if let Some(slot) = setup.lobby_mut().get_slot_mut(0) {
-                            slot.set_name(widget.text().to_string());
+                    effects.with_window_mut(text_entry, |entry| {
+                        if let Some(widget) = entry.text_entry_mut() {
+                            let setup_handle = state.setup_handle();
+                            let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+                            if let Some(slot) = setup.lobby_mut().get_slot_mut(0) {
+                                slot.set_name(widget.text().to_string());
+                            }
                         }
-                    }
+                    });
                 }
                 handled = true;
             }

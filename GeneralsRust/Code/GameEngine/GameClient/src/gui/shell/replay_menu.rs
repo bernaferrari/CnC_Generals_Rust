@@ -1140,6 +1140,12 @@ pub fn populate_replay_file_listbox(list_box: &mut ListBox) {
     menu.write_entries_to_listbox(list_box);
 }
 
+pub(crate) fn populate_owned_replay_file_listbox(list_box: &mut ListBox, inputs: ReplayMenuInputs) {
+    let mut menu = ReplayMenu::new_owned(inputs);
+    menu.populate_replay_listbox();
+    menu.write_entries_to_listbox(list_box);
+}
+
 /// Key codes for keyboard input
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyCode {

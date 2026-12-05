@@ -28,6 +28,7 @@ mod tests {
                     is_skirmish: None,
                     session_difficulty: None,
                     skirmish_outcome: None,
+                    recorded_replay: None,
                 };
             shell.test_push_score_screen(snapshot(100), false).unwrap();
             assert_eq!(

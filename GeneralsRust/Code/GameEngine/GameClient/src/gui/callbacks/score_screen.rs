@@ -119,7 +119,7 @@ pub struct ScoreScreenState {
     listbox_academy: Option<Rc<RefCell<GameWindow>>>,
     static_text_academy_title: Option<Rc<RefCell<GameWindow>>>,
     override_player_display_name: bool,
-    last_replay_filename: String,
+    pub(super) recorded_replay: Option<crate::gui::shell::replay_menu::ReplayMenuInputs>,
     can_save_replay: bool,
     need_finish_singleplayer_init: bool,
     waiting_for_mission_checkpoint: bool,
@@ -1932,6 +1932,7 @@ pub struct ScoreScreenAcademySnapshot {
     pub session_difficulty: Option<i32>,
     /// C++ Skirmish battle-honor decision captured from the receiving match.
     pub skirmish_outcome: Option<ScoreScreenSkirmishOutcome>,
+    pub recorded_replay: Option<crate::gui::shell::replay_menu::ReplayMenuInputs>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -2494,8 +2495,7 @@ pub fn score_screen_init(
         effects.score_screen_mut().override_player_display_name = value
     };
     {
-        let value = String::new();
-        effects.score_screen_mut().last_replay_filename = value
+        effects.score_screen_mut().recorded_replay = None
     };
     {
         let value = false;
@@ -2511,16 +2511,25 @@ pub fn score_screen_init(
     };
     effects.score_screen_mut().waiting_for_mission_checkpoint = false;
 
-    if let Ok(recorder) = get_recorder().lock() {
-        {
-            let value = recorder.last_replay_filename().to_string();
-            effects.score_screen_mut().last_replay_filename = value
-        };
-        {
-            let value = recorder.get_mode() == RecorderMode::Record;
-            effects.score_screen_mut().can_save_replay = value
-        };
-    }
+    let owned_replay = effects.score_screen().parent.as_ref().and_then(|window| {
+        window
+            .borrow()
+            .get_user_data::<ScoreScreenAcademySnapshot>()
+            .map(|snapshot| snapshot.recorded_replay.clone())
+    });
+    let visible = match owned_replay {
+        Some(replay) => {
+            let available = replay.is_some();
+            let state = effects.score_screen_mut();
+            state.recorded_replay = replay;
+            state.can_save_replay = available;
+            available
+        }
+        None => get_recorder().lock().is_ok_and(|recorder| {
+            effects.score_screen_mut().can_save_replay = recorder.is_recording();
+            recorder.get_mode() != RecorderMode::None
+        }),
+    };
 
     effects.with_manager(|manager, effects| {
         hide_window(
@@ -2529,18 +2538,8 @@ pub fn score_screen_init(
             manager,
         )
     });
-
-    if let Some(parent) = effects.score_screen().parent.clone().as_ref() {
-        if let Some(button) = parent
-            .borrow()
-            .find_child_by_id(effects.score_screen().button_save_replay_id)
-        {
-            if let Ok(recorder) = get_recorder().lock() {
-                if recorder.get_mode() == RecorderMode::None {
-                    let _ = button.borrow_mut().enable(false);
-                }
-            }
-        }
+    if let Some(button) = effects.score_screen().button_save_replay.clone() {
+        let _ = button.borrow_mut().enable(visible);
     }
 
     {
@@ -2823,10 +2822,12 @@ pub fn score_screen_system(
         WindowMessage::GadgetEditDone => {
             let control_id = data1 as i32;
             if control_id == effects.score_screen().text_entry_chat_id {
-                if let Some(entry) = effects.score_screen().text_entry_chat.clone().as_ref() {
-                    if let Some(widget) = entry.borrow_mut().text_entry_mut() {
-                        widget.set_text(String::new());
-                    }
+                if let Some(entry) = effects.score_screen().text_entry_chat.clone() {
+                    effects.with_window_mut(&entry, |entry| {
+                        if let Some(widget) = entry.text_entry_mut() {
+                            widget.set_text(String::new());
+                        }
+                    });
                 }
             }
             WindowMsgHandled::Handled
@@ -3075,6 +3076,7 @@ mod tests {
                 is_skirmish: None,
                 session_difficulty: None,
                 skirmish_outcome: None,
+                recorded_replay: None,
             });
             Some(Rc::new(RefCell::new(window)))
         }
@@ -3526,6 +3528,7 @@ mod owned_academy_snapshot_tests {
                     is_skirmish: None,
                     session_difficulty: None,
                     skirmish_outcome: None,
+                    recorded_replay: None,
                 },
             );
             // Same callback helper used after real ScoreScreen initialization;
