@@ -201,15 +201,13 @@ where
 /// Load weapon templates from BIG archives and register them in the GameLogic WeaponStore.
 ///
 /// This follows the same pattern as WW3DAssetManager::initialize() for object INIs.
-pub async fn load_weapon_templates(
+pub fn load_weapon_templates(
     archive_system: &mut ArchiveFileSystem,
 ) -> Result<usize, String> {
-    load_weapon_templates_with_definitions(archive_system)
-        .await
-        .map(|(count, _)| count)
+    load_weapon_templates_with_definitions(archive_system).map(|(count, _)| count)
 }
 
-async fn load_weapon_templates_with_definitions(
+fn load_weapon_templates_with_definitions(
     archive_system: &mut ArchiveFileSystem,
 ) -> Result<(usize, WeaponCatalog), String> {
     let weapon_files = discover_weapon_ini_files(archive_system);
@@ -238,7 +236,7 @@ async fn load_weapon_templates_with_definitions(
             ini_file
         );
 
-        let data = match archive_system.open_file(ini_file).await {
+        let data = match archive_system.open_file_sync(ini_file) {
             Ok(d) => d,
             Err(e) => {
                 debug!("Cannot open weapon INI {}: {}", ini_file, e);
@@ -283,7 +281,7 @@ async fn load_weapon_templates_with_definitions(
 /// (engine boot and map.ini alike). Runs during engine setup, before any
 /// GameLogic world receives the definitions. Returns the number of templates
 /// the files added and their owner.
-pub async fn load_upgrade_templates(
+pub fn load_upgrade_templates(
     archive_system: &mut ArchiveFileSystem,
 ) -> Result<(usize, game_engine::common::system::upgrade::UpgradeCenter), String> {
     let mut center = game_engine::common::system::upgrade::UpgradeCenter::new();
@@ -297,7 +295,7 @@ pub async fn load_upgrade_templates(
     }
 
     for ini_file in &upgrade_files {
-        let data = match archive_system.open_file(ini_file).await {
+        let data = match archive_system.open_file_sync(ini_file) {
             Ok(d) => d,
             Err(e) => {
                 debug!("Cannot open upgrade INI {}: {}", ini_file, e);
@@ -340,7 +338,7 @@ pub fn load_upgrade_ini_text(
 }
 
 /// Load science templates from BIG archives in C++ source order.
-pub async fn load_science_templates(
+pub fn load_science_templates(
     archive_system: &mut ArchiveFileSystem,
 ) -> Result<(usize, game_engine::common::rts::science::ScienceStore), String> {
     let science_files = discover_science_ini_files(archive_system);
@@ -366,7 +364,7 @@ pub async fn load_science_templates(
             ini_file
         );
 
-        let data = match archive_system.open_file(ini_file).await {
+        let data = match archive_system.open_file_sync(ini_file) {
             Ok(d) => d,
             Err(e) => {
                 debug!("Cannot open science INI {}: {}", ini_file, e);
@@ -414,7 +412,7 @@ pub async fn load_all_ini_templates(
     let mut stats = IniTemplateLoadStats::default();
 
     // 1. Load weapons first (objects may reference weapon names)
-    match load_weapon_templates_with_definitions(archive_system).await {
+    match load_weapon_templates_with_definitions(archive_system) {
         Ok((count, definitions)) => {
             stats.weapons_loaded = count;
             stats.weapon_definitions = definitions;
@@ -425,7 +423,7 @@ pub async fn load_all_ini_templates(
     }
 
     // 2. Load upgrades (depend on sciences for prerequisites)
-    match load_upgrade_templates(archive_system).await {
+    match load_upgrade_templates(archive_system) {
         Ok((count, definitions)) => {
             stats.upgrades_loaded = count;
             stats.upgrade_definitions = Some(definitions);
@@ -437,7 +435,7 @@ pub async fn load_all_ini_templates(
 
     // 3. Load sciences (foundational - should be loaded before upgrades ideally,
     //    but C++ loads them in a specific order and sciences are resolved later)
-    match load_science_templates(archive_system).await {
+    match load_science_templates(archive_system) {
         Ok((count, definitions)) => {
             stats.sciences_loaded = count;
             stats.science_definitions = Some(definitions);

@@ -107,7 +107,7 @@ impl BIGFile {
     }
 
     /// Open and parse BIG file - based on C++ Win32BIGFileSystem::openArchiveFile
-    pub async fn open<P: AsRef<Path>>(&mut self, filepath: P) -> Result<()> {
+    pub fn open<P: AsRef<Path>>(&mut self, filepath: P) -> Result<()> {
         let path = filepath.as_ref();
 
         // BIG file open attempt (logging disabled)
@@ -313,7 +313,7 @@ impl BIGFile {
     }
 
     /// Extract file data - matches C++ openFile logic
-    pub async fn extract_file(&mut self, filename: &str) -> Result<Vec<u8>> {
+    pub fn extract_file(&mut self, filename: &str) -> Result<Vec<u8>> {
         // File extraction attempt (logging disabled)
 
         let file_info = match self.get_file_info(filename) {

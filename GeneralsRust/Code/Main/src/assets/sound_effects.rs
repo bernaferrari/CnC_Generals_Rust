@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Parsed `SoundEffects.ini` lookup table (`AudioEvent` -> concrete sound variants).
 #[derive(Debug, Clone, Default)]
@@ -71,8 +71,11 @@ impl SoundEffectsTable {
                 return Some(table);
             }
         }
+        if let Some(table) = read_published_filesystem() {
+            return Some(table);
+        }
         let mut files = crate::assets::ArchiveFileSystem::new();
-        if pollster::block_on(files.init()).is_ok() {
+        if files.init().is_ok() {
             return read_archived(&mut files);
         }
         None
@@ -163,9 +166,94 @@ impl SoundEffectsTable {
     }
 }
 
+/// Read through this application's already-mounted C++ `TheFileSystem` equivalent.
+///
+/// C++ initializes the archive file system before `AudioManager::init`, and the
+/// Rust subsystem roster likewise initializes FileSystem before AudioManager.
+/// Using that mounted loose+BIG view keeps the boot-time table load from
+/// constructing and indexing a second archive system solely for one INI member.
+fn read_published_filesystem() -> Option<SoundEffectsTable> {
+    let services = game_engine::common::common_services::try_common_services()?;
+    let mut files = services
+        .application
+        .file_system
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    for name in [
+        "Data/INI/SoundEffects.ini",
+        "Data/INI/Default/SoundEffects.ini",
+    ] {
+        let Some(mut file) = files.open_file(
+            name,
+            game_engine::common::system::file::FileAccess::READ,
+        ) else {
+            continue;
+        };
+        let Ok(bytes) = file.read_entire_and_close() else {
+            continue;
+        };
+        let Ok(text) = String::from_utf8(bytes) else {
+            continue;
+        };
+        let table = SoundEffectsTable::from_text(&text);
+        if !table.events.is_empty() {
+            return Some(table);
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sound_effects_big_image(event_name: &str, sound_name: &str) -> std::sync::Arc<[u8]> {
+        let virtual_name = "Data/INI/SoundEffects.ini";
+        let payload =
+            format!("AudioEvent {event_name}\n  Sounds = {sound_name}\nEnd\n").into_bytes();
+        let data_offset = 0x10 + 8 + virtual_name.len() + 1;
+        let archive_size = data_offset + payload.len();
+
+        let mut image = Vec::new();
+        image.extend_from_slice(b"BIGF");
+        image.extend_from_slice(&(archive_size as u32).to_le_bytes());
+        image.extend_from_slice(&1u32.to_be_bytes());
+        image.extend_from_slice(&(data_offset as u32).to_be_bytes());
+        image.extend_from_slice(&(data_offset as u32).to_be_bytes());
+        image.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+        image.extend_from_slice(virtual_name.as_bytes());
+        image.push(0);
+        image.extend_from_slice(&payload);
+        image.into()
+    }
+
+    #[test]
+    fn published_filesystem_supplies_sound_effects_without_a_fresh_archive() {
+        let common = game_engine::common::common_services::CommonServicesScope::new();
+        let mut backend = game_engine::common::system::big_file_system::BigArchiveBackend::new();
+        backend
+            .mount_archive_bytes(
+                "SoundEffectsProbe.big",
+                sound_effects_big_image("SharedArchiveProbe", "sharedprobe01"),
+            )
+            .unwrap();
+        {
+            let mut files = common
+                .services()
+                .application
+                .file_system
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            files.register_backend(Box::new(backend));
+        }
+
+        let table = read_published_filesystem()
+            .expect("published BIG filesystem must provide SoundEffects.ini");
+        assert_eq!(
+            table.resolve_sound_path("SharedArchiveProbe", &mut Default::default()),
+            Some("Data/Audio/Sounds/sharedprobe01.wav".to_string())
+        );
+    }
 
     #[test]
     fn standalone_load_resolves_retail_guiclick_without_installing_main_services() {

@@ -405,7 +405,7 @@ impl AudioManager {
     }
 
     /// Play background music (matches C++ playBackgroundMusic)
-    pub async fn play_background_music(
+    pub fn play_background_music(
         &mut self,
         archive_system: &mut ArchiveFileSystem,
         track_name: &str,
@@ -425,7 +425,7 @@ impl AudioManager {
         }
 
         // Try to load from archive with better diagnostics
-        let audio_data = match archive_system.open_file(&resolved_track).await {
+        let audio_data = match archive_system.open_file_sync(&resolved_track) {
             Ok(data) => {
                 info!(
                     "✅ Successfully loaded audio file: {} ({} bytes)",
@@ -525,20 +525,19 @@ impl AudioManager {
     ///
     /// Local archive/rodio decode is leftover and used only when Common
     /// TheAudio / AudioManager produced no live handle.
-    pub async fn play_sound_effect(
+    pub fn play_sound_effect(
         &mut self,
         archive_system: &mut ArchiveFileSystem,
         sound_name: &str,
     ) -> Result<()> {
         self.play_sound_effect_scaled(archive_system, sound_name, 1.0)
-            .await
     }
 
     /// Rodio leftover path with a Miles effective-volume scale.
     ///
     /// `volume_scale` is C++ `getEffectiveVolume` (INI Volume × 3D slider /
     /// zoom × inverse-distance). Zero mutes at max range without decoding.
-    pub async fn play_sound_effect_scaled(
+    pub fn play_sound_effect_scaled(
         &mut self,
         archive_system: &mut ArchiveFileSystem,
         sound_name: &str,
@@ -919,7 +918,7 @@ impl AudioManager {
     }
 
     /// Play audio with specific affect type (matches C++ playAudioWithAffect)
-    pub async fn play_audio_with_affect(
+    pub fn play_audio_with_affect(
         &mut self,
         archive_system: &mut ArchiveFileSystem,
         sound_name: &str,
@@ -939,8 +938,7 @@ impl AudioManager {
 
         // Load audio data
         let audio_data = archive_system
-            .open_file(sound_name)
-            .await
+            .open_file_sync(sound_name)
             .map_err(|e| anyhow!("Failed to load audio file {}: {}", sound_name, e))?;
 
         let cursor = Cursor::new(audio_data);
@@ -1046,6 +1044,15 @@ impl AudioManager {
     /// script queues a track.
     pub async fn play_random_cnc_music(
         &mut self,
+        archive_system: &mut ArchiveFileSystem,
+    ) -> Result<()> {
+        self.play_random_cnc_music_sync(archive_system)
+    }
+
+    /// Synchronous implementation used by effect-system callers. The public
+    /// async wrapper remains while the asset-manager boot boundary is async.
+    pub(crate) fn play_random_cnc_music_sync(
+        &mut self,
         _archive_system: &mut ArchiveFileSystem,
     ) -> Result<()> {
         if let Some(music) = self.background_music.take() {
@@ -1073,7 +1080,7 @@ impl AudioManager {
         for track_name in track_candidates {
             if let Some(resolved) = resolve_archive_audio_path(archive_system, track_name) {
                 info!("Playing faction music for {}: {}", faction, resolved);
-                return self.play_background_music(archive_system, &resolved).await;
+                return self.play_background_music(archive_system, &resolved);
             }
         }
 

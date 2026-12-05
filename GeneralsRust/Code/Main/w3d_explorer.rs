@@ -3,10 +3,10 @@ use anyhow::Result;
 use generals_main::assets::big_file::BIGFile;
 
 fn main() -> Result<()> {
-    pollster::block_on(run())
+    run()
 }
 
-async fn run() -> Result<()> {
+fn run() -> Result<()> {
     let _ = env_logger::try_init();
     
     println!("🔍 W3D Explorer - Searching C&C Generals BIG Archives");
@@ -35,7 +35,7 @@ async fn run() -> Result<()> {
         
         let mut big_file = BIGFile::new();
         
-        match big_file.open(&archive_path).await {
+        match big_file.open(&archive_path) {
             Ok(_) => {
                 println!("✅ Successfully opened {}", archive_name);
                 
@@ -60,7 +60,7 @@ async fn run() -> Result<()> {
                             
                             // Extract and examine the first few W3D files
                             if i < 5 {
-                                match big_file.extract_file(w3d_file).await {
+                                match big_file.extract_file(w3d_file) {
                                     Ok(data) => {
                                         println!("       📄 Extracted {} bytes", data.len());
                                         

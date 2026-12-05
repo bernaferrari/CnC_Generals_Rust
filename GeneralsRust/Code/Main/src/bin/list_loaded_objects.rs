@@ -15,7 +15,7 @@ async fn report_loaded_objects() -> Result<()> {
     // Create and initialize WW3D Asset Manager
     let mut archive_system = ArchiveFileSystem::new();
     archive_system.add_search_path("assets");
-    archive_system.init().await?;
+    archive_system.init()?;
 
     // Initialize WW3D Asset Manager
     let mut manager = WW3DAssetManager::new();
