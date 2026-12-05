@@ -176,6 +176,27 @@ pub(crate) struct MenuScreen {
     pub controls: Vec<MenuControl>,
 }
 
+impl MenuScreen {
+    fn escape_action(&self) -> Option<MenuAction> {
+        // The original screens handle Escape by selecting these authored buttons.
+        let action = match self.layout.as_str() {
+            "creditsmenu.wnd" => MenuAction::DismissCredits,
+            "optionsmenu.wnd" => MenuAction::Press("OptionsMenu.wnd:ButtonBack".into()),
+            "challengemenu.wnd" => MenuAction::Press("ChallengeMenu.wnd:ButtonBack".into()),
+            "replaymenu.wnd" => MenuAction::Press("ReplayMenu.wnd:ButtonBack".into()),
+            "skirmishgameoptionsmenu.wnd" => MenuAction::Press("SkirmishGameOptionsMenu.wnd:ButtonBack".into()),
+            "skirmishmapselectmenu.wnd" => MenuAction::Press("SkirmishMapSelectMenu.wnd:ButtonBack".into()),
+            "mapselectmenu.wnd" => MenuAction::Press("MapSelectMenu.wnd:ButtonBack".into()),
+            "scorescreen.wnd" => MenuAction::Press("ScoreScreen.wnd:ButtonOk".into()),
+            _ => return None,
+        };
+        self.controls
+            .iter()
+            .any(|control| control.permits(&action))
+            .then_some(action)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct MenuFrame {
     revision: u64,
@@ -439,22 +460,7 @@ impl Render for MenuView {
             .tab_index(0)
             .tab_stop(false)
             .on_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape" && view.open_choices.take().is_some() {
-                    window.prevent_default();
-                    cx.stop_propagation();
-                    cx.notify();
-                } else if event.keystroke.key == "escape"
-                    && view
-                        .frame
-                        .screen
-                        .controls
-                        .iter()
-                        .any(|control| matches!(control, MenuControl::Credits(_)))
-                {
-                    activate(view.frame.revision, MenuAction::DismissCredits, Vec::new());
-                    window.prevent_default();
-                    cx.stop_propagation();
-                } else if event.keystroke.key == "enter" {
+                if event.keystroke.key == "enter" {
                     if let Some((name, _)) = view
                         .text_fields
                         .iter()
@@ -477,6 +483,20 @@ impl Render for MenuView {
                     window.prevent_default();
                     cx.stop_propagation();
                 }
+            }))
+            .on_key_up(cx.listener(|view, event: &gpui::KeyUpEvent, window, cx| {
+                if event.keystroke.key != "escape" {
+                    return;
+                }
+                if view.open_choices.take().is_some() {
+                    cx.notify();
+                } else if let Some(action) = view.frame.screen.escape_action() {
+                    activate(view.frame.revision, action, Vec::new());
+                } else {
+                    return;
+                }
+                window.prevent_default();
+                cx.stop_propagation();
             }))
             .overflow_y_scroll()
             .children(
