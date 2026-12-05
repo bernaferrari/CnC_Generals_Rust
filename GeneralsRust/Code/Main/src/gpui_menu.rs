@@ -253,6 +253,9 @@ impl MenuWindow {
         match self.outgoing.try_send(frame) {
             Ok(()) => {
                 self.revision = revision;
+                if self.screen.as_ref().map(|prior| prior.layout.as_str()) != Some(&screen.layout) {
+                    log::debug!("GPUI menu received layout {}", screen.layout);
+                }
                 self.screen = Some(screen.clone());
                 Ok(())
             }

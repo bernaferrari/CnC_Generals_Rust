@@ -163,10 +163,13 @@ fn project_screen(root: &GameWindow, state: GameState) -> Option<MenuScreen> {
         | "singleplayermenu.wnd"
         | "difficultyselect.wnd"
         | "replaymenu.wnd"
+        | "challengemenu.wnd"
+        | "skirmishgameoptionsmenu.wnd"
+        | "saveload.wnd"
         | "mapselectmenu.wnd"
         | "skirmishmapselectmenu.wnd" => state == GameState::Menu,
         "optionsmenu.wnd" | "quitmenu.wnd" | "quitmessagebox.wnd" | "quitnosave.wnd"
-        | "messagebox.wnd" => true,
+        | "messagebox.wnd" | "popupsaveload.wnd" | "scorescreen.wnd" => true,
         _ => false,
     };
     if !supported {
@@ -309,7 +312,10 @@ fn collect_controls(
         }
         None | Some(WindowWidget::User) => None,
         // A screen stays on WND until every visible interactive gadget has a GPUI control.
-        _ => return None,
+        unsupported => {
+            log::trace!("GPUI cannot project control {name}: {unsupported:?}");
+            return None;
+        }
     };
     if let Some((label, selected)) = action {
         let text = if text.is_empty() { label } else { text };
