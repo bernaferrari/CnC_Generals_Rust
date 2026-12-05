@@ -496,6 +496,9 @@ fn archive_restores_ordered_player_supply_registrations() {
     for id in warehouses {
         player.add_supply_warehouse(id);
     }
+    // Native construction callbacks can report a registration twice.
+    player.add_supply_center(centers[0]);
+    player.add_supply_warehouse(warehouses[0]);
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
@@ -505,6 +508,12 @@ fn archive_restores_ordered_player_supply_registrations() {
         encode_snapshot_archive(&decoded.snapshot, &fixture_save_info()),
         archive
     );
+
+    let mut peer = GameLogic::new();
+    peer.add_player(Player::new(0, Team::USA, "Peer supply owner", true));
+    let peer_player = peer.get_player_mut(0).unwrap();
+    peer_player.add_supply_center(centers[1]);
+    peer_player.add_supply_warehouse(ObjectId(404));
 
     let mut receiving = GameLogic::new();
     receiving.add_player(Player::new(0, Team::USA, "Supply owner", true));
@@ -517,9 +526,12 @@ fn archive_restores_ordered_player_supply_registrations() {
 
     // C++ ResourceGatheringManager::xfer transfers ordered ObjectIDs. Missing
     // Objects are culled during dock lookup, so loading alone keeps the IDs.
-    let restored = receiving.get_player(0).unwrap();
-    assert_eq!(restored.resource_supply_centers, centers);
-    assert_eq!(restored.resource_supply_warehouses, warehouses);
+    let restored = &receiving.get_player(0).unwrap().resource_gathering;
+    assert_eq!(restored.get_supply_centers(), centers);
+    assert_eq!(restored.get_supply_warehouses(), warehouses);
+    let peer = &peer.get_player(0).unwrap().resource_gathering;
+    assert_eq!(peer.get_supply_centers(), &[centers[1]]);
+    assert_eq!(peer.get_supply_warehouses(), &[ObjectId(404)]);
 }
 
 #[test]

@@ -9,7 +9,7 @@
 [[module]]
 path = "Code/GameEngine/GameLogic/src/supply_system/gathering.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/Common/RTS/ResourceGatheringManager.cpp"
-note = "Player-owned ResourceGatheringManager; Vec IDs (C++ std::list); scoring via precomputed transfer/clear maps from resource.rs."
+note = "Legacy ResourceGatheringManager v1 Xfer adapter over the player-owned Sim state. The Core supply fixture pins ordered IDs and exact transfer bytes."
 
 [[module]]
 path = "Code/GameEngine/GameLogic/src/resource.rs"

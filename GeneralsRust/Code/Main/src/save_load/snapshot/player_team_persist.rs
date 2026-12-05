@@ -289,10 +289,8 @@ pub(super) fn capture_players_chunk(game_logic: &GameLogic) -> PlayersChunkPersi
             start_position: player.start_position,
         });
         slot.host_default_team_id = player.default_team_id;
-        slot.supply_warehouses
-            .clone_from(&player.resource_supply_warehouses);
-        slot.supply_centers
-            .clone_from(&player.resource_supply_centers);
+        slot.supply_warehouses = player.resource_gathering.get_supply_warehouses().to_vec();
+        slot.supply_centers = player.resource_gathering.get_supply_centers().to_vec();
         slot.sciences = player.unlocked_sciences.iter().cloned().collect();
         slot.sciences_disabled = player.sciences_disabled.iter().cloned().collect();
         slot.sciences_hidden = player.sciences_hidden.iter().cloned().collect();
@@ -449,10 +447,10 @@ pub(super) fn apply_player_to_live(game_logic: &mut GameLogic, persist: &PlayerR
         player.start_position = identity.start_position;
     }
     player.default_team_id = persist.host_default_team_id;
-    player.resource_supply_warehouses
-        .clone_from(&persist.supply_warehouses);
-    player.resource_supply_centers
-        .clone_from(&persist.supply_centers);
+    player.resource_gathering = generals_sim::resource_gathering::ResourceGatheringManager::from_docks(
+        persist.supply_warehouses.clone(),
+        persist.supply_centers.clone(),
+    );
     player.sciences_disabled = persist.sciences_disabled.iter().cloned().collect();
     player.sciences_hidden = persist.sciences_hidden.iter().cloned().collect();
     for name in &persist.sciences {

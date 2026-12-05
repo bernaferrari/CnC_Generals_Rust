@@ -198,10 +198,8 @@ pub struct Player {
     pub authored_special_power_timers: HashMap<String, f32>,
     /// C++ GrantUpgradeCreate / Player::addUpgrade completed names.
     pub completed_upgrades: HashSet<String>,
-    /// C++ ResourceGatheringManager supply-center object IDs.
-    pub resource_supply_centers: Vec<ObjectId>,
-    /// C++ ResourceGatheringManager supply-warehouse object IDs.
-    pub resource_supply_warehouses: Vec<ObjectId>,
+    /// Ordered supply registrations owned by this Player.
+    pub(crate) resource_gathering: generals_sim::resource_gathering::ResourceGatheringManager<ObjectId>,
     /// C++ initFromDict / PlayerList relationship leftovers from the map SidesList.
     pub map_side: PlayerMapSideState,
     /// C++ `Player::m_teamRelations`, keyed by the receiving world's Team ID.
@@ -870,8 +868,7 @@ impl Player {
                 ..Default::default()
             },
             completed_upgrades: HashSet::new(),
-            resource_supply_centers: Vec::new(),
-            resource_supply_warehouses: Vec::new(),
+            resource_gathering: Default::default(),
             attacked_by: [false; Self::MAX_ATTACKED_BY_PLAYERS],
             attacked_frame: 0,
         }
@@ -944,15 +941,15 @@ impl Player {
 
     /// C++ `ResourceGatheringManager::addSupplyCenter`.
     pub fn add_supply_center(&mut self, center_id: ObjectId) {
-        if !self.resource_supply_centers.contains(&center_id) {
-            self.resource_supply_centers.push(center_id);
+        if !self.resource_gathering.get_supply_centers().contains(&center_id) {
+            self.resource_gathering.add_supply_center(center_id);
         }
     }
 
     /// C++ `ResourceGatheringManager::addSupplyWarehouse`.
     pub fn add_supply_warehouse(&mut self, warehouse_id: ObjectId) {
-        if !self.resource_supply_warehouses.contains(&warehouse_id) {
-            self.resource_supply_warehouses.push(warehouse_id);
+        if !self.resource_gathering.get_supply_warehouses().contains(&warehouse_id) {
+            self.resource_gathering.add_supply_warehouse(warehouse_id);
         }
     }
 

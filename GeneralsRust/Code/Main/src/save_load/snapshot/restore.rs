@@ -1545,8 +1545,7 @@ impl SnapshotBuilder {
                         .filter(|name| !name.trim().is_empty())
                         .cloned()
                         .collect(),
-                    resource_supply_centers: Vec::new(),
-                    resource_supply_warehouses: Vec::new(),
+                    resource_gathering: Default::default(),
                     map_side: initialized.map(|p| p.map_side).unwrap_or_default(),
                     team_relations: std::collections::BTreeMap::new(),
                     sciences_disabled: std::collections::HashSet::new(),

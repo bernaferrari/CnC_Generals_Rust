@@ -320,9 +320,9 @@ impl GameLogic {
         from_position: Vec3,
         query_id: ObjectId,
     ) -> Option<ObjectId> {
-        let manager_ids: Vec<ObjectId> = owner_player_id
+        let manager_ids = owner_player_id
             .and_then(|pid| self.players.get(&pid))
-            .map(|player| player.resource_supply_centers.clone())
+            .map(|player| player.resource_gathering.get_supply_centers())
             .unwrap_or_default();
         let candidates: Vec<_> = self
             .objects

@@ -162,7 +162,7 @@ fn map_placed_create_modules_run_on_build_complete() {
     );
     let player = logic.players.get(&0).expect("p0");
     assert!(
-        player.resource_supply_centers.contains(&id),
+        player.resource_gathering.get_supply_centers().contains(&id),
         "map-placed SupplyCenterCreate must register with gatherers"
     );
     assert!(

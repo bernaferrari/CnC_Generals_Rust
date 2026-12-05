@@ -58,6 +58,7 @@ pub mod stealth_errors;
 pub mod stealth_special_power;
 pub mod stealth_upgrade;
 pub mod stealth_validation;
+pub mod resource_gathering;
 pub mod supply_drop_zone;
 pub mod step;
 pub mod structure_topple;

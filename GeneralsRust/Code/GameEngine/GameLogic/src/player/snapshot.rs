@@ -1,4 +1,5 @@
 use super::*;
+use crate::supply_system::xfer_resource_gathering_manager;
 
 /// C++ `BitFlags<NUMBITS>::xfer` (BitFlagsIO.h:134-207) for KindOf masks.
 fn xfer_kind_of_mask(xfer: &mut dyn Xfer, mask: &mut KindOfMaskType) -> Result<(), String> {
@@ -373,7 +374,7 @@ impl Snapshotable for Player {
                 );
             }
             if let Some(manager) = self.resource_manager.as_mut() {
-                manager.xfer(xfer)?;
+                xfer_resource_gathering_manager(manager, xfer)?;
             }
         }
 
@@ -729,9 +730,6 @@ impl Snapshotable for Player {
         let _ = crate::ai::integration::with_ai_integration_mut(|manager| {
             manager.load_post_process_ai_player(player_id);
         });
-        if let Some(manager) = self.resource_manager.as_mut() {
-            manager.load_post_process()?;
-        }
         if let Some(tracker) = self.tunnel_tracker.as_mut() {
             tracker.load_post_process()?;
         }
