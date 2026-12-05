@@ -408,6 +408,35 @@ fn queue_skirmish_map_select_close(effects: &crate::gui::game_window::WindowEven
     });
 }
 
+enum MapListAction {
+    Preview,
+    Confirm(usize),
+}
+
+fn queue_map_list_action(
+    state: Arc<Mutex<SkirmishMapSelectState>>,
+    action: MapListAction,
+    effects: &WindowEventEffects<'_>,
+) {
+    // The sender still owns the listbox's mutable loan when it notifies its
+    // parent. Read or change that widget only after input dispatch releases it.
+    effects.queue_window_operation(move |manager, effects| {
+        let mut state = state.lock().unwrap_or_else(|error| error.into_inner());
+        if let MapListAction::Confirm(row) = action {
+            if let Some(listbox) = state.listbox_map.as_ref() {
+                if let Some(widget) = listbox.borrow_mut().list_box_mut() {
+                    let _ = widget.select_index(row, KeyModifiers::none());
+                }
+            }
+        }
+        update_selected_map(&mut state);
+        update_preview(&mut state, manager);
+        if matches!(action, MapListAction::Confirm(_)) {
+            commit_skirmish_map_selection(&state, effects);
+        }
+    });
+}
+
 pub fn skirmish_map_select_menu_system(
     _window: &GameWindow,
     msg: WindowMessage,
@@ -430,6 +459,27 @@ pub fn skirmish_map_select_menu_system(
 
     let state_handle = map_select_state_on_owner(effects.window_manager_owner);
     let mut state = state_handle.lock().unwrap_or_else(|e| e.into_inner());
+    if data1 as i32 == state.listbox_map_id {
+        match msg {
+            WindowMessage::GadgetSelected
+            | WindowMessage::GadgetValueChanged
+            | WindowMessage::User(GLM_SELECTED) => {
+                queue_map_list_action(Arc::clone(&state_handle), MapListAction::Preview, effects);
+                return WindowMsgHandled::Handled;
+            }
+            WindowMessage::User(GLM_DOUBLE_CLICKED) => {
+                if let Ok(row) = usize::try_from(data2 as i32) {
+                    queue_map_list_action(
+                        Arc::clone(&state_handle),
+                        MapListAction::Confirm(row),
+                        effects,
+                    );
+                }
+                return WindowMsgHandled::Handled;
+            }
+            _ => {}
+        }
+    }
     match msg {
         WindowMessage::GadgetSelected => {
             let control_id = data1 as i32;
@@ -453,40 +503,6 @@ pub fn skirmish_map_select_menu_system(
                 update_preview(&mut state, receiving_manager);
                 return WindowMsgHandled::Handled;
             }
-            if control_id == state.listbox_map_id {
-                update_selected_map(&mut state);
-                update_preview(&mut state, receiving_manager);
-                return WindowMsgHandled::Handled;
-            }
-        }
-        WindowMessage::GadgetValueChanged => {
-            if data1 as i32 == state.listbox_map_id {
-                update_selected_map(&mut state);
-                update_preview(&mut state, receiving_manager);
-                return WindowMsgHandled::Handled;
-            }
-        }
-        WindowMessage::User(code) if code == GLM_SELECTED => {
-            if data1 as i32 == state.listbox_map_id {
-                update_selected_map(&mut state);
-                update_preview(&mut state, receiving_manager);
-                return WindowMsgHandled::Handled;
-            }
-        }
-        WindowMessage::User(code)
-            if code == GLM_DOUBLE_CLICKED && data1 as i32 == state.listbox_map_id =>
-        {
-            if (data2 as i32) >= 0 {
-                if let Some(listbox) = state.listbox_map.as_ref() {
-                    if let Some(widget) = listbox.borrow_mut().list_box_mut() {
-                        let _ = widget.select_index(data2, KeyModifiers::none());
-                    }
-                }
-            }
-            update_selected_map(&mut state);
-            update_preview(&mut state, receiving_manager);
-            commit_skirmish_map_selection(&state, effects);
-            return WindowMsgHandled::Handled;
         }
         _ => {}
     }
@@ -509,11 +525,11 @@ pub fn skirmish_map_select_menu_input(
         let state_handle = map_select_state_on_owner(effects.window_manager_owner);
         let state = state_handle.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(parent) = state.parent.as_ref() {
-            let _ = parent.borrow_mut().send_system_message(
+            effects.queue_system_message(
+                Rc::downgrade(parent),
                 WindowMessage::GadgetSelected,
                 state.button_back_id as WindowMsgData,
                 state.button_back_id as WindowMsgData,
-                effects,
             );
         }
     }
@@ -1130,8 +1146,17 @@ mod tests {
         let listbox_id = 101;
         install_map_listbox_for_test(listbox_id, Some(1), &owner);
 
+        let state_handle = map_select_state_on_owner(Some(&owner));
+        let sender = state_handle
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .listbox_map
+            .as_ref()
+            .unwrap()
+            .clone();
         let window = GameWindow::new();
         with_owner_effects(&owner, |effects| {
+            let _sender_loan = sender.borrow_mut();
             effects.with_manager(|wm, effects| {
                 assert_eq!(
                     skirmish_map_select_menu_system(
@@ -1147,7 +1172,6 @@ mod tests {
             });
         });
 
-        let state_handle = map_select_state_on_owner(Some(&owner));
         let state = state_handle.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(
             state.selected_map.as_deref(),
@@ -1162,8 +1186,17 @@ mod tests {
         let listbox_id = 101;
         install_map_listbox_for_test(listbox_id, None, &owner);
 
+        let state_handle = map_select_state_on_owner(Some(&owner));
+        let sender = state_handle
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .listbox_map
+            .as_ref()
+            .unwrap()
+            .clone();
         let window = GameWindow::new();
         with_owner_effects(&owner, |effects| {
+            let _sender_loan = sender.borrow_mut();
             effects.with_manager(|wm, effects| {
                 assert_eq!(
                     skirmish_map_select_menu_system(
@@ -1179,7 +1212,6 @@ mod tests {
             });
         });
 
-        let state_handle = map_select_state_on_owner(Some(&owner));
         let state = state_handle.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(
             state.selected_map.as_deref(),
