@@ -88,7 +88,7 @@ use crate::ai::integration::with_ai_integration_mut;
 use crate::ai::the_ai;
 use crate::common::{
     AsciiString, Bool, Color, Coord3D, DisabledMaskType, INVALID_ID, Int, KindOf, ObjectID,
-    ObjectStatusMaskType, ObjectStatusTypes, PlayerMaskType, Real, UnsignedInt, UnsignedShort,
+    ObjectStatusMaskType, ObjectStatusTypes, PlayerMaskType, Real, UnsignedInt,
 };
 use crate::helpers::TheGameClient;
 use crate::modules::{
@@ -106,7 +106,6 @@ use crate::system::shroud_manager::ShroudManagerHostExt;
 use crate::team::{Team, flush_pending_team_script_events, get_team_factory};
 use crate::terrain::get_terrain_logic;
 use crate::weapon::WeaponBonusSet;
-use game_engine::System::XferVersion;
 use game_engine::common::rts::energy::{
     EnergyObjectLookup, EnergyOwnerCallbacks, set_energy_object_lookup, set_energy_owner_callbacks,
 };
@@ -129,10 +128,10 @@ use sleepy_queue::{ModuleIdentity, SleepyUpdateQueue};
 
 include!("types.rs");
 include!("xfer_crc.rs");
-include!("xfer_helpers.rs");
-include!("xfer_object_load.rs");
 #[cfg(test)]
-mod team_factory_restore_tests;
+mod partition_snapshot_owner_tests;
+#[cfg(test)]
+include!("restored_pathfinding_fixtures.rs");
 
 include!("events.rs");
 include!("physics.rs");
@@ -147,8 +146,6 @@ include!("globals.rs");
 #[cfg(test)]
 include!("tests.rs");
 
-#[cfg(test)]
-mod nested_snapshot_tests;
 #[cfg(test)]
 include!("select_object_tests.rs");
 #[cfg(test)]

@@ -1,11 +1,8 @@
-//! Actual Object/module error propagation. Direct Object controls deliberately use
-//! the runtime-free AIUpdateInterface wrapper: its payload contains the version,
-//! inherited module versions, and the update scheduling clock. Native loader
-//! controls use factory-born records because C++ AIUpdateInterface::xfer
-//! unconditionally transfers the constructed AI state machine after the waypoint
-//! IDs (AIUpdate.cpp:4995-5008). Old pickup saves and whole-load rollback remain
-//! outside this target. C++ Object.cpp:4264-4356 supplies the tagged module
-//! framing; Common/System/Xfer.cpp rejects newer versions.
+//! Direct Object/module error propagation. The runtime-free AIUpdateInterface
+//! fixture transfers the version, inherited module versions, and scheduling
+//! clock. C++ Object.cpp:4264-4356 supplies the tagged module layout, and
+//! Common/System/Xfer.cpp rejects newer versions. The shipping world loader's
+//! typed AI module admission is exercised in save_load::snapshot::restore.
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::system::xfer_load::XferLoad;
 use game_engine::common::system::xfer_save::XferSave;
@@ -23,7 +20,6 @@ use game_engine::common::thing::thing_template::ThingTemplate as EngineThingTemp
 use gamelogic::common::{AsciiString, DefaultThingTemplate, GeometryInfo, KindOf, Real, Snapshot, TemplateModuleInfo, ThingTemplate};
 use generals_sim::object::ObjectStatusMaskType;
 use gamelogic::object::Object;
-use gamelogic::object::object_factory::{ObjectCreationFlags, ObjectFactory};
 use gamelogic::object::armor::{TheArmorStore, load_armor_templates_from_str};
 use gamelogic::object::body::active_body::ActiveBodyModuleData;
 use gamelogic::object::registry::OBJECT_REGISTRY;
@@ -45,9 +41,6 @@ const OUTER_SENTINEL: u32 = 0xE145_B92C;
 const CHILD_ENV: &str = "GENERALS_NATIVE_MODULE_ERROR_CHILD";
 const CATALOG_SENTINEL: &str = "NativeErrorUnusedCatalogSentinel";
 const AI_PAYLOAD: [u8; 9] = [4, 1, 1, 1, 1, 0, 0, 0, 0];
-
-#[path = "native_object_module_error_propagation/native_loader.rs"]
-mod native_loader;
 
 #[derive(Debug, Default)]
 struct SentinelProbe {
@@ -499,10 +492,6 @@ fn execute(case: &str) {
         teams
             .create_team_on_prototype_with_id(&prototype, 91311)
             .unwrap();
-    }
-    if case.starts_with("native_loader::") {
-        native_loader::execute(case);
-        return;
     }
     let template = authored_template();
     let writer = object(&template);

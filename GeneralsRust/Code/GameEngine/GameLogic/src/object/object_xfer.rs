@@ -90,8 +90,6 @@ fn xfer_current_object_version(xfer: &mut dyn Xfer) -> std::io::Result<()> {
 struct SavedObjectPrefix {
     mode: game_engine::system::XferMode,
     team_id: crate::team::TeamID,
-    /// The driving GameLogic frame, when the caller owns that logic.
-    frame: Option<UnsignedInt>,
 }
 
 fn weapon_set_flags_to_bits(flags: WeaponSetFlags) -> u32 {
@@ -574,51 +572,20 @@ impl Object {
     /// I/O are not rolled back; load into a detached candidate for transactionality.
     pub fn xfer_checked(&mut self, xfer: &mut dyn Xfer) -> Result<(), ObjectXferError> {
         let id = Self::xfer_identity(self.id, xfer)?;
-        self.xfer_with_optional_trigger_frame(xfer, id, None, None, &mut |id| {
-            crate::helpers::TheGameLogic::queue_objects_changed_trigger_areas(id);
-        })
-    }
-
-    /// C++ Object.cpp:4008-4027: transform side effects execute inside xfer,
-    /// using the driving match clock and synchronous trigger notifications.
-    pub(crate) fn xfer_with_trigger_context(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        id: ObjectID,
-        frame: UnsignedInt,
-        teams: Option<&crate::team::TeamFactoryHandle>,
-        changed: &mut dyn FnMut(ObjectID),
-    ) -> Result<(), ObjectXferError> {
-        self.xfer_with_optional_trigger_frame(xfer, id, Some(frame), teams, changed)
-    }
-
-    fn xfer_with_optional_trigger_frame(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        id: ObjectID,
-        frame: Option<UnsignedInt>,
-        teams: Option<&crate::team::TeamFactoryHandle>,
-        changed: &mut dyn FnMut(ObjectID),
-    ) -> Result<(), ObjectXferError> {
-        let mut prefix = self.xfer_prefix(xfer, id, &mut |object, matrix| {
-            object.set_transform_matrix_with_trigger_context(&matrix, frame, changed)
+        let prefix = self.xfer_prefix(xfer, id, &mut |object, matrix| {
+            object.set_transform_matrix_with_trigger_context(&matrix, None, &mut |id| {
+                crate::helpers::TheGameLogic::queue_objects_changed_trigger_areas(id);
+            })
         })?;
-        prefix.frame = frame;
-        let is_loading = prefix.mode == game_engine::system::XferMode::Load;
-        if is_loading {
-            // CPP Object.cpp4104-4113 rejects an unresolved team. Release the
-            // factory loan before lifecycle callbacks can resolve team services.
-            let restored_team = match teams {
-                Some(teams) => teams
-                    .with_read_without_flushing(|factory| resolve_saved_team(factory, prefix.team_id))
-                    .map_err(|error| ObjectXferError::new(self.id, None, "team", error))?,
-                None => {
-                    let compatibility_factory = crate::team::get_team_factory();
-                    let factory = compatibility_factory
-                        .lock()
-                        .map_err(|error| ObjectXferError::new(self.id, None, "team", error))?;
-                    resolve_saved_team(&factory, prefix.team_id)
-                }
+        if prefix.mode == game_engine::system::XferMode::Load {
+            // Object.cpp:4104–4113 rejects unresolved teams. Release the
+            // factory before lifecycle callbacks can resolve team services.
+            let restored_team = {
+                let factory = crate::team::get_team_factory();
+                let guard = factory
+                    .lock()
+                    .map_err(|error| ObjectXferError::new(self.id, None, "team", error))?;
+                resolve_saved_team(&guard, prefix.team_id)
             }
             .map_err(|error| ObjectXferError::new(self.id, None, "team", error))?;
             self.set_or_restore_team(Some(restored_team), true)
@@ -629,7 +596,7 @@ impl Object {
     }
 
     /// Transfer the version and identity before changing the receiving object.
-    pub(crate) fn xfer_identity(
+    fn xfer_identity(
         object_id: ObjectID,
         xfer: &mut dyn Xfer,
     ) -> Result<ObjectID, ObjectXferError> {
@@ -701,7 +668,6 @@ impl Object {
         Ok(SavedObjectPrefix {
             mode: xfer_mode,
             team_id,
-            frame: None,
         })
     }
 
@@ -985,12 +951,8 @@ impl Object {
             }
             let template_name = self.get_template_name().to_string();
             self.weapon_set.remember_thing_template_name(&template_name);
-            // WeaponSet::xfer reads TheGameLogic->getFrame(); a caller that
-            // holds that logic (the GameLogic snapshot block) passes it in.
-            match prefix.frame {
-                Some(frame) => self.weapon_set.xfer_state_at_frame(xfer, frame),
-                None => self.weapon_set.xfer_state(xfer),
-            }
+            self.weapon_set
+                .xfer_state(xfer)
                 .map_err(|error| ObjectXferError::new(self.id, None, "weapons", error))?;
         }
 

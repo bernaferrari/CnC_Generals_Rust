@@ -1,10 +1,4 @@
 impl GameLogic {
-    /// Transfer the detached Core object stream. Offline saves capture the
-    /// campaign and world directly in Main's typed archive.
-    pub fn xfer_native_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-        xfer_game_logic_state(self, xfer)
-    }
-
     pub fn admit_campaign_context(
         &mut self,
         campaign: &game_engine::System::CampaignManagerXferState,
@@ -14,6 +8,7 @@ impl GameLogic {
 
     /// GameLogic.cpp:4584–4651 removes map actors in object-list order,
     /// queuing each bridge's towers immediately before that bridge.
+    #[cfg(test)]
     fn prepare_logic_for_object_load(&mut self) -> Result<(), XferStatus> {
         let terrain = self
             .owning_world_services()
@@ -84,77 +79,6 @@ impl GameLogic {
             .unwrap_or_else(|e| e.into_inner())
             .button(command_set_name, slot)
             .map(|value| value.map(str::to_owned))
-    }
-
-    // =========================================================================
-    // C++ Parity: Object TOC for save/load
-    // =========================================================================
-
-    /// PARITY_NOTE: GameLogic::findTOCEntryByName(AsciiString) C++ line 4460.
-    pub fn find_toc_entry_by_name(&self, name: &str) -> Option<&ObjectTOCEntry> {
-        self.object_toc.iter().find(|e| e.name == name)
-    }
-
-    /// PARITY_NOTE: GameLogic::findTOCEntryById(UnsignedShort) C++ line 4474.
-    pub fn find_toc_entry_by_id(&self, id: UnsignedShort) -> Option<&ObjectTOCEntry> {
-        self.object_toc.iter().find(|e| e.id == id)
-    }
-
-    /// PARITY_NOTE: GameLogic::addTOCEntry(AsciiString, UnsignedShort) C++ line 4488.
-    pub fn add_toc_entry(&mut self, name: String, id: UnsignedShort) {
-        self.object_toc.push(ObjectTOCEntry { name, id });
-    }
-
-    /// PARITY_NOTE: GameLogic::xferObjectTOC(Xfer*) C++ line 4501.
-    /// Serializes/deserializes the object TOC used during save/load.
-    pub fn xfer_object_toc(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)?;
-        self.object_toc.clear();
-        let mut toc_count: UnsignedInt = 0;
-        match xfer.get_xfer_mode() {
-            XferMode::Save | XferMode::Crc => {
-                // PARITY_NOTE: Collect unique template names first to avoid
-                // borrowing self mutably while iterating. C++ uses a plain
-                // loop with direct map insertion (no borrow checker).
-                let mut seen_names: std::collections::HashSet<String> =
-                    self.object_toc.iter().map(|e| e.name.clone()).collect();
-                let mut new_entries: Vec<(String, UnsignedShort)> = Vec::new();
-                for obj_id in &self.all_objects {
-                    if let Some(obj_ref) = self.objects.get(obj_id) {
-                        if let Ok(obj) = obj_ref.read() {
-                            let tname = obj.get_template().get_name().to_string();
-                            if !seen_names.contains(&tname) {
-                                seen_names.insert(tname.clone());
-                                toc_count += 1;
-                                new_entries.push((tname, toc_count as UnsignedShort));
-                            }
-                        }
-                    }
-                }
-                for (name, id) in new_entries {
-                    self.add_toc_entry(name, id);
-                }
-                xfer.xfer_unsigned_int(&mut toc_count)?;
-                for entry in &mut self.object_toc {
-                    xfer.xfer_string(&mut entry.name)?;
-                    xfer.xfer_unsigned_short(&mut entry.id)?;
-                }
-            }
-            XferMode::Load => {
-                xfer.xfer_unsigned_int(&mut toc_count)?;
-                for _ in 0..toc_count {
-                    let mut name_str = String::new();
-                    let mut id: UnsignedShort = 0;
-                    xfer.xfer_string(&mut name_str)?;
-                    xfer.xfer_unsigned_short(&mut id)?;
-                    self.add_toc_entry(name_str, id);
-                }
-            }
-            XferMode::Invalid => return Err(XferStatus::ModeUnknown),
-        }
-        Ok(())
     }
 
     pub fn is_game_paused(&self) -> bool {

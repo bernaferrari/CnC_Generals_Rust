@@ -2108,6 +2108,53 @@ mod admission_lifetime_tests {
     }
 
     #[test]
+    fn typed_object_module_admission_rejects_invalid_ai_ownership_before_replacement() {
+        let (source, id) = world();
+        let builder = SnapshotBuilder::new();
+        let snapshot = builder.create_world_snapshot(&source).unwrap();
+        let valid_bytes = snapshot.to_bytes().unwrap();
+        let (mut receiver, _) = world();
+        receiver.frame = 421;
+        let before_generation = receiver.host_object(id).unwrap().visual_object_generation;
+        let before_order = receiver.objects.ordered_ids().to_vec();
+        let before_audio = receiver.queued_audio_events.len();
+
+        for (foreign_tag, expected_error) in [
+            (None, "lacks ReceivingBaseAI owner"),
+            (Some("ForeignAI"), "duplicate or foreign ReceivingBaseAI key"),
+        ] {
+            let mut malformed = WorldSnapshot::from_bytes(&valid_bytes).unwrap();
+            let modules = &mut malformed.objects.get_mut(&id).unwrap().modules;
+            if let Some(tag) = foreign_tag {
+                let duplicate = modules["ReceivingBaseAI"].clone();
+                modules.insert(tag.into(), duplicate);
+            } else {
+                assert!(modules.remove("ReceivingBaseAI").is_some());
+            }
+            let bytes = bincode_legacy::serialize(&malformed).unwrap();
+            let decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
+            let error = builder
+                .restore_from_snapshot(&decoded, &mut receiver)
+                .unwrap_err();
+            assert!(error.to_string().contains(expected_error), "{error}");
+            assert_eq!(receiver.frame, 421);
+            assert_eq!(receiver.objects.ordered_ids(), before_order);
+            assert_eq!(
+                receiver.host_object(id).unwrap().visual_object_generation,
+                before_generation
+            );
+            assert_eq!(receiver.queued_audio_events.len(), before_audio);
+        }
+
+        let decoded = WorldSnapshot::from_bytes(&valid_bytes).unwrap();
+        builder
+            .restore_from_snapshot(&decoded, &mut receiver)
+            .unwrap();
+        assert_eq!(receiver.frame, source.frame);
+        assert_eq!(receiver.objects.ordered_ids(), source.objects.ordered_ids());
+    }
+
+    #[test]
     fn malformed_roster_identity_and_direct_row_collision_reject_before_admission_effects() {
         let (source, id) = world();
         let builder = SnapshotBuilder::new();

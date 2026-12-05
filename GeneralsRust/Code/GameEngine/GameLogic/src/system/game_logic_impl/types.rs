@@ -318,9 +318,6 @@ pub struct GameLogic {
     // Control bar button overrides (C++ GameLogic.h line 266: ControlBarOverrideMap)
     pub(crate) control_bar_overrides: crate::control_bar::ControlBarOverrides,
 
-    // C++ parity: m_objectTOC — compact thing-template name→id map for save/load
-    object_toc: Vec<ObjectTOCEntry>,
-
     /// Honesty: last `update()` returned without running a C++-parity tick
     /// (empty dual-world registry AND empty `objects`). Host may still treat
     /// `Ok(())` as "frame accepted"; this flag says it was an empty no-op.
@@ -341,12 +338,6 @@ impl GameLogic {
     pub fn empty_world_tick_count(&self) -> UnsignedInt {
         self.empty_world_tick
     }
-}
-
-#[derive(Debug, Clone)]
-pub struct ObjectTOCEntry {
-    pub name: String,
-    pub id: UnsignedShort,
 }
 
 /// Entry for sleepy update queue (priority queue by wake frame)
@@ -416,7 +407,6 @@ impl GameLogic {
             module_lookup: HashMap::new(),
             global_weapon_bonus_set: WeaponBonusSet::new(),
             control_bar_overrides: Default::default(),
-            object_toc: Vec::new(),
             last_update_was_empty_noop: false,
             empty_world_tick: 0,
         }
