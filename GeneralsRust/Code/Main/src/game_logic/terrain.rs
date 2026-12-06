@@ -6,14 +6,16 @@
 ** - coarse impassability for pathfinding (until full SAGE terrain decoding lands)
 */
 
-use generals_sim::terrain::{MAP_HEIGHT_SCALE, MAP_XY_FACTOR};
+#[cfg(feature = "game_client")]
+use generals_sim::terrain::MAP_HEIGHT_SCALE;
+use generals_sim::terrain::{MAP_XY_FACTOR, TerrainHeightMap};
 use glam::Vec3;
+use std::sync::Arc;
 
 #[cfg(feature = "game_client")]
 use game_client::terrain::height_map::HeightMap;
 
-/// Headless simulation keeps the same owned height samples without rendering
-/// material/tile data. Both backends use the sampler below.
+/// Headless fixtures have no renderer height map.
 #[cfg(not(feature = "game_client"))]
 #[derive(Debug, Clone)]
 struct HeightMap {
@@ -48,16 +50,20 @@ pub fn triangle_split_height_sample(
     generals_sim::terrain::triangle_height(h00, h10, h01, h11, fx, fy)
 }
 
-/// Terrain data loaded from a heightmap with a world-space mapping.
+/// Host terrain metadata and a sample grid for detached terrain.
 #[derive(Debug, Clone)]
 pub struct TerrainData {
-    heightmap: HeightMap,
+    detached_heightmap: Option<HeightMap>,
+    #[cfg(feature = "game_client")]
+    authored_blend_tiles: Option<Arc<super::script_loader::BlendTileData>>,
+    width: u32,
+    height: u32,
     world_min: Vec3,
     world_max: Vec3,
     scale_x: f32,
     scale_z: f32,
     border_size: u32,
-    construction_restrictions: Option<std::sync::Arc<[bool]>>,
+    construction_restrictions: Option<Arc<[bool]>>,
     /// Explicit water height for a mapless terrain fixture.
     pub water_plane_y: Option<f32>,
 }
@@ -70,56 +76,52 @@ impl TerrainData {
         world_max: Vec3,
         border_size: u32,
     ) -> Self {
-        let _width = heightmap.width.max(2) as f32;
-        let _height = heightmap.height.max(2) as f32;
-        let playable_w = (heightmap
-            .width
-            .saturating_sub(border_size.saturating_mul(2)))
-        .max(2) as f32;
-        let playable_h = (heightmap
-            .height
-            .saturating_sub(border_size.saturating_mul(2)))
-        .max(2) as f32;
-        let scale_x = (world_max.x - world_min.x) / (playable_w - 1.0);
-        let scale_z = (world_max.z - world_min.z) / (playable_h - 1.0);
-        Self {
-            heightmap,
+        let mut terrain = Self::new(
+            heightmap.width,
+            heightmap.height,
+            border_size,
             world_min,
             world_max,
-            scale_x,
-            scale_z,
-            border_size,
-            construction_restrictions: None,
-            water_plane_y: None,
-        }
+        );
+        terrain.detached_heightmap = Some(heightmap);
+        terrain
     }
 
-    /// Admit actual map-authored raw heights on the headless production path.
-    /// Mapping, border and triangle sampling match the existing native backend.
-    #[cfg(not(feature = "game_client"))]
-    pub(crate) fn from_raw_heightmap(
-        width: u32,
-        height: u32,
-        raw: &[u8],
+    /// Keep authored material and construction data. Simulation owns the height samples.
+    pub(crate) fn from_authored_map(
+        dimensions: (i32, i32, i32),
         world_min: Vec3,
         world_max: Vec3,
-        border_size: u32,
-    ) -> Option<Self> {
-        if width == 0
-            || height == 0
-            || raw.len() != (width as usize).checked_mul(height as usize)?
-        {
-            return None;
+        blend_tiles: Option<super::script_loader::BlendTileData>,
+        definitions: &super::terrain_definitions::TerrainTypes,
+    ) -> Self {
+        let (width, height, border) = dimensions;
+        let mut terrain = Self::new(
+            width as u32,
+            height as u32,
+            border as u32,
+            world_min,
+            world_max,
+        );
+        if let Some(blend) = blend_tiles.as_ref() {
+            terrain.admit_construction_restrictions(blend, definitions);
         }
+        #[cfg(feature = "game_client")]
+        {
+            terrain.authored_blend_tiles = blend_tiles.map(Arc::new);
+        }
+        terrain
+    }
+
+    fn new(width: u32, height: u32, border_size: u32, world_min: Vec3, world_max: Vec3) -> Self {
         let playable_w = width.saturating_sub(border_size.saturating_mul(2)).max(2) as f32;
         let playable_h = height.saturating_sub(border_size.saturating_mul(2)).max(2) as f32;
-        Some(Self {
-            heightmap: HeightMap {
-                width,
-                height,
-                heights: raw.iter().map(|h| *h as f32 / 255.0).collect(),
-                max_height: 255.0 * MAP_HEIGHT_SCALE,
-            },
+        Self {
+            detached_heightmap: None,
+            #[cfg(feature = "game_client")]
+            authored_blend_tiles: None,
+            width,
+            height,
             world_min,
             world_max,
             border_size,
@@ -127,7 +129,7 @@ impl TerrainData {
             scale_x: (world_max.x - world_min.x) / (playable_w - 1.0),
             scale_z: (world_max.z - world_min.z) / (playable_h - 1.0),
             water_plane_y: None,
-        })
+        }
     }
 
     /// Flat dry map. Tests attach a water polygon without a retail heightmap.
@@ -139,21 +141,16 @@ impl TerrainData {
         }
         #[cfg(not(feature = "game_client"))]
         {
-            Self {
-                heightmap: HeightMap {
-                    width: 2,
-                    height: 2,
-                    heights: vec![0.0; 4],
-                    max_height: 0.0,
-                },
-                world_min,
-                world_max,
-                scale_x: 10.0,
-                scale_z: 10.0,
-                border_size: 0,
-                construction_restrictions: None,
-                water_plane_y: None,
-            }
+            let mut terrain = Self::new(2, 2, 0, world_min, world_max);
+            terrain.detached_heightmap = Some(HeightMap {
+                width: 2,
+                height: 2,
+                heights: vec![0.0; 4],
+                max_height: 0.0,
+            });
+            terrain.scale_x = 10.0;
+            terrain.scale_z = 10.0;
+            terrain
         }
     }
 
@@ -217,8 +214,7 @@ impl TerrainData {
                 + i64::from(self.border_size))
             .clamp(0, i64::from(extent.saturating_sub(1))) as usize
         };
-        let index = map_index(z, self.heightmap.height) * self.heightmap.width as usize
-            + map_index(x, self.heightmap.width);
+        let index = map_index(z, self.height) * self.width as usize + map_index(x, self.width);
         mask.get(index).copied().unwrap_or(false)
     }
 
@@ -227,8 +223,8 @@ impl TerrainData {
     }
 
     #[cfg(feature = "game_client")]
-    pub fn heightmap_clone(&self) -> HeightMap {
-        self.heightmap.clone()
+    pub fn heightmap_clone(&self) -> Option<HeightMap> {
+        self.detached_heightmap.clone()
     }
 
     /// Read-only presentation adapter. The receiving Core bytes own every
@@ -251,11 +247,11 @@ impl TerrainData {
         }
         let count = raw.len();
         let metadata = metadata
-            .map(|terrain| &terrain.heightmap)
-            .filter(|map| map.width == width as u32 && map.height == height as u32);
+            .filter(|terrain| terrain.width == width as u32 && terrain.height == height as u32);
+        let detached_map = metadata.and_then(|terrain| terrain.detached_heightmap.as_ref());
         let minimum = f32::from(*raw.iter().min().expect("positive grid"));
         let maximum = f32::from(*raw.iter().max().expect("positive grid"));
-        Ok(HeightMap {
+        let mut map = HeightMap {
             width: width as u32,
             height: height as u32,
             heights: raw
@@ -269,36 +265,43 @@ impl TerrainData {
             min_height: minimum * MAP_HEIGHT_SCALE,
             height_range: (maximum - minimum) * MAP_HEIGHT_SCALE,
             border_size: border,
-            tile_ndxes: metadata.map_or_else(|| vec![0; count], |map| map.tile_ndxes.clone()),
-            blend_tile_ndxes: metadata
+            tile_ndxes: detached_map.map_or_else(|| vec![0; count], |map| map.tile_ndxes.clone()),
+            blend_tile_ndxes: detached_map
                 .map_or_else(|| vec![0; count], |map| map.blend_tile_ndxes.clone()),
-            extra_blend_tile_ndxes: metadata
+            extra_blend_tile_ndxes: detached_map
                 .map_or_else(|| vec![0; count], |map| map.extra_blend_tile_ndxes.clone()),
-            blended_tiles: metadata.map_or_else(Vec::new, |map| map.blended_tiles.clone()),
-            extra_blended_tiles: metadata
+            blended_tiles: detached_map.map_or_else(Vec::new, |map| map.blended_tiles.clone()),
+            extra_blended_tiles: detached_map
                 .map_or_else(Vec::new, |map| map.extra_blended_tiles.clone()),
-            cliff_info: metadata
+            cliff_info: detached_map
                 .map_or_else(|| vec![Default::default()], |map| map.cliff_info.clone()),
-            cliff_info_ndxes: metadata
+            cliff_info_ndxes: detached_map
                 .map_or_else(|| vec![0; count], |map| map.cliff_info_ndxes.clone()),
-            adjust_cliff_textures: metadata.is_some_and(|map| map.adjust_cliff_textures),
-            draw_origin_x: metadata.map_or(0, |map| map.draw_origin_x),
-            draw_origin_y: metadata.map_or(0, |map| map.draw_origin_y),
-            draw_width: metadata.map_or(width, |map| map.draw_width),
-            draw_height: metadata.map_or(height, |map| map.draw_height),
-        })
+            adjust_cliff_textures: detached_map.is_some_and(|map| map.adjust_cliff_textures),
+            draw_origin_x: detached_map.map_or(0, |map| map.draw_origin_x),
+            draw_origin_y: detached_map.map_or(0, |map| map.draw_origin_y),
+            draw_width: detached_map.map_or(width, |map| map.draw_width),
+            draw_height: detached_map.map_or(height, |map| map.draw_height),
+        };
+        if let Some(blend) = metadata.and_then(|terrain| terrain.authored_blend_tiles.as_deref()) {
+            apply_blend_tile_data(&mut map, blend);
+        }
+        Ok(map)
     }
 
-    fn sample_normalized(&self, x: u32, z: u32) -> f32 {
-        let x = x.min(self.heightmap.width.saturating_sub(1));
-        let z = z.min(self.heightmap.height.saturating_sub(1));
-        self.heightmap.heights[(z * self.heightmap.width + x) as usize]
+    fn sample_normalized(heightmap: &HeightMap, x: u32, z: u32) -> f32 {
+        let x = x.min(heightmap.width.saturating_sub(1));
+        let z = z.min(heightmap.height.saturating_sub(1));
+        heightmap.heights[(z * heightmap.width + x) as usize]
     }
 
     /// Logic-safe raw height query from BaseHeightMap.cpp:858-909. Unlike the
     /// presentation mapping below, C++ uses fixed 10-unit cells and clips to a
     /// single sample near the outer edge (BaseHeightMap.h:115-131).
     pub(crate) fn logic_height_at_world(&self, world: Vec3) -> f32 {
+        let Some(heightmap) = self.detached_heightmap.as_ref() else {
+            return 0.0;
+        };
         let x = world.x / MAP_XY_FACTOR;
         let z = world.z / MAP_XY_FACTOR;
         let floor_x = x.floor();
@@ -306,17 +309,14 @@ impl TerrainData {
         let ix = floor_x as i32 + self.border_size as i32;
         let iz = floor_z as i32 + self.border_size as i32;
         let sample = |x: i32, z: i32| {
-            self.sample_normalized(
-                x.clamp(0, self.heightmap.width as i32 - 1) as u32,
-                z.clamp(0, self.heightmap.height as i32 - 1) as u32,
+            Self::sample_normalized(
+                heightmap,
+                x.clamp(0, heightmap.width as i32 - 1) as u32,
+                z.clamp(0, heightmap.height as i32 - 1) as u32,
             )
         };
-        if ix > self.heightmap.width as i32 - 3
-            || iz > self.heightmap.height as i32 - 3
-            || ix < 1
-            || iz < 1
-        {
-            return sample(ix, iz) * self.heightmap.max_height;
+        if ix > heightmap.width as i32 - 3 || iz > heightmap.height as i32 - 3 || ix < 1 || iz < 1 {
+            return sample(ix, iz) * heightmap.max_height;
         }
         triangle_split_height_sample(
             sample(ix, iz),
@@ -325,46 +325,34 @@ impl TerrainData {
             sample(ix + 1, iz + 1),
             x - floor_x,
             z - floor_z,
-        ) * self.heightmap.max_height
+        ) * heightmap.max_height
     }
 
     pub fn height_at_world(&self, world: Vec3) -> f32 {
+        let Some(heightmap) = self.detached_heightmap.as_ref() else {
+            return 0.0;
+        };
         let u = ((world.x - self.world_min.x) / self.scale_x + self.border_size as f32)
-            .clamp(0.0, self.heightmap.width as f32 - 1.0);
+            .clamp(0.0, heightmap.width as f32 - 1.0);
         let v = ((world.z - self.world_min.z) / self.scale_z + self.border_size as f32)
-            .clamp(0.0, self.heightmap.height as f32 - 1.0);
+            .clamp(0.0, heightmap.height as f32 - 1.0);
 
         let x0 = u.floor() as u32;
         let z0 = v.floor() as u32;
-        let x1 = (x0 + 1).min(self.heightmap.width.saturating_sub(1));
-        let z1 = (z0 + 1).min(self.heightmap.height.saturating_sub(1));
+        let x1 = (x0 + 1).min(heightmap.width.saturating_sub(1));
+        let z1 = (z0 + 1).min(heightmap.height.saturating_sub(1));
 
         let tx = u - x0 as f32;
         let tz = v - z0 as f32;
 
-        let h00 = self.sample_normalized(x0, z0);
-        let h10 = self.sample_normalized(x1, z0);
-        let h01 = self.sample_normalized(x0, z1);
-        let h11 = self.sample_normalized(x1, z1);
+        let h00 = Self::sample_normalized(heightmap, x0, z0);
+        let h10 = Self::sample_normalized(heightmap, x1, z0);
+        let h01 = Self::sample_normalized(heightmap, x0, z1);
+        let h11 = Self::sample_normalized(heightmap, x1, z1);
 
         let normalized = triangle_split_height_sample(h00, h10, h01, h11, tx, tz);
 
-        normalized * self.heightmap.max_height
-    }
-
-    #[cfg(feature = "game_client")]
-    pub fn slope_at_world(&self, world: Vec3) -> f32 {
-        // Central difference in world units.
-        let dx = self.scale_x.max(1e-3);
-        let dz = self.scale_z.max(1e-3);
-        let h_l = self.height_at_world(world - Vec3::new(dx, 0.0, 0.0));
-        let h_r = self.height_at_world(world + Vec3::new(dx, 0.0, 0.0));
-        let h_d = self.height_at_world(world - Vec3::new(0.0, 0.0, dz));
-        let h_u = self.height_at_world(world + Vec3::new(0.0, 0.0, dz));
-
-        let gx = (h_r - h_l) / (2.0 * dx);
-        let gz = (h_u - h_d) / (2.0 * dz);
-        (gx * gx + gz * gz).sqrt()
+        normalized * heightmap.max_height
     }
 
     /// C++ `WorldHeightMap::setCellCliffFlagFromHeights`.
@@ -373,18 +361,21 @@ impl TerrainData {
     /// and flagged cliff when maxZ−minZ > `PATHFIND_CLIFF_SLOPE_LIMIT_F` (9.8).
     #[cfg(feature = "game_client")]
     pub fn is_cliff_at_world(&self, world: Vec3) -> bool {
+        let Some(heightmap) = self.detached_heightmap.as_ref() else {
+            return false;
+        };
         use generals_sim::terrain::is_cliff_from_raw_heights;
         // Recover the cell’s four raw height samples from normalized storage.
         let u = ((world.x - self.world_min.x) / self.scale_x + self.border_size as f32)
-            .clamp(0.0, self.heightmap.width as f32 - 1.0);
+            .clamp(0.0, heightmap.width as f32 - 1.0);
         let v = ((world.z - self.world_min.z) / self.scale_z + self.border_size as f32)
-            .clamp(0.0, self.heightmap.height as f32 - 1.0);
+            .clamp(0.0, heightmap.height as f32 - 1.0);
         let x0 = u.floor() as u32;
         let z0 = v.floor() as u32;
-        let x1 = (x0 + 1).min(self.heightmap.width.saturating_sub(1));
-        let z1 = (z0 + 1).min(self.heightmap.height.saturating_sub(1));
+        let x1 = (x0 + 1).min(heightmap.width.saturating_sub(1));
+        let z1 = (z0 + 1).min(heightmap.height.saturating_sub(1));
         let to_raw = |xn: u32, zn: u32| -> u8 {
-            let n = self.sample_normalized(xn, zn).clamp(0.0, 1.0);
+            let n = Self::sample_normalized(heightmap, xn, zn).clamp(0.0, 1.0);
             (n * 255.0).round() as u8
         };
         let h00 = to_raw(x0, z0);
@@ -397,6 +388,19 @@ impl TerrainData {
     #[cfg(not(feature = "game_client"))]
     pub fn is_cliff_at_world(&self, _world: Vec3) -> bool {
         false
+    }
+
+    /// C++ BaseHeightMap::isCliffCell reads the simulation height map's current flags.
+    pub(crate) fn cliff_with_height_map(
+        detached: Option<&Self>,
+        world: Vec3,
+        height_map: &TerrainHeightMap,
+    ) -> bool {
+        if height_map.has_height_map() {
+            height_map.is_cliff_cell(world.x, world.z)
+        } else {
+            detached.is_some_and(|terrain| terrain.is_cliff_at_world(world))
+        }
     }
 
     pub fn is_underwater_at_world(&self, world: Vec3) -> bool {
@@ -470,12 +474,8 @@ mod tests {
         {
             *sample = raw / 255.0;
         }
-        let terrain = TerrainData::from_heightmap(
-            heightmap,
-            Vec3::ZERO,
-            Vec3::new(20.0, 0.0, 10.0),
-            0,
-        );
+        let terrain =
+            TerrainData::from_heightmap(heightmap, Vec3::ZERO, Vec3::new(20.0, 0.0, 10.0), 0);
         // The first cell spans 15 raw steps (9.375 world units). The adjacent
         // cell spans 16 steps (10 world units) because of its lower far corner.
         assert!(!terrain.is_cliff_at_world(Vec3::new(5.0, 0.0, 5.0)));
@@ -512,7 +512,6 @@ mod tests {
             );
         }
     }
-
 }
 
 /// Copy a map's decoded `BlendTileData` (tile, blend and extra-blend indices
@@ -524,13 +523,13 @@ pub(crate) fn apply_blend_tile_data(
     blend: &super::script_loader::BlendTileData,
 ) {
     if blend.tile_ndxes.len() == heightmap.tile_ndxes.len() {
-        heightmap.tile_ndxes = blend.tile_ndxes.clone();
+        heightmap.tile_ndxes.clone_from(&blend.tile_ndxes);
     }
     if blend.blend_tile_ndxes.len() == heightmap.blend_tile_ndxes.len() {
-        heightmap.blend_tile_ndxes = blend.blend_tile_ndxes.clone();
+        heightmap.blend_tile_ndxes.clone_from(&blend.blend_tile_ndxes);
     }
     if blend.extra_blend_tile_ndxes.len() == heightmap.extra_blend_tile_ndxes.len() {
-        heightmap.extra_blend_tile_ndxes = blend.extra_blend_tile_ndxes.clone();
+        heightmap.extra_blend_tile_ndxes.clone_from(&blend.extra_blend_tile_ndxes);
     }
     if blend.cliff_info_ndxes.len() == heightmap.cliff_info_ndxes.len() {
         let mut info = Vec::with_capacity(blend.cliff_info.len() + 1);

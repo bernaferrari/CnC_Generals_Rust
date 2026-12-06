@@ -716,6 +716,19 @@ if let Ok(mut list) = __arc_bind.write() {
         }
     }
 
+    pub(crate) fn terrain_is_cliff_at(&self, world_pos: Vec3) -> bool {
+        let terrain = self
+            .world_services
+            .terrain()
+            .read()
+            .unwrap_or_else(|error| error.into_inner());
+        super::terrain::TerrainData::cliff_with_height_map(
+            self.terrain.as_ref(),
+            world_pos,
+            terrain.height_map(),
+        )
+    }
+
     /// Query the driving logical terrain. Detached host terrain retains its
     /// local water fallback only when this owner has no admitted logical map.
     pub(crate) fn is_underwater_at(&self, world_pos: Vec3) -> bool {
@@ -904,10 +917,7 @@ if let Ok(mut list) = __arc_bind.write() {
             )
             .map(Some);
         }
-        Ok(self
-            .terrain
-            .as_ref()
-            .map(|terrain| terrain.heightmap_clone()))
+        Ok(self.terrain.as_ref().and_then(|terrain| terrain.heightmap_clone()))
     }
 
     /// Snapshot map bridge spans converted to runtime world-space vectors for visual road parity.
@@ -1380,7 +1390,11 @@ if let Ok(mut list) = __arc_bind.write() {
                             regions.underwater_height_at(x, z, &geometry.height_map).is_some()
                         });
                         super::pathfinding::PathfindingGrid::classify_map_cell(
-                            terrain.is_cliff_at_world(tl),
+                            super::terrain::TerrainData::cliff_with_height_map(
+                                Some(terrain),
+                                tl,
+                                &geometry.height_map,
+                            ),
                             water,
                             saved_blocks
                                 .get((y * grid.width() + x) as usize)

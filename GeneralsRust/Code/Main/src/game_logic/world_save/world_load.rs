@@ -794,59 +794,14 @@ impl GameLogic {
                 self.pathfinding_system = pathfinding;
                 self.refresh_pathfinding_ai_definitions();
 
-                if let Some((width, height, border)) = heightmap_dimensions {
-                    let terrain = terrain_owner.read().unwrap_or_else(|error| error.into_inner());
-                    let samples = terrain.height_map().samples();
-                    let terrain_definitions = Arc::clone(self.effective_terrain_definitions());
-                    #[cfg(not(feature = "game_client"))]
-                    {
-                        self.terrain = super::terrain::TerrainData::from_raw_heightmap(
-                            width as u32,
-                            height as u32,
-                            samples,
-                            self.world_min,
-                            self.world_max,
-                            border as u32,
-                        );
-                    }
-
-                    #[cfg(feature = "game_client")]
-                    {
-                        use generals_sim::terrain::{MAP_HEIGHT_SCALE, MAP_XY_FACTOR};
-                        let width = width as u32;
-                        let height = height as u32;
-                        if samples.len() == (width * height) as usize {
-                            let max_height = 255.0 * MAP_HEIGHT_SCALE;
-                            // C++ MapObject.h MAP_XY_FACTOR=10; WorldHeightMap
-                            // stores map-authored border (ZH Alpine = 70).
-                            // HeightMap::new defaults scale=1 / border=0; the
-                            // visual freeze copies these fields verbatim.
-                            let mut heightmap = game_client::terrain::height_map::HeightMap::new(
-                                width,
-                                height,
-                                max_height,
-                                MAP_XY_FACTOR,
-                            );
-                            apply_cpp_heightmap_xy_and_border(&mut heightmap, border);
-                            heightmap.heights = samples.iter().map(|h| *h as f32 / 255.0).collect();
-                            if let Some(blend) = blend_tile_data.as_ref() {
-                                super::terrain::apply_blend_tile_data(&mut heightmap, blend);
-                            }
-
-                            let border = heightmap.border_size.max(0) as u32;
-                            self.terrain = Some(super::terrain::TerrainData::from_heightmap(
-                                heightmap,
-                                self.world_min,
-                                self.world_max,
-                                border,
-                            ));
-                        }
-                    }
-                    if let (Some(terrain), Some(blend)) =
-                        (self.terrain.as_mut(), blend_tile_data.as_ref())
-                    {
-                        terrain.admit_construction_restrictions(blend, &terrain_definitions);
-                    }
+                if let Some(dimensions) = heightmap_dimensions {
+                    self.terrain = Some(super::terrain::TerrainData::from_authored_map(
+                        dimensions,
+                        self.world_min,
+                        self.world_max,
+                        blend_tile_data,
+                        self.effective_terrain_definitions(),
+                    ));
                 }
                 if self.terrain.is_some() {
                     let terrain_owner = self.world_services.terrain().clone();

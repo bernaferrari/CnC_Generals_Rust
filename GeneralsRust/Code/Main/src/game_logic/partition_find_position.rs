@@ -196,17 +196,7 @@ impl GameLogic {
         ignore_friendly_units_of: Option<&Object>,
     ) -> Option<Vec3> {
         let owner = self.world_services.terrain();
-        let cliff = {
-            let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
-            if terrain.has_height_map() {
-                terrain.is_cliff_cell(candidate.x, candidate.z)
-            } else {
-                self.terrain
-                    .as_ref()
-                    .is_some_and(|terrain| terrain.is_cliff_at_world(candidate))
-            }
-        };
-        if cliff {
+        if self.terrain_is_cliff_at(candidate) {
             return None;
         }
         let terrain = super::world_tick::FlightTerrainView {

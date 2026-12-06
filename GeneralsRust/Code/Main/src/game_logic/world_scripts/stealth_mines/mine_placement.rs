@@ -308,10 +308,8 @@ impl GameLogic {
     /// C++ GenerateMinefieldBehavior::placeMineAt underwater / cliff / under-structure skip.
     pub(super) fn mine_spot_blocked(&self, pos: Vec3) -> bool {
         use crate::game_logic::host_mines::{LAND_MINE_GEOMETRY_RADIUS, mine_spot_under_structure};
-        if let Some(terrain) = self.terrain.as_ref() {
-            if self.is_underwater_at(pos) || terrain.is_cliff_at_world(pos) {
-                return true;
-            }
+        if self.is_underwater_at(pos) || self.terrain_is_cliff_at(pos) {
+            return true;
         }
         self.objects.registered_values().any(|obj| {
             obj.is_alive()

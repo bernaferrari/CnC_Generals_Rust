@@ -635,10 +635,7 @@ impl GameLogic {
                 self.pathfinding_system.grid.cell_type(cell),
                 PathfindCellType::Cliff | PathfindCellType::Water | PathfindCellType::Impassable
             );
-        let cliff_terrain = self
-            .terrain
-            .as_ref()
-            .is_some_and(|t| t.is_cliff_at_world(land_pos));
+        let cliff_terrain = self.terrain_is_cliff_at(land_pos);
         let off_map = land_pos.x < self.world_min.x
             || land_pos.x > self.world_max.x
             || land_pos.z < self.world_min.z
@@ -669,12 +666,7 @@ impl GameLogic {
         {
             return false;
         }
-        if self.is_underwater_at(pos)
-            || self
-                .terrain
-                .as_ref()
-                .is_some_and(|t| t.is_cliff_at_world(pos))
-        {
+        if self.is_underwater_at(pos) || self.terrain_is_cliff_at(pos) {
             return false;
         }
         let cell = self.pathfinding_system.grid.world_to_grid(pos);

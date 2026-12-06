@@ -182,22 +182,30 @@ fn actual_chunky_zero_and_positive_borders_survive_core_freeze_and_native_admiss
                     data.write_byte(40);
                 }
                 data.close_data_chunk();
+                data.open_data_chunk("BlendTileData", 2);
+                data.write_int(count);
+                for _ in 0..count {
+                    for byte in 4_i16.to_le_bytes() {
+                        data.write_byte(byte);
+                    }
+                }
+                for _ in 0..count {
+                    data.write_byte(0);
+                    data.write_byte(0);
+                }
+                data.write_int(1); // bitmap tiles
+                data.write_int(0); // blended tiles
+                data.write_int(0); // texture classes
+                data.close_data_chunk();
                 let path = directory.path().join(format!("owned-border-{border}.map"));
                 std::fs::write(&path, data.into_ckmp_bytes()).unwrap();
                 let mut world = crate::game_logic::GameLogic::new();
                 assert!(world.load_map(path.to_str().unwrap()));
-                assert_eq!(
-                    world
-                        .terrain
-                        .as_ref()
-                        .unwrap()
-                        .heightmap_clone()
-                        .border_size,
-                    border
-                );
+                assert!(world.terrain.as_ref().unwrap().heightmap_clone().is_none());
                 let env = crate::presentation_frame::PresentationWorldEnv::from_logic(&world);
                 let frozen = env.runtime_heightmap.as_ref().unwrap().to_height_map();
                 assert_eq!(frozen.border_size, border);
+                assert!(frozen.tile_ndxes.iter().all(|tile| *tile == 4));
                 let mut native =
                     crate::graphics::render_pipeline::RenderPipeline::prepare_native_terrain_cpu(
                         &env,
@@ -211,6 +219,8 @@ fn actual_chunky_zero_and_positive_borders_survive_core_freeze_and_native_admiss
                     .unwrap()
                     .unwrap();
                 assert_eq!(native.get_raw_map_height(1, 1), 40);
+                let position = Vec3::new(12.0, 0.0, 12.0);
+                assert!(!world.terrain_is_cliff_at(position));
                 world
                     .world_services
                     .terrain()
@@ -230,6 +240,8 @@ fn actual_chunky_zero_and_positive_borders_survive_core_freeze_and_native_admiss
                     "authored border={border}"
                 );
                 assert_eq!(peer.get_raw_map_height(1, 1), 40);
+                assert!(world.terrain_is_cliff_at(position));
+                assert_eq!(world.terrain_heightmap_snapshot().unwrap().tile_ndxes, frozen.tile_ndxes);
                 assert_eq!(
                     world
                         .world_services
