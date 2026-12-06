@@ -1637,7 +1637,7 @@ mod command_button_kind_world_tests {
                 "Command_OnlyInB".to_string(),
             );
             parsed.command = "SPECIAL_POWER".to_string();
-            let button = crate::command_button::CommandButton::from_common(7, &parsed);
+            let button = crate::command_button::CommandButton::from_common(&parsed);
             crate::control_bar::install_test_command_button(button, "Set_B", 0).unwrap();
         });
         let bridge_b = crate::control_bar::control_bar_bridge_in(&b).expect("b's ControlBar");

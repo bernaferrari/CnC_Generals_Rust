@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::RwLock;
 
-use crate::command_button::{CommandButton, CommandButtonId, CommandSet, MAX_COMMANDS_PER_SET};
+use crate::command_button::{CommandButton, CommandSet, MAX_COMMANDS_PER_SET};
 use crate::upgrade::center::UpgradeCenter;
 use crate::commands::command::CommandType;
 use crate::common::KindOf;
@@ -17,7 +17,10 @@ use std::sync::Arc;
 
 #[derive(Debug, Clone)]
 pub struct ControlBarBridge {
-    buttons_by_id: HashMap<CommandButtonId, CommandButton>,
+    /// Catalog of parsed CommandButtons keyed by their own exact name (C++
+    /// `ControlBar::m_commandButtons` searched by `getName() == name`; C++
+    /// has no numeric command-button id).
+    buttons_by_name: HashMap<String, CommandButton>,
     command_sets: HashMap<String, CommandSet>,
     /// The owning world's `GameLogic::m_controlBarOverrides` (bound when the
     /// bridge is installed in that world's slot); unbound bridges have none.
@@ -62,7 +65,7 @@ impl ControlBarBridge {
     #[cfg(test)]
     pub(crate) fn from_command_sets(command_sets: Vec<CommandSet>) -> Self {
         Self {
-            buttons_by_id: HashMap::new(),
+            buttons_by_name: HashMap::new(),
             command_sets: command_sets.into_iter().map(|set| (set.name.clone(), set)).collect(),
             overrides: None,
         }
@@ -89,38 +92,35 @@ impl ControlBarBridge {
         common: &game_engine::common::common_services::CommonServices,
         upgrade_definitions: &UpgradeCenter,
     ) -> Result<Self, String> {
-        Self::build_from_common_using(common, |id, button| {
-            CommandButton::from_common_with_upgrade_definitions(id, button, upgrade_definitions)
+        Self::build_from_common_using(common, |button| {
+            CommandButton::from_common_with_upgrade_definitions(button, upgrade_definitions)
         })
     }
 
     fn build_from_common_using(
         common: &game_engine::common::common_services::CommonServices,
         mut make_button: impl FnMut(
-            CommandButtonId,
             &game_engine::common::ini::ini_command_button::CommandButton,
         ) -> CommandButton,
     ) -> Result<Self, String> {
         let control_bar = common.ini.control_bar.read();
-        let mut button_names: Vec<String> = control_bar
+        let button_names: Vec<String> = control_bar
             .get_button_names()
             .into_iter()
             .cloned()
             .collect();
-        button_names.sort();
 
-        let mut buttons_by_id = HashMap::new();
-        let mut name_to_id = HashMap::new();
-        let mut next_id: CommandButtonId = 1;
+        // C++ ControlBar::findCommandButton compares the button's own name;
+        // the parsed catalog stores one button per exact name, so the button
+        // name is the catalog key (there is no numeric id in C++).
+        let mut buttons_by_name = HashMap::new();
 
         for name in button_names {
             let Some(common_button) = control_bar.find_command_button_resolved(&name) else {
                 continue;
             };
-            let command_button = make_button(next_id, common_button);
-            name_to_id.insert(name.clone(), next_id);
-            buttons_by_id.insert(next_id, command_button);
-            next_id += 1;
+            let command_button = make_button(common_button);
+            buttons_by_name.insert(command_button.name.clone(), command_button);
         }
 
         let mut command_sets = HashMap::new();
@@ -131,10 +131,8 @@ impl ControlBarBridge {
 
                 for index in 0..MAX_COMMANDS_PER_SET {
                     if let Some(button_name) = set.get_button_at_position(index) {
-                        if let Some(id) = name_to_id.get(button_name) {
-                            if let Some(button) = buttons_by_id.get(id) {
-                                command_set.set_command_button(index, Some(button.clone()));
-                            }
+                        if let Some(button) = buttons_by_name.get(button_name) {
+                            command_set.set_command_button(index, Some(button.clone()));
                         }
                     }
                 }
@@ -144,7 +142,7 @@ impl ControlBarBridge {
         }
 
         Ok(Self {
-            buttons_by_id,
+            buttons_by_name,
             command_sets,
             overrides: None,
         })
@@ -155,20 +153,15 @@ impl ControlBarBridge {
     /// uppercase spelling. This is intentionally narrower than a full ASCII
     /// case fold; mixed-case spellings are not aliased.
     pub fn find_command_button_by_name(&self, name: &str) -> Option<&CommandButton> {
-        self.buttons_by_id
-            .values()
-            .find(|button| button.name.as_str() == name)
-            .or_else(|| {
-                let uppercase = name.to_ascii_uppercase();
-                self.buttons_by_id
-                    .values()
-                    .find(|button| button.name.as_str() == uppercase.as_str())
-            })
+        self.buttons_by_name.get(name).or_else(|| {
+            let uppercase = name.to_ascii_uppercase();
+            self.buttons_by_name.get(uppercase.as_str())
+        })
     }
 
     /// Whether this ControlBar parsed any CommandButton.
     pub fn has_command_buttons(&self) -> bool {
-        !self.buttons_by_id.is_empty()
+        !self.buttons_by_name.is_empty()
     }
 
     pub fn find_command_set_by_name(&self, name: &str) -> Option<&CommandSet> {
@@ -178,7 +171,7 @@ impl ControlBarBridge {
     /// Whether this bridge was constructed from a non-empty parsed retail
     /// CommandButton + CommandSet catalog.
     fn has_resolved_command_set_catalog(&self) -> bool {
-        !self.buttons_by_id.is_empty() && !self.command_sets.is_empty()
+        !self.buttons_by_name.is_empty() && !self.command_sets.is_empty()
     }
 
     /// Check one producer CommandSet against an exact requested Object
@@ -380,14 +373,15 @@ pub fn install_test_command_button(
             .map_err(|_| "ControlBarBridge lock poisoned".to_string())?;
         let bridge = guard.get_or_insert_with(|| {
             Arc::new(ControlBarBridge {
-                buttons_by_id: HashMap::new(),
+                buttons_by_name: HashMap::new(),
                 command_sets: HashMap::new(),
                 overrides: None,
             })
         });
         let bridge = Arc::make_mut(bridge);
-        let id = button.get_id();
-        bridge.buttons_by_id.insert(id, button.clone());
+        bridge
+            .buttons_by_name
+            .insert(button.name.clone(), button.clone());
         let overrides = bridge.overrides.clone();
         let set = bridge
             .command_sets
@@ -568,10 +562,6 @@ impl ControlBarInterface for ControlBarBridge {
             .get(name)
             .map(|set| set as &dyn std::any::Any)
     }
-
-    fn get_command_button(&self, button_id: CommandButtonId) -> Option<&CommandButton> {
-        self.buttons_by_id.get(&button_id)
-    }
 }
 
 #[cfg(test)]
@@ -580,14 +570,14 @@ mod tests {
 
     #[test]
     fn command_button_lookup_is_exact_then_uppercase_only() {
-        let mixed = CommandButton::new(1, "Command_MixedCase".to_string(), String::new(), 0);
-        let upper = CommandButton::new(2, "COMMAND_UPPERCASE".to_string(), String::new(), 0);
-        let mixed_upper = CommandButton::new(3, "COMMAND_MIXEDCASE".to_string(), String::new(), 0);
+        let mixed = CommandButton::new("Command_MixedCase".to_string(), String::new(), 0);
+        let upper = CommandButton::new("COMMAND_UPPERCASE".to_string(), String::new(), 0);
+        let mixed_upper = CommandButton::new("COMMAND_MIXEDCASE".to_string(), String::new(), 0);
         let bridge = ControlBarBridge {
-            buttons_by_id: HashMap::from([
-                (mixed.get_id(), mixed),
-                (upper.get_id(), upper),
-                (mixed_upper.get_id(), mixed_upper),
+            buttons_by_name: HashMap::from([
+                (mixed.name.clone(), mixed),
+                (upper.name.clone(), upper),
+                (mixed_upper.name.clone(), mixed_upper),
             ]),
             command_sets: HashMap::new(),
             overrides: None,
@@ -644,7 +634,7 @@ mod tests {
             ParsedCommandButton::new("Command_ConstructAmericaInfantryRanger".to_string());
         parsed.command = "UNIT_BUILD".to_string();
         parsed.object = "AmericaInfantryRanger".to_string();
-        let ranger = CommandButton::from_common(1, &parsed);
+        let ranger = CommandButton::from_common(&parsed);
 
         assert_eq!(ranger.get_command_type(), CommandType::QueueUnitCreate);
         assert_eq!(
@@ -655,7 +645,7 @@ mod tests {
         let mut command_set = CommandSet::new("AmericaBarracksCommandSet".to_string());
         assert!(command_set.set_command_button(0, Some(ranger.clone())));
         let bridge = ControlBarBridge {
-            buttons_by_id: HashMap::from([(ranger.get_id(), ranger)]),
+            buttons_by_name: HashMap::from([(ranger.name.clone(), ranger)]),
             command_sets: HashMap::from([("AmericaBarracksCommandSet".to_string(), command_set)]),
             overrides: None,
         };
@@ -692,7 +682,7 @@ mod tests {
                 let services = new_world_services();
                 with_world_services(&services, || {
                     let mut bridge = ControlBarBridge {
-                        buttons_by_id: HashMap::new(),
+                        buttons_by_name: HashMap::new(),
                         command_sets: HashMap::new(),
                         overrides: None,
                     };
@@ -735,7 +725,7 @@ mod owning_world_bridge_tests {
 
     fn bridge_with_set(name: &str) -> Arc<ControlBarBridge> {
         Arc::new(ControlBarBridge {
-            buttons_by_id: HashMap::new(),
+            buttons_by_name: HashMap::new(),
             command_sets: HashMap::from([(name.to_string(), CommandSet::new(name.to_string()))]),
             overrides: None,
         })

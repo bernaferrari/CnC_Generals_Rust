@@ -507,8 +507,9 @@ pub type WeaponTemplateId = u32;
 /// Weapon ID (matches C++ WeaponId)
 pub type WeaponId = u32;
 
-/// Command Button ID (matches C++ CommandButtonId)
-pub type CommandButtonId = u32;
+// No CommandButtonId alias: C++ has no numeric command-button identifier.
+// Button identity inside one ControlBar session is the CommandButton object
+// itself; the cross-boundary key is the button name.
 
 /// Drawable ID (matches C++ DrawableId)
 pub type DrawableId = u32;

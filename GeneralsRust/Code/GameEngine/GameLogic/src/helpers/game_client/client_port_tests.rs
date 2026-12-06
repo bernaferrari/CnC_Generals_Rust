@@ -2407,7 +2407,6 @@ mod radius_cursor_port_tests {
 
     fn install_purchase_button(
         world: &Arc<crate::system::engine_stores::WorldServices>,
-        id: u32,
         command_name: &str,
     ) -> crate::common::science::ScienceType {
         let science = crate::common::NameKeyGenerator::name_to_key(command_name)
@@ -2415,7 +2414,6 @@ mod radius_cursor_port_tests {
         with_world_services(world, || {
             for set in ["PurchaseRank1Set", "PurchaseRank3Set", "PurchaseRank8Set"] {
                 let mut button = crate::command_button::CommandButton::new(
-                    id,
                     command_name.to_string(),
                     String::new(),
                     crate::common::Money::default(),
@@ -2476,8 +2474,8 @@ mod radius_cursor_port_tests {
         let foreign = new_world_services();
         install_control_bar_fact_player(&owner, "OwnerSide", 5, "OwnerShortcut.wnd", 2, 4, None);
         install_control_bar_fact_player(&foreign, "ForeignSide", 2, "ForeignShortcut.wnd", 1, 0, None);
-        let owner_science = install_purchase_button(&owner, 901, "OwnerPurchasePower");
-        install_purchase_button(&foreign, 902, "ForeignPurchasePower");
+        let owner_science = install_purchase_button(&owner, "OwnerPurchasePower");
+        install_purchase_button(&foreign, "ForeignPurchasePower");
 
         let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
         let presentation = with_world_services(&foreign, || port.purchase_science_presentation())
@@ -2497,7 +2495,7 @@ mod radius_cursor_port_tests {
         let owner = new_world_services();
         let foreign = new_world_services();
         install_control_bar_fact_player(&foreign, "ForeignSide", 2, "ForeignShortcut.wnd", 1, 3, Some(622));
-        install_purchase_button(&foreign, 902, "ForeignPurchasePower");
+        install_purchase_button(&foreign, "ForeignPurchasePower");
 
         let port = ClientVisualHandle::new(Arc::clone(&owner)).control_bar_roster_port();
         let (side, layout, rank, science, presentation) = with_world_services(&foreign, || {

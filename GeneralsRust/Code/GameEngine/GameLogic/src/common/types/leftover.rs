@@ -8,10 +8,12 @@
 // ============================================================================
 //
 // The u32 id aliases (ObjectCreationListId, ParticleSystemTemplateId, FXListId,
-// ParticleSystemId, WeaponTemplateId, WeaponId, CommandButtonId, DrawableId,
+// ParticleSystemId, WeaponTemplateId, WeaponId, DrawableId,
 // AudioHandle, SpecialPowerTemplateId, SpecialPowerModuleId) moved to
 // `generals_game_domain::primitives` under hq-z1ahpj.1 (re-exported via
-// `pub use` in `primitives.rs`).
+// `pub use` in `primitives.rs`). There is no CommandButtonId alias: C++
+// identifies command buttons by pointer within one ControlBar session and
+// by name across boundaries, never by a numeric id.
 
 /// Game Logic Context - provides access to game systems during updates
 /// This is an alias to UpdateContext for backwards compatibility

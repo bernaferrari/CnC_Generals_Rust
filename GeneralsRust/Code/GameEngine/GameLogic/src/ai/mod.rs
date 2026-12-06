@@ -204,7 +204,6 @@ impl AiCommandParams {
 
 pub type WaypointId = crate::waypoint::WaypointId;
 pub type PolygonTriggerId = crate::polygon_trigger::PolygonTriggerId;
-pub type CommandButtonId = crate::command_button::CommandButtonId;
 pub type PathId = crate::path::PathId;
 
 pub use crate::damage::DamageInfo;

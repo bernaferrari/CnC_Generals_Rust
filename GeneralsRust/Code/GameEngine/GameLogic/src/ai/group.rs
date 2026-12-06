@@ -2748,7 +2748,7 @@ mod tests {
         assert!(with_button.set_command_button(
             0,
             Some(
-                CommandButton::new(0, "Command_Group".to_string(), String::new(), 0)
+                CommandButton::new("Command_Group".to_string(), String::new(), 0)
                     .with_command_type(CommandType::DoStop),
             ),
         ));
@@ -2806,14 +2806,14 @@ mod tests {
         assert!(first_set.set_command_button(
             0,
             Some(
-                CommandButton::new(0, "Command_OtherStop".to_string(), String::new(), 0)
+                CommandButton::new("Command_OtherStop".to_string(), String::new(), 0)
                     .with_command_type(CommandType::DoStop),
             ),
         ));
         assert!(second_set.set_command_button(
             0,
             Some(
-                CommandButton::new(0, "Command_RequestedStop".to_string(), String::new(), 0)
+                CommandButton::new("Command_RequestedStop".to_string(), String::new(), 0)
                     .with_command_type(CommandType::DoStop),
             ),
         ));

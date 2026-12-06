@@ -7,7 +7,6 @@ use super::collision_geometry::{CollideInfo, GeometryInfo};
 use super::{Coord3D, GameObject, ObjectId, ObjectStatusMask};
 use crate::action_manager::{self, CanEnterType};
 use crate::attack::{AbleToAttackType, CanAttackResult};
-use crate::common::types::ControlBarInterface;
 use crate::common::{
     CommandSourceType, DisabledType, INVALID_ID, KIND_OF_MASK_NONE, KindOf, KindOfMaskType,
     ObjectShroudStatus, ObjectStatusMaskType, ObjectStatusTypes, PlayerId, Relationship,
@@ -1741,9 +1740,15 @@ impl super::partition_manager::PartitionFilter for PartitionFilterUnmannedObject
 
 /// Accept/reject objects that can/cannot have a specific command button used on them.
 /// Matches C++ PartitionFilterValidCommandButtonTarget.
+///
+/// C++ captures the `const CommandButton*` itself at construction and reads
+/// through it in `allow` (`m_commandButton->isValidToUseOn(m_source, other,
+/// NULL, m_commandSource) == m_match`); there is no numeric button id and no
+/// catalog re-lookup at query time. Parsed CommandButtons are immutable once
+/// admitted, so the captured clone observes the same data as the C++ pointer.
 pub struct PartitionFilterValidCommandButtonTarget {
     source_id: ObjectId,
-    command_button_id: u32,
+    command_button: crate::command_button::CommandButton,
     match_flag: bool,
     command_source: CommandSourceType,
 }
@@ -1751,13 +1756,13 @@ pub struct PartitionFilterValidCommandButtonTarget {
 impl PartitionFilterValidCommandButtonTarget {
     pub fn new(
         source_id: ObjectId,
-        command_button_id: u32,
+        command_button: &crate::command_button::CommandButton,
         match_flag: bool,
         command_source: CommandSourceType,
     ) -> Self {
         Self {
             source_id,
-            command_button_id,
+            command_button: command_button.clone(),
             match_flag,
             command_source,
         }
@@ -1775,29 +1780,16 @@ impl super::partition_manager::PartitionFilter for PartitionFilterValidCommandBu
 
         if let Some(target_handle) = obj.as_object_handle() {
             if let Ok(target_guard) = target_handle.read() {
-                valid_target = !target_guard.is_kind_of(KindOf::Inert)
-                    && !target_guard.is_kind_of(KindOf::Projectile);
-
-                if valid_target {
-                    valid_target = crate::object::registry::OBJECT_REGISTRY
-                        .with_object(self.source_id, |source_guard| {
-                            if let Some(control_bar) = crate::control_bar::control_bar_bridge_for(source_guard)
-                            {
-                                if let Some(command_button) =
-                                    control_bar.get_command_button(self.command_button_id)
-                                {
-                                    return command_button.is_valid_to_use_on(
-                                        source_guard,
-                                        Some(&target_guard),
-                                        None,
-                                        self.command_source,
-                                    );
-                                }
-                            }
-                            false
-                        })
-                        .unwrap_or(false);
-                }
+                valid_target = crate::object::registry::OBJECT_REGISTRY
+                    .with_object(self.source_id, |source_guard| {
+                        self.command_button.is_valid_to_use_on(
+                            source_guard,
+                            Some(&target_guard),
+                            None,
+                            self.command_source,
+                        )
+                    })
+                    .unwrap_or(false);
             }
         }
 

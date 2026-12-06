@@ -17,9 +17,6 @@ use game_engine::common::rts::{
 };
 use std::sync::Arc;
 
-/// Command button identifier (matches C++ `CommandButtonID`)
-pub type CommandButtonId = u32;
-
 /// Trait describing the bits of player state required to evaluate science gating.
 ///
 /// The legacy C++ code queries `Player::hasScience`, `isScienceDisabled`, `isScienceHidden`, and
@@ -80,9 +77,12 @@ impl ScienceRequirementStatus {
 pub use generals_game_domain::primitives::MAX_COMMANDS_PER_SET;
 
 /// Core command button data.
+///
+/// C++ has no numeric command-button identifier: identity within one
+/// ControlBar session is the `CommandButton*` itself, and the stable
+/// cross-boundary key is the button's name (`findCommandButton(AsciiString)`).
 #[derive(Debug, Clone)]
 pub struct CommandButton {
-    pub id: CommandButtonId,
     pub name: String,
     pub tooltip: String,
     pub cost: Money,
@@ -188,9 +188,8 @@ impl CommandSet {
 }
 
 impl CommandButton {
-    pub fn new(id: CommandButtonId, name: String, tooltip: String, cost: Money) -> Self {
+    pub fn new(name: String, tooltip: String, cost: Money) -> Self {
         Self {
-            id,
             name,
             tooltip,
             cost,
@@ -216,7 +215,7 @@ impl CommandButton {
         options_bits: u32,
         special_power_template: Option<Arc<crate::object::special_power_template::SpecialPowerTemplate>>,
     ) -> Self {
-        let mut button = Self::new(0, String::new(), String::new(), 0);
+        let mut button = Self::new(String::new(), String::new(), 0);
         button.options_bits = options_bits;
         button.special_power_template = special_power_template;
         button
@@ -231,18 +230,17 @@ impl CommandButton {
         self
     }
 
-    pub fn from_common(id: CommandButtonId, button: &common_buttons::CommandButton) -> Self {
+    pub fn from_common(button: &common_buttons::CommandButton) -> Self {
         let upgrade_template = if button.upgrade.is_empty() {
             None
         } else {
             with_upgrade_center(|center| center.find_upgrade(button.upgrade.as_str()))
         };
-        Self::from_common_with_upgrade_template(id, button, upgrade_template)
+        Self::from_common_with_upgrade_template(button, upgrade_template)
     }
 
     /// Resolve this parsed button against the receiving world's upgrade catalog.
     pub fn from_common_with_upgrade_definitions(
-        id: CommandButtonId,
         button: &common_buttons::CommandButton,
         upgrade_definitions: &UpgradeCenter,
     ) -> Self {
@@ -251,11 +249,10 @@ impl CommandButton {
         } else {
             upgrade_definitions.find_upgrade(button.upgrade.as_str())
         };
-        Self::from_common_with_upgrade_template(id, button, upgrade_template)
+        Self::from_common_with_upgrade_template(button, upgrade_template)
     }
 
     fn from_common_with_upgrade_template(
-        id: CommandButtonId,
         button: &common_buttons::CommandButton,
         upgrade_template: Option<Arc<UpgradeTemplate>>,
     ) -> Self {
@@ -286,7 +283,7 @@ impl CommandButton {
         let thing_template = object_template_name
             .as_deref()
             .and_then(TheThingFactory::find_template);
-        let mut out = Self::new(id, button.name.clone(), tooltip, button.purchase_cost);
+        let mut out = Self::new(button.name.clone(), tooltip, button.purchase_cost);
         out.command_type = command_type;
         out.gui_command = button.command.clone();
         out.weapon_slot = weapon_slot;
@@ -315,11 +312,6 @@ impl CommandButton {
     /// Get the button's name
     pub fn get_name(&self) -> &str {
         &self.name
-    }
-
-    /// Get the button's ID
-    pub fn get_id(&self) -> CommandButtonId {
-        self.id
     }
 
     /// Get the command type.
@@ -629,7 +621,7 @@ mod tests {
 
     #[test]
     fn upgrade_button_is_not_ready_without_production_capability() {
-        let mut button = CommandButton::new(7, "Upgrade_Test".to_string(), String::new(), 0);
+        let mut button = CommandButton::new("Upgrade_Test".to_string(), String::new(), 0);
         button.upgrade_template = Some(Arc::new(UpgradeTemplate::new(AsciiString::from(
             "Upgrade_Test",
         ))));
@@ -641,7 +633,7 @@ mod tests {
     #[test]
     fn command_set_enforces_cpp_slot_count() {
         let mut set = CommandSet::new("TestCommandSet".to_string());
-        let button = CommandButton::new(3, "Command_Test".to_string(), String::new(), 0);
+        let button = CommandButton::new("Command_Test".to_string(), String::new(), 0);
 
         assert_eq!(set.buttons.len(), MAX_COMMANDS_PER_SET);
         assert!(set.set_command_button(MAX_COMMANDS_PER_SET - 1, Some(button)));
@@ -649,7 +641,6 @@ mod tests {
         assert!(!set.set_command_button(
             MAX_COMMANDS_PER_SET,
             Some(CommandButton::new(
-                4,
                 "Command_OutOfRange".to_string(),
                 String::new(),
                 0,
@@ -658,7 +649,6 @@ mod tests {
         assert!(set.get_command_button(MAX_COMMANDS_PER_SET).is_none());
 
         set.buttons.push(Some(CommandButton::new(
-            5,
             "Command_ExtraSlot".to_string(),
             String::new(),
             0,
@@ -669,7 +659,7 @@ mod tests {
     #[test]
     fn get_command_button_honors_script_removed_slot() {
         let mut set = CommandSet::new("OverrideSet".to_string());
-        let button = CommandButton::new(1, "Command_Stay".to_string(), String::new(), 0);
+        let button = CommandButton::new("Command_Stay".to_string(), String::new(), 0);
         assert!(set.set_command_button(0, Some(button)));
         assert!(set.get_command_button(0).is_some());
 

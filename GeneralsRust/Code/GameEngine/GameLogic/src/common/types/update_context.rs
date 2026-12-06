@@ -727,12 +727,6 @@ pub trait ParticleSystemManagerInterface: std::fmt::Debug + Send + Sync {
 pub trait ControlBarInterface: std::fmt::Debug + Send + Sync {
     /// Find a command set by name
     fn find_command_set(&self, name: &str) -> Option<&dyn std::any::Any>;
-
-    /// Get a command button by ID
-    fn get_command_button(
-        &self,
-        button_id: CommandButtonId,
-    ) -> Option<&crate::command_button::CommandButton>;
 }
 
 /// Trait for thing factory interface used by UpdateContext

@@ -198,7 +198,7 @@ fn presentation_input_owner_science_preserves_cpp_exceptions_and_player_preceden
     authored.options_bits = CommandOption::NeedSpecialPowerScience as u32;
     authored.special_power_template = Some("OwnerRequiredPower".to_owned());
     authored.parsed_science_required = vec![SCIENCE + 1]; // ScienceVec is not the hide source.
-    let logic = gamelogic::command_button::CommandButton::from_common(2_147_400_002, &authored);
+    let logic = gamelogic::command_button::CommandButton::from_common(&authored);
     let common = game_engine::common::ini::ini_command_button::ControlBar::new();
     let mut bar = ControlBar::new();
     assert!(
@@ -231,7 +231,7 @@ fn presentation_input_owner_science_preserves_cpp_exceptions_and_player_preceden
     );
     authored.special_power_template = None;
     let no_requirement =
-        gamelogic::command_button::CommandButton::from_common(2_147_400_003, &authored);
+        gamelogic::command_button::CommandButton::from_common(&authored);
     assert!(
         !bar.command_from_set_slot(&common, Some(&no_requirement))
             .button_hidden

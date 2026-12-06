@@ -2,7 +2,7 @@
 //! factory owner and the parsed Common CommandButton -> GameLogic catalog path.
 use super::*;
 use crate::ai::{AiCommandParams, AiCommandType, CommandSourceType};
-use crate::command_button::{CommandButton, CommandButtonId};
+use crate::command_button::CommandButton;
 use crate::commands::command::CommandType;
 use game_engine::common::ini::ini_command_button::CommandButton as ParsedCommandButton;
 
@@ -13,20 +13,10 @@ const STOP_SET_NAME: &str = "NativeStopCommandButtonSet";
 const GUARD_SET_NAME: &str = "NativeGuardCommandButtonSet";
 const PROJECTILE_SET_NAME: &str = "NativeProjectileCommandButtonSet";
 
-/// The stage-3d catalog still requires a numeric slot in its storage mint.
-/// Keep that compatibility key derived from the name rather than making any
-/// test behavior depend on a hand-authored numeric identity.
-fn compatibility_mint(name: &str) -> CommandButtonId {
-    let key = name.bytes().fold(0x811c9dc5u32, |hash, byte| {
-        (hash ^ u32::from(byte)).wrapping_mul(16_777_619)
-    });
-    key.max(1)
-}
-
 fn install_parsed_button(name: &str, command: &str, set_name: &str) -> CommandButton {
     let mut parsed = ParsedCommandButton::new(name.to_string());
     parsed.command = command.to_string();
-    let button = CommandButton::from_common(compatibility_mint(name), &parsed);
+    let button = CommandButton::from_common(&parsed);
     crate::control_bar::install_test_command_button(button.clone(), set_name, 0).unwrap();
     button
 }
@@ -80,7 +70,7 @@ fn factory_parsed_stop_button_dispatches_idle_in_the_same_call() {
     let _frame = super::RestoreAmbientFrame::set(17);
     let _button = install_parsed_button(STOP_BUTTON_NAME, "STOP", STOP_SET_NAME);
     assert_eq!(
-        CommandButton::from_common(compatibility_mint(STOP_BUTTON_NAME), &{
+        CommandButton::from_common(&{
             let mut parsed = ParsedCommandButton::new("NativeStopButton".to_string());
             parsed.command = "STOP".to_string();
             parsed
