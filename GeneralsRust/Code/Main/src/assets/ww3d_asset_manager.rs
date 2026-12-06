@@ -820,6 +820,7 @@ impl WW3DAssetManager {
         // Read every source first: the fingerprint over the exact bytes
         // decides whether a catalogue this host already built applies.
         let total_files = object_ini_files.len();
+        let read_start = std::time::Instant::now();
         let mut sources: Vec<(&String, String)> = Vec::with_capacity(total_files);
         for (idx, ini_file) in object_ini_files.iter().enumerate() {
             debug!(
@@ -839,6 +840,10 @@ impl WW3DAssetManager {
                 }
             }
         }
+        info!(
+            "⏱️ bootstage ww3d.source_read completed in {:.2}ms",
+            read_start.elapsed().as_secs_f64() * 1000.0
+        );
         let fingerprint = retail_sources_fingerprint(
             sources
                 .iter()
@@ -856,7 +861,11 @@ impl WW3DAssetManager {
             return Ok(());
         }
 
+        let parse_start = std::time::Instant::now();
         let chunk_results = Self::parse_object_ini_sources(&sources);
+        let parse_elapsed = parse_start.elapsed().as_secs_f64() * 1000.0;
+        info!("⏱️ bootstage ww3d.object_parse completed in {parse_elapsed:.2}ms");
+        let merge_start = std::time::Instant::now();
         let mut total_objects_loaded = 0;
         let mut failed_files = 0usize;
         for (local_parser, chunk_loaded, errors) in chunk_results {
@@ -870,6 +879,11 @@ impl WW3DAssetManager {
         }
         let files_processed = sources.len().saturating_sub(failed_files);
         drop(sources);
+        info!(
+            "⏱️ bootstage ww3d.definition_merge completed in {:.2}ms",
+            merge_start.elapsed().as_secs_f64() * 1000.0
+        );
+        let inheritance_start = std::time::Instant::now();
 
         // Resolve inheritance from the parser's raw definitions, then drop
         // the parser's copy: only the resolved catalogue is ever read.
@@ -894,6 +908,11 @@ impl WW3DAssetManager {
             }
         }
         drop(raw_definitions);
+        info!(
+            "⏱️ bootstage ww3d.inheritance_resolve completed in {:.2}ms",
+            inheritance_start.elapsed().as_secs_f64() * 1000.0
+        );
+        let catalog_start = std::time::Instant::now();
 
         let mut definitions: Vec<(String, ObjectDefinition)> =
             resolved_definitions.into_iter().collect();
@@ -912,6 +931,10 @@ impl WW3DAssetManager {
             catalog.object_definitions.insert(name, def);
         }
         self.catalog = Arc::new(catalog);
+        info!(
+            "⏱️ bootstage ww3d.catalog_build completed in {:.2}ms",
+            catalog_start.elapsed().as_secs_f64() * 1000.0
+        );
         if let Some(shared) = &shared {
             shared.publish_catalog(fingerprint, &self.catalog);
         }
