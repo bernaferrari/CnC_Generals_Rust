@@ -1567,7 +1567,7 @@ fn restored_object_allocator_never_reuses_a_dead_object_id() {
             );
 
             let builder = crate::save_load::SnapshotBuilder::new();
-            let mut snapshot = builder
+            let snapshot = builder
                 .create_world_snapshot(&source)
                 .expect("snapshot with id gap");
             assert!(
@@ -1593,7 +1593,6 @@ fn restored_object_allocator_never_reuses_a_dead_object_id() {
                     .0
             };
 
-            // v22 save: the exact saved counter is authoritative.
             assert_eq!(
                 restore_and_create(&snapshot),
                 saved_next,
@@ -1603,41 +1602,32 @@ fn restored_object_allocator_never_reuses_a_dead_object_id() {
                 saved_next, dead_id.0,
                 "post-load creation must never alias the destroyed object's id"
             );
-
-            // Pre-v22 save (sentinel counter): legacy max-live-id + 1 fallback.
-            snapshot.next_object_id = 0;
-            let fallback_id = restore_and_create(&snapshot);
-            let max_live = snapshot.objects.keys().map(|id| id.0).max().unwrap_or(0);
-            assert_eq!(
-                fallback_id,
-                max_live.saturating_add(1),
-                "pre-v22 saves keep the max-id-plus-one derivation"
-            );
         },
     );
 }
 
-/// Pre-v22 saves carry the `[0; 6]` sentinel: the commit reseed must be
-/// a no-op so those loads keep the staged instance's game-start stream
-/// (the historical behavior).
 #[test]
-fn commit_logic_rng_reseed_is_a_no_op_for_pre_v22_saves() {
-    // Core compatibility script globals remain process-owned; each fixture
-    // runs independently while the parent harness stays parallel.
-    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
-        module_path!(),
-        "commit_logic_rng_reseed_is_a_no_op_for_pre_v22_saves",
-        || {
-            let mut logic = GameLogic::new();
-            logic.admit_object_ini_sources(std::iter::empty()).unwrap();
-            logic.start_new_game(GameMode::Skirmish).unwrap();
-            let before_words = logic.logic_random.seed_words();
-            let before_base = logic.logic_base_seed;
-            CnCGameEngine::host_restore_staged_logic_rng(&mut logic, [0u32; 6]);
-            assert_eq!(logic.logic_random.seed_words(), before_words);
-            assert_eq!(logic.logic_base_seed, before_base);
-        },
-    );
+fn saved_zero_rng_words_survive_restore_and_staged_commit() {
+    let mut source = GameLogic::new();
+    let seed = 0x1BAD_B002;
+    source.set_logic_random_seed(seed);
+    source.logic_random.set_seed_words([0; 6]);
+    let builder = crate::save_load::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let bytes = snapshot.to_bytes().unwrap();
+    let snapshot = crate::save_load::WorldSnapshot::from_bytes(&bytes).unwrap();
+    assert_eq!(snapshot.logic_rng_seed_words, [0; 6]);
+
+    let mut receiving = GameLogic::new();
+    builder.restore_from_snapshot(&snapshot, &mut receiving).unwrap();
+    assert_eq!(receiving.logic_base_seed, seed);
+    assert_eq!(receiving.logic_random.seed_words(), [0; 6]);
+    // Commit work may draw in the staged world before installing the saved stream.
+    receiving.logic_random.next_u32();
+    CnCGameEngine::host_restore_staged_logic_rng(&mut receiving, snapshot.logic_rng_seed_words);
+    assert_eq!(receiving.logic_base_seed, seed);
+    assert_eq!(receiving.logic_random.seed_words(), [0; 6]);
+    assert_eq!(receiving.logic_random.next_u32(), source.logic_random.next_u32());
 }
 
 /// The commit boundary must reseed after all staged map work: globals

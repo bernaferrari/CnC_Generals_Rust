@@ -198,8 +198,9 @@ impl SnapshotBuilder {
             }
         }
         game_logic.clear_all_objects();
+        // GameStateMap.cpp:372–383 installs the counter before loading objects.
+        game_logic.set_next_object_id_for_restore(ObjectId(next_object_id));
 
-        let mut max_id = 0u32;
         for id in ids {
             let snapshot = objects.get(&id).ok_or_else(|| {
                 SaveLoadError::Corrupted(format!("Missing snapshot for object {}", id))
@@ -210,7 +211,6 @@ impl SnapshotBuilder {
                 pathfinder_ready,
                 game_logic,
             )?;
-            max_id = max_id.max(id.0);
         }
 
         // OpenContain restored the ordered passenger rosters with their
@@ -238,15 +238,6 @@ impl SnapshotBuilder {
             game_logic.refresh_battle_bus_armed_riders_weapon_set(id);
         }
 
-        // C++ `GameStateMap::xfer` moves the object-ID counter verbatim and
-        // EARLY in the load (GameStateMap.cpp:372-383) so objects created
-        // after the load (bridges, post-load production) can never overlap
-        // an ID transferred from the save — including IDs of objects that
-        // were destroyed before the save and are absent from `objects`.
-        // The saved counter is authoritative; max-live-id + 1 remains only
-        // as the pre-v22 fallback for saves that lack the field (0).
-        let fallback_next = max_id.saturating_add(1);
-        game_logic.set_next_object_id_for_restore(ObjectId(next_object_id.max(fallback_next)));
         // Loaded objects live in the host HashMap `host_authoritative_*` reads
         // when GameWorld is not coupled.
         Ok(())

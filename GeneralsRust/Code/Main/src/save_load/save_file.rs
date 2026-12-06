@@ -223,8 +223,6 @@ fn capture_save_map_archive(
         portable_pristine_map_name: portable_pristine,
         game_mode,
         map_bytes,
-        next_object_id: 1,
-        next_drawable_id: 1,
         source_game_info,
     }
 }

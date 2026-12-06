@@ -1610,16 +1610,12 @@ impl CnCGameEngine {
     }
 
     /// Preserve the candidate's saved continuation after presentation commit
-    /// work. The selected seed was restored from snapshot.random_seed; this
-    /// only restores its capsule and never changes another match or fallback.
-    /// The omitted pre-v22 capsule remains a no-op here.
+    /// work. The selected seed is already present on this match.
     fn host_restore_staged_logic_rng(
         logic: &mut crate::game_logic::GameLogic,
         seed_words: [u32; 6],
     ) {
-        if seed_words != [0; 6] {
-            logic.logic_random.set_seed_words(seed_words);
-        }
+        logic.logic_random.set_seed_words(seed_words);
     }
 
     /// Install a fully staged save world and its GameClient companion.

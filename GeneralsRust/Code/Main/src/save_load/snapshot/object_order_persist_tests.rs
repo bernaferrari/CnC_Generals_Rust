@@ -49,6 +49,25 @@ fn snapshot_admits_records_in_saved_list_order_like_original_xfer() {
 }
 
 #[test]
+fn snapshot_restores_wrapped_object_cursor_and_skips_live_ids() {
+    let mut source = world();
+    let builder = SnapshotBuilder::new();
+    for (cursor, expected) in [(0, 1), (9, 10)] {
+        source.set_next_object_id_for_restore(ObjectId(cursor));
+        let snapshot = builder.create_world_snapshot(&source).unwrap();
+        let bytes = snapshot.to_bytes().unwrap();
+        let decoded = super::super::WorldSnapshot::from_bytes(&bytes).unwrap();
+        let mut restored = GameLogic::new();
+        restored.add_player(Player::new(0, Team::USA, "OrderOwner", true));
+        restored.templates = source.templates.clone();
+        builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
+        assert_eq!(restored.next_object_id_for_snapshot(), ObjectId(cursor));
+        let id = restored.create_object_for_player("SavedListUnit", 0, Vec3::ZERO).unwrap();
+        assert_eq!(id, ObjectId(expected));
+    }
+}
+
+#[test]
 fn restored_team_roster_follows_object_admission_even_after_a_member_rejoined() {
     let source = world();
     let team_id = source.host_default_team_id(0).expect("source Team");

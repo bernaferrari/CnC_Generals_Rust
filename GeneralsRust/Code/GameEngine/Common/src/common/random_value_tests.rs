@@ -1324,17 +1324,17 @@ fn cpp_known_sequence_scoped_session_stream_matches_borrowed_stream() {
 }
 
 #[test]
-fn raw_cpp_words_round_trip_and_retired_capsule_reseeds_deterministically() {
-    let words = [0x6575225a, 0x147409ea, 0xae5bc769, 0xb4111aec, 0x1d2f1ab9, 0x6fdf3b6c];
-    let mut s = RandomState::default();
-    s.set_seed_words(words);
-    assert_eq!(s.seed_words(), words);
-    // Retired-generator capsule: magic, version, seed lo/hi, !magic, !version.
+fn raw_cpp_words_round_trip_verbatim() {
     let magic = u32::from_le_bytes(*b"FRNG");
-    let capsule = [magic, 1, 0x1234, 0, !magic, !1u32];
-    let mut a = RandomState::default();
-    a.set_seed_words(capsule);
-    assert_eq!(a, stream(0x1234));
+    let mut state = RandomState::default();
+    for words in [
+        [0x6575225a, 0x147409ea, 0xae5bc769, 0xb4111aec, 0x1d2f1ab9, 0x6fdf3b6c],
+        [magic, 1, 0x1234, 0, !magic, !1u32],
+        [0; 6],
+    ] {
+        state.set_seed_words(words);
+        assert_eq!(state.seed_words(), words);
+    }
 }
 
 #[test]

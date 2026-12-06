@@ -27,8 +27,7 @@ impl ObjectIds {
         loop {
             let id = self.next;
             self.next.0 = self.next.0.wrapping_add(1);
-            // Older saves may retain live carriers beyond the stored counter.
-            // Keep their IDs, including references already held by other actors.
+            // The counter can wrap into a range with live objects.
             if id.0 != 0 && !is_in_use(id) {
                 return id;
             }

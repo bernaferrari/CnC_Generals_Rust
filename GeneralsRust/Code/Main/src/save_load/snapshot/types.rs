@@ -303,18 +303,10 @@ pub struct WorldSnapshot {
     #[serde(default)]
     pub object_disguises: Vec<ObjectDisguiseSnapshot>,
 
-    /// Driving logic instance's six C++ `theGameLogicSeed` ADC words
-    /// (exact continuation). A retired "FRNG" capsule from saves made between
-    /// 2026-10-09 and the ADC restoration re-seeds deterministically instead.
-    /// `[0; 6]` means an older save omitted this continuation.
-    #[serde(default)]
+    /// The driving logic instance's exact six C++ `theGameLogicSeed` words.
     pub logic_rng_seed_words: [u32; 6],
 
-    /// C++ `GameLogic::getObjectIDCounter` xferred verbatim and early by
-    /// `GameStateMap::xfer` (GameStateMap.cpp:372-383). The exact counter,
-    /// not max live id + 1, so IDs allocated after load never alias lingering
-    /// references to objects destroyed before the save.
-    #[serde(default)]
+    /// C++ `GameLogic::getObjectIDCounter`. Zero is valid after wraparound.
     pub next_object_id: u32,
 
     /// Exact accepted shots and absolute delayed-damage deadlines of this world.
@@ -626,8 +618,9 @@ impl Default for WorldSnapshot {
             object_experience_trackers: Vec::new(),
             object_command_sets: Vec::new(),
             object_disguises: Vec::new(),
-            logic_rng_seed_words: [0; 6],
-            next_object_id: 0,
+            logic_rng_seed_words: game_engine::common::random_value::RandomState::default()
+                .seed_words(),
+            next_object_id: 1,
             pending_combat: Default::default(),
             combat_projectile: super::combat_projectile_persist::empty_record(),
             pending_countermeasure_flares: Vec::new(),

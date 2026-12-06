@@ -150,23 +150,9 @@ impl RandomState {
         self.seed[5] = ax;
     }
 
-    /// Restore the six raw C++ seed words (xfer/snapshot load).
-    ///
-    /// Saves written between 2026-10-09 and the ADC restoration carry a tagged
-    /// "FRNG" capsule of a retired generator's 64-bit seed instead of ADC
-    /// words. Those cannot continue their old sequence; they re-derive a
-    /// C++ `seedRandom` stream from the capsule's seed (lossy, deterministic).
+    /// Restore the six raw C++ seed words verbatim.
     pub fn set_seed_words(&mut self, words: [u32; 6]) {
-        const RETIRED_MAGIC: u32 = u32::from_le_bytes(*b"FRNG");
-        if words[0] == RETIRED_MAGIC
-            && words[1] == 1
-            && words[4] == !RETIRED_MAGIC
-            && words[5] == !1u32
-        {
-            self.seed_random(words[2] ^ words[3]);
-        } else {
-            self.seed = words;
-        }
+        self.seed = words;
     }
 
     /// The six raw C++ seed words (xfer/snapshot save, CRC input).

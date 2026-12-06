@@ -39,8 +39,6 @@ pub struct SaveMapArchive {
     pub portable_pristine_map_name: String,
     pub game_mode: i32,
     pub map_bytes: Vec<u8>,
-    pub next_object_id: u32,
-    pub next_drawable_id: u32,
     pub source_game_info: Option<game_engine::common::system::skirmish_game_info::SkirmishGameInfo>,
 }
 
