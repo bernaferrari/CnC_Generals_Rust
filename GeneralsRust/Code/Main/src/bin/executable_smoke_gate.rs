@@ -73,6 +73,11 @@ fn main() {
         }
     }
 
+    if r.executable_host_ok && r.reached_ingame && (!r.construct_cmd_ok || !r.train_cmd_ok) {
+        eprintln!("executable_smoke_gate: FAIL retail Barracks construction or Ranger production was not confirmed");
+        std::process::exit(8);
+    }
+
     // Soft environments without display/binary: non-zero but distinct for CI classification.
     match r.status.as_str() {
         "success" | "success_forced_exit" if r.executable_host_ok => {

@@ -2,6 +2,8 @@
 // control file. Mirrors the original `phase 2` match arm verbatim; only the
 // loop locals are `st.`-prefixed SmokeRunState fields.
 
+const SMOKE_TRAIN_RANGER: &str = "train_unit|template=AmericaInfantryRanger|auto_target=1";
+
 /// Phase 2: InGame host command chain (select + move, then exit).
 /// Not WND widget clicks — still not playable_claim.
 ///
@@ -69,32 +71,18 @@ fn smoke_drive_gameplay_chain(
         if snap.last_gameplay_cmd.starts_with("move_ok") {
             st.saw_move_ok = true;
         }
-        if launch == ExecutableSmokeLaunch::Windowed {
-            // Wait real frames after physical nav+order before construct.
-            if st.commanded_at
-                .map(|t| t.elapsed() < Duration::from_secs(2))
-                .unwrap_or(false)
-            {
-                // keep polling
-            } else {
-                // Require an existing builder — no spawn_dozer cheat.
-                let _ = write_control(
-                    &control_path,
-                    &["construct|template=AmericaBarracks|auto_target=1"],
-                );
-                st.gameplay_step = 3;
-                st.construct_wait_started = Some(Instant::now());
-                st.commanded_at = Some(Instant::now());
-            }
-        } else {
+        // Windowed navigation can leave the initial order settling.
+        let can_construct = launch != ExecutableSmokeLaunch::Windowed
+            || st.commanded_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(2));
+        if can_construct {
             let _ = write_control(
                 &control_path,
-                &[
-                    "construct|template=AmericaBarracks|spawn_dozer=1|alias_fallback=1|auto_target=1",
-                ],
+                &["construct|template=AmericaBarracks|auto_target=1"],
             );
+            let now = Instant::now();
             st.gameplay_step = 3;
-            st.commanded_at = Some(Instant::now());
+            st.construct_wait_started = Some(now);
+            st.commanded_at = Some(now);
         }
     } else if st.gameplay_step == 3
         && (snap.last_gameplay_cmd.starts_with("construct_ok")
@@ -133,58 +121,35 @@ fn smoke_drive_gameplay_chain(
             );
             st.commanded_at = Some(Instant::now());
         }
-        if launch == ExecutableSmokeLaunch::Windowed {
-            // Train only after a physical scaffold has appeared and completed.
-            // An immediate zero can be a stale status frame.
-            if snap.under_construction > 0 {
-                st.saw_construct_under_construction = true;
+        // Wait for a published scaffold and its completion before training.
+        let elapsed = st
+            .construct_wait_started
+            .get_or_insert_with(Instant::now)
+            .elapsed();
+        match construction_wait(
+            st.saw_construct_ok,
+            st.saw_construct_under_construction,
+            snap.under_construction,
+            elapsed,
+            construction_timeout(
+                std::env::var("EXECUTABLE_SMOKE_CONSTRUCTION_TIMEOUT_SECS")
+                    .ok()
+                    .as_deref(),
+            ),
+        ) {
+            ConstructionWait::Pending => {}
+            ConstructionWait::Ready => {
+                let _ = write_control(&control_path, &[SMOKE_TRAIN_RANGER]);
+                st.train_sent = true;
+                st.train_retry_started = Some(Instant::now());
+                st.gameplay_step = 4;
+                st.commanded_at = Some(Instant::now());
             }
-            let elapsed = st
-                .construct_wait_started
-                .get_or_insert_with(Instant::now)
-                .elapsed();
-            match construction_wait(
-                st.saw_construct_ok,
-                st.saw_construct_under_construction,
-                snap.under_construction,
-                elapsed,
-                construction_timeout(
-                    std::env::var("EXECUTABLE_SMOKE_CONSTRUCTION_TIMEOUT_SECS")
-                        .ok()
-                        .as_deref(),
-                ),
-            ) {
-                ConstructionWait::Pending => {}
-                ConstructionWait::Ready => {
-                    let _ = write_control(
-                        &control_path,
-                        &["train_unit|template=AmericaInfantryRanger|auto_target=1"],
-                    );
-                    st.train_sent = true;
-                    st.train_retry_started = Some(Instant::now());
-                    st.gameplay_step = 4;
-                    st.commanded_at = Some(Instant::now());
-                }
-                ConstructionWait::TimedOut => {
-                    // Continue independent checks, but do not train from an
-                    // unfinished or unobserved scaffold. The late pass can
-                    // still train if the observed scaffold later finishes.
-                    st.train_detail = "train_skipped_barracks_not_ready".into();
-                    st.gameplay_step = 4;
-                    st.commanded_at = Some(Instant::now());
-                }
+            ConstructionWait::TimedOut => {
+                st.train_detail = "train_skipped_barracks_not_ready".into();
+                st.gameplay_step = 4;
+                st.commanded_at = Some(Instant::now());
             }
-        } else {
-            let _ = write_control(
-                &control_path,
-                &[
-                    "train_unit|template=AmericaInfantryRanger|force_complete=1|grant_supplies=1|alias_fallback=1|auto_target=1",
-                    "train_unit|template=USA_Ranger|force_complete=1|grant_supplies=1|alias_fallback=1|auto_target=1",
-                ],
-            );
-            st.train_sent = true;
-            st.gameplay_step = 4;
-            st.commanded_at = Some(Instant::now());
         }
     } else if st.gameplay_step == 4
         && (snap.last_gameplay_cmd.starts_with("train_ok")
@@ -201,8 +166,7 @@ fn smoke_drive_gameplay_chain(
             st.train_detail = snap.last_gameplay_cmd.clone();
         }
         // Barracks not ready yet — retry train, do not advance.
-        if launch == ExecutableSmokeLaunch::Windowed
-            && !st.saw_train_ok
+        if !st.saw_train_ok
             && snap
                 .last_gameplay_cmd
                 .starts_with("train_fail_no_ready_barracks")
@@ -214,10 +178,7 @@ fn smoke_drive_gameplay_chain(
                 .map(|t| t.elapsed() >= Duration::from_secs(4))
                 .unwrap_or(false)
             {
-                let _ = write_control(
-                    &control_path,
-                    &["train_unit|template=AmericaInfantryRanger|auto_target=1"],
-                );
+                let _ = write_control(&control_path, &[SMOKE_TRAIN_RANGER]);
                 st.commanded_at = Some(Instant::now());
             }
             // stay on step 4 — bounded by train_retry_started
@@ -1506,48 +1467,19 @@ fn smoke_drive_gameplay_chain(
         if snap.last_gameplay_cmd.starts_with("select_ok") {
             st.saw_select_ok = true;
         }
-        if launch == ExecutableSmokeLaunch::Windowed {
-            // Re-issue only while the producer is complete and train
-            // has not succeeded. train_fail must not block a retry.
-            if !st.train_sent
-                && st.saw_construct_ok
-                && st.saw_construct_under_construction
-                && snap.under_construction == 0
-            {
-                let _ = write_control(
-                    &control_path,
-                    &["train_unit|template=AmericaInfantryRanger|auto_target=1"],
-                );
-                st.train_sent = true;
-                st.train_detail.clear();
-                st.train_retry_started = Some(Instant::now());
-                st.commanded_at = Some(Instant::now());
-            } else if st.train_sent
-                && !st.saw_train_ok
-                && st.saw_construct_ok
-                && st.saw_construct_under_construction
-                && snap.under_construction == 0
-                && st.commanded_at
-                    .map(|t| t.elapsed() > Duration::from_secs(2))
-                    .unwrap_or(false)
-            {
-                let _ = write_control(
-                    &control_path,
-                    &["train_unit|template=AmericaInfantryRanger|auto_target=1"],
-                );
-            }
-        } else if st.train_sent
-            && st.train_detail.is_empty()
-            && st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(2))
-                .unwrap_or(false)
+        // A completed scaffold can arrive during the independent late checks.
+        if !st.saw_train_ok
+            && st.saw_construct_ok
+            && st.saw_construct_under_construction
+            && snap.under_construction == 0
+            && st.commanded_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(4))
+            && st.train_retry_started.is_none_or(|t| t.elapsed() < Duration::from_secs(75))
         {
-            let _ = write_control(
-                &control_path,
-                &[
-                    "train_unit|template=AmericaInfantryRanger|force_complete=1|grant_supplies=1|alias_fallback=1|auto_target=1",
-                ],
-            );
+            let _ = write_control(&control_path, &[SMOKE_TRAIN_RANGER]);
+            let now = Instant::now();
+            st.train_sent = true;
+            st.train_retry_started.get_or_insert(now);
+            st.commanded_at = Some(now);
         }
         // Primary: select+move+attack. Residual: production+attack proves
         // host command path when early select timing is noisy.

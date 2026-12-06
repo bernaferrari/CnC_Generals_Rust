@@ -6,6 +6,69 @@ mod tests {
     use super::*;
 
     #[test]
+    fn retail_build_smoke_requests_the_faction_its_orders_require() {
+        let dir = tempfile::tempdir().unwrap();
+        let control = dir.path().join("control");
+        let mut state = SmokeRunState::default();
+        let mut result = ExecutableSmokeResult::default();
+        let menu = StatusSnap {
+            skirmish_menu_ok: true,
+            ..Default::default()
+        };
+
+        smoke_phase_skirmish_menu_open(
+            &mut state,
+            &mut result,
+            &menu,
+            &control,
+            "Maps/Lone Eagle/Lone Eagle.map",
+        );
+
+        assert_eq!(
+            fs::read_to_string(control).unwrap().trim(),
+            "click_skirmish_start|faction=USA|map=Maps/Lone Eagle/Lone Eagle.map",
+        );
+    }
+
+    #[test]
+    fn headless_smoke_trains_only_after_the_barracks_scaffold_completes() {
+        let dir = tempfile::tempdir().unwrap();
+        let control = dir.path().join("control");
+        let mut state = SmokeRunState {
+            gameplay_step: 3,
+            construct_wait_started: Some(Instant::now() - Duration::from_secs(10)),
+            ..Default::default()
+        };
+        let mut result = ExecutableSmokeResult::default();
+        let mut status = StatusSnap {
+            last_gameplay_cmd: "construct_ok:AmericaBarracks@200,300".into(),
+            ..Default::default()
+        };
+        let mut advance = |status: &StatusSnap| {
+            smoke_drive_gameplay_chain(
+                &mut state,
+                &mut result,
+                status,
+                &control,
+                ExecutableSmokeLaunch::HeadlessHost,
+            )
+        };
+
+        advance(&status);
+        assert!(!control.exists());
+        status.under_construction = 1;
+        advance(&status);
+        assert!(!control.exists());
+        status.under_construction = 0;
+        advance(&status);
+        assert_eq!(
+            fs::read_to_string(control).unwrap().trim(),
+            "train_unit|template=AmericaInfantryRanger|auto_target=1",
+        );
+        assert!(state.train_sent);
+    }
+
+    #[test]
     fn save_load_failure_stops_without_retrying_dialog_producing_commands() {
         let dir = tempfile::tempdir().unwrap();
         let control = dir.path().join("control");

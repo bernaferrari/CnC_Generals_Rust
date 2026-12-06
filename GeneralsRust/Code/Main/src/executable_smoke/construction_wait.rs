@@ -1,4 +1,4 @@
-// Readiness for the windowed smoke's physical construction and training chain.
+// Construction and production readiness for executable smoke runs.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ConstructionWait {
