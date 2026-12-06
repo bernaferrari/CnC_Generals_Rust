@@ -289,8 +289,7 @@ impl Object {
     ) {
         radar_obj.is_hero = self.is_hero();
         radar_obj.is_local = self.is_locally_controlled();
-        radar_obj.is_stealth =
-            self.test_status(ObjectStatusTypes::Stealthed) || self.is_stealthed();
+        radar_obj.is_stealth = self.is_stealthed();
         radar_obj.is_detected = self.test_status(ObjectStatusTypes::Detected);
         radar_obj.is_disguised = self.test_status(ObjectStatusTypes::Disguised);
         radar_obj.is_enemy = self.is_enemy_to_player(local_player);

@@ -910,8 +910,6 @@
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_detection_integration_tests.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_errors.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_features_missing.rs
-../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_integration_layer.rs
-../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_integration.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_manager.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_special_power.rs
 ../GeneralsRust/Code/GameEngine/GameLogic/src/system/stealth_stress_tests.rs

@@ -12,7 +12,7 @@ use crate::helpers::{
     ThePartitionManager,
 };
 use crate::modules::{
-    StealthUpdate as StealthUpdateTrait, UpdateModuleInterface, UPDATE_SLEEP_NONE,
+    UpdateModuleInterface, UPDATE_SLEEP_NONE,
 };
 use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::object::registry::OBJECT_REGISTRY;
@@ -130,7 +130,6 @@ pub struct StealthController {
     native_ready: bool,
     data: ModuleDataView<StealthUpdateModuleData>,
     object_id: ObjectID,
-    is_stealthed: bool,
     runtime: StealthUpdateRuntime,
     disguise_as_player_index: Int,
     disguise_as_template_name: Option<String>,
@@ -145,7 +144,6 @@ impl std::fmt::Debug for StealthController {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("StealthController")
             .field("object_id", &self.object_id)
-            .field("is_stealthed", &self.is_stealthed)
             .field("stealth_allowed_frame", &self.runtime.allowed_frame)
             .field("detection_expires_frame", &self.runtime.detection_expires_frame)
             .field("frames_granted", &self.runtime.frames_granted)
@@ -198,7 +196,6 @@ impl StealthController {
             native_ready,
             data,
             object_id,
-            is_stealthed: false,
             runtime: StealthUpdateRuntime {
                 allowed_frame: now.saturating_add(stealth_delay),
                 enabled: starts_enabled,
@@ -366,7 +363,6 @@ impl StealthController {
                     play_object_stealth_sound(self.object_id, true);
                 }
                 self.set_status_flag(ObjectStatusMaskType::STEALTHED, true)?;
-                self.is_stealthed = true;
             }
         } else {
             self.runtime.allowed_frame = now.saturating_add(stealth_delay);
@@ -375,7 +371,6 @@ impl StealthController {
                 play_object_stealth_sound(self.object_id, true);
             }
             self.set_status_flag(ObjectStatusMaskType::STEALTHED, false)?;
-            self.is_stealthed = false;
             self.hint_detectable_while_unstealthed();
         }
 
@@ -446,7 +441,6 @@ impl StealthController {
                 self.runtime.enabled = false;
                 self.set_status_flag(ObjectStatusMaskType::STEALTHED, false)?;
                 self.set_status_flag(ObjectStatusMaskType::DETECTED, false)?;
-                self.is_stealthed = false;
                 return Ok(true);
             }
             return Ok(false);
@@ -665,10 +659,6 @@ impl StealthController {
         self.xfer_restore_disguise = false;
     }
 
-    pub fn is_stealthed(&self) -> bool {
-        self.is_stealthed
-    }
-
     pub fn is_disguised(&self) -> bool {
         self.disguise_as_template_name.is_some()
     }
@@ -751,7 +741,6 @@ impl StealthController {
         self.runtime.allowed_frame = TheGameLogic::get_frame();
         self.set_status_flag(ObjectStatusMaskType::CAN_STEALTH, true)?;
         self.set_status_flag(ObjectStatusMaskType::STEALTHED, true)?;
-        self.is_stealthed = true;
         trace!(
             "Object {} entered stealth (delay {} frames)",
             self.object_id,
@@ -763,7 +752,6 @@ impl StealthController {
     pub fn end_stealth(&mut self) -> Result<(), StealthUpdateError> {
         self.set_status_flag(ObjectStatusMaskType::STEALTHED, false)?;
         self.set_status_flag(ObjectStatusMaskType::DETECTED, false)?;
-        self.is_stealthed = false;
         Ok(())
     }
 
@@ -799,14 +787,13 @@ impl StealthController {
         }
     }
 
-    fn set_detected_status(&mut self) {
+    fn set_detected_status(&self) {
         if let Err(err) = self.set_status_flag(ObjectStatusMaskType::DETECTED, true) {
             warn!(
                 "Failed to mark object {} as detected: {}",
                 self.object_id, err
             );
         }
-        self.is_stealthed = true;
     }
 
     fn calc_stealth_owner(&self) -> ObjectID {
@@ -917,7 +904,6 @@ impl StealthController {
 
         if grant {
             self.runtime.grant(current_frame, frames);
-            self.is_stealthed = true;
             if let Some(object) = TheGameLogic::find_object_by_id(self.object_id)
                 .or_else(|| OBJECT_REGISTRY.get_object(self.object_id))
             {
@@ -929,7 +915,6 @@ impl StealthController {
             self.set_status_flag(ObjectStatusMaskType::STEALTHED, true)?;
         } else {
             self.runtime.revoke_grant();
-            self.is_stealthed = false;
             self.set_status_flag(ObjectStatusMaskType::CAN_STEALTH, false)?;
             self.set_status_flag(ObjectStatusMaskType::STEALTHED, false)?;
             // C++ StealthUpdate.cpp:203-213: markAsDetected is commented out; DETECTED untouched.
@@ -1236,35 +1221,6 @@ impl StealthController {
                 has_black_market
             })
             .unwrap_or(false)
-    }
-}
-
-impl StealthUpdateTrait for StealthController {
-    fn update_stealth(
-        &mut self,
-        frame_time: f32,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Self::update_stealth(self, frame_time).map_err(|err| Box::new(err) as _)
-    }
-
-    fn is_stealthed(&self) -> bool {
-        Self::is_stealthed(self)
-    }
-
-    fn begin_stealth(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Self::begin_stealth(self).map_err(|err| Box::new(err) as _)
-    }
-
-    fn end_stealth(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Self::end_stealth(self).map_err(|err| Box::new(err) as _)
-    }
-
-    fn allowed_to_stealth(&self, object: &Object) -> bool {
-        Self::allowed_to_stealth(self, object)
-    }
-
-    fn mark_as_detected(&mut self) {
-        Self::mark_as_detected(self);
     }
 }
 
@@ -1808,6 +1764,32 @@ mod tests {
         assert_eq!(controller.runtime.detection_expires_frame, now.saturating_add(3));
 
         OBJECT_REGISTRY.unregister_object(object_id);
+    }
+
+    #[test]
+    fn detection_does_not_cloak_a_visible_object() {
+        let object_id: ObjectID = 4252;
+        let object = Arc::new(RwLock::new(Object::new_test(object_id, 100.0)));
+        OBJECT_REGISTRY.register_object(object_id, &object);
+        let data = ModuleDataHandle::new(StealthUpdateModuleData::default());
+        let module = Arc::new(Mutex::new(StealthController::new(data, object_id)));
+        object
+            .write()
+            .unwrap()
+            .set_stealth_module(Arc::clone(&module));
+
+        module.lock().unwrap().mark_as_detected_for(11);
+        let (detected, cloaked) = {
+            let object = object.read().unwrap();
+            (
+                object.get_status_bits().contains(ObjectStatusMaskType::DETECTED),
+                object.is_stealthed(),
+            )
+        };
+        OBJECT_REGISTRY.unregister_object(object_id);
+
+        assert!(detected);
+        assert!(!cloaked);
     }
 
     #[test]

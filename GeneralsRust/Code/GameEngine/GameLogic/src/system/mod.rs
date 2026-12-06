@@ -30,8 +30,6 @@ pub mod rank_info;
 pub mod shroud_manager;
 pub mod stealth_conditions;
 pub mod stealth_errors;
-pub mod stealth_integration;
-pub mod stealth_integration_layer;
 pub mod stealth_manager;
 pub mod stealth_special_power;
 pub mod stealth_upgrade;

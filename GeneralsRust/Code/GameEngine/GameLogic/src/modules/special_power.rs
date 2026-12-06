@@ -300,27 +300,3 @@ pub trait CleanupHazardUpdateInterface: Send + Sync {
     /// Set cleanup area parameters
     fn set_cleanup_area_parameters(&mut self, pos: &Coord3D, range: Real);
 }
-
-/// Stealth Update interface
-pub trait StealthUpdate: Send + Sync + std::fmt::Debug {
-    /// Update stealth state
-    fn update_stealth(
-        &mut self,
-        frame_time: f32,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
-    /// Check if object is currently stealthed
-    fn is_stealthed(&self) -> bool;
-    /// Begin stealth mode
-    fn begin_stealth(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
-    /// End stealth mode
-    fn end_stealth(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
-    /// Check if stealth is allowed for this object
-    fn allowed_to_stealth(&self, _object: &crate::object::Object) -> bool {
-        true // Default implementation allows stealth
-    }
-    /// Mark object as detected (breaks stealth)
-    fn mark_as_detected(&mut self) {
-        // Default implementation - subclasses should override
-        let _ = self.end_stealth();
-    }
-}

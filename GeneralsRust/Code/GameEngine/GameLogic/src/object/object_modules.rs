@@ -215,15 +215,7 @@ impl Object {
     }
 
     pub fn is_stealthed(&self) -> bool {
-        if let Some(handle) = &self.stealth {
-            // THREAD: the controller handle (shared Arc + mutex around
-            // StealthController) is cloned out through `get_stealth()`; its
-            // lock is the shared handle contract from the stealth lane.
-            if let Ok(stealth) = handle.lock() {
-                return stealth.is_stealthed();
-            }
-        }
-        false
+        self.test_status(ObjectStatusTypes::Stealthed)
     }
 
     pub fn set_stealth_module(&mut self, module: StealthUpdateHandle) {

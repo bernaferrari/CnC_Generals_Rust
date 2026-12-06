@@ -14,8 +14,6 @@ use crate::system::detection_modifiers::DetectionModifierCalculator;
 use crate::system::disguise_manager::DisguiseManager;
 use crate::system::explored_territory::ExploredTerritoryManager;
 use crate::system::stealth_conditions::StealthConditionsManager;
-use crate::system::stealth_integration::StealthSystemManager;
-use crate::system::stealth_integration_layer::{StealthIntegrationLayer, StealthSystemConfig};
 use crate::system::stealth_manager::StealthManager;
 use crate::system::stealth_special_power::StealthSpecialPowerManager;
 use crate::system::stealth_upgrade::StealthUpgradeManager;
@@ -33,8 +31,6 @@ pub struct WorldLogicManagers {
     pub detection_modifiers: Arc<Mutex<DetectionModifierCalculator>>,
     pub explored_territory: Arc<Mutex<ExploredTerritoryManager>>,
     pub beacon: Arc<Mutex<BeaconManager>>,
-    pub stealth_integration_layer: Arc<Mutex<StealthIntegrationLayer>>,
-    pub stealth_integration: Arc<Mutex<StealthSystemManager>>,
     pub command_queue: Arc<Mutex<CommandQueueManager>>,
     /// C++ `TheThingFactory` object-creation side (`ObjectFactory`).
     pub object_factory: Arc<RwLock<crate::object::object_factory::ObjectFactory>>,
@@ -65,17 +61,14 @@ impl WorldLogicManagers {
     fn with_module_factory_slot(
         module_factory_slot: Arc<parking_lot::Mutex<Option<game_engine::common::thing::module_factory::ModuleFactory>>>,
     ) -> Self {
-        let stealth = Arc::new(Mutex::new(StealthManager::new()));
-        let detection = Arc::new(Mutex::new(DetectionManager::new()));
-        let disguise = Arc::new(Mutex::new(DisguiseManager::new()));
         // C++ `ThePartitionManager`: one manager, shared by the collision system.
         let partition = Arc::new(RwLock::new(
             crate::object::collide::partition_manager::PartitionManager::new(),
         ));
         Self {
-            stealth: Arc::clone(&stealth),
-            detection: Arc::clone(&detection),
-            disguise: Arc::clone(&disguise),
+            stealth: Arc::new(Mutex::new(StealthManager::new())),
+            detection: Arc::new(Mutex::new(DetectionManager::new())),
+            disguise: Arc::new(Mutex::new(DisguiseManager::new())),
             stealth_conditions: Arc::new(Mutex::new(StealthConditionsManager::new())),
             stealth_upgrade: Arc::new(Mutex::new(StealthUpgradeManager::new())),
             stealth_special_power: Arc::new(Mutex::new(StealthSpecialPowerManager::new())),
@@ -83,13 +76,6 @@ impl WorldLogicManagers {
             detection_modifiers: Arc::new(Mutex::new(DetectionModifierCalculator::new())),
             explored_territory: Arc::new(Mutex::new(ExploredTerritoryManager::new())),
             beacon: Arc::new(Mutex::new(BeaconManager::new())),
-            stealth_integration_layer: Arc::new(Mutex::new(StealthIntegrationLayer::new(
-                StealthSystemConfig::default(),
-            ))),
-            // Facade holds the same Arcs as the leaf managers for this world.
-            stealth_integration: Arc::new(Mutex::new(StealthSystemManager::from_managers(
-                stealth, detection, disguise,
-            ))),
             command_queue: Arc::new(Mutex::new(CommandQueueManager::new(
                 MAX_PLAYER_COUNT as Int,
             ))),
