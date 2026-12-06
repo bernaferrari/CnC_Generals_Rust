@@ -1,18 +1,14 @@
 //! TerrainLogic map height behavior.
 
 use super::*;
-use crate::system::map_loader::{BridgeData, MapData};
-use generals_sim::terrain::TerrainHeightMap;
+use crate::system::map_loader::MapData;
 
 impl TerrainLogic {
     pub fn new() -> Self {
         Self {
-            geometry: TerrainGeometry::default(),
-            waypoints: WaypointGraph::default(),
+            map: TerrainMap::default(),
             filename_string: String::new().into(),
             query_load_pending: false,
-            regions: Default::default(),
-            authored_bridges: Vec::new(),
         }
     }
 
@@ -55,123 +51,52 @@ impl TerrainLogic {
             }
         }
     }
-    /// Check a decoded map before a caller resets map-scoped subsystems.
-    pub fn validate_map_geometry(map_data: &MapData) -> Result<(), String> {
-        TerrainHeightMap::map_dimensions(
-            map_data.width,
-            map_data.height,
-            map_data.border_size,
-            map_data.heightmap.len(),
-        )
-        .map(|_| ())
+    pub fn map_state(&self) -> &TerrainMap {
+        &self.map
+    }
+
+    pub fn map_state_mut(&mut self) -> &mut TerrainMap {
+        &mut self.map
     }
 
     pub fn try_load_map_geometry(
         &mut self,
         map_data: MapData,
     ) -> Result<Vec<(BridgeInfo, AsciiString)>, String> {
-        let bridges = self.install_map_terrain(map_data)?;
-        Ok(self.install_authored_bridges(bridges))
+        let bridges = self.map.admit_geometry(map_data)?;
+        self.query_load_pending = false;
+        self.register_map_trigger_areas();
+        Ok(bridges)
     }
 
-    /// Install pristine map terrain and attach each authored bridge to its endpoints.
     pub fn try_load_authored_map_geometry(
         &mut self,
         map_data: MapData,
     ) -> Result<Vec<(BridgeInfo, AsciiString)>, String> {
-        let mut bridges = self.install_map_terrain(map_data)?;
-        // W3DBridgeBuffer::loadBridges samples the logic heightmap and adds
-        // BRIDGE_FLOAT_AMT before it admits the span to the terrain and AI.
-        const BRIDGE_FLOAT_AMT: f32 = 0.25;
-        for bridge in &mut bridges {
-            bridge.from.z =
-                self.get_ground_height(bridge.from.x, bridge.from.y, None) + BRIDGE_FLOAT_AMT;
-            bridge.to.z = self.get_ground_height(bridge.to.x, bridge.to.y, None) + BRIDGE_FLOAT_AMT;
-            bridge.height = (bridge.from.z + bridge.to.z) / 2.0;
-        }
-        Ok(self.install_authored_bridges(bridges))
-    }
-
-    fn install_map_terrain(&mut self, map_data: MapData) -> Result<Vec<BridgeData>, String> {
-        self.geometry.height_map.admit(
-            map_data.width,
-            map_data.height,
-            map_data.border_size,
-            map_data.heightmap,
-        )?;
+        let bridges = self.map.admit_authored(map_data)?;
         self.query_load_pending = false;
-        self.geometry.boundaries.replace(map_data.boundaries);
-
-        // Rebuild grid-water handle using C++ sentinel name and map extent.
-        let bounds = self.get_extent_including_border();
-        self.regions.admit_grid_handle(map_data.water_height, bounds);
-
-        // Load polygon trigger areas from map data
-        self.replace_trigger_areas(map_data.polygon_triggers);
-
-        // Load waypoints and links
-        self.waypoints.clear();
-        for waypoint in &map_data.waypoints {
-            self.add_waypoint_from_map(waypoint);
-        }
-        for (id1, id2) in &map_data.waypoint_links {
-            self.add_waypoint_link(*id1, *id2);
-        }
-
-        Ok(map_data.bridges)
-    }
-
-    fn install_authored_bridges(
-        &mut self,
-        bridges: Vec<BridgeData>,
-    ) -> Vec<(BridgeInfo, AsciiString)> {
-        // C++ reserves layers in authored order; the terrain list prepends.
-        self.geometry.bridges.clear();
-        self.authored_bridges = bridges;
-        self.authored_bridges
-            .iter()
-            .enumerate()
-            .filter_map(|(index, bridge)| {
-                Self::bridge_info_from_map_data(bridge, index as i32)
-                    .map(|info| (info, AsciiString::from(bridge.template_name.as_str())))
-            })
-            .collect()
-    }
-
-    /// C++ W3DBridgeBuffer passes properties from POINT1 to the bridge actor.
-    pub fn authored_bridge_properties(
-        &self,
-        bridge_index: i32,
-    ) -> Option<&game_engine::common::dict::Dict> {
-        let index = usize::try_from(bridge_index).ok()?;
-        self.authored_bridges
-            .get(index)
-            .map(|bridge| &bridge.properties)
-    }
-
-    /// Parsed map bridge geometry in its authored order under the terrain loan.
-    pub fn authored_bridge_data(&self) -> &[BridgeData] {
-        &self.authored_bridges
+        self.register_map_trigger_areas();
+        Ok(bridges)
     }
 
     /// Get map extent including border in world coordinates.
     pub fn get_extent_including_border(&self) -> Region3D {
-        self.geometry.extent_including_border()
+        self.map.geometry.extent_including_border()
     }
 
     /// Get largest pathfind boundary in world coordinates.
     pub fn get_maximum_pathfind_extent(&self) -> Region3D {
-        self.geometry.maximum_pathfind_extent()
+        self.map.geometry.maximum_pathfind_extent()
     }
 
     /// C++ TerrainLogic::getExtent returns the playable area.
     pub fn get_extent(&self) -> Region3D {
-        self.geometry.extent()
+        self.map.geometry.extent()
     }
 
     /// Resolve a saved boundary without selecting it or mutating a session.
     pub fn extent_for_saved_boundary(&self, index: i32) -> Option<Region3D> {
-        self.geometry.extent_for_saved_boundary(index)
+        self.map.geometry.extent_for_saved_boundary(index)
     }
 
     /// Initialize the terrain system
@@ -182,15 +107,7 @@ impl TerrainLogic {
 
     /// Reset the terrain system
     pub fn reset(&mut self) {
-        self.geometry.height_map.clear();
-        self.geometry.boundaries.clear();
-
-        self.waypoints.clear();
-        self.geometry.bridges.clear();
-        self.regions.reset();
-        self.authored_bridges.clear();
-        self.geometry.bridges.begin_damage_frame();
-
+        self.map.reset();
         self.query_load_pending = false;
     }
 
@@ -329,24 +246,20 @@ impl TerrainLogic {
             return;
         }
 
-        let heights = &self.geometry.height_map;
-        self.waypoints.resample_ground(|x, y| heights.get_ground_height(x, y, None));
-
-        let enable = self.waypoints.by_name("WaveGuide1").is_some();
-        let configured = self.regions.configure_map_grid(enable, map_name, definitions);
+        let configured = self.map.finalize(map_name, definitions);
         if configured {
             if let Some(deliver) = deliver {
-                deliver(self.regions.water_grid_state());
+                deliver(self.map.regions.water_grid_state());
             }
         }
     }
 
     pub fn has_height_map(&self) -> bool {
-        self.geometry.height_map.has_height_map()
+        self.map.geometry.height_map.has_height_map()
     }
     /// Get ground height at position
     pub fn get_ground_height(&self, x: f32, y: f32, normal: Option<&mut Coord3D>) -> f32 {
-        self.geometry.height_map.get_ground_height(x, y, normal)
+        self.map.geometry.height_map.get_ground_height(x, y, normal)
     }
 
     /// Get layer height at position
@@ -507,7 +420,7 @@ impl TerrainLogic {
             }
         }
 
-        for bridge in self.geometry.bridges.iter() {
+        for bridge in self.map.geometry.bridges.iter() {
             let info = bridge.get_bridge_info();
             if only_healthy_bridges && info.cur_damage_state == BodyDamageType::Rubble {
                 continue;
@@ -558,7 +471,7 @@ impl TerrainLogic {
             }
         }
 
-        for bridge in self.geometry.bridges.iter() {
+        for bridge in self.map.geometry.bridges.iter() {
             if bridge.is_point_on_bridge(pos) {
                 let bridge_z = bridge.get_bridge_height(pos, None);
                 let delta = (pos.z - bridge_z).abs();
@@ -645,7 +558,7 @@ impl TerrainLogic {
 
     /// Check clear line of sight
     pub fn is_clear_line_of_sight(&self, pos1: &Coord3D, pos2: &Coord3D) -> bool {
-        self.geometry.height_map.is_clear_line_of_sight(pos1, pos2)
+        self.map.geometry.height_map.is_clear_line_of_sight(pos1, pos2)
     }
 
     /// Get source filename

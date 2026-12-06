@@ -95,7 +95,7 @@ fn world() -> (GameLogic, ObjectId) {
         .terrain()
         .write()
         .unwrap()
-        .replace_receiving_trigger_areas([trigger]);
+        .regions_mut().replace_triggers([trigger]);
     let mut template = ThingTemplate::new("OwnedTech");
     template
         .add_kind_of(KindOf::TechBuilding)

@@ -8,7 +8,7 @@ fn add_path_waypoint(
     position: Coord3D,
     labels: [&str; 3],
 ) {
-    terrain.add_waypoint_from_map(&MapWaypoint {
+    terrain.admit_waypoint_from_map_for_test(&MapWaypoint {
         id,
         name: format!("Waypoint{id}"),
         location: crate::system::map_loader::Coord3D::new(position.x, position.y, position.z),
@@ -99,8 +99,7 @@ fn closest_waypoint_path_uses_xy_distance() {
         ["Route", "", ""],
     );
     // Map admission grounds Z; change it explicitly to distinguish XY from XYZ distance.
-    terrain
-        .waypoints
+    terrain.map.waypoints
         .resample_ground(|x, _| if x == 1.0 { 1000.0 } else { 0.0 });
 
     assert_eq!(

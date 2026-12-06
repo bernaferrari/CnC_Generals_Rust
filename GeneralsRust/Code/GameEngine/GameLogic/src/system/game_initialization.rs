@@ -311,7 +311,7 @@ impl GameInitializer {
             .map_loader
             .load_map_in(Path::new(map_path), world)?;
         let map_data = game_state.map_loader.to_map_data();
-        crate::terrain::TerrainLogic::validate_map_geometry(&map_data).map_err(io::Error::other)?;
+        generals_sim::terrain::TerrainMap::validate_geometry(&map_data).map_err(io::Error::other)?;
         game_state.map_loader.install_sides_in(world.sides())?;
 
         let pathfinder = {

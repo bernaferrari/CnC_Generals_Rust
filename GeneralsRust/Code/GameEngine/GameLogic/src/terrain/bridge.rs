@@ -15,16 +15,4 @@ impl TerrainLogic {
             bridge_obj.get_id(),
         )
     }
-
-    pub(super) fn bridge_info_from_map_data(
-        bridge: &crate::system::map_loader::BridgeData,
-        index: i32,
-    ) -> Option<BridgeInfo> {
-        let [from_left, from_right, to_right, to_left, ..] = bridge.polygon.as_slice() else {
-            return None;
-        };
-        let polygon =
-            [from_left, from_right, to_right, to_left].map(|point| Coord2D::new(point.x, point.y));
-        BridgeInfo::from_authored(bridge.from, bridge.to, bridge.width, polygon, index)
-    }
 }

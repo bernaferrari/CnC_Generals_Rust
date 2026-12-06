@@ -106,6 +106,13 @@ impl TerrainRegions {
         self.water_handles_by_trigger_id.clear();
     }
 
+    pub fn replace_triggers(&mut self, triggers: impl IntoIterator<Item = PolygonTrigger>) {
+        self.clear_triggers();
+        for trigger in triggers {
+            self.add_trigger(trigger);
+        }
+    }
+
     pub fn add_trigger(&mut self, trigger: PolygonTrigger) {
         Self::cache_polygon_water_handle(
             &trigger,

@@ -5,11 +5,11 @@ use generals_sim::terrain::TerrainRegions;
 
 impl TerrainLogic {
     pub fn regions(&self) -> &TerrainRegions {
-        &self.regions
+        &self.map.regions
     }
 
     pub fn regions_mut(&mut self) -> &mut TerrainRegions {
-        &mut self.regions
+        &mut self.map.regions
     }
 
     /// Check if point is underwater
@@ -20,7 +20,7 @@ impl TerrainLogic {
         water_z: Option<&mut f32>,
         terrain_z: Option<&mut f32>,
     ) -> bool {
-        let Some(column) = self.regions.water_column_at(x, y, self.height_map()) else {
+        let Some(column) = self.map.regions.water_column_at(x, y, self.height_map()) else {
             // TerrainLogic.cpp:2128–2133 still reports an explicitly requested
             // terrain height on dry ground. Predicate-only callers can stop here.
             if let Some(tz) = terrain_z {
@@ -41,7 +41,7 @@ impl TerrainLogic {
 
     /// Check if cell is cliff
     pub fn is_cliff_cell(&self, x: f32, y: f32) -> bool {
-        self.geometry.height_map.is_cliff_cell(x, y)
+        self.map.geometry.height_map.is_cliff_cell(x, y)
     }
 
     /// Get water height
@@ -125,7 +125,7 @@ impl TerrainLogic {
             }
         }
         self.apply_water_rise_damage(&change.affected_region, change.damage_amount);
-        crate::terrain_water::publish_water_grid(self.regions.water_grid_state());
+        crate::terrain_water::publish_water_grid(self.map.regions.water_grid_state());
     }
 
     /// Set water height
@@ -163,25 +163,25 @@ impl TerrainLogic {
         frame: u32,
     ) {
         for index in (0..self.dynamic_water_count()).rev() {
-            if let Some((change, terminal)) = self.regions.advance_dynamic_water(index, frame) {
+            if let Some((change, terminal)) = self.map.regions.advance_dynamic_water(index, frame) {
                 self.apply_standalone_water_change_with_owner(
                     change,
                     owner_pathfinder,
                     allow_legacy_owner,
                 );
-                self.regions.finish_dynamic_water(index, terminal);
+                self.map.regions.finish_dynamic_water(index, terminal);
             }
         }
     }
 
     /// Get water handle at location
     pub fn get_water_handle(&self, x: f32, y: f32) -> Option<&WaterHandle> {
-        self.regions.get_water_handle(x, y)
+        self.map.regions.get_water_handle(x, y)
     }
 
     /// Get water handle by name
     pub fn get_water_handle_by_name(&self, name: &AsciiString) -> Option<&WaterHandle> {
-        self.regions.get_water_handle_by_name(name)
+        self.map.regions.get_water_handle_by_name(name)
     }
 
     pub fn mutate_named_water_height(
@@ -191,7 +191,7 @@ impl TerrainLogic {
         damage: f32,
         force: bool,
     ) -> Option<WaterHeightChange> {
-        self.regions
+        self.map.regions
             .mutate_named_water_height(name, height, damage, force)
     }
 
@@ -204,7 +204,7 @@ impl TerrainLogic {
         transition_time_seconds: f32,
         damage_amount: f32,
     ) {
-        self.regions.change_water_height_over_time(
+        self.map.regions.change_water_height_over_time(
             water_name,
             final_height,
             transition_time_seconds,
@@ -213,17 +213,17 @@ impl TerrainLogic {
     }
 
     pub fn snapshot_dynamic_water_entries(&self) -> Vec<TerrainDynamicWaterSnapshotEntry> {
-        self.regions.snapshot_dynamic_water_entries()
+        self.map.regions.snapshot_dynamic_water_entries()
     }
 
     pub fn restore_dynamic_water_entries(
         &mut self,
         entries: Vec<TerrainDynamicWaterSnapshotEntry>,
     ) -> Result<(), String> {
-        self.regions.restore_dynamic_water_entries(entries)
+        self.map.regions.restore_dynamic_water_entries(entries)
     }
 
     pub fn dynamic_water_count(&self) -> usize {
-        self.regions.dynamic_water_count()
+        self.map.regions.dynamic_water_count()
     }
 }

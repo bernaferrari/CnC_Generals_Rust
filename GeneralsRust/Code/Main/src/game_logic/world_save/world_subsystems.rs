@@ -923,7 +923,8 @@ if let Ok(mut list) = __arc_bind.write() {
         };
         let roads = self.effective_terrain_roads();
         terrain
-            .authored_bridge_data()
+            .map_state()
+            .authored_bridges()
             .iter()
             .map(|bridge| {
                 let identity = roads

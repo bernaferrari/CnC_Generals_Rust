@@ -103,7 +103,7 @@ fn delete_bridge_at_removes_bridge_from_list() {
 
     let mut terrain = TerrainLogic::new();
     let bridge = Box::new(Bridge::new(bridge_info, AsciiString::from("TestBridge"), PathfindLayerEnum::Ground));
-    terrain.geometry.bridges.prepend(bridge, PathfindLayerEnum::Bridge1);
+    terrain.map.geometry.bridges.prepend(bridge, PathfindLayerEnum::Bridge1);
 
     let hit_point = Coord3D::new(10.0, 20.0, 0.0);
     assert!(terrain.delete_bridge_at(&hit_point));
@@ -153,7 +153,7 @@ fn terrain_load_map_returns_false_for_invalid_map_data() {
 #[test]
 fn new_map_enables_water_grid_when_waveguide1_exists() {
     let mut terrain = TerrainLogic::new();
-    terrain.add_waypoint_from_map(&MapWaypoint {
+    terrain.admit_waypoint_from_map_for_test(&MapWaypoint {
         id: 1,
         name: "WaveGuide1".to_string(),
         location: crate::system::map_loader::Coord3D::new(20.0, 20.0, 5.0),
@@ -174,7 +174,7 @@ fn new_map_enables_water_grid_when_waveguide1_exists() {
 fn find_named_waypoint_resolves_player_rally() {
     // C++ GameLogic.cpp:160 findNamedWaypoint("Player_%d_Rally").
     let mut terrain = TerrainLogic::new();
-    terrain.add_waypoint_from_map(&MapWaypoint {
+    terrain.admit_waypoint_from_map_for_test(&MapWaypoint {
         id: 7,
         name: "Player_1_Rally".to_string(),
         location: crate::system::map_loader::Coord3D::new(321.0, 654.0, 12.0),
@@ -198,7 +198,7 @@ fn find_named_waypoint_resolves_player_rally() {
 fn terrain_query_load_skips_new_map_finalization() {
     let mut terrain = TerrainLogic::new();
 
-    terrain.add_waypoint_from_map(&MapWaypoint {
+    terrain.admit_waypoint_from_map_for_test(&MapWaypoint {
         id: 1,
         name: "WaveGuide1".to_string(),
         location: crate::system::map_loader::Coord3D::new(20.0, 20.0, 5.0),
@@ -270,10 +270,10 @@ fn w3d_reset_restores_empty_extent_state() {
     assert!(terrain.logic_height_map_bytes().is_empty());
     assert_eq!(terrain.logic_height_map_extents().0, 0);
     assert_eq!(terrain.logic_height_map_extents().1, 0);
-    assert_eq!(terrain.geometry.height_map.vertical_range().0, 0.0);
-    assert_eq!(terrain.geometry.height_map.vertical_range().1, 1.0);
-    assert!(terrain.geometry.boundaries.is_empty());
-    assert!(terrain.authored_bridges.is_empty());
+    assert_eq!(terrain.map.geometry.height_map.vertical_range().0, 0.0);
+    assert_eq!(terrain.map.geometry.height_map.vertical_range().1, 1.0);
+    assert!(terrain.map.geometry.boundaries.is_empty());
+    assert!(terrain.map.authored_bridges().is_empty());
     assert_eq!(terrain.get_extent().hi, Coord3D::new(0.0, 0.0, 1.0));
 }
 
@@ -291,7 +291,7 @@ fn layer_height_ignores_bridge_below_ground() {
         crate::object::INVALID_ID,
     );
     let bridge = Box::new(Bridge::new(bridge_info, AsciiString::from("BuriedBridge"), PathfindLayerEnum::Ground));
-    terrain.geometry.bridges.prepend(bridge, PathfindLayerEnum::Bridge1);
+    terrain.map.geometry.bridges.prepend(bridge, PathfindLayerEnum::Bridge1);
 
     let height = terrain.get_layer_height(5.0, 5.0, PathfindLayerEnum::Bridge1, None, true);
     assert_eq!(height, ground_height);
@@ -368,17 +368,17 @@ fn water_handle_lookup_by_name_keeps_first_trigger_with_duplicate_name() {
 fn replacing_trigger_areas_drops_old_water_handles() {
     let mut terrain = TerrainLogic::new();
     let name = AsciiString::from("ReplacedWater");
-    terrain.replace_receiving_trigger_areas([make_water_trigger(
+    terrain.regions_mut().replace_triggers([make_water_trigger(
         11, "ReplacedWater", 12, 0, 0, 40, 40,
     )]);
     assert_eq!(
         terrain.get_water_handle_by_name(&name).unwrap().get_current_height(),
         12.0
     );
-    terrain.replace_receiving_trigger_areas([]);
+    terrain.regions_mut().replace_triggers([]);
     assert!(terrain.get_water_handle_by_name(&name).is_none());
     assert!(terrain.get_water_handle(10.0, 10.0).is_none());
-    terrain.replace_receiving_trigger_areas([make_water_trigger(
+    terrain.regions_mut().replace_triggers([make_water_trigger(
         11, "ReplacedWater", 31, 0, 0, 40, 40,
     )]);
     assert_eq!(
@@ -596,7 +596,7 @@ fn load_post_process_deletes_bridges_whose_object_id_is_gone() {
         BridgeInfo::from_landmark(Coord3D::new(10.0, 20.0, 0.0), 0.0, 6.0, 2.0, 42);
     let mut terrain = TerrainLogic::new();
     let bridge = Box::new(Bridge::new(bridge_info, AsciiString::from("OrphanBridge"), PathfindLayerEnum::Ground));
-    terrain.geometry.bridges.prepend(bridge, PathfindLayerEnum::Bridge1);
+    terrain.map.geometry.bridges.prepend(bridge, PathfindLayerEnum::Bridge1);
 
     assert!(terrain.get_first_bridge().is_some());
     assert_eq!(terrain.remove_orphaned_bridges(|_| false), [PathfindLayerEnum::Bridge1]);

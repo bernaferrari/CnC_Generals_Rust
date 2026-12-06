@@ -35,7 +35,7 @@ fn trigger(world: &GameLogic) {
         .terrain()
         .write()
         .unwrap()
-        .replace_receiving_trigger_areas([polygon]);
+        .regions_mut().replace_triggers([polygon]);
 }
 
 fn execute(world: &mut GameLogic, team: bool, recipient: &str) {

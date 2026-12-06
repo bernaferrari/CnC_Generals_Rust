@@ -103,6 +103,7 @@ mod terrain_bridge;
 mod terrain_geometry;
 mod terrain_height_map;
 mod terrain_los;
+mod terrain_map;
 mod terrain_ray;
 mod terrain_regions;
 mod terrain_water;

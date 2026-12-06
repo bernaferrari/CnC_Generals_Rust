@@ -3427,7 +3427,7 @@ fn script_move_towards_nearest_writes_live() {
         .terrain()
         .write()
         .expect("owned terrain")
-        .replace_receiving_trigger_areas([trigger]);
+        .regions_mut().replace_triggers([trigger]);
     logic.scripts_loaded = true;
     ensure_test_player_for_team(&mut logic, Team::USA);
     ensure_test_infantry_template(&mut logic);

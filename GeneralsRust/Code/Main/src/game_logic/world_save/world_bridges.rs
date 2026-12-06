@@ -5,7 +5,9 @@ use generals_sim::bridge_behavior::MapBridgeSource;
 
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::map_data::{BridgeData, BridgeEndpoints, BridgeModels, MAX_AUTHORED_BRIDGES, MapData, read_mounted_bridge_model};
+#[cfg(test)]
 use gamelogic::terrain::TerrainLogic;
+use generals_sim::terrain::TerrainMap;
 use generals_sim::terrain::BridgeInfo;
 
 impl GameLogic {
@@ -65,13 +67,13 @@ impl GameLogic {
 
     pub(super) fn stage_authored_map_bridge_geometry(
         &mut self,
-        terrain: &mut TerrainLogic,
+        terrain: &mut TerrainMap,
         data: MapData,
     ) -> Result<Vec<(BridgeInfo, AsciiString)>, String> {
-        TerrainLogic::validate_map_geometry(&data)?;
+        TerrainMap::validate_geometry(&data)?;
         terrain.reset();
         self.pathfinding_system.grid.clear_bridge_admission();
-        terrain.try_load_authored_map_geometry(data)
+        terrain.admit_authored(data)
     }
 
     #[cfg(test)]
@@ -80,7 +82,7 @@ impl GameLogic {
         terrain: &mut TerrainLogic,
         data: MapData,
     ) -> Result<(), String> {
-        TerrainLogic::validate_map_geometry(&data)?;
+        TerrainMap::validate_geometry(&data)?;
         terrain.reset();
         self.pathfinding_system.grid.clear_bridge_admission();
         for (info, template) in terrain.try_load_map_geometry(data)? {
@@ -113,6 +115,7 @@ impl GameLogic {
                     let properties = owner
                         .read()
                         .map_err(|error| GameLogicError::Threading(error.to_string()))?
+                        .map_state()
                         .authored_bridge_properties(info.bridge_index)
                         .cloned()
                         .unwrap_or_default();

@@ -11,6 +11,7 @@ pub use crate::terrain_bridge::{
 pub use crate::terrain_geometry::TerrainGeometry;
 pub use crate::terrain_height_map::{TerrainHeightChange, TerrainHeightMap, TerrainHeightMapSnapshot};
 pub use crate::terrain_los::{LOS_FUDGE, is_clear_line_of_sight};
+pub use crate::terrain_map::TerrainMap;
 pub use crate::terrain_ray::{TerrainHeightSamples, TerrainRayCast, source_height_cell_floor};
 pub use crate::terrain_regions::{
     TerrainDynamicWaterSnapshotEntry, TerrainRegions, WaterColumn, WaterHandle, WaterHeightChange,

@@ -43,17 +43,11 @@ fn receiving_area_queries_and_map_install_never_publish_or_consume_foreign_track
             );
             {
                 let mut terrain = owner.world_services.terrain().write().unwrap();
-                crate::game_logic::script_loader::install_runtime_polygon_triggers(
-                    &mut terrain,
-                    &[triangle(0)],
-                );
+                terrain.regions_mut().replace_triggers([triangle(0)]);
             }
             {
                 let mut terrain = peer.world_services.terrain().write().unwrap();
-                crate::game_logic::script_loader::install_runtime_polygon_triggers(
-                    &mut terrain,
-                    &[triangle(100)],
-                );
+                terrain.regions_mut().replace_triggers([triangle(100)]);
             }
             assert_eq!(
                 tracker.get_area_aabb("OwnedArea"),
@@ -83,7 +77,7 @@ fn receiving_area_queries_and_map_install_never_publish_or_consume_foreign_track
                 .terrain()
                 .write()
                 .unwrap()
-                .replace_receiving_trigger_areas([]);
+                .regions_mut().replace_triggers([]);
             assert!(
                 !owner.host_script_point_in_trigger(glam::Vec3::new(2.0, 0.0, 2.0), "OwnedArea")
             );

@@ -13,6 +13,67 @@ fn isolated(name: &str, run: impl FnOnce()) {
     });
 }
 
+#[test]
+fn authored_terrain_admission_does_not_replace_the_standalone_area_tracker() {
+    isolated("authored_terrain_admission_does_not_replace_the_standalone_area_tracker", || {
+        let make_map = |origin: i32, height: u8| {
+            let mut map = game_engine::map_data::MapData::new();
+            map.width = 4;
+            map.height = 4;
+            map.heightmap = vec![height; 16];
+            map.polygon_triggers.push(game_engine::polygon_trigger::PolygonTrigger::new(
+                7,
+                "AuthoredReceivingArea".into(),
+                [(origin, origin), (origin + 10, origin), (origin, origin + 10)]
+                    .map(|(x, y)| glam::IVec3::new(x, y, 0))
+                    .to_vec(),
+            ));
+            map
+        };
+
+        let mut first = GameLogic::new();
+        let mut peer = GameLogic::new();
+        let tracker = gamelogic::scripting::engine::get_area_tracker();
+        tracker.register_area(gamelogic::scripting::events::TriggerArea::new_rectangular(
+            "AuthoredReceivingArea".into(),
+            [55.0, 55.0, 0.0],
+            50.0,
+            50.0,
+            60.0,
+            60.0,
+        )).unwrap();
+        let original = tracker.get_area_aabb("AuthoredReceivingArea");
+        assert!(original.is_some());
+
+        let contains = |world: &GameLogic, coordinate| {
+            let terrain = world.world_services.terrain().read().unwrap();
+            terrain.regions().triggers().get_by_name("AuthoredReceivingArea")
+                .is_some_and(|area| {
+                    area.point_in_trigger_int(&glam::IVec3::new(coordinate, coordinate, 0))
+                })
+        };
+        for (world, origin, height) in [(&mut first, 0, 16), (&mut peer, 100, 32)] {
+            let owner = world.world_services.terrain().clone();
+            let mut terrain = owner.write().unwrap();
+            world
+                .stage_authored_map_bridge_geometry(terrain.map_state_mut(), make_map(origin, height))
+                .unwrap();
+            drop(terrain);
+            assert_eq!(tracker.get_area_aabb("AuthoredReceivingArea"), original);
+            assert!(contains(world, origin + 2));
+        }
+
+        assert!(!contains(&first, 102));
+        assert_eq!(first.terrain_ground_height_at(Vec3::new(10.0, 0.0, 10.0)), Some(10.0));
+        assert_eq!(peer.terrain_ground_height_at(Vec3::new(10.0, 0.0, 10.0)), Some(20.0));
+
+        // Exercise the former Main dispatch to verify that it reaches the tracker.
+        let mut standalone = gamelogic::terrain::TerrainLogic::new();
+        standalone.try_load_authored_map_geometry(make_map(200, 48)).unwrap();
+        assert_ne!(tracker.get_area_aabb("AuthoredReceivingArea"), original);
+    });
+}
+
 use crate::fixture_content::{FixtureObject, admit_fixture_objects};
 
 fn bridge_actor_definition() -> FixtureObject {

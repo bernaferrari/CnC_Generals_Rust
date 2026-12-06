@@ -341,7 +341,7 @@ impl GameLogic {
             let mut terrain = terrain_owner
                 .write()
                 .unwrap_or_else(|error| error.into_inner());
-            super::script_loader::install_runtime_polygon_triggers(&mut terrain, &polygon_triggers);
+            terrain.regions_mut().replace_triggers(polygon_triggers.iter().cloned());
         } // Release before progress can dispatch authored load-screen callbacks.
         log::info!(
             "Fast legacy runtime sync polygons installed for '{}' in {:.2}s (stage={:.2}s, triggers={})",
@@ -448,7 +448,7 @@ impl GameLogic {
             let terrain_owner = self.world_services.terrain().clone();
             {
                 let mut terrain = terrain_owner.write().unwrap_or_else(|e| e.into_inner());
-                bridge_spans = match self.stage_authored_map_bridge_geometry(&mut terrain, map_data) {
+                bridge_spans = match self.stage_authored_map_bridge_geometry(terrain.map_state_mut(), map_data) {
                     Ok(spans) => spans,
                     Err(error) => {
                         log::error!("Cannot admit receiving terrain: {error}");
@@ -467,12 +467,11 @@ impl GameLogic {
                     .map_definition_source
                     .as_deref()
                     .unwrap_or_else(|| map_path.to_str().unwrap_or(""));
-                terrain.new_map_with_water_configuration(
-                    false,
-                    source,
-                    definitions.as_ref(),
-                    water_delivery,
-                );
+                if terrain.map_state_mut().finalize(source, definitions.as_ref())
+                    && let Some(deliver) = water_delivery
+                {
+                    deliver(terrain.regions().water_grid_state());
+                }
             }
             if let Err(error) = self.initialize_receiving_partition_grid() {
                 log::error!("Cannot initialize receiving partition grid after terrain admission: {error}");

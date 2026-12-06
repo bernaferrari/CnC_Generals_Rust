@@ -331,18 +331,6 @@ pub fn parse_runtime_polygon_triggers_from_chunky(
     ))
 }
 
-/// Admit the parsed polygon table on its explicit receiving logical owner.
-/// The source parser replaces its list and preserves every row in file order,
-/// including duplicate names/IDs; first-match lookup remains the owner policy.
-/// Shared with canonical map admission so early load-screen callbacks observe
-/// the same complete table without a global lookup or contention-based skip.
-pub fn install_runtime_polygon_triggers(
-    terrain: &mut gamelogic::terrain::TerrainLogic,
-    triggers: &[PolygonTrigger],
-) {
-    terrain.replace_receiving_trigger_areas(triggers.iter().cloned());
-}
-
 /// Parse the map's logical world bounds.
 ///
 /// C++ `W3DTerrainLogic::getExtent` is zero-origin and spans the heightmap's

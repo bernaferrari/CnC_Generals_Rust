@@ -92,7 +92,7 @@ fn install_water_areas(world: &GameLogic, highest: i32, grid_polygon: i32) {
         .terrain()
         .write()
         .unwrap()
-        .replace_receiving_trigger_areas([
+        .regions_mut().replace_triggers([
             water_area(7, [60, 45], [230, 210], 10),
             water_area(8, [70, 60], [220, 205], highest),
             water_area(9, [250, 215], [430, 440], grid_polygon),

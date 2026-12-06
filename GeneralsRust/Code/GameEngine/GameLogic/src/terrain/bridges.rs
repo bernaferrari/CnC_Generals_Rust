@@ -5,17 +5,17 @@ use super::*;
 impl TerrainLogic {
     /// Get first bridge
     pub fn get_first_bridge(&self) -> Option<&Bridge> {
-        self.geometry.bridges.first()
+        self.map.geometry.bridges.first()
     }
 
     /// Visit every live bridge (C++ TerrainLogic bridge list walk).
     pub fn for_each_bridge<F: FnMut(&Bridge)>(&self, f: F) {
-        self.geometry.bridges.iter().for_each(f);
+        self.map.geometry.bridges.iter().for_each(f);
     }
 
     /// Visit every live bridge mutably.
     pub fn for_each_bridge_mut<F: FnMut(&mut Bridge)>(&mut self, f: F) {
-        self.geometry.bridges.for_each_mut(f);
+        self.map.geometry.bridges.for_each_mut(f);
     }
 
     /// Store a live GenericBridge object id on the leftover span matching `from_left`.
@@ -34,7 +34,7 @@ impl TerrainLogic {
         object_id: ObjectID,
         state: BodyDamageType,
     ) {
-        if self.geometry.bridges.write_damage_state(object_id, state) {
+        if self.map.geometry.bridges.write_damage_state(object_id, state) {
             if let Some(radar) = crate::helpers::TheRadar::get() {
                 radar.queue_terrain_refresh();
             }
@@ -44,7 +44,7 @@ impl TerrainLogic {
     /// CPP TerrainLogic::update clears this gate after the early script pass.
     /// Querying a named bridge does not consume the previous frame's event.
     pub fn begin_host_bridge_frame(&mut self) {
-        self.geometry.bridges.begin_damage_frame();
+        self.map.geometry.bridges.begin_damage_frame();
     }
 
     /// One original Bridge::updateDamageState observation. Effects run after
@@ -54,26 +54,26 @@ impl TerrainLogic {
         object_id: ObjectID,
         state: Option<BodyDamageType>,
     ) -> Option<(ObjectID, BodyDamageType, BodyDamageType)> {
-        self.geometry.bridges.observe_body(object_id, state)
+        self.map.geometry.bridges.observe_body(object_id, state)
     }
 
     /// CPP updateBridgeDamageStates sets the gate even on an unchanged scan.
     pub fn finish_host_bridge_damage_scan(&mut self) {
-        self.geometry.bridges.finish_damage_scan();
+        self.map.geometry.bridges.finish_damage_scan();
     }
 
     pub fn bridge_damage_states_changed(&self) -> bool {
-        self.geometry.bridges.damage_states_changed()
+        self.map.geometry.bridges.damage_states_changed()
     }
 
     /// Find bridge at location
     pub fn find_bridge_at(&self, location: &Coord3D) -> Option<&Bridge> {
-        self.geometry.bridges.find_at(location)
+        self.map.geometry.bridges.find_at(location)
     }
 
     /// Find bridge at location (mutable)
     pub fn find_bridge_at_mut(&mut self, location: &Coord3D) -> Option<&mut Bridge> {
-        self.geometry.bridges
+        self.map.geometry.bridges
             .find_mut(|bridge| bridge.is_point_on_bridge(location))
     }
 
@@ -100,25 +100,25 @@ impl TerrainLogic {
     /// Unlink first, before the caller disables its layer and destroys its
     /// object (CPP TerrainLogic.cpp:1981-2031). No registry or AI selection.
     pub fn detach_bridge_at(&mut self, location: &Coord3D) -> Option<Box<Bridge>> {
-        self.geometry.bridges
+        self.map.geometry.bridges
             .detach_first(|bridge| bridge.is_point_on_bridge(location))
     }
 
     /// Same exact identity unlink for post-load orphan cleanup.
     pub fn detach_bridge_by_object_id(&mut self, id: ObjectID) -> Option<Box<Bridge>> {
-        self.geometry.bridges
+        self.map.geometry.bridges
             .detach_first(|bridge| bridge.get_bridge_info().bridge_object_id == id)
     }
     /// Unlink the particular drawable bridge, including when several spans
     /// share both a pathfinder layer and an object position.
     pub fn detach_bridge_by_index(&mut self, index: i32) -> Option<Box<Bridge>> {
-        self.geometry.bridges
+        self.map.geometry.bridges
             .detach_first(|bridge| bridge.get_bridge_info().bridge_index == index)
     }
 
     /// Unlink a landmark by its original placed-map-object index.
     pub fn detach_bridge_by_map_object_index(&mut self, index: usize) -> Option<Box<Bridge>> {
-        self.geometry.bridges
+        self.map.geometry.bridges
             .detach_first(|bridge| bridge.get_bridge_info().source_map_object_index == Some(index))
     }
 
@@ -133,7 +133,7 @@ impl TerrainLogic {
             return None;
         }
 
-        for bridge in self.geometry.bridges.iter() {
+        for bridge in self.map.geometry.bridges.iter() {
             if bridge.get_layer() == layer && (!clip || bridge.is_point_on_bridge(location)) {
                 return Some(bridge);
             }
@@ -158,7 +158,7 @@ impl TerrainLogic {
             return self.is_point_on_wall(obj.get_position());
         }
 
-        for bridge in self.geometry.bridges.iter() {
+        for bridge in self.map.geometry.bridges.iter() {
             if bridge.get_layer() == layer {
                 let mut matches = false;
                 if bridge.is_point_on_bridge(obj.get_position()) {
@@ -202,7 +202,7 @@ impl TerrainLogic {
             return false;
         }
 
-        for bridge in self.geometry.bridges.iter() {
+        for bridge in self.map.geometry.bridges.iter() {
             if bridge.get_layer() == layer {
                 let mut radius = obj.get_geometry_info().get_minor_radius();
                 radius += PATHFIND_CELL_SIZE_F * 0.5;
@@ -244,7 +244,7 @@ impl TerrainLogic {
         let layer = pathfinder
             .map(|pathfinder| pathfinder.add_terrain_bridge(&bridge, self))
             .unwrap_or(PathfindLayerEnum::Ground);
-        self.geometry.bridges.prepend(bridge, layer);
+        self.map.geometry.bridges.prepend(bridge, layer);
     }
 
     /// The admission owner assigns the one canonical layer; no Core pathfinder.
@@ -254,7 +254,7 @@ impl TerrainLogic {
         template: AsciiString,
         layer: PathfindLayerEnum,
     ) {
-        self.geometry.bridges
+        self.map.geometry.bridges
             .prepend(Box::new(Bridge::new(info, template, layer)), layer);
     }
 
@@ -316,12 +316,12 @@ impl TerrainLogic {
         &mut self,
         has_object: impl FnMut(ObjectID) -> bool,
     ) -> Vec<PathfindLayerEnum> {
-        self.geometry.bridges.remove_orphans(has_object)
+        self.map.geometry.bridges.remove_orphans(has_object)
     }
 
     /// Update bridge damage states
     pub fn update_bridge_damage_states(&mut self) {
-        self.geometry.bridges.begin_damage_frame();
+        self.map.geometry.bridges.begin_damage_frame();
         if dual_world_registry_unavailable() {
             return;
         }
@@ -351,7 +351,7 @@ impl TerrainLogic {
         visited: &mut usize,
         observe: impl FnMut(&mut Bridge) -> Option<crate::terrain_bridge::BridgeDamage>,
     ) -> Option<(crate::terrain_bridge::BridgeDamage, Bridge)> {
-        self.geometry.bridges.next_damage(visited, observe)
+        self.map.geometry.bridges.next_damage(visited, observe)
     }
 
     /// Checks if the specified bridge object has just been repaired.
@@ -359,7 +359,7 @@ impl TerrainLogic {
         if bridge_id == crate::common::INVALID_ID {
             return false;
         }
-        for bridge in self.geometry.bridges.iter() {
+        for bridge in self.map.geometry.bridges.iter() {
             let info = bridge.get_bridge_info();
             if info.bridge_object_id == bridge_id {
                 return info.damage_state_changed
@@ -374,7 +374,7 @@ impl TerrainLogic {
         if bridge_id == crate::common::INVALID_ID {
             return false;
         }
-        for bridge in self.geometry.bridges.iter() {
+        for bridge in self.map.geometry.bridges.iter() {
             let info = bridge.get_bridge_info();
             if info.bridge_object_id == bridge_id {
                 return info.damage_state_changed
@@ -395,7 +395,7 @@ impl TerrainLogic {
         bridge_id: ObjectID,
         attack_info: &mut BridgeAttackInfo,
     ) {
-        if let Some(bridge) = self.geometry.bridges
+        if let Some(bridge) = self.map.geometry.bridges
             .iter()
             .find(|bridge| bridge.get_bridge_info().bridge_object_id == bridge_id)
         {

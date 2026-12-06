@@ -22,6 +22,7 @@ use crate::path::PathfindLayerEnum;
 use crate::path::{LAYER_Z_CLOSE_ENOUGH_F, PATHFIND_CELL_SIZE_F};
 use crate::physics::{SurfaceType, TerrainQuery};
 use crate::polygon_trigger::{PolygonTrigger, PolygonTriggerList};
+#[cfg(test)]
 use crate::system::map_loader::MapWaypoint;
 use game_engine::system::geometry::GeometryType as EngineGeometryType;
 use std::collections::HashSet;
@@ -39,7 +40,7 @@ fn dual_world_registry_unavailable() -> bool {
 pub const MAX_TERRAIN_NAME_LEN: usize = 64;
 
 pub use generals_sim::terrain::{CAMERA_WAYPOINT_PATH_LIMIT, WAYPOINT_PATH_LIMIT};
-use generals_sim::terrain::{TerrainGeometry, WaypointGraph};
+use generals_sim::terrain::{TerrainGeometry, TerrainMap, WaypointGraph};
 
 /// Retain the original string representation at the legacy API boundary.
 pub type Waypoint = generals_sim::terrain::Waypoint<AsciiString>;
@@ -51,8 +52,7 @@ pub type Bridge = generals_sim::terrain::Bridge<AsciiString, PathfindLayerEnum>;
 
 /// Main terrain logic system
 pub struct TerrainLogic {
-    geometry: TerrainGeometry<AsciiString>,
-    waypoints: WaypointGraph<AsciiString>,
+    map: TerrainMap,
     /// Filename for terrain data
     filename_string: AsciiString,
     /// Query-mode map load marker.
@@ -61,9 +61,6 @@ pub struct TerrainLogic {
     /// but we suppress the follow-up `new_map` finalization so probe-only loads do
     /// not trigger the client-facing side effects that C++ skips in query mode.
     query_load_pending: bool,
-    regions: generals_sim::terrain::TerrainRegions,
-    /// Authored bridge geometry; geometry owns the live logical heights.
-    authored_bridges: Vec<crate::system::map_loader::BridgeData>,
 }
 
 // Terrain behavior is divided by C++ subsystem responsibility. Each child module extends
