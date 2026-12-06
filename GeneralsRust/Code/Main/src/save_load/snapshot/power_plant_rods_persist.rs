@@ -251,7 +251,7 @@ mod tests {
         source
             .host_object_mut(plant)
             .unwrap()
-            .stealth_frames_granted = timer;
+            .stealth_update.frames_granted = timer;
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
         let (mut restored, _) = world_with_plant();
@@ -259,7 +259,7 @@ mod tests {
             .restore_from_snapshot(&snapshot, &mut restored)
             .unwrap();
         let object = restored.host_object(plant).unwrap();
-        assert_eq!(object.stealth_frames_granted, timer);
+        assert_eq!(object.stealth_update.frames_granted, timer);
         assert!(
             restored.host_objects().power_plant_rods(plant).is_none(),
             "an unrelated timer never manufactures a rods continuation"

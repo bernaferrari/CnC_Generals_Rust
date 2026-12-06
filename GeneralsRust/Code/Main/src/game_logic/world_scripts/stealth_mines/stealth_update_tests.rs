@@ -55,8 +55,8 @@ fn stealth_constructor_consumes_one_receiving_client_random_draw() {
     world.create_object("Unarmed", Team::GLA, Vec3::ZERO).unwrap();
     let b = world.create_object("Cloaked", Team::GLA, Vec3::ZERO).unwrap();
 
-    assert_eq!(world.host_object(a).unwrap().camo_opacity_pulse_phase, first);
-    assert_eq!(world.host_object(b).unwrap().camo_opacity_pulse_phase, second);
+    assert_eq!(world.host_object(a).unwrap().stealth_update.pulse_phase, first);
+    assert_eq!(world.host_object(b).unwrap().stealth_update.pulse_phase, second);
     assert_eq!(world.session_view.client_random.seed_words(), expected.seed_words());
 }
 
@@ -76,8 +76,8 @@ fn stealth_constructor_random_streams_are_world_owned() {
     let second_id = second.create_object("Cloaked", Team::GLA, Vec3::ZERO).unwrap();
     assert_eq!(first_id, second_id);
     assert_eq!(
-        first.host_object(first_id).unwrap().camo_opacity_pulse_phase,
-        second.host_object(second_id).unwrap().camo_opacity_pulse_phase
+        first.host_object(first_id).unwrap().stealth_update.pulse_phase,
+        second.host_object(second_id).unwrap().stealth_update.pulse_phase
     );
     assert_ne!(first.session_view.client_random.seed_words(), second.session_view.client_random.seed_words());
 }
@@ -161,7 +161,7 @@ fn firing_primary_reveals_and_rearms_the_delay_but_secondary_does_not() {
     }
     tick_to(&mut world, 62);
     assert!(!stealthed(&world, id));
-    assert_eq!(world.host_object(id).unwrap().stealth_allowed_frame, 122);
+    assert_eq!(world.host_object(id).unwrap().stealth_update.allowed_frame, 122);
 
     world.host_object_mut(id).unwrap().set_status_firing_weapon(false);
     tick_to(&mut world, 121);
@@ -243,7 +243,7 @@ fn detection_reveal_wakes_idle_enemies_only_for_authored_order_idle() {
     world.mark_stealth_detected(quiet, 0);
     let loud_obj = world.host_object(loud).unwrap();
     assert!(!loud_obj.status.detected, "marking only updates the timer");
-    assert_eq!(loud_obj.detection_expires_frame, 60);
+    assert_eq!(loud_obj.stealth_update.detection_expires_frame, 60);
     assert_eq!(world.host_object(guard).unwrap().next_mood_check_time, 30);
     assert_eq!(
         world.host_object(quiet_guard).unwrap().next_mood_check_time,
@@ -577,14 +577,14 @@ fn spawn_pack_fire_reveals_slaves_not_spawner_and_child_rules_decide_isolation()
         "markAsDetected does not itself clear STEALTHED"
     );
     assert!(unfired.status.detected);
-    assert_eq!(unfired.detection_expires_frame, now + 30);
+    assert_eq!(unfired.stealth_update.detection_expires_frame, now + 30);
     let fired = world_a.host_object(firing_strict).unwrap();
     assert!(
         !fired.status.stealthed,
         "the slave's own ATTACKING rule clears its cloak"
     );
     assert!(fired.status.detected);
-    assert_eq!(fired.detection_expires_frame, now + 30);
+    assert_eq!(fired.stealth_update.detection_expires_frame, now + 30);
 
     let lenient_parent = world_a.host_object(lenient_parent_a).unwrap();
     assert!(

@@ -198,7 +198,7 @@ fn sentry_drone_residual_detect_and_auto_fire() {
             "sentry ctor waits StealthDelay before first cloak"
         );
         assert_eq!(
-            s.stealth_allowed_frame,
+            s.stealth_update.allowed_frame,
             crate::game_logic::host_sentry_drone::SENTRY_STEALTH_DELAY_FRAMES
         );
 
@@ -497,7 +497,7 @@ fn sentry_drone_uncloaks_while_moving_and_recloaks_after_fire_delay() {
             s.stealth_update_data().map(|d| d.stealth_delay_frames),
             Some(SENTRY_STEALTH_DELAY_FRAMES)
         );
-        assert_eq!(s.stealth_allowed_frame, SENTRY_STEALTH_DELAY_FRAMES);
+        assert_eq!(s.stealth_update.allowed_frame, SENTRY_STEALTH_DELAY_FRAMES);
     }
 
     // MOVING forbids stealth.
@@ -542,7 +542,7 @@ fn sentry_drone_uncloaks_while_moving_and_recloaks_after_fire_delay() {
     let allowed = game_logic
         .host_object(sentry_id)
         .unwrap()
-        .stealth_allowed_frame;
+        .stealth_update.allowed_frame;
     assert!(allowed > 2, "StealthDelay must schedule re-cloak");
 
     game_logic.frame = allowed;
@@ -599,7 +599,7 @@ fn sentry_drone_uncloaks_while_moving_and_recloaks_after_fire_delay() {
     let allowed_after_fire = game_logic
         .host_object(sentry_id)
         .unwrap()
-        .stealth_allowed_frame;
+        .stealth_update.allowed_frame;
     game_logic.frame = allowed_after_fire;
     game_logic.update_stealth_and_detection().unwrap();
     assert!(

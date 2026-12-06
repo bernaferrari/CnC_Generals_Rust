@@ -31,7 +31,7 @@ impl GameLogic {
             }
             if active {
                 obj.apply_grant_stealth(self.frame);
-                obj.stealth_frames_granted = frames;
+                obj.stealth_update.frames_granted = frames;
             } else {
                 obj.revoke_grant_stealth();
             }
@@ -120,19 +120,14 @@ impl GameLogic {
         if !obj.stealth_or_detector_update_processes() || !obj.stealth_update_awake {
             return Ok(());
         }
-        if !obj.stealth_update_enabled {
+        if !obj.stealth_update.enabled {
             if let Some(obj) = self.objects.get_mut(&id) {
                 obj.stealth_update_awake = false;
             }
             return Ok(());
         }
-        // DisguisesAsTeam modules are enabled and woken by disguiseAsObject.
-        let disguise_enabled =
-            data.disguises_as_team && obj.stealth_update_enabled && obj.stealth_update_awake;
-        let runs = !data.disguises_as_team && obj.stealth_update_runs(&data);
-        if !(runs || disguise_enabled) {
-            return Ok(());
-        }
+        // Disguise modules still process distance-based reveal.
+        let runs = !data.disguises_as_team;
         // Mines keep the MinefieldBehavior-owned innate cloak.
         if is_mine_stealth_kind_residual(
             obj.is_kind_of(KindOf::Mine),
@@ -174,11 +169,10 @@ impl GameLogic {
         }
         // Temporary grants count awake updates, not elapsed world frames.
         let revoke = self.objects.get_mut(&id).is_some_and(|obj| {
-            if obj.stealth_frames_granted == 0 {
+            if obj.stealth_update.frames_granted == 0 {
                 return false;
             }
-            obj.stealth_frames_granted -= 1;
-            obj.stealth_frames_granted == 0
+            obj.stealth_update.tick_grant()
                 || (obj.has_ai_update_interface()
                     && obj.last_command_source
                         == crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER)
@@ -192,11 +186,11 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&id) else {
             return Ok(());
         };
-        if allowed && obj.stealth_allowed_frame > now {
+        if allowed && obj.stealth_update.allowed_frame > now {
             return Ok(());
         }
         obj.apply_stealth_allowed(now, allowed, rules.stealth_delay);
-        let detected = obj.detection_expires_frame > now;
+        let detected = obj.stealth_update.detection_expires_frame > now;
         let changed = obj.status.detected != detected;
         obj.set_status_detected(detected);
         let container = if changed { obj.contained_by } else { None };
@@ -286,7 +280,7 @@ impl GameLogic {
         let black_market_due = flags.intersects(C::NO_BLACK_MARKET)
             && !(flags.intersects(C::ATTACKING) && obj.status.is_firing_weapon)
             && !(flags.intersects(C::USING_ABILITY) && obj.status.using_ability)
-            && obj.stealth_next_black_market_check_frame < now;
+            && obj.stealth_update.next_black_market_check_frame < now;
         let controller = obj.owner_player_id;
         let black_market_missing = black_market_due && {
             !self.objects.registered_values().any(|market| {
@@ -300,8 +294,8 @@ impl GameLogic {
         if black_market_due {
             let jitter = u32::try_from(self.logic_random.next_int(0, 10)).unwrap_or(0);
             if let Some(obj) = self.objects.get_mut(&id) {
-                obj.stealth_next_black_market_check_frame = obj
-                    .stealth_next_black_market_check_frame
+                obj.stealth_update.next_black_market_check_frame = obj
+                    .stealth_update.next_black_market_check_frame
                     .wrapping_add(data.black_market_check_frames)
                     .wrapping_add(jitter);
             }
@@ -341,7 +335,7 @@ mod grant_tests {
         for id in [bike, rider, transport] {
             let object = world.host_object(id).unwrap();
             assert!(object.innate_stealth && object.status.stealthed);
-            assert_eq!(object.stealth_frames_granted, 7);
+            assert_eq!(object.stealth_update.frames_granted, 7);
         }
         assert!(!world.host_object(passenger).unwrap().innate_stealth);
 
@@ -349,7 +343,7 @@ mod grant_tests {
         for id in [bike, rider] {
             let object = world.host_object(id).unwrap();
             assert!(!object.innate_stealth && !object.status.stealthed);
-            assert_eq!(object.stealth_frames_granted, 0);
+            assert_eq!(object.stealth_update.frames_granted, 0);
         }
         assert!(world.host_object(transport).unwrap().innate_stealth);
 
@@ -358,7 +352,7 @@ mod grant_tests {
         for id in [bike, rider] {
             let object = world.host_object(id).unwrap();
             assert!(!object.innate_stealth && !object.status.stealthed);
-            assert_eq!(object.stealth_frames_granted, 0);
+            assert_eq!(object.stealth_update.frames_granted, 0);
         }
     }
 }

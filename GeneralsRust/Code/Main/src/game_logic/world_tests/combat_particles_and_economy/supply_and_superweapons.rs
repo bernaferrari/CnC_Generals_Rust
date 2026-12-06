@@ -272,9 +272,9 @@ fn supply_center_one_shot_collector_uses_exit_interface() {
         "stealthed GLA stash must GrantTemporaryStealth on the starter worker"
     );
     assert!(
-        second.stealth_frames_granted > 0 && second.stealth_frames_granted <= 600,
+        second.stealth_update.frames_granted > 0 && second.stealth_update.frames_granted <= 600,
         "retail GrantTemporaryStealth 20000ms starts at 600 frames, got {}",
-        second.stealth_frames_granted
+        second.stealth_update.frames_granted
     );
     assert!(
         second
@@ -1135,7 +1135,7 @@ fn supply_dropoff_grants_authored_dock_stealth_and_preserves_permanent_grants() 
         logic.update_support_states(&[truck, center], 1.0 / 30.0).unwrap();
         let collector = logic.host_object(truck).unwrap();
         assert_eq!(collector.carried_supply_boxes(), 0, "{template}");
-        assert_eq!(collector.stealth_frames_granted, expected, "{template}");
+        assert_eq!(collector.stealth_update.frames_granted, expected, "{template}");
         assert_eq!(collector.status.stealthed, expected != 0 || initial_grant == Some(0), "{template}");
         ids.push(truck);
     }

@@ -55,6 +55,7 @@ pub struct ObjectSnapshot {
     // Physical state
     pub geometry: GeometryInfo,
     pub status: ObjectStatusSnapshot,
+    pub stealth: super::object_stealth::ObjectStealthSnapshot,
     pub lifecycle: Box<ObjectLifecycleSnapshot>,
     pub spawn_behavior: Option<Box<super::SpawnBehaviorSnapshot>>,
     pub health: Health,
@@ -155,6 +156,7 @@ pub struct StealthDetectorContinuation {
 impl ObjectSnapshot {
     pub(super) fn validate_module_continuations(&self) -> crate::save_load::SaveLoadResult<()> {
         use crate::save_load::SaveLoadError;
+        self.stealth.validate()?;
         if self.point_defense.iter().any(|module| module.target == Some(ObjectId(0))) {
             return Err(SaveLoadError::Corrupted(format!(
                 "invalid point-defense target for object {}",
@@ -248,15 +250,6 @@ pub struct ObjectStatusSnapshot {
     /// Serde default for older snapshots.
     #[serde(default)]
     pub camo_stealth_look: u8,
-    /// C++ StealthUpdate::m_detectionExpiresFrame (`StealthUpdate.cpp:1130`).
-    /// Absolute host logic frame when OBJECT_STATUS_DETECTED expires (0 = no timer).
-    /// Serde default for older snapshots — missing field must not leave DETECTED stuck.
-    #[serde(default)]
-    pub detection_expires_frame: u32,
-    /// C++ StealthUpdate::m_stealthAllowedFrame (`StealthUpdate.cpp:1127`).
-    /// Absolute host logic frame when the unit may re-cloak after a reveal.
-    #[serde(default)]
-    pub stealth_allowed_frame: u32,
     /// C++ OBJECT_STATUS_UNSELECTABLE (`Object.cpp` named m_status bits).
     #[serde(default)]
     pub unselectable: bool,
@@ -365,8 +358,6 @@ impl Default for ObjectStatusSnapshot {
             weapon_lock_type: WeaponLockType::NotLocked,
             weapon_lock_slot: 0,
             camo_stealth_look: 0,
-            detection_expires_frame: 0,
-            stealth_allowed_frame: 0,
             unselectable: false,
             deployed: false,
             disabled_script_disabled: false,

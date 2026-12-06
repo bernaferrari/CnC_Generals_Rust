@@ -931,7 +931,7 @@ fn strategy_center_stealth_detector_enable_residual() {
         let e = game_logic.host_object_mut(near_id).expect("near");
         e.apply_grant_stealth(frame);
     }
-    game_logic.frame = game_logic.host_object(near_id).unwrap().detection_expires_frame;
+    game_logic.frame = game_logic.host_object(near_id).unwrap().stealth_update.detection_expires_frame;
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
         game_logic
@@ -1005,7 +1005,7 @@ fn strategy_center_stealth_detector_detection_rate_residual() {
         let e = game_logic.host_object(enemy_id).expect("enemy");
         assert!(!e.status.detected, "the scan only marks the detection timer");
         assert_eq!(
-            e.detection_expires_frame, STRATEGY_CENTER_STEALTH_DETECTION_HOLD_FRAMES,
+            e.stealth_update.detection_expires_frame, STRATEGY_CENTER_STEALTH_DETECTION_HOLD_FRAMES,
             "markAsDetected(rate+1) residual hold must be 16 frames"
         );
     }
@@ -1044,7 +1044,7 @@ fn strategy_center_stealth_detector_detection_rate_residual() {
             "rate re-scan must refresh detected residual"
         );
         assert_eq!(
-            e.detection_expires_frame,
+            e.stealth_update.detection_expires_frame,
             STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES
                 + STRATEGY_CENTER_STEALTH_DETECTION_HOLD_FRAMES,
             "refresh hold residual = scan_frame + rate + 1"
@@ -2456,7 +2456,7 @@ fn radar_van_scan_fires_stealth_discover_feedback() {
         .expect("ping");
     run_detector_first_scan(&mut logic, ping);
     assert!(
-        logic.host_object(lotus).unwrap().detection_expires_frame > logic.frame,
+        logic.host_object(lotus).unwrap().stealth_update.detection_expires_frame > logic.frame,
         "first scan must mark the detection timer"
     );
     logic.frame += 1;

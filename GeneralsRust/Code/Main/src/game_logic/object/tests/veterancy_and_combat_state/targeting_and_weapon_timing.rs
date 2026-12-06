@@ -172,7 +172,7 @@ fn fire_at_reveals_on_the_stealth_update_when_attacking_is_forbidden() {
     assert!(!object.status.stealthed);
     assert!(object.innate_stealth);
     assert!(!object.status.detected);
-    assert_eq!(object.stealth_allowed_frame, 31);
+    assert_eq!(object.stealth_update.allowed_frame, 31);
     object.set_status_firing_weapon(false);
     let allowed = object.allowed_to_stealth(&data, facts, 30);
     object.apply_stealth_allowed(30, allowed, 30);

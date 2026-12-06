@@ -2334,11 +2334,11 @@ fn camo_netting_structure_attack_and_damage_reveal() {
         let o = game_logic.host_object(id).unwrap();
         assert!(o.innate_stealth, "StealthUpgrade sets CAN_STEALTH");
         assert!(!o.status.stealthed, "cloak waits StealthDelay");
-        assert!(o.stealth_allowed_frame > game_logic.frame);
+        assert!(o.stealth_update.allowed_frame > game_logic.frame);
     }
     let cloak_at = game_logic
         .host_object(tunnel_id)
-        .map(|o| o.stealth_allowed_frame)
+        .map(|o| o.stealth_update.allowed_frame)
         .unwrap_or(0);
     game_logic.frame = cloak_at;
     game_logic.update_stealth_and_detection().unwrap();
@@ -2359,7 +2359,7 @@ fn camo_netting_structure_attack_and_damage_reveal() {
     {
         let o = game_logic.host_object(tunnel_id).unwrap();
         assert!(!o.status.stealthed, "damage reveals CamoNetting structure");
-        assert!(o.stealth_allowed_frame > game_logic.frame);
+        assert!(o.stealth_update.allowed_frame > game_logic.frame);
     }
 
     // ATTACKING: IS_FIRING_WEAPON reveals.
@@ -2383,7 +2383,7 @@ fn camo_netting_structure_attack_and_damage_reveal() {
     game_logic.frame = game_logic
         .host_object(stinger_id)
         .unwrap()
-        .stealth_allowed_frame;
+        .stealth_update.allowed_frame;
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
         !game_logic.host_object(stinger_id).unwrap().status.stealthed,
@@ -2398,7 +2398,7 @@ fn camo_netting_structure_attack_and_damage_reveal() {
     game_logic.frame = game_logic
         .host_object(tunnel_id)
         .unwrap()
-        .stealth_allowed_frame
+        .stealth_update.allowed_frame
         .max(game_logic.frame);
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
@@ -2427,7 +2427,7 @@ fn camo_netting_structure_attack_and_damage_reveal() {
     }
     game_logic.mark_stealth_detected(tunnel_id, 0);
     assert!(!game_logic.host_object(tunnel_id).unwrap().status.detected);
-    assert!(game_logic.host_object(tunnel_id).unwrap().detection_expires_frame > game_logic.frame);
+    assert!(game_logic.host_object(tunnel_id).unwrap().stealth_update.detection_expires_frame > game_logic.frame);
     assert_eq!(
         game_logic.host_object(enemy_id).unwrap().target,
         Some(tunnel_id),

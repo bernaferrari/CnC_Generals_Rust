@@ -744,7 +744,7 @@ fn camouflage_upgrade_queue_complete_stealths_rebel() {
         !rebel.status.stealthed,
         "C++ StealthUpgrade.cpp:31 CAN_STEALTH only; StealthDelay not elapsed"
     );
-    let allowed = rebel.stealth_allowed_frame;
+    let allowed = rebel.stealth_update.allowed_frame;
     assert!(
         allowed > game_logic.frame,
         "StealthUpdate.cpp:739 must re-arm StealthDelay"
@@ -905,7 +905,7 @@ fn camouflage_residual_attack_breaks_and_idle_recloaks() {
     );
     let allowed = game_logic
         .host_object(rebel_id)
-        .map(|r| r.stealth_allowed_frame)
+        .map(|r| r.stealth_update.allowed_frame)
         .unwrap_or(0);
     assert!(
         allowed > game_logic.frame,

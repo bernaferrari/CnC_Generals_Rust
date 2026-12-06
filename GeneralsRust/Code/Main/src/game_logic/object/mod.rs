@@ -397,9 +397,6 @@ pub struct Object {
     /// C++ RepairDockUpdate runtime cache.
     #[serde(default)]
     pub(crate) repair_dock_cache: generals_sim::docking::RepairDockCache,
-    /// C++ StealthUpdate::m_framesGranted, decremented on each module update.
-    #[serde(default)]
-    pub stealth_frames_granted: u32,
 
     /// C++ HighlanderBody residual (cannot die from normal damage).
     pub highlander_body: bool,
@@ -1622,15 +1619,11 @@ pub struct Object {
     /// StealthDetectorUpdate configuration and current scan deadline.
     #[serde(default)]
     pub detector: generals_sim::stealth_detector::DetectorState,
-    /// Logic frame when OBJECT_STATUS_DETECTED expires (0 = no timer).
-    /// C++ StealthUpdate::m_detectionExpiresFrame residual.
-    pub detection_expires_frame: u32,
     /// C++ `OBJECT_STATUS_CAN_STEALTH`: set by StealthUpdate `InnateStealth`,
     /// `StealthUpgrade` and `receiveGrant`; the StealthUpdate cloaks only while set.
     pub innate_stealth: bool,
-    /// C++ StealthUpdate::m_enabled, independent of CAN_STEALTH.
     #[serde(default)]
-    pub stealth_update_enabled: bool,
+    pub stealth_update: generals_sim::object::stealth_update::StealthUpdateRuntime,
     /// Whether the module scheduler has woken this StealthUpdate.
     #[serde(default)]
     pub stealth_update_awake: bool,
@@ -1924,12 +1917,6 @@ pub struct Object {
     /// Fail-closed: not full drawable sub-object camo net mesh visual.
     #[serde(default = "default_one_f32")]
     pub camo_friendly_opacity: f32,
-    /// StealthUpdate pulse phase residual (radians) while cloaked.
-    #[serde(default)]
-    pub camo_opacity_pulse_phase: f32,
-    /// StealthUpdate pulse rate, initialized to 0.2 and retained by Xfer.
-    #[serde(default = "stealth::default_pulse_phase_rate")]
-    pub camo_opacity_pulse_phase_rate: f32,
     /// CamoNetting StealthLook residual (host of Drawable::setStealthLook).
     /// C++ `StealthLookType` / `HostCamoStealthLook` ordinals:
     /// 0=None, 1=VisibleFriendly, 2=DisguisedEnemy, 3=VisibleDetected,
@@ -1947,12 +1934,6 @@ pub struct Object {
     )]
     pub(crate) pending_second_material_pass: Option<f32>,
 
-    /// C++ `StealthUpdate::m_stealthAllowedFrame`: earliest frame allowed to cloak.
-    #[serde(default)]
-    pub stealth_allowed_frame: u32,
-    /// C++ `StealthUpdate::m_nextBlackMarketCheckFrame` (NO_BLACK_MARKET).
-    #[serde(default)]
-    pub stealth_next_black_market_check_frame: u32,
     /// C++ `Drawable::fadeIn` / `fadeOut` residual (0 none, 1 in, 2 out).
     #[serde(default)]
     pub drawable_fade_mode: u8,

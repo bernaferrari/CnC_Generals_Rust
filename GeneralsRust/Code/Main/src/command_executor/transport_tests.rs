@@ -1356,7 +1356,7 @@ fn execute_evacuate_marks_stealth_garrison_detected() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         n.set_status_stealthed(true);
-        n.stealth_allowed_frame = 0;
+        n.stealth_update.allowed_frame = 0;
         n.set_status_detected(false);
     }
     {
@@ -1364,7 +1364,7 @@ fn execute_evacuate_marks_stealth_garrison_detected() {
         assert!(
             exec.execute_evacuate(&[bunker]).expect("evacuate command") == CommandResult::Success);
     }
-    assert_eq!(logic.host_object(ninja).unwrap().detection_expires_frame, 30);
+    assert_eq!(logic.host_object(ninja).unwrap().stealth_update.detection_expires_frame, 30);
     logic.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     let n = logic.host_object(ninja).unwrap();

@@ -535,8 +535,8 @@ fn spawn_weapon_stealth_checks_child_eligibility_and_reveals_the_pack() {
     owner.host_object_mut(second).unwrap().innate_stealth = false;
     owner.update_stealth_and_detection().unwrap();
     assert!(!owner.host_object(parent).unwrap().status.stealthed);
-    assert_eq!(owner.host_object(first).unwrap().detection_expires_frame, owner.get_current_frame() as u32 + 60);
-    assert_eq!(owner.host_object(second).unwrap().detection_expires_frame, owner.get_current_frame() as u32 + 60);
+    assert_eq!(owner.host_object(first).unwrap().stealth_update.detection_expires_frame, owner.get_current_frame() as u32 + 60);
+    assert_eq!(owner.host_object(second).unwrap().stealth_update.detection_expires_frame, owner.get_current_frame() as u32 + 60);
     assert!(!peer.host_object(first).unwrap().status.detected);
 
     // Eligibility, not the current cloak or detection bit, controls the nest.
@@ -558,20 +558,20 @@ fn temporary_stealth_grant_expires_after_awake_updates() {
     let frame = world.get_frame();
     let object = world.host_object_mut(id).unwrap();
     object.apply_grant_stealth(frame);
-    object.stealth_frames_granted = 2;
+    object.stealth_update.frames_granted = 2;
     object.set_status_disabled_emp(true);
 
     world.update_stealth_and_detection().unwrap();
-    assert_eq!(world.host_object(id).unwrap().stealth_frames_granted, 2);
+    assert_eq!(world.host_object(id).unwrap().stealth_update.frames_granted, 2);
     assert!(world.host_object(id).unwrap().innate_stealth);
     world.host_object_mut(id).unwrap().set_status_disabled_emp(false);
 
     world.update_stealth_and_detection().unwrap();
-    assert_eq!(world.host_object(id).unwrap().stealth_frames_granted, 1);
+    assert_eq!(world.host_object(id).unwrap().stealth_update.frames_granted, 1);
     assert!(world.host_object(id).unwrap().innate_stealth);
     world.update_stealth_and_detection().unwrap();
     let object = world.host_object(id).unwrap();
-    assert_eq!(object.stealth_frames_granted, 0);
+    assert_eq!(object.stealth_update.frames_granted, 0);
     assert!(!object.innate_stealth);
     assert!(!object.status.stealthed);
     assert!(object.stealth_update_awake);
@@ -583,11 +583,11 @@ fn temporary_stealth_grant_expires_after_awake_updates() {
     let object = world.host_object_mut(commanded).unwrap();
     assert!(object.has_ai_update_interface());
     object.apply_grant_stealth(frame);
-    object.stealth_frames_granted = 10;
+    object.stealth_update.frames_granted = 10;
     object.last_command_source = 0; // CMD_FROM_PLAYER
     world.update_stealth_and_detection().unwrap();
     let object = world.host_object(commanded).unwrap();
-    assert_eq!(object.stealth_frames_granted, 0);
+    assert_eq!(object.stealth_update.frames_granted, 0);
     assert!(!object.innate_stealth);
     assert!(!object.status.stealthed);
 }

@@ -136,10 +136,10 @@ impl Object {
         let Some(data) = self.stealth_update_data().copied() else {
             return;
         };
-        self.stealth_allowed_frame = now.wrapping_add(data.stealth_delay_frames);
-        self.camo_opacity_pulse_phase_rate = super::STEALTH_UPDATE_PULSE_PHASE_RATE;
-        self.camo_opacity_pulse_phase = client_random.next_real(0.0, std::f32::consts::PI);
-        self.stealth_update_enabled = !data.disguises_as_team;
+        self.stealth_update.allowed_frame = now.wrapping_add(data.stealth_delay_frames);
+        self.stealth_update.pulse_phase_rate = super::STEALTH_UPDATE_PULSE_PHASE_RATE;
+        self.stealth_update.pulse_phase = client_random.next_real(0.0, std::f32::consts::PI);
+        self.stealth_update.enabled = !data.disguises_as_team;
         self.stealth_update_awake = !data.granted_by_special_power;
         if data.innate_stealth {
             self.innate_stealth = true;
@@ -160,8 +160,8 @@ impl Object {
     }
 
     /// Whether the enabled module is awake in the update scheduler.
-    pub(crate) fn stealth_update_runs(&self, _data: &StealthUpdateData) -> bool {
-        self.stealth_update_enabled && self.stealth_update_awake
+    pub(crate) fn stealth_update_runs(&self) -> bool {
+        self.stealth_update.enabled && self.stealth_update_awake
     }
 
     /// C++ `Weapon::getLastShotFrame() >= now - 1` for `slot`.
@@ -233,12 +233,12 @@ impl Object {
     /// roll `m_stealthAllowedFrame = now + stealthDelay` and drop STEALTHED.
     pub(crate) fn apply_stealth_allowed(&mut self, now: u32, allowed: bool, stealth_delay: u32) {
         if allowed {
-            if self.stealth_allowed_frame > now {
+            if self.stealth_update.allowed_frame > now {
                 return;
             }
             self.set_status_stealthed(true);
         } else {
-            self.stealth_allowed_frame = now.wrapping_add(stealth_delay);
+            self.stealth_update.allowed_frame = now.wrapping_add(stealth_delay);
             self.set_status_stealthed(false);
         }
     }
@@ -252,9 +252,9 @@ impl Object {
             self.clear_disguise();
         }
         if num_frames == 0 {
-            self.detection_expires_frame = now.wrapping_add(stealth_delay);
-        } else if self.detection_expires_frame < now.wrapping_add(num_frames) {
-            self.detection_expires_frame = now.wrapping_add(num_frames);
+            self.stealth_update.detection_expires_frame = now.wrapping_add(stealth_delay);
+        } else if self.stealth_update.detection_expires_frame < now.wrapping_add(num_frames) {
+            self.stealth_update.detection_expires_frame = now.wrapping_add(num_frames);
         }
     }
 }

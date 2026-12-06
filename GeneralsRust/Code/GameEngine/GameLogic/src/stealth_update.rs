@@ -1,4 +1,5 @@
 use crate::upgrade::UpgradeTemplatePlayerExt;
+use generals_sim::object::stealth_update::StealthUpdateRuntime;
 use std::any::Any;
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
@@ -130,13 +131,7 @@ pub struct StealthController {
     data: ModuleDataView<StealthUpdateModuleData>,
     object_id: ObjectID,
     is_stealthed: bool,
-    stealth_allowed_frame: UnsignedInt,
-    detection_expires_frame: UnsignedInt,
-    next_black_market_check_frame: UnsignedInt,
-    frames_granted: UnsignedInt,
-    enabled: Bool,
-    pulse_phase_rate: Real,
-    pulse_phase: Real,
+    runtime: StealthUpdateRuntime,
     disguise_as_player_index: Int,
     disguise_as_template_name: Option<String>,
     disguise_transition_frames: UnsignedInt,
@@ -151,12 +146,12 @@ impl std::fmt::Debug for StealthController {
         f.debug_struct("StealthController")
             .field("object_id", &self.object_id)
             .field("is_stealthed", &self.is_stealthed)
-            .field("stealth_allowed_frame", &self.stealth_allowed_frame)
-            .field("detection_expires_frame", &self.detection_expires_frame)
-            .field("frames_granted", &self.frames_granted)
-            .field("enabled", &self.enabled)
-            .field("pulse_phase_rate", &self.pulse_phase_rate)
-            .field("pulse_phase", &self.pulse_phase)
+            .field("stealth_allowed_frame", &self.runtime.allowed_frame)
+            .field("detection_expires_frame", &self.runtime.detection_expires_frame)
+            .field("frames_granted", &self.runtime.frames_granted)
+            .field("enabled", &self.runtime.enabled)
+            .field("pulse_phase_rate", &self.runtime.pulse_phase_rate)
+            .field("pulse_phase", &self.runtime.pulse_phase)
             .field("disguise_as_player_index", &self.disguise_as_player_index)
             .field("disguise_as_template_name", &self.disguise_as_template_name)
             .field(
@@ -204,13 +199,12 @@ impl StealthController {
             data,
             object_id,
             is_stealthed: false,
-            stealth_allowed_frame: now.saturating_add(stealth_delay),
-            detection_expires_frame: 0,
-            next_black_market_check_frame: 0,
-            frames_granted: 0,
-            enabled: starts_enabled,
-            pulse_phase_rate: 0.2,
-            pulse_phase: pulse,
+            runtime: StealthUpdateRuntime {
+                allowed_frame: now.saturating_add(stealth_delay),
+                enabled: starts_enabled,
+                pulse_phase: pulse,
+                ..Default::default()
+            },
             disguise_as_player_index: -1,
             disguise_as_template_name: None,
             disguise_transition_frames: 0,
@@ -308,7 +302,7 @@ impl StealthController {
             }
         }
 
-        if !self.enabled {
+        if !self.runtime.enabled {
             return Ok(());
         }
 
@@ -326,8 +320,8 @@ impl StealthController {
             return Ok(());
         }
 
-        if self.frames_granted > 0 {
-            self.frames_granted = self.frames_granted.saturating_sub(1);
+        if self.runtime.frames_granted > 0 {
+            let expired = self.runtime.tick_grant();
             let from_player = OBJECT_REGISTRY
                 .with_object(self.object_id, |obj_guard| {
                     obj_guard.get_ai().and_then(|ai| {
@@ -338,9 +332,7 @@ impl StealthController {
                 })
                 .flatten()
                 .unwrap_or(false);
-            if from_player {
-                let _ = self.receive_grant(false, 0, now);
-            } else if self.frames_granted == 0 {
+            if from_player || expired {
                 let _ = self.receive_grant(false, 0, now);
             }
         }
@@ -368,7 +360,7 @@ impl StealthController {
         }
 
         if allowed {
-            if now >= self.stealth_allowed_frame {
+            if now >= self.runtime.allowed_frame {
                 // C++ StealthUpdate.cpp:727-731 — SoundStealthOn when gaining STEALTHED.
                 if !was_stealthed {
                     play_object_stealth_sound(self.object_id, true);
@@ -377,7 +369,7 @@ impl StealthController {
                 self.is_stealthed = true;
             }
         } else {
-            self.stealth_allowed_frame = now.saturating_add(stealth_delay);
+            self.runtime.allowed_frame = now.saturating_add(stealth_delay);
             // C++ StealthUpdate.cpp:742-746 — destalth still plays SoundStealthOn.
             if was_stealthed {
                 play_object_stealth_sound(self.object_id, true);
@@ -387,7 +379,7 @@ impl StealthController {
             self.hint_detectable_while_unstealthed();
         }
 
-        let detected = self.detection_expires_frame > now;
+        let detected = self.runtime.detection_expires_frame > now;
         if detected {
             // C++ StealthUpdate.cpp:758-763 — first DETECTED plays SoundStealthOff.
             if !was_detected {
@@ -451,7 +443,7 @@ impl StealthController {
             let override_opacity = if opacity < 1.0 { 0.0 } else { 1.0 };
             self.set_drawable_opacity(opacity, Some(override_opacity));
             if self.disguise_transition_frames == 0 && !self.transitioning_to_disguise {
-                self.enabled = false;
+                self.runtime.enabled = false;
                 self.set_status_flag(ObjectStatusMaskType::STEALTHED, false)?;
                 self.set_status_flag(ObjectStatusMaskType::DETECTED, false)?;
                 self.is_stealthed = false;
@@ -460,9 +452,9 @@ impl StealthController {
             return Ok(false);
         }
 
-        let opacity = 0.5 + (self.pulse_phase.sin() * 0.5);
+        let opacity = 0.5 + (self.runtime.pulse_phase.sin() * 0.5);
         self.set_drawable_opacity(opacity, None);
-        self.pulse_phase += self.pulse_phase_rate;
+        self.runtime.pulse_phase += self.runtime.pulse_phase_rate;
         Ok(false)
     }
 
@@ -686,7 +678,7 @@ impl StealthController {
     }
 
     pub fn is_temporary_grant(&self) -> bool {
-        self.frames_granted > 0
+        self.runtime.frames_granted > 0
     }
 
     pub fn disguise_as_template(
@@ -701,7 +693,7 @@ impl StealthController {
                 .flatten()
                 .map(|player_id| player_id as Int)
                 .unwrap_or(0);
-            self.enabled = true;
+            self.runtime.enabled = true;
             self.transitioning_to_disguise = true;
             self.disguise_transition_frames = self.data.read().tuning.disguise_transition_frames;
             self.disguise_halfpoint_reached = false;
@@ -755,8 +747,8 @@ impl StealthController {
             ));
         }
 
-        self.enabled = true;
-        self.stealth_allowed_frame = TheGameLogic::get_frame();
+        self.runtime.enabled = true;
+        self.runtime.allowed_frame = TheGameLogic::get_frame();
         self.set_status_flag(ObjectStatusMaskType::CAN_STEALTH, true)?;
         self.set_status_flag(ObjectStatusMaskType::STEALTHED, true)?;
         self.is_stealthed = true;
@@ -795,9 +787,9 @@ impl StealthController {
 
         let now = TheGameLogic::get_frame();
         if num_frames == 0 {
-            self.detection_expires_frame = now.saturating_add(stealth_delay);
-        } else if self.detection_expires_frame < now.saturating_add(num_frames) {
-            self.detection_expires_frame = now.saturating_add(num_frames);
+            self.runtime.detection_expires_frame = now.saturating_add(stealth_delay);
+        } else if self.runtime.detection_expires_frame < now.saturating_add(num_frames) {
+            self.runtime.detection_expires_frame = now.saturating_add(num_frames);
         }
 
         self.set_detected_status();
@@ -924,10 +916,8 @@ impl StealthController {
         }
 
         if grant {
-            self.enabled = true;
+            self.runtime.grant(current_frame, frames);
             self.is_stealthed = true;
-            self.frames_granted = frames;
-            self.stealth_allowed_frame = current_frame;
             if let Some(object) = TheGameLogic::find_object_by_id(self.object_id)
                 .or_else(|| OBJECT_REGISTRY.get_object(self.object_id))
             {
@@ -938,10 +928,8 @@ impl StealthController {
             self.set_status_flag(ObjectStatusMaskType::CAN_STEALTH, true)?;
             self.set_status_flag(ObjectStatusMaskType::STEALTHED, true)?;
         } else {
-            self.enabled = false;
+            self.runtime.revoke_grant();
             self.is_stealthed = false;
-            self.frames_granted = 0;
-            self.stealth_allowed_frame = NEVER_FRAME;
             self.set_status_flag(ObjectStatusMaskType::CAN_STEALTH, false)?;
             self.set_status_flag(ObjectStatusMaskType::STEALTHED, false)?;
             // C++ StealthUpdate.cpp:203-213: markAsDetected is commented out; DETECTED untouched.
@@ -1026,9 +1014,9 @@ impl StealthController {
         }
 
         if (flags & STEALTH_ONLY_WITH_BLACK_MARKET) != 0
-            && self.next_black_market_check_frame < current_frame
+            && self.runtime.next_black_market_check_frame < current_frame
         {
-            self.next_black_market_check_frame = current_frame
+            self.runtime.next_black_market_check_frame = current_frame
                 .saturating_add(self.data.read().tuning.black_market_check_frames)
                 .saturating_add(game_logic_random_value(0, 10));
 
@@ -1401,18 +1389,18 @@ impl Snapshotable for StealthUpdateModule {
             .lock()
             .map_err(|_| "StealthUpdateModule: controller lock poisoned".to_string())?;
 
-        let mut stealth_allowed_frame = controller.stealth_allowed_frame;
+        let mut stealth_allowed_frame = controller.runtime.allowed_frame;
         xfer.xfer_unsigned_int(&mut stealth_allowed_frame)
             .map_err(|e| e.to_string())?;
-        let mut detection_expires_frame = controller.detection_expires_frame;
+        let mut detection_expires_frame = controller.runtime.detection_expires_frame;
         xfer.xfer_unsigned_int(&mut detection_expires_frame)
             .map_err(|e| e.to_string())?;
-        let mut enabled = controller.enabled;
+        let mut enabled = controller.runtime.enabled;
         xfer.xfer_bool(&mut enabled).map_err(|e| e.to_string())?;
-        let mut pulse_phase_rate = controller.pulse_phase_rate;
+        let mut pulse_phase_rate = controller.runtime.pulse_phase_rate;
         xfer.xfer_real(&mut pulse_phase_rate)
             .map_err(|e| e.to_string())?;
-        let mut pulse_phase = controller.pulse_phase;
+        let mut pulse_phase = controller.runtime.pulse_phase;
         xfer.xfer_real(&mut pulse_phase)
             .map_err(|e| e.to_string())?;
         let mut disguise_as_player_index = controller.disguise_as_player_index;
@@ -1436,7 +1424,7 @@ impl Snapshotable for StealthUpdateModule {
         let mut disguised = controller.disguised;
         xfer.xfer_bool(&mut disguised).map_err(|e| e.to_string())?;
         if version >= 2 {
-            let mut frames_granted = controller.frames_granted;
+            let mut frames_granted = controller.runtime.frames_granted;
             xfer.xfer_unsigned_int(&mut frames_granted)
                 .map_err(|e| e.to_string())?;
         }
@@ -1457,15 +1445,15 @@ impl Snapshotable for StealthUpdateModule {
             .lock()
             .map_err(|_| "StealthUpdateModule: controller lock poisoned".to_string())?;
 
-        xfer.xfer_unsigned_int(&mut controller.stealth_allowed_frame)
+        xfer.xfer_unsigned_int(&mut controller.runtime.allowed_frame)
             .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut controller.detection_expires_frame)
+        xfer.xfer_unsigned_int(&mut controller.runtime.detection_expires_frame)
             .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut controller.enabled)
+        xfer.xfer_bool(&mut controller.runtime.enabled)
             .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut controller.pulse_phase_rate)
+        xfer.xfer_real(&mut controller.runtime.pulse_phase_rate)
             .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut controller.pulse_phase)
+        xfer.xfer_real(&mut controller.runtime.pulse_phase)
             .map_err(|e| e.to_string())?;
         xfer.xfer_int(&mut controller.disguise_as_player_index)
             .map_err(|e| e.to_string())?;
@@ -1491,7 +1479,7 @@ impl Snapshotable for StealthUpdateModule {
         xfer.xfer_bool(&mut controller.disguised)
             .map_err(|e| e.to_string())?;
         if version >= 2 {
-            xfer.xfer_unsigned_int(&mut controller.frames_granted)
+            xfer.xfer_unsigned_int(&mut controller.runtime.frames_granted)
                 .map_err(|e| e.to_string())?;
         }
         if xfer.get_xfer_mode() == XferMode::Load {
@@ -1790,8 +1778,8 @@ mod tests {
                 assert!(!bits.contains(ObjectStatusMaskType::STEALTHED));
                 assert!(bits.contains(ObjectStatusMaskType::DETECTED));
             }
-            assert_eq!(controller.frames_granted, 0);
-            assert_eq!(controller.stealth_allowed_frame, NEVER_FRAME);
+            assert_eq!(controller.runtime.frames_granted, 0);
+            assert_eq!(controller.runtime.allowed_frame, NEVER_FRAME);
             OBJECT_REGISTRY.unregister_object(object_id);
             // Object drop tail needs a full AI runtime; this unit test only pins status bits.
             std::mem::forget(object);
@@ -1811,13 +1799,13 @@ mod tests {
         let now = TheGameLogic::get_frame();
 
         controller.mark_as_detected_for(11);
-        assert_eq!(controller.detection_expires_frame, now.saturating_add(11));
+        assert_eq!(controller.runtime.detection_expires_frame, now.saturating_add(11));
 
         controller.mark_as_detected_for(5);
-        assert_eq!(controller.detection_expires_frame, now.saturating_add(11));
+        assert_eq!(controller.runtime.detection_expires_frame, now.saturating_add(11));
 
         controller.mark_as_detected_for(0);
-        assert_eq!(controller.detection_expires_frame, now.saturating_add(3));
+        assert_eq!(controller.runtime.detection_expires_frame, now.saturating_add(3));
 
         OBJECT_REGISTRY.unregister_object(object_id);
     }
@@ -1842,19 +1830,19 @@ mod tests {
 
         {
             let mut controller = saved.controller.lock().unwrap();
-            controller.stealth_allowed_frame = 101;
-            controller.detection_expires_frame = 202;
-            controller.next_black_market_check_frame = 303;
-            controller.enabled = false;
-            controller.pulse_phase_rate = 0.37;
-            controller.pulse_phase = 1.25;
+            controller.runtime.allowed_frame = 101;
+            controller.runtime.detection_expires_frame = 202;
+            controller.runtime.next_black_market_check_frame = 303;
+            controller.runtime.enabled = false;
+            controller.runtime.pulse_phase_rate = 0.37;
+            controller.runtime.pulse_phase = 1.25;
             controller.disguise_as_player_index = 3;
             controller.disguise_as_template_name = Some("ChinaVehicleTroopCrawler".to_string());
             controller.disguise_transition_frames = 17;
             controller.disguise_halfpoint_reached = true;
             controller.transitioning_to_disguise = true;
             controller.disguised = true;
-            controller.frames_granted = 44;
+            controller.runtime.frames_granted = 44;
         }
 
         let mut save_xfer = MemoryXfer::save();
@@ -1869,12 +1857,12 @@ mod tests {
         assert_eq!(loaded.next_call_frame_and_phase, 0x5511);
 
         let controller = loaded.controller.lock().unwrap();
-        assert_eq!(controller.stealth_allowed_frame, 101);
-        assert_eq!(controller.detection_expires_frame, 202);
-        assert_eq!(controller.next_black_market_check_frame, 0);
-        assert!(!controller.enabled);
-        assert_eq!(controller.pulse_phase_rate, 0.37);
-        assert_eq!(controller.pulse_phase, 1.25);
+        assert_eq!(controller.runtime.allowed_frame, 101);
+        assert_eq!(controller.runtime.detection_expires_frame, 202);
+        assert_eq!(controller.runtime.next_black_market_check_frame, 0);
+        assert!(!controller.runtime.enabled);
+        assert_eq!(controller.runtime.pulse_phase_rate, 0.37);
+        assert_eq!(controller.runtime.pulse_phase, 1.25);
         assert_eq!(controller.disguise_as_player_index, 3);
         assert_eq!(
             controller.disguise_as_template_name.as_deref(),
@@ -1884,7 +1872,7 @@ mod tests {
         assert!(controller.disguise_halfpoint_reached);
         assert!(controller.transitioning_to_disguise);
         assert!(controller.disguised);
-        assert_eq!(controller.frames_granted, 44);
+        assert_eq!(controller.runtime.frames_granted, 44);
         assert!(controller.xfer_restore_disguise);
     }
 
@@ -1908,7 +1896,7 @@ mod tests {
                 Some("GLAVehicleBombTruck")
             );
             assert_eq!(controller.disguise_as_player_index, 0);
-            assert!(controller.enabled);
+            assert!(controller.runtime.enabled);
             assert!(controller.transitioning_to_disguise);
             assert_eq!(controller.disguise_transition_frames, 12);
             assert!(!controller.disguise_halfpoint_reached);
@@ -1947,7 +1935,7 @@ mod tests {
 
         controller.mark_as_detected();
         assert!(!controller.is_disguised());
-        assert!(controller.detection_expires_frame > 0);
+        assert!(controller.runtime.detection_expires_frame > 0);
 
         OBJECT_REGISTRY.unregister_object(object_id);
     }

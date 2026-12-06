@@ -387,7 +387,7 @@ mod tests {
         source
             .host_object_mut(grant)
             .unwrap()
-            .stealth_frames_granted = 42;
+            .stealth_update.frames_granted = 42;
         crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap()
@@ -396,17 +396,11 @@ mod tests {
     #[test]
     fn typed_stealth_grant_record_round_trips() {
         let snapshot = typed_stealth_grant_snapshot();
-        let typed = snapshot
-            .lifecycle_records
-            .stealth_grant
-            .clone()
-            .expect("typed STLG record");
+        let (&id, object) = snapshot.objects.first_key_value().unwrap();
+        let typed = object.stealth;
+        assert_eq!(typed.runtime.frames_granted, 42);
         let snapshot = round_trip(&snapshot);
-        assert_eq!(
-            snapshot.lifecycle_records.stealth_grant.as_ref(),
-            Some(&typed),
-            "typed save must preserve rows"
-        );
+        assert_eq!(snapshot.objects[&id].stealth, typed);
     }
 
     fn typed_helix_napalm_snapshot() -> WorldSnapshot {

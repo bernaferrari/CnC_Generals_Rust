@@ -738,7 +738,7 @@ fn friendly_stealth_opacity_pulses_across_logic_frames() {
     logic.frame = 0;
     logic.update_stealth_and_detection().unwrap();
     let opacity_a = logic.host_object(id).unwrap().camo_friendly_opacity;
-    let phase_a = logic.host_object(id).unwrap().camo_opacity_pulse_phase;
+    let phase_a = logic.host_object(id).unwrap().stealth_update.pulse_phase;
     let a = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap()
         .unit_render_inputs()
         .into_iter()
@@ -752,7 +752,7 @@ fn friendly_stealth_opacity_pulses_across_logic_frames() {
         .expect("repeated frame 0");
     assert_eq!(repeated.presentation_opacity, a.presentation_opacity);
     assert_eq!(
-        logic.host_object(id).unwrap().camo_opacity_pulse_phase,
+        logic.host_object(id).unwrap().stealth_update.pulse_phase,
         phase_a
     );
     for frame in 1..=8 {
@@ -760,7 +760,7 @@ fn friendly_stealth_opacity_pulses_across_logic_frames() {
         logic.update_stealth_and_detection().unwrap();
     }
     let opacity_b = logic.host_object(id).unwrap().camo_friendly_opacity;
-    assert!(logic.host_object(id).unwrap().camo_opacity_pulse_phase > phase_a);
+    assert!(logic.host_object(id).unwrap().stealth_update.pulse_phase > phase_a);
     let b = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap()
         .unit_render_inputs()
         .into_iter()

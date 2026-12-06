@@ -156,24 +156,3 @@ fn stealth_capability_restores_after_trigger_removal() {
     );
     assert!(!can_stealth(&peer, child));
 }
-
-#[test]
-fn stealth_save_reads_the_framed_record_when_its_timer_contains_the_tag() {
-    let mut source = world(STEALTH);
-    let (_, child) = spawn(&mut source);
-    let grant = u32::from_le_bytes(*b"STLG");
-    source
-        .host_object_mut(child)
-        .unwrap()
-        .stealth_frames_granted = grant;
-    let builder = SnapshotBuilder::new();
-    let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let mut restored = world(STEALTH);
-    builder
-        .restore_from_snapshot(&snapshot, &mut restored)
-        .unwrap();
-    assert_eq!(
-        restored.host_object(child).unwrap().stealth_frames_granted,
-        grant
-    );
-}

@@ -81,7 +81,7 @@ impl Object {
         if self.status.destroyed {
             return;
         }
-        self.stealth_update_enabled = true;
+        self.stealth_update.enabled = true;
         self.stealth_update_awake = true;
         self.disguise_pending_template = Some(template_name.to_string());
 
@@ -91,7 +91,7 @@ impl Object {
         self.set_status_disguised(false);
         self.set_status_stealthed(true);
         self.set_status_detected(false);
-        self.detection_expires_frame = 0;
+        self.stealth_update.detection_expires_frame = 0;
         self.status.disguise_transition_frames = self.stealth_update_data()
             .map_or(0, |data| data.disguise_transition_frames);
         self.set_status_disguise_transitioning_to(true);
@@ -133,8 +133,8 @@ impl Object {
         self.disguise_pending_player_id = None;
         self.set_status_stealthed(false);
         self.set_status_detected(false);
-        self.detection_expires_frame = 0;
-        self.stealth_update_enabled = false;
+        self.stealth_update.detection_expires_frame = 0;
+        self.stealth_update.enabled = false;
         self.stealth_update_awake = false;
         self.status.disguise_transition_frames = 0;
         self.set_status_disguise_transitioning_to(false);
@@ -196,12 +196,12 @@ impl Object {
         }
 
         if remaining == 0 && !self.status.disguise_transitioning_to {
-            self.stealth_update_enabled = false;
+            self.stealth_update.enabled = false;
             self.stealth_update_awake = false;
             // Finished removing disguise — clear stealth residual.
             self.set_status_stealthed(false);
             self.set_status_detected(false);
-            self.detection_expires_frame = 0;
+            self.stealth_update.detection_expires_frame = 0;
             self.status.disguise_transition_opacity = 1.0;
         }
 
@@ -264,8 +264,8 @@ impl Object {
         self.innate_stealth = true;
         self.set_status_stealthed(true);
         self.set_status_detected(false);
-        self.detection_expires_frame = 0;
-        self.stealth_allowed_frame = 0;
+        self.stealth_update.detection_expires_frame = 0;
+        self.stealth_update.allowed_frame = 0;
         self.camo_friendly_opacity = MINE_STEALTH_OPACITY_RESIDUAL;
         // Mines aren't auto-acquirable (MinefieldBehavior ctor).
         self.apply_mine_no_attack_from_ai();
@@ -282,7 +282,7 @@ impl Object {
     /// Clear DETECTED status (stealth may remain active).
     pub fn clear_detected(&mut self) {
         self.set_status_detected(false);
-        self.detection_expires_frame = 0;
+        self.stealth_update.detection_expires_frame = 0;
     }
 
     /// Break stealth entirely (script / disguise reveal path).
@@ -294,7 +294,7 @@ impl Object {
         }
         self.set_status_stealthed(false);
         self.set_status_detected(false);
-        self.detection_expires_frame = 0;
+        self.stealth_update.detection_expires_frame = 0;
     }
 
     /// C++ StealthUpdate.cpp:178-201 `receiveGrant(true)`:
@@ -304,12 +304,10 @@ impl Object {
         if self.status.destroyed || self.stealth_can_disguise() {
             return;
         }
-        self.stealth_update_enabled = true;
+        self.stealth_update.grant(now, 0);
         self.stealth_update_awake = true;
         self.innate_stealth = true;
         self.set_status_stealthed(true);
-        self.stealth_frames_granted = 0;
-        self.stealth_allowed_frame = now;
     }
 
     /// C++ StealthUpdate.cpp:203-214 `receiveGrant(false)`.
@@ -319,11 +317,9 @@ impl Object {
         if self.stealth_can_disguise() {
             return;
         }
-        self.stealth_update_enabled = false;
+        self.stealth_update.revoke_grant();
         self.innate_stealth = false;
         self.set_status_stealthed(false);
-        self.stealth_frames_granted = 0;
-        self.stealth_allowed_frame = u32::MAX;
         self.camo_friendly_opacity = 1.0;
     }
 
@@ -343,8 +339,8 @@ impl Object {
         } else {
             1.0
         };
-        let (op, _) = stealth_update_pulse_opacity(self.camo_opacity_pulse_phase, floor);
-        self.camo_opacity_pulse_phase += self.camo_opacity_pulse_phase_rate;
+        let (op, _) = stealth_update_pulse_opacity(self.stealth_update.pulse_phase, floor);
+        self.stealth_update.pulse_phase += self.stealth_update.pulse_phase_rate;
         self.camo_friendly_opacity = op;
     }
 
@@ -669,11 +665,7 @@ pub fn drawable_explicit_fade_opacity(mode: u8, start_frame: u32, frames: u32, n
 }
 
 /// C++ `StealthUpdate` pulse rate (`m_pulsePhaseRate = 0.2`).
-pub const STEALTH_UPDATE_PULSE_PHASE_RATE: f32 = 0.2;
-
-pub(super) fn default_pulse_phase_rate() -> f32 {
-    STEALTH_UPDATE_PULSE_PHASE_RATE
-}
+pub use generals_sim::object::stealth_update::STEALTH_UPDATE_PULSE_PHASE_RATE;
 
 /// C++ `StealthUpdate.cpp:668-670` + `Drawable::setEffectiveOpacity`.
 ///
@@ -1051,7 +1043,7 @@ mod stealth_grant_tests {
         }
         assert!(!unit.status.stealthed);
         assert!(unit.innate_stealth);
-        assert_eq!(unit.stealth_allowed_frame, 50);
+        assert_eq!(unit.stealth_update.allowed_frame, 50);
         unit.set_status_firing_weapon(false);
         let allowed = unit.allowed_to_stealth(&data, facts, 40);
         unit.apply_stealth_allowed(40, allowed, 30);
@@ -1237,12 +1229,12 @@ mod stealth_grant_tests {
             "cloaked unit must pulse away from full opacity, got {}",
             hero.camo_friendly_opacity
         );
-        assert!(hero.camo_opacity_pulse_phase > 0.0);
-        let phase_after = hero.camo_opacity_pulse_phase;
+        assert!(hero.stealth_update.pulse_phase > 0.0);
+        let phase_after = hero.stealth_update.pulse_phase;
         hero.status.stealthed = false;
         hero.apply_stealth_update_pulse(&data);
         assert!((hero.camo_friendly_opacity - 1.0).abs() < 1e-4);
-        assert!(hero.camo_opacity_pulse_phase > phase_after);
+        assert!(hero.stealth_update.pulse_phase > phase_after);
     }
 
 
@@ -1257,7 +1249,7 @@ mod stealth_grant_tests {
             super::Team::GLA,
         );
         worker.apply_grant_stealth(10);
-        worker.stealth_frames_granted = 600;
+        worker.stealth_update.frames_granted = 600;
         worker.camo_friendly_opacity = 0.5;
         assert!(worker.innate_stealth);
         assert!(worker.status.stealthed);
@@ -1268,8 +1260,8 @@ mod stealth_grant_tests {
             "receiveGrant(false) clears CAN_STEALTH"
         );
         assert!(!worker.status.stealthed);
-        assert_eq!(worker.stealth_frames_granted, 0);
-        assert_eq!(worker.stealth_allowed_frame, u32::MAX);
+        assert_eq!(worker.stealth_update.frames_granted, 0);
+        assert_eq!(worker.stealth_update.allowed_frame, u32::MAX);
         assert!((worker.camo_friendly_opacity - 1.0).abs() < 1e-5);
         let facts = StealthWorldFacts { owner_can_stealth: worker.innate_stealth, ..Default::default() };
         assert!(!worker.allowed_to_stealth(&StealthUpdateData::default(), facts, 700));

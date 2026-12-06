@@ -2543,14 +2543,14 @@ fn detector_scan_applies_same_map_status_to_garrison_container_not_rider() {
     logic.update_stealth_and_detection().unwrap();
 
     assert!(
-        logic.host_object(on_rider).unwrap().detection_expires_frame > logic.frame,
+        logic.host_object(on_rider).unwrap().stealth_update.detection_expires_frame > logic.frame,
         "same-map container must admit its stealth-module riders"
     );
     assert_eq!(
         logic
             .host_object(off_rider)
             .unwrap()
-            .detection_expires_frame,
+            .stealth_update.detection_expires_frame,
         0,
         "off-map container must be rejected before C++ inspects its riders"
     );
@@ -2582,7 +2582,7 @@ fn overlapping_detectors_each_refresh_detection() {
 
     logic.frame = 1;
     logic.update_stealth_and_detection().unwrap();
-    assert_eq!(logic.host_object(target).unwrap().detection_expires_frame, 22);
+    assert_eq!(logic.host_object(target).unwrap().stealth_update.detection_expires_frame, 22);
     logic.frame = 2;
     logic.update_stealth_and_detection().unwrap();
     assert!(logic.host_object(target).unwrap().status.detected);
@@ -2618,7 +2618,7 @@ fn detected_hero_wakes_idle_enemies() {
         let b = logic.host_object_mut(burton).unwrap();
         b.apply_grant_stealth(0);
         b.set_status_detected(false);
-        b.stealth_allowed_frame = 0;
+        b.stealth_update.allowed_frame = 0;
     }
 
     let detector = logic
@@ -2785,7 +2785,7 @@ fn camo_netting_destalths_without_black_market() {
         t.innate_stealth = true;
         t.set_status_stealthed(true);
         t.set_status_attacking(false);
-        t.stealth_allowed_frame = 0;
+        t.stealth_update.allowed_frame = 0;
     }
     logic.frame = 1;
     logic.update_stealth_and_detection().unwrap();
@@ -2797,8 +2797,8 @@ fn camo_netting_destalths_without_black_market() {
     let market = spawn_live_black_market(&mut logic, Team::GLA, Vec3::new(-80.0, 0.0, 0.0));
     {
         let t = logic.host_object_mut(tunnel_id).unwrap();
-        t.stealth_allowed_frame = 0;
-        t.stealth_next_black_market_check_frame = 0;
+        t.stealth_update.allowed_frame = 0;
+        t.stealth_update.next_black_market_check_frame = 0;
     }
 
     logic.frame = 2;
@@ -2816,7 +2816,7 @@ fn camo_netting_destalths_without_black_market() {
     logic
         .host_object_mut(tunnel_id)
         .unwrap()
-        .stealth_next_black_market_check_frame = 0;
+        .stealth_update.next_black_market_check_frame = 0;
     logic.frame = 3;
     logic.update_stealth_and_detection().unwrap();
     assert!(
@@ -2949,7 +2949,7 @@ fn stealth_attack_move_does_not_destalth() {
         let b = logic.host_object_mut(burton).unwrap();
         b.apply_grant_stealth(0);
         b.set_status_stealthed(true);
-        b.stealth_allowed_frame = 0;
+        b.stealth_update.allowed_frame = 0;
         b.set_ai_state(
             AIState::AttackMoving,
             0,
@@ -3062,7 +3062,7 @@ fn riders_attacking_forbidden_requires_exact_attacking_status_not_ai_attack_stat
         let t = logic.host_object_mut(transport).unwrap();
         t.passengers_allowed_to_fire = true;
         t.innate_stealth = true;
-        t.stealth_allowed_frame = 0;
+        t.stealth_update.allowed_frame = 0;
         t.set_status_stealthed(false);
     }
 
@@ -3121,7 +3121,7 @@ fn detector_direct_scan_requires_target_stealth_update_module() {
     logic.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     let target = logic.host_object(bare_stealth).unwrap();
-    assert_eq!(target.detection_expires_frame, 0);
+    assert_eq!(target.stealth_update.detection_expires_frame, 0);
     assert!(
         logic
             .queued_audio_events
@@ -3184,7 +3184,7 @@ fn detector_scans_stealth_module_riders_even_when_currently_unstealthed() {
     logic.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     assert!(
-        logic.host_object(rider).unwrap().detection_expires_frame > logic.frame,
+        logic.host_object(rider).unwrap().stealth_update.detection_expires_frame > logic.frame,
         "C++ scans contained riders by StealthUpdate ownership, not current STEALTHED state"
     );
 }
@@ -3239,7 +3239,7 @@ fn detector_scan_queues_ir_ping_and_heat_vision() {
     logic.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     let target = logic.host_object(burton).unwrap();
-    assert!(target.detection_expires_frame > logic.frame);
+    assert!(target.stealth_update.detection_expires_frame > logic.frame);
     assert!(
         target.pending_second_material_pass() == Some(1.0),
         "first-spot must arm heat-vision second pass"
@@ -3462,7 +3462,7 @@ fn detector_ir_grid_refreshes_on_already_detected_scan() {
 
     logic.frame = 1;
     logic.update_stealth_and_detection().unwrap();
-    assert!(logic.host_object(stealth).unwrap().detection_expires_frame > logic.frame);
+    assert!(logic.host_object(stealth).unwrap().stealth_update.detection_expires_frame > logic.frame);
     let first: Vec<_> = logic
         .combat_particles()
         .active_systems()

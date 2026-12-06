@@ -2313,7 +2313,7 @@ mod tests {
             let h = logic.host_object_mut(hid).expect("hijacker mut");
             assert!(h.innate_stealth, "authored InnateStealth sets CAN_STEALTH");
             h.set_status_stealthed(false);
-            h.stealth_allowed_frame = 75;
+            h.stealth_update.allowed_frame = 75;
         }
 
         assert!(

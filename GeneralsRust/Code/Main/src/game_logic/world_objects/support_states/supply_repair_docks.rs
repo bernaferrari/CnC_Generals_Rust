@@ -1091,7 +1091,7 @@ impl GameLogic {
         let Some(unit) = self.objects.get(&unit_id) else {
             return;
         };
-        let unit_is_temp = unit.stealth_frames_granted > 0;
+        let unit_is_temp = unit.stealth_update.frames_granted > 0;
         let unit_can_stealth = unit.innate_stealth;
         if !crate::game_logic::host_supply_gather::should_grant_temporary_stealth(
             center_stealthed,

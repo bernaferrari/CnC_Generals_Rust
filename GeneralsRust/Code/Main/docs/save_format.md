@@ -32,6 +32,9 @@ The world stores objects by ObjectId, including disable masks and their
 deadlines, script flags, aircraft countermeasures, and active crate
 pickups. Each object record also stores its owner, target, and supply inventory.
 Health, experience, and the current route and cursor travel with the object.
+Each object also carries its stealth capability, grant, cloak and detection
+deadlines, and opacity pulse. The Black Market check starts from its
+constructor value after load, as it does in C++.
 An aircraft following linked waypoints also saves its current map waypoint.
 The receiving map supplies the outgoing links when that leg ends.
 The world includes ordered requests and pickup history. Player records carry

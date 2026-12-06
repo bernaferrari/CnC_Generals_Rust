@@ -988,7 +988,7 @@ fn enemy_may_enter_stealth_garrison_only_civilian_and_kick() {
     if let Some(n) = logic.host_object_mut(ninja_id) {
         n.owner_player_id = Some(0);
         n.status.detected = false;
-        n.stealth_allowed_frame = 0;
+        n.stealth_update.allowed_frame = 0;
     }
     assert!(
         logic
@@ -1010,7 +1010,7 @@ fn enemy_may_enter_stealth_garrison_only_civilian_and_kick() {
         "C++ lets a non-owner Enter a stealth-garrison-only civilian"
     );
     logic.kick_other_controller_occupants_for_enter(bunker, enemy).unwrap();
-    assert_eq!(logic.host_object(ninja_id).unwrap().detection_expires_frame, 30);
+    assert_eq!(logic.host_object(ninja_id).unwrap().stealth_update.detection_expires_frame, 30);
     logic.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     let ninja = logic.host_object(ninja_id).unwrap();

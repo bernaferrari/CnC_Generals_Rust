@@ -576,19 +576,19 @@ fn publication_preserves_stealth_and_detection_deadlines() {
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.stealth_allowed_frame = 300;
-        o.detection_expires_frame = 450;
-        o.camo_opacity_pulse_phase = 1.25;
+        o.stealth_update.allowed_frame = 300;
+        o.stealth_update.detection_expires_frame = 450;
+        o.stealth_update.pulse_phase = 1.25;
         o.queue_second_material_pass(1.0);
     }
     let _frame = publish(&mut logic);
     let o = logic.host_object(oid).unwrap();
 
     assert_eq!(
-        (o.stealth_allowed_frame, o.detection_expires_frame),
+        (o.stealth_update.allowed_frame, o.stealth_update.detection_expires_frame),
         (300, 450)
     );
-    assert_eq!(o.camo_opacity_pulse_phase, 1.25);
+    assert_eq!(o.stealth_update.pulse_phase, 1.25);
 }
 
 #[test]

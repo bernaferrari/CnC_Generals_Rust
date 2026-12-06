@@ -70,8 +70,8 @@ impl StealthUpdateModule {
 }
 impl StealthController {
     fn initialize_at(&mut self, frame: u32, pulse: f32) {
-        self.stealth_allowed_frame = frame.wrapping_add(self.data.read().tuning.stealth_delay_frames);
-        self.pulse_phase = pulse;
+        self.runtime.allowed_frame = frame.wrapping_add(self.data.read().tuning.stealth_delay_frames);
+        self.runtime.pulse_phase = pulse;
         self.native_ready = true;
     }
     pub(crate) fn validate_native_owner(
@@ -96,7 +96,7 @@ impl StealthController {
         self.data.read().tuning.use_rider_stealth
     }
     pub(crate) fn birth_deadline(&self) -> u32 {
-        self.stealth_allowed_frame
+        self.runtime.allowed_frame
     }
     pub(crate) fn is_native_ready(&self) -> bool {
         self.native_ready
@@ -117,15 +117,15 @@ impl StealthController {
             self.disguise_halfpoint_reached = false;
         }
         if frames == 0 {
-            self.detection_expires_frame = frame.wrapping_add(self.data.read().tuning.stealth_delay_frames);
-        } else if self.detection_expires_frame < frame.wrapping_add(frames) {
-            self.detection_expires_frame = frame.wrapping_add(frames);
+            self.runtime.detection_expires_frame = frame.wrapping_add(self.data.read().tuning.stealth_delay_frames);
+        } else if self.runtime.detection_expires_frame < frame.wrapping_add(frames) {
+            self.runtime.detection_expires_frame = frame.wrapping_add(frames);
         }
         // CPP markAsDetected changes the deadline; update observes it later.
         // It does not set DETECTED/STEALTHED immediately as the old adapter does.
         disguise
     }
     pub(crate) fn detection_deadline(&self) -> u32 {
-        self.detection_expires_frame
+        self.runtime.detection_expires_frame
     }
 }

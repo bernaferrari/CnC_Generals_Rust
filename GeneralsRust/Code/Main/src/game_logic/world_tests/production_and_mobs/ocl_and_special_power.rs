@@ -482,7 +482,7 @@ fn listening_outpost_residual_capacity_detect_and_payload() {
     );
     assert!(outpost.innate_stealth);
     assert_eq!(
-        outpost.stealth_allowed_frame,
+        outpost.stealth_update.allowed_frame,
         LISTENING_OUTPOST_STEALTH_DELAY_FRAMES
     );
     // InitialPayload TankHunter × 2 residual docks when payload template available.
@@ -648,7 +648,7 @@ fn listening_outpost_residual_detect_stealth_in_range() {
     let allowed = game_logic
         .host_object(outpost_id)
         .unwrap()
-        .stealth_allowed_frame;
+        .stealth_update.allowed_frame;
     game_logic.frame = allowed;
     game_logic.update_stealth_and_detection().unwrap();
     {

@@ -1463,8 +1463,8 @@ End
             )
             .expect("stage RNG continuation save");
             assert_eq!(
-                staged.logic.host_object(stealth_id).unwrap().camo_opacity_pulse_phase,
-                source.host_object(stealth_id).unwrap().camo_opacity_pulse_phase,
+                staged.logic.host_object(stealth_id).unwrap().stealth_update.pulse_phase,
+                source.host_object(stealth_id).unwrap().stealth_update.pulse_phase,
                 "actual staged restoration overlays the constructor draw with saved phase"
             );
             fn is_continuation(

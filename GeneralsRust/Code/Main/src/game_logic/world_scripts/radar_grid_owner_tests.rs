@@ -194,7 +194,7 @@ fn mounted_radar_scan_reveals_and_detects_without_a_projected_grid() {
                 .update_radar_van_pings_with_effects(&mut effects)
                 .unwrap();
             world.update_radar_scans_with_effects(&mut effects);
-            assert!(world.host_object(target).unwrap().detection_expires_frame > world.frame);
+            assert!(world.host_object(target).unwrap().stealth_update.detection_expires_frame > world.frame);
             world.frame += 1;
             world
                 .update_stealth_and_detection_with_effects(&mut effects)

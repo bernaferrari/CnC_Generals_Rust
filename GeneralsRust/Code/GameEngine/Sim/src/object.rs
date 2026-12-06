@@ -35,6 +35,7 @@ pub mod proximity_updates;
 mod roster;
 pub mod slow_death;
 pub mod spawn_behavior;
+pub mod stealth_update;
 mod vision_spies;
 pub use vision_spies::VisionSpies;
 pub use generals_game_domain::body::BodyDamageType;

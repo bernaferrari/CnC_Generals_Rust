@@ -208,7 +208,6 @@ impl SnapshotBuilder {
             subdual: snapshot::subdual_persist::capture_record(game_logic)?,
             supply_drops: snapshot::supply_drop_persist::capture_record(game_logic)?,
             warehouse_crippling: snapshot::warehouse_crippling_persist::capture_record(game_logic)?,
-            stealth_grant: snapshot::stealth_grant_persist::capture_record(game_logic)?,
             battle_plans: snapshot::battle_plan_persist::capture_record(game_logic)?,
             booby_traps: snapshot::booby_trap_persist::capture_record(game_logic)?,
             weapon_sets: snapshot::weapon_set_persist::capture_record(game_logic)?,
@@ -618,11 +617,6 @@ impl SnapshotBuilder {
         let object_order = &snapshot.lifecycle_records.object_order;
         let native_die =
             super::super::native_die_persist::decode(&snapshot.lifecycle_records.native_die)?;
-        let stealth_grants =
-            super::super::stealth_grant_persist::prepare(
-                snapshot.lifecycle_records.stealth_grant.as_deref(),
-                &snapshot.objects,
-            )?;
         let power_plant_rods =
             super::super::power_plant_rods_persist::prepare(
                 snapshot.lifecycle_records.power_plant_rods.as_deref(),
@@ -1109,7 +1103,11 @@ impl SnapshotBuilder {
             snapshot.lifecycle_records.neutron_slow_death.as_ref(),
             game_logic,
         )?;
-        super::super::stealth_grant_persist::apply(stealth_grants, game_logic);
+        for (&id, saved) in &snapshot.objects {
+            if let Some(object) = game_logic.host_object_mut(id) {
+                saved.stealth.apply(object);
+            }
+        }
         super::super::weapon_leech_persist::apply(
             snapshot.lifecycle_records.weapon_leech.as_deref(),
             game_logic,

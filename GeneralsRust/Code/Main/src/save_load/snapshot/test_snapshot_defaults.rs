@@ -14,6 +14,7 @@ pub(super) fn default_object_snapshot() -> ObjectSnapshot {
         producer_id: None,
         geometry: GeometryInfo::default(),
         status: ObjectStatusSnapshot::default(),
+        stealth: Default::default(),
         health: Health {
             current: 0.0,
             maximum: 0.0,

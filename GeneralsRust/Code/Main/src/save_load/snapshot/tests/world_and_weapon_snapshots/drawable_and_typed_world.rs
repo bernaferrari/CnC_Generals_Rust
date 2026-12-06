@@ -62,15 +62,15 @@ fn stealth_detection_expires_frame_survives_snapshot_and_clears_detected() {
         let obj = source.host_object_mut(id).expect("obj");
         obj.status.stealthed = true;
         obj.status.detected = true;
-        obj.detection_expires_frame = 100;
-        obj.stealth_allowed_frame = 80;
+        obj.stealth_update.detection_expires_frame = 100;
+        obj.stealth_update.allowed_frame = 80;
     }
 
     let builder = SnapshotBuilder::new();
     let snap = builder.create_world_snapshot(&source).expect("snap");
     let obj_snap = snap.objects.get(&id).expect("obj snap");
-    assert_eq!(obj_snap.status.detection_expires_frame, 100);
-    assert_eq!(obj_snap.status.stealth_allowed_frame, 80);
+    assert_eq!(obj_snap.stealth.runtime.detection_expires_frame, 100);
+    assert_eq!(obj_snap.stealth.runtime.allowed_frame, 80);
     assert!(obj_snap.status.detected);
     assert!(obj_snap.status.stealthed);
 
@@ -81,8 +81,8 @@ fn stealth_detection_expires_frame_survives_snapshot_and_clears_detected() {
         .expect("restore");
     {
         let obj = restored.host_object(id).expect("restored obj");
-        assert_eq!(obj.detection_expires_frame, 100);
-        assert_eq!(obj.stealth_allowed_frame, 80);
+        assert_eq!(obj.stealth_update.detection_expires_frame, 100);
+        assert_eq!(obj.stealth_update.allowed_frame, 80);
         assert!(obj.status.detected);
         assert!(obj.status.stealthed);
     }
@@ -96,7 +96,7 @@ fn stealth_detection_expires_frame_survives_snapshot_and_clears_detected() {
             obj.status.detected,
             "DETECTED must hold before expiry frame"
         );
-        assert_eq!(obj.detection_expires_frame, 100);
+        assert_eq!(obj.stealth_update.detection_expires_frame, 100);
     }
 
     // At expiry: host gate `frame >= detection_expires_frame` clears DETECTED.
@@ -111,7 +111,7 @@ fn stealth_detection_expires_frame_survives_snapshot_and_clears_detected() {
         obj.status.stealthed,
         "stealth remains after detection expires"
     );
-    assert_eq!(obj.detection_expires_frame, 100);
+    assert_eq!(obj.stealth_update.detection_expires_frame, 100);
 }
 
 #[test]

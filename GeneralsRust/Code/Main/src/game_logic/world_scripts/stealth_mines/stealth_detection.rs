@@ -745,7 +745,7 @@ impl GameLogic {
                 use generals_sim::object::ObjectStatusMaskType as Mask;
                 let configured = Mask::from_bits_retain(data.hint_detectable_status);
                 !obj.status.stealthed
-                    && obj.stealth_update_runs(&data)
+                    && obj.stealth_update_runs()
                     && local_owner
                     && ((configured.contains(Mask::IS_FIRING_WEAPON) && obj.status.is_firing_weapon)
                         || (configured.contains(Mask::IS_USING_ABILITY) && obj.status.using_ability))

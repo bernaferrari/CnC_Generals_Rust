@@ -473,34 +473,31 @@ fn versioned_archive_roundtrip_preserves_typed_stealth_grant_record() {
     {
         let object = source.host_object_mut(grant).unwrap();
         object.innate_stealth = true;
-        object.stealth_update_enabled = true;
+        object.stealth_update.enabled = true;
         object.stealth_update_awake = true;
-        object.stealth_frames_granted = 42;
-        object.camo_opacity_pulse_phase_rate = 0.2;
-        object.camo_opacity_pulse_phase = 1.25;
+        object.stealth_update.frames_granted = 42;
+        object.stealth_update.allowed_frame = 17;
+        object.stealth_update.detection_expires_frame = 103;
+        object.stealth_update.next_black_market_check_frame = 777;
+        object.stealth_update.pulse_phase_rate = 0.2;
+        object.stealth_update.pulse_phase = 1.25;
     }
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let typed = snapshot
-        .lifecycle_records
-        .stealth_grant
-        .clone()
-        .expect("typed STLG continuation must be captured");
-    let rows = &typed;
-    assert_eq!(rows[0].object_id, grant);
-    assert_eq!(rows[0].pulse_phase_bits, 1.25f32.to_bits());
+    let typed = snapshot.objects[&grant].stealth;
+    assert_eq!(typed.runtime.pulse_phase.to_bits(), 1.25f32.to_bits());
 
     let encoded = encode_snapshot_archive(&snapshot, &fixture_save_info());
     let archive = decode_versioned_archive(&encoded);
     assert_eq!(
-        archive.snapshot.lifecycle_records.stealth_grant.as_ref(),
-        Some(&typed),
-        "typed STLG state must survive compressed archive encoding"
+        archive.snapshot.objects[&grant].stealth,
+        typed,
+        "typed stealth state must survive compressed archive encoding"
     );
     assert_eq!(
         encode_versioned_archive(&archive),
         encoded,
-        "compressed archive must re-encode to exact bits after typed STLG decode"
+        "compressed archive must re-encode to exact bits after typed stealth decode"
     );
 
     let mut restored = GameLogic::new();
@@ -511,11 +508,14 @@ fn versioned_archive_roundtrip_preserves_typed_stealth_grant_record() {
         .unwrap();
     let object = restored.host_object(grant).unwrap();
     assert!(object.innate_stealth);
-    assert!(object.stealth_update_enabled);
+    assert!(object.stealth_update.enabled);
     assert!(object.stealth_update_awake);
-    assert_eq!(object.stealth_frames_granted, 42);
-    assert_eq!(object.camo_opacity_pulse_phase_rate, 0.2);
-    assert_eq!(object.camo_opacity_pulse_phase, 1.25);
+    assert_eq!(object.stealth_update.frames_granted, 42);
+    assert_eq!(object.stealth_update.allowed_frame, 17);
+    assert_eq!(object.stealth_update.detection_expires_frame, 103);
+    assert_eq!(object.stealth_update.next_black_market_check_frame, 0);
+    assert_eq!(object.stealth_update.pulse_phase_rate, 0.2);
+    assert_eq!(object.stealth_update.pulse_phase, 1.25);
 }
 
 #[test]

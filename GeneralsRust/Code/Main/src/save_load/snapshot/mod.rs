@@ -136,7 +136,7 @@ mod power_plant_rods_persist;
 pub(crate) mod projectile_stream_persist;
 mod score_keeper_persist;
 mod script_lists_persist;
-mod stealth_grant_persist;
+mod object_stealth;
 mod supply_drop_persist;
 mod warehouse_crippling_persist;
 mod weapon_leech_persist;

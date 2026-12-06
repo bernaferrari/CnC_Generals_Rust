@@ -48,7 +48,7 @@ fn hero_spawn_waits_stealth_delay() {
             b.stealth_update_data().map(|d| d.stealth_delay_frames),
             Some(BURTON_STEALTH_DELAY_FRAMES)
         );
-        assert_eq!(b.stealth_allowed_frame, BURTON_STEALTH_DELAY_FRAMES);
+        assert_eq!(b.stealth_update.allowed_frame, BURTON_STEALTH_DELAY_FRAMES);
     }
     game_logic.update_stealth_and_detection().unwrap();
     assert!(

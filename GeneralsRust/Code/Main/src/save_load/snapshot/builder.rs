@@ -91,6 +91,7 @@ impl SnapshotBuilder {
                 radius: object.thing().geometry.radius,
             },
             status,
+            stealth: super::object_stealth::ObjectStealthSnapshot::capture(object)?,
             lifecycle: {
                 let mut lifecycle = object.capture_object_lifecycle().map_err(|error| {
                     SaveLoadError::Corrupted(format!("lifecycle capture object {}: {error}", object.id.0))
@@ -213,8 +214,6 @@ impl SnapshotBuilder {
             weapon_lock_type: object.weapon_lock_type,
             weapon_lock_slot: object.weapon_lock_slot,
             camo_stealth_look: object.camo_stealth_look,
-            detection_expires_frame: object.detection_expires_frame,
-            stealth_allowed_frame: object.stealth_allowed_frame,
             unselectable: object.status.unselectable,
             deployed: object.status.deployed,
             disabled_script_disabled: object.status.disabled_script_disabled,

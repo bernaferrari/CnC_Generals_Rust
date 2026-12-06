@@ -222,10 +222,12 @@ impl SnapshotBuilder {
         validate_object_transform(snapshot)?;
         snapshot.validate_geometry_and_layer()?;
         snapshot.validate_receiving_body(game_logic)?;
+        snapshot.stealth.validate()?;
         self.restore_object_with_context(
             snapshot, None, false, game_logic,
         )?;
         if let Some(object) = game_logic.host_object_mut(snapshot.id) {
+            snapshot.stealth.apply(object);
             Self::restore_weapon_barrel_cursors(object, snapshot);
         }
         Ok(())
@@ -575,9 +577,11 @@ impl SnapshotBuilder {
             temporary_weapons,
             game_logic.body_damage_policy(),
         );
-        // StealthUpdate constructor (InnateStealth CAN_STEALTH); the saved
-        // m_stealthAllowedFrame overlays it in restore_object_status.
+        // StealthUpdate construction consumes the client pulse draw before
+        // restore overwrites the saved module state and CAN_STEALTH.
         object.construct_stealth_update(frame, &mut game_logic.session_view.client_random);
+        object.stealth_update.allowed_frame = snapshot.stealth.runtime.allowed_frame;
+        object.stealth_update.detection_expires_frame = snapshot.stealth.runtime.detection_expires_frame;
         object.partition_cash_value = partition_cash;
         if let Some(threat) = receiving_partition_threat {
             object.partition_threat_value = threat;
@@ -862,8 +866,6 @@ impl SnapshotBuilder {
         // m_stealthAllowedFrame + m_detectionExpiresFrame. Without the expiry
         // frame, host update_stealth_and_detection requires >0 and DETECTED
         // never clears after load.
-        object.detection_expires_frame = status.detection_expires_frame;
-        object.stealth_allowed_frame = status.stealth_allowed_frame;
         object.status.disabled_paralyzed = status.disabled_paralyzed;
         object.status.disabled_paralyzed_until_frame = status.disabled_paralyzed_until_frame;
         object.status.spy_vision_disabled_until_frame = status.spy_vision_disabled_until_frame;

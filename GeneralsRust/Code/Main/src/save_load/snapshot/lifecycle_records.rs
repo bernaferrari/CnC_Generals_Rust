@@ -30,7 +30,6 @@ use super::partition_continuation_persist::PartitionContinuationRecordSnapshot;
 use super::power_plant_rods_persist::PowerPlantRodsRecordSnapshot;
 use super::projectile_stream_persist::ProjectileStreamRecordSnapshot;
 use super::rebuild_hole_persist::RebuildHoleRecordSnapshot;
-use super::stealth_grant_persist::StealthGrantRecordSnapshot;
 use super::subdual_persist::SubdualRecordSnapshot;
 use super::supply_drop_persist::SupplyDropZoneRegistrySnapshot;
 use super::warehouse_crippling_persist::WarehouseCripplingRecordSnapshot;
@@ -113,8 +112,6 @@ pub struct LifecycleRecordSnapshots {
     pub firewall: Option<FireWallRecordSnapshot>,
     #[serde(default)]
     pub neutron_slow_death: Option<NeutronSlowDeathRecordSnapshot>,
-    #[serde(default)]
-    pub stealth_grant: Option<Vec<StealthGrantRecordSnapshot>>,
     #[serde(default)]
     pub weapon_leech: Option<Vec<WeaponLeechRecordSnapshot>>,
     #[serde(default)]
@@ -210,9 +207,6 @@ impl LifecycleRecordSnapshots {
         }
         if let Some(row) = &self.weapon_sets {
             super::weapon_set_persist::validate_typed_payload(row)?;
-        }
-        if let Some(row) = &self.stealth_grant {
-            super::stealth_grant_persist::validate_typed_payload(row)?;
         }
         if let Some(row) = &self.weapon_leech {
             super::weapon_leech_persist::validate_typed_payload(row)?;

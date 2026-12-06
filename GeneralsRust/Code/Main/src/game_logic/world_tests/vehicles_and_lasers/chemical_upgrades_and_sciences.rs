@@ -135,7 +135,7 @@ fn camo_netting_upgrade_stealths_gla_structures() {
         cc.has_upgrade_tag(UPGRADE_GLA_CAMO_NETTING),
         "structure must receive CamoNetting tag"
     );
-    let cloak_at = cc.stealth_allowed_frame;
+    let cloak_at = cc.stealth_update.allowed_frame;
     drop(cc);
     let tunnel = game_logic.host_object(tunnel_id).expect("tunnel");
     assert!(
