@@ -584,6 +584,7 @@ pub(crate) trait NativeMapAdmission {
         &mut self,
         world: &super::GameLogic,
         metadata: Option<&super::script_loader::MapMetadata>,
+        blend_tiles: Option<&super::script_loader::BlendTileData>,
     ) -> Result<(), String>;
     fn admit_restored_heights(&mut self, world: &super::GameLogic) -> Result<(), String>;
     #[cfg(feature = "game_client")]

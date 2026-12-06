@@ -195,6 +195,7 @@ impl crate::game_logic::NativeMapAdmission for NativeMapCandidate {
         &mut self,
         world: &crate::game_logic::GameLogic,
         metadata: Option<&crate::game_logic::script_loader::MapMetadata>,
+        blend_tiles: Option<&crate::game_logic::script_loader::BlendTileData>,
     ) -> Result<(), String> {
         self.time_of_day = world.native_lighting_time_of_day();
         self.drawables
@@ -205,7 +206,7 @@ impl crate::game_logic::NativeMapAdmission for NativeMapCandidate {
                     .map(|meta| meta.particle_definition_overlays.as_slice())
                     .unwrap_or(&[]),
             )?;
-        prepare_native_map_visual(&mut self.visual, world, metadata)
+        prepare_native_map_visual(&mut self.visual, world, metadata, blend_tiles)
     }
     fn admit_restored_heights(
         &mut self,
@@ -265,8 +266,8 @@ mod tests {
                 };
                 let mut receiving = NativeMapCandidate::default();
                 let mut peer = NativeMapCandidate::default();
-                receiving.prepare(&world, Some(&metadata)).unwrap();
-                peer.prepare(&world, Some(&metadata)).unwrap();
+                receiving.prepare(&world, Some(&metadata), None).unwrap();
+                peer.prepare(&world, Some(&metadata), None).unwrap();
                 // Exercise the same ephemeral receiver loan used by map admission.
                 // This component test does not execute a factory callback.
                 receiving
@@ -582,6 +583,7 @@ impl crate::game_logic::NativeMapAdmission for NativeMapAttempt<'_> {
         &mut self,
         world: &crate::game_logic::GameLogic,
         metadata: Option<&crate::game_logic::script_loader::MapMetadata>,
+        blend_tiles: Option<&crate::game_logic::script_loader::BlendTileData>,
     ) -> Result<(), String> {
         if !matches!(*self.retirement, CandidateRetirement::Failed) {
             *self.retirement = CandidateRetirement::MayOwnResources;
@@ -592,7 +594,7 @@ impl crate::game_logic::NativeMapAdmission for NativeMapAttempt<'_> {
                 .map(|meta| meta.particle_definition_overlays.as_slice())
                 .unwrap_or(&[]),
         )?;
-        prepare_native_map_visual(self.visual, world, metadata)
+        prepare_native_map_visual(self.visual, world, metadata, blend_tiles)
     }
     fn admit_restored_heights(
         &mut self,
@@ -629,6 +631,7 @@ fn prepare_native_map_visual(
     visual: &mut Option<game_client::terrain::terrain_visual::TerrainVisualImpl>,
     world: &crate::game_logic::GameLogic,
     metadata: Option<&crate::game_logic::script_loader::MapMetadata>,
+    blend_tiles: Option<&crate::game_logic::script_loader::BlendTileData>,
 ) -> Result<(), String> {
     let terrain = world
         .world_services
@@ -640,12 +643,10 @@ fn prepare_native_map_visual(
     // BlendTileData, so the snapshot has no tile indices yet; C++
     // WorldHeightMap carries them with the heights. Without this every cell
     // drew tile 0.
-    if let (Some(heightmap), Some(blend)) =
-        (frozen.as_mut(), world.pending_map_blend_tile_data())
+    if let (Some(heightmap), Some(blend)) = (frozen.as_mut(), blend_tiles)
+        && heightmap.tile_ndxes.iter().all(|tile| *tile == 0)
     {
-        if heightmap.tile_ndxes.iter().all(|tile| *tile == 0) {
-            crate::game_logic::terrain::apply_blend_tile_data(heightmap, blend);
-        }
+        crate::game_logic::terrain::apply_blend_tile_data(heightmap, blend);
     }
     let samples = terrain.has_height_map().then(|| {
         let (width, height) = terrain.logic_height_map_extents();

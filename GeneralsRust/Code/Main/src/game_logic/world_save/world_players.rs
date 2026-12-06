@@ -2,6 +2,11 @@
 #![allow(unused_imports, non_snake_case)]
 use super::*;
 
+pub(in super::super) struct AuthoredTerrainAdmission {
+    pub(super) has_height_map: bool,
+    pub(super) blend_tiles: Option<super::script_loader::BlendTileData>,
+}
+
 // Normal skirmish admission retains the exact typed GameSlot name. Direct
 // host construction/restored players still use Main's documented slot-ID
 // contract; that compatibility route does not establish prepared side ordinals.
@@ -79,15 +84,6 @@ impl GameLogic {
         }
     }
 
-    /// Map `BlendTileData` decoded by the current load and not yet folded into
-    /// `TerrainData` (native map admission runs before that fold).
-    #[cfg(feature = "game_client")]
-    pub(crate) fn pending_map_blend_tile_data(
-        &self,
-    ) -> Option<&super::script_loader::BlendTileData> {
-        self.pending_blend_tile_data.as_ref()
-    }
-
     pub(in super::super) fn sync_legacy_runtime_from_chunky(
         &mut self,
         map_path: &Path,
@@ -155,6 +151,7 @@ impl GameLogic {
                 Ok(())
             },
         )
+        .map(|admission| admission.is_some())
         .unwrap_or_else(|error| {
             log::error!("Map foundation progress failed: {error}");
             false
@@ -170,7 +167,7 @@ impl GameLogic {
         mut native: Option<&mut dyn crate::game_logic::NativeMapAdmission>,
         metadata: Option<&super::script_loader::MapMetadata>,
         mut report_progress: F,
-    ) -> Result<bool, String>
+    ) -> Result<Option<AuthoredTerrainAdmission>, String>
     where
         F: FnMut(
             &mut game_engine::common::random_value::RandomState,
@@ -216,20 +213,16 @@ impl GameLogic {
                 }
             }
         });
-        // Stash for world_load — C++ does not re-read HeightMapData after MapReader.
-        // Move into pending; terrain write clones sample bytes once if needed.
         if let Some(blend) = blend_tile_data.as_ref() {
             self.runtime_terrain_texture_classes = blend.texture_classes.clone();
         }
-        self.pending_map_heightmap = heightmap;
-        self.pending_blend_tile_data = blend_tile_data;
         log::info!(
             "Fast legacy runtime sync heightmap parsed for '{}' in {:.2}s (parse_only={:.3}s, stage={:.2}s, blend={})",
             map_path.display(),
             sync_started.elapsed().as_secs_f32(),
             parse_only.elapsed().as_secs_f32(),
             stage_started.elapsed().as_secs_f32(),
-            self.pending_blend_tile_data.is_some()
+            blend_tile_data.is_some()
         );
         stage_started = Instant::now();
         report_progress(
@@ -397,7 +390,8 @@ impl GameLogic {
         )?;
 
         let mut bridge_spans = Vec::new();
-        let has_terrain_payload = self.pending_map_heightmap.is_some()
+        let has_height_map = heightmap.is_some();
+        let has_terrain_payload = has_height_map
             || water_height.is_some()
             || !bridges.is_empty()
             || !polygon_triggers.is_empty()
@@ -424,15 +418,14 @@ impl GameLogic {
                 })
                 .collect();
             map_data.waypoint_links = waypoint_links;
-            if let Some(heightmap) = self.pending_map_heightmap.as_ref() {
+            if let Some(heightmap) = heightmap {
                 map_data.width = heightmap.width.max(0) as u32;
                 map_data.height = heightmap.height.max(0) as u32;
-                map_data.heightmap = heightmap.data.clone();
+                map_data.heightmap = heightmap.data;
                 map_data.border_size = heightmap.border_size;
                 map_data.boundaries = heightmap
                     .boundaries
-                    .iter()
-                    .copied()
+                    .into_iter()
                     .map(|(x, y)| glam::IVec2::new(x, y))
                     .collect();
             }
@@ -444,7 +437,7 @@ impl GameLogic {
                     Ok(spans) => spans,
                     Err(error) => {
                         log::error!("Cannot admit receiving terrain: {error}");
-                        return Ok(false);
+                        return Ok(None);
                     }
                 };
                 // TerrainLogic::loadMap stores the selected geometry filename.
@@ -467,7 +460,7 @@ impl GameLogic {
             }
             if let Err(error) = self.initialize_receiving_partition_grid() {
                 log::error!("Cannot initialize receiving partition grid after terrain admission: {error}");
-                return Ok(false);
+                return Ok(None);
             }
         } else {
             log::info!(
@@ -477,9 +470,9 @@ impl GameLogic {
             );
         }
         if let Some(native) = native.as_mut() {
-            if let Err(error) = native.prepare(self, metadata) {
+            if let Err(error) = native.prepare(self, metadata, blend_tile_data.as_ref()) {
                 log::error!("Receiving native terrain admission failed: {error}");
-                return Ok(false);
+                return Ok(None);
             }
         }
         report_progress(
@@ -499,7 +492,7 @@ impl GameLogic {
             Some(chunky),
             difficulty,
         ) {
-            return Ok(false);
+            return Ok(None);
         }
         log::info!(
             "Fast legacy runtime sync scripts admitted for '{}' in {:.2}s (lists={})",
@@ -547,7 +540,7 @@ impl GameLogic {
         if !self.uses_lobby_side_foundation() {
             if let Err(error) = self.admit_direct_map_players_from_prepared_sides(general_name.as_deref()) {
                 log::error!("Receiving authored Player admission failed: {error}");
-                return Ok(false);
+                return Ok(None);
             }
             self.admit_direct_map_ai_controllers(difficulty);
         }
@@ -561,7 +554,7 @@ impl GameLogic {
             &prepared_team_definitions,
             &mut effects,
         ) {
-            return Ok(false);
+            return Ok(None);
         }
         if self.game_mode == GameMode::Skirmish {
             // PlayerList establishes relationships after TeamFactory has
@@ -583,7 +576,7 @@ impl GameLogic {
             }
         }
         if !self.finish_map_script_foundation() {
-            return Ok(false);
+            return Ok(None);
         }
 
         // Player admission replaces the outgoing roster and Teams. Create the
@@ -612,7 +605,10 @@ impl GameLogic {
             team_count,
             sync_started.elapsed().as_secs_f32()
         );
-        Ok(true)
+        Ok(Some(AuthoredTerrainAdmission {
+            has_height_map,
+            blend_tiles: blend_tile_data,
+        }))
     }
 
     // Temporary compatibility publication while actual native ScoreScreen,

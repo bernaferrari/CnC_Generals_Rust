@@ -171,6 +171,7 @@ mod loading_gate_failure_tests {
             &mut self,
             _: &GameLogic,
             _: Option<&crate::game_logic::script_loader::MapMetadata>,
+            _: Option<&crate::game_logic::script_loader::BlendTileData>,
         ) -> Result<(), String> {
             panic!("cleanup rejection precedes preparation")
         }

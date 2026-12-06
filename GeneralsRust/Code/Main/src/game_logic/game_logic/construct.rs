@@ -670,8 +670,6 @@ impl GameLogic {
             terrain: None,
             runtime_road_segments: Default::default(),
             runtime_terrain_texture_classes: Vec::new(),
-            pending_map_heightmap: None,
-            pending_blend_tile_data: None,
             pathfinding_height_samples: None,
             weather_state: RuntimeWeatherState::default(),
             recurring_updates: generals_sim::recurring::RecurringUpdates::new(),

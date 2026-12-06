@@ -411,6 +411,7 @@ fn actual_map_rejects_nested_garrison_body_error_before_later_objects() {
                     &mut self,
                     _: &GameLogic,
                     _: Option<&crate::game_logic::script_loader::MapMetadata>,
+                    _: Option<&crate::game_logic::script_loader::BlendTileData>,
                 ) -> Result<(), String> {
                     Ok(())
                 }
