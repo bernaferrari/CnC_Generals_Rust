@@ -1693,11 +1693,9 @@ impl CnCGameEngine {
         // The retail ControlBar keeps its scheme manager through loadGame.
         // Capture the current UI binding before publishing the receiving world.
         #[cfg(feature = "game_client")]
-        let control_bar_scheme = game_engine::common::common_services::common_services()
-            .ini
-            .control_bar_scheme
-            .read()
-            .clone();
+        let receiving_ui = game_engine::common::common_services::common_services();
+        #[cfg(feature = "game_client")]
+        let control_bar_scheme = receiving_ui.ini.control_bar_scheme.read().clone();
         // Immutable application policy transfers; the old live reader never does.
         // This prepares only the detached candidate and cannot reset the receiver.
         let mut recorder_inputs = self
@@ -1763,7 +1761,24 @@ impl CnCGameEngine {
 
         #[cfg(feature = "game_client")]
         {
-            *logic.world_services.common().ini.control_bar_scheme.write() = control_bar_scheme;
+            let common = logic.world_services.common();
+            *common.ini.control_bar_scheme.write() = control_bar_scheme;
+            let language = *receiving_ui
+                .system
+                .language_current
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            *common
+                .system
+                .language_current
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner()) = language;
+            // GameText::reset clears map strings, leaving the client CSF intact.
+            self.game_client
+                .game_text_store()
+                .read()
+                .unwrap_or_else(|poison| poison.into_inner())
+                .publish_legacy_language_strings_in(common);
         }
         runtime_world.publish_services();
         // Only admitted replacement cancels a source prepared start. Failed

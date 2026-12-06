@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use game_engine::common::common_services::{CommonServices, common_services};
 use game_engine::common::global_data;
 use game_engine::common::language::{Language, LanguageId, get_current_language};
 
@@ -189,12 +190,19 @@ impl GameText {
         Ok(count)
     }
 
-    /// Keep the still-unmigrated Common/Language clients working at startup.
+    /// Publish the client's CSF labels during initial setup.
     pub fn publish_legacy_language_strings(&self) {
-        Language::clear_localized_strings();
-        for (label, value) in &self.csf_strings {
-            Language::register_localized_string(label.clone(), value.clone());
-        }
+        self.publish_legacy_language_strings_in(&common_services());
+    }
+
+    /// Publish CSF labels for one receiving world. Map strings stay client-owned.
+    pub fn publish_legacy_language_strings_in(&self, services: &CommonServices) {
+        services
+            .system
+            .language_strings
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .clone_from(&self.csf_strings);
     }
 
     fn lookup_published_csf(key: &str) -> Option<String> {
@@ -620,6 +628,32 @@ mod csf_tests {
         assert!(!exists);
         assert_eq!(text, "MISSING: 'DefinitelyNotARealLabel'");
         assert!(owned.get_strings_with_label_prefix("Definitely").is_empty());
+    }
+
+    #[test]
+    fn republishes_client_labels_only_in_the_receiving_world() {
+        let source = CommonServices::new();
+        let replacement = CommonServices::in_application(std::sync::Arc::clone(&source.application));
+        let unrelated = CommonServices::new();
+        let mut text = GameText::default();
+        text.csf_strings.insert("GUI:ControlBarMoneyDisplay".into(), "$%d".into());
+        text.replace_map_strings("MAP:Title\n\"Lone Eagle\"\nEND\n");
+
+        text.publish_legacy_language_strings_in(&source);
+        text.publish_legacy_language_strings_in(&replacement);
+
+        for owner in [&source, &replacement] {
+            assert_eq!(
+                Language::get_localized_string_in(owner, "GUI:ControlBarMoneyDisplay"),
+                "$%d"
+            );
+            assert_eq!(Language::get_localized_string_in(owner, "MAP:Title"), "MAP:Title");
+        }
+        assert_eq!(
+            Language::get_localized_string_in(&unrelated, "GUI:ControlBarMoneyDisplay"),
+            "GUI:ControlBarMoneyDisplay"
+        );
+        assert_eq!(text.fetch_owned("MAP:Title"), "Lone Eagle");
     }
 
     #[test]
