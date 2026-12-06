@@ -219,18 +219,23 @@ fn cluster_mines_bomb_exits_plane_not_over_click() {
 fn sneak_attack_spawns_tunnel_start() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::KindOf;
-    use crate::game_logic::host_sneak_attack::SNEAK_ATTACK_TUNNEL_START_TEMPLATE;
-    let mut logic = GameLogic::new();
-    ensure_test_player_for_team(&mut logic, Team::GLA);
-    if let Some(p) = logic.get_player_mut(2) {
-        p.unlock_science("SCIENCE_SneakAttack");
-    }
-    let mut cc = crate::game_logic::ThingTemplate::new("GLACommandCenter");
-    cc.add_kind_of(KindOf::Structure).set_health(5000.0);
-    logic.templates.insert("GLACommandCenter".into(), cc);
-    let cc_id = logic
-        .create_object("GLACommandCenter", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
-        .unwrap();
+    use generals_sim::sneak_attack::SNEAK_ATTACK_TUNNEL_START_TEMPLATE;
+    let prepared_world = || {
+        let mut logic = GameLogic::new();
+        ensure_test_player_for_team(&mut logic, Team::GLA);
+        logic.get_player_mut(2).unwrap().unlock_science("SCIENCE_SneakAttack");
+        let mut cc = crate::game_logic::ThingTemplate::new("GLACommandCenter");
+        cc.add_kind_of(KindOf::Structure).set_health(5000.0);
+        logic.templates.insert("GLACommandCenter".into(), cc);
+        let id = logic
+            .create_object("GLACommandCenter", Team::GLA, Vec3::ZERO)
+            .unwrap();
+        (logic, id)
+    };
+    let (mut logic, cc_id) = prepared_world();
+    let (mut peer, peer_cc_id) = prepared_world();
+    assert_eq!(cc_id, peer_cc_id);
+    assert_eq!(peer.host_sneak_attacks.pending_count(), 0);
     let id = logic
         .queue_sneak_attack(
             &SpecialPowerType::SneakAttack,
@@ -249,10 +254,21 @@ fn sneak_attack_spawns_tunnel_start() {
         SNEAK_ATTACK_TUNNEL_START_TEMPLATE
     );
     assert!(logic.host_object(start_id).unwrap().sneak_tunnel_start);
+    let peer_target = Vec3::new(0.0, 0.0, 175.0);
+    let peer_mission = peer
+        .queue_sneak_attack(&SpecialPowerType::SneakAttack, peer_cc_id, peer_target)
+        .expect("peer sneak");
+    assert_eq!(id, peer_mission);
+    assert_eq!(
+        peer.host_sneak_attacks.get(peer_mission).unwrap().tunnel_start_object,
+        Some(start_id)
+    );
     // Advance to tunnel spawn; Start is destroyed and tunnel appears.
     for f in 0..=160 {
         logic.frame = f;
         logic.update_sneak_attacks();
+        peer.frame = f / 2;
+        peer.update_sneak_attacks();
     }
     assert!(logic.host_sneak_attacks.tunnel_spawn_count >= 1);
     assert!(
@@ -262,6 +278,13 @@ fn sneak_attack_spawns_tunnel_start() {
             .unwrap_or(true),
         "TunnelStart should die when real tunnel spawns"
     );
+    assert_eq!(peer.host_sneak_attacks.pending_count(), 1);
+    assert_eq!(peer.host_sneak_attacks.tunnel_spawn_count(), 0);
+    assert_eq!(peer.host_object(start_id).unwrap().get_position(), peer_target);
+    peer.reset();
+    assert_eq!(peer.host_sneak_attacks.mission_count(), 0);
+    assert_eq!(logic.host_sneak_attacks.tunnel_spawn_count(), 1);
+
 }
 
 #[test]
@@ -316,7 +339,7 @@ fn sneak_attack_applies_placement_facing() {
 fn sneak_attack_multi_pulse_shockwaves() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::KindOf;
-    use crate::game_logic::host_sneak_attack::sneak_attack_shockwave_pulses;
+    use generals_sim::sneak_attack::sneak_attack_shockwave_pulses;
     let mut logic = GameLogic::new();
     ensure_test_player_for_team(&mut logic, Team::GLA);
     ensure_test_player_for_team(&mut logic, Team::USA);
@@ -374,7 +397,7 @@ fn sneak_attack_multi_pulse_shockwaves() {
 #[test]
 fn sneak_attack_residual_spawns_tunnel_and_shockwave() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
-    use crate::game_logic::host_sneak_attack::{
+    use generals_sim::sneak_attack::{
         HostSneakAttackKind, HostSneakAttackPhase, SNEAK_ATTACK_RESIDUAL_TEMPLATE,
         SNEAK_ATTACK_SHOCKWAVE_DAMAGE, SNEAK_ATTACK_SPAWN_DELAY_FRAMES,
     };

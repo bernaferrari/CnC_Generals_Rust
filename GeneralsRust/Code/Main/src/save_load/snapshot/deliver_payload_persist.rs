@@ -1,306 +1,35 @@
-//! Persist live Paradrop / Leaflet / SneakAttack mid-flight registries.
-//!
-//! C++ `DeliverPayloadAIUpdate::xfer` v5 writes approach / drop-delay / decal
-//! so a cargo plane still dumps remaining payloads after load. The leftover
-//! `DeliverPayloadAIUpdate` struct carries those fields but has no instance
-//! Snapshotable xfer (only its ModuleData does), so live persistence is here.
-//! Live host queues the
-//! same mid-flight work on `host_paradrops` / `host_leaflet_drops` /
-//! `host_sneak_attacks`, which `GameLogic` construct clears and snapshot
-//! never rebound — save mid-approach cancelled the drop.
-//!
-//! The typed record rebinds this work to the receiving world.
+//! Version-zero continuation for paradrop, leaflet and Sneak Attack missions.
 
+use crate::game_logic::GameLogic;
 use crate::game_logic::host_leaflet_drop::HostLeafletDropMission;
 use crate::game_logic::host_paradrop::HostParadropMission;
-use crate::game_logic::host_sneak_attack::{HostSneakAttackMission, PendingSneakShockwave};
-use crate::game_logic::GameLogic;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
+use generals_sim::sneak_attack::{HostSneakAttackMission, PendingSneakShockwave};
 use serde::{Deserialize, Serialize};
 
-
-struct RuntimeDeliverPayload {
-    paradrop_next_id: u32,
-    paradrop_missions: Vec<HostParadropMission>,
-    paradrop_transports_spawned: u32,
-    paradrop_parachutes_dropped: u32,
-    leaflet_next_id: u32,
-    leaflet_missions: Vec<HostLeafletDropMission>,
-    leaflet_activation_count: u32,
-    leaflet_disable_count: u32,
-    leaflet_transports_spawned: u32,
-    leaflet_containers_dropped: u32,
-    sneak_next_id: u32,
-    sneak_missions: Vec<HostSneakAttackMission>,
-    sneak_activation_count: u32,
-    sneak_tunnel_spawn_count: u32,
-    sneak_shockwave_hit_count: u32,
-    sneak_pending_shockwaves: Vec<PendingSneakShockwave>,
-    sneak_multi_pulse_applies: u32,
-    sneak_tunnel_starts_spawned: u32,
-}
-
-
-/// Schema-107 typed DPLS continuation. Mission row order is the owner's
-/// canonical sorted order; all finite f32 values retain exact IEEE bits,
-/// including -0.0 and subnormals.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct DeliverPayloadRecordSnapshot {
     pub paradrop_next_id: u32,
-    pub paradrop_missions: Vec<ParadropMissionSnapshot>,
+    pub paradrop_missions: Vec<HostParadropMission>,
     pub paradrop_transports_spawned: u32,
     pub paradrop_parachutes_dropped: u32,
     pub leaflet_next_id: u32,
-    pub leaflet_missions: Vec<LeafletMissionSnapshot>,
+    pub leaflet_missions: Vec<HostLeafletDropMission>,
     pub leaflet_activation_count: u32,
     pub leaflet_disable_count: u32,
     pub leaflet_transports_spawned: u32,
     pub leaflet_containers_dropped: u32,
     pub sneak_next_id: u32,
-    pub sneak_missions: Vec<SneakMissionSnapshot>,
+    pub sneak_missions: Vec<HostSneakAttackMission>,
     pub sneak_activation_count: u32,
     pub sneak_tunnel_spawn_count: u32,
     pub sneak_shockwave_hit_count: u32,
-    pub sneak_pending_shockwaves: Vec<PendingSneakShockwaveSnapshot>,
+    pub sneak_pending_shockwaves: Vec<PendingSneakShockwave>,
     pub sneak_multi_pulse_applies: u32,
     pub sneak_tunnel_starts_spawned: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ParadropMissionSnapshot {
-    pub id: u32,
-    pub kind: crate::game_logic::host_paradrop::HostParadropKind,
-    pub source_object: crate::game_logic::ObjectId,
-    pub transport_object_id: Option<crate::game_logic::ObjectId>,
-    pub source_team: crate::game_logic::Team,
-    pub source_owner_player_id: Option<u32>,
-    pub target_position_bits: [u32; 3],
-    pub activate_frame: u32,
-    pub drop_frame: u32,
-    pub phase: crate::game_logic::host_paradrop::HostParadropPhase,
-    pub unit_template: String,
-    pub unit_count: u32,
-    pub spawned_unit_ids: Vec<crate::game_logic::ObjectId>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LeafletMissionSnapshot {
-    pub id: u32,
-    pub kind: crate::game_logic::host_leaflet_drop::HostLeafletDropKind,
-    pub source_object: crate::game_logic::ObjectId,
-    pub source_team: crate::game_logic::Team,
-    pub target_position_bits: [u32; 3],
-    pub activate_frame: u32,
-    pub impact_frame: u32,
-    pub phase: crate::game_logic::host_leaflet_drop::HostLeafletDropPhase,
-    pub disables: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SneakMissionSnapshot {
-    pub id: u32,
-    pub kind: crate::game_logic::host_sneak_attack::HostSneakAttackKind,
-    pub source_object: crate::game_logic::ObjectId,
-    pub source_team: crate::game_logic::Team,
-    pub source_owner_player_id: Option<u32>,
-    pub target_position_bits: [u32; 3],
-    pub placement_angle_bits: u32,
-    pub activate_frame: u32,
-    pub spawn_frame: u32,
-    pub phase: crate::game_logic::host_sneak_attack::HostSneakAttackPhase,
-    pub tunnel_template: String,
-    pub tunnel_start_object: Option<crate::game_logic::ObjectId>,
-    pub spawned_tunnel_id: Option<crate::game_logic::ObjectId>,
-    pub shockwave_hits: u32,
-    pub shockwave_damage_total_bits: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PendingSneakShockwaveSnapshot {
-    pub mission_id: u32,
-    pub source_object: crate::game_logic::ObjectId,
-    pub source_team: crate::game_logic::Team,
-    pub source_owner_player_id: Option<u32>,
-    pub target_position_bits: [u32; 3],
-    pub apply_frame: u32,
-    pub damage_bits: u32,
-    pub radius_bits: u32,
-    pub weapon_name: String,
-    pub pulse_index: u8,
-}
-
-fn vec3_bits(v: glam::Vec3) -> [u32; 3] {
-    [v.x.to_bits(), v.y.to_bits(), v.z.to_bits()]
-}
-
-fn vec3_from_bits(bits: [u32; 3]) -> glam::Vec3 {
-    glam::Vec3::new(f32::from_bits(bits[0]), f32::from_bits(bits[1]), f32::from_bits(bits[2]))
-}
-
-fn finite_vec3(bits: [u32; 3]) -> bool {
-    bits.iter().all(|bits| f32::from_bits(*bits).is_finite())
-}
-
-fn paradrop_to_typed(m: &HostParadropMission) -> ParadropMissionSnapshot {
-    ParadropMissionSnapshot {
-        id: m.id,
-        kind: m.kind,
-        source_object: m.source_object,
-        transport_object_id: m.transport_object_id,
-        source_team: m.source_team,
-        source_owner_player_id: m.source_owner_player_id,
-        target_position_bits: vec3_bits(m.target_position),
-        activate_frame: m.activate_frame,
-        drop_frame: m.drop_frame,
-        phase: m.phase,
-        unit_template: m.unit_template.clone(),
-        unit_count: m.unit_count,
-        spawned_unit_ids: m.spawned_unit_ids.clone(),
-    }
-}
-
-fn paradrop_to_runtime(m: &ParadropMissionSnapshot) -> HostParadropMission {
-    HostParadropMission {
-        id: m.id,
-        kind: m.kind,
-        source_object: m.source_object,
-        transport_object_id: m.transport_object_id,
-        source_team: m.source_team,
-        source_owner_player_id: m.source_owner_player_id,
-        target_position: vec3_from_bits(m.target_position_bits),
-        activate_frame: m.activate_frame,
-        drop_frame: m.drop_frame,
-        phase: m.phase,
-        unit_template: m.unit_template.clone(),
-        unit_count: m.unit_count,
-        spawned_unit_ids: m.spawned_unit_ids.clone(),
-    }
-}
-
-fn leaflet_to_typed(m: &HostLeafletDropMission) -> LeafletMissionSnapshot {
-    LeafletMissionSnapshot {
-        id: m.id,
-        kind: m.kind,
-        source_object: m.source_object,
-        source_team: m.source_team,
-        target_position_bits: vec3_bits(m.target_position),
-        activate_frame: m.activate_frame,
-        impact_frame: m.impact_frame,
-        phase: m.phase,
-        disables: m.disables,
-    }
-}
-
-fn leaflet_to_runtime(m: &LeafletMissionSnapshot) -> HostLeafletDropMission {
-    HostLeafletDropMission {
-        id: m.id,
-        kind: m.kind,
-        source_object: m.source_object,
-        source_team: m.source_team,
-        target_position: vec3_from_bits(m.target_position_bits),
-        activate_frame: m.activate_frame,
-        impact_frame: m.impact_frame,
-        phase: m.phase,
-        disables: m.disables,
-    }
-}
-
-fn sneak_to_typed(m: &HostSneakAttackMission) -> SneakMissionSnapshot {
-    SneakMissionSnapshot {
-        id: m.id,
-        kind: m.kind,
-        source_object: m.source_object,
-        source_team: m.source_team,
-        source_owner_player_id: m.source_owner_player_id,
-        target_position_bits: vec3_bits(m.target_position),
-        placement_angle_bits: m.placement_angle.to_bits(),
-        activate_frame: m.activate_frame,
-        spawn_frame: m.spawn_frame,
-        phase: m.phase,
-        tunnel_template: m.tunnel_template.clone(),
-        tunnel_start_object: m.tunnel_start_object,
-        spawned_tunnel_id: m.spawned_tunnel_id,
-        shockwave_hits: m.shockwave_hits,
-        shockwave_damage_total_bits: m.shockwave_damage_total.to_bits(),
-    }
-}
-
-fn sneak_to_runtime(m: &SneakMissionSnapshot) -> HostSneakAttackMission {
-    HostSneakAttackMission {
-        id: m.id,
-        kind: m.kind,
-        source_object: m.source_object,
-        source_team: m.source_team,
-        source_owner_player_id: m.source_owner_player_id,
-        target_position: vec3_from_bits(m.target_position_bits),
-        placement_angle: f32::from_bits(m.placement_angle_bits),
-        activate_frame: m.activate_frame,
-        spawn_frame: m.spawn_frame,
-        phase: m.phase,
-        tunnel_template: m.tunnel_template.clone(),
-        tunnel_start_object: m.tunnel_start_object,
-        spawned_tunnel_id: m.spawned_tunnel_id,
-        shockwave_hits: m.shockwave_hits,
-        shockwave_damage_total: f32::from_bits(m.shockwave_damage_total_bits),
-    }
-}
-
-fn shockwave_to_typed(m: &PendingSneakShockwave) -> PendingSneakShockwaveSnapshot {
-    PendingSneakShockwaveSnapshot {
-        mission_id: m.mission_id,
-        source_object: m.source_object,
-        source_team: m.source_team,
-        source_owner_player_id: m.source_owner_player_id,
-        target_position_bits: vec3_bits(m.target_position),
-        apply_frame: m.apply_frame,
-        damage_bits: m.damage.to_bits(),
-        radius_bits: m.radius.to_bits(),
-        weapon_name: m.weapon_name.clone(),
-        pulse_index: m.pulse_index,
-    }
-}
-
-fn shockwave_to_runtime(m: &PendingSneakShockwaveSnapshot) -> PendingSneakShockwave {
-    PendingSneakShockwave {
-        mission_id: m.mission_id,
-        source_object: m.source_object,
-        source_team: m.source_team,
-        source_owner_player_id: m.source_owner_player_id,
-        target_position: vec3_from_bits(m.target_position_bits),
-        apply_frame: m.apply_frame,
-        damage: f32::from_bits(m.damage_bits),
-        radius: f32::from_bits(m.radius_bits),
-        weapon_name: m.weapon_name.clone(),
-        pulse_index: m.pulse_index,
-    }
-}
-
-fn typed_to_runtime(payload: &DeliverPayloadRecordSnapshot) -> RuntimeDeliverPayload {
-    RuntimeDeliverPayload {
-        paradrop_next_id: payload.paradrop_next_id,
-        paradrop_missions: payload.paradrop_missions.iter().map(paradrop_to_runtime).collect(),
-        paradrop_transports_spawned: payload.paradrop_transports_spawned,
-        paradrop_parachutes_dropped: payload.paradrop_parachutes_dropped,
-        leaflet_next_id: payload.leaflet_next_id,
-        leaflet_missions: payload.leaflet_missions.iter().map(leaflet_to_runtime).collect(),
-        leaflet_activation_count: payload.leaflet_activation_count,
-        leaflet_disable_count: payload.leaflet_disable_count,
-        leaflet_transports_spawned: payload.leaflet_transports_spawned,
-        leaflet_containers_dropped: payload.leaflet_containers_dropped,
-        sneak_next_id: payload.sneak_next_id,
-        sneak_missions: payload.sneak_missions.iter().map(sneak_to_runtime).collect(),
-        sneak_activation_count: payload.sneak_activation_count,
-        sneak_tunnel_spawn_count: payload.sneak_tunnel_spawn_count,
-        sneak_shockwave_hit_count: payload.sneak_shockwave_hit_count,
-        sneak_pending_shockwaves: payload.sneak_pending_shockwaves.iter().map(shockwave_to_runtime).collect(),
-        sneak_multi_pulse_applies: payload.sneak_multi_pulse_applies,
-        sneak_tunnel_starts_spawned: payload.sneak_tunnel_starts_spawned,
-    }
-}
-
-pub(crate) fn validate_typed_payload(
-    payload: &DeliverPayloadRecordSnapshot,
-) -> SaveLoadResult<()> {
+pub(crate) fn validate_typed_payload(payload: &DeliverPayloadRecordSnapshot) -> SaveLoadResult<()> {
     let mut ids = std::collections::HashSet::new();
     let mut transports = std::collections::HashSet::new();
     for row in &payload.paradrop_missions {
@@ -308,45 +37,45 @@ pub(crate) fn validate_typed_payload(
         if !ids.insert(row.id)
             || row.unit_template.is_empty()
             || row.spawned_unit_ids.len() > row.unit_count as usize
-            || row.transport_object_id.is_some_and(|id| !transports.insert(id))
-            || (matches!(row.phase, HostParadropPhase::Approaching | HostParadropPhase::Dropping)
-                && row.transport_object_id.is_none())
-            || !finite_vec3(row.target_position_bits)
+            || row
+                .transport_object_id
+                .is_some_and(|id| !transports.insert(id))
+            || (matches!(
+                row.phase,
+                HostParadropPhase::Approaching | HostParadropPhase::Dropping
+            ) && row.transport_object_id.is_none())
+            || !row.target_position.is_finite()
         {
             return Err(corrupted("invalid or duplicate DPLS paradrop mission"));
         }
     }
     let mut ids = std::collections::HashSet::new();
     for row in &payload.leaflet_missions {
-        if !ids.insert(row.id) || !finite_vec3(row.target_position_bits) {
+        if !ids.insert(row.id) || !row.target_position.is_finite() {
             return Err(corrupted("invalid or duplicate DPLS leaflet mission"));
         }
     }
     let mut ids = std::collections::HashSet::new();
     for row in &payload.sneak_missions {
-        let angle = f32::from_bits(row.placement_angle_bits);
-        let damage = f32::from_bits(row.shockwave_damage_total_bits);
         if !ids.insert(row.id)
             || row.tunnel_template.is_empty()
-            || !finite_vec3(row.target_position_bits)
-            || !angle.is_finite()
-            || !damage.is_finite()
-            || damage < 0.0
+            || !row.target_position.is_finite()
+            || !row.placement_angle.is_finite()
+            || !row.shockwave_damage_total.is_finite()
+            || row.shockwave_damage_total < 0.0
         {
             return Err(corrupted("invalid or duplicate DPLS sneak mission"));
         }
     }
     let mut pulses = std::collections::HashSet::new();
     for row in &payload.sneak_pending_shockwaves {
-        let damage = f32::from_bits(row.damage_bits);
-        let radius = f32::from_bits(row.radius_bits);
         if !pulses.insert((row.mission_id, row.pulse_index))
             || row.weapon_name.is_empty()
-            || !finite_vec3(row.target_position_bits)
-            || !damage.is_finite()
-            || damage < 0.0
-            || !radius.is_finite()
-            || radius < 0.0
+            || !row.target_position.is_finite()
+            || !row.damage.is_finite()
+            || row.damage < 0.0
+            || !row.radius.is_finite()
+            || row.radius < 0.0
         {
             return Err(corrupted("invalid or duplicate DPLS pending shockwave"));
         }
@@ -401,10 +130,7 @@ pub(super) fn apply(
         return Ok(());
     };
     validate_typed_payload(typed)?;
-    game_logic.host_paradrops.clear();
-    game_logic.host_leaflet_drops.clear();
-    game_logic.host_sneak_attacks.clear();
-    apply_payload(game_logic, typed_to_runtime(typed));
+    apply_payload(game_logic, typed);
     Ok(())
 }
 
@@ -414,48 +140,51 @@ fn capture(game_logic: &GameLogic) -> DeliverPayloadRecordSnapshot {
     let sneak = &game_logic.host_sneak_attacks;
     DeliverPayloadRecordSnapshot {
         paradrop_next_id: paradrop.next_id(),
-        paradrop_missions: paradrop.missions_snapshot().iter().map(paradrop_to_typed).collect(),
+        paradrop_missions: paradrop.missions_snapshot(),
         paradrop_transports_spawned: paradrop.transports_spawned,
         paradrop_parachutes_dropped: paradrop.parachutes_dropped,
         leaflet_next_id: leaflet.next_id(),
-        leaflet_missions: leaflet.missions_snapshot().iter().map(leaflet_to_typed).collect(),
+        leaflet_missions: leaflet.missions_snapshot(),
         leaflet_activation_count: leaflet.activation_count,
         leaflet_disable_count: leaflet.disable_count,
         leaflet_transports_spawned: leaflet.transports_spawned,
         leaflet_containers_dropped: leaflet.containers_dropped,
         sneak_next_id: sneak.next_id(),
-        sneak_missions: sneak.missions_snapshot().iter().map(sneak_to_typed).collect(),
+        sneak_missions: sneak.missions_snapshot(),
         sneak_activation_count: sneak.activation_count,
         sneak_tunnel_spawn_count: sneak.tunnel_spawn_count,
         sneak_shockwave_hit_count: sneak.shockwave_hit_count,
-        sneak_pending_shockwaves: sneak.pending_shockwaves.iter().map(shockwave_to_typed).collect(),
+        sneak_pending_shockwaves: sneak.pending_shockwaves.clone(),
         sneak_multi_pulse_applies: sneak.multi_pulse_applies,
         sneak_tunnel_starts_spawned: sneak.tunnel_starts_spawned,
     }
 }
 
-fn apply_payload(game_logic: &mut GameLogic, payload: RuntimeDeliverPayload) {
-    game_logic
-        .host_paradrops
-        .restore_from_snapshot(payload.paradrop_next_id, payload.paradrop_missions);
+fn apply_payload(game_logic: &mut GameLogic, payload: &DeliverPayloadRecordSnapshot) {
+    game_logic.host_paradrops.restore_from_snapshot(
+        payload.paradrop_next_id,
+        payload.paradrop_missions.iter().cloned(),
+    );
     game_logic.host_paradrops.transports_spawned = payload.paradrop_transports_spawned;
     game_logic.host_paradrops.parachutes_dropped = payload.paradrop_parachutes_dropped;
 
-    game_logic
-        .host_leaflet_drops
-        .restore_from_snapshot(payload.leaflet_next_id, payload.leaflet_missions);
+    game_logic.host_leaflet_drops.restore_from_snapshot(
+        payload.leaflet_next_id,
+        payload.leaflet_missions.iter().cloned(),
+    );
     game_logic.host_leaflet_drops.activation_count = payload.leaflet_activation_count;
     game_logic.host_leaflet_drops.disable_count = payload.leaflet_disable_count;
     game_logic.host_leaflet_drops.transports_spawned = payload.leaflet_transports_spawned;
     game_logic.host_leaflet_drops.containers_dropped = payload.leaflet_containers_dropped;
 
-    game_logic
-        .host_sneak_attacks
-        .restore_from_snapshot(payload.sneak_next_id, payload.sneak_missions);
+    game_logic.host_sneak_attacks.restore_from_snapshot(
+        payload.sneak_next_id,
+        payload.sneak_missions.iter().cloned(),
+    );
     game_logic.host_sneak_attacks.activation_count = payload.sneak_activation_count;
     game_logic.host_sneak_attacks.tunnel_spawn_count = payload.sneak_tunnel_spawn_count;
     game_logic.host_sneak_attacks.shockwave_hit_count = payload.sneak_shockwave_hit_count;
-    game_logic.host_sneak_attacks.pending_shockwaves = payload.sneak_pending_shockwaves;
+    game_logic.host_sneak_attacks.pending_shockwaves = payload.sneak_pending_shockwaves.clone();
     game_logic.host_sneak_attacks.multi_pulse_applies = payload.sneak_multi_pulse_applies;
     game_logic.host_sneak_attacks.tunnel_starts_spawned = payload.sneak_tunnel_starts_spawned;
 }
@@ -467,7 +196,7 @@ mod tests {
     use crate::game_logic::host_paradrop::{
         HostParadropKind, HostParadropPhase, PARADROP_RESIDUAL_TEMPLATE,
     };
-    use crate::game_logic::host_sneak_attack::{
+    use generals_sim::sneak_attack::{
         HostSneakAttackKind, HostSneakAttackPhase, GLA_SNEAK_TUNNEL_TEMPLATE,
     };
     use crate::game_logic::{GameLogic, ObjectId, Team};
@@ -749,28 +478,24 @@ End
 }
 
 #[cfg(test)]
-mod typed_wire_tests {
+mod validation_tests {
     use super::*;
     use crate::game_logic::host_leaflet_drop::{HostLeafletDropKind, HostLeafletDropPhase};
     use crate::game_logic::host_paradrop::{HostParadropKind, HostParadropPhase};
-    use crate::game_logic::host_sneak_attack::{HostSneakAttackKind, HostSneakAttackPhase};
     use crate::game_logic::{ObjectId, Team};
+    use generals_sim::sneak_attack::{HostSneakAttackKind, HostSneakAttackPhase};
 
     fn sample_payload() -> DeliverPayloadRecordSnapshot {
         DeliverPayloadRecordSnapshot {
             paradrop_next_id: 1,
-            paradrop_missions: vec![ParadropMissionSnapshot {
+            paradrop_missions: vec![HostParadropMission {
                 id: 0,
                 kind: HostParadropKind::AmericaParadrop,
                 source_object: ObjectId(7),
                 transport_object_id: Some(ObjectId(19)),
                 source_team: Team::USA,
                 source_owner_player_id: Some(0),
-                target_position_bits: [
-                    (-0.0f32).to_bits(),
-                    f32::MIN_POSITIVE.to_bits(),
-                    1.0e-42f32.to_bits(),
-                ],
+                target_position: glam::Vec3::new(-0.0, f32::MIN_POSITIVE, 1.0e-42f32),
                 activate_frame: 10,
                 drop_frame: 20,
                 phase: HostParadropPhase::Queued,
@@ -781,16 +506,12 @@ mod typed_wire_tests {
             paradrop_transports_spawned: 1,
             paradrop_parachutes_dropped: 2,
             leaflet_next_id: 1,
-            leaflet_missions: vec![LeafletMissionSnapshot {
+            leaflet_missions: vec![HostLeafletDropMission {
                 id: 0,
                 kind: HostLeafletDropKind::UsaLeafletDrop,
                 source_object: ObjectId(9),
                 source_team: Team::USA,
-                target_position_bits: [
-                    1.0e-42f32.to_bits(),
-                    (-0.0f32).to_bits(),
-                    f32::MIN_POSITIVE.to_bits(),
-                ],
+                target_position: glam::Vec3::new(1.0e-42f32, -0.0, f32::MIN_POSITIVE),
                 activate_frame: 30,
                 impact_frame: 40,
                 phase: HostLeafletDropPhase::Queued,
@@ -801,18 +522,14 @@ mod typed_wire_tests {
             leaflet_transports_spawned: 3,
             leaflet_containers_dropped: 4,
             sneak_next_id: 1,
-            sneak_missions: vec![SneakMissionSnapshot {
+            sneak_missions: vec![HostSneakAttackMission {
                 id: 0,
                 kind: HostSneakAttackKind::GLASneakAttack,
                 source_object: ObjectId(10),
                 source_team: Team::GLA,
                 source_owner_player_id: Some(1),
-                target_position_bits: [
-                    f32::MIN_POSITIVE.to_bits(),
-                    1.0e-42f32.to_bits(),
-                    (-0.0f32).to_bits(),
-                ],
-                placement_angle_bits: (-0.0f32).to_bits(),
+                target_position: glam::Vec3::new(f32::MIN_POSITIVE, 1.0e-42f32, -0.0),
+                placement_angle: -0.0,
                 activate_frame: 50,
                 spawn_frame: 60,
                 phase: HostSneakAttackPhase::Queued,
@@ -820,24 +537,20 @@ mod typed_wire_tests {
                 tunnel_start_object: Some(ObjectId(11)),
                 spawned_tunnel_id: Some(ObjectId(12)),
                 shockwave_hits: 5,
-                shockwave_damage_total_bits: f32::MIN_POSITIVE.to_bits(),
+                shockwave_damage_total: f32::MIN_POSITIVE,
             }],
             sneak_activation_count: 1,
             sneak_tunnel_spawn_count: 2,
             sneak_shockwave_hit_count: 3,
-            sneak_pending_shockwaves: vec![PendingSneakShockwaveSnapshot {
+            sneak_pending_shockwaves: vec![PendingSneakShockwave {
                 mission_id: 0,
                 source_object: ObjectId(10),
                 source_team: Team::GLA,
                 source_owner_player_id: Some(1),
-                target_position_bits: [
-                    (-0.0f32).to_bits(),
-                    1.0e-42f32.to_bits(),
-                    f32::MIN_POSITIVE.to_bits(),
-                ],
+                target_position: glam::Vec3::new(-0.0, 1.0e-42f32, f32::MIN_POSITIVE),
                 apply_frame: 61,
-                damage_bits: f32::MIN_POSITIVE.to_bits(),
-                radius_bits: 1.0e-42f32.to_bits(),
+                damage: f32::MIN_POSITIVE,
+                radius: 1.0e-42f32,
                 weapon_name: "SneakAttackShockwaveWeaponSmall".into(),
                 pulse_index: 0,
             }],
@@ -859,10 +572,10 @@ mod typed_wire_tests {
             .push(duplicate_pulse.sneak_pending_shockwaves[0].clone());
         assert!(validate_typed_payload(&duplicate_pulse).is_err());
         let mut nan = sample_payload();
-        nan.sneak_missions[0].placement_angle_bits = f32::NAN.to_bits();
+        nan.sneak_missions[0].placement_angle = f32::NAN;
         assert!(validate_typed_payload(&nan).is_err());
         let mut negative = sample_payload();
-        negative.sneak_pending_shockwaves[0].radius_bits = (-1.0f32).to_bits();
+        negative.sneak_pending_shockwaves[0].radius = -1.0;
         assert!(validate_typed_payload(&negative).is_err());
     }
 
@@ -880,7 +593,7 @@ mod typed_wire_tests {
         assert_eq!(target.host_paradrops.pending_count(), 1);
 
         let mut payload = sample_payload();
-        payload.paradrop_missions[0].target_position_bits[0] = f32::NAN.to_bits();
+        payload.paradrop_missions[0].target_position.x = f32::NAN;
         assert!(apply(Some(&payload), &mut target).is_err());
         assert_eq!(target.host_paradrops.pending_count(), 1);
     }

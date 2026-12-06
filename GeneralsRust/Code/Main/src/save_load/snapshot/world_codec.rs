@@ -1079,26 +1079,24 @@ mod tests {
     }
 
     #[test]
-    fn schema107_typed_dpls_round_trips() {
-        use crate::game_logic::host_paradrop::{HostParadropKind, HostParadropPhase};
+    fn version_zero_delivery_payloads_round_trip() {
+        use crate::game_logic::host_paradrop::{HostParadropKind, HostParadropMission, HostParadropPhase};
         use crate::game_logic::{ObjectId, Team};
-        use crate::save_load::snapshot::deliver_payload_persist::{
-            DeliverPayloadRecordSnapshot, ParadropMissionSnapshot,
-        };
+        use crate::save_load::snapshot::deliver_payload_persist::DeliverPayloadRecordSnapshot;
         let sample = DeliverPayloadRecordSnapshot {
             paradrop_next_id: 1,
-            paradrop_missions: vec![ParadropMissionSnapshot {
+            paradrop_missions: vec![HostParadropMission {
                 id: 0,
                 kind: HostParadropKind::AmericaParadrop,
                 source_object: ObjectId(7),
                 transport_object_id: Some(crate::game_logic::ObjectId(19)),
                 source_team: Team::USA,
                 source_owner_player_id: Some(0),
-                target_position_bits: [
-                    (-0.0f32).to_bits(),
-                    f32::MIN_POSITIVE.to_bits(),
-                    1.0e-42f32.to_bits(),
-                ],
+                target_position: glam::Vec3::new(
+                    -0.0,
+                    f32::MIN_POSITIVE,
+                    1.0e-42f32,
+                ),
                 activate_frame: 10,
                 drop_frame: 20,
                 phase: HostParadropPhase::Queued,

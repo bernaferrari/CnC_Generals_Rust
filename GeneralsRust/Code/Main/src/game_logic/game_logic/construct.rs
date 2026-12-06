@@ -189,8 +189,7 @@ impl GameLogic {
             last_crate_drop_spawned: 0,
             host_leaflet_drops: crate::game_logic::host_leaflet_drop::HostLeafletDropRegistry::new(
             ),
-            host_sneak_attacks: crate::game_logic::host_sneak_attack::HostSneakAttackRegistry::new(
-            ),
+            host_sneak_attacks: generals_sim::sneak_attack::HostSneakAttackRegistry::new(),
             host_upgrades: crate::game_logic::host_upgrades::HostUpgradeRegistry::new(),
             supply_lines_bonus_cash_total: 0,
             cash_bounty: crate::game_logic::host_cash_bounty::HostCashBountyRegistry::new(),

@@ -1,37 +1,7 @@
-//! Host GLA Sneak Attack special-power residual — delayed tunnel spawn + shockwave.
-//!
-//! Residual slice (playability):
-//! - `DoSpecialPower(SneakAttack)` at a world location queues a delayed tunnel
-//!   spawn residual (retail SuperweaponSneakAttack → OCL_CreateSneakAttackTunnelStart
-//!   → GLASneakAttackTunnelNetworkStart LifetimeUpdate 5000ms → CreateObjectDie
-//!   OCL_CreateSneakAttackTunnel → GLASneakAttackTunnelNetwork).
-//! - After residual Lifetime delay, a tunnel structure is created for the casting
-//!   team at the target location, and a residual shockwave damage pulse is applied
-//!   (retail FireWeaponUpdate SneakAttackShockwaveWeaponBig residual).
-//! - Honesty counters/flags for residual gates and tests.
-//!
-//! Wave 62 residual pack (retail SpecialPower / Weapon / Tunnel residual):
-//! - SuperweaponSneakAttack: ReloadTime **150000**ms → **4500**f, RadiusCursor **50**,
-//!   RequiredScience **SCIENCE_SneakAttack**, SharedSyncedTimer **Yes**,
-//!   InitiateAtLocationSound **SneakAttackActivated**
-//! - Tunnel Start Lifetime **5000**ms → **150**f spawn delay; tunnel MaxHealth **1000**,
-//!   Vision/Shroud **200**, template **GLASneakAttackTunnelNetwork**
-//! - Multi-shockwave residual matrix:
-//!   Small **10**/r**35** @ InitialDelay **10**ms → **1**f,
-//!   Big **50**/r**50** @ **1000**ms → **30**f and **2500**ms → **75**f
-//! - Multi-pulse residual schedules Small@10ms + Big@1000ms + Big@2500ms from activate;
-//!   tunnel spawn remains at Lifetime 5000ms residual.
-//!
-//! Fail-closed honesty:
-//! - Not full OCL Start/Tunnel model animation / crack dust particle stack
-//! - Multi-shockwave live apply residual closed (Small + 2× Big schedule)
-//! - TunnelContain enter/exit residual is host_tunnel_network (shared pool + cross-exit);
-//!   not full GuardTunnelNetwork AI path
-//! - Not SharedSyncedTimer / multiplayer academy classification
-//! - Not network sneak-attack replication (network deferred)
+//! World-owned Sneak Attack tunnel and shockwave scheduling.
 
-use super::ObjectId;
-use crate::command_system::SpecialPowerType;
+use crate::command::SpecialPowerType;
+use generals_game_domain::{ObjectId, Team};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -227,7 +197,7 @@ pub struct HostSneakAttackMission {
     pub id: u32,
     pub kind: HostSneakAttackKind,
     pub source_object: ObjectId,
-    pub source_team: super::Team,
+    pub source_team: Team,
     /// Player identity captured before the delayed tunnel OCL runs.
     #[serde(default)]
     pub source_owner_player_id: Option<u32>,
@@ -256,7 +226,7 @@ pub struct HostSneakAttackSpawnPlan {
     pub mission_id: u32,
     pub kind: HostSneakAttackKind,
     pub source_object: ObjectId,
-    pub source_team: super::Team,
+    pub source_team: Team,
     pub source_owner_player_id: Option<u32>,
     pub target_position: Vec3,
     pub placement_angle: f32,
@@ -282,11 +252,11 @@ pub fn is_legal_sneak_shockwave_target(is_alive: bool, under_construction: bool)
 }
 
 /// Scheduled multi-shockwave residual pulse (Start FireWeaponUpdate matrix).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PendingSneakShockwave {
     pub mission_id: u32,
     pub source_object: ObjectId,
-    pub source_team: super::Team,
+    pub source_team: Team,
     #[serde(default)]
     pub source_owner_player_id: Option<u32>,
     pub target_position: Vec3,
@@ -413,7 +383,7 @@ impl HostSneakAttackRegistry {
         &mut self,
         kind: HostSneakAttackKind,
         source_object: ObjectId,
-        source_team: super::Team,
+        source_team: Team,
         target_position: Vec3,
         activate_frame: u32,
         tunnel_template: impl Into<String>,
@@ -441,7 +411,7 @@ impl HostSneakAttackRegistry {
         &mut self,
         kind: HostSneakAttackKind,
         source_object: ObjectId,
-        source_team: super::Team,
+        source_team: Team,
         source_owner_player_id: Option<u32>,
         target_position: Vec3,
         activate_frame: u32,
@@ -479,7 +449,7 @@ impl HostSneakAttackRegistry {
         &mut self,
         mission_id: u32,
         source_object: ObjectId,
-        source_team: super::Team,
+        source_team: Team,
         source_owner_player_id: Option<u32>,
         target_position: Vec3,
         activate_frame: u32,
@@ -592,7 +562,6 @@ impl HostSneakAttackRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_logic::Team;
 
     #[test]
     fn sneak_constants_match_retail_residual() {
@@ -692,9 +661,21 @@ mod tests {
             Vec3::new(20.0, 0.0, 0.0),
             10,
         );
-        let frames: Vec<u32> = reg.pending_shockwaves.iter().map(|p| p.apply_frame).collect();
-        let damage: Vec<u32> = reg.pending_shockwaves.iter().map(|p| p.damage as u32).collect();
-        let radius: Vec<u32> = reg.pending_shockwaves.iter().map(|p| p.radius as u32).collect();
+        let frames: Vec<u32> = reg
+            .pending_shockwaves
+            .iter()
+            .map(|p| p.apply_frame)
+            .collect();
+        let damage: Vec<u32> = reg
+            .pending_shockwaves
+            .iter()
+            .map(|p| p.damage as u32)
+            .collect();
+        let radius: Vec<u32> = reg
+            .pending_shockwaves
+            .iter()
+            .map(|p| p.radius as u32)
+            .collect();
         assert_eq!(frames, vec![11, 40, 85]);
         assert_eq!(damage, vec![10, 50, 50]);
         assert_eq!(radius, vec![35, 50, 50]);

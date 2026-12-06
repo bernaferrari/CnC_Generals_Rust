@@ -439,7 +439,7 @@ pub fn special_power_reload_seconds(
     use crate::game_logic::host_leaflet_drop::LEAFLET_RELOAD_MS;
     use crate::game_logic::host_missile_defender::LASER_GUIDED_RELOAD_MS;
     use crate::game_logic::host_paradrop::PARADROP_RELOAD_MS;
-    use crate::game_logic::host_sneak_attack::SNEAK_ATTACK_RELOAD_TIME_MS;
+    use generals_sim::sneak_attack::SNEAK_ATTACK_RELOAD_TIME_MS;
     use crate::game_logic::host_tank_hunter::TNT_RELOAD_MS;
     use crate::game_logic::special_power_strikes::{
         A10_STRIKE_RELOAD_MS, AIRF_CARPET_RELOAD_MS, BLACK_MARKET_NUKE_RELOAD_MS,

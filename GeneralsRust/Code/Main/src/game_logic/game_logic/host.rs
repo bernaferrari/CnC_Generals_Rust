@@ -287,7 +287,7 @@ pub struct GameLogic {
     /// Host GLA Sneak Attack residual.
     /// Queues on DoSpecialPower; after Lifetime delay spawns tunnel structure +
     /// residual shockwave damage — fail-closed vs full OCL Start animation / TunnelContain.
-    pub(crate) host_sneak_attacks: crate::game_logic::host_sneak_attack::HostSneakAttackRegistry,
+    pub(crate) host_sneak_attacks: generals_sim::sneak_attack::HostSneakAttackRegistry,
 
     /// Host upgrade queue/complete residual (Capture / FlashBang / TOW / SupplyLines).
     /// Completes research into unlocked_sciences and applies observable unit unlocks.

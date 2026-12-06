@@ -128,8 +128,6 @@ pub mod host_radar_scan;
 #[path = "host_science_rank.rs"]
 pub mod host_science_rank;
 
-#[path = "host_sneak_attack.rs"]
-pub mod host_sneak_attack;
 
 #[path = "host_special_power_completion_die.rs"]
 pub(super) mod host_special_power_completion_die;

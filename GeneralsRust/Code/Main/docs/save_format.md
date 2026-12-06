@@ -34,7 +34,9 @@ pickups. Each object record also stores its owner, target, and supply inventory.
 Health, experience, and the current route and cursor travel with the object.
 The world includes ordered requests and pickup history. Player records carry
 rank, research, statistics, and sabotage deadlines. The TeamFactory record
-retains exact team instance identities and ordered membership.
+retains exact team instance identities and ordered membership. The save stores
+paradrop, leaflet drop, and Sneak Attack missions directly, including the
+ordered pulses that have yet to fire.
 The required partition record saves cell membership, pending work in order,
 and cash and threat totals for the admitted grid. Each installed weapon
 stores its firing deadlines, FX deadline, and barrel cursor with its slot.

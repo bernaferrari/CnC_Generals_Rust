@@ -40,7 +40,7 @@ use crate::game_logic::ObjectId;
 use crate::save_load::SaveLoadResult;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct LifecycleRecordSnapshots {
     /// Partition registrations, pending dirty work, and scalar grid state.
     pub partition_continuation: PartitionContinuationRecordSnapshot,

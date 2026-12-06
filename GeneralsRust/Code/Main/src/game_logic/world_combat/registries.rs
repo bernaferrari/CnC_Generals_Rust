@@ -218,7 +218,7 @@ impl GameLogic {
     /// Host GLA Sneak Attack mission registry (queue + tunnel spawn residual).
     pub fn host_sneak_attacks(
         &self,
-    ) -> &crate::game_logic::host_sneak_attack::HostSneakAttackRegistry {
+    ) -> &generals_sim::sneak_attack::HostSneakAttackRegistry {
         &self.host_sneak_attacks
     }
 

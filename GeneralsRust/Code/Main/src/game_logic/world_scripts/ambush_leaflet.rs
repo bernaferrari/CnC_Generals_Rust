@@ -923,7 +923,7 @@ impl GameLogic {
         placement_angle: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<u32> {
-        use crate::game_logic::host_sneak_attack::{
+        use generals_sim::sneak_attack::{
             HostSneakAttackKind, SNEAK_ATTACK_RESIDUAL_TEMPLATE,
         };
         let kind = HostSneakAttackKind::from_command_power(power)?;
@@ -1004,7 +1004,7 @@ impl GameLogic {
 
     /// Ensure residual tunnel structure template used by GLA Sneak Attack spawn path.
     pub(in super::super) fn ensure_residual_sneak_tunnel_template(&mut self) {
-        use crate::game_logic::host_sneak_attack::SNEAK_ATTACK_RESIDUAL_TEMPLATE;
+        use generals_sim::sneak_attack::SNEAK_ATTACK_RESIDUAL_TEMPLATE;
         if self.templates.contains_key(SNEAK_ATTACK_RESIDUAL_TEMPLATE) {
             return;
         }
@@ -1034,7 +1034,7 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::host_sneak_attack::{
+        use generals_sim::sneak_attack::{
             SNEAK_ATTACK_RESIDUAL_TEMPLATE, in_sneak_shockwave_radius_2d,
             is_legal_sneak_shockwave_target,
         };

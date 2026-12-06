@@ -64,6 +64,7 @@ pub mod selection_flash;
 pub mod shock;
 pub mod shroud;
 pub mod sides;
+pub mod sneak_attack;
 pub mod special_power;
 pub mod special_power_strikes;
 mod special_power_targeting;

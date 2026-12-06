@@ -2220,7 +2220,7 @@ fn sabl_archive_round_trip_uses_typed_record_without_legacy_frame() {
 fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
     use crate::game_logic::host_leaflet_drop::HostLeafletDropKind;
     use crate::game_logic::host_paradrop::{HostParadropKind, PARADROP_RESIDUAL_TEMPLATE};
-    use crate::game_logic::host_sneak_attack::{
+    use generals_sim::sneak_attack::{
         GLA_SNEAK_TUNNEL_TEMPLATE, HostSneakAttackKind, PendingSneakShockwave,
     };
 
@@ -2285,7 +2285,7 @@ fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
     assert_eq!(dpls.paradrop_missions.len(), 1);
     assert_eq!(dpls.paradrop_missions[0].id, paradrop_id);
     assert_eq!(
-        dpls.paradrop_missions[0].target_position_bits,
+        dpls.paradrop_missions[0].target_position.to_array().map(f32::to_bits),
         [
             (-0.0f32).to_bits(),
             f32::MIN_POSITIVE.to_bits(),
@@ -2295,7 +2295,7 @@ fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
     assert_eq!(dpls.leaflet_missions.len(), 1);
     assert_eq!(dpls.leaflet_missions[0].id, leaflet_id);
     assert_eq!(
-        dpls.leaflet_missions[0].target_position_bits,
+        dpls.leaflet_missions[0].target_position.to_array().map(f32::to_bits),
         [
             1.0e-42f32.to_bits(),
             (-0.0f32).to_bits(),
@@ -2305,7 +2305,7 @@ fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
     assert_eq!(dpls.sneak_missions.len(), 1);
     assert_eq!(dpls.sneak_missions[0].id, sneak_id);
     assert_eq!(
-        dpls.sneak_missions[0].target_position_bits,
+        dpls.sneak_missions[0].target_position.to_array().map(f32::to_bits),
         [
             f32::MIN_POSITIVE.to_bits(),
             1.0e-42f32.to_bits(),
@@ -2313,16 +2313,16 @@ fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
         ]
     );
     assert_eq!(
-        dpls.sneak_missions[0].placement_angle_bits,
+        dpls.sneak_missions[0].placement_angle.to_bits(),
         (-0.0f32).to_bits()
     );
     assert_eq!(
-        dpls.sneak_missions[0].shockwave_damage_total_bits,
+        dpls.sneak_missions[0].shockwave_damage_total.to_bits(),
         f32::MIN_POSITIVE.to_bits()
     );
     assert_eq!(dpls.sneak_pending_shockwaves.len(), 1);
     assert_eq!(
-        dpls.sneak_pending_shockwaves[0].target_position_bits,
+        dpls.sneak_pending_shockwaves[0].target_position.to_array().map(f32::to_bits),
         [
             (-0.0f32).to_bits(),
             1.0e-42f32.to_bits(),
@@ -2330,11 +2330,11 @@ fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
         ]
     );
     assert_eq!(
-        dpls.sneak_pending_shockwaves[0].damage_bits,
+        dpls.sneak_pending_shockwaves[0].damage.to_bits(),
         f32::MIN_POSITIVE.to_bits()
     );
     assert_eq!(
-        dpls.sneak_pending_shockwaves[0].radius_bits,
+        dpls.sneak_pending_shockwaves[0].radius.to_bits(),
         1.0e-42f32.to_bits()
     );
 

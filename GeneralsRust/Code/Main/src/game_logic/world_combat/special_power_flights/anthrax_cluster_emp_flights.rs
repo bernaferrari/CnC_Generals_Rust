@@ -229,7 +229,7 @@ impl GameLogic {
         placement_angle: f32,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
-        use crate::game_logic::host_sneak_attack::SNEAK_ATTACK_TUNNEL_START_TEMPLATE;
+        use generals_sim::sneak_attack::SNEAK_ATTACK_TUNNEL_START_TEMPLATE;
         use crate::game_logic::{KindOf, ThingTemplate};
 
         if !self

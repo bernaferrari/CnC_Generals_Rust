@@ -333,7 +333,7 @@ pub use super::host_slave_drones::{
     UPGRADE_AMERICA_SCOUT_DRONE, is_hellfire_drone_template, is_scout_drone_template,
     is_slave_drone_master_template, scout_detection_range, scout_spawn_is_detector,
 };
-pub use super::host_sneak_attack::{
+pub use generals_sim::sneak_attack::{
     GLA_SNEAK_TUNNEL_TEMPLATE, HOST_SNEAK_ATTACK_RADIUS, HostSneakAttackKind,
     HostSneakAttackMission, HostSneakAttackPhase, HostSneakAttackRegistry,
     SNEAK_ATTACK_RESIDUAL_TEMPLATE, SNEAK_ATTACK_SHOCKWAVE_DAMAGE, SNEAK_ATTACK_SHOCKWAVE_RADIUS,
