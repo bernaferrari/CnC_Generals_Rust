@@ -4,7 +4,7 @@ use std::collections::{HashMap, hash_map::Entry};
 use std::fmt;
 use std::sync::Arc;
 
-use super::{WeaponDefinition, WeaponDefinitionLoadType, apply_weapon_ini};
+use super::{Weapon, WeaponDefinition, WeaponDefinitionLoadType, apply_weapon_ini};
 
 /// Frozen weapon definitions for one base or map content selection.
 #[derive(Clone, Debug, Default)]
@@ -78,6 +78,11 @@ impl WeaponCatalog {
             self.get(name)
         };
         entry.map(Arc::as_ref)
+    }
+
+    /// Create a fresh weapon from an admitted named definition.
+    pub fn instantiate(&self, name: &str) -> Option<Weapon> {
+        self.get_by_name(name).map(Weapon::from_definition)
     }
 
     pub fn contains_key(&self, normalized_name: &str) -> bool {

@@ -15,8 +15,8 @@ impl GameLogic {
             delay_frames_to_reload_secs, is_marauder_weapon_name, marauder_weapon_for_tier,
             marauder_weapon_name_for_tier, marauder_weapon_stats,
         };
-        use crate::game_logic::thing::ThingTemplate;
 
+        let catalog = self.weapon_definitions.as_ref();
         let Some(obj) = self.objects.get_mut(&object_id) else {
             return false;
         };
@@ -41,7 +41,7 @@ impl GameLogic {
 
         let name = marauder_weapon_name_for_tier(tier);
         let (dmg, range, delay, _splash, speed) = marauder_weapon_stats(tier);
-        let mut weapon = ThingTemplate::weapon_from_store(name)
+        let mut weapon = catalog.and_then(|catalog| catalog.instantiate(name))
             .unwrap_or_else(|| marauder_weapon_for_tier(tier));
         weapon.damage = dmg;
         weapon.range = range;

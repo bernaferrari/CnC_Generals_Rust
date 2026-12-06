@@ -1641,6 +1641,50 @@ fn quad_cannon_barrel_tier_follows_authored_weapon_not_template_name() {
     assert!(!game_logic.apply_quad_cannon_barrel_tier(ids[1], QuadCannonBarrelTier::One));
 }
 
+#[test]
+fn quad_salvage_uses_the_receiving_worlds_weapon_definitions() {
+    use crate::game_logic::ThingTemplate;
+    use crate::game_logic::host_quad_cannon::{QuadCannonBarrelTier, quad_weapon_names_for_tier};
+    use generals_sim::weapon::WeaponDefinition;
+
+    fn world(damage: f32) -> (GameLogic, ObjectId) {
+        let mut world = GameLogic::new();
+        let (ground, air) = quad_weapon_names_for_tier(QuadCannonBarrelTier::One);
+        let definitions = [
+            ("QuadCannonGun", 5.0),
+            (ground, damage),
+            (air, damage + 2.0),
+        ].map(|(name, damage)| {
+            let mut rule = WeaponDefinition::new(name.into());
+            rule.primary_damage = damage;
+            rule.attack_range = 120.0;
+            (name.into(), rule)
+        });
+        world.admit_weapon_content_snapshot(definitions.into(), &[]).unwrap();
+
+        let mut template = ThingTemplate::new("TestFlakChassis");
+        template.add_kind_of(KindOf::Vehicle).set_primary_weapon_name("QuadCannonGun");
+        world.templates.insert("TestFlakChassis".into(), template);
+        let id = world.create_object("TestFlakChassis", Team::GLA, Vec3::ZERO).unwrap();
+        (world, id)
+    }
+
+    let (mut first, first_id) = world(37.0);
+    let (mut second, second_id) = world(73.0);
+    assert_eq!(first_id, second_id);
+    assert!(second.with_own_services(|| {
+        first.apply_quad_cannon_barrel_tier(first_id, QuadCannonBarrelTier::One)
+    }));
+    assert!(first.with_own_services(|| {
+        second.apply_quad_cannon_barrel_tier(second_id, QuadCannonBarrelTier::One)
+    }));
+    for (world, id, expected) in [(&first, first_id, 37.0), (&second, second_id, 73.0)] {
+        let object = world.host_object(id).unwrap();
+        assert_eq!(object.weapon.as_ref().unwrap().damage, expected);
+        assert_eq!(object.secondary_weapon.as_ref().unwrap().damage, expected + 2.0);
+    }
+}
+
 /// hq-2qedt.288: Chain Guns act on the authored MiniGunner WeaponSet, not the
 /// template name (WeaponBonus upgrade applies to the object's weapons).
 #[test]

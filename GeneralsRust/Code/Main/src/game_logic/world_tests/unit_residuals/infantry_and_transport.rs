@@ -772,15 +772,12 @@ fn structure_topple_crush_sweep_kills_nearby_infantry() {
 
 #[test]
 fn structure_topple_height_from_geometry_not_maxhp() {
-    use crate::game_logic::host_structure_topple::TOPPLED_STRUCTURE_WEAPON_PRIMARY_DAMAGE;
     use crate::game_logic::{HostGeometryInfo, HostGeometryType, KindOf, Team, ThingTemplate};
-    assert_eq!(
-        crate::assets::ini_template_loader::register_weapons_from_ini_text(
-            "Weapon GeometryToppleWeapon\n PrimaryDamage = 9999\n PrimaryDamageRadius = 20\n DamageType = EXPLOSION\n DeathType = EXPLODED\nEnd\n",
-        ),
-        1,
-    );
     let mut logic = GameLogic::new();
+    let mut crush = generals_sim::weapon::WeaponDefinition::new("GeometryToppleWeapon".into());
+    crush.primary_damage = 173.0;
+    crush.primary_damage_radius = 16.0;
+    logic.admit_weapon_content_snapshot(vec![(crush.name.clone(), crush)], &[]).unwrap();
     let mut bt = ThingTemplate::new("AmericaWarFactory");
     bt.set_health(5000.0);
     bt.add_kind_of(KindOf::Structure);
@@ -805,23 +802,16 @@ fn structure_topple_height_from_geometry_not_maxhp() {
             glam::Vec3::new(0.0, 0.0, 0.0),
         )
         .unwrap();
-    {
-        let b = logic.objects.get_mut(&bid).unwrap();
-        assert!(b.begin_structure_topple(
-            0,
-            Some((-10.0, 0.0)),
-            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
-        ));
-        let st = b.structure_topple_data.as_ref().unwrap();
-        assert!(
-            (st.building_height - 33.0).abs() < 1e-3,
-            "height must come from geometry not maxHP, got {}",
-            st.building_height
-        );
-        assert_eq!(st.crushing_weapon_name, "GeometryToppleWeapon");
-        assert!((st.crush_damage - TOPPLED_STRUCTURE_WEAPON_PRIMARY_DAMAGE).abs() < 1e-3);
-        assert!(st.crush_damage < 99999.0);
-    }
+    assert!(logic.try_begin_structure_topple_instead_of_destroy(bid));
+    let st = logic.host_object(bid).unwrap().structure_topple_data.as_ref().unwrap();
+    assert!(
+        (st.building_height - 33.0).abs() < 1e-3,
+        "height must come from geometry, got {}",
+        st.building_height
+    );
+    assert_eq!(st.crushing_weapon_name, "GeometryToppleWeapon");
+    assert_eq!(st.crush_damage, 173.0);
+    assert_eq!(st.crush_radius, 16.0);
 }
 
 #[test]

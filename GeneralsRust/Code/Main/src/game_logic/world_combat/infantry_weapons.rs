@@ -181,8 +181,8 @@ impl GameLogic {
             delay_frames_to_reload_secs, quad_air_stats,
             quad_ground_stats, quad_weapon_names_for_tier,
         };
-        use crate::game_logic::thing::ThingTemplate;
 
+        let catalog = self.weapon_definitions.as_ref();
         let Some(obj) = self.objects.get_mut(&object_id) else {
             return false;
         };
@@ -194,8 +194,8 @@ impl GameLogic {
         let (g_dmg, g_range, g_delay) = quad_ground_stats(tier);
         let (a_dmg, a_range, a_delay) = quad_air_stats(tier);
 
-        // Prefer store weapons when present; otherwise apply stats residual directly.
-        let ground = ThingTemplate::weapon_from_store(g_name).unwrap_or_else(|| {
+        // Use the admitted weapon definitions when the world has them.
+        let ground = catalog.and_then(|catalog| catalog.instantiate(g_name)).unwrap_or_else(|| {
             let mut w = crate::game_logic::Weapon::default();
             w.damage = g_dmg;
             w.range = g_range;
@@ -205,7 +205,7 @@ impl GameLogic {
             w.projectile_speed = 0.0;
             w
         });
-        let mut air = ThingTemplate::weapon_from_store(a_name).unwrap_or_else(|| {
+        let mut air = catalog.and_then(|catalog| catalog.instantiate(a_name)).unwrap_or_else(|| {
             let mut w = crate::game_logic::Weapon::default();
             w.damage = a_dmg;
             w.range = a_range;

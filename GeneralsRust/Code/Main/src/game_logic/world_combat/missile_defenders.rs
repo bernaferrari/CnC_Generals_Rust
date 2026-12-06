@@ -518,7 +518,6 @@ impl GameLogic {
         use crate::game_logic::host_combat_cycle::{
             CombatCycleRider, combat_cycle_weapon_for_rider, is_kell_snipe_transfer_rider, transfer_next_shot_last_fire_time,
         };
-        use crate::game_logic::thing::ThingTemplate;
 
         let occupant_fire = {
             let Some(obj) = self.objects.get(&object_id) else {
@@ -543,6 +542,7 @@ impl GameLogic {
             })
         };
 
+        let catalog = self.weapon_definitions.as_ref();
         let Some(obj) = self.objects.get_mut(&object_id) else {
             return false;
         };
@@ -570,7 +570,7 @@ impl GameLogic {
         if let Some(name) =
             crate::game_logic::host_combat_cycle::combat_cycle_weapon_name_for_rider(rider)
         {
-            let mut weapon = ThingTemplate::weapon_from_store(name)
+            let mut weapon = catalog.and_then(|catalog| catalog.instantiate(name))
                 .or_else(|| combat_cycle_weapon_for_rider(rider));
             if let Some(w) = &mut weapon {
                 // Force residual stats from host residual table.

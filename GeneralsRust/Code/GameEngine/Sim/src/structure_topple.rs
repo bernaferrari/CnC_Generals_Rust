@@ -36,6 +36,27 @@ fn default_crushing_fx() -> String {
     STRUCTURE_TOPPLE_CRUSHING_FX.to_string()
 }
 
+/// Resolve the named crushing weapon against the world's admitted rules.
+/// Detached fixtures can use the stock weapon values without a catalog.
+pub fn resolve_crushing_weapon(
+    catalog: Option<&crate::weapon::WeaponCatalog>,
+    name: &str,
+) -> (f32, f32) {
+    if let Some(catalog) = catalog {
+        return catalog.get_by_name(name).map_or((0.0, 0.0), |weapon| {
+            (weapon.primary_damage, weapon.primary_damage_radius.max(0.0))
+        });
+    }
+    if name.eq_ignore_ascii_case(STRUCTURE_TOPPLE_CRUSHING_WEAPON_NAME) {
+        (
+            TOPPLED_STRUCTURE_WEAPON_PRIMARY_DAMAGE,
+            TOPPLED_STRUCTURE_WEAPON_PRIMARY_RADIUS,
+        )
+    } else {
+        (0.0, 0.0)
+    }
+}
+
 fn default_crush_damage() -> f32 {
     TOPPLED_STRUCTURE_WEAPON_PRIMARY_DAMAGE
 }

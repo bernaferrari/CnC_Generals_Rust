@@ -290,7 +290,7 @@ impl Object {
             None => &default_definition,
         };
         let (damage, radius) =
-            crate::game_logic::host_structure_topple::resolve_crushing_weapon(
+            generals_sim::structure_topple::resolve_crushing_weapon(
                 weapon_catalog,
                 &definition.fx.weapon,
             );

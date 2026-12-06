@@ -55,8 +55,8 @@ impl GameLogic {
             TECHNICAL_TRANSPORT_SLOTS, delay_frames_to_reload_secs, is_technical_weapon_name,
             technical_weapon_for_tier, technical_weapon_name_for_tier, technical_weapon_stats,
         };
-        use crate::game_logic::thing::ThingTemplate;
 
+        let catalog = self.weapon_definitions.as_ref();
         let Some(obj) = self.objects.get_mut(&object_id) else {
             return false;
         };
@@ -87,7 +87,7 @@ impl GameLogic {
 
         let name = technical_weapon_name_for_tier(tier);
         let (dmg, range, min_range, delay, _splash) = technical_weapon_stats(tier);
-        let mut weapon = ThingTemplate::weapon_from_store(name)
+        let mut weapon = catalog.and_then(|catalog| catalog.instantiate(name))
             .unwrap_or_else(|| technical_weapon_for_tier(tier));
         // Force residual stats (store may lack min-range / reload).
         weapon.damage = dmg;
