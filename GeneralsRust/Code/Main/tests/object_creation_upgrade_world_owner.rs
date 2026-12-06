@@ -16,11 +16,11 @@ use gamelogic::{
         },
         engine::ScriptEngine,
     },
-    sides_list::SidesList,
     system::engine_stores::new_world_services,
 };
 use generals_main::game_logic::{GameLogic, GameMode, ObjectId, Team};
 use std::path::Path;
+use generals_sim::sides::SidesList;
 
 fn upgrade_script(master: &str, label: &str) -> Script {
     let mut action = ScriptAction::new(ScriptActionType::NamedReceiveUpgrade);

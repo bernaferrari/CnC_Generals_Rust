@@ -3,7 +3,7 @@ use super::*;
 use crate::common::Dict;
 use crate::scripting::chunk_codec::ScriptTemplateLookup;
 use crate::scripting::core::{ScriptListReadInfo, parse_player_scripts_list_chunk};
-use crate::sides_list::SidesList;
+use generals_sim::sides::SidesList;
 use game_engine::common::system::{DataChunkInfo, DataChunkInput, DataChunkOutput};
 
 fn private_engine() -> ScriptEngine {

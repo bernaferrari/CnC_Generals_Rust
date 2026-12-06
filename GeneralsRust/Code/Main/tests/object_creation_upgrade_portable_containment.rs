@@ -16,10 +16,10 @@ use gamelogic::{
         },
         engine::ScriptEngine,
     },
-    sides_list::SidesList,
 };
 use generals_main::game_logic::{GameLogic, GameMode, ObjectId};
 use generals_main::save_load::{SnapshotBuilder, WorldSnapshot};
+use generals_sim::sides::SidesList;
 
 const TRIGGER: &str = "Upgrade_Veterancy_VETERAN";
 const HELIX_NAME: &str = "ArbitraryAuthoredHelixHost";

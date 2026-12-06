@@ -60,6 +60,8 @@ MANUAL_CPP_TO_RUST: dict[tuple[str, str], str] = {
     ("Include", "GameLogic/AI.h"): "GameLogic/src/ai/mod.rs",
     ("Source", "GameLogic/Map/TerrainLogic.cpp"): "GameLogic/src/terrain/mod.rs",
     ("Include", "GameLogic/TerrainLogic.h"): "GameLogic/src/terrain/mod.rs",
+    ("Source", "GameLogic/Map/SidesList.cpp"): "Sim/src/sides.rs",
+    ("Include", "GameLogic/SidesList.h"): "Sim/src/sides.rs",
     (
         "Source",
         "GameLogic/AI/AIGroup.cpp",

@@ -87,8 +87,8 @@ fn fast_chunky_sync_fail_opens_when_legacy_globals_are_busy_case() {
     };
     let terrain_logic = gamelogic::terrain::get_terrain_logic();
     let _terrain = terrain_logic.write().expect("hold THE_TERRAIN_LOGIC");
-    let sides_list = gamelogic::sides_list::get_sides_list();
-    let _sides = sides_list.write().expect("hold THE_SIDES_LIST");
+    let sides_list = gamelogic::system::engine_stores::active_services();
+    let _sides = sides_list.sides().write().expect("hold THE_SIDES_LIST");
     let player_list = gamelogic::player::ThePlayerList();
     let _players = player_list.write().expect("hold ThePlayerList");
     let team_factory = gamelogic::team::get_team_factory();

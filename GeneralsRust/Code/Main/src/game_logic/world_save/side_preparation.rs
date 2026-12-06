@@ -2,11 +2,10 @@
 use super::*;
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::DataChunkInput;
 use game_engine::common::system::file::FileAccess;
 use generals_sim::build_list::BuildListInfo;
 use generals_sim::scripting::chunk_codec::ScriptListReadInfo;
-use generals_sim::sides::{STANDARD_SKIRMISH_SCRIPTS, SidesList, read_standard_skirmish_scripts};
+use generals_sim::sides::{STANDARD_SKIRMISH_SCRIPTS, SidesList};
 
 impl GameLogic {
     pub(crate) fn prepared_map_sides(&self) -> &SidesList {
@@ -69,10 +68,9 @@ impl GameLogic {
         // Keep validation and standard-script admission in that same receiving
         // namespace; a thread-local or later owner may have assigned the same
         // ordinal to a different name.
+        let common = self.world_services.common();
         let mut key = |name: &str| {
-            self.world_services
-                .common()
-                .name_key_namespace
+            common.name_key_namespace
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .name_to_key(name)
@@ -80,8 +78,7 @@ impl GameLogic {
         sides.validate_sides(&mut key);
 
         if self.uses_lobby_side_foundation() {
-            sides.prepare_for_skirmish(&mut key, || {
-                let common = self.world_services.common();
+            sides.prepare_for_skirmish_from_archive(&common.name_key_namespace, || {
                 let data = common
                     .application
                     .file_system
@@ -112,12 +109,7 @@ impl GameLogic {
                 let reader = ScriptListReadInfo::with_templates(templates, move || {
                     services.allocate_script_group()
                 });
-                let mut namespace = common
-                    .name_key_namespace
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                let mut input = DataChunkInput::with_namespace(data, &mut namespace);
-                read_standard_skirmish_scripts(&mut input, reader)
+                Some((data, reader))
             });
             self.add_host_players_as_sides(&mut sides);
             sides.validate_sides(&mut key);

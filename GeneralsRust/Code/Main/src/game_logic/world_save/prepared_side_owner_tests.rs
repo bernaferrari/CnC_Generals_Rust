@@ -293,7 +293,8 @@ fn busy_compatibility_adapter_cannot_skip_host_admission() {
         "busy_compatibility_adapter_cannot_skip_host_admission",
         || {
             let mut world = configured();
-            let adapter = get_sides_list();
+            let services = gamelogic::system::engine_stores::active_services();
+            let adapter = services.sides();
             let mut foreign = adapter.write().unwrap();
             foreign.reset();
             let mut marker = Dict::new();
@@ -523,7 +524,8 @@ fn receiving_prepared_sides_survive_peer_reset_restore_and_busy_global_adapter()
         "receiving_prepared_sides_survive_peer_reset_restore_and_busy_global_adapter",
         || {
             crate::skirmish_config::lobby_definition_tests::admit_slot_definitions();
-            let adapter = get_sides_list();
+            let services = gamelogic::system::engine_stores::active_services();
+            let adapter = services.sides();
             let mut foreign = adapter.write().unwrap();
             foreign.reset();
             let mut marker = Dict::new();

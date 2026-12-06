@@ -9,7 +9,7 @@
 
 use super::game_start::{GameStartSequence, ScriptResult};
 use super::map_loader::{Coord3D, MapCache, MapLoader};
-use super::engine_stores::EngineStores;
+use super::engine_stores::{EngineStores, WorldServices};
 use super::player_init::{Difficulty, PlayerInitializer, PlayerList, make_player_template};
 use super::victory_conditions::{VictoryConditions, VictoryType};
 use crate::ai::integration::{initialize_ai_integration, with_ai_integration_mut};
@@ -27,7 +27,6 @@ use crate::player::{
     GameDifficulty as LogicGameDifficulty, Player as LogicPlayer, PlayerList as LogicPlayerList,
     PlayerType as LogicPlayerType, ThePlayerList,
 };
-use crate::sides_list::{SidesList, get_sides_list, prepare_legacy_skirmish_sides_in};
 use crate::team::MAX_GENERIC_SCRIPTS;
 use crate::team::get_team_factory;
 use game_engine::System::get_game_state;
@@ -38,9 +37,12 @@ use game_engine::common::rts::player_template::{PlayerTemplate, get_player_templ
 use game_engine::common::system::file::FileAccess;
 use game_engine::common::system::file_system::get_file_system;
 
+use generals_sim::scripting::chunk_codec::ScriptListReadInfo;
+use generals_sim::sides::{STANDARD_SKIRMISH_SCRIPTS, SidesList};
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::sync::{Arc, RwLock};
 
 pub(crate) const LOAD_PROGRESS_START: i32 = 0;
 const LOAD_PROGRESS_POST_PARTICLE_INI_LOAD: i32 = LOAD_PROGRESS_START + 1;
@@ -234,7 +236,7 @@ impl GameInitializer {
         // =====================================================================
         // Create players from map data, assign colors, resources, alliances
         // Matches C++ player initialization from GameLogic.cpp
-        Self::initialize_players(&mut game_state, &params)?;
+        Self::initialize_players(&mut game_state, &params, owner.services())?;
         if let Some(hooks) = load_screen_hooks.as_deref_mut() {
             hooks
                 .update_load_screen(LOAD_PROGRESS_POST_SCRIPT_ENGINE_NEW_MAP)
@@ -390,16 +392,40 @@ impl GameInitializer {
             params.game_mode,
             GameMode::Skirmish | GameMode::Multiplayer | GameMode::Replay
         );
-        let sides_list = owner.services().sides();
-        let Ok(mut sides) = sides_list.write() else {
+        let world = owner.services();
+        let common = world.common();
+        let Ok(mut sides) = world.sides().write() else {
             return;
         };
         if is_mp_or_skirmish {
-            prepare_legacy_skirmish_sides_in(&mut sides, owner.services());
+            let templates = world
+                .scripts()
+                .engine()
+                .read()
+                .ok()
+                .and_then(|engine| engine.as_ref().map(|engine| engine.script_template_lookup()))
+                .unwrap_or_default();
+            sides.prepare_for_skirmish_from_archive(&common.name_key_namespace, || {
+                let data = common
+                    .application
+                    .file_system
+                    .lock()
+                    .ok()?
+                    .open_file(
+                        STANDARD_SKIRMISH_SCRIPTS,
+                        FileAccess::READ.combine(FileAccess::BINARY),
+                    )?
+                    .read_entire_and_close()
+                    .ok()?;
+                let world = Arc::clone(world);
+                let reader = ScriptListReadInfo::with_templates(templates, move || {
+                    world.allocate_script_group()
+                });
+                Some((data, reader))
+            });
             Self::add_occupied_session_sides(&mut sides, params);
         }
         Self::add_replay_observer_side(&mut sides);
-        let common = owner.services().common();
         sides.validate_sides(|name| {
             common
                 .name_key_namespace
@@ -951,7 +977,12 @@ fn count_map_ini_blocks(contents: &str, block_names: &[&str]) -> usize {
 
 impl GameInitializer {
     /// Phase 2: Initialize players from map data and templates
-    fn initialize_players(game_state: &mut GameState, params: &GameInitParams) -> io::Result<()> {
+    fn initialize_players(
+        game_state: &mut GameState,
+        params: &GameInitParams,
+        world: &Arc<WorldServices>,
+    ) -> io::Result<()> {
+        let sides = world.sides();
         println!(
             "[INIT] Phase 2: Initializing {} players",
             params.num_players
@@ -964,7 +995,7 @@ impl GameInitializer {
         let mut human_flags: Option<Vec<bool>> = None;
         let mut per_player_meta: Option<Vec<PlayerMeta>> = None;
         let mut templates = if params.player_templates.is_empty() {
-            if let Ok(sides_guard) = get_sides_list().read() {
+            if let Ok(sides_guard) = sides.read() {
                 let mut from_sides = Vec::new();
                 let mut flags = Vec::new();
                 let mut meta = Vec::new();
@@ -1082,8 +1113,8 @@ impl GameInitializer {
             }
         }
 
-        Self::apply_skirmish_overrides(&mut game_state.player_list);
-        Self::apply_player_dict_overrides(&mut game_state.player_list);
+        Self::apply_skirmish_overrides(&mut game_state.player_list, sides);
+        Self::apply_player_dict_overrides(&mut game_state.player_list, sides);
 
         // Apply game difficulty to AI players (allow per-player overrides)
         let difficulty = Difficulty::from(params.difficulty);
@@ -1112,9 +1143,13 @@ impl GameInitializer {
             .player_list
             .init_relationships_from_allies_enemies();
 
-        Self::sync_player_list_to_game_logic(&game_state.player_list, params.starting_resources);
-        Self::sync_teams_from_sides();
-        Self::sync_side_scripts_to_script_engine();
+        Self::sync_player_list_to_game_logic(
+            &game_state.player_list,
+            params.starting_resources,
+            world,
+        );
+        Self::sync_teams_from_sides(sides);
+        Self::sync_side_scripts_to_script_engine(sides);
         Self::initialize_ai_integration_for_players();
 
         println!("[INIT] Players initialized:");
@@ -1136,15 +1171,13 @@ impl GameInitializer {
     fn sync_player_list_to_game_logic(
         system_list: &super::player_init::PlayerList,
         starting_resources: u32,
+        world: &Arc<WorldServices>,
     ) {
+        let sides = world.sides();
         let mut logic_list = LogicPlayerList::new();
         let mut logic_players = Vec::new();
-        // This legacy initializer publishes its roster into the world bound
-        // around it (ThePlayerList below); its Players carry that world's ranks.
-        let world = crate::system::engine_stores::active_services();
-
         for system_player in system_list.get_all_players() {
-            let mut logic_player = LogicPlayer::new_for_world(system_player.index as i32, &world);
+            let mut logic_player = LogicPlayer::new_for_world(system_player.index as i32, world);
             let display_name = if system_player.template.display_name.is_empty() {
                 system_player.name.clone()
             } else {
@@ -1218,7 +1251,7 @@ impl GameInitializer {
                         .set_money(lobby_or_default as i32);
                 }
             }
-            if let Ok(sides_guard) = get_sides_list().read() {
+            if let Ok(sides_guard) = sides.read() {
                 if let Some(side_info) = sides_guard.get_side_info(system_player.index as usize) {
                     let dict = side_info.get_dict();
                     logic_player.apply_handicap_from_dict(dict);
@@ -1229,7 +1262,7 @@ impl GameInitializer {
                 }
             }
 
-            if let Ok(mut sides_guard) = get_sides_list().write() {
+            if let Ok(mut sides_guard) = sides.write() {
                 if let Some(side_info) = sides_guard.get_side_info_mut(system_player.index as usize)
                 {
                     if let Some(build_list) = side_info.take_build_list() {
@@ -1282,9 +1315,8 @@ impl GameInitializer {
         }
     }
 
-    fn apply_skirmish_overrides(system_list: &mut PlayerList) {
-        let sides_list = get_sides_list();
-        let Ok(mut sides_guard) = sides_list.write() else {
+    fn apply_skirmish_overrides(system_list: &mut PlayerList, sides: &RwLock<SidesList>) {
+        let Ok(mut sides_guard) = sides.write() else {
             return;
         };
 
@@ -1525,9 +1557,8 @@ impl GameInitializer {
         }
     }
 
-    fn apply_player_dict_overrides(system_list: &mut PlayerList) {
-        let sides_list = get_sides_list();
-        let Ok(sides_guard) = sides_list.read() else {
+    fn apply_player_dict_overrides(system_list: &mut PlayerList, sides: &RwLock<SidesList>) {
+        let Ok(sides_guard) = sides.read() else {
             return;
         };
 
@@ -1560,9 +1591,8 @@ impl GameInitializer {
         }
     }
 
-    fn sync_teams_from_sides() {
-        let sides_list = get_sides_list();
-        let Ok(sides_guard) = sides_list.read() else {
+    fn sync_teams_from_sides(sides: &RwLock<SidesList>) {
+        let Ok(sides_guard) = sides.read() else {
             return;
         };
 
@@ -1633,10 +1663,9 @@ impl GameInitializer {
         }
     }
 
-    fn sync_side_scripts_to_script_engine() {
+    fn sync_side_scripts_to_script_engine(sides: &RwLock<SidesList>) {
         let side_scripts = {
-            let sides_list = get_sides_list();
-            let Ok(sides_guard) = sides_list.read() else {
+            let Ok(sides_guard) = sides.read() else {
                 return;
             };
 

@@ -892,7 +892,7 @@ impl GameLogic {
             };
 
             let __player_list_arc = crate::player::ThePlayerList();
-            let num_players = if let Ok(sides_guard) = crate::sides_list::get_sides_list().read() {
+            let num_players = if let Ok(sides_guard) = self.lifecycle_world().sides().read() {
                 let count = sides_guard.get_num_sides().max(1) as usize;
                 count.min(crate::system::player_init::MAX_PLAYER_COUNT)
             } else if let Ok(player_list) = __player_list_arc.read() {

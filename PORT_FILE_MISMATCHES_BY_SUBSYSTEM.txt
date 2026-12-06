@@ -7,3 +7,7 @@ Include | Include/Common/TunnelTracker.h | expected Common/TunnelTracker.rs | fo
 [GameClient]
 Source | Source/GameClient/GUI/ControlBar/ControlBarScheme.cpp | expected GameClient/ControlBarScheme.rs | found Common/src/common/ini/ini_control_bar_scheme.rs
 Include | Include/GameClient/ControlBarScheme.h | expected GameClient/ControlBarScheme.rs | found Common/src/common/ini/ini_control_bar_scheme.rs
+
+[GameLogic]
+Source | Source/GameLogic/Map/SidesList.cpp | expected GameLogic/SidesList.rs | found Sim/src/sides.rs
+Include | Include/GameLogic/SidesList.h | expected GameLogic/SidesList.rs | found Sim/src/sides.rs

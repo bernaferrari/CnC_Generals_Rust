@@ -45,7 +45,10 @@ fn prepared(world: &GameLogic) -> SidesList {
         .get_side_info_mut(2)
         .unwrap()
         .set_script_list(Some(Box::new(source)));
-    gamelogic::sides_list::prepare_legacy_skirmish_sides(&mut sides);
+    sides.prepare_for_skirmish(
+        game_engine::common::name_key_generator::NameKeyGenerator::name_to_key,
+        || panic!("map already supplied its faction scripts"),
+    );
     assert!(
         sides
             .find_side_info(

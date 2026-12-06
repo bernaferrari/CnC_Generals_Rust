@@ -17,7 +17,7 @@ use crate::common::{KindOf, ThingTemplate};
 use crate::helpers::TheThingFactory;
 use crate::polygon_trigger::{PolygonTrigger, PolygonTriggerList};
 use crate::scripting::chunk_codec::ScriptTemplateLookup;
-use crate::sides_list::{SidesList, get_sides_list};
+use generals_sim::sides::SidesList;
 use crate::system::engine_stores::WorldServices;
 use game_engine::common::common_services::{CommonServices, common_services};
 use game_engine::common::dict::{Dict, DictType};
@@ -285,7 +285,7 @@ impl MapLoader {
             },
         );
         if self.sides.is_some() {
-            self.install_sides_in(&get_sides_list())?;
+            self.install_sides_in(super::engine_stores::active_services().sides())?;
         }
         Ok(())
     }

@@ -6,8 +6,10 @@ use crate::scripting::program::{ScriptList, ScriptTemplateLookup};
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::dict::Dict;
 use game_engine::common::game_common::MAX_PLAYER_COUNT;
+use game_engine::common::name_key_generator::NameKeyNamespace;
 use game_engine::common::system::{DataChunkInfo, DataChunkInput, DataChunkOutput};
 use glam::Vec3;
+use std::sync::Mutex;
 
 pub const STANDARD_SKIRMISH_SCRIPTS: &str = "Data\\Scripts\\SkirmishScripts.scb";
 
@@ -335,6 +337,28 @@ impl SidesList {
 
     pub fn find_team_info(&self, name: &str, team_name_key: impl FnMut() -> u32) -> Option<usize> {
         self.teamrec.find_team_info(name, team_name_key)
+    }
+
+    /// Prepare sides and decode the fallback archive with the receiving map's name keys.
+    pub fn prepare_for_skirmish_from_archive(
+        &mut self,
+        namespace: &Mutex<NameKeyNamespace>,
+        open_archive: impl FnOnce() -> Option<(Vec<u8>, ScriptListReadInfo)>,
+    ) {
+        self.prepare_for_skirmish(
+            |name| {
+                namespace
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .name_to_key(name)
+            },
+            || {
+                let (data, scripts) = open_archive()?;
+                let mut names = namespace.lock().unwrap_or_else(|error| error.into_inner());
+                let mut input = DataChunkInput::with_namespace(data, &mut names);
+                read_standard_skirmish_scripts(&mut input, scripts)
+            },
+        );
     }
 
     /// Move authored AI sides first, then install the standard scripts only

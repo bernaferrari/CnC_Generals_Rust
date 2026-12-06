@@ -475,7 +475,7 @@ impl TheGameLogic {
     }
 
     fn detect_player_count_for_init() -> usize {
-        if let Ok(sides_guard) = crate::sides_list::get_sides_list().read() {
+        if let Ok(sides_guard) = session().sides().read() {
             let count = sides_guard.get_num_sides().max(1) as usize;
             return count.min(crate::system::player_init::MAX_PLAYER_COUNT);
         }

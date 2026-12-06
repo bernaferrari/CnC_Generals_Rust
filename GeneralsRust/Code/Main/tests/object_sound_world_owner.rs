@@ -14,9 +14,9 @@ use gamelogic::{
         },
         engine::ScriptEngine,
     },
-    sides_list::SidesList,
 };
 use generals_main::game_logic::{GameLogic, GameMode, ObjectId};
+use generals_sim::sides::SidesList;
 
 fn map_file(
     root: &std::path::Path,

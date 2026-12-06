@@ -49,8 +49,6 @@ pub(super) use gamelogic::player::{
 };
 pub(super) use generals_sim::scripting::program::ScriptList;
 pub(super) use generals_sim::scripting::presentation::ScriptActionHandler;
-#[cfg(test)]
-pub(super) use gamelogic::sides_list::get_sides_list;
 pub(super) use gamelogic::system::game_logic::RadarEventType;
 pub(super) use gamelogic::system::radar_notifier;
 pub(super) use gamelogic::system::shroud_manager::get_shroud_manager;

@@ -130,7 +130,7 @@ pub struct WorldServices {
     cur_update_module: Mutex<Option<crate::modules::UpdateModulePtr>>,
     selection: Arc<RwLock<crate::commands::selection::SelectionManager>>,
     physics: Arc<RwLock<crate::physics::PhysicsEngine>>,
-    sides: Arc<RwLock<crate::sides_list::SidesList>>,
+    sides: Arc<RwLock<generals_sim::sides::SidesList>>,
     rts_actions: Arc<RwLock<game_engine::common::rts::ActionManager>>,
     ghost_objects: Arc<RwLock<crate::object::ghost_object::GhostObjectManager>>,
     w3d_ghost_objects: Arc<RwLock<crate::object::w3d_ghost_object::W3DGhostObjectManager>>,
@@ -268,7 +268,7 @@ impl WorldServices {
             cur_update_module: Mutex::new(None),
             selection,
             physics: Arc::new(RwLock::new(crate::physics::PhysicsEngine::new())),
-            sides: Arc::new(RwLock::new(crate::sides_list::SidesList::new())),
+            sides: Arc::new(RwLock::new(generals_sim::sides::SidesList::new())),
             rts_actions: {
                 let mut manager = game_engine::common::rts::ActionManager::new();
                 crate::action_manager::GameLogicActionExecutor::install(&mut manager);
@@ -537,7 +537,7 @@ impl WorldServices {
     pub(crate) fn physics(&self) -> &Arc<RwLock<crate::physics::PhysicsEngine>> {
         &self.physics
     }
-    pub fn sides(&self) -> &Arc<RwLock<crate::sides_list::SidesList>> {
+    pub fn sides(&self) -> &Arc<RwLock<generals_sim::sides::SidesList>> {
         &self.sides
     }
     pub(crate) fn rts_actions(&self) -> &Arc<RwLock<game_engine::common::rts::ActionManager>> {
