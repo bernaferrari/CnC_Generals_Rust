@@ -104,7 +104,7 @@ mod tests {
     fn module_update_proxy_dispatches_fire_spread_update() {
         for owner_id in [crate::common::INVALID_ID, 9001] {
             let data = ModuleDataHandle::new(
-                crate::object::update::fire_spread_update::FireSpreadUpdateModuleData::default(),
+                generals_sim::fire_spread::FireSpreadUpdateModuleData::default(),
             );
             let behavior = crate::object::update::fire_spread_update::FireSpreadUpdate::with_module_data(
                 owner_id,

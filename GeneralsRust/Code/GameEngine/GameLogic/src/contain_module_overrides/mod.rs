@@ -14,6 +14,7 @@ use game_engine::common::thing::module::{
 #[cfg(test)]
 use game_engine::common::thing::module_factory::register_module_override;
 use log::warn;
+use generals_sim::fire_spread::FireSpreadUpdateModuleData;
 
 use crate::common::{
     AsciiString, Coord3D, INVALID_ID, ModuleData as LegacyModuleData, ObjectID, TheGameLogic,
@@ -354,9 +355,7 @@ use crate::object::update::bone_fx_update::{
 use crate::object::update::command_button_hunt_update::{
     CommandButtonHuntUpdate, CommandButtonHuntUpdateModule, CommandButtonHuntUpdateModuleData,
 };
-use crate::object::update::fire_spread_update::{
-    FireSpreadUpdate, FireSpreadUpdateModule, FireSpreadUpdateModuleData,
-};
+use crate::object::update::fire_spread_update::{FireSpreadUpdate, FireSpreadUpdateModule};
 use crate::object::update::missile_ai_update::{
     MissileAIUpdateBehavior, MissileAIUpdateModuleData,
 };

@@ -675,9 +675,8 @@ fn fire_spread_scheduled_ignition_uses_the_already_borrowed_scheduler() {
     use crate::object::behavior::flammable_update::{
         FlammableUpdate, FlammableUpdateModuleData,
     };
-    use crate::object::update::fire_spread_update::{
-        FireSpreadUpdate, FireSpreadUpdateModule, FireSpreadUpdateModuleData,
-    };
+    use crate::object::update::fire_spread_update::{FireSpreadUpdate, FireSpreadUpdateModule};
+    use generals_sim::fire_spread::FireSpreadUpdateModuleData;
     use game_engine::common::thing::module::ModuleDataHandle;
 
     let stores = crate::system::engine_stores::new_for_world();

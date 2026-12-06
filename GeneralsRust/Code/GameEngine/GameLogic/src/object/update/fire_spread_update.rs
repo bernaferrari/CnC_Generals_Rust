@@ -4,153 +4,12 @@
 
 use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::prelude::*;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
-    FireSpreadControlInterface, Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType,
+    FireSpreadControlInterface, Module, ModuleDataHandle, ModuleDataRead, NameKeyType,
 };
-use std::sync::Arc;
-
-/// Module data for FireSpreadUpdate
-/// Matches C++ FireSpreadUpdate.cpp
-#[derive(Debug, Clone)]
-pub struct FireSpreadUpdateModuleData {
-    pub module_tag_name_key: NameKeyType,
-    /// Object creation list for ember effects, kept as the authored name —
-    /// the store keys by authored string, which a numeric NameKey cannot
-    /// recover once the catalog moves.
-    pub ocl_embers: Option<Arc<str>>,
-    /// Minimum delay between spread attempts (frames)
-    pub min_spread_try_delay: u32,
-    /// Maximum delay between spread attempts (frames)
-    pub max_spread_try_delay: u32,
-    /// Range within which fire can spread
-    pub spread_try_range: f32,
-}
-
-impl Default for FireSpreadUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            ocl_embers: None,
-            min_spread_try_delay: 0,
-            max_spread_try_delay: 0,
-            spread_try_range: 0.0,
-        }
-    }
-}
-
-impl ModuleData for FireSpreadUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
-
-impl Snapshotable for FireSpreadUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: u8 = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
-
-impl FireSpreadUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, FIRE_SPREAD_UPDATE_FIELDS)
-    }
-}
-
-fn first_value_token<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
-
-fn parse_ocl_embers(
-    _ini: &mut INI,
-    data: &mut FireSpreadUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let name = first_value_token(tokens)?;
-    data.ocl_embers = if name.eq_ignore_ascii_case("None") {
-        None
-    } else {
-        // Preserve name-key allocation order without storing the local key.
-        let _ = name_key_generate(name);
-        Some(Arc::from(name))
-    };
-    Ok(())
-}
-
-fn parse_min_spread_delay(
-    _ini: &mut INI,
-    data: &mut FireSpreadUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.min_spread_try_delay = INI::parse_duration_unsigned_int(first_value_token(tokens)?)?;
-    Ok(())
-}
-
-fn parse_max_spread_delay(
-    _ini: &mut INI,
-    data: &mut FireSpreadUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.max_spread_try_delay = INI::parse_duration_unsigned_int(first_value_token(tokens)?)?;
-    Ok(())
-}
-
-fn parse_spread_try_range(
-    _ini: &mut INI,
-    data: &mut FireSpreadUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.spread_try_range = INI::parse_real(first_value_token(tokens)?)?;
-    Ok(())
-}
-
-const FIRE_SPREAD_UPDATE_FIELDS: &[FieldParse<FireSpreadUpdateModuleData>] = &[
-    FieldParse {
-        token: "OCLEmbers",
-        parse: parse_ocl_embers,
-    },
-    FieldParse {
-        token: "MinSpreadDelay",
-        parse: parse_min_spread_delay,
-    },
-    FieldParse {
-        token: "MaxSpreadDelay",
-        parse: parse_max_spread_delay,
-    },
-    FieldParse {
-        token: "SpreadTryRange",
-        parse: parse_spread_try_range,
-    },
-];
+use generals_sim::fire_spread::FireSpreadUpdateModuleData;
 
 /// FireSpreadUpdate - Spreads fire from burning objects to nearby flammable objects
 /// Matches C++ FireSpreadUpdate.cpp:80-156
@@ -410,6 +269,7 @@ impl FireSpreadControlInterface for FireSpreadUpdateModule {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     #[test]
     fn test_fire_spread_creation() {
@@ -523,16 +383,13 @@ mod tests {
 
     #[test]
     fn scheduled_update_orders_authored_embers_target_ignition_and_retry_draw() {
-        let mut data = FireSpreadUpdateModuleData {
+        let data = FireSpreadUpdateModuleData {
             module_tag_name_key: 0,
             min_spread_try_delay: 0,
             max_spread_try_delay: 0,
             spread_try_range: 50.0,
-            ocl_embers: None,
+            ocl_embers: Some(Arc::from("CustomEmberList")),
         };
-        let mut ini = INI::new();
-        parse_ocl_embers(&mut ini, &mut data, &["=", "CustomEmberList"]).unwrap();
-        assert_eq!(data.ocl_embers.as_deref(), Some("CustomEmberList"));
 
         let mut update = FireSpreadUpdate::new(9, data);
         let mut context = OrderContext {

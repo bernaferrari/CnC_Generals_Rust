@@ -1035,7 +1035,7 @@ mod tests {
             .install_update_module("FlammableUpdate", module, module_data);
         for (index, &delay) in spread_delays.iter().enumerate() {
             let data = game_engine::common::thing::module::ModuleDataHandle::new(
-                crate::object::update::fire_spread_update::FireSpreadUpdateModuleData {
+                generals_sim::fire_spread::FireSpreadUpdateModuleData {
                     module_tag_name_key: 101 + index as NameKeyType,
                     min_spread_try_delay: delay,
                     max_spread_try_delay: delay,
