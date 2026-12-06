@@ -474,11 +474,7 @@ impl GameLogic {
                 .objects
                 .get(&attacker_id)
                 .map(|attacker| {
-                    let name = attacker.weapon_name_for_slot(slot);
-                    let base = attacker.selected_native_weapon_rule(slot).map(|rule| rule.primary_damage)
-                        .or_else(|| name.and_then(crate::game_logic::weapon_bootstrap::host_primary_damage_for_weapon_name))
-                        .or_else(|| attacker.weapon_slot(slot).map(|w| w.damage))
-                        .unwrap_or(0.0);
+                    let base = attacker.weapon_slot(slot).map_or(0.0, |weapon| weapon.damage);
                     base * self.receiving_weapon_bonus_fields_for_slot(attacker, slot).0
                 })
                 .unwrap_or(0.0);

@@ -903,30 +903,13 @@ impl Object {
             .weapon_slot(slot)
             .map(|weapon| weapon.damage)
             .unwrap_or(0.0);
-        // Prefer store PrimaryDamage so baked promotion scalars on PRIMARY
-        // are not stacked again with weapon_bonus_fields veterancy.
+        // The selected template holds raw damage before veterancy bonuses.
         let native_rule = self.selected_native_weapon_rule(slot);
-        let weapon_dtype = native_rule
-            .as_ref()
-            .map(|rule| crate::game_logic::armor::map_store_damage_type(rule.damage_type))
-            .or_else(|| name.and_then(crate::game_logic::armor::host_damage_type_for_weapon_name))
-            // C++ WeaponTemplate ctor: m_damageType = DAMAGE_EXPLOSION. A
-            // programmatic compatibility weapon with no template name carries
-            // that same default rather than failing to fire at all.
-            .unwrap_or_else(|| {
-                crate::game_logic::armor::map_store_damage_type(
-                    generals_sim::damage::DamageType::Explosion,
-                )
-            });
-        let template_damage = native_rule
-            .as_ref()
-            .map(|rule| rule.primary_damage)
-            .unwrap_or_else(|| {
-                name.and_then(
-                    crate::game_logic::weapon_bootstrap::host_primary_damage_for_weapon_name,
-                )
-                .unwrap_or(fallback_damage)
-            });
+        let weapon_dtype = native_rule.as_ref().map_or(
+            super::combat::DamageType::Explosive,
+            |rule| crate::game_logic::armor::map_store_damage_type(rule.damage_type),
+        );
+        let template_damage = native_rule.as_ref().map_or(fallback_damage, |rule| rule.primary_damage);
         let damage_bonus = match route {
             WeaponShotRoute::Passive { damage_bonus, .. } => damage_bonus,
             WeaponShotRoute::Autonomous { owned_bonuses, .. } => {
@@ -969,13 +952,7 @@ impl Object {
             .unwrap_or_default()
             .to_owned();
         // C++ getSecondaryDamage(bonus) — WeaponBonus::DAMAGE at fire time.
-        let secondary_base = native_rule
-            .as_ref()
-            .map(|rule| rule.secondary_damage)
-            .unwrap_or_else(|| {
-                name.map(crate::game_logic::weapon_bootstrap::host_secondary_damage_for_weapon_name)
-                    .unwrap_or(0.0)
-            });
+        let secondary_base = native_rule.as_ref().map_or(0.0, |rule| rule.secondary_damage);
         let secondary_damage = damage_bonus.map_or_else(
             || {
                 solo_set.map_or_else(
@@ -991,51 +968,20 @@ impl Object {
             }
             WeaponShotRoute::Passive { .. } => 1.0,
         };
-        let secondary_damage_radius = radius_bonus * native_rule.as_ref().map(|rule| rule.secondary_damage_radius).unwrap_or_else(||
-            name.map(crate::game_logic::weapon_bootstrap::host_secondary_damage_radius_for_weapon_name).unwrap_or(0.0));
-        let shock_wave_amount = native_rule
-            .as_ref()
-            .map(|rule| rule.shock_wave_amount)
-            .unwrap_or_else(|| {
-                name.map(
-                    crate::game_logic::weapon_bootstrap::host_shock_wave_amount_for_weapon_name,
-                )
-                .unwrap_or(0.0)
+        let secondary_damage_radius =
+            radius_bonus * native_rule.as_ref().map_or(0.0, |rule| rule.secondary_damage_radius);
+        let (shock_wave_amount, shock_wave_radius, shock_wave_taper_off) =
+            native_rule.as_ref().map_or((0.0, 0.0, 0.0), |rule| {
+                (rule.shock_wave_amount, rule.shock_wave_radius, rule.shock_wave_taper_off)
             });
-        let shock_wave_radius = native_rule
-            .as_ref()
-            .map(|rule| rule.shock_wave_radius)
-            .unwrap_or_else(|| {
-                name.map(
-                    crate::game_logic::weapon_bootstrap::host_shock_wave_radius_for_weapon_name,
-                )
-                .unwrap_or(0.0)
-            });
-        let shock_wave_taper_off = native_rule
-            .as_ref()
-            .map(|rule| rule.shock_wave_taper_off)
-            .unwrap_or_else(|| {
-                name.map(crate::game_logic::weapon_bootstrap::host_shock_wave_taper_for_weapon_name)
-                    .unwrap_or(0.0)
-            });
-        let radius_damage_affects = native_rule
-            .as_ref()
-            .map(|rule| rule.affects_mask.bits())
-            .unwrap_or_else(|| {
-                name.map(
-                    crate::game_logic::weapon_bootstrap::host_radius_damage_affects_for_weapon_name,
-                )
-                .unwrap_or(crate::game_logic::weapon_bootstrap::WEAPON_AFFECTS_DEFAULT)
-            });
-        let projectile_collides = native_rule
-            .as_ref()
-            .map(|rule| rule.collide_mask.bits())
-            .unwrap_or_else(|| {
-                name.map(
-                    crate::game_logic::weapon_bootstrap::host_projectile_collides_for_weapon_name,
-                )
-                .unwrap_or(crate::game_logic::weapon_bootstrap::PROJECTILE_COLLIDE_DEFAULT)
-            });
+        let radius_damage_affects = native_rule.as_ref().map_or(
+            generals_sim::weapon::WeaponAffectsMask::DEFAULT,
+            |rule| rule.affects_mask.bits(),
+        );
+        let projectile_collides = native_rule.as_ref().map_or(
+            generals_sim::weapon::WeaponCollideMask::STRUCTURES,
+            |rule| rule.collide_mask.bits(),
+        );
         // Resolve the concrete weapon before consuming its first scatter entry.
         {
             let _ = self.capture_pending_weapon_visual_dispatch(
@@ -1128,8 +1074,9 @@ impl Object {
             self.target = Some(target_id);
         }
 
-        let at_self = native_rule.as_ref().map(|rule| rule.damage_dealt_at_self_position).unwrap_or_else(||
-            name.map(crate::game_logic::weapon_bootstrap::host_damage_dealt_at_self_position_for_weapon_name).unwrap_or(false));
+        let at_self = native_rule
+            .as_ref()
+            .is_some_and(|rule| rule.damage_dealt_at_self_position);
         // One receiving CombatSystem owns projectileless travel and damage.
         // Never mirror the shot into a different Core world's WeaponStore.
         let projectile_lifecycle = content
@@ -1162,14 +1109,10 @@ impl Object {
             splash_radius: weapon_splash * radius_bonus,
             is_homing: weapon_homing,
             damage_type: weapon_dtype,
-            death_type: if let Some(rule) = native_rule.as_ref() {
-                crate::game_logic::host_usa_pilot::HostDeathType::from_store(rule.death_type)
-            } else if name.is_none() {
-                // C++ initializes DEATH_NORMAL independently of DamageType.
-                crate::game_logic::host_usa_pilot::HostDeathType::Normal
-            } else {
-                crate::game_logic::armor::resolve_host_death_type(name, weapon_dtype)
-            },
+            death_type: native_rule.as_ref().map_or(
+                crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+                |rule| crate::game_logic::host_usa_pilot::HostDeathType::from_store(rule.death_type),
+            ),
             projectile_object_name,
             projectile_lifecycle,
             fire_fx_name,
@@ -1202,15 +1145,7 @@ impl Object {
             historic_bonus_count: historic_bonus.count,
             historic_bonus_radius: historic_bonus.radius,
             historic_bonus_weapon: historic_bonus.bonus_weapon,
-            die_on_detonate: native_rule
-                .as_ref()
-                .map(|rule| rule.die_on_detonate)
-                .unwrap_or_else(|| {
-                    name.map(
-                        crate::game_logic::weapon_bootstrap::host_die_on_detonate_for_weapon_name,
-                    )
-                    .unwrap_or(false)
-                }),
+            die_on_detonate: native_rule.as_ref().is_some_and(|rule| rule.die_on_detonate),
         };
 
         // C++ fireWeaponTemplate LeechRange activate residual.

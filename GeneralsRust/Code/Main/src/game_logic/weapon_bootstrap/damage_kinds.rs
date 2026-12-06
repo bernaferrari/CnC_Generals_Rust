@@ -48,39 +48,6 @@ pub(super) fn seed_projectile_stream_name_for(name: &str) -> String {
     String::new()
 }
 
-/// C++ Weapon.ini MissileCallsOnDie / WeaponTemplate::m_dieOnDetonate.
-///
-/// Leftover store is source of truth. Default false when the template is
-/// missing — do not invent the flag from weapon-name substrings.
-pub fn host_die_on_detonate_for_weapon_name(name: &str) -> bool {
-
-    read_legacy_weapon_definition(name, |rule| {
-        rule
-            .map(|weapon| weapon.die_on_detonate)
-    })
-    .ok()
-    .flatten()
-    .unwrap_or(false)
-}
-
-/// C++ Weapon.ini DamageDealtAtSelfPosition / WeaponTemplate::m_damageDealtAtSelfPosition.
-///
-/// Leftover store is source of truth. Default false when the template is
-/// missing — do not invent the flag from weapon-name substrings.
-pub fn host_damage_dealt_at_self_position_for_weapon_name(name: &str) -> bool {
-    if name.is_empty() {
-        return false;
-    }
-
-    read_legacy_weapon_definition(name, |rule| {
-        rule
-            .map(|weapon| weapon.damage_dealt_at_self_position)
-    })
-    .ok()
-    .flatten()
-    .unwrap_or(false)
-}
-
 /// C++ Weapon.ini DamageType=STATUS residual.
 pub fn host_weapon_is_status_damage(name: &str) -> bool {
     seed_weapon_is_status_damage(name)

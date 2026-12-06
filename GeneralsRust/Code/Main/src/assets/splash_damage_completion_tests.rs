@@ -340,11 +340,12 @@ End
     futures::executor::block_on(manager.ww3d_manager.initialize(&mut manager.archive_system))
         .unwrap();
     assert_eq!(manager.get_object_definition_count(), 8);
+    let weapon_catalog = manager.weapon_definitions_snapshot();
     // Keep the AssetManager alive for this test; process ASSET_MANAGER is gone.
     let _asset_manager = Arc::new(Mutex::new(manager));
     let (sender, receiver) = std::sync::mpsc::channel();
 
-    // World owns CommonServices; register DamageFX / FXList / audio / weapons into
+    // World owns CommonServices; register DamageFX / FXList / audio into
     // that bag, then leave it published for the isolated child (apply uses free-fns).
     let mut world = GameLogic::new();
     let mut fx_catalog = game_client::fx_list::FXListStore::new();
@@ -401,11 +402,6 @@ End
                 .is_some(),
             "fixture catalog must retain ObserveList FX"
         );
-        gamelogic::initialize_weapon_store().unwrap();
-        assert_eq!(
-            crate::assets::ini_template_loader::register_weapons_from_ini_text(&weapons),
-            3
-        );
     });
     world.install_as_active_stores();
     {
@@ -434,7 +430,7 @@ End
     )])
     .expect("actual ordered fixture content");
     world
-        .admit_receiving_module_content(content)
+        .admit_receiving_module_content_with_weapons(content, Some(weapon_catalog))
         .expect("receiving authored content admission");
     for (id, team) in [(0, Team::USA), (1, Team::China), (2, Team::GLA)] {
         let mut player = Player::new(id, team, &format!("SplashPlayer{id}"), true);

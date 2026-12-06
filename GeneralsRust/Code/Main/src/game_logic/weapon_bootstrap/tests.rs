@@ -680,41 +680,28 @@ fn status_damage_peels() {
     assert!(!host_weapon_is_status_damage("AmericaTankCrusaderGun"));
 }
 #[test]
-fn die_on_detonate_reads_store_not_name_seed() {
-    ensure_host_weapon_store();
-    const NAME: &str = "HuntMissileCallsOnDieWeapon";
-    let _ = gamelogic::weapon::with_weapon_store_mut(|store| {
-        let mut template = WeaponTemplate::new(NAME.to_string());
-        template.die_on_detonate = true;
-        store.add_weapon_template(template);
-    });
-    assert!(host_die_on_detonate_for_weapon_name(NAME));
-    assert!(!host_die_on_detonate_for_weapon_name(
-        "AmericaTankCrusaderGun"
-    ));
-    // Name seed must not invent MissileCallsOnDie when the store field is false.
-    assert!(!host_die_on_detonate_for_weapon_name(
-        "NotInStoreTomahawkMissile"
-    ));
-}
+fn impact_flags_and_collision_mask_use_the_selected_definition() {
+    use generals_sim::weapon::{WeaponCatalog, WeaponDefinitionLoadType};
 
-#[test]
-fn damage_dealt_at_self_position_reads_store_not_name_seed() {
-    ensure_host_weapon_store();
-    const NAME: &str = "HuntDamageDealtAtSelfWeapon";
-    let _ = gamelogic::weapon::with_weapon_store_mut(|store| {
-        let mut template = WeaponTemplate::new(NAME.to_string());
-        template.damage_dealt_at_self_position = true;
-        store.add_weapon_template(template);
-    });
-    assert!(host_damage_dealt_at_self_position_for_weapon_name(NAME));
-    assert!(!host_damage_dealt_at_self_position_for_weapon_name(
-        "AmericaTankCrusaderGun"
-    ));
-    assert!(!host_damage_dealt_at_self_position_for_weapon_name(
-        "NotInStoreSuicideDynamite"
-    ));
-    assert!(!host_damage_dealt_at_self_position_for_weapon_name(""));
+    let catalog = WeaponCatalog::from_ini_sources([(
+        "Weapon ImpactFlags
+ MissileCallsOnDie = Yes
+ DamageDealtAtSelfPosition = Yes
+ ProjectileCollidesWith = NONE
+End
+Weapon DefaultImpactFlags
+End
+",
+        WeaponDefinitionLoadType::Normal,
+    )]).unwrap();
+    let authored = catalog.get_by_name("ImpactFlags").unwrap();
+    assert!(authored.die_on_detonate);
+    assert!(authored.damage_dealt_at_self_position);
+    assert_eq!(authored.collide_mask.bits(), 0);
+    let default = catalog.get_by_name("DefaultImpactFlags").unwrap();
+    assert!(!default.die_on_detonate);
+    assert!(!default.damage_dealt_at_self_position);
+    assert_eq!(default.collide_mask.bits(), PROJECTILE_COLLIDE_STRUCTURES);
 }
 
 #[test]
@@ -1083,12 +1070,7 @@ fn host_radius_damage_affects_uses_store_or_cpp_default() {
 }
 
 #[test]
-fn projectile_collides_for_seeded_weapons_residual() {
-    assert_eq!(
-        seed_projectile_collides_for("AmericaTankCrusaderGun") & PROJECTILE_COLLIDE_STRUCTURES,
-        PROJECTILE_COLLIDE_STRUCTURES
-    );
-    assert_eq!(seed_projectile_collides_for("PaladinPointDefenseLaser"), 0);
+fn projectile_collision_respects_structure_and_controller_bits() {
     assert!(projectile_collides_structures_or_fences(
         PROJECTILE_COLLIDE_DEFAULT
     ));
@@ -1132,10 +1114,6 @@ fn projectile_collides_for_seeded_weapons_residual() {
     ));
     assert!(projectile_structure_same_controller(None, None, true));
     assert!(!projectile_structure_same_controller(None, Some(1), false));
-    assert_eq!(
-        seed_projectile_collides_for("ScudStormDamageWeapon"),
-        PROJECTILE_COLLIDE_STRUCTURES
-    );
 }
 
 #[test]

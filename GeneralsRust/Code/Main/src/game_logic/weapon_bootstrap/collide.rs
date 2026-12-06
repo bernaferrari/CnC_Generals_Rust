@@ -22,58 +22,6 @@ pub const PROJECTILE_COLLIDE_CONTROLLED_STRUCTURES: u32 = WeaponCollideMask::CON
 /// CONTROLLED_STRUCTURES (0x0100), which this default does not set.
 pub use generals_sim::combat::projectile::DEFAULT_PROJECTILE_COLLISIONS as PROJECTILE_COLLIDE_DEFAULT;
 
-/// C++ Weapon.ini ProjectileCollidesWith residual mask (Regular).
-///
-/// Fail-closed: gates intervening-structure intercept only — not full shrubbery /
-/// projectile-vs-projectile collide matrix.
-pub fn host_projectile_collides_for_weapon_name(name: &str) -> u32 {
-
-    let from_store = read_legacy_weapon_definition(name, |rule| {
-        rule.map(|wt| {
-            // collide_mask bits are public u32 storage on WeaponCollideMask.
-            wt.collide_mask.bits()
-        })
-    })
-    .ok()
-    .flatten();
-    if let Some(bits) = from_store {
-        if bits != 0 {
-            return bits;
-        }
-    }
-    seed_projectile_collides_for(name)
-}
-
-pub(super) fn seed_projectile_collides_for(name: &str) -> u32 {
-    let n = name.to_ascii_lowercase();
-    // Hitscan / laser residual: no projectile collide (instant).
-    if n.contains("laser")
-        || n.contains("machinegun")
-        || n.contains("minigun")
-        || n.contains("gattling")
-        || n.contains("flashbang")
-        || n.contains("combatrifle")
-    {
-        return 0;
-    }
-    // AA missiles residual: often STRUCTURES only (no walls peel).
-    if n.contains("stinger") || n.contains("patriot") && n.contains("air") {
-        return PROJECTILE_COLLIDE_STRUCTURES;
-    }
-    // Scud / aurora / howitzer residual: STRUCTURES (retail).
-    if n.contains("scud") || n.contains("aurora") || n.contains("howitzer") {
-        return PROJECTILE_COLLIDE_STRUCTURES;
-    }
-    // Avenger / some air weapons include ENEMIES.
-    if n.contains("avenger") {
-        return PROJECTILE_COLLIDE_ENEMIES
-            | PROJECTILE_COLLIDE_STRUCTURES
-            | PROJECTILE_COLLIDE_WALLS
-            | PROJECTILE_COLLIDE_SHRUBBERY;
-    }
-    PROJECTILE_COLLIDE_DEFAULT
-}
-
 /// C++ Weapon.cpp:271 default `m_affectsMask` when RadiusDamageAffects is omitted.
 pub const WEAPON_AFFECTS_DEFAULT: u32 = generals_sim::weapon::WeaponAffectsMask::DEFAULT;
 

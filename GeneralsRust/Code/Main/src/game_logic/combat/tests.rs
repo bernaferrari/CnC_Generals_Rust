@@ -3275,7 +3275,7 @@ pub(in crate::game_logic) mod tests {
     }
 
     #[test]
-    fn unbound_weapon_uses_slot_speed_without_name_based_delivery() {
+    fn unbound_weapon_uses_slot_damage_and_speed_without_peer_impact_rules() {
         let _combat_serial = combat_test_guard();
         let mut combat = CombatSystem::new();
         let mut output = crate::game_logic::host_attack_log::AttackEvents::default();
@@ -3290,8 +3290,7 @@ pub(in crate::game_logic) mod tests {
         shooter.set_prev_victim_pos(Some(Vec3::new(100.0, 0.0, 0.0)));
 
         // Set the name after constructing the object so it has no authored
-        // WeaponSet entry. The legacy path guessed a laser from this name
-        // and read projectile identity and speed from the active store.
+        // WeaponSet entry. The peer's same-named rule belongs to its own world.
         const NAME: &str = "Lazr_UnboundShot";
         shooter.template_mut().set_primary_weapon_name(NAME);
         shooter.weapon = Some(Weapon {
@@ -3312,6 +3311,14 @@ pub(in crate::game_logic) mod tests {
                 rule.weapon_speed = 100.0;
                 rule.projectile_name = "PeerProjectile".to_owned();
                 rule.capable_of_following_waypoint = true;
+                rule.primary_damage = 90.0;
+                rule.secondary_damage = 80.0;
+                rule.secondary_damage_radius = 70.0;
+                rule.shock_wave_amount = 60.0;
+                rule.damage_type = generals_sim::damage::DamageType::Flame;
+                rule.death_type = generals_sim::damage::DeathType::Burned;
+                rule.damage_dealt_at_self_position = true;
+                rule.die_on_detonate = true;
                 store.add_weapon_template(rule);
             }).unwrap();
             assert_eq!(shooter.find_waypoint_following_capable_weapon_slot(), None);
@@ -3330,6 +3337,14 @@ pub(in crate::game_logic) mod tests {
         assert!(!pending[0].selected_weapon_is_laser);
         assert!(pending[0].projectile_object_name.is_empty());
         assert_eq!(pending[0].speed, 10.0);
+        assert_eq!(pending[0].damage, 15.0);
+        assert_eq!(pending[0].damage_type, DamageType::Explosive);
+        assert_eq!(pending[0].death_type, crate::game_logic::host_usa_pilot::HostDeathType::Normal);
+        assert_eq!(pending[0].secondary_damage, 0.0);
+        assert_eq!(pending[0].secondary_damage_radius, 0.0);
+        assert_eq!(pending[0].shock_wave_amount, 0.0);
+        assert!(pending[0].self_damage_position.is_none());
+        assert!(!pending[0].die_on_detonate);
     }
 
     #[test]

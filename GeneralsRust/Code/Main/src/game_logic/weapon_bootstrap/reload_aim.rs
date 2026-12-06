@@ -178,18 +178,6 @@ fn leftover_delay_between_shots_secs_using(
     .flatten()
 }
 
-/// C++ Weapon.ini PrimaryDamage residual amount (Regular).
-pub fn host_primary_damage_for_weapon_name(name: &str) -> Option<f32> {
-
-    read_legacy_weapon_definition(name, |rule| {
-        rule
-            .map(|wt| wt.primary_damage)
-            .filter(|damage| *damage > 0.0)
-    })
-    .ok()
-    .flatten()
-}
-
 pub(super) fn seed_prefire_type_for(name: &str) -> HostPrefireType {
     let n = name.to_ascii_lowercase();
     // Gattling / continuous-fire residual often PER_SHOT with short delay.
