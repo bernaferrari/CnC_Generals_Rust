@@ -36,22 +36,6 @@ impl LanSetup {
     }
 }
 
-#[cfg(test)]
-thread_local! {
-    static TEST_LAN_SETUP: std::cell::RefCell<Option<Arc<Mutex<LanSetup>>>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-/// Owner-less unit-test lobby (paired with the options-menu test state).
-#[cfg(test)]
-pub(crate) fn test_lan_setup_handle() -> Arc<Mutex<LanSetup>> {
-    TEST_LAN_SETUP.with(|slot| {
-        slot.borrow_mut()
-            .get_or_insert_with(|| Arc::new(Mutex::new(LanSetup::default())))
-            .clone()
-    })
-}
-
 /// This client's `TheLANGameInfo` lobby.
 ///
 /// Callers holding their UI tree pass its `WindowManagerOwner` (window
@@ -64,14 +48,7 @@ pub fn get_lan_setup(
     if let Some(owner) = owner {
         return owner.lan_setup();
     }
-    #[cfg(test)]
-    {
-        return test_lan_setup_handle();
-    }
-    #[cfg(not(test))]
-    {
-        panic!("LAN setup requires a WindowManagerOwner; no process scratch");
-    }
+    panic!("LAN setup requires a WindowManagerOwner; no process scratch");
 }
 
 #[cfg(test)]

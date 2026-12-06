@@ -43,22 +43,6 @@ impl SkirmishSetup {
     }
 }
 
-#[cfg(test)]
-thread_local! {
-    static TEST_SKIRMISH_SETUP: std::cell::RefCell<Option<Arc<Mutex<SkirmishSetup>>>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-/// Owner-less unit-test lobby (paired with the options-menu test state).
-#[cfg(test)]
-pub(crate) fn test_skirmish_setup_handle() -> Arc<Mutex<SkirmishSetup>> {
-    TEST_SKIRMISH_SETUP.with(|slot| {
-        slot.borrow_mut()
-            .get_or_insert_with(|| Arc::new(Mutex::new(SkirmishSetup::default())))
-            .clone()
-    })
-}
-
 /// This client's `TheSkirmishGameInfo` lobby.
 ///
 /// Callers holding their UI tree pass its `WindowManagerOwner` (window
@@ -72,14 +56,7 @@ pub fn get_skirmish_setup(
     if let Some(owner) = owner {
         return owner.skirmish_setup();
     }
-    #[cfg(test)]
-    {
-        return test_skirmish_setup_handle();
-    }
-    #[cfg(not(test))]
-    {
-        panic!("skirmish setup requires a WindowManagerOwner; no process scratch");
-    }
+    panic!("skirmish setup requires a WindowManagerOwner; no process scratch");
 }
 
 /// Live lobby → C++ `SkirmishGameInfo::xfer` v4 fields (GameInfo.cpp:1488).
