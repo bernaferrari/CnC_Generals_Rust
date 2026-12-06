@@ -73,7 +73,9 @@ fn retail_fx_list_is_admitted_when_extracted_content_is_available() {
 
 #[test]
 fn presentation_freezes_each_sessions_fx_sounds() {
-    use generals_main::game_logic::combat_particles::CombatParticleKind;
+    use generals_main::game_logic::combat_particles::{
+        CombatParticleKind, CombatParticleRegistryMainExt,
+    };
     use generals_main::presentation_frame::PresentationFrame;
     let source =
         |sound: &str| format!("FXList WeaponFX_Shared\n Sound\n Name = {sound}\n End\nEnd\n");

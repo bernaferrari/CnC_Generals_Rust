@@ -225,7 +225,7 @@ impl ObjectFxServices<'_, '_> {
     /// this operation's receiving registry, view, shroud, and client RNG.
     pub(crate) fn update_body_auto_particles(
         &mut self,
-        particles: &mut crate::game_logic::combat_particles::CombatParticleRegistry,
+        particles: &mut crate::game_logic::combat_particles::CombatParticleHost,
         object: &crate::game_logic::Object,
         body_state: generals_sim::object::BodyDamageType,
         frame: u32,

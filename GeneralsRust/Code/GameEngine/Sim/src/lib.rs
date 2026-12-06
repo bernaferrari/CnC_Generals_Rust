@@ -22,6 +22,7 @@ pub mod cave;
 pub mod chinook;
 pub mod collision_interaction;
 pub mod combat;
+pub mod combat_particles;
 pub mod command;
 pub mod containment_door;
 pub mod containment_exit;

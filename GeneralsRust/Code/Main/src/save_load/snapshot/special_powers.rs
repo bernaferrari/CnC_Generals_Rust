@@ -1,6 +1,6 @@
-//! Host superweapon / combat-particle / upgrade-research snapshot records.
+//! Host superweapon / upgrade-research snapshot records.
 
-use crate::game_logic::{CombatParticleSystemEntry, HostSpecialPowerStrike, HostUpgradeResearch};
+use crate::game_logic::{HostSpecialPowerStrike, HostUpgradeResearch};
 use serde::{Deserialize, Serialize};
 
 /// Snapshot of [`HostSpecialPowerStrikeRegistry`] for save/load residual.
@@ -172,15 +172,6 @@ impl Default for SpecialPowerStrikeRegistrySnapshot {
     }
 }
 
-/// Snapshot of [`CombatParticleRegistry`] for save/load residual.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CombatParticleRegistrySnapshot {
-    /// Next allocator id after restore.
-    pub next_id: u32,
-    /// Active + inactive host particle system entries (presentation residual).
-    pub systems: Vec<CombatParticleSystemEntry>,
-}
-
 /// Snapshot of [`HostUpgradeRegistry`] for save/load residual.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HostUpgradeRegistrySnapshot {
@@ -195,15 +186,6 @@ impl Default for HostUpgradeRegistrySnapshot {
         Self {
             next_id: 0,
             entries: Vec::new(),
-        }
-    }
-}
-
-impl Default for CombatParticleRegistrySnapshot {
-    fn default() -> Self {
-        Self {
-            next_id: 1,
-            systems: Vec::new(),
         }
     }
 }

@@ -1,6 +1,7 @@
 //! Runtime receipts connect canonical host entries to the actual receiving
 //! client manager namespace. Saved numeric IDs alone never confer ownership.
 use super::*;
+use std::collections::{HashMap, HashSet};
 
 #[cfg(feature = "game_client")]
 use game_client::effects::particle_manager::ParticleSystemOwner;
@@ -80,25 +81,6 @@ impl ClientParticleBindings {
         #[cfg(feature = "game_client")]
         {
             self.receiving = None;
-        }
-    }
-}
-
-impl Clone for CombatParticleRegistry {
-    fn clone(&self) -> Self {
-        Self {
-            next_id: self.next_id,
-            active_systems: self.active_systems.clone(),
-            retired_systems: self.retired_systems.clone(),
-            // A query/ordinary clone has historical observations, no authority
-            // to retire the original registry's live resources.
-            client_bindings: ClientParticleBindings::default(),
-            destroyed_this_frame: self.destroyed_this_frame.clone(),
-            spawned_this_frame: self.spawned_this_frame.clone(),
-            muzzle_flash_until: self.muzzle_flash_until.clone(),
-            current_frame: self.current_frame,
-            body_auto_particle_base: self.body_auto_particle_base.clone(),
-            body_auto_particle_effective: self.body_auto_particle_effective.clone(),
         }
     }
 }
@@ -224,6 +206,83 @@ impl ParticleBindingAccess for crate::game_logic::host_fx_list_dispatch::ObjectF
     }
 }
 
+
+/// Short-lived adapter pairing the host receipt store with the exact particle
+/// owner already borrowed by the caller. The adapter never stores registry
+/// state; it exists only for one Sim `_core` operation so client operations
+/// remain textually interleaved with registry mutation.
+struct MainCombatParticleReceiptSink<'a, P: ParticleBindingAccess + ?Sized> {
+    bindings: &'a mut ClientParticleBindings,
+    particle_owner: &'a mut P,
+}
+
+impl<P: ParticleBindingAccess + ?Sized> CombatParticleReceiptSink
+    for MainCombatParticleReceiptSink<'_, P>
+{
+    fn has_receipt(&mut self, id: u32) -> bool {
+        self.bindings.get(&id).is_some()
+    }
+
+    fn stamp_receipt(&mut self, entry: &CombatParticleSystemEntry) -> Option<u32> {
+        spawn_client_binding(entry, self.bindings, self.particle_owner)
+    }
+
+    fn retire_receipt(&mut self, id: u32) -> bool {
+        if let Some(binding) = self.bindings.get(&id) {
+            if !retire_client_binding(binding, self.particle_owner) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn remove_receipt(&mut self, id: u32) {
+        let _ = self.bindings.remove(&id);
+    }
+
+    fn update_receipt_position(&mut self, id: u32, position: Vec3) {
+        #[cfg(feature = "game_client")]
+        {
+            let Some(manager) = self.particle_owner.particle_systems_mut() else {
+                return;
+            };
+            if let Some(binding) = self
+                .bindings
+                .entries
+                .get(&id)
+                .filter(|binding| binding.owner == manager.runtime_owner())
+            {
+                if let Some(system) = manager.find_particle_system_mut(binding.id) {
+                    let position = host_local_to_cpp(position);
+                    system.set_position(Vec3::new(position.x, position.y, position.z));
+                }
+            }
+        }
+        #[cfg(not(feature = "game_client"))]
+        let _ = (id, position);
+    }
+}
+
+/// Split the host wrapper into its disjoint registry/receipt halves and run
+/// one core operation with the receipt adapter. This helper is intentionally
+/// crate-private: the sink never escapes the synchronous operation.
+pub(super) fn with_receipt_sink<P, R>(
+    host: &mut CombatParticleHost,
+    particle_owner: &mut P,
+    operation: impl FnOnce(&mut CombatParticleRegistry, &mut dyn CombatParticleReceiptSink) -> R,
+) -> R
+where
+    P: ParticleBindingAccess + ?Sized,
+{
+    let registry = &mut host.registry;
+    let bindings = &mut host.receipts;
+    let mut sink = MainCombatParticleReceiptSink {
+        bindings,
+        particle_owner,
+    };
+    operation(registry, &mut sink)
+}
+
 #[cfg(feature = "game_client")]
 fn create_binding(
     manager: &mut game_client::effects::ParticleSystemManager,
@@ -303,53 +362,19 @@ pub(super) fn retire_client_binding<P: ParticleBindingAccess + ?Sized>(
         true
     }
 }
-impl CombatParticleRegistry {
-    pub(super) fn update_client_position(
-        &mut self,
-        id: u32,
-        position: Vec3,
-        particle_owner: &mut dyn ParticleBindingAccess,
-    ) {
-        if let Some(entry) = self.get_mut(id) {
-            entry.position = position;
-        }
-        #[cfg(feature = "game_client")]
-        {
-            let Some(manager) = particle_owner.particle_systems_mut() else {
-                return;
-            };
-            if let Some(binding) = self
-                .client_bindings
-                .entries
-                .get(&id)
-                .filter(|binding| binding.owner == manager.runtime_owner())
-            {
-                if let Some(system) = manager.find_particle_system_mut(binding.id) {
-                    let position = host_local_to_cpp(position);
-                    system.set_position(Vec3::new(position.x, position.y, position.z));
-                }
-            }
-        }
-        #[cfg(not(feature = "game_client"))]
-        let _ = particle_owner;
-    }
-}
-
 #[cfg(feature = "game_client")]
-impl CombatParticleRegistry {
+impl CombatParticleHost {
     /// Whether every still-live client receipt belongs to this exact receiving
     /// manager. Historical/dead receipts need no native teardown authority.
-    #[cfg(feature = "game_client")]
     pub(crate) fn can_clear_with_client_manager(
         &self,
         manager: &game_client::effects::particle_manager::ParticleSystemManager,
     ) -> bool {
-        self.client_bindings.accepts(&manager.runtime_owner())
+        self.receipts.accepts(&manager.runtime_owner())
     }
 
     /// Checked version for reset boundaries: reject a peer manager before any
     /// registry or native particle mutation.
-    #[cfg(feature = "game_client")]
     pub(crate) fn clear_with_client_manager_checked(
         &mut self,
         manager: &mut game_client::effects::particle_manager::ParticleSystemManager,
@@ -368,16 +393,16 @@ impl CombatParticleRegistry {
         id: u32,
         manager: &mut game_client::effects::ParticleSystemManager,
     ) {
-        if self.client_bindings.entries.get(&id).is_some_and(|binding| {
+        if self.receipts.entries.get(&id).is_some_and(|binding| {
             binding.owner.is_live() && binding.owner != manager.runtime_owner()
         }) {
             return;
         }
-        let Some(entry) = self.retire_system(id) else {
+        let Some(entry) = self.registry.retire_system(id) else {
             return;
         };
         entry.client_system_id = None;
-        if let Some(binding) = self.client_bindings.remove(&id) {
+        if let Some(binding) = self.receipts.remove(&id) {
             if binding.owner == manager.runtime_owner() {
                 manager.destroy_particle_system(binding.id);
             }
@@ -391,18 +416,13 @@ impl CombatParticleRegistry {
         if !self.can_clear_with_client_manager(manager) {
             return;
         }
-        let ids: Vec<_> = self.active_systems.keys().copied().collect();
+        let ids: Vec<_> = self.registry.active_systems().map(|entry| entry.id).collect();
         for id in ids {
             self.deactivate_with_client_manager(id, manager);
         }
         // Inactive entries cannot retain a live ownership receipt.
-        self.client_bindings.clear();
-        self.active_systems.clear();
-        self.retired_systems.clear();
-        self.destroyed_this_frame.clear();
-        self.spawned_this_frame.clear();
-        self.muzzle_flash_until.clear();
-        self.next_id = 1;
+        self.receipts.clear();
+        self.registry.clear_state();
     }
 }
 
@@ -411,7 +431,7 @@ impl CombatParticleRegistry {
 mod tests;
 
 #[cfg(feature = "game_client")]
-impl CombatParticleRegistry {
+impl CombatParticleHost {
     /// The companion loader's exact successful namespace receipt authorizes
     /// adoption of saved IDs. Bare host snapshot restoration never calls this.
     pub(crate) fn adopt_loaded_client_systems(
@@ -423,11 +443,11 @@ impl CombatParticleRegistry {
             return Err("particle companion receipt does not name the receiving manager".into());
         }
         let owner = manager.runtime_owner();
-        if !self.client_bindings.accepts(&owner) {
+        if !self.receipts.accepts(&owner) {
             return Err("particle registry still belongs to another live manager".into());
         }
         let mut seen = HashSet::new();
-        for entry in self.active_systems.values() {
+        for entry in self.registry.active_systems() {
             if let Some(id) = entry.client_system_id {
                 if !seen.insert(id) {
                     return Err("duplicate client particle ID in paired host snapshot".into());
@@ -454,15 +474,17 @@ impl CombatParticleRegistry {
                 }
             }
         }
-        self.client_bindings.clear();
+        self.receipts.clear();
         let mut adopted = 0;
         let mut retired = Vec::new();
-        for entry in self.active_systems.values_mut() {
+        let registry = &mut self.registry;
+        let bindings = &mut self.receipts;
+        for entry in registry.active_system_entries_mut() {
             let Some(id) = entry.client_system_id else {
                 continue;
             };
             if receipt.contains_system(id) && manager.find_particle_system(id).is_some() {
-                self.client_bindings.insert(
+                bindings.insert(
                     entry.id,
                     ClientParticleBinding {
                         id,
@@ -478,14 +500,14 @@ impl CombatParticleRegistry {
             }
         }
         for id in retired {
-            self.retire_system(id);
+            registry.retire_system(id);
         }
         Ok(adopted)
     }
 }
 
 #[cfg(feature = "game_client")]
-impl CombatParticleRegistry {
+impl CombatParticleHost {
     /// Receipt from actual per-system attachment resolution, after initial delay
     /// and wind. This stops host emission observations, never deletes/drains the
     /// Client system early; its manager retains the exact source lifetime.
@@ -495,12 +517,12 @@ impl CombatParticleRegistry {
         client_id: u32,
         object_id: u32,
     ) -> bool {
-        let Some(host_id) = self.client_bindings.entries.iter().find_map(|(id, binding)| {
+        let Some(host_id) = self.receipts.entries.iter().find_map(|(id, binding)| {
             (binding.id == client_id && &binding.owner == manager).then_some(*id)
         }) else {
             return false;
         };
-        let Some(entry) = self.get_mut(host_id) else {
+        let Some(entry) = self.registry.get_mut(host_id) else {
             return false;
         };
         if !entry
@@ -511,29 +533,9 @@ impl CombatParticleRegistry {
             return false;
         }
         entry.attachment = None;
-        self.retire_system(host_id);
+        self.registry.retire_system(host_id);
         // Retain the namespace receipt while Client particles drain; clear/reset
         // still owns that real resource and cannot acquire a peer's numeric ID.
         true
-    }
-}
-
-impl CombatParticleRegistry {
-    pub(super) fn bind_source_entry(
-        &mut self,
-        id: u32,
-        particle_owner: &mut dyn ParticleBindingAccess,
-    ) {
-        let Some(entry) = self.active_systems.get(&id) else {
-            return;
-        };
-        if let Some(id_on_client) =
-            spawn_client_binding(entry, &mut self.client_bindings, particle_owner)
-        {
-            self.active_systems
-                .get_mut(&id)
-                .expect("source entry")
-                .client_system_id = Some(id_on_client);
-        }
     }
 }

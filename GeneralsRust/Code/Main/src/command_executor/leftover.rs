@@ -6,6 +6,7 @@ use crate::command_system::{
     SpecialPowerType, WeaponSlot, WeaponTarget,
 };
 use crate::game_logic::game_logic::AudioEventRequest;
+use crate::game_logic::combat_particles::CombatParticleRegistryMainExt;
 use crate::game_logic::{
     AIState, GameLogic, KindOf, ObjectId, ObjectType, PendingSpecialAbility, Resources, Team,
     radar_notifications::RadarKind,

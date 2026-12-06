@@ -179,7 +179,7 @@ impl GameLogic {
             victory_conditions: VictoryConditions::new(),
             completed_victory_observation: None,
             objects_to_destroy: VecDeque::new(),
-            combat_particles: CombatParticleRegistry::new(),
+            combat_particles: crate::game_logic::combat_particles::CombatParticleHost::new(),
             special_power_strikes:
                 crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistry::new(),
             host_paradrops: crate::game_logic::host_paradrop::HostParadropRegistry::new(),

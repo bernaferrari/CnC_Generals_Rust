@@ -385,7 +385,7 @@ impl crate::game_logic::GameLogic {
         secondary: Option<&HostFxObjectPose>,
         player: Option<u32>,
         shroud: &std::sync::Mutex<generals_sim::shroud::ShroudManager>,
-        particles: &mut crate::game_logic::combat_particles::CombatParticleRegistry,
+        particles: &mut crate::game_logic::combat_particles::CombatParticleHost,
         audio: &mut crate::game_logic::SessionAudio,
         frame: u32,
         damage_fx: &game_engine::common::ini::ini_damage_fx::DamageFXStore,

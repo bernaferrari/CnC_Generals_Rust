@@ -1,5 +1,6 @@
 //! CPP TransitionDamageFX.cpp:299–394: clear old systems, then FX/OCL/PSys per slot.
 use super::*;
+use crate::game_logic::combat_particles::CombatParticleRegistryMainExt;
 
 pub(super) enum TransitionSlotEffect<'a> {
     Fx {

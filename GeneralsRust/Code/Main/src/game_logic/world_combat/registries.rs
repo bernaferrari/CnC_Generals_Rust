@@ -152,7 +152,7 @@ impl GameLogic {
     }
 
     /// Host combat particle registry (kill/fire feedback). Fail-closed residual.
-    pub fn combat_particles(&self) -> &CombatParticleRegistry {
+    pub fn combat_particles(&self) -> &crate::game_logic::combat_particles::CombatParticleHost {
         &self.combat_particles
     }
 
@@ -166,7 +166,9 @@ impl GameLogic {
     }
 
     /// Mutable access for tests / presentation drain of frame events.
-    pub fn combat_particles_mut(&mut self) -> &mut CombatParticleRegistry {
+    pub fn combat_particles_mut(
+        &mut self,
+    ) -> &mut crate::game_logic::combat_particles::CombatParticleHost {
         &mut self.combat_particles
     }
 

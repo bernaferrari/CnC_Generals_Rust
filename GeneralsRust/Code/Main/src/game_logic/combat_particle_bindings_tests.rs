@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_logic::Team;
 use game_client::effects::particle_system::{Particle, ParticleInfo};
 use game_client::effects::{ParticleSystemManager, ParticleSystemTemplate};
 use game_client::system::SubsystemInterface;
@@ -21,8 +22,8 @@ fn entry(id: u32, template: &str) -> CombatParticleSystemEntry {
         attachment: None,
     }
 }
-fn make_registry(entries: Vec<CombatParticleSystemEntry>) -> CombatParticleRegistry {
-    let mut registry = CombatParticleRegistry::new();
+fn make_registry(entries: Vec<CombatParticleSystemEntry>) -> CombatParticleHost {
+    let mut registry = CombatParticleHost::new();
     registry.restore_from_snapshot(1, entries).unwrap();
     registry
 }
@@ -38,7 +39,7 @@ fn manager(name: &str) -> ParticleSystemManager {
 /// client system at the authored source point, or nothing when the template
 /// is missing. A system is never backfilled later from logic rows.
 fn source(
-    registry: &mut CombatParticleRegistry,
+    registry: &mut CombatParticleHost,
     template: &str,
     particles: &mut ParticleSystemManager,
 ) -> u32 {
@@ -52,7 +53,7 @@ fn source(
         particles,
     )
 }
-fn client_id(registry: &CombatParticleRegistry, id: u32) -> u32 {
+fn client_id(registry: &CombatParticleHost, id: u32) -> u32 {
     registry
         .get(id)
         .unwrap()
@@ -63,7 +64,7 @@ fn client_id(registry: &CombatParticleRegistry, id: u32) -> u32 {
 #[test]
 fn source_point_systems_keep_distinct_ids_across_observation_frames() {
     let mut particles = manager("ReceivingSource");
-    let mut registry = CombatParticleRegistry::new();
+    let mut registry = CombatParticleHost::new();
     let hosts = [
         source(&mut registry, "ReceivingSource", &mut particles),
         source(&mut registry, "ReceivingSource", &mut particles),
@@ -118,8 +119,8 @@ fn receiving_particle_actual_frames_are_observations_after_canonical_admission()
 #[test]
 fn attached_source_point_without_template_creates_nothing_and_never_retries() {
     let mut particles = ParticleSystemManager::new();
-    let mut registry = CombatParticleRegistry::new();
-    let attach = |registry: &mut CombatParticleRegistry, particles: &mut ParticleSystemManager| {
+    let mut registry = CombatParticleHost::new();
+    let attach = |registry: &mut CombatParticleHost, particles: &mut ParticleSystemManager| {
         registry
             .attach_named_to_object_local(
                 ObjectId(77),
@@ -164,7 +165,7 @@ fn attached_source_point_without_template_creates_nothing_and_never_retries() {
 fn receiving_particle_bindings_reject_peer_reset_clone_and_historical_ownership() {
     let mut first = manager("OwnedNamespace");
     let mut peer = manager("OwnedNamespace");
-    let mut registry = CombatParticleRegistry::new();
+    let mut registry = CombatParticleHost::new();
     let host = source(&mut registry, "OwnedNamespace", &mut first);
     let first_id = client_id(&registry, host);
     let peer_id = peer
@@ -206,7 +207,7 @@ fn receiving_particle_bindings_reject_peer_reset_clone_and_historical_ownership(
     assert!(!peer.find_particle_system(peer_id).unwrap().is_destroyed());
 
     first.reset().unwrap();
-    let mut live = CombatParticleRegistry::new();
+    let mut live = CombatParticleHost::new();
     let live_host = source(&mut live, "OwnedNamespace", &mut first);
     let old_owner = first.runtime_owner();
     first.reset().unwrap();
@@ -227,7 +228,7 @@ fn last_current_receipt_releases_namespace_even_with_historical_rows() {
     let name = "CurrentReceipt";
     let mut receiving = manager(name);
     let mut peer = manager(name);
-    let mut registry = CombatParticleRegistry::new();
+    let mut registry = CombatParticleHost::new();
     let historical = source(&mut registry, name, &mut receiving);
     let historical_client = client_id(&registry, historical);
     receiving.reset().unwrap();
@@ -258,7 +259,7 @@ fn last_current_receipt_releases_namespace_even_with_historical_rows() {
 #[test]
 fn receiving_particle_manager_reset_stale_receipt_never_claims_reused_id() {
     let mut particles = manager("ResetActual");
-    let mut registry = CombatParticleRegistry::new();
+    let mut registry = CombatParticleHost::new();
     let host = source(&mut registry, "ResetActual", &mut particles);
     let old_id = client_id(&registry, host);
     particles.reset().unwrap();
@@ -287,7 +288,7 @@ fn receiving_particle_manager_reset_stale_receipt_never_claims_reused_id() {
 #[test]
 fn receiving_particle_retirement_keeps_existing_particles_until_normal_fade() {
     let mut particles = manager("RetiringActual");
-    let mut registry = CombatParticleRegistry::new();
+    let mut registry = CombatParticleHost::new();
     let host = source(&mut registry, "RetiringActual", &mut particles);
     let id = client_id(&registry, host);
     let mut info = ParticleInfo::default();
@@ -309,7 +310,7 @@ fn receiving_particle_retirement_keeps_existing_particles_until_normal_fade() {
 #[test]
 fn receiving_particle_fx_notification_does_not_fabricate_a_system() {
     let particles = manager("OnlyFxListNotification");
-    let mut registry = CombatParticleRegistry::new();
+    let mut registry = CombatParticleHost::new();
     let id = registry.spawn_fx_list_marker(
         CombatParticleKind::WeaponMuzzleFlash,
         "OnlyFxListNotification",
@@ -328,7 +329,7 @@ fn receiving_particle_retirement_cascades_to_the_actual_slave() {
     let mut master_template = ParticleSystemTemplate::new("ReceivingMaster".into());
     master_template.info_mut().slave_system_name = "ReceivingSlave".into();
     particles.register_template(Arc::new(master_template));
-    let mut registry = CombatParticleRegistry::new();
+    let mut registry = CombatParticleHost::new();
     let host = source(&mut registry, "ReceivingMaster", &mut particles);
     let master_id = client_id(&registry, host);
     // Exercise retirement of a real linked pair. Automatic authored slave
@@ -363,7 +364,7 @@ fn receiving_particle_retirement_cascades_to_the_actual_slave() {
 #[test]
 fn receiving_particle_wrong_owner_restore_rejects_before_mutating_registry() {
     let mut particles = manager("RestoreOwner");
-    let mut registry = CombatParticleRegistry::new();
+    let mut registry = CombatParticleHost::new();
     let host = source(&mut registry, "RestoreOwner", &mut particles);
     let actual_id = client_id(&registry, host);
     let before = registry.systems_snapshot();
@@ -375,7 +376,7 @@ fn receiving_particle_wrong_owner_restore_rejects_before_mutating_registry() {
     );
     assert_eq!(registry.systems_snapshot(), before);
     assert_eq!(registry.next_id(), next);
-    assert!(registry.client_bindings.entries.contains_key(&host));
+    assert!(registry.receipts.entries.contains_key(&host));
     assert!(
         !particles
             .find_particle_system(actual_id)
@@ -470,7 +471,7 @@ fn receiving_particle_loaded_receipt_rejects_peer_without_mutating_host_bindings
             .is_err()
     );
     assert_eq!(registry.systems_snapshot(), before);
-    assert!(registry.client_bindings.entries.is_empty());
+    assert!(registry.receipts.entries.is_empty());
     assert_eq!(
         registry
             .adopt_loaded_client_systems(&first, &receipt)
@@ -625,7 +626,7 @@ fn paired_particle_sav_companion_adopts_actual_loaded_ids_without_replaying_omis
 #[test]
 fn receiving_particle_native_companion_adopts_exact_loaded_namespace_and_omissions() {
     let mut source = manager("OwnedNativeCompanion");
-    let mut registry = CombatParticleRegistry::new();
+    let mut registry = CombatParticleHost::new();
     for _ in 0..3 {
         self::source(&mut registry, "OwnedNativeCompanion", &mut source);
     }
@@ -699,7 +700,7 @@ fn receiving_particle_native_companion_adopts_exact_loaded_namespace_and_omissio
 #[test]
 fn receiving_particle_companion_receipt_rejects_later_created_omitted_id() {
     let mut source = manager("ReceiptMembership");
-    let mut registry = CombatParticleRegistry::new();
+    let mut registry = CombatParticleHost::new();
     for _ in 0..2 {
         self::source(&mut registry, "ReceiptMembership", &mut source);
     }
@@ -746,7 +747,7 @@ fn receiving_particle_companion_receipt_rejects_later_created_omitted_id() {
 #[test]
 fn receiving_particle_companion_rejects_same_id_wrong_template_before_mutation() {
     let mut source = manager("LoadedEffect");
-    let mut source_registry = CombatParticleRegistry::new();
+    let mut source_registry = CombatParticleHost::new();
     for _ in 0..2 {
         self::source(&mut source_registry, "LoadedEffect", &mut source);
     }
@@ -769,7 +770,7 @@ fn receiving_particle_companion_rejects_same_id_wrong_template_before_mutation()
     );
     assert_eq!(wrong.systems_snapshot(), before);
     assert_eq!(wrong.next_id(), next);
-    assert!(wrong.client_bindings.entries.is_empty());
+    assert!(wrong.receipts.entries.is_empty());
     assert_eq!(receiving.active_system_count(), 2);
     assert!(!receiving.find_particle_system(id).unwrap().is_destroyed());
     wrong.clear_with_client_manager(&mut receiving);
@@ -794,9 +795,9 @@ fn receiving_particle_companion_rejects_same_id_wrong_template_before_mutation()
             .is_err()
     );
     assert_eq!(valid.systems_snapshot(), before);
-    assert_eq!(valid.client_bindings.entries.len(), 2);
-    assert_eq!(valid.client_bindings.get(&1).unwrap().id, id);
-    assert_eq!(valid.client_bindings.get(&2).unwrap().id, second_id);
+    assert_eq!(valid.receipts.entries.len(), 2);
+    assert_eq!(valid.receipts.get(&1).unwrap().id, id);
+    assert_eq!(valid.receipts.get(&2).unwrap().id, second_id);
     valid.get_mut(2).unwrap().template_name = "MissingEffect".into();
     let before = valid.systems_snapshot();
     assert!(
@@ -805,7 +806,7 @@ fn receiving_particle_companion_rejects_same_id_wrong_template_before_mutation()
             .is_err()
     );
     assert_eq!(valid.systems_snapshot(), before);
-    assert_eq!(valid.client_bindings.entries.len(), 2);
+    assert_eq!(valid.receipts.entries.len(), 2);
     valid.get_mut(2).unwrap().template_name = "LoadedEffect".into();
     assert_eq!(receiving.active_system_count(), 2);
     valid.deactivate_with_client_manager(1, &mut receiving);

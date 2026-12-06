@@ -1,8 +1,9 @@
 //! Per-operation Body particle updates using the receiving world.
+use crate::game_logic::combat_particles::CombatParticleRegistryMainExt;
 /// Shared synchronous Body auto-particle replacement used by the native view
 /// operation and low-level Body callbacks that do not otherwise need a view.
 pub(crate) fn update_body_auto_particles(
-    particles: &mut crate::game_logic::combat_particles::CombatParticleRegistry,
+    particles: &mut crate::game_logic::combat_particles::CombatParticleHost,
     object: &crate::game_logic::Object,
     body_state: generals_sim::object::BodyDamageType,
     frame: u32,
@@ -81,7 +82,7 @@ pub(crate) fn update_body_auto_particles(
 /// Short synchronous host-only lease used by Body callbacks when no native
 /// view is compiled. It mutates the same receiving registry as the view path.
 pub(crate) struct HeadlessBodyParticleUpdate<'a> {
-    pub particles: &'a mut crate::game_logic::combat_particles::CombatParticleRegistry,
+    pub particles: &'a mut crate::game_logic::combat_particles::CombatParticleHost,
     pub random: &'a mut game_engine::common::random_value::RandomState,
     pub player: Option<u32>,
     pub services: &'a std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,

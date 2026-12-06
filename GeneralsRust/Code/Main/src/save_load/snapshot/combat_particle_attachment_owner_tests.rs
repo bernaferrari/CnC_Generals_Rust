@@ -1,7 +1,22 @@
 //! CPP ParticleSys1877-1904 /2395: pending raw owner -> admitted update detach.
-use super::*;
-use crate::game_logic::{CombatParticleKind, Team, ThingTemplate};
-use crate::save_load::SnapshotBuilder;
+use crate::game_logic::combat_particles::CombatParticleRegistryMainExt;
+use crate::game_logic::{CombatParticleKind, GameLogic, ObjectId, Team, ThingTemplate};
+use crate::save_load::{SnapshotBuilder, WorldSnapshot};
+use generals_sim::combat_particles::{
+    CombatParticleAttachment, CombatParticleAttachmentsFooterSnapshot,
+};
+use glam::Vec3;
+use std::collections::HashMap;
+
+fn decode_and_validate(
+    snapshot: &WorldSnapshot,
+) -> Result<HashMap<u32, CombatParticleAttachment>, String> {
+    CombatParticleAttachmentsFooterSnapshot::decode_and_validate(
+        &snapshot.combat_particles.systems,
+        snapshot.lifecycle_footers.combat_particle_attachments.as_ref(),
+    )
+}
+
 use game_client::effects::particle_manager::GameClientRandomVariable;
 use game_client::effects::particle_system::{Particle, ParticleInfo};
 use game_client::effects::{ParticleSystemManager, ParticleSystemTemplate};

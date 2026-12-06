@@ -110,7 +110,6 @@ mod bridge_behavior_persist;
 pub(crate) use bridge_behavior_persist::mutate_saved_bridge_bindings_for_test;
 mod chinook_ai_persist;
 mod cleanup_hazard_persist;
-mod combat_particle_attachment_persist;
 mod construction_completion_persist;
 mod deliver_payload_persist;
 mod dock_queue_persist;
@@ -192,16 +191,16 @@ pub use subdual_persist::SubdualRecordSnapshot;
 pub use supply_drop_persist::{
     SupplyDropZoneNextDropSnapshot, SupplyDropZoneRegistrySnapshot,
 };
-pub use combat_particle_attachment_persist::CombatParticleAttachmentRow;
+pub use generals_sim::combat_particles::{
+    CombatParticleAttachmentRow, CombatParticleAttachmentsFooterSnapshot,
+    CombatParticleRegistrySnapshot,
+};
 pub use construction_completion_persist::ConstructionCompletionRow;
 pub use a10_flight_persist::A10FlightSnapshot;
 pub use ai_player_queue_persist::AiPlayerQueueSnapshot;
 pub use body_rules_persist::BodyRulesSnapshot;
 pub use lifecycle_footers::{
-    CombatParticleAttachmentsFooterSnapshot,
-    ConstructionCompletionFooterSnapshot,
-    LifecycleFooterSnapshots,
-    PlayerAcademyFooterSnapshot,
+    ConstructionCompletionFooterSnapshot, LifecycleFooterSnapshots, PlayerAcademyFooterSnapshot,
 };
 pub use lifecycle_records::LifecycleRecordSnapshots;
 pub use spawn_behavior_persist::{SpawnBehaviorChildSnapshot, SpawnBehaviorSnapshot};

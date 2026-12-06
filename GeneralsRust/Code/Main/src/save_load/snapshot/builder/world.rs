@@ -257,7 +257,8 @@ impl SnapshotBuilder {
             ),
             player_academy: Some(snapshot::player_academy_persist::capture(game_logic)),
             combat_particle_attachments: Some(
-                snapshot::combat_particle_attachment_persist::capture(game_logic)?,
+                CombatParticleAttachmentsFooterSnapshot::capture(game_logic.combat_particles())
+                    .map_err(SaveLoadError::Corrupted)?,
             ),
             construction_completion: Some(
                 snapshot::construction_completion_persist::capture(game_logic),
@@ -586,8 +587,11 @@ impl SnapshotBuilder {
                 "snapshot replacement requires the actual live receiving particle manager".into(),
             ));
         }
-        let particle_attachments =
-            super::super::combat_particle_attachment_persist::decode_and_validate(snapshot)?;
+        let particle_attachments = CombatParticleAttachmentsFooterSnapshot::decode_and_validate(
+            &snapshot.combat_particles.systems,
+            snapshot.lifecycle_footers.combat_particle_attachments.as_ref(),
+        )
+        .map_err(SaveLoadError::Corrupted)?;
         let projectile_continuation = snapshot.combat_projectile.decode(Some(&snapshot.objects))?;
         let mut pending = std::borrow::Cow::Borrowed(&snapshot.pending_combat);
         if let Some(statuses) = &projectile_continuation.queued_statuses {

@@ -5,6 +5,7 @@ use super::native_lifecycle_definition::{
     NativeLifecycleKind,
 };
 use super::{GameLogic, KindOf, Object, ObjectId};
+use crate::game_logic::combat_particles::CombatParticleRegistryMainExt;
 use generals_sim::object::lifetime::{LifecycleDeadline, LifetimeFrameRange};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};

@@ -4,7 +4,9 @@ use super::a10_flight_persist::A10FlightSnapshot;
 use super::body_rules_persist::BodyRulesSnapshot;
 use super::ObjectGarrisonOriginalTeamSnapshot;
 use super::ai_player_queue_persist::AiPlayerQueueSnapshot;
-use super::combat_particle_attachment_persist::CombatParticleAttachmentRow;
+use generals_sim::combat_particles::{
+    CombatParticleAttachmentRow, CombatParticleAttachmentsFooterSnapshot,
+};
 use super::construction_completion_persist::ConstructionCompletionRow;
 use super::initial_skirmish::InitialAdmissionRecord;
 use crate::save_load::{SaveLoadError, SaveLoadResult};
@@ -16,12 +18,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayerAcademyFooterSnapshot {
     pub players: Vec<(u32, AcademyStats)>,
-}
-
-/// Particle attachment descriptors in particle-ID order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CombatParticleAttachmentsFooterSnapshot {
-    pub rows: Vec<CombatParticleAttachmentRow>,
 }
 
 /// Construction completion flags in object-ID order.
@@ -82,7 +78,7 @@ impl LifecycleFooterSnapshots {
             super::player_academy_persist::validate(academy)?;
         }
         if let Some(attachments) = &self.combat_particle_attachments {
-            super::combat_particle_attachment_persist::validate(attachments)?;
+            attachments.validate().map_err(SaveLoadError::Corrupted)?;
         }
         if let Some(completion) = &self.construction_completion {
             super::construction_completion_persist::validate(completion)?;
@@ -138,3 +134,11 @@ mod tests {
         assert!(typed.validate().is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "combat_particle_attachment_snapshot_tests.rs"]
+mod combat_particle_attachment_snapshot_tests;
+
+#[cfg(all(test, feature = "game_client"))]
+#[path = "combat_particle_attachment_owner_tests.rs"]
+mod combat_particle_attachment_owner_tests;

@@ -185,7 +185,10 @@ pub mod weapon_bootstrap;
 
 pub use buildings::*;
 pub use combat::*;
-pub use combat_particles::{CombatParticleKind, CombatParticleRegistry, CombatParticleSystemEntry};
+pub use combat_particles::{
+    CombatParticleHost, CombatParticleKind, CombatParticleRegistry, CombatParticleRegistryMainExt,
+    CombatParticleSystemEntry,
+};
 pub(crate) use game_logic::LogicCameraContinuation;
 pub use game_logic::*;
 pub(crate) use game_logic::{
