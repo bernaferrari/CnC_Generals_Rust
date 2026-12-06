@@ -65,6 +65,8 @@ rustflags = [
     "-C", "link-arg=-Wl,-z,stack-size=8388608",
 ]
 
+# The browser link uses C compression libraries. Set CC_wasm32_unknown_unknown
+# to clang and AR_wasm32_unknown_unknown to llvm-ar for WebAssembly objects.
 [target.wasm32-unknown-unknown]
 rustflags = ["--cfg", "getrandom_backend=\"wasm_js\""]
 

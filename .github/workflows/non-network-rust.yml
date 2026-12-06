@@ -212,6 +212,31 @@ jobs:
       - name: Run Clippy on the attached tests
         run: cargo clippy --locked --tests -p generals-root-tests
 
+  browser:
+    name: Link the browser game
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust and WebAssembly target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install WebAssembly C toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang llvm
+
+      # A library check cannot detect missing C symbols in the final module.
+      - name: Link the default browser executable
+        env:
+          CC_wasm32_unknown_unknown: clang
+          AR_wasm32_unknown_unknown: llvm-ar
+        run: cargo build --locked --target wasm32-unknown-unknown -p generals_main --bin generals
+
   behavior:
     name: Non-network headless behavior gates
     runs-on: ubuntu-latest
