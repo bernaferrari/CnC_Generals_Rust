@@ -766,9 +766,6 @@ impl ControlBar {
         let Some(template) = player.get_player_template() else {
             return;
         };
-        let Some(control_bar) = self.control_bar_bridge() else {
-            return;
-        };
         let definitions = self.command_definitions.clone();
         let Some(common_bar) = definitions.as_ref().map(|definitions| definitions.buttons()) else {
             return;
@@ -793,33 +790,32 @@ impl ControlBar {
             MAX_PURCHASE_SCIENCE_RANK_8,
         ];
         for (name, limit) in names.iter().zip(limits) {
-            let Some(set) = control_bar
-                .find_command_set_by_name(name)
-                .or_else(|| control_bar.find_command_set_by_name(&name.to_ascii_uppercase()))
+            let Some(set) = super::control_bar_multi_select::find_catalog_command_set(self, name)
             else {
                 return;
             };
             for slot in 0..limit {
-                let Some(purchase) = set.buttons.get(slot).and_then(|b| b.as_ref()) else {
+                let Some(slot_name) = self.receiving_command_slot(&set, slot) else {
                     continue;
                 };
-                if purchase.get_command_type() != CommandType::PurchaseScience {
+                let Some(def) = common_bar.find_command_button_resolved(slot_name) else {
+                    continue;
+                };
+                if map_gui_command_to_command_type(&def.command) != CommandType::PurchaseScience {
                     continue;
                 }
-                let purchase_science = purchase.science_vec().first().copied();
+                let purchase_science = def.parsed_science_required.first().copied();
                 if purchase_science != Some(science) {
                     continue;
                 }
-                if let Some(def) = common_bar.find_command_button_resolved(purchase.get_name()) {
-                    if !def.button_image.is_empty() {
-                        cmd.button_image = def.button_image.clone();
-                    }
-                    if !def.text_label.is_empty() {
-                        cmd.text_label = def.text_label.clone();
-                    }
-                    if !def.descriptive_text.is_empty() {
-                        cmd.descriptive_text = def.descriptive_text.clone();
-                    }
+                if !def.button_image.is_empty() {
+                    cmd.button_image = def.button_image.clone();
+                }
+                if !def.text_label.is_empty() {
+                    cmd.text_label = def.text_label.clone();
+                }
+                if !def.descriptive_text.is_empty() {
+                    cmd.descriptive_text = def.descriptive_text.clone();
                 }
                 return;
             }

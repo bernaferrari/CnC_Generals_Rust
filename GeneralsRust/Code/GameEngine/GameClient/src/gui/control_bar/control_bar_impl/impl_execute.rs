@@ -114,16 +114,6 @@ impl ControlBar {
         Ok(())
     }
 
-    fn resolve_logic_button(
-        &self,
-        button: &CommandButton,
-    ) -> Option<gamelogic::command_button::CommandButton> {
-        let control_bar = self.control_bar_bridge()?;
-        control_bar
-            .find_command_button_by_name(&button.command_name)
-            .cloned()
-    }
-
     fn receiving_special_power_id(&self, button: &CommandButton) -> Option<u32> {
         if button.special_power.is_empty() {
             return None;
@@ -134,11 +124,28 @@ impl ControlBar {
                 .find_template(&button.special_power)
                 .map(|power| power.get_id());
         }
-        self.resolve_logic_button(button).and_then(|logic_button| {
-            logic_button
-                .get_special_power_template()
-                .map(|power| power.get_id())
-        })
+        // The template identity is catalog data. Resolve the same template
+        // instance the legacy enriched button materialized, without consulting
+        // that legacy CommandButton mirror.
+        Self::catalog_special_power_template(&button.special_power)
+            .map(|power| power.get_id())
+    }
+
+    /// Resolve an object template id in this bar's owning template namespace.
+    /// The ownerless compatibility path keeps the legacy shared factory read.
+    fn resolve_object_template_id(&self, template_name: &str) -> Option<u32> {
+        if template_name.is_empty() {
+            return None;
+        }
+        if let Some(world) = self
+            .logic_world
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+        {
+            return TheThingFactory::find_template_in(world.common().as_ref(), template_name)
+                .map(|template| template.get_id());
+        }
+        TheThingFactory::find_template(template_name).map(|template| template.get_id())
     }
 
     fn execute_purchase_science(
@@ -196,11 +203,15 @@ impl ControlBar {
         let template_name = if !button.object.is_empty() {
             Some(button.object.clone())
         } else {
-            self.resolve_logic_button(button).and_then(|logic_button| {
-                logic_button
-                    .get_thing_template()
-                    .map(|template| template.get_name().as_str().to_string())
-            })
+            // The Object identity is authored CommandButton catalog data. This
+            // fallback covers synthetic callers that built a sparse UI button;
+            // it does not need the legacy enriched command-button mirror.
+            self.command_definitions
+                .as_ref()
+                .and_then(|definitions| definitions.find_command_button(&button.command_name))
+                .and_then(|definition| {
+                    (!definition.object.is_empty()).then_some(definition.object)
+                })
         };
         let Some(template_name) = template_name else {
             return Ok(());
@@ -321,13 +332,11 @@ impl ControlBar {
             return Ok(());
         }
         // Host/presentation residual: MSG_QUEUE_UNIT_CREATE (no OBJECT_REGISTRY).
-        let Some(logic_button) = self.resolve_logic_button(button) else {
+        // The raw Object name is already catalog data on the UI button; only
+        // the numeric template id needs the receiving world's template catalog.
+        let Some(template_id) = self.resolve_object_template_id(&button.object) else {
             return Ok(());
         };
-        let Some(thing_template) = logic_button.get_thing_template() else {
-            return Ok(());
-        };
-        let template_id = thing_template.get_id();
         let production_id = 0u32;
         emitted_messages.push(crate::message_stream::game_message::GameMessage::new(
             GameMessageType::QueueUnitCreate(template_id, production_id),
@@ -369,14 +378,13 @@ impl ControlBar {
             return Ok(());
         }
         // Host/presentation residual: MSG_DO_SPECIAL_POWER without dual-world modules.
-        let Some(logic_button) = self.resolve_logic_button(button) else {
-            return Ok(());
-        };
-        let Some(sp_template) = logic_button.get_special_power_template() else {
+        // The power name and option bits are catalog facts already present on
+        // the UI button; resolve only the runtime template id from that name.
+        let Some(sp_template) = Self::catalog_special_power_template(&button.special_power) else {
             return Ok(());
         };
         let sp_id = sp_template.get_id();
-        let options = logic_button.get_options_bits();
+        let options = button.options;
         let source_obj_id = context.selected_objects.first().copied().unwrap_or(0);
         emitted_messages.push(crate::message_stream::game_message::GameMessage::new(
             GameMessageType::DoSpecialPower(sp_id, options, source_obj_id),

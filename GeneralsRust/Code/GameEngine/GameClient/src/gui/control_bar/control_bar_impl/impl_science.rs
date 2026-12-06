@@ -748,13 +748,18 @@ impl ControlBar {
         if name1.is_empty() || name3.is_empty() || name8.is_empty() {
             return;
         }
-        let Some(control_bar) = self.control_bar_bridge() else {
+        // Keep the ownerless-harness binding gate, but read the catalog itself
+        // from this bar's CommandDefinitions rather than the legacy enriched
+        // ControlBarBridge mirror.
+        if self.control_bar_bridge().is_none() {
+            return;
+        }
+        let definitions = self.command_definitions.clone();
+        let Some(common_bar) = definitions.as_ref().map(|definitions| definitions.buttons()) else {
             return;
         };
         let find_set = |name: &str| {
-            control_bar
-                .find_command_set_by_name(name)
-                .or_else(|| control_bar.find_command_set_by_name(&name.to_ascii_uppercase()))
+            super::control_bar_multi_select::find_catalog_command_set(self, name)
         };
         let (Some(set1), Some(set3), Some(set8)) =
             (find_set(name1), find_set(name3), find_set(name8))
@@ -762,46 +767,50 @@ impl ControlBar {
             return;
         };
 
-        self.science_state.rank1_buttons =
-            Self::science_buttons_from_set(&player, &store, &set1, MAX_PURCHASE_SCIENCE_RANK_1);
-        self.science_state.rank3_buttons =
-            Self::science_buttons_from_set(&player, &store, &set3, MAX_PURCHASE_SCIENCE_RANK_3);
-        self.science_state.rank8_buttons =
-            Self::science_buttons_from_set(&player, &store, &set8, MAX_PURCHASE_SCIENCE_RANK_8);
+        let rank1_buttons =
+            self.science_buttons_from_set(&player, &store, &common_bar, &set1, MAX_PURCHASE_SCIENCE_RANK_1);
+        let rank3_buttons =
+            self.science_buttons_from_set(&player, &store, &common_bar, &set3, MAX_PURCHASE_SCIENCE_RANK_3);
+        let rank8_buttons =
+            self.science_buttons_from_set(&player, &store, &common_bar, &set8, MAX_PURCHASE_SCIENCE_RANK_8);
+        self.science_state.rank1_buttons = rank1_buttons;
+        self.science_state.rank3_buttons = rank3_buttons;
+        self.science_state.rank8_buttons = rank8_buttons;
 
         self.update_context_purchase_science(receiving_manager);
     }
 
     fn science_buttons_from_set(
+        &self,
         player: &gamelogic::player::Player,
         store: &game_engine::common::rts::ScienceStore,
-        command_set: &gamelogic::command_button::CommandSet,
+        common_bar: &game_engine::common::ini::ini_command_button::ControlBar,
+        command_set: &game_engine::common::ini::ini_command_set::CommandSet,
         limit: usize,
     ) -> Vec<ScienceButtonState> {
+        let hidden_slot = || ScienceButtonState {
+            command_name: String::new(),
+            science_type: SCIENCE_INVALID,
+            is_hidden: true,
+            is_enabled: false,
+            is_purchased: false,
+        };
         let mut buttons = Vec::new();
         for slot in 0..limit {
-            let Some(button) = command_set.buttons.get(slot).and_then(|b| b.as_ref()) else {
-                buttons.push(ScienceButtonState {
-                    command_name: String::new(),
-                    science_type: SCIENCE_INVALID,
-                    is_hidden: true,
-                    is_enabled: false,
-                    is_purchased: false,
-                });
+            let Some(slot_name) = self.receiving_command_slot(command_set, slot) else {
+                buttons.push(hidden_slot());
                 continue;
             };
-            if (button.get_options_bits() & CommandOption::ScriptOnly as u32) != 0 {
-                buttons.push(ScienceButtonState {
-                    command_name: String::new(),
-                    science_type: SCIENCE_INVALID,
-                    is_hidden: true,
-                    is_enabled: false,
-                    is_purchased: false,
-                });
+            let Some(button) = common_bar.find_command_button_resolved(slot_name) else {
+                buttons.push(hidden_slot());
+                continue;
+            };
+            if (button.options_bits & CommandOption::ScriptOnly as u32) != 0 {
+                buttons.push(hidden_slot());
                 continue;
             }
             let science = button
-                .science_vec()
+                .parsed_science_required
                 .first()
                 .copied()
                 .unwrap_or(SCIENCE_INVALID);
@@ -828,7 +837,7 @@ impl ControlBar {
                 }
             }
             buttons.push(ScienceButtonState {
-                command_name: button.get_name().to_string(),
+                command_name: button.name.clone(),
                 science_type: science,
                 is_hidden,
                 is_enabled,
@@ -2258,6 +2267,32 @@ impl ControlBar {
         }
     }
 
+    /// Resolve the upgrade template for the shortcut gate from the receiving
+    /// catalog first, then the active legacy center used by ownerless harnesses.
+    /// The completion check itself remains runtime/player owned.
+    fn resolve_shortcut_upgrade_template(&self, name: &str) -> Option<Arc<UpgradeTemplate>> {
+        if name.is_empty() {
+            return None;
+        }
+        if let Some(center) = self.receiving_upgrade_catalog.as_ref() {
+            return center.find_upgrade(name);
+        }
+        with_upgrade_center(|center| center.find_upgrade(name))
+    }
+
+    /// Resolve the same special-power template instance the legacy enriched
+    /// CommandButton catalog materialized from this parsed catalog name.
+    fn catalog_special_power_template(
+        name: &str,
+    ) -> Option<Arc<gamelogic::object::special_power_template::SpecialPowerTemplate>> {
+        if name.is_empty() {
+            return None;
+        }
+        Some(gamelogic::object::special_power_template::find_or_create_special_power_template(
+            &game_engine::common::ascii_string::AsciiString::from(name),
+        ))
+    }
+
     fn populate_special_power_shortcut_with_upgrade_source(
         &mut self,
         upgrade_source: crate::gui::gui_callbacks::control_bar_popup_description::UpgradeTooltipSource<'_>,
@@ -2304,16 +2339,19 @@ impl ControlBar {
             return Ok(());
         }
 
-        let control_bar = self.control_bar_bridge();
-        let Some(control_bar) = control_bar else {
+        // Keep the ownerless-harness binding gate, while the command-set and
+        // button facts below come from this bar's canonical CommandDefinitions.
+        if self.control_bar_bridge().is_none() {
+            return Ok(());
+        }
+        let definitions = self.command_definitions.clone();
+        let Some(common_bar) = definitions.as_ref().map(|definitions| definitions.buttons()) else {
             return Ok(());
         };
 
-        let command_set = control_bar
-            .find_command_set_by_name(&set_name)
-            .or_else(|| control_bar.find_command_set_by_name(&set_name.to_ascii_uppercase()));
-
-        let Some(command_set) = command_set else {
+        let Some(command_set) =
+            super::control_bar_multi_select::find_catalog_command_set(self, &set_name)
+        else {
             return Ok(());
         };
 
@@ -2335,12 +2373,15 @@ impl ControlBar {
             .special_power_shortcut_count
             .min(command_set.buttons.len())
         {
-            let Some(logic_button) = command_set.buttons.get(i).and_then(|b| b.as_ref()) else {
+            let Some(slot_name) = self.receiving_command_slot(&command_set, i) else {
+                continue;
+            };
+            let Some(definition) = common_bar.find_command_button_resolved(slot_name) else {
                 continue;
             };
 
-            if (logic_button.get_options_bits() & CommandOption::NeedUpgrade as u32) != 0 {
-                if let Some(upgrade) = logic_button.get_upgrade_template() {
+            if (definition.options_bits & CommandOption::NeedUpgrade as u32) != 0 {
+                if let Some(upgrade) = self.resolve_shortcut_upgrade_template(&definition.upgrade) {
                     let completed = upgrade_source
                         .completed_upgrade(upgrade.get_name().as_str())
                         .unwrap_or_else(|| {
@@ -2351,7 +2392,7 @@ impl ControlBar {
                                 .unwrap_or(false)
                             } else {
                                 player_ref
-                                    .map(|player| player.has_upgrade_complete(upgrade))
+                                    .map(|player| player.has_upgrade_complete(upgrade.as_ref()))
                                     .unwrap_or(false)
                             }
                         });
@@ -2361,10 +2402,12 @@ impl ControlBar {
                 }
             }
 
-            if (logic_button.get_options_bits() & CommandOption::NeedSpecialPowerScience as u32)
-                != 0
-            {
-                let Some(power) = logic_button.get_special_power_template() else {
+            if (definition.options_bits & CommandOption::NeedSpecialPowerScience as u32) != 0 {
+                let Some(power) = definition
+                    .special_power_template
+                    .as_deref()
+                    .and_then(Self::catalog_special_power_template)
+                else {
                     continue;
                 };
                 if self
@@ -2384,25 +2427,18 @@ impl ControlBar {
                 if required != SCIENCE_INVALID && !has_required {
                     continue;
                 }
-            } else if logic_button.get_command_type() == CommandType::MetaSelectMatchingUnits {
-                let template_name = logic_button
-                    .get_thing_template()
-                    .map(|t| t.get_name().as_str().to_string())
-                    .unwrap_or_default();
-                if !self.shortcut_player_has_object_template(player_ref, &template_name) {
+            } else if map_gui_command_to_command_type(&definition.command)
+                == CommandType::MetaSelectMatchingUnits
+            {
+                if !self.shortcut_player_has_object_template(player_ref, &definition.object) {
                     continue;
                 }
             }
 
             if current_button < self.special_power_shortcuts.len() {
-                let mut cmd = Self::command_from_logic_button(logic_button);
-                if let Some(common_bar) = self.ini_buttons() {
-                    cmd = self.command_from_set_slot(&common_bar, Some(logic_button));
-                } else {
-                    self.apply_need_special_power_science(&mut cmd, logic_button);
-                }
+                let cmd = self.command_from_catalog_slot(&common_bar, Some(slot_name));
                 self.special_power_shortcuts[current_button].command_name =
-                    logic_button.get_name().to_string();
+                    definition.name.clone();
                 self.special_power_shortcuts[current_button].is_hidden = false;
                 self.special_power_shortcuts[current_button].availability =
                     CommandAvailability::Available;
@@ -2571,7 +2607,7 @@ impl ControlBar {
             return;
         }
 
-        let control_bar = self.control_bar_bridge();
+        let definitions = self.command_definitions.clone();
         for i in 0..self.special_power_shortcuts.len() {
             if self.special_power_shortcuts[i].is_hidden {
                 continue;
@@ -2580,11 +2616,10 @@ impl ControlBar {
             if command_name.is_empty() {
                 continue;
             }
-            let Some(control_bar) = control_bar.as_ref() else {
-                self.special_power_shortcuts[i].availability = CommandAvailability::Available;
-                continue;
-            };
-            let Some(logic_button) = control_bar.find_command_button_by_name(&command_name) else {
+            let Some(definition) = definitions
+                .as_ref()
+                .and_then(|definitions| definitions.find_command_button(&command_name))
+            else {
                 // Presentation-seeded ready shortcuts stay Available.
                 self.special_power_shortcuts[i].availability = CommandAvailability::Available;
                 continue;
@@ -2592,7 +2627,11 @@ impl ControlBar {
 
             let mut availability = CommandAvailability::Restricted;
             let mut ready_count = 1;
-            if let Some(power) = logic_button.get_special_power_template() {
+            if let Some(power) = definition
+                .special_power_template
+                .as_deref()
+                .and_then(Self::catalog_special_power_template)
+            {
                 ready_count = self
                     .shortcut_count_ready_special_powers(player_ref, power.as_ref())
                     .max(1);
@@ -2604,18 +2643,16 @@ impl ControlBar {
                         player_ref.map(|player| player.get_player_index())
                     };
                     if let Some(local_index) = local_index {
-                        let cmd = Self::command_from_logic_button(&logic_button);
+                        let cmd = Self::command_from_definition(&definition);
                         availability = self
                             .get_command_availability(&cmd, obj_id, local_index as u32)
                             .unwrap_or(CommandAvailability::Restricted);
                     }
                 }
-            } else if logic_button.get_command_type() == CommandType::MetaSelectMatchingUnits {
-                let template_name = logic_button
-                    .get_thing_template()
-                    .map(|t| t.get_name().as_str().to_string())
-                    .unwrap_or_default();
-                if self.shortcut_player_has_object_template(player_ref, &template_name) {
+            } else if map_gui_command_to_command_type(&definition.command)
+                == CommandType::MetaSelectMatchingUnits
+            {
+                if self.shortcut_player_has_object_template(player_ref, &definition.object) {
                     availability = CommandAvailability::Available;
                 } else {
                     availability = CommandAvailability::Hidden;
