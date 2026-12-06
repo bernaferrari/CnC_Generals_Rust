@@ -52,6 +52,8 @@ pub struct ProjectileSnapshot {
     pub shock_wave_radius_bits: u32,
     pub shock_wave_taper_off_bits: u32,
     pub radius_damage_affects: u32,
+    pub radius_damage_angle_bits: u32,
+    pub damage_at_self: bool,
     pub projectile_collides: u32,
     pub historic_weapon_key: String,
     pub historic_bonus_time_frames: u32,
@@ -152,6 +154,9 @@ impl LiveProjectileArenaRecordSnapshot {
 
     pub fn validate_world(&self) -> Result<(), &'static str> {
         for shot in &self.projectiles {
+            if !f32::from_bits(shot.radius_damage_angle_bits).is_finite() {
+                return Err("invalid flight radius damage angle");
+            }
             if shot
                 .damage_status
                 .is_some_and(|status| ObjectStatusTypes::from_u32(status) as u32 != status)
@@ -222,6 +227,8 @@ impl From<Projectile> for ProjectileSnapshot {
             shock_wave_radius_bits: value.shock_wave_radius.to_bits(),
             shock_wave_taper_off_bits: value.shock_wave_taper_off.to_bits(),
             radius_damage_affects: value.radius_damage_affects,
+            radius_damage_angle_bits: value.radius_damage_angle.to_bits(),
+            damage_at_self: value.damage_at_self,
             projectile_collides: value.projectile_collides,
             historic_weapon_key: value.historic_weapon_key,
             historic_bonus_time_frames: value.historic_bonus_time_frames,
@@ -294,6 +301,8 @@ impl From<ProjectileSnapshot> for Projectile {
             shock_wave_radius: f32::from_bits(value.shock_wave_radius_bits),
             shock_wave_taper_off: f32::from_bits(value.shock_wave_taper_off_bits),
             radius_damage_affects: value.radius_damage_affects,
+            radius_damage_angle: f32::from_bits(value.radius_damage_angle_bits),
+            damage_at_self: value.damage_at_self,
             projectile_collides: value.projectile_collides,
             historic_weapon_key: value.historic_weapon_key,
             historic_bonus_time_frames: value.historic_bonus_time_frames,

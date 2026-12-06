@@ -850,6 +850,8 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
         proj.shock_wave_radius = p.shock_wave_radius;
         proj.shock_wave_taper_off = p.shock_wave_taper_off;
         proj.radius_damage_affects = p.radius_damage_affects;
+        proj.radius_damage_angle = p.radius_damage_angle;
+        proj.damage_at_self = p.self_damage_position.is_some();
         proj.historic_weapon_key = p.historic_weapon_key.clone();
         proj.damage_status_type = p.damage_status_type;
         proj.stream_binding = stream_binding;

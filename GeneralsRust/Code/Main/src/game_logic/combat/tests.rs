@@ -118,6 +118,7 @@ pub(in crate::game_logic) mod tests {
             shock_wave_amount: 0.0,
             shock_wave_radius: 0.0,
             shock_wave_taper_off: 0.0,
+            radius_damage_angle: std::f32::consts::PI,
             radius_damage_affects:
                 generals_sim::weapon::WeaponAffectsMask::ENEMIES
                     | generals_sim::weapon::WeaponAffectsMask::NEUTRALS,
@@ -1513,6 +1514,7 @@ pub(in crate::game_logic) mod tests {
             shock_wave_amount: 0.0,
             shock_wave_radius: 0.0,
             shock_wave_taper_off: 0.0,
+            radius_damage_angle: std::f32::consts::PI,
             radius_damage_affects: generals_sim::weapon::WeaponAffectsMask::ENEMIES
                 | generals_sim::weapon::WeaponAffectsMask::NEUTRALS,
             projectile_collides: crate::game_logic::weapon_bootstrap::PROJECTILE_COLLIDE_DEFAULT,
@@ -2159,7 +2161,7 @@ pub(in crate::game_logic) mod tests {
     #[test]
     fn moving_self_damage_uses_projectile_pose_and_clears_primary_victim() {
         let objects = crate::game_logic::HostObjectStore::new();
-        let projectile = Projectile::new(
+        let mut projectile = Projectile::new(
             ObjectId(190),
             Vec3::new(3.0, 0.0, 0.0),
             Vec3::new(80.0, 0.0, 0.0),
@@ -2169,13 +2171,15 @@ pub(in crate::game_logic) mod tests {
             Some(ObjectId(192)),
         );
         let impact = Vec3::new(80.0, 0.0, 0.0);
+        projectile.damage_at_self = true;
         let event = CombatSystem::splash_area_event(&projectile, objects.read(), impact, true);
-        let area = AreaDamage::new(&event, objects.read(), std::f32::consts::PI, true).unwrap();
+        let area = AreaDamage::new(&event, objects.read()).unwrap();
         assert_eq!(area.position, projectile.position);
         assert_eq!(area.primary_victim, None);
 
-        let ordinary =
-            AreaDamage::new(&event, objects.read(), std::f32::consts::PI, false).unwrap();
+        projectile.damage_at_self = false;
+        let event = CombatSystem::splash_area_event(&projectile, objects.read(), impact, true);
+        let ordinary = AreaDamage::new(&event, objects.read()).unwrap();
         assert_eq!(ordinary.position, impact);
         assert_eq!(ordinary.primary_victim, Some(ObjectId(192)));
     }
@@ -2387,6 +2391,7 @@ pub(in crate::game_logic) mod tests {
             shock_wave_amount: 0.0,
             shock_wave_radius: 0.0,
             shock_wave_taper_off: 0.0,
+            radius_damage_angle: std::f32::consts::PI,
             radius_damage_affects:
                 generals_sim::weapon::WeaponAffectsMask::ENEMIES
                     | generals_sim::weapon::WeaponAffectsMask::NEUTRALS,
@@ -2468,6 +2473,7 @@ pub(in crate::game_logic) mod tests {
             shock_wave_amount: 0.0,
             shock_wave_radius: 0.0,
             shock_wave_taper_off: 0.0,
+            radius_damage_angle: std::f32::consts::PI,
             radius_damage_affects:
                 generals_sim::weapon::WeaponAffectsMask::ENEMIES
                     | generals_sim::weapon::WeaponAffectsMask::NEUTRALS,
@@ -2530,6 +2536,7 @@ pub(in crate::game_logic) mod tests {
             shock_wave_amount: 0.0,
             shock_wave_radius: 0.0,
             shock_wave_taper_off: 0.0,
+            radius_damage_angle: std::f32::consts::PI,
             radius_damage_affects:
                 generals_sim::weapon::WeaponAffectsMask::ENEMIES
                     | generals_sim::weapon::WeaponAffectsMask::NEUTRALS,
@@ -2667,6 +2674,7 @@ pub(in crate::game_logic) mod tests {
             shock_wave_amount: 0.0,
             shock_wave_radius: 0.0,
             shock_wave_taper_off: 0.0,
+            radius_damage_angle: std::f32::consts::PI,
             radius_damage_affects:
                 generals_sim::weapon::WeaponAffectsMask::ENEMIES
                     | generals_sim::weapon::WeaponAffectsMask::NEUTRALS,

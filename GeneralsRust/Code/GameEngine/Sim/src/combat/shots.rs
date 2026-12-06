@@ -118,6 +118,8 @@ pub struct PendingProjectile {
     pub shock_wave_radius: f32,
     /// C++ ShockWaveTaperOff residual.
     pub shock_wave_taper_off: f32,
+    /// Authored RadiusDamageAngle in radians, captured at fire acceptance.
+    pub radius_damage_angle: f32,
     /// C++ RadiusDamageAffects residual mask.
     pub radius_damage_affects: u32,
     /// C++ ProjectileCollidesWith residual mask.
@@ -317,6 +319,9 @@ impl PendingCombatSnapshot {
                 .is_some_and(|transform| !transform.is_finite())
             {
                 return Err("Invalid pending projectile launch transform".into());
+            }
+            if !shot.radius_damage_angle.is_finite() {
+                return Err("Invalid pending projectile radius damage angle".into());
             }
             if shot.self_damage_position.is_some_and(|position| !position.is_finite()) {
                 return Err("Invalid pending self-position damage location".into());

@@ -1753,25 +1753,17 @@ impl GameLogic {
         Ok(())
     }
 
-    /// Receiving-world radius-damage angle for exactly this accepted
-    /// projectileless impact; unbound programmatic shots keep the C++
-    /// full-circle default.
+    /// Prepare the accepted impact using the weapon fields frozen at fire time.
     fn prepare_owned_projectileless_impact(
         &mut self,
         shot: &crate::game_logic::combat::LiveProjectilelessDelayedDamage,
         historic_limit: u32,
     ) -> Vec<crate::game_logic::combat::DamageEvent> {
-        let angle = self
-            .weapon_definitions
-            .as_ref()
-            .and_then(|definitions| definitions.get(&shot.weapon_key().to_ascii_lowercase()))
-            .map_or(std::f32::consts::PI, |rule| rule.radius_damage_angle);
         self.combat_system.prepare_projectileless_delayed_shot(
             shot,
             self.objects.read(),
             self.frame,
             historic_limit,
-            angle,
         )
     }
 
@@ -2735,7 +2727,6 @@ impl GameLogic {
             shooter_id,
             damage_type,
             death_type,
-            radius_weapon_name,
             shooter_owner_player_id,
             damage_status_type,
             ..
@@ -2748,31 +2739,7 @@ impl GameLogic {
         let source_player_mask = shooter_owner_player_id
             .map(|pid| 1u32 << pid.min(31))
             .unwrap_or(0);
-        let (radius_damage_angle, damage_at_self) = if radius_weapon_name.is_empty() {
-            (std::f32::consts::PI, false)
-        } else if let Some(definitions) = &self.weapon_definitions {
-            let Some(weapon) = definitions.get(&radius_weapon_name.to_ascii_lowercase()) else {
-                log::error!(
-                    "Receiving weapon definition '{}' is missing for directional splash",
-                    radius_weapon_name
-                );
-                return Ok(AppliedCombatDamage::default());
-            };
-            (
-                weapon.radius_damage_angle,
-                weapon.damage_dealt_at_self_position,
-            )
-        } else {
-            // Unbound programmatic shots have the C++ full-circle default.
-            (std::f32::consts::PI, false)
-        };
-        let area = AreaDamage::new(
-            event,
-            self.objects.read(),
-            radius_damage_angle,
-            damage_at_self,
-        )
-        .expect("Area event");
+        let area = AreaDamage::new(event, self.objects.read()).expect("Area event");
         let candidates = area.candidates(self.objects.read());
         let mut applied = AppliedCombatDamage::default();
         for (victim_id, distance_squared) in candidates {

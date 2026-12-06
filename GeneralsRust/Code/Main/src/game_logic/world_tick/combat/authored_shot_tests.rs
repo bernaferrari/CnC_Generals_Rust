@@ -1031,11 +1031,25 @@ fn delayed_direct_hit_honors_radius_damage_angle_at_impact() {
     }
     world.set_fixture_object_orientation(shooter, std::f32::consts::PI);
 
+    // The accepted shot keeps its 45-degree cone even if the same named
+    // definition is now omnidirectional. Only the source pose stays live.
+    world.apply_receiving_weapon_overrides(&[
+        "Weapon ConeDelayGun
+ RadiusDamageAngle = 180
+End
+".into(),
+    ]).unwrap();
+    let replacement = world.weapon_definitions.as_ref().unwrap()
+        .get_by_name("ConeDelayGun").unwrap();
+    assert!(replacement.radius_damage_angle >= std::f32::consts::PI);
+
     for frame in 101u64..=108 {
         world.set_current_frame(frame);
         step(&mut world, &[shooter, victim]);
     }
     assert_eq!(hp(&world, victim), 500.0, "victim outside the 45-degree cone");
+
+    world.apply_receiving_weapon_overrides(&[]).unwrap();
 
     // Re-engage and face +X: the same cone now admits the delayed direct hit.
     engage(&mut world, shooter, victim);

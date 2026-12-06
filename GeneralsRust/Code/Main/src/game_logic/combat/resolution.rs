@@ -399,7 +399,8 @@ impl CombatSystem {
                 (projectile.velocity.x, projectile.velocity.z),
             )),
             primary_victim,
-            radius_weapon_name: projectile.historic_weapon_key.clone(),
+            radius_damage_angle: projectile.radius_damage_angle,
+            damage_at_self: projectile.damage_at_self,
         }
     }
 
@@ -740,7 +741,8 @@ impl CombatSystem {
                     shooter_team_instance_name,
                     shooter_template,
                     primary_victim,
-                    radius_weapon_name,
+                    radius_damage_angle,
+                    damage_at_self: _,
                     shooter_team,
                 } => {
                     let context = crate::game_logic::object::DamageHitContext::new(
@@ -759,7 +761,6 @@ impl CombatSystem {
                     let shooter_dir_xz = radius_source_pose
                         .map(|(_, direction)| direction)
                         .or_else(|| objects.get(shooter_id).map(|s| s.unit_direction_xz()));
-                    let radius_damage_angle = leftover_radius_damage_angle(radius_weapon_name);
                     for (vid, obj) in objects.registered_mut() {
                         let op = obj.get_position();
                         let distance_squared = splash_distance_squared(*position, obj);
@@ -831,7 +832,7 @@ impl CombatSystem {
                         let source_x_axis =
                             shooter_dir_xz.map(|(x, z)| host_to_cpp(Vec3::new(x, 0.0, z)));
                         if !generals_sim::combat::damage_admission::radius_damage_cone_allows(
-                            radius_damage_angle,
+                            *radius_damage_angle,
                             source_position,
                             source_x_axis,
                             host_to_cpp(op),
@@ -924,7 +925,6 @@ impl CombatSystem {
             objects.read(),
             frame,
             historic_damage_limit,
-            leftover_radius_damage_angle(&shot.pending.historic_weapon_key),
         );
         self.apply_damage_events(
             &events,
@@ -944,7 +944,6 @@ impl CombatSystem {
         objects: HostObjectRead<'_>,
         frame: u32,
         historic_damage_limit: u32,
-        radius_damage_angle: f32,
     ) -> Vec<DamageEvent> {
         let p = &shot.pending;
         let mut proj = Projectile::new(
@@ -964,6 +963,8 @@ impl CombatSystem {
         proj.shock_wave_radius = p.shock_wave_radius;
         proj.shock_wave_taper_off = p.shock_wave_taper_off;
         proj.radius_damage_affects = p.radius_damage_affects;
+        proj.radius_damage_angle = p.radius_damage_angle;
+        proj.damage_at_self = p.self_damage_position.is_some();
         proj.source_team = p
             .source_context
             .map(|c| c.source_team)
@@ -1010,7 +1011,7 @@ impl CombatSystem {
             // RadiusDamageAngle gates even the radius-zero direct victim
             // (Weapon.cpp cone check runs before both damage paths).
             let (source_pos, facing) = splash_cone_source(objects.lookup(&p.shooter_id));
-            if radius_damage_cone_allows(radius_damage_angle, source_pos, facing, position) {
+            if radius_damage_cone_allows(p.radius_damage_angle, source_pos, facing, position) {
                 events.push(DamageEvent::Direct {
                     target_id: target.id,
                     position,
@@ -1146,21 +1147,6 @@ pub(crate) fn victim_splash_sphere_radius(obj: &Object) -> f32 {
         geom.bounding_sphere_radius(),
         obj.selection_radius,
     )
-}
-
-/// Leftover `WeaponTemplate::radius_damage_angle`. Missing name / store miss → C++ PI (full circle).
-pub(crate) fn leftover_radius_damage_angle(weapon_name: &str) -> f32 {
-    if weapon_name.is_empty() {
-        return std::f32::consts::PI;
-    }
-    crate::game_logic::weapon_bootstrap::with_host_weapon_store(|store| {
-        store
-            .find_weapon_template(weapon_name)
-            .map(|wt| wt.radius_damage_angle)
-    })
-    .ok()
-    .flatten()
-    .unwrap_or(std::f32::consts::PI)
 }
 
 /// Live source pose/facing pair for the leftover damage cone, using the

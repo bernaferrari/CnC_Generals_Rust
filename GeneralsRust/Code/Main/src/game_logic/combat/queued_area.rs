@@ -7,7 +7,6 @@ pub(in crate::game_logic) struct AreaDamage<'a> {
     shooter_producer: Option<ObjectId>,
     shooter_dir_xz: Option<(f32, f32)>,
     source_is_defector: bool,
-    radius_damage_angle: f32,
     position: Vec3,
     primary_victim: Option<ObjectId>,
 }
@@ -15,8 +14,6 @@ impl<'a> AreaDamage<'a> {
     pub(in crate::game_logic) fn new(
         event: &'a DamageEvent,
         objects: HostObjectRead<'_>,
-        radius_damage_angle: f32,
-        damage_at_self: bool,
     ) -> Option<Self> {
         let DamageEvent::Area {
             shooter_id,
@@ -26,6 +23,7 @@ impl<'a> AreaDamage<'a> {
             radius_source_id,
             radius_source_producer,
             radius_source_pose,
+            damage_at_self,
             ..
         } = event
         else {
@@ -46,15 +44,14 @@ impl<'a> AreaDamage<'a> {
             source_is_defector: *radius_source_present
                 && radius_source_id == shooter_id
                 && source.is_some_and(Object::is_undetected_defector),
-            radius_damage_angle,
             // A projectile detonation is itself the source. Projectileless
             // shots already carry the fire-time damage position and ID.
-            position: if damage_at_self {
+            position: if *damage_at_self {
                 radius_source_pose.map_or(*position, |(position, _)| position)
             } else {
                 *position
             },
-            primary_victim: if damage_at_self && radius_source_pose.is_some() {
+            primary_victim: if *damage_at_self && radius_source_pose.is_some() {
                 None
             } else {
                 *primary_victim
@@ -120,7 +117,8 @@ impl<'a> AreaDamage<'a> {
             shooter_team_instance_name,
             shooter_template,
             primary_victim: _,
-            radius_weapon_name: _,
+            radius_damage_angle,
+            damage_at_self: _,
             shooter_team: _,
         } = self.event
         else {
@@ -203,7 +201,7 @@ impl<'a> AreaDamage<'a> {
         // Weapon.cpp:1393-1408. Missing source facts reject directional damage
         // instead of silently falling back to a full circle.
         if !generals_sim::combat::damage_admission::radius_damage_cone_allows(
-            self.radius_damage_angle,
+            *radius_damage_angle,
             source_position,
             source_x_axis,
             host_to_cpp(op),

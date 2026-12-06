@@ -44,7 +44,8 @@ fn blast(world: &mut GameLogic) {
         shooter_team_instance_name: String::new(),
         shooter_template: String::new(),
         primary_victim: Some(VICTIM),
-        radius_weapon_name: String::new(),
+        radius_damage_angle: std::f32::consts::PI,
+        damage_at_self: false,
         damage_status_type: None,
     };
     world.apply_owned_combat_damage_with_effects(

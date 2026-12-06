@@ -216,6 +216,7 @@ impl GameLogic {
             shock_wave_amount: rule.shock_wave_amount,
             shock_wave_radius: rule.shock_wave_radius,
             shock_wave_taper_off: rule.shock_wave_taper_off,
+            radius_damage_angle: rule.radius_damage_angle,
             radius_damage_affects: rule.affects_mask.bits(),
             projectile_collides: rule.collide_mask.bits(),
             scatter_radius: rule.scatter_radius,

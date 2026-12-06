@@ -133,6 +133,8 @@ pub struct Projectile {
     pub shock_wave_taper_off: f32,
     /// C++ RadiusDamageAffects mask.
     pub radius_damage_affects: u32,
+    pub radius_damage_angle: f32,
+    pub damage_at_self: bool,
     /// C++ ProjectileCollidesWith mask.
     pub projectile_collides: u32,
     /// C++ HistoricBonus weapon-template key (empty = none).
@@ -311,6 +313,8 @@ impl Projectile {
             shock_wave_radius: 0.0,
             shock_wave_taper_off: 0.0,
             radius_damage_affects: WeaponAffectsMask::DEFAULT,
+            radius_damage_angle: std::f32::consts::PI,
+            damage_at_self: false,
             projectile_collides: DEFAULT_PROJECTILE_COLLISIONS,
             historic_weapon_key: String::new(),
             damage_status_type: None,

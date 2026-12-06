@@ -110,6 +110,8 @@ mod tests {
         p.flight_runtime.path_segments = 2;
         p.flight_runtime.step = 2; // last point visited, next update detonates
         p.source_team_instance_name = "launch team".into();
+        p.radius_damage_angle = 0.625;
+        p.damage_at_self = true;
         p.detonation_ocl_name = "owned OCL".into();
         p.missile_kill_self_started_frame = Some(99);
         let mut earlier = p.clone();
@@ -128,6 +130,11 @@ mod tests {
         let typed_bytes = bincode_legacy::serialize(&typed).unwrap();
         let typed: generals_sim::combat::projectile_snapshot::LiveProjectileArenaRecordSnapshot =
             bincode_legacy::deserialize(&typed_bytes).unwrap();
+        assert_eq!(typed.projectiles[0].radius_damage_angle_bits, 0.625_f32.to_bits());
+        assert!(typed.projectiles[0].damage_at_self);
+        let mut invalid_angle = typed.clone();
+        invalid_angle.projectiles[0].radius_damage_angle_bits = f32::INFINITY.to_bits();
+        assert!(invalid_angle.validate_world().is_err());
         assert_eq!(bincode_legacy::serialize(&LiveProjectileArenaSnapshot::from(typed)).unwrap(), bytes);
         let decoded: LiveProjectileArenaSnapshot = bincode_legacy::deserialize(&bytes).unwrap();
         assert_eq!(bincode_legacy::serialize(&decoded).unwrap(), bytes);

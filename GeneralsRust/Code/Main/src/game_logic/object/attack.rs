@@ -1125,6 +1125,9 @@ impl Object {
             shock_wave_amount,
             shock_wave_radius,
             shock_wave_taper_off,
+            radius_damage_angle: native_rule
+                .as_ref()
+                .map_or(std::f32::consts::PI, |rule| rule.radius_damage_angle),
             radius_damage_affects,
             projectile_collides,
             // C++ ScatterRadius + ScatterRadiusVsInfantry residual.

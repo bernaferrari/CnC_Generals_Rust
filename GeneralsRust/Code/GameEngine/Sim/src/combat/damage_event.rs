@@ -51,8 +51,9 @@ pub enum DamageEvent {
         shooter_template: String,
         /// C++ `primaryVictim`: intended target skips RadiusDamageAffects.
         primary_victim: Option<ObjectId>,
-        /// Effective WeaponTemplate identity resolved by the receiving match.
-        radius_weapon_name: String,
+        /// Impact properties frozen from the accepted weapon.
+        radius_damage_angle: f32,
+        damage_at_self: bool,
         /// Fired WeaponTemplate DamageStatusType (C++ DamageInfoInput).
         damage_status_type: Option<ObjectStatusTypes>,
     },

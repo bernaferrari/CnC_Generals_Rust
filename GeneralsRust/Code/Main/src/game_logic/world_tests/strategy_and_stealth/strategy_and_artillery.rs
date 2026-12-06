@@ -486,6 +486,7 @@ fn projectiles_step_inside_game_logic_update() {
         shock_wave_amount: 0.0,
         shock_wave_radius: 0.0,
         shock_wave_taper_off: 0.0,
+        radius_damage_angle: std::f32::consts::PI,
         radius_damage_affects:
             generals_sim::weapon::WeaponAffectsMask::ENEMIES
                 | generals_sim::weapon::WeaponAffectsMask::NEUTRALS,

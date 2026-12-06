@@ -27,6 +27,7 @@ mod pending_launch_snapshot_tests {
         let mut delayed = queued.clone();
         delayed.self_damage_position = Some(Vec3::new(3.0, 1.0, -2.0));
         delayed.selected_weapon_is_laser = false;
+        delayed.radius_damage_angle = 0.75;
         delayed.source_context.as_mut().unwrap().launch_transform = Some(delayed_transform);
         let build_snapshot = |queued, delayed| {
             let mut queue = generals_sim::combat::ShotQueue::default();
@@ -69,10 +70,14 @@ mod pending_launch_snapshot_tests {
         assert!(queued_restored[0].selected_weapon_is_laser);
         assert_eq!(delayed_restored.pending.self_damage_position, delayed.self_damage_position);
         assert!(!delayed_restored.pending.selected_weapon_is_laser);
+        assert_eq!(delayed_restored.pending.radius_damage_angle, 0.75);
         assert!(decoded.validate().is_ok());
         let mut invalid_damage_position = delayed.clone();
         invalid_damage_position.self_damage_position = Some(Vec3::splat(f32::INFINITY));
         assert!(build_snapshot(queued.clone(), invalid_damage_position).validate().is_err());
+        let mut invalid_angle = queued.clone();
+        invalid_angle.radius_damage_angle = f32::NAN;
+        assert!(build_snapshot(invalid_angle, delayed.clone()).validate().is_err());
         for delayed_case in [false, true] {
             let (mut invalid_queued, mut invalid_delayed) = (queued.clone(), delayed.clone());
             let pending = if delayed_case {
