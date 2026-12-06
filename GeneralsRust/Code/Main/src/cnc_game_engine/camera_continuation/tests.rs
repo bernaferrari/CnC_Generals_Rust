@@ -93,6 +93,20 @@ pub(super) fn fixture() -> CameraState {
     }
 }
 
+#[test]
+fn detached_validation_accepts_input_ages_from_another_clock_epoch() {
+    let mut state = fixture();
+    state.script_fps_limit_last_tick_age = Some(u64::MAX);
+    state.last_click_time_age = Some(u64::MAX);
+    state.last_right_click_time_age = Some(u64::MAX);
+    state.rmb_deselect_down_at_age = Some(u64::MAX);
+    state.control_group_click = Some((1, u64::MAX));
+    assert!(state.validate().is_ok());
+
+    state.control_group_click = Some((10, 0));
+    assert!(state.validate().is_err());
+}
+
 /// Construct a complete native record from detached test inputs.
 pub(super) fn complete_record(state: CameraState) -> NativeCameraContinuation {
     use crate::presentation_frame::camera::{

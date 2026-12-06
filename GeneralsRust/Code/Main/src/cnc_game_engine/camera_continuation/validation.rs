@@ -61,34 +61,8 @@ impl CameraState {
         self.height.validate()?;
         self.look_at.validate()?;
         NativeDisplayState::validate_continuation(&self.display)?;
-        let now = Instant::now();
-        if self
-            .script_fps_limit_last_tick_age
-            .is_some_and(|n| now.checked_sub(Duration::from_nanos(n)).is_none())
-        {
-            return Err("unrepresentable camera input age".into());
-        }
-        if self
-            .last_click_time_age
-            .is_some_and(|n| now.checked_sub(Duration::from_nanos(n)).is_none())
-        {
-            return Err("unrepresentable camera input age".into());
-        }
-        if self
-            .last_right_click_time_age
-            .is_some_and(|n| now.checked_sub(Duration::from_nanos(n)).is_none())
-        {
-            return Err("unrepresentable camera input age".into());
-        }
-        if self
-            .rmb_deselect_down_at_age
-            .is_some_and(|n| now.checked_sub(Duration::from_nanos(n)).is_none())
-        {
-            return Err("unrepresentable camera input age".into());
-        }
-        if self.control_group_click.is_some_and(|(group, n)| {
-            group > 9 || now.checked_sub(Duration::from_nanos(n)).is_none()
-        }) || self
+        if self.control_group_click.is_some_and(|(group, _)| group > 9)
+            || self
             .cursor
             .as_deref()
             .is_some_and(|name| cursor_name(name).is_none())

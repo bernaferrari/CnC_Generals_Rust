@@ -131,10 +131,9 @@ fn age(now: Instant, then: Option<Instant>) -> Result<Option<u64>, String> {
     .transpose()
 }
 fn restore_age(now: Instant, age: Option<u64>) -> Option<Instant> {
-    age.map(|nanos| {
-        now.checked_sub(Duration::from_nanos(nanos))
-            .expect("validated monotonic camera input age")
-    })
+    // A fresh browser tab can have a younger clock than the saved input age.
+    // Drop the unavailable gesture history and restore the camera normally.
+    age.and_then(|nanos| now.checked_sub(Duration::from_nanos(nanos)))
 }
 impl CameraState {
     /// One projection for live admission and detached cross-block validation.
@@ -530,7 +529,7 @@ impl CnCGameEngine {
         self.last_context_cursor = state.cursor.as_deref().and_then(cursor_name);
         self.last_control_group_select = state
             .control_group_click
-            .map(|(group, nanos)| (group, restore_age(now, Some(nanos)).unwrap()));
+            .and_then(|(group, nanos)| restore_age(now, Some(nanos)).map(|when| (group, when)));
 
         self.game_logic
             .session_view
