@@ -26,13 +26,14 @@ const KINDOF_SCORE_DESTROY: u128 = 1u128 << 37;
 /// from an observer command set when present.
 pub(super) fn populate_observer_commands(
     context: &mut ControlBarContext,
-    definitions: Option<&game_engine::common::ini::command_definitions::CommandDefinitions>,
-    bridge: Option<std::sync::Arc<gamelogic::control_bar::ControlBarBridge>>,
+    bar: &ControlBar,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let Some(control_bar) = bridge else {
+    // Ownerless-harness fallback gate: an unbound bar never populates, even
+    // when its canonical catalog is bound without the world bridge.
+    if bar.control_bar_bridge().is_none() {
         return Ok(());
-    };
-    let Some(common_bar) = definitions.map(|definitions| definitions.buttons()) else {
+    }
+    let Some(definitions) = bar.command_definitions() else {
         return Ok(());
     };
 
@@ -44,21 +45,24 @@ pub(super) fn populate_observer_commands(
     ];
 
     for set_name in observer_set_names {
-        let Some(set) = control_bar.find_command_set_by_name(set_name) else {
+        // C++ `TheControlBar->findCommandSet` exact lookup against this
+        // engine's own parsed catalog (the four names cover the authored
+        // case variants); slot contents apply this bar's synced overrides.
+        let Some(set) = definitions.find_command_set(set_name) else {
             continue;
         };
 
-        for button in set.buttons.iter().flatten() {
-            if let Some(common_button) = common_bar.find_command_button_resolved(button.get_name())
-            {
+        for slot in 0..set.buttons.len() {
+            let Some(name) = bar.receiving_command_slot(&set, slot) else {
+                continue;
+            };
+            // C++ rejects missing slot buttons at parse time; a name with no
+            // authored definition contributes nothing rather than a degraded
+            // fallback button.
+            if let Some(definition) = definitions.find_command_button(name) {
                 ControlBar::push_command_if_missing(
                     context,
-                    ControlBar::command_from_definition(common_button),
-                );
-            } else {
-                ControlBar::push_command_if_missing(
-                    context,
-                    ControlBar::command_from_logic_button(button),
+                    ControlBar::command_from_definition(&definition),
                 );
             }
         }

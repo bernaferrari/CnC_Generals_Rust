@@ -882,17 +882,18 @@ impl ControlBar {
             self.mark_ui_dirty();
             return;
         }
-        let Some(control_bar) = self.control_bar_bridge() else {
+        // Ownerless-harness fallback gate: an unbound bar never populates,
+        // even when its canonical catalog is bound without the world bridge.
+        if self.control_bar_bridge().is_none() {
             return;
-        };
+        }
         let definitions = self.command_definitions.clone();
         let Some(common_bar) = definitions.as_ref().map(|definitions| definitions.buttons()) else {
             return;
         };
-        let command_set = control_bar
-            .find_command_set_by_name(name)
-            .or_else(|| control_bar.find_command_set_by_name(&name.to_ascii_uppercase()));
-        let Some(command_set) = command_set else {
+        let Some(command_set) =
+            super::control_bar_multi_select::find_catalog_command_set(self, name)
+        else {
             return;
         };
         // Replace object-command buttons with presentation residual set.
@@ -914,8 +915,8 @@ impl ControlBar {
         self.context.current_state = ControlBarState::Command;
         const WND_SLOTS: usize = 14;
         for slot in 0..WND_SLOTS {
-            let button = command_set.buttons.get(slot).and_then(|b| b.as_ref());
-            let command = self.command_from_set_slot(&common_bar, button);
+            let name = self.receiving_command_slot(&command_set, slot);
+            let command = self.command_from_catalog_slot(&common_bar, name);
             self.context.available_commands.push(command);
         }
         for b in keep {
@@ -958,15 +959,17 @@ impl ControlBar {
             self.mark_ui_dirty();
             return;
         }
-        let Some(control_bar) = self.control_bar_bridge() else {
+        // Ownerless-harness fallback gate: an unbound bar never populates,
+        // even when its canonical catalog is bound without the world bridge.
+        if self.control_bar_bridge().is_none() {
             return;
-        };
+        }
         let definitions = self.command_definitions.clone();
         let Some(common_bar) = definitions.as_ref().map(|definitions| definitions.buttons()) else {
             return;
         };
 
-        let mut common_slots: Vec<Option<gamelogic::command_button::CommandButton>> =
+        let mut common_slots: Vec<Option<String>> =
             vec![None; generals_game_domain::primitives::MAX_COMMANDS_PER_SET];
         let mut saw_first = false;
 
@@ -975,69 +978,20 @@ impl ControlBar {
             if name.is_empty() {
                 continue;
             }
-            let command_set = control_bar
-                .find_command_set_by_name(name)
-                .or_else(|| control_bar.find_command_set_by_name(&name.to_ascii_uppercase()));
+            let command_set =
+                super::control_bar_multi_select::find_catalog_command_set(self, name);
             let Some(command_set) = command_set else {
                 common_slots.fill(None);
                 saw_first = true;
                 break;
             };
-
-            if !saw_first {
-                for slot in 0..generals_game_domain::primitives::MAX_COMMANDS_PER_SET {
-                    let Some(button) = command_set
-                        .buttons
-                        .get(slot)
-                        .and_then(|button| button.as_ref())
-                    else {
-                        continue;
-                    };
-                    if (button.get_options_bits() & CommandOption::OkForMultiSelect as u32) != 0 {
-                        common_slots[slot] = Some(button.clone());
-                    }
-                }
-                saw_first = true;
-                continue;
-            }
-
-            for slot in 0..generals_game_domain::primitives::MAX_COMMANDS_PER_SET {
-                let command = command_set
-                    .buttons
-                    .get(slot)
-                    .and_then(|button| button.as_ref());
-                let common = common_slots[slot].as_ref();
-
-                let attack_move = command
-                    .map(|button| {
-                        button.get_command_type()
-                            == game_engine::common::message_stream::CommandType::DoAttackMoveTo
-                    })
-                    .unwrap_or(false)
-                    || common
-                        .map(|button| {
-                            button.get_command_type()
-                                == game_engine::common::message_stream::CommandType::DoAttackMoveTo
-                        })
-                        .unwrap_or(false);
-
-                if attack_move && common_slots[slot].is_none() {
-                    common_slots[slot] = command.cloned();
-                    continue;
-                }
-                if attack_move {
-                    continue;
-                }
-
-                let matches = match (command, common) {
-                    (Some(a), Some(b)) => a.get_id() == b.get_id(),
-                    (None, None) => true,
-                    _ => false,
-                };
-                if !matches {
-                    common_slots[slot] = None;
-                }
-            }
+            super::control_bar_multi_select::intersect_command_set_into_slots(
+                self,
+                &common_bar,
+                &mut common_slots,
+                &mut saw_first,
+                &command_set,
+            );
         }
 
         if !saw_first {
@@ -1047,8 +1001,8 @@ impl ControlBar {
         self.context.current_state = ControlBarState::MultiSelect;
         self.context.available_commands.clear();
         for slot in 0..14 {
-            let button = common_slots.get(slot).and_then(|b| b.as_ref());
-            let command = self.command_from_set_slot(&common_bar, button);
+            let name = common_slots.get(slot).and_then(|b| b.as_deref());
+            let command = self.command_from_catalog_slot(&common_bar, name);
             self.context.available_commands.push(command);
         }
         self.context.ui_dirty = true;

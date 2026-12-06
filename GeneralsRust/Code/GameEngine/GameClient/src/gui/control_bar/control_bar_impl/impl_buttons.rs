@@ -58,9 +58,11 @@ impl ControlBar {
             return Ok(());
         }
 
-        let Some(control_bar) = self.control_bar_bridge() else {
+        // Ownerless-harness fallback gate: an unbound bar never populates,
+        // even when its canonical catalog is bound without the world bridge.
+        if self.control_bar_bridge().is_none() {
             return Ok(());
-        };
+        }
         let definitions = self.command_definitions.clone();
         let Some(common_bar) = definitions.as_ref().map(|definitions| definitions.buttons()) else {
             return Ok(());
@@ -96,10 +98,17 @@ impl ControlBar {
         if command_set_name.is_empty() {
             return Ok(());
         }
-        let command_set = control_bar
-            .find_command_set_by_name(&command_set_name)
+        // C++ `TheControlBar->findCommandSet` reads this engine's own parsed
+        // CommandSet catalog (exact, then the uppercase retry); slot contents
+        // come from the same canonical definitions with this bar's synced
+        // `GameLogic::findControlBarOverride` table applied per slot.
+        let command_set = definitions
+            .as_ref()
+            .and_then(|defs| defs.find_command_set(&command_set_name))
             .or_else(|| {
-                control_bar.find_command_set_by_name(&command_set_name.to_ascii_uppercase())
+                definitions
+                    .as_ref()
+                    .and_then(|defs| defs.find_command_set(&command_set_name.to_ascii_uppercase()))
             });
         let Some(command_set) = command_set else {
             return Ok(());
@@ -109,24 +118,10 @@ impl ControlBar {
         context.contain_data.clear();
         context.contain_data.resize(WND_SLOTS, None);
         for slot in 0..WND_SLOTS {
-            let button_opt = command_set.buttons.get(slot).and_then(|b| b.as_ref());
-            let Some(button) = button_opt else {
-                context.available_commands.push(Self::hidden_slot_button());
-                continue;
-            };
-            if (button.get_options_bits() & CommandOption::ScriptOnly as u32) != 0 {
-                context.available_commands.push(Self::hidden_slot_button());
-                continue;
-            }
-            let mut cmd = if let Some(common_button) =
-                common_bar.find_command_button_resolved(button.get_name())
-            {
-                Self::command_from_definition(common_button)
-            } else {
-                Self::command_from_logic_button(button)
-            };
-            self.apply_need_special_power_science(&mut cmd, button);
-            context.available_commands.push(cmd);
+            let name = self.receiving_command_slot(&command_set, slot);
+            context
+                .available_commands
+                .push(self.command_from_catalog_slot(&common_bar, name));
         }
 
         let (exact_bound, exact_scan, exact_occupants) =
@@ -270,7 +265,11 @@ impl ControlBar {
         })
     }
 
-    fn receiving_command_slot<'a>(
+    /// C++ `CommandSet::getCommandButton` slot read: this bar's synced
+    /// `GameLogic::findControlBarOverride` table first, then the authored
+    /// INI slot. Shared by the receiving catalog path and the canonical
+    /// fallback population paths so override semantics cannot diverge.
+    pub(super) fn receiving_command_slot<'a>(
         &'a self,
         set: &'a game_engine::common::ini::ini_command_set::CommandSet,
         slot: usize,
@@ -288,7 +287,7 @@ impl ControlBar {
         &self,
         context: &mut ControlBarContext,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        super::control_bar_observer::populate_observer_commands(context, self.command_definitions.as_ref(), self.control_bar_bridge())?;
+        super::control_bar_observer::populate_observer_commands(context, self)?;
         Ok(())
     }
 
@@ -510,6 +509,43 @@ impl ControlBar {
         cmd
     }
 
+    /// Populate a command slot purely from this bar's canonical CommandButton
+    /// catalog (C++ its engine's `TheControlBar` definitions). A slot name
+    /// with no authored definition hides the slot, matching the receiving
+    /// catalog path (`command_from_receiving_slot`); C++ rejects such slot
+    /// entries at parse time, so no degraded fallback button exists.
+    pub(super) fn command_from_catalog_slot(
+        &self,
+        common_bar: &game_engine::common::ini::ini_command_button::ControlBar,
+        name: Option<&str>,
+    ) -> CommandButton {
+        let Some(definition) =
+            name.and_then(|name| common_bar.find_command_button_resolved(name))
+        else {
+            return Self::hidden_slot_button();
+        };
+        if (definition.options_bits & CommandOption::ScriptOnly as u32) != 0 {
+            return Self::hidden_slot_button();
+        }
+        let mut command = Self::command_from_definition(definition);
+        // C++ `ControlBar::populateCommand` reads the required science of the
+        // button's SpecialPower template. The template identity is the parsed
+        // catalog name; resolving it through the same store the enriched
+        // catalog used preserves the exact template instance.
+        let required = definition
+            .special_power_template
+            .as_deref()
+            .map(|power| {
+                gamelogic::object::special_power_template::find_or_create_special_power_template(
+                    &game_engine::common::ascii_string::AsciiString::from(power),
+                )
+                .get_required_science()
+            })
+            .unwrap_or(SCIENCE_INVALID);
+        self.apply_special_power_science_required(&mut command, required);
+        command
+    }
+
     /// Populate a native command directly from its receiving action catalog.
     pub(super) fn command_from_receiving_slot(
         &self,
@@ -661,6 +697,22 @@ impl ControlBar {
         cmd: &mut CommandButton,
         logic_button: &gamelogic::command_button::CommandButton,
     ) {
+        let required = logic_button
+            .get_special_power_template()
+            .map(|sp| sp.get_required_science())
+            .unwrap_or(SCIENCE_INVALID);
+        self.apply_special_power_science_required(cmd, required);
+    }
+
+    /// `apply_need_special_power_science` with the power's required science
+    /// already resolved by the caller's catalog. Everything below the
+    /// resolution is one shared code path so the legacy enriched lookup and
+    /// the canonical catalog lookup cannot drift apart.
+    fn apply_special_power_science_required(
+        &self,
+        cmd: &mut CommandButton,
+        required: ScienceType,
+    ) {
         if let Some(actions) = &self.receiving_upgrade_actions {
             self.apply_receiving_special_power_science(cmd, actions);
             return;
@@ -674,10 +726,6 @@ impl ControlBar {
         ) {
             return;
         }
-        let required = logic_button
-            .get_special_power_template()
-            .map(|sp| sp.get_required_science())
-            .unwrap_or(SCIENCE_INVALID);
         let leftover_player = if self.presentation_selected_player.is_some()
             || self.presentation_science_ids.is_some()
         {

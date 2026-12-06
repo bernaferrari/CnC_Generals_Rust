@@ -5,6 +5,7 @@
 use super::control_bar::ControlBar;
 use super::{CommandOption, ControlBarContext};
 use generals_game_domain::primitives::MAX_COMMANDS_PER_SET;
+use game_engine::common::ini::ini_command_button::map_gui_command_to_command_type;
 use game_engine::common::message_stream::CommandType;
 use generals_sim::kind_of::classic::KindOf;
 use generals_sim::object::ObjectStatusTypes;
@@ -20,15 +21,16 @@ pub(super) fn populate_multi_select_commands_from_sets(
     if command_set_names.len() < 2 {
         return Ok(());
     }
-    let Some(control_bar) = bar.control_bar_bridge() else {
+    // Ownerless-harness fallback gate: an unbound bar never populates, even
+    // when its canonical catalog is bound without the world bridge.
+    if bar.control_bar_bridge().is_none() {
         return Ok(());
-    };
+    }
     let Some(common_bar) = bar.ini_buttons() else {
         return Ok(());
     };
 
-    let mut common_slots: Vec<Option<gamelogic::command_button::CommandButton>> =
-        vec![None; MAX_COMMANDS_PER_SET];
+    let mut common_slots: Vec<Option<String>> = vec![None; MAX_COMMANDS_PER_SET];
     let mut saw_first = false;
 
     for name in command_set_names {
@@ -36,16 +38,14 @@ pub(super) fn populate_multi_select_commands_from_sets(
         if name.is_empty() {
             continue;
         }
-        let command_set = control_bar
-            .find_command_set_by_name(name)
-            .or_else(|| control_bar.find_command_set_by_name(&name.to_ascii_uppercase()));
+        let command_set = find_catalog_command_set(bar, name);
         let Some(command_set) = command_set else {
             // C++ clears the shared set when a selected object has no command set.
             common_slots.fill(None);
             saw_first = true;
             break;
         };
-        intersect_command_set_into_slots(&mut common_slots, &mut saw_first, &command_set);
+        intersect_command_set_into_slots(bar, &common_bar, &mut common_slots, &mut saw_first, &command_set);
     }
 
     if !saw_first {
@@ -53,6 +53,20 @@ pub(super) fn populate_multi_select_commands_from_sets(
     }
     push_common_slots(bar, context, &common_bar, common_slots);
     Ok(())
+}
+
+/// C++ `TheControlBar->findCommandSet` against this bar's own canonical
+/// catalog: exact key first, then the uppercase retry the legacy paths use.
+pub(super) fn find_catalog_command_set(
+    bar: &ControlBar,
+    name: &str,
+) -> Option<game_engine::common::ini::ini_command_set::CommandSet> {
+    bar.command_definitions()
+        .and_then(|defs| defs.find_command_set(name))
+        .or_else(|| {
+            bar.command_definitions()
+                .and_then(|defs| defs.find_command_set(&name.to_ascii_uppercase()))
+        })
 }
 
 /// Populate command buttons shared across all selected objects via OBJECT_REGISTRY.
@@ -65,15 +79,16 @@ pub(super) fn populate_multi_select_commands(
     bar: &ControlBar,
     context: &mut ControlBarContext,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let Some(control_bar) = bar.control_bar_bridge() else {
+    // Ownerless-harness fallback gate: an unbound bar never populates, even
+    // when its canonical catalog is bound without the world bridge.
+    if bar.control_bar_bridge().is_none() {
         return Ok(());
-    };
+    }
     let Some(common_bar) = bar.ini_buttons() else {
         return Ok(());
     };
 
-    let mut common_slots: Vec<Option<gamelogic::command_button::CommandButton>> =
-        vec![None; MAX_COMMANDS_PER_SET];
+    let mut common_slots: Vec<Option<String>> = vec![None; MAX_COMMANDS_PER_SET];
     let mut saw_first_drawable = false;
 
     // Exact owner world first. C++ ControlBarMultiSelect iterates the selected
@@ -107,11 +122,7 @@ pub(super) fn populate_multi_select_commands(
             continue;
         }
 
-        let command_set = control_bar
-            .find_command_set_by_name(&command_set_name)
-            .or_else(|| {
-                control_bar.find_command_set_by_name(&command_set_name.to_ascii_uppercase())
-            });
+        let command_set = find_catalog_command_set(bar, &command_set_name);
 
         let Some(command_set) = command_set else {
             // C++ clears the shared set when a selected object has no command set.
@@ -120,7 +131,7 @@ pub(super) fn populate_multi_select_commands(
             break;
         };
 
-        intersect_command_set_into_slots(&mut common_slots, &mut saw_first_drawable, &command_set);
+        intersect_command_set_into_slots(bar, &common_bar, &mut common_slots, &mut saw_first_drawable, &command_set);
     }
 
     if !saw_first_drawable {
@@ -130,23 +141,41 @@ pub(super) fn populate_multi_select_commands(
     Ok(())
 }
 
-fn intersect_command_set_into_slots(
-    common_slots: &mut [Option<gamelogic::command_button::CommandButton>],
+/// Intersect one canonical command set into the shared slots.
+///
+/// The legacy enriched buttons this used to carry were built verbatim from
+/// this same INI catalog: `options_bits` is copied unchanged, the command
+/// type is `map_gui_command_to_command_type` of the authored `Command`
+/// token, and the enriched per-name id equality is exact button-name
+/// equality. Slot contents (including this bar's synced script overrides)
+/// are plain catalog button names, so the intersection runs on names and
+/// resolves facts from the bar's own canonical CommandButton catalog.
+pub(super) fn intersect_command_set_into_slots(
+    bar: &ControlBar,
+    common_bar: &game_engine::common::ini::ini_command_button::ControlBar,
+    common_slots: &mut [Option<String>],
     saw_first: &mut bool,
-    command_set: &gamelogic::command_button::CommandSet,
+    command_set: &game_engine::common::ini::ini_command_set::CommandSet,
 ) {
+    let is_attack_move = |name: Option<&str>| {
+        name.and_then(|name| common_bar.find_command_button_resolved(name))
+            .is_some_and(|definition| {
+                map_gui_command_to_command_type(&definition.command)
+                    == CommandType::DoAttackMoveTo
+            })
+    };
     if !*saw_first {
         for slot in 0..MAX_COMMANDS_PER_SET {
-            let Some(button) = command_set
-                .buttons
-                .get(slot)
-                .and_then(|button| button.as_ref())
-            else {
+            let Some(name) = bar.receiving_command_slot(command_set, slot) else {
                 continue;
             };
-
-            if (button.get_options_bits() & CommandOption::OkForMultiSelect as u32) != 0 {
-                common_slots[slot] = Some(button.clone());
+            let ok_for_multi = common_bar
+                .find_command_button_resolved(name)
+                .is_some_and(|definition| {
+                    (definition.options_bits & CommandOption::OkForMultiSelect as u32) != 0
+                });
+            if ok_for_multi {
+                common_slots[slot] = Some(name.to_owned());
             }
         }
         *saw_first = true;
@@ -154,21 +183,13 @@ fn intersect_command_set_into_slots(
     }
 
     for slot in 0..MAX_COMMANDS_PER_SET {
-        let command = command_set
-            .buttons
-            .get(slot)
-            .and_then(|button| button.as_ref());
-        let common = common_slots[slot].as_ref();
+        let incoming = bar.receiving_command_slot(command_set, slot);
+        let existing = common_slots[slot].as_deref();
 
-        let attack_move = command
-            .map(|button| button.get_command_type() == CommandType::DoAttackMoveTo)
-            .unwrap_or(false)
-            || common
-                .map(|button| button.get_command_type() == CommandType::DoAttackMoveTo)
-                .unwrap_or(false);
+        let attack_move = is_attack_move(incoming) || is_attack_move(existing);
 
         if attack_move && common_slots[slot].is_none() {
-            common_slots[slot] = command.cloned();
+            common_slots[slot] = incoming.map(str::to_owned);
             continue;
         }
 
@@ -176,8 +197,8 @@ fn intersect_command_set_into_slots(
             continue;
         }
 
-        let matches = match (command, common) {
-            (Some(a), Some(b)) => a.get_id() == b.get_id(),
+        let matches = match (incoming, existing) {
+            (Some(a), Some(b)) => a == b,
             (None, None) => true,
             _ => false,
         };
@@ -192,14 +213,14 @@ fn push_common_slots(
     bar: &ControlBar,
     context: &mut ControlBarContext,
     common_bar: &game_engine::common::ini::ini_command_button::ControlBar,
-    common_slots: Vec<Option<gamelogic::command_button::CommandButton>>,
+    common_slots: Vec<Option<String>>,
 ) {
     context.available_commands.clear();
     for slot in 0..14 {
-        let button = common_slots.get(slot).and_then(|b| b.as_ref());
+        let name = common_slots.get(slot).and_then(|b| b.as_deref());
         context
             .available_commands
-            .push(bar.command_from_set_slot(common_bar, button));
+            .push(bar.command_from_catalog_slot(common_bar, name));
     }
 }
 
