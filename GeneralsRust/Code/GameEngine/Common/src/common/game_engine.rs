@@ -19,9 +19,8 @@ use std::time::{Duration, Instant};
 use log::{debug, error, info, warn};
 use parking_lot::Mutex;
 
-use crate::common::audio::game_audio::{
-    AudioAffect, AudioManager, initialize_global_audio_manager,
-};
+use crate::common::audio::game_audio::{AudioManager, initialize_global_audio_manager};
+use generals_game_domain::audio::AudioAffect;
 use crate::common::ini::{INI, INILoadType, get_global_data};
 use crate::common::message_stream::{GameMessageType, get_message_stream};
 use crate::common::random_value::init_random_with_seed;

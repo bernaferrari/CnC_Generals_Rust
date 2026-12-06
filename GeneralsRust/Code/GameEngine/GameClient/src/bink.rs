@@ -2,7 +2,8 @@ use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use game_engine::common::audio::{AudioAffect, AudioManager, game_audio::MoviePcmVoice};
+use game_engine::common::audio::{AudioManager, game_audio::MoviePcmVoice};
+use generals_game_domain::audio::AudioAffect;
 use std::time::{Duration, Instant};
 
 use self::bink_decoder::BinkVideoDecoder;

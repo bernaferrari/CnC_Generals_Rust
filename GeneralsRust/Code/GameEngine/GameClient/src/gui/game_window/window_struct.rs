@@ -778,7 +778,7 @@ impl<'effects> WindowEventEffects<'effects> {
     }
     /// C++ `TheAudio->setVolume(..., AudioAffect_SystemSetting)` on this
     /// client's device.
-    pub fn set_system_volume(&mut self, volume: f32, affect: game_engine::common::audio::AudioAffect) {
+    pub fn set_system_volume(&mut self, volume: f32, affect: generals_game_domain::audio::AudioAffect) {
         self.menu_audio
             .as_deref_mut()
             .expect("menu audio admission must be checked before callback")

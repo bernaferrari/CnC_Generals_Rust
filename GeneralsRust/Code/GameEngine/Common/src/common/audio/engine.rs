@@ -25,9 +25,10 @@ use symphonia::core::io::MediaSourceStream;
 use crossbeam_channel::{Receiver, Sender, unbounded};
 
 use crate::common::audio::{
-    AsciiString, AudioAffect, AudioEventRts, AudioHandle, AudioPriority, AudioType, Bool, Coord3D,
-    Int, Real, TimeOfDay, UnsignedInt,
+    AsciiString, AudioEventRts, AudioHandle, AudioPriority, AudioType, Bool, Coord3D, Int, Real,
+    TimeOfDay, UnsignedInt,
 };
+use generals_game_domain::audio::AudioAffect;
 
 /// Maximum number of simultaneous audio sources
 pub const MAX_AUDIO_SOURCES: usize = 256;

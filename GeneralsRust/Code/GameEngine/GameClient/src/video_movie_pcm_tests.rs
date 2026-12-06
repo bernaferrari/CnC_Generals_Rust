@@ -1,5 +1,5 @@
 use super::*;
-use game_engine::common::audio::AudioAffect;
+use generals_game_domain::audio::AudioAffect;
 use rodio::mixer::{MixerSource, mixer};
 use std::num::{NonZeroU16, NonZeroU32};
 

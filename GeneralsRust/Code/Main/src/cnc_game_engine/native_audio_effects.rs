@@ -378,12 +378,12 @@ impl crate::game_logic::NativeAudioEffects for NativeAudioService<'_> {
 #[derive(Clone)]
 enum PendingScriptAudio {
     StopMusic(bool),
-    SetVolume(f32, game_engine::common::audio::game_audio::AudioAffect),
+    SetVolume(f32, generals_game_domain::audio::AudioAffect),
     Named(String, f32),
     Remove(String),
     RemoveDisabled,
-    Pause(game_engine::common::audio::game_audio::AudioAffect),
-    Resume(game_engine::common::audio::game_audio::AudioAffect),
+    Pause(generals_game_domain::audio::AudioAffect),
+    Resume(generals_game_domain::audio::AudioAffect),
 }
 impl PendingScriptAudio {
     fn capture(request: generals_sim::scripting::world::ScriptAudioRequest<'_>) -> Self {

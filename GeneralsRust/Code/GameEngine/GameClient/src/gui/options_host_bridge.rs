@@ -1,5 +1,5 @@
 //! Options changes queued by the receiving client for its game host.
-use game_engine::common::audio::AudioAffect;
+use generals_game_domain::audio::AudioAffect;
 use std::collections::VecDeque;
 
 /// Graphics detail effects delivered during the receiving Options operation.

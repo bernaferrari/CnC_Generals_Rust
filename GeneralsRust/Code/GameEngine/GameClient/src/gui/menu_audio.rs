@@ -51,7 +51,7 @@ pub trait MenuAudioEffects {
     fn stop_the_music_fade(&mut self);
     /// C++ `TheAudio->setVolume(volume, affect | AudioAffect_SystemSetting)`
     /// on this client's device.
-    fn set_system_volume(&mut self, volume: f32, affect: game_engine::common::audio::AudioAffect);
+    fn set_system_volume(&mut self, volume: f32, affect: generals_game_domain::audio::AudioAffect);
 }
 
 /// Deliberate device-less service for actual headless clients and fixtures.
@@ -78,7 +78,7 @@ impl MenuAudioEffects for SilentMenuAudio {
     }
     fn pump(&mut self) {}
     fn stop_the_music_fade(&mut self) {}
-    fn set_system_volume(&mut self, _: f32, _: game_engine::common::audio::AudioAffect) {}
+    fn set_system_volume(&mut self, _: f32, _: generals_game_domain::audio::AudioAffect) {}
 }
 
 use game_engine::common::audio::audio_event_rts::{AudioEventSelection, Coord3D};
@@ -284,7 +284,7 @@ impl<V: MenuAudioView> MenuAudioEffects for CommonMenuAudio<'_, V> {
             .expect("receiving menu audio device poisoned")
             .queue_music_fade_for_instance(&self.service.instance);
     }
-    fn set_system_volume(&mut self, volume: f32, affect: game_engine::common::audio::AudioAffect) {
+    fn set_system_volume(&mut self, volume: f32, affect: generals_game_domain::audio::AudioAffect) {
         self.service
             .device
             .as_ref()

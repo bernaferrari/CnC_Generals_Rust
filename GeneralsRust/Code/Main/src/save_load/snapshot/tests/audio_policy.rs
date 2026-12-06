@@ -1,6 +1,6 @@
 //! Actual World capture, encode, and restore, with no device or process mixer publication.
 use super::*;
-use game_engine::common::audio::game_audio::AudioAffect;
+use generals_game_domain::audio::AudioAffect;
 fn wire(snapshot: WorldSnapshot) -> WorldSnapshot {
     WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap()
 }

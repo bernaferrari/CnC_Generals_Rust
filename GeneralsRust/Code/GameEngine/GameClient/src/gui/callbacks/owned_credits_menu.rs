@@ -241,7 +241,7 @@ mod credits_music_tests {
         fn stop_the_music_fade(&mut self) {
             self.0.push("stop-music-fade".into());
         }
-        fn set_system_volume(&mut self, _: f32, _: game_engine::common::audio::AudioAffect) {}
+        fn set_system_volume(&mut self, _: f32, _: generals_game_domain::audio::AudioAffect) {}
     }
 
     #[test]

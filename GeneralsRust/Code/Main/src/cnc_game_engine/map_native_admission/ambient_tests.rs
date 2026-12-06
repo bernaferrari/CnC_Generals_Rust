@@ -7,9 +7,10 @@ use crate::game_logic::{GameLogic, GameMode, NativeMapAdmission};
 use crate::subsystem_manager::{AudioManagerSubsystem, SubsystemManager};
 use game_client::core::game_client::NativeParticleRetirementService;
 use game_engine::common::audio::{
-    AC_LOOP, AudioAffect, AudioEventInfo, AudioManager, AudioPriority, ST_GLOBAL,
+    AC_LOOP, AudioEventInfo, AudioManager, AudioPriority, ST_GLOBAL,
 };
 use game_engine::common::{dict::Dict, system::DataChunkOutput, well_known_keys::*};
+use generals_game_domain::audio::AudioAffect;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
 use std::sync::{Arc, Mutex};
 

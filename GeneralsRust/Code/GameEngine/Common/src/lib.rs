@@ -31,7 +31,6 @@ pub mod errors;
 pub mod skirmish_preferences;
 pub mod terrain;
 
-pub mod audio_affect;
 pub mod audio_event_info;
 pub mod audio_handle_special_values;
 pub mod audio_random_value;

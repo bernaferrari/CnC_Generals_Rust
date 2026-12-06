@@ -5,7 +5,7 @@ use super::program::{ScriptAction, ScriptActionType};
 use super::world::{HostScriptObjectSoundRequest, ScriptAudioRequest, ScriptDisplayRequest};
 use super::{ScriptActionResult, ScriptError};
 use crate::GameLogicResult;
-use game_engine::common::audio::AudioAffect;
+use generals_game_domain::audio::AudioAffect;
 use glam::Vec3;
 
 /// The receiving game's synchronous presentation and raw map lookups.

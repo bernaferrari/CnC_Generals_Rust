@@ -1,6 +1,7 @@
 //! One match's script mix and ordered semantic audio admissions.
 use super::AudioEventRequest;
-use game_engine::common::audio::{game_audio::AudioAffect, script_policy::ScriptAudioPolicy};
+use game_engine::common::audio::script_policy::ScriptAudioPolicy;
+use generals_game_domain::audio::AudioAffect;
 #[derive(Debug, Default)]
 pub struct SessionAudio {
     policy: ScriptAudioPolicy,

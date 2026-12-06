@@ -10,6 +10,12 @@
       ]
     },
     {
+      "source": "GeneralsMD/Code/GameEngine/Include/Common/AudioAffect.h",
+      "destinations": [
+        "GeneralsRust/Code/GameEngine/GameDomain/src/audio.rs"
+      ]
+    },
+    {
       "source": "GeneralsMD/Code/GameEngine/Include/GameClient/Drawable.h",
       "destinations": [
         "GeneralsRust/Code/GameEngine/GameClient/src/drawable/drawable/mod.rs"

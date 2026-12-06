@@ -8,8 +8,9 @@ use std::sync::RwLock;
 use crate::ClientInstant as Instant;
 
 use game_engine::common::audio::game_audio::{
-    AudioAffect, get_global_audio_manager, initialize_global_audio_manager,
+    get_global_audio_manager, initialize_global_audio_manager,
 };
+use generals_game_domain::audio::AudioAffect;
 use game_engine::common::game_engine::get_game_engine;
 use game_engine::common::ini::ini_multiplayer::with_multiplayer_settings;
 use game_engine::common::ini::{

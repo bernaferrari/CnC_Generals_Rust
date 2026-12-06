@@ -1,12 +1,13 @@
 //! Audio settings and Options preferences belong to their receiving instance.
 use game_engine::common::{
-    audio::game_audio::{AudioAffect, AudioManager, get_global_audio_manager},
+    audio::game_audio::{AudioManager, get_global_audio_manager},
     ini::{
         INI,
         ini_audio_settings::{AudioSettings, get_audio_settings},
     },
     user_preferences::UserPreferences,
 };
+use generals_game_domain::audio::AudioAffect;
 
 fn admit(settings: &mut AudioSettings, prefs: &UserPreferences, root: &str) {
     let source = format!(

@@ -2071,19 +2071,19 @@ impl CnCGameEngine {
                 // C++ GameEngine.cpp:537-540 TheAudio->setOn per affect.
                 audio.set_on(
                     audio_on && music_on,
-                    game_engine::common::audio::game_audio::AudioAffect::Music,
+                    generals_game_domain::audio::AudioAffect::Music,
                 );
                 audio.set_on(
                     audio_on && sounds_on,
-                    game_engine::common::audio::game_audio::AudioAffect::Sound,
+                    generals_game_domain::audio::AudioAffect::Sound,
                 );
                 audio.set_on(
                     audio_on && sounds_3d_on,
-                    game_engine::common::audio::game_audio::AudioAffect::Sound3D,
+                    generals_game_domain::audio::AudioAffect::Sound3D,
                 );
                 audio.set_on(
                     audio_on && speech_on,
-                    game_engine::common::audio::game_audio::AudioAffect::Speech,
+                    generals_game_domain::audio::AudioAffect::Speech,
                 );
             }
         }

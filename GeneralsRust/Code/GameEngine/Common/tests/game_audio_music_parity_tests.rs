@@ -1,8 +1,9 @@
 use game_engine::common::audio::{
-    AC_INTERRUPT, AC_LOOP, AHSV_STOP_THE_MUSIC_FADE, AudioAffect, AudioEventInfo, AudioEventRts,
+    AC_INTERRUPT, AC_LOOP, AHSV_STOP_THE_MUSIC_FADE, AudioEventInfo, AudioEventRts,
     AudioFileCache, AudioManager, AudioPriority, AudioRequest, AudioType, Coord3D, OwnerType,
     PortionToPlay, RequestType, ST_GLOBAL, ST_WORLD, music_repeats_source_infinitely,
 };
+use generals_game_domain::audio::AudioAffect;
 use std::sync::Arc;
 
 fn info(

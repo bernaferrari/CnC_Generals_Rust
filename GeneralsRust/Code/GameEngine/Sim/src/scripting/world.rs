@@ -471,7 +471,7 @@ pub enum ScriptAudioRequest<'a> {
     },
     SetVolume {
         volume: f32,
-        affect: game_engine::common::audio::AudioAffect,
+        affect: generals_game_domain::audio::AudioAffect,
     },
     NamedVolume {
         name: &'a str,
@@ -479,8 +479,8 @@ pub enum ScriptAudioRequest<'a> {
     },
     RemoveNamed(&'a str),
     RemoveDisabled,
-    Pause(game_engine::common::audio::AudioAffect),
-    Resume(game_engine::common::audio::AudioAffect),
+    Pause(generals_game_domain::audio::AudioAffect),
+    Resume(generals_game_domain::audio::AudioAffect),
 }
 /// Parsed camera movement, view effect, or animation modifier for the driving game.
 /// Coordinates retain engine Coord3D axes; the host translates at its boundary.

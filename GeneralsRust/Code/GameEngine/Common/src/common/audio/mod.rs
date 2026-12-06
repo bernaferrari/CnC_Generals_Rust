@@ -29,6 +29,7 @@
 //! feature flag. Do NOT use Rust-only modules for C++ behavioral parity.
 
 use std::sync::Arc;
+use generals_game_domain::audio::AudioAffect;
 
 // Public modules
 pub mod audio_cache;
@@ -72,7 +73,7 @@ pub use audio_request::{AudioRequest, RequestData, RequestType};
 pub use dynamic_audio_event_info::{BitFlags, DynamicAudioEventInfo, OverriddenFields};
 
 pub use game_audio::{
-    AHSV_STOP_THE_MUSIC, AHSV_STOP_THE_MUSIC_FADE, AudioAffect, AudioLocalityRelationship,
+    AHSV_STOP_THE_MUSIC, AHSV_STOP_THE_MUSIC_FADE, AudioLocalityRelationship,
     AudioLocalityResolver, AudioManager, AudioSettings, AudioSubmissionLocality, MiscAudio,
     MusicManager, SoundManager, SoundPlaybackHook, load_audio_event_inis,
     music_repeats_source_infinitely, register_animation_sound_library,

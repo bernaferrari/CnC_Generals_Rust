@@ -84,7 +84,7 @@ impl MenuAudioEffects for Observe<'_> {
     fn stop_the_music_fade(&mut self) {
         self.inner.stop_the_music_fade();
     }
-    fn set_system_volume(&mut self, volume: f32, affect: game_engine::common::audio::AudioAffect) {
+    fn set_system_volume(&mut self, volume: f32, affect: generals_game_domain::audio::AudioAffect) {
         self.inner.set_system_volume(volume, affect);
     }
 }

@@ -4,7 +4,7 @@ use super::ScriptActionDispatcher;
 use crate::common::audio::AudioEventRts;
 use crate::helpers::TheAudio;
 use crate::scripting::engine::ScriptEngine;
-use game_engine::common::audio::AudioAffect;
+use generals_game_domain::audio::AudioAffect;
 use generals_sim::GameLogicResult;
 use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::interpreter::ScriptInterpreter;

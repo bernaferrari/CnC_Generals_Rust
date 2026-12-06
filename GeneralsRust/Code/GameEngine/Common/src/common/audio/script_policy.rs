@@ -1,5 +1,5 @@
 //! Script-owned match mix, distinct from application/device slider preferences.
-use super::game_audio::AudioAffect;
+use generals_game_domain::audio::AudioAffect;
 use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ScriptAudioVolumes {

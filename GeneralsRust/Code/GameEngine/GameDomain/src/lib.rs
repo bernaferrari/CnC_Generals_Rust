@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod audio;
 pub mod armor_ini;
 pub mod body;
 pub mod command_options;

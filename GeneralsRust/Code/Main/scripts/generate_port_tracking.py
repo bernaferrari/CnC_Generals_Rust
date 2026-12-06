@@ -92,6 +92,10 @@ MANUAL_CPP_TO_RUST: dict[tuple[str, str], str] = {
     ): "Common/src/common/audio/game_audio.rs",
     (
         "Include",
+        "Common/AudioAffect.h",
+    ): "GameDomain/src/audio.rs",
+    (
+        "Include",
         "GameLogic/ArmorSet.h",
     ): "GameLogic/src/common/types/enums.rs",
     (

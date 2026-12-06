@@ -593,7 +593,7 @@ Include | Include/Common/ActionManager.h | Common/src/rts/action_manager.rs | FO
 Include | Include/Common/ArchiveFile.h | Common/src/System/archive_file.rs | FOUND | subsystem=Common
 Include | Include/Common/ArchiveFileSystem.h | Common/src/System/archive_file_system.rs | FOUND | subsystem=Common
 Include | Include/Common/AsciiString.h | Common/src/System/ascii_string.rs | FOUND | subsystem=Common
-Include | Include/Common/AudioAffect.h | Common/src/audio_affect.rs | FOUND | subsystem=Common
+Include | Include/Common/AudioAffect.h | GameDomain/src/audio.rs | FOUND_BY_BASENAME | subsystem=Common
 Include | Include/Common/AudioEventInfo.h | Common/src/audio_event_info.rs | FOUND | subsystem=Common
 Include | Include/Common/AudioEventRTS.h | Common/src/audio/audio_event_rts.rs | FOUND | subsystem=Common
 Include | Include/Common/AudioHandleSpecialValues.h | Common/src/audio_handle_special_values.rs | FOUND | subsystem=Common

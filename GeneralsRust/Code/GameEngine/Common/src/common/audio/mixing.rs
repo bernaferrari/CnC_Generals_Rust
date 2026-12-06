@@ -15,7 +15,8 @@ use std::sync::Arc;
 
 #[cfg(feature = "audio")]
 use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
-use crate::common::audio::{AudioAffect, AudioHandle, Bool, Real, UnsignedInt};
+use crate::common::audio::{AudioHandle, Bool, Real, UnsignedInt};
+use generals_game_domain::audio::AudioAffect;
 
 /// Maximum number of audio buses
 pub const MAX_AUDIO_BUSES: usize = 32;

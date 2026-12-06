@@ -39,9 +39,10 @@ use game_engine::common::audio::game_sounds::{
     AudioShroudResolver, register_audio_shroud_resolver,
 };
 use game_engine::common::audio::{
-    AudioAffect as EngineAudioAffect, AudioEventRts as EngineAudioEventRts,
+    AudioEventRts as EngineAudioEventRts,
     Coord3D as EngineCoord3D, TimeOfDay as EngineTimeOfDay,
 };
+use generals_game_domain::audio::AudioAffect as EngineAudioAffect;
 use game_engine::common::game_engine::get_game_engine;
 use game_engine::common::ini::ini_game_data::ensure_global_data as ensure_engine_global_data;
 use game_engine::common::ini::{
