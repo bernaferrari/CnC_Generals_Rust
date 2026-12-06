@@ -1,8 +1,83 @@
 //! Particle Uplink Cannon charge, beam effects, and scorch timing.
 use super::types::*;
 use super::*;
+use crate::terrain::{TerrainMap, WaypointGraph};
+use game_engine::common::{ascii_string::AsciiString, random_value::SessionRandom};
 
 impl HostSpecialPowerStrikeRegistry {
+    /// C++ ParticleUplinkCannonUpdate.cpp:483-584: position one live beam
+    /// frame, then ground the shared current target before laser/scorch/damage.
+    /// No consumer repositions the target or rereads terrain after callbacks.
+    pub fn advance_beam_targets(
+        &mut self,
+        current_frame: u32,
+        terrain: &TerrainMap,
+        random: &SessionRandom,
+    ) {
+        for field in &mut self.beam_fields {
+            if current_frame < field.spawn_frame
+                || field.is_expired(current_frame)
+                || field.last_drive_update_frame == current_frame
+            {
+                continue;
+            }
+            if field.manual_target_mode || field.scripted_waypoint_mode {
+                let fast = field.scripted_waypoint_mode
+                    || field.manual_drive_settings.is_fast_drive(
+                        field.last_driving_click_frame,
+                        field.second_last_driving_click_frame,
+                    );
+                let mut step = field.manual_drive_settings.speed_per_frame(fast);
+                let dx = field.override_destination.x - field.current_target_position.x;
+                let dz = field.override_destination.z - field.current_target_position.z;
+                let dy = field.override_destination.y - field.current_target_position.y;
+                // Original Coord3D x/y/height accumulation in host Y-up.
+                let distance = ((dx * dx + dz * dz) + dy * dy).sqrt();
+                if distance < step {
+                    step = distance;
+                    if field.scripted_waypoint_mode {
+                        if let Some((next_id, next_pos)) = particle_waypoint_next(
+                            &terrain.waypoints,
+                            random,
+                            field.next_dest_waypoint_id,
+                        ) {
+                            field.next_dest_waypoint_id = next_id;
+                            field.override_destination = next_pos;
+                        }
+                    }
+                }
+                // Keep the old vector for this step after admitting the next link.
+                if distance != 0.0 {
+                    field.current_target_position.x += (dx / distance) * step;
+                    field.current_target_position.z += (dz / distance) * step;
+                    field.manual_drive_distance_total += step;
+                    field.manual_drive_applications =
+                        field.manual_drive_applications.saturating_add(1);
+                    if fast {
+                        field.fast_drive_applications =
+                            field.fast_drive_applications.saturating_add(1);
+                    }
+                }
+            } else {
+                field.current_target_position = particle_swath_position(
+                    field.source_position,
+                    field.position,
+                    current_frame,
+                    field.spawn_frame,
+                    field.expires_frame,
+                    field.swath_settings.swath_of_death_distance,
+                    field.swath_settings.swath_of_death_amplitude,
+                );
+            }
+            field.current_target_position.y = terrain.geometry.height_map.get_ground_height(
+                field.current_target_position.x,
+                field.current_target_position.z,
+                None,
+            );
+            field.last_drive_update_frame = current_frame;
+        }
+    }
+
     /// Immediate dispatch supplied by the driving session; no callback escapes.
     pub fn advance_particle_intensity_schedule_with_dispatch(
         &mut self,
@@ -182,4 +257,35 @@ impl HostSpecialPowerStrikeRegistry {
         events.sort_by_key(|e| (e.field_id, e.scorch_mark_index));
         events
     }
+}
+
+/// One source waypoint observation, borrowed from the driving session.
+/// Positive link counts consume one existing stream draw, in authored link order.
+fn particle_waypoint_next(
+    waypoints: &WaypointGraph<AsciiString>,
+    random: &SessionRandom,
+    id: u32,
+) -> Option<(u32, Vec3)> {
+    let waypoint = waypoints.by_id(id)?;
+    let count = waypoint.get_num_links();
+    if count == 0 {
+        return None;
+    }
+    let which = (random.next_u32() % count as u32) as usize;
+    let next_id = waypoint.get_link(which)?;
+    let next = waypoints.by_id(next_id)?;
+    let pos = next.get_location();
+    Some((next.get_id(), Vec3::new(pos.x, pos.z, pos.y)))
+}
+
+/// Initial target selection uses the original waypoint when no link resolves.
+pub fn particle_waypoint_initial_override(
+    waypoints: &WaypointGraph<AsciiString>,
+    random: &SessionRandom,
+    id: u32,
+) -> Option<(u32, Vec3)> {
+    particle_waypoint_next(waypoints, random, id).or_else(|| {
+        let pos = waypoints.by_id(id)?.get_location();
+        Some((id, Vec3::new(pos.x, pos.z, pos.y)))
+    })
 }

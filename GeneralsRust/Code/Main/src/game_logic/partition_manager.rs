@@ -132,7 +132,7 @@ impl PartitionManager {
 
     pub(in crate::game_logic) fn rebuild_terrain_high(
         &mut self,
-        terrain: &gamelogic::terrain::TerrainLogic,
+        terrain: &generals_sim::terrain::TerrainHeightMap,
     ) {
         self.terrain_high.clear();
         let Some(grid) = self.grid else { return };

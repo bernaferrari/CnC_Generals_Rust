@@ -136,15 +136,15 @@ fn swath_position_matches_executed_original_full_vector_frame_and_acos_cases() {
     }
 }
 
-fn terrain() -> gamelogic::terrain::TerrainLogic {
+fn terrain() -> generals_sim::terrain::TerrainMap {
     let mut map = game_engine::map_data::MapData::new();
     map.width = 32;
     map.height = 32;
     map.heightmap = (0..32)
         .flat_map(|y| (0..32).map(move |x| (80 + x + y) as u8))
         .collect();
-    let mut terrain = gamelogic::terrain::TerrainLogic::new();
-    assert!(terrain.load_map_geometry(map).is_empty());
+    let mut terrain = generals_sim::terrain::TerrainMap::default();
+    assert!(terrain.admit_geometry(map).unwrap().is_empty());
     terrain
 }
 
@@ -171,6 +171,8 @@ fn all_beam_modes_share_one_grounded_target_before_scorch_damage_and_remnant() {
         assert_eq!(
             target.y.to_bits(),
             terrain
+                .geometry
+                .height_map
                 .get_ground_height(target.x, target.z, None)
                 .to_bits()
         );
@@ -180,10 +182,10 @@ fn all_beam_modes_share_one_grounded_target_before_scorch_damage_and_remnant() {
         // consumer nor a repeated same-frame admission may resnap this target.
         for y in 0..32 {
             for x in 0..32 {
-                terrain.set_raw_map_height_with_effects(x, y, 0, &mut |_| {});
+                terrain.geometry.height_map.set_raw_map_height_with_effects(x, y, 0, &mut |_| {});
             }
         }
-        assert_eq!(terrain.get_ground_height(target.x, target.z, None), 0.);
+        assert_eq!(terrain.geometry.height_map.get_ground_height(target.x, target.z, None), 0.);
         registry.advance_beam_targets(birth, &terrain, &random);
         assert_eq!(registry.beam_fields()[0].current_target_position, target);
         let scorch = registry.apply_due_beam_scorch_reveals(birth);

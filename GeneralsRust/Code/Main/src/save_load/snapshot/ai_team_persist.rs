@@ -414,7 +414,7 @@ pub(super) struct PreparedAiTeam(AiTeamRecordSnapshot);
 pub(super) fn prepare(
     record: Option<&AiTeamRecordSnapshot>,
     receivers: &std::collections::HashSet<ObjectId>,
-    terrain: &gamelogic::terrain::TerrainLogic,
+    waypoints: &generals_sim::terrain::WaypointGraph<game_engine::common::ascii_string::AsciiString>,
 ) -> SaveLoadResult<Option<PreparedAiTeam>> {
     let Some(record) = record else {
         return Ok(None);
@@ -440,7 +440,7 @@ pub(super) fn prepare(
             (row.completed, &order.completed_waypoint_labels),
         ] {
             if let Some(id) = id {
-                let waypoint = terrain.waypoints().by_id(id).ok_or_else(|| {
+                let waypoint = waypoints.by_id(id).ok_or_else(|| {
                     SaveLoadError::Corrupted("TMAI waypoint absent from receiving Terrain".into())
                 })?;
                 let actual = [
@@ -852,7 +852,7 @@ fn restore_test_team_record(
         let terrain = terrain_owner
             .read()
             .map_err(|_| SaveLoadError::Corrupted("TMAI receiving Terrain unavailable".into()))?;
-        prepare(Some(&record), &receivers, &terrain)?
+        prepare(Some(&record), &receivers, terrain.waypoints())?
     };
     apply_prepared(prepared, game_logic, None);
     Ok(())

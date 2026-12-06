@@ -622,7 +622,7 @@ fn particle_uplink_manual_drive_and_outer_nodes() {
     }
 
     // Advance 30 frames at normal speed: 20 units/sec → 20 units moved.
-    let terrain = gamelogic::terrain::TerrainLogic::new();
+    let terrain = generals_sim::terrain::TerrainMap::default();
     let random = game_engine::common::random_value::SessionRandom::default();
     let after_normal = spawn + 1 + 30;
     for frame in spawn + 2..=after_normal {

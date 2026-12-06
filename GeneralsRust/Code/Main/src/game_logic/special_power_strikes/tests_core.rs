@@ -14,7 +14,7 @@ pub(super) fn position_particle_fixture(reg: &mut HostSpecialPowerStrikeRegistry
             field.bind_source_axis(field.position - Vec3::X * 100.0);
         }
     }
-    let terrain = gamelogic::terrain::TerrainLogic::new();
+    let terrain = generals_sim::terrain::TerrainMap::default();
     let random = game_engine::common::random_value::SessionRandom::default();
     reg.advance_beam_targets(frame, &terrain, &random);
 }

@@ -10,17 +10,20 @@ fn panic_waypoint_link_index(
     random.next_int(0, link_count as i32 - 1)
 }
 
-fn panic_waypoint_extra_distance(terrain: &gamelogic::terrain::TerrainLogic, start_id: u32) -> f32 {
+fn panic_waypoint_extra_distance(
+    waypoints: &generals_sim::terrain::WaypointGraph<game_engine::common::ascii_string::AsciiString>,
+    start_id: u32,
+) -> f32 {
     let mut extra = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL / 10.0;
     let mut current_id = start_id;
     for _ in 0..5 {
-        let Some(current) = terrain.waypoints().by_id(current_id) else {
+        let Some(current) = waypoints.by_id(current_id) else {
             break;
         };
         let Some(next_id) = current.get_link(0) else {
             break;
         };
-        let Some(next) = terrain.waypoints().by_id(next_id) else {
+        let Some(next) = waypoints.by_id(next_id) else {
             break;
         };
         let a = current.get_location();
@@ -382,7 +385,7 @@ impl GameLogic {
                     let next = terrain.waypoints().by_id(next_id)?;
                     let loc = *next.get_location();
                     let pos = glam::Vec3::new(loc.x, loc.z, loc.y);
-                    let extra = panic_waypoint_extra_distance(&terrain, next_id);
+                    let extra = panic_waypoint_extra_distance(terrain.waypoints(), next_id);
                     Some(Some((next_id, pos, extra, next.get_num_links() > 0)))
                 }
             })();

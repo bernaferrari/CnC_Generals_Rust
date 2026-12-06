@@ -5,9 +5,8 @@
 //!
 //! Ownership: the serde'd strike/field data, registry, classifications, and
 //! plain-data planners live in `generals_sim::special_power_strikes` and are
-//! re-exported here unchanged. Terrain-driven beam driving, waypoint coupling,
-//! presentation dispatch shims, and INI-ingestion boundaries stay Main-owned
-//! in `host_orchestration`.
+//! re-exported here. Presentation dispatch and INI admission live in
+//! `host_orchestration`.
 
 use crate::command_system::SpecialPowerType;
 use crate::game_logic::ObjectId;

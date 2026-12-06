@@ -707,7 +707,7 @@ impl SnapshotBuilder {
             super::super::ai_team_persist::prepare(
                 snapshot.lifecycle_records.ai_teams.as_ref(),
                 &complete_object_records,
-                &terrain,
+                terrain.waypoints(),
             )?
         };
         // Reject malformed companion bytes before this API mutates its receiver.

@@ -1,9 +1,8 @@
 //! Queued special-power strikes and their persistent damage fields.
 //!
 //! Simulation-owned data types, registry, and plain-data planners for the
-//! host superweapon strike residual. Orchestration that touches terrain,
-//! presentation, or the receiving object world stays in Main; this crate
-//! owns the serde'd state and every planner that consumes plain input.
+//! host superweapon strikes. Beam driving reads the simulation terrain and
+//! waypoints. Main applies the resulting effects to its objects and presentation.
 //!
 //! C++ behavioral references: SpecialPowerModule / OCLSpecialPower,
 //! SpectreGunshipUpdate, ParticleUplinkCannonUpdate, NeutronMissileSlowDeath,
@@ -36,6 +35,7 @@ pub use cruise_missile::*;
 pub use fields::*;
 pub use neutron_slow_death::*;
 pub use particle_uplink::*;
+pub use particle_uplink_updates::particle_waypoint_initial_override;
 pub use radiation::*;
 pub use registry::*;
 pub use registry_fields::*;

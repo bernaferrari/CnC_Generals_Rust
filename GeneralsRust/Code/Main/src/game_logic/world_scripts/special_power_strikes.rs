@@ -177,7 +177,7 @@ impl GameLogic {
                     let owner = self.world_services.terrain();
                     let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
                     crate::game_logic::special_power_strikes::particle_waypoint_initial_override(
-                        &terrain,
+                        terrain.waypoints(),
                         &self.logic_random,
                         wid,
                     )
@@ -2477,7 +2477,7 @@ impl GameLogic {
                 .read()
                 .unwrap_or_else(|error| error.into_inner());
             self.special_power_strikes
-                .advance_beam_targets(frame, &terrain, &self.logic_random);
+                .advance_beam_targets(frame, terrain.map_state(), &self.logic_random);
         }
 
         // WidthGrow grow/hold/decay honesty sample (even when no damage pulse due).

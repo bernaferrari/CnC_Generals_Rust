@@ -1,17 +1,17 @@
 //! Host orchestration for special-power strikes: presentation dispatch seams,
-//! terrain-driven beam driving, and waypoint coupling that stay Main-owned.
+//! FX, audio, and INI definition admission.
 //!
 //! The serde'd registry, strike/field data, and every plain-data planner live
 //! in `generals_sim::special_power_strikes`. This module re-supplies the exact
 //! legacy call surface through an extension trait so Main consumers keep their
 //! original method syntax while the state itself is sim-owned.
 //!
-//! C++ behavioral references: ParticleUplinkCannonUpdate.cpp:483-584 (beam
-//! drive), createEffects outer-node flares, BeamLaunchFX, scorch scheduling.
+//! C++ behavioral references: ParticleUplinkCannonUpdate::createEffects,
+//! BeamLaunchFX, and scorch scheduling.
 
 use generals_sim::special_power_strikes::{
     HostSpecialPowerStrikeRegistry, HostSuperweaponKind, PARTICLE_GROUND_HIT_FX, ParticleIntensity,
-    particle_outer_node_bone_position, particle_swath_position,
+    particle_outer_node_bone_position,
     PARTICLE_OUTER_EFFECT_NUM_BONES, play_particle_beam_launch_fx_with_dispatch,
 };
 use generals_sim::damage::{CombatDamage, DeathOutcome as HostDeathType};
@@ -143,16 +143,6 @@ pub trait HostSpecialPowerStrikeRegistryMainExt {
         &mut self,
         object_positions: &[(ObjectId, Vec3, crate::game_logic::Team, bool)],
         view: &mut crate::game_logic::host_fx_list_dispatch::ObjectFxServices<'_, '_>,
-    );
-
-    /// C++ ParticleUplinkCannonUpdate.cpp:483-584: position one live beam
-    /// frame, then ground the shared current target before laser/scorch/damage.
-    /// No consumer repositions the target or rereads terrain after callbacks.
-    fn advance_beam_targets(
-        &mut self,
-        current_frame: u32,
-        terrain: &gamelogic::terrain::TerrainLogic,
-        random: &game_engine::common::random_value::SessionRandom,
     );
 }
 
@@ -338,104 +328,6 @@ impl HostSpecialPowerStrikeRegistryMainExt for HostSpecialPowerStrikeRegistry {
     ) {
         self.bind_beam_source_axes_with_effects(object_positions, view)
     }
-
-    fn advance_beam_targets(
-        &mut self,
-        current_frame: u32,
-        terrain: &gamelogic::terrain::TerrainLogic,
-        random: &game_engine::common::random_value::SessionRandom,
-    ) {
-        for field in &mut self.beam_fields {
-            if current_frame < field.spawn_frame
-                || field.is_expired(current_frame)
-                || field.last_drive_update_frame == current_frame
-            {
-                continue;
-            }
-            if field.manual_target_mode || field.scripted_waypoint_mode {
-                let fast = field.scripted_waypoint_mode
-                    || field.manual_drive_settings.is_fast_drive(
-                        field.last_driving_click_frame,
-                        field.second_last_driving_click_frame,
-                    );
-                let mut step = field.manual_drive_settings.speed_per_frame(fast);
-                let dx = field.override_destination.x - field.current_target_position.x;
-                let dz = field.override_destination.z - field.current_target_position.z;
-                let dy = field.override_destination.y - field.current_target_position.y;
-                // Original Coord3D x/y/height accumulation in host Y-up.
-                let distance = ((dx * dx + dz * dz) + dy * dy).sqrt();
-                if distance < step {
-                    step = distance;
-                    if field.scripted_waypoint_mode {
-                        if let Some((next_id, next_pos)) =
-                            particle_waypoint_next(terrain, random, field.next_dest_waypoint_id)
-                        {
-                            field.next_dest_waypoint_id = next_id;
-                            field.override_destination = next_pos;
-                        }
-                    }
-                }
-                // Keep the old vector for this step after admitting the next link.
-                if distance != 0.0 {
-                    field.current_target_position.x += (dx / distance) * step;
-                    field.current_target_position.z += (dz / distance) * step;
-                    field.manual_drive_distance_total += step;
-                    field.manual_drive_applications =
-                        field.manual_drive_applications.saturating_add(1);
-                    if fast {
-                        field.fast_drive_applications =
-                            field.fast_drive_applications.saturating_add(1);
-                    }
-                }
-            } else {
-                field.current_target_position = particle_swath_position(
-                    field.source_position,
-                    field.position,
-                    current_frame,
-                    field.spawn_frame,
-                    field.expires_frame,
-                    field.swath_settings.swath_of_death_distance,
-                    field.swath_settings.swath_of_death_amplitude,
-                );
-            }
-            field.current_target_position.y = terrain.get_ground_height(
-                field.current_target_position.x,
-                field.current_target_position.z,
-                None,
-            );
-            field.last_drive_update_frame = current_frame;
-        }
-    }
-}
-
-/// One source waypoint observation, borrowed from the driving session.
-/// Positive link counts consume one existing stream draw, in authored link order.
-fn particle_waypoint_next(
-    terrain: &gamelogic::terrain::TerrainLogic,
-    random: &game_engine::common::random_value::SessionRandom,
-    id: u32,
-) -> Option<(u32, Vec3)> {
-    let waypoint = terrain.waypoints().by_id(id)?;
-    let count = waypoint.get_num_links();
-    if count == 0 {
-        return None;
-    }
-    let which = (random.next_u32() % count as u32) as usize;
-    let next_id = waypoint.get_link(which)?;
-    let next = terrain.waypoints().by_id(next_id)?;
-    let pos = next.get_location();
-    Some((next.get_id(), Vec3::new(pos.x, pos.z, pos.y)))
-}
-
-pub(crate) fn particle_waypoint_initial_override(
-    terrain: &gamelogic::terrain::TerrainLogic,
-    random: &game_engine::common::random_value::SessionRandom,
-    id: u32,
-) -> Option<(u32, Vec3)> {
-    particle_waypoint_next(terrain, random, id).or_else(|| {
-        let pos = terrain.waypoints().by_id(id)?.get_location();
-        Some((id, Vec3::new(pos.x, pos.z, pos.y)))
-    })
 }
 
 /// C++ `ParticleUplinkCannonUpdate::createEffects` outer-node flares.

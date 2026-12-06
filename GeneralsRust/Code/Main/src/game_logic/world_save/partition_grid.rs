@@ -249,7 +249,7 @@ impl GameLogic {
 
     pub(crate) fn rebuild_receiving_partition_terrain(&mut self) {
         let terrain = self.world_services.terrain().read().unwrap_or_else(|error| error.into_inner());
-        self.partition_manager.rebuild_terrain_high(&terrain);
+        self.partition_manager.rebuild_terrain_high(terrain.height_map());
     }
 
     /// C++ Object::friend_notifyOfNewMapBoundary refreshes every live object.
@@ -295,7 +295,7 @@ impl GameLogic {
         drop(shroud);
         {
             let terrain = self.world_services.terrain().read().unwrap_or_else(|error| error.into_inner());
-            self.partition_manager.rebuild_terrain_high(&terrain);
+            self.partition_manager.rebuild_terrain_high(terrain.height_map());
         }
         // These receipts describe counters in the retired grid, not object
         // state. Reusing them would suppress the first look on the new grid
@@ -334,7 +334,7 @@ impl GameLogic {
         drop(shroud);
         {
             let terrain = self.world_services.terrain().read().unwrap_or_else(|error| error.into_inner());
-            self.partition_manager.rebuild_terrain_high(&terrain);
+            self.partition_manager.rebuild_terrain_high(terrain.height_map());
         }
         self.sync_receiving_map_extent();
         Ok(())
