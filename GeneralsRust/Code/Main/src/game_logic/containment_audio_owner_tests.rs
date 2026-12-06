@@ -111,6 +111,18 @@ fn native_containment_audio_is_immediate_ordered_and_instance_owned() {
     // CPP ctor lastLoad=0: template callback occurs, module cooldown suppresses frame0.
     enter(&mut a, ac, ap, &mut ao);
     audio::assert_events(&ao, &[("AEnter", ac)]);
+    let container = a.host_object(ac).unwrap();
+    let position = container.get_position();
+    let cue = ao.pending_play_events().next().unwrap();
+    let cue_position = cue.get_position().unwrap();
+    assert_eq!(
+        (cue_position.x, cue_position.y, cue_position.z),
+        (position.x, position.z, position.y)
+    );
+    assert_eq!(
+        cue.get_player_index(),
+        container.owner_player_id.unwrap() as i32
+    );
     a.frame = 7;
     b.frame = 7;
     enter(&mut b, bc, bp, &mut bo);

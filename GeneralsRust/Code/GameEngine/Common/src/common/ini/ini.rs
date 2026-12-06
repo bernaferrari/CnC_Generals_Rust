@@ -1613,21 +1613,23 @@ impl INI {
             Err(_) => Self::read_virtual_file(path).ok_or(INIError::CantOpenFile)?,
         };
         let text = String::from_utf8_lossy(&bytes);
-        let mut cut: Option<usize> = None;
-        let mut offset = 0usize;
-        for line in text.split('\n') {
-            if let Some(token) = line.split_whitespace().next()
-                && self.find_block_parser(token).is_some()
-            {
-                cut = Some(offset);
-                break;
+        let mut has_data = false;
+        let mut offset = 0;
+        for line in text.split_inclusive('\n') {
+            let data = line.split(';').next().unwrap_or_default();
+            if let Some(token) = data.split_whitespace().next() {
+                has_data = true;
+                if self.find_block_parser(token).is_some() {
+                    return Ok(text[offset..].to_owned());
+                }
             }
-            offset += line.len() + 1;
+            offset += line.len();
         }
-        let Some(offset) = cut else {
-            return Err(INIError::UnknownToken);
-        };
-        Ok(text[offset..].to_string())
+        if has_data {
+            Err(INIError::UnknownToken)
+        } else {
+            Ok(text.into_owned())
+        }
     }
 
     /// Load an INI whose leading bytes are truncated.
@@ -3036,6 +3038,28 @@ mod tests {
         let result = INI::new().load(input.path(), INILoadType::Overwrite);
 
         assert_eq!(result, Err(INIError::UnknownToken));
+    }
+
+    #[test]
+    fn truncated_head_loader_accepts_comment_only_defaults() {
+        let input = tempfile::NamedTempFile::new().unwrap();
+        fs::write(input.path(), "; Default/Voice.ini\r\n\r\n  ; No defaults here.").unwrap();
+        let mut ini = INI::new();
+
+        assert_eq!(ini.load_recovering_truncated_head(input.path()), Ok(()));
+
+        fs::write(input.path(), "; Header\r\nunknown data\r\n; End").unwrap();
+        assert_eq!(
+            ini.load_recovering_truncated_head(input.path()),
+            Err(INIError::UnknownToken)
+        );
+
+        let intact = "AudioEvent TestCue\r\nEnd";
+        fs::write(input.path(), format!("damaged header\r\n{intact}")).unwrap();
+        assert_eq!(
+            ini.read_recovering_truncated_head_source(input.path()).unwrap(),
+            intact
+        );
     }
 
     #[test]

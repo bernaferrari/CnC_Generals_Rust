@@ -3,6 +3,7 @@ use super::super::super::*;
 use game_engine::common::audio::{
     AudioEventRts, AudioLocalityRelationship, AudioLocalityResolver, AudioSubmissionLocality,
 };
+use game_engine::common::system::geometry::host_yup_to_cpp_zup;
 use game_engine::common::thing::thing_template::ThingTemplateAudioType;
 
 /// Only the two players queried by shouldPlayLocally; no borrowed World is
@@ -54,9 +55,20 @@ impl GameLogic {
         let Some(object) = self.objects.get(&object_id) else {
             return;
         };
-        event.set_object_id(object_id.0);
+        let position = object.get_position();
+        event.set_receiving_object_spatial_owner(
+            object_id.0,
+            &object.visual_draw_identity_token,
+            host_yup_to_cpp_zup(position.x, position.y, position.z),
+        );
         let source = object.owner_player_id.map(|id| id as i32).unwrap_or(-1);
-        let locality = self.receiving_audio_locality_for_player(source);
+        event.set_player_index(source);
+        let shroud_clear = self.local_player_id().map(|player| {
+            self.receiving_audio_cell_shroud_clear(player as i32, position)
+        });
+        let locality = self
+            .receiving_audio_locality_for_player(source)
+            .with_position_shroud_clear(shroud_clear);
         event.admit_script_policy(self.queued_audio_events.policy());
         audio.add_audio_event(&event, &locality);
     }
