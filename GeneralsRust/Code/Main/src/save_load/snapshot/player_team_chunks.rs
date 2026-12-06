@@ -117,9 +117,12 @@ pub(super) fn validate_world_capsule(world: &WorldSnapshot) -> SaveLoadResult<()
 pub(super) fn validate_typed_chunks(chunks: &PlayerTeamChunks) -> SaveLoadResult<()> {
     if let Some(players) = &chunks.players {
         if players.host_starting_cash_source.is_none() {
-            return Err(SaveLoadError::Corrupted("Missing current cash source".into()));
+            return Err(SaveLoadError::Corrupted(
+                "Missing current cash source".into(),
+            ));
         }
         for player in &players.players {
+            validate_team_relations(&player.team_relations)?;
             if player.hotkey_squads.len() != Player::HOTKEY_SQUAD_COUNT
                 || player
                     .hotkey_squads
@@ -131,6 +134,24 @@ pub(super) fn validate_typed_chunks(chunks: &PlayerTeamChunks) -> SaveLoadResult
                 ));
             }
         }
+    }
+    if let Some(teams) = &chunks.teams {
+        for team in &teams.teams {
+            validate_team_relations(&team.team_relations)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_team_relations(relations: &[TeamRelPersist]) -> SaveLoadResult<()> {
+    let mut ids = HashSet::with_capacity(relations.len());
+    if relations
+        .iter()
+        .any(|relation| relation.team_id == 0 || !ids.insert(relation.team_id))
+    {
+        return Err(SaveLoadError::Corrupted(
+            "Invalid or duplicate saved Team relationship ID".into(),
+        ));
     }
     Ok(())
 }
@@ -163,12 +184,7 @@ pub(super) fn validate_roster(
                 "Invalid or duplicate team ID".into(),
             ));
         }
-        if chunks.teams.as_ref().is_some_and(|p| p.persist_roster) && team.members.is_none() {
-            return Err(SaveLoadError::Corrupted(
-                "Complete saved roster omits members".into(),
-            ));
-        }
-        for id in team.members.iter().flatten() {
+        for id in &team.members {
             if !world.objects.contains_key(&ObjectId(*id)) || !members.insert(*id) {
                 return Err(SaveLoadError::Corrupted(format!(
                     "Invalid or duplicate saved member {id}"
@@ -203,9 +219,6 @@ pub(super) fn plan_saved_player_admission(
     let Some(saved_teams) = &chunks.teams else {
         return Ok(Vec::new());
     };
-    if !saved_teams.persist_roster {
-        return Ok(Vec::new());
-    }
     let factory = game_logic
         .team_factory
         .lock()
@@ -227,9 +240,7 @@ pub(super) fn plan_saved_player_admission(
     let mut planned = Vec::with_capacity(missing.len());
     for prototype in missing {
         let unplanned = || Vec::new();
-        let Some(prototype_id) = prototype.prototype_id else {
-            return Ok(unplanned());
-        };
+        let prototype_id = prototype.prototype_id;
         let Some(Some(player_id)) = prototype.controller else {
             return Ok(unplanned());
         };
@@ -374,37 +385,38 @@ pub(super) fn validate_definitions_with_planned_admission(
         .team_factory
         .lock()
         .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?;
-    if saved.persist_roster {
-        let mut names = HashSet::new();
-        let mut ids = HashSet::new();
-        let loaded_count = factory.list_team_prototypes().len();
-        if saved.prototypes.len() != loaded_count + planned_admission.len()
-            || saved.prototypes.iter().any(|p| {
-                !names.insert(p.team_name.as_str())
-                    || p.prototype_id.is_none_or(|id| !ids.insert(id))
-            })
-        {
-            let loaded = factory.list_team_prototypes();
-            let mut expected: Vec<_> = saved
-                .prototypes
-                .iter()
-                .map(|p| format!("{}={:?}", p.team_name, p.prototype_id))
-                .collect();
-            let mut actual: Vec<_> = loaded
-                .iter()
-                .map(|p| format!("{}={}", p.get_name(), p.get_id()))
-                .collect();
-            actual.extend(planned_admission.iter().map(|planned| {
-                format!("{}={} (planned)", planned.prototype_name, planned.prototype_id)
-            }));
-            expected.sort();
-            actual.sort(); // display copies only; roster remains canonical
-            return Err(SaveLoadError::Corrupted(format!(
-                "Complete saved roster has invalid prototype coverage: saved_count={} loaded_count={} saved={expected:?} loaded={actual:?}",
-                saved.prototypes.len(),
-                loaded.len()
-            )));
-        }
+    let mut names = HashSet::new();
+    let mut ids = HashSet::new();
+    let loaded_count = factory.list_team_prototypes().len();
+    if saved.prototypes.len() != loaded_count + planned_admission.len()
+        || saved.prototypes.iter().any(|p| {
+            !names.insert(p.team_name.as_str())
+                || !ids.insert(p.prototype_id)
+        })
+    {
+        let loaded = factory.list_team_prototypes();
+        let mut expected: Vec<_> = saved
+            .prototypes
+            .iter()
+            .map(|p| format!("{}={:?}", p.team_name, p.prototype_id))
+            .collect();
+        let mut actual: Vec<_> = loaded
+            .iter()
+            .map(|p| format!("{}={}", p.get_name(), p.get_id()))
+            .collect();
+        actual.extend(planned_admission.iter().map(|planned| {
+            format!(
+                "{}={} (planned)",
+                planned.prototype_name, planned.prototype_id
+            )
+        }));
+        expected.sort();
+        actual.sort(); // display copies only; roster remains canonical
+        return Err(SaveLoadError::Corrupted(format!(
+            "Complete saved roster has invalid prototype coverage: saved_count={} loaded_count={} saved={expected:?} loaded={actual:?}",
+            saved.prototypes.len(),
+            loaded.len()
+        )));
     }
     for definition in &saved.prototypes {
         let expected_id = if let Some(live) = factory.find_team_prototype(&definition.team_name) {
@@ -420,113 +432,43 @@ pub(super) fn validate_definitions_with_planned_admission(
                 definition.team_name
             )));
         };
-        if definition
-            .prototype_id
-            .is_some_and(|id| id != expected_id)
-        {
+        if definition.prototype_id != expected_id {
             return Err(SaveLoadError::Corrupted(
                 "Saved prototype ID differs from loaded map".into(),
             ));
         }
     }
-    if saved.persist_roster {
-        for team in &saved.teams {
-            if factory.find_team_prototype(&team.team_name).is_none()
-                && !planned_admission
-                    .iter()
-                    .any(|planned| planned.prototype_name == team.team_name)
+    for team in &saved.teams {
+        if factory.find_team_prototype(&team.team_name).is_none()
+            && !planned_admission
+                .iter()
+                .any(|planned| planned.prototype_name == team.team_name)
+        {
+            return Err(SaveLoadError::Corrupted(
+                "Saved instance has no loaded map prototype".into(),
+            ));
+        }
+        if let Some(live) = factory.instances().find_by_id(team.team_id) {
+            if live
+                .read()
+                .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?
+                .get_name()
+                .as_str()
+                != team.team_name
             {
                 return Err(SaveLoadError::Corrupted(
-                    "Saved instance has no loaded map prototype".into(),
+                    "Saved instance ID belongs to another prototype".into(),
                 ));
-            }
-            if let Some(live) = factory.instances().find_by_id(team.team_id) {
-                if live
-                    .read()
-                    .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?
-                    .get_name()
-                    .as_str()
-                    != team.team_name
-                {
-                    return Err(SaveLoadError::Corrupted(
-                        "Saved instance ID belongs to another prototype".into(),
-                    ));
-                }
             }
         }
     }
     Ok(())
 }
 
-/// Resolve old name-only relations before modifying the running session.
-/// Complete saved rosters, rather than pre-load live Teams, supply identities.
-fn resolve_player_team_relations(
-    world: &GameLogic,
-    chunks: &PlayerTeamChunks,
-) -> SaveLoadResult<
-    std::collections::BTreeMap<
-        u32,
-        std::collections::BTreeMap<u32, game_engine::common::game_common::Relationship>,
-    >,
-> {
-    let mut players = std::collections::BTreeMap::new();
-    for saved in chunks.players.iter().flat_map(|players| &players.players) {
-        let mut relations = std::collections::BTreeMap::new();
-        for relation in &saved.team_relations {
-            let id = if relation.team_id != 0 {
-                relation.team_id
-            } else {
-                let mut candidates = std::collections::BTreeSet::new();
-                if let Some(teams) = &chunks.teams {
-                    candidates.extend(
-                        teams
-                            .teams
-                            .iter()
-                            .filter(|team| {
-                                team.team_name == relation.team_name && team.team_id != 0
-                            })
-                            .map(|team| team.team_id),
-                    );
-                }
-                if chunks
-                    .teams
-                    .as_ref()
-                    .is_none_or(|teams| !teams.persist_roster)
-                {
-                    let instances = world
-                        .team_factory
-                        .with_read_without_flushing(|factory| {
-                            factory.instances().snapshot_for_prototype(&relation.team_name)
-                        })
-                        .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
-                    for team in instances {
-                        candidates.insert(
-                            team.read()
-                                .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?
-                                .get_id(),
-                        );
-                    }
-                }
-                if candidates.len() != 1 {
-                    return Err(SaveLoadError::Corrupted(format!(
-                        "Player {} has ambiguous saved Team relationship {}",
-                        saved.player_id, relation.team_name
-                    )));
-                }
-                *candidates.first().expect("one candidate")
-            };
-            relations.insert(id, relationship_from_i32(relation.relationship));
-        }
-        players.insert(saved.player_id, relations);
-    }
-    Ok(players)
-}
-
 pub(super) fn apply_before_objects(
     world: &mut GameLogic,
     chunks: &PlayerTeamChunks,
 ) -> SaveLoadResult<()> {
-    let player_team_relations = resolve_player_team_relations(world, chunks)?;
     world.restore_session_starting_cash(
         chunks
             .players
@@ -548,11 +490,6 @@ pub(super) fn apply_before_objects(
     }
     if let Some(teams) = &chunks.teams {
         apply_teams_to_leftover(&world.team_factory, teams)?;
-    }
-    for (player_id, relations) in player_team_relations {
-        if let Some(player) = world.get_player_mut(player_id) {
-            player.team_relations = relations;
-        }
     }
     // The saved instance ID is the binding. Validate it against its receiving
     // Player after the TeamFactory has restored exact Team identities.
@@ -614,18 +551,17 @@ pub(super) fn apply_members(
     // Resolve all secondary references before changing any host membership.
     let mut bindings = FxHashMap::default();
     for team in &teams.teams {
-        for &id in team.members.iter().flatten() {
+        for &id in &team.members {
             let object_id = ObjectId(id);
-            if world.host_object(object_id).is_none() || bindings.insert(object_id, team).is_some() {
+            if world.host_object(object_id).is_none() || bindings.insert(object_id, team).is_some()
+            {
                 return Err(SaveLoadError::Corrupted(format!(
                     "Invalid restored member {id}"
                 )));
             }
         }
     }
-    if let Some(order) = object_load_order
-        && teams.persist_roster
-    {
+    if let Some(order) = object_load_order {
         // A complete TeamFactory continuation has the exact destination of
         // every recorded member. Start with the empty post-reset member lists.
         let factory = world
@@ -647,36 +583,19 @@ pub(super) fn apply_members(
             .map_err(SaveLoadError::Corrupted)?;
         return Ok(true);
     }
-    // Object.cpp:853 prepends as each record is read. Team::loadPostProcess
-    // validates membership and leaves that order in place. Team rows still
-    // recover membership and provide the fallback for pre-OLST saves.
-    let mut recreated_rosters = FxHashMap::<u32, Vec<u32>>::default();
-    if let Some(order) = object_load_order {
-        for object_id in order.iter().rev() {
-            if let Some(team) = bindings.get(object_id) {
-                recreated_rosters.entry(team.team_id).or_default().push(object_id.0);
-            }
-        }
-    }
+    // A caller applying only this record has no Object admission phase.
     let factory = world
         .team_factory
         .lock()
         .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?;
     for team in &teams.teams {
-        if let Some(members) = &team.members {
-            let members = if object_load_order.is_some() {
-                recreated_rosters.get(&team.team_id).map_or(&[][..], Vec::as_slice)
-            } else {
-                members
-            };
-            let live = factory
-                .instances()
-                .find_by_id(team.team_id)
-                .ok_or_else(|| SaveLoadError::Corrupted("Restored team is absent".into()))?;
-            live.write()
-                .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?
-                .restore_owned_members(members);
-        }
+        let live = factory
+            .instances()
+            .find_by_id(team.team_id)
+            .ok_or_else(|| SaveLoadError::Corrupted("Restored team is absent".into()))?;
+        live.write()
+            .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?
+            .restore_owned_members(&team.members);
     }
     drop(factory);
     for (id, team) in bindings {
@@ -690,6 +609,7 @@ pub(super) fn apply_members(
 /// Explicit standalone application. Production snapshots use the two bounded
 /// phases around object reconstruction instead of a one-shot global drain.
 pub fn apply_pending(world: &mut GameLogic, chunks: &PlayerTeamChunks) -> SaveLoadResult<()> {
+    validate_typed_chunks(chunks)?;
     validate_definitions(world, chunks)?;
     apply_before_objects(world, chunks)?;
     apply_members(world, chunks, None).map(|_| ())

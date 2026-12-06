@@ -846,7 +846,7 @@ pub fn breadth_saveload_multipoint() -> BreadthCategoryResult {
     // Restore targets need the same admitted catalog as the source world.
     let mut r1 = GameLogic::new();
     // C++ restores a full save into a world whose map load already created
-    // the team prototypes (TeamFactory roster); persist_roster restore
+    // the team prototypes (TeamFactory roster); saved roster restore
     // validates that coverage, so the target must boot the same game mode
     // and admit the same player (player admission authors teamRustPlayer0).
     crate::cnc_game_engine::start_standalone_game(&mut r1, GameMode::Skirmish)

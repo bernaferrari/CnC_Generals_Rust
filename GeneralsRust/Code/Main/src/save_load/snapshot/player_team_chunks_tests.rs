@@ -25,7 +25,10 @@ fn replace_and_clear_typed_player_team_capsule() {
     };
     bind_chunks_to_world(&mut world, &chunks).unwrap();
     assert_eq!(chunks_from_world(&world).unwrap(), chunks);
-    assert_eq!(world.lifecycle_footers.player_team_chunks.as_ref(), Some(&chunks));
+    assert_eq!(
+        world.lifecycle_footers.player_team_chunks.as_ref(),
+        Some(&chunks)
+    );
     bind_chunks_to_world(&mut world, &PlayerTeamChunks::default()).unwrap();
     assert_eq!(
         chunks_from_world(&world).unwrap(),
@@ -169,28 +172,22 @@ fn complete_roster_requires_exact_unique_map_definitions() {
     let mut missing = chunks.clone();
     missing.teams.as_mut().unwrap().prototypes.clear();
     assert!(validate_definitions(&world, &missing).is_err());
-    let mut no_id = chunks.clone();
-    no_id.teams.as_mut().unwrap().prototypes[0].prototype_id = None;
-    assert!(validate_definitions(&world, &no_id).is_err());
+    let mut wrong_id = chunks.clone();
+    wrong_id.teams.as_mut().unwrap().prototypes[0].prototype_id = u32::MAX;
+    assert!(validate_definitions(&world, &wrong_id).is_err());
     let mut duplicate = chunks.clone();
     let p = duplicate.teams.as_ref().unwrap().prototypes[0].clone();
     duplicate.teams.as_mut().unwrap().prototypes.push(p);
     assert!(validate_definitions(&world, &duplicate).is_err());
-    let mut historical = missing;
-    historical.teams.as_mut().unwrap().persist_roster = false;
-    validate_definitions(&world, &historical).unwrap();
 }
 
 #[test]
-fn historical_named_relationship_resolves_before_destination_write_borrow() {
+fn team_relationships_restore_by_instance_id() {
     let mut world = GameLogic::new();
     let (self_id, other_id) = {
         let mut factory = world.team_factory.lock().unwrap();
         factory
             .init_team("Self".into(), "".into(), false, None)
-            .unwrap();
-        factory
-            .init_team("Other".into(), "".into(), false, None)
             .unwrap();
         let a = factory
             .create_inactive_team("Self")
@@ -199,7 +196,7 @@ fn historical_named_relationship_resolves_before_destination_write_borrow() {
             .unwrap()
             .get_id();
         let b = factory
-            .create_inactive_team("Other")
+            .create_inactive_team("Self")
             .unwrap()
             .read()
             .unwrap()
@@ -208,10 +205,6 @@ fn historical_named_relationship_resolves_before_destination_write_borrow() {
     };
     let mut chunks = stamp_from_live(&world).unwrap();
     let saved = chunks.teams.as_mut().unwrap();
-    saved.persist_roster = false;
-    for team in &mut saved.teams {
-        team.members = None;
-    }
     let team = saved
         .teams
         .iter_mut()
@@ -219,13 +212,11 @@ fn historical_named_relationship_resolves_before_destination_write_borrow() {
         .unwrap();
     team.team_relations = vec![
         TeamRelPersist {
-            team_name: "Self".into(),
-            team_id: 0,
+            team_id: self_id,
             relationship: 2,
         },
         TeamRelPersist {
-            team_name: "Other".into(),
-            team_id: 0,
+            team_id: other_id,
             relationship: 0,
         },
     ];
@@ -233,8 +224,14 @@ fn historical_named_relationship_resolves_before_destination_write_borrow() {
     let factory = world.team_factory.lock().unwrap();
     let team = factory.instances().find_by_id(self_id).unwrap();
     let relations = team.read().unwrap().team_relation_override_pairs();
-    assert!(relations.contains(&(self_id, game_engine::common::game_common::Relationship::Allies)));
-    assert!(relations.contains(&(other_id, game_engine::common::game_common::Relationship::Enemies)));
+    assert!(relations.contains(&(
+        self_id,
+        game_engine::common::game_common::Relationship::Allies
+    )));
+    assert!(relations.contains(&(
+        other_id,
+        game_engine::common::game_common::Relationship::Enemies
+    )));
 }
 
 #[test]

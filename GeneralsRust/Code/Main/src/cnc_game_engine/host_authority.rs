@@ -2540,7 +2540,6 @@ impl CnCGameEngine {
         let definition_names = chunks
             .teams
             .as_ref()
-            .filter(|teams| teams.persist_roster)
             .map(|teams| {
                 teams
                     .prototypes

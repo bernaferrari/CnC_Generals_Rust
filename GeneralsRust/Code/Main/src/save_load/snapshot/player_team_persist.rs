@@ -5,14 +5,11 @@ use crate::game_logic::{GameLogic, ObjectId, Player, PlayerSideRole};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 
-
-const TEAM_FACTORY_CHUNK_VERSION: u8 = 9;
 const MAX_ATTACKED_BY: usize = 16;
 const MAX_GENERIC_SCRIPTS: usize = 16;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TeamRelPersist {
-    pub team_name: String,
     pub team_id: u32,
     pub relationship: i32,
 }
@@ -111,8 +108,7 @@ impl Default for PlayerRuntimePersist {
 pub struct TeamRuntimePersist {
     pub team_name: String,
     pub team_id: u32,
-    /// Some only for v5 owned continuation; None retains historical admission.
-    pub members: Option<Vec<u32>>,
+    pub members: Vec<u32>,
     pub controller: Option<u32>,
     /// Session-local Object identity owned by this Team, not its prototype name.
     pub common_attack_target: Option<u32>,
@@ -130,8 +126,6 @@ pub struct TeamRuntimePersist {
     pub state: String,
     pub entered_or_exited: bool,
     pub check_enemy_sighted: bool,
-    /// True when v3+ bytes carried the two leftover Team::xfer flags.
-    pub persist_edge_flags: bool,
     pub team_relations: Vec<TeamRelPersist>,
     pub player_relations: Vec<PlayerRelPersist>,
 }
@@ -141,7 +135,7 @@ impl Default for TeamRuntimePersist {
         Self {
             team_name: String::new(),
             team_id: 0,
-            members: None,
+            members: Vec::new(),
             controller: None,
             common_attack_target: None,
             created: false,
@@ -158,7 +152,6 @@ impl Default for TeamRuntimePersist {
             state: String::new(),
             entered_or_exited: false,
             check_enemy_sighted: false,
-            persist_edge_flags: false,
             team_relations: Vec::new(),
             player_relations: Vec::new(),
         }
@@ -182,8 +175,6 @@ pub struct PlayersChunkPersist {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TeamFactoryChunkPersist {
-    pub version: u8,
-    pub persist_roster: bool,
     pub unique_team_id: u32,
     pub teams: Vec<TeamRuntimePersist>,
     pub prototypes: Vec<TeamPrototypePersist>,
@@ -195,13 +186,12 @@ pub struct TeamPrototypePersist {
     pub team_name: String,
     pub attack_priority_name: String,
     pub production_priority: i32,
-    pub prototype_id: Option<u32>,
-    /// None for pre-v6 archives; Some(None) is an explicitly unowned prototype.
+    pub prototype_id: u32,
+    /// None uses the map definition, Some(None) records an explicitly unowned prototype.
     pub controller: Option<Option<u32>>,
-    /// None before v7; otherwise the index in the owning Player's team list.
+    /// Index in the controlling Player's team list, present for an admitted owner.
     pub owner_order: Option<u32>,
     /// C++ `TeamPrototype::m_productionConditionAlwaysFalse` (Team.cpp:1195).
-    /// Pre-v9 archives default false (historical; do not infer from empty script).
     pub production_condition_always_false: bool,
 }
 
@@ -241,21 +231,6 @@ fn science_type_from_name(name: &str) -> game_engine::common::rts::ScienceType {
         as game_engine::common::rts::ScienceType
 }
 
-fn team_name_for_id(team_factory: &gamelogic::team::TeamFactoryHandle, team_id: u32) -> String {
-    team_factory
-        .with_read_without_flushing(|factory| {
-            factory.instances().find_by_id(team_id).map(|team| {
-                team.read()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .get_name()
-                    .as_str()
-                    .to_owned()
-            })
-        })
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .unwrap_or_default()
-}
-
 pub(super) fn capture_players_chunk(game_logic: &GameLogic) -> PlayersChunkPersist {
     let mut persist = PlayersChunkPersist {
         host_starting_cash: Some(game_logic.skirmish_rules().starting_cash),
@@ -289,7 +264,6 @@ pub(super) fn capture_players_chunk(game_logic: &GameLogic) -> PlayersChunkPersi
             .team_relations
             .iter()
             .map(|(id, rel)| TeamRelPersist {
-                team_name: team_name_for_id(&game_logic.team_factory, *id),
                 team_id: *id,
                 relationship: relationship_to_i32(*rel),
             })
@@ -303,8 +277,10 @@ pub(super) fn capture_players_chunk(game_logic: &GameLogic) -> PlayersChunkPersi
                 relationship: relationship_to_i32(*rel),
             })
             .collect();
-        slot.team_relations.sort_unstable_by_key(|entry| entry.team_id);
-        slot.player_relations.sort_unstable_by_key(|entry| entry.player_index);
+        slot.team_relations
+            .sort_unstable_by_key(|entry| entry.team_id);
+        slot.player_relations
+            .sort_unstable_by_key(|entry| entry.player_index);
         slot.can_build_units = player.can_build_units;
         slot.can_build_base = player.can_build_base;
         slot.is_observer = player.is_observer;
@@ -340,7 +316,9 @@ pub(super) fn capture_players_chunk(game_logic: &GameLogic) -> PlayersChunkPersi
         slot.did_preorder = player.did_preorder;
         persist.players.push(slot);
     }
-    persist.players.sort_unstable_by_key(|player| player.player_id);
+    persist
+        .players
+        .sort_unstable_by_key(|player| player.player_id);
     persist
 }
 
@@ -365,7 +343,7 @@ pub(super) fn capture_team_factory_chunk(
         teams.push(TeamRuntimePersist {
             team_name: team.get_name().to_string(),
             team_id: team.get_id(),
-            members: Some(team.get_members().to_vec()),
+            members: team.get_members().to_vec(),
             controller: team.get_controlling_player_id(),
             common_attack_target: Some(team.receiving_common_target()).filter(|id| *id != 0),
             created: team.is_created(),
@@ -382,12 +360,10 @@ pub(super) fn capture_team_factory_chunk(
             state: team.get_state().to_string(),
             entered_or_exited: team.did_enter_or_exit(),
             check_enemy_sighted: team.get_check_enemy_sighted(),
-            persist_edge_flags: true,
             team_relations: team
                 .team_relation_override_pairs()
                 .into_iter()
                 .map(|(team_id, relationship)| TeamRelPersist {
-                    team_name: String::new(),
                     team_id,
                     relationship: relationship_to_i32(relationship),
                 })
@@ -407,7 +383,7 @@ pub(super) fn capture_team_factory_chunk(
         .into_iter()
         .map(|proto| TeamPrototypePersist {
             team_name: proto.get_name().to_string(),
-            prototype_id: Some(proto.get_id()),
+            prototype_id: proto.get_id(),
             attack_priority_name: proto.get_attack_priority_name().to_string(),
             production_priority: proto.get_production_priority(),
             controller: factory.admitted_prototype_controller(proto.get_name().as_str()),
@@ -421,8 +397,6 @@ pub(super) fn capture_team_factory_chunk(
         })
         .collect();
     Ok(TeamFactoryChunkPersist {
-        version: TEAM_FACTORY_CHUNK_VERSION,
-        persist_roster: true,
         unique_team_id,
         teams,
         prototypes,
@@ -433,6 +407,16 @@ pub(super) fn apply_player_to_live(game_logic: &mut GameLogic, persist: &PlayerR
     let Some(player) = game_logic.get_player_mut(persist.player_id) else {
         return;
     };
+    player.team_relations = persist
+        .team_relations
+        .iter()
+        .map(|relation| {
+            (
+                relation.team_id,
+                relationship_from_i32(relation.relationship),
+            )
+        })
+        .collect();
     if let Some(alliance) = persist.host_alliance_team {
         player.alliance_team = alliance;
     }
@@ -442,10 +426,11 @@ pub(super) fn apply_player_to_live(game_logic: &mut GameLogic, persist: &PlayerR
         player.start_position = identity.start_position;
     }
     player.default_team_id = persist.host_default_team_id;
-    player.resource_gathering = generals_sim::resource_gathering::ResourceGatheringManager::from_docks(
-        persist.supply_warehouses.clone(),
-        persist.supply_centers.clone(),
-    );
+    player.resource_gathering =
+        generals_sim::resource_gathering::ResourceGatheringManager::from_docks(
+            persist.supply_warehouses.clone(),
+            persist.supply_centers.clone(),
+        );
     player.sciences_disabled = persist.sciences_disabled.iter().cloned().collect();
     player.sciences_hidden = persist.sciences_hidden.iter().cloned().collect();
     for name in &persist.sciences {
@@ -525,15 +510,11 @@ fn validate_team_factory_restore(
     persist: &TeamFactoryChunkPersist,
 ) -> SaveLoadResult<()> {
     // Validate every saved identity and sibling owner before changing the
-    // receiving candidate. A shared TeamPrototype has one controller, so v6+
-    // Team runtime records for that prototype must agree with it.
+    // receiving candidate. Sibling Team records must agree with their shared prototype owner.
     let mut prototype_names = std::collections::HashSet::new();
     let mut owner_indices: std::collections::HashMap<u32, Vec<u32>> =
         std::collections::HashMap::new();
     for proto_persist in &persist.prototypes {
-        if proto_persist.team_name.trim().is_empty() {
-            continue;
-        }
         if !prototype_names.insert(proto_persist.team_name.as_str()) {
             return Err(SaveLoadError::Corrupted(format!(
                 "Saved prototype {} occurs more than once",
@@ -548,26 +529,24 @@ fn validate_team_factory_restore(
                     proto_persist.team_name
                 ))
             })?;
-        if proto_persist
-            .prototype_id
-            .is_some_and(|id| id != prototype.get_id())
-        {
+        if proto_persist.prototype_id != prototype.get_id() {
             return Err(SaveLoadError::Corrupted(
                 "Saved prototype ID does not match map definition".into(),
             ));
         }
-        if let Some(controller) = proto_persist.controller {
-            for sibling in persist
-                .teams
-                .iter()
-                .filter(|team| team.team_name == proto_persist.team_name)
+        for sibling in persist
+            .teams
+            .iter()
+            .filter(|team| team.team_name == proto_persist.team_name)
+        {
+            if proto_persist
+                .controller
+                .is_some_and(|owner| sibling.controller != owner)
             {
-                if sibling.controller != controller {
-                    return Err(SaveLoadError::Corrupted(format!(
-                        "Saved sibling Team owners disagree for prototype {}",
-                        proto_persist.team_name
-                    )));
-                }
+                return Err(SaveLoadError::Corrupted(format!(
+                    "Saved sibling Team owners disagree for prototype {}",
+                    proto_persist.team_name
+                )));
             }
         }
         if let Some(order_index) = proto_persist.owner_order {
@@ -581,7 +560,7 @@ fn validate_team_factory_restore(
                 .entry(controller)
                 .or_default()
                 .push(order_index);
-        } else if persist.version >= 7 && matches!(proto_persist.controller, Some(Some(_))) {
+        } else if proto_persist.controller.flatten().is_some() {
             return Err(SaveLoadError::Corrupted(format!(
                 "Saved owner order is missing for prototype {}",
                 proto_persist.team_name
@@ -614,13 +593,8 @@ pub(super) fn apply_teams_to_leftover(
     let mut factory = team_factory
         .lock()
         .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?;
-    if persist.unique_team_id != 0 {
-        factory.set_next_team_id(persist.unique_team_id);
-    }
+    factory.set_next_team_id(persist.unique_team_id);
     for proto_persist in &persist.prototypes {
-        if proto_persist.team_name.trim().is_empty() {
-            continue;
-        }
         let prototype = factory
             .find_team_prototype(&proto_persist.team_name)
             .ok_or_else(|| {
@@ -629,10 +603,7 @@ pub(super) fn apply_teams_to_leftover(
                     proto_persist.team_name
                 ))
             })?;
-        if proto_persist
-            .prototype_id
-            .is_some_and(|id| id != prototype.get_id())
-        {
+        if proto_persist.prototype_id != prototype.get_id() {
             return Err(SaveLoadError::Corrupted(
                 "Saved prototype ID does not match map definition".into(),
             ));
@@ -640,17 +611,16 @@ pub(super) fn apply_teams_to_leftover(
         let mut updated = (*prototype).clone();
         updated.set_attack_priority_name(proto_persist.attack_priority_name.clone().into());
         updated.set_production_priority(proto_persist.production_priority);
-        updated.set_production_condition_always_false(
-            proto_persist.production_condition_always_false,
-        );
+        updated
+            .set_production_condition_always_false(proto_persist.production_condition_always_false);
         factory.replace_team_prototype(updated);
-        if let Some(controller) = proto_persist.controller {
-            if !factory.restore_prototype_controller(&proto_persist.team_name, controller) {
-                return Err(SaveLoadError::Corrupted(format!(
-                    "Saved controller owner refers to absent prototype {}",
-                    proto_persist.team_name
-                )));
-            }
+        if let Some(controller) = proto_persist.controller
+            && !factory.restore_prototype_controller(&proto_persist.team_name, controller)
+        {
+            return Err(SaveLoadError::Corrupted(format!(
+                "Saved controller owner refers to absent prototype {}",
+                proto_persist.team_name
+            )));
         }
     }
     factory
@@ -662,69 +632,30 @@ pub(super) fn apply_teams_to_leftover(
                 .collect::<Vec<_>>(),
         )
         .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
-    if persist.version >= 7 {
-        let owner_order = persist
-            .prototypes
-            .iter()
-            .filter_map(|prototype| {
-                let (Some(Some(controller)), Some(index)) =
-                    (prototype.controller, prototype.owner_order)
-                else {
-                    return None;
-                };
-                Some((prototype.team_name.clone(), controller, index))
-            })
-            .collect::<Vec<_>>();
-        if !factory.restore_player_prototype_orders(&owner_order) {
-            return Err(SaveLoadError::Corrupted(
-                "Saved Player team visitation order does not match map definitions".into(),
-            ));
-        }
+    let owner_order = persist
+        .prototypes
+        .iter()
+        .filter_map(|prototype| {
+            Some((
+                prototype.team_name.clone(),
+                prototype.controller.flatten()?,
+                prototype.owner_order?,
+            ))
+        })
+        .collect::<Vec<_>>();
+    if !factory.restore_player_prototype_orders(&owner_order) {
+        return Err(SaveLoadError::Corrupted(
+            "Saved Player team visitation order does not match map definitions".into(),
+        ));
     }
     for team_persist in &persist.teams {
-        let team_arc = if team_persist.members.is_some() {
-            Some(
-                factory
-                    .restore_owned_team_instance(
-                        &team_persist.team_name,
-                        team_persist.team_id,
-                        team_persist.controller,
-                    )
-                    .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?,
+        let team_arc = factory
+            .restore_owned_team_instance(
+                &team_persist.team_name,
+                team_persist.team_id,
+                team_persist.controller,
             )
-        } else if team_persist.team_id != 0 {
-            factory.instances().find_by_id(team_persist.team_id)
-        } else {
-            None
-        }
-        .or_else(|| {
-            factory
-                .instances()
-                .first_for_prototype(&team_persist.team_name)
-        });
-        let Some(team_arc) = team_arc else {
-            continue;
-        };
-        // Resolve historical name-only relationships before borrowing the
-        // destination. find_team_instances reads the entire admitted list.
-        let resolved_relations = team_persist
-            .team_relations
-            .iter()
-            .map(|rel| {
-                let id = if rel.team_id != 0 {
-                    rel.team_id
-                } else if !rel.team_name.trim().is_empty() {
-                    factory
-                        .instances()
-                        .first_for_prototype(&rel.team_name)
-                        .and_then(|other| other.read().ok().map(|t| t.get_id()))
-                        .unwrap_or(0)
-                } else {
-                    0
-                };
-                (id, rel.relationship)
-            })
-            .collect::<Vec<_>>();
+            .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
         let mut team = team_arc
             .write()
             .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?;
@@ -748,19 +679,15 @@ pub(super) fn apply_teams_to_leftover(
             team_persist.recruitable,
             &team_persist.state,
         );
-        if team_persist.persist_edge_flags {
-            team.restore_save_edge_flags(
-                team_persist.entered_or_exited,
-                team_persist.check_enemy_sighted,
+        team.restore_save_edge_flags(
+            team_persist.entered_or_exited,
+            team_persist.check_enemy_sighted,
+        );
+        for relation in &team_persist.team_relations {
+            team.set_override_team_relationship(
+                relation.team_id,
+                leftover_relationship_from_i32(relation.relationship),
             );
-        }
-        for (team_id, relationship) in resolved_relations {
-            if team_id != 0 {
-                team.set_override_team_relationship(
-                    team_id,
-                    leftover_relationship_from_i32(relationship),
-                );
-            }
         }
         for rel in &team_persist.player_relations {
             team.set_override_player_relationship(
@@ -772,9 +699,7 @@ pub(super) fn apply_teams_to_leftover(
     // CPP Team.cpp:1249 keeps an existing instance in place; a missing
     // instance is constructed/prepended in saved visitation order. Do not
     // sort, reverse or relink that resulting live list.
-    if persist.unique_team_id != 0 {
-        factory.set_next_team_id(persist.unique_team_id);
-    }
+    factory.set_next_team_id(persist.unique_team_id);
     Ok(())
 }
 #[cfg(test)]
@@ -817,7 +742,6 @@ mod tests {
             ..PlayerRuntimePersist::default()
         };
         player.team_relations.push(TeamRelPersist {
-            team_name: "CivilianConvoy".into(),
             team_id: 7,
             relationship: 2,
         });
@@ -825,14 +749,12 @@ mod tests {
         players.players.push(player);
 
         let mut teams = TeamFactoryChunkPersist {
-            version: TEAM_FACTORY_CHUNK_VERSION,
-            persist_roster: false,
             unique_team_id: 12,
             teams: vec![TeamRuntimePersist {
                 team_name: "HuntWave".into(),
                 team_id: 4,
-                members: None,
-                controller: None,
+                members: Vec::new(),
+                controller: Some(2),
                 created: false,
                 active: true,
                 see_enemy: true,
@@ -848,9 +770,7 @@ mod tests {
                 state: "Attacking".into(),
                 entered_or_exited: true,
                 check_enemy_sighted: true,
-                persist_edge_flags: true,
                 team_relations: vec![TeamRelPersist {
-                    team_name: "TeamB".into(),
                     team_id: 8,
                     relationship: 1,
                 }],
@@ -863,7 +783,7 @@ mod tests {
                 team_name: "HuntWave".into(),
                 attack_priority_name: "PrioritySetA".into(),
                 production_priority: 42,
-                prototype_id: None,
+                prototype_id: 2,
                 controller: Some(Some(2)),
                 owner_order: Some(0),
                 production_condition_always_false: false,
@@ -895,10 +815,7 @@ mod tests {
         assert!(!parsed_players.players[0].can_build_units);
         assert!(parsed_players.players[0].radar_disabled);
         assert!((parsed_players.players[0].skill_points_modifier - 1.5).abs() < f32::EPSILON);
-        assert_eq!(
-            parsed_players.players[0].team_relations[0].team_name,
-            "CivilianConvoy"
-        );
+        assert_eq!(parsed_players.players[0].team_relations[0].team_id, 7);
         assert!(parsed_players.players[0].attacked_by[2]);
         assert!(parsed_players.players[0].units_should_hunt);
         assert_eq!(parsed_players.players[0].current_selection, [11, 22]);
@@ -919,7 +836,6 @@ mod tests {
         assert_eq!(parsed_teams.teams[0].player_relations[0].relationship, 2);
         assert!(parsed_teams.teams[0].entered_or_exited);
         assert!(parsed_teams.teams[0].check_enemy_sighted);
-        assert!(parsed_teams.teams[0].persist_edge_flags);
         assert_eq!(parsed_teams.prototypes[0].team_name, "HuntWave");
         assert_eq!(
             parsed_teams.prototypes[0].attack_priority_name,
@@ -928,20 +844,29 @@ mod tests {
         assert_eq!(parsed_teams.prototypes[0].production_priority, 42);
         assert_eq!(parsed_teams.prototypes[0].controller, Some(Some(2)));
         assert_eq!(parsed_teams.prototypes[0].owner_order, Some(0));
-        assert_eq!(parsed_teams.version, TEAM_FACTORY_CHUNK_VERSION);
+        assert_eq!(parsed_teams.prototypes[0].prototype_id, 2);
         let _ = parsed_players;
     }
 
     #[test]
-    fn conflicting_v6_sibling_owners_are_rejected_before_factory_mutation() {
+    fn conflicting_sibling_owners_are_rejected_before_factory_mutation() {
         let factory_handle = gamelogic::team::TeamFactoryHandle::new();
         let original_priority;
         let original_next_id;
+        let prototype_id;
+        let team_ids;
         {
             let mut factory = factory_handle.lock().unwrap();
             factory.init_team_owned("Shared".into(), "Owner".into(), false, None, Some(1));
-            factory.create_inactive_team("Shared").unwrap();
-            factory.create_inactive_team("Shared").unwrap();
+            team_ids = [(); 2].map(|()| {
+                factory
+                    .create_inactive_team("Shared")
+                    .unwrap()
+                    .read()
+                    .unwrap()
+                    .get_id()
+            });
+            prototype_id = factory.find_team_prototype("Shared").unwrap().get_id();
             original_priority = factory
                 .find_team_prototype("Shared")
                 .unwrap()
@@ -950,16 +875,17 @@ mod tests {
         }
 
         let persist = TeamFactoryChunkPersist {
-            version: 6,
             unique_team_id: 99,
             teams: vec![
                 TeamRuntimePersist {
                     team_name: "Shared".into(),
+                    team_id: team_ids[0],
                     controller: Some(2),
                     ..TeamRuntimePersist::default()
                 },
                 TeamRuntimePersist {
                     team_name: "Shared".into(),
+                    team_id: team_ids[1],
                     controller: Some(3),
                     ..TeamRuntimePersist::default()
                 },
@@ -968,12 +894,11 @@ mod tests {
                 team_name: "Shared".into(),
                 attack_priority_name: "must-not-apply".into(),
                 production_priority: 77,
-                prototype_id: None,
+                prototype_id,
                 controller: Some(Some(2)),
-                owner_order: None,
+                owner_order: Some(0),
                 production_condition_always_false: false,
             }],
-            ..TeamFactoryChunkPersist::default()
         };
 
         assert!(apply_teams_to_leftover(&factory_handle, &persist).is_err());
@@ -992,33 +917,38 @@ mod tests {
     }
 
     #[test]
-    fn v7_restore_keeps_factory_order_and_restores_player_visitation_order() {
+    fn restore_keeps_factory_order_and_restores_player_visitation_order() {
         let factory_handle = gamelogic::team::TeamFactoryHandle::new();
         let factory_order;
+        let prototype_ids;
         {
             let mut factory = factory_handle.lock().unwrap();
             factory.init_team_owned("Alpha".into(), "Owner".into(), false, None, Some(1));
             factory.init_team_owned("Beta".into(), "Receiver".into(), false, None, Some(2));
             factory.init_team_owned("Gamma".into(), "Receiver".into(), false, None, Some(2));
             factory_order = factory.prototype_names();
+            prototype_ids = ["Alpha", "Beta", "Gamma"]
+                .map(|name| factory.find_team_prototype(name).unwrap().get_id());
         }
         let persist = TeamFactoryChunkPersist {
-            version: 7,
             prototypes: vec![
                 TeamPrototypePersist {
                     team_name: "Alpha".into(),
+                    prototype_id: prototype_ids[0],
                     controller: Some(Some(2)),
                     owner_order: Some(1),
                     ..TeamPrototypePersist::default()
                 },
                 TeamPrototypePersist {
                     team_name: "Beta".into(),
+                    prototype_id: prototype_ids[1],
                     controller: Some(Some(2)),
                     owner_order: Some(0),
                     ..TeamPrototypePersist::default()
                 },
                 TeamPrototypePersist {
                     team_name: "Gamma".into(),
+                    prototype_id: prototype_ids[2],
                     controller: Some(Some(2)),
                     owner_order: Some(2),
                     ..TeamPrototypePersist::default()
@@ -1045,7 +975,10 @@ mod tests {
         let mut logic = GameLogic::new();
         let mut usa = Player::new(1, Team::USA, "USA", true);
         usa.set_science_availability("SCIENCE_PaladinTank", "Hidden");
-        usa.set_team_relationship_override(42, game_engine::common::game_common::Relationship::Allies);
+        usa.set_team_relationship_override(
+            42,
+            game_engine::common::game_common::Relationship::Allies,
+        );
         usa.can_build_units = false;
         usa.radar_disabled = true;
         usa.set_attacked_by_at(3, 0);
@@ -1146,7 +1079,9 @@ mod tests {
             if active {
                 team.set_active();
             }
-            team.set_state(game_engine::common::ascii_string::AsciiString::from("SourceState"));
+            team.set_state(game_engine::common::ascii_string::AsciiString::from(
+                "SourceState",
+            ));
         }
 
         let chunks = stamp_from_live(&source).expect("capture owner");

@@ -138,7 +138,7 @@ fn invalid_typed_team_members_leave_receiving_roster_unchanged() {
             .iter_mut()
             .find(|team| team.team_id == team_id)
             .unwrap();
-        roster.members.as_mut().unwrap()[0] = invalid_member;
+        roster.members[0] = invalid_member;
 
         let error = builder
             .restore_from_snapshot(&invalid, &mut receiving)
