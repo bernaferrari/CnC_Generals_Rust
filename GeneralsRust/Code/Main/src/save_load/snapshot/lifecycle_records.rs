@@ -42,8 +42,8 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LifecycleRecordSnapshots {
-    #[serde(default)]
-    pub partition_continuation: Option<PartitionContinuationRecordSnapshot>,
+    /// Partition registrations, pending dirty work, and scalar grid state.
+    pub partition_continuation: PartitionContinuationRecordSnapshot,
     /// Native lifecycle continuation and transport payload latches.
     #[serde(default)]
     pub native_lifecycle: Option<NativeLifecycleRecordSnapshot>,
@@ -223,9 +223,7 @@ impl LifecycleRecordSnapshots {
         if let Some(row) = &self.carpet_bomb {
             super::carpet_bomb_persist::validate_typed_payload(row)?;
         }
-        if let Some(row) = &self.partition_continuation {
-            super::partition_continuation_persist::validate_typed_payload(row)?;
-        }
+        super::partition_continuation_persist::validate_typed_payload(&self.partition_continuation)?;
         if let Some(row) = &self.bridge_behavior {
             super::bridge_behavior_persist::validate_typed_payload(row)?;
         }

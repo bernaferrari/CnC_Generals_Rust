@@ -240,9 +240,7 @@ impl SnapshotBuilder {
             )?),
             native_die: snapshot::native_die_persist::capture_record(game_logic)?,
             carpet_bomb: snapshot::carpet_bomb_persist::capture_record(game_logic)?,
-            partition_continuation: Some(snapshot::partition_continuation_persist::capture_record(
-                game_logic,
-            )?),
+            partition_continuation: snapshot::partition_continuation_persist::capture_record(game_logic)?,
             jet_ai: snapshot::jet_ai_persist::capture_record(game_logic)?,
             chinook_ai: snapshot::chinook_ai_persist::capture_record(game_logic)?,
             auto_deposits: snapshot::auto_deposit_persist::capture_record(game_logic)?,
@@ -603,10 +601,10 @@ impl SnapshotBuilder {
         }
         let partition_continuation =
             super::super::partition_continuation_persist::decode(
-                snapshot.lifecycle_records.partition_continuation.as_ref(),
+                &snapshot.lifecycle_records.partition_continuation,
             )?;
         super::super::partition_continuation_persist::validate(
-            partition_continuation.state.as_ref(),
+            &partition_continuation,
             &snapshot.objects,
             &snapshot.shroud,
         )?;
@@ -1233,13 +1231,9 @@ impl SnapshotBuilder {
         // Restore exact stale COI/first-dirty history only after the receiving
         // shroud grid and every actor tail are installed. This does not flush
         // pending dirtiness or replay contact callbacks during load.
-        if let Some(partition) = partition_continuation.state {
-            game_logic
-                .restore_partition_continuation(partition)
-                .map_err(SaveLoadError::Corrupted)?;
-        } else {
-            game_logic.reattach_legacy_partition_after_restore();
-        }
+        game_logic
+            .restore_partition_continuation(partition_continuation)
+            .map_err(SaveLoadError::Corrupted)?;
         // Ghosts link to the exact receiving PartitionData modules, including
         // the orphan COIs rebuilt on this grid. TunnelTracker runs next.
         game_logic

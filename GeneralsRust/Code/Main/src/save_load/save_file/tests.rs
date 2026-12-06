@@ -1407,7 +1407,6 @@ fn cprj_pcoi_nlfc_archive_round_trip_uses_typed_records_without_legacy_frames() 
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    assert!(snapshot.lifecycle_records.partition_continuation.is_some());
     assert!(snapshot.lifecycle_records.native_lifecycle.is_some());
     let cprj = &snapshot.combat_projectile.flights;
     assert_eq!(cprj.projectiles.len(), 1);

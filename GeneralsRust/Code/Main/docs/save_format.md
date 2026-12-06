@@ -31,6 +31,8 @@ trees, and scorch marks.
 The world stores objects by ObjectId, including disable masks and their
 deadlines, script flags, aircraft countermeasures, and active crate
 pickups. It also stores ordered requests, player state, and pickup history.
+The required partition record saves cell membership, pending work in order,
+and cash and threat totals for the admitted grid.
 
 The session camera record stores the current view, motion, rotation, settings,
 and pending camera commands. The archive can also carry native input state.

@@ -5,12 +5,9 @@ use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
-pub(super) struct Decoded {
-    pub state: Option<PartitionContinuation>,
-}
 
 /// Partition registrations, dirty work, and scalar grid data for one world.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PartitionContinuationRecordSnapshot {
     pub modules: Vec<(u32, Vec<(i32, i32)>)>,
     pub cells: Vec<((i32, i32), Vec<u32>)>,
@@ -100,7 +97,7 @@ pub(crate) fn validate_typed_payload(
     Ok(())
 }
 
-fn state_from_typed(
+pub(super) fn decode(
     row: &PartitionContinuationRecordSnapshot,
 ) -> SaveLoadResult<PartitionContinuation> {
     validate_typed_payload(row)?;
@@ -145,25 +142,18 @@ pub(super) fn capture_record(world: &GameLogic) -> SaveLoadResult<PartitionConti
     validate_typed_payload(&payload)?;
     Ok(payload)
 }
-pub(super) fn decode(record: Option<&PartitionContinuationRecordSnapshot>) -> SaveLoadResult<Decoded> {
-    Ok(Decoded {
-        state: record.map(state_from_typed).transpose()?,
-    })
-}
+
 pub(super) fn validate(
-    state: Option<&PartitionContinuation>,
+    state: &PartitionContinuation,
     objects: &BTreeMap<ObjectId, ObjectSnapshot>,
     shroud: &generals_sim::shroud::ShroudSnapshot,
 ) -> SaveLoadResult<()> {
-    if let Some(state) = state {
-        state
-            .validate_cell_bounds(shroud.grid.as_ref().map(|grid| [grid.width, grid.height]))
-            .map_err(corrupted)?;
-        state
-            .validate(&objects.keys().map(|id| id.0).collect())
-            .map_err(corrupted)?;
-    }
-    Ok(())
+    state
+        .validate_cell_bounds(shroud.grid.as_ref().map(|grid| [grid.width, grid.height]))
+        .map_err(corrupted)?;
+    state
+        .validate(&objects.keys().map(|id| id.0).collect())
+        .map_err(corrupted)
 }
 
 fn corrupted(error: impl std::fmt::Display) -> SaveLoadError {
@@ -195,8 +185,6 @@ mod tests {
                 snapshot
                     .lifecycle_records
                     .partition_continuation
-                    .as_mut()
-                    .unwrap()
                     .modules
                     .push((0, Vec::new()));
                 assert!(
@@ -247,11 +235,7 @@ mod tests {
                 let builder = SnapshotBuilder::new();
                 for kind in 0..4 {
                     let mut snapshot = builder.create_world_snapshot(&owner).unwrap();
-                    let row = snapshot
-                        .lifecycle_records
-                        .partition_continuation
-                        .as_mut()
-                        .unwrap();
+                    let row = &mut snapshot.lifecycle_records.partition_continuation;
                     match kind {
                         0 => {
                             row.scalar_cells.as_mut().unwrap().width = 1;
@@ -328,12 +312,7 @@ mod typed_wire_tests {
     #[test]
     fn typed_partition_state_restores_exact_ieee_bits_and_cell_order() {
         let typed = sample();
-        assert_eq!(
-            state_from_typed(&typed)
-                .unwrap()
-                .into_save_record(),
-            typed
-        );
+        assert_eq!(decode(&typed).unwrap().into_save_record(), typed);
     }
 
     #[test]

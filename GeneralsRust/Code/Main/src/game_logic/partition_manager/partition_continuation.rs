@@ -248,23 +248,16 @@ impl GameLogic {
                 .expect("validated observation")
                 .last_cell = cell;
         }
-        let scalar_totals_present = state.scalar_cells.is_some();
         if let Some(cells) = &state.scalar_cells {
             self.partition_manager.restore_scalar_grid(cells)?;
         }
         for (id, stamp, applied) in state.scalar_stamps {
-            let restored_applied = applied
-                && (scalar_totals_present
-                    || self.partition_manager.apply_scalar_stamp(&stamp, true));
             let actor = self
                 .objects
                 .get_mut(&ObjectId(id))
                 .expect("validated scalar actor");
-            actor.partition_last_affect_applied = restored_applied;
-            self.objects
-                .get_mut(&ObjectId(id))
-                .expect("validated stamped actor")
-                .partition_last_affect = Some(stamp);
+            actor.partition_last_affect_applied = applied;
+            actor.partition_last_affect = Some(stamp);
         }
         for (id, update_cells, check_collisions) in state.dirty {
             let actor = self
@@ -279,26 +272,6 @@ impl GameLogic {
             }));
         }
         Ok(())
-    }
-    /// Pre-extension saves have no historical COI payload. Reattach dirty
-    /// modules in their saved linked roster order; never claim current-pose
-    /// reconstruction reproduces pre-save query order.
-    pub(crate) fn reattach_legacy_partition_after_restore(&mut self) {
-        self.objects
-            .retire_owned_scalar_stamps(&mut self.partition_manager);
-        self.partition_manager.clear_registered_objects();
-        for id in self.objects.ordered_ids().to_vec() {
-            let actor = self.objects.get_mut(&id).expect("registered legacy Object");
-            actor.partition_namespace = Default::default();
-            actor.bind_partition_namespace(&self.partition_manager.namespace);
-            if !actor.hijacker.in_vehicle
-                && (!(actor.contained_by.is_some() && actor.status.masked)
-                    || actor.is_parked_at_airfield())
-            {
-                self.partition_manager.attach_receiving_object(actor);
-            }
-            actor.cache_initial_partition_scalar_payload(&self.partition_manager);
-        }
     }
 }
 

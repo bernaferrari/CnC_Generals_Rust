@@ -137,6 +137,7 @@ fn validate_size(length: usize) -> SaveLoadResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::save_load::snapshot::LifecycleRecordSnapshots;
 
     fn round_trip(snapshot: &WorldSnapshot) -> WorldSnapshot {
         let bytes = bincode_legacy::serialize(snapshot).unwrap();
@@ -940,7 +941,17 @@ mod tests {
         assert_eq!(records.hacker_income, Some(sample));
     }
 
-    fn schema99_pcoi_sample()
+    #[test]
+    fn lifecycle_records_require_partition_state() {
+        let mut payload = serde_json::to_value(LifecycleRecordSnapshots::default()).unwrap();
+        assert!(serde_json::from_value::<LifecycleRecordSnapshots>(payload.clone()).is_ok());
+
+        payload.as_object_mut().unwrap().remove("partition_continuation");
+
+        assert!(serde_json::from_value::<LifecycleRecordSnapshots>(payload).is_err());
+    }
+
+    fn sample_partition_record()
     -> crate::save_load::snapshot::partition_continuation_persist::PartitionContinuationRecordSnapshot {
         crate::save_load::snapshot::partition_continuation_persist::PartitionContinuationRecordSnapshot {
             modules: Vec::new(),
@@ -954,11 +965,11 @@ mod tests {
 
     #[test]
     fn partition_record_round_trips() {
-        let sample = schema99_pcoi_sample();
+        let sample = sample_partition_record();
         let records = round_trip_records(|records| {
-            records.partition_continuation = Some(sample.clone());
+            records.partition_continuation = sample.clone();
         });
-        assert_eq!(records.partition_continuation, Some(sample));
+        assert_eq!(records.partition_continuation, sample);
     }
 
     fn native_lifecycle_sample()
