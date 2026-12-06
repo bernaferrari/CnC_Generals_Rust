@@ -1022,7 +1022,7 @@ mod tests {
         // ScriptEngine.cpp:5514-5518 expiry appends MSG_CLEAR_GAME_DATA.
         use game_engine::common::message_stream::{GameMessageType, get_message_stream};
         use generals_sim::scripting::program::ScriptAction;
-        use gamelogic::scripting::engine::ScriptExecutionDriver;
+        use generals_sim::scripting::driver::ScriptExecutionDriver;
 
         // The receiving side of closeWindows: C++ GameLogic::closeWindows
         // iterates this game's window list; a headless receiver has none.

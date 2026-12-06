@@ -483,7 +483,7 @@ fn sighting_default_team_uses_authored_player_name() {
 fn sighting_supplied_this_object_and_current_player_are_owned_identities() {
     isolated(|| {
         use generals_sim::scripting::program::{THIS_OBJECT, THIS_PLAYER};
-        use gamelogic::scripting::engine::ScriptExecutionDriver;
+        use generals_sim::scripting::driver::ScriptExecutionDriver;
         use generals_sim::scripting::world::{ScriptOwnerQuery, ScriptSightingFilter};
         let (mut first, observer, _) = world();
         let (mut foreign, foreign_observer, foreign_target) = world();

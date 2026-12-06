@@ -332,7 +332,7 @@ fn cached_condition_player_mask_selects_the_named_event_slot() {
 
 #[test]
 fn this_object_identity_and_prepared_binding_admission_are_explicit() {
-    use gamelogic::scripting::engine::ScriptExecutionDriver;
+    use generals_sim::scripting::driver::ScriptExecutionDriver;
     use generals_sim::scripting::world::ScriptOwnerQuery;
     let (mut world, id) = world();
     {

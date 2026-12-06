@@ -6,7 +6,8 @@ use super::*;
 use generals_sim::scripting::program::{
     Parameter, ParameterType, Script, ScriptAction, ScriptActionType,
 };
-use gamelogic::scripting::engine::{ScriptEngine, SequentialScript, get_script_engine};
+use gamelogic::scripting::engine::{ScriptEngine, get_script_engine};
+use generals_sim::scripting::sequential_scripts::SequentialScript;
 use game_engine::map_data::{MapData, MapWaypoint};
 fn set_flag(name: &str) -> Box<ScriptAction> {
     let mut action = ScriptAction::new(ScriptActionType::SetFlag);

@@ -2,7 +2,8 @@
 //! and nested private temporary Weapon visits. No test publishes an active owner.
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
-use gamelogic::scripting::engine::{ScriptEngine, ScriptExecutionDriver};
+use gamelogic::scripting::engine::ScriptEngine;
+use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::events::PlayerEventKind;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
 const POWER: &str = "SpecialPowerSpySatellite";

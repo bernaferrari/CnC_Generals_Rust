@@ -18,7 +18,8 @@ use super::*;
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script,
 };
-use gamelogic::scripting::engine::{ScriptEngine, ScriptExecutionDriver};
+use gamelogic::scripting::engine::ScriptEngine;
+use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::world::ScriptOwnerQuery;
 
 fn selected_script(name: &str) -> Script {

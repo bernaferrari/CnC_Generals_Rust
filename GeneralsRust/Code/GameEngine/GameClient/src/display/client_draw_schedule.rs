@@ -361,7 +361,7 @@ mod tests {
         world: &Arc<gamelogic::system::engine_stores::WorldServices>,
         object_id: u32,
         drawable_id: u32,
-        position: gamelogic::common::Coord3D,
+        position: generals_game_domain::primitives::Coord3D,
     ) {
         use gamelogic::object::drawable::{Drawable as LogicObjectDrawable, DrawableExt, DrawableType};
         use std::sync::RwLock;
@@ -372,7 +372,7 @@ mod tests {
         let object = Arc::new(RwLock::new(gamelogic::object::Object::new_raw(
             template,
             object_id,
-            gamelogic::common::ObjectStatusMaskType::none(),
+            generals_sim::object::ObjectStatusMaskType::none(),
             None,
         )));
         let mut logic_drawable = LogicObjectDrawable::new(
@@ -381,7 +381,7 @@ mod tests {
             format!("ClientDrawSchedule{object_id}"),
             DrawableType::Animated,
         );
-        logic_drawable.set_transform(gamelogic::common::Matrix3D::from_translation(position));
+        logic_drawable.set_transform(generals_game_domain::primitives::Matrix3D::from_translation(position));
         logic_drawable.friend_bind_to_object(&object);
         let logic_drawable = Arc::new(RwLock::new(logic_drawable));
         object
@@ -433,7 +433,7 @@ mod tests {
         client.bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(&owner)));
 
         let region = view_aabb_from_tactical(&client.tactical_view);
-        let position = gamelogic::common::Coord3D::new(
+        let position = generals_game_domain::primitives::Coord3D::new(
             (region.lo[0] + region.hi[0]) * 0.5,
             (region.lo[1] + region.hi[1]) * 0.5,
             0.0,

@@ -15,7 +15,8 @@ use game_engine::common::{
     system::big_file_system::BigFileSystem,
     thing::{module::StaticGameLodLevel, module_factory::ModuleFactory},
 };
-use gamelogic::{common::Coord3D, system::map_loader::MapLoader};
+use gamelogic::system::map_loader::MapLoader;
+use generals_game_domain::primitives::Coord3D;
 use std::io::Read;
 
 struct RadiusOwner<'a>(NativeDrawableOwner<'a>);

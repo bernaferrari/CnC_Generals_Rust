@@ -4,7 +4,8 @@ use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use crate::command_system::{CommandType, GameCommand, ModifierKeys};
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
-use gamelogic::scripting::engine::{ScriptEngine, ScriptExecutionDriver};
+use gamelogic::scripting::engine::ScriptEngine;
+use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::world::ScriptOwnerQuery;
 
 /// All objects and both containment definitions enter through one receiving

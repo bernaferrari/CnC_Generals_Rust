@@ -125,7 +125,8 @@ pub struct GoldenCampaignResult {
 /// `MAX_COUNTERS` / `MAX_FLAGS` / `MAX_ATTACK_PRIORITIES` are all **256**.
 /// Fail-closed: not full ScriptAction / CALL_SUBROUTINE / condition evaluator parity.
 pub fn honesty_script_engine_table_capacity_residual_ok() -> bool {
-    use gamelogic::scripting::engine::{MAX_ATTACK_PRIORITIES, MAX_COUNTERS, MAX_FLAGS};
+    use generals_sim::scripting::attack_priorities::MAX_ATTACK_PRIORITIES;
+    use generals_sim::scripting::variables::{MAX_COUNTERS, MAX_FLAGS};
     MAX_COUNTERS == 256 && MAX_FLAGS == 256 && MAX_ATTACK_PRIORITIES == 256
 }
 

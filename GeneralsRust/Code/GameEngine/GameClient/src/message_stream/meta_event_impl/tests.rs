@@ -117,12 +117,12 @@ mod tests {
 
     fn meta_test_object(id: u32, template_name: &str) -> Arc<RwLock<gamelogic::object::Object>> {
         let mut template = gamelogic::common::DefaultThingTemplate::new(template_name.into());
-        template.add_kind_of(gamelogic::common::KindOf::AlwaysVisible);
-        template.add_kind_of(gamelogic::common::KindOf::Selectable);
+        template.add_kind_of(generals_sim::kind_of::classic::KindOf::AlwaysVisible);
+        template.add_kind_of(generals_sim::kind_of::classic::KindOf::Selectable);
         Arc::new(RwLock::new(gamelogic::object::Object::new_raw(
             Arc::new(template),
             id,
-            gamelogic::common::ObjectStatusMaskType::none(),
+            generals_sim::object::ObjectStatusMaskType::none(),
             None,
         )))
     }

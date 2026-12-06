@@ -686,7 +686,7 @@ fn named_kill_topple_callback_reads_only_the_supplied_interpreter() {
         owner: &'a mut GameLogic,
         supplied: &'a gamelogic::scripting::engine::ScriptEngine,
     }
-    impl gamelogic::scripting::engine::ScriptExecutionDriver for NestedKill<'_> {
+    impl generals_sim::scripting::driver::ScriptExecutionDriver for NestedKill<'_> {
         fn after_action(&mut self) -> generals_sim::GameLogicResult<()> {
             Ok(())
         }

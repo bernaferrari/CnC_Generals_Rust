@@ -8,7 +8,7 @@ use game_client::gui::{GameWindow, window_manager::WindowManager};
 use generals_sim::scripting::program::{
     Parameter, ParameterType, ScriptAction, ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptExecutionDriver;
+use generals_sim::scripting::driver::ScriptExecutionDriver;
 use std::{cell::RefCell, rc::Rc};
 
 struct ReceivingUi {

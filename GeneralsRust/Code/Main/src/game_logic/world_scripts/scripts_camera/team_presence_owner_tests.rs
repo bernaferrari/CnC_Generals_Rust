@@ -5,7 +5,8 @@ use super::*;
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, THIS_TEAM,
 };
-use gamelogic::scripting::engine::{ScriptEngine, ScriptExecutionDriver};
+use gamelogic::scripting::engine::ScriptEngine;
+use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::world::ScriptOwnerQuery;
 use generals_sim::scripting::team_scripts::{TeamStateObservation, TeamStateStep};
 

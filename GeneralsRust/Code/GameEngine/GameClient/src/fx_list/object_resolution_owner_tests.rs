@@ -74,7 +74,7 @@ fn live_object(id: u32, template: &str, position: Coord3D) -> Arc<RwLock<Object>
     let mut template_data = DefaultThingTemplate::new(template.into());
     // Visibility is intentionally neutralized: this regression isolates object
     // identity resolution, while partition/shroud behavior is covered elsewhere.
-    template_data.add_kind_of(gamelogic::common::KindOf::AlwaysVisible);
+    template_data.add_kind_of(generals_sim::kind_of::classic::KindOf::AlwaysVisible);
     let object = Arc::new(RwLock::new(Object::new_raw(
         Arc::new(template_data),
         id,

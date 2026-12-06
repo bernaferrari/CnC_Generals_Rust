@@ -5,7 +5,8 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::{ScriptEngine, ScriptExecutionDriver, get_script_engine};
+use gamelogic::scripting::engine::{ScriptEngine, get_script_engine};
+use generals_sim::scripting::driver::ScriptExecutionDriver;
 
 fn flush(world: &mut GameLogic) {
     HostScriptExecutionDriver::new(world)

@@ -1,7 +1,8 @@
 //! CPP ScriptActions5315: synchronous giveUpgrade on the actual named receiver.
 use super::*;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
-use gamelogic::scripting::engine::{ScriptEngine, ScriptExecutionDriver};
+use gamelogic::scripting::engine::ScriptEngine;
+use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::world::ScriptOwnerQuery;
 use generals_sim::scripting::context::ScriptContext;
 const KEY: &str = "Upgrade_CostReduction";

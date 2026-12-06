@@ -1177,7 +1177,8 @@ if let Ok(mut list) = __arc_bind.write() {
     /// not the process-active foreign object registry.
     #[test]
     fn control_bar_command_availability_reads_the_bound_world_object() {
-        use gamelogic::common::{DefaultThingTemplate, ObjectStatusMaskType};
+        use gamelogic::common::DefaultThingTemplate;
+        use generals_sim::object::ObjectStatusMaskType;
         use gamelogic::player::Player;
         crate::test_support::ensure_ambient_host();
         const OBJECT_ID: u32 = 0x00A7_D021;
@@ -1192,7 +1193,7 @@ if let Ok(mut list) = __arc_bind.write() {
             drop(list);
 
             let mut template = DefaultThingTemplate::new("ControlBarAvailabilityObject".into());
-            template.add_kind_of(gamelogic::common::KindOf::AlwaysVisible);
+            template.add_kind_of(generals_sim::kind_of::classic::KindOf::AlwaysVisible);
             let object = std::sync::Arc::new(std::sync::RwLock::new(
                 gamelogic::object::Object::new_raw(
                     std::sync::Arc::new(template),
@@ -1272,7 +1273,8 @@ if let Ok(mut list) = __arc_bind.write() {
         template_name: &str,
         contained: Option<Vec<u32>>,
     ) {
-        use gamelogic::common::{DefaultThingTemplate, ObjectStatusMaskType};
+        use gamelogic::common::DefaultThingTemplate;
+        use generals_sim::object::ObjectStatusMaskType;
         let object = std::sync::Arc::new(std::sync::RwLock::new(
             gamelogic::object::Object::new_raw(
                 std::sync::Arc::new(DefaultThingTemplate::new(template_name.into())),

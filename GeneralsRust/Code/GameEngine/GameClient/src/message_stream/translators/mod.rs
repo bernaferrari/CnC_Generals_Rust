@@ -44,9 +44,8 @@ pub(in crate::message_stream::translators) use game_engine::common::ini::ini_gam
 pub(in crate::message_stream::translators) use gamelogic::action_manager::{
     ActionManager, CanEnterType,
 };
-pub(in crate::message_stream::translators) use gamelogic::attack::{
-    AbleToAttackType, CanAttackResult,
-};
+pub(in crate::message_stream::translators) use game_engine::common::game_common::AbleToAttackType;
+pub(in crate::message_stream::translators) use generals_sim::weapon::CanAttackResult;
 pub(in crate::message_stream::translators) use game_engine::common::message_stream::CommandType;
 pub(in crate::message_stream::translators) use gamelogic::commands::get_selection_manager;
 pub(in crate::message_stream::translators) use glam::Vec3 as LogicCoord3D;

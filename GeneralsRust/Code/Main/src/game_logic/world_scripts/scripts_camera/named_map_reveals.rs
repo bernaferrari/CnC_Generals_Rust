@@ -110,7 +110,7 @@ mod tests {
         NamedRevealPersist, WorldRuntimeSnapshot, restore_world_runtime,
     };
     use game_engine::map_data::{MapData, MapWaypoint};
-    use gamelogic::scripting::{
+    use generals_sim::scripting::program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
         ScriptActionType, ScriptList,
     };

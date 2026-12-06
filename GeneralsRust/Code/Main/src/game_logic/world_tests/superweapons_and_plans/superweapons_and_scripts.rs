@@ -3510,9 +3510,8 @@ fn script_wait_for_not_contained_uses_live_contained_by_census() {
     use generals_sim::scripting::program::{
         Parameter, ParameterType, ScriptAction, ScriptActionType,
     };
-    use gamelogic::scripting::executor::{
-        ScriptActionDispatcher, ScriptActionResult,
-    };
+    use gamelogic::scripting::executor::ScriptActionDispatcher;
+    use generals_sim::scripting::ScriptActionResult;
     use generals_sim::scripting::context::ScriptContext;
     use std::sync::{Arc, RwLock};
 

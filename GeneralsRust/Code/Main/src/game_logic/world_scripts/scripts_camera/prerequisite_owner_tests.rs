@@ -417,7 +417,7 @@ fn prerequisite_or_groups_and_first_equivalent_match_follow_cpp() {
 
 #[test]
 fn prepared_bindings_and_player_tokens_are_explicit() {
-    use gamelogic::scripting::engine::ScriptExecutionDriver;
+    use generals_sim::scripting::driver::ScriptExecutionDriver;
     use generals_sim::scripting::world::ScriptOwnerQuery;
     let mut world = world();
     world

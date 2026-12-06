@@ -1,6 +1,7 @@
 //! Actual Main team disband/destruction, with foreign Core runtime positive controls.
 use super::*;
-use gamelogic::scripting::engine::{ScriptEngine, ScriptEngineHandle, SequentialScript};
+use gamelogic::scripting::engine::{ScriptEngine, ScriptEngineHandle};
+use generals_sim::scripting::sequential_scripts::SequentialScript;
 use std::sync::{Arc, RwLock};
 
 fn isolated(name: &str, run: impl FnOnce()) {
