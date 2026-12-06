@@ -525,8 +525,7 @@ fn projectileless_area_uses_the_receiving_worlds_exact_team_override() {
         .iter()
         .find(|team| {
             team.members
-                .as_ref()
-                .is_some_and(|members| members.contains(&first.shooters[0].0))
+                .contains(&first.shooters[0].0)
         })
         .unwrap()
         .team_id;
@@ -534,8 +533,7 @@ fn projectileless_area_uses_the_receiving_worlds_exact_team_override() {
         .iter_mut()
         .find(|team| {
             team.members
-                .as_ref()
-                .is_some_and(|members| members.contains(&first.victim.0))
+                .contains(&first.victim.0)
         })
         .unwrap();
     victim_team.team_relations.push(Default::default());
@@ -594,18 +592,15 @@ fn splash_similarity_uses_receiving_definitions_and_source_to_victim_relationshi
             .iter()
             .position(|team| {
                 team.members
-                    .as_ref()
-                    .is_some_and(|members| members.contains(&f.victim.0))
+                    .contains(&f.victim.0)
             })
             .unwrap();
         let mut intended_team = team_chunk.teams[victim_index].clone();
         intended_team.team_id = team_chunk.unique_team_id;
         team_chunk.unique_team_id += 1;
-        intended_team.members = Some(vec![f.intended.0]);
+        intended_team.members = vec![f.intended.0];
         team_chunk.teams[victim_index]
             .members
-            .as_mut()
-            .unwrap()
             .retain(|&id| id != f.intended.0);
         team_chunk.teams.push(intended_team);
         let teams = &mut team_chunk.teams;
@@ -613,8 +608,7 @@ fn splash_similarity_uses_receiving_definitions_and_source_to_victim_relationshi
             .iter()
             .find(|team| {
                 team.members
-                    .as_ref()
-                    .is_some_and(|members| members.contains(&f.victim.0))
+                    .contains(&f.victim.0)
             })
             .unwrap()
             .team_id;
@@ -622,8 +616,7 @@ fn splash_similarity_uses_receiving_definitions_and_source_to_victim_relationshi
             .iter_mut()
             .find(|team| {
                 team.members
-                    .as_ref()
-                    .is_some_and(|members| members.contains(&f.shooters[0].0))
+                    .contains(&f.shooters[0].0)
             })
             .unwrap();
         source_team.team_relations.push(Default::default());

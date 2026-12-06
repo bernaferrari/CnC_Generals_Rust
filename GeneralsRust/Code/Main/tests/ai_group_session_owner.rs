@@ -2412,11 +2412,11 @@ fn same_named_teams_own_independent_targets_through_retaliation_and_restore() {
             .iter_mut()
             .find(|team| team.team_name == "HuntTeam")
             .unwrap();
-        original.members = Some(vec![first.0]);
+        original.members = vec![first.0];
         original.common_attack_target = Some(inert.0);
         let mut other = original.clone();
         other.team_id = 99999;
-        other.members = Some(vec![second.0]);
+        other.members = vec![second.0];
         other.common_attack_target = Some(first.0);
         teams.teams.push(other);
         teams.unique_team_id = teams.unique_team_id.max(100000);
@@ -2436,7 +2436,7 @@ fn same_named_teams_own_independent_targets_through_retaliation_and_restore() {
         assert_ne!(teams[0].team_id, teams[1].team_id);
         teams
             .into_iter()
-            .map(|team| (team.members.unwrap(), team.common_attack_target))
+            .map(|team| (team.members.clone(), team.common_attack_target))
             .collect::<Vec<_>>()
     };
     let before = targets(&owner);
@@ -2540,8 +2540,7 @@ fn firing_publishes_a_team_target_without_overwriting_an_existing_one() {
             .into_iter()
             .find(|team| {
                 team.members
-                    .as_ref()
-                    .is_some_and(|members| members.contains(&first.0))
+                    .contains(&first.0)
             })
             .unwrap()
             .common_attack_target
@@ -2556,8 +2555,7 @@ fn firing_publishes_a_team_target_without_overwriting_an_existing_one() {
             .iter_mut()
             .find(|team| {
                 team.members
-                    .as_ref()
-                    .is_some_and(|members| members.contains(&first.0))
+                    .contains(&first.0)
             })
             .unwrap()
             .common_attack_target = Some(other.0);
@@ -2620,8 +2618,7 @@ fn team_common_target_respects_controller_difficulty_and_peer_reset() {
             .into_iter()
             .find(|team| {
                 team.members
-                    .as_ref()
-                    .is_some_and(|members| members.contains(&actor.0))
+                    .contains(&actor.0)
             })
             .expect("receiving Team")
             .common_attack_target
@@ -2697,8 +2694,7 @@ fn changed_sleep_mood_is_rechecked_on_firing_except_for_humans_and_mobs() {
             .into_iter()
             .find(|team| {
                 team.members
-                    .as_ref()
-                    .is_some_and(|members| members.contains(&actor.0))
+                    .contains(&actor.0)
             })
             .expect("receiving Team")
             .common_attack_target

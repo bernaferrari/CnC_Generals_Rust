@@ -453,14 +453,12 @@ fn same_named_team_member(
         .unwrap()
         .clone();
     for team in &mut teams.teams {
-        if let Some(members) = &mut team.members {
-            members.retain(|&id| id != member.0);
-        }
+        team.members.retain(|&id| id != member.0);
     }
     let team_id = teams.unique_team_id;
     teams.unique_team_id += 1;
     sibling.team_id = team_id;
-    sibling.members = Some(vec![member.0]);
+    sibling.members = vec![member.0];
     sibling.team_relations.clear();
     sibling.player_relations.clear();
     teams.teams.push(sibling);
@@ -493,7 +491,7 @@ fn duplicate_default_team(world: &mut GameLogic, player: u32) -> (u32, u32) {
     let sibling_id = teams.unique_team_id;
     teams.unique_team_id += 1;
     sibling.team_id = sibling_id;
-    sibling.members = Some(Vec::new());
+    sibling.members = Vec::new();
     sibling.team_relations.clear();
     sibling.player_relations.clear();
     teams.teams.push(sibling);
@@ -643,8 +641,7 @@ fn team_id_for_member(world: &GameLogic, member: ObjectId) -> u32 {
         .into_iter()
         .find(|team| {
             team.members
-                .as_ref()
-                .is_some_and(|members| members.contains(&member.0))
+                .contains(&member.0)
         })
         .unwrap()
         .team_id
@@ -722,13 +719,11 @@ fn player_team_overrides_keep_exact_team_identity_across_worlds_and_saves() {
             .unwrap()
             .clone();
         for team in &mut teams.teams {
-            if let Some(members) = &mut team.members {
-                members.retain(|&id| id != sibling.0);
-            }
+            team.members.retain(|&id| id != sibling.0);
         }
         second.team_id = teams.unique_team_id;
         teams.unique_team_id += 1;
-        second.members = Some(vec![sibling.0]);
+        second.members = vec![sibling.0];
         second.team_relations.clear();
         second.player_relations.clear();
         teams.teams.push(second);
@@ -757,10 +752,10 @@ fn player_team_overrides_keep_exact_team_identity_across_worlds_and_saves() {
         .iter()
         .find(|team| team.team_name == "TargetRoster")
         .unwrap();
-    let selected = if first.members.as_ref().unwrap().contains(&target.0) {
+    let selected = if first.members.contains(&target.0) {
         target
     } else {
-        assert!(first.members.as_ref().unwrap().contains(&other_target.0));
+        assert!(first.members.contains(&other_target.0));
         other_target
     };
     let unselected = if selected == target {
@@ -887,7 +882,7 @@ fn player_team_overrides_keep_exact_team_identity_across_worlds_and_saves() {
         .find(|team| team.team_name == "SourceRoster")
         .unwrap();
     assert!(destination.active);
-    assert!(destination.members.as_ref().unwrap().contains(&selected.0));
+    assert!(destination.members.contains(&selected.0));
     assert_eq!(
         owner.host_object(selected).unwrap().team_instance_name,
         "SourceRoster"
@@ -1250,13 +1245,11 @@ fn restored_same_named_teams_keep_distinct_relationship_owners() {
         .unwrap()
         .clone();
     for team in &mut teams.teams {
-        if let Some(members) = team.members.as_mut() {
-            members.retain(|&id| id != second.0);
-        }
+        team.members.retain(|&id| id != second.0);
     }
     second_team.team_id = teams.unique_team_id;
     teams.unique_team_id += 1;
-    second_team.members = Some(vec![second.0]);
+    second_team.members = vec![second.0];
     second_team.team_relations.clear();
     second_team.player_relations.clear();
     teams.teams.push(second_team);
@@ -1454,7 +1447,6 @@ fn leaflet_impact_uses_victims_exact_directed_team_relationship() {
             team.team_relations.push(Default::default());
             let relationship = team.team_relations.last_mut().unwrap();
             relationship.team_id = source_team;
-            relationship.team_name = "SourceRoster".into();
             relationship.relationship = if is_enemy { 0 } else { 2 };
         }
         apply_pending_player_team_chunks(world, &chunks).unwrap();

@@ -25,7 +25,7 @@ fn bind_team_target(world: &mut GameLogic, id: generals_main::game_logic::Object
         .iter_mut()
         .find(|team| team.controller == Some(1))
         .unwrap();
-    team.members = Some(vec![id.0]);
+    team.members = vec![id.0];
     team.common_attack_target = Some(id.0);
     apply_pending_player_team_chunks(world, &chunks).unwrap();
 }
@@ -38,8 +38,7 @@ fn team_target(world: &GameLogic, id: generals_main::game_logic::ObjectId) -> Op
         .into_iter()
         .find(|team| {
             team.members
-                .as_ref()
-                .is_some_and(|members| members.contains(&id.0))
+                .contains(&id.0)
         })
         .expect("actor's real receiving Team")
         .common_attack_target

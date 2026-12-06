@@ -117,8 +117,7 @@ fn team_for_member(world: &GameLogic, target: ObjectId) -> (u32, String) {
         .into_iter()
         .find(|team| {
             team.members
-                .as_ref()
-                .is_some_and(|members| members.contains(&target.0))
+                .contains(&target.0)
         })
         .map(|team| (team.team_id, team.team_name))
         .expect("receiving Team instance")
@@ -132,11 +131,9 @@ fn team_id_for_members(world: &GameLogic, members: &[ObjectId]) -> u32 {
         .teams
         .into_iter()
         .find(|team| {
-            team.members.as_ref().is_some_and(|team_members| {
-                members
-                    .iter()
-                    .all(|member| team_members.contains(&member.0))
-            })
+            members
+                .iter()
+                .all(|member| team.members.contains(&member.0))
         })
         .expect("members share a receiving Team")
         .team_id
@@ -348,19 +345,16 @@ fn move_into_same_named_team(game: &mut GameLogic, member: ObjectId) -> u32 {
         .iter()
         .position(|team| {
             team.members
-                .as_ref()
-                .is_some_and(|members| members.contains(&member.0))
+                .contains(&member.0)
         })
         .expect("member's current Team");
     let mut sibling = teams.teams[source_index].clone();
     let sibling_id = teams.unique_team_id;
     teams.unique_team_id += 1;
     sibling.team_id = sibling_id;
-    sibling.members = Some(vec![member.0]);
+    sibling.members = vec![member.0];
     teams.teams[source_index]
         .members
-        .as_mut()
-        .unwrap()
         .retain(|&id| id != member.0);
     teams.teams.push(sibling);
     apply_pending_player_team_chunks(game, &chunks).expect("install same-name Team sibling");
@@ -404,9 +398,8 @@ fn public_sticky_bomb_init_uses_each_worlds_pose_owner_and_authored_sound() {
     assert!(
         first_teams.teams.unwrap().teams.iter().any(|team| {
             team.team_id == first_exact_team
-                && team.members.as_ref().is_some_and(|members| {
-                    members.contains(&first_planter.0) && members.contains(&first_charge.0)
-                })
+                && team.members.contains(&first_planter.0)
+                && team.members.contains(&first_charge.0)
         }),
         "charge joins the exact same-name Team instance as its planter"
     );
@@ -428,9 +421,8 @@ fn public_sticky_bomb_init_uses_each_worlds_pose_owner_and_authored_sound() {
     assert!(
         peer_teams.teams.unwrap().teams.iter().any(|team| {
             team.team_id == peer_exact_team
-                && team.members.as_ref().is_some_and(|members| {
-                    members.contains(&peer_planter.0) && members.contains(&peer_charge.0)
-                })
+                && team.members.contains(&peer_planter.0)
+                && team.members.contains(&peer_charge.0)
         }),
         "peer charge joins its receiving world's exact Team instance"
     );
@@ -839,8 +831,7 @@ fn public_booby_trigger_relationship_uses_exact_same_named_team_identity() {
         .into_iter()
         .find(|team| {
             team.members
-                .as_ref()
-                .is_some_and(|members| members.contains(&target.0))
+                .contains(&target.0)
         })
         .expect("target's exact receiving Team")
         .team_id;
@@ -1088,10 +1079,8 @@ fn sticky_charge_retains_exact_team_and_experience_sink_after_save() {
     let chunks = stamp_player_team_chunks(&restored).unwrap();
     assert!(chunks.teams.unwrap().teams.iter().any(|entry| {
         entry.team_id == team
-            && entry
-                .members
-                .as_ref()
-                .is_some_and(|members| members.contains(&planter.0) && members.contains(&charge.0))
+            && entry.members.contains(&planter.0)
+            && entry.members.contains(&charge.0)
     }));
 
     restored.detonate_booby_trap_at(target, Vec3::new(8.0, 0.0, 0.0), None, false, true).unwrap();
@@ -1147,8 +1136,7 @@ fn sticky_kill_credit_uses_receiving_objects_exact_team_relationship() {
             .into_iter()
             .find(|team| {
                 team.members
-                    .as_ref()
-                    .is_some_and(|ids| ids.contains(&victim.0))
+                    .contains(&victim.0)
             })
             .unwrap()
             .team_id;

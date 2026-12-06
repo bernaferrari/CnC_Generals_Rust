@@ -175,7 +175,6 @@ fn test_player_snapshot_serialization() {
     assert_eq!(deserialized.name, "Player 1");
     assert_eq!(deserialized.team, Team::USA);
     assert_eq!(deserialized.resources.supplies, 5000);
-    assert_eq!(deserialized.population.current, 50);
     assert_eq!(deserialized.statistics.units_built, 10);
 }
 

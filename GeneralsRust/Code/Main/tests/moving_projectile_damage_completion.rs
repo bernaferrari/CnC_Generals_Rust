@@ -598,8 +598,7 @@ fn set_team_override_for_members(
         .iter()
         .find(|team| {
             team.members
-                .as_ref()
-                .is_some_and(|members| members.contains(&source.0))
+                .contains(&source.0)
         })
         .unwrap()
         .team_id;
@@ -607,8 +606,7 @@ fn set_team_override_for_members(
         .iter_mut()
         .find(|team| {
             team.members
-                .as_ref()
-                .is_some_and(|members| members.contains(&target.0))
+                .contains(&target.0)
         })
         .unwrap();
     target_team.team_relations.push(Default::default());
@@ -1319,8 +1317,7 @@ fn moving_area_uses_projectile_default_team_identity_not_launcher_custom_team() 
         .iter()
         .find(|team| {
             team.members
-                .as_ref()
-                .is_some_and(|members| members.contains(&f.shooters[0].0))
+                .contains(&f.shooters[0].0)
         })
         .unwrap()
         .team_id;
@@ -1328,8 +1325,7 @@ fn moving_area_uses_projectile_default_team_identity_not_launcher_custom_team() 
         .iter_mut()
         .find(|team| {
             team.members
-                .as_ref()
-                .is_some_and(|members| members.contains(&collateral.0))
+                .contains(&collateral.0)
         })
         .unwrap();
     collateral_team.team_relations.push(Default::default());
