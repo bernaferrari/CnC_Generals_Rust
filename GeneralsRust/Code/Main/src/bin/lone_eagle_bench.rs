@@ -28,7 +28,7 @@ struct Snap {
     render_terrain_chunks: u32,
     last_gameplay_cmd: String,
     startup_phase: String,
-    update_cpu_ms: f32,
+    host_update_wall_ms: f32,
     boot_stages: Vec<(u32, String)>,
 }
 
@@ -83,7 +83,7 @@ fn parse_status(path: &Path) -> Option<Snap> {
             "render_terrain_chunks" => s.render_terrain_chunks = v.trim().parse().unwrap_or(0),
             "last_gameplay_cmd" => s.last_gameplay_cmd = v.trim().to_string(),
             "startup_phase" => s.startup_phase = v.trim().to_string(),
-            "update_cpu_ms" => s.update_cpu_ms = v.trim().parse().unwrap_or(0.0),
+            "update_cpu_ms" => s.host_update_wall_ms = v.trim().parse().unwrap_or(0.0),
             _ => {}
         }
     }
@@ -121,13 +121,14 @@ fn find_generals_exe() -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
+#[cfg_attr(test, derive(Default))]
 struct BenchNumbers {
     mode: &'static str,
     ticks: u32,
     frames: u64,
     surface_presents: Option<u64>,
     ms_per_tick: f64,
-    ms_per_frame: f64,
+    ms_per_rendered_frame: f64,
     peak_radar_pixels: u32,
     peak_terrain_chunks: u32,
     avg_present_ms: f64,
@@ -139,8 +140,9 @@ struct BenchNumbers {
 }
 
 impl BenchNumbers {
-    fn surface_fps(&self) -> Option<f64> {
-        Some(self.surface_presents? as f64 / self.measure_elapsed_secs)
+    fn surface_ms_per_frame(&self) -> Option<f64> {
+        let presents = self.surface_presents.filter(|&count| count > 0)?;
+        Some(self.measure_elapsed_secs * 1000.0 / presents as f64)
     }
 }
 
@@ -409,7 +411,7 @@ fn run_mode(
         None
     };
     let ms_per_tick = (measure_elapsed * 1000.0) / f64::from(logic_delta);
-    let ms_per_frame = (measure_elapsed * 1000.0) / frame_delta as f64;
+    let ms_per_rendered_frame = (measure_elapsed * 1000.0) / frame_delta as f64;
 
     // Surface sync stage lines from child stderr (RUST_LOG=info).
     if let Ok(err_txt) = fs::read_to_string(tmp.join("child_stderr.txt")) {
@@ -435,10 +437,10 @@ fn run_mode(
             previous_ms = *elapsed_ms;
         }
     }
-    if final_snap.update_cpu_ms > 0.0 {
+    if final_snap.host_update_wall_ms > 0.0 {
         eprintln!(
-            "lone_eagle_bench: active update cpu {:.3} ms/frame mean over measured frames",
-            final_snap.update_cpu_ms,
+            "lone_eagle_bench: active host update {:.3} ms/frame wall time after host warmup",
+            final_snap.host_update_wall_ms,
         );
     }
     if let Some(secs) = boot_to_ingame {
@@ -495,7 +497,7 @@ fn run_mode(
         frames: frame_delta,
         surface_presents,
         ms_per_tick,
-        ms_per_frame,
+        ms_per_rendered_frame,
         peak_radar_pixels: peak_radar,
         peak_terrain_chunks: peak_chunks,
         avg_present_ms: mean(&present_samples),
@@ -509,7 +511,7 @@ fn run_mode(
 
 #[cfg(test)]
 mod tests {
-    use super::Snap;
+    use super::{BenchNumbers, Snap};
 
     #[test]
     fn windowed_gpu_and_surface_counters_have_distinct_roles() {
@@ -524,6 +526,23 @@ mod tests {
         assert_eq!(snap.completion_frames(true), Some(4));
         assert_eq!(snap.rendered_frames(false), Some(7));
         assert_eq!(snap.completion_frames(false), Some(7));
+    }
+
+    #[test]
+    fn windowed_frame_time_uses_only_surface_presents() {
+        let mut numbers = BenchNumbers {
+            frames: 120,
+            surface_presents: Some(60),
+            measure_elapsed_secs: 3.0,
+            ms_per_rendered_frame: 25.0,
+            ..BenchNumbers::default()
+        };
+
+        assert_eq!(numbers.surface_ms_per_frame(), Some(50.0));
+        numbers.surface_presents = Some(0);
+        assert_eq!(numbers.surface_ms_per_frame(), None);
+        numbers.surface_presents = None;
+        assert_eq!(numbers.surface_ms_per_frame(), None);
     }
 }
 
@@ -541,27 +560,29 @@ fn write_docs(path: &Path, rows: &[BenchNumbers], notes: &str) -> std::io::Resul
     writeln!(f)?;
     writeln!(
         f,
-        "Captured by `lone_eagle_bench` after InGame settles. Windowed `frames` count all rendered GPU frames (including occlusion fallback); `surface presents` count only successfully acquired window surfaces and gate windowed completion. Present-stage averages include samples from surface-present frames only. Headless frames count host updates."
+        "Captured by `lone_eagle_bench` after InGame settles. Windowed `frames` count all rendered GPU frames (including occlusion fallback); `surface presents` count only successfully acquired window surfaces and gate windowed completion. Present-stage averages include samples from surface-present frames only. Headless frames count host updates. Tick and frame times are paced wall-clock measurements."
     )?;
     writeln!(f)?;
     writeln!(
         f,
-        "| mode | ticks | frames | surface presents | ms/tick | ms/frame | avg present_ms | collect | terrain | forward | radar_pixels | terrain_chunks |"
+        "| mode | ticks | frames | surface presents | ms/tick | GPU/host ms/frame | surface ms/frame | avg present_ms | collect | terrain | forward | radar_pixels | terrain_chunks |"
     )?;
     writeln!(
         f,
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
     )?;
     for r in rows {
         writeln!(
             f,
-            "| {} | {} | {} | {} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {} | {} |",
+            "| {} | {} | {} | {} | {:.3} | {:.3} | {} | {:.3} | {:.3} | {:.3} | {:.3} | {} | {} |",
             r.mode,
             r.ticks,
             r.frames,
             r.surface_presents.map_or_else(|| "—".to_owned(), |count| count.to_string()),
             r.ms_per_tick,
-            r.ms_per_frame,
+            r.ms_per_rendered_frame,
+            r.surface_ms_per_frame()
+                .map_or_else(|| "—".to_owned(), |ms| format!("{ms:.3}")),
             r.avg_present_ms,
             r.avg_collect_ms,
             r.avg_terrain_ms,
@@ -655,11 +676,16 @@ fn main() {
         ) {
             Ok(r) => {
                 if mode == "windowed" {
+                    let surface_ms = r.surface_ms_per_frame();
                     eprintln!(
-                        "lone_eagle_bench: windowed ms/frame={:.3} gpu_fps={:.2} surface_fps={} logic_hz={:.2} present_ms={:.3} (collect={:.3} terrain={:.3} forward={:.3}) radar_pixels={}",
-                        r.ms_per_frame,
-                        1000.0 / r.ms_per_frame,
-                        r.surface_fps().map_or_else(|| "unknown".to_owned(), |fps| format!("{fps:.2}")),
+                        "lone_eagle_bench: windowed surface_ms/frame={} gpu_ms/frame={:.3} gpu_fps={:.2} surface_fps={} logic_hz={:.2} present_ms={:.3} (collect={:.3} terrain={:.3} forward={:.3}) radar_pixels={}",
+                        surface_ms.map_or_else(|| "unknown".to_owned(), |ms| format!("{ms:.3}")),
+                        r.ms_per_rendered_frame,
+                        1000.0 / r.ms_per_rendered_frame,
+                        surface_ms.map_or_else(
+                            || "unknown".to_owned(),
+                            |ms| format!("{:.2}", 1000.0 / ms),
+                        ),
                         1000.0 / r.ms_per_tick,
                         r.avg_present_ms,
                         r.avg_collect_ms,
