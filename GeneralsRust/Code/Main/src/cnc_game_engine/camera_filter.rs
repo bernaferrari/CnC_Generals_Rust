@@ -3,6 +3,8 @@ use super::mouse::ScriptedCameraPlayerCancel;
 use super::*;
 use crate::game_logic::mission_scripts::CameraMotionBlurRequest;
 #[cfg(feature = "game_client")]
+use generals_sim::terrain::TerrainHeightMap;
+#[cfg(feature = "game_client")]
 use game_client::display::{
     view::{FilterMode, FilterType, Point3},
     view_filter::ViewFilterState,
@@ -56,7 +58,7 @@ pub(super) struct NativeFilterCameraContext<'a> {
     pub impulse: Vec3,
     pub native: &'a mut crate::presentation_frame::camera::SessionCamera,
     pub world_bounds: (Vec3, Vec3),
-    pub terrain: &'a gamelogic::terrain::TerrainLogic,
+    pub terrain: &'a TerrainHeightMap,
 }
 #[cfg(feature = "game_client")]
 impl NativeFilterCameraContext<'_> {
@@ -242,7 +244,7 @@ mod tests {
                     .constraints
                     .recalculate(Vec3::ZERO, Vec3::new(100., 0., 100.), 0.)
                     .unwrap();
-                let terrain = gamelogic::terrain::TerrainLogic::new();
+                let terrain = TerrainHeightMap::default();
                 let mut camera = NativeFilterCameraContext {
                     look_at_modes: &mut modes,
                     target,
@@ -403,7 +405,7 @@ mod tests {
             .constraints
             .recalculate(Vec3::ZERO, Vec3::new(100., 0., 100.), 0.)
             .unwrap();
-        let terrain = gamelogic::terrain::TerrainLogic::new();
+        let terrain = TerrainHeightMap::default();
         let mut camera = NativeFilterCameraContext {
             look_at_modes: &mut modes,
             target,

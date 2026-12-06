@@ -514,12 +514,13 @@ impl GameLogic {
         // terrain_height_at ordinarily obtains this same read borrow for each
         // bridge query. Pass it explicitly so a queued writer cannot cause a
         // recursive read acquisition halfway through the grid.
-        let terrain = Some(
-            self.world_services
-                .terrain()
-                .read()
-                .unwrap_or_else(|error| error.into_inner()),
-        );
+        let terrain = self
+            .world_services
+            .terrain()
+            .read()
+            .unwrap_or_else(|error| error.into_inner());
+        let geometry = terrain.geometry();
+        let logical_loaded = geometry.height_map.has_height_map();
         let mut samples = Vec::with_capacity((W * H) as usize);
         let mut bridges = Vec::with_capacity((W * H) as usize);
         let mut min_z = f32::MAX;
@@ -530,27 +531,22 @@ impl GameLogic {
                 let wy = lo.y + y as f32 * y_sample;
                 let world = glam::Vec3::new(wx, 0.0, wy);
                 let mut height = self
-                    .terrain_height_at_with_terrain_logic(world, terrain.as_deref())
+                    .terrain_height_with_geometry(world, geometry)
                     .unwrap_or(0.0);
-                let logical_loaded = terrain.as_ref().is_some_and(|t| t.has_height_map());
                 let mut water = !logical_loaded
                     && self
                         .terrain
                         .as_ref()
                         .is_some_and(|t| t.is_underwater_at_world(world));
-                if let Some(tl) = terrain.as_ref() {
-                    let leftover_h = tl.get_ground_height(wx, wy, None);
-                    if self.terrain.is_none() {
-                        height = leftover_h;
-                    }
-                    water = water || tl.is_underwater(wx, wy, None, None);
+                if self.terrain.is_none() {
+                    height = geometry.height_map.get_ground_height(wx, wy, None);
                 }
+                water = water || terrain.is_underwater(wx, wy, None, None);
                 min_z = min_z.min(height);
                 max_z = max_z.max(height);
                 samples.push((height, water));
-                let bridge = terrain.as_ref().and_then(|terrain| {
-                    let loc = glam::Vec3::new(wx, wy, height);
-                    let bridge = terrain.find_bridge_at(&loc)?;
+                let loc = glam::Vec3::new(wx, wy, height);
+                let bridge = geometry.bridges.find_at(&loc).and_then(|bridge| {
                     let info = bridge.get_bridge_info();
                     let object = self.objects.get(&ObjectId(info.bridge_object_id))?;
                     if object.body_damage_state

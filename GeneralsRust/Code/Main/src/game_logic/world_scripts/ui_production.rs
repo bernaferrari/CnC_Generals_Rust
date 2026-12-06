@@ -1668,7 +1668,7 @@ impl GameLogic {
                         return Err(LBC_RESTRICTED_TERRAIN);
                     }
                     if let Some(height) = self
-                        .terrain_ground_height_with_terrain_logic(sample, Some(&terrain))
+                        .terrain_ground_with_height_map(sample, terrain.height_map())
                         .filter(|height| height.is_finite())
                     {
                         high = high.max(height);

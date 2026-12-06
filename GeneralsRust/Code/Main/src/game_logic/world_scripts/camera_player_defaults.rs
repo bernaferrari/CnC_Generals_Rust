@@ -2,6 +2,8 @@
 use super::super::*;
 use crate::game_logic::{NativeSlaveSource, ScriptPresentationEffects};
 use crate::presentation_frame::camera::build::SlaveCameraSample;
+use game_engine::common::ascii_string::AsciiString;
+use generals_sim::terrain::TerrainGeometry;
 impl GameLogic {
     pub(super) fn with_current_camera_sampler<R>(
         &mut self,
@@ -59,7 +61,7 @@ impl GameLogic {
                     .terrain()
                     .read()
                     .map_err(|_| "receiving camera bounds terrain poisoned")?;
-                Self::camera_bounds_for_terrain(&terrain)
+                Self::camera_bounds_for_terrain(terrain.geometry())
             };
             let view = &mut world.session_view;
             view.camera.set_camera_transform_with_center_refresh(
@@ -72,11 +74,11 @@ impl GameLogic {
         })
     }
     pub(super) fn camera_bounds_for_terrain(
-        terrain: &gamelogic::terrain::TerrainLogic,
+        terrain: &TerrainGeometry<AsciiString>,
     ) -> (Vec3, Vec3) {
         // calcCameraConstraints459 reads current TerrainLogic::getExtent,
         // including the active boundary, rather than cached host/grid bounds.
-        let extent = terrain.get_extent();
+        let extent = terrain.extent();
         (
             Vec3::new(extent.lo.x, extent.lo.z, extent.lo.y),
             Vec3::new(extent.hi.x, extent.hi.z, extent.hi.y),

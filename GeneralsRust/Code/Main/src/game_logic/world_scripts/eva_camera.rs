@@ -589,11 +589,11 @@ impl GameLogic {
             let terrain = owner
                 .read()
                 .map_err(|_| "receiving LookAt terrain poisoned")?;
-            let bounds = Self::camera_bounds_for_terrain(&terrain);
+            let bounds = Self::camera_bounds_for_terrain(terrain.geometry());
             world.cancel_scripted_camera_from_player_look_at();
             let position = world
                 .session_view
-                .receiving_look_at_with_sampler(position, bounds, &terrain, sample)?;
+                .receiving_look_at_with_sampler(position, bounds, terrain.height_map(), sample)?;
             world.session_view.pending_focus_previous_target = None;
             world.pending_camera_focus = Some(position);
             Ok(())

@@ -1,13 +1,9 @@
 //! The real Main coordinate adapter and receiving terrain owner.
-use super::{TerrainLogic, Vec3, terrain_hit};
+use super::{TerrainHeightMap, Vec3, terrain_hit};
 
-fn terrain(width: u32, height: u32, bytes: Vec<u8>) -> TerrainLogic {
-    let mut data = game_engine::map_data::MapData::new();
-    data.width = width;
-    data.height = height;
-    data.heightmap = bytes;
-    let mut terrain = TerrainLogic::new();
-    terrain.load_map_geometry(data);
+fn terrain(width: u32, height: u32, bytes: Vec<u8>) -> TerrainHeightMap {
+    let mut terrain = TerrainHeightMap::default();
+    terrain.admit(width, height, 0, bytes).unwrap();
     terrain
 }
 
@@ -53,7 +49,7 @@ fn camera_ray_accepts_original_upward_contact_and_unloaded_map_miss() {
     let delta = Vec3::new(0., 120., 0.);
     assert_eq!(terrain_hit(start, delta, &terrain).unwrap().unwrap().y, 5.);
     assert_eq!(
-        terrain_hit(start, delta, &TerrainLogic::new()).unwrap(),
+        terrain_hit(start, delta, &TerrainHeightMap::default()).unwrap(),
         None
     );
 }

@@ -120,13 +120,13 @@ fn invalid_cache_preserves_raw_look_at_until_new_provisional_geometry_is_install
     let mut terrain = gamelogic::terrain::TerrainLogic::new();
     terrain.load_map_data(data);
     let projected =
-        crate::presentation_frame::receiving_look_at_target(requested, &view.camera, &terrain)
+        crate::presentation_frame::receiving_look_at_target(requested, &view.camera, terrain.height_map())
             .unwrap();
     assert_eq!(
         projected, requested,
         "raw terrain observation is before constraints"
     );
-    let target = view.receiving_look_at(requested, map, &terrain).unwrap();
+    let target = view.receiving_look_at(requested, map, terrain.height_map()).unwrap();
     let cache = view.camera.constraint_bounds().unwrap();
     assert_eq!(target, cache.constrain(projected));
     assert!(

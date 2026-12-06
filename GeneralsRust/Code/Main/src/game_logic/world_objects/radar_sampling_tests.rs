@@ -141,7 +141,7 @@ fn radar_sampling_cached_grid_and_explicit_height_query_do_not_reenter_terrain_l
     let _writer = terrain_owner_handle.write().unwrap();
     let world = glam::Vec3::new(150.0, 0.0, 70.0);
     assert_eq!(
-        logic.terrain_height_at_with_terrain_logic(world, Some(&terrain)),
+        logic.terrain_height_with_geometry(world, terrain.geometry()),
         Some(logic.terrain.as_ref().unwrap().height_at_world(world))
     );
     let grid = logic

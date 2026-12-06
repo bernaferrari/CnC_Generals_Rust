@@ -1928,7 +1928,7 @@ impl CnCGameEngine {
             Ok(terrain) => crate::presentation_frame::receiving_look_at_target(
                 world_pos,
                 &self.game_logic.session_view.camera,
-                &terrain,
+                terrain.height_map(),
             ),
             Err(_) => Err("receiving LookAt terrain poisoned".into()),
         };

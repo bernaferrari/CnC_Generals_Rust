@@ -663,7 +663,7 @@ fn airborne_look_at_ray_hits_ground_plane() {
     let hit = crate::presentation_frame::receiving_look_at_target(
         Vec3::new(0., 80., 0.),
         &camera,
-        &terrain,
+        terrain.height_map(),
     )
     .unwrap();
     assert_eq!(hit.y, 0.);
@@ -671,7 +671,7 @@ fn airborne_look_at_ray_hits_ground_plane() {
     let off_axis = crate::presentation_frame::receiving_look_at_target(
         Vec3::new(40., 80., 0.),
         &camera,
-        &terrain,
+        terrain.height_map(),
     )
     .unwrap();
     assert!((off_axis.x - 40.).abs() < 0.01, "{off_axis:?}");

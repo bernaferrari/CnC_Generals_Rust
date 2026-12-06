@@ -39,7 +39,9 @@ fn receiving_cast_reads_restored_heights_and_misses_after_its_owner_resets() {
     };
     let start = Vector3::new(15.0, 15.0, 100.0);
     let end = Vector3::new(15.0, 15.0, -20.0);
-    let cast = |terrain: &super::super::TerrainLogic| terrain.cast_terrain_ray(start, end).unwrap();
+    let cast = |terrain: &super::super::TerrainLogic| {
+        terrain.height_map().cast_terrain_ray(start, end).unwrap()
+    };
     let mut receiving = loaded(8);
     let peer = loaded(16);
     assert_eq!(cast(&receiving).result.contact_point.z, 5.0);

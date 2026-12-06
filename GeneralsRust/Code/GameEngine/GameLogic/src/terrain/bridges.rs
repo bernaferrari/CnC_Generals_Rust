@@ -62,25 +62,13 @@ impl TerrainLogic {
         self.geometry.bridges.finish_damage_scan();
     }
 
-    /// Deck Z for a live host XZ sample (C++ XY). None when not on a live span.
-    pub fn host_deck_height_at(&self, world_x: f32, world_y: f32) -> Option<f32> {
-        let loc = Coord3D::new(world_x, world_y, 0.0);
-        let bridge = self.find_bridge_at(&loc)?;
-        if bridge.get_bridge_info().cur_damage_state == BodyDamageType::Rubble {
-            return None;
-        }
-        Some(bridge.get_bridge_height(&loc, None))
-    }
-
     pub fn bridge_damage_states_changed(&self) -> bool {
         self.geometry.bridges.damage_states_changed()
     }
 
     /// Find bridge at location
     pub fn find_bridge_at(&self, location: &Coord3D) -> Option<&Bridge> {
-        self.geometry.bridges
-            .iter()
-            .find(|bridge| bridge.is_point_on_bridge(location))
+        self.geometry.bridges.find_at(location)
     }
 
     /// Find bridge at location (mutable)

@@ -328,7 +328,7 @@ fn current_terrain_boundary_drives_recalculation_not_cached_host_world_bounds() 
     assert_eq!(terrain.get_active_boundary(), 0);
     let extent = terrain.get_extent();
     assert_eq!((extent.hi.x, extent.hi.y), (510., 470.));
-    let bounds = GameLogic::camera_bounds_for_terrain(&terrain);
+    let bounds = GameLogic::camera_bounds_for_terrain(terrain.geometry());
     assert_ne!(bounds, world.world_bounds());
     drop(terrain);
     world

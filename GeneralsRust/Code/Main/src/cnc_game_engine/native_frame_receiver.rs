@@ -208,7 +208,7 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
             impulse,
             native,
             world_bounds: self.world_bounds,
-            terrain: &terrain,
+            terrain: terrain.height_map(),
         };
         let source = &self.slave_source;
         let binding = self.slave_binding_key;

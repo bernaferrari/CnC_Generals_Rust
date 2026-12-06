@@ -1,8 +1,10 @@
 use super::*;
+use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::ini_game_data::{
     GlobalData as AuthoredGlobalData, MAX_GLOBAL_LIGHTS, TIME_OF_DAY_COUNT,
     TerrainLighting as AuthoredTerrainLighting, TimeOfDay,
 };
+use generals_sim::terrain::TerrainGeometry;
 use std::sync::Arc;
 
 /// GameData light frozen for Main's WGPU presentation path.
@@ -687,10 +689,9 @@ impl CoarseBridgeDeck {
 }
 
 fn coarse_bridge_decks(
-    terrain: &gamelogic::terrain::TerrainLogic,
+    geometry: &TerrainGeometry<AsciiString>,
 ) -> impl Iterator<Item = CoarseBridgeDeck> + '_ {
-    std::iter::successors(terrain.get_first_bridge(), |bridge| bridge.get_next())
-        .map(CoarseBridgeDeck::from_bridge)
+    geometry.bridges.iter().map(CoarseBridgeDeck::from_bridge)
 }
 
 pub(crate) struct CachedCoarseHeightGrid {
@@ -705,29 +706,29 @@ impl CachedCoarseHeightGrid {
     fn reuse(
         &self,
         owner: &Arc<std::sync::RwLock<gamelogic::terrain::TerrainLogic>>,
-        terrain: &gamelogic::terrain::TerrainLogic,
+        geometry: &TerrainGeometry<AsciiString>,
         bounds: (glam::Vec3, glam::Vec3),
     ) -> Option<CoarseHeightGrid> {
         (self.owner.as_ptr() == Arc::as_ptr(owner)
-            && self.height_revision == terrain.height_revision()
+            && self.height_revision == geometry.height_map.revision()
             && self.bounds == Self::bounds_key(bounds)
             // TerrainLogic's first matching span wins even when rubble.
             // Compare the live list in order, without allocating on a hit.
-            && coarse_bridge_decks(terrain).eq(self.bridges.iter().copied()))
+            && coarse_bridge_decks(geometry).eq(self.bridges.iter().copied()))
         .then(|| self.grid.clone())
     }
 
     fn new(
         owner: &Arc<std::sync::RwLock<gamelogic::terrain::TerrainLogic>>,
-        terrain: &gamelogic::terrain::TerrainLogic,
+        geometry: &TerrainGeometry<AsciiString>,
         bounds: (glam::Vec3, glam::Vec3),
         grid: CoarseHeightGrid,
     ) -> Self {
         Self {
             owner: Arc::downgrade(owner),
-            height_revision: terrain.height_revision(),
+            height_revision: geometry.height_map.revision(),
             bounds: Self::bounds_key(bounds),
-            bridges: coarse_bridge_decks(terrain).collect(),
+            bridges: coarse_bridge_decks(geometry).collect(),
             grid,
         }
     }
@@ -760,22 +761,23 @@ impl PresentationWorldEnv {
         let height_grid = {
             let owner = logic.world_services.terrain();
             let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
-            let has_core_grid = terrain.has_height_map();
+            let geometry = terrain.geometry();
+            let has_core_grid = geometry.height_map.has_height_map();
             let reused = logic
                 .cached_coarse_height_grid
                 .as_ref()
                 .filter(|_| has_core_grid)
-                .and_then(|cached| cached.reuse(owner, &terrain, bounds));
+                .and_then(|cached| cached.reuse(owner, geometry, bounds));
             if let Some(grid) = reused {
                 grid
             } else {
                 let grid = CoarseHeightGrid::sample(bounds, |world| {
-                    logic.terrain_height_at_with_terrain_logic(world, Some(&terrain))
+                    logic.terrain_height_with_geometry(world, geometry)
                 });
                 // Detached/no-map samplers have independent fallback sources.
                 // Keep their exact current query and drop any unloaded grid.
                 logic.cached_coarse_height_grid = has_core_grid
-                    .then(|| CachedCoarseHeightGrid::new(owner, &terrain, bounds, grid.clone()));
+                    .then(|| CachedCoarseHeightGrid::new(owner, geometry, bounds, grid.clone()));
                 grid
             }
         };
@@ -804,7 +806,7 @@ impl PresentationWorldEnv {
                 .read()
                 .unwrap_or_else(|error| error.into_inner());
             CoarseHeightGrid::sample((wmin, wmax), |world| {
-                logic.terrain_height_at_with_terrain_logic(world, Some(&terrain))
+                logic.terrain_height_with_geometry(world, terrain.geometry())
             })
         });
 
@@ -832,11 +834,12 @@ impl PresentationWorldEnv {
                 .terrain()
                 .read()
                 .unwrap_or_else(|error| error.into_inner());
+            let height_map = terrain.height_map();
             logic
-                .terrain_heightmap_snapshot_with_terrain_logic(&terrain)
+                .terrain_heightmap_snapshot_with_height_map(height_map)
                 .map(|heightmap| {
                     let mut snapshot = PresentationRuntimeHeightmap::from_height_map(&heightmap);
-                    snapshot.source_byte_heights = terrain.has_height_map();
+                    snapshot.source_byte_heights = height_map.has_height_map();
                     snapshot.adjust_cliff_textures = logic.lighting_rules().adjust_cliff_textures;
                     Arc::new(snapshot)
                 })

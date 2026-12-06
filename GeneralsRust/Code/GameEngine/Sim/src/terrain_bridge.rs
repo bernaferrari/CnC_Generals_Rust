@@ -692,6 +692,10 @@ impl<Name, Layer: Copy> BridgeList<Name, Layer> {
         std::iter::successors(self.first(), |bridge| bridge.get_next())
     }
 
+    pub fn find_at(&self, point: &Vec3) -> Option<&Bridge<Name, Layer>> {
+        self.iter().find(|bridge| bridge.is_point_on_bridge(point))
+    }
+
     pub fn for_each_mut(&mut self, mut visit: impl FnMut(&mut Bridge<Name, Layer>)) {
         let mut current = self.head.as_deref_mut();
         while let Some(bridge) = current {

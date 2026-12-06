@@ -47,7 +47,7 @@ fn provided_terrain_loan_never_reenters_driving_owner_lock() {
     other.load_map_geometry(map);
     let _writer = logic.world_services.terrain().write().unwrap();
     assert_eq!(
-        logic.terrain_height_at_with_terrain_logic(Vec3::new(15., 0., 15.), Some(&other)),
+        logic.terrain_height_with_geometry(Vec3::new(15., 0., 15.), other.geometry()),
         Some(15.)
     );
 }

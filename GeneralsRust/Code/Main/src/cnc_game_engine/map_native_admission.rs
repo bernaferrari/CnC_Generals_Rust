@@ -633,7 +633,7 @@ fn prepare_native_map_visual(
         .terrain()
         .read()
         .map_err(|_| "receiving map terrain poisoned")?;
-    let mut frozen = world.try_terrain_heightmap_snapshot_with_terrain_logic(&terrain)?;
+    let mut frozen = world.try_terrain_heightmap_snapshot_with_height_map(terrain.height_map())?;
     // Native admission precedes the TerrainData fold of this map's
     // BlendTileData, so the snapshot has no tile indices yet; C++
     // WorldHeightMap carries them with the heights. Without this every cell

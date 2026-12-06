@@ -3,7 +3,6 @@
 use super::*;
 use crate::system::map_loader::{BridgeData, MapData};
 use generals_sim::terrain::TerrainHeightMap;
-use glam::Vec3 as Vector3;
 
 impl TerrainLogic {
     pub fn new() -> Self {
@@ -647,11 +646,6 @@ impl TerrainLogic {
     /// Check clear line of sight
     pub fn is_clear_line_of_sight(&self, pos1: &Coord3D, pos2: &Coord3D) -> bool {
         self.geometry.height_map.is_clear_line_of_sight(pos1, pos2)
-    }
-
-    /// Cast against this instance's logical terrain in original XYZ space.
-    pub fn cast_terrain_ray(&self, start: Vector3, end: Vector3) -> Result<TerrainRayCast, String> {
-        self.geometry.height_map.cast_terrain_ray(start, end)
     }
 
     /// Get source filename

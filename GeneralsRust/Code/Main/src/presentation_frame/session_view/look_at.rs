@@ -1,6 +1,6 @@
 //! Immediate W3DView::lookAt geometry against the receiving terrain.
 use super::SessionView;
-use gamelogic::terrain::TerrainLogic;
+use generals_sim::terrain::TerrainHeightMap;
 use glam::Vec3;
 
 #[cfg(test)]
@@ -10,7 +10,7 @@ mod terrain_ray_tests;
 fn terrain_hit(
     start: Vec3,
     direction: Vec3,
-    terrain: &TerrainLogic,
+    terrain: &TerrainHeightMap,
 ) -> Result<Option<Vec3>, String> {
     // The collision component uses original XYZ (height Z). Main's completed
     // camera uses Y-up; convert once at this receiving-owner boundary.
@@ -26,7 +26,7 @@ fn terrain_hit(
 pub(crate) fn receiving_look_at_target(
     requested: Vec3,
     camera: &super::camera::SessionCamera,
-    terrain: &TerrainLogic,
+    terrain: &TerrainHeightMap,
 ) -> Result<Vec3, String> {
     if !requested.is_finite() {
         return Err("nonfinite receiving LookAt position".into());
@@ -64,7 +64,7 @@ impl SessionView {
         &mut self,
         requested: Vec3,
         bounds: (Vec3, Vec3),
-        terrain: &TerrainLogic,
+        terrain: &TerrainHeightMap,
     ) -> Result<Vec3, String> {
         self.receiving_look_at_with_sampler(requested, bounds, terrain, &mut |_| {
             super::camera::build::SlaveCameraSample::Unavailable(
@@ -76,7 +76,7 @@ impl SessionView {
         &mut self,
         requested: Vec3,
         bounds: (Vec3, Vec3),
-        terrain: &TerrainLogic,
+        terrain: &TerrainHeightMap,
         sample: &mut dyn FnMut(
             &crate::game_logic::mission_scripts::CameraSlaveModeRequest,
         ) -> super::camera::build::SlaveCameraSample,

@@ -49,13 +49,18 @@ impl PresentationTerrainCache {
                 .as_ref()
                 .is_some_and(|previous| Weak::ptr_eq(previous, &identity));
             let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
-            let revision = (self.revision, terrain.height_revision(), logic.lighting_rules().adjust_cliff_textures);
+            let height_map = terrain.height_map();
+            let revision = (
+                self.revision,
+                height_map.revision(),
+                logic.lighting_rules().adjust_cliff_textures,
+            );
             if !same_owner || self.cached_revision != Some(revision) {
                 self.runtime_heightmap = logic
-                    .terrain_heightmap_snapshot_with_terrain_logic(&terrain)
+                    .terrain_heightmap_snapshot_with_height_map(height_map)
                     .map(|heightmap| {
                         let mut snapshot = crate::presentation_frame::PresentationRuntimeHeightmap::from_height_map(&heightmap);
-                        snapshot.source_byte_heights = terrain.has_height_map();
+                        snapshot.source_byte_heights = height_map.has_height_map();
                         snapshot.adjust_cliff_textures = logic.lighting_rules().adjust_cliff_textures;
                         Arc::new(snapshot)
                     });

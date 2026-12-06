@@ -623,7 +623,7 @@ mod landmark_bridge_and_new_map_tests {
         let deck = owner
             .read()
             .ok()
-            .and_then(|tl| tl.host_deck_height_at(10.0, 20.0));
+            .and_then(|tl| tl.geometry().deck_height_at(10.0, 20.0));
         assert!(
             deck.is_some_and(|z| (z - 5.0).abs() < 0.05),
             "deck height must come from leftover landmark span, got {deck:?}"

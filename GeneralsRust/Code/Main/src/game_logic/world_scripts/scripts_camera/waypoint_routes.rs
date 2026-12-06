@@ -1,7 +1,8 @@
 //! Borrow the receiving graph once, carrying identities with its actual walk.
 use super::*;
 
-use generals_sim::terrain::WaypointRoute;
+use game_engine::common::ascii_string::AsciiString;
+use generals_sim::terrain::{TerrainGeometry, WaypointRoute};
 
 impl GameLogic {
     pub(in crate::game_logic) fn host_script_waypoint_route_from(
@@ -15,19 +16,19 @@ impl GameLogic {
         terrain
             .waypoints()
             .route_from(path_label, &pos, |location| {
-                self.project_waypoint_to_host(location, &terrain)
+                self.project_waypoint_to_host(location, terrain.geometry())
             })
     }
     /// Receiving ground and bridge sampling remains a world operation.
     pub(in crate::game_logic) fn project_waypoint_to_host(
         &self,
         loc: Vec3,
-        terrain: &gamelogic::terrain::TerrainLogic,
+        geometry: &TerrainGeometry<AsciiString>,
     ) -> Vec3 {
         let mut position = Vec3::new(loc.x, loc.z, loc.y);
-        if let Some(height) = self.terrain_height_at_with_terrain_logic(
+        if let Some(height) = self.terrain_height_with_geometry(
             Vec3::new(position.x, 0.0, position.z),
-            Some(terrain),
+            geometry,
         ) {
             position.y = height;
         }

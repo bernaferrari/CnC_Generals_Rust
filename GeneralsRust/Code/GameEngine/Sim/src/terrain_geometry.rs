@@ -55,6 +55,14 @@ impl<Name> TerrainGeometry<Name> {
         )
     }
 
+    /// The first covering bridge wins. A rubble span has no deck surface.
+    pub fn deck_height_at(&self, x: f32, y: f32) -> Option<f32> {
+        let point = Vec3::new(x, y, 0.0);
+        let bridge = self.bridges.find_at(&point)?;
+        (bridge.get_bridge_info().cur_damage_state != BodyDamageType::Rubble)
+            .then(|| bridge.get_bridge_height(&point, None))
+    }
+
     /// C++ TerrainLogic tests overlapping decks in bridge-list order.
     pub fn for_each_bridge_surface(
         &self,

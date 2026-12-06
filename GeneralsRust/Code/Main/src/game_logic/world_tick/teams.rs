@@ -1144,7 +1144,12 @@ impl GameLogic {
         if chain.is_empty() {
             return None;
         }
-        Some(chain.into_iter().map(|node| self.project_waypoint_to_host(*node.get_location(), &terrain)).collect())
+        Some(
+            chain
+                .into_iter()
+                .map(|node| self.project_waypoint_to_host(*node.get_location(), terrain.geometry()))
+                .collect(),
+        )
     }
 
     /// C++ `aiWander` / `aiPanic` follow the waypoint path as individuals.

@@ -1,7 +1,9 @@
 //! Additional `impl GameLogic` methods. Child of `game_logic.rs`.
 #![allow(unused_imports, non_snake_case)]
 use super::*;
+use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::system::game_type::Weather;
+use generals_sim::terrain::{TerrainGeometry, TerrainHeightMap};
 
 #[cfg(test)]
 #[path = "script_status_owner_tests.rs"]
@@ -642,39 +644,29 @@ if let Ok(mut list) = __arc_bind.write() {
     pub fn terrain_height_at(&self, world_pos: Vec3) -> Option<f32> {
         let owner = self.world_services.terrain();
         let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
-        self.terrain_height_at_with_terrain_logic(world_pos, Some(&terrain))
+        self.terrain_height_with_geometry(world_pos, terrain.geometry())
     }
 
-    pub(crate) fn terrain_height_at_with_terrain_logic(
+    pub(crate) fn terrain_height_with_geometry(
         &self,
         world_pos: Vec3,
-        terrain: Option<&gamelogic::terrain::TerrainLogic>,
+        geometry: &TerrainGeometry<AsciiString>,
     ) -> Option<f32> {
-        // None means no loan was supplied, not that this world has no map.
-        // In particular, older callers using read().ok() must not turn a
-        // poisoned known owner into stale detached ground or a missing deck.
-        if terrain.is_none() {
-            return self.terrain_height_at(world_pos);
-        }
-        // A supplied receiving loan must not reenter the same terrain lock.
-        let ground = self.terrain_ground_height_with_terrain_logic(world_pos, terrain);
-        // C++ getLayerHeight: non-rubble deck plane wins when the XY is on a span.
-        if let Some(tl) = terrain {
-            if let Some(deck) = tl.host_deck_height_at(world_pos.x, world_pos.z) {
-                if ground.map_or(true, |g| deck > g) {
-                    return Some(deck);
-                }
-            }
-        }
-        ground
+        let ground = self.terrain_ground_with_height_map(world_pos, &geometry.height_map);
+        // C++ getLayerHeight takes a non-rubble deck above the ground.
+        geometry
+            .deck_height_at(world_pos.x, world_pos.z)
+            .filter(|&deck| ground.is_none_or(|height| deck > height))
+            .or(ground)
     }
 
     /// C++ raw map ground sampling; no bridge layer or presentation remapping.
     pub(crate) fn raw_terrain_ground_height_at(&self, position: Vec3) -> f32 {
         let owner = self.world_services.terrain();
         let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
-        if terrain.has_height_map() {
-            return terrain.get_ground_height(position.x, position.z, None);
+        let height_map = terrain.height_map();
+        if height_map.has_height_map() {
+            return height_map.get_ground_height(position.x, position.z, None);
         }
         // Detached fixtures without an admitted Core map retain their raw
         // fixed-cell sampler. Loaded production never reads this copy.
@@ -693,16 +685,16 @@ if let Ok(mut list) = __arc_bind.write() {
     pub(crate) fn terrain_ground_height_at(&self, world_pos: Vec3) -> Option<f32> {
         let owner = self.world_services.terrain();
         let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
-        self.terrain_ground_height_with_terrain_logic(world_pos, Some(&terrain))
+        self.terrain_ground_with_height_map(world_pos, terrain.height_map())
     }
 
-    pub(crate) fn terrain_ground_height_with_terrain_logic(
+    pub(crate) fn terrain_ground_with_height_map(
         &self,
         world_pos: Vec3,
-        terrain: Option<&gamelogic::terrain::TerrainLogic>,
+        height_map: &TerrainHeightMap,
     ) -> Option<f32> {
-        if let Some(terrain) = terrain.filter(|terrain| terrain.has_height_map()) {
-            return Some(terrain.get_ground_height(world_pos.x, world_pos.z, None));
+        if height_map.has_height_map() {
+            return Some(height_map.get_ground_height(world_pos.x, world_pos.z, None));
         }
         // Preserve authored detached/no-map fixture behavior only. There is no
         // second height authority once this world admits its Core map.
@@ -776,7 +768,7 @@ if let Ok(mut list) = __arc_bind.write() {
         let owner = self.world_services.terrain();
         let terrain = owner.read().unwrap_or_else(|e| e.into_inner());
         self.underwater_surface_with_terrain_logic(world_pos, &terrain)
-            .or_else(|| self.terrain_height_at_with_terrain_logic(world_pos, Some(&terrain)))
+            .or_else(|| self.terrain_height_with_geometry(world_pos, terrain.geometry()))
     }
 
     /// Movement needs both heights from the same receiving terrain loan.
@@ -786,7 +778,7 @@ if let Ok(mut list) = __arc_bind.write() {
     ) -> (Option<f32>, Option<f32>) {
         let owner = self.world_services.terrain();
         let terrain = owner.read().unwrap_or_else(|e| e.into_inner());
-        let land = self.terrain_height_at_with_terrain_logic(world_pos, Some(&terrain));
+        let land = self.terrain_height_with_geometry(world_pos, terrain.geometry());
         let surface = self.underwater_surface_with_terrain_logic(world_pos, &terrain).or(land);
         (land, surface)
     }
@@ -886,33 +878,33 @@ if let Ok(mut list) = __arc_bind.write() {
     ) -> Option<game_client::terrain::height_map::HeightMap> {
         let owner = self.world_services.terrain();
         let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
-        self.terrain_heightmap_snapshot_with_terrain_logic(&terrain)
+        self.terrain_heightmap_snapshot_with_height_map(terrain.height_map())
     }
 
     /// Reuse the caller's actual receiving loan; the cache reads revision and
     /// freezes these exact bytes under one loan rather than recursively locking.
     #[cfg(feature = "game_client")]
-    pub(crate) fn terrain_heightmap_snapshot_with_terrain_logic(
+    pub(crate) fn terrain_heightmap_snapshot_with_height_map(
         &self,
-        terrain: &gamelogic::terrain::TerrainLogic,
+        height_map: &TerrainHeightMap,
     ) -> Option<game_client::terrain::height_map::HeightMap> {
-        self.try_terrain_heightmap_snapshot_with_terrain_logic(terrain)
+        self.try_terrain_heightmap_snapshot_with_height_map(height_map)
             .expect("admitted Core terrain byte grid must remain valid")
     }
 
     #[cfg(feature = "game_client")]
-    pub(crate) fn try_terrain_heightmap_snapshot_with_terrain_logic(
+    pub(crate) fn try_terrain_heightmap_snapshot_with_height_map(
         &self,
-        terrain: &gamelogic::terrain::TerrainLogic,
+        height_map: &TerrainHeightMap,
     ) -> Result<Option<game_client::terrain::height_map::HeightMap>, String> {
-        if terrain.has_height_map() {
-            let (width, height) = terrain.logic_height_map_extents();
+        if height_map.has_height_map() {
+            let (width, height) = height_map.extents();
             return crate::game_logic::terrain::TerrainData::heightmap_from_logic_samples(
                 self.terrain.as_ref(),
                 width,
                 height,
-                terrain.logic_height_map_border_size(),
-                terrain.logic_height_map_bytes(),
+                height_map.border_size(),
+                height_map.samples(),
             )
             .map(Some);
         }
@@ -1071,7 +1063,7 @@ if let Ok(mut list) = __arc_bind.write() {
                         origin.z + (y as f32 + 0.5) * grid_size,
                     );
                     samples
-                        .push(self.terrain_ground_height_with_terrain_logic(pos, Some(&terrain))?);
+                        .push(self.terrain_ground_with_height_map(pos, terrain.height_map())?);
                 }
             }
             return Some(samples);

@@ -80,9 +80,7 @@ mod query;
 mod terrain_ops;
 #[cfg(test)]
 mod terrain_ray;
-pub use generals_sim::terrain::{
-    TerrainHeightChange, TerrainHeightSamples, TerrainRayCast, source_height_cell_floor,
-};
+pub use generals_sim::terrain::TerrainHeightChange;
 
 #[cfg(test)]
 mod tests;
