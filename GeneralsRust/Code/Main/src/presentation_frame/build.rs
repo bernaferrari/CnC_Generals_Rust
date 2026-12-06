@@ -985,11 +985,7 @@ impl PresentationFrame {
                 // Wave 518: crate upgrades + enemy-near + armed residual.
                 weapon_crate_upgrade: obj.weapon_crate_upgrade(),
                 armor_crate_upgrade: obj.armor_crate_upgrade,
-                enemy_near: obj
-                    .enemy_near
-                    .as_ref()
-                    .map(|e| e.model_enemy_near || e.enemy_near)
-                    .unwrap_or(false),
+                enemy_near: obj.shows_enemy_near(),
                 armed: obj.armed_riders_upgrade_weapon_set
                     || (obj.occupants.len() > 0 && obj.passengers_allowed_to_fire),
                 camo_stealth_look: obj.camo_stealth_look,

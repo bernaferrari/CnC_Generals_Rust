@@ -133,9 +133,10 @@ impl UpdateModuleInterface for EnemyNearUpdate {
             Err(_) => return UpdateSleepTime::None,
         };
 
-        if self.enemy_near && !enemy_was_near {
+        let (near, clear) = generals_sim::object::proximity_updates::enemy_near_edges(enemy_was_near, self.enemy_near);
+        if near {
             obj.set_model_condition_state(MODELCONDITION_ENEMYNEAR);
-        } else if !self.enemy_near && enemy_was_near {
+        } else if clear {
             obj.clear_model_condition_state(MODELCONDITION_ENEMYNEAR);
         }
 

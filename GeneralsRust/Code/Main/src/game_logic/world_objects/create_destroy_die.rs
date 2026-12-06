@@ -2236,11 +2236,6 @@ impl GameLogic {
                 self.base_regenerate_reg.record_install();
             }
             object.install_default_auto_heal_if_needed();
-            object.install_enemy_near_if_needed();
-
-            if object.enemy_near.is_some() {
-                self.enemy_near_reg.record_install();
-            }
             object.install_animation_steering_if_needed();
             if object.animation_steering.is_some() {
                 self.animation_steering_reg.record_install();
@@ -2256,10 +2251,6 @@ impl GameLogic {
             object.install_radius_decal_update_if_needed();
             if object.radius_decal_update.is_some() {
                 self.radius_decal_update_reg.record_install();
-            }
-            object.install_checkpoint_update_if_needed();
-            if object.checkpoint_update.is_some() {
-                self.checkpoint_update_reg.record_install();
             }
             object.install_spectre_gunship_deployment_if_needed();
             if object.spectre_gunship_deployment.is_some() {
@@ -2533,7 +2524,16 @@ impl GameLogic {
                 object.status.parachute_roll_rate = roll;
                 object.set_drawable_hidden(true);
             }
+            let proximity = generals_sim::object::proximity_updates::ObjectProximityUpdates {
+                checkpoint: crate::game_logic::host_checkpoint_update::checkpoint_for_template(
+                    &object.template_name, object.vision_range,
+                ),
+                enemy_near: crate::game_logic::host_enemy_near::enemy_near_for_template(
+                    &object.template_name, object.vision_range,
+                ),
+            };
             let receipt = self.begin_host_object_constructor(object)?;
+            self.objects.replace_proximity_updates(id, proximity);
             // C++ AIUpdateInterface ctor chooses the NORMAL Locomotor set and
             // its current member before any onCreate callback (AIUpdate.cpp:278).
             self.choose_admitted_ai_locomotor(id);

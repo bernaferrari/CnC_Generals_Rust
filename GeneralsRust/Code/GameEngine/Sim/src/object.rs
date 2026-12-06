@@ -28,6 +28,7 @@ pub mod path_progression_xy;
 mod power_plant_rods;
 pub use power_plant_rods::PowerPlantRods;
 pub mod radar_extension;
+pub mod proximity_updates;
 mod roster;
 pub mod spawn_behavior;
 mod vision_spies;

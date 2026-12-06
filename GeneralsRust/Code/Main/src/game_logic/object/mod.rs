@@ -1744,10 +1744,6 @@ pub struct Object {
     /// C++ ModuleTag_DefaultAutoHealBehavior residual (trainable self-heal).
     #[serde(default)]
     pub default_auto_heal: Option<crate::game_logic::host_heal::HostDefaultAutoHealData>,
-    /// C++ EnemyNearUpdate residual (MODELCONDITION_ENEMYNEAR).
-    #[serde(default)]
-    pub enemy_near: Option<crate::game_logic::host_enemy_near::HostEnemyNearData>,
-
     /// C++ AnimationSteeringUpdate residual (Battle Bus turn anims).
     #[serde(default)]
     pub animation_steering:
@@ -1762,10 +1758,6 @@ pub struct Object {
     #[serde(default)]
     pub radius_decal_update:
         Option<crate::game_logic::host_radius_decal_update::HostRadiusDecalUpdateData>,
-    /// C++ CheckpointUpdate residual (ally gate).
-    #[serde(default)]
-    pub checkpoint_update:
-        Option<crate::game_logic::host_checkpoint_update::HostCheckpointUpdateData>,
     /// C++ SpectreGunshipDeploymentUpdate residual (CC spawns gunship).
     #[serde(default)]
     pub spectre_gunship_deployment: Option<

@@ -138,6 +138,22 @@ impl HostObjectStore {
         self.0.replace_special_power_construction_button(id, button);
     }
 
+    pub(crate) fn has_proximity_updates(&self) -> bool {
+        self.0.has_proximity_updates()
+    }
+
+    pub(crate) fn proximity_updates(&self, id: ObjectId) -> Option<&generals_sim::object::proximity_updates::ObjectProximityUpdates> {
+        self.0.proximity_updates(id)
+    }
+
+    pub(crate) fn proximity_updates_mut(&mut self, id: ObjectId) -> Option<&mut generals_sim::object::proximity_updates::ObjectProximityUpdates> {
+        self.0.proximity_updates_mut(id)
+    }
+
+    pub(crate) fn replace_proximity_updates(&mut self, id: ObjectId, state: generals_sim::object::proximity_updates::ObjectProximityUpdates) {
+        self.0.replace_proximity_updates(id, state);
+    }
+
     pub(crate) fn generated_minefield(&self, id: ObjectId) -> Option<&generals_sim::object::GeneratedMinefield> {
         self.0.generated_minefield(id)
     }
@@ -459,6 +475,10 @@ impl<'a> HostObjectRead<'a> {
 
     pub(crate) fn neutron_missile_flight(self, id: ObjectId) -> Option<&'a NeutronMissileFlight> {
         self.store.neutron_missile_flight(id)
+    }
+
+    pub(crate) fn proximity_updates(self, id: ObjectId) -> Option<&'a generals_sim::object::proximity_updates::ObjectProximityUpdates> {
+        self.store.proximity_updates(id)
     }
 
     pub(crate) fn generated_minefield(self, id: ObjectId) -> Option<&'a generals_sim::object::GeneratedMinefield> {

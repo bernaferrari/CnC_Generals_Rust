@@ -208,7 +208,7 @@ impl UpdateModuleInterface for CheckpointUpdate {
         self.check_for_allies_and_enemies();
 
         let change = (was_an_ally != self.ally_near) || (was_an_enemy != self.enemy_near);
-        let open = !self.enemy_near && self.ally_near;
+        let open = generals_sim::object::proximity_updates::checkpoint_open(self.ally_near, self.enemy_near);
 
         let me_arc = match (if self.object_id == crate::common::INVALID_ID {
             None

@@ -55,12 +55,10 @@ pub(crate) struct ObjectBehaviorRecords {
     pub(crate) fire_spread: Option<crate::game_logic::host_fire_spread::HostFireSpreadData>,
     pub(crate) base_regenerate: Option<crate::game_logic::host_base_regenerate::HostBaseRegenerateData>,
     pub(crate) default_auto_heal: Option<crate::game_logic::host_heal::HostDefaultAutoHealData>,
-    pub(crate) enemy_near: Option<crate::game_logic::host_enemy_near::HostEnemyNearData>,
     pub(crate) animation_steering: Option<AnimationSteering>,
     pub(crate) float_update: Option<crate::game_logic::host_float_update::HostFloatUpdateData>,
     pub(crate) prone_update: Option<crate::game_logic::host_prone_update::HostProneUpdateData>,
     pub(crate) radius_decal_update: Option<crate::game_logic::host_radius_decal_update::HostRadiusDecalUpdateData>,
-    pub(crate) checkpoint_update: Option<crate::game_logic::host_checkpoint_update::HostCheckpointUpdateData>,
     pub(crate) spectre_gunship_deployment: Option<crate::game_logic::host_spectre_gunship_deployment::HostSpectreGunshipDeploymentData>,
     pub(crate) spectre_gunship_update: Option<crate::game_logic::host_spectre_gunship_update::HostSpectreGunshipUpdateData>,
     pub(crate) smart_bomb_target_homing: Option<crate::game_logic::host_smart_bomb_target_homing::HostSmartBombTargetHomingData>,
@@ -130,12 +128,10 @@ impl ObjectBehaviorRecords {
             fire_spread: object.fire_spread.clone(),
             base_regenerate: object.base_regenerate.clone(),
             default_auto_heal: object.default_auto_heal.clone(),
-            enemy_near: object.enemy_near.clone(),
             animation_steering: object.animation_steering,
             float_update: object.float_update.clone(),
             prone_update: object.prone_update.clone(),
             radius_decal_update: object.radius_decal_update.clone(),
-            checkpoint_update: object.checkpoint_update.clone(),
             spectre_gunship_deployment: object.spectre_gunship_deployment.clone(),
             spectre_gunship_update: object.spectre_gunship_update.clone(),
             smart_bomb_target_homing: object.smart_bomb_target_homing.clone(),
@@ -338,9 +334,6 @@ impl ObjectBehaviorRecords {
         if let Some(saved) = self.default_auto_heal {
             object.default_auto_heal = Some(saved);
         }
-        if let Some(saved) = self.enemy_near {
-            object.enemy_near = Some(saved);
-        }
         if let Some(saved) = self.animation_steering {
             object.animation_steering = Some(saved);
         }
@@ -352,9 +345,6 @@ impl ObjectBehaviorRecords {
         }
         if let Some(saved) = self.radius_decal_update {
             object.radius_decal_update = Some(saved);
-        }
-        if let Some(saved) = self.checkpoint_update {
-            object.checkpoint_update = Some(saved);
         }
         if let Some(saved) = self.spectre_gunship_deployment {
             object.spectre_gunship_deployment = Some(saved);

@@ -2329,7 +2329,6 @@ fn archive_round_trips_countermeasures_proximity_updates_and_score_keeper() {
     use crate::game_logic::host_countermeasures::{
         HostCountermeasuresState, PendingCountermeasureFlareSpawn,
     };
-    use crate::game_logic::host_enemy_near::HostEnemyNearData;
 
     let mut source = GameLogic::new();
     for name in ["ArchiveJet", "ArchiveCheckpoint", "ArchiveWall"] {
@@ -2360,8 +2359,7 @@ fn archive_round_trips_countermeasures_proximity_updates_and_score_keeper() {
         PendingCountermeasureFlareSpawn { aircraft_id: jet, frame: 40, volley_index: 1 },
     ]);
     {
-        let object = source.host_object_mut(gate).expect("gate");
-        let mut data = object.checkpoint_update.clone().unwrap_or_else(HostCheckpointUpdateData::default);
+        let data = source.host_objects_mut().proximity_updates_mut(gate).unwrap().checkpoint.as_mut().unwrap();
         data.ally_near = true;
         data.scan_delay = 17;
         data.open = true;
@@ -2369,24 +2367,20 @@ fn archive_round_trips_countermeasures_proximity_updates_and_score_keeper() {
         data.max_minor_radius = -0.0;
         data.path_radius = 1.0e-42;
         data.vision_range = f32::MIN_POSITIVE;
-        object.checkpoint_update = Some(data);
     }
     {
-        let object = source.host_object_mut(wall).expect("wall");
-        let mut data = object.enemy_near.clone().unwrap_or_else(HostEnemyNearData::default);
+        let data = source.host_objects_mut().proximity_updates_mut(wall).unwrap().enemy_near.as_mut().unwrap();
         data.enemy_near = true;
         data.model_enemy_near = true;
         data.scan_delay = 11;
         data.vision_range = -0.0;
-        object.enemy_near = Some(data);
     }
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let checkpoint = snapshot.objects[&gate]
         .lifecycle
-        .checkpoint_update
-        .as_ref()
+        .proximity_updates.as_ref().unwrap().checkpoint.as_ref()
         .expect("checkpoint continuation on the gate");
     assert_eq!(checkpoint.max_minor_radius.to_bits(), (-0.0f32).to_bits());
     assert_eq!(checkpoint.path_radius.to_bits(), 1.0e-42f32.to_bits());
@@ -2418,12 +2412,12 @@ fn archive_round_trips_countermeasures_proximity_updates_and_score_keeper() {
     assert_eq!(loaded_flares.reaction_frame, 44);
     assert!(loaded_flares.reaction_armed);
     assert_eq!(receiving.countermeasures.pending_flare_spawns().len(), 1);
-    let checkpoint = receiving.host_object(gate).expect("gate").checkpoint_update.as_ref().expect("checkpoint");
+    let checkpoint = receiving.host_objects().proximity_updates(gate).unwrap().checkpoint.as_ref().expect("checkpoint");
     assert_eq!(checkpoint.max_minor_radius.to_bits(), (-0.0f32).to_bits());
     assert_eq!(checkpoint.path_radius.to_bits(), 1.0e-42f32.to_bits());
     assert_eq!(checkpoint.vision_range.to_bits(), f32::MIN_POSITIVE.to_bits());
     assert_eq!(checkpoint.door_anim, CheckpointDoorAnim::Opening);
-    let enemy = receiving.host_object(wall).expect("wall").enemy_near.as_ref().expect("enemy near");
+    let enemy = receiving.host_objects().proximity_updates(wall).unwrap().enemy_near.as_ref().expect("enemy near");
     assert!(enemy.enemy_near);
     assert_eq!(enemy.vision_range.to_bits(), (-0.0f32).to_bits());
     let player = receiving.get_player(0).expect("player");

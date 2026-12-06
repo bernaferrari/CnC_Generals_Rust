@@ -1843,10 +1843,13 @@ impl GameLogic {
     }
 
     pub(in super::super) fn update_checkpoint_update(&mut self) {
+        if !self.objects.has_proximity_updates() {
+            return;
+        }
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.is_alive() && o.checkpoint_update.is_some())
+            .filter(|(_, o)| o.is_alive() && self.objects.proximity_updates(o.id).is_some_and(|state| state.checkpoint.is_some()))
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
@@ -1854,7 +1857,7 @@ impl GameLogic {
                 let Some(obj) = self.objects.get(&id) else {
                     continue;
                 };
-                let Some(cp) = obj.checkpoint_update.as_ref() else {
+                let Some(cp) = self.objects.proximity_updates(id).and_then(|state| state.checkpoint.as_ref()) else {
                     continue;
                 };
                 (
@@ -1866,7 +1869,6 @@ impl GameLogic {
             };
 
             let scan = if needs_scan {
-                self.checkpoint_update_reg.record_scan();
                 let mut enemy = false;
                 let mut ally = false;
                 for (oid, o) in self.objects.registered() {
@@ -1893,43 +1895,13 @@ impl GameLogic {
                 None
             };
 
-            if let Some(obj) = self.objects.get_mut(&id) {
-                if let Some(cp) = obj.checkpoint_update.as_mut() {
-                    let was_open = cp.open;
-                    let changed = cp.tick(scan);
-                    if changed {
-                        if cp.open && !was_open {
-                            self.checkpoint_update_reg.record_open();
-                        } else if !cp.open && was_open {
-                            self.checkpoint_update_reg.record_close();
-                        }
-                        // Door model condition residual.
-                        if let Some(name) = cp.door_anim.model_condition() {
-                            if let Some(bit) =
-                                crate::game_logic::host_enum_table_residual::model_condition_bit_name_index(
-                                    name,
-                                )
-                            {
-                                // Clear both door bits then set active.
-                                if let Some(b) =
-                                    crate::game_logic::host_enum_table_residual::model_condition_bit_name_index(
-                                        "DOOR_1_OPENING",
-                                    )
-                                {
-                                    obj.model_condition_bits &= !(1u128 << b);
-                                }
-                                if let Some(b) =
-                                    crate::game_logic::host_enum_table_residual::model_condition_bit_name_index(
-                                        "DOOR_1_CLOSING",
-                                    )
-                                {
-                                    obj.model_condition_bits &= !(1u128 << b);
-                                }
-                                obj.model_condition_bits |= 1u128 << bit;
-                            }
-                        }
-                    }
-                }
+            let anim = self.objects.proximity_updates_mut(id)
+                .and_then(|state| state.checkpoint.as_mut())
+                .and_then(|state| state.tick(scan).then_some(state.door_anim));
+            if let Some(anim) = anim
+                && let Some(object) = self.objects.get_mut(&id)
+            {
+                object.set_checkpoint_door_anim(anim);
             }
         }
     }
@@ -2039,10 +2011,13 @@ impl GameLogic {
     }
 
     pub(in super::super) fn update_enemy_near(&mut self) {
+        if !self.objects.has_proximity_updates() {
+            return;
+        }
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.is_alive() && o.enemy_near.is_some())
+            .filter(|(_, o)| o.is_alive() && self.objects.proximity_updates(o.id).is_some_and(|state| state.enemy_near.is_some()))
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
@@ -2050,7 +2025,7 @@ impl GameLogic {
                 let Some(obj) = self.objects.get(&id) else {
                     continue;
                 };
-                let Some(en) = obj.enemy_near.as_ref() else {
+                let Some(en) = self.objects.proximity_updates(id).and_then(|state| state.enemy_near.as_ref()) else {
                     continue;
                 };
                 (
@@ -2062,7 +2037,6 @@ impl GameLogic {
             };
 
             let enemy_present = if needs_scan {
-                self.enemy_near_reg.record_scan();
                 let mut found = false;
                 for (oid, o) in self.objects.registered() {
                     if *oid == id || !o.is_alive() {
@@ -2081,15 +2055,13 @@ impl GameLogic {
                 None
             };
 
-            if let Some(obj) = self.objects.get_mut(&id) {
-                if let Some(en) = obj.enemy_near.as_mut() {
-                    let (near, clear) = en.tick(enemy_present);
-                    if near {
-                        self.enemy_near_reg.record_near();
-                    }
-                    if clear {
-                        self.enemy_near_reg.record_clear();
-                    }
+            if let Some(state) = self.objects.proximity_updates_mut(id)
+                .and_then(|state| state.enemy_near.as_mut())
+            {
+                state.tick(enemy_present);
+                let near = state.model_enemy_near || state.enemy_near;
+                if let Some(object) = self.objects.get_mut(&id) {
+                    object.set_enemy_near_model_condition(near);
                 }
             }
         }

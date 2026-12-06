@@ -92,6 +92,9 @@ impl SnapshotBuilder {
                     SaveLoadError::Corrupted(format!("lifecycle capture object {}: {error}", object.id.0))
                 })?;
                 lifecycle.runtime = Box::new(super::object_runtime::ObjectRuntimeSnapshot::capture(game_logic, object)?);
+                lifecycle.proximity_updates = game_logic.host_objects().proximity_updates(object.id).cloned();
+                lifecycle.validate_proximity_updates()
+                    .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
                 Box::new(lifecycle)
             },
             spawn_behavior: super::spawn_behavior_persist::capture(game_logic, object),

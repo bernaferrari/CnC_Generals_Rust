@@ -208,14 +208,12 @@ impl GameLogic {
             tensile_formation_reg: crate::game_logic::host_tensile_formation::HostTensileFormationRegistry::new(),
             status_bits_upgrade_reg: crate::game_logic::host_status_bits_upgrade::HostStatusBitsUpgradeRegistry::new(),
             base_regenerate_reg: crate::game_logic::host_base_regenerate::HostBaseRegenerateRegistry::new(),
-            enemy_near_reg: crate::game_logic::host_enemy_near::HostEnemyNearRegistry::new(),
             passengers_fire_upgrade_reg: crate::game_logic::host_passengers_fire_upgrade::HostPassengersFireUpgradeRegistry::new(),
             animation_steering_reg: crate::game_logic::host_animation_steering::HostAnimationSteeringRegistry::new(),
             active_shroud_upgrade_reg: crate::game_logic::host_active_shroud_upgrade::HostActiveShroudUpgradeRegistry::new(),
             float_update_reg: crate::game_logic::host_float_update::HostFloatUpdateRegistry::new(),
             prone_update_reg: crate::game_logic::host_prone_update::HostProneUpdateRegistry::new(),
             radius_decal_update_reg: crate::game_logic::host_radius_decal_update::HostRadiusDecalUpdateRegistry::new(),
-            checkpoint_update_reg: crate::game_logic::host_checkpoint_update::HostCheckpointUpdateRegistry::new(),
             spectre_gunship_deployment_reg: crate::game_logic::host_spectre_gunship_deployment::HostSpectreGunshipDeploymentRegistry::new(),
             smart_bomb_target_homing_reg: crate::game_logic::host_smart_bomb_target_homing::HostSmartBombTargetHomingRegistry::new(),
             ocl_special_power_reg: crate::game_logic::host_ocl_special_power::HostOclSpecialPowerRegistry::new(),
@@ -1022,14 +1020,12 @@ impl GameLogic {
         self.tensile_formation_reg.clear();
         self.status_bits_upgrade_reg.clear();
         self.base_regenerate_reg.clear();
-        self.enemy_near_reg.clear();
         self.passengers_fire_upgrade_reg.clear();
         self.animation_steering_reg.clear();
         self.active_shroud_upgrade_reg.clear();
         self.float_update_reg.clear();
         self.prone_update_reg.clear();
         self.radius_decal_update_reg.clear();
-        self.checkpoint_update_reg.clear();
         self.spectre_gunship_deployment_reg.clear();
         self.smart_bomb_target_homing_reg.clear();
         self.ocl_special_power_reg.clear();

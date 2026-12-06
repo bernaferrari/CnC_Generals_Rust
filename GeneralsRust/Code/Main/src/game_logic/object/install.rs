@@ -637,21 +637,6 @@ impl Object {
         }
     }
 
-    pub fn install_checkpoint_update_if_needed(&mut self) {
-        if self.checkpoint_update.is_some() {
-            return;
-        }
-        if let Some(mut data) =
-            crate::game_logic::host_checkpoint_update::HostCheckpointUpdateData::for_template(
-                &self.template_name,
-                self.vision_range,
-            )
-        {
-            data.vision_range = self.vision_range.max(data.vision_range);
-            self.checkpoint_update = Some(data);
-        }
-    }
-
     pub fn install_spectre_gunship_deployment_if_needed(&mut self) {
         if self.spectre_gunship_deployment.is_some() {
             return;
@@ -789,18 +774,6 @@ impl Object {
             rd.kill_radius_decal();
         }
         self.status.attacking = false;
-    }
-
-    pub fn install_enemy_near_if_needed(&mut self) {
-        if self.enemy_near.is_some() {
-            return;
-        }
-        if let Some(data) = crate::game_logic::host_enemy_near::HostEnemyNearData::for_template(
-            &self.template_name,
-            self.vision_range,
-        ) {
-            self.enemy_near = Some(data);
-        }
     }
 
     pub fn install_base_regenerate_if_needed(&mut self) {

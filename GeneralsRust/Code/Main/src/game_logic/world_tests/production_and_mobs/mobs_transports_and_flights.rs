@@ -702,12 +702,12 @@ fn checkpoint_opens_for_ally_closes_for_enemy() {
     {
         let g = logic.host_object_mut(gate).unwrap();
         g.vision_range = 150.0;
-        if let Some(cp) = g.checkpoint_update.as_mut() {
+        if let Some(cp) = logic.host_objects_mut().proximity_updates_mut(gate).and_then(|state| state.checkpoint.as_mut()) {
             cp.vision_range = 150.0;
             cp.scan_delay = 0;
         }
     }
-    assert!(logic.host_object(gate).unwrap().checkpoint_update.is_some());
+    assert!(logic.host_objects().proximity_updates(gate).unwrap().checkpoint.is_some());
 
     let ally = logic
         .create_object("TestInfantry", Team::USA, Vec3::new(40.0, 0.0, 0.0))
@@ -716,34 +716,39 @@ fn checkpoint_opens_for_ally_closes_for_enemy() {
     logic.update_checkpoint_update();
     assert!(
         logic
-            .host_object(gate)
-            .and_then(|o| o.checkpoint_update.as_ref().map(|c| c.open && c.ally_near))
+            .host_objects().proximity_updates(gate)
+            .and_then(|state| state.checkpoint.as_ref().map(|c| c.open && c.ally_near))
             .unwrap_or(false),
         "ally near must open checkpoint"
     );
-    assert!(logic.checkpoint_update_reg.opens >= 1);
+    assert!(logic.host_objects().proximity_updates(gate).unwrap().checkpoint.as_ref().unwrap().path_radius < 10.0);
+    let opening = crate::game_logic::host_enum_table_residual::model_condition_bit_name_index("DOOR_1_OPENING").unwrap();
+    assert_ne!(logic.host_object(gate).unwrap().model_condition_bits & (1u128 << opening), 0);
 
     let enemy = logic
         .create_object("TestInfantry", Team::GLA, Vec3::new(30.0, 0.0, 0.0))
         .expect("enemy");
     let _ = enemy;
     {
-        let g = logic.host_object_mut(gate).unwrap();
-        if let Some(cp) = g.checkpoint_update.as_mut() {
+        if let Some(cp) = logic.host_objects_mut().proximity_updates_mut(gate).and_then(|state| state.checkpoint.as_mut()) {
             cp.scan_delay = 0;
         }
     }
     logic.update_checkpoint_update();
     assert!(
         logic
-            .host_object(gate)
-            .and_then(|o| o
-                .checkpoint_update
+            .host_objects().proximity_updates(gate)
+            .and_then(|state| state
+                .checkpoint
                 .as_ref()
                 .map(|c| !c.open && c.enemy_near))
             .unwrap_or(false),
         "enemy near must close checkpoint"
     );
+    let closing = crate::game_logic::host_enum_table_residual::model_condition_bit_name_index("DOOR_1_CLOSING").unwrap();
+    let bits = logic.host_object(gate).unwrap().model_condition_bits;
+    assert_eq!(bits & (1u128 << opening), 0);
+    assert_ne!(bits & (1u128 << closing), 0);
 }
 
 #[test]
@@ -2598,14 +2603,13 @@ fn enemy_near_wall_sets_model_condition_on_scan() {
         .create_object("AmericaWallSegment", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("wall");
     {
-        let w = logic.host_object_mut(wall).unwrap();
-        if let Some(en) = w.enemy_near.as_mut() {
+        logic.host_object_mut(wall).unwrap().vision_range = 200.0;
+        if let Some(en) = logic.host_objects_mut().proximity_updates_mut(wall).and_then(|state| state.enemy_near.as_mut()) {
             en.vision_range = 200.0;
             en.scan_delay = 0;
         }
-        w.vision_range = 200.0;
     }
-    assert!(logic.host_object(wall).unwrap().enemy_near.is_some());
+    assert!(logic.host_objects().proximity_updates(wall).unwrap().enemy_near.is_some());
 
     let enemy = logic
         .create_object("TestInfantry", Team::GLA, Vec3::new(50.0, 0.0, 0.0))
@@ -2615,15 +2619,15 @@ fn enemy_near_wall_sets_model_condition_on_scan() {
     logic.update_enemy_near();
     assert!(
         logic
-            .host_object(wall)
-            .and_then(|o| o
+            .host_objects().proximity_updates(wall)
+            .and_then(|state| state
                 .enemy_near
                 .as_ref()
                 .map(|e| e.enemy_near && e.model_enemy_near))
             .unwrap_or(false),
         "enemy in vision must set ENEMYNEAR residual"
     );
-    assert!(logic.enemy_near_reg.became_near >= 1);
+    assert!(logic.host_object(wall).unwrap().shows_enemy_near());
 }
 
 #[test]

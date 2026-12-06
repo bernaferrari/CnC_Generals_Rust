@@ -3,6 +3,7 @@ use crate::game_logic::host_checkpoint_update::CheckpointDoorAnim;
 use crate::game_logic::host_countermeasures::{
     HostCountermeasuresState, PendingCountermeasureFlareSpawn,
 };
+use crate::game_logic::host_enemy_near::ENEMY_NEAR_MODEL_CONDITION;
 use crate::game_logic::host_enum_table_residual::model_condition_bit_name_index;
 use crate::game_logic::{Player, Team, ThingTemplate};
 use glam::Vec3;
@@ -54,31 +55,38 @@ fn snapshot_round_trips_flare_gate_and_wall_latch() {
         }]);
 
     {
-        let object = source.host_object_mut(gate).expect("gate");
-        let mut data = object
-            .checkpoint_update
-            .clone()
-            .unwrap_or_else(HostCheckpointUpdateData::default);
-        data.enemy_near = false;
+        let data = source
+            .host_objects_mut()
+            .proximity_updates_mut(gate)
+            .unwrap()
+            .checkpoint
+            .as_mut()
+            .unwrap();
         data.ally_near = true;
         data.scan_delay = 17;
         data.open = true;
         data.door_anim = CheckpointDoorAnim::Opening;
         data.path_radius = 3.5;
-        apply_checkpoint_door_bits(object, &data);
-        object.checkpoint_update = Some(data);
+        source
+            .host_object_mut(gate)
+            .unwrap()
+            .set_checkpoint_door_anim(CheckpointDoorAnim::Opening);
     }
     {
-        let object = source.host_object_mut(wall).expect("wall");
-        let mut data = object
+        let data = source
+            .host_objects_mut()
+            .proximity_updates_mut(wall)
+            .unwrap()
             .enemy_near
-            .clone()
-            .unwrap_or_else(HostEnemyNearData::default);
+            .as_mut()
+            .unwrap();
         data.enemy_near = true;
         data.model_enemy_near = true;
         data.scan_delay = 11;
-        apply_enemy_near_bits(object, &data);
-        object.enemy_near = Some(data);
+        source
+            .host_object_mut(wall)
+            .unwrap()
+            .set_enemy_near_model_condition(true);
     }
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
@@ -86,10 +94,21 @@ fn snapshot_round_trips_flare_gate_and_wall_latch() {
     assert!(
         snapshot.objects[&gate]
             .lifecycle
-            .checkpoint_update
+            .proximity_updates
+            .as_ref()
+            .unwrap()
+            .checkpoint
             .is_some()
     );
-    assert!(snapshot.objects[&wall].lifecycle.enemy_near.is_some());
+    assert!(
+        snapshot.objects[&wall]
+            .lifecycle
+            .proximity_updates
+            .as_ref()
+            .unwrap()
+            .enemy_near
+            .is_some()
+    );
 
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(0, Team::USA, "USA", true));
@@ -100,7 +119,10 @@ fn snapshot_round_trips_flare_gate_and_wall_latch() {
     let saved_gate = snapshot.objects.get_mut(&gate).expect("gate snapshot");
     let checkpoint = saved_gate
         .lifecycle
-        .checkpoint_update
+        .proximity_updates
+        .as_mut()
+        .unwrap()
+        .checkpoint
         .as_mut()
         .expect("gate latch");
     checkpoint.path_radius = f32::NAN;
@@ -122,7 +144,10 @@ fn snapshot_round_trips_flare_gate_and_wall_latch() {
         .get_mut(&gate)
         .expect("gate snapshot")
         .lifecycle
-        .checkpoint_update
+        .proximity_updates
+        .as_mut()
+        .unwrap()
+        .checkpoint
         .as_mut()
         .expect("gate latch")
         .path_radius = 3.5;
@@ -157,8 +182,11 @@ fn snapshot_round_trips_flare_gate_and_wall_latch() {
     assert_eq!(restored.countermeasures.ensure(raptor).available, 12);
 
     let loaded_gate = restored.host_object(gate).expect("restored gate");
-    let cp = loaded_gate
-        .checkpoint_update
+    let cp = restored
+        .host_objects()
+        .proximity_updates(gate)
+        .unwrap()
+        .checkpoint
         .as_ref()
         .expect("checkpoint latch");
     assert!(!cp.enemy_near);
@@ -176,7 +204,13 @@ fn snapshot_round_trips_flare_gate_and_wall_latch() {
     }
 
     let loaded_wall = restored.host_object(wall).expect("restored wall");
-    let en = loaded_wall.enemy_near.as_ref().expect("enemy-near latch");
+    let en = restored
+        .host_objects()
+        .proximity_updates(wall)
+        .unwrap()
+        .enemy_near
+        .as_ref()
+        .expect("enemy-near latch");
     assert!(en.enemy_near);
     assert!(en.model_enemy_near);
     assert_eq!(en.scan_delay, 11);

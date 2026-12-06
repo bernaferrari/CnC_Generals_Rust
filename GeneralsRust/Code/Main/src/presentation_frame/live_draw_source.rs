@@ -157,10 +157,7 @@ pub(super) fn object_condition_facts(
         disabled: obj.is_disabled(),
         disguised: obj.status.disguised,
         dock_kind: obj.thing().template.dock_kind,
-        enemy_near: obj
-            .enemy_near
-            .as_ref()
-            .is_some_and(|e| e.model_enemy_near || e.enemy_near),
+        enemy_near: obj.shows_enemy_near(),
         front_crushed: obj.front_crushed,
         is_deployed: obj.status.deployed,
         is_firing_weapon: obj.status.is_firing_weapon,

@@ -82,6 +82,7 @@ pub struct ObjectRoster<T> {
     airfield_pending_helipad_exits: FxHashMap<ObjectId, ObjectId>,
     // New sparse components belong below this line; keep each lifetime-owned
     // migration in its own conflict-reduced block.
+    proximity_updates: FxHashMap<ObjectId, super::proximity_updates::ObjectProximityUpdates>,
     registration_order: Vec<ObjectId>,
     /// Reused across ordered mutable scans while list membership is stable.
     registration_positions: Option<FxHashMap<ObjectId, usize>>,
@@ -123,6 +124,7 @@ impl<T> Default for ObjectRoster<T> {
             generated_minefields: FxHashMap::default(),
             power_plant_rods: FxHashMap::default(),
             airfield_pending_helipad_exits: FxHashMap::default(),
+            proximity_updates: FxHashMap::default(),
             registration_order: Vec::new(),
             registration_positions: None,
             #[cfg(any(test, feature = "test-object-roster"))]
@@ -286,6 +288,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.power_plant_rods.remove(&id);
         self.airfield_pending_helipad_exits.remove(&id);
         self.construction_audio_loops.remove(&id);
+        self.proximity_updates.remove(&id);
         self.map.insert(id, Box::new(object)).map(|object| *object)
     }
 
@@ -310,6 +313,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.power_plant_rods.remove(id);
         self.airfield_pending_helipad_exits.remove(id);
         self.construction_audio_loops.remove(id);
+        self.proximity_updates.remove(id);
         self.mark_objects_mutably_accessed();
         let count = self.registration_order.len();
         self.registration_order.retain(|existing| existing != id);
@@ -331,6 +335,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.power_plant_rods.clear();
         self.airfield_pending_helipad_exits.clear();
         self.construction_audio_loops.clear();
+        self.proximity_updates.clear();
         self.registration_order.clear();
         self.registration_positions = None;
         self.ordinary_lookup_hidden_ids = None;
@@ -458,6 +463,26 @@ impl<T: RosterEntry> ObjectRoster<T> {
             self.special_power_construction_buttons.insert(id, button);
         } else {
             self.special_power_construction_buttons.remove(&id);
+        }
+    }
+
+    pub fn has_proximity_updates(&self) -> bool {
+        !self.proximity_updates.is_empty()
+    }
+
+    pub fn proximity_updates(&self, id: ObjectId) -> Option<&super::proximity_updates::ObjectProximityUpdates> {
+        self.proximity_updates.get(&id)
+    }
+
+    pub fn proximity_updates_mut(&mut self, id: ObjectId) -> Option<&mut super::proximity_updates::ObjectProximityUpdates> {
+        self.proximity_updates.get_mut(&id)
+    }
+
+    pub fn replace_proximity_updates(&mut self, id: ObjectId, state: super::proximity_updates::ObjectProximityUpdates) {
+        if state.is_empty() {
+            self.proximity_updates.remove(&id);
+        } else if self.map.contains_key(&id) {
+            self.proximity_updates.insert(id, state);
         }
     }
 
@@ -1149,5 +1174,28 @@ mod tests {
         }
         assert_eq!(roster.get(&surviving_id).unwrap().hits, 11);
         assert_eq!(roster.get(&constructor_id).unwrap().hits, 21);
+    }
+
+    #[test]
+    fn proximity_state_is_isolated_and_cleared_on_id_reuse() {
+        let id = ObjectId(7);
+        use crate::object::proximity_updates::{EnemyNearUpdateState, ObjectProximityUpdates};
+
+        let mut source = ObjectRoster::default();
+        let mut peer = ObjectRoster::default();
+        source.admit(id, Entry::new(id));
+        peer.admit(id, Entry::new(id));
+        let mut enemy = EnemyNearUpdateState::new(100.0);
+        enemy.force_scan(true);
+        source.replace_proximity_updates(id, ObjectProximityUpdates {
+            checkpoint: None,
+            enemy_near: Some(enemy),
+        });
+        assert!(source.has_proximity_updates());
+        assert!(peer.proximity_updates(id).is_none());
+        source.remove_owned(&id).unwrap();
+        source.admit(id, Entry::new(id));
+        assert!(source.proximity_updates(id).is_none());
+        assert!(!source.has_proximity_updates());
     }
 }

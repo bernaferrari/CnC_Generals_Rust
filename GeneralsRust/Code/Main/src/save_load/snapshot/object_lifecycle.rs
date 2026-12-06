@@ -3,8 +3,6 @@
 //! C++ Object::xfer restores each authored module after the Object header.
 //! The Rust world schema stores the same continuations as typed fields.
 
-use crate::game_logic::host_checkpoint_update::HostCheckpointUpdateData;
-use crate::game_logic::host_enemy_near::{ENEMY_NEAR_MODEL_CONDITION, HostEnemyNearData};
 use crate::game_logic::object::{ObjectBehaviorRecords, ObjectLifecycleComponents};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
@@ -28,8 +26,8 @@ pub struct ObjectLifecycleSnapshot {
     /// C++ TransportContain::m_frameExitNotBusy, zero until an exit is busy.
     pub(crate) frame_exit_not_busy: u32,
     pub(crate) repair_dock: Option<RepairDockSnapshot>,
-    pub(crate) checkpoint_update: Option<HostCheckpointUpdateData>,
-    pub(crate) enemy_near: Option<HostEnemyNearData>,
+    pub(crate) proximity_updates:
+        Option<generals_sim::object::proximity_updates::ObjectProximityUpdates>,
     pub(crate) behaviors: Box<ObjectBehaviorRecords>,
     pub(crate) components: ObjectLifecycleComponents,
 }
@@ -227,7 +225,10 @@ impl ObjectLifecycleSnapshot {
     }
 
     pub(crate) fn validate_proximity_updates(&self) -> Result<(), ObjectLifecycleError> {
-        if self.checkpoint_update.as_ref().is_some_and(|data| {
+        let Some(proximity) = &self.proximity_updates else {
+            return Ok(());
+        };
+        if proximity.checkpoint.as_ref().is_some_and(|data| {
             !data.max_minor_radius.is_finite()
                 || !data.path_radius.is_finite()
                 || !data.vision_range.is_finite()
@@ -236,7 +237,7 @@ impl ObjectLifecycleSnapshot {
                 component: "CheckpointUpdate",
             });
         }
-        if self
+        if proximity
             .enemy_near
             .as_ref()
             .is_some_and(|data| !data.vision_range.is_finite())
@@ -249,49 +250,20 @@ impl ObjectLifecycleSnapshot {
     }
 
     pub(super) fn apply_proximity_updates(&self, id: ObjectId, world: &mut GameLogic) {
-        if self.checkpoint_update.is_none() && self.enemy_near.is_none() {
+        let Some(proximity) = &self.proximity_updates else {
             return;
-        }
+        };
         if let Some(object) = world.host_object_mut(id) {
-            if let Some(data) = &self.checkpoint_update {
-                apply_checkpoint_door_bits(object, data);
-                object.checkpoint_update = Some(data.clone());
+            if let Some(data) = &proximity.checkpoint {
+                object.set_checkpoint_door_anim(data.door_anim);
             }
-            if let Some(data) = &self.enemy_near {
-                apply_enemy_near_bits(object, data);
-                object.enemy_near = Some(data.clone());
+            if let Some(data) = &proximity.enemy_near {
+                object.set_enemy_near_model_condition(data.model_enemy_near || data.enemy_near);
             }
         }
-    }
-}
-
-fn apply_checkpoint_door_bits(
-    object: &mut crate::game_logic::Object,
-    data: &HostCheckpointUpdateData,
-) {
-    use crate::game_logic::host_enum_table_residual::model_condition_bit_name_index;
-    if let Some(bit) = model_condition_bit_name_index("DOOR_1_OPENING") {
-        object.model_condition_bits &= !(1u128 << bit);
-    }
-    if let Some(bit) = model_condition_bit_name_index("DOOR_1_CLOSING") {
-        object.model_condition_bits &= !(1u128 << bit);
-    }
-    if let Some(name) = data.door_anim.model_condition() {
-        if let Some(bit) = model_condition_bit_name_index(name) {
-            object.model_condition_bits |= 1u128 << bit;
-        }
-    }
-}
-
-fn apply_enemy_near_bits(object: &mut crate::game_logic::Object, data: &HostEnemyNearData) {
-    use crate::game_logic::host_enum_table_residual::model_condition_bit_name_index;
-    let Some(bit) = model_condition_bit_name_index(ENEMY_NEAR_MODEL_CONDITION) else {
-        return;
-    };
-    if data.model_enemy_near || data.enemy_near {
-        object.model_condition_bits |= 1u128 << bit;
-    } else {
-        object.model_condition_bits &= !(1u128 << bit);
+        world
+            .host_objects_mut()
+            .replace_proximity_updates(id, proximity.clone());
     }
 }
 

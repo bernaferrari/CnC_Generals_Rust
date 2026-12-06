@@ -337,7 +337,6 @@ pub struct GameLogic {
     pub(super) base_regenerate_reg:
         crate::game_logic::host_base_regenerate::HostBaseRegenerateRegistry,
     /// C++ EnemyNearUpdate residual counters.
-    pub(super) enemy_near_reg: crate::game_logic::host_enemy_near::HostEnemyNearRegistry,
     /// C++ PassengersFireUpgrade residual counters.
     pub(super) passengers_fire_upgrade_reg:
         crate::game_logic::host_passengers_fire_upgrade::HostPassengersFireUpgradeRegistry,
@@ -355,8 +354,6 @@ pub struct GameLogic {
     pub(super) radius_decal_update_reg:
         crate::game_logic::host_radius_decal_update::HostRadiusDecalUpdateRegistry,
     /// C++ CheckpointUpdate residual counters.
-    pub(super) checkpoint_update_reg:
-        crate::game_logic::host_checkpoint_update::HostCheckpointUpdateRegistry,
     /// C++ SpectreGunshipDeploymentUpdate residual counters.
     pub(super) spectre_gunship_deployment_reg:
         crate::game_logic::host_spectre_gunship_deployment::HostSpectreGunshipDeploymentRegistry,

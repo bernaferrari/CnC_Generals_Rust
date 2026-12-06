@@ -43,12 +43,10 @@ impl Object {
                 last_repair: self.repair_dock_cache.last_repair,
                 health_per_frame_bits: self.repair_dock_cache.health_per_frame.to_bits(),
             }),
-            checkpoint_update: self.checkpoint_update.clone(),
-            enemy_near: self.enemy_near.clone(),
+            proximity_updates: None,
             behaviors: Box::new(ObjectBehaviorRecords::capture(self)?),
             components: ObjectLifecycleComponents::capture(self)?,
         };
-        snapshot.validate_proximity_updates()?;
         snapshot.validate_slow_death()?;
         snapshot.validate_battle_bus()?;
         Ok(snapshot)
