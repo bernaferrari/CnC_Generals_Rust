@@ -30,6 +30,8 @@ pub struct PendingWeaponVisualDispatchCapture {
     pub target_id: Option<ObjectId>,
     pub target_pos: Option<[f32; 3]>,
     pub is_contact_weapon: bool,
+    /// A private weapon supplies FireFX speed and radius outside the WeaponSet.
+    pub temporary_weapon_fx_parameters: Option<(f32, f32)>,
     pub ammo_at_capture: Option<u32>,
     pub stealthed_at_capture: bool,
     pub template_name: String,
@@ -174,6 +176,7 @@ impl Object {
                 || (fallback_range - 2.5) < 10.0,
                 WeaponTemplate::is_contact_weapon,
             ),
+            temporary_weapon_fx_parameters: None,
             ammo_at_capture: ammo,
             stealthed_at_capture: self.status.stealthed,
             template_name: self.template_name.clone(),
@@ -189,7 +192,8 @@ impl Object {
 
     pub fn capture_pending_temporary_weapon_visual_dispatch(
         &mut self,
-        weapon_template_name: &str,
+        rule: &WeaponTemplate,
+        damage_radius: f32,
         current_barrel: i32,
         suspend_fx_frame: u32,
         ammo_in_clip: Option<u32>,
@@ -197,13 +201,12 @@ impl Object {
         target_pos: Vec3,
     ) -> bool {
         let fired_barrel = u8::try_from(current_barrel.max(0)).unwrap_or(0);
-        let rule = compatibility_weapon_rule(weapon_template_name);
-        let selected_fx = rule
-            .as_deref()
-            .map_or("", |rule| {
-                select_weapon_template_fx(rule, self.experience.level, false).trim()
-            })
-            .to_owned();
+        let selected_fx = select_weapon_template_fx(rule, self.experience.level, false).to_owned();
+        let speed = if rule.weapon_speed > 0.0 && rule.weapon_speed < 999_000.0 {
+            rule.weapon_speed
+        } else {
+            0.0
+        };
         let source_pos = self.get_position();
         self.pending_weapon_visual_capture = Some(PendingWeaponVisualDispatchCapture {
             weapon_slot: WeaponSlotType::Primary,
@@ -213,18 +216,17 @@ impl Object {
             source_is_detected: self.status.detected,
             source_is_disguised: self.status.disguised,
             source_is_mine: self.is_kind_of(KindOf::Mine),
-            weapon_plays_fx_when_stealthed: rule
-                .as_ref()
-                .is_some_and(|rule| rule.play_fx_when_stealthed),
+            weapon_plays_fx_when_stealthed: rule.play_fx_when_stealthed,
             selected_fx_is_present: !selected_fx.is_empty(),
             logic_frame,
             suspend_fx_frame,
-            recoil_amount: rule.as_ref().map_or(0.0, |rule| rule.weapon_recoil),
+            recoil_amount: rule.weapon_recoil,
             source_orientation: self.get_orientation(),
             source_pos: [source_pos.x, source_pos.y, source_pos.z],
             target_id: None,
             target_pos: Some([target_pos.x, target_pos.y, target_pos.z]),
-            is_contact_weapon: rule.as_deref().is_none_or(WeaponTemplate::is_contact_weapon),
+            is_contact_weapon: rule.is_contact_weapon(),
+            temporary_weapon_fx_parameters: Some((speed, damage_radius)),
             ammo_at_capture: ammo_in_clip,
             stealthed_at_capture: self.status.stealthed,
             template_name: self.template_name.clone(),

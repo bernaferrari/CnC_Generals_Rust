@@ -134,9 +134,14 @@ impl GameLogic {
                         )
                     });
                 let target = capture.target_pos.map(|p| Vec3::new(p[0], p[1], p[2]));
-                let speed = fire_fx_weapon_speed(self.objects.get(&source), capture.weapon_slot);
-                let radius =
-                    fire_fx_primary_damage_radius(self.objects.get(&source), capture.weapon_slot);
+                let (speed, radius) =
+                    capture.temporary_weapon_fx_parameters.unwrap_or_else(|| {
+                        let object = self.objects.get(&source);
+                        (
+                            fire_fx_weapon_speed(object, capture.weapon_slot),
+                            fire_fx_primary_damage_radius(object, capture.weapon_slot),
+                        )
+                    });
                 let matrix = self
                     .objects
                     .get(&source)
@@ -652,6 +657,7 @@ mod tests {
             target_id: Some(ObjectId(9)),
             target_pos: Some([10.0, 0.0, 5.0]),
             is_contact_weapon: false,
+            temporary_weapon_fx_parameters: None,
             ammo_at_capture: Some(1),
             stealthed_at_capture: false,
             template_name: "FxRadius".into(),

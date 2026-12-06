@@ -24,7 +24,6 @@ mod streams_and_rpg;
 mod tanks_and_upgrades;
 mod temporary_weapon_fire;
 mod temporary_weapon_force;
-mod temporary_weapon_status;
 mod vehicle_shells;
 mod weapon_barrel_topology;
 mod weapon_discharge;

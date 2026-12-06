@@ -14,10 +14,6 @@ pub struct TemporaryWeaponStoreFields {
     pub defaults: TemporaryWeaponConstructionDefaults,
     pub delay_between_shots: u32,
     pub auto_reloads_clip: bool,
-    pub primary_damage: f32,
-    pub primary_radius: f32,
-    pub secondary_damage: f32,
-    pub secondary_radius: f32,
 }
 
 impl TemporaryWeaponStoreFields {
@@ -26,10 +22,6 @@ impl TemporaryWeaponStoreFields {
             defaults: TemporaryWeaponConstructionDefaults::from_weapon_template(template),
             delay_between_shots: template.min_delay_between_shots.max(0) as u32,
             auto_reloads_clip: template.get_auto_reloads_clip(),
-            primary_damage: template.primary_damage.max(0.0),
-            primary_radius: template.primary_damage_radius.max(0.0),
-            secondary_damage: template.secondary_damage.max(0.0),
-            secondary_radius: template.secondary_damage_radius.max(0.0),
         }
     }
 }

@@ -53,19 +53,21 @@ impl GameLogic {
             capture.source_pos[1],
             capture.source_pos[2],
         );
+        let (weapon_speed, damage_radius) =
+            capture.temporary_weapon_fx_parameters.unwrap_or_else(|| {
+                let object = self.objects.get(&source);
+                (
+                    super::weapon_discharge::fire_fx_weapon_speed(object, capture.weapon_slot),
+                    super::weapon_discharge::fire_fx_primary_damage_radius(object, capture.weapon_slot),
+                )
+            });
         let impulse = FrozenWeaponVisualImpulse {
             recoil_amount: capture.recoil_amount,
             recoil_dir: recoil_dir_from_positions(source_pos, target_pos, capture.recoil_amount),
             source_orientation: capture.source_orientation,
             target_pos: [target_pos.x, target_pos.y, target_pos.z],
-            weapon_speed: super::weapon_discharge::fire_fx_weapon_speed(
-                self.objects.get(&source),
-                capture.weapon_slot,
-            ),
-            damage_radius: super::weapon_discharge::fire_fx_primary_damage_radius(
-                self.objects.get(&source),
-                capture.weapon_slot,
-            ),
+            weapon_speed,
+            damage_radius,
             is_contact_weapon: capture.is_contact_weapon,
         };
         let discharge = FrozenWeaponVisualDischarge {

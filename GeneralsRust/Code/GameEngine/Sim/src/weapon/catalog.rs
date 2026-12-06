@@ -71,13 +71,17 @@ impl WeaponCatalog {
 
     /// Borrow a definition by its authored Weapon.ini identity.
     pub fn get_by_name(&self, name: &str) -> Option<&WeaponDefinition> {
+        self.get_shared_by_name(name).map(Arc::as_ref)
+    }
+
+    /// Borrow the shared definition for a shot that may reenter its world.
+    pub fn get_shared_by_name(&self, name: &str) -> Option<&Arc<WeaponDefinition>> {
         let name = name.trim();
-        let entry = if name.bytes().any(|byte| byte.is_ascii_uppercase()) {
+        if name.bytes().any(|byte| byte.is_ascii_uppercase()) {
             self.get(&name.to_ascii_lowercase())
         } else {
             self.get(name)
-        };
-        entry.map(Arc::as_ref)
+        }
     }
 
     /// Create a fresh weapon from an admitted named definition.

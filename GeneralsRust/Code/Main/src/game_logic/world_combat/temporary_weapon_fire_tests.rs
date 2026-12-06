@@ -1,9 +1,9 @@
 #![cfg(test)]
 
 use super::super::*;
-use super::temporary_weapon_status::{
-    apply_private_fire_mutation, load_ammo_now, promote_temporary_weapon_status,
-    store_fields_for_weapon_name,
+use generals_sim::weapon::temporary::{
+    TemporaryWeaponStoreFields, apply_private_fire_mutation, load_ammo_now,
+    promote_temporary_weapon_status,
 };
 use super::weapon_visual_capture::select_weapon_template_fx;
 use super::weapon_visual_freeze::{DrawModuleFireFxClass, classify_draw_module_declaration};
@@ -86,9 +86,18 @@ fn damaged_object(id: u32, weapon: TemporaryWeaponRuntimeState) -> Object {
     object
 }
 
+fn world_with_crusader_rule() -> GameLogic {
+    let mut logic = GameLogic::new();
+    let weapon = generals_sim::weapon::WeaponDefinition::new("CrusaderTankGun".into());
+    logic
+        .admit_receiving_weapon_snapshot(vec![("CrusaderTankGun".to_owned(), weapon)])
+        .unwrap();
+    logic
+}
+
 #[test]
 fn damaged_reaction_fires_when_ready_and_threshold_met() {
-    let mut logic = GameLogic::new();
+    let mut logic = world_with_crusader_rule();
     logic.frame = 10;
     let weapon = ready_weapon(
         "CrusaderTankGun",
@@ -104,18 +113,14 @@ fn damaged_reaction_fires_when_ready_and_threshold_met() {
             role: FireWeaponWhenDamagedWeaponRole::ReactionPristine,
         })
         .expect("role");
-    if store_fields_for_weapon_name("CrusaderTankGun").is_some() {
-        assert_eq!(state.ammo_in_clip, 1);
-        assert_eq!(state.last_fire_frame, 10);
-        assert!(logic.weapon_discharge_next_sequence_for_snapshot() > 1);
-    } else {
-        assert_eq!(state.ammo_in_clip, 2);
-    }
+    assert_eq!(state.ammo_in_clip, 1);
+    assert_eq!(state.last_fire_frame, 10);
+    assert!(logic.weapon_discharge_next_sequence_for_snapshot() > 1);
 }
 
 #[test]
 fn damaged_reaction_does_not_fire_below_damage_amount() {
-    let mut logic = GameLogic::new();
+    let mut logic = world_with_crusader_rule();
     logic.frame = 10;
     let weapon = ready_weapon(
         "CrusaderTankGun",
@@ -137,7 +142,7 @@ fn damaged_reaction_does_not_fire_below_damage_amount() {
 
 #[test]
 fn damaged_reaction_respects_between_shots_cooldown() {
-    let mut logic = GameLogic::new();
+    let mut logic = world_with_crusader_rule();
     logic.frame = 4;
     let mut weapon = ready_weapon(
         "CrusaderTankGun",
@@ -152,7 +157,7 @@ fn damaged_reaction_respects_between_shots_cooldown() {
 
 #[test]
 fn dead_behavior_fires_once_and_skips_under_construction() {
-    let mut logic = GameLogic::new();
+    let mut logic = world_with_crusader_rule();
     logic.frame = 8;
     let mut template = ThingTemplate::new("TempDeadHost");
     template.fire_weapon_when_dead_behaviors = vec![FireWeaponWhenDeadMetadata {
@@ -1198,7 +1203,7 @@ fn non_w3d_object_draw_interface_is_opaque_not_known_no() {
 #[test]
 fn private_fire_mutation_enters_between_shots() {
     let mut state = ready_weapon("Local", FireWeaponWhenDamagedWeaponRole::ReactionDamaged);
-    let fields = super::temporary_weapon_status::TemporaryWeaponStoreFields {
+    let fields = TemporaryWeaponStoreFields {
         defaults: TemporaryWeaponConstructionDefaults {
             clip_size: 2,
             shots_per_barrel: 1,
@@ -1206,10 +1211,6 @@ fn private_fire_mutation_enters_between_shots() {
         },
         delay_between_shots: 6,
         auto_reloads_clip: true,
-        primary_damage: 10.0,
-        primary_radius: 5.0,
-        secondary_damage: 0.0,
-        secondary_radius: 0.0,
     };
     apply_private_fire_mutation(&mut state, fields, 3);
     assert_eq!(state.ammo_in_clip, 1);
@@ -1308,6 +1309,41 @@ fn authored_temporary_world_with_victim_health(
         "TemporaryVictim", 1, glam::Vec3::new(3.0, 0.0, 0.0),
     ).unwrap();
     (world, source, victim)
+}
+
+#[test]
+fn authored_temporary_shot_freezes_its_own_visual_parameters() {
+    use gamelogic::system::engine_stores::{new_world_services, with_world_services};
+
+    let modules = "Behavior = FireWeaponWhenDamagedBehavior Reaction\n StartsActive = Yes\n DamageAmount = 1\n ReactionWeaponPristine = SharedTemporary\nEnd";
+    let weapon = |recoil, radius| format!(
+        "Weapon SharedTemporary\n AttackRange = 100\n WeaponSpeed = 600\n WeaponRecoil = {recoil}\n PrimaryDamage = 17\n PrimaryDamageRadius = {radius}\n DamageType = UNRESISTABLE\n RadiusDamageAffects = ENEMIES\n ProjectileObject = NONE\n ClipSize = 2\n FireFX = OwnedTemporaryFire\nEnd"
+    );
+    let (mut owner, source, victim) = authored_temporary_world(modules, &weapon(4, 10));
+    let (mut peer, peer_source, _) = authored_temporary_world(modules, &weapon(9, 18));
+    assert_eq!(source, peer_source);
+
+    let services = new_world_services();
+    with_world_services(&services, || {
+        gamelogic::initialize_weapon_store().unwrap();
+        let mut ambient = generals_sim::weapon::WeaponDefinition::new("SharedTemporary".into());
+        ambient.weapon_recoil = 99.0;
+        gamelogic::with_weapon_store_mut(|store| store.add_weapon_template(ambient)).unwrap();
+
+        for (world, recoil, radius) in [(&mut owner, 4.0_f32, 10.0), (&mut peer, 9.0, 18.0)] {
+            world.frame = 10;
+            world.objects.get_mut(&source).unwrap().has_drawable = true;
+            authored_temporary_hit(world, source);
+            let events = world.take_weapon_discharges_for_presentation();
+            assert_eq!(events.len(), 1);
+            let plan = events[0].visual_plan.as_ref().expect("temporary shot visual plan");
+            assert!((plan.impulse.recoil_amount - recoil.to_radians()).abs() < 0.001);
+            assert!((plan.impulse.weapon_speed - 20.0).abs() < 0.001);
+            assert_eq!(plan.impulse.damage_radius, radius);
+            assert!(!plan.impulse.is_contact_weapon);
+            assert_eq!(world.objects[&victim].health.current, 83.0);
+        }
+    });
 }
 
 fn authored_temporary_hit(world: &mut GameLogic, source: ObjectId) {

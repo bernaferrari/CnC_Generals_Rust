@@ -4,7 +4,9 @@
 //! `FireWeaponWhenDeadBehavior.cpp:60-94`.
 
 use super::super::*;
-use super::temporary_weapon_status::promote_temporary_weapon_status;
+use generals_sim::weapon::temporary::{
+    TemporaryWeaponStoreFields, apply_private_fire_mutation, promote_temporary_weapon_status,
+};
 use generals_sim::object::BodyDamageType;
 use crate::game_logic::host_temporary_weapon_behavior::{
     FireWeaponBodyDamageState, FireWeaponWhenDamagedWeaponRole, TemporaryWeaponRuntimeKey,
@@ -259,7 +261,10 @@ impl GameLogic {
             weapon_slot: TemporaryWeaponSlot::Primary,
         };
         let mut fire_state = (weapon.current_barrel, weapon.suspend_fx_frame, weapon.ammo_in_clip);
-        let Some(mut fields) = self.temporary_weapon_fields(&spec.weapon_template_name) else { return Ok(()); };
+        let Some(rule) = self.temporary_weapon_rule(&spec.weapon_template_name) else {
+            return Ok(());
+        };
+        let mut fields = TemporaryWeaponStoreFields::from_template(&rule);
         // Weapon.cpp:2577-2582 compares the private Weapon cursor with the
         // current PRIMARY Drawable barrel topology before every accepted
         // shot. Main keeps that validated topology on the object slots; the
@@ -292,31 +297,15 @@ impl GameLogic {
                 weapon.leech_weapon_range_active = true;
             }
         }
-        let rule = self.weapon_definitions.as_ref()
-            .and_then(|catalog| catalog.get(&spec.weapon_template_name.to_ascii_lowercase()))
-            .cloned();
         let mut bonus = generals_sim::weapon::WeaponBonus::new();
-        if let (Some(object), Some(rule)) = (self.objects.get(&source), rule.as_ref()) {
-            let rate = self.receiving_weapon_bonus_fields(object, Some(rule)).2;
+        if let Some(object) = self.objects.get(&source) {
+            let rate = self.receiving_weapon_bonus_fields(object, Some(&rule)).2;
             bonus.set_field(generals_sim::weapon::WeaponBonusField::RateOfFire, rate);
         }
         // Weapon.cpp:2584-2609 consumes one unused ScatterTarget index before
         // fireWeaponTemplate and aims at that table position, snapped to raw
         // terrain ground. FireWeaponUpdate already passes a coordinate victim
         // (its own feet), so no victim identity is lost here.
-        let scatter_targets = rule.as_ref().map(|rule| {
-            rule.scatter_targets.iter().map(|point| (point.x, point.y)).collect::<Vec<_>>()
-        }).unwrap_or_else(|| {
-            crate::game_logic::weapon_bootstrap::host_scatter_targets_for_weapon_name(
-                &spec.weapon_template_name,
-            )
-        });
-        let scatter_scalar = rule.as_ref().map(|rule| rule.scatter_target_scalar)
-            .unwrap_or_else(|| {
-                crate::game_logic::weapon_bootstrap::host_scatter_target_scalar_for_weapon_name(
-                    &spec.weapon_template_name,
-                )
-            });
         let source_position = self.objects.get(&source).map(|object| object.get_position());
         let scatter_offset = self.objects.get_mut(&source)
             .and_then(|object| object.native_lifecycle.as_mut())
@@ -332,8 +321,9 @@ impl GameLogic {
                 let last = weapon.scatter_targets_unused.len() as i32 - 1;
                 let pick = self.logic_random.next_int(0, last) as usize;
                 let target_index = weapon.scatter_targets_unused.swap_remove(pick) as usize;
-                scatter_targets.get(target_index)
-                    .map(|(x, y)| (x * scatter_scalar, y * scatter_scalar))
+                rule.scatter_targets.get(target_index).map(|point| {
+                    (point.x * rule.scatter_target_scalar, point.y * rule.scatter_target_scalar)
+                })
             });
         let scatter_target_position = scatter_offset.and_then(|(x, z)| {
             source_position.map(|mut position| {
@@ -348,15 +338,13 @@ impl GameLogic {
         )?.is_none() {
             return Ok(());
         }
-        if let Some(rule) = rule {
-            if fire_state.2 > 1 {
-                fields.delay_between_shots =
-                    crate::game_logic::weapon_bootstrap::weapon_delay_between_shots(
-                        &rule, &bonus, Some(&self.logic_random),
-                    ).max(0) as u32;
-            } else {
-                fields.defaults.clip_reload_frames = rule.get_clip_reload_time(&bonus).max(0) as u32;
-            }
+        if fire_state.2 > 1 {
+            fields.delay_between_shots =
+                crate::game_logic::weapon_bootstrap::weapon_delay_between_shots(
+                    &rule, &bonus, Some(&self.logic_random),
+                ).max(0) as u32;
+        } else {
+            fields.defaults.clip_reload_frames = rule.get_clip_reload_time(&bonus).max(0) as u32;
         }
         let Some(object) = self.objects.get_mut(&source) else { return Ok(()); };
         if !std::sync::Arc::ptr_eq(&identity, &object.visual_draw_identity_token) { return Ok(()); }
@@ -364,7 +352,7 @@ impl GameLogic {
         if let Some(NativeLifecycleState::FireWeapon { weapon: Some(weapon), .. }) =
             object.native_lifecycle.as_mut().and_then(|runtime| runtime.states.get_mut(index))
         {
-            super::temporary_weapon_status::apply_private_fire_mutation(weapon, fields, self.frame);
+            apply_private_fire_mutation(weapon, fields, self.frame);
             // Weapon.cpp:2655-2665 and 1898-1909 propagate the private
             // Weapon's post-fire deadline to the object's real WeaponSet when
             // ShareWeaponReloadTime is authored.
