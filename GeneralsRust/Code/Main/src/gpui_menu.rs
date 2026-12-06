@@ -26,7 +26,8 @@ use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::time::Duration;
 
 const CHILD_ARGUMENT: &str = "--generals-gpui-menu-process";
-const MAX_MESSAGE: usize = 32_768;
+// A full eight-slot roster includes labels and artwork for each picker.
+const MAX_MESSAGE: usize = 128 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum MenuAction {
@@ -350,7 +351,7 @@ fn write_message(mut writer: impl Write, message: &impl Serialize) -> io::Result
     if bytes.len() >= MAX_MESSAGE {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "menu message too large",
+            format!("menu message is {} bytes (limit {MAX_MESSAGE})", bytes.len()),
         ));
     }
     writer.write_all(&bytes)?;
@@ -405,11 +406,12 @@ impl MenuWindow {
             .stdout
             .take()
             .expect("child stdout configured as piped");
-        let (outgoing, frames) = mpsc::sync_channel(1);
+        let (outgoing, frames) = mpsc::sync_channel::<MenuFrame>(1);
         let (receipts, incoming) = mpsc::sync_channel(16);
         std::thread::spawn(move || {
             while let Ok(frame) = frames.recv() {
-                if write_message(&mut writer, &frame).is_err() {
+                if let Err(error) = write_message(&mut writer, &frame) {
+                    log::warn!("Could not send GPUI menu frame {}: {error}", frame.revision);
                     break;
                 }
             }
