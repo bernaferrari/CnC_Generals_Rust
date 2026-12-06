@@ -424,6 +424,7 @@ pub fn w3d_gadget_list_box_image_draw(
         };
 
     let (mut x, mut y) = window.get_screen_position();
+    let frame_y = y;
     let (mut width, mut height) = window.get_size();
     let mut slider_hidden = false;
     if let Some(links) = window.listbox_links() {
@@ -487,7 +488,7 @@ pub fn w3d_gadget_list_box_image_draw(
 
     if let Some(widget) = window.widget() {
         if let crate::gui::game_window::WindowWidget::ListBox(listbox) = widget {
-            let mut draw_y = y + 4;
+            let mut draw_y = y.max(frame_y + listbox.content_top_inset() as i32) + 4;
             let selected = listbox.selected_indices();
             let columns = listbox.columns().max(1) as usize;
             let mut column_widths = listbox.column_widths_for_width(width as u32);

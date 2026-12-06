@@ -1,0 +1,338 @@
+//! Read-only projection of the authored score table and Tactical Analysis.
+use game_client::gui::{GameWindow, WindowWidget, window_manager::WindowManager};
+use gpui_kit::{
+    AnyElement, FontWeight, IntoElement, ObjectFit, SharedString, base::ColorTokens, div, img,
+    prelude::*, px, rgb, rgba,
+};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+const HEADINGS: [&str; 8] = [
+    "PlayerName",
+    "UnitsBuilt",
+    "UnitsLost",
+    "UnitsDestroyed",
+    "BuildingsConstructed",
+    "BuildingsLost",
+    "BuildingsDestroyed",
+    "SuppliesCollected",
+];
+const CELLS: [&str; 8] = [
+    "Player",
+    "UnitsBuilt",
+    "UnitsLost",
+    "UnitsDestroyed",
+    "BuildingsBuilt",
+    "BuildingsLost",
+    "BuildingsDestroyed",
+    "Resources",
+];
+const PARENT: &str = "ScoreScreen.wnd:ParentScoreScreen";
+const WINNER: &str = "ScoreScreen.wnd:GameWindowWinner";
+const ADVICE: &str = "ScoreScreen.wnd:ListboxWarschoolAdvice";
+const ADVICE_TITLE: &str = "ScoreScreen.wnd:StaticTextWarSchool";
+
+/// Artwork from the same mapped image catalog as the retail WND.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct ScoreArtwork {
+    backdrop: Option<PathBuf>,
+    frame: Option<PathBuf>,
+    analysis: Option<PathBuf>,
+    cameos: [Option<PathBuf>; 7],
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ScoreSummary {
+    headings: [String; 8],
+    rows: Vec<ScoreRow>,
+    advice: Option<(String, Vec<String>)>,
+    #[serde(default)]
+    artwork: ScoreArtwork,
+    #[serde(skip)]
+    backdrop_name: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct ScoreRow {
+    cells: [String; 8],
+    color: u32,
+    #[serde(default)]
+    icon: Option<PathBuf>,
+    #[serde(skip)]
+    icon_name: Option<String>,
+}
+
+impl ScoreSummary {
+    pub(crate) fn capture(manager: &WindowManager) -> Option<Self> {
+        let visible = |name: &str| {
+            manager
+                .find_window_by_name(name)
+                .filter(|window| !window.borrow().is_hidden())
+        };
+        let text = |field: &str, row: &str| {
+            visible(&format!("ScoreScreen.wnd:StaticText{field}{row}"))
+                .map(|window| window.borrow().get_text().to_owned())
+                .unwrap_or_default()
+        };
+        let image_name = |name: &str| {
+            visible(name)?
+                .borrow()
+                .get_enabled_draw_data(0)?
+                .image
+                .map(|image| image.name)
+        };
+        let headings = HEADINGS.map(|field| text(field, ""));
+        if headings[0].is_empty() {
+            return None;
+        }
+        let rows = (0..8)
+            .filter_map(|index| {
+                let row = index.to_string();
+                let player = visible(&format!("ScoreScreen.wnd:StaticTextPlayer{row}"))?;
+                let color = player.borrow().instance_data().enabled_text.color;
+                let cells = CELLS.map(|field| text(field, &row));
+                (!cells[0].is_empty()).then(|| ScoreRow {
+                    cells,
+                    color,
+                    icon: None,
+                    icon_name: image_name(&format!("{WINNER}{row}")),
+                })
+            })
+            .collect();
+        let advice = visible(ADVICE_TITLE)
+            .zip(visible(ADVICE))
+            .and_then(|(title, window)| {
+                let window = window.borrow();
+                let Some(WindowWidget::ListBox(list)) = window.widget() else {
+                    return None;
+                };
+                let entries = list.items().iter().map(|item| item.text.clone()).collect();
+                Some((title.borrow().get_text().to_owned(), entries))
+            });
+        Some(Self {
+            headings,
+            rows,
+            advice,
+            artwork: ScoreArtwork::default(),
+            backdrop_name: image_name(PARENT),
+        })
+    }
+
+    pub(crate) fn owns_window(window: &GameWindow) -> bool {
+        let name = window.get_name();
+        if matches!(name, ADVICE | ADVICE_TITLE) || name.starts_with(WINNER) {
+            return true;
+        }
+        let Some(suffix) = name.strip_prefix("ScoreScreen.wnd:StaticText") else {
+            return false;
+        };
+        HEADINGS.contains(&suffix)
+            || CELLS.iter().any(|prefix| {
+                suffix
+                    .strip_prefix(prefix)
+                    .is_some_and(|row| row.len() == 1 && row.as_bytes()[0].is_ascii_digit())
+            })
+    }
+
+    pub(crate) fn resolve_artwork(&mut self, mut export: impl FnMut(&str) -> Option<PathBuf>) {
+        self.artwork = ScoreArtwork {
+            backdrop: self.backdrop_name.as_deref().and_then(&mut export),
+            frame: export("MainMenuRuler"),
+            analysis: export("WarSchoolWindow"),
+            cameos: [
+                "UnitCreated",
+                "UnitLost",
+                "UnitDestroyed",
+                "BuildingCreated",
+                "BuildingLost",
+                "BuildingDestroyed",
+                "SuppliesCollected",
+            ]
+            .map(&mut export),
+        };
+        for row in &mut self.rows {
+            row.icon = row.icon_name.as_deref().and_then(&mut export);
+        }
+    }
+
+    pub(super) fn backdrop_art(&self) -> Option<&Path> {
+        self.artwork.backdrop.as_deref()
+    }
+
+    pub(super) fn frame_art(&self) -> Option<&Path> {
+        self.artwork.frame.as_deref()
+    }
+
+    pub(super) fn render(&self, colors: &ColorTokens) -> AnyElement {
+        let yellow = rgb(0xbaff0c);
+        let outline = rgba(0x5268d8b8);
+        let row = |cells: &[String; 8], header: bool, icon: Option<&Path>| {
+            div().flex().min_w(px(820.)).gap_2().px_3().py_2().children(
+                cells.iter().enumerate().map(|(column, text)| {
+                    let cameo = column
+                        .checked_sub(1)
+                        .filter(|_| header)
+                        .and_then(|index| self.artwork.cameos[index].as_deref());
+                    div()
+                        .when(column == 0, |cell| {
+                            cell.flex_1().min_w(px(140.)).flex().items_center().gap_2()
+                        })
+                        .when(column != 0, |cell| {
+                            cell.w(px(88.)).flex_shrink_0().text_center()
+                        })
+                        .text_sm()
+                        .when(header, |cell| {
+                            cell.flex()
+                                .flex_col()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .text_size(px(12.))
+                        })
+                        .children(icon.filter(|_| column == 0).map(|path| {
+                            img(path)
+                                .w(px(24.))
+                                .h(px(22.))
+                                .object_fit(ObjectFit::Contain)
+                        }))
+                        .child(SharedString::from(text.clone()))
+                        .children(cameo.map(|path| {
+                            img(path)
+                                .w(px(60.))
+                                .h(px(48.))
+                                .object_fit(ObjectFit::Contain)
+                        }))
+                }),
+            )
+        };
+        div()
+            .flex()
+            .flex_1()
+            .flex_col()
+            .justify_between()
+            .gap_4()
+            .border_1()
+            .border_color(outline)
+            .bg(rgba(0x020202be))
+            .child(
+                div()
+                    .id("score-table")
+                    .overflow_x_scroll()
+                    .child(
+                        row(&self.headings, true, None)
+                            .text_color(yellow)
+                            .border_b_1()
+                            .border_color(outline),
+                    )
+                    .children(self.rows.iter().map(|entry| {
+                        // WND WinColor stores ARGB. GPUI rgba expects RGBA.
+                        row(&entry.cells, false, entry.icon.as_deref())
+                            .text_color(rgba(entry.color.rotate_left(8)))
+                    })),
+            )
+            .children(self.advice.as_ref().map(|(title, tips)| {
+                div()
+                    .relative()
+                    .mx(px(32.))
+                    .mb_4()
+                    .min_h(px(110.))
+                    .border_1()
+                    .border_color(outline)
+                    .bg(rgba(0x030b278f))
+                    .children(self.artwork.analysis.as_deref().map(|path| {
+                        img(path)
+                            .absolute()
+                            .inset_0()
+                            .size_full()
+                            .object_fit(ObjectFit::Fill)
+                    }))
+                    .child(
+                        div()
+                            .relative()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .p_3()
+                            .child(
+                                div()
+                                    .text_color(yellow)
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_center()
+                                    .child(SharedString::from(title.clone())),
+                            )
+                            .children(tips.iter().map(|tip| {
+                                div()
+                                    .text_sm()
+                                    .text_color(colors.foreground)
+                                    .child(SharedString::from(tip.clone()))
+                            })),
+                    )
+            }))
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use game_client::gui::{gadgets::ListBox, game_window::WindowEventEffects};
+
+    #[test]
+    fn projects_score_columns_and_advice_as_read_only_content() {
+        crate::game_logic::ensure_world_ambient();
+        let mut manager = WindowManager::new();
+        WindowEventEffects::with_standalone(|effects| {
+            let mut text = |name: &str, value: &str| {
+                let window = manager.create_window(None, 0, 0, 160, 40, effects).unwrap();
+                window.borrow_mut().set_name(name);
+                window.borrow_mut().set_text(value).unwrap();
+                window.borrow_mut().hide(false, &mut manager).unwrap();
+                window
+            };
+            text("ScoreScreen.wnd:StaticTextPlayerName", "Player Name");
+            text("ScoreScreen.wnd:StaticTextPlayer0", "USA");
+            text("ScoreScreen.wnd:StaticTextUnitsBuilt0", "12");
+            for (window, name) in [
+                (text(PARENT, ""), "USAScoreScreen"),
+                (text(&format!("{WINNER}0"), ""), "USABadge"),
+            ] {
+                window
+                    .borrow_mut()
+                    .set_enabled_image(
+                        0,
+                        game_client::gui::game_window::Image {
+                            name: name.into(),
+                            width: 20,
+                            height: 20,
+                        },
+                    )
+                    .unwrap();
+            }
+            text(ADVICE_TITLE, "Tactical Analysis");
+            let advice = text(ADVICE, "");
+            let mut list = ListBox::new(1, 0, 0, 400, 100);
+            list.add_item("Protect your supplies.");
+            advice.borrow_mut().set_widget(WindowWidget::ListBox(list));
+        });
+        let mut summary = ScoreSummary::capture(&manager).unwrap();
+        summary.resolve_artwork(|name| Some(PathBuf::from(format!("{name}.png"))));
+        assert_eq!(
+            summary.backdrop_art(),
+            Some(Path::new("USAScoreScreen.png"))
+        );
+        assert_eq!(
+            summary.rows[0].icon.as_deref(),
+            Some(Path::new("USABadge.png"))
+        );
+        assert_eq!(summary.rows.len(), 1);
+        assert_eq!(summary.rows[0].cells[0], "USA");
+        assert_eq!(summary.rows[0].cells[1], "12");
+        assert_eq!(
+            summary.advice,
+            Some((
+                "Tactical Analysis".into(),
+                vec!["Protect your supplies.".into()]
+            ))
+        );
+    }
+}

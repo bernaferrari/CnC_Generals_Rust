@@ -1,6 +1,7 @@
 //! Projects the active offline menu into the native GPUI renderer.
 use super::{CnCGameEngine, GameState};
 use crate::gpui_menu::options_style::{OptionsArea, OptionsLayout, OptionsRow, OptionsSection};
+use crate::gpui_menu::score::ScoreSummary;
 use crate::gpui_menu::{
     CreditLine, MenuAction, MenuChoice, MenuChoices, MenuControl, MenuScreen, MenuSlider, MenuText,
     MenuTextEdit, MenuWindow, StartPosition,
@@ -23,7 +24,7 @@ impl ShellBackdrop {
     }
 }
 
-fn write_shell_logo(
+fn write_menu_artwork(
     source: &game_client::display::image::Image,
     assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
     destination: &Path,
@@ -73,12 +74,18 @@ fn write_shell_logo(
     logo.save(destination).is_ok()
 }
 
+struct ScoreArtCache {
+    directory: tempfile::TempDir,
+    images: BTreeMap<String, Option<PathBuf>>,
+}
+
 #[derive(Default)]
 pub(super) struct GpuiMenuHost {
     window: Option<MenuWindow>,
     game_window_hidden: bool,
     unavailable: bool,
     shell_backdrop: Option<ShellBackdrop>,
+    score_artwork: Option<ScoreArtCache>,
 }
 
 impl GpuiMenuHost {
@@ -96,15 +103,16 @@ impl GpuiMenuHost {
         artwork: Option<&game_client::display::image::Image>,
         assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
     ) {
-        if self.unavailable || !(screen.uses_shell_scene() || screen.options.is_some()) {
+        let scene = screen.uses_shell_scene();
+        if self.unavailable || !(scene || screen.options.is_some()) {
             return;
         }
-        if screen.uses_shell_scene() && self.shell_backdrop.is_none()
+        if scene && self.shell_backdrop.is_none()
             && let Ok(directory) = tempfile::Builder::new().prefix("generals-gpui-").tempdir()
         {
             let logo = artwork.and_then(|image| {
                 let path = directory.path().join("logo.png");
-                write_shell_logo(image, assets, &path).then_some(path)
+                write_menu_artwork(image, assets, &path).then_some(path)
             });
             self.shell_backdrop = Some(ShellBackdrop {
                 directory,
@@ -114,6 +122,38 @@ impl GpuiMenuHost {
         }
         screen.shell_backdrop = self.shell_backdrop.as_ref().map(ShellBackdrop::path);
         screen.shell_logo = self.shell_backdrop.as_ref().and_then(|scene| scene.logo.clone());
+    }
+
+    fn add_score_artwork(
+        &mut self,
+        screen: &mut MenuScreen,
+        client: &game_client::core::GameClient,
+        assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
+    ) {
+        let Some(score) = screen.controls.iter_mut().find_map(|control| match control {
+            MenuControl::ScoreSummary(score) => Some(score),
+            _ => None,
+        }) else {
+            return;
+        };
+        if self.score_artwork.is_none()
+            && let Ok(directory) = tempfile::Builder::new().prefix("generals-gpui-score-").tempdir()
+        {
+            self.score_artwork = Some(ScoreArtCache {
+                directory,
+                images: BTreeMap::new(),
+            });
+        }
+        if let Some(cache) = &mut self.score_artwork {
+            score.resolve_artwork(|name| {
+                let index = cache.images.len();
+                cache.images.entry(name.to_owned()).or_insert_with(|| {
+                    let image = client.receiving_ui_image(name)?;
+                    let path = cache.directory.path().join(format!("{index}.png"));
+                    write_menu_artwork(image, assets, &path).then_some(path)
+                }).clone()
+            });
+        }
     }
 
     pub(super) fn take_shell_backdrop_capture(&mut self) -> Option<PathBuf> {
@@ -206,6 +246,7 @@ impl CnCGameEngine {
             .and_then(|menu| {
                 let logo = self.game_client.receiving_ui_image("GeneralsLogo");
                 menu.add_shell_backdrop(&mut screen, logo, &self.application_assets);
+                menu.add_score_artwork(&mut screen, &self.game_client, &self.application_assets);
                 menu.poll(&self.window, &screen)
             });
         let engine = self;
@@ -364,8 +405,14 @@ fn project_screen(
     if !supported {
         return None;
     }
+    let score = if modal.is_none() && name == "scorescreen.wnd" {
+        ScoreSummary::capture(manager)
+    } else {
+        None
+    };
     let mut projection = ControlProjection {
-        controls: Vec::new(),
+        score: score.is_some(),
+        controls: score.into_iter().map(MenuControl::ScoreSummary).collect(),
         options: (name == "optionsmenu.wnd").then(Vec::new),
     };
     if let Some(modal) = modal {
@@ -377,6 +424,14 @@ fn project_screen(
     }
     let options = projection.finish_options(manager);
     let mut controls = projection.controls;
+    if projection.score {
+        controls.sort_by_key(|control| match control {
+            MenuControl::Action { action: MenuAction::Press(name), .. } => manager
+                .find_window_by_name(name)
+                .map_or(i32::MAX, |window| window.borrow().get_screen_position().0),
+            _ => i32::MIN,
+        });
+    }
     if loading {
         controls.retain(|control| {
             matches!(
@@ -433,6 +488,7 @@ struct OptionPlacement {
 }
 
 struct ControlProjection {
+    score: bool,
     controls: Vec<MenuControl>,
     options: Option<Vec<OptionPlacement>>,
 }
@@ -548,7 +604,7 @@ fn collect_controls(
     projection: &mut ControlProjection,
     area: OptionsArea,
 ) -> Option<()> {
-    if window.is_hidden() {
+    if window.is_hidden() || (projection.score && ScoreSummary::owns_window(window)) {
         return Some(());
     }
     let enabled = parent_enabled && window.is_enabled();

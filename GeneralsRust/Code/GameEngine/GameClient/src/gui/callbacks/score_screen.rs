@@ -2024,25 +2024,47 @@ fn populate_owned_academy_widgets(
     else {
         return;
     };
+    let title = find(title_id);
+    let title_bottom = title.as_ref().map(|title| {
+        let title = title.borrow();
+        title.get_screen_position().1 + title.get_size().1
+    });
     let mut window = listbox.borrow_mut();
     let _ = window.hide(!snapshot.show_advice, receiving_manager);
+    let font = window.get_font().cloned();
+    let wrap_width = (window.get_size().0 - 7).max(1);
+    let advice_y = window.get_screen_position().1;
     if let Some(widget) = window.list_box_mut() {
         widget.clear();
         if snapshot.show_advice {
+            if let Some(bottom) = title_bottom {
+                widget.set_content_top_inset((bottom - advice_y).max(0) as u32);
+            }
+            let mut heights = Vec::new();
             for key in snapshot
                 .advice
                 .advice
                 .iter()
                 .take(snapshot.advice.num_tips as usize)
+                .filter(|key| !key.is_empty())
             {
-                if !key.is_empty() {
-                    widget.add_item(&GameText::fetch(key));
+                let text = GameText::fetch(key);
+                let mut display = crate::gui::display_string::DisplayString::new();
+                if let Some(font) = &font {
+                    display.set_font(font);
                 }
+                display.set_word_wrap(wrap_width);
+                display.set_text(text.clone());
+                heights.push(display.get_size().1.max(1) as u32);
+                widget.add_item(&text);
+            }
+            for (row, height) in heights.into_iter().enumerate() {
+                widget.set_measured_row_height(row, height);
             }
         }
     }
     drop(window);
-    if let Some(title) = find(title_id) {
+    if let Some(title) = title {
         let _ = title
             .borrow_mut()
             .hide(!snapshot.show_advice, receiving_manager);
@@ -3511,9 +3533,18 @@ mod owned_academy_snapshot_tests {
                 .set_widget(crate::gui::game_window::WindowWidget::ListBox(
                     crate::gui::gadgets::ListBox::new(42, 0, 0, 200, 100),
                 ));
+            let title = Rc::new(RefCell::new(GameWindow::new()));
+            title.borrow_mut().set_id(name_to_id("ScoreScreen.wnd:StaticTextWarSchool"));
+            crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
+                listbox.borrow_mut().set_position(0, 10).unwrap();
+                listbox.borrow_mut().set_size(200, 100, effects).unwrap();
+                title.borrow_mut().set_position(0, 8).unwrap();
+                title.borrow_mut().set_size(200, 24, effects).unwrap();
+            });
             let mut layout = WindowLayout::new("Menus/ScoreScreen.wnd".into());
             layout.add_window(parent.clone());
             layout.add_window(listbox.clone());
+            layout.add_window(title);
             let mut advice = game_engine::common::rts::AcademyAdviceInfo::default();
             advice.num_tips = 1;
             advice.advice[0] = key.into();
@@ -3534,6 +3565,11 @@ mod owned_academy_snapshot_tests {
             // Same callback helper used after real ScoreScreen initialization;
             // no PlayerList or Core mode is published by this fixture.
             populate_owned_academy_widgets(&layout, wm);
+            let mut window = listbox.borrow_mut();
+            let widget = window.list_box_mut().unwrap();
+            assert_eq!(widget.content_top_inset(), 22);
+            assert!(widget.row_height(0) > 0);
+            drop(window);
             (layout, parent, listbox)
         };
         let (first_layout, first, first_list) = make(18000, "GUI:FirstAdvice", &mut wm);

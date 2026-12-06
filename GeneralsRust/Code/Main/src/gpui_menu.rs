@@ -1,5 +1,6 @@
 //! Native menu presentation. The game process owns the receiving menu and world.
 pub(crate) mod options_style;
+pub(crate) mod score;
 mod shell_style;
 mod text_input;
 
@@ -8,7 +9,7 @@ use gpui_kit::base::{ColorTokens, Theme, ThemeAppearance};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     self as gpui, App, Bounds, Context, Entity, FocusHandle, SharedString, Window, WindowBounds,
-    WindowOptions, div, px, rgb, rgba, size,
+    WindowOptions, ObjectFit, div, img, px, rgb, rgba, size,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -121,6 +122,7 @@ pub(crate) struct StartPosition {
 pub(crate) enum MenuControl {
     Label(String),
     LobbyHeading { column: u8, text: String },
+    ScoreSummary(score::ScoreSummary),
     Choices(MenuChoices),
     Slider(MenuSlider),
     Text(MenuText),
@@ -533,6 +535,10 @@ impl Render for MenuView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let revision = self.frame.revision;
         let shell_screen = self.frame.screen.uses_shell_scene();
+        let score = self.frame.screen.controls.iter().find_map(|control| match control {
+            MenuControl::ScoreSummary(score) => Some(score),
+            _ => None,
+        });
         let options = self.frame.screen.options.as_ref();
         let colors = Theme::global(cx).tokens.colors;
         let text_fields = &self.text_fields;
@@ -550,8 +556,9 @@ impl Render for MenuView {
             .w_full()
             .when(!shell_screen, |body| body.h_full())
             .when(shell_screen, |body| body.min_h(px(0.)))
-            .when(options.is_none(), |body| body.p_6())
-            .when(!shell_screen, |body| body.bg(colors.background))
+            .when(options.is_none() && score.is_none(), |body| body.p_6())
+            .when(score.is_some(), |body| body.px(px(46.)).py(px(30.)))
+            .when(!shell_screen && score.is_none(), |body| body.bg(colors.background))
             .text_color(colors.foreground)
             .id("menu-controls")
             .track_focus(&self.focus)
@@ -617,6 +624,7 @@ impl Render for MenuView {
                         .child(SharedString::from(text.clone()))
                         .into_any_element();
                 }
+                MenuControl::ScoreSummary(score) => return score.render(&colors),
                 MenuControl::StartPositions(positions) => {
                     return render_start_positions(positions, index, revision, &colors, cx);
                 }
@@ -702,7 +710,7 @@ impl Render for MenuView {
                             }),
                     )
                 })
-                .when(shell_screen, |button| {
+                .when(shell_screen || score.is_some(), |button| {
                     button
                         .rounded_none()
                         .border_t_1()
@@ -746,6 +754,35 @@ impl Render for MenuView {
                 Some(element)
             }))
             .into_any_element()
+        } else if let Some(score) = score {
+            let mut content = Vec::new();
+            let mut actions = Vec::new();
+            for (index, control) in self.frame.screen.controls.iter().enumerate() {
+                let element = render_row(index, MenuRow::Control(control));
+                if matches!(control, MenuControl::Action { .. }) {
+                    actions.push(element);
+                } else {
+                    content.push(element);
+                }
+            }
+            let footer = div().flex().gap_3();
+            let footer = if actions.len() > 1 {
+                footer.justify_between()
+            } else {
+                footer.justify_end()
+            };
+            div()
+                .relative()
+                .size_full()
+                .bg(colors.background)
+                .children(score.backdrop_art().map(|path| {
+                    img(path).absolute().inset_0().size_full().object_fit(ObjectFit::Fill)
+                }))
+                .children(score.frame_art().map(|path| {
+                    img(path).absolute().inset_0().size_full().object_fit(ObjectFit::Fill)
+                }))
+                .child(pane.relative().children(content).child(footer.children(actions)))
+                .into_any_element()
         } else {
             let controls = pane.children(self.frame.screen.rows().into_iter().enumerate()
                 .map(|(index, row)| render_row(index, row)));

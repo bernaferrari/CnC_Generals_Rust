@@ -248,6 +248,12 @@ impl ListBox {
             .unwrap_or(self.item_height.max(1))
     }
 
+    pub(crate) fn set_measured_row_height(&mut self, index: usize, height: u32) {
+        if let Some(item) = self.items.get_mut(index) {
+            item.row_height = height.max(1);
+        }
+    }
+
     /// C++ listHeight includes a one-pixel separator between cells.
     fn row_stride(&self, index: usize) -> u32 {
         self.row_height(index).saturating_add(1)
