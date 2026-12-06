@@ -100,20 +100,7 @@ impl ModuleData for SquishCollideModuleData {
     }
 }
 
-#[derive(Debug, Clone)]
-pub(crate) struct CrateCollideDataAdapter<T: Clone + Send + Sync + std::fmt::Debug + 'static> {
-    base: BaseModuleData,
-    pub(crate) data: T,
-}
-
-impl<T: Clone + Send + Sync + std::fmt::Debug + 'static> CrateCollideDataAdapter<T> {
-    pub(crate) fn new(data: T) -> Self {
-        Self {
-            base: BaseModuleData::new(),
-            data,
-        }
-    }
-}
+pub(crate) use generals_sim::crate_pickup::CrateCollideDataAdapter;
 
 /// Keep strict admission data in the same adapter consumed by the real
 /// registered crate module constructors. No module instance is constructed.
@@ -122,36 +109,6 @@ where
     T: Clone + Send + Sync + std::fmt::Debug + 'static,
 {
     Box::new(CrateCollideDataAdapter::new(data))
-}
-
-impl<T: Clone + Send + Sync + std::fmt::Debug + 'static> ModuleData for CrateCollideDataAdapter<T> {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-}
-
-impl<T: Clone + Send + Sync + std::fmt::Debug + 'static> Snapshotable
-    for CrateCollideDataAdapter<T>
-{
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
 }
 
 struct LegacyCrateCollideModule<T>

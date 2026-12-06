@@ -1,5 +1,5 @@
 use super::*;
-use crate::game_logic::thing::AuthoredCrateCollide;
+use generals_sim::crate_pickup::AuthoredCrateCollide;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::game_logic) enum TimedDisable {

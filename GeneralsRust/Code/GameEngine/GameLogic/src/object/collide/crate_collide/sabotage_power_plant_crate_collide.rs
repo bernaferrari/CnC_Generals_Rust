@@ -98,7 +98,7 @@ impl SabotagePowerPlantCrateCollideModuleData {
 
     /// Build field parser for INI configuration
     pub fn build_field_parse() -> Vec<FieldParse> {
-        let mut fields = LegacyCrateCollideModuleData::build_field_parse();
+        let mut fields = super::crate_collide::crate_fields();
         fields.extend(vec![FieldParse::new(
             "SabotagePowerDuration",
             FieldType::DurationUnsignedInt,

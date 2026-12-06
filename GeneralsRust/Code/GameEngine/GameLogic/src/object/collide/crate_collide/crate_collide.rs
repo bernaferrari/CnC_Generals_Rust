@@ -16,7 +16,6 @@ use crate::player::{PlayerIndex, PlayerType, player_list};
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::get_anim2d_collection;
 use game_engine::common::thing::module::ModuleDataView;
-use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fmt;
 use std::sync::{Arc, Mutex, RwLock};
@@ -27,101 +26,46 @@ fn dual_world_registry_unavailable() -> bool {
     OBJECT_REGISTRY.is_empty()
 }
 
-/// Kind-of mask type for object classification
-pub type KindOfMaskType = u128;
+pub use generals_sim::crate_pickup::{CrateCollideModuleData, KindOfMaskType};
 
-/// Configuration data for crate collision modules
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CrateCollideModuleData {
-    /// Base collision module data
-    pub base: CollideModuleData,
-    /// The kind(s) of units that can collide with this crate
-    pub required_kind_of: KindOfMaskType,
-    /// The kind(s) of units that CANNOT collide with this crate
-    pub forbidden_kind_of: KindOfMaskType,
-    /// This crate cannot be picked up by the player of the dead thing that made it
-    pub is_forbid_owner_player: bool,
-    /// This crate can be picked up by a building (bypassing AI requirement)
-    pub is_building_pickup: bool,
-    /// Can this crate only be picked up by a human player?
-    pub is_human_only_pickup: bool,
-    /// Science required to pick up this crate
-    pub pickup_science: ScienceType,
-    /// FX list to play when activated
-    pub execute_fx: Option<String>, // In real implementation, this would be FXList
-    /// Animation template to play at crate location
-    pub execution_animation_template: String,
-    /// Time to play animation for
-    pub execute_animation_display_time_seconds: f32,
-    /// Rise animation up while playing
-    pub execute_animation_z_rise_per_second: f32,
-    /// Animation fades out
-    pub execute_animation_fades: bool,
-}
-
-impl CrateCollideModuleData {
-    pub fn new() -> Self {
-        Self {
-            base: CollideModuleData::new(),
-            required_kind_of: 0,
-            forbidden_kind_of: 0,
-            is_forbid_owner_player: false,
-            is_building_pickup: false,
-            is_human_only_pickup: false,
-            pickup_science: SCIENCE_INVALID,
-            execute_fx: None,
-            execution_animation_template: String::new(),
-            execute_animation_display_time_seconds: 0.0,
-            execute_animation_z_rise_per_second: 0.0,
-            execute_animation_fades: true,
-        }
-    }
-
-    pub fn build_field_parse() -> Vec<FieldParse> {
-        vec![
-            FieldParse::new("RequiredKindOf", FieldType::UnsignedInt, "required_kind_of"),
-            FieldParse::new(
-                "ForbiddenKindOf",
-                FieldType::UnsignedInt,
-                "forbidden_kind_of",
-            ),
-            FieldParse::new(
-                "ForbidOwnerPlayer",
-                FieldType::Int,
-                "is_forbid_owner_player",
-            ),
-            FieldParse::new("BuildingPickup", FieldType::Int, "is_building_pickup"),
-            FieldParse::new("HumanOnly", FieldType::Int, "is_human_only_pickup"),
-            FieldParse::new("PickupScience", FieldType::Science, "pickup_science"),
-            FieldParse::new("ExecuteFX", FieldType::String, "execute_fx"),
-            FieldParse::new(
-                "ExecuteAnimation",
-                FieldType::String,
-                "execution_animation_template",
-            ),
-            FieldParse::new(
-                "ExecuteAnimationTime",
-                FieldType::Real,
-                "execute_animation_display_time_seconds",
-            ),
-            FieldParse::new(
-                "ExecuteAnimationZRise",
-                FieldType::Real,
-                "execute_animation_z_rise_per_second",
-            ),
-            FieldParse::new(
-                "ExecuteAnimationFades",
-                FieldType::Int,
-                "execute_animation_fades",
-            ),
-        ]
-    }
-}
-
-impl Default for CrateCollideModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
+pub(super) fn crate_fields() -> Vec<FieldParse> {
+    vec![
+        FieldParse::new("RequiredKindOf", FieldType::UnsignedInt, "required_kind_of"),
+        FieldParse::new(
+            "ForbiddenKindOf",
+            FieldType::UnsignedInt,
+            "forbidden_kind_of",
+        ),
+        FieldParse::new(
+            "ForbidOwnerPlayer",
+            FieldType::Int,
+            "is_forbid_owner_player",
+        ),
+        FieldParse::new("BuildingPickup", FieldType::Int, "is_building_pickup"),
+        FieldParse::new("HumanOnly", FieldType::Int, "is_human_only_pickup"),
+        FieldParse::new("PickupScience", FieldType::Science, "pickup_science"),
+        FieldParse::new("ExecuteFX", FieldType::String, "execute_fx"),
+        FieldParse::new(
+            "ExecuteAnimation",
+            FieldType::String,
+            "execution_animation_template",
+        ),
+        FieldParse::new(
+            "ExecuteAnimationTime",
+            FieldType::Real,
+            "execute_animation_display_time_seconds",
+        ),
+        FieldParse::new(
+            "ExecuteAnimationZRise",
+            FieldType::Real,
+            "execute_animation_z_rise_per_second",
+        ),
+        FieldParse::new(
+            "ExecuteAnimationFades",
+            FieldType::Int,
+            "execute_animation_fades",
+        ),
+    ]
 }
 
 /// Base crate collision module state
@@ -183,7 +127,7 @@ impl CrateCollide {
     }
 
     pub fn new(object_id: ObjectId, module_data: ModuleDataView<CrateCollideModuleData>) -> Self {
-        let base_module = CollideModule::new(object_id, module_data.read().base.clone());
+        let base_module = CollideModule::new(object_id, CollideModuleData::new());
         Self {
             base_module,
             module_data,
@@ -208,7 +152,7 @@ impl CrateCollide {
         if object_id != crate::common::INVALID_ID {
             OBJECT_REGISTRY.register_object(object_id, thing);
         }
-        let base_module = CollideModule::new(object_id, module_data.read().base.clone());
+        let base_module = CollideModule::new(object_id, CollideModuleData::new());
         Self {
             base_module,
             module_data,

@@ -44,7 +44,7 @@ impl SabotageSuperweaponCrateCollideModuleData {
     /// Build field parser for INI configuration
     pub fn build_field_parse() -> Vec<FieldParse> {
         // This module doesn't have any additional fields
-        LegacyCrateCollideModuleData::build_field_parse()
+        super::crate_collide::crate_fields()
     }
 }
 

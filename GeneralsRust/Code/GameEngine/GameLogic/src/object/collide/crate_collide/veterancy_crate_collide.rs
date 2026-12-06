@@ -54,7 +54,7 @@ impl VeterancyCrateCollideModuleData {
     }
 
     pub fn build_field_parse() -> Vec<FieldParse> {
-        let mut fields = CrateCollideModuleData::build_field_parse();
+        let mut fields = super::crate_collide::crate_fields();
         fields.extend([
             FieldParse::new("EffectRange", FieldType::UnsignedInt, "range_of_effect"),
             FieldParse::new("AddsOwnerVeterancy", FieldType::Int, "adds_owner_veterancy"),

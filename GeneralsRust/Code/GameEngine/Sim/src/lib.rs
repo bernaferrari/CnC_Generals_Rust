@@ -23,6 +23,7 @@ pub mod command;
 pub mod containment_door;
 pub mod containment_exit;
 pub mod crate_drop;
+pub mod crate_pickup;
 pub mod damage;
 pub mod debris;
 pub mod detection;

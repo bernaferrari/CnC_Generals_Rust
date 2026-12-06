@@ -297,6 +297,67 @@ fn mounted_stock_money_crate_deposits_authored_supply_lines_at_partition_contact
 }
 
 #[test]
+fn mounted_salvage_crate_checks_science_then_applies_authored_weapon_upgrade() {
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+        module_path!(),
+        "mounted_salvage_crate_checks_science_then_applies_authored_weapon_upgrade",
+        || {
+            let install = std::env::var_os("GENERALS_RETAIL_CONTENT_ROOT")
+                .map(std::path::PathBuf::from)
+                .or_else(crate::map_frame_scenario::find_lone_eagle_retail_install)
+                .expect("a real mounted retail install is required");
+            let startup =
+                crate::parallel_harness::RetailWorldDefinitions::load_from_install(Some(&install))
+                    .unwrap_or_else(|error| panic!("{}: {error}", install.display()));
+            let mut world = GameLogic::new();
+            startup.admit(&mut world).unwrap();
+            world.add_player(Player::new(1, Team::USA, "RetailSalvageReceiver", true));
+            world.frame = 40;
+
+            let picker = world
+                .create_object_for_player("GLATankScorpion", 1, AWAY)
+                .unwrap();
+            let mut effects = ScriptPresentationEffects::default();
+            let crate_id = world
+                .create_object_with_script_effects_checked(
+                    "SalvageCrate",
+                    Team::Neutral,
+                    CRATE_POINT,
+                    None,
+                    &mut effects,
+                )
+                .unwrap()
+                .unwrap();
+            world
+                .update_owned_partition_with_effects(&mut effects)
+                .unwrap();
+            assert_eq!(world.host_object(picker).unwrap().weapon_crate_upgrade(), 0);
+
+            move_picker(&mut world, picker, CRATE_POINT, &mut effects);
+            assert!(!world.host_object(crate_id).unwrap().status.destroyed);
+            assert_eq!(world.host_object(picker).unwrap().weapon_crate_upgrade(), 0);
+            move_picker(&mut world, picker, AWAY, &mut effects);
+
+            assert!(
+                world
+                    .get_player_mut(1)
+                    .unwrap()
+                    .unlock_science("SCIENCE_GLA")
+            );
+            let random = world.logic_random.seed_words();
+            move_picker(&mut world, picker, CRATE_POINT, &mut effects);
+            assert!(world.host_object(crate_id).unwrap().status.destroyed);
+            assert_eq!(world.host_object(picker).unwrap().weapon_crate_upgrade(), 1);
+            assert_eq!(
+                world.logic_random.seed_words(),
+                random,
+                "100% weapon chance consumes no draw"
+            );
+        },
+    );
+}
+
+#[test]
 fn deliver_payload_transport_death_preserves_exited_items_but_stops_remainder() {
     use crate::game_logic::host_deliver_payload::{
         HostDeliverPayloadKind, HostDeliverPayloadPhase, SUPPLY_DROP_PAYLOAD_TEMPLATE,

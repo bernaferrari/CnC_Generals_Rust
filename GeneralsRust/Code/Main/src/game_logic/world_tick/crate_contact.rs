@@ -2,13 +2,11 @@
 use crate::game_logic::{
     AudioEventRequest, GameLogic, ObjectId, ScriptPresentationEffects, VeterancyLevel,
     host_money_crate::HostMoneyCrateRegistry, host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES,
-    thing::AuthoredCrateCollide,
 };
 use game_engine::common::rts::science::SCIENCE_INVALID;
 use game_engine::common::system::kind_of::KindOfMask;
-use gamelogic::object::collide::crate_collide::{
-    money_crate_collide::MoneyCrateCollideModuleData,
-    salvage_crate_collide::SalvageCrateCollideModuleData,
+use generals_sim::crate_pickup::{
+    AuthoredCrateCollide, MoneyCrateCollideModuleData, SalvageCrateCollideModuleData,
 };
 
 impl GameLogic {

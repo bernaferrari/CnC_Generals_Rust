@@ -53,7 +53,7 @@ impl ConvertToHijackedVehicleCrateCollideModuleData {
 
     /// Build field parser for INI configuration
     pub fn build_field_parse() -> Vec<FieldParse> {
-        LegacyCrateCollideModuleData::build_field_parse()
+        super::crate_collide::crate_fields()
     }
 }
 

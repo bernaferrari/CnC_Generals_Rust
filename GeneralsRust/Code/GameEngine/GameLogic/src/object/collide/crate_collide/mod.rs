@@ -38,8 +38,6 @@ pub use self::crate_collide::*;
 
 use super::*;
 pub use super::{CollisionError, Coord3D, GameObject};
-use game_engine::common::ini::{INI, INIError};
-use game_engine::common::rts::science::{SCIENCE_INVALID, get_science_store};
 use std::sync::{Arc, RwLock};
 
 /// Marker trait for crate collide modules (mirrors C++ interface hierarchy).
@@ -80,21 +78,7 @@ impl AudioEvent {
     }
 }
 
-pub(crate) fn parse_crate_pickup_science(
-    ini: &INI,
-    data: &mut CrateCollideModuleData,
-    science_name: &str,
-) -> Result<(), INIError> {
-    data.pickup_science = match ini.receiving_science_names() {
-        Some(sciences) => sciences.science(science_name),
-        None => get_science_store()
-            .map(|store| store.get_science_from_internal_name(science_name))
-            .filter(|&science| science != SCIENCE_INVALID)
-            .map(|science| science as crate::common::science::ScienceType),
-    }
-    .ok_or(INIError::InvalidData)?;
-    Ok(())
-}
+pub(crate) use generals_sim::crate_pickup::parse_crate_pickup_science;
 
 pub(crate) fn format_cpp_integer_template(template: &str, amount: u32) -> Option<String> {
     let amount = amount.to_string();

@@ -32,7 +32,7 @@ impl HealCrateCollideModuleData {
     }
 
     pub fn build_field_parse() -> Vec<FieldParse> {
-        CrateCollideModuleData::build_field_parse()
+        super::crate_collide::crate_fields()
     }
 }
 

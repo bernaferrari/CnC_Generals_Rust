@@ -273,29 +273,7 @@ struct ReceivingAiSource {
     is_jet: bool,
 }
 
-use gamelogic::object::collide::crate_collide::{
-    crate_collide::CrateCollideModuleData, money_crate_collide::MoneyCrateCollideModuleData,
-    salvage_crate_collide::SalvageCrateCollideModuleData,
-};
-
-#[derive(Debug, Clone)]
-pub(crate) enum AuthoredCrateCollide {
-    Money(MoneyCrateCollideModuleData),
-    Salvage(SalvageCrateCollideModuleData),
-}
-
-impl AuthoredCrateCollide {
-    pub(crate) fn base(&self) -> &CrateCollideModuleData {
-        match self {
-            Self::Money(data) => &data.base,
-            Self::Salvage(data) => &data.base,
-        }
-    }
-
-    pub(crate) fn is_salvage(&self) -> bool {
-        matches!(self, Self::Salvage(_))
-    }
-}
+use generals_sim::crate_pickup::AuthoredCrateCollide;
 
 impl PartialEq for ReceivingClientTemplate {
     fn eq(&self, other: &Self) -> bool {
@@ -638,18 +616,7 @@ impl ReceivingClientTemplate {
         let crate_collides: Vec<_> = template
             .behavior_modules()
             .iter()
-            .filter_map(|entry| {
-                let name = entry.name.as_str();
-                if name.eq_ignore_ascii_case("MoneyCrateCollide") {
-                    MoneyCrateCollideModuleData::from_authored_handle(&entry.data)
-                        .map(AuthoredCrateCollide::Money)
-                } else if name.eq_ignore_ascii_case("SalvageCrateCollide") {
-                    SalvageCrateCollideModuleData::from_authored_handle(&entry.data)
-                        .map(AuthoredCrateCollide::Salvage)
-                } else {
-                    None
-                }
-            })
+            .filter_map(|entry| AuthoredCrateCollide::from_module_data(entry.name.as_str(), &entry.data))
             .collect();
         let crate_collides = (!crate_collides.is_empty()).then(|| crate_collides.into());
         let sticky_bomb_offset_z = template.behavior_modules().iter().find_map(|entry| {
