@@ -21,10 +21,11 @@ The writer publishes complete archives through an atomic file replacement.
 ## State and validation
 
 A save contains the world snapshot, the campaign state, map admission
-data, and the client state needed for restore. A world with a raw height
-map saves its samples and playable border. A coarse-only world saves its
-pathfinding height samples. The simulation and native renderer use the
-same restored raw grid. The terrain visual companion stores water motion,
+data, and the client state needed for restore. The world record stores the
+logic frame, elapsed simulation seconds, and carried fixed-step time. A world
+with a raw height map saves its samples and playable border. A coarse-only
+world saves its pathfinding height samples. The simulation and native renderer
+use the same restored raw grid. The terrain visual companion stores water motion,
 trees, and scorch marks.
 
 The world stores objects by ObjectId, including disable masks and their

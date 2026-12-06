@@ -80,8 +80,8 @@ fn snapshot_builder_camera_scale_overflow_preflight_keeps_entire_persisted_owner
     let incoming_camera = &mut incoming.camera_continuation.as_mut().unwrap().logic;
     incoming_camera.script_default_camera_max_height = f32::MAX;
     incoming_camera.owned_extras.camera_settings = None;
-    let mut before = builder.create_world_snapshot(&receiver).unwrap();
-    let mut peer_before = builder.create_world_snapshot(&peer).unwrap();
+    let before = builder.create_world_snapshot(&receiver).unwrap();
+    let peer_before = builder.create_world_snapshot(&peer).unwrap();
     assert!(
         builder
             .restore_from_snapshot(&incoming, &mut receiver)
@@ -93,25 +93,6 @@ fn snapshot_builder_camera_scale_overflow_preflight_keeps_entire_persisted_owner
     after.timestamp = before.timestamp;
     let mut peer_after = builder.create_world_snapshot(&peer).unwrap();
     peer_after.timestamp = peer_before.timestamp;
-    // Each capture allocates a new timer HashMap. Compare every key/value bit
-    // before removing its arbitrary iteration order from the full byte check.
-    for (before, after) in [
-        (&mut before, &mut after),
-        (&mut peer_before, &mut peer_after),
-    ] {
-        let timer_bits = |timers: &std::collections::BTreeMap<String, f32>| {
-            timers
-                .iter()
-                .map(|(key, value)| (key.clone(), value.to_bits()))
-                .collect::<std::collections::BTreeMap<_, _>>()
-        };
-        assert_eq!(
-            timer_bits(&before.global_ai_state.global_timers),
-            timer_bits(&after.global_ai_state.global_timers)
-        );
-        before.global_ai_state.global_timers.clear();
-        after.global_ai_state.global_timers.clear();
-    }
     assert_eq!(
         bincode_legacy::serialize(&after).unwrap(),
         bincode_legacy::serialize(&before).unwrap()

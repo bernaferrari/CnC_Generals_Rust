@@ -6,7 +6,7 @@ use generals_sim::step::{
     CommandLifecycle, FixedStepBatch, FixedStepBatchOutcome, FixedStepOutcome, FixedStepWorld,
     SuspendedFixedStep,
 };
-use generals_sim::time::SimulationClock;
+use generals_sim::time::{SimulationClock, SimulationClockSnapshot};
 #[cfg(test)]
 #[path = "ai_phase_tests.rs"]
 mod ai_phase_tests;
@@ -114,11 +114,8 @@ impl FixedStepWorld for GameLogic {
 }
 
 impl GameLogic {
-    pub(crate) fn snapshot_session_clock(&self) -> (f32, f32) {
-        (
-            self.simulation_clock.elapsed_seconds(),
-            self.simulation_clock.carried_seconds(),
-        )
+    pub(crate) fn snapshot_session_clock(&self) -> SimulationClockSnapshot {
+        self.simulation_clock.snapshot()
     }
 
     pub(crate) fn restore_session_clock(&mut self, time: f32, accumulated: f32) {

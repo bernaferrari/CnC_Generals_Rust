@@ -1,5 +1,6 @@
 use generals_main::game_logic::GameLogic;
-use generals_main::save_load::{ SnapshotBuilder, WorldSnapshot};
+use generals_main::save_load::{SnapshotBuilder, WorldSnapshot, snapshot::TerrainHeightSnapshot};
+use generals_sim::{terrain::TerrainHeightMapSnapshot, time::SimulationClockSnapshot};
 
 #[test]
 fn snapshot_restores_session_clock_and_partial_fixed_step() {
@@ -11,7 +12,7 @@ fn snapshot_restores_session_clock_and_partial_fixed_step() {
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&original).unwrap();
     let bytes = snapshot.to_bytes().unwrap();
-    let mut snapshot = WorldSnapshot::from_bytes(&bytes).unwrap();
+    let snapshot = WorldSnapshot::from_bytes(&bytes).unwrap();
 
     let deltas = [0.01, 0.015, 0.025, 0.04, 0.005];
     let mut expected = Vec::new();
@@ -57,32 +58,21 @@ fn invalid_clock_is_rejected_before_mutating_a_session() {
     let mut snapshot = builder.create_world_snapshot(&world).unwrap();
     let frame = world.get_frame();
     let time = world.get_total_play_time();
-    snapshot
-        .global_ai_state
-        .global_timers
-        .insert("session_clock_seconds".into(), f32::NAN);
-    assert!(
-        builder
+    for (elapsed_seconds, carried_seconds) in [(f32::NAN, 0.0), (time, -0.1)] {
+        snapshot.session_clock = SimulationClockSnapshot {
+            elapsed_seconds,
+            carried_seconds,
+        };
+        assert!(snapshot.to_bytes().is_err());
+        let malformed = bincode_legacy::serialize(&snapshot).unwrap();
+        assert!(WorldSnapshot::from_bytes(&malformed).is_err());
+        let error = builder
             .restore_from_snapshot(&snapshot, &mut world)
-            .is_err()
-    );
-    assert_eq!(world.get_frame(), frame);
-    assert_eq!(world.get_total_play_time(), time);
-    snapshot
-        .global_ai_state
-        .global_timers
-        .insert("session_clock_seconds".into(), time);
-    snapshot
-        .global_ai_state
-        .global_timers
-        .insert("session_accumulated_seconds".into(), -0.1);
-    assert!(
-        builder
-            .restore_from_snapshot(&snapshot, &mut world)
-            .is_err()
-    );
-    assert_eq!(world.get_frame(), frame);
-    assert_eq!(world.get_total_play_time(), time);
+            .unwrap_err();
+        assert!(error.to_string().contains("invalid session clock"));
+        assert_eq!(world.get_frame(), frame);
+        assert_eq!(world.get_total_play_time(), time);
+    }
 }
 
 #[test]
@@ -109,16 +99,20 @@ fn malformed_terrain_is_rejected_before_replacing_a_live_session() {
         let frame = receiving.get_frame();
         let time = receiving.get_total_play_time();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
+        snapshot.terrain.passability_map.clear();
         match malformed {
             0 => {
-                snapshot.terrain.logic_width = 2;
-                snapshot.terrain.logic_height = 2;
-                snapshot.terrain.logic_heights = vec![0; 3];
+                snapshot.terrain.heights = TerrainHeightSnapshot::Raw(TerrainHeightMapSnapshot {
+                    width: 2,
+                    height: 2,
+                    border: 0,
+                    samples: vec![0; 3],
+                });
             }
             1 => {
                 snapshot.terrain.width = 2;
                 snapshot.terrain.height = 2;
-                snapshot.terrain.height_map = vec![0.0; 3];
+                snapshot.terrain.heights = TerrainHeightSnapshot::Coarse(vec![0.0; 3]);
             }
             _ => {
                 snapshot.terrain.width = 2;
@@ -131,7 +125,7 @@ fn malformed_terrain_is_rejected_before_replacing_a_live_session() {
             .unwrap_err();
         let expected = match malformed {
             0 => "invalid complete terrain byte grid",
-            1 => "invalid terrain height grid",
+            1 => "invalid coarse terrain height grid",
             _ => "invalid terrain passability grid",
         };
         assert!(error.to_string().contains(expected), "{error:?}");
@@ -145,27 +139,18 @@ fn malformed_terrain_is_rejected_before_replacing_a_live_session() {
 }
 
 #[test]
-fn older_snapshot_uses_frame_derived_time_and_no_partial_step() {
-    let mut world = GameLogic::new();
-    world.update_with_dt(0.05);
+fn version_zero_preserves_clock_independently_of_the_logic_frame() {
+    let mut source = GameLogic::new();
+    source.set_current_frame(90);
     let builder = SnapshotBuilder::new();
-    let mut snapshot = builder.create_world_snapshot(&world).unwrap();
-    snapshot
-        .global_ai_state
-        .global_timers
-        .remove("session_clock_seconds");
-    snapshot
-        .global_ai_state
-        .global_timers
-        .remove("session_accumulated_seconds");
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let snapshot = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
     let mut receiver = GameLogic::new();
     builder
         .restore_from_snapshot(&snapshot, &mut receiver)
         .unwrap();
-    assert_eq!(
-        receiver.get_total_play_time(),
-        snapshot.frame_number as f32 / 30.0
-    );
+    assert_eq!(receiver.get_frame(), 90);
+    assert_eq!(receiver.get_total_play_time(), 0.0);
     assert_eq!(receiver.update_with_dt(0.01).steps_run, 0);
 }
 
@@ -197,13 +182,8 @@ fn simulation_clock_follows_logic_steps_not_presentation_timestamps() {
         let a = first.update_with_timing(&timing(10));
         let b = second.update_with_timing(&timing(100));
         assert_eq!((a.frame, a.steps_run), (b.frame, b.steps_run));
-        assert_eq!(
-            first.get_total_play_time(),
-            second.get_total_play_time()
-        );
-        assert!(
-            (first.get_total_play_time() - a.frame as f32 / 30.0).abs() < 0.00001
-        );
+        assert_eq!(first.get_total_play_time(), second.get_total_play_time());
+        assert!((first.get_total_play_time() - a.frame as f32 / 30.0).abs() < 0.00001);
         let first_ai = first.capture_ai_player_queue_persist();
         let second_ai = second.capture_ai_player_queue_persist();
         assert_eq!(first_ai.len(), 1);
@@ -219,7 +199,7 @@ fn simulation_clock_follows_logic_steps_not_presentation_timestamps() {
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&first).unwrap();
     let bytes = snapshot.to_bytes().unwrap();
-    let mut snapshot = WorldSnapshot::from_bytes(&bytes).unwrap();
+    let snapshot = WorldSnapshot::from_bytes(&bytes).unwrap();
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(0, Team::USA, "Human", true));
     restored.add_player(Player::new(1, Team::GLA, "AI", false));

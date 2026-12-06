@@ -294,7 +294,7 @@ impl SnapshotBuilder {
             experience_tracker: self.snapshot_experience_tracker(game_logic)?,
             pathfinding_cache: self.snapshot_pathfinding_cache(game_logic)?,
             ai_players: self.snapshot_ai_players(game_logic)?,
-            global_ai_state: self.snapshot_global_ai_state(game_logic)?,
+            session_clock: game_logic.snapshot_session_clock(),
             special_power_strikes: self.snapshot_special_power_strikes(game_logic)?,
             combat_particles: self.snapshot_combat_particles(game_logic)?,
             host_upgrades: self.snapshot_host_upgrades(game_logic)?,
@@ -424,25 +424,10 @@ impl SnapshotBuilder {
             .pending_combat
             .validate()
             .map_err(SaveLoadError::Corrupted)?;
-        // Older snapshots contain only the frame-derived timer and no host
-        // partial step. Validate before retiring the receiving world's objects.
-        let timers = &snapshot.global_ai_state.global_timers;
-        let session_time = timers
-            .get("session_clock_seconds")
-            .or_else(|| timers.get("sim_time_seconds"))
-            .copied()
-            .unwrap_or(snapshot.frame_number as f32 / generals_sim::time::LOGIC_FRAMES_PER_SECOND);
-        let accumulated_time = timers
-            .get("session_accumulated_seconds")
-            .copied()
-            .unwrap_or(0.0);
-        if !session_time.is_finite()
-            || session_time < 0.0
-            || !accumulated_time.is_finite()
-            || accumulated_time < 0.0
-        {
-            return Err(SaveLoadError::Corrupted("invalid session clock".into()));
-        }
+        snapshot
+            .session_clock
+            .validate()
+            .map_err(|error| SaveLoadError::Corrupted(error.into()))?;
         snapshot.audio_policy.validate()?;
         validate_cave_tracker(snapshot)?;
         validate_flight_decks(snapshot, game_logic)?;
@@ -800,7 +785,10 @@ impl SnapshotBuilder {
 
         // Restore frame number
         game_logic.set_current_frame(snapshot.frame_number);
-        game_logic.restore_session_clock(session_time, accumulated_time);
+        game_logic.restore_session_clock(
+            snapshot.session_clock.elapsed_seconds,
+            snapshot.session_clock.carried_seconds,
+        );
         // These host-wide residual passes recur every frame. Their heap belongs
         // to the receiving timeline, so old wake frames cannot survive a rewind.
         game_logic.reset_recurring_updates();

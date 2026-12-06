@@ -6,7 +6,7 @@ use super::lifecycle_records::LifecycleRecordSnapshots;
 use super::player::{PlayerEnergySnapshot, PlayerRankSnapshot, PlayerTemplateBindingSnapshot};
 use super::{
     AIPlayerSnapshot, ClientDrawableWorldSnapshot, CombatParticleRegistrySnapshot,
-    CombatTrackerSnapshot, ExperienceTrackerSnapshot, GlobalAIStateSnapshot,
+    CombatTrackerSnapshot, ExperienceTrackerSnapshot,
     HostUpgradeRegistrySnapshot, ObjectSnapshot, ObjectStatusSnapshot, PathfindingCacheSnapshot,
     PlayerSnapshot, ResourceManagerSnapshot, SpecialPowerStrikeRegistrySnapshot, TeamSnapshot,
     TerrainSnapshot, WeatherSnapshot,
@@ -14,6 +14,7 @@ use super::{
 use crate::game_logic::*;
 use crate::save_load::SaveLoadResult;
 use generals_sim::shroud::{ObjectSightingsSnapshot, ShroudSnapshot};
+use generals_sim::time::SimulationClockSnapshot;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -154,9 +155,9 @@ pub struct WorldSnapshot {
     pub experience_tracker: ExperienceTrackerSnapshot,
     pub pathfinding_cache: PathfindingCacheSnapshot,
 
-    // AI state
     pub ai_players: Vec<AIPlayerSnapshot>,
-    pub global_ai_state: GlobalAIStateSnapshot,
+    /// Fixed-step elapsed time and pending time for the receiving simulation.
+    pub session_clock: SimulationClockSnapshot,
 
     /// Host superweapon strike queue (DaisyCutter / A10 / … residual).
     /// Absolute impact frames must survive so mid-flight loads still detonate.
@@ -586,7 +587,7 @@ impl Default for WorldSnapshot {
             experience_tracker: ExperienceTrackerSnapshot::default(),
             pathfinding_cache: PathfindingCacheSnapshot::default(),
             ai_players: Vec::new(),
-            global_ai_state: GlobalAIStateSnapshot::default(),
+            session_clock: SimulationClockSnapshot::default(),
             special_power_strikes: SpecialPowerStrikeRegistrySnapshot::default(),
             combat_particles: CombatParticleRegistrySnapshot::default(),
             host_upgrades: HostUpgradeRegistrySnapshot::default(),

@@ -1801,48 +1801,6 @@ impl SnapshotBuilder {
         })
     }
 
-    #[allow(dead_code)] // Save system: will be wired to full save/load integration
-    fn snapshot_global_ai_state(
-        &self,
-        _game_logic: &GameLogic,
-    ) -> SaveLoadResult<GlobalAIStateSnapshot> {
-        let difficulty = _game_logic.get_difficulty();
-
-        let mut global_timers = BTreeMap::new();
-        // Retain the exact receiving clock and host-step remainder without
-        // changing the existing frame-derived legacy timer or its wire layout.
-        let (session_time, accumulated_time) = _game_logic.snapshot_session_clock();
-        global_timers.insert("session_clock_seconds".to_string(), session_time);
-        global_timers.insert("session_accumulated_seconds".to_string(), accumulated_time);
-        global_timers.insert(
-            "sim_time_seconds".to_string(),
-            _game_logic.get_current_frame() as f32 / 30.0,
-        );
-        global_timers.insert(
-            "logic_frame".to_string(),
-            _game_logic.get_current_frame() as f32,
-        );
-
-        let mut global_flags = BTreeMap::new();
-        global_flags.insert("battle_active".to_string(), _game_logic.is_in_battle());
-
-        Ok(GlobalAIStateSnapshot {
-            global_timers,
-            global_flags,
-            difficulty_modifiers: DifficultyModifiers {
-                ai_resource_bonus: difficulty.get_resource_bonus(),
-                ai_damage_bonus: difficulty.get_aggression_factor(),
-                ai_health_bonus: match difficulty {
-                    crate::ai::AIDifficulty::Easy => 0.9,
-                    crate::ai::AIDifficulty::Medium => 1.0,
-                    crate::ai::AIDifficulty::Hard => 1.2,
-                    crate::ai::AIDifficulty::Brutal => 1.4,
-                },
-                ai_build_speed_bonus: 1.0 / difficulty.get_build_delay_modifier(),
-            },
-        })
-    }
-
     /// Capture the host skirmish-AI rows that own offline build/attack
     /// decisions.  This intentionally excludes transient pathfinder caches;
     /// those are rebuilt from the restored objects and terrain.

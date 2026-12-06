@@ -1,4 +1,4 @@
-//! AI player / strategy / global-AI snapshot records.
+//! AI player and strategy snapshot records.
 
 use crate::game_logic::{ObjectId, Team};
 use serde::{Deserialize, Serialize};
@@ -101,31 +101,4 @@ pub struct ResourceAllocation {
     pub military_percentage: f32,
     pub economic_percentage: f32,
     pub defensive_percentage: f32,
-}
-
-/// Global AI state snapshot
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct GlobalAIStateSnapshot {
-    pub global_timers: BTreeMap<String, f32>,
-    pub global_flags: BTreeMap<String, bool>,
-    pub difficulty_modifiers: DifficultyModifiers,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DifficultyModifiers {
-    pub ai_resource_bonus: f32,
-    pub ai_damage_bonus: f32,
-    pub ai_health_bonus: f32,
-    pub ai_build_speed_bonus: f32,
-}
-
-impl Default for DifficultyModifiers {
-    fn default() -> Self {
-        Self {
-            ai_resource_bonus: 1.0,
-            ai_damage_bonus: 1.0,
-            ai_health_bonus: 1.0,
-            ai_build_speed_bonus: 1.0,
-        }
-    }
 }

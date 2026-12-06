@@ -1,5 +1,7 @@
 //! Fixed-step time accounting for one simulation instance.
 
+use serde::{Deserialize, Serialize};
+
 /// Fixed simulation updates per second (C++ GameCommon.h).
 pub const LOGIC_HZ: u32 = 30;
 pub const LOGIC_FRAMES_PER_SECOND: f32 = LOGIC_HZ as f32;
@@ -10,6 +12,26 @@ pub(super) enum StepAdmission {
     Waiting,
     Ready,
     BudgetExhausted { dropped_excess_time: bool },
+}
+
+/// Exact fixed-step continuation stored beside the logic frame in a save.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub struct SimulationClockSnapshot {
+    pub elapsed_seconds: f32,
+    pub carried_seconds: f32,
+}
+
+impl SimulationClockSnapshot {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if [self.elapsed_seconds, self.carried_seconds]
+            .into_iter()
+            .all(|seconds| seconds.is_finite() && seconds >= 0.0)
+        {
+            Ok(())
+        } else {
+            Err("invalid session clock")
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -24,6 +46,13 @@ impl SimulationClock {
         Self {
             elapsed_seconds,
             carry,
+        }
+    }
+
+    pub fn snapshot(&self) -> SimulationClockSnapshot {
+        SimulationClockSnapshot {
+            elapsed_seconds: self.elapsed_seconds,
+            carried_seconds: self.carry,
         }
     }
 
