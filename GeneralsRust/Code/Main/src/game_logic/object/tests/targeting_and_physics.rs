@@ -2709,14 +2709,16 @@ End
             },
         );
     }
-    // C++ order: the physical RTB command stamps the return request first
-    // (doLandingCommand, JetAIUpdate.cpp:2277-2312); the rearm tick then
-    // installs the approach leg. The unnamed auto-reload clip is not an
-    // isOutOfSpecialReloadAmmo trigger by itself.
-    if let Some(j) = logic.objects.get_mut(&inbound) {
-        j.return_to_base_requested = true;
-    }
-    assert!(logic.try_return_to_base_rearm(inbound));
+    // C++ findSuitableAirfield filters the replacement search by map status.
+    // The explicit doLandingCommand reserves the named field and sets it as
+    // producer before entering RETURNING_FOR_LANDING.
+    assert!(logic.host_object(inbound).unwrap().status.off_map);
+    assert!(!logic.host_object(af).unwrap().status.off_map);
+    logic.objects.get_mut(&inbound).unwrap().return_to_base_requested = true;
+    assert!(!logic.try_return_to_base_rearm(inbound));
+    assert_eq!(logic.host_object(inbound).unwrap().producer_id, None);
+    assert!(logic.do_jet_landing_command(inbound, af));
+    assert_eq!(logic.host_object(inbound).unwrap().producer_id, Some(af));
     {
         let j = logic.objects.get(&inbound).unwrap();
         assert!(j.contained_by.is_none(), "distant RTB must not snap-dock");
