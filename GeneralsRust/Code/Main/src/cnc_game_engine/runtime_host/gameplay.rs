@@ -1437,6 +1437,7 @@ mod popup_delete_tests {
     use game_client::core::subsystems::InGameUISubsystem;
     use game_client::gui::callbacks::popup_save_load::*;
     use game_client::gui::gadgets::ListBox;
+    use game_client::gui::game_window::GLM_SELECTED;
     use game_client::gui::{KeyModifiers, WindowLayout, WindowMessage, WindowWidget};
     use game_engine::common::name_key_generator::NameKeyGenerator;
 
@@ -1513,11 +1514,27 @@ mod popup_delete_tests {
                         (layout, parent, listbox.unwrap(), delete_button.unwrap(), confirmation.unwrap())
                     })
                 });
+                let select_existing_save = |client: &mut GameClient| {
+                    assert!(listbox
+                        .borrow_mut()
+                        .list_box_mut()
+                        .unwrap()
+                        .select_index(1, KeyModifiers::none()));
+                    // PopupSaveLoad.cpp updates action buttons on GLM_SELECTED.
+                    client.with_window_event_effects(None, |effects| {
+                        assert!(parent
+                            .borrow_mut()
+                            .send_system_message(
+                                WindowMessage::User(GLM_SELECTED),
+                                id("ListboxGames") as usize,
+                                1,
+                                effects,
+                            )
+                            .is_handled());
+                    });
+                };
                 client.with_window_event_effects(None, |effects| save_load_menu_init(&layout, None, effects));
-                assert!(listbox.borrow_mut().list_box_mut().unwrap().select_index(1, KeyModifiers::none()));
-                client.with_window_event_effects(None, |effects| {
-                    parent.borrow_mut().send_system_message(WindowMessage::GadgetSelected, id("ListboxGames") as usize, 0, effects);
-                });
+                select_existing_save(&mut client);
                 assert!(delete_button.borrow().is_enabled());
                 assert!(confirmation.borrow().is_hidden());
                 for button in ["ButtonDelete", "ButtonDeleteCancel"] {
@@ -1556,7 +1573,7 @@ mod popup_delete_tests {
                 save(&mut saves, "failure");
                 client.publish_popup_save_load_entries(popup_save_load_inventory(&saves).unwrap());
                 client.with_window_event_effects(None, |effects| save_load_menu_init(&layout, None, effects));
-                assert!(listbox.borrow_mut().list_box_mut().unwrap().select_index(1, KeyModifiers::none()));
+                select_existing_save(&mut client);
                 for button in ["ButtonDelete", "ButtonDeleteConfirm"] {
                     client.with_window_event_effects(None, |effects| {
                         parent.borrow_mut().send_system_message(WindowMessage::GadgetSelected, id(button) as usize, 0, effects);
