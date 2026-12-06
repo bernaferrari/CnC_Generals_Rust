@@ -754,8 +754,6 @@ pub struct GameLogic {
     /// Host China MiG residual napalm / BlackNapalm / Nuke missile honesty.
     pub(super) mig_residual_fires: u32,
     pub(super) mig_residual_units_hit: u32,
-    pub(super) mig_residual_black_napalm_upgrades: u32,
-    pub(super) mig_residual_tactical_nuke_upgrades: u32,
     pub(super) mig_residual_fire_fields: u32,
     pub(super) mig_residual_radiation_fields: u32,
 

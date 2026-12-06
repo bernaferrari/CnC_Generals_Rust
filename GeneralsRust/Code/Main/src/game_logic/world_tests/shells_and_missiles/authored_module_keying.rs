@@ -401,73 +401,120 @@ fn pathfinder_reveal_response_comes_from_authored_stealth_update() {
     assert!(!run("AmericaInfantryPathfinder", false), "sniper weapon and name do not enable reveal response");
 }
 
-/// hq-2qedt.194: C++ BlackNapalm / Tactical Nuke MiG are WeaponSetUpgrade
-/// (WEAPONSET_PLAYER_UPGRADE → updateWeaponSet); the refreshed PRIMARY is the
-/// upgrade row's authored weapon, not name-built mig_weapon() stats.
+/// WeaponSetUpgrade.cpp sets PLAYER_UPGRADE so the receiving INI row
+/// supplies the next weapon. Forked match content may author different stats.
 #[test]
-fn mig_upgrade_refresh_binds_authored_weapon_not_name_built_stats() {
+fn mig_upgrade_selects_the_receiving_weapon_set_via_player_completion() {
+    use crate::fixture_content::{FixtureWeapon, fixture_weapon_rules};
     use crate::game_logic::host_mig::{
-        BLACK_NAPALM_MISSILE_WEAPON, MigLoadout, NAPALM_MISSILE_WEAPON, NUKE_MIG_MISSILE_WEAPON,
-        NUKE_NUKE_MISSILE_WEAPON, mig_weapon,
+        BLACK_NAPALM_MISSILE_WEAPON, NAPALM_MISSILE_WEAPON, NUKE_MIG_MISSILE_WEAPON,
+        NUKE_NUKE_MISSILE_WEAPON, UPGRADE_CHINA_BLACK_NAPALM, UPGRADE_CHINA_TACTICAL_NUKE_MIG,
     };
-    use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
 
-    ensure_host_weapon_store();
-    // Retail base PRIMARY authored (hq-2qedt.248 gate keys on authored MiG missile).
-    for (tpl_name, nuke, weapon_name, loadout, base) in [
+    for (stock_name, upgrade, base, upgraded) in [
         (
             "ChinaJetMIG",
-            false,
-            BLACK_NAPALM_MISSILE_WEAPON,
-            MigLoadout::BlackNapalm,
+            UPGRADE_CHINA_BLACK_NAPALM,
             NAPALM_MISSILE_WEAPON,
+            BLACK_NAPALM_MISSILE_WEAPON,
         ),
         (
             "Nuke_ChinaJetMIG",
-            true,
-            NUKE_NUKE_MISSILE_WEAPON,
-            MigLoadout::NukeTactical,
+            UPGRADE_CHINA_TACTICAL_NUKE_MIG,
             NUKE_MIG_MISSILE_WEAPON,
+            NUKE_NUKE_MISSILE_WEAPON,
         ),
     ] {
-        let mut game_logic = GameLogic::new();
-        let mut tpl = crate::game_logic::ThingTemplate::new(tpl_name);
-        tpl.add_kind_of(KindOf::Aircraft)
-            .add_kind_of(KindOf::Selectable)
-            .add_kind_of(KindOf::Attackable)
-            .set_health(300.0)
-            .set_primary_weapon_name(base);
-        game_logic.templates.insert(tpl_name.to_string(), tpl);
-        let id = game_logic
-            .create_object(tpl_name, Team::China, Vec3::new(0.0, 0.0, 0.0))
-            .expect("mig");
-        let applied = if nuke {
-            game_logic.apply_mig_tactical_nuke_upgrade(id)
-        } else {
-            game_logic.apply_mig_black_napalm_upgrade(id)
+        let make_world = |damage: f32| {
+            let mut world = GameLogic::new();
+            world.add_player(Player::new(0, Team::China, "Owner", true));
+            crate::game_logic::host_upgrade_rules::register_test_upgrade(
+                &mut world, upgrade, "PLAYER", 0, 1,
+            );
+            let ini = format!(
+                "Object AuthoredAirframe
+KindOf = VEHICLE CAN_ATTACK
+Body = ActiveBody BodyTag
+MaxHealth = 300
+InitialHealth = 300
+End
+WeaponSet
+Conditions = None
+Weapon = PRIMARY {base}
+End
+WeaponSet
+Conditions = PLAYER_UPGRADE
+Weapon = PRIMARY {upgraded}
+End
+Behavior = WeaponSetUpgrade UpgradeTag
+TriggeredBy = {upgrade}
+End
+End
+Object {stock_name}
+KindOf = VEHICLE CAN_ATTACK
+Body = ActiveBody BodyTag
+MaxHealth = 300
+InitialHealth = 300
+End
+WeaponSet
+Conditions = None
+Weapon = PRIMARY {base}
+End
+WeaponSet
+Conditions = PLAYER_UPGRADE
+Weapon = PRIMARY {upgraded}
+End
+End
+"
+            );
+            world
+                .admit_receiving_module_content(
+                    crate::assets::ReceivingObjectContent::from_sources([("mig.ini".into(), ini)])
+                        .unwrap(),
+                )
+                .unwrap();
+            let definitions = fixture_weapon_rules(&[
+                FixtureWeapon::new(base).damage(17.0).range(100.0),
+                FixtureWeapon::new(upgraded)
+                    .damage(damage)
+                    .range(120.0)
+                    .radius(23.0),
+            ]);
+            world
+                .admit_weapon_content_snapshot(definitions, &[])
+                .unwrap();
+            let actor = world
+                .create_object_for_player("AuthoredAirframe", 0, Vec3::ZERO)
+                .unwrap();
+            let unupgraded = world
+                .create_object_for_player(stock_name, 0, Vec3::X)
+                .unwrap();
+            (world, actor, unupgraded)
         };
-        assert!(applied, "{tpl_name} upgrade applies");
-        let prim = game_logic
-            .host_object(id)
-            .and_then(|o| o.weapon.clone())
-            .expect("upgraded primary");
-        let authored = game_logic
-            .with_own_services(|| {
-                crate::game_logic::ThingTemplate::weapon_from_host_store(weapon_name)
-            })
-            .expect("authored upgrade weapon");
-        let built = mig_weapon(loadout);
-        assert!(
-            (authored.splash_radius - built.splash_radius).abs() > 0.01
-                || (authored.damage - built.damage).abs() > 0.01,
-            "fixture must distinguish authored vs name-built"
+        let (mut first, id, unchanged) = make_world(73.0);
+        let (mut second, peer, unchanged_peer) = make_world(89.0);
+        assert_eq!((id, unchanged), (peer, unchanged_peer));
+        assert_eq!(
+            first.host_object(id).unwrap().selected_weapon_name(0),
+            Some(base)
         );
-        assert!(
-            (prim.damage - authored.damage).abs() < 0.01
-                && (prim.splash_radius - authored.splash_radius).abs() < 0.01
-                && (prim.min_range - authored.min_range).abs() < 0.01,
-            "{tpl_name}: refresh used name-built mig_weapon(): {prim:?} vs authored {authored:?}"
+
+        second.with_own_services(|| first.apply_host_upgrade_complete(Team::China, 0, upgrade));
+        assert_eq!(
+            second.host_object(id).unwrap().selected_weapon_name(0),
+            Some(base)
         );
+        first.with_own_services(|| second.apply_host_upgrade_complete(Team::China, 0, upgrade));
+        for (world, damage) in [(&first, 73.0), (&second, 89.0)] {
+            let actor = world.host_object(id).unwrap();
+            assert_eq!(actor.selected_weapon_name(0), Some(upgraded));
+            let weapon = actor.weapon_slot(0).unwrap();
+            assert_eq!(weapon.damage, damage);
+            assert_eq!(weapon.splash_radius, 23.0);
+            let unupgraded = world.host_object(unchanged).unwrap();
+            assert_eq!(unupgraded.selected_weapon_name(0), Some(base));
+            assert_eq!(unupgraded.weapon_slot(0).unwrap().damage, 17.0);
+        }
     }
 }
 

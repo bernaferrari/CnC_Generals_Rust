@@ -380,8 +380,6 @@ impl GameLogic {
             raptor_residual_laser_missiles_upgrades: 0,
             mig_residual_fires: 0,
             mig_residual_units_hit: 0,
-            mig_residual_black_napalm_upgrades: 0,
-            mig_residual_tactical_nuke_upgrades: 0,
             mig_residual_fire_fields: 0,
             mig_residual_radiation_fields: 0,
             stealth_fighter_residual_fires: 0,
@@ -1165,8 +1163,6 @@ impl GameLogic {
         self.raptor_residual_laser_missiles_upgrades = 0;
         self.mig_residual_fires = 0;
         self.mig_residual_units_hit = 0;
-        self.mig_residual_black_napalm_upgrades = 0;
-        self.mig_residual_tactical_nuke_upgrades = 0;
         self.mig_residual_fire_fields = 0;
         self.mig_residual_radiation_fields = 0;
         self.stealth_fighter_residual_fires = 0;

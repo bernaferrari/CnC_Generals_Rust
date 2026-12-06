@@ -62,14 +62,6 @@ impl GameLogic {
         self.mig_residual_units_hit
     }
 
-    pub fn mig_residual_black_napalm_upgrades(&self) -> u32 {
-        self.mig_residual_black_napalm_upgrades
-    }
-
-    pub fn mig_residual_tactical_nuke_upgrades(&self) -> u32 {
-        self.mig_residual_tactical_nuke_upgrades
-    }
-
     pub fn mig_residual_fire_fields(&self) -> u32 {
         self.mig_residual_fire_fields
     }
