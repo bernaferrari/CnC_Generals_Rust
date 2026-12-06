@@ -1941,6 +1941,7 @@ impl CnCGameEngine {
         if terrain_visual.is_some() {
             self.admit_pending_native_terrain_trees();
         }
+        #[cfg(feature = "game_client")]
         if let Some(visual) = self.render_pipeline.native_terrain_mut() {
             if let Some(terrain_visual) = terrain_visual {
                 // C++ GameState restores TerrainVisual after GameClient.
@@ -1948,7 +1949,7 @@ impl CnCGameEngine {
                 let mut random = super::native_frame_receiver::ReceivingTreeRandom(
                     &mut self.game_logic.session_view.client_random,
                 );
-                terrain_visual.apply_native(visual, &mut random);
+                visual.apply_saved_terrain_visual(&terrain_visual, &mut random);
             } else if let Some(configured) = map_water_configuration {
                 visual.admit_map_water_configuration(&configured);
             }

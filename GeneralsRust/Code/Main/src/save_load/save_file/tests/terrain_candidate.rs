@@ -176,7 +176,7 @@ fn prepared_terrain_candidate_changes_no_native_scorches_until_explicit_commit()
             .unwrap();
             let mut invalid = archive.clone();
             invalid.water_cells.push(
-                game_client::terrain::terrain_visual_archive::TerrainWaterCellArchive {
+                generals_game_domain::terrain::WaterGridCellSnapshot {
                     x: 99,
                     y: 99,
                     height_delta: 1.0,
@@ -204,14 +204,14 @@ fn prepared_terrain_candidate_changes_no_native_scorches_until_explicit_commit()
                 before,
                 "successful candidate decode is also effect-free"
             );
-            prepared.apply_native(&mut visual, &mut NoTreeDraws);
+            visual.apply_saved_terrain_visual(&prepared, &mut NoTreeDraws);
             assert_eq!(visual.scorch_marks(), [mark]);
             let no_native = capture_receiving_terrain_visual_archive(&source, None, None, Vec::new())
                 .unwrap();
             let prepared = prepare_receiving_terrain_visual(&receiving, Some(&no_native))
                 .unwrap()
                 .unwrap();
-            prepared.apply_native(&mut visual, &mut NoTreeDraws);
+            visual.apply_saved_terrain_visual(&prepared, &mut NoTreeDraws);
             assert_eq!(
                 visual.scorch_marks(),
                 [mark],
@@ -366,7 +366,7 @@ fn direct_archive_bad_terrain_companion_preserves_running_foreign_world() {
             let mut archive =
                 capture_receiving_terrain_visual_archive(&source, None, None, Vec::new()).unwrap();
             archive.water_cells.push(
-                game_client::terrain::terrain_visual_archive::TerrainWaterCellArchive {
+                generals_game_domain::terrain::WaterGridCellSnapshot {
                     x: 0,
                     y: 0,
                     height_delta: 1.0,

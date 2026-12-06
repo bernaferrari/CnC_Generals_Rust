@@ -3,11 +3,10 @@
 use std::collections::HashMap;
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
-use serde::{Deserialize, Serialize};
+pub use generals_game_domain::terrain::{MAX_TREES, TreeSaveRecord, W3DToppleState};
 
 pub const MAX_TREE_VERTEX: usize = 30_000;
 pub const MAX_TREE_INDEX: usize = 60_000;
-pub const MAX_TREES: usize = 4000;
 pub const MAX_TYPES: usize = 64;
 pub const MAX_TILES: usize = 512;
 pub const NUM_SWAY_ENTRIES: usize = 100;
@@ -32,17 +31,6 @@ pub const W3D_TOPPLE_OPTIONS_NONE: u32 = 0x0000_0000;
 pub const W3D_TOPPLE_OPTIONS_NO_BOUNCE: u32 = 0x0000_0001;
 pub const W3D_TOPPLE_OPTIONS_NO_FX: u32 = 0x0000_0002;
 pub const ANGULAR_LIMIT: f32 = std::f32::consts::FRAC_PI_2 - std::f32::consts::PI / 64.0;
-
-/// C++ `W3DToppleState`, including the typoed `TOPPPLE_SHROUDED` slot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[repr(i32)]
-pub enum W3DToppleState {
-    Upright = 0,
-    Falling = 1,
-    Fogged = 2,
-    Shrouded = 3,
-    Down = 4,
-}
 
 /// Minimal C++ `Region2D` equivalent used by the tree partition grid.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -399,26 +387,6 @@ impl TreeConstructionGeometry {
             dx * dx + dy * dy <= radius * radius
         }
     }
-}
-
-/// Snapshot record order used by C++ `W3DTreeBuffer::xfer`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct TreeSaveRecord {
-    pub model_name: String,
-    pub model_texture: String,
-    pub location: Vec3,
-    pub scale: f32,
-    pub sin: f32,
-    pub cos: f32,
-    pub drawable_id: u32,
-    pub angular_velocity: f32,
-    pub angular_acceleration: f32,
-    pub topple_direction: Vec3,
-    pub topple_state: W3DToppleState,
-    pub angular_accumulation: f32,
-    pub options: u32,
-    pub matrix: Mat4,
-    pub sink_frames_left: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -245,8 +245,8 @@ fn mounted_optimized_map_tree_retires_its_drawable_on_fresh_and_saved_foundation
             assert_eq!(receiver.capture_tree_records(), [saved_record]);
             let mut expected_random = saved_world.session_view.client_random.clone();
             let expected_sway = expected_random.next_int(0, MAX_SWAY_TYPES as i32 - 1);
-            terrain.apply_native(
-                receiver,
+            receiver.apply_saved_terrain_visual(
+                &terrain,
                 &mut super::super::native_frame_receiver::ReceivingTreeRandom(
                     &mut saved_world.session_view.client_random,
                 ),

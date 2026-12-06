@@ -170,7 +170,7 @@ fn mapless_bad_companion_and_late_snapshot_failure_preserve_live_grid_factory_an
             // only the payloads whose late rejection this test exercises.
             let mut bad_archive = archive.clone();
             bad_archive.water_cells.push(
-                game_client::terrain::terrain_visual_archive::TerrainWaterCellArchive {
+                generals_game_domain::terrain::WaterGridCellSnapshot {
                     x: 0,
                     y: 0,
                     height_delta: 1.0,

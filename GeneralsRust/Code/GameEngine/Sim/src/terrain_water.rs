@@ -1,6 +1,6 @@
 //! Water mesh sampling and authored configuration for the receiving world.
 use glam::{Mat4, Vec3};
-use serde::{Deserialize, Serialize};
+use generals_game_domain::terrain::WaterGridCellSnapshot;
 use std::collections::{HashMap, HashSet};
 
 /// Mutable water mesh and authored settings for the receiving simulation.
@@ -18,17 +18,6 @@ pub struct WaterGridState {
 /// Original WaterMeshData fields accompanying each logical height delta.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WaterGridMeshMotion {
-    pub velocity: f32,
-    pub status: u8,
-    pub preferred_height: u8,
-}
-
-/// Sparse cell in the saved padded mesh, including the original motion flags.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct WaterGridCellSnapshot {
-    pub x: i32,
-    pub y: i32,
-    pub height_delta: f32,
     pub velocity: f32,
     pub status: u8,
     pub preferred_height: u8,

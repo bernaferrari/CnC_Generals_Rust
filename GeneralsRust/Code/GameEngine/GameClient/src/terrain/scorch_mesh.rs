@@ -12,7 +12,7 @@ use std::cell::RefCell;
 
 use crate::terrain::textures::FLIPPED_MASK;
 use generals_sim::terrain::{MAP_HEIGHT_SCALE, MAP_XY_FACTOR};
-use serde::{Deserialize, Serialize};
+pub use generals_game_domain::terrain::ScorchMark;
 
 fn height_map_cell_flip(map: &crate::terrain::height_map::HeightMap, x: i32, y: i32) -> bool {
     if x < 0 || y < 0 {
@@ -59,14 +59,6 @@ pub fn scorch_diffuse_bgra(ambient: [f32; 3], diffuse: [f32; 3]) -> u32 {
     let green = ((ambient[1] + diffuse[1] / 2.0) * 255.0) as i32 as u32;
     let blue = ((ambient[2] + diffuse[2] / 2.0) * 255.0) as i32 as u32;
     blue | (green << 8) | (red << 16) | (255 << 24)
-}
-
-/// C++ `TScorch`.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct ScorchMark {
-    pub location: [f32; 3],
-    pub radius: f32,
-    pub scorch_type: i32,
 }
 
 /// C++ `VertexFormatXYZDUV1` scorch vertex.

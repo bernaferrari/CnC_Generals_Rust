@@ -1,12 +1,18 @@
 //! Detached logical and visual terrain admission.
-use super::*;
+use crate::terrain::tree_buffer::TreeRandom;
+use generals_game_domain::terrain::{MAX_TREES, ScorchMark, TerrainVisualArchive, TreeSaveRecord};
+use generals_sim::terrain::{
+    PreparedTerrainVisual, WaterGridState, capture_terrain_visual_archive,
+    prepare_terrain_visual_archive,
+};
+use glam::Mat4;
 
 fn capture_archive(
     terrain: &gamelogic::terrain::TerrainLogic,
     native_water: Option<&WaterGridState>,
     scorches: Option<&[ScorchMark]>,
     tree_records: Vec<TreeSaveRecord>,
-) -> Result<TerrainVisualArchive, String> {
+) -> TerrainVisualArchive {
     capture_terrain_visual_archive(
         native_water.unwrap_or_else(|| terrain.regions().water_grid_state()),
         scorches,
@@ -81,8 +87,8 @@ fn visual_archive_restores_water_without_changing_receiving_heights() {
         radius: 5.,
         scorch_type: 2,
     };
-    let a_archive = capture_archive(&a, None, Some(&[mark]), Vec::new()).unwrap();
-    let b_archive = capture_archive(&b, None, None, Vec::new()).unwrap();
+    let a_archive = capture_archive(&a, None, Some(&[mark]), Vec::new());
+    let b_archive = capture_archive(&b, None, None, Vec::new());
     let a_prepared = prepare_archive(&a, &a_archive).unwrap();
     let b_prepared = prepare_archive(&b, &b_archive).unwrap();
     assert_eq!(a_prepared.scorches(), Some([mark].as_slice()));
@@ -103,7 +109,7 @@ fn visual_archive_restores_water_without_changing_receiving_heights() {
     assert!(receiving_a.regions().water_grid_state().enabled);
     assert_eq!(receiving_b.logic_height_map_bytes(), &[2; 4]);
     assert!(!receiving_b.regions().water_grid_state().enabled);
-    let explicit_clear = capture_archive(&b, None, Some(&[]), Vec::new()).unwrap();
+    let explicit_clear = capture_archive(&b, None, Some(&[]), Vec::new());
     assert_eq!(
         prepare_archive(&b, &explicit_clear)
             .unwrap()
@@ -117,7 +123,7 @@ fn original_water_enabled_mismatch_is_rejected_against_receiving_map() {
     crate::test_support::ensure_ambient_host();
     let source = terrain(40, true);
     let receiving = terrain(90, false);
-    let archive = capture_archive(&source, None, None, Vec::new()).unwrap();
+    let archive = capture_archive(&source, None, None, Vec::new());
     assert!(
         prepare_archive(&receiving, &archive)
             .unwrap_err()
@@ -177,7 +183,7 @@ fn prepared_native_admission_changes_only_receiving_visual_and_preserves_unobser
         radius: 5.,
         scorch_type: 2,
     };
-    let archive = capture_archive(&source, None, Some(&[mark]), Vec::new()).unwrap();
+    let archive = capture_archive(&source, None, Some(&[mark]), Vec::new());
     let prepared = prepare_archive(&source, &archive).unwrap();
     let mut a = TerrainVisualImpl::new();
     let mut b = TerrainVisualImpl::new();
@@ -191,24 +197,26 @@ fn prepared_native_admission_changes_only_receiving_visual_and_preserves_unobser
         scorch_type: 1,
     };
     b.add_scorch(foreign.location, foreign.radius, foreign.scorch_type);
-    prepared.apply_native(&mut a, &mut NoTreeDraws);
+    a.apply_saved_terrain_visual(&prepared, &mut NoTreeDraws);
     assert!(a.water_grid_enabled());
     assert!(!b.water_grid_enabled());
     assert_eq!(a.scorch_marks(), [mark]);
     assert_eq!(b.scorch_marks(), [foreign]);
-    let absent = capture_archive(&source, None, None, Vec::new()).unwrap();
-    prepare_archive(&source, &absent)
-        .unwrap()
-        .apply_native(&mut a, &mut NoTreeDraws);
+    let absent = capture_archive(&source, None, None, Vec::new());
+    a.apply_saved_terrain_visual(
+        &prepare_archive(&source, &absent).unwrap(),
+        &mut NoTreeDraws,
+    );
     assert_eq!(
         a.scorch_marks(),
         [mark],
         "omitting the scorch observation preserves receiving marks"
     );
-    let clear = capture_archive(&source, None, Some(&[]), Vec::new()).unwrap();
-    prepare_archive(&source, &clear)
-        .unwrap()
-        .apply_native(&mut a, &mut NoTreeDraws);
+    let clear = capture_archive(&source, None, Some(&[]), Vec::new());
+    a.apply_saved_terrain_visual(
+        &prepare_archive(&source, &clear).unwrap(),
+        &mut NoTreeDraws,
+    );
     assert!(a.scorch_marks().is_empty());
     assert_eq!(b.scorch_marks(), [foreign]);
 }
@@ -229,11 +237,11 @@ fn native_water_motion_is_captured_from_the_supplied_visual() {
     );
     assert!(logical.regions().water_grid_state().mesh_motion.is_empty());
     let typed =
-        capture_archive(&logical, Some(&observed), Some(&[]), Vec::new()).unwrap();
+        capture_archive(&logical, Some(&observed), Some(&[]), Vec::new());
     assert!(!typed.water_cells.is_empty());
     let prepared = prepare_archive(&logical, &typed).unwrap();
     assert_eq!(prepared.grid().mesh_motion, observed.mesh_motion);
-    let logical_archive = capture_archive(&logical, None, None, Vec::new()).unwrap();
+    let logical_archive = capture_archive(&logical, None, None, Vec::new());
     let logical_prepared = prepare_archive(&logical, &logical_archive).unwrap();
     assert!(logical_prepared.grid().mesh_motion.is_empty());
     let mut receiver = TerrainVisualImpl::new();
@@ -250,7 +258,7 @@ fn native_water_motion_is_captured_from_the_supplied_visual() {
         before,
         "validation failure leaves native motion untouched"
     );
-    prepared.apply_native(&mut receiver, &mut NoTreeDraws);
+    receiver.apply_saved_terrain_visual(&prepared, &mut NoTreeDraws);
     assert_eq!(
         receiver.capture_water_state().mesh_motion,
         observed.mesh_motion
@@ -340,7 +348,7 @@ fn native_tree_slot_round_trips_source_fields_and_deleted_rows_in_admission_orde
         scorch_type: 2,
     };
     let archive =
-        capture_archive(&logical, None, Some(&[mark]), authored.clone()).unwrap();
+        capture_archive(&logical, None, Some(&[mark]), authored.clone());
     let prepared = prepare_archive(&logical, &archive).unwrap();
     assert_eq!(prepared.tree_records(), authored);
     assert_eq!(prepared.scorches(), Some([mark].as_slice()));
@@ -357,7 +365,7 @@ fn native_tree_slot_round_trips_source_fields_and_deleted_rows_in_admission_orde
 
     let mut receiver = TerrainVisualImpl::new();
     receiver.add_tree(1, Vec3::ZERO, 1., 0., 0., module, TreeSphere::default());
-    prepared.apply_native(&mut receiver, &mut LowestTreeDraw);
+    receiver.apply_saved_terrain_visual(&prepared, &mut LowestTreeDraw);
     // C++ re-creates recognized tree types at yaw zero and omits deleted rows.
     // Angular accumulation starts anew even when the other topple fields resume.
     let mut continued = authored[0].clone();

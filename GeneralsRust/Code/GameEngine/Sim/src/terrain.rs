@@ -18,8 +18,11 @@ pub use crate::terrain_ray::{TerrainHeightSamples, TerrainRayCast, source_height
 pub use crate::terrain_regions::{
     TerrainDynamicWaterSnapshotEntry, TerrainRegions, WaterColumn, WaterHandle, WaterHeightChange,
 };
+pub use crate::terrain_visual_archive::{
+    PreparedTerrainVisual, capture_terrain_visual_archive, prepare_terrain_visual_archive,
+};
 pub use crate::terrain_water::{
-    WaterGridCellSnapshot, WaterGridMeshMotion, WaterGridSettings, WaterGridState, WaterSurface,
+    WaterGridMeshMotion, WaterGridSettings, WaterGridState, WaterSurface,
     select_water_surface,
     water_grid_setting_index,
 };
@@ -31,7 +34,7 @@ pub use crate::water_transitions::{
     MAX_DYNAMIC_WATER_ENTRIES, WATER_GRID_NAME_CPP, WaterTransition, WaterTransitionStep,
     WaterTransitions, is_grid_water_name,
 };
-pub use generals_game_domain::terrain::{MAP_HEIGHT_SCALE, MAP_XY_FACTOR};
+pub use generals_game_domain::terrain::{MAP_HEIGHT_SCALE, MAP_XY_FACTOR, WaterGridCellSnapshot};
 
 /// C++ BaseHeightMap sample interpolation along the (0,0) to (1,1) diagonal.
 #[inline]

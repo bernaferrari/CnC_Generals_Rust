@@ -1,4 +1,4 @@
-//! Host `.sav` companion for leftover `CHUNK_TerrainVisual`.
+//! Version-zero save companion for terrain presentation state.
 //!
 //! C++ `W3DTerrainVisual::xfer` v3 (`W3DTerrainVisual.cpp:1174-1274`) writes
 //! water-grid enable, logic height-map bytes, and the terrain render object.
@@ -7,29 +7,29 @@
 
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 pub const CHUNK_TERRAIN_VISUAL: &str = "CHUNK_TerrainVisual";
-pub use game_client::terrain::terrain_visual_archive::{
-    PreparedTerrainVisual, TerrainVisualArchive,
-};
+pub use generals_game_domain::terrain::TerrainVisualArchive;
+use generals_game_domain::terrain::{ScorchMark, TreeSaveRecord};
+pub use generals_sim::terrain::PreparedTerrainVisual;
+use generals_sim::terrain::{capture_terrain_visual_archive, prepare_terrain_visual_archive};
 
 /// Capture the typed archive continuation directly; no positional companion
 /// stream is constructed in production.
 pub fn capture_receiving_terrain_visual_archive(
     world: &crate::game_logic::GameLogic,
     native_water: Option<&generals_sim::terrain::WaterGridState>,
-    scorches: Option<&[game_client::terrain::scorch_mesh::ScorchMark]>,
-    tree_records: Vec<game_client::terrain::TreeSaveRecord>,
+    scorches: Option<&[ScorchMark]>,
+    tree_records: Vec<TreeSaveRecord>,
 ) -> SaveLoadResult<TerrainVisualArchive> {
     let terrain = world
         .world_services
         .terrain()
         .read()
         .map_err(|_| SaveLoadError::Serialization("receiving terrain lock poisoned".into()))?;
-    game_client::terrain::terrain_visual_archive::capture_terrain_visual_archive(
+    Ok(capture_terrain_visual_archive(
         native_water.unwrap_or_else(|| terrain.regions().water_grid_state()),
         scorches,
         tree_records,
-    )
-    .map_err(SaveLoadError::Serialization)
+    ))
 }
 
 /// No native effects during candidate preparation or logical admission.
@@ -45,12 +45,9 @@ pub fn prepare_receiving_terrain_visual(
         .terrain()
         .read()
         .map_err(|_| SaveLoadError::Corrupted("receiving terrain lock poisoned".into()))?;
-    game_client::terrain::terrain_visual_archive::prepare_terrain_visual_archive(
-        terrain.regions().water_grid_state(),
-        archive,
-    )
-    .map(Some)
-    .map_err(SaveLoadError::Corrupted)
+    prepare_terrain_visual_archive(terrain.regions().water_grid_state(), archive)
+        .map(Some)
+        .map_err(SaveLoadError::Corrupted)
 }
 pub fn admit_receiving_terrain_visual(
     world: &mut crate::game_logic::GameLogic,

@@ -109,6 +109,7 @@ mod terrain_los;
 mod terrain_map;
 mod terrain_ray;
 mod terrain_regions;
+mod terrain_visual_archive;
 mod terrain_water;
 mod terrain_waypoints;
 pub mod time;
