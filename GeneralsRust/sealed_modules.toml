@@ -234,7 +234,7 @@ note = "LoadingScreenResidual on LoadScreenRuntime; removed residual TLS/atomics
 [[module]]
 path = "Code/GameEngine/GameClient/src/bink_audio.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/Video/BinkVideoPlayer.cpp"
-note = "BinkAudioState owns Miles/kira soundtrack binding; removed SOUNDTRACK_BOUND/BINK_MILES/KIRA TLS; APIs take &mut BinkAudioState on BinkDecoder."
+note = "Live Bink audio codec port: BinkAudioTrack/Layout parsed by BinkAudioDecoder (intro/speech slider volume, frame split); no TLS, no Miles/kira soundtrack binding remain."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/fx_client_state.rs"
@@ -379,7 +379,7 @@ note = "DisplayStringManager on WindowManagerOwner; group and formation styling 
 [[module]]
 path = "Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-core/src/ww3d.rs"
 cpp = "GeneralsMD/Code/Libraries/Source/WWVegas/WW3D2/ww3d.h"
-note = "RENDERER_STORAGE off TLS onto Arc<Mutex> RendererStorageSlot; RendererBackend: Send; WgpuCoreBridge FrameStats Arc<Mutex>; old-style WWVegas TLS 2→0."
+note = "Renderer is instance-owned: ww3d.rs:149 renderer: Mutex<Option<RendererHandle>> with register_renderer (:226) / unregister_renderer (:279); no process-wide RENDERER_STORAGE TLS."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/callbacks/skirmish_map_select_menu.rs"
