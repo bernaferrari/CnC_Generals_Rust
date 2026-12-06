@@ -4,7 +4,6 @@
 //! matching the C++ implementation exactly for visual effects compatibility.
 
 use glam::{Mat3, Mat4 as GlamMat4, Vec3};
-use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 use crate::ClientInstant as Instant;
@@ -25,13 +24,13 @@ pub struct NativeParticleObjectLifecycle<'a> {
     pub attached_object_lost: &'a mut dyn FnMut(&ParticleSystemOwner, u32, u32),
 }
 
-// Authored primitives are owned by a renderer-independent crate. Runtime,
-// snapshot adapters, and definition catalogs remain on this GameClient owner.
+// The particle crate owns authored definitions and continuation values.
+// Live managers and their catalogs are owned by the receiving GameClient.
 pub use generals_particles::{
     DEFAULT_VOLUME_PARTICLE_DEPTH, EmissionVelocity, EmissionVelocityType, EmissionVolume,
     EmissionVolumeType, GameClientRandomVariable, INVALID_PARTICLE_SYSTEM_ID, Keyframe,
     MAX_KEYFRAMES, MAX_VOLUME_PARTICLE_DEPTH, OPTIMUM_VOLUME_PARTICLE_DEPTH, ObjectId,
-    ParticlePriorityType, ParticleShaderType, ParticleSystemId, ParticleType, RGBColorKeyframe,
+    ParticlePriorityType, ParticleShaderType, ParticleSystemId, ParticleSystemInfo, ParticleType, RGBColorKeyframe,
     RandomKeyframe, WindMotion,
 };
 
@@ -73,165 +72,6 @@ fn particle_priority_to_u8(priority: ParticlePriorityType) -> u8 {
 
 fn particle_priority_from_u8(value: u8) -> ParticlePriorityType {
     ParticlePriorityType::from_index(value as usize).unwrap_or(ParticlePriorityType::Critical)
-}
-
-/// Particle system information (matches C++ ParticleSystemInfo)
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ParticleSystemInfo {
-    // Basic properties
-    pub is_one_shot: bool,
-    pub shader_type: ParticleShaderType,
-    pub particle_type: ParticleType,
-    pub particle_type_name: String,
-    pub priority: ParticlePriorityType,
-
-    // Angles and rotation
-    pub angle_z: GameClientRandomVariable,
-    pub angular_rate_z: GameClientRandomVariable,
-    pub angular_damping: GameClientRandomVariable,
-
-    // Physics
-    pub vel_damping: GameClientRandomVariable,
-    pub gravity: f32,
-    pub drift_velocity: Vec3,
-
-    // Lifetime
-    pub lifetime: GameClientRandomVariable,
-    pub system_lifetime: u32,
-
-    // Size
-    pub start_size: GameClientRandomVariable,
-    pub start_size_rate: GameClientRandomVariable,
-    pub size_rate: GameClientRandomVariable,
-    pub size_rate_damping: GameClientRandomVariable,
-
-    // Volume particles. The original continuation never serializes this
-    // authored depth; restore takes it from the receiving template.
-    #[serde(skip)]
-    pub volume_particle_depth: u32,
-
-    // Animation keyframes
-    pub alpha_keys: [RandomKeyframe; MAX_KEYFRAMES],
-    pub color_keys: [RGBColorKeyframe; MAX_KEYFRAMES],
-
-    // Color
-    pub color_scale: GameClientRandomVariable,
-
-    // Emission timing
-    pub burst_delay: GameClientRandomVariable,
-    pub burst_count: GameClientRandomVariable,
-    pub initial_delay: GameClientRandomVariable,
-
-    // Slave system
-    pub slave_system_name: String,
-    pub slave_pos_offset: Vec3,
-    pub attached_system_name: String,
-
-    // Emission properties
-    pub emission_velocity_type: EmissionVelocityType,
-    pub emission_velocity: EmissionVelocity,
-
-    pub emission_volume_type: EmissionVolumeType,
-    pub emission_volume: EmissionVolume,
-
-    // Emission flags
-    pub is_emission_volume_hollow: bool,
-    pub is_ground_aligned: bool,
-    pub is_emit_above_ground_only: bool,
-    pub is_particle_up_towards_emitter: bool,
-
-    // Wind
-    pub wind_motion: WindMotion,
-    pub wind_angle: f32,
-    pub wind_angle_change: f32,
-    pub wind_angle_change_min: f32,
-    pub wind_angle_change_max: f32,
-    pub wind_motion_start_angle: f32,
-    pub wind_motion_start_angle_min: f32,
-    pub wind_motion_start_angle_max: f32,
-    pub wind_motion_end_angle: f32,
-    pub wind_motion_end_angle_min: f32,
-    pub wind_motion_end_angle_max: f32,
-    pub wind_motion_moving_to_end_angle: bool,
-}
-
-impl Default for ParticleSystemInfo {
-    fn default() -> Self {
-        Self {
-            is_one_shot: false,
-            shader_type: ParticleShaderType::Alpha,
-            particle_type: ParticleType::Particle,
-            particle_type_name: String::new(),
-            priority: ParticlePriorityType::WeaponExplosion,
-
-            angle_z: GameClientRandomVariable::default(),
-            angular_rate_z: GameClientRandomVariable::default(),
-            angular_damping: GameClientRandomVariable::default(),
-
-            vel_damping: GameClientRandomVariable::new(1.0, 1.0),
-            gravity: 0.0,
-            drift_velocity: Vec3::ZERO,
-
-            lifetime: GameClientRandomVariable::new(30.0, 30.0),
-            system_lifetime: 0,
-
-            start_size: GameClientRandomVariable::new(1.0, 1.0),
-            start_size_rate: GameClientRandomVariable::default(),
-            size_rate: GameClientRandomVariable::default(),
-            size_rate_damping: GameClientRandomVariable::new(1.0, 1.0),
-
-            volume_particle_depth: DEFAULT_VOLUME_PARTICLE_DEPTH,
-
-            alpha_keys: [RandomKeyframe::default(); MAX_KEYFRAMES],
-            color_keys: [RGBColorKeyframe::default(); MAX_KEYFRAMES],
-
-            color_scale: GameClientRandomVariable::new(1.0, 1.0),
-
-            burst_delay: GameClientRandomVariable::new(1.0, 1.0),
-            burst_count: GameClientRandomVariable::new(1.0, 1.0),
-            initial_delay: GameClientRandomVariable::default(),
-
-            slave_system_name: String::new(),
-            slave_pos_offset: Vec3::ZERO,
-            attached_system_name: String::new(),
-
-            emission_velocity_type: EmissionVelocityType::Spherical,
-            emission_velocity: EmissionVelocity::default(),
-
-            emission_volume_type: EmissionVolumeType::Point,
-            emission_volume: EmissionVolume::default(),
-
-            is_emission_volume_hollow: false,
-            is_ground_aligned: false,
-            is_emit_above_ground_only: false,
-            is_particle_up_towards_emitter: false,
-
-            wind_motion: WindMotion::NotUsed,
-            wind_angle: 0.0,
-            wind_angle_change: 0.15,
-            wind_angle_change_min: 0.15,
-            wind_angle_change_max: 0.45,
-            wind_motion_start_angle: 0.0,
-            wind_motion_start_angle_min: 0.0,
-            wind_motion_start_angle_max: std::f32::consts::PI / 4.0,
-            wind_motion_end_angle: std::f32::consts::TAU - (std::f32::consts::PI / 4.0),
-            wind_motion_end_angle_min: std::f32::consts::TAU - (std::f32::consts::PI / 4.0),
-            wind_motion_end_angle_max: std::f32::consts::TAU,
-            wind_motion_moving_to_end_angle: true,
-        }
-    }
-}
-
-impl ParticleSystemInfo {
-    /// Tint all colors by the given color
-    pub fn tint_all_colors(&mut self, tint_color: [f32; 3]) {
-        // C++ ParticleSys.cpp:744-750 — "This tints all but the first colorKey!!!"
-        for color_key in self.color_keys.iter_mut().skip(1) {
-            color_key.color[0] *= tint_color[0];
-            color_key.color[1] *= tint_color[1];
-            color_key.color[2] *= tint_color[2];
-        }
-    }
 }
 
 /// Particle system template (matches C++ ParticleSystemTemplate)

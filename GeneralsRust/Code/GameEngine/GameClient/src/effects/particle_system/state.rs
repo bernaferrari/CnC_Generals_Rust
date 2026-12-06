@@ -6,10 +6,10 @@ impl ParticleSystem {
     /// Captures saved state. Native reset fields are reconstructed by the receiver.
     pub(in crate::effects) fn capture_archive(
         &self,
-    ) -> crate::effects::particle_archive::ParticleSystemArchive {
-        crate::effects::particle_archive::ParticleSystemArchive {
+    ) -> generals_particles::archive::ParticleSystemArchive {
+        generals_particles::archive::ParticleSystemArchive {
             template_name: self.template().name().to_string(),
-            info: crate::effects::particle_archive::canonical_info_for_archive(self.info()),
+            info: generals_particles::archive::canonical_info_for_archive(self.info()),
             system_id: self.system_id,
             random_seed: self.random_state.seed_words(),
             attached_drawable_id: self.attached_drawable_id.0,
@@ -47,10 +47,10 @@ impl ParticleSystem {
     /// state comes from the archive capsule only after reconstruction succeeds.
     pub(in crate::effects) fn restore_archive(
         template: Arc<ParticleSystemTemplate>,
-        archive: &crate::effects::particle_archive::ParticleSystemArchive,
+        archive: &generals_particles::archive::ParticleSystemArchive,
         random: &mut dyn ParticleRandomSource,
     ) -> Result<Self, String> {
-        crate::effects::particle_archive::validate_archive_info(&archive.info)?;
+        generals_particles::archive::validate_archive_info(&archive.info)?;
         if archive.system_id == INVALID_PARTICLE_SYSTEM_ID
             || archive.slave_system == Some(INVALID_PARTICLE_SYSTEM_ID)
             || archive.master_system == Some(INVALID_PARTICLE_SYSTEM_ID)
@@ -124,8 +124,8 @@ impl ParticleSystem {
 
 pub(super) fn capture_particle_archive(
     particle: &Particle,
-) -> crate::effects::particle_archive::ParticleArchive {
-    crate::effects::particle_archive::ParticleArchive {
+) -> generals_particles::archive::ParticleArchive {
+    generals_particles::archive::ParticleArchive {
         info: ParticleInfo {
             velocity: particle.velocity,
             position: particle.position,
@@ -161,7 +161,7 @@ pub(super) fn capture_particle_archive(
 
 pub(super) fn apply_particle_archive(
     particle: &mut Particle,
-    archive: &crate::effects::particle_archive::ParticleArchive,
+    archive: &generals_particles::archive::ParticleArchive,
 ) -> Result<(), String> {
     if archive.alpha_target_key as usize > MAX_KEYFRAMES
         || archive.color_target_key as usize > MAX_KEYFRAMES

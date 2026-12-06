@@ -1,16 +1,19 @@
-//! Renderer-independent authored particle primitives and explicit-input kernels.
+//! Renderer-independent particle definitions, saved records, and explicit-input kernels.
 //! Authority: GameClient/ParticleSys.h and System/ParticleSys.cpp.
 #![forbid(unsafe_code)]
 
+pub mod archive;
 mod definition;
 mod enums;
 mod motion;
 mod sampling;
+mod state;
 
 pub use definition::*;
 pub use enums::*;
 pub use motion::{apply_wind_motion, integrate_translation};
 pub use sampling::{point_on_unit_hemisphere, point_on_unit_sphere};
+pub use state::{ParticleInfo, ParticleSystemInfo};
 
 /// Maximum number of keyframes for particle animation
 pub const MAX_KEYFRAMES: usize = 8;

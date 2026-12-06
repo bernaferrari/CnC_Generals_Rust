@@ -3521,6 +3521,7 @@ dependencies = [
  "generals_compression",
  "generals_game_domain",
  "generals_map",
+ "generals_particles",
  "generals_presentation",
  "generals_save",
  "glam",

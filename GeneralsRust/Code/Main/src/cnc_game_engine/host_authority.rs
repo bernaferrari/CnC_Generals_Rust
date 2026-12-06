@@ -3036,6 +3036,7 @@ impl CnCGameEngine {
                     staged.post_process_restored_supply_warehouses(&mut native.effects())?;
                 }
             }
+            #[cfg(feature = "game_client")]
             if let Some(archive) = snapshot.particle_system_archive.as_ref() {
                 let native = native
                     .as_mut()
@@ -3051,10 +3052,7 @@ impl CnCGameEngine {
                 manager
                     .admit_effective_definitions()
                     .map_err(|error| error.to_string())?;
-                let receipt = crate::save_load::snapshot::restore_particle_system_from_archive(
-                    manager, archive,
-                )
-                .map_err(|error| error.to_string())?;
+                let receipt = manager.restore_archive(archive)?;
                 staged
                     .combat_particles_mut()
                     .adopt_loaded_client_systems(manager, &receipt)?;

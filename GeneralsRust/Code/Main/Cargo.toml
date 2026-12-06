@@ -71,6 +71,7 @@ game_engine = { path = "../GameEngine/Common", features = ["audio"] }
 gamelogic = { path = "../GameEngine/GameLogic" }
 generals-sim = { path = "../GameEngine/Sim" }
 generals_save = { path = "../GameEngine/Save" }
+generals_particles = { path = "../GameEngine/Particles" }
 generals_game_domain = { path = "../GameEngine/GameDomain" }
 generals_presentation = { path = "../GameEngine/Presentation" }
 game_client = { path = "../GameEngine/GameClient", package = "game-client-rust", optional = true }

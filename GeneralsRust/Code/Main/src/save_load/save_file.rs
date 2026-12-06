@@ -771,7 +771,7 @@ impl SaveFileManager {
         } else {
             client
                 .as_deref_mut()
-                .map(|client| capture_particle_system_archive(client.particle_systems_mut()))
+                .map(|client| client.particle_systems_mut().capture_archive())
         };
 
         // GameState.cpp:534 creates the profile directory on the first save.

@@ -26,7 +26,7 @@ fn authored_archive(
     identity: bool,
     bonus: f32,
     store: u32,
-) -> crate::effects::particle_archive::ParticleSystemManagerArchive {
+) -> generals_particles::archive::ParticleSystemManagerArchive {
     let mut source = owner();
     let definition = source.find_template("NativeLoadGeneration").unwrap();
     let id = source

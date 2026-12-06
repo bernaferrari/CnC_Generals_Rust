@@ -33,7 +33,7 @@ struct LoadedSystems {
 impl ParticleSystemManager {
     /// Capture the manager continuation as typed archive data in the exact
     /// creation order used by the native payload.
-    pub fn capture_archive(&self) -> crate::effects::particle_archive::ParticleSystemManagerArchive {
+    pub fn capture_archive(&self) -> generals_particles::archive::ParticleSystemManagerArchive {
         let systems = self
             .active_system_ids_in_order()
             .into_iter()
@@ -41,7 +41,7 @@ impl ParticleSystemManager {
             .filter(|system| !system.is_destroyed() && system.is_saveable())
             .map(|system| system.capture_archive())
             .collect();
-        crate::effects::particle_archive::ParticleSystemManagerArchive {
+        generals_particles::archive::ParticleSystemManagerArchive {
             next_system_id: self.next_system_id,
             random_seed: self.random_state.seed_words(),
             systems,
@@ -53,7 +53,7 @@ impl ParticleSystemManager {
     /// both the live manager and its shared random stream untouched.
     pub fn restore_archive(
         &mut self,
-        archive: &crate::effects::particle_archive::ParticleSystemManagerArchive,
+        archive: &generals_particles::archive::ParticleSystemManagerArchive,
     ) -> Result<ParticleSystemRestoreReceipt, String> {
         let mut random = self.random_state.clone();
         let mut loaded = LoadedSystems {

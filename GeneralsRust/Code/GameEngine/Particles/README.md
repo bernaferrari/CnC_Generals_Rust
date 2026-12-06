@@ -1,7 +1,7 @@
 # Generals particle rules and kernels
 
 Renderer-independent particle primitives and explicit-input computation extracted
-from the production GameClient implementation. The only dependency is `glam`.
+from the production GameClient implementation. It uses `glam` and `serde`.
 This crate contains no GPU/platform types, global state, thread-local state,
 locks, reference-counted state, engine lookups, or unsafe code.
 
@@ -26,9 +26,10 @@ CONSTANT/UNIFORM enum verbatim. The extraction preserves that representation.
 
 ## Remaining integration boundaries
 
-GameClient retains `ParticleSystemInfo`, templates, particle list ordering,
-Snapshot/Xfer implementations, INI loading, the client-RNG adapter, attachments,
-LOD and runtime manager. Those responsibilities have not been duplicated here.
+This crate also owns `ParticleSystemInfo`, per-particle values, and the typed
+version-zero particle archive. GameClient owns capture and restore, templates,
+particle list ordering, INI loading, the client-RNG adapter, attachments, LOD,
+and the running manager.
 The global manager and RNG remain migration dependencies. Main's simplified host
 particles and `ww3d-particles` GPU emitters remain distinct implementations; this
 extraction does not establish their behavioral equivalence or complete rendering.

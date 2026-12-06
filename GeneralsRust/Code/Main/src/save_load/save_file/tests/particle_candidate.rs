@@ -1,6 +1,6 @@
 //! Archive-owned particle companions remain attached to their decoded candidate.
 use super::*;
-use game_client::effects::particle_archive::ParticleSystemManagerArchive;
+use generals_particles::archive::ParticleSystemManagerArchive;
 use game_client::effects::particle_system::{Particle, ParticleInfo};
 use game_client::effects::{ParticleSystemManager, ParticleSystemTemplate};
 use game_client::system::SubsystemInterface;

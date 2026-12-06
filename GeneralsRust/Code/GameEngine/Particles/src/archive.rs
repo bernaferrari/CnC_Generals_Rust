@@ -8,19 +8,15 @@
 use glam::{Mat3, Vec3};
 use serde::{Deserialize, Serialize};
 
-use super::particle_manager::{
+use crate::{
     EmissionVelocity, EmissionVelocityType, EmissionVolume, EmissionVolumeType,
-    ParticleSystemInfo,
+    GameClientRandomVariable, ParticleInfo, ParticleSystemId, ParticleSystemInfo,
 };
-use super::particle_system::ParticleInfo;
-
-pub type ParticleSystemIdArchive = u32;
-pub type ParticleRandomSeedArchive = [u32; 6];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ParticleSystemManagerArchive {
-    pub next_system_id: ParticleSystemIdArchive,
-    pub random_seed: ParticleRandomSeedArchive,
+    pub next_system_id: ParticleSystemId,
+    pub random_seed: [u32; 6],
     /// Saveable, non-destroyed systems in the manager's original creation order.
     pub systems: Vec<ParticleSystemArchive>,
 }
@@ -29,8 +25,8 @@ pub struct ParticleSystemManagerArchive {
 pub struct ParticleSystemArchive {
     pub template_name: String,
     pub info: ParticleSystemInfo,
-    pub system_id: ParticleSystemIdArchive,
-    pub random_seed: ParticleRandomSeedArchive,
+    pub system_id: ParticleSystemId,
+    pub random_seed: [u32; 6],
     pub attached_drawable_id: u32,
     pub attached_object_id: u32,
     pub is_local_identity: bool,
@@ -54,8 +50,8 @@ pub struct ParticleSystemArchive {
     pub position: Vec3,
     pub last_position: Vec3,
     pub is_first_pos: bool,
-    pub slave_system: Option<ParticleSystemIdArchive>,
-    pub master_system: Option<ParticleSystemIdArchive>,
+    pub slave_system: Option<ParticleSystemId>,
+    pub master_system: Option<ParticleSystemId>,
     pub particles: Vec<ParticleArchive>,
 }
 
@@ -75,11 +71,7 @@ pub struct ParticleArchive {
     pub color: [f32; 3],
     pub color_rate: [f32; 3],
     pub color_target_key: u32,
-    pub controlled_system: Option<ParticleSystemIdArchive>,
-}
-
-fn default_random() -> super::particle_manager::GameClientRandomVariable {
-    super::particle_manager::GameClientRandomVariable::default()
+    pub controlled_system: Option<ParticleSystemId>,
 }
 
 fn canonical_velocity_for_save(
@@ -93,23 +85,21 @@ fn canonical_velocity_for_save(
         EmissionVelocityType::Ortho => match *velocity {
             EmissionVelocity::Ortho { x, y, z } => EmissionVelocity::Ortho { x, y, z },
             _ => EmissionVelocity::Ortho {
-                x: default_random(),
-                y: default_random(),
-                z: default_random(),
+                x: GameClientRandomVariable::default(),
+                y: GameClientRandomVariable::default(),
+                z: GameClientRandomVariable::default(),
             },
         },
         EmissionVelocityType::Spherical => match *velocity {
             EmissionVelocity::Spherical { speed } => EmissionVelocity::Spherical { speed },
             _ => EmissionVelocity::Spherical {
-                speed: default_random(),
+                speed: GameClientRandomVariable::default(),
             },
         },
         EmissionVelocityType::Hemispherical => match *velocity {
-            EmissionVelocity::Hemispherical { speed } => {
-                EmissionVelocity::Hemispherical { speed }
-            }
+            EmissionVelocity::Hemispherical { speed } => EmissionVelocity::Hemispherical { speed },
             _ => EmissionVelocity::Hemispherical {
-                speed: default_random(),
+                speed: GameClientRandomVariable::default(),
             },
         },
         EmissionVelocityType::Cylindrical => match *velocity {
@@ -117,21 +107,17 @@ fn canonical_velocity_for_save(
                 EmissionVelocity::Cylindrical { radial, normal }
             }
             _ => EmissionVelocity::Cylindrical {
-                radial: default_random(),
-                normal: default_random(),
+                radial: GameClientRandomVariable::default(),
+                normal: GameClientRandomVariable::default(),
             },
         },
         EmissionVelocityType::Outward => match *velocity {
-            EmissionVelocity::Outward {
-                speed,
-                other_speed,
-            } => EmissionVelocity::Outward {
-                speed,
-                other_speed,
-            },
+            EmissionVelocity::Outward { speed, other_speed } => {
+                EmissionVelocity::Outward { speed, other_speed }
+            }
             _ => EmissionVelocity::Outward {
-                speed: default_random(),
-                other_speed: default_random(),
+                speed: GameClientRandomVariable::default(),
+                other_speed: GameClientRandomVariable::default(),
             },
         },
     }
@@ -176,7 +162,7 @@ fn canonical_volume_for_save(
 /// Canonicalize a live runtime info object to exactly the payload the native
 /// writer would have encoded. Runtime-only fields remain marked `serde(skip)`
 /// on the shared info type.
-pub(crate) fn canonical_info_for_archive(info: &ParticleSystemInfo) -> ParticleSystemInfo {
+pub fn canonical_info_for_archive(info: &ParticleSystemInfo) -> ParticleSystemInfo {
     let mut info = info.clone();
     info.emission_velocity =
         canonical_velocity_for_save(info.emission_velocity_type, &info.emission_velocity);
@@ -188,7 +174,7 @@ pub(crate) fn canonical_info_for_archive(info: &ParticleSystemInfo) -> ParticleS
 /// Reject union states that no canonical writer can produce. Invalid/no-payload
 /// combinations are not rejected here because restore explicitly reproduces
 /// the original template/point fallback behavior.
-pub(crate) fn validate_archive_info(info: &ParticleSystemInfo) -> Result<(), String> {
+pub fn validate_archive_info(info: &ParticleSystemInfo) -> Result<(), String> {
     let velocity_matches = matches!(
         (info.emission_velocity_type, &info.emission_velocity),
         (EmissionVelocityType::Invalid, _)

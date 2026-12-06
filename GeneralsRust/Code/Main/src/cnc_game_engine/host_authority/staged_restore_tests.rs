@@ -1914,11 +1914,11 @@ End
                         .unwrap();
                     let original_particle_state =
                         snapshot.particle_system_archive.replace(
-                        game_client::effects::particle_archive::ParticleSystemManagerArchive {
+                        generals_particles::archive::ParticleSystemManagerArchive {
                             next_system_id: 1,
                             random_seed: [0; 6],
                             systems: vec![
-                                game_client::effects::particle_archive::ParticleSystemArchive {
+                                generals_particles::archive::ParticleSystemArchive {
                                     template_name: "MissingSavedStageParticles".into(),
                                     info: Default::default(),
                                     system_id: 1,

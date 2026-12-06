@@ -1,5 +1,5 @@
 use super::*;
-use crate::effects::particle_archive::ParticleSystemManagerArchive;
+use generals_particles::archive::ParticleSystemManagerArchive;
 use crate::effects::particle_system::{Particle, ParticleInfo};
 
 fn populated() -> ParticleSystemManager {

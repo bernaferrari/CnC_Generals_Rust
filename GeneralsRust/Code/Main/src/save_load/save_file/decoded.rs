@@ -58,7 +58,7 @@ pub struct SaveArchive {
     pub game_client_archive: Option<crate::save_load::snapshot::GameClientArchive>,
     pub terrain_visual_archive: Option<crate::save_load::snapshot::TerrainVisualArchive>,
     pub ghost_object_archive: Option<crate::save_load::snapshot::W3DGhostObjectManagerArchive>,
-    pub particle_system_archive: Option<crate::save_load::snapshot::ParticleSystemManagerArchive>,
+    pub particle_system_archive: Option<generals_particles::archive::ParticleSystemManagerArchive>,
     pub map: Option<SaveMapArchive>,
 }
 
@@ -76,6 +76,6 @@ pub struct SaveArchiveRef<'a> {
     pub game_client_archive: Option<&'a crate::save_load::snapshot::GameClientArchive>,
     pub terrain_visual_archive: Option<&'a crate::save_load::snapshot::TerrainVisualArchive>,
     pub ghost_object_archive: Option<&'a crate::save_load::snapshot::W3DGhostObjectManagerArchive>,
-    pub particle_system_archive: Option<&'a crate::save_load::snapshot::ParticleSystemManagerArchive>,
+    pub particle_system_archive: Option<&'a generals_particles::archive::ParticleSystemManagerArchive>,
     pub map: Option<&'a SaveMapArchive>,
 }

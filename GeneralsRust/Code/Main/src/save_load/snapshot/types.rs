@@ -323,7 +323,7 @@ pub struct WorldSnapshot {
     /// Typed ParticleSystem continuation owned by this load/save candidate, never
     /// inserted into the historical GameLogic positional body.
     #[serde(skip)]
-    pub(crate) particle_system_archive: Option<super::ParticleSystemManagerArchive>,
+    pub(crate) particle_system_archive: Option<generals_particles::archive::ParticleSystemManagerArchive>,
 }
 
 /// C++ `ExperienceTracker::xfer` `m_experienceSink` + `m_experienceScalar`.

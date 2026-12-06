@@ -4,69 +4,12 @@
 //! Handles particle creation, physics simulation, and lifecycle management.
 
 use glam::{Mat3, Vec3};
-use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::sync::Arc;
 
 use super::particle_manager::*;
+pub use generals_particles::ParticleInfo;
 use crate::core::DrawableId;
-
-/// Individual particle information (matches C++ ParticleInfo)
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ParticleInfo {
-    pub velocity: Vec3,
-    pub position: Vec3,
-    pub emitter_position: Vec3,
-    pub vel_damping: f32,
-
-    pub angle_z: f32,
-    pub angular_rate_z: f32,
-    /// Not part of the original particle continuation; a native load keeps
-    /// the one generated prototype value instead.
-    #[serde(skip)]
-    pub angular_damping: f32,
-
-    pub lifetime: u32,
-
-    pub size: f32,
-    pub size_rate: f32,
-    pub size_rate_damping: f32,
-
-    pub alpha_keys: [Keyframe; MAX_KEYFRAMES],
-    pub color_keys: [RGBColorKeyframe; MAX_KEYFRAMES],
-
-    pub color_scale: f32,
-    pub wind_randomness: f32,
-    pub particle_up_towards_emitter: bool,
-}
-
-impl Default for ParticleInfo {
-    fn default() -> Self {
-        Self {
-            velocity: Vec3::ZERO,
-            position: Vec3::ZERO,
-            emitter_position: Vec3::ZERO,
-            vel_damping: 1.0,
-
-            angle_z: 0.0,
-            angular_rate_z: 0.0,
-            angular_damping: 1.0,
-
-            lifetime: 30,
-
-            size: 1.0,
-            size_rate: 0.0,
-            size_rate_damping: 1.0,
-
-            alpha_keys: [Keyframe::default(); MAX_KEYFRAMES],
-            color_keys: [RGBColorKeyframe::default(); MAX_KEYFRAMES],
-
-            color_scale: 1.0,
-            wind_randomness: 1.0,
-            particle_up_towards_emitter: false,
-        }
-    }
-}
 
 /// Individual particle (matches C++ Particle)
 #[derive(Debug)]

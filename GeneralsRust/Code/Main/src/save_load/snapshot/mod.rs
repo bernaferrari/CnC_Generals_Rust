@@ -142,7 +142,6 @@ mod warehouse_crippling_persist;
 mod weapon_leech_persist;
 
 pub(crate) mod initial_skirmish;
-mod particle_system_save;
 mod player_team_chunks;
 mod player_team_persist;
 mod terrain_visual_save;
@@ -207,10 +206,6 @@ pub use spawn_behavior_persist::{SpawnBehaviorChildSnapshot, SpawnBehaviorSnapsh
 #[cfg(test)]
 pub(crate) use world_lifecycle::apply_world_lifecycle;
 pub use object::*;
-pub use particle_system_save::{
-    CHUNK_PARTICLE_SYSTEM, ParticleSystemManagerArchive, capture_particle_system_archive,
-    restore_particle_system_from_archive,
-};
 pub use world_runtime_persist::{CameraPersist, TacticalViewPersist, WorldRuntimeSnapshot};
 pub use player::*;
 pub use player_team_chunks::{
