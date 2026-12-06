@@ -159,8 +159,8 @@ use std::time::SystemTime;
 /// Version 171 stores shape and Body class on their Object and removes GMSH and BDKD.
 /// Version 172 stores the current layer and exit-busy frame on the Object.
 /// Version 173 stores the repair-dock cache on the Object.
-/// Version 175 stores checkpoint and enemy-near continuation on each Object.
-pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 175;
+/// Version 176 stores private status and death continuation on each Object.
+pub const WORLD_SNAPSHOT_BINCODE_VERSION: u32 = 176;
 
 /// Validate the Rust outer envelope before consuming or restoring its body.
 pub(crate) fn validate_world_snapshot_version(version: u32) -> SaveLoadResult<()> {

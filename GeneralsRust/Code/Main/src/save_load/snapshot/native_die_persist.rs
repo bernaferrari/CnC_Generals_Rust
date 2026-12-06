@@ -400,7 +400,6 @@ pub(super) fn validate(
     snapshot: &WorldSnapshot,
     world: &GameLogic,
     object_continuations: Option<&super::object_xfer_persist::ObjectXferRecordSnapshot>,
-    death_states: &HashMap<ObjectId, super::object_module_xfer_persist::SavedDeathState>,
 ) -> SaveLoadResult<Validated> {
     let consumed_xp =
         super::object_xfer_persist::saved_kill_experience_receipts(object_continuations);
@@ -466,28 +465,27 @@ pub(super) fn validate(
         if !record.runtime.validate(declarations, has_ai) {
             return Err(corrupted("invalid completed slot or AI receipt"));
         }
-        let state = death_states.get(&id);
+        let state = saved.lifecycle.private_status;
+        let behavior = &saved.lifecycle.behaviors;
         validate_slow_death_continuation(
             record.runtime.slow_death,
-            state.and_then(|state| state.slow_death_base),
-            state.is_some_and(|state| state.has_jet_slow_death),
+            behavior.slow_death.as_ref().map(|timer| (timer.begin_frame, timer.destroy_at_frame)),
+            behavior.jet_slow_death.is_some(),
             declarations,
             receiving.as_ref(),
         )?;
         validate_temporal(
             &record.runtime,
             declarations,
-            state.is_some_and(|state| state.started),
-            saved.status.destroyed
-                || state.is_some_and(|state| state.effectively_dead && !inactive),
+            state.on_die_started,
+            saved.status.destroyed || (state.effectively_dead && !inactive),
         )?;
         runtimes.insert(id, (record.runtime.clone(), record.score_completed));
     }
     let mut pending = std::collections::HashSet::new();
     for removal in &decoded.removals {
-        let started = death_states
-            .get(&removal.id)
-            .is_some_and(|state| state.started);
+        let started = snapshot.objects.get(&removal.id)
+            .is_some_and(|object| object.lifecycle.private_status.on_die_started);
         if !snapshot
             .objects
             .get(&removal.id)

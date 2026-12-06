@@ -3,7 +3,7 @@
 use super::Object;
 use super::entity_behavior_records::ObjectBehaviorRecords;
 use super::entity_lifecycle_inventory::ObjectLifecycleComponents;
-use crate::save_load::snapshot::object_lifecycle::{ObjectLifecycleError, ObjectLifecycleSnapshot, RepairDockSnapshot};
+use crate::save_load::snapshot::object_lifecycle::{ObjectLifecycleError, ObjectLifecycleSnapshot, ObjectPrivateStatusSnapshot, RepairDockSnapshot};
 
 impl Object {
     pub(crate) fn capture_object_lifecycle(
@@ -24,6 +24,12 @@ impl Object {
         }
         let snapshot = ObjectLifecycleSnapshot {
             object_status_bits: self.core.object_status_bits,
+            private_status: ObjectPrivateStatusSnapshot {
+                off_map: self.status.off_map,
+                on_die_started: self.status.on_die_started,
+                effectively_dead: self.status.effectively_dead,
+                keep_as_rubble: self.status.keep_as_rubble,
+            },
             body_kind: self.thing().template.body_kind,
             geometry_shape: Some(*self.geometry_info()),
             current_layer: (self.pathfind_layer != PathfindLayerEnum::Ground as u8)
@@ -40,6 +46,7 @@ impl Object {
             components: ObjectLifecycleComponents::capture(self)?,
         };
         snapshot.validate_proximity_updates()?;
+        snapshot.validate_slow_death()?;
         Ok(snapshot)
     }
 

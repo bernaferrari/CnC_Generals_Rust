@@ -1,10 +1,10 @@
-//! Current OXFR schema controls, separate from the real kept-object save flow.
+//! Object and RadarUpgrade restore controls.
 use super::*;
 use crate::game_logic::{Team, ThingTemplate};
 use glam::Vec3;
 
 #[test]
-fn keepobject_applies_explicit_false_rows_without_using_latch_or_dead_hp() {
+fn keepobject_restores_explicit_false_flags_without_inferring_from_dead_hp() {
     let mut source = GameLogic::new();
     source
         .templates
@@ -13,13 +13,8 @@ fn keepobject_applies_explicit_false_rows_without_using_latch_or_dead_hp() {
         .create_object("RetainedFalse", Team::USA, Vec3::ZERO)
         .unwrap();
     source.host_object_mut(id).unwrap().health.current = 0.0;
-    let payload = capture(&source);
-    assert_eq!(payload.retained_death.len(), 1);
-    assert!(
-        !payload.retained_death[0].effectively_dead && !payload.retained_death[0].keep_as_rubble
-    );
-    assert!(payload.retained_death[0].keep_object_die.is_none());
-    let record = capture_record(&source).unwrap();
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
     let object = source.host_object_mut(id).unwrap();
     object.status.effectively_dead = true;
     object.status.keep_as_rubble = true;
@@ -27,7 +22,11 @@ fn keepobject_applies_explicit_false_rows_without_using_latch_or_dead_hp() {
     let module = object.keep_object_die.get_or_insert_with(Default::default);
     module.is_rubble = true;
     module.rubble_frame = 88;
-    apply(&mut source, record).unwrap();
+    // Verify the saved flags before the full world's Body post-process
+    // recomputes effective death from HP.
+    snapshot.objects[&id]
+        .lifecycle
+        .apply_death_and_private_status(object);
     let object = source.host_object(id).unwrap();
     assert!(!object.status.effectively_dead && !object.status.keep_as_rubble);
     assert!(!object.status.on_die_started);
@@ -65,19 +64,35 @@ fn radar_executed_payload_rejects_missing_contributor_rows() {
     ));
 }
 
-
 #[test]
-fn incomplete_off_map_table_rejects_before_replacing_receiving_objects() {
-    let mut world = GameLogic::new();
-    let template = ThingTemplate::new("MapStateOwner");
-    world.templates.insert(template.name.clone(), template);
-    let id = world.create_object("MapStateOwner", Team::USA, Vec3::ZERO).unwrap();
-    world.host_object_mut(id).unwrap().status.off_map = true;
-    let builder = super::super::super::SnapshotBuilder::new();
-    let mut snapshot = builder.create_world_snapshot(&world).unwrap();
-    snapshot.lifecycle_records.object_module_xfer.off_map.clear();
+fn off_map_status_preserves_the_source_flag_at_identical_coordinates() {
+    fn world() -> (GameLogic, ObjectId, ObjectId) {
+        let mut world = GameLogic::new();
+        let template = ThingTemplate::new("MapStateOwner");
+        world.templates.insert(template.name.clone(), template);
+        let first = world
+            .create_object("MapStateOwner", Team::USA, Vec3::ZERO)
+            .unwrap();
+        let second = world
+            .create_object("MapStateOwner", Team::USA, Vec3::ZERO)
+            .unwrap();
+        (world, first, second)
+    }
 
-    let error = builder.restore_from_snapshot(&snapshot, &mut world).unwrap_err();
-    assert!(error.to_string().contains("OFF_MAP object roster"), "{error}");
-    assert!(world.host_object(id).unwrap().status.off_map);
+    let (mut source, off, on) = world();
+    let (mut receiver, receiver_off, receiver_on) = world();
+    assert_eq!((off, on), (receiver_off, receiver_on));
+    source.host_object_mut(off).unwrap().status.off_map = true;
+    source.host_object_mut(on).unwrap().status.off_map = false;
+    receiver.host_object_mut(off).unwrap().status.off_map = false;
+    receiver.host_object_mut(on).unwrap().status.off_map = true;
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
+    builder
+        .restore_from_snapshot(&snapshot, &mut receiver)
+        .unwrap();
+    assert!(receiver.host_object(off).unwrap().status.off_map);
+    assert!(!receiver.host_object(on).unwrap().status.off_map);
 }

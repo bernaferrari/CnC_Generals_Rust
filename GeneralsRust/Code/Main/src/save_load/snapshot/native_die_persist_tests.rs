@@ -10,14 +10,11 @@ fn validate_fixture(
     receiving: &GameLogic,
 ) -> SaveLoadResult<Validated> {
     let continuations = snapshot.lifecycle_records.object_xfer.as_ref();
-    let modules = &snapshot.lifecycle_records.object_module_xfer;
-    let death_states = super::super::object_module_xfer_persist::saved_death_states(modules)?;
     validate(
         decoded,
         snapshot,
         receiving,
         continuations,
-        &death_states,
     )
 }
 

@@ -17,6 +17,7 @@ use std::fmt;
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ObjectLifecycleSnapshot {
     pub object_status_bits: u64,
+    pub(crate) private_status: ObjectPrivateStatusSnapshot,
     pub(crate) body_kind: Option<crate::game_logic::thing::BodyKind>,
     pub(crate) geometry_shape: Option<generals_sim::object::GeometryShape>,
     /// A missing layer uses the Object constructor's ground layer.
@@ -28,6 +29,15 @@ pub struct ObjectLifecycleSnapshot {
     pub(crate) enemy_near: Option<HostEnemyNearData>,
     pub(crate) behaviors: Box<ObjectBehaviorRecords>,
     pub(crate) components: ObjectLifecycleComponents,
+}
+
+/// Object::xfer private flags and the Rust onDie reentry latch.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub(crate) struct ObjectPrivateStatusSnapshot {
+    pub(crate) off_map: bool,
+    pub(crate) on_die_started: bool,
+    pub(crate) effectively_dead: bool,
+    pub(crate) keep_as_rubble: bool,
 }
 
 /// RepairDockUpdate::xfer v1 stores a historical ObjectId and a raw rate.
@@ -131,6 +141,60 @@ impl fmt::Display for ObjectLifecycleError {
 impl std::error::Error for ObjectLifecycleError {}
 
 impl ObjectLifecycleSnapshot {
+    pub(crate) fn validate_slow_death(&self) -> Result<(), ObjectLifecycleError> {
+        let behavior = &self.behaviors;
+        let finite = behavior.slow_death.as_ref().is_none_or(|death| {
+            death.sink_rate_per_frame.is_finite()
+                && death.sink_offset.is_finite()
+                && death.destruction_altitude.is_finite()
+                && death.fling_vx.is_finite()
+                && death.fling_vz.is_finite()
+                && death.fling_vy.is_finite()
+        }) && behavior.jet_slow_death.as_ref().is_none_or(|death| {
+            death.roll_rate.is_finite()
+                && death.roll_rate_delta.is_finite()
+                && death.fall_how_fast.is_finite()
+                && death.vertical_velocity.is_finite()
+                && death.roll_accum.is_finite()
+        }) && behavior.helicopter_slow_death.as_ref().is_none_or(|death| {
+            death.orbit_angle.is_finite()
+                && death.self_spin.is_finite()
+                && death.self_spin_dir.is_finite()
+                && death.forward_speed.is_finite()
+                && death.vertical_velocity.is_finite()
+                && death.orientation_delta.is_finite()
+                && death
+                    .attach_particle_loc
+                    .iter()
+                    .all(|value| value.is_finite())
+                && death.fx.delay_from_ground_frames.is_finite()
+        });
+        if !finite {
+            return Err(ObjectLifecycleError::InvalidOwnerComponent {
+                component: "SlowDeath runtime scalar",
+            });
+        }
+        Ok(())
+    }
+
+    pub(super) fn apply_death_and_private_status(&self, object: &mut crate::game_logic::Object) {
+        let status = self.private_status;
+        object.status.off_map = status.off_map;
+        object.status.on_die_started = status.on_die_started;
+        object.status.effectively_dead = status.effectively_dead;
+        object.status.keep_as_rubble = status.keep_as_rubble;
+        let behavior = &self.behaviors;
+        object.keep_object_die = behavior.keep_object_die.clone();
+        if behavior.slow_death.is_some()
+            || behavior.jet_slow_death.is_some()
+            || behavior.helicopter_slow_death.is_some()
+        {
+            object.slow_death = behavior.slow_death.clone();
+            object.jet_slow_death = behavior.jet_slow_death.clone();
+            object.helicopter_slow_death = behavior.helicopter_slow_death.clone();
+        }
+    }
+
     pub(crate) fn validate_proximity_updates(&self) -> Result<(), ObjectLifecycleError> {
         if self.checkpoint_update.as_ref().is_some_and(|data| {
             !data.max_minor_radius.is_finite()

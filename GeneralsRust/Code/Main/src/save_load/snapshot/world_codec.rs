@@ -24,6 +24,10 @@ pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResul
             .lifecycle
             .validate_proximity_updates()
             .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
+        object
+            .lifecycle
+            .validate_slow_death()
+            .map_err(|error| SaveLoadError::Corrupted(error.to_string()))?;
         if let Some(repair_dock) = object.lifecycle.repair_dock {
             repair_dock.validate()?;
         }

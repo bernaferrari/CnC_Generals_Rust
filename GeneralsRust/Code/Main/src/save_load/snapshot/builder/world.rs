@@ -687,15 +687,11 @@ impl SnapshotBuilder {
             snapshot.lifecycle_records.weapon_sets.as_ref(),
         )?;
         let object_continuations = snapshot.lifecycle_records.object_xfer.as_ref();
-        let death_states = super::super::object_module_xfer_persist::saved_death_states(
-            module_continuations,
-        )?;
         let native_die_runtimes = super::super::native_die_persist::validate(
             &native_die,
             snapshot,
             game_logic,
             object_continuations,
-            &death_states,
         )?;
         super::super::object_xfer_persist::validate_owned_object_continuations_before_restore(
             object_continuations,
@@ -1085,6 +1081,11 @@ impl SnapshotBuilder {
             game_logic,
         )?;
         super::super::object_module_xfer_persist::apply(game_logic, module_continuations.clone())?;
+        for (&id, saved) in &snapshot.objects {
+            if let Some(object) = game_logic.host_objects_mut().get_mut(&id) {
+                saved.lifecycle.apply_death_and_private_status(object);
+            }
+        }
         super::super::auto_deposit_persist::apply(
             snapshot.lifecycle_records.auto_deposits.as_ref(),
             game_logic,

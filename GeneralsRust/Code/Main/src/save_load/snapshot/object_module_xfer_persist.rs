@@ -5,9 +5,6 @@
 //! owns stun continuation through its own lifecycle component.
 
 use crate::game_logic::host_battle_bus::HostBattleBusBodyData;
-use crate::game_logic::host_helicopter_slow_death::HostHelicopterSlowDeathData;
-use crate::game_logic::host_jet_slow_death::HostJetSlowDeathData;
-use crate::game_logic::host_slow_death::HostSlowDeathData;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use game_engine::common::system::upgrade::{CostModifierUpgradeModuleData, StatusBitsUpgradeModuleData};
@@ -28,30 +25,6 @@ pub(super) fn validate_typed_payload(payload: &ObjectModuleXferRecordSnapshot) -
         row.battle_bus_body
             .as_ref()
             .is_none_or(|body| body.throw_vz.is_finite())
-    }) && payload.slow_death.iter().all(|row| {
-        row.slow_death.as_ref().is_none_or(|death| {
-            death.sink_rate_per_frame.is_finite()
-                && death.sink_offset.is_finite()
-                && death.destruction_altitude.is_finite()
-                && death.fling_vx.is_finite()
-                && death.fling_vz.is_finite()
-                && death.fling_vy.is_finite()
-        }) && row.jet_slow_death.as_ref().is_none_or(|death| {
-            death.roll_rate.is_finite()
-                && death.roll_rate_delta.is_finite()
-                && death.fall_how_fast.is_finite()
-                && death.vertical_velocity.is_finite()
-                && death.roll_accum.is_finite()
-        }) && row.helicopter_slow_death.as_ref().is_none_or(|death| {
-            death.orbit_angle.is_finite()
-                && death.self_spin.is_finite()
-                && death.self_spin_dir.is_finite()
-                && death.forward_speed.is_finite()
-                && death.vertical_velocity.is_finite()
-                && death.orientation_delta.is_finite()
-                && death.attach_particle_loc.iter().all(|value| value.is_finite())
-                && death.fx.delay_from_ground_frames.is_finite()
-        })
     }) && payload
         .particle_drive_strikes
         .iter()
@@ -78,22 +51,11 @@ fn settings_finite(settings: &ParticleDriveSettingsPersist) -> bool {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ObjectModuleXferRecordSnapshot {
     battle_bus: Vec<BattleBusPersist>,
-    slow_death: Vec<SlowDeathPersist>,
     radar: Vec<RadarPersist>,
-    death_start: Vec<DeathStartPersist>,
-    retained_death: Vec<RetainedDeathStatePersist>,
     object_creation_upgrade: Vec<ObjectCreationUpgradePersist>,
     completed_object_upgrades: Vec<ObjectUpgradeCompletionPersist>,
     particle_drive_strikes: Vec<ParticleDriveStrikePersist>,
     particle_drive_beams: Vec<ParticleDriveBeamPersist>,
-    /// Exact C++ Object::OFF_MAP private bit for the receiving object roster.
-    off_map: Vec<OffMapPersist>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct OffMapPersist {
-    object_id: u32,
-    off_map: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -149,43 +111,11 @@ struct ObjectUpgradeCompletionPersist {
     names: Vec<String>,
 }
 
-/// Rust's functional onDie reentry latch, independent of health/death modules.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct DeathStartPersist {
-    object_id: u32,
-    on_die_started: bool,
-}
-
-/// Exact owned status/module state; zero HP or the onDie latch cannot infer it.
-/// KeepObjectDie itself has no corresponding custom C++ Xfer fields.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct RetainedDeathStatePersist {
-    object_id: u32,
-    effectively_dead: bool,
-    keep_as_rubble: bool,
-    keep_object_die: Option<KeepObjectDiePersist>,
-}
-
-/// Typed Rust persistence boundary for the existing private KeepObject runtime.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct KeepObjectDiePersist {
-    is_rubble: bool,
-    rubble_frame: u32,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct BattleBusPersist {
     object_id: u32,
     armor_set_second_life: bool,
     battle_bus_body: Option<HostBattleBusBodyData>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct SlowDeathPersist {
-    object_id: u32,
-    slow_death: Option<HostSlowDeathData>,
-    jet_slow_death: Option<HostJetSlowDeathData>,
-    helicopter_slow_death: Option<HostHelicopterSlowDeathData>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -217,16 +147,6 @@ pub(super) fn validate_completion_provenance_before_restore(
     special_powers: &super::special_powers::SpecialPowerStrikeRegistrySnapshot,
     game_logic: &GameLogic,
 ) -> SaveLoadResult<()> {
-    let mut owners = std::collections::HashSet::with_capacity(payload.off_map.len());
-    if payload.off_map.len() != objects.len()
-        || payload.off_map.iter().any(|row| {
-            !objects.contains_key(&ObjectId(row.object_id)) || !owners.insert(row.object_id)
-        })
-    {
-        return Err(SaveLoadError::Corrupted(
-            "invalid or incomplete OFF_MAP object roster".into(),
-        ));
-    }
     let expected_strikes: std::collections::HashSet<_> = special_powers
         .strikes
         .iter()
@@ -298,57 +218,6 @@ pub(super) fn validate_completion_provenance_before_restore(
     Ok(())
 }
 
-/// Detached observations of the exact saved lifecycle flags, independent of HP.
-#[derive(Default)]
-pub(super) struct SavedDeathState {
-    pub started: bool,
-    pub effectively_dead: bool,
-    pub slow_death_base: Option<(u32, u32)>,
-    pub has_jet_slow_death: bool,
-}
-
-pub(super) fn saved_death_states(
-    payload: &ObjectModuleXferRecordSnapshot,
-) -> SaveLoadResult<std::collections::HashMap<ObjectId, SavedDeathState>> {
-    let mut states = std::collections::HashMap::<ObjectId, SavedDeathState>::new();
-    let mut started_ids = std::collections::HashSet::new();
-    for entry in &payload.death_start {
-        let id = ObjectId(entry.object_id);
-        if !started_ids.insert(id) {
-            return Err(SaveLoadError::Corrupted(
-                "duplicate OXFR death-start owner".into(),
-            ));
-        }
-        states.entry(id).or_default().started = entry.on_die_started;
-    }
-    let mut retained_ids = std::collections::HashSet::new();
-    for entry in &payload.retained_death {
-        let id = ObjectId(entry.object_id);
-        if !retained_ids.insert(id) {
-            return Err(SaveLoadError::Corrupted(
-                "duplicate OXFR retained-death owner".into(),
-            ));
-        }
-        states.entry(id).or_default().effectively_dead = entry.effectively_dead;
-    }
-    let mut slow_death_ids = std::collections::HashSet::new();
-    for entry in &payload.slow_death {
-        let id = ObjectId(entry.object_id);
-        if !slow_death_ids.insert(id) {
-            return Err(SaveLoadError::Corrupted(
-                "duplicate OXFR SlowDeath owner".into(),
-            ));
-        }
-        let state = states.entry(id).or_default();
-        state.slow_death_base = entry
-            .slow_death
-            .as_ref()
-            .map(|timer| (timer.begin_frame, timer.destroy_at_frame));
-        state.has_jet_slow_death = entry.jet_slow_death.is_some();
-    }
-    Ok(states)
-}
-
 fn capture(game_logic: &GameLogic) -> ObjectModuleXferRecordSnapshot {
     let mut ids: Vec<ObjectId> = game_logic
         .host_objects()
@@ -358,22 +227,14 @@ fn capture(game_logic: &GameLogic) -> ObjectModuleXferRecordSnapshot {
     ids.sort();
 
     let mut battle_bus = Vec::new();
-    let mut slow_death = Vec::new();
     let mut radar = Vec::new();
-    let mut death_start = Vec::with_capacity(ids.len());
-    let mut retained_death = Vec::with_capacity(ids.len());
     let mut object_creation_upgrade = Vec::new();
     let mut completed_object_upgrades = Vec::new();
-    let mut off_map = Vec::with_capacity(ids.len());
 
     for id in ids {
         let Some(object) = game_logic.host_object(id) else {
             continue;
         };
-        off_map.push(OffMapPersist {
-            object_id: id.0,
-            off_map: object.status.off_map,
-        });
         if !object.completed_object_upgrades.is_empty() {
             let mut names: Vec<_> = object.completed_object_upgrades.iter().cloned().collect();
             names.sort();
@@ -382,43 +243,11 @@ fn capture(game_logic: &GameLogic) -> ObjectModuleXferRecordSnapshot {
                 names,
             });
         }
-        // Exact state for every admitted object, including false and KeepObject
-        // husks. A death phase or dead HP is not evidence that onDie ran.
-        death_start.push(DeathStartPersist {
-            object_id: id.0,
-            on_die_started: object.status.on_die_started,
-        });
-        // Preserve both true and false rows, independently from HP and callback state.
-        retained_death.push(RetainedDeathStatePersist {
-            object_id: id.0,
-            effectively_dead: object.status.effectively_dead,
-            keep_as_rubble: object.status.keep_as_rubble,
-            keep_object_die: object
-                .keep_object_die
-                .as_ref()
-                .map(|data| KeepObjectDiePersist {
-                    is_rubble: data.is_rubble,
-                    rubble_frame: data.rubble_frame,
-                }),
-        });
-
         if object.armor_set_second_life || object.battle_bus_body.is_some() {
             battle_bus.push(BattleBusPersist {
                 object_id: id.0,
                 armor_set_second_life: object.armor_set_second_life,
                 battle_bus_body: object.battle_bus_body.clone(),
-            });
-        }
-
-        if object.slow_death.is_some()
-            || object.jet_slow_death.is_some()
-            || object.helicopter_slow_death.is_some()
-        {
-            slow_death.push(SlowDeathPersist {
-                object_id: id.0,
-                slow_death: object.slow_death.clone(),
-                jet_slow_death: object.jet_slow_death.clone(),
-                helicopter_slow_death: object.helicopter_slow_death.clone(),
             });
         }
 
@@ -481,15 +310,11 @@ fn capture(game_logic: &GameLogic) -> ObjectModuleXferRecordSnapshot {
 
     ObjectModuleXferRecordSnapshot {
         battle_bus,
-        slow_death,
         radar,
-        death_start,
-        retained_death,
         object_creation_upgrade,
         completed_object_upgrades,
         particle_drive_strikes,
         particle_drive_beams,
-        off_map,
     }
 }
 
@@ -544,13 +369,6 @@ pub(super) fn apply(
             apply_second_life_bits(object);
         }
     }
-    for entry in payload.slow_death {
-        if let Some(object) = game_logic.host_object_mut(ObjectId(entry.object_id)) {
-            object.slow_death = entry.slow_death;
-            object.jet_slow_death = entry.jet_slow_death;
-            object.helicopter_slow_death = entry.helicopter_slow_death;
-        }
-    }
     for entry in payload.radar {
         if let Some(object) = game_logic.host_object_mut(ObjectId(entry.object_id)) {
             object.radar_upgrade_executed = entry.executed;
@@ -567,38 +385,6 @@ pub(super) fn apply(
             object.cost_modifier_upgrade_executed = entry.cost_modifier_executed;
         }
     }
-    for row in payload.off_map {
-        let object = game_logic
-            .host_objects_mut()
-            .get_mut(&ObjectId(row.object_id))
-            .expect("OFF_MAP object was preflighted");
-        object.status.off_map = row.off_map;
-    }
-    for entry in payload.death_start {
-        if let Some(object) = game_logic
-            .host_objects_mut()
-            .get_mut(&ObjectId(entry.object_id))
-        {
-            object.status.on_die_started = entry.on_die_started;
-        }
-    }
-    for entry in payload.retained_death {
-        if let Some(object) = game_logic
-            .host_objects_mut()
-            .get_mut(&ObjectId(entry.object_id))
-        {
-            object.status.effectively_dead = entry.effectively_dead;
-            object.status.keep_as_rubble = entry.keep_as_rubble;
-            match entry.keep_object_die {
-                Some(saved) => {
-                    let data = object.keep_object_die.get_or_insert_with(Default::default);
-                    data.is_rubble = saved.is_rubble;
-                    data.rubble_frame = saved.rubble_frame;
-                }
-                None => object.keep_object_die = None,
-            }
-        }
-    }
     Ok(())
 }
 
@@ -611,12 +397,6 @@ fn validate_payload_before_apply(
     payload: &ObjectModuleXferRecordSnapshot,
 ) -> SaveLoadResult<()> {
     let corrupted = |message: &str| SaveLoadError::Corrupted(message.to_owned());
-    let mut off_map_ids = std::collections::HashSet::new();
-    for row in &payload.off_map {
-        if !off_map_ids.insert(row.object_id) || game_logic.host_object(ObjectId(row.object_id)).is_none() {
-            return Err(corrupted("invalid or duplicate OFF_MAP object in OXFR"));
-        }
-    }
     let expected_strikes: std::collections::HashSet<u32> = game_logic
         .special_power_strikes
         .strikes
@@ -1280,7 +1060,6 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         let modules = &snapshot.lifecycle_records.object_module_xfer;
-        assert_eq!(modules.off_map.len(), snapshot.objects.len());
         let radar = modules.radar.iter().find(|row| row.object_id == dish.0).unwrap();
         assert_eq!(
             bincode_legacy::serialize(&radar.extension).unwrap(),

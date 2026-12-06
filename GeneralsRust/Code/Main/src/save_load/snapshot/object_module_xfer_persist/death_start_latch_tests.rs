@@ -1,6 +1,6 @@
 //! Encoding controls for the Rust functional onDie latch; not C++ wire fields.
-use super::*;
-use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
+use crate::game_logic::host_slow_death::HostSlowDeathData;
+use crate::game_logic::{GameLogic, KindOf, ObjectId, Player, Team, ThingTemplate};
 use crate::save_load::snapshot::SnapshotBuilder;
 use glam::Vec3;
 
@@ -40,7 +40,7 @@ fn fixture() -> (GameLogic, ObjectId, ObjectId, ObjectId) {
 }
 
 #[test]
-fn oxfr_death_start_exact_bool_survives_snapshot_builder_for_keepobject_and_inactive() {
+fn saved_death_start_is_independent_of_dead_health_and_slow_death_phase() {
     let (source, kept, inactive, phase_only) = fixture();
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -83,28 +83,16 @@ fn oxfr_death_start_exact_bool_survives_snapshot_builder_for_keepobject_and_inac
 }
 
 #[test]
-fn oxfr_death_start_records_follow_existing_module_vectors_in_sorted_order() {
+fn saved_false_death_start_overwrites_an_equal_id_receiving_world() {
     let (source, kept, inactive, phase_only) = fixture();
-    let record = capture_record(&source).unwrap();
-    let decoded = &record;
-    let records: Vec<_> = decoded
-        .death_start
-        .iter()
-        .map(|entry| (entry.object_id, entry.on_die_started))
-        .collect();
-    assert_eq!(
-        records,
-        vec![(kept.0, true), (inactive.0, false), (phase_only.0, false)]
-    );
-    let mut restored = GameLogic::new();
-    restored.templates = source.templates.clone();
-    restored.add_player(Player::new(0, Team::USA, "Latch owner", true));
     let snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&source)
         .unwrap();
-    SnapshotBuilder::new()
-        .restore_from_snapshot(&snapshot, &mut restored)
-        .unwrap();
+    let (mut restored, receiving_kept, receiving_inactive, receiving_phase_only) = fixture();
+    assert_eq!(
+        (kept, inactive, phase_only),
+        (receiving_kept, receiving_inactive, receiving_phase_only)
+    );
     // Set stale values to check the encoded false rows are applied explicitly.
     restored
         .host_object_mut(inactive)
@@ -116,7 +104,11 @@ fn oxfr_death_start_records_follow_existing_module_vectors_in_sorted_order() {
         .unwrap()
         .status
         .on_die_started = true;
-    apply(&mut restored, record).unwrap();
+    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
+    SnapshotBuilder::new()
+        .restore_from_snapshot(&snapshot, &mut restored)
+        .unwrap();
     assert!(restored.host_object(kept).unwrap().status.on_die_started);
     assert!(
         !restored
@@ -132,4 +124,43 @@ fn oxfr_death_start_records_follow_existing_module_vectors_in_sorted_order() {
             .status
             .on_die_started
     );
+}
+
+#[test]
+fn malformed_owned_slow_death_fails_before_mutating_receiver() {
+    let (source, _, _, phase_only) = fixture();
+    let (mut receiver, _, _, receiver_id) = fixture();
+    assert_eq!(phase_only, receiver_id);
+    let builder = SnapshotBuilder::new();
+    let mut snapshot = builder.create_world_snapshot(&source).unwrap();
+    snapshot
+        .objects
+        .get_mut(&phase_only)
+        .unwrap()
+        .lifecycle
+        .behaviors
+        .slow_death
+        .as_mut()
+        .unwrap()
+        .sink_offset = f32::NAN;
+
+    receiver
+        .host_object_mut(receiver_id)
+        .unwrap()
+        .status
+        .off_map = true;
+    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
+    let error = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap_err();
+    assert!(
+        error.to_string().contains("SlowDeath runtime scalar"),
+        "{error}"
+    );
+    let error = builder
+        .restore_from_snapshot(&snapshot, &mut receiver)
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("SlowDeath runtime scalar"),
+        "{error}"
+    );
+    assert!(receiver.host_object(receiver_id).unwrap().status.off_map);
 }

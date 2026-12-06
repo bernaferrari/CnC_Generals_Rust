@@ -13,8 +13,8 @@ The archive and world schemas version different records. The envelope uses a mag
 | Layer | Owner | Field | Current |
 | --- | --- | --- | --- |
 | Envelope | `generals_save` crate | `SAVE_MAGIC` frame, no version field | `GZHRSAV\0` |
-| Archive schema | `Main::save_file` | `SaveArchive.version` | 29 |
-| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 175 |
+| Archive schema | `Main::save_file` | `SaveArchive.version` | 30 |
+| World schema | `Main::snapshot::types` | `WorldSnapshot.version` | 176 |
 
 Rules:
 
@@ -157,7 +157,7 @@ payload exactly.
 - GameClient restores typed Drawable records from the GeneralsRust archive.
   Hosted post-load processing applies the receiving Object transform and
   restarts eligible ambient audio on the receiving mixer.
-- Archive 29 and world schema 175 are the supported save versions. Schema 117
+- Archive 30 and world schema 176 are the supported save versions. Schema 117
   removed positional lifecycle bytes. Schema 118 records SpawnBehavior
   continuation separately from constructor-owned state. Schema 119 includes
   the tertiary weapon leech-range latch in typed WLCH rows. Schema 120
@@ -239,8 +239,8 @@ IEEE bits; schema 93 stores ADPS AutoDeposit registry state with exact IEEE bits
 schema 94 stores ODIS original-disabled rows. ODIS keeps the outer legacy
 record version (v1-v5) with its typed rows so every historical row shape
 re-encodes without inventing fields that older saves never stored. Each is a deliberate
-break. `validate_world_snapshot_version` accepts exactly world schema 175.
-Archive readers reject versions other than 29 before decoding the
+break. `validate_world_snapshot_version` accepts exactly world schema 176.
+Archive readers reject versions other than 30 before decoding the
 world body, and the world decoder rejects trailing positional bytes.
 The world builder collects lifecycle records directly from their typed
 capture functions. AI queue, A10 flight, and construction completion
@@ -535,3 +535,9 @@ continuation onto each Object. A checkpoint keeps its open or closing state,
 scan deadline, and exact radii, and a wall keeps its scan and model latch.
 The World saves its aircraft countermeasure registry and the ordered queue of
 pending flare spawns directly. Archive 28 and World schema 174 are rejected.
+
+Archive 30 and world schema 176 store the private map flag and death status
+on each Object. The existing Object behavior records supply KeepObjectDie
+and the three SlowDeath continuations. Native death receipt validation reads
+the same Object records used by restore. Archive 29 and World schema 175
+are rejected.
