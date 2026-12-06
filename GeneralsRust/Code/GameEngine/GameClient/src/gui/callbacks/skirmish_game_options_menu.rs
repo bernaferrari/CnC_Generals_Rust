@@ -1315,7 +1315,8 @@ fn apply_skirmish_preferences(state: &mut SkirmishGameOptionsState) {
 
 fn write_skirmish_preferences(
     state: &SkirmishGameOptionsState,
-    receiving_manager: &mut crate::gui::window_manager::WindowManager,
+    selected: Option<&GameWindow>,
+    effects: &mut WindowEventEffects<'_>,
 ) {
     let mut prefs = SkirmishPreferences::new();
     let setup_handle = state.setup_handle();
@@ -1334,14 +1335,14 @@ fn write_skirmish_preferences(
     prefs.set_lobby_slots(&info.preferences());
     prefs.set_use_system_map_dir(setup.use_system_maps());
 
-    if let Some(window) = (|manager: &mut crate::gui::window_manager::WindowManager| {
-        manager.get_window_by_id(state.slider_game_speed_id)
-    })(receiving_manager)
-    {
-        let mut guard = window.borrow_mut();
-        if let Some(slider) = guard.horizontal_slider_mut() {
-            prefs.set_int("FPS", slider.value());
-        }
+    let fps = effects.with_manager(|manager, effects| {
+        with_menu_window(state.slider_game_speed_id, manager, selected, effects, |window| {
+            window.horizontal_slider_mut().map(|slider| slider.value())
+        })
+        .flatten()
+    });
+    if let Some(fps) = fps {
+        prefs.set_int("FPS", fps);
     }
 
     prefs.write();
@@ -1663,9 +1664,7 @@ fn start_skirmish_game(state: &mut SkirmishGameOptionsState, effects: &mut Windo
     }
     // The retained seed travels with this exact NewGame. Native admission runs
     // it after the preceding ClearGameData and before preparation callbacks.
-    effects.with_manager(|receiving_manager, effects| {
-        write_skirmish_preferences(state, receiving_manager)
-    });
+    write_skirmish_preferences(state, None, effects);
 
     let (local_slot, old_factions_only) = {
         let setup_handle = state.setup_handle();
@@ -2369,9 +2368,7 @@ pub fn skirmish_game_options_menu_system(
             if control_id == state.button_back_id {
                 state.button_pushed = true;
                 set_skirmish_button_pushed(effects.window_manager_owner.expect("menu shell flags require WindowManagerOwner"), true);
-                effects.with_manager(|receiving_manager, effects| {
-                    write_skirmish_preferences(state, receiving_manager)
-                });
+                write_skirmish_preferences(state, Some(_window), effects);
                 effects.with_manager(|receiving_manager, effects| {
                     destroy_skirmish_map_select_overlay(receiving_manager, effects)
                 });
