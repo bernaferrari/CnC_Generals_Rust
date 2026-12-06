@@ -53,6 +53,7 @@ pub mod physics_motion;
 pub mod player_init;
 pub mod player_rank;
 pub mod production;
+pub mod railroad;
 pub mod railed_transport;
 pub mod rebuild_hole;
 pub mod recurring;

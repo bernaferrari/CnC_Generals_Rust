@@ -264,6 +264,7 @@ pub(crate) struct ReceivingClientTemplate {
     pub(crate) open_contain_exit: Option<generals_sim::containment_exit::OpenContainExit>,
     pub(crate) railed_dock: Option<generals_sim::railed_transport::RailedDockDefinition>,
     pub(crate) railed_contain: Option<generals_sim::railed_transport::RailedContainDefinition>,
+    pub(crate) railroad: Option<Arc<generals_sim::railroad::RailroadDefinition>>,
     ai_source: Option<ReceivingAiSource>,
     spawn_behavior: Option<Arc<generals_sim::object::spawn_behavior::SpawnBehaviorDefinition>>,
 }
@@ -661,6 +662,38 @@ impl ReceivingClientTemplate {
                     exit_pitch_rate: data.exit_pitch_rate,
                 })
             });
+        let railroad = template.behavior_modules().iter()
+            .find(|entry| entry.name.as_str().eq_ignore_ascii_case("RailroadBehavior"))
+            .and_then(|entry| {
+                use gamelogic::object::update::ai_update::railroad_guide_ai_update::RailroadBehaviorModuleData;
+                use generals_sim::railroad::{RailroadDefinition, RailroadTemplateRole};
+
+                let guard = entry.data.read();
+                let data = guard.downcast_ref::<RailroadBehaviorModuleData>()?;
+                Some(Arc::new(RailroadDefinition {
+                    role: if data.is_locomotive {
+                        RailroadTemplateRole::Locomotive
+                    } else {
+                        RailroadTemplateRole::Carriage
+                    },
+                    speed_max: data.speed_max,
+                    acceleration: data.acceleration,
+                    braking: data.braking,
+                    friction: data.friction,
+                    wait_at_station_time: data.wait_at_station_time as i32,
+                    carriage_template_names: data.carriage_template_names.iter()
+                        .map(|name| name.as_str().to_owned())
+                        .collect(),
+                    running_garrison_speed_max: data.running_garrison_speed_max,
+                    kill_speed_min: data.kill_speed_min,
+                    running_sound: data.running_sound.get_event_name().to_owned(),
+                    whistle_sound: data.whistle_sound.get_event_name().to_owned(),
+                    clickety_clack_sound: data.clickety_clack_sound.get_event_name().to_owned(),
+                    meaty_impact_sound: data.meaty_impact_default_sound.get_event_name().to_owned(),
+                    big_metal_impact_sound: data.big_metal_impact_default_sound.get_event_name().to_owned(),
+                    small_metal_impact_sound: data.small_metal_impact_default_sound.get_event_name().to_owned(),
+                }))
+            });
         // ThingTemplate.cpp replaces older AI declarations during admission.
         // Object.cpp caches the first non-null interface of that effective list.
         let ai_source = template.behavior_modules().iter().enumerate().find_map(|(ordinal, entry)| {
@@ -711,6 +744,7 @@ impl ReceivingClientTemplate {
             open_contain_exit,
             railed_dock,
             railed_contain,
+            railroad,
             ai_source,
             spawn_behavior,
         }

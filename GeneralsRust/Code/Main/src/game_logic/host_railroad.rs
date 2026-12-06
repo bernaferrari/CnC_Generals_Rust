@@ -16,30 +16,20 @@
 
 use super::ObjectId;
 use crate::game_logic::{AudioEventRequest, GameLogic, KindOf, Team};
+pub use generals_sim::railroad::{
+    HostConductorState, HostRailroadCar, HostRailroadRegistry, HostTrackPoint, HostTrainTrack,
+    HostWaypointSnap, RAILROAD_DEFAULT_HITCH_RADIUS, RAILROAD_SPEED_MAX, RAILROAD_UNHITCH_FRAMES,
+    RAILROAD_WAIT_AT_STATION_FRAMES, find_pos_by_path_distance, is_railroad_carriage_template,
+    is_railroad_locomotive_template, is_railroad_template, railroad_coord_to_host,
+};
+use generals_sim::railroad::{RailroadDefinition, RailroadSound, RailroadTemplateRole};
 use glam::Vec3;
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
-/// C++ `RailroadBehaviorModuleData::m_speedMax` default.
-pub const RAILROAD_SPEED_MAX: f32 = 4.0;
-/// C++ `m_acceleration` default.
-pub const RAILROAD_ACCELERATION: f32 = 1.01;
-/// C++ `m_braking` default.
-pub const RAILROAD_BRAKING: f32 = 0.99;
-/// C++ `m_friction` default.
-pub const RAILROAD_FRICTION: f32 = 0.97;
-/// C++ `m_waitAtStationTime` default (logic frames).
-pub const RAILROAD_WAIT_AT_STATION_FRAMES: i32 = 150;
-/// C++ `0.02f * direction` push-start while accelerating.
-pub const RAILROAD_ACCEL_PUSH: f32 = 0.02;
-/// C++ station-depart kick `0.05f * direction`.
-pub const RAILROAD_STATION_DEPART_SPEED: f32 = 0.05;
-/// C++ `fabs(speed) < 0.1f` stop threshold.
-pub const RAILROAD_STOP_SPEED: f32 = 0.1;
-/// C++ `getMajorRadius()` fallback when host geometry is missing.
-pub const RAILROAD_DEFAULT_HITCH_RADIUS: f32 = 20.0;
-/// C++ `FRAMES_UNPULLED_LONG_ENOUGH_TO_UNHITCH`.
-pub const RAILROAD_UNHITCH_FRAMES: i32 = 2;
+#[cfg(test)]
+use generals_sim::railroad::{
+    FACADE_HANDLE, RAILROAD_ACCELERATION, RAILROAD_BRAKING, RAILROAD_STOP_SPEED,
+};
+
 // Retail CivilianUnit.ini cues for synthetic templates without module data.
 const RAILROAD_RUNNING_SOUND: &str = "TrainRunningLoop";
 const RAILROAD_WHISTLE_SOUND: &str = "TrainWhistle";
@@ -56,82 +46,49 @@ const RAILROAD_NORMAL_VEL_Z: f32 = 0.25;
 /// Leftover / C++ `NORMAL_MASS` in `playImpactSound`.
 const RAILROAD_NORMAL_MASS: f32 = 50.0;
 
-#[derive(Debug, Clone, PartialEq)]
-enum RailroadSound {
-    Running,
-    Whistle,
-    Clickety,
-    Meaty,
-    BigMetal,
-    SmallMetal,
-    VictimBounce(String),
+fn resolve_railroad_sound(
+    sound: &RailroadSound,
+    template: &crate::game_logic::ThingTemplate,
+) -> Option<String> {
+    let name = if let RailroadSound::VictimBounce(name) = sound {
+        name
+    } else if let Some(receiving) = &template.receiving_client_template {
+        receiving.railroad.as_ref()?.sound_name(sound)?
+    } else {
+        fixture_sound_name(sound)
+    };
+    (!name.is_empty() && !name.eq_ignore_ascii_case("NoSound")).then(|| name.to_owned())
 }
 
-impl RailroadSound {
-    fn resolve(&self, template: &crate::game_logic::ThingTemplate) -> Option<String> {
-        use gamelogic::object::update::ai_update::railroad_guide_ai_update::RailroadBehaviorModuleData;
-
-        if let Self::VictimBounce(name) = self {
-            return Self::playable_name(name);
-        }
-        let Some(template) = &template.receiving_client_template else {
-            return Some(self.fixture_name().to_owned());
-        };
-        let module = template
-            .behavior_modules()
-            .iter()
-            .find(|module| module.name.eq_ignore_ascii_case("RailroadBehavior"))?;
-        let data = module.data.read();
-        let data = data.downcast_ref::<RailroadBehaviorModuleData>()?;
-        let event = match self {
-            Self::Running => &data.running_sound,
-            Self::Whistle => &data.whistle_sound,
-            Self::Clickety => &data.clickety_clack_sound,
-            Self::Meaty => &data.meaty_impact_default_sound,
-            Self::BigMetal => &data.big_metal_impact_default_sound,
-            Self::SmallMetal => &data.small_metal_impact_default_sound,
-            Self::VictimBounce(name) => return Self::playable_name(name),
-        };
-        Self::playable_name(event.get_event_name())
-    }
-
-    fn playable_name(name: &str) -> Option<String> {
-        (!name.is_empty() && !name.eq_ignore_ascii_case("NoSound")).then(|| name.to_owned())
-    }
-
-    fn fixture_name(&self) -> &str {
-        match self {
-            Self::Running => RAILROAD_RUNNING_SOUND,
-            Self::Whistle => RAILROAD_WHISTLE_SOUND,
-            Self::Clickety => RAILROAD_CLICKETY_SOUND,
-            Self::Meaty => RAILROAD_MEATY_SOUND,
-            Self::BigMetal => RAILROAD_BIG_METAL_SOUND,
-            Self::SmallMetal => RAILROAD_SMALL_METAL_SOUND,
-            Self::VictimBounce(name) => name,
-        }
+fn fixture_sound_name(sound: &RailroadSound) -> &str {
+    match sound {
+        RailroadSound::Running => RAILROAD_RUNNING_SOUND,
+        RailroadSound::Whistle => RAILROAD_WHISTLE_SOUND,
+        RailroadSound::Clickety => RAILROAD_CLICKETY_SOUND,
+        RailroadSound::Meaty => RAILROAD_MEATY_SOUND,
+        RailroadSound::BigMetal => RAILROAD_BIG_METAL_SOUND,
+        RailroadSound::SmallMetal => RAILROAD_SMALL_METAL_SOUND,
+        RailroadSound::VictimBounce(name) => name,
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-struct RailroadAudioCue {
-    sound: RailroadSound,
-    looping: bool,
-    stop: bool,
-    position: Option<Vec3>,
-    player_index: Option<i32>,
-    /// C++ `AudioEventRTS::setVolume` residual (impact only).
-    volume: Option<f32>,
+fn authored_railroad(object: &crate::game_logic::Object) -> Option<&RailroadDefinition> {
+    object
+        .get_template()
+        .receiving_client_template
+        .as_ref()?
+        .railroad
+        .as_deref()
 }
 
-#[derive(Debug, Clone, Copy)]
-struct RailroadCollideSnap {
-    id: ObjectId,
-    waiting_in_wings: bool,
-    end_of_line: bool,
-    is_locomotive: bool,
-    conductor_state: HostConductorState,
-    speed: f32,
-    hitch_radius: f32,
+fn railroad_role(
+    registry: &mut HostRailroadRegistry,
+    object: &crate::game_logic::Object,
+) -> Option<RailroadTemplateRole> {
+    match &object.get_template().receiving_client_template {
+        Some(template) => template.railroad.as_ref().map(|definition| definition.role),
+        None => registry.role_for_template(&object.template_name),
+    }
 }
 
 /// C++ `RailroadBehavior::playImpactSound` event pick.
@@ -236,7 +193,13 @@ fn leftover_railroad_should_play_impact(
     victim_contained_by_train: bool,
     victim_entering_train: bool,
     victim_dead: bool,
+    definition: Option<&RailroadDefinition>,
 ) -> bool {
+    let running_garrison_speed_max = definition
+        .map_or(RAILROAD_RUNNING_GARRISON_SPEED_MAX, |rules| {
+            rules.running_garrison_speed_max
+        });
+    let kill_speed_min = definition.map_or(RAILROAD_KILL_SPEED_MIN, |rules| rules.kill_speed_min);
     if victim_is_structure && victim_is_faction {
         return true;
     }
@@ -244,7 +207,7 @@ fn leftover_railroad_should_play_impact(
         return true;
     }
     if conductor == HostConductorState::WaitAtStation
-        && speed < RAILROAD_RUNNING_GARRISON_SPEED_MAX
+        && speed < running_garrison_speed_max
         && victim_entering_train
     {
         return false;
@@ -253,7 +216,7 @@ fn leftover_railroad_should_play_impact(
         return false;
     }
     if conductor == HostConductorState::WaitAtStation
-        || (conductor == HostConductorState::Coast && speed < RAILROAD_RUNNING_GARRISON_SPEED_MAX)
+        || (conductor == HostConductorState::Coast && speed < running_garrison_speed_max)
         || !is_locomotive
     {
         return false;
@@ -262,612 +225,18 @@ fn leftover_railroad_should_play_impact(
         return false;
     }
     // Leftover kill-speed path kills without play_impact_sound.
-    speed < RAILROAD_KILL_SPEED_MIN
-}
-
-const FACADE_HANDLE: u32 = 0x00_FACADE;
-
-fn alnum_lower(s: &str) -> String {
-    s.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .map(|c| c.to_ascii_lowercase())
-        .collect()
-}
-
-/// `alnum_lower(s).contains(needle)` for any needle, without allocating for
-/// ordinary template-name lengths.
-fn alnum_lower_contains_any(s: &str, needles: &[&[u8]]) -> bool {
-    let mut buf = [0u8; 128];
-    let mut len = 0;
-    for b in s.bytes().filter(u8::is_ascii_alphanumeric) {
-        if len == buf.len() {
-            let folded = alnum_lower(s);
-            return needles
-                .iter()
-                .any(|needle| folded.as_bytes().windows(needle.len()).any(|w| w == *needle));
-        }
-        buf[len] = b.to_ascii_lowercase();
-        len += 1;
-    }
-    let folded = &buf[..len];
-    needles
-        .iter()
-        .any(|needle| folded.windows(needle.len()).any(|w| w == *needle))
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RailroadTemplateRole {
-    Locomotive,
-    Carriage,
-}
-
-fn railroad_template_role(template_name: &str) -> Option<RailroadTemplateRole> {
-    if !alnum_lower_contains_any(template_name, &[b"train", b"locomotive", b"carriage"]) {
-        return None;
-    }
-    let name = alnum_lower(template_name);
-    if name.contains("transport") || name.contains("railed") {
-        return None;
-    }
-    if name.contains("trainengine") || name.contains("locomotive") {
-        return Some(RailroadTemplateRole::Locomotive);
-    }
-    (name.contains("traincar")
-        || name.contains("traincoal")
-        || name.contains("traintanker")
-        || name.contains("traincaboose")
-        || name.contains("carriage")
-        || (name.contains("train")
-            && (name.contains("car") || name.contains("coal") || name.contains("tanker"))))
-        .then_some(RailroadTemplateRole::Carriage)
-}
-
-/// C++ `IsLocomotive = Yes` name residual (no KINDOF_TRAIN in retail).
-pub fn is_railroad_locomotive_template(template_name: &str) -> bool {
-    railroad_template_role(template_name) == Some(RailroadTemplateRole::Locomotive)
-}
-
-/// Map-placed / INI carriage residual.
-pub fn is_railroad_carriage_template(template_name: &str) -> bool {
-    railroad_template_role(template_name) == Some(RailroadTemplateRole::Carriage)
-}
-
-pub fn is_railroad_template(template_name: &str) -> bool {
-    railroad_template_role(template_name).is_some()
-}
-
-/// C++ `RailroadBehavior::ConductorState`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum HostConductorState {
-    ApplyBrakes,
-    WaitAtStation,
-    Accelerate,
-    Coast,
-}
-
-/// C++ `TrackPoint`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct HostTrackPoint {
-    pub position: Vec3,
-    pub distance_from_prev: f32,
-    pub distance_from_first: f32,
-    pub handle: u32,
-    pub is_station: bool,
-    pub is_disembark: bool,
-    pub is_ping_pong: bool,
-    pub is_tunnel_or_bridge: bool,
-}
-
-/// C++ `TrainTrack`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct HostTrainTrack {
-    pub points: Vec<HostTrackPoint>,
-    pub length: f32,
-    pub is_looping: bool,
-}
-
-impl HostTrainTrack {
-    /// C++ `RailroadBehavior::loadTrackData` walk of `getLink(0)`.
-    pub fn from_linked_waypoints(
-        waypoints: &[HostWaypointSnap],
-        anchor_index: usize,
-    ) -> Option<Self> {
-        if waypoints.is_empty() || anchor_index >= waypoints.len() {
-            return None;
-        }
-        let by_id: HashMap<u32, usize> = waypoints
-            .iter()
-            .enumerate()
-            .map(|(i, w)| (w.id, i))
-            .collect();
-        let anchor = &waypoints[anchor_index];
-        let mut track = HostTrainTrack::default();
-        track.points.push(HostTrackPoint {
-            position: anchor.position,
-            distance_from_prev: 0.0,
-            distance_from_first: 0.0,
-            handle: anchor.id,
-            is_station: anchor.name.ends_with("Station"),
-            is_disembark: anchor.name.ends_with("Disembark"),
-            is_ping_pong: false,
-            is_tunnel_or_bridge: anchor.name.ends_with("Tunnel"),
-        });
-        let mut scanner_id = anchor.id;
-        let mut hops = 0usize;
-        loop {
-            hops += 1;
-            if hops > 4096 {
-                break;
-            }
-            let Some(&idx) = by_id.get(&scanner_id) else {
-                break;
-            };
-            let scanner = &waypoints[idx];
-            let Some(next_id) = scanner.link0 else {
-                break;
-            };
-            let Some(&next_idx) = by_id.get(&next_id) else {
-                break;
-            };
-            let next = &waypoints[next_idx];
-            let delta = next.position - scanner.position;
-            let dist = delta.length();
-            track.length += dist;
-            track.points.push(HostTrackPoint {
-                position: next.position,
-                distance_from_prev: dist,
-                distance_from_first: track.length,
-                handle: scanner.id,
-                is_station: next.name.ends_with("Station"),
-                is_disembark: scanner.name.ends_with("Disembark"),
-                is_ping_pong: scanner.name.ends_with("PingPong"),
-                is_tunnel_or_bridge: next.name.ends_with("Tunnel"),
-            });
-            scanner_id = next.id;
-            if scanner_id == anchor.id {
-                track.is_looping = true;
-                break;
-            }
-        }
-        if track.points.len() < 2 {
-            return None;
-        }
-        Some(track)
-    }
-}
-
-/// Terrain / test waypoint snapshot (host XZ plane).
-#[derive(Debug, Clone)]
-pub struct HostWaypointSnap {
-    pub id: u32,
-    pub name: String,
-    pub position: Vec3,
-    pub link0: Option<u32>,
-}
-
-/// C++ Coord3D (x/y plane, z height) → host Vec3 (x/z plane, y height).
-pub fn railroad_coord_to_host(x: f32, y: f32, z: f32) -> Vec3 {
-    Vec3::new(x, z, y)
-}
-
-/// C++ `FindPosByPathDistance` interpolation.
-pub fn find_pos_by_path_distance(
-    track: &HostTrainTrack,
-    dist: f32,
-) -> (Vec3, bool, bool, Option<u32>) {
-    if track.points.is_empty() {
-        return (Vec3::ZERO, false, false, None);
-    }
-    let mut actual = dist;
-    let mut waiting_in_wings = false;
-    let mut end_of_line = false;
-    if track.is_looping && track.length > 0.0 {
-        while actual < 0.0 {
-            actual += track.length;
-        }
-        while actual > track.length {
-            actual -= track.length;
-        }
-    } else {
-        if dist < 0.0 {
-            waiting_in_wings = true;
-        } else if dist >= track.length {
-            end_of_line = true;
-        }
-        actual = dist.clamp(0.0, track.length);
-    }
-    if actual <= track.points[0].distance_from_first {
-        return (
-            track.points[0].position,
-            waiting_in_wings,
-            end_of_line,
-            Some(track.points[0].handle),
-        );
-    }
-    for pair in track.points.windows(2) {
-        let this_pt = &pair[0];
-        let next_pt = &pair[1];
-        if this_pt.distance_from_first < actual && next_pt.distance_from_first >= actual {
-            let difference = actual - this_pt.distance_from_first;
-            let mut delta = next_pt.position - this_pt.position;
-            let len = delta.length();
-            if len > 0.0 {
-                delta /= len;
-            }
-            return (
-                this_pt.position + delta * difference,
-                waiting_in_wings,
-                end_of_line,
-                Some(this_pt.handle),
-            );
-        }
-    }
-    let last = track.points.last().unwrap();
-    (
-        last.position,
-        waiting_in_wings,
-        end_of_line,
-        Some(last.handle),
-    )
-}
-
-/// Per-car C++ `RailroadBehavior` runtime.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct HostRailroadCar {
-    pub object_id: ObjectId,
-    pub is_locomotive: bool,
-    pub is_lead_carriage: bool,
-    pub track_data_loaded: bool,
-    pub carriages_created: bool,
-    pub has_ever_been_hitched: bool,
-    pub held: bool,
-    pub disembark: bool,
-    pub in_tunnel: bool,
-    pub waiting_in_wings: bool,
-    pub end_of_line: bool,
-    pub conductor_state: HostConductorState,
-    pub speed: f32,
-    pub direction: f32,
-    pub track_distance: f32,
-    pub wait_at_station_timer: i32,
-    pub current_point_handle: u32,
-    pub most_recent_special_handle: u32,
-    pub trailer_id: Option<ObjectId>,
-    pub hitch_radius: f32,
-    pub speed_max: f32,
-    pub acceleration: f32,
-    pub braking: f32,
-    pub friction: f32,
-    pub wait_at_station_time: i32,
-    pub carriage_template_names: Vec<String>,
-    pub track: Option<HostTrainTrack>,
-    /// C++ reloads the authored event with a fresh audio handle.
-    #[serde(skip)]
-    pub running_sound_playing: bool,
-    #[serde(skip)]
-    pending_audio: Vec<RailroadAudioCue>,
-}
-
-impl HostRailroadCar {
-    pub(crate) fn capture_continuation(&self) -> Self {
-        let mut saved = self.clone();
-        saved.running_sound_playing = false;
-        saved.pending_audio.clear();
-        saved
-    }
-
-    pub fn new_locomotive(object_id: ObjectId) -> Self {
-        Self {
-            object_id,
-            is_locomotive: true,
-            is_lead_carriage: true,
-            track_data_loaded: false,
-            carriages_created: false,
-            has_ever_been_hitched: false,
-            held: false,
-            disembark: false,
-            in_tunnel: false,
-            waiting_in_wings: false,
-            end_of_line: false,
-            conductor_state: HostConductorState::Accelerate,
-            speed: 0.0,
-            direction: 1.0,
-            track_distance: 0.0,
-            wait_at_station_timer: 0,
-            current_point_handle: FACADE_HANDLE,
-            most_recent_special_handle: FACADE_HANDLE,
-            trailer_id: None,
-            hitch_radius: RAILROAD_DEFAULT_HITCH_RADIUS,
-            speed_max: RAILROAD_SPEED_MAX,
-            acceleration: RAILROAD_ACCELERATION,
-            braking: RAILROAD_BRAKING,
-            friction: RAILROAD_FRICTION,
-            wait_at_station_time: RAILROAD_WAIT_AT_STATION_FRAMES,
-            carriage_template_names: Vec::new(),
-            track: None,
-            running_sound_playing: false,
-            pending_audio: Vec::new(),
-        }
-    }
-
-    pub fn new_carriage(object_id: ObjectId) -> Self {
-        let mut car = Self::new_locomotive(object_id);
-        car.is_locomotive = false;
-        car.is_lead_carriage = false;
-        car.conductor_state = HostConductorState::Coast;
-        car
-    }
-
-    fn ensure_running(&mut self) {
-        if !self.running_sound_playing {
-            self.play_running();
-        }
-    }
-
-    fn play_running(&mut self) {
-        self.running_sound_playing = true;
-        self.pending_audio.push(RailroadAudioCue {
-            sound: RailroadSound::Running,
-            looping: true,
-            stop: false,
-            position: None,
-            player_index: None,
-            volume: None,
-        });
-    }
-
-    fn stop_running(&mut self) {
-        if !self.running_sound_playing {
-            return;
-        }
-        self.running_sound_playing = false;
-        self.pending_audio.push(RailroadAudioCue {
-            sound: RailroadSound::Running,
-            looping: true,
-            stop: true,
-            position: None,
-            player_index: None,
-            volume: None,
-        });
-    }
-
-    fn take_pending_audio(&mut self) -> Vec<RailroadAudioCue> {
-        std::mem::take(&mut self.pending_audio)
-    }
-
-    /// C++ `RailroadBehavior::playImpactSound` → pending TheAudio cue.
-    fn play_impact_sound(
-        &mut self,
-        sound: RailroadSound,
-        position: Vec3,
-        player_index: Option<i32>,
-        volume: f32,
-    ) {
-        self.pending_audio.push(RailroadAudioCue {
-            sound,
-            looping: false,
-            stop: false,
-            position: Some(position),
-            player_index,
-            volume: Some(volume),
-        });
-    }
-
-    /// C++ locomotive conductor block inside `RailroadBehavior::update`.
-    pub fn tick_conductor(&mut self) {
-        if !self.is_locomotive {
-            return;
-        }
-        match self.conductor_state {
-            HostConductorState::ApplyBrakes => {
-                self.speed *= self.braking;
-                if self.speed.abs() < RAILROAD_STOP_SPEED {
-                    self.speed = 0.0;
-                    self.wait_at_station_timer = self.wait_at_station_time;
-                    self.conductor_state = HostConductorState::WaitAtStation;
-                }
-            }
-            HostConductorState::WaitAtStation => {
-                self.wait_at_station_timer -= 1;
-                if self.wait_at_station_timer <= 0 && !self.held {
-                    self.conductor_state = HostConductorState::Accelerate;
-                    self.speed = RAILROAD_STATION_DEPART_SPEED * self.direction;
-                    // C++ :713 departure always adds m_runningSound; unlike
-                    // the acceleration branch, an existing handle is no gate.
-                    self.play_running();
-                } else if self.wait_at_station_timer == self.wait_at_station_time / 4 {
-                    // C++ :719-721 whistle at wait/4.
-                    self.pending_audio.push(RailroadAudioCue {
-                        sound: RailroadSound::Whistle,
-                        looping: false,
-                        stop: false,
-                        position: None,
-                        player_index: None,
-                        volume: None,
-                    });
-                }
-            }
-            HostConductorState::Accelerate => {
-                self.speed += RAILROAD_ACCEL_PUSH * self.direction;
-                self.speed *= self.acceleration;
-                if self.speed > self.speed_max {
-                    self.speed = self.speed_max;
-                } else if self.speed < -self.speed_max {
-                    self.speed = -self.speed_max;
-                }
-                // C++ :739-740 restart running if not already playing.
-                self.ensure_running();
-            }
-            HostConductorState::Coast => {
-                self.speed *= self.friction;
-            }
-        }
-    }
-
-    /// C++ lead-carriage `trackDistance += speed` + station sniff.
-    pub fn advance_along_track(&mut self) -> Option<Vec3> {
-        if self.track.is_none() {
-            return None;
-        }
-        if self.is_lead_carriage {
-            if self.conductor_state == HostConductorState::Coast {
-                self.speed *= self.friction;
-                // C++ :766 lead-carriage coast removes the running handle.
-                self.stop_running();
-            }
-            let (is_looping, length) = self
-                .track
-                .as_ref()
-                .map(|t| (t.is_looping, t.length))
-                .unwrap_or((false, 0.0));
-            self.track_distance += self.speed;
-            if is_looping && length > 0.0 {
-                while self.track_distance > length {
-                    self.track_distance -= length;
-                }
-                while self.track_distance < 0.0 {
-                    self.track_distance += length;
-                }
-            }
-        }
-        let track_distance = self.track_distance;
-        let (pos, waiting, end, handle) = {
-            let track = self.track.as_ref()?;
-            find_pos_by_path_distance(track, track_distance)
-        };
-        self.waiting_in_wings = waiting;
-        self.end_of_line = end;
-        if let Some(handle) = handle {
-            let edge = handle != self.current_point_handle;
-            if edge {
-                let pt = self
-                    .track
-                    .as_ref()
-                    .and_then(|t| t.points.iter().find(|p| p.handle == handle).cloned());
-                if let Some(pt) = pt {
-                    self.in_tunnel = pt.is_tunnel_or_bridge;
-                    if self.is_locomotive {
-                        if pt.is_station || pt.is_disembark {
-                            self.conductor_state = HostConductorState::ApplyBrakes;
-                            self.disembark = pt.is_disembark;
-                            // C++ :1432/:1438 station / disembark stop running.
-                            self.stop_running();
-                        } else if pt.is_ping_pong && self.most_recent_special_handle != handle {
-                            self.most_recent_special_handle = handle;
-                            self.conductor_state = HostConductorState::ApplyBrakes;
-                            self.disembark = false;
-                            self.stop_running();
-                            self.direction = -self.direction;
-                        }
-                    }
-                    // C++ :1451-1455 clickety at pose, volume speed/10 (pose only).
-                    if !self.in_tunnel {
-                        self.pending_audio.push(RailroadAudioCue {
-                            sound: RailroadSound::Clickety,
-                            looping: false,
-                            stop: false,
-                            position: Some(pos),
-                            player_index: None,
-                            volume: None,
-                        });
-                    }
-                }
-                self.current_point_handle = handle;
-            }
-        }
-        Some(pos)
-    }
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct HostRailroadRegistry {
-    cars: HashMap<ObjectId, HostRailroadCar>,
-    // This classification depends only on the exact template name.
-    template_roles:
-        game_engine::common::fast_hash::FxHashMap<String, Option<RailroadTemplateRole>>,
-    /// Test / script inject: track used when TerrainLogic is empty.
-    injected_tracks: HashMap<ObjectId, HostTrainTrack>,
-    moved_count: u32,
-}
-
-impl HostRailroadRegistry {
-    fn role_for_template(&mut self, name: &str) -> Option<RailroadTemplateRole> {
-        if let Some(&role) = self.template_roles.get(name) {
-            return role;
-        }
-        let role = railroad_template_role(name);
-        self.template_roles.insert(name.to_owned(), role);
-        role
-    }
-
-    pub fn get(&self, id: ObjectId) -> Option<&HostRailroadCar> {
-        self.cars.get(&id)
-    }
-
-    pub fn get_mut(&mut self, id: ObjectId) -> Option<&mut HostRailroadCar> {
-        self.cars.get_mut(&id)
-    }
-
-    pub fn inject_track(&mut self, id: ObjectId, track: HostTrainTrack) {
-        self.injected_tracks.insert(id, track);
-    }
-
-    pub fn moved_count(&self) -> u32 {
-        self.moved_count
-    }
-
-    pub fn ensure_car(&mut self, id: ObjectId, locomotive: bool) -> &mut HostRailroadCar {
-        self.cars.entry(id).or_insert_with(|| {
-            if locomotive {
-                HostRailroadCar::new_locomotive(id)
-            } else {
-                HostRailroadCar::new_carriage(id)
-            }
-        })
-    }
-
-    /// Replace a car after save/load. C++ `RailroadBehavior::xfer` v3.
-    pub fn restore_car(&mut self, mut car: HostRailroadCar) {
-        // Xfer v3 keeps no playing handle. The next conductor update can
-        // start the receiving template's loop on its own mixer.
-        car.running_sound_playing = false;
-        self.cars.insert(car.object_id, car);
-    }
-
-    fn collide_snaps(&self) -> Vec<RailroadCollideSnap> {
-        self.cars
-            .values()
-            .map(|c| RailroadCollideSnap {
-                id: c.object_id,
-                waiting_in_wings: c.waiting_in_wings,
-                end_of_line: c.end_of_line,
-                is_locomotive: c.is_locomotive,
-                conductor_state: c.conductor_state,
-                speed: c.speed,
-                hitch_radius: c.hitch_radius,
-            })
-            .collect()
-    }
-
-    fn drain_audio(&mut self) -> Vec<(ObjectId, RailroadAudioCue)> {
-        let mut out = Vec::new();
-        for car in self.cars.values_mut() {
-            let id = car.object_id;
-            out.extend(car.take_pending_audio().into_iter().map(|cue| (id, cue)));
-        }
-        out
-    }
+    speed < kill_speed_min
 }
 
 impl GameLogic {
     /// RailroadBehavior::~RailroadBehavior releases the running sound handle.
     pub(crate) fn retire_railroad_car(&mut self, object: &crate::game_logic::Object) {
-        self.railroad.injected_tracks.remove(&object.id);
-        let Some(car) = self.railroad.cars.remove(&object.id) else {
+        let Some(car) = self.railroad.remove_car(object.id) else {
             return;
         };
         if car.running_sound_playing
-            && let Some(event) = RailroadSound::Running.resolve(object.get_template())
+            && let Some(event) =
+                resolve_railroad_sound(&RailroadSound::Running, object.get_template())
         {
             self.queue_audio_event(
                 AudioEventRequest::new(&event)
@@ -921,22 +290,6 @@ impl GameLogic {
     }
 }
 
-fn load_track_near(pos: Vec3, snaps: &[HostWaypointSnap]) -> Option<HostTrainTrack> {
-    if snaps.is_empty() {
-        return None;
-    }
-    let mut best = 0usize;
-    let mut best_d = f32::MAX;
-    for (i, wp) in snaps.iter().enumerate() {
-        let d = (wp.position - pos).length();
-        if d < best_d {
-            best_d = d;
-            best = i;
-        }
-    }
-    HostTrainTrack::from_linked_waypoints(snaps, best)
-}
-
 fn heading_xz(from: Vec3, to: Vec3) -> f32 {
     let dx = to.x - from.x;
     let dz = to.z - from.z;
@@ -977,7 +330,7 @@ impl GameLogic {
                 if obj.status.under_construction || obj.construction_percent + 0.001 < 1.0 {
                     return None;
                 }
-                let role = railroad.role_for_template(&obj.template_name);
+                let role = railroad_role(railroad, obj);
                 if role.is_none() && railroad.get(*id).is_none() {
                     return None;
                 }
@@ -994,21 +347,9 @@ impl GameLogic {
         // Ensure cars + load tracks (C++ loadTrackData once per locomotive).
         for (id, pos, role) in &living {
             let locomotive = *role == Some(RailroadTemplateRole::Locomotive);
-            self.with_railroad_registry_mut(|reg| {
-                let injected = if locomotive {
-                    reg.injected_tracks.get(id).cloned()
-                } else {
-                    None
-                };
-                let car = reg.ensure_car(*id, locomotive);
-                if car.track_data_loaded {
-                    return;
-                }
-                if locomotive {
-                    car.track = injected.or_else(|| load_track_near(*pos, &terrain_snaps));
-                }
-                car.track_data_loaded = true;
-            });
+            let definition = self.objects.get(id).and_then(authored_railroad);
+            self.railroad
+                .load_car_track(*id, locomotive, definition, *pos, &terrain_snaps);
         }
 
         // Share the locomotive track with any still-trackless carriages.
@@ -1090,19 +431,21 @@ impl GameLogic {
                 }
             }
             if let Some(tid) = trailer {
-                self.with_railroad_registry_mut(|reg| {
+                let definition = self.objects.get(&tid).and_then(authored_railroad);
+                let reg = &mut self.railroad;
+                {
                     if let Some(loco) = reg.get_mut(loco_id) {
                         loco.trailer_id = Some(tid);
                         loco.carriages_created = true;
                     }
                     let track = reg.get(loco_id).and_then(|c| c.track.clone());
-                    let car = reg.ensure_car(tid, false);
+                    let car = reg.ensure_authored_car(tid, false, definition);
                     car.has_ever_been_hitched = true;
                     if car.track.is_none() {
                         car.track = track;
                     }
                     car.track_data_loaded = true;
-                });
+                }
                 // Remaining INI carriages after the first.
                 let mut parent = tid;
                 for extra in templates.iter().skip(1) {
@@ -1118,16 +461,18 @@ impl GameLogic {
                     else {
                         break;
                     };
-                    self.with_railroad_registry_mut(|reg| {
+                    let definition = self.objects.get(&cid).and_then(authored_railroad);
+                    let reg = &mut self.railroad;
+                    {
                         if let Some(p) = reg.get_mut(parent) {
                             p.trailer_id = Some(cid);
                         }
                         let track = reg.get(loco_id).and_then(|c| c.track.clone());
-                        let car = reg.ensure_car(cid, false);
+                        let car = reg.ensure_authored_car(cid, false, definition);
                         car.has_ever_been_hitched = true;
                         car.track = track;
                         car.track_data_loaded = true;
-                    });
+                    }
                     parent = cid;
                 }
             } else {
@@ -1215,7 +560,7 @@ impl GameLogic {
                     wall_ops.push((loco_id, false));
                 }
                 poses.push((loco_id, pos, heading));
-                reg.moved_count = reg.moved_count.saturating_add(1);
+                reg.record_move();
 
                 // Pull trailers: C++ getPulled / updatePositionTrackDistance.
                 while let Some(tid) = next {
@@ -1263,7 +608,11 @@ impl GameLogic {
             if let Some(obj) = self.objects.get_mut(&id) {
                 obj.set_orientation_with_effects(
                     heading,
-                    &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
+                    &mut effects.reborrow_for_world(
+                        &mut self.partition_manager,
+                        &self.host_trigger_world,
+                        &self.team_factory,
+                    ),
                 );
             }
         }
@@ -1275,12 +624,14 @@ impl GameLogic {
         self.queue_railroad_collide_impact_audio();
 
         // C++ TheAudio add/remove on the locomotive / car pose.
-        let audio = self.with_railroad_registry_mut(|reg| reg.drain_audio());
+        let audio = self
+            .railroad
+            .drain_audio(self.objects.registered_keys().copied());
         for (id, cue) in audio {
             let Some(object) = self.objects.get(&id) else {
                 continue;
             };
-            let Some(event_name) = cue.sound.resolve(object.get_template()) else {
+            let Some(event_name) = resolve_railroad_sound(&cue.sound, object.get_template()) else {
                 continue;
             };
             let pos = cue.position.unwrap_or_else(|| object.get_position());
@@ -1307,7 +658,9 @@ impl GameLogic {
 
     /// C++ `RailroadBehavior::onCollide` sites that call `playImpactSound`.
     fn queue_railroad_collide_impact_audio(&mut self) {
-        let snaps = self.with_railroad_registry(|reg| reg.collide_snaps());
+        let snaps = self
+            .railroad
+            .collide_snaps(self.objects.registered_keys().copied());
         let mut jobs: Vec<(ObjectId, RailroadSound, Vec3, Option<i32>, f32)> = Vec::new();
         for snap in snaps {
             if snap.waiting_in_wings || snap.end_of_line {
@@ -1319,6 +672,7 @@ impl GameLogic {
             if !train.is_alive() {
                 continue;
             }
+            let definition = authored_railroad(train);
             let train_pos = train.get_position();
             let us_r = snap.hitch_radius.max(train.physics_collide_circle_radius());
             for (&id, victim) in self.objects.registered() {
@@ -1331,7 +685,7 @@ impl GameLogic {
                     continue;
                 }
                 if self.railroad.get(id).is_some()
-                    || self.railroad.role_for_template(&victim.template_name).is_some()
+                    || railroad_role(&mut self.railroad, victim).is_some()
                 {
                     continue;
                 }
@@ -1350,6 +704,7 @@ impl GameLogic {
                     contained,
                     entering,
                     dead,
+                    definition,
                 ) {
                     continue;
                 }
@@ -1391,10 +746,14 @@ impl GameLogic {
             let Some(object) = self.objects.get(&id) else {
                 return;
             };
-            let Some(role) = railroad_template_role(&object.template_name) else {
+            let Some(role) = railroad_role(&mut self.railroad, object) else {
                 return;
             };
-            self.railroad.ensure_car(id, role == RailroadTemplateRole::Locomotive);
+            self.railroad.ensure_authored_car(
+                id,
+                role == RailroadTemplateRole::Locomotive,
+                authored_railroad(object),
+            );
         }
         self.railroad
             .get_mut(id)
@@ -1512,10 +871,6 @@ mod tests {
         for _ in 0..30 {
             logic.update_railroads();
         }
-        assert_eq!(
-            logic.railroad.template_roles.get("CivilianTrainEngine"),
-            Some(&Some(RailroadTemplateRole::Locomotive))
-        );
         let after = logic.host_object(id).unwrap().get_position();
         assert!(
             after.x > start.x + 1.0,
@@ -1538,6 +893,85 @@ mod tests {
     }
 
     #[test]
+    fn railroad_authored_role_and_conductor_rules_stay_with_each_world() {
+        use crate::fixture_content::{FixtureObject, admit_fixture_content};
+
+        fn world(speed_max: f32, friction: f32) -> (GameLogic, ObjectId, ObjectId) {
+            let mut logic = GameLogic::new();
+            let module = format!(
+                "Behavior = RailroadBehavior Rail\n IsLocomotive = Yes\n SpeedMax = {speed_max}\n Acceleration = 2\n Braking = 0.25\n Friction = {friction}\n WaitAtStationTime = 3000\n CarriageTemplateName = FreightFixture\nEnd"
+            );
+            admit_fixture_content(
+                &mut logic,
+                &[
+                    FixtureObject::new("RailFixture")
+                        .kind_of("VEHICLE")
+                        .health(1000.0)
+                        .module(&module),
+                    FixtureObject::new("FreightFixture")
+                        .kind_of("VEHICLE")
+                        .health(1000.0)
+                        .module("Behavior = RailroadBehavior Rail\n IsLocomotive = No\nEnd"),
+                    FixtureObject::new("DecorationTrainEngine")
+                        .kind_of("VEHICLE")
+                        .health(1000.0),
+                ],
+                &[],
+            );
+            let id = logic
+                .create_object("RailFixture", Team::USA, Vec3::ZERO)
+                .unwrap();
+            let prop = logic
+                .create_object("DecorationTrainEngine", Team::USA, Vec3::Z * 100.0)
+                .unwrap();
+            logic.inject_railroad_track(id, straight_track(400.0, None));
+            (logic, id, prop)
+        }
+
+        let (mut first, id, prop) = world(0.03, 0.5);
+        let (mut second, other, other_prop) = world(0.5, 0.75);
+        assert_eq!((id, prop), (other, other_prop));
+        first.set_railroad_held(id, true);
+        first.update_railroads();
+        second.update_railroads();
+        assert!(first.railroad_car(prop).is_none());
+        assert!(second.railroad_car(prop).is_none());
+
+        let fast = second.railroad_car(id).unwrap();
+        let slow = first.railroad_car(id).unwrap();
+        assert!(slow.is_locomotive && slow.held);
+        assert!(!fast.held);
+        assert_eq!(slow.speed, 0.03);
+        assert_eq!(fast.speed, 0.04);
+        assert_eq!(slow.wait_at_station_time, 90);
+        let trailer = first.railroad_car(slow.trailer_id.unwrap()).unwrap();
+        assert!(!trailer.is_locomotive);
+        assert_eq!(
+            first.host_object(trailer.object_id).unwrap().template_name,
+            "FreightFixture"
+        );
+
+        for (world, state) in [
+            (&mut first, HostConductorState::ApplyBrakes),
+            (&mut second, HostConductorState::Coast),
+        ] {
+            let car = world.railroad.get_mut(id).unwrap();
+            car.speed = 0.2;
+            car.conductor_state = state;
+            world.update_railroads();
+        }
+        let stopped = first.railroad_car(id).unwrap();
+        assert_eq!(stopped.conductor_state, HostConductorState::WaitAtStation);
+        assert_eq!(stopped.wait_at_station_timer, 90);
+        let coasting = second.railroad_car(id).unwrap();
+        assert_eq!(coasting.speed, 0.2 * 0.75);
+        assert_eq!(
+            coasting.track_distance,
+            fast.track_distance + coasting.speed
+        );
+    }
+
+    #[test]
     fn railroad_audio_uses_receiving_content_across_restore() {
         use crate::fixture_content::{FixtureObject, admit_fixture_content};
 
@@ -1554,7 +988,9 @@ mod tests {
                     .module(&module)],
                 &[],
             );
-            let id = logic.create_object("CivilianTrainEngine", Team::USA, Vec3::ZERO).unwrap();
+            let id = logic
+                .create_object("CivilianTrainEngine", Team::USA, Vec3::ZERO)
+                .unwrap();
             logic.inject_railroad_track(id, straight_track(400.0, None));
             (logic, id)
         }
@@ -1564,13 +1000,21 @@ mod tests {
         assert_eq!(id, receiver_id);
         source.update_railroads();
         let queued_names = |logic: &GameLogic| {
-            logic.queued_audio_events.iter().map(|event| event.event_type.to_owned()).collect::<Vec<_>>()
+            logic
+                .queued_audio_events
+                .iter()
+                .map(|event| event.event_type.to_owned())
+                .collect::<Vec<_>>()
         };
         assert_eq!(queued_names(&source), ["SourceTrainLoop"]);
         assert!(queued_names(&receiver).is_empty());
 
         use crate::save_load::snapshot::{SnapshotBuilder, WorldSnapshot, apply_world_lifecycle};
-        let bytes = SnapshotBuilder::new().create_world_snapshot(&source).unwrap().to_bytes().unwrap();
+        let bytes = SnapshotBuilder::new()
+            .create_world_snapshot(&source)
+            .unwrap()
+            .to_bytes()
+            .unwrap();
         let tail = WorldSnapshot::from_bytes(&bytes).unwrap();
         apply_world_lifecycle(&tail, &mut receiver).unwrap();
         receiver.update_railroads();
@@ -1605,7 +1049,11 @@ mod tests {
         let saved_state = before.conductor_state;
 
         use crate::save_load::snapshot::{SnapshotBuilder, WorldSnapshot, apply_world_lifecycle};
-        let bytes = SnapshotBuilder::new().create_world_snapshot(&logic).unwrap().to_bytes().unwrap();
+        let bytes = SnapshotBuilder::new()
+            .create_world_snapshot(&logic)
+            .unwrap()
+            .to_bytes()
+            .unwrap();
         logic.railroad_registry_reset();
         assert!(logic.railroad_car(id).is_none());
         let tail = WorldSnapshot::from_bytes(&bytes).unwrap();
@@ -1979,25 +1427,34 @@ mod tests {
     #[test]
     fn leftover_impact_event_name_matches_cpp_kindof() {
         assert_eq!(
-            railroad_impact_sound("", true, false, false, false).as_ref().map(RailroadSound::fixture_name),
+            railroad_impact_sound("", true, false, false, false)
+                .as_ref()
+                .map(fixture_sound_name),
             Some(RAILROAD_MEATY_SOUND)
         );
         assert_eq!(
-            railroad_impact_sound("", false, false, false, true).as_ref().map(RailroadSound::fixture_name),
+            railroad_impact_sound("", false, false, false, true)
+                .as_ref()
+                .map(fixture_sound_name),
             Some(RAILROAD_SMALL_METAL_SOUND)
         );
         assert_eq!(
-            railroad_impact_sound("", false, true, false, true).as_ref().map(RailroadSound::fixture_name),
+            railroad_impact_sound("", false, true, false, true)
+                .as_ref()
+                .map(fixture_sound_name),
             Some(RAILROAD_BIG_METAL_SOUND)
         );
         assert_eq!(
-            railroad_impact_sound("", false, false, true, false).as_ref().map(RailroadSound::fixture_name),
+            railroad_impact_sound("", false, false, true, false)
+                .as_ref()
+                .map(fixture_sound_name),
             Some(RAILROAD_BIG_METAL_SOUND)
         );
         assert!(railroad_impact_sound("", false, false, false, false).is_none());
         assert_eq!(
             railroad_impact_sound("VictimBounce", true, false, false, false)
-                .as_ref().map(RailroadSound::fixture_name),
+                .as_ref()
+                .map(fixture_sound_name),
             Some("VictimBounce")
         );
         let vol = leftover_railroad_impact_volume(0.0, 1.0, true);
