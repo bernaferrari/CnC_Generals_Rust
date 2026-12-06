@@ -71,6 +71,59 @@ fn frozen_test_frame(
 }
 
 #[test]
+fn hover_draw_uses_cpp_per_frame_velocity() {
+    use game_client::physics_visual::{
+        ScriptedClientRng, calc_physics_visual_xform, glam_yup_physics_visual_local,
+    };
+
+    let mut helicopter = test_object(1, "AmericaVehicleChinook");
+    helicopter.loco_appearance = crate::game_logic::LocomotorAppearance::Hover;
+    helicopter.movement.velocity = Vec3::new(90.0, 30.0, 15.0);
+    helicopter.movement.max_speed = 120.0;
+    helicopter.physics_previous_accel = Vec3::new(9.0, 3.0, 6.0);
+    let objects = registered_physics_objects([(helicopter.id, helicopter.clone())]);
+    let mut body = body_for_object(&helicopter, objects.read(), 1, |_| None, |_| {
+        ObjectVisualIni::default()
+    });
+    let cpp_velocity = Vec3::new(body.vel_x, body.vel_y, body.vel_z);
+    assert!(cpp_velocity.abs_diff_eq(Vec3::new(3.0, 0.5, 1.0), 1e-5));
+    let cpp_acceleration = Vec3::new(body.accel_x, body.accel_y, body.accel_z);
+    assert!(cpp_acceleration.abs_diff_eq(Vec3::new(0.3, 0.2, 0.1), 1e-5));
+    assert!((body.velocity_magnitude - cpp_velocity.length()).abs() < 1e-5);
+    assert!((body.cur_locomotor_speed - 4.0).abs() < 1e-5);
+    assert!((body.forward_speed_2d - helicopter.forward_speed_2d() / 30.0).abs() < 1e-5);
+
+    // Retail ChinookLocomotor applies these coefficients to velocity in logic frames.
+    body.dir_x = 1.0;
+    body.dir_y = 0.0;
+    body.is_motive = true;
+    let params = LocomotorVisualParams {
+        pitch_stiffness: 0.5,
+        roll_stiffness: 0.1,
+        pitch_damping: 0.9,
+        roll_damping: 0.9,
+        forward_vel_coef: -0.1,
+        lateral_vel_coef: 0.1,
+        uniform_axial_damping: 1.0,
+        ..LocomotorVisualParams::default()
+    };
+    let mut loco = PhysicsVisualLocoState::default();
+    let mut rng = ScriptedClientRng::ints(Vec::new());
+    for _ in 0..60 {
+        let visual = calc_physics_visual_xform(
+            PhysicsVisualAppearance::Hover,
+            &mut loco,
+            &params,
+            &body,
+            &mut rng,
+        )
+        .expect("retail hover drawable transform");
+        let up = glam_yup_physics_visual_local(visual).y_axis.y;
+        assert!(up > 0.8, "authored helicopter banking flipped the hull: {up}");
+    }
+}
+
+#[test]
 fn physics_option_is_read_lazily_and_once_per_frozen_frame() {
     let mut cached = None;
     let mut object = test_object(1, "NonPhysics");

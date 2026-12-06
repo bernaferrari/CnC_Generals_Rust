@@ -378,8 +378,11 @@ pub(super) fn body_for_object(
     definition: impl Fn(&Object) -> ObjectVisualIni,
 ) -> PhysicsVisualBody {
     let pos = obj.get_position();
-    let vel = obj.movement.velocity;
-    let accel = obj.previous_acceleration();
+    // The host integrates velocity in world units per second. Drawable.cpp
+    // consumes units per logic frame and a delta in that same velocity.
+    let seconds_per_logic_frame = generals_sim::time::LOGIC_FRAME_TIMESTEP;
+    let vel = obj.movement.velocity * seconds_per_logic_frame;
+    let accel = obj.previous_acceleration() * seconds_per_logic_frame;
     let dir = obj.unit_direction_vector_2d();
     let self_ini = definition(obj);
     let (major_radius, minor_radius, bounding_circle_radius, _) =
@@ -419,14 +422,14 @@ pub(super) fn body_for_object(
         accel_y: accel.z,
         accel_z: accel.y,
         velocity_magnitude: vel.length(),
-        forward_speed_2d: obj.forward_speed_2d(),
+        forward_speed_2d: obj.forward_speed_2d() * seconds_per_logic_frame,
         is_motive: obj.is_motive(frame),
         turning: match obj.physics_turning {
             PhysicsTurningType::TurnNegative => -1,
             PhysicsTurningType::TurnNone => 0,
             PhysicsTurningType::TurnPositive => 1,
         },
-        cur_locomotor_speed: obj.movement.max_speed,
+        cur_locomotor_speed: obj.movement.max_speed * seconds_per_logic_frame,
         pos_x: pos.x,
         pos_y: pos.z,
         pos_z: pos.y,
