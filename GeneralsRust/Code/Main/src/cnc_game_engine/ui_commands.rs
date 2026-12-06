@@ -611,34 +611,32 @@ impl CnCGameEngine {
     }
 
     pub(super) fn cancel_structure_placement_from_ui(&mut self) {
-        let armed_source = self
-            .game_client
-            .in_game_ui_subsystem()
-            .expect("receiving InGameUI initialized")
-            .get_pending_place_source_object_id();
-        if armed_source != 0 {
-            self.game_logic
-                .clear_special_power_construction(crate::game_logic::ObjectId(armed_source));
+        if let Some(source) = self
+            .pending_structure_placement
+            .take()
+            .and_then(|pending| pending.source)
+        {
+            self.game_logic.clear_special_power_construction(source);
         }
-        self.pending_structure_placement = None;
         self.game_hud_mut()
             .construction_panel
             .clear_structure_placement();
-        self.game_client
-            .in_game_ui_subsystem_mut()
-            .expect("receiving InGameUI initialized")
-            .place_build_available(None, None);
-        self.game_client
-            .in_game_ui_subsystem_mut()
-            .expect("receiving InGameUI initialized")
-            .clear_pending_special_power();
-        self.game_client
-            .in_game_ui_subsystem_mut()
-            .expect("receiving InGameUI initialized")
-            .set_placement_start(None);
+        #[cfg(feature = "game_client")]
+        if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+            ui.place_build_available(None, None);
+            ui.clear_pending_special_power();
+        }
     }
 
-    /// Update structure placement ghost legality under cursor residual.
+    pub(super) fn clear_structure_placement_anchor(&mut self) {
+        if let Some(pending) = self.pending_structure_placement.as_mut() {
+            pending.anchor = None;
+        }
+        #[cfg(feature = "game_client")]
+        if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+            ui.set_placement_start(None);
+        }
+    }
 
     pub(super) fn radius_cursor_type_for_special_power(
         power: &crate::command_system::SpecialPowerType,
@@ -805,100 +803,73 @@ impl CnCGameEngine {
     }
 
     pub(super) fn sync_pending_structure_placement_cursor(&mut self) {
-        let Some(template) = self.pending_structure_placement.clone() else {
+        let Some(placement) = self.pending_structure_placement.as_ref() else {
             return;
         };
+        let (template, source, facing) = (placement.template.clone(), placement.source, placement.facing);
         let loc = self.mouse_world_position;
-        // Wave 220: team via presentation-first local_team_for_ui.
         let team = self.local_team_for_ui();
-        // Wave 219: builder identity via presentation-first ui_selected_ids.
-        let builder_id = self
-            .ui_selected_ids(self.current_player_id)
-            .first()
-            .copied();
-        // Wave 924: placement cursor uses host legal-build residual cache (no live dual-read).
-        // Preview: IGNORE_STEALTHED so unseen stealthed units do not redden the ghost.
-        let code = self.host_legal_build_code_at_for_preview(team, loc, &template, builder_id);
-        let legal = code == crate::game_logic::host_production_buildable_command_residual::LBC_OK;
-        // Keep the placement cursor on the same HUD used by gameplay input.
+        let legal = self.host_legal_build_code_at_for_preview(team, loc, &template, source)
+            == crate::game_logic::host_production_buildable_command_residual::LBC_OK;
+        if self.game_hud().construction_panel.pending_structure_placement() != Some(template.as_str()) {
+            let (_, footprint) = self.game_logic.placement_preview_facts(&template);
+            self.game_hud_mut().construction_panel.arm_structure_placement_with_facts(template, facing, footprint);
+        }
         self.game_hud_mut()
             .construction_panel
             .sync_structure_placement_cursor(loc.x, loc.z, legal);
     }
 
     pub(super) fn begin_structure_placement_from_ui(&mut self, template_name: &str) {
-        if template_name.trim().is_empty() {
-            return;
-        }
-        self.pending_map_command = None;
-        self.clear_radius_cursor_overlays();
-        // C++ ControlBar::enterTargetingMode / placeBuildAvailable stores the
-        // selected dozer as the pending place source. LMB-down cancels if gone.
         let selected = self.ui_selected_ids(self.current_player_id);
-        let source_id = selected
+        let source = selected
             .iter()
             .copied()
             .find(|&id| self.ui_object_is_dozer(id))
             .or_else(|| selected.first().copied())
-            .map(|id| id.0)
             .or_else(|| {
-                let existing = self
-                    .game_client
-                    .in_game_ui_subsystem()
-                    .expect("receiving InGameUI initialized")
-                    .get_pending_place_source_object_id();
-                (existing != 0).then_some(existing)
+                self.pending_structure_placement
+                    .as_ref()
+                    .and_then(|pending| pending.source)
             });
-        if let Some(source_id) = source_id {
-            self.begin_structure_placement_from_ui_for_source(
-                template_name,
-                crate::game_logic::ObjectId(source_id),
-            );
-        } else {
-            self.pending_structure_placement = Some(template_name.to_string());
-            let (angle, footprint) = self.game_logic.placement_preview_facts(template_name);
-            self.game_hud_mut()
-                .construction_panel
-                .arm_structure_placement_with_facts(template_name.to_string(), angle, footprint);
-            self.game_client
-                .in_game_ui_subsystem_mut()
-                .expect("receiving InGameUI initialized")
-                .place_build_available(Some(template_name.to_string()), None);
-        }
+        self.arm_structure_placement(template_name, source);
     }
 
-    /// Arm placement against the exact producer selected by the Control Bar
-    /// command. Shortcut constructs and regular constructs share this UI path,
-    /// but the receiving source must not be re-picked from a later selection.
+    /// The producing object remains fixed when the selected objects change.
     pub(super) fn begin_structure_placement_from_ui_for_source(
         &mut self,
         template_name: &str,
-        source_id: crate::game_logic::ObjectId,
+        source: crate::game_logic::ObjectId,
+    ) {
+        self.arm_structure_placement(template_name, Some(source));
+    }
+
+    fn arm_structure_placement(
+        &mut self,
+        template_name: &str,
+        source: Option<crate::game_logic::ObjectId>,
     ) {
         if template_name.trim().is_empty() {
             return;
         }
+        self.cancel_structure_placement_from_ui();
         self.pending_map_command = None;
         self.clear_radius_cursor_overlays();
-        let old_source = self
-            .game_client
-            .in_game_ui_subsystem()
-            .expect("receiving InGameUI initialized")
-            .get_pending_place_source_object_id();
-        if old_source != 0 {
-            self.game_logic
-                .clear_special_power_construction(crate::game_logic::ObjectId(old_source));
-        }
-        self.pending_structure_placement = Some(template_name.to_string());
-        let (angle, footprint) = self.game_logic.placement_preview_facts(template_name);
+        let (facing, footprint) = self.game_logic.placement_preview_facts(template_name);
         self.game_hud_mut()
             .construction_panel
-            .arm_structure_placement_with_facts(template_name.to_string(), angle, footprint);
-        self.game_client
-            .in_game_ui_subsystem_mut()
-            .expect("receiving InGameUI initialized")
-            .place_build_available(Some(template_name.to_string()), Some(source_id.0));
-        log::debug!("BeginStructurePlacement residual: {template_name}");
+            .arm_structure_placement_with_facts(template_name.to_owned(), facing, footprint);
+        self.pending_structure_placement = Some(PendingStructurePlacement {
+            template: template_name.to_owned(),
+            source,
+            facing,
+            anchor: None,
+        });
+        #[cfg(feature = "game_client")]
+        if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+            ui.place_build_available(Some(template_name.to_owned()), source.map(|id| id.0));
+            ui.set_placement_angle(facing);
+        }
     }
 
     /// Pick nearest alive friendly construct builder (dozer/worker) for placement.
@@ -954,8 +925,12 @@ impl CnCGameEngine {
         .map(|(id, _, _)| id)
     }
 
-    pub(super) fn is_wall_structure_template(template_name: &str) -> bool {
-        game_client::message_stream::is_line_build_template_name(template_name)
+    pub(super) fn is_wall_structure_template(&self, template_name: &str) -> bool {
+        let key = resolve_ui_structure_template_name(template_name);
+        self.game_logic
+            .templates
+            .get(&key)
+            .is_some_and(|template| template.is_kind_of(crate::game_logic::KindOf::LineBuild))
     }
 
     pub(super) fn host_selection_can_set_rally(&self) -> bool {
@@ -2222,13 +2197,26 @@ impl CnCGameEngine {
     }
 
     pub(super) fn place_structure_from_ui(&mut self, template_name: &str, location: glam::Vec3) {
+        self.confirm_structure_placement(template_name, location, None);
+    }
+
+    pub(super) fn confirm_structure_placement(
+        &mut self,
+        template_name: &str,
+        location: glam::Vec3,
+        line_end: Option<glam::Vec3>,
+    ) {
         use crate::game_logic::host_production_buildable_command_residual::{
             LBC_NO_CLEAR_PATH, LBC_NOT_FLAT_ENOUGH, LBC_OBJECTS_IN_THE_WAY, LBC_OK,
             LBC_RESTRICTED_TERRAIN, LBC_SHROUD, LBC_TOO_CLOSE_TO_SUPPLIES,
         };
 
         let template = resolve_ui_structure_template_name(template_name);
-        if template.is_empty() || !location.x.is_finite() || !location.z.is_finite() {
+        if template.is_empty()
+            || !location.x.is_finite()
+            || !location.z.is_finite()
+            || line_end.is_some_and(|end| !end.is_finite())
+        {
             return;
         }
 
@@ -2241,16 +2229,14 @@ impl CnCGameEngine {
         // C++ PlaceEventTranslator.cpp:160-164 — the confirm builds with the
         // armed pending place source; it never re-picks a different builder.
         // Wave 924: structure place builder threads the armed source.
-        let armed_source = if self.pending_structure_placement.is_some() {
-            let existing = self
-                .game_client
-                .in_game_ui_subsystem()
-                .expect("receiving InGameUI initialized")
-                .get_pending_place_source_object_id();
-            (existing != 0).then_some(crate::game_logic::ObjectId(existing))
-        } else {
-            None
-        };
+        let armed_source = self
+            .pending_structure_placement
+            .as_ref()
+            .and_then(|pending| pending.source);
+        let orientation = self.pending_structure_placement.as_ref().map_or_else(
+            || self.game_logic.placement_preview_facts(&template).0,
+            |pending| pending.facing,
+        );
         if let Some(source) = armed_source {
             // Thread the armed source like the sneak-attack branch below.
             selected = vec![source];
@@ -2291,23 +2277,7 @@ impl CnCGameEngine {
         if let Some(cmt) =
             cmt.filter(|cmt| *cmt != game_engine::common::system::build_assistant::CanMakeType::Ok)
         {
-            let logic_frame = self.game_logic.get_frame();
-            let client_frame = self.game_client.get_frame();
-            let ui = self
-                .game_client
-                .in_game_ui_subsystem_mut()
-                .expect("placement feedback requires receiving InGameUI");
-            game_client::message_stream::play_can_make_failure(
-                cmt,
-                &mut game_client::message_stream::ReceivingUi::new(ui, logic_frame, client_frame),
-            );
-            if matches!(
-                cmt,
-                game_engine::common::system::build_assistant::CanMakeType::NoMoney
-                    | game_engine::common::system::build_assistant::CanMakeType::QueueFull
-                    | game_engine::common::system::build_assistant::CanMakeType::ParkingPlacesFull
-                    | game_engine::common::system::build_assistant::CanMakeType::MaxedOutForPlayer
-            ) {
+            if self.report_placement_can_make_failure(cmt) {
                 return;
             }
             self.cancel_structure_placement_from_ui();
@@ -2318,11 +2288,11 @@ impl CnCGameEngine {
         let lbc = self.host_legal_build_code_at_for_builder(team, location, &template, builder_id);
 
         if lbc != LBC_OK {
-            self.pending_structure_placement = Some(template_name.to_string());
-            let (angle, footprint) = self.game_logic.placement_preview_facts(template_name);
-            self.game_hud_mut()
-                .construction_panel
-                .arm_structure_placement_with_facts(template_name.to_string(), angle, footprint);
+            if self.pending_structure_placement.is_none() {
+                self.arm_structure_placement(template_name, builder_id);
+            } else {
+                self.clear_structure_placement_anchor();
+            }
             // C++ InGameUI::displayCantBuildMessage resolves the chosen label.
             let cpp_key = match lbc {
                 LBC_RESTRICTED_TERRAIN => "GUI:CantBuildRestrictedTerrain",
@@ -2356,11 +2326,6 @@ impl CnCGameEngine {
                     self.cancel_structure_placement_from_ui();
                     return;
                 };
-                let placement_angle = self
-                    .game_client
-                    .in_game_ui_subsystem()
-                    .expect("receiving InGameUI initialized")
-                    .get_placement_angle();
                 self.host_queue_and_process_command_silent(crate::command_system::GameCommand {
                     command_type: crate::command_system::CommandType::DoSpecialPowerWithMetadata {
                         power_type,
@@ -2370,7 +2335,7 @@ impl CnCGameEngine {
                         source_object_id: source_id.0,
                         target: crate::command_system::PowerTarget::LocationFacing {
                             pos: location,
-                            angle: placement_angle,
+                            angle: orientation,
                         },
                     },
                     player_id,
@@ -2384,26 +2349,29 @@ impl CnCGameEngine {
             }
         }
 
-        self.pending_structure_placement = None;
-        if let Some(builder_id) = builder_id {
+        self.cancel_structure_placement_from_ui();
+        if let Some(builder_id) = builder_id.filter(|id| Some(*id) != armed_source) {
             self.game_logic.clear_special_power_construction(builder_id);
         }
-        // C++ InGameUI.cpp:2981: leaving place-build with a source dozer
-        // protects the next alternate-mouse blank LMB from deselecting.
+        // C++ InGameUI.cpp:2981 protects the next alternate-mouse blank LMB.
         self.host_set_prevent_left_click_deselection(true);
-
-        let orientation = self
-            .game_hud_mut()
-            .construction_panel
-            .finish_structure_placement();
         self.play_sound_effect(SoundType::Command);
 
-        self.host_queue_and_process_command_silent(crate::command_system::GameCommand {
-            command_type: crate::command_system::CommandType::DozerConstruct {
+        let command_type = match line_end {
+            Some(end) => crate::command_system::CommandType::DozerConstructLineFacing {
+                template_name: template,
+                start: location,
+                end,
+                orientation,
+            },
+            None => crate::command_system::CommandType::DozerConstruct {
                 template_name: template,
                 location,
                 orientation,
             },
+        };
+        self.host_queue_and_process_command_silent(crate::command_system::GameCommand {
+            command_type,
             player_id,
             command_id: 0,
             timestamp: crate::platform::wall_time_now(),
@@ -2412,50 +2380,53 @@ impl CnCGameEngine {
         });
     }
 
-    pub(super) fn place_wall_line_from_ui(
+    /// C++ retains placement for failures that show a retry message.
+    pub(super) fn report_placement_can_make_failure(
         &mut self,
-        template_name: &str,
-        start: glam::Vec3,
-        end: glam::Vec3,
-    ) {
-        let template = template_name.to_string();
-        let player_id = self.current_player_id;
-        // Wave 219: selection via presentation-first ui_selected_ids.
-        let selected = self.ui_selected_ids(player_id);
-        // Prefer dozers/workers in selection residual.
-        let builders: Vec<_> = selected
-            .iter()
-            .copied()
-            .filter(|&id| self.ui_object_is_dozer(id))
-            .collect();
-        let units = if builders.is_empty() {
-            selected
-        } else {
-            builders
-        };
-        if units.is_empty() {
-            return;
+        failure: game_engine::common::system::build_assistant::CanMakeType,
+    ) -> bool {
+        use game_engine::common::system::build_assistant::CanMakeType;
+        if failure == CanMakeType::NoMoney {
+            let player_id = self.local_player_id_for_ui();
+            self.game_logic.try_eva_insufficient_funds(player_id);
         }
+        if let Some(key) = failure.placement_failure_message() {
+            let (message, _) = self.receiving_game_text(key);
+            self.host_push_info_message(&message);
+            true
+        } else {
+            false
+        }
+    }
 
-        // Keep placement armed for chained wall segments residual.
-        self.play_sound_effect(SoundType::Command);
-        self.host_queue_and_process_command_silent(crate::command_system::GameCommand {
-            command_type: crate::command_system::CommandType::DozerConstructLineFacing {
-                template_name: template,
-                start,
-                end,
-                orientation: self
-                    .game_hud()
-                    .construction_panel
-                    .placement_preview()
-                    .facing_radians,
-            },
-            player_id,
-            command_id: 0,
-            timestamp: crate::platform::wall_time_now(),
-            selected_units: units,
-            modifier_keys: crate::command_system::ModifierKeys::default(),
-        });
+    /// HDB targeting is armed from the frozen presentation frame.  The live
+    /// executor repeats C++ ActionManager authority later; this preflight only
+    /// prevents a stale control-bar click from manufacturing a cursor for a
+    /// name-matched Hacker whose paired module is missing, paused, or cooling
+    /// down.
+    pub(super) fn host_control_bar_selection_has_ready_hacker_disable(
+        &self,
+        selected: &[crate::game_logic::ObjectId],
+    ) -> bool {
+        let Some(frame) = self.last_presentation_frame.as_ref() else {
+            return false;
+        };
+        selected.iter().any(|id| {
+            frame.objects.iter().any(|object| {
+                object.id == *id
+                    && frame.is_owned_by_local(object)
+                    && !object.destroyed
+                    && !object.sold
+                    && !object.disabled
+                    && object.hacker_disable_building_capable
+                    && object.hacker_disable_building_ready
+            })
+        })
+    }
+
+    pub(super) fn host_reject_control_bar_request(&mut self, reason: &str) {
+        // C++ leftover-WND rejects are silent except CanMake `GUI:*` labels.
+        debug!("Control Bar host request rejected: {reason}");
     }
 
     /// Cancel production queue head on selected producers residual (Delete key).
@@ -2649,7 +2620,6 @@ impl CnCGameEngine {
             self.cancel_structure_placement_from_ui();
         }
         self.pending_map_command = Some(PendingMapCommand::UnitAbility(ability));
-        self.pending_structure_placement = None;
         self.arm_radius_cursor_for_pending("OFFENSIVE_SPECIALPOWER");
     }
 
@@ -2685,19 +2655,16 @@ impl CnCGameEngine {
         match command_type {
             crate::command_system::CommandType::AttackMoveTo { .. } => {
                 self.pending_map_command = Some(PendingMapCommand::AttackMove);
-                self.pending_structure_placement = None;
                 self.arm_radius_cursor_for_pending("ATTACK_CONTINUE_AREA");
                 return;
             }
             crate::command_system::CommandType::Guard { mode, .. } => {
                 self.pending_map_command = Some(PendingMapCommand::Guard(mode));
-                self.pending_structure_placement = None;
                 self.arm_radius_cursor_for_pending("GUARD_AREA");
                 return;
             }
             crate::command_system::CommandType::SetRallyPoint { .. } => {
                 self.pending_map_command = Some(PendingMapCommand::SetRallyPoint);
-                self.pending_structure_placement = None;
                 self.arm_radius_cursor_for_pending("FRIENDLY_SPECIALPOWER");
                 return;
             }
@@ -2705,7 +2672,6 @@ impl CnCGameEngine {
                 self.pending_map_command = Some(PendingMapCommand::CombatDrop(
                     PendingCombatDropCommand::position_only(),
                 ));
-                self.pending_structure_placement = None;
                 self.arm_radius_cursor_for_pending("COMBATDROP");
                 return;
             }
@@ -2788,7 +2754,6 @@ impl CnCGameEngine {
                 // variants retain their authored radius cursor.
                 let cursor = Self::radius_cursor_type_for_special_power(&power);
                 self.pending_map_command = Some(PendingMapCommand::SpecialPower(power));
-                self.pending_structure_placement = None;
                 self.arm_radius_cursor_for_pending(cursor);
                 return;
             }
@@ -2805,7 +2770,6 @@ impl CnCGameEngine {
                     return;
                 }
                 self.pending_map_command = Some(PendingMapCommand::PlaceBeacon);
-                self.pending_structure_placement = None;
                 self.arm_radius_cursor_for_pending("RADAR");
                 return;
             }

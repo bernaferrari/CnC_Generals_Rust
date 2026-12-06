@@ -827,7 +827,6 @@ impl CnCGameEngine {
                 } else {
                     PendingMapCommand::SpecialPower(power_type)
                 });
-                self.pending_structure_placement = None;
                 self.arm_radius_cursor_for_pending(cursor);
             }
             HostControlBarTarget::SpecialPowerConstruct {
@@ -863,27 +862,7 @@ impl CnCGameEngine {
                 let cmt = self
                     .game_logic
                     .can_make_unit_for_place(producer_id, &template_name);
-                if matches!(
-                    cmt,
-                    game_engine::common::system::build_assistant::CanMakeType::NoMoney
-                        | game_engine::common::system::build_assistant::CanMakeType::QueueFull
-                        | game_engine::common::system::build_assistant::CanMakeType::ParkingPlacesFull
-                        | game_engine::common::system::build_assistant::CanMakeType::MaxedOutForPlayer
-                ) {
-                    let logic_frame = self.game_logic.get_frame();
-                    let client_frame = self.game_client.get_frame();
-                    let ui = self
-                        .game_client
-                        .in_game_ui_subsystem_mut()
-                        .expect("placement feedback requires receiving InGameUI");
-                    game_client::message_stream::play_can_make_failure(
-                        cmt,
-                        &mut game_client::message_stream::ReceivingUi::new(
-                            ui,
-                            logic_frame,
-                            client_frame,
-                        ),
-                    );
+                if self.report_placement_can_make_failure(cmt) {
                     return;
                 }
                 self.begin_structure_placement_from_ui_for_source(&template_name, producer_id);
@@ -920,7 +899,6 @@ impl CnCGameEngine {
                         }
                     }
                     self.pending_map_command = Some(PendingMapCommand::Weapon(weapon));
-                    self.pending_structure_placement = None;
                     self.arm_radius_cursor_for_pending(if uses_mine_clearing_weapon_set {
                         "CLEARMINES"
                     } else {
@@ -932,22 +910,18 @@ impl CnCGameEngine {
                 }
                 Some(HostControlBarGenericTargetAction::AttackMove) => {
                     self.pending_map_command = Some(PendingMapCommand::AttackMove);
-                    self.pending_structure_placement = None;
                     self.arm_radius_cursor_for_pending("ATTACK_CONTINUE_AREA");
                 }
                 Some(HostControlBarGenericTargetAction::Guard(mode)) => {
                     self.pending_map_command = Some(PendingMapCommand::Guard(mode));
-                    self.pending_structure_placement = None;
                     self.arm_radius_cursor_for_pending("GUARD_AREA");
                 }
                 Some(HostControlBarGenericTargetAction::SetRallyPoint) => {
                     self.pending_map_command = Some(PendingMapCommand::SetRallyPoint);
-                    self.pending_structure_placement = None;
                     self.arm_radius_cursor_for_pending("FRIENDLY_SPECIALPOWER");
                 }
                 Some(HostControlBarGenericTargetAction::CombatDrop(combat_drop)) => {
                     self.pending_map_command = Some(PendingMapCommand::CombatDrop(combat_drop));
-                    self.pending_structure_placement = None;
                     self.arm_radius_cursor_for_pending("COMBATDROP");
                 }
                 Some(HostControlBarGenericTargetAction::PlaceBeacon) => {
@@ -961,7 +935,6 @@ impl CnCGameEngine {
                         return;
                     }
                     self.pending_map_command = Some(PendingMapCommand::PlaceBeacon);
-                    self.pending_structure_placement = None;
                     self.arm_radius_cursor_for_pending("RADAR");
                 }
                 None => self.host_reject_control_bar_request(
@@ -1061,31 +1034,6 @@ impl CnCGameEngine {
         selected
     }
 
-    /// HDB targeting is armed from the frozen presentation frame.  The live
-    /// executor repeats C++ ActionManager authority later; this preflight only
-    /// prevents a stale control-bar click from manufacturing a cursor for a
-    /// name-matched Hacker whose paired module is missing, paused, or cooling
-    /// down.
-    pub(super) fn host_control_bar_selection_has_ready_hacker_disable(
-        &self,
-        selected: &[crate::game_logic::ObjectId],
-    ) -> bool {
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return false;
-        };
-        selected.iter().any(|id| {
-            frame.objects.iter().any(|object| {
-                object.id == *id
-                    && frame.is_owned_by_local(object)
-                    && !object.destroyed
-                    && !object.sold
-                    && !object.disabled
-                    && object.hacker_disable_building_capable
-                    && object.hacker_disable_building_ready
-            })
-        })
-    }
-
     fn host_control_bar_is_local_player(&self, player_id: u32) -> bool {
         if player_id == self.local_player_id_for_ui() {
             true
@@ -1156,11 +1104,6 @@ impl CnCGameEngine {
                 alt: self.keys_pressed.contains(&Key::Named(NamedKey::Alt)),
             },
         });
-    }
-
-    pub(super) fn host_reject_control_bar_request(&mut self, reason: &str) {
-        // C++ leftover-WND rejects are silent except CanMake `GUI:*` labels.
-        debug!("Control Bar host request rejected: {reason}");
     }
 }
 

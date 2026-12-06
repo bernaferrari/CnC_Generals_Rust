@@ -107,13 +107,16 @@ impl CnCGameEngine {
     }
 
     fn apply_structure_placement_angle(&mut self, angle: f32) {
+        if let Some(pending) = self.pending_structure_placement.as_mut() {
+            pending.facing = angle;
+        }
         self.game_hud_mut()
             .construction_panel
             .set_structure_placement_facing(angle);
-        self.game_client
-            .in_game_ui_subsystem_mut()
-            .expect("receiving InGameUI initialized")
-            .set_placement_angle(angle);
+        #[cfg(feature = "game_client")]
+        if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+            ui.set_placement_angle(angle);
+        }
     }
 
     /// C++ `W3DView::screenToTerrain` analog through the live WGPU camera.
@@ -144,15 +147,13 @@ impl CnCGameEngine {
     /// C++ `PlaceEventTranslator.cpp:68-75` — `findObjectByID` of the pending
     /// place source. Dead/sold/missing builder cancels instead of anchoring.
     fn pending_place_builder_is_gone(&self) -> bool {
-        let builder_id = self
-            .game_client
-            .in_game_ui_subsystem()
-            .expect("receiving InGameUI initialized")
-            .get_pending_place_source_object_id();
-        if builder_id == 0 {
+        let Some(id) = self
+            .pending_structure_placement
+            .as_ref()
+            .and_then(|pending| pending.source)
+        else {
             return true;
-        }
-        let id = crate::game_logic::ObjectId(builder_id);
+        };
         let Some(object) = self.presentation_ro(id) else {
             return !self.presentation_or_boot_object_alive(id);
         };
@@ -161,29 +162,25 @@ impl CnCGameEngine {
 
     /// C++ PlaceEventTranslator RAW_MOUSE_POSITION: `setPlacementEnd` after 5px.
     pub(in crate::cnc_game_engine) fn update_anchored_placement_from_cursor(&mut self) {
-        if self.pending_structure_placement.is_none() || !self.is_dragging {
-            return;
-        }
-        let Some(start) = self.selection_start_screen else {
+        let Some(anchor) = self
+            .pending_structure_placement
+            .as_ref()
+            .and_then(|pending| pending.anchor)
+        else {
             return;
         };
-        let dx = self.mouse_position.0 - start.0;
-        let dy = self.mouse_position.1 - start.1;
+        if !self.is_dragging {
+            return;
+        }
+        let dx = self.mouse_position.0 - anchor.screen.0;
+        let dy = self.mouse_position.1 - anchor.screen.1;
         if !placement_screen_drag_exceeds_threshold(dx, dy) {
             return;
         }
-        let end = game_client::message_stream::game_message::ICoord2D::new(
-            self.mouse_position.0 as i32,
-            self.mouse_position.1 as i32,
-        );
-        self.game_client
-            .in_game_ui_subsystem_mut()
-            .expect("receiving InGameUI initialized")
-            .set_placement_end(Some(end));
+        self.mirror_structure_placement_end();
         let start_world = self
-            .screen_to_terrain(start)
-            .or(self.selection_start)
-            .unwrap_or(self.mouse_world_position);
+            .screen_to_terrain(anchor.screen)
+            .unwrap_or(anchor.world);
         let end_world = self.mouse_world_position;
         let wdx = end_world.x - start_world.x;
         let wdz = end_world.z - start_world.z;
@@ -193,6 +190,18 @@ impl CnCGameEngine {
         self.apply_structure_placement_angle(
             game_engine::common::system::geometry::coord2d_to_angle(wdx, wdz),
         );
+    }
+
+    fn mirror_structure_placement_end(&mut self) {
+        #[cfg(feature = "game_client")]
+        if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+            ui.set_placement_end(Some(
+                game_client::message_stream::game_message::ICoord2D::new(
+                    self.mouse_position.0 as i32,
+                    self.mouse_position.1 as i32,
+                ),
+            ));
+        }
     }
 
     pub(in crate::cnc_game_engine) fn handle_left_click(&mut self) {
@@ -209,21 +218,23 @@ impl CnCGameEngine {
         // PlaceEventTranslator 30, GUICommandTranslator 40, SelectionTranslator
         // 50, CommandTranslator 70.  Both Place and GUI own LMB in every
         // mouse layout and must outrank a stale double-click selection.
-        if let Some(template) = self.pending_structure_placement.clone() {
-            let _ = template;
-            // C++ PlaceEventTranslator.cpp:68-75: missing builder
-            // `placeBuildAvailable(NULL,NULL)` and does not anchor.
+        if self.pending_structure_placement.is_some() {
             if self.pending_place_builder_is_gone() {
                 self.cancel_structure_placement_from_ui();
-            } else {
-                let start = game_client::message_stream::game_message::ICoord2D::new(
-                    self.mouse_position.0 as i32,
-                    self.mouse_position.1 as i32,
-                );
-                self.game_client
-                    .in_game_ui_subsystem_mut()
-                    .expect("receiving InGameUI initialized")
-                    .set_placement_start(Some(start));
+            } else if let Some(pending) = self.pending_structure_placement.as_mut() {
+                pending.anchor = Some(StructurePlacementAnchor {
+                    screen: self.mouse_position,
+                    world: mouse_pos,
+                });
+                #[cfg(feature = "game_client")]
+                if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+                    ui.set_placement_start(Some(
+                        game_client::message_stream::game_message::ICoord2D::new(
+                            self.mouse_position.0 as i32,
+                            self.mouse_position.1 as i32,
+                        ),
+                    ));
+                }
                 return;
             }
         }
@@ -761,48 +772,39 @@ impl CnCGameEngine {
             return;
         }
 
-        if let Some(template) = self.pending_structure_placement.clone() {
-            let (start_x, start_y) = selection_start_screen.unwrap_or(self.mouse_position);
+        if let Some(pending) = self.pending_structure_placement.as_ref() {
+            // C++ PlaceEventTranslator requires the press to have armed this placement.
+            let Some(anchor) = pending.anchor else {
+                return;
+            };
+            let template = pending.template.clone();
             let (drag_dx, drag_dy) = (
-                self.mouse_position.0 - start_x,
-                self.mouse_position.1 - start_y,
+                self.mouse_position.0 - anchor.screen.0,
+                self.mouse_position.1 - anchor.screen.1,
             );
-            if Self::is_wall_structure_template(&template) && is_point_click_drag(drag_dx, drag_dy)
-            {
+            let line_build = self.is_wall_structure_template(&template);
+            if line_build && is_point_click_drag(drag_dx, drag_dy) {
                 self.place_structure_from_ui(&template, end);
                 return;
             }
-            // C++ PlaceEventTranslator.cpp:155-160 / InGameUI handleBuildPlacements:
-            // confirm re-projects the screen anchor, not the LMB-down world point.
-            let start_world = selection_start_screen
-                .and_then(|s| self.screen_to_terrain(s))
-                .unwrap_or(start);
-            let end_world = end;
-            let dx = end_world.x - start_world.x;
-            let dz = end_world.z - start_world.z;
-            // C++ PlaceEventTranslator.cpp:307-323 — 5px Euclidean screen, not 1wu.
+            // Reproject the screen anchor if the camera moved since the press.
+            let start_world = self
+                .screen_to_terrain(anchor.screen)
+                .unwrap_or(anchor.world);
+            let dx = end.x - start_world.x;
+            let dz = end.z - start_world.z;
             if placement_screen_drag_exceeds_threshold(drag_dx, drag_dy)
                 && (dx.abs() > f32::EPSILON || dz.abs() > f32::EPSILON)
             {
-                let end_px = game_client::message_stream::game_message::ICoord2D::new(
-                    self.mouse_position.0 as i32,
-                    self.mouse_position.1 as i32,
-                );
-                self.game_client
-                    .in_game_ui_subsystem_mut()
-                    .expect("receiving InGameUI initialized")
-                    .set_placement_end(Some(end_px));
+                self.mirror_structure_placement_end();
                 self.apply_structure_placement_angle(
                     game_engine::common::system::geometry::coord2d_to_angle(dx, dz),
                 );
             }
-            if Self::is_wall_structure_template(&template)
-                && (drag_dx * drag_dx + drag_dy * drag_dy).sqrt() > DRAG_TOLERANCE_PX
-            {
-                self.place_wall_line_from_ui(&template, start_world, end_world);
-            } else {
-                self.place_structure_from_ui(&template, start_world);
-            }
+            let line_end = (line_build
+                && (drag_dx * drag_dx + drag_dy * drag_dy).sqrt() > DRAG_TOLERANCE_PX)
+                .then_some(end);
+            self.confirm_structure_placement(&template, start_world, line_end);
             return;
         }
 

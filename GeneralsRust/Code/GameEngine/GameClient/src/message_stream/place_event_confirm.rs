@@ -52,14 +52,7 @@ pub fn special_power_construction_for_builder(
 }
 
 pub fn failure_message_for_can_make(failure: BuildCanMakeType) -> Option<&'static str> {
-    match failure {
-        BuildCanMakeType::NoMoney => Some("GUI:NotEnoughMoneyToBuild"),
-        BuildCanMakeType::QueueFull => Some("GUI:ProductionQueueFull"),
-        BuildCanMakeType::ParkingPlacesFull => Some("GUI:ParkingPlacesFull"),
-        BuildCanMakeType::MaxedOutForPlayer => Some("GUI:UnitMaxedOut"),
-        BuildCanMakeType::FactoryIsDisabled | BuildCanMakeType::NoPrereq => None,
-        BuildCanMakeType::Ok => None,
-    }
+    failure.placement_failure_message()
 }
 
 /// Confirm-time `TheBuildAssistant->canMakeUnit` analog.

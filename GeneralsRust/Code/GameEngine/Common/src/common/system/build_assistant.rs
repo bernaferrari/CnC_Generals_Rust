@@ -258,6 +258,19 @@ pub enum CanMakeType {
     MaxedOutForPlayer,
 }
 
+impl CanMakeType {
+    /// HUD text used by PlaceEventTranslator when placement can be retried.
+    pub fn placement_failure_message(self) -> Option<&'static str> {
+        match self {
+            Self::NoMoney => Some("GUI:NotEnoughMoneyToBuild"),
+            Self::QueueFull => Some("GUI:ProductionQueueFull"),
+            Self::ParkingPlacesFull => Some("GUI:ParkingPlacesFull"),
+            Self::MaxedOutForPlayer => Some("GUI:UnitMaxedOut"),
+            Self::FactoryIsDisabled | Self::NoPrereq | Self::Ok => None,
+        }
+    }
+}
+
 /// Return codes for queries about legal build locations
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LegalBuildCode {

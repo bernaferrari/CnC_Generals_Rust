@@ -859,19 +859,8 @@ impl CnCGameEngine {
             && !pressed
             && (wnd_used || hud_cameo_consumed)
         {
-            let placement_anchored = self.pending_structure_placement.is_some() && {
-                #[cfg(feature = "game_client")]
-                {
-                    self.game_client
-                        .in_game_ui_subsystem()
-                        .expect("receiving InGameUI initialized")
-                        .is_placement_anchored()
-                }
-                #[cfg(not(feature = "game_client"))]
-                {
-                    self.selection_start.is_some()
-                }
-            };
+            let placement_anchored = self.pending_structure_placement.as_ref()
+                .is_some_and(|pending| pending.anchor.is_some());
             if placement_anchored && self.lookat_input_enabled() {
                 let physical_lmb_gesture = matches!(origin, MouseInputOrigin::Physical)
                     && self.lmb_context_started_physically;

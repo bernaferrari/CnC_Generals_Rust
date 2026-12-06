@@ -609,6 +609,21 @@ impl PendingCombatDropCommand {
     }
 }
 
+/// One placement gesture on the receiving engine.
+#[derive(Debug, Clone)]
+pub(crate) struct PendingStructurePlacement {
+    pub(super) template: String,
+    pub(super) source: Option<crate::game_logic::ObjectId>,
+    pub(super) facing: f32,
+    pub(super) anchor: Option<StructurePlacementAnchor>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct StructurePlacementAnchor {
+    pub(super) screen: (f32, f32),
+    pub(super) world: glam::Vec3,
+}
+
 /// Map-click command residual armed by ControlBar buttons.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum PendingMapCommand {
@@ -1190,8 +1205,7 @@ pub struct CnCGameEngine {
 
     // UI system
     pub(crate) ui_manager: UIManager,
-    /// C++ structure placement template residual (awaiting map click).
-    pub(crate) pending_structure_placement: Option<String>,
+    pub(crate) pending_structure_placement: Option<PendingStructurePlacement>,
     /// C++ context command awaiting map click (AttackMove/Guard/SetRally residual).
     pub(crate) pending_map_command: Option<PendingMapCommand>,
     /// C++ `InGameUI::m_preventLeftClickDeselectionInAlternateMouseModeForOneClick`.
