@@ -5,7 +5,7 @@ use crate::game_logic::{GameLogic, ObjectId, Player, Team, ThingTemplate};
 use generals_sim::object::ObjectShroudStatus;
 use glam::Vec3 as Coord3D;
 use glam::Mat4 as Matrix3D;
-use gamelogic::helpers::HostFxObjectPose;
+use generals_presentation::fx::HostFxObjectPose;
 use glam::Vec3;
 use std::sync::mpsc::{self, Receiver, Sender};
 

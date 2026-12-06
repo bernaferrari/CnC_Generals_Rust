@@ -135,8 +135,8 @@ impl game_client::fx_list::FXNugget for ObserveList {
     }
     fn do_fx_obj_host(
         &self,
-        victim: &gamelogic::helpers::HostFxObjectPose,
-        source: Option<&gamelogic::helpers::HostFxObjectPose>,
+        victim: &generals_presentation::fx::HostFxObjectPose,
+        source: Option<&generals_presentation::fx::HostFxObjectPose>,
     ) {
         self.sender
             .send(FxCall {

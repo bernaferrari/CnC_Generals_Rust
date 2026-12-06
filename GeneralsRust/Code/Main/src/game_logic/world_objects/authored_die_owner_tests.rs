@@ -9,7 +9,7 @@ use crate::game_logic::{GameLogic, ObjectId, Team};
 use game_engine::common::ini::ini_fx_list as fx;
 use glam::Vec3 as Coord3D;
 use glam::Mat4 as Matrix3D;
-use gamelogic::helpers::HostFxObjectPose;
+use generals_presentation::fx::HostFxObjectPose;
 use glam::Vec3;
 use std::sync::mpsc::{Receiver, Sender, channel};
 

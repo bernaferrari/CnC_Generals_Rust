@@ -6,7 +6,7 @@ use crate::game_logic::native_lifecycle::NativeLifecycleState;
 use crate::game_logic::special_power_strikes::{ANTHRAX_TOXIN_OBJECT_NAME, NUKE_RADIATION_OBJECT_NAME};
 
 #[cfg(feature = "game_client")]
-struct ExpiryWitness(std::sync::mpsc::Sender<gamelogic::helpers::HostFxObjectPose>);
+struct ExpiryWitness(std::sync::mpsc::Sender<generals_presentation::fx::HostFxObjectPose>);
 
 #[cfg(feature = "game_client")]
 impl game_client::fx_list::FXNugget for ExpiryWitness {
@@ -22,8 +22,8 @@ impl game_client::fx_list::FXNugget for ExpiryWitness {
     }
     fn do_fx_obj_host(
         &self,
-        primary: &gamelogic::helpers::HostFxObjectPose,
-        secondary: Option<&gamelogic::helpers::HostFxObjectPose>,
+        primary: &generals_presentation::fx::HostFxObjectPose,
+        secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
     ) {
         assert!(secondary.is_none(), "InstantDeath FX has no secondary");
         self.0.send(*primary).unwrap();
@@ -33,7 +33,7 @@ impl game_client::fx_list::FXNugget for ExpiryWitness {
 #[cfg(feature = "game_client")]
 fn install_expiry_witness(
     world: &mut GameLogic,
-) -> std::sync::mpsc::Receiver<gamelogic::helpers::HostFxObjectPose> {
+) -> std::sync::mpsc::Receiver<generals_presentation::fx::HostFxObjectPose> {
     let (send, receive) = std::sync::mpsc::channel();
     let mut fx = game_client::fx_list::FXList::new();
     fx.add_fx_nugget(Box::new(ExpiryWitness(send)));

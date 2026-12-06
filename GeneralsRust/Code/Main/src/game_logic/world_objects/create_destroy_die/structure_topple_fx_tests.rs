@@ -4,7 +4,7 @@ use super::*;
 use generals_sim::object::ObjectShroudStatus;
 use glam::Vec3 as Coord3D;
 use glam::Mat4 as Matrix3D;
-use gamelogic::helpers::HostFxObjectPose;
+use generals_presentation::fx::HostFxObjectPose;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 #[path = "structure_topple_filter_tests.rs"]

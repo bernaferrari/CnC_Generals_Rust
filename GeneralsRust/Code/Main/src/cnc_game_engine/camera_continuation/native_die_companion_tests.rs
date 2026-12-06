@@ -20,8 +20,8 @@ impl game_client::fx_list::FXNugget for Observe {
     }
     fn do_fx_obj_host(
         &self,
-        _: &gamelogic::helpers::HostFxObjectPose,
-        _: Option<&gamelogic::helpers::HostFxObjectPose>,
+        _: &generals_presentation::fx::HostFxObjectPose,
+        _: Option<&generals_presentation::fx::HostFxObjectPose>,
     ) {
         self.0.send(()).unwrap();
     }

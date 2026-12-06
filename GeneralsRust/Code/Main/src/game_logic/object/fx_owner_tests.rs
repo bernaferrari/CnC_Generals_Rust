@@ -5,7 +5,7 @@ use game_engine::common::ini::ini_fx_list::{CameraShakeType, FXList, FXNugget};
 use generals_sim::object::ObjectShroudStatus;
 use glam::Vec3 as Coord3D;
 use glam::Mat4 as Matrix3D;
-use gamelogic::helpers::HostFxObjectPose;
+use generals_presentation::fx::HostFxObjectPose;
 use glam::Vec3;
 use std::sync::mpsc::{Sender, channel};
 
