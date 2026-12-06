@@ -56,7 +56,6 @@ pub struct MainServices {
     pub debug_camera_move_to_logs: AtomicUsize,
     pub host_state_residual_test_env_lock: Arc<parking_lot::Mutex<()>>,
     pub hud_feedback_chain_lock: Arc<parking_lot::Mutex<()>>,
-    pub ocl_special_power_peels: Mutex<Option<Arc<Vec<crate::game_logic::host_ocl_special_power::OclSpecialPowerPeel>>>>,
 }
 
 impl MainServices {
@@ -96,7 +95,6 @@ impl MainServices {
             debug_camera_move_to_logs: AtomicUsize::new(0),
             host_state_residual_test_env_lock: Arc::new(parking_lot::Mutex::new(())),
             hud_feedback_chain_lock: Arc::new(parking_lot::Mutex::new(())),
-            ocl_special_power_peels: Mutex::new(None),
         }
     }
 }

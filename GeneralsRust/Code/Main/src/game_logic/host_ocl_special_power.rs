@@ -316,26 +316,17 @@ where
 }
 
 pub fn peel_for_special_power(power_template: &str) -> Option<OclSpecialPowerPeel> {
-    let services = crate::main_services::main_services();
-    let mut slot = services
-        .ocl_special_power_peels
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    if slot.is_none() {
-        let mut peels = america_command_center_ocl_peels();
-        peels.extend(gla_command_center_ocl_peels());
-        peels.extend(china_command_center_ocl_peels());
-        *slot = Some(std::sync::Arc::new(peels));
-    }
-    let arc = slot.as_ref().expect("peels").clone();
+    let mut peels = america_command_center_ocl_peels();
+    peels.extend(gla_command_center_ocl_peels());
+    peels.extend(china_command_center_ocl_peels());
     let key = power_template.to_ascii_lowercase();
-    let idx = arc.iter().position(|p| {
+    let idx = peels.iter().position(|p| {
         p.special_power_template
             .eq_ignore_ascii_case(power_template)
             || p.special_power_template.to_ascii_lowercase().contains(&key)
             || key.contains(&p.special_power_template.to_ascii_lowercase())
     })?;
-    Some(arc[idx].clone())
+    Some(peels[idx].clone())
 }
 
 /// Creation + target coordinates for ObjectCreationList::create residual.
