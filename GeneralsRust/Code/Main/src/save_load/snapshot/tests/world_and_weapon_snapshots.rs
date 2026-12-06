@@ -669,7 +669,10 @@ fn snapshot_restore_rebuilds_terrain_height_samples() {
     let snapshot = builder
         .create_world_snapshot(&source)
         .expect("snapshot creation failed");
-    assert_eq!(snapshot.terrain.height_map.len(), len);
+    assert!(matches!(
+        &snapshot.terrain.heights,
+        TerrainHeightSnapshot::Coarse(samples) if samples.len() == len
+    ));
 
     let mut restored = GameLogic::new();
     builder
@@ -698,9 +701,11 @@ fn snapshot_restore_rebuilds_logic_u8_heights_like_cpp_visual_xfer() {
     let snapshot = builder
         .create_world_snapshot(&source)
         .expect("snapshot creation failed");
-    assert_eq!(snapshot.terrain.logic_width, 2);
-    assert_eq!(snapshot.terrain.logic_height, 2);
-    assert_eq!(snapshot.terrain.logic_heights, vec![10, 20, 30, 40]);
+    let TerrainHeightSnapshot::Raw(raw) = &snapshot.terrain.heights else {
+        panic!("expected canonical raw height samples");
+    };
+    assert_eq!((raw.width, raw.height, raw.border), (2, 2, 0));
+    assert_eq!(raw.samples, [10, 20, 30, 40]);
 
     let mut restored = GameLogic::new();
     {

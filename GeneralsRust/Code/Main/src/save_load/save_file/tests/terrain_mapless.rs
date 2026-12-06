@@ -1,16 +1,26 @@
 //! Existing mapless logical archives retain their genuine checked raw grid.
 use super::*;
+use crate::save_load::snapshot::TerrainHeightSnapshot;
 
 #[test]
-fn mapless_public_roundtrip_keeps_nonempty_raw_and_coarse_grid_in_fresh_and_foreign_receivers() {
+fn mapless_public_roundtrip_keeps_bordered_raw_grid_in_fresh_and_foreign_receivers() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),
-        "mapless_public_roundtrip_keeps_nonempty_raw_and_coarse_grid_in_fresh_and_foreign_receivers",
+        "mapless_public_roundtrip_keeps_bordered_raw_grid_in_fresh_and_foreign_receivers",
         || {
             let directory = tempfile::tempdir().unwrap();
             let mut manager = SaveFileManager::with_save_directory(directory.path());
             manager.init().unwrap();
             let mut source = world(40, false);
+            let raw = [0, 0, 0, 0, 0, 40, 40, 0, 0, 40, 40, 0, 0, 0, 0, 0];
+            source
+                .world_services
+                .terrain()
+                .write()
+                .unwrap()
+                .height_map_mut()
+                .admit(4, 4, 1, raw.to_vec())
+                .unwrap();
             let (width, height, _) = source.snapshot_pathfinding_passability();
             let heights = vec![17.; (width as usize) * (height as usize)];
             assert!(source.restore_terrain_heights_from_grid(width, height, &heights));
@@ -18,6 +28,12 @@ fn mapless_public_roundtrip_keeps_nonempty_raw_and_coarse_grid_in_fresh_and_fore
             let info = fixture_save_info();
             assert!(crate::game_logic::script_loader::find_map_file(&info.map_name).is_none());
             manager.save_game("logical_raw", &source, &info).unwrap();
+            let saved = manager.load_game_snapshot("logical_raw").unwrap();
+            let TerrainHeightSnapshot::Raw(grid) = saved.snapshot.terrain.heights else {
+                panic!("a raw map must store exactly one raw height grid");
+            };
+            assert_eq!((grid.width, grid.height, grid.border), (4, 4, 1));
+            assert_eq!(grid.samples, raw);
             let mut fresh = GameLogic::new();
             fresh.admit_object_ini_sources(std::iter::empty()).unwrap();
             manager.load_game("logical_raw", &mut fresh).unwrap();
@@ -28,7 +44,17 @@ fn mapless_public_roundtrip_keeps_nonempty_raw_and_coarse_grid_in_fresh_and_fore
                     .read()
                     .unwrap()
                     .logic_height_map_bytes(),
-                &[40; 4]
+                &raw
+            );
+            assert_eq!(
+                fresh
+                    .world_services
+                    .terrain()
+                    .read()
+                    .unwrap()
+                    .height_map()
+                    .border_size(),
+                1
             );
             assert_eq!(
                 fresh.snapshot_terrain_heights_for_path_grid().unwrap(),
@@ -55,7 +81,17 @@ fn mapless_public_roundtrip_keeps_nonempty_raw_and_coarse_grid_in_fresh_and_fore
                     .read()
                     .unwrap()
                     .logic_height_map_bytes(),
-                &[40; 4]
+                &raw
+            );
+            assert_eq!(
+                foreign
+                    .world_services
+                    .terrain()
+                    .read()
+                    .unwrap()
+                    .height_map()
+                    .border_size(),
+                1
             );
             assert_eq!(
                 foreign.snapshot_terrain_heights_for_path_grid().unwrap(),
@@ -77,7 +113,7 @@ fn mapless_public_roundtrip_keeps_nonempty_raw_and_coarse_grid_in_fresh_and_fore
                     .read()
                     .unwrap()
                     .logic_height_map_bytes(),
-                &[40; 4]
+                &raw
             );
         },
     );

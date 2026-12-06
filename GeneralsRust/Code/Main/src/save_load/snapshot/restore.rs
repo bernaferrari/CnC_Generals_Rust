@@ -1488,136 +1488,45 @@ impl SnapshotBuilder {
         Ok(())
     }
 
-    pub(super) fn validate_terrain_snapshot(
-        terrain_snapshot: &TerrainSnapshot,
-    ) -> SaveLoadResult<Option<(i32, i32)>> {
-        // The host's complete raw snapshot is distinct from Xfer's
-        // prefix-copy format; validate it before touching the receiver.
-        let raw_shape = if terrain_snapshot.logic_width == 0
-            && terrain_snapshot.logic_height == 0
-            && terrain_snapshot.logic_heights.is_empty()
-        {
-            None
-        } else {
-            let width = i32::try_from(terrain_snapshot.logic_width)
-                .map_err(|_| SaveLoadError::Corrupted("terrain width exceeds source Int".into()))?;
-            let height = i32::try_from(terrain_snapshot.logic_height).map_err(|_| {
-                SaveLoadError::Corrupted("terrain height exceeds source Int".into())
-            })?;
-            if width <= 0
-                || height <= 0
-                || (width as usize).checked_mul(height as usize)
-                    != Some(terrain_snapshot.logic_heights.len())
-            {
-                return Err(SaveLoadError::Corrupted(
-                    "invalid complete terrain byte grid".into(),
-                ));
-            }
-            Some((width, height))
-        };
-        for (length, name) in [
-            (terrain_snapshot.height_map.len(), "height"),
-            (terrain_snapshot.passability_map.len(), "passability"),
-        ] {
-            if length > 0
-                && (terrain_snapshot.width == 0
-                    || terrain_snapshot.height == 0
-                    || (terrain_snapshot.width as usize)
-                        .checked_mul(terrain_snapshot.height as usize)
-                        != Some(length))
-            {
-                return Err(SaveLoadError::Corrupted(format!(
-                    "invalid terrain {name} grid"
-                )));
-            }
-        }
-        Ok(raw_shape)
-    }
-
     pub(super) fn restore_terrain(
         &self,
         terrain_snapshot: &TerrainSnapshot,
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
-        let raw_shape = Self::validate_terrain_snapshot(terrain_snapshot)?;
-        if let Some((width, height)) = raw_shape {
-            let mut terrain = game_logic
-                .world_services
-                .terrain()
-                .write()
-                .unwrap_or_else(|error| error.into_inner());
-            // A detached load candidate has no installed native terrain visual.
-            // Its bytes are published only through completed presentation data.
-            terrain
-                .height_map_mut()
-                .restore_snapshot(width, height, &terrain_snapshot.logic_heights)
-                .map_err(SaveLoadError::Corrupted)?;
-        }
+        terrain_snapshot.validate()?;
+        let raw = match &terrain_snapshot.heights {
+            TerrainHeightSnapshot::Raw(raw) => Some(raw),
+            _ => None,
+        };
+        game_logic
+            .admit_saved_terrain_height_map(raw)
+            .map_err(SaveLoadError::Corrupted)?;
         game_logic.rebuild_receiving_partition_terrain();
 
-        if terrain_snapshot.width == 0 || terrain_snapshot.height == 0 {
-            return Ok(());
-        }
-
-        let expected_len =
-            match (terrain_snapshot.width as usize).checked_mul(terrain_snapshot.height as usize) {
-                Some(len) if len > 0 => len,
-                _ => {
-                    log::warn!(
-                        "Skipping terrain restore due to invalid grid dimensions ({}x{})",
-                        terrain_snapshot.width,
-                        terrain_snapshot.height
-                    );
-                    return Ok(());
-                }
-            };
-
-        if !terrain_snapshot.height_map.is_empty() {
-            if terrain_snapshot.height_map.len() != expected_len {
-                log::warn!(
-                    "Skipping terrain height restore due to invalid snapshot payload ({}x{}, {} samples, expected {})",
-                    terrain_snapshot.width,
-                    terrain_snapshot.height,
-                    terrain_snapshot.height_map.len(),
-                    expected_len
-                );
-            } else if !game_logic.restore_terrain_heights_from_grid(
+        if let TerrainHeightSnapshot::Coarse(samples) = &terrain_snapshot.heights
+            && !game_logic.restore_terrain_heights_from_grid(
                 terrain_snapshot.width,
                 terrain_snapshot.height,
-                &terrain_snapshot.height_map,
-            ) {
-                log::warn!(
-                    "Skipping terrain height restore due to backend rejection ({}x{}, {} samples)",
-                    terrain_snapshot.width,
-                    terrain_snapshot.height,
-                    terrain_snapshot.height_map.len()
-                );
-            }
+                samples,
+            )
+        {
+            return Err(SaveLoadError::Corrupted(
+                "cannot restore coarse terrain height grid".into(),
+            ));
         }
 
-        if !terrain_snapshot.passability_map.is_empty() {
-            if terrain_snapshot.passability_map.len() != expected_len {
-                log::warn!(
-                    "Skipping terrain passability restore due to invalid snapshot payload ({}x{}, {} cells, expected {})",
-                    terrain_snapshot.width,
-                    terrain_snapshot.height,
-                    terrain_snapshot.passability_map.len(),
-                    expected_len
-                );
-                return Ok(());
-            }
-
-            if !game_logic.restore_pathfinding_passability(
+        if !terrain_snapshot.passability_map.is_empty()
+            && !game_logic.restore_pathfinding_passability(
                 terrain_snapshot.width,
                 terrain_snapshot.height,
                 &terrain_snapshot.passability_map,
-            ) {
-                log::warn!(
-                    "Skipping terrain passability restore due to grid mismatch (snapshot {}x{}, map grid differs)",
-                    terrain_snapshot.width,
-                    terrain_snapshot.height
-                );
-            }
+            )
+        {
+            log::warn!(
+                "Skipping terrain passability restore due to grid mismatch (snapshot {}x{}, map grid differs)",
+                terrain_snapshot.width,
+                terrain_snapshot.height
+            );
         }
 
         Ok(())

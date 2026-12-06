@@ -1,6 +1,7 @@
 //! Receiving world's logical height samples and derived cliff data.
 
 use glam::Vec3;
+use serde::{Deserialize, Serialize};
 use ww3d_collision::intersection::CastResult;
 
 use crate::terrain::{
@@ -20,6 +21,26 @@ pub struct TerrainHeightChange {
     pub raw_height: u8,
     /// Original Int argument before WorldHeightMap byte narrowing.
     pub requested_height: i32,
+}
+
+/// Exact saved samples, including the authored playable border.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerrainHeightMapSnapshot {
+    pub width: i32,
+    pub height: i32,
+    pub border: i32,
+    pub samples: Vec<u8>,
+}
+
+impl TerrainHeightMapSnapshot {
+    pub fn validate(&self) -> Result<(), String> {
+        let expected =
+            TerrainHeightMap::checked_height_sample_len(self.width, self.height, self.border)?;
+        if self.samples.len() != expected {
+            return Err("invalid complete terrain byte grid".into());
+        }
+        Ok(())
+    }
 }
 
 /// The complete bordered height grid and its per-instance cache identity.
@@ -213,6 +234,34 @@ impl TerrainHeightMap {
         self.cliff_state
             .rebuild(&self.map_data, self.map_dx, self.map_dy);
         Ok(true)
+    }
+
+    pub fn capture_snapshot(&self) -> Result<Option<TerrainHeightMapSnapshot>, String> {
+        self.validate()?;
+        Ok(self.has_height_map().then(|| TerrainHeightMapSnapshot {
+            width: self.map_dx,
+            height: self.map_dy,
+            border: self.border_size,
+            samples: self.map_data.clone(),
+        }))
+    }
+
+    pub fn restore_saved(&mut self, saved: &TerrainHeightMapSnapshot) -> Result<(), String> {
+        saved.validate()?;
+        if self.extents() == (saved.width, saved.height)
+            && self.border_size == saved.border
+            && self.map_data == saved.samples
+        {
+            return Ok(());
+        }
+
+        let mut samples = Vec::new();
+        samples
+            .try_reserve_exact(saved.samples.len())
+            .map_err(|_| "terrain height allocation failed")?;
+        samples.extend_from_slice(&saved.samples);
+        self.replace_samples(saved.width, saved.height, saved.border, samples);
+        Ok(())
     }
 
     /// Restore a complete grid with the receiving border and zero-fill any short payload.

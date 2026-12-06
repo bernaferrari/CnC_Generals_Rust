@@ -1,32 +1,49 @@
 //! Terrain and weather snapshot types.
 
+use crate::save_load::{SaveLoadError, SaveLoadResult};
+use generals_sim::terrain::TerrainHeightMapSnapshot;
 use serde::{Deserialize, Serialize};
 
-/// Terrain state snapshot
+/// Pathfinding mask and the one height source for the saved world.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct TerrainSnapshot {
     pub width: u32,
     pub height: u32,
-    pub height_map: Vec<f32>,
-    pub texture_map: Vec<u8>,
     pub passability_map: Vec<bool>,
-    pub modifications: Vec<TerrainModification>,
-    /// C++ `WorldHeightMap` sample extents (`getXExtent`/`getYExtent`).
-    #[serde(default)]
-    pub logic_width: u32,
-    #[serde(default)]
-    pub logic_height: u32,
-    /// Canonical samples for the simulation and the native terrain visual.
-    #[serde(default)]
-    pub logic_heights: Vec<u8>,
+    pub heights: TerrainHeightSnapshot,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TerrainModification {
-    pub position: glam::Vec3,
-    pub radius: f32,
-    pub height_delta: f32,
-    pub modification_type: String,
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub enum TerrainHeightSnapshot {
+    #[default]
+    Empty,
+    Raw(TerrainHeightMapSnapshot),
+    /// Playable path-grid samples for worlds without a raw height map.
+    Coarse(Vec<f32>),
+}
+
+impl TerrainSnapshot {
+    pub(super) fn validate(&self) -> SaveLoadResult<()> {
+        let grid_len = match (i32::try_from(self.width), i32::try_from(self.height)) {
+            (Ok(width), Ok(height)) if width > 0 && height > 0 => {
+                (width as usize).checked_mul(height as usize)
+            }
+            _ => None,
+        };
+        if !self.passability_map.is_empty() && grid_len != Some(self.passability_map.len()) {
+            return Err(SaveLoadError::Corrupted(
+                "invalid terrain passability grid".into(),
+            ));
+        }
+        match &self.heights {
+            TerrainHeightSnapshot::Empty => Ok(()),
+            TerrainHeightSnapshot::Raw(raw) => raw.validate().map_err(SaveLoadError::Corrupted),
+            TerrainHeightSnapshot::Coarse(samples) if grid_len == Some(samples.len()) => Ok(()),
+            TerrainHeightSnapshot::Coarse(_) => Err(SaveLoadError::Corrupted(
+                "invalid coarse terrain height grid".into(),
+            )),
+        }
+    }
 }
 
 /// Weather system snapshot

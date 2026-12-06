@@ -53,8 +53,9 @@ fn terrain_archives_use_receiving_capture_and_survive_interleaved_decode_and_dir
                 prepare_receiving_terrain_visual(&b, decoded_b.terrain_visual_archive.as_ref())
                     .unwrap()
                     .unwrap();
-            assert_eq!(decoded_a.snapshot.terrain.logic_heights, [40; 4]);
-            assert_eq!(decoded_b.snapshot.terrain.logic_heights, [90; 4]);
+            use crate::save_load::snapshot::TerrainHeightSnapshot;
+            assert!(matches!(decoded_a.snapshot.terrain.heights, TerrainHeightSnapshot::Raw(ref grid) if grid.samples == [40; 4]));
+            assert!(matches!(decoded_b.snapshot.terrain.heights, TerrainHeightSnapshot::Raw(ref grid) if grid.samples == [90; 4]));
             assert!(prepared_a.grid().enabled);
             assert!(!prepared_b.grid().enabled);
             assert_eq!(prepared_a.scorches(), None);

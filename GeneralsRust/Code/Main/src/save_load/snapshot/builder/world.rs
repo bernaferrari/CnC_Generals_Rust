@@ -447,7 +447,7 @@ impl SnapshotBuilder {
         validate_cave_tracker(snapshot)?;
         validate_flight_decks(snapshot, game_logic)?;
         // Reject malformed terrain before retiring or replacing the receiver.
-        Self::validate_terrain_snapshot(&snapshot.terrain)?;
+        snapshot.terrain.validate()?;
         for object in snapshot.objects.values() {
             super::super::receiving_template::validate_turret_source(
                 game_logic,

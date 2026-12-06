@@ -57,6 +57,7 @@ pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResul
 }
 
 pub(crate) fn validate_decoded_world_snapshot(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
+    snapshot.terrain.validate()?;
     validate_entity_records(snapshot)?;
     snapshot.lifecycle_records.validate()?;
     snapshot.combat_projectile.decode(Some(&snapshot.objects))?;

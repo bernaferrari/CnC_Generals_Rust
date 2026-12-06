@@ -1080,6 +1080,28 @@ if let Ok(mut list) = __arc_bind.write() {
         (cache.width == width && cache.height == height).then_some(cache.values.clone())
     }
 
+    pub(crate) fn admit_saved_terrain_height_map(
+        &mut self,
+        raw: Option<&generals_sim::terrain::TerrainHeightMapSnapshot>,
+    ) -> Result<(), String> {
+        let mut terrain = self
+            .world_services
+            .terrain()
+            .write()
+            .unwrap_or_else(|error| error.into_inner());
+        let height_map = terrain.height_map_mut();
+        if let Some(raw) = raw {
+            height_map.restore_saved(raw)?;
+        } else {
+            if height_map.has_height_map() {
+                height_map.clear();
+            }
+            self.terrain = None;
+        }
+        self.pathfinding_height_samples = None;
+        Ok(())
+    }
+
     /// Restore coarse terrain heights from a grid snapshot (used to recover post-load height queries).
     pub fn restore_terrain_heights_from_grid(
         &mut self,
@@ -1113,8 +1135,8 @@ if let Ok(mut list) = __arc_bind.write() {
             values: heights.to_vec(),
         });
 
-        // Raw loaded bytes remain canonical. Coarse save samples are a
-        // mapless/old-save fallback, never replacement authored geometry.
+        // Raw loaded bytes remain canonical. Only worlds without a raw grid
+        // use the coarse samples for ground queries.
         if self
             .world_services
             .terrain()
