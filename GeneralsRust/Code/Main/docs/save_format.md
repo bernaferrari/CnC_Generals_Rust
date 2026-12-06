@@ -22,8 +22,9 @@ The writer publishes complete archives through an atomic file replacement.
 
 A save contains the world snapshot, the campaign state, map admission
 data, and the client state needed for restore. The world stores object
-state by ObjectId. Components such as aircraft countermeasures and active
-crate pickups are stored on their owning object records. Ordered requests,
+state by ObjectId. Disable masks, their deadlines, and separate script flags
+are saved with each object, as are aircraft countermeasures and active crate
+pickups. Ordered requests,
 player state, and pickup history belong to the world.
 
 The loader validates the archive, ownership references, and receiving

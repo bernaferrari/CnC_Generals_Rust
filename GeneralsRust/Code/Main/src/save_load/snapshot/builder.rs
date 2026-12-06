@@ -272,6 +272,13 @@ impl SnapshotBuilder {
             poisoned: false,
             radar_jammed: false,
             disabled_underpowered: object.status.disabled_underpowered,
+            disabled_underpowered_until_frame: object.status.disabled_underpowered_until_frame,
+            disabled_default: object.status.disabled_default,
+            disabled_freefall: object.status.disabled_freefall,
+            disabled_awestruck: object.status.disabled_awestruck,
+            disabled_awestruck_until_frame: object.status.disabled_awestruck_until_frame,
+            disabled_brainwashed: object.status.disabled_brainwashed,
+            disabled_brainwashed_until_frame: object.status.disabled_brainwashed_until_frame,
             disabled_unmanned: object.status.disabled_unmanned,
             disabled_hacked: object.status.disabled_hacked,
             disabled_hacked_until_frame: object.status.disabled_hacked_until_frame,
@@ -290,7 +297,11 @@ impl SnapshotBuilder {
             unselectable: object.status.unselectable,
             deployed: object.status.deployed,
             disabled_script_disabled: object.status.disabled_script_disabled,
+            disabled_script_disabled_until_frame: object.status.disabled_script_disabled_until_frame,
+            script_status_disabled: object.status.script_status_disabled,
             disabled_script_underpowered: object.status.disabled_script_underpowered,
+            disabled_script_underpowered_until_frame: object.status.disabled_script_underpowered_until_frame,
+            script_status_underpowered: object.status.script_status_underpowered,
             script_unsellable: object.core.script_unsellable,
             script_unstealthed: object.core.script_unstealthed,
             disabled_paralyzed: object.status.disabled_paralyzed,
@@ -310,6 +321,7 @@ impl SnapshotBuilder {
             faerie_fire: object.status.faerie_fire,
             faerie_fire_until_frame: object.faerie_fire_until_frame,
             disabled_held: object.status.disabled_held,
+            disabled_held_until_frame: object.status.disabled_held_until_frame,
         }
     }
 

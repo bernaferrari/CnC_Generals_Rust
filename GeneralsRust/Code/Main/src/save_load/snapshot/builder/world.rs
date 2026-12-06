@@ -204,9 +204,6 @@ impl SnapshotBuilder {
         let combat_projectile = super::super::combat_projectile_persist::capture_record(game_logic, &pending_combat)?;
         use crate::save_load::snapshot;
         let lifecycle_records = snapshot::LifecycleRecordSnapshots {
-            original_disabled: Some(snapshot::original_disabled_persist::capture_record(
-                game_logic,
-            )?),
             object_order: Some(snapshot::object_order_persist::capture_record(game_logic)),
             subdual: snapshot::subdual_persist::capture_record(game_logic)?,
             supply_drops: snapshot::supply_drop_persist::capture_record(game_logic)?,
@@ -641,22 +638,6 @@ impl SnapshotBuilder {
             &snapshot.objects,
             game_logic,
         )?;
-        let original_disabled = super::super::original_disabled_persist::prepare(
-            snapshot.lifecycle_records.original_disabled.as_ref(),
-        )?;
-        super::super::original_disabled_persist::validate(
-            original_disabled.records,
-            original_disabled.held_deadlines,
-            &snapshot.objects,
-        )?;
-        super::super::original_disabled_persist::validate_inactive_underpowered_deadlines(
-            original_disabled.inactive_underpowered,
-            &snapshot.objects,
-        )?;
-        super::super::original_disabled_persist::validate_script_disables(
-            original_disabled.script_disables,
-            &snapshot.objects,
-        )?;
         super::super::object_lifecycle::validate_repair_docks(&snapshot.objects, game_logic)?;
         let object_order = snapshot.lifecycle_records.object_order.as_deref();
         super::super::object_order_persist::validate(
@@ -877,9 +858,6 @@ impl SnapshotBuilder {
             snapshot.next_object_id,
             &native_lifecycle_runtimes,
             object_order,
-            &super::super::original_disabled_persist::script_status_flags(
-                original_disabled.records,
-            ),
             pathfinder_ready,
             game_logic,
         )?;
@@ -895,10 +873,6 @@ impl SnapshotBuilder {
         )?;
         super::super::native_lifecycle_persist::apply_transport_payload_latches(
             native_lifecycle.records.as_deref(),
-            game_logic,
-        );
-        super::super::original_disabled_persist::apply(
-            original_disabled.records,
             game_logic,
         );
         for (&id, object) in &snapshot.objects {
@@ -1157,18 +1131,6 @@ impl SnapshotBuilder {
         super::super::player_academy_persist::apply_from_snapshot(snapshot, game_logic)?;
         super::super::construction_completion_persist::apply_from_snapshot(snapshot, game_logic)?;
         super::super::object_runtime::apply(snapshot, game_logic)?;
-        super::super::original_disabled_persist::apply_held_deadlines(
-            original_disabled.held_deadlines,
-            game_logic,
-        );
-        super::super::original_disabled_persist::apply_inactive_underpowered_deadlines(
-            original_disabled.inactive_underpowered,
-            game_logic,
-        );
-        super::super::original_disabled_persist::apply_script_disables(
-            original_disabled.script_disables,
-            game_logic,
-        );
         super::super::ai_player_queue_persist::apply_from_snapshot(snapshot, game_logic)?;
         super::super::inferno_fire_persist::apply(
             snapshot.lifecycle_records.inferno_fire.as_ref(),

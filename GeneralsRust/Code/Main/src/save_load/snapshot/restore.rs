@@ -133,7 +133,6 @@ impl SnapshotBuilder {
             next_object_id,
             &HashMap::new(),
             None,
-            &HashMap::new(),
             false,
             game_logic,
         )?;
@@ -150,7 +149,6 @@ impl SnapshotBuilder {
             crate::game_logic::native_lifecycle::NativeLifecycleRuntime,
         >,
         saved_order: Option<&[ObjectId]>,
-        script_status_flags: &HashMap<ObjectId, bool>,
         pathfinder_ready: bool,
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
@@ -209,7 +207,6 @@ impl SnapshotBuilder {
             self.restore_object_with_context(
                 snapshot,
                 native_lifecycle.get(&snapshot.id),
-                script_status_flags.get(&snapshot.id).copied(),
                 pathfinder_ready,
                 game_logic,
             )?;
@@ -265,7 +262,7 @@ impl SnapshotBuilder {
         snapshot.validate_geometry_and_layer()?;
         snapshot.validate_receiving_body(game_logic)?;
         self.restore_object_with_context(
-            snapshot, None, None, false, game_logic,
+            snapshot, None, false, game_logic,
         )?;
         if let Some(object) = game_logic.host_object_mut(snapshot.id) {
             Self::restore_weapon_barrel_cursors(object, snapshot);
@@ -524,7 +521,6 @@ impl SnapshotBuilder {
         &self,
         snapshot: &ObjectSnapshot,
         native_lifecycle: Option<&crate::game_logic::native_lifecycle::NativeLifecycleRuntime>,
-        script_status_disabled: Option<bool>,
         pathfinder_ready: bool,
         game_logic: &mut GameLogic,
     ) -> SaveLoadResult<()> {
@@ -704,9 +700,6 @@ impl SnapshotBuilder {
             &["STEALTHED", "DETECTED", "BOOBY_TRAPPED"],
         );
         object.core.object_status_bits = snapshot.lifecycle.object_status_bits & !projected;
-        if let Some(flag) = script_status_disabled {
-            object.status.script_status_disabled = flag;
-        }
         object.health = snapshot.health.clone();
         // Canonical Body maximum comes from the saved runtime record, not the
         // reconstructed ThingTemplate definition. No health callbacks replay.
@@ -939,6 +932,13 @@ impl SnapshotBuilder {
         object.set_status_detected(status.detected);
         object.status.selected = status.selected;
         object.status.disabled_underpowered = status.disabled_underpowered;
+        object.status.disabled_underpowered_until_frame = status.disabled_underpowered_until_frame;
+        object.status.disabled_default = status.disabled_default;
+        object.status.disabled_freefall = status.disabled_freefall;
+        object.status.disabled_awestruck = status.disabled_awestruck;
+        object.status.disabled_awestruck_until_frame = status.disabled_awestruck_until_frame;
+        object.status.disabled_brainwashed = status.disabled_brainwashed;
+        object.status.disabled_brainwashed_until_frame = status.disabled_brainwashed_until_frame;
         object.status.disabled_unmanned = status.disabled_unmanned;
         object.status.disabled_hacked = status.disabled_hacked;
         object.status.disabled_hacked_until_frame = status.disabled_hacked_until_frame;
@@ -951,11 +951,11 @@ impl SnapshotBuilder {
         object.status.unselectable = status.unselectable;
         object.status.deployed = status.deployed;
         object.status.disabled_script_disabled = status.disabled_script_disabled;
-        // Pre-ODIS-v2 and standalone object snapshots had one combined bit.
-        // A world continuation restores the distinct script bit afterward.
-        object.status.script_status_disabled = status.disabled_script_disabled;
+        object.status.disabled_script_disabled_until_frame = status.disabled_script_disabled_until_frame;
+        object.status.script_status_disabled = status.script_status_disabled;
         object.status.disabled_script_underpowered = status.disabled_script_underpowered;
-        object.status.script_status_underpowered = status.disabled_script_underpowered;
+        object.status.disabled_script_underpowered_until_frame = status.disabled_script_underpowered_until_frame;
+        object.status.script_status_underpowered = status.script_status_underpowered;
         object.core.script_unsellable = status.script_unsellable;
         object.core.script_unstealthed = status.script_unstealthed;
         // Wave 79 Drawable residual: restore StealthLook ordinal.
@@ -982,7 +982,8 @@ impl SnapshotBuilder {
         object.status.parachute_landing_override_set = status.parachute_landing_override_set;
         object.status.faerie_fire = status.faerie_fire;
         object.faerie_fire_until_frame = status.faerie_fire_until_frame;
-        object.set_held_mask_without_callbacks(status.disabled_held);
+        object.status.disabled_held = status.disabled_held;
+        object.status.disabled_held_until_frame = status.disabled_held_until_frame;
 
         object.active_weapon_slot = status.active_weapon_slot;
 

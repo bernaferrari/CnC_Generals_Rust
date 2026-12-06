@@ -26,7 +26,6 @@ use super::bridge_behavior_persist::BridgeBehaviorRecordSnapshot;
 use super::native_lifecycle_persist::NativeLifecycleRecordSnapshot;
 use super::native_die_persist::NativeDieRecordSnapshot;
 use super::neutron_slow_death_persist::NeutronSlowDeathRecordSnapshot;
-use super::original_disabled_persist::OriginalDisabledSnapshot;
 use super::partition_continuation_persist::PartitionContinuationRecordSnapshot;
 use super::power_plant_rods_persist::PowerPlantRodsRecordSnapshot;
 use super::projectile_stream_persist::ProjectileStreamRecordSnapshot;
@@ -48,8 +47,6 @@ pub struct LifecycleRecordSnapshots {
     /// Native lifecycle continuation and transport payload latches.
     #[serde(default)]
     pub native_lifecycle: Option<NativeLifecycleRecordSnapshot>,
-    #[serde(default)]
-    pub original_disabled: Option<OriginalDisabledSnapshot>,
     /// Explicit global Object admission order.
     #[serde(default)]
     pub object_order: Option<Vec<ObjectId>>,
@@ -232,9 +229,6 @@ impl LifecycleRecordSnapshots {
         }
         if let Some(row) = &self.partition_continuation {
             super::partition_continuation_persist::validate_typed_payload(row)?;
-        }
-        if let Some(row) = &self.original_disabled {
-            super::original_disabled_persist::validate_typed_payload(row)?;
         }
         if let Some(row) = &self.bridge_behavior {
             super::bridge_behavior_persist::validate_typed_payload(row)?;

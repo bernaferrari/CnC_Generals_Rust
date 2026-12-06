@@ -1197,7 +1197,7 @@ fn garrison_firepoint_archive_round_trip_uses_typed_gfpt_without_legacy_frame() 
 }
 
 #[test]
-fn pjst_adps_odis_archive_round_trip_uses_typed_records_without_legacy_frames() {
+fn projectile_deposit_and_object_status_records_round_trip_in_archive() {
     let mut source = GameLogic::new();
     source.templates.insert(
         "LifecycleArchiveObject".to_string(),
@@ -1243,7 +1243,6 @@ fn pjst_adps_odis_archive_round_trip_uses_typed_records_without_legacy_frames() 
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     assert!(snapshot.lifecycle_records.projectile_streams.is_some());
     assert!(snapshot.lifecycle_records.auto_deposits.is_some());
-    assert!(snapshot.lifecycle_records.original_disabled.is_some());
     assert!(snapshot.lifecycle_records.jet_ai.is_some());
     assert!(snapshot.lifecycle_records.chinook_ai.is_some());
     assert!(snapshot.lifecycle_records.hacker_income.is_some());
@@ -1258,10 +1257,6 @@ fn pjst_adps_odis_archive_round_trip_uses_typed_records_without_legacy_frames() 
     assert_eq!(
         decoded.snapshot.lifecycle_records.auto_deposits,
         snapshot.lifecycle_records.auto_deposits
-    );
-    assert_eq!(
-        decoded.snapshot.lifecycle_records.original_disabled,
-        snapshot.lifecycle_records.original_disabled
     );
     assert_eq!(
         decoded.snapshot.lifecycle_records.jet_ai,

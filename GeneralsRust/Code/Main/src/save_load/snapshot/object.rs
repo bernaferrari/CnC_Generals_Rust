@@ -239,6 +239,13 @@ pub struct ObjectStatusSnapshot {
     pub poisoned: bool,
     pub radar_jammed: bool,
     pub disabled_underpowered: bool,
+    pub disabled_underpowered_until_frame: u32,
+    pub disabled_default: bool,
+    pub disabled_freefall: bool,
+    pub disabled_awestruck: bool,
+    pub disabled_awestruck_until_frame: u32,
+    pub disabled_brainwashed: bool,
+    pub disabled_brainwashed_until_frame: u32,
     /// C++ DISABLED_UNMANNED residual (Jarmen Kell kill-pilot). Serde default for older snaps.
     #[serde(default)]
     pub disabled_unmanned: bool,
@@ -297,12 +304,13 @@ pub struct ObjectStatusSnapshot {
     /// C++ OBJECT_STATUS_DEPLOYED (DeployStyle pack/unpack).
     #[serde(default)]
     pub deployed: bool,
-    /// C++ DISABLED_SCRIPT_DISABLED / OBJECT_STATUS_SCRIPT_DISABLED.
-    #[serde(default)]
+    /// Propagated disable mask and its deadline, independent of the script bit.
     pub disabled_script_disabled: bool,
-    /// C++ DISABLED_SCRIPT_UNDERPOWERED / OBJECT_STATUS_SCRIPT_UNPOWERED.
-    #[serde(default)]
+    pub disabled_script_disabled_until_frame: u32,
+    pub script_status_disabled: bool,
     pub disabled_script_underpowered: bool,
+    pub disabled_script_underpowered_until_frame: u32,
+    pub script_status_underpowered: bool,
     /// C++ OBJECT_STATUS_SCRIPT_UNSELLABLE (`ObjectScriptStatusBits.h`).
     #[serde(default)]
     pub script_unsellable: bool,
@@ -357,6 +365,7 @@ pub struct ObjectStatusSnapshot {
     /// C++ DISABLED_HELD (`Object.cpp:4150` disabled mask). Script NAMED_SET_HELD.
     #[serde(default)]
     pub disabled_held: bool,
+    pub disabled_held_until_frame: u32,
 }
 
 impl Default for ObjectStatusSnapshot {
@@ -377,6 +386,13 @@ impl Default for ObjectStatusSnapshot {
             poisoned: false,
             radar_jammed: false,
             disabled_underpowered: false,
+            disabled_underpowered_until_frame: 0,
+            disabled_default: false,
+            disabled_freefall: false,
+            disabled_awestruck: false,
+            disabled_awestruck_until_frame: 0,
+            disabled_brainwashed: false,
+            disabled_brainwashed_until_frame: 0,
             disabled_unmanned: false,
             disabled_hacked: false,
             disabled_hacked_until_frame: 0,
@@ -395,7 +411,11 @@ impl Default for ObjectStatusSnapshot {
             unselectable: false,
             deployed: false,
             disabled_script_disabled: false,
+            disabled_script_disabled_until_frame: 0,
+            script_status_disabled: false,
             disabled_script_underpowered: false,
+            disabled_script_underpowered_until_frame: 0,
+            script_status_underpowered: false,
             script_unsellable: false,
             script_unstealthed: false,
             disabled_paralyzed: false,
@@ -415,6 +435,7 @@ impl Default for ObjectStatusSnapshot {
             faerie_fire: false,
             faerie_fire_until_frame: 0,
             disabled_held: false,
+            disabled_held_until_frame: 0,
         }
     }
 }

@@ -252,7 +252,8 @@ mod containment_admission;
 mod native_die_persist;
 mod native_lifecycle_persist;
 mod object_order_persist;
-mod original_disabled_persist;
+#[cfg(test)]
+mod object_disabled_status_tests;
 mod partition_continuation_persist;
 pub(crate) use partition_continuation_persist::{
     PartitionAffectStampSnapshot, PartitionContinuationRecordSnapshot, PartitionScalarGridSnapshot,

@@ -1,6 +1,6 @@
-use super::*;
-
-use crate::game_logic::{Team, ThingTemplate};
+use super::{SnapshotBuilder, WorldSnapshot};
+use crate::game_logic::{GameLogic, ObjectId, Team, ThingTemplate};
+use game_engine::common::game_common::FOREVER;
 
 fn owner() -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
@@ -59,33 +59,42 @@ fn original_remaining_types_belong_to_owner_and_refresh_can_shorten() {
     assert!(!object.status.disabled_brainwashed);
 }
 #[test]
-fn encoded_flags_and_deadlines_restore_without_positional_layout_changes() {
+fn disabled_masks_and_deadlines_round_trip_on_each_object() {
     let (mut source, id) = owner();
     let object = source.objects.get_mut(&id).unwrap();
-    let positional_before = bincode_legacy::serialize(&object.status).unwrap();
     object.set_awestruck_until(100, 10);
     object.set_brainwashed_until(80, 10);
-    // These operations also change existing disable-edge fields; compare new
-    // fields to a clone with only those four companion values cleared.
-    let mut clear = object.status.clone();
-    clear.disabled_awestruck = false;
-    clear.disabled_brainwashed = false;
-    clear.disabled_awestruck_until_frame = 0;
-    clear.disabled_brainwashed_until_frame = 0;
-    assert_eq!(
-        bincode_legacy::serialize(&object.status).unwrap(),
-        bincode_legacy::serialize(&clear).unwrap()
-    );
-    assert!(!positional_before.is_empty());
-    let builder = super::super::SnapshotBuilder::new();
+    object.status.disabled_default = true;
+    object.status.disabled_freefall = true;
+    object.status.disabled_underpowered_until_frame = FOREVER;
+    object.status.disabled_held = true;
+    object.status.disabled_held_until_frame = 60;
+
+    // Script commands and inherited disable effects can disagree in both directions.
+    object.status.script_status_disabled = true;
+    object.status.disabled_script_disabled_until_frame = FOREVER;
+    object.status.disabled_script_underpowered = true;
+    object.status.disabled_script_underpowered_until_frame = 90;
+
+    let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
-    let bytes = bincode_legacy::serialize(&snapshot).unwrap();
-    let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
+    let bytes = snapshot.to_bytes().unwrap();
+    let decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
     for mut receiving in [GameLogic::new(), owner().0] {
-        builder
-            .restore_from_snapshot(&decoded, &mut receiving)
-            .unwrap();
+        builder.restore_from_snapshot(&decoded, &mut receiving).unwrap();
         let restored = receiving.objects.get_mut(&id).unwrap();
+        assert!(restored.status.disabled_default);
+        assert!(restored.status.disabled_freefall);
+        assert!(!restored.status.disabled_underpowered);
+        assert_eq!(restored.status.disabled_underpowered_until_frame, FOREVER);
+        assert!(restored.status.disabled_held);
+        assert_eq!(restored.status.disabled_held_until_frame, 60);
+        assert!(restored.status.script_status_disabled);
+        assert!(!restored.status.disabled_script_disabled);
+        assert_eq!(restored.status.disabled_script_disabled_until_frame, FOREVER);
+        assert!(!restored.status.script_status_underpowered);
+        assert!(restored.status.disabled_script_underpowered);
+        assert_eq!(restored.status.disabled_script_underpowered_until_frame, 90);
         assert!(restored.status.disabled_awestruck);
         assert!(restored.status.disabled_brainwashed);
         assert_eq!(restored.status.disabled_awestruck_until_frame, 100);
@@ -94,42 +103,9 @@ fn encoded_flags_and_deadlines_restore_without_positional_layout_changes() {
         assert!(!restored.status.disabled_brainwashed);
         assert!(restored.status.disabled_awestruck);
         restored.tick_remaining_disabled(100);
-        assert!(!restored.has_disabled_type());
+        assert!(!restored.status.disabled_awestruck);
+        assert!(restored.status.disabled_held);
     }
-}
-#[test]
-fn invalid_disabled_owner_rosters_reject() {
-    let (world, id) = owner();
-    let snapshot = super::super::SnapshotBuilder::new()
-        .create_world_snapshot(&world)
-        .unwrap();
-    assert!(validate(Some(&[]), &[], &snapshot.objects).is_err());
-    let record = OriginalDisabledObjectSnapshot {
-        object_id: id.0,
-        awestruck: true,
-        brainwashed: false,
-        awestruck_until: 9,
-        brainwashed_until: 0,
-        script_status_disabled: false,
-    };
-    assert!(
-        validate(Some(&[record.clone(), record.clone()]), &[], &snapshot.objects).is_err()
-    );
-    let mut unknown = record.clone();
-    unknown.object_id += 1;
-    assert!(validate(Some(&[unknown]), &[], &snapshot.objects).is_err());
-    let deadline = |object_id| OriginalDisabledHeldDeadlineSnapshot { object_id, deadline: 50 };
-    assert!(
-        validate(
-            Some(std::slice::from_ref(&record)),
-            &[deadline(id.0), deadline(id.0)],
-            &snapshot.objects,
-        ).is_err()
-    );
-    assert!(
-        validate(Some(&[record]), &[deadline(id.0 + 1)], &snapshot.objects).is_err()
-    );
-
 }
 
 #[test]
@@ -205,30 +181,4 @@ fn both_original_types_defer_native_timer_and_stealth_except_held_override() {
         world.tick_native_lifetime_timers(id).unwrap();
         assert!(!world.objects[&id].is_alive());
     }
-}
-#[test]
-fn malformed_complete_roster_leaves_direct_receiver_unchanged() {
-    let (source, _) = owner();
-    let builder = super::super::SnapshotBuilder::new();
-    let mut snapshot = builder.create_world_snapshot(&source).unwrap();
-    let typed = snapshot.lifecycle_records.original_disabled.as_mut().unwrap();
-    typed.records.clear();
-    let (mut receiver, id) = owner();
-    receiver.frame = 99;
-    receiver
-        .objects
-        .get_mut(&id)
-        .unwrap()
-        .set_awestruck_until(199, 99);
-    assert!(
-        builder
-            .restore_from_snapshot(&snapshot, &mut receiver)
-            .is_err()
-    );
-    assert_eq!(receiver.frame, 99);
-    assert!(receiver.objects[&id].status.disabled_awestruck);
-    assert_eq!(
-        receiver.objects[&id].status.disabled_awestruck_until_frame,
-        199
-    );
 }

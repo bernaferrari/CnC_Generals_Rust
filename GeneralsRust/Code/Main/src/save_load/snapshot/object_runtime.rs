@@ -79,7 +79,6 @@ pub struct ObjectRuntimeSnapshot {
     neutron_missile_flight: Option<generals_sim::combat::neutron_missile::NeutronMissileFlight>,
     angry_mob_flight: Option<generals_sim::angry_mob::AngryMobProjectileFlight>,
     generated_minefield: Option<generals_sim::object::GeneratedMinefield>,
-    disabled_held: bool,
     single_use_command_used: bool,
     ai_attitude: i8,
     custom_indicator_color: Option<u32>,
@@ -192,7 +191,6 @@ impl ObjectRuntimeSnapshot {
                 .cloned(),
             angry_mob_flight: game_logic.host_objects().angry_mob_flight(id),
             generated_minefield: game_logic.host_objects().generated_minefield(id).cloned(),
-            disabled_held: object.status.disabled_held,
             single_use_command_used: object.core.single_use_command_used,
             ai_attitude: object.ai_attitude,
             custom_indicator_color: object.custom_indicator_color,
@@ -505,7 +503,6 @@ fn apply_clocks(game_logic: &mut GameLogic, id: ObjectId, entry: &ObjectRuntimeS
         object.weapon_bonus_nationalism = entry.nationalism;
         object.weapon_bonus_fanaticism = entry.fanaticism;
         object.core.selectable = entry.selectable;
-        object.set_held_mask_without_callbacks(entry.disabled_held);
         object.core.single_use_command_used = entry.single_use_command_used;
         object.ai_attitude = entry.ai_attitude;
         object.custom_indicator_color = entry.custom_indicator_color;
