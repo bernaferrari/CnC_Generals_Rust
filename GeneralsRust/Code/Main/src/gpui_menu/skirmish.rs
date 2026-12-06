@@ -101,12 +101,14 @@ pub(super) fn render(
     colors: &ColorTokens,
     mut control: impl FnMut(usize, MenuRow<'_>) -> AnyElement,
 ) -> impl IntoElement {
+    let map_browser = screen.layout == "skirmishmapselectmenu.wnd";
     let mut title = None;
     let mut main = Vec::new();
     let mut captions = Vec::new();
     let mut map = Vec::new();
     let mut honors = Vec::new();
-    let mut filters = Vec::new();
+    let mut official = Vec::new();
+    let mut unofficial = Vec::new();
     let mut primary = Vec::new();
     let mut footer = Vec::new();
     for (index, row) in screen.rows().into_iter().enumerate() {
@@ -128,7 +130,8 @@ pub(super) fn render(
                 ..
             }) => match name.rsplit(':').next() {
                 Some("ButtonSelectMap") => &mut map,
-                Some("RadioButtonSystemMaps" | "RadioButtonUserMaps") => &mut filters,
+                Some("RadioButtonSystemMaps") => &mut official,
+                Some("RadioButtonUserMaps") => &mut unofficial,
                 Some("ButtonStart" | "ButtonOK") => &mut primary,
                 Some("ButtonBack") => &mut footer,
                 _ => &mut main,
@@ -137,7 +140,29 @@ pub(super) fn render(
         };
         entries.push(control(index, row));
     }
+    let filters: Vec<_> = official.into_iter().chain(unofficial).collect();
     let border = rgba(0x5268d8b8);
+    let actions = div()
+        .flex()
+        .gap_3()
+        .when(map_browser, |row| {
+            row.justify_end()
+                .px_4()
+                .py_3()
+                .border_t_1()
+                .border_color(border)
+        })
+        .when(!map_browser, |row| row.justify_between())
+        .children(if map_browser {
+            footer.into_iter().chain(primary).collect::<Vec<_>>()
+        } else {
+            primary.into_iter().chain(footer).collect::<Vec<_>>()
+        });
+    let (panel_actions, outer_actions) = if map_browser {
+        (Some(actions), None)
+    } else {
+        (None, Some(actions))
+    };
     div()
         .relative()
         .size_full()
@@ -161,6 +186,7 @@ pub(super) fn render(
                 .size_full()
                 .flex()
                 .flex_col()
+                .items_center()
                 .gap_3()
                 .px(px(46.))
                 .py(px(30.))
@@ -168,7 +194,9 @@ pub(super) fn render(
                     div()
                         .flex()
                         .flex_1()
+                        .w_full()
                         .min_h(px(0.))
+                        .when(map_browser, |pane| pane.max_w(px(800.)).my_4())
                         .flex_col()
                         .border_1()
                         .border_color(border)
@@ -198,10 +226,14 @@ pub(super) fn render(
                                         .min_w(px(0.))
                                         .flex_col()
                                         .gap_2()
-                                        .children(
-                                            (!filters.is_empty())
-                                                .then(|| div().flex().gap_2().children(filters)),
-                                        )
+                                        .children((!filters.is_empty()).then(|| {
+                                            div()
+                                                .flex()
+                                                .gap_2()
+                                                .border_b_1()
+                                                .border_color(rgba(0x5268d850))
+                                                .children(filters)
+                                        }))
                                         .child(
                                             div()
                                                 .id("skirmish-settings")
@@ -209,7 +241,7 @@ pub(super) fn render(
                                                 .flex_1()
                                                 .min_h(px(0.))
                                                 .flex_col()
-                                                .gap_2()
+                                                .when(!map_browser, |list| list.gap_2())
                                                 .overflow_y_scroll()
                                                 .children(main),
                                         ),
@@ -229,15 +261,9 @@ pub(super) fn render(
                                                 .children(honors)
                                         }),
                                 ),
-                        ),
+                        )
+                        .children(panel_actions),
                 )
-                .child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .gap_3()
-                        .children(primary)
-                        .children(footer),
-                ),
+                .children(outer_actions.map(|row| row.w_full())),
         )
 }

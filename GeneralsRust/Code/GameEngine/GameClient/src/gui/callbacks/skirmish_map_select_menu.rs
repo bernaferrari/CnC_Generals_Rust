@@ -160,6 +160,9 @@ fn populate_map_list(state: &mut SkirmishMapSelectState) {
         populate_map_listbox(widget, false, false, map_to_select);
         populate_map_listbox_no_reset(widget, false, true, map_to_select);
     }
+    if widget.selected_item().is_none() && !widget.items().is_empty() {
+        let _ = widget.select_index(0, KeyModifiers::none());
+    }
     state.selected_map = widget
         .selected_item()
         .and_then(|item| match item.data.as_ref() {
@@ -275,6 +278,8 @@ pub fn skirmish_map_select_menu_init(
         let setup_handle = get_skirmish_setup(effects.window_manager_owner);
 
         let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+        state.use_system_maps = setup.use_system_maps();
+        state.selected_map = None;
         if !setup.selected_map().is_empty() {
             state.selected_map = Some(setup.selected_map().to_string());
         } else if !setup.lobby().get_map().is_empty() {
@@ -282,18 +287,11 @@ pub fn skirmish_map_select_menu_init(
         }
     }
 
-    if let Some(map_name) = state.selected_map.as_ref() {
-        let cache = get_map_cache_manager();
-        if let Ok(cache_guard) = cache.lock() {
-            if let Some(meta) = cache_guard.find_map(map_name) {
-                state.use_system_maps = meta.is_official;
-            }
-        };
-    } else {
-        let setup_handle = get_skirmish_setup(effects.window_manager_owner);
-
-        let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-        state.use_system_maps = setup.use_system_maps();
+    if let Ok(mut cache) = get_map_cache_manager().lock() {
+        cache.update_cache();
+        if let Some(meta) = state.selected_map.as_deref().and_then(|map| cache.find_map(map)) {
+            state.use_system_maps = meta.is_official;
+        }
     }
 
     for button_id in state.start_position_ids {
@@ -306,8 +304,11 @@ pub fn skirmish_map_select_menu_init(
         }
     }
 
-    if let Ok(mut cache) = get_map_cache_manager().lock() {
-        cache.update_cache();
+    populate_map_list(&mut state);
+    if state.selected_map.is_none() && !state.use_system_maps {
+        // Keep the Unofficial tab available, but do not open on an empty list.
+        state.use_system_maps = true;
+        populate_map_list(&mut state);
     }
 
     set_radio_selected(
@@ -321,8 +322,6 @@ pub fn skirmish_map_select_menu_init(
         !state.use_system_maps,
     );
 
-    populate_map_list(&mut state);
-    update_selected_map(&mut state);
     effects
         .with_manager(|receiving_manager, effects| update_preview(&mut state, receiving_manager));
     effects.with_manager(|manager, _effects| {

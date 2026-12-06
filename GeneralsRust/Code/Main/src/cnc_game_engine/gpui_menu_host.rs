@@ -110,7 +110,7 @@ fn compose_button_strip(
 
 struct MenuArtCache {
     directory: tempfile::TempDir,
-    images: BTreeMap<String, Option<PathBuf>>,
+    images: BTreeMap<(String, bool), Option<PathBuf>>,
     buttons: Option<ButtonArtwork>,
 }
 
@@ -167,8 +167,8 @@ impl GpuiMenuHost {
     fn add_menu_artwork(
         &mut self,
         screen: &mut MenuScreen,
-        client: &game_client::core::GameClient,
-        world: &gamelogic::system::engine_stores::WorldServices,
+        client: &mut game_client::core::GameClient,
+        world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
         assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
     ) {
         let styled_buttons = screen.uses_shell_scene() || screen.uses_skirmish_layout()
@@ -188,14 +188,21 @@ impl GpuiMenuHost {
             });
         }
         let Some(MenuArtCache { directory, images, buttons }) = &mut self.menu_artwork else { return };
-        let mut export = |name: &str| {
+        let mut export = |name: &str, use_legacy_images: bool| {
             let index = images.len();
             images
-                .entry(name.to_owned())
+                .entry((name.to_owned(), use_legacy_images))
                 .or_insert_with(|| {
                     let path = directory.path().join(format!("{index}.png"));
-                    if let Some(image) = client.receiving_ui_image(name)
-                        && write_menu_artwork(image, assets, &path)
+                    let write = |image: &mut game_client::display::image::Image| {
+                        let _ = gamelogic::system::engine_stores::with_world_services(world, || {
+                            image.ensure_image_data_loaded()
+                        });
+                        write_menu_artwork(image, assets, &path)
+                    };
+                    if !use_legacy_images
+                        && let Some(image) = client.receiving_ui_image_mut(name)
+                        && write(image)
                     {
                         return Some(path);
                     }
@@ -205,8 +212,14 @@ impl GpuiMenuHost {
                         collection.downcast_ref::<parking_lot::RwLock<
                             game_client::display::image::ImageCollection,
                         >>()
-                    }) && let Some(image) = collection.read().find_image_by_name(name)
-                        && write_menu_artwork(image, assets, &path)
+                    }) && let Some(image) = collection.write().find_image_by_name_mut(name)
+                        && write(image)
+                    {
+                        return Some(path);
+                    }
+                    if use_legacy_images
+                        && let Some(image) = client.receiving_ui_image_mut(name)
+                        && write(image)
                     {
                         return Some(path);
                     }
@@ -222,31 +235,32 @@ impl GpuiMenuHost {
                 .clone()
         };
         if styled_buttons {
+            let mut export_button = |name: &str| export(name, false);
             if buttons.is_none()
-                && let Some(normal) = compose_button_strip("Buttons", directory.path(), &mut export)
+                && let Some(normal) = compose_button_strip("Buttons", directory.path(), &mut export_button)
             {
                 *buttons = Some(ButtonArtwork {
                     normal,
-                    highlighted: compose_button_strip("Buttons-HiLite", directory.path(), &mut export),
-                    pressed: compose_button_strip("Buttons-Pushed", directory.path(), &mut export),
-                    disabled: compose_button_strip("Buttons-Disabled", directory.path(), &mut export),
+                    highlighted: compose_button_strip("Buttons-HiLite", directory.path(), &mut export_button),
+                    pressed: compose_button_strip("Buttons-Pushed", directory.path(), &mut export_button),
+                    disabled: compose_button_strip("Buttons-Disabled", directory.path(), &mut export_button),
                 });
             }
             screen.button_art = buttons.clone();
         }
         if screen.uses_skirmish_layout() {
-            screen.frame_art = export("MainMenuRuler");
+            screen.frame_art = export("MainMenuRuler", false);
         }
         for control in &mut screen.controls {
             match control {
-                MenuControl::ScoreSummary(score) => score.resolve_artwork(&mut export),
+                MenuControl::ScoreSummary(score) => score.resolve_artwork(|name| export(name, false)),
                 MenuControl::BattleHonors(honors) => {
                     for honor in honors {
-                        honor.image = export(&honor.image_name);
+                        honor.image = export(&honor.image_name, true);
                     }
                 }
                 MenuControl::MapPreview(preview) => {
-                    preview.image = preview.image_name.as_deref().and_then(&mut export);
+                    preview.image = preview.image_name.as_deref().and_then(|name| export(name, false));
                 }
                 _ => {}
             }
@@ -344,7 +358,7 @@ impl CnCGameEngine {
                 let logo = self.game_client.receiving_ui_image("GeneralsLogo");
                 menu.add_shell_backdrop(&mut screen, logo, &self.application_assets);
                 menu.add_menu_artwork(
-                    &mut screen, &self.game_client, &self.game_logic.world_services,
+                    &mut screen, &mut self.game_client, &self.game_logic.world_services,
                     &self.application_assets,
                 );
                 menu.poll(&self.window, &screen)

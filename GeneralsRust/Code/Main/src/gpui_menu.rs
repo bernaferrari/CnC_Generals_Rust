@@ -718,7 +718,10 @@ impl Render for MenuView {
             };
             let event = event.clone();
             let list_row = matches!(event, MenuAction::Select { .. });
-            let indicator = match selected.filter(|_| !checkbox && !list_row) {
+            let map_filter = matches!(&event, MenuAction::Press(name)
+                if name.ends_with("SkirmishMapSelectMenu.wnd:RadioButtonSystemMaps")
+                || name.ends_with("SkirmishMapSelectMenu.wnd:RadioButtonUserMaps"));
+            let indicator = match selected.filter(|_| !checkbox && !list_row && !map_filter) {
                 Some(true) => "● ",
                 Some(false) => "○ ",
                 None => "",
@@ -752,6 +755,12 @@ impl Render for MenuView {
                         .border_color(colors.primary)
                         .bg(rgba(0x101d32de))
                         .text_center()
+                })
+                .when(map_filter, |tab| {
+                    tab.px_3().py_1().text_sm().border_t_0().border_b_2()
+                        .border_color(if *selected == Some(true) { rgba(0x58a5faff) } else { rgba(0x00000000) })
+                        .bg(rgba(0x00000000))
+                        .text_color(if *selected == Some(true) { colors.foreground } else { colors.muted_foreground })
                 })
                 .when(list_row, |row| {
                     row.w_full()

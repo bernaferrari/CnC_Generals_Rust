@@ -543,7 +543,7 @@ impl Image {
         }
     }
 
-    fn ensure_image_data_loaded(&mut self) -> Result<(), GameImageError> {
+    pub fn ensure_image_data_loaded(&mut self) -> Result<(), GameImageError> {
         if self.image_data.is_some() {
             return Ok(());
         }
