@@ -1649,23 +1649,32 @@ pub(in super::super) fn apply_logic_player_list_relationships(
     }
 }
 
-pub(in super::super) fn load_multiplayer_scripts_scb(
-    files: &std::sync::Mutex<game_engine::common::system::file_system::FileSystem>,
-) -> Option<ScriptList> {
+pub(in super::super) fn load_multiplayer_scripts_scb(world: &GameLogic) -> Option<ScriptList> {
     use game_engine::common::system::DataChunkInput;
     use game_engine::common::system::file::FileAccess;
-    use gamelogic::scripting::chunk_codec::active_script_list_reader;
-    use generals_sim::scripting::chunk_codec::parse_player_scripts_list_chunk;
+    use generals_sim::scripting::chunk_codec::{ScriptListReadInfo, parse_player_scripts_list_chunk};
 
     const VIRTUAL: &str = "Data\\Scripts\\MultiplayerScripts.scb";
-    let data = files
+    let common = world.world_services.common();
+    let data = common
+        .application
+        .file_system
         .lock()
         .ok()?
         .open_mounted_file(VIRTUAL, FileAccess::READ.combine(FileAccess::BINARY))?
         .read_entire_and_close()
         .ok()?;
-    let mut input = DataChunkInput::new(data);
-    let mut read_info = active_script_list_reader();
+    // Both the script opcode table and the decoded names belong to the
+    // interpreter receiving the scenario.
+    let templates = world.script_interpreter()?.template_lookup();
+    let mut names = common
+        .name_key_namespace
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let mut input = DataChunkInput::with_namespace(data, &mut names);
+    let services = world.world_services.clone();
+    let mut read_info =
+        ScriptListReadInfo::with_templates(templates, move || services.allocate_script_group());
     input.register_parser("PlayerScriptsList", "", parse_player_scripts_list_chunk);
     if !input.parse(&mut read_info) {
         return None;

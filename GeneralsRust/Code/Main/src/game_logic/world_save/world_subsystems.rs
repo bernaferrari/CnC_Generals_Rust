@@ -535,8 +535,7 @@ if let Ok(mut list) = __arc_bind.write() {
         if !self.install_multiplayer_scripts {
             return;
         }
-        let files = &self.world_services.common().application.file_system;
-        let Some(scripts) = load_multiplayer_scripts_scb(files) else {
+        let Some(scripts) = load_multiplayer_scripts_scb(self) else {
             return;
         };
         let mut next = scripts.get_script();
@@ -1805,31 +1804,44 @@ mod replay_script_file_tests {
         system::{DataChunkOutput, local_file_system::LocalFileSystem},
     };
 
+    use generals_sim::scripting::{
+        chunk_codec::write_scripts_data_chunk,
+        program::{Condition, ConditionType, OrCondition, Script, ScriptAction, ScriptActionType},
+    };
+
     fn replay_with_victory_script(name: &str) -> (tempfile::TempDir, GameLogic) {
         let root = tempfile::tempdir().unwrap();
         let scripts = root.path().join("Data/Scripts");
         std::fs::create_dir_all(&scripts).unwrap();
-        let mut chunks = DataChunkOutput::new();
-        chunks.open_data_chunk("PlayerScriptsList", 1);
-        chunks.open_data_chunk("ScriptList", 1);
-        chunks.open_data_chunk("Script", 2);
-        for text in [name, "", "", ""] {
-            chunks.write_ascii_string(text);
-        }
-        for value in [0, 0, 1, 1, 1, 0] {
-            chunks.write_byte(value);
-        }
-        chunks.write_int(1);
-        for _ in 0..3 {
-            chunks.close_data_chunk();
-        }
-        std::fs::write(scripts.join("MultiplayerScripts.scb"), chunks.into_ckmp_bytes()).unwrap();
-
         let app = CommonServicesScope::new();
         let mut files = app.services().application.file_system.lock().unwrap();
         files.ensure_backend(LocalFileSystem::new).add_search_path(root.path());
         drop(files);
         let mut world = GameLogic::new();
+
+        let mut branch = OrCondition::new();
+        branch.set_first_and_condition(Some(Box::new(Condition::new(
+            ConditionType::MultiplayerAlliedVictory,
+        ))));
+        let script = Script {
+            script_name: name.to_owned(),
+            is_active: false,
+            delay_evaluation_seconds: 1,
+            condition: Some(Box::new(branch)),
+            action: Some(Box::new(ScriptAction::new(ScriptActionType::Victory))),
+            ..Script::new()
+        };
+        let mut list = ScriptList::new();
+        list.append_script(Box::new(script));
+
+        let templates = world.script_interpreter().unwrap().template_lookup();
+        let bytes = {
+            let mut names = world.world_services.common().name_key_namespace.lock().unwrap();
+            let mut chunks = DataChunkOutput::with_namespace(&mut names);
+            write_scripts_data_chunk(&mut chunks, &[Some(&list)], &templates);
+            chunks.into_ckmp_bytes()
+        };
+        std::fs::write(scripts.join("MultiplayerScripts.scb"), bytes).unwrap();
         world.set_install_multiplayer_scripts(true);
         (root, world)
     }
@@ -1878,6 +1890,12 @@ mod replay_script_file_tests {
                 .find_script_clone_by_name(name)
                 .unwrap();
             assert_eq!(script.frame_to_evaluate_at, frame);
+            assert_eq!(
+                script.get_or_condition().unwrap().get_first_and_condition().unwrap()
+                    .get_condition_type(),
+                ConditionType::MultiplayerAlliedVictory,
+            );
+            assert_eq!(script.get_action().unwrap().get_action_type(), ScriptActionType::Victory);
         }
     }
 }
