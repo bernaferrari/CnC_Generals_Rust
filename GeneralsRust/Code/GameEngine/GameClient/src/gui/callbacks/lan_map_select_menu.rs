@@ -41,29 +41,13 @@ pub(crate) struct LanMapSelectState {
     use_system_maps: bool,
 }
 
-#[cfg(test)]
-thread_local! {
-    static TEST_LAN_MAP_SELECT_STATE: std::cell::OnceCell<Arc<Mutex<LanMapSelectState>>> =
-        const { std::cell::OnceCell::new() };
-}
-
 fn map_select_state_on_owner(
     owner: Option<&crate::gui::window_manager::WindowManagerOwner>,
 ) -> Arc<Mutex<LanMapSelectState>> {
     if let Some(owner) = owner {
         return owner.lan_map_select_state_handle();
     }
-    #[cfg(test)]
-    {
-        return TEST_LAN_MAP_SELECT_STATE.with(|cell| {
-            cell.get_or_init(|| Arc::new(Mutex::new(LanMapSelectState::default())))
-                .clone()
-        });
-    }
-    #[cfg(not(test))]
-    {
-        Arc::new(Mutex::new(LanMapSelectState::default()))
-    }
+    Arc::new(Mutex::new(LanMapSelectState::default()))
 }
 
 fn map_select_state(owner: Option<&crate::gui::window_manager::WindowManagerOwner>) -> Arc<Mutex<LanMapSelectState>> {

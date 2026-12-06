@@ -46,33 +46,16 @@ pub(crate) struct SkirmishMapSelectState {
     use_system_maps: bool,
 }
 
-#[cfg(test)]
-thread_local! {
-    static TEST_SKIRMISH_MAP_SELECT_STATE: std::cell::OnceCell<
-        Arc<Mutex<SkirmishMapSelectState>>,
-    > = const { std::cell::OnceCell::new() };
-}
-
 fn map_select_state_on_owner(
     owner: Option<&crate::gui::window_manager::WindowManagerOwner>,
 ) -> Arc<Mutex<SkirmishMapSelectState>> {
     if let Some(owner) = owner {
         return owner.skirmish_map_select_state_handle();
     }
-    #[cfg(test)]
-    {
-        return TEST_SKIRMISH_MAP_SELECT_STATE.with(|cell| {
-            cell.get_or_init(|| Arc::new(Mutex::new(SkirmishMapSelectState::default())))
-                .clone()
-        });
-    }
-    #[cfg(not(test))]
-    {
-        // A scratch state would silently discard the overlay selection.
-        panic!(
-            "skirmish map-select state requires a WindowManagerOwner or live GameClient; no process scratch"
-        );
-    }
+    // A scratch state would silently discard the overlay selection.
+    panic!(
+        "skirmish map-select state requires a WindowManagerOwner or live GameClient; no process scratch"
+    );
 }
 
 fn name_to_id(name: &str) -> i32 {
