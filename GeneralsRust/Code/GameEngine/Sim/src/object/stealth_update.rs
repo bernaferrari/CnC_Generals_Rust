@@ -62,3 +62,24 @@ impl StealthUpdateRuntime {
         }
     }
 }
+
+
+/// C++ PartitionManager.cpp:5469–5535. Resolve the exceptional facts only for
+/// the branch that reads them. A disguiser without a proven apparent player
+/// does not count as hidden for enemy acquisition.
+pub fn partition_stealth_hides<E>(
+    stealthed: bool,
+    detected: bool,
+    disguiser: bool,
+    disguise_is_enemy: impl FnOnce() -> Result<Option<bool>, E>,
+    enemy_occupants_are_hidden: impl FnOnce() -> Result<bool, E>,
+) -> Result<bool, E> {
+    if stealthed && !detected {
+        if !disguiser {
+            return Ok(true);
+        }
+        Ok(disguise_is_enemy()? == Some(false))
+    } else {
+        enemy_occupants_are_hidden()
+    }
+}

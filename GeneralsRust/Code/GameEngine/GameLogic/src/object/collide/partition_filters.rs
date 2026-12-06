@@ -614,211 +614,105 @@ impl super::partition_manager::PartitionFilter for PartitionFilterRejectByObject
 // PartitionFilterStealthedAndUndetected
 // ---------------------------------------------------------------------------
 
-/// Accept or reject stealthed-and-undetected objects (based on `allow` flag).
-/// Matches C++ PartitionFilterStealthedAndUndetected.
-pub struct PartitionFilterStealthedAndUndetected {
-    #[allow(dead_code)]
-    obj_id: ObjectId,
-    allow: bool,
-}
+/// C++ stealth filter with objects and lookups borrowed from the driving search.
+pub(crate) fn partition_target_is_hidden(
+    source: &crate::object::Object,
+    target: &crate::object::Object,
+    player_by_id: &dyn Fn(crate::common::Int) -> Option<Arc<std::sync::RwLock<crate::player::Player>>>,
+    object_by_id: &dyn Fn(ObjectId) -> Option<Arc<std::sync::RwLock<crate::object::Object>>>,
+) -> Result<bool, String> {
+    generals_sim::object::stealth_update::partition_stealth_hides(
+        target.is_stealthed(),
+        target.test_status(ObjectStatusTypes::Detected),
+        target.is_kind_of(KindOf::Disguiser),
+        || {
+            if !target.test_status(ObjectStatusTypes::Disguised) {
+                return Ok(None);
+            }
+            let Some(disguise_player) = target.disguised_player_index().and_then(player_by_id) else {
+                return Ok(None);
+            };
+            let Some(apparent_team) = disguise_player
+                .try_read()
+                .map_err(|_| "disguise player borrowed")?
+                .get_default_team()
+            else {
+                return Ok(None);
+            };
+            let Some(observer) = source
+                .get_controlling_player_id()
+                .and_then(|id| player_by_id(id as i32))
+            else {
+                return Ok(None);
+            };
+            let observer = observer.try_read().map_err(|_| "stealth observer borrowed")?;
+            let apparent_team = apparent_team.try_read().map_err(|_| "disguise team borrowed")?;
+            Ok(Some(observer.get_relationship_with_team(&apparent_team) == Relationship::Enemies))
+        },
+        || {
+            let Some(contain) = target.get_contain() else {
+                return Ok(false);
+            };
+            let contain = contain.try_lock().map_err(|_| "stealth container borrowed")?;
+            let count = contain.get_contain_count();
+            if count == 0 || contain.get_stealth_units_contained() != count {
+                return Ok(false);
+            }
 
-/// Borrowed observation dependencies from one actual simulation owner.
-pub(crate) struct StealthFilterContext<'a> {
-    pub(crate) source: &'a crate::object::Object,
-    pub(crate) source_player: &'a crate::player::Player,
-    pub(crate) players: &'a crate::player::PlayerList,
-    pub(crate) object_by_id:
-        &'a dyn Fn(ObjectId) -> Option<Arc<std::sync::RwLock<crate::object::Object>>>,
-}
-
-impl PartitionFilterStealthedAndUndetected {
-    pub fn new(obj_id: ObjectId, allow: bool) -> Self {
-        Self { obj_id, allow }
-    }
-
-    fn with_source<R>(
-        &self,
-        context: Option<&StealthFilterContext<'_>>,
-        f: impl FnOnce(&crate::object::Object, &crate::player::Player) -> R,
-    ) -> Option<R> {
-        if let Some(context) = context {
-            return (context.source.get_id() == self.obj_id)
-                .then(|| f(context.source, context.source_player));
-        }
-        // Wave 266: empty dual-world → None.
-        if dual_world_registry_unavailable() {
-            return None;
-        }
-
-        crate::object::registry::OBJECT_REGISTRY
-            .get_object(self.obj_id)
-            .and_then(|source| {
-                let source = source.read().ok()?;
-                source.with_controlling_player(|player| f(&source, player))
-            })
-    }
-
-    fn disguised_as_enemy_for_source(
-        &self,
-        target: &crate::object::Object,
-        context: Option<&StealthFilterContext<'_>>,
-    ) -> Option<bool> {
-        if !target.test_status(ObjectStatusTypes::Disguised) {
-            return None;
-        }
-
-        let disguised_player_index = target.disguised_player_index()?;
-
-        self.with_source(context, |_, source_player| {
-            let other_player = if let Some(context) = context {
-                context.players.get_player(disguised_player_index).cloned()
+            let Some(first) = contain.get_contained_objects().first().copied() else {
+                return Ok(false);
+            };
+            // The searching object can itself be the first passenger.
+            let first_detected = if first == source.get_id() {
+                source.test_status(ObjectStatusTypes::Detected)
+            } else if let Some(first) = object_by_id(first) {
+                first.try_read().map_err(|_| "stealth passenger borrowed")?
+                    .test_status(ObjectStatusTypes::Detected)
             } else {
-                ThePlayerList()
-                    .read()
-                    .ok()
-                    .and_then(|list| list.get_player(disguised_player_index).cloned())
+                return Ok(false);
             };
-            let Some(other_team) =
-                other_player.and_then(|player| player.read().ok()?.get_default_team())
+            if first_detected {
+                return Ok(false);
+            }
+
+            let Some(observer) = source
+                .get_controlling_player_id()
+                .and_then(|id| player_by_id(id as i32))
             else {
-                return None;
+                return Ok(false);
             };
-            let Ok(other_team) = other_team.read() else {
-                return None;
+            let observer_guard = observer.try_read().map_err(|_| "stealth observer borrowed")?;
+            let Some(apparent) = contain.apparent_controlling_player_for_owner(
+                target,
+                Some(&observer_guard),
+                player_by_id,
+            ) else {
+                return Ok(false);
             };
-
-            Some(source_player.get_relationship_with_team(&other_team) == Relationship::Enemies)
-        })
-        .flatten()
-    }
-
-    fn neutral_container_hides_enemy_stealth_units(
-        &self,
-        target: &crate::object::Object,
-        context: Option<&StealthFilterContext<'_>>,
-    ) -> bool {
-        let Some(contain) = target.get_contain() else {
-            return false;
-        };
-        let Ok(contain) = contain.lock() else {
-            return false;
-        };
-        let contain_count = contain.get_contain_count();
-        if contain_count == 0 || contain.get_stealth_units_contained() != contain_count {
-            return false;
-        }
-
-        let Some(first_member) =
-            contain
-                .get_contained_objects()
-                .first()
-                .and_then(|id| match context {
-                    Some(context) => (context.object_by_id)(*id),
-                    None => crate::helpers::TheGameLogic::find_object_by_id(*id),
-                })
-        else {
-            return false;
-        };
-        if first_member
-            .read()
-            .ok()
-            .map(|guard| guard.test_status(ObjectStatusTypes::Detected))
-            .unwrap_or(true)
-        {
-            return false;
-        }
-
-        self.with_source(context, |source_object, source_player_guard| {
-            let Some(victim_player) =
-                contain.get_apparent_controlling_player(Some(source_player_guard))
-            else {
-                return false;
+            let apparent_team = if Arc::ptr_eq(&apparent, &observer) {
+                observer_guard.get_default_team()
+            } else {
+                apparent.try_read().map_err(|_| "apparent garrison player borrowed")?
+                    .get_default_team()
             };
-            let Some(victim_team) = victim_player
-                .read()
-                .ok()
-                .and_then(|player| player.get_default_team())
-            else {
-                return false;
+            let (Some(source_team), Some(apparent_team)) = (source.get_team(), apparent_team) else {
+                return Ok(false);
             };
-            let Ok(victim_team) = victim_team.read() else {
-                return false;
-            };
-
-            let Some(source_team) = source_object.get_team() else {
-                return false;
-            };
-            let Ok(source_team) = source_team.read() else {
-                return false;
-            };
-            let relationship = if source_team.get_id() == victim_team.get_id() {
+            if Arc::ptr_eq(&source_team, &apparent_team) {
+                return Ok(false);
+            }
+            let source_team = source_team.try_read().map_err(|_| "stealth source team borrowed")?;
+            let apparent_team = apparent_team.try_read().map_err(|_| "apparent garrison team borrowed")?;
+            let relation = if source_team.get_id() == apparent_team.get_id() {
                 Relationship::Allies
             } else {
                 source_team
-                    .override_relationship_with_team(&victim_team)
-                    .unwrap_or_else(|| source_player_guard.get_relationship_with_team(&victim_team))
+                    .override_relationship_with_team(&apparent_team)
+                    .unwrap_or_else(|| observer_guard.get_relationship_with_team(&apparent_team))
             };
-            relationship == Relationship::Enemies
-        })
-        .unwrap_or(false)
-    }
-}
-
-impl PartitionFilterStealthedAndUndetected {
-    pub(crate) fn allow_with_context(
-        &self,
-        obj: &dyn GameObject,
-        context: &StealthFilterContext<'_>,
-    ) -> bool {
-        if context.source.get_id() != self.obj_id {
-            return false;
-        }
-        self.allow_using(obj, Some(context))
-    }
-
-    fn allow_using(
-        &self,
-        obj: &dyn GameObject,
-        context: Option<&StealthFilterContext<'_>>,
-    ) -> bool {
-        if let Some(handle) = obj.as_object_handle() {
-            if let Ok(guard) = handle.read() {
-                let stealthed = guard.test_status(ObjectStatusTypes::Stealthed);
-                let detected = guard.test_status(ObjectStatusTypes::Detected);
-
-                if stealthed && !detected {
-                    if !guard.is_kind_of(KindOf::Disguiser) {
-                        return self.allow;
-                    }
-                    if let Some(disguised_as_enemy) =
-                        self.disguised_as_enemy_for_source(&guard, context)
-                    {
-                        return if disguised_as_enemy {
-                            !self.allow
-                        } else {
-                            self.allow
-                        };
-                    }
-                    return !self.allow;
-                }
-
-                if self.neutral_container_hides_enemy_stealth_units(&guard, context) {
-                    return self.allow;
-                }
-            }
-        }
-        !self.allow
-    }
-}
-
-impl super::partition_manager::PartitionFilter for PartitionFilterStealthedAndUndetected {
-    fn allow(&self, obj: &dyn GameObject) -> bool {
-        self.allow_using(obj, None)
-    }
-
-    fn debug_name(&self) -> &'static str {
-        "PartitionFilterStealthedAndUndetected"
-    }
+            Ok(relation == Relationship::Enemies)
+        },
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -1865,9 +1759,11 @@ mod tests {
             self.stealth_units
         }
 
-        fn get_apparent_controlling_player(
+        fn apparent_controlling_player_for_owner(
             &self,
-            _observing_player: Option<&Player>,
+            _owner: &Object,
+            _observer: Option<&Player>,
+            _player: &dyn Fn(crate::common::Int) -> Option<Arc<RwLock<Player>>>,
         ) -> Option<Arc<RwLock<Player>>> {
             Some(Arc::clone(&self.apparent_player))
         }
@@ -2214,18 +2110,12 @@ mod tests {
             ObjectStatusMaskType::STEALTHED | ObjectStatusMaskType::DISGUISED,
             true,
         );
-        let source_player = Player::new(0);
-        let players = crate::player::PlayerList::new();
-        let source_guard = source.read().unwrap();
-        let lookup = |_id| None;
-        let context = StealthFilterContext {
-            source: &source_guard,
-            source_player: &source_player,
-            players: &players,
-            object_by_id: &lookup,
-        };
-        let filter = PartitionFilterStealthedAndUndetected::new(source_guard.get_id(), true);
-        assert!(!filter.allow_with_context(&target, &context));
+        assert!(!partition_target_is_hidden(
+            &source.read().unwrap(),
+            &target.read().unwrap(),
+            &|_| None,
+            &|_| None,
+        ).unwrap());
     }
 
     #[test]
@@ -2276,18 +2166,15 @@ mod tests {
         ]);
         let lookup = |id| objects.get(&id).cloned();
         let source_guard = source.read().unwrap();
-        let player_guard = player0.read().unwrap();
-        let context = StealthFilterContext {
-            source: &source_guard,
-            source_player: &player_guard,
-            players: &players,
-            object_by_id: &lookup,
+        let hidden = || {
+            partition_target_is_hidden(
+                &source_guard,
+                &container.read().unwrap(),
+                &|id| players.get_player(id).cloned(),
+                &lookup,
+            ).unwrap()
         };
-        let allow_filter = PartitionFilterStealthedAndUndetected::new(source_guard.get_id(), true);
-        let reject_filter =
-            PartitionFilterStealthedAndUndetected::new(source_guard.get_id(), false);
-        assert!(allow_filter.allow_with_context(&container, &context));
-        assert!(!reject_filter.allow_with_context(&container, &context));
+        assert!(hidden());
         let ordered_contain: Arc<Mutex<dyn ContainModuleInterface>> =
             Arc::new(Mutex::new(TestStealthContain {
                 contained: vec![93_203, 93_204],
@@ -2299,17 +2186,15 @@ mod tests {
             .unwrap()
             .set_contain(Some(ordered_contain));
         assert!(
-            allow_filter.allow_with_context(&container, &context),
+            hidden(),
             "CPP inspects first passenger, not the detected second passenger"
         );
-        assert!(!reject_filter.allow_with_context(&container, &context));
         // CPP PartitionManager.cpp5520 reads the first actual passenger's detection.
         passenger
             .write()
             .unwrap()
             .set_status(ObjectStatusMaskType::DETECTED, true);
-        assert!(!allow_filter.allow_with_context(&container, &context));
-        assert!(reject_filter.allow_with_context(&container, &context));
+        assert!(!hidden());
         passenger
             .write()
             .unwrap()
@@ -2319,7 +2204,6 @@ mod tests {
             .write()
             .unwrap()
             .set_override_team_relationship(32, Relationship::Allies);
-        assert!(!allow_filter.allow_with_context(&container, &context));
-        assert!(reject_filter.allow_with_context(&container, &context));
+        assert!(!hidden());
     }
 }

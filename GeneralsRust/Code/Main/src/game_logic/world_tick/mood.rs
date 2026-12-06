@@ -161,83 +161,6 @@ impl GameLogic {
             if !is_enemy {
                 continue;
             }
-            // C++ PartitionFilterStealthedAndUndetected, m_allow false.
-            // A disguiser disguised as an enemy is visible. Friendly or
-            // undisguised-as-ally is hidden. An undisguised disguiser is not.
-            if obj.status.stealthed && !obj.status.detected {
-                let disguiser = obj.is_kind_of(crate::game_logic::KindOf::Disguiser);
-                let hidden = if !disguiser {
-                    true
-                } else if obj.status.disguised {
-                    // No resolved disguise player is visible (`return !m_allow`).
-                    // Hide only when the disguise player's team is not an enemy,
-                    // including an allied other faction. Same-faction FFA stays visible.
-                    if let Some(apparent) = obj.disguise_as_team {
-                        let other = self
-                            .players
-                            .values()
-                            .find(|p| {
-                                p.team == apparent
-                                    && obj.owner_player_id.is_none_or(|id| p.id != id)
-                            })
-                            .or_else(|| self.players.values().find(|p| p.team == apparent));
-                        if let (Some(src), Some(tgt)) = (me.owner_player_id, other.map(|p| p.id)) {
-                            Self::object_relationship_from_owners(
-                                &self.team_factory,
-                                &self.players,
-                                Some(src),
-                                "",
-                                Some(tgt),
-                                "",
-                            ) != game_engine::common::game_common::Relationship::Enemies
-                        } else {
-                            false
-                        }
-                    } else {
-                        false
-                    }
-                } else {
-                    false
-                };
-                if hidden {
-                    continue;
-                }
-            } else {
-                let occupants = obj.contained_units();
-                if !occupants.is_empty()
-                    && occupants.iter().all(|id| {
-                        self.objects
-                            .get(id)
-                            .is_some_and(|member| member.status.stealthed)
-                    })
-                {
-                    let hidden_garrison = occupants
-                        .first()
-                        .and_then(|id| self.objects.get(id))
-                        .is_some_and(|member| {
-                            if member.status.detected {
-                                return false;
-                            }
-                            let Some(src) = me.owner_player_id else {
-                                return false;
-                            };
-                            let Some(tgt) = member.owner_player_id else {
-                                return false;
-                            };
-                            Self::object_relationship_from_owners(
-                                &self.team_factory,
-                                &self.players,
-                                Some(src),
-                                "",
-                                Some(tgt),
-                                "",
-                            ) == game_engine::common::game_common::Relationship::Enemies
-                        });
-                    if hidden_garrison {
-                        continue;
-                    }
-                }
-            }
             if me_off != obj.status.off_map {
                 continue;
             }
@@ -306,6 +229,10 @@ impl GameLogic {
                 }
             }
 
+            if self.partition_target_is_hidden(me, obj) {
+                continue;
+            }
+
             if let Some(info) = prio {
                 let cur = self.attack_priority_for_target(info, obj);
                 if cur == 0 {
@@ -344,6 +271,116 @@ impl GameLogic {
         } else {
             best_dist.map(|(id, _)| id)
         }
+    }
+
+    fn partition_target_is_hidden(&self, source: &Object, target: &Object) -> bool {
+        use std::convert::Infallible;
+
+        let hidden = generals_sim::object::stealth_update::partition_stealth_hides(
+            target.status.stealthed,
+            target.status.detected,
+            target.is_kind_of(KindOf::Disguiser),
+            || Ok::<_, Infallible>(self.partition_disguise_is_enemy(source, target)),
+            || Ok(self.partition_container_hides_enemy_occupants(source, target)),
+        );
+        hidden.unwrap_or_else(|never| match never {})
+    }
+
+    fn partition_disguise_is_enemy(&self, source: &Object, target: &Object) -> Option<bool> {
+        if !target.status.disguised || target.disguise_as_template.is_none() {
+            return None;
+        }
+        let observer = source.owner_player_id?;
+        let apparent = target.disguise_as_player_id?;
+        self.players.get(&observer)?;
+        let apparent_team = self.players.get(&apparent)?.default_team_id;
+        let relationship = Self::object_relationship_from_owner_to_team_identity(
+            &self.team_factory,
+            &self.players,
+            Some(observer),
+            Some(apparent),
+            apparent_team,
+            "",
+        );
+        Some(relationship == game_engine::common::game_common::Relationship::Enemies)
+    }
+
+    fn partition_container_hides_enemy_occupants(&self, source: &Object, target: &Object) -> bool {
+        use game_engine::common::game_common::Relationship;
+        if !target.is_garrison_contain() {
+            return false;
+        }
+        let occupants = target.contained_units();
+        let Some(first) = occupants.first().and_then(|id| self.objects.get(id)) else {
+            return false;
+        };
+        if first.status.detected
+            || !occupants.iter().all(|id| {
+                self.objects.get(id).is_some_and(|member| member.status.stealthed)
+            })
+        {
+            return false;
+        }
+        let (Some(observer), Some(controller)) = (source.owner_player_id, target.owner_player_id)
+        else {
+            return false;
+        };
+        let Some(observer_player) = self.players.get(&observer) else {
+            return false;
+        };
+        let Some(controller_player) = self.players.get(&controller) else {
+            return false;
+        };
+        let apparent = if let Some(garrison) = &target.building_data {
+            if generals_sim::garrison::hide_returns_original_controller(
+                garrison.hide_garrisoned_state,
+                garrison.original_team_instance_id.is_some() || garrison.original_team.is_some(),
+                true,
+                true,
+                Self::object_relationship_from_owner_to_team_identity(
+                    &self.team_factory,
+                    &self.players,
+                    Some(controller),
+                    Some(observer),
+                    observer_player.default_team_id,
+                    "",
+                ),
+            ) {
+                if let Some(team_id) = garrison.original_team_instance_id {
+                    self.team_factory
+                        .with_read_without_flushing(|factory| factory.instances().find_by_id(team_id))
+                        .ok()
+                        .flatten()
+                        .and_then(|team| team.read().ok()?.get_controlling_player_id())
+                } else {
+                    garrison.original_garrison_player_id
+                }
+            } else {
+                Some(controller)
+            }
+        } else {
+            Some(controller)
+        };
+        let Some(apparent) = apparent else {
+            return false;
+        };
+        let apparent_player = if apparent == controller {
+            controller_player
+        } else if let Some(player) = self.players.get(&apparent) {
+            player
+        } else {
+            return false;
+        };
+        Self::object_relationship_from_identities(
+            &self.team_factory,
+            &self.players,
+            Some(observer),
+            source.team_instance_id,
+            "",
+            Some(apparent),
+            apparent_player.default_team_id,
+            "",
+        ) == Relationship::Enemies
     }
 
     /// Resolve the actor's admitted Team identity within this session.
@@ -2087,6 +2124,110 @@ mod common_target_parity {
             Some(bid),
             "FROM_BOUNDINGSPHERE_2D ranks nearer hull (building) over nearer center (infantry)"
         );
+    }
+
+    #[test]
+    fn find_closest_enemy_uses_exact_disguise_player_on_the_same_faction() {
+        use crate::game_logic::Player;
+        use game_engine::common::game_common::Relationship;
+        let mut logic = GameLogic::new();
+        let mut observer = Player::new(1, Team::USA, "Observer", true);
+        let mut enemy = Player::new(2, Team::China, "Enemy", false);
+        let same_faction_enemy = Player::new(3, Team::USA, "EnemyUS", false);
+        observer.set_map_relationship(2, Relationship::Enemies);
+        observer.set_map_relationship(3, Relationship::Enemies);
+        enemy.set_map_relationship(1, Relationship::Enemies);
+        logic.add_player(observer);
+        logic.add_player(enemy);
+        logic.add_player(same_faction_enemy);
+
+        let source_id = ObjectId(2740);
+        let mut source = Object::new(ThingTemplate::new("ObserverUnit"), source_id, Team::USA);
+        source.owner_player_id = Some(1);
+        source.set_position(glam::Vec3::ZERO);
+        logic.objects.insert(source_id, source);
+
+        let target_id = ObjectId(2741);
+        let mut template = ThingTemplate::new("CloakedDisguiser");
+        template.add_kind_of(KindOf::Disguiser);
+        let mut target = Object::new(template, target_id, Team::China);
+        target.owner_player_id = Some(2);
+        target.set_position(glam::Vec3::new(20.0, 0.0, 0.0));
+        target.status.stealthed = true;
+        target.status.disguised = true;
+        target.disguise_as_template = Some("CopiedUSAUnit".into());
+        target.disguise_as_team = Some(Team::USA);
+        target.disguise_as_player_id = Some(1);
+        logic.objects.insert(target_id, target);
+
+        assert_eq!(logic.find_closest_enemy(source_id, 100.0, 0), None);
+        logic.objects.get_mut(&target_id).unwrap().disguise_as_player_id = Some(3);
+        assert_eq!(logic.find_closest_enemy(source_id, 100.0, 0), Some(target_id));
+    }
+
+    #[test]
+    fn find_closest_enemy_checks_garrisons_apparent_owner_and_first_passenger() {
+        use crate::game_logic::{
+            BuildingData, BuildingType, ContainModuleKind, ContainModuleMetadata, Player,
+            find_enemy_flags,
+        };
+        use game_engine::common::game_common::Relationship;
+
+        let mut logic = GameLogic::new();
+        let mut observer = Player::new(1, Team::USA, "Observer", true);
+        let mut enemy = Player::new(2, Team::China, "Enemy", false);
+        observer.set_map_relationship(2, Relationship::Enemies);
+        enemy.set_map_relationship(1, Relationship::Enemies);
+        logic.add_player(observer);
+        logic.add_player(enemy);
+
+        let source_id = ObjectId(2742);
+        let mut source = Object::new(ThingTemplate::new("ObserverUnit"), source_id, Team::USA);
+        source.owner_player_id = Some(1);
+        source.set_position(glam::Vec3::ZERO);
+        logic.objects.insert(source_id, source);
+
+        let first_id = ObjectId(2743);
+        let second_id = ObjectId(2744);
+        for id in [first_id, second_id] {
+            let mut rider = Object::new(ThingTemplate::new("StealthRider"), id, Team::China);
+            rider.owner_player_id = Some(2);
+            rider.set_position(glam::Vec3::new(1000.0, 0.0, 0.0));
+            rider.status.stealthed = true;
+            rider.status.detected = id == second_id;
+            logic.objects.insert(id, rider);
+        }
+
+        let target_id = ObjectId(2745);
+        let mut template = ThingTemplate::new("OccupiedGarrison");
+        template.add_kind_of(KindOf::Structure);
+        template.contain_module = ContainModuleMetadata {
+            kind: ContainModuleKind::Garrison,
+            slots: Some(4),
+            ..Default::default()
+        };
+        let mut target = Object::new(template, target_id, Team::China);
+        target.owner_player_id = Some(2);
+        target.set_position(glam::Vec3::new(20.0, 0.0, 0.0));
+        let mut building = BuildingData::new(BuildingType::Bunker);
+        building.garrisoned_units = vec![first_id, second_id];
+        building.max_garrison = 4;
+        target.building_data = Some(building);
+        logic.objects.insert(target_id, target);
+
+        let search = |logic: &GameLogic| {
+            logic.find_closest_enemy(source_id, 100.0, find_enemy_flags::ATTACK_BUILDINGS)
+        };
+        assert_eq!(search(&logic), None, "a detected second rider does not reveal the garrison");
+        logic.objects.get_mut(&first_id).unwrap().status.detected = true;
+        assert_eq!(search(&logic), Some(target_id), "the first rider reveals the garrison");
+        logic.objects.get_mut(&first_id).unwrap().status.detected = false;
+
+        let building = logic.objects.get_mut(&target_id).unwrap().building_data.as_mut().unwrap();
+        building.hide_garrisoned_state = true;
+        building.original_team = Some(Team::USA);
+        building.original_garrison_player_id = Some(1);
+        assert_eq!(search(&logic), Some(target_id), "the apparent original owner is allied");
     }
 
     #[test]

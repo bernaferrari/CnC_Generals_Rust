@@ -115,6 +115,10 @@ impl AI {
         let Some(partition) = ThePartitionManager::get() else {
             return Ok(None);
         };
+        let source_world = source.owning_world_services()
+            .unwrap_or_else(crate::system::engine_stores::active_services);
+        let player_by_id = |id| source_world.players().read().ok()?.get_player(id).cloned();
+        let object_by_id = |id| source_world.object_registry().get_object(id);
         let source_id = source.get_id();
         let source_pos = *source.get_position();
         let candidates = partition.get_objects_in_range_with_borrowed_positions(
@@ -138,7 +142,10 @@ impl AI {
                             target,
                             FROM_BOUNDING_SPHERE_2D,
                         );
-                        target_passes_builtin_filters(source, target, qualifiers)
+                        (target_passes_builtin_filters(source, target, qualifiers)
+                            && !crate::object::collide::partition_filters::partition_target_is_hidden(
+                                source, target, &player_by_id, &object_by_id,
+                            ).unwrap_or(false))
                             .then_some(distance)
                     })
                     .flatten();
@@ -234,8 +241,8 @@ impl AI {
     }
 }
 
-/// Keep short-circuit calls in C++ AI.cpp:613-639 order. Detailed building,
-/// garrison/disguise and obstacle predicates remain tracked in hq-wlrfy.
+/// Keep short-circuit calls in C++ AI.cpp:613-639 order. The search applies
+/// the stealth predicate after these filters and before its optional filter.
 fn target_passes_builtin_filters(source: &Object, target: &Object, qualifiers: u32) -> bool {
     if target.is_effectively_dead()
         || source.is_off_map() != target.is_off_map()
@@ -302,7 +309,7 @@ fn target_passes_builtin_filters(source: &Object, target: &Object, qualifiers: u
     {
         return false;
     }
-    !(target.is_stealthed() && !target.is_detected())
+    true
 }
 
 /// AI.cpp:642-703 selection shared by registry adapters and receiving-world callers.

@@ -136,11 +136,12 @@ impl BorrowedAiWorld<'_> {
         {
             return Ok(None);
         }
-        // CPP also exempts DISGUISED from rejection by STEALTHED.
-        if target.is_stealthed()
-            && !target.is_detected()
-            && !target.test_status(ObjectStatusTypes::Disguised)
-        {
+        if crate::object::collide::partition_filters::partition_target_is_hidden(
+            source,
+            &target,
+            &|id| self.player(id),
+            &|id| self.object(id),
+        )? {
             return Ok(None);
         }
         Ok(Some(distance))

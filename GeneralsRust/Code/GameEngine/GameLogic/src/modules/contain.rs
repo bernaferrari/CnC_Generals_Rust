@@ -477,9 +477,18 @@ pub trait ContainModuleInterface: Send + Sync + std::fmt::Debug {
     /// Open/Transport retain the original default of no apparent controller.
     fn get_apparent_controlling_player_with_world(
         &self,
+        owner: &Object,
+        observing_player: Option<&Player>,
+        world: &dyn crate::modules::ai_world::AiWorld,
+    ) -> Option<Arc<RwLock<Player>>> {
+        self.apparent_controlling_player_for_owner(owner, observing_player, &|id| world.player(id))
+    }
+
+    fn apparent_controlling_player_for_owner(
+        &self,
         _owner: &Object,
         _observing_player: Option<&Player>,
-        _world: &dyn crate::modules::ai_world::AiWorld,
+        _player_by_id: &dyn Fn(crate::common::Int) -> Option<Arc<RwLock<Player>>>,
     ) -> Option<Arc<RwLock<Player>>> {
         None
     }

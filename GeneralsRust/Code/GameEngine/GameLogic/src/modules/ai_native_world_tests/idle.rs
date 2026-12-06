@@ -424,6 +424,68 @@ fn ordered_enemy_query_obeys_actual_relationship_and_range() {
 }
 
 #[test]
+fn owned_enemy_search_observes_the_copied_disguise_player_in_each_match() {
+    use crate::common::ObjectStatusMaskType;
+    use crate::stealth_update::DisguiseIdentity;
+    use game_engine::common::thing::module::ModuleDataHandle;
+    use game_engine::common::thing::stealth_update_data::StealthUpdateModuleData;
+
+    let mut base = DefaultThingTemplate::new("NativeDisguiser".into());
+    base.add_kind_of(KindOf::Disguiser);
+    let mut modules = infantry_template().get_behavior_module_info().to_vec();
+    modules.push(TemplateModuleInfo {
+        name: "StealthUpdate".into(),
+        module_tag: "NativeDisguise".into(),
+        data: ModuleDataHandle::new(StealthUpdateModuleData::default()),
+        interface_mask: ModuleInterfaceType::UPDATE,
+    });
+    let template: Arc<dyn ThingTemplate> = Arc::new(EntryTemplate { base, modules });
+    let mut ally_disguise = NativeMatch::with_target_owner(90.0, Arc::clone(&template), true);
+    let mut enemy_disguise = NativeMatch::with_target_owner(90.0, template, true);
+
+    for (game, copied_player) in [(&mut ally_disguise, 0), (&mut enemy_disguise, 1)] {
+        admit_actual_search_partition(game);
+        let id = game.target.read().unwrap().get_id();
+        game.operate(10, |world| world.admit_prepared_stealth(id).unwrap());
+        let controller = {
+            let mut target = game.target.write().unwrap();
+            target.set_status(
+                ObjectStatusMaskType::STEALTHED | ObjectStatusMaskType::DISGUISED,
+                true,
+            );
+            target.get_stealth().unwrap()
+        };
+        controller.lock().unwrap().set_disguise(
+            Some(DisguiseIdentity {
+                template_name: "CopiedVehicle".into(),
+                player_index: copied_player,
+            }),
+            10,
+        );
+    }
+
+    let first_source = Arc::clone(&ally_disguise.source);
+    let second_source = Arc::clone(&enemy_disguise.source);
+    {
+        let _other_match_target = enemy_disguise.target.write().unwrap();
+        ally_disguise.operate(11, |world| {
+            assert_eq!(
+                world.closest_mood_enemy(&first_source.read().unwrap(), 100.0, 0).unwrap(),
+                None,
+                "a target copying the observer's player remains hidden"
+            );
+        });
+    }
+    enemy_disguise.operate(11, |world| {
+        assert_eq!(
+            world.closest_mood_enemy(&second_source.read().unwrap(), 100.0, 0).unwrap(),
+            Some(2),
+            "a disguise copying an enemy remains targetable"
+        );
+    });
+}
+
+#[test]
 fn mood_priority_reads_receiving_script_definitions_without_peer_override() {
     let mut game = NativeMatch::with_target_owner(90.0, container_template(), true);
     let mut peer = NativeMatch::with_target_owner(90.0, container_template(), true);

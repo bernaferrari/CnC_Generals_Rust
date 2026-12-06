@@ -2948,18 +2948,16 @@ impl ContainModuleInterface for GarrisonContain {
         GarrisonContain::get_apparent_controlling_player(self, observing_player)
     }
 
-    fn get_apparent_controlling_player_with_world(
+    fn apparent_controlling_player_for_owner(
         &self,
         owner: &Object,
         observing_player: Option<&Player>,
-        world: &dyn crate::modules::ai_world::AiWorld,
+        player_by_id: &dyn Fn(crate::common::Int) -> Option<Arc<RwLock<Player>>>,
     ) -> Option<Arc<RwLock<Player>>> {
         let my_player = owner
             .get_controlling_player_id()
-            .and_then(|id| world.player(id as i32));
-        self.apparent_player_for_controller(my_player, observing_player, |index| {
-            world.player(index)
-        })
+            .and_then(|id| player_by_id(id as crate::common::Int));
+        self.apparent_player_for_controller(my_player, observing_player, player_by_id)
     }
 
     fn is_passenger_allowed_to_fire(&self, id: Option<ObjectID>) -> bool {
