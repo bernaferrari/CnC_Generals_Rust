@@ -1,6 +1,7 @@
 //! Core drawable value types: math, color, status, overlay, stealth.
 
 use serde::{Deserialize, Serialize};
+pub use generals_presentation::tint_envelope::Vector3;
 
 pub use crate::core::DrawableId;
 
@@ -30,28 +31,6 @@ pub struct DrawableXferVisualSnapshot {
     pub loco_accel_roll: f32,
     pub loco_accel_roll_rate: f32,
     pub overlay_icons: Vec<(String, u32, String, u32)>,
-}
-
-/// 3D vector for positions, rotations, and colors
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Vector3 {
-    pub x: f32,
-    pub y: f32,
-    pub z: f32,
-}
-
-impl Vector3 {
-    pub fn new(x: f32, y: f32, z: f32) -> Self {
-        Self { x, y, z }
-    }
-
-    pub fn zero() -> Self {
-        Self::new(0.0, 0.0, 0.0)
-    }
-
-    pub fn one() -> Self {
-        Self::new(1.0, 1.0, 1.0)
-    }
 }
 
 /// 4x4 transformation matrix for 3D transforms

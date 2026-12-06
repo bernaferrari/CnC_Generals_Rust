@@ -9,23 +9,8 @@ use gamelogic::object::draw::drawable_archive::{
 };
 use generals_presentation::drawable_state::DrawableModuleState;
 use generals_sim::weapon::WeaponSlotType;
-use serde::{Deserialize, Serialize};
+pub use generals_presentation::drawable_archive::TerrainDecalType;
 use std::collections::HashMap;
-
-/// Terrain decal types (converted from C++ TerrainDecalType)
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub enum TerrainDecalType {
-    Demoralized,
-    Horde,
-    HordeWithNationalism,
-    HordeVehicle,
-    HordeWithNationalismVehicle,
-    Crate,
-    HordeWithFanaticism,
-    ChemSuit,
-    None,
-    ShadowTexture,
-}
 
 // ---------------------------------------------------------------------------
 // DrawModule trait — draw dispatch interface for BasicDrawable

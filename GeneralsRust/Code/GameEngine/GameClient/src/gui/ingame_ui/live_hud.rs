@@ -12,7 +12,7 @@ use crate::gui::{
     font::{FontDesc, GameFont},
     ui_renderer::{UIRect, UIRenderer},
 };
-use serde::{Deserialize, Serialize};
+pub use generals_presentation::drawable_archive::NamedTimerFlashState;
 use std::{collections::HashMap, sync::Arc};
 
 /// C++ `MAX_SUBTITLE_LINES` (InGameUI.h:235).
@@ -41,22 +41,6 @@ struct LiveMilitarySubtitle {
     increment_on_frame: u32,
     color: u32,
     display_lines: Vec<DisplayString>,
-}
-
-/// C++ InGameUI::xfer stores this phase so a ready timer resumes flashing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NamedTimerFlashState {
-    used_flash_color: bool,
-    last_flash_frame: i32,
-}
-
-impl Default for NamedTimerFlashState {
-    fn default() -> Self {
-        Self {
-            used_flash_color: true,
-            last_flash_frame: 0,
-        }
-    }
 }
 
 pub struct LiveHud {

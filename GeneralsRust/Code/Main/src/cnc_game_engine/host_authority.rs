@@ -2150,7 +2150,9 @@ impl CnCGameEngine {
             .render_pipeline
             .capture_client_drawable_snapshot(&visual_world);
         let save_path = self.save_file_manager.get_save_path(slot);
+        #[cfg(feature = "game_client")]
         let native_terrain = self.render_pipeline.native_terrain();
+        #[cfg(feature = "game_client")]
         let result = self
             .save_file_manager
             .save_game_with_client_save_state_and_native_terrain(
@@ -2163,6 +2165,13 @@ impl CnCGameEngine {
                 native_terrain,
             )
             .map_err(|e| format!("{e}"));
+        #[cfg(not(feature = "game_client"))]
+        let result = self
+            .save_file_manager
+            .save_game_with_session_state(
+                slot, &self.game_logic, client_drawables, save_info, client_save,
+            )
+            .map_err(|error| error.to_string());
         // C++ GameState::saveGame (GameState.cpp:547-597): HUD
         // GUI:GameSaveComplete on success; MessageBoxOk(GUI:Error,
         // GUI:ErrorSavingGame) after a write failure.

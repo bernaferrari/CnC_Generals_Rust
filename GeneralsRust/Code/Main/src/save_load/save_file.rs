@@ -383,6 +383,27 @@ pub struct SaveFileManager {
     rejected_logical_worlds: Vec<Box<GameLogic>>,
 }
 
+/// Renderer owners borrowed for one save. The writer consumes typed records.
+#[derive(Default)]
+struct SavePresentation<'a> {
+    #[cfg(feature = "game_client")]
+    client: Option<&'a mut game_client::core::game_client::GameClient>,
+    #[cfg(feature = "game_client")]
+    terrain: Option<&'a game_client::terrain::terrain_visual::TerrainVisualImpl>,
+    scorches: Option<&'a [generals_game_domain::terrain::ScorchMark]>,
+}
+
+fn logical_save_campaign_state(
+    game_logic: &GameLogic,
+) -> SaveLoadResult<game_engine::System::CampaignManagerXferState> {
+    if game_logic.has_campaign_session() {
+        return Err(SaveLoadError::Serialization(
+            "active campaign save has no receiving campaign owner".into(),
+        ));
+    }
+    Ok(game_engine::System::CampaignManagerXferState::default())
+}
+
 impl SaveFileManager {
     pub(crate) fn retain_rejected_logical_world(&mut self, world: Box<GameLogic>) {
         self.rejected_logical_worlds.push(world);
@@ -516,12 +537,7 @@ impl SaveFileManager {
         )
     }
 
-    /// Save a WorldSnapshot with an explicitly captured renderer companion.
-    ///
-    /// SnapshotBuilder owns only GameLogic, so it must not reach into live
-    /// renderer/global state.  The host captures the DTO at its authority
-    /// boundary, passes it here, and this method attaches it before the normal
-    /// Common `.sav` writer serializes the exact v4 positional record.
+    /// Save a world with the completed drawable observations supplied by its owner.
     pub fn save_game_with_client_drawable_snapshot(
         &mut self,
         filename: &str,
@@ -529,19 +545,36 @@ impl SaveFileManager {
         client_drawables: ClientDrawableWorldSnapshot,
         save_info: &SaveGameInfo,
     ) -> SaveLoadResult<()> {
+        self.save_game_with_session_state(
+            filename,
+            game_logic,
+            client_drawables,
+            save_info,
+            crate::save_load::snapshot::ClientSaveState::default(),
+        )
+    }
+
+    /// Save logical and session state using completed observations.
+    pub(crate) fn save_game_with_session_state(
+        &mut self,
+        filename: &str,
+        game_logic: &GameLogic,
+        client_drawables: ClientDrawableWorldSnapshot,
+        save_info: &SaveGameInfo,
+        state: crate::save_load::snapshot::ClientSaveState,
+    ) -> SaveLoadResult<()> {
         self.save_game_with_client_state_impl(
             filename,
             game_logic,
             client_drawables,
-            None,
             save_info,
-            crate::save_load::snapshot::ClientSaveState::default(),
-            None,
-            None,
+            state,
+            SavePresentation::default(),
         )
     }
 
     /// Save the committed host world's visual companion from its owning client.
+    #[cfg(feature = "game_client")]
     pub fn save_game_with_client_state(
         &mut self,
         filename: &str,
@@ -554,15 +587,17 @@ impl SaveFileManager {
             filename,
             game_logic,
             client_drawables,
-            Some(client),
             save_info,
             crate::save_load::snapshot::ClientSaveState::default(),
-            None,
-            None,
+            SavePresentation {
+                client: Some(client),
+                ..Default::default()
+            },
         )
     }
 
     /// Save a view captured by the same engine that owns this world/client.
+    #[cfg(feature = "game_client")]
     pub fn save_game_with_client_state_and_camera(
         &mut self,
         filename: &str,
@@ -576,19 +611,21 @@ impl SaveFileManager {
             filename,
             game_logic,
             client_drawables,
-            Some(client),
             save_info,
             crate::save_load::snapshot::ClientSaveState {
                 camera: Some(camera),
                 camera_continuation: None,
                 control_groups: None,
             },
-            None,
-            None,
+            SavePresentation {
+                client: Some(client),
+                ..Default::default()
+            },
         )
     }
 
     /// Capture camera and control groups from the same driving engine.
+    #[cfg(feature = "game_client")]
     pub fn save_game_with_client_save_state(
         &mut self,
         filename: &str,
@@ -602,15 +639,17 @@ impl SaveFileManager {
             filename,
             game_logic,
             client_drawables,
-            Some(client),
             save_info,
             state,
-            None,
-            None,
+            SavePresentation {
+                client: Some(client),
+                ..Default::default()
+            },
         )
     }
 
     /// Native caller supplies its actual scorch observation explicitly.
+    #[cfg(feature = "game_client")]
     pub fn save_game_with_client_save_state_and_terrain_scorches(
         &mut self,
         filename: &str,
@@ -625,15 +664,18 @@ impl SaveFileManager {
             filename,
             game_logic,
             client_drawables,
-            Some(client),
             save_info,
             state,
-            scorches,
-            None,
+            SavePresentation {
+                client: Some(client),
+                scorches,
+                ..Default::default()
+            },
         )
     }
 
     /// Native source owner for water-render state, scorch marks and TREE records.
+    #[cfg(feature = "game_client")]
     pub fn save_game_with_client_save_state_and_native_terrain(
         &mut self,
         filename: &str,
@@ -648,11 +690,13 @@ impl SaveFileManager {
             filename,
             game_logic,
             client_drawables,
-            Some(client),
             save_info,
             state,
-            visual.map(|v| v.scorch_marks()),
-            visual,
+            SavePresentation {
+                client: Some(client),
+                terrain: visual,
+                scorches: visual.map(|terrain| terrain.scorch_marks()),
+            },
         )
     }
 
@@ -661,11 +705,9 @@ impl SaveFileManager {
         filename: &str,
         game_logic: &GameLogic,
         client_drawables: ClientDrawableWorldSnapshot,
-        mut client: Option<&mut game_client::core::game_client::GameClient>,
         save_info: &SaveGameInfo,
         state: crate::save_load::snapshot::ClientSaveState,
-        terrain_scorches: Option<&[game_client::terrain::scorch_mesh::ScorchMark]>,
-        native_terrain: Option<&game_client::terrain::terrain_visual::TerrainVisualImpl>,
+        mut presentation: SavePresentation<'_>,
     ) -> SaveLoadResult<()> {
         if let Some(camera) = state.camera {
             camera.validate()?;
@@ -687,8 +729,7 @@ impl SaveFileManager {
         if let Some(camera) = &native_camera {
             camera.validate().map_err(SaveLoadError::Corrupted)?;
         }
-        // Full native continuation is canonical when supplied. Derive the
-        // historical View/v18 pose from that same owner, never a second input.
+        // Derive the world pose from the saved native camera when present.
         let camera = native_camera
             .as_ref()
             .map(|camera| camera.camera_persist())
@@ -697,11 +738,13 @@ impl SaveFileManager {
 
         // Create snapshot of current game state
         let snapshot_builder = SnapshotBuilder::new();
-        let mut world_snapshot = if let Some(client) = client.as_deref() {
-            snapshot_builder.create_world_snapshot_with_client(game_logic, client)?
-        } else {
-            snapshot_builder.create_world_snapshot(game_logic)?
+        #[cfg(feature = "game_client")]
+        let mut world_snapshot = match presentation.client.as_deref() {
+            Some(client) => snapshot_builder.create_world_snapshot_with_client(game_logic, client)?,
+            None => snapshot_builder.create_world_snapshot(game_logic)?,
         };
+        #[cfg(not(feature = "game_client"))]
+        let mut world_snapshot = snapshot_builder.create_world_snapshot(game_logic)?;
         world_snapshot.client_drawables = client_drawables;
         if let Some(camera) = camera {
             camera.write_to(&mut world_snapshot.world_runtime);
@@ -730,49 +773,30 @@ impl SaveFileManager {
                 },
             );
         }
-        // C++ GameState writes the logic chunk before GameClient::xfer.
-        let campaign_state = if let Some(client) = client.as_deref() {
-            client.campaign_manager().capture_logic_chunk_state()
-        } else if game_logic.has_campaign_session() {
-            return Err(SaveLoadError::Serialization(
-                "active campaign save has no receiving campaign owner".into(),
-            ));
-        } else {
-            game_engine::System::CampaignManagerXferState::default()
-        };
-        if client.is_some()
-            && campaign_state_requires_owner(&campaign_state) != game_logic.has_campaign_session()
-        {
-            return Err(SaveLoadError::Serialization(
-                "receiving campaign owner and admitted session kind disagree".into(),
-            ));
-        }
-        let client_archive = if let Some(client) = client.as_deref_mut() {
-            #[cfg(feature = "game_client")]
-            {
-                Some(crate::save_load::snapshot::capture_game_client_archive_excluding_owned(
-                    client,
-                    &game_logic.owned_jet_lockon_receipts(),
-                )?)
+        // C++ writes GameLogic and campaign state before GameClient and particles.
+        world_snapshot.particle_system_archive = None;
+        #[cfg(feature = "game_client")]
+        let (campaign_state, client_archive) = if let Some(client) = presentation.client.as_deref_mut() {
+            let campaign_state = client.campaign_manager().capture_logic_chunk_state();
+            if campaign_state_requires_owner(&campaign_state) != game_logic.has_campaign_session() {
+                return Err(SaveLoadError::Serialization(
+                    "receiving campaign owner and admitted session kind disagree".into(),
+                ));
             }
-            #[cfg(not(feature = "game_client"))]
-            {
-                Some(capture_game_client_archive(client)?)
+            let client_archive = crate::save_load::snapshot::capture_game_client_archive_excluding_owned(
+                client,
+                &game_logic.owned_jet_lockon_receipts(),
+            )?;
+            if save_info.save_type != SaveFileType::Mission {
+                world_snapshot.particle_system_archive =
+                    Some(client.particle_systems_mut().capture_archive());
             }
+            (campaign_state, Some(client_archive))
         } else {
-            None
+            (logical_save_campaign_state(game_logic)?, None)
         };
-        // C++ named phases: GameLogic, GameClient, then ParticleSystem. Capture
-        // once on this new save candidate; the writer never consults a later
-        // live manager for a decoded or absent companion.
-        world_snapshot.particle_system_archive = if save_info.save_type == SaveFileType::Mission {
-            // C++ mission saves contain only GameState and Campaign blocks.
-            None
-        } else {
-            client
-                .as_deref_mut()
-                .map(|client| client.particle_systems_mut().capture_archive())
-        };
+        #[cfg(not(feature = "game_client"))]
+        let (campaign_state, client_archive) = (logical_save_campaign_state(game_logic)?, None);
 
         // GameState.cpp:534 creates the profile directory on the first save.
         #[cfg(not(target_arch = "wasm32"))]
@@ -790,14 +814,18 @@ impl SaveFileManager {
         } else {
             MapAdmissionIntent::Mapless
         };
-        let native_water = native_terrain.map(|visual| visual.capture_water_state());
-        let tree_records =
-            native_terrain.map_or_else(Vec::new, |visual| visual.capture_tree_records());
+        #[cfg(feature = "game_client")]
+        let (native_water, tree_records) = match presentation.terrain {
+            Some(visual) => (Some(visual.capture_water_state()), visual.capture_tree_records()),
+            None => (None, Vec::new()),
+        };
+        #[cfg(not(feature = "game_client"))]
+        let (native_water, tree_records) = (None, Vec::new());
         let terrain_visual_archive =
             crate::save_load::snapshot::capture_receiving_terrain_visual_archive(
                 game_logic,
                 native_water.as_ref(),
-                terrain_scorches,
+                presentation.scorches,
                 tree_records,
             )?;
         self.save_to_file(

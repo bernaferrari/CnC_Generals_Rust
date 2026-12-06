@@ -5,89 +5,10 @@ use crate::system::{Anim2D, Anim2DCollection};
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::{Anim2DTemplate, get_anim2d_collection};
 use parking_lot::{Mutex, RwLock};
-use serde::{Deserialize, Serialize};
+pub use generals_presentation::drawable_archive::{DrawableIconArchive, IconType};
 use std::any::Any;
 use std::collections::HashMap;
 use std::sync::Arc;
-
-/// Types of drawable icons (converted from C++ DrawableIconType)
-#[derive(Debug, Clone, Copy, PartialEq, Hash, Eq, Serialize, Deserialize)]
-pub enum IconType {
-    DefaultHeal,
-    StructureHeal,
-    VehicleHeal,
-    Demoralized,
-    BombTimed,
-    BombRemote,
-    Disabled,
-    BattleplanBombard,
-    BattleplanHoldTheLine,
-    BattleplanSearchAndDestroy,
-    Emoticon,
-    Enthusiastic,
-    EnthusiasticSubliminal,
-    CarBomb,
-}
-
-impl IconType {
-    /// C++ parity order used by Drawable::xfer icon serialization.
-    /// C++ writes icon slots in fixed enum order; keep Rust stable too.
-    pub const XFER_ORDER: [IconType; 14] = [
-        IconType::DefaultHeal,
-        IconType::StructureHeal,
-        IconType::VehicleHeal,
-        IconType::Demoralized,
-        IconType::BombTimed,
-        IconType::BombRemote,
-        IconType::Disabled,
-        IconType::BattleplanBombard,
-        IconType::BattleplanHoldTheLine,
-        IconType::BattleplanSearchAndDestroy,
-        IconType::Emoticon,
-        IconType::Enthusiastic,
-        IconType::EnthusiasticSubliminal,
-        IconType::CarBomb,
-    ];
-
-    pub fn name(&self) -> &'static str {
-        match self {
-            IconType::DefaultHeal => "DefaultHeal",
-            IconType::StructureHeal => "StructureHeal",
-            IconType::VehicleHeal => "VehicleHeal",
-            IconType::Demoralized => "Demoralized",
-            IconType::BombTimed => "BombTimed",
-            IconType::BombRemote => "BombRemote",
-            IconType::Disabled => "Disabled",
-            IconType::BattleplanBombard => "BattlePlanIcon_Bombard",
-            IconType::BattleplanHoldTheLine => "BattlePlanIcon_HoldTheLine",
-            IconType::BattleplanSearchAndDestroy => "BattlePlanIcon_SeekAndDestroy",
-            IconType::Emoticon => "Emoticon",
-            IconType::Enthusiastic => "Enthusiastic",
-            IconType::EnthusiasticSubliminal => "Subliminal",
-            IconType::CarBomb => "CarBomb",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "DefaultHeal" => Some(IconType::DefaultHeal),
-            "StructureHeal" => Some(IconType::StructureHeal),
-            "VehicleHeal" => Some(IconType::VehicleHeal),
-            "Demoralized" => Some(IconType::Demoralized),
-            "BombTimed" => Some(IconType::BombTimed),
-            "BombRemote" => Some(IconType::BombRemote),
-            "Disabled" => Some(IconType::Disabled),
-            "BattlePlanIcon_Bombard" => Some(IconType::BattleplanBombard),
-            "BattlePlanIcon_HoldTheLine" => Some(IconType::BattleplanHoldTheLine),
-            "BattlePlanIcon_SeekAndDestroy" => Some(IconType::BattleplanSearchAndDestroy),
-            "Emoticon" => Some(IconType::Emoticon),
-            "Enthusiastic" => Some(IconType::Enthusiastic),
-            "Subliminal" => Some(IconType::EnthusiasticSubliminal),
-            "CarBomb" => Some(IconType::CarBomb),
-            _ => None,
-        }
-    }
-}
 
 /// Definition available to this drawable's receiving HUD and archive reader.
 #[derive(Clone, Copy)]
@@ -96,19 +17,6 @@ pub(crate) enum DisabledIconContent<'a> {
     Receiving(Option<&'a Arc<RwLock<Anim2DTemplate>>>),
 }
 
-
-/// Typed continuation for one Anim2D-backed Drawable icon.
-///
-/// The positional stream's icon-count byte and fixed enum order are container
-/// artifacts. The archive stores each present icon explicitly in that same
-/// fixed order, preserving template identity, expiry, and animation state.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct DrawableIconArchive {
-    pub icon_type: IconType,
-    pub keep_till_frame: u32,
-    pub template_name: String,
-    pub anim: crate::system::anim2_d::Anim2DArchiveState,
-}
 
 /// Icon information for drawable objects
 #[derive(Debug, Clone)]

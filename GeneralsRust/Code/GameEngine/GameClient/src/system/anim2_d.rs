@@ -10,7 +10,7 @@ use game_engine::common::ini::{Anim2DMode, Anim2DTemplate, INI, get_anim2d_colle
 use game_engine::common::system::{Snapshotable, Xfer, XferMode, XferVersion};
 use gamelogic::helpers::TheGameLogic;
 use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
+pub use generals_presentation::drawable_archive::Anim2DArchiveState;
 use std::sync::{Arc, Weak};
 
 bitflags::bitflags! {
@@ -23,22 +23,6 @@ bitflags::bitflags! {
     }
 }
 
-
-/// Value-only animation continuation persisted by typed Drawable archives.
-///
-/// This is the semantic content of `Anim2D::xfer` v1. Template identity is
-/// owned by the enclosing icon record; the constructor's random/default frame
-/// is intentionally overwritten here exactly as the positional load did.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Anim2DArchiveState {
-    pub current_frame: u16,
-    pub last_update_frame: u32,
-    pub status_bits: u8,
-    pub min_frame: u16,
-    pub max_frame: u16,
-    pub frames_between_updates: u32,
-    pub alpha: f32,
-}
 
 /// 2D animation instance.
 pub struct Anim2D {

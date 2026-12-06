@@ -12,6 +12,16 @@
 use glam::{IVec2, IVec3, Mat4, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
+/// Audio event priority in the original low-to-high order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum AudioPriority {
+    Lowest,
+    Low,
+    Normal,
+    High,
+    Critical,
+}
+
 /// Shared result type used across legacy subsystems.
 pub type GameResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 

@@ -6,15 +6,17 @@
 //! domain explicit while preserving the original application order. Receiving
 //! modules restore their own typed continuation by bucket and template tag.
 
-use super::icons::DrawableIconArchive;
 use super::*;
 use crate::system::TimeOfDay;
-use game_engine::common::audio::audio_event_rts::AudioPriority;
 use game_engine::common::audio::dynamic_audio_event_info::DynamicAudioEventInfo;
 use game_engine::common::audio::game_audio::get_global_audio_manager;
 use game_engine::common::bit_flags::create_model_condition_flags;
+#[cfg(test)]
 use generals_presentation::drawable_state::DrawableModuleState;
-use serde::{Deserialize, Serialize};
+pub use generals_presentation::drawable_archive::{
+    BasicDrawableArchive, CustomAmbientArchive, DrawableModuleArchive, DynamicAudioOverrideArchive,
+    Matrix3x4Archive,
+};
 
 fn vector3_to_color_bits(color: Vector3) -> i32 {
     // C++ xferColor encodes as ARGB i32. Convert from Vector3 (r,g,b 0-1) to ARGB.
@@ -32,8 +34,6 @@ fn color_bits_to_vector3(bits: i32) -> Vector3 {
         (bits & 0xFF) as f32 / 255.0,
     )
 }
-
-pub type Matrix3x4Archive = [[f32; 4]; 3];
 
 fn matrix_to_archive(matrix: &Matrix4) -> Matrix3x4Archive {
     [
@@ -54,171 +54,55 @@ fn matrix_from_archive(archive: Matrix3x4Archive) -> Matrix4 {
     }
 }
 
-/// Explicit override values persisted by `DynamicAudioEventInfo::xfer_no_name`.
-/// `Some` means the corresponding override bit was set; the customized audio
-/// name itself is deterministic from the drawable ID and base event name.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct DynamicAudioOverrideArchive {
-    pub loop_flag: Option<bool>,
-    pub loop_count: Option<i32>,
-    pub volume: Option<f32>,
-    pub min_volume: Option<f32>,
-    pub min_range: Option<f32>,
-    pub max_range: Option<f32>,
-    pub priority: Option<AudioPriority>,
-}
-
-impl DynamicAudioOverrideArchive {
-    fn capture(info: &DynamicAudioEventInfo) -> Self {
-        Self {
-            loop_flag: info
-                .was_loop_flag_overridden()
-                .then(|| (info.audio_event_info.control & game_engine::common::audio::audio_event_rts::AC_LOOP) != 0),
-            loop_count: info
-                .was_loop_count_overridden()
-                .then_some(info.audio_event_info.loop_count),
-            volume: info
-                .was_volume_overridden()
-                .then_some(info.audio_event_info.volume),
-            min_volume: info
-                .was_min_volume_overridden()
-                .then_some(info.audio_event_info.min_volume),
-            min_range: info
-                .was_min_range_overridden()
-                .then_some(info.audio_event_info.min_distance),
-            max_range: info
-                .was_max_range_overridden()
-                .then_some(info.audio_event_info.max_distance),
-            priority: info
-                .was_priority_overridden()
-                .then_some(info.audio_event_info.priority),
-        }
-    }
-
-    fn apply_to(&self, info: &mut DynamicAudioEventInfo) {
-        if let Some(value) = self.loop_flag {
-            info.override_loop_flag(value);
-        }
-        if let Some(value) = self.loop_count {
-            info.override_loop_count(value);
-        }
-        if let Some(value) = self.volume {
-            info.override_volume(value);
-        }
-        if let Some(value) = self.min_volume {
-            info.override_min_volume(value);
-        }
-        if let Some(value) = self.min_range {
-            info.override_min_range(value);
-        }
-        if let Some(value) = self.max_range {
-            info.override_max_range(value);
-        }
-        if let Some(value) = self.priority {
-            info.override_priority(value);
-        }
+fn capture_dynamic_audio_overrides(info: &DynamicAudioEventInfo) -> DynamicAudioOverrideArchive {
+    DynamicAudioOverrideArchive {
+        loop_flag: info
+            .was_loop_flag_overridden()
+            .then(|| (info.audio_event_info.control & game_engine::common::audio::audio_event_rts::AC_LOOP) != 0),
+        loop_count: info
+            .was_loop_count_overridden()
+            .then_some(info.audio_event_info.loop_count),
+        volume: info
+            .was_volume_overridden()
+            .then_some(info.audio_event_info.volume),
+        min_volume: info
+            .was_min_volume_overridden()
+            .then_some(info.audio_event_info.min_volume),
+        min_range: info
+            .was_min_range_overridden()
+            .then_some(info.audio_event_info.min_distance),
+        max_range: info
+            .was_max_range_overridden()
+            .then_some(info.audio_event_info.max_distance),
+        priority: info
+            .was_priority_overridden()
+            .then_some(info.audio_event_info.priority),
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub enum CustomAmbientArchive {
-    None,
-    Silence,
-    Custom {
-        base_name: String,
-        overrides: DynamicAudioOverrideArchive,
-    },
-}
-
-/// Continuation keyed by its receiving template module.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct DrawableModuleArchive {
-    pub identifier: String,
-    pub state: DrawableModuleState,
-}
-
-/// Semantic BasicDrawable continuation. Fields whose wire representation is
-/// quantized by C++ (notably flash color) are stored in that quantized domain
-/// so a typed round trip does not resurrect precision the native load lost.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct BasicDrawableArchive {
-    pub drawable_id: u32,
-    pub model_condition_bits: Vec<bool>,
-    pub transform: Matrix3x4Archive,
-    pub selection_flash_envelope: Option<TintEnvelope>,
-    pub tint_envelope: Option<TintEnvelope>,
-    pub terrain_decal_type: TerrainDecalType,
-    pub explicit_opacity: f32,
-    pub stealth_opacity: f32,
-    pub effective_stealth_opacity: f32,
-    pub decal_opacity_fade_target: f32,
-    pub decal_opacity_fade_rate: f32,
-    pub decal_opacity: f32,
-    pub object_id: u32,
-    pub status_bits: u32,
-    pub tint_status_bits: u32,
-    pub prev_tint_status_bits: u32,
-    pub fade_mode: FadingMode,
-    pub time_elapsed_fade: u32,
-    pub time_to_fade: u32,
-    pub loco_info: Option<LocoInfo>,
-    pub modules: Vec<DrawableModuleArchive>,
-    pub flash_count: u32,
-    pub flash_color_argb: i32,
-    pub hidden: bool,
-    pub hidden_by_stealth: bool,
-    pub second_material_pass_opacity: f32,
-    pub instance_transform: Matrix3x4Archive,
-    pub instance_scale: f32,
-    pub shroud_status_object_id: u32,
-    pub expiration_frame: Option<u32>,
-    pub icons: Vec<DrawableIconArchive>,
-    pub ambient_sound_enabled: bool,
-    pub ambient_sound_enabled_from_script: bool,
-    pub custom_ambient: CustomAmbientArchive,
-}
-
-impl Default for BasicDrawableArchive {
-    fn default() -> Self {
-        Self {
-            drawable_id: 1,
-            model_condition_bits: vec![false; 128],
-            transform: matrix_to_archive(&Matrix4::identity()),
-            selection_flash_envelope: None,
-            tint_envelope: None,
-            terrain_decal_type: TerrainDecalType::None,
-            explicit_opacity: 1.0,
-            stealth_opacity: 1.0,
-            effective_stealth_opacity: 1.0,
-            decal_opacity_fade_target: 1.0,
-            decal_opacity_fade_rate: 0.0,
-            decal_opacity: 1.0,
-            object_id: 0,
-            status_bits: 0,
-            tint_status_bits: 0,
-            prev_tint_status_bits: 0,
-            fade_mode: FadingMode::None,
-            time_elapsed_fade: 0,
-            time_to_fade: 0,
-            loco_info: None,
-            modules: Vec::new(),
-            flash_count: 0,
-            flash_color_argb: 0,
-            hidden: false,
-            hidden_by_stealth: false,
-            second_material_pass_opacity: 1.0,
-            instance_transform: matrix_to_archive(&Matrix4::identity()),
-            instance_scale: 1.0,
-            shroud_status_object_id: 0,
-            expiration_frame: None,
-            icons: Vec::new(),
-            ambient_sound_enabled: false,
-            ambient_sound_enabled_from_script: false,
-            custom_ambient: CustomAmbientArchive::None,
-        }
+fn apply_dynamic_audio_overrides(overrides: &DynamicAudioOverrideArchive, info: &mut DynamicAudioEventInfo) {
+    if let Some(value) = overrides.loop_flag {
+        info.override_loop_flag(value);
+    }
+    if let Some(value) = overrides.loop_count {
+        info.override_loop_count(value);
+    }
+    if let Some(value) = overrides.volume {
+        info.override_volume(value);
+    }
+    if let Some(value) = overrides.min_volume {
+        info.override_min_volume(value);
+    }
+    if let Some(value) = overrides.min_range {
+        info.override_min_range(value);
+    }
+    if let Some(value) = overrides.max_range {
+        info.override_max_range(value);
+    }
+    if let Some(value) = overrides.priority {
+        info.override_priority(value);
     }
 }
-
 
 impl BasicDrawable {
     /// Capture the state owned by C++ Drawable::xfer v7. Runtime-only native
@@ -255,7 +139,7 @@ impl BasicDrawable {
                     .custom_sound_ambient_base_name
                     .clone()
                     .unwrap_or_else(|| info.get_original_name().to_string()),
-                overrides: DynamicAudioOverrideArchive::capture(info),
+                overrides: capture_dynamic_audio_overrides(info),
             }
         } else {
             CustomAmbientArchive::None
@@ -457,7 +341,7 @@ impl BasicDrawable {
                     .unwrap_or_default();
                 let customized_name = format!(" CUSTOM {} {}", self.id.0 as i32, base_name);
                 custom_info.override_audio_name(&customized_name);
-                overrides.apply_to(&mut custom_info);
+                apply_dynamic_audio_overrides(overrides, &mut custom_info);
 
                 if base.is_some() || native_receiving_context {
                     if !native_receiving_context {

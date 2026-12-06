@@ -7,6 +7,7 @@
 
 pub mod command;
 pub mod draw;
+pub mod drawable_archive;
 pub mod drawable_state;
 pub mod events;
 pub mod fx;
@@ -14,6 +15,7 @@ pub mod hooks;
 pub mod hud;
 pub mod objective;
 pub mod shroud;
+pub mod tint_envelope;
 pub mod viewport_filter;
 pub mod weapon_visual_dispatch;
 

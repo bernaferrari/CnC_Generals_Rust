@@ -1,16 +1,10 @@
-//! Host `.sav` companion for leftover `CHUNK_GameClient`.
-//!
-//! C++ `GameClient::xfer` (`GameClient.cpp:1338-1563`) writes objectless
-//! drawables with `objectID = INVALID_ID` and recreates them via
-//! `TheThingFactory->newDrawable` on load. Live save used a NullSnapshot
-//! placeholder, so PUC beams / lock-on / ropes never came back.
+//! Version-zero Drawable records and their receiving GameClient adapter.
 
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 
-pub const CHUNK_GAME_CLIENT: &str = "CHUNK_GameClient";
+pub use generals_presentation::drawable_archive::GameClientArchive;
 
-pub use game_client::core::game_client::GameClientArchive;
-
+#[cfg(all(test, feature = "game_client"))]
 pub fn capture_game_client_archive(
     client: &mut game_client::core::game_client::GameClient,
 ) -> SaveLoadResult<GameClientArchive> {
@@ -39,6 +33,7 @@ pub fn validate_game_client_archive(archive: &GameClientArchive) -> SaveLoadResu
         .map_err(|error| SaveLoadError::Serialization(format!("invalid CHUNK_GameClient: {error}")))
 }
 
+#[cfg(all(test, feature = "game_client"))]
 pub fn restore_game_client_from_archive(
     client: &mut game_client::core::game_client::GameClient,
     archive: &GameClientArchive,

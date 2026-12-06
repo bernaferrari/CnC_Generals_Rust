@@ -154,14 +154,7 @@ pub enum PortionToPlay {
     Done,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum AudioPriority {
-    Lowest,
-    Low,
-    Normal,
-    High,
-    Critical,
-}
+pub use generals_game_domain::primitives::AudioPriority;
 
 /// C++ `AudioEventInfo.h` `AT_Music=0`, `AT_Streaming=1`, `AT_SoundEffect=2`.
 #[repr(u32)]
