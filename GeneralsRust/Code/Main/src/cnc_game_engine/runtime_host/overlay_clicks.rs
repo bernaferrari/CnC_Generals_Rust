@@ -772,11 +772,13 @@ impl CnCGameEngine {
                 simulate_control_bar_print_positions_prepare_sample,
                 simulate_control_bar_print_positions_script_names,
             };
+            let owner = self.game_client.window_manager_owner();
             wnd_ok = match action.as_str() {
-                "parent" => simulate_control_bar_print_positions_parent_name(),
-                "script" => simulate_control_bar_print_positions_script_names(),
+                "parent" => simulate_control_bar_print_positions_parent_name(&owner),
+                "script" => simulate_control_bar_print_positions_script_names(&owner),
                 "format" => {
                     let block = simulate_control_bar_print_positions_format_line(
+                        &owner,
                         "ControlBar.wnd:ControlBarParent",
                         0,
                         450,
@@ -785,7 +787,7 @@ impl CnCGameEngine {
                     );
                     block.contains("END")
                 }
-                _ => simulate_control_bar_print_positions_prepare_sample(),
+                _ => simulate_control_bar_print_positions_prepare_sample(&owner),
             };
         }
         self.runtime_host_last_gameplay_cmd = if wnd_ok {

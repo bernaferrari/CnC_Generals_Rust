@@ -2261,7 +2261,7 @@ pub fn simulate_skirmish_set_limit_superweapons(owner: &crate::gui::window_manag
 }
 
 /// Residual: clamp preferred FPS from SliderGameSpeed (1..=60, or 61 = no limit).
-pub fn simulate_skirmish_set_game_speed_fps(fps: i32) -> Option<i32> {
+fn simulate_skirmish_set_game_speed_fps(fps: i32) -> Option<i32> {
     if fps < 1 || fps > SKIRMISH_GAME_SPEED_NO_LIMIT {
         return None;
     }

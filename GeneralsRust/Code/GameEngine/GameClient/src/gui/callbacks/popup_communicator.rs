@@ -185,8 +185,10 @@ fn residual_popcom_action_store(state: &mut PopupCommunicatorState, action: Resi
 }
 
 /// Residual: last PopupCommunicator residual action.
-pub fn residual_popup_communicator_last_action() -> ResidualPopupCommunicatorAction {
-    with_popup_communicator_ref(None, |state| match state.residual_action {
+pub fn residual_popup_communicator_last_action(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> ResidualPopupCommunicatorAction {
+    with_popup_communicator_ref(Some(owner), |state| match state.residual_action {
         1 => ResidualPopupCommunicatorAction::Bind,
         2 => ResidualPopupCommunicatorAction::Ok,
         3 => ResidualPopupCommunicatorAction::Esc,
@@ -195,13 +197,17 @@ pub fn residual_popup_communicator_last_action() -> ResidualPopupCommunicatorAct
 }
 
 /// Residual: PopupCommunicator visibility latch.
-pub fn residual_popup_communicator_is_visible() -> bool {
-    with_popup_communicator_ref(None, |state| state.residual_visible)
+pub fn residual_popup_communicator_is_visible(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> bool {
+    with_popup_communicator_ref(Some(owner), |state| state.residual_visible)
 }
 
 /// Residual: bind PopupCommunicator control IDs (no layout/modal).
-pub fn simulate_popup_communicator_bind_controls() -> bool {
-    with_popup_communicator_mut(None, |state| {
+pub fn simulate_popup_communicator_bind_controls(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> bool {
+    with_popup_communicator_mut(Some(owner), |state| {
         if state.parent_id.is_none() {
             state.parent_id = Some(NameKeyGenerator::name_to_key(
                 "PopupCommunicator.wnd:PopupCommunicator",
@@ -218,40 +224,48 @@ pub fn simulate_popup_communicator_bind_controls() -> bool {
 }
 
 /// Residual: show residual without modal/layout create.
-pub fn simulate_popup_communicator_show() -> bool {
-    let _ = simulate_popup_communicator_bind_controls();
-    with_popup_communicator_mut(None, |state| {
+pub fn simulate_popup_communicator_show(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> bool {
+    let _ = simulate_popup_communicator_bind_controls(owner);
+    with_popup_communicator_mut(Some(owner), |state| {
         state.residual_visible = true;
     });
-    residual_popup_communicator_is_visible()
+    residual_popup_communicator_is_visible(owner)
 }
 
 /// Residual: fire ButtonOk without destroy_layout/unset_modal.
-pub fn simulate_popup_communicator_ok_button_gadget_selected() -> bool {
-    let _ = simulate_popup_communicator_bind_controls();
-    with_popup_communicator_mut(None, |state| {
+pub fn simulate_popup_communicator_ok_button_gadget_selected(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> bool {
+    let _ = simulate_popup_communicator_bind_controls(owner);
+    with_popup_communicator_mut(Some(owner), |state| {
         state.residual_visible = false;
         residual_popcom_action_store(state, ResidualPopupCommunicatorAction::Ok);
     });
-    !residual_popup_communicator_is_visible()
+    !residual_popup_communicator_is_visible(owner)
 }
 
 /// Residual: ESC maps to Ok residual.
-pub fn simulate_popup_communicator_esc() -> bool {
-    with_popup_communicator_mut(None, |state| {
+pub fn simulate_popup_communicator_esc(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> bool {
+    with_popup_communicator_mut(Some(owner), |state| {
         residual_popcom_action_store(state, ResidualPopupCommunicatorAction::Esc);
     });
-    simulate_popup_communicator_ok_button_gadget_selected();
-    with_popup_communicator_mut(None, |state| {
+    simulate_popup_communicator_ok_button_gadget_selected(owner);
+    with_popup_communicator_mut(Some(owner), |state| {
         residual_popcom_action_store(state, ResidualPopupCommunicatorAction::Esc);
     });
-    !residual_popup_communicator_is_visible()
+    !residual_popup_communicator_is_visible(owner)
 }
 
 /// Residual: show + Ok composite.
-pub fn simulate_popup_communicator_prepare_ok() -> bool {
-    if !simulate_popup_communicator_show() {
+pub fn simulate_popup_communicator_prepare_ok(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> bool {
+    if !simulate_popup_communicator_show(owner) {
         return false;
     }
-    simulate_popup_communicator_ok_button_gadget_selected()
+    simulate_popup_communicator_ok_button_gadget_selected(owner)
 }

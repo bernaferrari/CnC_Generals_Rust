@@ -112,8 +112,10 @@ fn residual_genexp_action_store(state: &mut GeneralsExpResidualState, action: Re
 }
 
 /// Residual: last GeneralsExp residual action.
-pub fn residual_generals_exp_last_action() -> ResidualGeneralsExpAction {
-    with_genexp_residual_mut(None, |state| match state.action {
+pub fn residual_generals_exp_last_action(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> ResidualGeneralsExpAction {
+    with_genexp_residual_mut(Some(owner), |state| match state.action {
         1 => ResidualGeneralsExpAction::Bind,
         2 => ResidualGeneralsExpAction::Exit,
         3 => ResidualGeneralsExpAction::ScienceClick,
@@ -123,63 +125,78 @@ pub fn residual_generals_exp_last_action() -> ResidualGeneralsExpAction {
 }
 
 /// Residual: GeneralsExp / purchase-science visibility latch.
-pub fn residual_generals_exp_is_visible() -> bool {
-    with_genexp_residual_mut(None, |state| state.visible)
+pub fn residual_generals_exp_is_visible(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> bool {
+    with_genexp_residual_mut(Some(owner), |state| state.visible)
 }
 
 /// Residual: bind GeneralsExpPoints control IDs (no layout load).
-pub fn simulate_generals_exp_bind_controls() -> bool {
+pub fn simulate_generals_exp_bind_controls(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> bool {
     let _ = NameKeyGenerator::name_to_key("GeneralsExpPoints.wnd:ButtonExit");
-    with_genexp_residual_mut(None, |state| {
+    with_genexp_residual_mut(Some(owner), |state| {
         residual_genexp_action_store(state, ResidualGeneralsExpAction::Bind);
     });
     true
 }
 
 /// Residual: show purchase-science residual without ControlBar layout create.
-pub fn simulate_generals_exp_show() -> bool {
-    let _ = simulate_generals_exp_bind_controls();
-    with_genexp_residual_mut(None, |state| {
+pub fn simulate_generals_exp_show(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> bool {
+    let _ = simulate_generals_exp_bind_controls(owner);
+    with_genexp_residual_mut(Some(owner), |state| {
         state.visible = true;
     });
-    residual_generals_exp_is_visible()
+    residual_generals_exp_is_visible(owner)
 }
 
 /// Residual: fire ButtonExit without hide_purchase_science side effects.
-pub fn simulate_generals_exp_exit_button_gadget_selected() -> bool {
-    let _ = simulate_generals_exp_bind_controls();
-    with_genexp_residual_mut(None, |state| {
+pub fn simulate_generals_exp_exit_button_gadget_selected(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> bool {
+    let _ = simulate_generals_exp_bind_controls(owner);
+    with_genexp_residual_mut(Some(owner), |state| {
         state.visible = false;
         residual_genexp_action_store(state, ResidualGeneralsExpAction::Exit);
     });
-    !residual_generals_exp_is_visible()
+    !residual_generals_exp_is_visible(owner)
 }
 
 /// Residual: ESC hide residual (same exit path).
-pub fn simulate_generals_exp_esc() -> bool {
-    with_genexp_residual_mut(None, |state| {
+pub fn simulate_generals_exp_esc(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> bool {
+    with_genexp_residual_mut(Some(owner), |state| {
         state.visible = false;
         residual_genexp_action_store(state, ResidualGeneralsExpAction::Esc);
     });
-    !residual_generals_exp_is_visible()
+    !residual_generals_exp_is_visible(owner)
 }
 
 /// Residual: context-sensitive science button click without purchase apply.
-pub fn simulate_generals_exp_science_button_gadget_selected(control_id: u32) -> bool {
+pub fn simulate_generals_exp_science_button_gadget_selected(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+    control_id: u32,
+) -> bool {
     let _ = control_id;
-    let _ = simulate_generals_exp_bind_controls();
-    with_genexp_residual_mut(None, |state| {
+    let _ = simulate_generals_exp_bind_controls(owner);
+    with_genexp_residual_mut(Some(owner), |state| {
         residual_genexp_action_store(state, ResidualGeneralsExpAction::ScienceClick);
     });
     true
 }
 
 /// Residual: show + Exit composite.
-pub fn simulate_generals_exp_prepare_exit() -> bool {
-    if !simulate_generals_exp_show() {
+pub fn simulate_generals_exp_prepare_exit(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> bool {
+    if !simulate_generals_exp_show(owner) {
         return false;
     }
-    simulate_generals_exp_exit_button_gadget_selected()
+    simulate_generals_exp_exit_button_gadget_selected(owner)
 }
 
 #[cfg(test)]

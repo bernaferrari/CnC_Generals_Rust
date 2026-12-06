@@ -79,34 +79,26 @@ thread_local! {
 }
 
 fn with_cbpp_residual_mut<R>(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
     f: impl FnOnce(&mut ControlBarPrintPositionsResidualState) -> R,
 ) -> R {
-    let mut f = Some(f);
-    #[cfg(test)]
-    {
-        return TEST_CBPP_RESIDUAL.with(|slot| {
-            let mut state = slot.get();
-            let out = f.take().expect("cbpp")(&mut state);
-            slot.set(state);
-            out
-        });
-    }
-    #[cfg(not(test))]
-    {
-        f.take().expect("cbpp")(&mut ControlBarPrintPositionsResidualState::default())
-    }
+    owner.with_control_bar_print_residual_mut(f)
 }
 
-fn residual_cbpp_action_store(action: ResidualControlBarPrintPositionsAction) {
-    with_cbpp_residual_mut(|state| {
+fn residual_cbpp_action_store(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+    action: ResidualControlBarPrintPositionsAction,
+) {
+    with_cbpp_residual_mut(owner, |state| {
         state.action = action as u8;
     });
 }
 
 /// Residual: last print-positions residual action.
-pub fn residual_control_bar_print_positions_last_action() -> ResidualControlBarPrintPositionsAction
-{
-    with_cbpp_residual_mut(|state| match state.action {
+pub fn residual_control_bar_print_positions_last_action(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> ResidualControlBarPrintPositionsAction {
+    with_cbpp_residual_mut(owner, |state| match state.action {
         1 => ResidualControlBarPrintPositionsAction::FormatLine,
         2 => ResidualControlBarPrintPositionsAction::ParentKey,
         3 => ResidualControlBarPrintPositionsAction::ScriptName,
@@ -116,8 +108,10 @@ pub fn residual_control_bar_print_positions_last_action() -> ResidualControlBarP
 }
 
 /// Residual: last formatted line length latch.
-pub fn residual_control_bar_print_positions_line_len() -> usize {
-    with_cbpp_residual_mut(|state| state.line_len)
+pub fn residual_control_bar_print_positions_line_len(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> usize {
+    with_cbpp_residual_mut(owner, |state| state.line_len)
 }
 
 /// Retail ControlBar parent window name residual.
@@ -131,6 +125,7 @@ pub const CONTROL_BAR_PRINT_OUTPUT_FILE: &str = "ControlBarEasier.txt";
 
 /// Residual: format one ControlBarResizer dump line without WindowManager.
 pub fn simulate_control_bar_print_positions_format_line(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
     name: &str,
     pos_x: i32,
     pos_y: i32,
@@ -141,44 +136,51 @@ pub fn simulate_control_bar_print_positions_format_line(
     let pos = format!("  AltPosition = X:{} Y:{}", pos_x, pos_y);
     let size = format!("  AltSize = X:{} Y:{}", size_x, size_y);
     let block = format!("{}\n{}\n{}\nEND\n", header, pos, size);
-    with_cbpp_residual_mut(|state| { state.line_len = block.len(); });
-    residual_cbpp_action_store(ResidualControlBarPrintPositionsAction::FormatLine);
+    with_cbpp_residual_mut(owner, |state| { state.line_len = block.len(); });
+    residual_cbpp_action_store(owner, ResidualControlBarPrintPositionsAction::FormatLine);
     block
 }
 
 /// Residual: parent name key residual honesty.
-pub fn simulate_control_bar_print_positions_parent_name() -> bool {
-    residual_cbpp_action_store(ResidualControlBarPrintPositionsAction::ParentKey);
+pub fn simulate_control_bar_print_positions_parent_name(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> bool {
+    residual_cbpp_action_store(owner, ResidualControlBarPrintPositionsAction::ParentKey);
     CONTROL_BAR_PRINT_PARENT_NAME == "ControlBar.wnd:ControlBarParent"
         && CONTROL_BAR_PRINT_PARENT_NAME.contains("ControlBarParent")
 }
 
 /// Residual: hidden script + output file residual honesty.
-pub fn simulate_control_bar_print_positions_script_names() -> bool {
-    residual_cbpp_action_store(ResidualControlBarPrintPositionsAction::ScriptName);
+pub fn simulate_control_bar_print_positions_script_names(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> bool {
+    residual_cbpp_action_store(owner, ResidualControlBarPrintPositionsAction::ScriptName);
     CONTROL_BAR_PRINT_HIDDEN_SCRIPT == "controlBarHidden.wnd"
         && CONTROL_BAR_PRINT_OUTPUT_FILE == "ControlBarEasier.txt"
 }
 
 /// Residual: format sample ControlBarParent block composite.
-pub fn simulate_control_bar_print_positions_prepare_sample() -> bool {
-    if !simulate_control_bar_print_positions_parent_name() {
+pub fn simulate_control_bar_print_positions_prepare_sample(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> bool {
+    if !simulate_control_bar_print_positions_parent_name(owner) {
         return false;
     }
-    if !simulate_control_bar_print_positions_script_names() {
+    if !simulate_control_bar_print_positions_script_names(owner) {
         return false;
     }
     let block = simulate_control_bar_print_positions_format_line(
+        owner,
         CONTROL_BAR_PRINT_PARENT_NAME,
         0,
         450,
         800,
         150,
     );
-    residual_cbpp_action_store(ResidualControlBarPrintPositionsAction::Prepare);
+    residual_cbpp_action_store(owner, ResidualControlBarPrintPositionsAction::Prepare);
     block.contains("ControlBarResizer")
         && block.contains("AltPosition")
         && block.contains("AltSize")
         && block.contains("END")
-        && residual_control_bar_print_positions_line_len() > 0
+        && residual_control_bar_print_positions_line_len(owner) > 0
 }

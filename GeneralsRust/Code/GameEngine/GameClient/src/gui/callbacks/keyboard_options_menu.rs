@@ -795,8 +795,10 @@ fn residual_kb_action_store(state: &mut KeyboardOptionsMenuState, action: Residu
 }
 
 /// Residual: last KeyboardOptions residual action.
-pub fn residual_keyboard_options_last_action() -> ResidualKeyboardOptionsAction {
-    let state = keyboard_options_menu_state(None);
+pub fn residual_keyboard_options_last_action(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> ResidualKeyboardOptionsAction {
+    let state = keyboard_options_menu_state(Some(owner));
     let state = state.lock().unwrap_or_else(|e| e.into_inner());
     match state.residual_action {
         1 => ResidualKeyboardOptionsAction::SelectCategory,
@@ -809,14 +811,18 @@ pub fn residual_keyboard_options_last_action() -> ResidualKeyboardOptionsAction 
 }
 
 /// Residual: last selected category index.
-pub fn residual_keyboard_options_category_index() -> usize {
-    let state = keyboard_options_menu_state(None);
+pub fn residual_keyboard_options_category_index(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> usize {
+    let state = keyboard_options_menu_state(Some(owner));
     state.lock().unwrap_or_else(|e| e.into_inner()).residual_category
 }
 
 /// Residual: last selected command index (-1 if none).
-pub fn residual_keyboard_options_command_index() -> Option<usize> {
-    let state = keyboard_options_menu_state(None);
+pub fn residual_keyboard_options_command_index(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> Option<usize> {
+    let state = keyboard_options_menu_state(Some(owner));
     let idx = state.lock().unwrap_or_else(|e| e.into_inner()).residual_command;
     if idx < 0 { None } else { Some(idx as usize) }
 }
@@ -853,8 +859,10 @@ fn ensure_keyboard_options_control_ids(state: &mut KeyboardOptionsMenuState) {
 }
 
 /// Residual: bind KeyboardOptionsMenu control IDs (no layout load required).
-pub fn simulate_keyboard_options_bind_controls() -> bool {
-    let state_handle = keyboard_options_menu_state(None);
+pub fn simulate_keyboard_options_bind_controls(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> bool {
+    let state_handle = keyboard_options_menu_state(Some(owner));
     let mut state = state_handle.lock().unwrap_or_else(|e| e.into_inner());
     ensure_keyboard_options_control_ids(&mut state);
     let _ = (
@@ -869,8 +877,11 @@ pub fn simulate_keyboard_options_bind_controls() -> bool {
 }
 
 /// Residual: select category without live combo widget.
-pub fn simulate_keyboard_options_select_category(category_index: usize) -> bool {
-    let state_handle = keyboard_options_menu_state(None);
+pub fn simulate_keyboard_options_select_category(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+    category_index: usize,
+) -> bool {
+    let state_handle = keyboard_options_menu_state(Some(owner));
     let mut state = state_handle.lock().unwrap_or_else(|e| e.into_inner());
     ensure_keyboard_options_control_ids(&mut state);
     state.selected_category_index = category_index;
@@ -883,8 +894,11 @@ pub fn simulate_keyboard_options_select_category(category_index: usize) -> bool 
 }
 
 /// Residual: select command list row without live listbox widget.
-pub fn simulate_keyboard_options_select_command(command_index: usize) -> bool {
-    let state_handle = keyboard_options_menu_state(None);
+pub fn simulate_keyboard_options_select_command(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+    command_index: usize,
+) -> bool {
+    let state_handle = keyboard_options_menu_state(Some(owner));
     let mut state = state_handle.lock().unwrap_or_else(|e| e.into_inner());
     ensure_keyboard_options_control_ids(&mut state);
     state.selected_command_index = Some(command_index);
@@ -894,8 +908,10 @@ pub fn simulate_keyboard_options_select_command(command_index: usize) -> bool {
 }
 
 /// Residual: fire ButtonAssign without mutating the real command map.
-pub fn simulate_keyboard_options_assign_button_gadget_selected() -> bool {
-    let state_handle = keyboard_options_menu_state(None);
+pub fn simulate_keyboard_options_assign_button_gadget_selected(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> bool {
+    let state_handle = keyboard_options_menu_state(Some(owner));
     let mut state = state_handle.lock().unwrap_or_else(|e| e.into_inner());
     ensure_keyboard_options_control_ids(&mut state);
     // Read selection from the already-locked state — residual_* would re-lock
@@ -909,8 +925,10 @@ pub fn simulate_keyboard_options_assign_button_gadget_selected() -> bool {
 }
 
 /// Residual: fire ButtonResetAll without rewriting command map entries.
-pub fn simulate_keyboard_options_reset_all_button_gadget_selected() -> bool {
-    let state_handle = keyboard_options_menu_state(None);
+pub fn simulate_keyboard_options_reset_all_button_gadget_selected(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> bool {
+    let state_handle = keyboard_options_menu_state(Some(owner));
     let mut state = state_handle.lock().unwrap_or_else(|e| e.into_inner());
     ensure_keyboard_options_control_ids(&mut state);
     state.selected_category_index = 0;
@@ -922,8 +940,10 @@ pub fn simulate_keyboard_options_reset_all_button_gadget_selected() -> bool {
 }
 
 /// Residual: fire ButtonBack (shell pop residual latch).
-pub fn simulate_keyboard_options_back_button_gadget_selected() -> bool {
-    let state_handle = keyboard_options_menu_state(None);
+pub fn simulate_keyboard_options_back_button_gadget_selected(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> bool {
+    let state_handle = keyboard_options_menu_state(Some(owner));
     let mut state = state_handle.lock().unwrap_or_else(|e| e.into_inner());
     ensure_keyboard_options_control_ids(&mut state);
     residual_kb_action_store(&mut state, ResidualKeyboardOptionsAction::Back);
@@ -932,19 +952,20 @@ pub fn simulate_keyboard_options_back_button_gadget_selected() -> bool {
 
 /// Residual: category + command + Assign composite (pre-commit honesty).
 pub fn simulate_keyboard_options_prepare_assign(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
     category_index: usize,
     command_index: usize,
 ) -> bool {
-    if !simulate_keyboard_options_bind_controls() {
+    if !simulate_keyboard_options_bind_controls(owner) {
         return false;
     }
-    if !simulate_keyboard_options_select_category(category_index) {
+    if !simulate_keyboard_options_select_category(owner, category_index) {
         return false;
     }
-    if !simulate_keyboard_options_select_command(command_index) {
+    if !simulate_keyboard_options_select_command(owner, command_index) {
         return false;
     }
-    simulate_keyboard_options_assign_button_gadget_selected()
+    simulate_keyboard_options_assign_button_gadget_selected(owner)
 }
 
 /// Human click-through: OS LeftDown/Up on `ComboBoxCategoryList`
@@ -960,7 +981,10 @@ pub fn drive_os_wnd_keyboard_options_category_like_cpp(
     if !clicked {
         return false;
     }
-    simulate_keyboard_options_select_category(category_index)
+    let owner = effects
+        .window_manager_owner
+        .expect("keyboard options residual requires WindowManagerOwner");
+    simulate_keyboard_options_select_category(owner, category_index)
 }
 
 /// Human click-through: OS LeftDown/Up on `ListBoxCommandList`.
@@ -975,7 +999,10 @@ pub fn drive_os_wnd_keyboard_options_command_like_cpp(
     if !clicked {
         return false;
     }
-    simulate_keyboard_options_select_command(command_index)
+    let owner = effects
+        .window_manager_owner
+        .expect("keyboard options residual requires WindowManagerOwner");
+    simulate_keyboard_options_select_command(owner, command_index)
 }
 
 /// Human click-through: OS LeftDown/Up on `ButtonAssign`.
@@ -987,7 +1014,10 @@ pub fn drive_os_wnd_keyboard_options_assign_like_cpp(
     if !clicked {
         return false;
     }
-    simulate_keyboard_options_assign_button_gadget_selected()
+    let owner = effects
+        .window_manager_owner
+        .expect("keyboard options residual requires WindowManagerOwner");
+    simulate_keyboard_options_assign_button_gadget_selected(owner)
 }
 
 /// Human click-through: OS LeftDown/Up on `ButtonResetAll`.
@@ -1001,7 +1031,10 @@ pub fn drive_os_wnd_keyboard_options_reset_like_cpp(
     if !clicked {
         return false;
     }
-    simulate_keyboard_options_reset_all_button_gadget_selected()
+    let owner = effects
+        .window_manager_owner
+        .expect("keyboard options residual requires WindowManagerOwner");
+    simulate_keyboard_options_reset_all_button_gadget_selected(owner)
 }
 
 /// Human click-through: OS LeftDown/Up on `ButtonBack`.
@@ -1013,7 +1046,10 @@ pub fn drive_os_wnd_keyboard_options_back_like_cpp(
     if !clicked {
         return false;
     }
-    simulate_keyboard_options_back_button_gadget_selected()
+    let owner = effects
+        .window_manager_owner
+        .expect("keyboard options residual requires WindowManagerOwner");
+    simulate_keyboard_options_back_button_gadget_selected(owner)
 }
 
 /// Human click-through: category combo + command list + Assign (C++ assign path).
@@ -1028,11 +1064,14 @@ pub fn drive_os_wnd_keyboard_options_prepare_assign_like_cpp(
     if !clicked_cat && !clicked_cmd && !clicked_assign {
         return false;
     }
+    let owner = effects
+        .window_manager_owner
+        .expect("keyboard options residual requires WindowManagerOwner");
     if clicked_assign {
-        return residual_keyboard_options_last_action() == ResidualKeyboardOptionsAction::Assign
-            || simulate_keyboard_options_prepare_assign(category_index, command_index);
+        return residual_keyboard_options_last_action(owner) == ResidualKeyboardOptionsAction::Assign
+            || simulate_keyboard_options_prepare_assign(owner, category_index, command_index);
     }
-    simulate_keyboard_options_prepare_assign(category_index, command_index)
+    simulate_keyboard_options_prepare_assign(owner, category_index, command_index)
 }
 
 #[cfg(test)]
@@ -1073,10 +1112,13 @@ mod os_wnd_tests {
                 drive_os_wnd_keyboard_options_prepare_assign_like_cpp(1, 2, effects),
                 "OS WND clicks must latch category+command+Assign"
             );
-            assert_eq!(residual_keyboard_options_category_index(), 1);
-            assert_eq!(residual_keyboard_options_command_index(), Some(2));
+            let owner = effects
+                .window_manager_owner
+                .expect("keyboard residual assertions require receiving owner");
+            assert_eq!(residual_keyboard_options_category_index(owner), 1);
+            assert_eq!(residual_keyboard_options_command_index(owner), Some(2));
             assert_eq!(
-                residual_keyboard_options_last_action(),
+                residual_keyboard_options_last_action(owner),
                 ResidualKeyboardOptionsAction::Assign
             );
             assert!(!drive_os_wnd_keyboard_options_back_like_cpp(effects));
@@ -1089,12 +1131,15 @@ mod os_wnd_tests {
         with_fixture(|effects| {
             install_named_button("KeyboardOptionsMenu.wnd:ButtonResetAll", 10, 100, effects);
             assert!(drive_os_wnd_keyboard_options_reset_like_cpp(effects));
+            let owner = effects
+                .window_manager_owner
+                .expect("keyboard residual assertions require receiving owner");
             assert_eq!(
-                residual_keyboard_options_last_action(),
+                residual_keyboard_options_last_action(owner),
                 ResidualKeyboardOptionsAction::ResetAll
             );
-            assert_eq!(residual_keyboard_options_category_index(), 0);
-            assert_eq!(residual_keyboard_options_command_index(), None);
+            assert_eq!(residual_keyboard_options_category_index(owner), 0);
+            assert_eq!(residual_keyboard_options_command_index(owner), None);
         });
     }
 }

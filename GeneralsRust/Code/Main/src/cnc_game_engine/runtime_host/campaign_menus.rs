@@ -249,12 +249,10 @@ impl CnCGameEngine {
             wnd_ok = self.with_receiving_menu_effects(|effects| {
                 game_client::gui::simulate_main_menu_replay_button_gadget_selected(effects)
             })?;
-            let _ = self
-                .game_client
-                .window_manager_owner()
-                .with_manager(|manager| {
-                    game_client::gui::callbacks::simulate_replay_menu_bind_controls(manager)
-                });
+            let owner = self.game_client.window_manager_owner();
+            let _ = owner.with_manager(|manager| {
+                game_client::gui::callbacks::simulate_replay_menu_bind_controls(&owner, manager)
+            });
         }
         self.enter_shell_menu_from_runtime_host(Some("LoadReplay"))?;
         self.runtime_host_last_gameplay_cmd = if wnd_ok {
@@ -291,58 +289,45 @@ impl CnCGameEngine {
                 simulate_replay_menu_delete_button_gadget_selected,
                 simulate_replay_menu_prepare_load, simulate_replay_menu_select_slot,
             };
+            let owner = self.game_client.window_manager_owner();
             wnd_ok = match action.as_str() {
                 "delete" => {
                     self.with_receiving_menu_effects(|effects| {
                         drive_os_wnd_replay_menu_delete_like_cpp(slot, effects)
                     })? || {
-                        let _ = self
-                            .game_client
-                            .window_manager_owner()
-                            .with_manager(|manager| {
-                                simulate_replay_menu_select_slot(slot, manager)
-                            });
-                        self.game_client
-                            .window_manager_owner()
-                            .with_manager(|manager| {
-                                simulate_replay_menu_delete_button_gadget_selected(manager)
-                            })
+                        let _ = owner.with_manager(|manager| {
+                            simulate_replay_menu_select_slot(&owner, slot, manager)
+                        });
+                        owner.with_manager(|manager| {
+                            simulate_replay_menu_delete_button_gadget_selected(&owner, manager)
+                        })
                     }
                 }
                 "copy" => {
                     self.with_receiving_menu_effects(|effects| {
                         drive_os_wnd_replay_menu_copy_like_cpp(slot, effects)
                     })? || {
-                        let _ = self
-                            .game_client
-                            .window_manager_owner()
-                            .with_manager(|manager| {
-                                simulate_replay_menu_select_slot(slot, manager)
-                            });
-                        self.game_client
-                            .window_manager_owner()
-                            .with_manager(|manager| {
-                                simulate_replay_menu_copy_button_gadget_selected(manager)
-                            })
+                        let _ = owner.with_manager(|manager| {
+                            simulate_replay_menu_select_slot(&owner, slot, manager)
+                        });
+                        owner.with_manager(|manager| {
+                            simulate_replay_menu_copy_button_gadget_selected(&owner, manager)
+                        })
                     }
                 }
                 "back" => {
                     self.with_receiving_menu_effects(|effects| {
                         drive_os_wnd_replay_menu_back_like_cpp(effects)
-                    })? || self
-                        .game_client
-                        .window_manager_owner()
-                        .with_manager(|manager| {
-                            simulate_replay_menu_back_button_gadget_selected(manager)
-                        })
+                    })? || owner.with_manager(|manager| {
+                        simulate_replay_menu_back_button_gadget_selected(&owner, manager)
+                    })
                 }
                 _ => {
                     self.with_receiving_menu_effects(|effects| {
                         drive_os_wnd_replay_menu_prepare_load_like_cpp(slot, effects)
-                    })? || self
-                        .game_client
-                        .window_manager_owner()
-                        .with_manager(|manager| simulate_replay_menu_prepare_load(slot, manager))
+                    })? || owner.with_manager(|manager| {
+                        simulate_replay_menu_prepare_load(&owner, slot, manager)
+                    })
                 }
             };
         }
@@ -484,7 +469,8 @@ impl CnCGameEngine {
         let mut wnd_ok = false;
         #[cfg(feature = "game_client")]
         {
-            wnd_ok = game_client::gui::callbacks::simulate_keyboard_options_bind_controls();
+            let owner = self.game_client.window_manager_owner();
+            wnd_ok = game_client::gui::callbacks::simulate_keyboard_options_bind_controls(&owner);
         }
         self.enter_shell_menu_from_runtime_host(Some("KeyboardOptions"))?;
         self.runtime_host_last_gameplay_cmd = if wnd_ok {
@@ -528,36 +514,37 @@ impl CnCGameEngine {
                 simulate_keyboard_options_select_category,
                 simulate_keyboard_options_select_command,
             };
+            let owner = self.game_client.window_manager_owner();
             wnd_ok = match action.as_str() {
                 "category" => {
                     self.with_receiving_menu_effects(|effects| {
                         drive_os_wnd_keyboard_options_category_like_cpp(category, effects)
-                    })? || simulate_keyboard_options_select_category(category)
+                    })? || simulate_keyboard_options_select_category(&owner, category)
                 }
                 "command" => {
                     let _ = self.with_receiving_menu_effects(|effects| {
                         drive_os_wnd_keyboard_options_category_like_cpp(category, effects)
-                    })? || simulate_keyboard_options_select_category(category);
+                    })? || simulate_keyboard_options_select_category(&owner, category);
                     self.with_receiving_menu_effects(|effects| {
                         drive_os_wnd_keyboard_options_command_like_cpp(command, effects)
-                    })? || simulate_keyboard_options_select_command(command)
+                    })? || simulate_keyboard_options_select_command(&owner, command)
                 }
                 "reset" | "reset_all" => {
                     self.with_receiving_menu_effects(|effects| {
                         drive_os_wnd_keyboard_options_reset_like_cpp(effects)
-                    })? || simulate_keyboard_options_reset_all_button_gadget_selected()
+                    })? || simulate_keyboard_options_reset_all_button_gadget_selected(&owner)
                 }
                 "back" => {
                     self.with_receiving_menu_effects(|effects| {
                         drive_os_wnd_keyboard_options_back_like_cpp(effects)
-                    })? || simulate_keyboard_options_back_button_gadget_selected()
+                    })? || simulate_keyboard_options_back_button_gadget_selected(&owner)
                 }
                 _ => {
                     self.with_receiving_menu_effects(|effects| {
                         drive_os_wnd_keyboard_options_prepare_assign_like_cpp(
                             category, command, effects,
                         )
-                    })? || simulate_keyboard_options_prepare_assign(category, command)
+                    })? || simulate_keyboard_options_prepare_assign(&owner, category, command)
                 }
             };
         }

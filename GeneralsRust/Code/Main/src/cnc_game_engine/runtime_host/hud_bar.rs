@@ -248,7 +248,8 @@ impl CnCGameEngine {
         let mut wnd_ok = false;
         #[cfg(feature = "game_client")]
         {
-            wnd_ok = game_client::gui::callbacks::simulate_generals_exp_show();
+            let owner = self.game_client.window_manager_owner();
+            wnd_ok = game_client::gui::callbacks::simulate_generals_exp_show(&owner);
         }
         self.runtime_host_last_gameplay_cmd = if wnd_ok {
             "open_generals_exp_ok_wnd".into()
@@ -270,12 +271,13 @@ impl CnCGameEngine {
                 simulate_generals_exp_prepare_exit,
                 simulate_generals_exp_science_button_gadget_selected, simulate_generals_exp_show,
             };
+            let owner = self.game_client.window_manager_owner();
             wnd_ok = match action.as_str() {
-                "show" => simulate_generals_exp_show(),
-                "esc" => simulate_generals_exp_esc(),
-                "science" => simulate_generals_exp_science_button_gadget_selected(0),
-                "prepare_exit" => simulate_generals_exp_prepare_exit(),
-                _ => simulate_generals_exp_exit_button_gadget_selected(),
+                "show" => simulate_generals_exp_show(&owner),
+                "esc" => simulate_generals_exp_esc(&owner),
+                "science" => simulate_generals_exp_science_button_gadget_selected(&owner, 0),
+                "prepare_exit" => simulate_generals_exp_prepare_exit(&owner),
+                _ => simulate_generals_exp_exit_button_gadget_selected(&owner),
             };
         }
         self.runtime_host_last_gameplay_cmd = if wnd_ok {
@@ -292,7 +294,8 @@ impl CnCGameEngine {
         let mut wnd_ok = false;
         #[cfg(feature = "game_client")]
         {
-            wnd_ok = game_client::gui::callbacks::simulate_popup_communicator_show();
+            let owner = self.game_client.window_manager_owner();
+            wnd_ok = game_client::gui::callbacks::simulate_popup_communicator_show(&owner);
         }
         self.runtime_host_last_gameplay_cmd = if wnd_ok {
             "open_popup_communicator_ok_wnd".into()
@@ -317,11 +320,12 @@ impl CnCGameEngine {
                 simulate_popup_communicator_ok_button_gadget_selected,
                 simulate_popup_communicator_prepare_ok, simulate_popup_communicator_show,
             };
+            let owner = self.game_client.window_manager_owner();
             wnd_ok = match action.as_str() {
-                "show" => simulate_popup_communicator_show(),
-                "esc" => simulate_popup_communicator_esc(),
-                "prepare_ok" => simulate_popup_communicator_prepare_ok(),
-                _ => simulate_popup_communicator_ok_button_gadget_selected(),
+                "show" => simulate_popup_communicator_show(&owner),
+                "esc" => simulate_popup_communicator_esc(&owner),
+                "prepare_ok" => simulate_popup_communicator_prepare_ok(&owner),
+                _ => simulate_popup_communicator_ok_button_gadget_selected(&owner),
             };
         }
         self.runtime_host_last_gameplay_cmd = if wnd_ok {

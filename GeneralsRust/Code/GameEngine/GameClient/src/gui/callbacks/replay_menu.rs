@@ -647,33 +647,26 @@ thread_local! {
 }
 
 fn with_replay_residual_mut<R>(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
     f: impl FnOnce(&mut ReplayMenuResidualState) -> R,
 ) -> R {
-    let mut f = Some(f);
-    #[cfg(test)]
-    {
-        return TEST_REPLAY_RESIDUAL.with(|slot| {
-            let mut state = slot.get();
-            let out = f.take().expect("replay")(&mut state);
-            slot.set(state);
-            out
-        });
-    }
-    #[cfg(not(test))]
-    {
-        f.take().expect("replay")(&mut ReplayMenuResidualState::default())
-    }
+    owner.with_replay_menu_residual_mut(f)
 }
 
-fn residual_replay_action_store(action: ResidualReplayMenuAction) {
-    with_replay_residual_mut(|state| {
+fn residual_replay_action_store(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+    action: ResidualReplayMenuAction,
+) {
+    with_replay_residual_mut(owner, |state| {
         state.action = action as u8;
     });
 }
 
 /// Residual: last ReplayMenu residual action.
-pub fn residual_replay_menu_last_action() -> ResidualReplayMenuAction {
-    with_replay_residual_mut(|state| match state.action {
+pub fn residual_replay_menu_last_action(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> ResidualReplayMenuAction {
+    with_replay_residual_mut(owner, |state| match state.action {
         1 => ResidualReplayMenuAction::SelectSlot,
         2 => ResidualReplayMenuAction::Load,
         3 => ResidualReplayMenuAction::Delete,
@@ -684,8 +677,10 @@ pub fn residual_replay_menu_last_action() -> ResidualReplayMenuAction {
 }
 
 /// Residual: last selected replay list slot (-1 if none).
-pub fn residual_replay_menu_selected_slot() -> Option<i32> {
-    with_replay_residual_mut(|state| {
+pub fn residual_replay_menu_selected_slot(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+) -> Option<i32> {
+    with_replay_residual_mut(owner, |state| {
         if state.slot < 0 {
             None
         } else {
@@ -723,6 +718,7 @@ fn ensure_replay_control_ids(state: &mut ReplayMenuState) {
 
 /// Residual: bind ReplayMenu control IDs (no layout load required).
 pub fn simulate_replay_menu_bind_controls(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
 ) -> bool {
     let state_handle = replay_menu_state(receiving_manager);
@@ -734,6 +730,7 @@ pub fn simulate_replay_menu_bind_controls(
 
 /// Residual: select a replay list slot without live listbox widget.
 pub fn simulate_replay_menu_select_slot(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
     slot_index: i32,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
 ) -> bool {
@@ -745,79 +742,84 @@ pub fn simulate_replay_menu_select_slot(
     ensure_replay_control_ids(&mut state);
     // Best-effort list selection when list is populated; residual slot is authoritative.
     state.menu.set_selected_index(slot_index);
-    with_replay_residual_mut(|state| { state.slot = slot_index; });
-    residual_replay_action_store(ResidualReplayMenuAction::SelectSlot);
-    residual_replay_menu_selected_slot() == Some(slot_index)
+    with_replay_residual_mut(owner, |state| { state.slot = slot_index; });
+    residual_replay_action_store(owner, ResidualReplayMenuAction::SelectSlot);
+    residual_replay_menu_selected_slot(owner) == Some(slot_index)
 }
 
 /// Residual: fire ButtonLoadReplay without full playback/engine start.
 pub fn simulate_replay_menu_load_button_gadget_selected(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
 ) -> bool {
     let state_handle = replay_menu_state(receiving_manager);
     let mut state = state_handle.borrow_mut();
     ensure_replay_control_ids(&mut state);
-    if residual_replay_menu_selected_slot().is_none() && state.menu.get_selected_index() < 0 {
+    if residual_replay_menu_selected_slot(owner).is_none() && state.menu.get_selected_index() < 0 {
         // C++ ignores Load with no selection.
         return false;
     }
-    residual_replay_action_store(ResidualReplayMenuAction::Load);
+    residual_replay_action_store(owner, ResidualReplayMenuAction::Load);
     true
 }
 
 /// Residual: fire ButtonDeleteReplay without filesystem delete.
 pub fn simulate_replay_menu_delete_button_gadget_selected(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
 ) -> bool {
     let state_handle = replay_menu_state(receiving_manager);
     let mut state = state_handle.borrow_mut();
     ensure_replay_control_ids(&mut state);
-    if residual_replay_menu_selected_slot().is_none() && state.menu.get_selected_index() < 0 {
+    if residual_replay_menu_selected_slot(owner).is_none() && state.menu.get_selected_index() < 0 {
         return false;
     }
-    residual_replay_action_store(ResidualReplayMenuAction::Delete);
+    residual_replay_action_store(owner, ResidualReplayMenuAction::Delete);
     true
 }
 
 /// Residual: fire ButtonCopyReplay without filesystem copy.
 pub fn simulate_replay_menu_copy_button_gadget_selected(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
 ) -> bool {
     let state_handle = replay_menu_state(receiving_manager);
     let mut state = state_handle.borrow_mut();
     ensure_replay_control_ids(&mut state);
-    if residual_replay_menu_selected_slot().is_none() && state.menu.get_selected_index() < 0 {
+    if residual_replay_menu_selected_slot(owner).is_none() && state.menu.get_selected_index() < 0 {
         return false;
     }
-    residual_replay_action_store(ResidualReplayMenuAction::Copy);
+    residual_replay_action_store(owner, ResidualReplayMenuAction::Copy);
     true
 }
 
 /// Residual: fire ButtonBack (shell pop residual latch).
 pub fn simulate_replay_menu_back_button_gadget_selected(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
 ) -> bool {
     let state_handle = replay_menu_state(receiving_manager);
     let mut state = state_handle.borrow_mut();
     ensure_replay_control_ids(&mut state);
-    residual_replay_action_store(ResidualReplayMenuAction::Back);
-    with_replay_residual_mut(|state| { state.slot = -1; });
+    residual_replay_action_store(owner, ResidualReplayMenuAction::Back);
+    with_replay_residual_mut(owner, |state| { state.slot = -1; });
     state.menu.set_selected_index(-1);
     true
 }
 
 /// Residual: select slot + Load composite (pre-playback honesty).
 pub fn simulate_replay_menu_prepare_load(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
     slot_index: i32,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
 ) -> bool {
-    if !simulate_replay_menu_bind_controls(receiving_manager) {
+    if !simulate_replay_menu_bind_controls(owner, receiving_manager) {
         return false;
     }
-    if !simulate_replay_menu_select_slot(slot_index, receiving_manager) {
+    if !simulate_replay_menu_select_slot(owner, slot_index, receiving_manager) {
         return false;
     }
-    simulate_replay_menu_load_button_gadget_selected(receiving_manager)
+    simulate_replay_menu_load_button_gadget_selected(owner, receiving_manager)
 }
 
 /// Human click-through: OS LeftDown/Up on `ListboxReplayFiles` then `ButtonLoadReplay`.
@@ -835,18 +837,21 @@ pub fn drive_os_wnd_replay_menu_prepare_load_like_cpp(
     if !clicked_list && !clicked_load {
         return false;
     }
+    let owner = effects
+        .window_manager_owner
+        .expect("replay menu residual requires WindowManagerOwner");
     if clicked_list
         && !effects.with_manager(|receiving_manager, effects| {
-            simulate_replay_menu_select_slot(slot_index, receiving_manager)
+            simulate_replay_menu_select_slot(owner, slot_index, receiving_manager)
         })
     {
         return false;
     }
     if clicked_load || clicked_list {
         return effects.with_manager(|receiving_manager, effects| {
-            simulate_replay_menu_load_button_gadget_selected(receiving_manager)
+            simulate_replay_menu_load_button_gadget_selected(owner, receiving_manager)
         }) || effects.with_manager(|receiving_manager, effects| {
-            simulate_replay_menu_prepare_load(slot_index, receiving_manager)
+            simulate_replay_menu_prepare_load(owner, slot_index, receiving_manager)
         });
     }
     false
@@ -859,8 +864,11 @@ pub fn drive_os_wnd_replay_menu_back_like_cpp(
     if !clicked {
         return false;
     }
+    let owner = effects
+        .window_manager_owner
+        .expect("replay menu residual requires WindowManagerOwner");
     effects.with_manager(|receiving_manager, effects| {
-        simulate_replay_menu_back_button_gadget_selected(receiving_manager)
+        simulate_replay_menu_back_button_gadget_selected(owner, receiving_manager)
     })
 }
 
@@ -875,13 +883,16 @@ pub fn drive_os_wnd_replay_menu_delete_like_cpp(
     if !clicked_list && !clicked_del {
         return false;
     }
+    let owner = effects
+        .window_manager_owner
+        .expect("replay menu residual requires WindowManagerOwner");
     if clicked_list {
         let _ = effects.with_manager(|receiving_manager, effects| {
-            simulate_replay_menu_select_slot(slot_index, receiving_manager)
+            simulate_replay_menu_select_slot(owner, slot_index, receiving_manager)
         });
     }
     effects.with_manager(|receiving_manager, effects| {
-        simulate_replay_menu_delete_button_gadget_selected(receiving_manager)
+        simulate_replay_menu_delete_button_gadget_selected(owner, receiving_manager)
     })
 }
 
@@ -896,13 +907,16 @@ pub fn drive_os_wnd_replay_menu_copy_like_cpp(
     if !clicked_list && !clicked_copy {
         return false;
     }
+    let owner = effects
+        .window_manager_owner
+        .expect("replay menu residual requires WindowManagerOwner");
     if clicked_list {
         let _ = effects.with_manager(|receiving_manager, effects| {
-            simulate_replay_menu_select_slot(slot_index, receiving_manager)
+            simulate_replay_menu_select_slot(owner, slot_index, receiving_manager)
         });
     }
     effects.with_manager(|receiving_manager, effects| {
-        simulate_replay_menu_copy_button_gadget_selected(receiving_manager)
+        simulate_replay_menu_copy_button_gadget_selected(owner, receiving_manager)
     })
 }
 
@@ -944,9 +958,12 @@ mod os_wnd_tests {
                 drive_os_wnd_replay_menu_prepare_load_like_cpp(0, effects),
                 "OS WND clicks on list + Load must latch Load residual"
             );
-            assert_eq!(residual_replay_menu_selected_slot(), Some(0));
+            let owner = effects
+                .window_manager_owner
+                .expect("replay residual assertions require receiving owner");
+            assert_eq!(residual_replay_menu_selected_slot(owner), Some(0));
             assert_eq!(
-                residual_replay_menu_last_action(),
+                residual_replay_menu_last_action(owner),
                 ResidualReplayMenuAction::Load
             );
             assert!(!drive_os_wnd_replay_menu_prepare_load_like_cpp(-1, effects));
@@ -959,8 +976,11 @@ mod os_wnd_tests {
         with_fixture(|effects| {
             install_named_button("ReplayMenu.wnd:ButtonBack", 10, 70, effects);
             assert!(drive_os_wnd_replay_menu_back_like_cpp(effects));
+            let owner = effects
+                .window_manager_owner
+                .expect("replay residual assertions require receiving owner");
             assert_eq!(
-                residual_replay_menu_last_action(),
+                residual_replay_menu_last_action(owner),
                 ResidualReplayMenuAction::Back
             );
         });
